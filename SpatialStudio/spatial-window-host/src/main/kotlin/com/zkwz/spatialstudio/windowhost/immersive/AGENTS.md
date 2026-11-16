@@ -130,3 +130,5 @@
 - 同排组合成员拆向新列时，remapFocus先按原几何对应拓扑与目标membership的稳定workspace/column比较，保留原列的可读成员拥有阅读锚点；不得从重复弧距/成员数组首尾或被抓窗口决定中心。中央余窗继续居中，新列留在拖出侧；侧列拆分保持其它阅读列。真实移出行仍沿原最近存活成员策略；Swap等归属不变操作保持原空间参考，不另加松手居中/第二次运动。
 
 - Full自有键盘按用户最新要求作为置顶family：主体/横柄共享pin，ModelWindowStack与ModelOcclusionRegistry同时登记，退出双向羽化及整窗半透明，命中复用公共置顶层序/距离例外，不另做永久最前排序。键盘拖动/滚轮/惯性最大中心距离为ModelWindowPlacement.DISTANCE_M减0.5米（当前1.25米），0.3米近端、0.9米首次打开及原距离补偿/等距召回保持；普通窗边界不改。
+
+- Full自有键盘按用户最新要求作为置顶family：主体/横柄共享pin，ModelWindowStack与ModelOcclusionRegistry同时登记，退出双向羽化及整窗半透明，命中复用公共置顶层序/距离例外，不另做永久最前排序。键盘拖动/滚轮/惯性最大中心距离为ModelWindowPlacement.DISTANCE_M减0.5米（当前1.25米），0.3米近端、0.9米首次打开及原距离补偿/等距召回保持；普通窗边界不改。

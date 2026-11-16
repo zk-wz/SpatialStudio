@@ -60,8 +60,6 @@ class ChineseInputController(
     private var sessionUsed = false
     private var configured = false
     private var hostEditor: ChineseHostEditor? = null
-    private var preferredMethod = LinuxInputMethod.SYSTEM
-    private var immersive = false
     private val held = mutableSetOf<Int>()
     private val forwarded = mutableSetOf<Int>()
     private data class Work(val window: String, val epoch: Long, val request: JSONObject,
@@ -115,14 +113,6 @@ class ChineseInputController(
         if (full != enabled) { reset(); full = enabled }
     }
     fun configure(method: LinuxInputMethod, id: String, scale: Int) {
-        preferredMethod = method
-        configureEffective(if (immersive && method == LinuxInputMethod.SYSTEM) LinuxInputMethod.BUILTIN else method, id, scale)
-    }
-    internal fun setImmersive(enabled: Boolean) {
-        immersive = enabled
-        configureEffective(if (enabled && preferredMethod == LinuxInputMethod.SYSTEM) LinuxInputMethod.BUILTIN else preferredMethod, builtin, scaleState.value)
-    }
-    private fun configureEffective(method: LinuxInputMethod, id: String, scale: Int) {
         val changed = !configured || inputMethod != method || builtin != id
         if (changed) {
             reset(); inputMethod = method; builtin = id; chinese = method == LinuxInputMethod.BUILTIN; languageState.value = chinese

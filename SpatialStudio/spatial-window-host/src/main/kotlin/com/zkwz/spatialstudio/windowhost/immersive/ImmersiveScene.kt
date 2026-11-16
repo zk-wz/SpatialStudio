@@ -54,6 +54,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun isChromeKey(key: Any,id: WindowId)=ModelChromePart.entries.any {key==chromeKey(id,it)}
     private val stageControlsTarget=ShellTargetId.Region(ShellRegionId(-1))
     internal fun componentOwner(key: Any,id: WindowId?): ShellTargetId = when {
+        keyboard.owns(key) ->keyboard.displayTarget
         isShellDesktopCardKey(key) ->checkNotNull(desktopPresentation.card(key)).target
         region.ownsKey(key) ->region.target
         id!=null ->ShellTargetId.Window(id)
@@ -155,6 +156,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val families=occlusion.priority.snapshot()
         val visible=ArrayList<ModelWindowStack.Window>(families.size+desktopPresentation.count)
         fun append(id: Any) {
+            if(id==keyboard.family) {
+                val position=keyboard.pose?.position
+                if(keyboard.visible && position!=null) {
+                    val d=position-viewer
+                    visible+=ModelWindowStack.Window(id,keyboard.pinned,kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z),
+                        d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z)
+                }
+                return
+            }
             val card=(id as? ShellRegionId)?.let(desktopPresentation::card)
             if(card!=null || id==region.id && region.active) {
                 val entity=card?.anchor?:region.root
@@ -267,7 +277,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         eyeSamples=null;eyes.removeListener(samples.listener);eyes.stop()
     }
     var clearNativeFocus: () -> Unit = {activity.currentFocus?.clearFocus()}
-    internal val textInput=HostTextInput((activity.applicationContext as SpatialWindowHostProvider).chineseInput) {focused}
+    internal val textInput=HostTextInput((activity.applicationContext as SpatialWindowHostProvider).chineseInput,
+        onEditorInteraction={keyboard.editorActivated(it)}) {focused}
+    internal val keyboard=ModelKeyboard(this)
+    internal var keyboardMode by mutableStateOf(LinuxKeyboardMode.HIDDEN)
+        private set
+    internal var inputMethod by mutableStateOf(LinuxInputMethod.SYSTEM)
+        private set
+
     val panels=ModelPanelRegistry(::activate,{if(focused==it){textInput.blur();clearNativeFocus()}})
     val windows=mutableStateMapOf<WindowId,ModelWindow>()
     private var relationRevision=-1L
@@ -465,7 +482,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val mounted=mutableMapOf<Any,Entity>()
     private val mountedParents=mutableMapOf<Any,Entity>()
     private val panelVisibility=mutableMapOf<Any,Boolean>()
-    fun panelVisible(key: Any)=panelVisibility[key]==true
+    fun panelVisible(key: Any)=panelVisibility[key]==true && (!keyboard.owns(key) || keyboard.visible)
     internal fun panelBounds(id: WindowId,key: Any): ShellFrameRect? =
         panels.entries[key]?.takeIf {it.owner==id}?.envelope?.rect
     fun bodyRaster(id: WindowId)=hostRasters[contentKey(id)]
@@ -475,7 +492,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return hostRasters.values.firstOrNull {!it.nativeDrag && it.hitEntity.getUUID()==uuid}
     }
     private val hostPanelOwners=mutableMapOf<Entity,WindowId>()
-    private val ime=ModelImeEndpoint(activity,this)
+    private val ime=ModelImeEndpoint(this)
     val uiInput=ModelUiInput(this)
     var touchpadScrollPercent=TouchpadScrollSpeed.DEFAULT
     fun scrollGuest(window: ModelWindow,point: androidx.compose.ui.geometry.Offset,delta: PointerAxisDelta,time: Long): Boolean {
@@ -786,13 +803,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         updateDrawOrder()
         if(focused==id)return
+        // A Host controller's window token also belongs to this Activity. It must not hide a Guest IME.
         textInput.blur()
         clearNativeFocus()
         val previous=focused
         previous?.let { old ->
             keys.toList().forEach { sink.onKey(old,it,false,android.os.SystemClock.uptimeMillis()) };keys.clear()
         }
-        focused=id;ime.focus(id?.takeIf {windows[it]?.hostContent==null})
+        focused=id;keyboard.retarget(id);ime.focus(id?.takeIf {windows[it]?.hostContent==null})
         // Tiers are derived after the focus change, so the old window drops to 1 and the new one gets 2.
         previous?.let { old -> windows[old]?.takeIf {it.hostContent==null}?.let {window ->
             sink.onFocus(old,false);syncGuestTier(window)
@@ -1159,7 +1177,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         // A real drag is not a click, even when the SDK later delivers its release as an Up.
         if(drag!=null)memberClick.cancel(ShellInputOwner.WINDOW_FRAME,pointer)
     }
-    private fun handPosition(raw: Offset3D): Vector3? {
+    internal fun handPosition(raw: Offset3D): Vector3? {
         if(!raw.x.isFinite() || !raw.y.isFinite() || !raw.z.isFinite() || (raw.x==0f && raw.y==0f && raw.z==0f))return null
         return content?.convertPosition(Vector3(raw.x,raw.y,raw.z),ViewCoordinateSpace.Global,owner)
     }
@@ -1226,6 +1244,19 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun cancelInput() {
         translationTools.values.forEach {it.cancelInput()}
         releasePointerOperations()
+        releaseGuestKeys()
+    }
+    internal fun pauseInput() {
+        // A visible Activity can pause for a system overlay. Stop held input, not its IME target.
+        cancelInput()
+        textInput.session?.release()
+    }
+    internal fun editorWindowFocus(hasFocus: Boolean) {
+        // Native attachments share the Activity; their focus transfer does not end a captured key/grab.
+        // Activity pause/stop and actual target retirement remain the terminal owners.
+        if(hasFocus)textInput.windowFocus(true)else {textInput.session?.release();releaseGuestKeys()}
+    }
+    private fun releaseGuestKeys() {
         focused?.let {id ->
             val now=android.os.SystemClock.uptimeMillis()
             keys.forEach {sink.onKey(id,it,false,now)}
@@ -1234,10 +1265,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun backFromPlatform() {
         if(closed || host.workspace.state.value.switching)return
-        if(!panels.modal(focused) && translationTools[focused]?.back()==true)return
+        if(!keyboard.visible && !panels.modal(focused) && translationTools[focused]?.back()==true)return
         if(host.backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis()))routeBack()
     }
     private fun routeBack() {
+        if(keyboard.visible) {keyboard.close();return}
         if(panels.dismiss(focused))return
         val window=windows[focused]
         if(window==null || window.id==MANAGEMENT_ID || window.persistent) {host.workspace.requestExit();return}
@@ -1271,13 +1303,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(closed || !active || windows[id]?.hostContent!=null)return false
         if(host.workspace.state.value.switching || panels.modal(id) || LinuxKeycodes.isSystemKey(event.keyCode))return false
         if(event.action!=KeyEvent.ACTION_DOWN && event.action!=KeyEvent.ACTION_UP)return false
+        ime.observePhysicalKey(event)
         val scan=LinuxKeycodes.resolve(event.scanCode,event.keyCode)
         if(scan==0)return false
         if(event.action==KeyEvent.ACTION_DOWN)keys+=scan else keys-=scan
         sink.onKey(id,scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime);return true
     }
     fun visibility(visible: Boolean) {
-        if(!visible)textInput.blur()
+        if(!visible) {keyboard.close();ime.close();textInput.blur()}
         if(!visible) {cancelInput();gazeOverlay?.hide()}
         if(closed)return
         active=visible
@@ -1293,22 +1326,41 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             sink.onFocus(window.id,visible && focused==window.id && !window.minimized)
             syncGuestTier(window)
         }
+        if(visible)ime.focus(focused?.takeIf {windows[it]?.hostContent==null})
         if(!visible) {
             focused?.let {id ->keys.toList().forEach {sink.onKey(id,it,false,android.os.SystemClock.uptimeMillis())}}
             keys.clear()
         }
     }
-    fun configureIme(mode: LinuxKeyboardMode, method: LinuxInputMethod, soft: Boolean) = ime.configure(mode,method,soft)
-    fun ownsImeFocus(view: android.view.View?) = ime.owns(view)
+    fun configureIme(mode: LinuxKeyboardMode, method: LinuxInputMethod) {
+        keyboardMode=mode;inputMethod=method
+        if(!mode.showsShortcut)keyboard.close()
+        ime.configure(mode)
+    }
     internal fun imeActive(id: WindowId)=ime.active(id) || textInput.session?.window==id
     internal fun imeCursor(window: ModelWindow)=ime.cursor(window.id,window.contentGeometry)
-    fun openKeyboard() = ime.openKeyboard()
+    internal fun guestKeyboardControl(id: WindowId)=ime.keyboardControl(id)
+    fun openKeyboard() = keyboard.open()
+    /** Display interaction focus is independent of the still-served business editor. */
+    internal fun focusKeyboard() {
+        focusedTarget=keyboard.displayTarget
+        updateForegroundGroup()
+        occlusion.promote(keyboard.family)
+    }
+    internal fun releaseKeyboardFocus() {
+        if(focusedTarget==keyboard.displayTarget) {
+            focusedTarget=focused?.let(ShellTargetId::Window)
+            updateForegroundGroup()
+            focused?.let(occlusion::promote)
+        }
+    }
     /** Native hit planes track complete geometry/eye snapshots; this invalidates only GPU masks. */
     fun invalidateMasks()=occlusion.invalidate()
     fun tick(time: Long)=ModelRenderTrace.section("ss.stage.tick") {tickFrame(time)}
     private fun tickFrame(time: Long) {
         // Tracking can resume before the SDK attaches, and a retired Stage must never drive a new presenter.
         if(closed || !active || content==null || host.workspace.presenter!==this)return
+        keyboard.tick(time)
         // A transport that never delivers Up/Cancel must not own the workspace forever. The
         // lease is conservative ("no owned sample for 30s"), not a claim that tracking was lost.
         // End the real operation so guest buttons and host views receive their terminal packet;
@@ -1546,7 +1598,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         for(layout in panelLayouts) {
             val entry=layout.entry
             if(panels.entries[entry.key]!==entry)continue
-            val parent=entry.owner?.let {windows[it]?.root}?:owner
+            val parent=if(keyboard.owns(entry.key))keyboard.root else entry.owner?.let {windows[it]?.root}?:owner
             val window=entry.owner?.let {windows[it]}
             if(entry.owner!=null && window==null)continue
             val panel=attachments.entity(entry.key)?:continue
@@ -1604,11 +1656,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 sourceRotation=source.convertRotationTo(com.pico.spatial.core.math.Quat(),parent)
             }
             val rotation=entry.placement?.rotation
-            val quaternion=sourceRotation?:rotation?.toQuaternion()?:com.pico.spatial.core.math.Quat()
+            var quaternion=sourceRotation?:rotation?.toQuaternion()?:com.pico.spatial.core.math.Quat()
             if(rotation!=null) {
                 val pivot=Vector3((rotation.pivot.x-.5f)*width,(.5f-rotation.pivot.y)*height,0f)
                 p=p+pivot-quaternion.rotateVector(pivot)
             }
+            entry.pose?.let {pose ->p=pose.position;quaternion=pose.rotation;baseScale*=pose.scale}
             val scale=entry.motion.initialScale+(1f-entry.motion.initialScale)*layout.visualProgress
             if(setPanelTransform(panel,p+Vector3(0f,-entry.motion.slideDp*entry.pixelsPerDp*meterPerPixel*(1f-layout.visualProgress),0f),
                 baseScale*scale,quaternion)) {
@@ -1629,10 +1682,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             val registration=panelOcclusion[entry.key]
             if(registration?.entity!==panel || registration?.visual!==entry.occlusion) {
                 registration?.lease?.close()
-                val lease=occlusion.register(entry.key,entry.owner?:entry.key,entry.parentKey?:entry.owner,panel,
+                val keyboardPart=keyboard.owns(entry.key)
+                val rootKey=if(keyboardPart && entry.semanticKey==ModelKeyboard.BODY)keyboard.family else entry.key
+                val family=if(keyboardPart)keyboard.family else entry.owner?:entry.key
+                val lease=occlusion.register(rootKey,family,entry.parentKey?:entry.owner,panel,
                     {checkNotNull(entry.occlusionGeometry)},
                     {panelVisible(entry.key) && !entry.retiring && entry.alpha>.15f && entry.owner?.let {windows[it]?.let {w -> !w.minimized && w.root.enabled && w.contentInteractive}}!=false},entry.occlusion,
-                    caster=componentKind(entry.key,entry.owner)!=ShellComponentKind.WINDOW_ACTIONS)
+                    // Like ordinary window handles, the transparent grab plane receives effects but never casts them.
+                    caster=componentKind(entry.key,entry.owner)!=ShellComponentKind.WINDOW_ACTIONS && entry.semanticKey!=ModelKeyboard.HANDLE)
+                if(keyboardPart)occlusion.setPinned(family,keyboard.pinned)
                 panelOcclusion[entry.key]=PanelOcclusion(panel,entry.occlusion,lease)
             }
         }
@@ -1689,7 +1747,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         panelVisibility[key]=value
         return true
     }
-    private fun setPanelTransform(entity: Entity,position: Vector3,scale: Vector3,
+    internal fun setPanelTransform(entity: Entity,position: Vector3,scale: Vector3,
         rotation: com.pico.spatial.core.math.Quat?=null): Boolean {
         val transform=entity.components.get<TransformComponent>()!!
         var changed=false
@@ -1713,7 +1771,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         controlHover.clear();controlHoverActive=false
         inputModeObserver.close()
         handProximity.close()
-        textInput.close();uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()
+        keyboard.close();textInput.close();uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()
         gazeOverlay?.close();gazeOverlay=null
         shell.close()
         if(desktopPresentationState.isInitialized())desktopPresentation.close()
@@ -1730,7 +1788,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows.values.toList().forEach {it.close()};windows.clear();hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
         scheduler.close()
         components.close()
-        binding?.close();stopEyeTracking();stopHeadTracking();backdrop?.close();backdrop=null;owner.destroy();resources.close();content=null
+        binding?.close();stopEyeTracking();stopHeadTracking();backdrop?.close();backdrop=null;keyboard.dispose();owner.destroy();resources.close();content=null
     }
     companion object {
         const val EYE_PERMISSION="com.picovr.permission.EYE_TRACKING"

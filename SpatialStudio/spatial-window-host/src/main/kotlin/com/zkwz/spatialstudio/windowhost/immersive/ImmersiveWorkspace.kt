@@ -107,13 +107,13 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     environments?.let { ImmersiveEnvironment(scene, it) }
     val keyboard by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val method by provider.linuxInputMethod.collectAsState(LinuxInputMethod.SYSTEM)
-    val soft by provider.linuxSoftKeyboardOnClick.collectAsState(false)
-    DisposableEffect(scene,provider.chineseInput) {
-        provider.chineseInput?.setImmersive(true)
-        onDispose {provider.chineseInput?.setImmersive(false)}
+    DisposableEffect(activity) {
+        val previous=activity.window.attributes.softInputMode
+        activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED)
+        onDispose {activity.window.setSoftInputMode(previous)}
     }
-    LaunchedEffect(scene,keyboard,method,soft) {scene.configureIme(LinuxKeyboardMode.HIDDEN,
-        if(method==LinuxInputMethod.SYSTEM)LinuxInputMethod.BUILTIN else method,false)}
+    LaunchedEffect(scene,keyboard,method) {scene.configureIme(keyboard,method)}
     DisposableEffect(scene) {
         val previous=activity.window.callback
         val callback=object: Window.Callback by previous {
@@ -127,8 +127,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
             }
             override fun onWindowFocusChanged(hasFocus: Boolean) {
                 // Attachment focus changes are not a terminal for a held spatial gesture.
-                if(!hasFocus && !scene.modelDragActive && !scene.shell.spanEditActive) {
-                    scene.cancelInput()
+                if(hasFocus || !scene.modelDragActive && !scene.shell.spanEditActive) {
+                    scene.editorWindowFocus(hasFocus)
                 }
                 previous.onWindowFocusChanged(hasFocus)
             }
@@ -140,7 +140,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 if(scene.desktopKey(event,desktopAction))return true
                 if(scene.textInput.key(event))return true
                 val editor=activity.currentFocus
-                if((editor?.onCheckIsTextEditor()!=true || scene.ownsImeFocus(editor) || scene.ownsGuestKeyRelease(event)) && scene.key(event))return true
+                if((editor?.onCheckIsTextEditor()!=true || scene.ownsGuestKeyRelease(event)) && scene.key(event))return true
                 return if(desktopAction==null)previous.dispatchKeyEvent(event)else false
             }
         }
@@ -150,8 +150,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
         }
         activity.onBackPressedDispatcher.addCallback(activity,back)
         val observer=androidx.lifecycle.LifecycleEventObserver {_,event ->
-            if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME)scene.visibility(true)
-            else if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE)scene.visibility(false)
+            when(event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> scene.visibility(true)
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> scene.pauseInput()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> scene.visibility(false)
+                else -> Unit
+            }
         }
         activity.lifecycle.addObserver(observer)
         onDispose {(activity as? ImmersiveWorkspaceActivity)?.detachCornerEyeTracking();back.remove();activity.lifecycle.removeObserver(observer);if(activity.window.callback===callback)activity.window.callback=previous;scene.close()}
@@ -159,6 +163,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     LaunchedEffect(scene) {
         while(isActive)withFrameNanos {scene.tick(it)}
     }
+    ModelKeyboardPanel(scene)
     ModelWindowActionPanels(scene)
     SideEffect {scene.recordComposition()}
     val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()

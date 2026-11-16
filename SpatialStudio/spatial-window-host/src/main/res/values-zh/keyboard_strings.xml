@@ -1,3 +1,13 @@
 <resources>
     <string name="open_full_keyboard">打开全功能键盘</string>
+    <string name="spatial_keyboard_close">关闭键盘</string>
+    <string name="spatial_keyboard_letters">返回键盘</string>
+    <string name="spatial_keyboard_shift">大写切换</string>
+    <string name="spatial_keyboard_delete">退格</string>
+    <string name="spatial_keyboard_emoji">表情</string>
+    <string name="spatial_keyboard_space">空格</string>
+    <string name="spatial_keyboard_enter">回车</string>
+    <string name="spatial_keyboard_language">切换输入语言</string>
+    <string name="spatial_keyboard_symbols">符号</string>
+    <string name="spatial_keyboard_compact">切换普通键盘</string>
 </resources>

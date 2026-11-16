@@ -13,9 +13,12 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 internal val LocalHostEditor = staticCompositionLocalOf<HostEditorContext?> { null }
 
 /** One real Host editor; Shared and Full use the same engine ownership and key delivery. */
-internal class HostTextInput(private val engine: ChineseInputController?, private val focused: () -> WindowId?) : AutoCloseable {
+internal class HostTextInput(private val engine: ChineseInputController?,
+    private val onEditorInteraction: (WindowId) -> Unit = {}, private val focused: () -> WindowId?) : AutoCloseable {
     internal inner class Session(val context: HostEditorContext, val connection: InputConnection, info: EditorInfo,
         val clearFocus: () -> Unit, val rawKey: (KeyEvent) -> Boolean) : ChineseHostEditor {
+        val epoch=++nextEpoch
+        var physicalTyping by mutableStateOf(false)
         override val window get() = context.owner
         override val password=when(info.inputType and android.text.InputType.TYPE_MASK_CLASS) {
             android.text.InputType.TYPE_CLASS_TEXT -> info.inputType and android.text.InputType.TYPE_MASK_VARIATION in setOf(
@@ -59,12 +62,13 @@ internal class HostTextInput(private val engine: ChineseInputController?, privat
         override fun reset() {release();observed.clear()}
     }
     private var delivering=false
+    private var nextEpoch=0L
     var session by mutableStateOf<Session?>(null)
         private set
     fun begin(context: HostEditorContext, connection: InputConnection, info: EditorInfo,
         clearFocus: () -> Unit, rawKey: (KeyEvent) -> Boolean): Session {
         close()
-        return Session(context,connection,info,clearFocus,rawKey).also {session=it;engine?.bindHost(it);context.requestFrame()}
+        return Session(context,connection,info,clearFocus,rawKey).also {session=it;if(context.appManaged)engine?.bindHost(it);context.requestFrame();onEditorInteraction(context.owner)}
     }
     fun end(value: Session) {if(session===value)close()}
     fun previewKey(event: KeyEvent): Boolean {
@@ -72,14 +76,22 @@ internal class HostTextInput(private val engine: ChineseInputController?, privat
         key(event)
         return true
     }
+    fun physicalKey(context: HostEditorContext, event: KeyEvent) {
+        val current=session?.takeIf {it.context===context && it.window==focused()}?:return
+        if(event.action==KeyEvent.ACTION_DOWN && event.keyCode!=KeyEvent.KEYCODE_BACK && !LinuxKeycodes.isSystemKey(event.keyCode) &&
+            event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) && event.device?.isVirtual==false &&
+            event.flags and KeyEvent.FLAG_SOFT_KEYBOARD==0)current.physicalTyping=true
+    }
+    fun placeCursor(context: HostEditorContext) {session?.takeIf {it.context===context}?.let {it.physicalTyping=false;onEditorInteraction(context.owner)}}
     fun key(event: KeyEvent): Boolean {
         if(delivering)return false
         val current=session ?: return false
         if(current.window!=focused())return false
+        physicalKey(current.context,event)
         val scan=LinuxKeycodes.resolve(event.scanCode,event.keyCode)
         if(scan!=0) {
             current.observe(scan,event)
-            if(engine?.filterKey(current.window,scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime)==true)return true
+            if(current.context.appManaged && engine?.filterKey(current.window,scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime)==true)return true
             current.processed(scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime)
         }
         val handled=current.deliverRaw(event)
@@ -93,7 +105,7 @@ internal class HostTextInput(private val engine: ChineseInputController?, privat
     }
     fun windowFocus(focused: Boolean) {
         val current=session?:return
-        if(focused)engine?.bindHost(current)else {engine?.releaseHost(current);current.release()}
+        if(focused) {if(current.context.appManaged)engine?.bindHost(current)} else {engine?.releaseHost(current);current.release()}
     }
     fun blur() {val old=session;close();old?.clearFocus?.invoke()}
 }
@@ -101,7 +113,9 @@ internal class HostTextInput(private val engine: ChineseInputController?, privat
 /** Coordinates belong to the source attachment, including an editor inside a nested popup. */
 internal class HostEditorContext(val input: HostTextInput, val owner: WindowId, val requestFrame: () -> Unit,
     val systemKeyboard: Boolean = false, val platformSessionOwnedByParent: Boolean = false,
+    val appManaged: Boolean = true, val autoShowKeyboard: Boolean = false,
     private val sourceCoordinates: (() -> LayoutCoordinates?)? = null) {
+    val preserveSystemFocus get()=platformSessionOwnedByParent && systemKeyboard
     var cursor by mutableStateOf<RectF?>(null)
         private set
     private fun update(value: RectF?) {

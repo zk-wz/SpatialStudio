@@ -206,7 +206,11 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
                 hitLease=scene.hitPlanes.register(key,family,drawable,
                     {active?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},
                     {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY)},{scene.inputChildOrder(key)},
-                    hitMask={owner?.let {scene.windows[it]?.hitMask(null)} ?: ModelHitMask.FULL})
+                    hitMask={
+                        if(scene.keyboard.owns(key) && (scene.panels.entries[key]?.occlusion?.alpha?:1f)<ModelHitMask.OPAQUE_ALPHA)
+                            ModelHitMask.EMPTY
+                        else owner?.let {scene.windows[it]?.hitMask(null)} ?: ModelHitMask.FULL
+                    })
             requestFrame()
         }
     }
@@ -281,6 +285,12 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         val y=(.5f-local.y/output.height)*output.heightM
         if(!x.isFinite() || !y.isFinite())return null
         return androidx.compose.ui.geometry.Offset(x,y)
+    }
+    /** Inverse of pixelsAt in the Stage owner space; used by the keyboard's captured grab handle. */
+    fun stagePoint(point: androidx.compose.ui.geometry.Offset): Vector3? {
+        val source=parent?:return null
+        val local=inputPointMeters(point)?:return null
+        return scene.owner.convertPositionFrom(Vector3(local.x,local.y,0f),source)
     }
     fun draw(layer: GraphicsLayer,width: Int,height: Int,density: Density,direction: LayoutDirection,onCommit: ()->Unit = {}) {
         if(closed || width<=0 || height<=0)return

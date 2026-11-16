@@ -141,12 +141,19 @@ internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, 
             dismissOnClickOutside = false, clippingEnabled = false, usePlatformDefaultWidth = false),
     ) {
         if(shared)ChineseCandidateSharedDepth()
-        PicoTheme {Row(verticalAlignment=androidx.compose.ui.Alignment.Top) {
-            if(keyboard!=null)key(keyboard.editorEpoch) {CursorKeyboardButton(keyboard)}
-            if(input!=null && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty()))
-                ChineseCandidateContent(panel,cursor,input,scalePercent,attach,detach,firstCandidateBounds)
-        }}
+        ChineseCandidateRow(panel,cursor,input,scalePercent,keyboard,attach,detach,firstCandidateBounds)
     }
+}
+
+/** The same cursor row is hosted by a Shared popup or the existing Stage source panel. */
+@Composable
+internal fun ChineseCandidateRow(panel: ChineseCandidatePanel, cursor: RectF, input: ChineseInputController?, scalePercent: Int,
+    keyboard: CursorKeyboardControl?, attach: (View) -> Unit = {}, detach: (View) -> Unit = {}, firstCandidateBounds: (RectF) -> Unit = {}) {
+    PicoTheme {Row(verticalAlignment=androidx.compose.ui.Alignment.Top) {
+        if(keyboard!=null)key(keyboard.editorEpoch) {CursorKeyboardButton(keyboard)}
+        if(input!=null && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty()))
+            ChineseCandidateContent(panel,cursor,input,scalePercent,attach,detach,firstCandidateBounds)
+    }}
 }
 
 @Composable

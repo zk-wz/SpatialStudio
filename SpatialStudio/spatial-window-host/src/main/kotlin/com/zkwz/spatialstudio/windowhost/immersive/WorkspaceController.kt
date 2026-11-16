@@ -21,7 +21,13 @@ data class WorkspaceSnapshot(
     val switching: Boolean = false,
     val target: WorkspaceMode? = null,
     val error: Boolean = false,
-)
+    val immersiveInputMethod: LinuxInputMethod = LinuxInputMethod.BUILTIN,
+    val immersiveBuiltinInputMethod: String = InputMethodSettings.DEFAULT_BUILTIN,
+) {
+    val usesImmersiveInput get()=mode==WorkspaceMode.IMMERSIVE || switching && target==WorkspaceMode.IMMERSIVE
+    fun inputMethod(shared: LinuxInputMethod)=if(usesImmersiveInput)immersiveInputMethod else shared
+    fun builtinInputMethod(shared: String)=if(usesImmersiveInput)immersiveBuiltinInputMethod else shared
+}
 
 /** Application-owned transaction; confirmation is supplied by the UI, never inferred from elapsed time. */
 class WorkspaceController(private val host: SpatialWindowHost) {
@@ -30,6 +36,12 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     private val mutable = MutableStateFlow(WorkspaceSnapshot())
     val state: StateFlow<WorkspaceSnapshot> = mutable
     internal var presenter: ImmersiveWindowPresenter? = null
+    fun selectImmersiveInputMethod(method: LinuxInputMethod, builtinId: String? = null) {
+        require(method!=LinuxInputMethod.SYSTEM) {"PICO input method is disabled in Full Space"}
+        val current=mutable.value
+        mutable.value=current.copy(immersiveInputMethod=method,
+            immersiveBuiltinInputMethod=builtinId?:current.immersiveBuiltinInputMethod)
+    }
     internal val accessories = ShellAccessories()
     private val ready = MutableStateFlow(false)
     val presentationReady: StateFlow<Boolean> = ready.asStateFlow()

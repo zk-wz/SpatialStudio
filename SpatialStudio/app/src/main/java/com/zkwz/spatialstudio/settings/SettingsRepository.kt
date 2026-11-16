@@ -54,6 +54,7 @@ data class AppPreferences(
     val immersiveGazeCursorEnabled: Boolean = true,
     /** Free-window bottom bar: false reveals on approach, true keeps it expanded. */
     val immersiveFreeChromeAlwaysVisible: Boolean = false,
+    val immersiveKeyboardEntryVisible: Boolean = linuxKeyboardMode.showsShortcut,
 ) {
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
     val dragScroll: DragScrollPreferences get() = DragScrollPreferences(windowDragScroll,
@@ -156,7 +157,8 @@ internal object SettingsCodec {
                             }),
                         resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true,
                         immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: true,
-                        immersiveFreeChromeAlwaysVisible = doc.opt("shell.freeChromeAlwaysVisible") as? Boolean ?: false), doc,
+                        immersiveFreeChromeAlwaysVisible = doc.opt("shell.freeChromeAlwaysVisible") as? Boolean ?: false,
+                        immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: keyboard.showsShortcut), doc,
                     if (doc.has("linux.fontSize") && font == null) "field_fallback" else desktop.issue,
                 )
             }
@@ -194,6 +196,7 @@ internal object SettingsCodec {
         .put("cache.sharedEnabled", values.resourceCacheEnabled)
         .put("shell.gazeCursorEnabled", values.immersiveGazeCursorEnabled)
         .put("shell.freeChromeAlwaysVisible", values.immersiveFreeChromeAlwaysVisible)
+        .put("shell.keyboardEntryVisible", values.immersiveKeyboardEntryVisible)
         .put("shell.desktop", DesktopPreferencesCodec.encode(values.desktop, previous))
         .apply { remove("home.startPage"); remove("store.defaultCategory") }
         .put("schemaVersion", 1)
@@ -459,6 +462,13 @@ class SettingsRepository(
             update { it.copy(linuxKeyboardMode = value,
                 linuxInputMethod = InputMethodSettings.effectiveMethod(value, it.linuxInputMethod)) }
         }
+            .also { task -> task.invokeOnCompletion { keyboardSavingState.value = false } }
+    }
+
+    /** Full owns its keyboard model; this preference never requests or changes the system IME. */
+    fun saveImmersiveKeyboardEntryVisible(value: Boolean): Deferred<Boolean> {
+        if (!keyboardSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
+        return scope.async(io) { update { it.copy(immersiveKeyboardEntryVisible = value) } }
             .also { task -> task.invokeOnCompletion { keyboardSavingState.value = false } }
     }
 

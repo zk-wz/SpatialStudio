@@ -134,6 +134,7 @@
     <string name="management_keyboard">Keyboard</string>
     <string name="management_keyboard_show">Show virtual keyboard shortcut</string>
     <string name="management_keyboard_hide">Hide virtual keyboard shortcut</string>
+    <string name="management_keyboard_entry_off">Disable virtual keyboard shortcut</string>
     <string name="management_keyboard_full">Use full keyboard</string>
     <string name="management_keyboard_unsupported">This feature is not supported</string>
     <string name="status_remove_prepare_failed">Unable to prepare removal. Close the application and check the installed version.</string>

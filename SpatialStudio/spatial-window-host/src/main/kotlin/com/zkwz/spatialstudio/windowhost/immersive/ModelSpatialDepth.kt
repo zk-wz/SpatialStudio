@@ -6,7 +6,8 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 /** Replaces Stage trajectory depth with the firmware's spherical push/pull profile. */
-internal class ModelSpatialDepth(grab: Vector3,initial: Sample) {
+internal class ModelSpatialDepth(grab: Vector3,initial: Sample,
+    private val maximumDistance: Float=ModelWindowLimits.MAX_DISTANCE_M) {
     data class Sample(val hand: Vector3,val pivot: Vector3)
     private var filteredHand=initial.hand
     private var filteredDelta=Vector3.ZERO
@@ -32,7 +33,7 @@ internal class ModelSpatialDepth(grab: Vector3,initial: Sample) {
                 val handRadius=length(filteredHand-sample.pivot)
                 val delta=handRadius-previousHandRadius
                 radius=(radius+delta*distanceGain(radius)*speedGain(abs(delta)/frameSeconds))
-                    .coerceIn(minOf(handRadius,ModelWindowLimits.MAX_DISTANCE_M),ModelWindowLimits.MAX_DISTANCE_M)
+                    .coerceIn(minOf(handRadius,maximumDistance),maximumDistance)
                 previousHandRadius=handRadius
             }
             pivot=sample.pivot

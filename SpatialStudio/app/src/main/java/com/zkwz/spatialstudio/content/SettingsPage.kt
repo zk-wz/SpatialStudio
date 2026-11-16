@@ -160,9 +160,17 @@ private fun KeyboardSetting(graph: AppGraph) {
     val preferences by graph.settings.snapshot.collectAsState()
     val saving by graph.settings.keyboardSaving.collectAsState()
     val unsupported by graph.settings.keyboardUnsupported.collectAsState()
+    val workspace by graph.windowHost.workspace.state.collectAsState()
+    val full=workspace.usesImmersiveInput
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_keyboard))
-        for (mode in LinuxKeyboardMode.entries) {
+        if(full)for(visible in listOf(true,false)) {
+            ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
+                tone = if(preferences.values.immersiveKeyboardEntryVisible == visible) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                onClick = { graph.settings.saveImmersiveKeyboardEntryVisible(visible) }) {
+                Text(stringResource(if(visible)R.string.management_keyboard_show else R.string.management_keyboard_entry_off))
+            }
+        } else for (mode in LinuxKeyboardMode.entries) {
             ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
                 tone = if (preferences.values.linuxKeyboardMode == mode) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
                 onClick = { graph.settings.saveLinuxKeyboardMode(mode) }) {
@@ -210,30 +218,36 @@ private fun InputMethodSetting(graph: AppGraph, preferences: com.zkwz.spatialstu
     val input = graph.compositorHost.chineseInput
     val methods = input?.availableMethods?.collectAsState()?.value ?: listOf(InputMethodSettings.pinyin)
     val values = preferences.values
+    val workspace by graph.windowHost.workspace.state.collectAsState()
+    val full=workspace.usesImmersiveInput
+    val selected=workspace.inputMethod(values.linuxInputMethod)
+    val builtinId=workspace.builtinInputMethod(values.linuxBuiltinInputMethod)
     val enabled = preferences.ready && preferences.writable && !saving
     LaunchedEffect(input) { input?.refreshMethods() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_input_method))
-        ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.SYSTEM),
-            tone = if (values.linuxInputMethod == LinuxInputMethod.SYSTEM) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+        if(!full)ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.SYSTEM, full),
+            tone = if (selected == LinuxInputMethod.SYSTEM) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
             onClick = { graph.settings.saveLinuxInputMethod(LinuxInputMethod.SYSTEM) }) {
             Text(stringResource(R.string.management_input_system))
         }
-        for (method in methods) {
+        for (method in if(full)listOf(InputMethodSettings.pinyin)else methods) {
             val name = if (method.id == InputMethodSettings.DEFAULT_BUILTIN) stringResource(R.string.management_input_pinyin) else method.name
-            ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.BUILTIN),
-                tone = if (values.linuxInputMethod == LinuxInputMethod.BUILTIN && values.linuxBuiltinInputMethod == method.id) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-                onClick = { graph.settings.saveLinuxInputMethod(LinuxInputMethod.BUILTIN, method.id) }) {
+            ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.BUILTIN, full),
+                tone = if (selected == LinuxInputMethod.BUILTIN && builtinId == method.id) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                onClick = { if(full)graph.windowHost.workspace.selectImmersiveInputMethod(LinuxInputMethod.BUILTIN, method.id)
+                    else graph.settings.saveLinuxInputMethod(LinuxInputMethod.BUILTIN, method.id) }) {
                 Text(stringResource(R.string.management_input_builtin, name))
             }
         }
-        ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.ENGLISH),
-            tone = if (values.linuxInputMethod == LinuxInputMethod.ENGLISH) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-            onClick = { graph.settings.saveLinuxInputMethod(LinuxInputMethod.ENGLISH) }) {
+        ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.ENGLISH, full),
+            tone = if (selected == LinuxInputMethod.ENGLISH) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+            onClick = { if(full)graph.windowHost.workspace.selectImmersiveInputMethod(LinuxInputMethod.ENGLISH)
+                else graph.settings.saveLinuxInputMethod(LinuxInputMethod.ENGLISH) }) {
             Text(stringResource(R.string.management_input_english))
         }
-        if (values.linuxKeyboardMode == LinuxKeyboardMode.FULL) ManagementBody(stringResource(R.string.management_input_full_help))
-        if (values.linuxInputMethod == LinuxInputMethod.BUILTIN) {
+        if (!full && values.linuxKeyboardMode == LinuxKeyboardMode.FULL) ManagementBody(stringResource(R.string.management_input_full_help))
+        if (selected == LinuxInputMethod.BUILTIN) {
             val scaleSaving by graph.settings.inputScaleSaving.collectAsState()
             ManagementSubheading(stringResource(R.string.management_input_size_title))
             PercentageAdjustment(values.linuxInputMethodScalePercent, 50, 200, 100,

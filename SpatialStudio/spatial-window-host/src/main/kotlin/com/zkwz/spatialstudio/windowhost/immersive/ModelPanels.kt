@@ -50,6 +50,7 @@ internal data class ModelPanelPresentation(
     val dismissOnBack: Boolean, val dismissOnOutside: Boolean,
     /** Distance below the owner body for a BOTTOM anchor; the bottom bar owns its own clearance. */
     val bottomGapM: Float = .12f,
+    val pose: ShellPose? = null,
 )
 /**
  * Final parent-local bounds of one attached panel, derived only from its target transform and real
@@ -109,6 +110,7 @@ internal class ModelPanelEntry(
     val dismissOnBack get()=presentation.dismissOnBack
     val dismissOnOutside get()=presentation.dismissOnOutside
     val bottomGapM get()=presentation.bottomGapM
+    val pose get()=presentation.pose
     val occlusion=ModelOcclusionVisual()
     internal var occlusionGeometry: ModelGeometry?=null
     val envelope=ModelPanelEnvelope()
@@ -201,7 +203,7 @@ internal val LocalModelPanelContext = staticCompositionLocalOf<ModelPanelContext
 internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM: Float? = .46f, onDismiss: (() -> Unit)? = null,
     placement: ModelPanelPlacement? = null, motion: WorkspacePanelMotion = WorkspacePanelMotion(),
     popup: ModelPopupPlacement? = null,dismissOnBack: Boolean = true,dismissOnOutside: Boolean = false,
-    semanticKey: String? = null, bottomGapM: Float = .12f, content: @Composable () -> Unit) {
+    semanticKey: String? = null, bottomGapM: Float = .12f, pose: ShellPose? = null, content: @Composable () -> Unit) {
     val context = checkNotNull(LocalModelPanelContext.current)
     val callSite=currentCompositeKeyHash
     val key = remember(context.owner,context.panelKey,semanticKey,callSite) {"model-panel-${context.owner?.raw}-${semanticKey ?: context.panelKey}-$callSite"}
@@ -209,7 +211,7 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     val dismiss by rememberUpdatedState(onDismiss)
     val dismissAction=remember(key) {{dismiss?.invoke();Unit}}
     val presentation=ModelPanelPresentation(anchor,modal,widthM,if(onDismiss==null)null else dismissAction,
-        placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM)
+        placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,pose)
     // Placement, sizing and policy updates keep content, animation and descendants mounted.
     val entry = remember(context.registry, key) {
         ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey,bottomGapM)

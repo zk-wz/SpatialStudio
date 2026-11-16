@@ -15,6 +15,7 @@ internal data class ModelHitMask(val left: Float = 0f, val bottom: Float = 0f,
     val full get() = left <= 0f && bottom <= 0f && right >= 1f && top >= 1f
     val empty get() = right <= left || top <= bottom
     companion object {
+        const val OPAQUE_ALPHA=.75f
         val FULL = ModelHitMask()
         val EMPTY = ModelHitMask(1f, 0f, 0f, 1f)
         fun from(fade: ModelEdgeFade?): ModelHitMask {

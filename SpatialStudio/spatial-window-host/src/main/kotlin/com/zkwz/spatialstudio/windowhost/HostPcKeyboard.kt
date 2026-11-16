@@ -19,13 +19,18 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 
 internal val LocalHostEditorWindow = staticCompositionLocalOf<com.zkwz.spatialstudio.runtime.api.WindowId?> { null }
 
 internal val LocalHostFullKeyboard = staticCompositionLocalOf { false }
 
 /** Window-owned PC connection for native Compose apps, including non-editing controls. */
-internal class HostPcKeyboardController(private val restoreWindow: () -> Unit, val nonEditingKey: (KeyEvent) -> Unit) {
+internal class HostPcKeyboardController(private val restoreWindow: () -> Unit, val nonEditingKey: (KeyEvent) -> Unit,
+    private val ownsKeyboard: () -> Boolean = { true }) {
     var fullMode = false
         private set
     var expanded by mutableStateOf(false)
@@ -56,9 +61,7 @@ internal class HostPcKeyboardController(private val restoreWindow: () -> Unit, v
         if (!full) {
             showRequested = false
             connection?.retire(); connection = null; session = null
-            (activeView ?: mainView)?.let { view ->
-                view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
-            }
+            hideKeyboard("mode-change", insets=false)
             expanded = false
         }
     }
@@ -93,9 +96,18 @@ internal class HostPcKeyboardController(private val restoreWindow: () -> Unit, v
         showRequested = false
         deadline = 0L
         connection?.releaseKeys()
-        val view = activeView ?: mainView ?: return
-        view.windowInsetsController?.hide(WindowInsets.Type.ime())
-        view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
+        hideKeyboard("close", insets=true)
+    }
+    private fun hideKeyboard(reason: String, insets: Boolean) {
+        val owned=ownsKeyboard()
+        StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,Events.ACTIVITY_LIFECYCLE,
+            fields=mapOf("ime" to "host-hide-request","reason" to reason,"owned" to owned.toString(),
+                "connectionReady" to (connection!=null).toString()))
+        if(owned) {
+            val view=activeView ?: mainView ?: return
+            if(insets)view.windowInsetsController?.hide(WindowInsets.Type.ime())
+            view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken,0)
+        }
     }
     private fun attemptOpen() {
         if (!fullMode || !showRequested || SystemClock.uptimeMillis() > deadline) return
@@ -234,6 +246,7 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
     internal var hostEditor: HostEditorContext?=null
         set(value) {
             if(field===value)return
+            closeSystemKeyboard()
             hostSession?.let {field?.input?.end(it)};hostSession=null
             field=value
             if(hasFocus()) {
@@ -243,6 +256,10 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
                 ime?.restartInput(this)
             }
         }
+    private fun closeSystemKeyboard() {
+        val current=hostSession?:return
+        if(hostEditor?.preserveSystemFocus==true && hostEditor?.input?.session===current)keyboard?.close()
+    }
     private fun bindHostEditor(existing: InputConnection? = null, attributes: EditorInfo? = null) {
         val editor=hostEditor ?: return
         val info=attributes?:EditorInfo()
@@ -256,16 +273,24 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
         creatingLocalConnection=true
         return try {super.onCreateInputConnection(info)} finally {creatingLocalConnection=false}
     }
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        hostEditor?.let {it.input.physicalKey(it,event)}
+        return super.onKeyPreIme(keyCode,event)
+    }
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if(event.actionMasked==android.view.MotionEvent.ACTION_DOWN)hostEditor?.let {it.input.placeCursor(it)}
+        return super.onTouchEvent(event)
+    }
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val editor=hostEditor
         return if(editor!=null && hostSession!=null && hasWindowFocus())editor.input.key(event)else super.dispatchKeyEvent(event)
     }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if(!hasWindowFocus) {hostSession?.let {hostEditor?.input?.end(it)};hostSession=null}
-        else if(hasFocus() && hostSession==null)bindHostEditor()
+        if(!hasWindowFocus && hostEditor?.preserveSystemFocus!=true) {hostSession?.let {hostEditor?.input?.end(it)};hostSession=null}
+        else if(hasWindowFocus && hasFocus() && hostSession==null)bindHostEditor()
     }
-    override fun onSelectionChanged(selStart: Int,selEnd: Int) {super.onSelectionChanged(selStart,selEnd);hostEditor?.cursor(this)}
+    override fun onSelectionChanged(selStart: Int,selEnd: Int) {super.onSelectionChanged(selStart,selEnd);if(hasFocus())hostEditor?.cursor(this)}
     override fun onDraw(canvas: android.graphics.Canvas) {super.onDraw(canvas);if(hasFocus())hostEditor?.cursor(this)}
     override fun onCheckIsTextEditor(): Boolean = if(!creatingLocalConnection && hostEditor!=null && hostEditor?.systemKeyboard==false)false else super.onCheckIsTextEditor()
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
@@ -279,9 +304,13 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         if (gainFocus) {keyboard?.focusEditor(this);bindHostEditor()} else {
+            closeSystemKeyboard()
             hostSession?.let {hostEditor?.input?.end(it)};hostSession=null
             keyboard?.releaseEditor(this)
         }
     }
-    override fun onDetachedFromWindow() {hostSession?.let {hostEditor?.input?.end(it)};hostSession=null;keyboard?.releaseEditor(this); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        closeSystemKeyboard()
+        hostSession?.let {hostEditor?.input?.end(it)};hostSession=null;keyboard?.releaseEditor(this);super.onDetachedFromWindow()
+    }
 }

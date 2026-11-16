@@ -39,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -209,7 +210,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
         get() = graph.compositorHost
 
     override val linuxInputMethod: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.LinuxInputMethod>
-        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.linuxInputMethod }.distinctUntilChanged()
+        get() = combine(graph.settings.snapshot.filter {it.ready},graph.windowHost.workspace.state) {settings,workspace ->
+            workspace.inputMethod(settings.values.linuxInputMethod)
+        }.distinctUntilChanged()
 
     override val linuxSoftKeyboardOnClick: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }
@@ -218,11 +221,14 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
     private val pcKeyboardSupport by lazy { com.zkwz.spatialstudio.windowhost.PicoPcKeyboardSupport(this) }
 
     override val linuxKeyboardMode: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode>
-        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.linuxKeyboardMode }.distinctUntilChanged()
-            .map { mode ->
-                if (mode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL && !pcKeyboardSupport.canRequestInput())
-                    com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.HIDDEN else mode
-            }
+        get() = combine(graph.settings.snapshot.filter {it.ready},graph.windowHost.workspace.state) {settings,workspace ->
+            if(workspace.usesImmersiveInput)return@combine if(settings.values.immersiveKeyboardEntryVisible)
+                com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.STANDARD else com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.HIDDEN
+            val mode=settings.values.linuxKeyboardMode
+            if(mode==com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL &&
+                workspace.mode!=com.zkwz.spatialstudio.windowhost.WorkspaceMode.IMMERSIVE && !pcKeyboardSupport.canRequestInput())
+                com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.HIDDEN else mode
+        }.distinctUntilChanged()
 
     override val windowHandProtectionDefaultLocked: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtectionDefaultLocked }.distinctUntilChanged()
@@ -403,7 +409,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
                     result = "error", fields = mapOf("reason" to reason),
                 ) },
-                canRequestFullKeyboard = pcKeyboardSupport::canRequestInput,
+                canRequestFullKeyboard = {
+                    graph.windowHost.workspace.state.value.mode==com.zkwz.spatialstudio.windowhost.WorkspaceMode.IMMERSIVE ||
+                        pcKeyboardSupport.canRequestInput()
+                },
             )
             val catalog = com.zkwz.spatialstudio.catalog.CatalogStore(
                 rootfsDir = {
@@ -529,9 +538,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 })
             compositorHost.chineseInput = chineseInput
             appScope.launch(Dispatchers.Main.immediate) {
-                settings.snapshot.filter { it.ready }.map { it.values }.distinctUntilChanged().collect { preferences ->
-                    chineseInput?.setFullKeyboard(preferences.linuxKeyboardMode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL && pcKeyboardSupport.canRequestInput())
-                    chineseInput?.configure(preferences.linuxInputMethod, preferences.linuxBuiltinInputMethod, preferences.linuxInputMethodScalePercent)
+                combine(settings.snapshot.filter {it.ready}.map {it.values},windowHost.workspace.state) {preferences,workspace ->
+                    preferences to workspace
+                }.distinctUntilChanged().collect { (preferences,workspace) ->
+                    chineseInput?.setFullKeyboard(preferences.linuxKeyboardMode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL &&
+                        (workspace.mode==com.zkwz.spatialstudio.windowhost.WorkspaceMode.IMMERSIVE || pcKeyboardSupport.canRequestInput()))
+                    chineseInput?.configure(workspace.inputMethod(preferences.linuxInputMethod), workspace.builtinInputMethod(preferences.linuxBuiltinInputMethod), preferences.linuxInputMethodScalePercent)
                 }
             }
             WindowNameController(windowHost, catalog, launcher, supervisor).start(appScope)

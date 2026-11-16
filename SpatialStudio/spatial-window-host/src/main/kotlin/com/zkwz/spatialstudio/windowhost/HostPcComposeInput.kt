@@ -16,6 +16,13 @@ internal fun HostPcComposeInput(content: @Composable () -> Unit) {
     val full = LocalHostFullKeyboard.current
     val editor=LocalHostEditor.current
     if(editor?.platformSessionOwnedByParent==true) {content();return}
+    HostPlatformTextInput(host,full,editor,content)
+}
+
+/** Shared fields and the Stage source attachment own exactly one platform interceptor. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun HostPlatformTextInput(host: HostPcKeyboardController?, full: Boolean, editor: HostEditorContext?, content: @Composable () -> Unit) {
     val focusManager=androidx.compose.ui.platform.LocalFocusManager.current
     val interceptor = remember(host, full, editor, focusManager) {
         PlatformTextInputInterceptor { request, next ->
@@ -24,19 +31,24 @@ internal fun HostPcComposeInput(content: @Composable () -> Unit) {
                 val connection=request.createInputConnection(info)
                 val session=editor.input.begin(editor,connection,info,{focusManager.clearFocus(force=true)}) {next.view.dispatchKeyEvent(it)}
                 try {kotlinx.coroutines.awaitCancellation()} finally {editor.input.end(session)}
-            } else if (host == null || !full) next.startInputMethod(request)
+            } else if (editor==null && (host==null || !full)) next.startInputMethod(request)
             else {
-                val token = host.begin(next.view)
+                val pc=host?.takeIf {full}
+                val token = pc?.begin(next.view)
                 var editing: HostTextInput.Session?=null
                 try {
                     next.startInputMethod(object : PlatformTextInputMethodRequest {
                         override fun createInputConnection(outAttributes: EditorInfo): android.view.inputmethod.InputConnection {
                             val original=request.createInputConnection(outAttributes)
                             if(editor!=null)editing=editor.input.begin(editor,original,outAttributes,{focusManager.clearFocus(force=true)}) {next.view.dispatchKeyEvent(it)}
-                            return host.wrap(token, original, outAttributes)
+                            return if(pc!=null && token!=null)pc.wrap(token, original, outAttributes)else original
                         }
                     })
-                } finally {editing?.let {editor?.input?.end(it)};host.releaseEditor(next.view, token)}
+                } finally {
+                    if(editor?.platformSessionOwnedByParent==true && editing!=null && editor.input.session===editing)pc?.close()
+                    editing?.let {editor?.input?.end(it)}
+                    if(token!=null)pc?.releaseEditor(next.view, token)
+                }
             }
         }
     }

@@ -33,3 +33,5 @@
 - translation.defaultSource/defaultTarget以稳定语言code保存，缺省均auto（中英互译）；未知值回到auto且读取不写入。来源/目标锚定下拉选择通过同一原子保存路径，不显示默认语言方向标题或中英互译预设，失败保留旧值；仅新开翻译采用默认值，已有会话保留当前语言和尺寸。
 
 - cache.sharedEnabled默认true，控制授权后的自动资源迁移、写回及安全删除本地副本；独立单飞并沿既有Mutex/AtomicFile保存，失败不发布新值，未知字段保留。开关不代表系统文件权限，不清理已有共享材料；未知schema或设置不可写时不自动迁移。
+
+- Full自有键盘入口单独保存shell.keyboardEntryVisible，旧偏好缺少该字段时继承原linux.keyboardMode的showsShortcut；保存沿原键盘单飞与串行持久化，不修改Shared键盘/输入法，不请求PICO输入能力。Provider在usesImmersiveInput时按该字段派生STANDARD/HIDDEN，仅表示入口显隐，不决定普通/PC布局；Full设置只显示入口开关及内置/英文输入法，布局由键盘内部持久开关负责。

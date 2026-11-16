@@ -1,3 +1,13 @@
 <resources>
     <string name="open_full_keyboard">Open full keyboard</string>
+    <string name="spatial_keyboard_close">Close keyboard</string>
+    <string name="spatial_keyboard_letters">Keyboard</string>
+    <string name="spatial_keyboard_shift">Shift</string>
+    <string name="spatial_keyboard_delete">Backspace</string>
+    <string name="spatial_keyboard_emoji">Emoji</string>
+    <string name="spatial_keyboard_space">Space</string>
+    <string name="spatial_keyboard_enter">Enter</string>
+    <string name="spatial_keyboard_language">Switch input language</string>
+    <string name="spatial_keyboard_symbols">Symbols</string>
+    <string name="spatial_keyboard_compact">Switch to compact keyboard</string>
 </resources>

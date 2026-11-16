@@ -447,7 +447,7 @@ class LinuxContainerActivity : ComponentActivity() {
     private fun openFullKeyboard() {
         if (keyboardMode != LinuxKeyboardMode.FULL || isFinishing || isDestroyed) return
         if (hasWindowFocus()) {
-            imeView?.openFullKeyboard()
+            imeView?.openKeyboard()
         } else {
             // The clicked window owns the keyboard. Wait for real focus, never send to a stale seat.
             pendingKeyboardOpen = true
@@ -559,7 +559,7 @@ class LinuxContainerActivity : ComponentActivity() {
             offerAndroidClipboard()
             if (pendingKeyboardOpen) {
                 pendingKeyboardOpen = false
-                if (android.os.SystemClock.uptimeMillis() <= keyboardOpenDeadline) imeView?.openFullKeyboard()
+                if (android.os.SystemClock.uptimeMillis() <= keyboardOpenDeadline) imeView?.openKeyboard()
                 else imeView?.offerImeIfActive()
             } else imeView?.offerImeIfActive()
         } else {

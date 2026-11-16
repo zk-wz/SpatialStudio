@@ -5,13 +5,15 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
 /** PLANAR DragComponent consumer recovered from the supplied WorldSpace firmware. */
-internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,initialScale: Float,depthSample: ModelSpatialDepth.Sample?=null) {
+internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,initialScale: Float,depthSample: ModelSpatialDepth.Sample?=null,
+    private val minimumDistance: Float=ModelWindowLimits.MIN_DISTANCE_M,
+    private val maximumDistance: Float=ModelWindowLimits.MAX_DISTANCE_M) {
     var position=initialPosition; private set
     private var previousInput=grabPoint
     private var runtimePoint=grabPoint
     private var pointerDepthOffset=0f
     val inputPoint get()=runtimePoint
-    private var depth=depthSample?.let {ModelSpatialDepth(grabPoint,it)}
+    private var depth=depthSample?.let {ModelSpatialDepth(grabPoint,it,maximumDistance)}
     private var target=grabPoint
     private var filtered=grabPoint
     private val anchor=(initialPosition-grabPoint)/initialScale
@@ -53,7 +55,7 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         val ray=position-viewer
         val distance=length(ray)
         if(distance<.00001f)return
-        val next=viewer+ray*(distance.plus(delta).coerceIn(ModelWindowLimits.MIN_DISTANCE_M,ModelWindowLimits.MAX_DISTANCE_M)/distance)
+        val next=viewer+ray*(distance.plus(delta).coerceIn(minimumDistance,maximumDistance)/distance)
         val shift=next-position
         pointerDepthOffset+=length(next-viewer)-distance
         position=next;target+=shift;filtered+=shift;runtimePoint+=shift;previousInput+=shift
@@ -66,7 +68,7 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         val raw=runtimePoint+delta
         if(!finite(raw))return
         runtimePoint=raw
-        if(depth==null && depthSample!=null)depth=ModelSpatialDepth(previousInput,depthSample)
+        if(depth==null && depthSample!=null)depth=ModelSpatialDepth(previousInput,depthSample,maximumDistance)
         val input=depth?.map(raw,depthSample,frameSeconds)?:raw
         if(!finite(input))return
         val inputDelta=input-previousInput
@@ -116,7 +118,7 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         var blocked=false
         if(position!=next) {
             boundaryContacts++
-            lastBoundarySide=if(length(next-viewer)>ModelWindowLimits.MAX_DISTANCE_M)1 else -1
+            lastBoundarySide=if(length(next-viewer)>maximumDistance)1 else -1
             val normal=unit(position-viewer)?:return cancel()
             val radial=dot(direction,normal)
             // A radial limit constrains only velocity entering the forbidden region, not all motion.
@@ -138,8 +140,8 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         val offset=point-viewer
         val distance=length(offset)
         if(distance<.00001f)return position
-        if(distance>=ModelWindowLimits.MIN_DISTANCE_M && distance<=ModelWindowLimits.MAX_DISTANCE_M)return point
-        return viewer+offset*(distance.coerceIn(ModelWindowLimits.MIN_DISTANCE_M,ModelWindowLimits.MAX_DISTANCE_M)/distance)
+        if(distance>=minimumDistance && distance<=maximumDistance)return point
+        return viewer+offset*(distance.coerceIn(minimumDistance,maximumDistance)/distance)
     }
     companion object {
         private fun finite(v: Vector3)=v.x.isFinite() && v.y.isFinite() && v.z.isFinite()
@@ -149,7 +151,9 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         private fun unit(v: Vector3)=length(v).takeIf {it>.00001f && it.isFinite()}?.let {v/it}
 
         /** Native planar pitch/roll weighting is spatial, with no extra rotation delay. */
-        fun facing(position: Vector3,viewer: Vector3,headForward: Vector3,headUp: Vector3): Quat? {
+        private val defaultPitch=listOf(-30f,-10f,15f,30f)
+        fun facing(position: Vector3,viewer: Vector3,headForward: Vector3,headUp: Vector3,
+            pitchDegrees: List<Float> = defaultPitch): Quat? {
             val direction=unit(position-viewer)?:return null
             val horizontal=unit(Vector3(direction.x,0f,direction.z))?:return null
             val headHorizontal=unit(Vector3(headForward.x,0f,headForward.z))?:return null
@@ -161,7 +165,7 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
                 pitch>highInner -> ((pitch-highInner)/(highOuter-highInner)).coerceIn(0f,1f)
                 else -> 0f
             }
-            val forward=unit(slerp(horizontal,direction,weight(-30f,-10f,15f,30f)))?:return null
+            val forward=unit(slerp(horizontal,direction,weight(pitchDegrees[0],pitchDegrees[1],pitchDegrees[2],pitchDegrees[3])))?:return null
             val up=unit(slerp(Vector3(0f,1f,0f),unit(headUp)?:Vector3(0f,1f,0f),weight(-70f,-40f,30f,50f)))?:return null
             val right=unit(cross(forward,up))?:return null
             val y=cross(right,forward)

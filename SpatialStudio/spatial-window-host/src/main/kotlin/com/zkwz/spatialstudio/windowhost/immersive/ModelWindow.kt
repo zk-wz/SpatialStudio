@@ -1170,7 +1170,7 @@ internal class ModelWindow(
      * exposes only its opaque band. This is a rectangle clip, not a per-pixel collision query.
      */
     internal fun hitMask(part: ModelChromePart?): ModelHitMask {
-        if (desktopAlpha * occlusion.alpha < HIT_OPAQUE_ALPHA) return ModelHitMask.EMPTY
+        if (desktopAlpha * occlusion.alpha < ModelHitMask.OPAQUE_ALPHA) return ModelHitMask.EMPTY
         return ModelHitMask.from(edgeFadeFor(part))
     }
     internal fun hitMaskFor(control: ModelControl): ModelHitMask = hitMask(when (control) {
@@ -1262,6 +1262,5 @@ internal class ModelWindow(
     }
     private companion object {
         const val MAX_DRAG_DISTANCE_M=ModelWindowLimits.MAX_DISTANCE_M
-        const val HIT_OPAQUE_ALPHA=.75f
     }
 }

@@ -286,7 +286,11 @@ class CompositorHost(
                 val bounds = currentIme?.takeIf { it.windowId == windowId }?.cursor
                 currentIme = ImeState(windowId, purpose, hint, bounds)
                 chineseInput?.onEditor(windowId, true, purpose)
-                imeTargets[windowId]?.onImeEnable(purpose, hint)
+                imeTargets[windowId]?.let { target ->
+                    target.onImeEnable(purpose, hint)
+                    // Configuration-only enables need not repeat an unchanged native rectangle.
+                    bounds?.let { target.onImeCursor(it[0], it[1], it[2], it[3], it[4], it[5]) }
+                }
             }
         }
 

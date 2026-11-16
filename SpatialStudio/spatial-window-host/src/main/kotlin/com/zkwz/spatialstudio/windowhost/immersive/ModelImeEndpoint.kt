@@ -1,51 +1,46 @@
 package com.zkwz.spatialstudio.windowhost
 
-import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import androidx.activity.ComponentActivity
+import android.graphics.RectF
+import android.view.KeyEvent
+import androidx.compose.runtime.*
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
-/** A one-pixel Android editor is focus-only: no Stage attachment or ray-hit surface is created. */
-internal class ModelImeEndpoint(private val activity: ComponentActivity, private val scene: ImmersiveScene) : AutoCloseable {
+/** Guest editing metadata; the Stage keyboard no longer owns an Android system-IME endpoint. */
+internal class ModelImeEndpoint(private val scene: ImmersiveScene) : LinuxImeTarget, AutoCloseable {
     private var id: WindowId?=null
-    private var editor: LinuxImeView?=null
-    private var mode=LinuxKeyboardMode.HIDDEN
-    private var method=LinuxInputMethod.SYSTEM
-    private var softOnClick=false
-    fun configure(mode: LinuxKeyboardMode,method: LinuxInputMethod,softOnClick: Boolean) {
-        this.mode=mode;this.method=method;this.softOnClick=softOnClick
-        editor?.let {it.setSoftKeyboardOnClick(softOnClick);it.setInputMethodMode(method);it.setKeyboardMode(mode)}
-    }
+    private var active by mutableStateOf(false)
+    private var geometry by mutableStateOf<ImeCursorGeometry?>(null)
+    private var mode by mutableStateOf(LinuxKeyboardMode.HIDDEN)
+    private var epoch by mutableLongStateOf(0L)
+    private var physicalEpoch by mutableStateOf<Long?>(null)
+    fun configure(mode: LinuxKeyboardMode) {if(this.mode!=mode)physicalEpoch=null;this.mode=mode}
     fun focus(target: WindowId?) {
         if(id==target)return
-        close();id=target
-        if(target==null)return
-        fun live()=id==target && scene.focused==target
-        val view=LinuxImeView(activity,object: LinuxImeSink {
-            override fun imePreedit(text: String,cursorBegin: Int,cursorEnd: Int) {if(live())scene.sink.imePreedit(text,cursorBegin,cursorEnd)}
-            override fun imeCommit(text: String) {if(live())scene.sink.imeCommit(text)}
-            override fun imeCommitFinal(text: String) {if(live())scene.sink.imeCommitDirect(text)}
-            override fun imeDelete(before: Int,after: Int) {if(live())scene.sink.imeDelete(before,after)}
-            override fun imeKey(scanCode: Int,pressed: Boolean): Boolean {
-                if(!live())return false
-                scene.sink.onKey(target,scanCode,pressed,android.os.SystemClock.uptimeMillis());return true
-            }
-        },target.raw)
-        editor=view
-        view.appManaged=true
-        activity.findViewById<FrameLayout>(android.R.id.content).addView(view,ViewGroup.LayoutParams(1,1))
-        configure(mode,method,softOnClick)
-        scene.sink.attachIme(target,view)
+        id?.let {scene.sink.detachIme(it,this)}
+        id=target;active=false;geometry=null;physicalEpoch=null;epoch++
+        target?.let {scene.sink.attachIme(it,this)}
     }
-    fun offer() {editor?.offerImeIfActive()}
-    fun openKeyboard() {editor?.openFullKeyboard()}
-    fun owns(view: View?)=view!=null && view===editor
-    fun active(window: WindowId)=id==window && editor?.inputActive==true
-    fun cursor(window: WindowId,geometry: ModelGeometry)=if(id==window)editor?.candidateCursorIn(geometry.widthPx,geometry.heightPx)else null
-    override fun close() {
-        val current=editor
-        if(current!=null) {id?.let {scene.sink.detachIme(it,current)};current.disposeEditor();(current.parent as? ViewGroup)?.removeView(current)}
-        editor=null;id=null
+    override fun onImeEnable(purpose: Int,hint: Int) {if(!active){active=true;epoch++;physicalEpoch=null;id?.let(scene.keyboard::editorActivated)}}
+    override fun onImeDisable() {active=false;geometry=null;epoch++;physicalEpoch=null}
+    override fun onImeCursor(x: Int,y: Int,width: Int,height: Int,bufferWidth: Int,bufferHeight: Int) {
+        if(active)geometry=ImeCursorGeometry(x,y,width,height,bufferWidth,bufferHeight)
     }
+    fun offer() {physicalEpoch=null;epoch++;if(active)id?.let(scene.keyboard::editorActivated)}
+    fun observePhysicalKey(event: KeyEvent) {
+        if(mode.showsShortcut && active && event.action==KeyEvent.ACTION_DOWN &&
+            event.keyCode!=KeyEvent.KEYCODE_BACK && !LinuxKeycodes.isSystemKey(event.keyCode) &&
+            event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) && event.device?.isVirtual==false &&
+            event.flags and KeyEvent.FLAG_SOFT_KEYBOARD==0)physicalEpoch=epoch
+    }
+    fun keyboardControl(window: WindowId): CursorKeyboardControl? {
+        val generation=epoch
+        if(id!=window || scene.focused!=window || !scene.presentationReady || !mode.showsShortcut || !active ||
+            scene.keyboard.visible || physicalEpoch==epoch)return null
+        return CursorKeyboardControl(open={if(id==window && epoch==generation)scene.keyboard.open()},
+            attach={},detach={},editorEpoch=generation)
+    }
+    fun active(window: WindowId)=id==window && active
+    fun cursor(window: WindowId,size: ModelGeometry): RectF? = if(id==window && active)
+        geometry?.inView(size.widthPx,size.heightPx)?.let {RectF(it[0],it[1],it[2],it[3])}else null
+    override fun close() {id?.let {scene.sink.detachIme(it,this)};id=null;active=false;geometry=null;epoch++;physicalEpoch=null}
 }

@@ -6,6 +6,9 @@ enum class LinuxKeyboardMode(val wireValue: String) {
     val showsShortcut: Boolean get() = this != HIDDEN
 }
 
+/** The system owns Shared's normal shortcut; a Stage source owns its cursor button. */
+enum class LinuxKeyboardPresentation { SYSTEM, CURSOR_BUTTON }
+
 /** PC keyboard Windows VK namespace, never Android KeyEvent keyCodes. */
 object PcKeyboard {
     const val INPUT_TYPE = 26

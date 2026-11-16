@@ -164,6 +164,8 @@ object LinuxKeycodes {
     const val KEYCODE_CTRL_LEFT = 113
     const val KEYCODE_CTRL_RIGHT = 114
     const val KEYCODE_CAPS_LOCK = 115
+    const val KEYCODE_SCROLL_LOCK = 116
+    const val KEYCODE_BREAK = 121
     const val KEYCODE_META_LEFT = 117
     const val KEYCODE_META_RIGHT = 118
     const val KEYCODE_SYSRQ = 120
@@ -171,6 +173,7 @@ object LinuxKeycodes {
     const val KEYCODE_MOVE_END = 123
     const val KEYCODE_INSERT = 124
     const val KEYCODE_F1 = 131
+    const val KEYCODE_F11 = 141
     const val KEYCODE_F12 = 142
     const val KEYCODE_CUT = 277
     const val KEYCODE_COPY = 278
@@ -252,6 +255,10 @@ object LinuxKeycodes {
         KEYCODE_MOVE_END -> LinuxEvdev.KEY_END
         KEYCODE_INSERT -> LinuxEvdev.KEY_INSERT
         KEYCODE_SYSRQ -> 99
+        KEYCODE_SCROLL_LOCK -> 70
+        KEYCODE_BREAK -> 119
+        KEYCODE_F11 -> 87
+        KEYCODE_F12 -> 88
         in KEYCODE_F1..KEYCODE_F12 -> LinuxEvdev.KEY_F1 + (keyCode - KEYCODE_F1)
         else -> 0
     }

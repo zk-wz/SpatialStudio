@@ -134,6 +134,7 @@
     <string name="management_keyboard">键盘</string>
     <string name="management_keyboard_show">显示虚拟键盘入口</string>
     <string name="management_keyboard_hide">隐藏虚拟键盘入口</string>
+    <string name="management_keyboard_entry_off">关闭虚拟键盘入口</string>
     <string name="management_keyboard_full">使用全功能键盘</string>
     <string name="management_keyboard_unsupported">当前功能不支持</string>
     <string name="status_remove_prepare_failed">卸载准备失败，请关闭应用并核对安装版本</string>

@@ -49,6 +49,7 @@ import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.hover.disableSpatialHoverEffect
 import com.pico.spatial.ui.graphics.SpatialHoverStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.input.key.onInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.*
@@ -400,7 +401,11 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
                     if(length>4096 || asCharSequence().any {it=='\u0000' || it=='\n' || it=='\r'})revertAllChanges()
                 }, onTextLayout={getResult ->textLayout=getResult()}, modifier = Modifier.weight(1f).height(40.dp).padding(horizontal = 8.dp).testTag(fieldTag)
                     .onFocusChanged {pathFocused=it.isFocused;focusChanged(it.isFocused)}
+                    .onInterceptKeyBeforeSoftKeyboard {event ->hostEditor?.let {it.input.physicalKey(it,event.nativeKeyEvent)};false}
                     .onPreviewKeyEvent {hostEditor?.input?.previewKey(it.nativeKeyEvent)==true}
+                    .pointerInput(hostEditor) {awaitPointerEventScope {while(true) {
+                        if(awaitPointerEvent(PointerEventPass.Initial).changes.any {it.pressed && !it.previousPressed})hostEditor?.let {it.input.placeCursor(it)}
+                    }}}
                     .spatialHoverEffectGroup(hover.behavior(SpatialHoverEffectGroup.Behavior.Trigger)).spatialHoverEffect { alpha(1f) }, enabled = enabled, lineLimits=androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                     textStyle = PicoTheme.typography.bodySmall.copy(color = FileManagerColors.Ink, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(FileManagerColors.Ink),
@@ -540,7 +545,7 @@ internal fun FileTextField(value: String, changed: (String) -> Unit, modifier: M
         setOnEditorActionListener { _, _, _ -> currentSubmit(); true }; onEditor(this)
     } }, modifier = modifier.height(40.dp).clip(RoundedCornerShape(10.dp)).then(
         if (highlight) Modifier.spatialHoverEffect(style = SpatialHoverStyle.Highlight).workspaceControlFeedback() else Modifier.disableSpatialHoverEffect(disabled = true)), onRelease = { onEditor(null) }, update = { view ->
-        view.hostEditor=hostEditor; view.keyboard = host; view.showSoftInputOnFocus = !full && hostEditor==null; view.isEnabled = enabled
+        view.hostEditor=hostEditor; view.keyboard = host; view.showSoftInputOnFocus = !full && (hostEditor==null || (!hostEditor.appManaged && hostEditor.autoShowKeyboard)); view.isEnabled = enabled
         if (!view.hasFocus() && view.text.toString() != value) {
             view.setText(value)
             if (path) view.setSelection(view.length())

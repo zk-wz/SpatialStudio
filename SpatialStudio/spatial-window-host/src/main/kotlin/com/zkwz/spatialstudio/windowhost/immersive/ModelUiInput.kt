@@ -64,6 +64,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private var cancelledSpatialAt=Long.MIN_VALUE
     private var switchingSource=false
     private var preservedHover=false
+    private var keyboardDepth: ModelSpatialDepth.Sample?=null
     private val hoverAdapter=MotionEventAdapter()
     var ignoresSourceSample=false;private set
     private fun owner(event: MotionEvent)=PointerOwner(event.deviceId,event.getPointerId(0))
@@ -182,6 +183,10 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val content=scene.content
         val point=if(content!=null && info.x.isFinite() && info.y.isFinite() && info.z.isFinite())
             content.convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,scene.owner)else null
+        keyboardDepth=if(info.kind==InteractionKind.DirectPinch)null else scene.handPosition(info.inputDevicePose.rawPosition)?.let {hand ->
+            scene.placementPose()?.let {head ->ModelSpatialDepth.Sample(hand,
+                scene.owner.convertPositionFrom(head.position+head.rotation.rotateVector(Vector3(0f,-.02f,.08f)),null))}
+        }
         return spatialContact(info.pointerId.value,info.pressed,info.isUpEvent(),info.targetedEntity,point,info.uptimeMillis)
     }
 
@@ -223,7 +228,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             leave()
             val contact=nextContactId()
             held=Capture(0,android.view.InputDevice.SOURCE_TOUCHSCREEN,picked,true,pointer,time,contact,pixels)
-            capture=held;owner?.let(scene::activate)
+            capture=held;scene.keyboard.focus(picked.key);owner?.let(scene::activate)
             if(capture!==held) {
                 scene.inputContact("host_spatial","down",contact,pointer,owner,
                     mapOf("target" to "true","gate" to "activation_retired"))
@@ -246,7 +251,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             return true
         }
         scene.interactions.refresh(ShellInputOwner.CONTENT_HOST,owner,held.pointer)
-        sendSpatial(picked,held.downTime,time,action,pixels)
+        sendSpatial(picked,held.downTime,time,action,pixels,point)
         return true
     }
 
@@ -279,7 +284,8 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         finishHostContact(cancelled,change.uptimeMillis,held.point)
     }
 
-    private fun sendSpatial(target: ModelHostRaster,downTime: Long,time: Long,action: Int,point: Offset): Boolean {
+    private fun sendSpatial(target: ModelHostRaster,downTime: Long,time: Long,action: Int,point: Offset,motionPoint: Vector3?=null): Boolean {
+        (motionPoint?:target.stagePoint(point))?.let {if(scene.keyboard.handle(target.key,action,it,keyboardDepth,timeMillis=time))return true}
         // This is a local 2D View contact, not another platform spatial packet. The SDK target
         // and world hit have already been resolved; do not add screen offsets or spatial source flags.
         val mapped=MotionEvent.obtain(downTime,time,action,point.x,point.y,0)
@@ -372,6 +378,10 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             return leaving
         }
         val picked=held?.target?:nativeTarget?:rayHit?.let {scene.rasterByNativeHit(it.getUUID())}
+        if(scrolling && held!=null && scene.keyboard.dragDepth(held.target.key,event.changes.first().scrollDelta.y.coerceIn(-4f,4f)*.12f)) {
+            scene.interactions.refresh(ShellInputOwner.CONTENT_HOST,held.target.inputOwner,held.pointer)
+            return true
+        }
         if(picked==null) {
             leave()
             val scroll=if(scrolling)event.changes.first().scrollDelta else Offset.Zero
@@ -405,6 +415,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             }
             val contact=nextContactId()
             capture=Capture(native.deviceId,native.source,picked,false,native.getPointerId(0).toLong(),native.downTime,contact)
+            scene.keyboard.focus(picked.key)
             owner?.let(scene::activate)
             if(capture?.target!==picked) { // Activation may synchronously retire/cancel this endpoint.
                 scene.inputContact("host_mouse","down",contact,native.getPointerId(0).toLong(),owner,
@@ -457,7 +468,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         // A packet that still belongs to the held host capture is an owned sample, even when
         // it carries no spatial movement. Scroll during a press never replaces that pairing.
         else capture?.let {scene.interactions.refresh(ShellInputOwner.CONTENT_HOST,it.target.inputOwner,native.getPointerId(0).toLong())}
-        send(picked,native,current,history,if(passive && masked==MotionEvent.ACTION_MOVE)MotionEvent.ACTION_HOVER_MOVE else action)
+        send(picked,native,current,history,if(passive && masked==MotionEvent.ACTION_MOVE)MotionEvent.ACTION_HOVER_MOVE else action,motionPoint=samplePoint)
         if(terminal) {
             val cancelled=masked==MotionEvent.ACTION_CANCEL
             if(cancelled)scene.memberClick.cancel(ShellInputOwner.CONTENT_HOST,native.getPointerId(0).toLong())
@@ -467,7 +478,15 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         }
         return true
     }
-    private fun send(target: ModelHostRaster,event: MotionEvent,points: List<Offset>,history: List<Pair<Long,List<Offset>>>,action: Int=event.action): Boolean {
+    private fun send(target: ModelHostRaster,event: MotionEvent,points: List<Offset>,history: List<Pair<Long,List<Offset>>>,action: Int=event.action,motionPoint: Vector3?=null): Boolean {
+        val keyboardAction=when(action and MotionEvent.ACTION_MASK) {
+            MotionEvent.ACTION_BUTTON_PRESS -> MotionEvent.ACTION_DOWN
+            MotionEvent.ACTION_BUTTON_RELEASE -> if(event.buttonState==0)MotionEvent.ACTION_UP else MotionEvent.ACTION_MOVE
+            else -> action and MotionEvent.ACTION_MASK
+        }
+        (motionPoint?:points.firstOrNull()?.let(target::stagePoint))?.let {
+            if(scene.keyboard.handle(target.key,keyboardAction,it,pointer=true,timeMillis=event.eventTime))return true
+        }
         val view=target.inputView?:return false
         if(points.size!=event.pointerCount)return false
         val location=IntArray(2);view.getLocationOnScreen(location)
@@ -618,6 +637,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         // Retire all owned state BEFORE calling a View. Its focus/disposal callbacks
         // may re-enter cancel/retire; they must not redispatch or recycle this event.
         capture=null;hovering=null;hoverOwner=null;windowSample=null;pointerSample=null;touchpadCapture=null
+        scene.keyboard.cancelDrag()
         scene.clearMouseApproach()
         scene.memberClick.cancelAll()
         if(held!=null)scene.inputContact(if(held.spatial)"host_spatial" else "host_mouse","terminal",

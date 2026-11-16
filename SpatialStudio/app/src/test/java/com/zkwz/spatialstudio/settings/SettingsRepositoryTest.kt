@@ -14,6 +14,31 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SettingsRepositoryTest {
+    @Test fun immersiveKeyboardEntryPersistsWithoutChangingSharedModeOrRequestingSystemIme() = runTest {
+        val storage=MemoryStorage("""{"schemaVersion":1,"linux.keyboardMode":"full","linux.inputMethod":"english","future":17}""")
+        var checks=0
+        val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={checks++;false})
+        assertTrue(repo.preferences().immersiveKeyboardEntryVisible)
+        assertTrue(repo.saveImmersiveKeyboardEntryVisible(false).await())
+        val reopened=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler))
+        assertFalse(reopened.preferences().immersiveKeyboardEntryVisible)
+        assertEquals(LinuxKeyboardMode.FULL,reopened.preferences().linuxKeyboardMode)
+        assertEquals(LinuxInputMethod.ENGLISH,reopened.preferences().linuxInputMethod)
+        assertEquals(17,JSONObject(storage.text!!).getInt("future"))
+        assertTrue(reopened.saveImmersiveKeyboardEntryVisible(true).await())
+        assertTrue(SettingsCodec.decode(storage.text).values.immersiveKeyboardEntryVisible)
+        assertEquals(0,checks)
+    }
+
+    @Test fun immersiveKeyboardEntryInheritsLegacyVisibilityOnlyUntilExplicitlySaved() {
+        for(mode in LinuxKeyboardMode.entries) {
+            val legacy="""{"schemaVersion":1,"linux.keyboardMode":"${mode.wireValue}"}"""
+            assertEquals(mode.showsShortcut,SettingsCodec.decode(legacy).values.immersiveKeyboardEntryVisible)
+            val stored=JSONObject(legacy).put("shell.keyboardEntryVisible",!mode.showsShortcut)
+            assertEquals(!mode.showsShortcut,SettingsCodec.decode(stored.toString()).values.immersiveKeyboardEntryVisible)
+        }
+    }
+
     @Test fun fileBrowserChoicesSurviveReopenAndPreserveUnknownFields() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"future":17}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))

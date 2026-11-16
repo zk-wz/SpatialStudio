@@ -294,11 +294,14 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
     val provider = context.applicationContext as SpatialWindowHostProvider
     val keyboardMode by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val inheritedKeyboard = LocalHostKeyboardController.current
+    val parentKeyboard = LocalHostEditor.current?.platformSessionOwnedByParent == true
     val ownKeyboard = remember(model) { HostPcKeyboardController(restoreWindow = {}, nonEditingKey = { inputKey(it) }) }
-    val keyboard = inheritedKeyboard ?: ownKeyboard
+    val keyboard = if(parentKeyboard)null else inheritedKeyboard ?: ownKeyboard
     val speech = remember(model) { TranslationSpeech(context, checkNotNull(provider.translationService)) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(keyboardMode, inheritedKeyboard) { if (inheritedKeyboard == null) ownKeyboard.setMode(keyboardMode == LinuxKeyboardMode.FULL) }
+    LaunchedEffect(keyboardMode, inheritedKeyboard, parentKeyboard) {
+        if(!parentKeyboard && inheritedKeyboard == null)ownKeyboard.setMode(keyboardMode == LinuxKeyboardMode.FULL)
+    }
     LaunchedEffect(state.text, state.source, state.target) { speech.stop() }
     LaunchedEffect(state.visible) { if (!state.visible) speech.stop() }
     DisposableEffect(lifecycle, speech) {
@@ -307,7 +310,7 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
         onDispose { lifecycle.removeObserver(observer); speech.close(); ownKeyboard.close(); ownKeyboard.setMode(false) }
     }
     PicoTheme { CompositionLocalProvider(LocalContentColor provides FileManagerColors.Ink,
-        LocalHostKeyboardController provides keyboard, LocalHostFullKeyboard provides (keyboardMode == LinuxKeyboardMode.FULL),
+        LocalHostKeyboardController provides keyboard, LocalHostFullKeyboard provides (!parentKeyboard && keyboardMode == LinuxKeyboardMode.FULL),
         LocalHostEditorWindow provides (editorWindow?:LocalHostEditorWindow.current)) {
         // design-style: opaque-root — user-specified white canvas; system material is disabled on the container.
         Box(modifier.clip(RoundedCornerShape(10.dp)).background(TranslationColors.Canvas).onPreviewKeyEvent {
@@ -515,7 +518,7 @@ internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1
         (it.getTag(R.id.translation_input_focus) as TranslationInputFocus).let { focus -> controller.unbind(focus); focus.dispose() }
     }, update = {
         it.setTag(R.id.translation_speech_controller, speech)
-        it.hostEditor=hostEditor; it.keyboard = keyboard; it.showSoftInputOnFocus = !full && hostEditor==null; it.hint = hint
+        it.hostEditor=hostEditor; it.keyboard = keyboard; it.showSoftInputOnFocus = !full && (hostEditor==null || (!hostEditor.appManaged && hostEditor.autoShowKeyboard)); it.hint = hint
         if (!initialized || it.text.toString() != value) {
             synchronizing = true
             it.setText(value)
