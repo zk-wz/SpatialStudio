@@ -1,92 +1,83 @@
 package com.zkwz.spatialstudio.windowhost
 
-import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
-/**
- * One surface of revolution for the unbounded desktop. [u] is the unwrapped arc coordinate of a
- * column, [focusU] the row's current focus on that same arc. Every member keeps a static surface
- * pose; a focus change only applies one shared rotation, so relative positions and headings survive.
- * The visible arc is finite: members fade near its edge and are hidden once they pass the eye plane.
- */
+internal data class ShellTrackHit<K : Any>(val workspace: K,val track: ShellRowTrack,
+    val relativeU: Double,val localY: Double)
+
+/** The multi-track layout; each row owns its depth profile and uniform pitch. */
 internal class ShellCurvedViewport(preferences: DesktopPreferences) {
     data class Projection(val pose: ShellPose, val local: ShellPose, val comfortable: Boolean)
-    private val distance = preferences.distanceM.toDouble()
-    private val horizontal = preferences.horizontalCurvature.toDouble()
-    private val vertical = preferences.verticalCurvature.toDouble()
-    private val flat = horizontal == 0.0
-    /** Horizontal arc radius; the flat limit is handled before any use. */
-    private val radius = if (flat) Double.POSITIVE_INFINITY else distance / horizontal
-    /** Fixed reading eye distance used by the layout's observation-gap guard. */
+    private val distance = preferences.layoutDistanceM.toDouble()
+    internal val radiusM get() = distance
     internal val eyeDistanceM get() = distance
 
-    /** Bounded, flatter vertical profile; it only feeds the horizontal radius, never a pitch. */
-    private fun verticalSag(y: Double): Double {
-        val sag = vertical * y * y / (2 * distance)
-        return distance * sag / (distance + sag)
+    internal fun surface(u: Double, y: Double): ShellPose =
+        trackPoint(u,y,0.0,ShellRowTrack(-ShellTrackLayout.HEIGHT_M/2,0.0,0.0,ShellTrackLayout.HEIGHT_M))
+
+    internal fun trackPoint(u: Double, localY: Double, focusU: Double, track: ShellRowTrack): ShellPose {
+        val v = localY + track.height / 2
+        val y = track.lowerY + v * cos(track.pitch)
+        val z = track.lowerZ + v * sin(track.pitch)
+        val theta = (u-focusU) / distance
+        val position = Vector3(((distance-z)*sin(theta)).toFloat(),y.toFloat(),
+            (distance-(distance-z)*cos(theta)).toFloat())
+        val rotation = Quat(Vector3(0f,1f,0f),-theta.toFloat())
+            .times(Quat(Vector3(1f,0f,0f),track.pitch.toFloat())).normalize()
+        return ShellPose(position,rotation)
     }
 
-    /**
-     * Static surface pose before the row transform. The horizontal section is a circle of
-     * [radius]; its radius at height y is `radius - verticalSag(y)`, so the surface stays one
-     * continuous revolution instead of two added depths. The heading follows the horizontal
-     * tangent; at the default curvature that tangent points at the reading point.
-     */
-    internal fun surface(u: Double, y: Double): ShellPose {
-        val sag = verticalSag(y)
-        if (flat) return ShellPose(Vector3(u.toFloat(), y.toFloat(), sag.toFloat()))
-        val theta = u / radius
-        val rho = radius - sag
-        val x = rho * sin(theta)
-        val z = sag + rho * 2 * sin(theta / 2).pow(2)
-        return ShellPose(Vector3(x.toFloat(), y.toFloat(), z.toFloat()),
-            EulerAngles(0f, (-theta * 180 / PI).toFloat(), 0f).toQuat())
+    private fun profile(point: Vector3): Pair<Double,Double> =
+        point.y.toDouble() to (distance-hypot(point.x.toDouble(),distance-point.z))
+
+    /** Invert a row's own pitched depth profile. */
+    internal fun coordinates(point: Vector3, focusU: Double, track: ShellRowTrack): Pair<Double,Double> {
+        val (y,z) = profile(point)
+        val localY = (y-track.lowerY)*cos(track.pitch)+(z-track.lowerZ)*sin(track.pitch)-track.height/2
+        return (distance*atan2(point.x.toDouble(),distance-point.z)+focusU) to localY
     }
 
-    /**
-     * Row transform around the surface axis. It maps `surface(u, y)` to `surface(u - focusU, y)`,
-     * so the focused column lands on the forward axis with zero yaw and every other member keeps
-     * its distance and relative heading. The flat limit is a pure horizontal translation.
-     */
-    internal fun rowTransform(focusU: Double): ShellPose {
-        if (flat) return ShellPose(Vector3(-focusU.toFloat(), 0f, 0f))
-        val phi = focusU / radius
-        return ShellPose(Vector3((-radius * sin(phi)).toFloat(), 0f, (radius - radius * cos(phi)).toFloat()),
-            EulerAngles(0f, (phi * 180 / PI).toFloat(), 0f).toQuat())
+    /** Squared meridian distance to the finite track segment, used only to select a drag receiver. */
+    internal fun distanceToTrack(point: Vector3, track: ShellRowTrack): Double {
+        val (y,z) = profile(point)
+        val along = ((y-track.lowerY)*cos(track.pitch)+(z-track.lowerZ)*sin(track.pitch))
+            .coerceIn(0.0,track.height)
+        val dy = y-track.lowerY-along*cos(track.pitch)
+        val dz = z-track.lowerZ-along*sin(track.pitch)
+        return dy*dy+dz*dz
     }
 
-    /**
-     * One point on a folded row. The row's local [localY] is measured in the same centred
-     * coordinates as [ShellRect.y]; the maximum row height maps it to the segment from the lower
-     * boundary. Horizontal focus is applied as the same yaw rotation as the flat surface.
-     */
-    internal fun foldPoint(u: Double, localY: Double, focusU: Double, fold: ShellRowFold): ShellPose {
-        val v = localY + fold.height / 2
-        val y = fold.lowerY + v * cos(fold.pitch)
-        val z = fold.lowerZ + v * sin(fold.pitch)
-        val theta = if (flat) 0.0 else (u - focusU) / radius
-        val x = if (flat) u - focusU else (radius - z) * sin(theta)
-        val worldZ = if (flat) z else radius - (radius - z) * cos(theta)
-        val yaw = if (flat) 0.0 else -theta
-        val rotation = Quat(Vector3(0f, 1f, 0f), yaw.toFloat())
-            .times(Quat(Vector3(1f, 0f, 0f), fold.pitch.toFloat())).normalize()
-        return ShellPose(Vector3(x.toFloat(), y.toFloat(), worldZ.toFloat()), rotation)
+    internal fun <K : Any> closestTrack(point: Vector3, tracks: Map<K,ShellRowTrack>,
+        previous: K? = null): ShellTrackHit<K>? {
+        var nearest: K?=null
+        var minimum=Double.POSITIVE_INFINITY
+        for((id,track) in tracks) {
+            if(!track.comfortable)continue
+            val distance=distanceToTrack(point,track)
+            if(distance<minimum-1e-9 || abs(distance-minimum)<=1e-9 && id==previous) {
+                nearest=id;minimum=distance
+            }
+        }
+        val id=nearest?:return null
+        val track=tracks.getValue(id)
+        val coordinates=coordinates(point,0.0,track)
+        return ShellTrackHit(id,track,coordinates.first,coordinates.second)
     }
 
     fun project(rect: ShellRect, u: Double, focusU: Double, reference: ShellPose,
-        fold: ShellRowFold): Projection? {
+        band: ShellRowTrack): Projection? {
         if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.width.isFinite() || !rect.height.isFinite() || rect.width <= 0 || rect.height <= 0)
             return null
-        if (!u.isFinite() || !focusU.isFinite() || !fold.lowerY.isFinite() ||
-            !fold.lowerZ.isFinite() || !fold.pitch.isFinite() || !fold.height.isFinite()) return null
-        val local = foldPoint(u, rect.y, focusU, fold)
+        if (!u.isFinite() || !focusU.isFinite() || !band.lowerY.isFinite() || !band.lowerZ.isFinite() ||
+            !band.pitch.isFinite() || !band.height.isFinite()) return null
+        val local = trackPoint(u, rect.y, focusU, band)
         val pose = reference.compose(local)
         var comfortable = true
         for (sx in 0..1) for (sy in 0..1) {
             val p = local.position + local.rotation.rotateVector(Vector3(
-                ((sx * 2 - 1) * rect.width / 2).toFloat(), ((sy * 2 - 1) * rect.height / 2).toFloat(), 0f))
+                ((sx * 2 - 1) * rect.width * local.scale / 2).toFloat(), ((sy * 2 - 1) * rect.height * local.scale / 2).toFloat(), 0f))
             val d = distance - p.z
             if (d <= .1) { comfortable = false; continue }
             val yaw = atan2(p.x.toDouble(), d)
@@ -98,14 +89,14 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
 
     /** A complete comfortable target never scrolls. Otherwise find the nearest legal focus. */
     fun navigate(rect: ShellRect, u: Double, currentFocus: Double, reference: ShellPose,
-        fold: ShellRowFold): Double? {
-        if (project(rect, u, currentFocus, reference, fold)?.comfortable == true) return currentFocus
-        if (project(rect, u, u, reference, fold)?.comfortable != true) return u
+        band: ShellRowTrack): Double? {
+        if (project(rect, u, currentFocus, reference, band)?.comfortable == true) return currentFocus
+        if (project(rect, u, u, reference, band)?.comfortable != true) return u
         var outside = currentFocus
         var inside = u
         repeat(48) {
             val middle = outside + (inside - outside) / 2
-            if (project(rect, u, middle, reference, fold)?.comfortable == true) inside = middle else outside = middle
+            if (project(rect, u, middle, reference, band)?.comfortable == true) inside = middle else outside = middle
         }
         return inside
     }
@@ -140,7 +131,7 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
             rotation.rotateVector(Vector3(1f, 0f, 0f)),
             rotation.rotateVector(Vector3(0f, 1f, 0f)),
             rotation.rotateVector(Vector3(0f, 0f, 1f)),
-        ), floatArrayOf((rect.width / 2).toFloat(), (rect.height / 2).toFloat(), .01f))
+        ), floatArrayOf((rect.width * projection.local.scale / 2).toFloat(), (rect.height * projection.local.scale / 2).toFloat(), .01f * projection.local.scale))
     }
 
     private fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z

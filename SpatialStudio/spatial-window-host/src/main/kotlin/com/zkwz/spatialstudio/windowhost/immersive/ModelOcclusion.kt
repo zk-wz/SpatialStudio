@@ -83,11 +83,17 @@ internal class ModelOcclusionVisual {
 internal class ModelFamilyPriority {
     private val order=mutableListOf<Any>()
     private val pinned=mutableSetOf<Any>()
+    private var foreground=emptySet<Any>()
+    private var container: ModelContainerPolicy?=null
+    fun setContainer(value: ModelContainerPolicy?): Boolean {
+        if(container==value)return false
+        container=value;revision++;return true
+    }
     var revision=0L; private set
     fun promote(family: Any): Boolean {
         val previous=order.toList()
         order.remove(family)
-        val index=if(family in pinned)order.size else order.indexOfFirst {it in pinned}.takeIf {it>=0}?:order.size
+        val index=order.indexOfFirst {tier(it)>tier(family)}.takeIf {it>=0}?:order.size
         order.add(index,family)
         if(previous==order)return false
         revision++;return true
@@ -99,8 +105,16 @@ internal class ModelFamilyPriority {
         return true
     }
     fun isPinned(family: Any)=family in pinned
-    fun remove(family: Any) {pinned.remove(family);if(order.remove(family))revision++}
-    fun snapshot(): List<Any> = order.toList()
+    private fun tier(family: Any)=if(family in foreground)2 else if(family in pinned)1 else 0
+    fun setForeground(families: Set<Any>): Boolean {
+        if(foreground==families)return false
+        foreground=families
+        order.sortBy(::tier)
+        revision++
+        return true
+    }
+    fun remove(family: Any) {pinned.remove(family);foreground=foreground-family;if(order.remove(family))revision++}
+    fun snapshot(): List<Any> = order.toList().let {container?.arrange(it) ?: it}
 }
 
 /** One scene-owned service; frame-driven, with one in-flight evaluation and cached GPU work. */
@@ -111,6 +125,24 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
     private val members=linkedMapOf<Any,Participant>()
     val animating get()=members.values.any {it.visual.animating}
     val priority=ModelFamilyPriority()
+    var containerPolicy: ModelContainerPolicy?=null;private set
+    fun setContainerPolicy(value: ModelContainerPolicy?) {
+        if(containerPolicy==value)return
+        containerPolicy=value
+        priority.setContainer(value)
+        fun allowed(source: Any, receiver: Any)=value?.canCast(source,receiver)!=false
+        fun allowed(relation: ModelOcclusionRelation): Boolean {
+            val source=if(relation.kind==ModelOcclusionKind.FEATHER_OCCLUDER)relation.occluded else relation.occluder
+            return allowed(source,relation.affected)
+        }
+        val affected=relations.filterNot(::allowed).mapTo(hashSetOf()) {it.affected}
+        members.values.filter {part ->part.family in affected ||
+            part.visual.mask?.sourceFamilies?.any { !allowed(it,part.family) }==true ||
+            part.visual.previousMask?.sourceFamilies?.any { !allowed(it,part.family) }==true
+        }.forEach {it.visual.clearOcclusion()}
+        relations=relations.filter(::allowed)
+        invalidate()
+    }
     private val renderer=ModelContourRenderer()
     val controlExecutor get()=renderer.executor
     var relations: List<ModelOcclusionRelation> = emptyList(); private set
@@ -165,6 +197,12 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
         val now=java.lang.System.nanoTime();members.values.filter {it.family==family}.forEach {it.visual.coverage(0f,true,now)}
         invalidate()
     }}
+    fun setForeground(families: Set<Any>) {
+        if(!priority.setForeground(families))return
+        val now=java.lang.System.nanoTime()
+        members.values.filter {it.family in families}.forEach {it.visual.coverage(0f,true,now)}
+        invalidate()
+    }
     fun setPinned(family: Any,value: Boolean) {
         if(!priority.setPinned(family,value))return
         // Retain membership for rendering/input order, but remove the whole family from effect evaluation.
@@ -188,11 +226,12 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
         if(now<retryAfter || evaluation?.isActive==true || !dirty || !schedule.due(now))return
         val active=ModelRenderTrace.section("ss.occlusion.snapshot") {members.values.filter {!priority.isPinned(it.family) && it.visible()}.map {Snapshot.capture(it)}}
         val order=priority.snapshot();val priorityVersion=priority.revision;val capturedVersion=version
+        val policy=containerPolicy
         val traceCookie=ModelRenderTrace.beginAsync("ss.occlusion.evaluate")
         evaluation=scope.launch {
           val owned=mutableListOf<Result>()
           try {
-            val result=try {withContext(renderer.dispatcher) {evaluate(active,viewer,order,owned)}}
+            val result=try {withContext(renderer.dispatcher) {evaluate(active,viewer,order,owned,policy)}}
                 catch(cancelled: CancellationException){throw cancelled}
                 catch(error: Exception) {
                     com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
@@ -229,7 +268,8 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
         }
     }
     private data class Result(val target: Snapshot,val mask: ModelFeatherMask?,val coverage: Float,val origin: ModelFeatherMask?,var claimed: Boolean=false)
-    private suspend fun evaluate(active: List<Snapshot>,viewer: Vector3,order: List<Any>,results: MutableList<Result>): Pair<List<Result>,List<ModelOcclusionRelation>> {
+    private suspend fun evaluate(active: List<Snapshot>,viewer: Vector3,order: List<Any>,results: MutableList<Result>,
+        policy: ModelContainerPolicy?): Pair<List<Result>,List<ModelOcclusionRelation>> {
         val nextRelations=mutableListOf<ModelOcclusionRelation>()
         val families=active.groupBy {it.part.family};val ranks=order.withIndex().associate {it.value to it.index}
         val casters=mutableMapOf<Any,Pair<ModelContourFrame,ModelMaskImage>>()
@@ -240,7 +280,8 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
                 val dim=targets.associateWith {mutableListOf<ModelOverlapRegion>()}
                 val sourcesForFamily=mutableListOf<Triple<Any,ModelContourFrame,ModelMaskImage>>()
                 for((sourceFamily,sources) in families) {
-                    if(sourceFamily==family || (ranks[sourceFamily]?:-1)<=(ranks[family]?:-1))continue
+                    if(sourceFamily==family || policy?.canCast(sourceFamily,family)==false ||
+                        (ranks[sourceFamily]?:-1)<=(ranks[family]?:-1))continue
                     var featherCoverage=0f;var dimCoverage=0f
                     for(target in targets) {
                         if(!target.part.receiver)continue

@@ -29,7 +29,7 @@ internal fun modelWindowTitle(records: Map<WindowId, WindowRecord>, id: WindowId
         ?: fallback
 }
 
-private enum class DockMode { WINDOWS, DESKTOP, ENVIRONMENTS }
+internal enum class ControlPanelPage { WINDOWS, DESKTOP, ENVIRONMENTS }
 
 /** Header is a quiet title plus counts; the mode entry states the real current product state. */
 @Composable
@@ -64,10 +64,10 @@ private fun DockHeader(
 }
 
 @Composable
-private fun DockModeRow(activeMode: DockMode, showEnvironments: Boolean, onSelect: (DockMode) -> Unit) {
+private fun ControlPanelPageRow(activeMode: ControlPanelPage, showEnvironments: Boolean, onSelect: (ControlPanelPage) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
-        DockMode.entries.forEach { mode ->
-            if (mode == DockMode.ENVIRONMENTS && !showEnvironments) return@forEach
+        ControlPanelPage.entries.forEach { mode ->
+            if (mode == ControlPanelPage.ENVIRONMENTS && !showEnvironments) return@forEach
             Button(
                 colors = shellDockSelectedColors(activeMode == mode),
                 onClick = { onSelect(mode) },
@@ -82,10 +82,10 @@ private fun DockModeRow(activeMode: DockMode, showEnvironments: Boolean, onSelec
     }
 }
 
-private fun DockMode.labelRes(): Int = when (this) {
-    DockMode.WINDOWS -> R.string.desktop_dock_windows
-    DockMode.DESKTOP -> R.string.desktop_page_title
-    DockMode.ENVIRONMENTS -> R.string.desktop_dock_environments
+private fun ControlPanelPage.labelRes(): Int = when (this) {
+    ControlPanelPage.WINDOWS -> R.string.desktop_dock_windows
+    ControlPanelPage.DESKTOP -> R.string.desktop_page_title
+    ControlPanelPage.ENVIRONMENTS -> R.string.desktop_dock_environments
 }
 
 /**
@@ -98,22 +98,19 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
     val environments = provider.immersiveEnvironments
     val comparisons = provider.renderComparisonControls
+    var debugExpanded by remember { mutableStateOf(false) }
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
     val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val gazeCursor by provider.immersiveGazeCursorEnabled.collectAsStateWithLifecycle(initialValue = true)
     val freeChromeAlways by provider.immersiveFreeChromeAlwaysVisible.collectAsStateWithLifecycle(initialValue = false)
-    var mode by remember { mutableStateOf(DockMode.WINDOWS) }
-    var debugExpanded by remember { mutableStateOf(false) }
+    val mode = scene.controlPage
     val preview = scene.shell.preview
-    LaunchedEffect(preview) {
-        if (preview != null) mode = DockMode.DESKTOP
-    }
     val windowIds = records.keys.filter { records[it]?.parentId == PARENT_ID_MAIN }
     // One workbench owner for every page: the region face reads the same selection.
     val selection = scene.workbenchSelection.selected
     val toggle: (WindowId, Boolean) -> Unit = { id, checked -> scene.workbenchSelection.toggle(id, checked) }
     val activeMode = when {
-        mode == DockMode.ENVIRONMENTS && environments == null -> DockMode.WINDOWS
+        mode == ControlPanelPage.ENVIRONMENTS && environments == null -> ControlPanelPage.WINDOWS
         else -> mode
     }
     // A changed child display list does not submit this workbench's own HardwareRenderer. External
@@ -125,55 +122,54 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
         ShellDesktopMode.TILED -> desktop.rows.size
         ShellDesktopMode.FOCUS -> desktop.tasks.size
     }
-    // design-style: opaque-root Stage attachment: an app-owned quiet surface, not system glass.
-    Column(Modifier.fillMaxSize()
-            .workspacePanelBackground(RoundedCornerShape(ShellDockAppearance.RootCorner))
-            .padding(ShellDockAppearance.RootPadding),
-        verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap)) {
-        DockHeader(
-            windowCount = windowIds.size,
-            contextCount = contextCount,
-            mode = desktop.mode,
-            onOpenDesktop = { mode = DockMode.DESKTOP },
-        )
-        DockModeRow(
-            activeMode = activeMode,
-            showEnvironments = environments != null,
-            onSelect = { mode = it },
-        )
-        when (activeMode) {
-            DockMode.ENVIRONMENTS -> if (environments != null) ModelEnvironmentPicker(environments)
-            DockMode.DESKTOP -> ShellDesktopControls(
-                scene = scene,
-                selected = selection,
-                onToggle = toggle,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
-            DockMode.WINDOWS -> ShellWindowPage(
-                scene = scene,
-                records = records,
-                selection = selection,
+    // design-style: opaque-root Existing Stage attachment, shared by all control pages.
+    Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(ShellDockAppearance.RootCorner))) {
+        Column(Modifier.fillMaxSize().padding(ShellDockAppearance.RootPadding),
+            verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap)) {
+            DockHeader(
+                windowCount = windowIds.size,
+                contextCount = contextCount,
                 mode = desktop.mode,
-                fallback = applicationFallback,
-                onToggle = toggle,
-                onClear = { scene.workbenchSelection.clear() },
+                onOpenDesktop = { scene.controlPage = ControlPanelPage.DESKTOP },
+            )
+            ControlPanelPageRow(
+                activeMode = activeMode,
+                showEnvironments = environments != null,
+                onSelect = scene::selectControlPage,
+            )
+            when (activeMode) {
+                ControlPanelPage.ENVIRONMENTS -> if (environments != null) ModelEnvironmentPicker(environments)
+                ControlPanelPage.DESKTOP -> ShellDesktopControls(
+                    scene = scene,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+                ControlPanelPage.WINDOWS -> ShellWindowPage(
+                    scene = scene,
+                    records = records,
+                    selection = selection,
+                    mode = desktop.mode,
+                    fallback = applicationFallback,
+                    onToggle = toggle,
+                    onClear = { scene.workbenchSelection.clear() },
+                )
+            }
+            if (debugExpanded && comparisons != null) RenderComparisonPanelButtons(comparisons)
+            DockFooter(
+                showDebug = comparisons != null,
+                debugExpanded = debugExpanded,
+                gazeCursor = gazeCursor,
+                freeChromeAlways = freeChromeAlways,
+                onOpenManagement = { scene.restore(ImmersiveScene.MANAGEMENT_ID) },
+                onOpenApplications = {
+                    scene.restore(ImmersiveScene.MANAGEMENT_ID)
+                    onOpenApplications()
+                },
+                onToggleGazeCursor = { provider.setImmersiveGazeCursorEnabled(!gazeCursor) },
+                onToggleFreeChrome = { provider.setImmersiveFreeChromeAlwaysVisible(!freeChromeAlways) },
+                onToggleDebug = { debugExpanded = !debugExpanded },
             )
         }
-        if (debugExpanded && comparisons != null) RenderComparisonPanelButtons(comparisons)
-        DockFooter(
-            showDebug = comparisons != null,
-            debugExpanded = debugExpanded,
-            gazeCursor = gazeCursor,
-            freeChromeAlways = freeChromeAlways,
-            onOpenManagement = { scene.restore(ImmersiveScene.MANAGEMENT_ID) },
-            onOpenApplications = {
-                scene.restore(ImmersiveScene.MANAGEMENT_ID)
-                onOpenApplications()
-            },
-            onToggleGazeCursor = { provider.setImmersiveGazeCursorEnabled(!gazeCursor) },
-            onToggleFreeChrome = { provider.setImmersiveFreeChromeAlwaysVisible(!freeChromeAlways) },
-            onToggleDebug = { debugExpanded = !debugExpanded },
-        )
+
     }
 }
 
@@ -235,25 +231,13 @@ private fun LazyListScope.selectionActionItems(
     selection: Set<WindowId>,
     mode: ShellDesktopMode,
 ) {
-    item("selection-boundless") {
-        DesktopScopeAction(
-            label = R.string.desktop_mode_boundless,
-            caption = stringResource(when (mode) {
-                ShellDesktopMode.FREEFORM -> R.string.desktop_scope_local
-                ShellDesktopMode.TILED -> R.string.desktop_join_workspace
-                ShellDesktopMode.FOCUS -> R.string.desktop_scope_global_switch
-            }),
-            onClick = { scene.shell.organizeSelection(ShellDesktopMode.TILED, selection.toList()) },
-        )
+    if (mode == ShellDesktopMode.TILED) item("selection-current-workspace") {
+        DesktopScopeAction(R.string.desktop_join_workspace, null,
+            { scene.shell.organizeSelection(selection.toList()) })
     }
-    item("selection-focus") {
-        DesktopScopeAction(
-            label = R.string.desktop_create_focus_task,
-            caption = stringResource(
-                if (mode == ShellDesktopMode.TILED) R.string.desktop_scope_global_switch
-                else R.string.desktop_scope_create_task),
-            onClick = { scene.shell.organizeSelection(ShellDesktopMode.FOCUS, selection.toList()) },
-        )
+    if (mode == ShellDesktopMode.FOCUS) item("selection-focus-task") {
+        DesktopScopeAction(R.string.desktop_create_focus_task, null,
+            { scene.shell.organizeSelection(selection.toList()) })
     }
     // Merging into the current task is a focus-desktop action only; a tiled band has no task.
     if (mode == ShellDesktopMode.FOCUS) item("selection-current-task") {

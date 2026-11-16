@@ -1,11 +1,8 @@
 <resources>
     <string name="desktop_settings_title">Spatial desktop</string>
-    <string name="desktop_settings_description">Curved layout shared by managed windows. Distance and curvature apply to the whole desktop.</string>
+    <string name="desktop_settings_description">Unbounded windows use layered tracks with individual positions and orientations. Working distance adjusts placement along the central reading axis.</string>
     <string name="desktop_settings_distance">Distance</string>
     <string name="desktop_settings_distance_value">%1$.2f m</string>
-    <string name="desktop_settings_horizontal_curvature">Horizontal curvature</string>
-    <string name="desktop_settings_vertical_curvature">Vertical curvature</string>
-    <string name="desktop_settings_curvature_value">%1$d%%</string>
     <string name="desktop_settings_reduced_motion">Reduce motion</string>
     <string name="desktop_settings_reduced_motion_description">Shortens layout transitions; window content still waits for its first real frame.</string>
     <string name="desktop_settings_shortcuts">Keyboard shortcuts</string>
@@ -14,9 +11,6 @@
     <string name="desktop_settings_action_next_window">Next window</string>
     <string name="desktop_settings_action_previous_context">Previous workspace/task</string>
     <string name="desktop_settings_action_next_context">Next workspace/task</string>
-    <string name="desktop_settings_action_overview">Overview</string>
-    <string name="desktop_settings_action_center">Center</string>
-    <string name="desktop_settings_action_relocate">Move in front of me</string>
     <string name="desktop_settings_shortcut_unassigned">Not assigned</string>
     <string name="desktop_settings_shortcut_record">Record</string>
     <string name="desktop_settings_shortcut_remove">Remove</string>

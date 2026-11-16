@@ -211,7 +211,7 @@ object DebugModelWorkspace {
 
     private fun protectionNames(bits: Int)=ShellResidencyProtection.entries.filter {bits and (1 shl it.ordinal)!=0}.map {it.name}
 
-    /** desktopSchemaVersion 1: topology, real facts, components, transition, residency and real lease counts. */
+    /** desktopSchemaVersion 2 (per-member width): topology, real facts, components, transition, residency and real lease counts. */
     private fun desktopState(host: SpatialWindowHost,scene: ImmersiveScene?): JSONObject {
         val snapshot=host.workspace.desktop.state.value
         val registry=host.registry.windows.value
@@ -222,8 +222,8 @@ object DebugModelWorkspace {
         val scheduler=scene?.scheduler
         val rows=JSONArray().apply {snapshot.rows.forEach {row ->
             put(JSONObject().put("workspace",row.id.raw).put("focusU",row.focusU).put("columns",JSONArray().apply {row.columns.forEach {column ->
-                put(JSONObject().put("column",column.id.raw).put("widthCells",column.widthCells).put("members",JSONArray().apply {
-                    column.members.forEach {slot ->put(JSONObject().put("windowId",slot.id.raw).put("heightCells",slot.heightCells))}
+                put(JSONObject().put("column",column.id.raw).put("members",JSONArray().apply {
+                    column.members.forEach {slot ->put(JSONObject().put("windowId",slot.id.raw).put("heightCells",slot.heightCells).put("widthCells",slot.widthCells))}
                 }))
             }}))
         }}
@@ -273,10 +273,10 @@ object DebugModelWorkspace {
                 .put("protection",JSONArray(protectionNames(value.second))))
         }}
         val transitions=scene?.shell?.transitions
-        return JSONObject().put("desktopSchemaVersion",1)
+        return JSONObject().put("desktopSchemaVersion",2)
             .put("mode",snapshot.mode.name).put("revision",snapshot.revision)
             .put("activeRow",snapshot.activeRow?.raw?:JSONObject.NULL).put("activeTask",snapshot.activeTask?.raw?:JSONObject.NULL)
-            .put("selected",snapshot.selected?.raw?:JSONObject.NULL).put("arranging",snapshot.arranging).put("overview",snapshot.overview)
+            .put("selected",snapshot.selected?.raw?:JSONObject.NULL)
             .put("rows",rows).put("tasks",tasks).put("windows",members).put("residency",residency)
             .put("transition",JSONObject().put("phase",transitions?.phase?.name?:"IDLE")
                 .put("id",transitions?.transitionId?:0L).put("failure",transitions?.failure?.name?:JSONObject.NULL)
@@ -380,13 +380,7 @@ object DebugModelWorkspace {
             val index=intArg("index",Int.MAX_VALUE)?:return null
             return ShellDestination.Workspace(workspaceId,columnId,index)
         }
-        fun enabled(): Boolean? =when(args?.getString("enabled")) {"true"->true;"false"->false;else->null}
         val command=when(action) {
-            "switch-mode" -> {
-                val mode=ShellDesktopMode.entries.firstOrNull {it.name==args?.getString("mode")}?:return invalid("mode")
-                val ids=windows(args?.getString("ids"))?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
-                ShellDesktopCommand.SwitchMode(mode,ids)
-            }
             "join" -> {
                 val ids=windows(args?.getString("ids"))?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
                 if(ids.isEmpty())return rejected(ShellPlanRejection.EMPTY_SELECTION)
@@ -402,33 +396,10 @@ object DebugModelWorkspace {
                 if(ids.isEmpty())return rejected(ShellPlanRejection.EMPTY_SELECTION)
                 ShellDesktopCommand.CreateTask(ids)
             }
-            "dissolve-task" -> {
-                val task=longArg("task")?:return invalid("task")
-                ShellDesktopCommand.DissolveTask(ShellTaskId(task))
-            }
             "move" -> {
                 val ids=windows(args?.getString("ids"))?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
                 if(ids.isEmpty())return rejected(ShellPlanRejection.EMPTY_SELECTION)
                 ShellDesktopCommand.Move(ids,destination()?:return invalid("destination"))
-            }
-            "reorder-column" -> {
-                val workspace=longArg("workspace")?:return invalid("workspace")
-                val column=longArg("column")?:return invalid("column")
-                val index=intArg("index",Int.MAX_VALUE)?.takeIf {it!=Int.MAX_VALUE}?:return invalid("index")
-                if(snapshot.rows.none {it.id.raw==workspace && it.columns.any {c -> c.id.raw==column}})return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
-                ShellDesktopCommand.ReorderColumn(ShellWorkspaceId(workspace),ShellColumnId(column),index)
-            }
-            "resize-column" -> {
-                val workspace=longArg("workspace")?:return invalid("workspace")
-                val column=longArg("column")?:return invalid("column")
-                val cells=intArg("cells",0)?.takeIf {it>0}?:return invalid("cells")
-                if(snapshot.rows.none {it.id.raw==workspace && it.columns.any {c -> c.id.raw==column}})return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
-                ShellDesktopCommand.ResizeColumn(ShellWorkspaceId(workspace),ShellColumnId(column),cells)
-            }
-            "resize-member" -> {
-                val id=windowArg(args?.getString("windowId"))?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
-                val height=intArg("heightCells",0)?.takeIf {it>0}?:return invalid("heightCells")
-                ShellDesktopCommand.ResizeMember(id,height)
             }
             "move_focus_member" -> {
                 val id=windowArg(args?.getString("windowId"))?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
@@ -436,20 +407,11 @@ object DebugModelWorkspace {
                 val y=doubleArg("yM")?:return invalid("yM")
                 ShellDesktopCommand.MoveFocusMember(id,x,y)
             }
-            "resize_focus_member" -> {
-                val id=windowArg(args?.getString("windowId"))?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
-                val width=intArg("widthPx",0)?.takeIf {it>0}?:return invalid("widthPx")
-                val height=intArg("heightPx",0)?.takeIf {it>0}?:return invalid("heightPx")
-                ShellDesktopCommand.ResizeFocusMember(id,width,height)
-            }
             "select" -> ShellDesktopCommand.Select(windowArg(args?.getString("windowId"))?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW))
             "navigate" -> {
                 val direction=DesktopAction.entries.firstOrNull {it.name==args?.getString("direction")}?:return invalid("direction")
                 ShellDesktopCommand.Navigate(direction)
             }
-            "relocate" -> ShellDesktopCommand.Navigate(DesktopAction.RELOCATE)
-            "arrange" -> ShellDesktopCommand.Arrange(enabled()?:return invalid("enabled"))
-            "overview" -> ShellDesktopCommand.Overview(enabled()?:return invalid("enabled"))
             "minimize" -> ShellDesktopCommand.Minimize(windowArg(args?.getString("windowId"))?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW))
             "restore" -> ShellDesktopCommand.Restore(windowArg(args?.getString("windowId"))?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW))
             "apply" -> ShellDesktopCommand.Apply(longArg("previewId")?:return invalid("previewId"))

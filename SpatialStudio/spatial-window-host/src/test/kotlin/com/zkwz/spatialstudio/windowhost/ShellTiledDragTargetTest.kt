@@ -20,7 +20,7 @@ class ShellTiledDragTargetTest {
             .withTopology(rows = listOf(ShellDesktopRow(ShellWorkspaceId(1), columns.toList())))
             .copy(activeRow = ShellWorkspaceId(1))
         val result = ShellTilingLayout().plan(ShellLayoutInput(snapshot, snapshot, 0, facts,
-            ShellPose(Vector3.ZERO), DesktopPreferences(horizontalCurvature = 0f, verticalCurvature = 0f)))
+            ShellPose(Vector3.ZERO), DesktopPreferences()))
         return (result as ShellPlanResult.Success).plan
     }
 
@@ -210,6 +210,26 @@ class ShellTiledDragTargetTest {
             drop(plan, a, sourceArc, bodyCenter(plan, b) - .06))
     }
 
+    @Test fun eitherStackedMemberCanJumpPastEitherOuterEdgeAndKeepTheSplitWhileMovingOut() {
+        val plan=planFor(desktopColumn(1,desktopSlot(a,height=10),desktopSlot(b,height=10),width=28))
+        val arc=arcOf(plan,a)
+        val half=halfWidth(plan,a)
+        for(member in listOf(a,b))for(direction in listOf(-1,1)) {
+            val y=bodyCenter(plan,member)
+            val expected=ShellTiledDrop.Split(if(direction<0)ShellColumnId(1) else null)
+            // Every sample can arrive without ever having visited the old narrow split seam.
+            for(distance in listOf(.04,.20,.6,2.0,5.0)) {
+                assertEquals(expected,drop(plan,member,arc+direction*(half+distance),y))
+                assertEquals(expected,drop(plan,member,arc+direction*(half+distance),y,expected))
+            }
+            assertEquals(expected,drop(plan,member,arc+direction*(half-.01),y,expected))
+            assertNull("returning to the original member releases the outer split",
+                drop(plan,member,arc+direction*(half-.04),y,expected))
+        }
+        assertNull(drop(plan,a,Double.NaN,bodyCenter(plan,a)))
+        assertNull(drop(plan,a,arc-half-2.0,ShellTrackLayout.HEIGHT_M/2+.11))
+    }
+
     @Test fun theSeamBetweenTwoColumnsSplitsBeforeTheRightColumn() {
         val plan = planFor(
             desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 10), width = 28),
@@ -229,4 +249,96 @@ class ShellTiledDragTargetTest {
             drop(plan, a, arcOf(plan, b) - .05, -.4))
         assertNull(drop(plan, a, arcOf(plan, b) - .05, -.7))
     }
+    @Test fun spatialTrackHitsResolveBothNeighbouringRowsWithTheirOwnHorizontalFocus() {
+        val upper = desktopRow(1,desktopColumn(1,desktopSlot(b)),focusU=.64)
+        val sourceRow = desktopRow(2,desktopColumn(2,desktopSlot(a)))
+        val lower = desktopRow(3,desktopColumn(3,desktopSlot(c)),focusU=-.32)
+        val source = ShellDesktopSnapshot(mode=ShellDesktopMode.TILED,activeRow=sourceRow.id,selected=a)
+            .withTopology(rows=listOf(upper,sourceRow,lower))
+        val plan = (tiling.plan(ShellLayoutInput(source,source,0,
+            listOf(a,b,c).associateWith { desktopFact(it) },ShellPose(Vector3.ZERO),DesktopPreferences())) as ShellPlanResult.Success).plan
+        val tracks = plan.tiledGeometry!!.tracks
+        val viewport=ShellCurvedViewport(DesktopPreferences())
+        fun at(row: ShellDesktopRow,u: Double): ShellTiledDrop? {
+            val hit=viewport.closestTrack(viewport.trackPoint(u,0.0,0.0,tracks.getValue(row.id)).position,tracks)!!
+            return ShellTiledDragTarget.resolve(plan,a,hit.workspace,hit.relativeU,hit.localY,null) {false}
+        }
+        assertEquals(ShellTiledDrop.Transfer(upper.id,0),at(upper,-.64-.1))
+        assertEquals(ShellTiledDrop.Transfer(lower.id,1),at(lower,.32+.1))
+    }
+
+    @Test fun anExistingEmptyRowReceivesASeparateColumnWithoutAColumnGeometry() {
+        val empty = desktopRow(1)
+        val occupied = desktopRow(2,desktopColumn(2,desktopSlot(a)))
+        val source = ShellDesktopSnapshot(mode=ShellDesktopMode.TILED,activeRow=empty.id,selected=a)
+            .withTopology(rows=listOf(empty,occupied))
+        val plan = (tiling.plan(ShellLayoutInput(source,source,0,mapOf(a to desktopFact(a)),
+            ShellPose(Vector3.ZERO),DesktopPreferences())) as ShellPlanResult.Success).plan
+        assertEquals(ShellTiledDrop.Transfer(empty.id,0),ShellTiledDragTarget.resolve(plan,a,empty.id,0.0,0.0,null) { false })
+    }
+
+    @Test fun theContainerResolverRetainsTheExistingOuterEdgeReceiveMargin() {
+        val plan = planFor(desktopColumn(1,desktopSlot(a)),desktopColumn(2,desktopSlot(b)))
+        val target = arcOf(plan,b) + halfWidth(plan,b)*.3
+        val y = ShellTrackLayout.HEIGHT_M/2+.05
+        assertEquals(drop(plan,a,target,y),ShellTiledDragTarget.resolve(plan,a,plan.topology.activeRow!!,target,y,null) { true })
+    }
+
+    @Test fun aSingleRowHasActualReceiveTracksAboveAndBelowWithoutCommittingThem() {
+        val plan=planFor(desktopColumn(1,desktopSlot(a),width=28))
+        val source=plan.topology
+        val tracks=shellTiledDragTracks(plan)
+        val row=source.rows.single().id
+        assertEquals(3,tracks.size)
+        val viewport=ShellCurvedViewport(plan.preferences)
+        for(above in listOf(true,false)) {
+            val target=ShellTiledRowTarget.NewRow(row,above)
+            val track=tracks.getValue(target)
+            val point=viewport.trackPoint(0.0,0.0,0.0,track).position
+            val hit=viewport.closestTrack(point,tracks,ShellTiledRowTarget.Existing(row))!!
+            assertEquals(target,hit.workspace)
+            assertEquals(ShellTiledDrop.NewRow(row,above),ShellTiledDragTarget.resolve(plan,a,hit,null) {false})
+            assertEquals(1,source.rows.size)
+        }
+        val current=viewport.closestTrack(Vector3.ZERO,tracks)!!
+        assertEquals(ShellTiledRowTarget.Existing(row),current.workspace)
+    }
+
+    @Test fun expandedReceiversStillChooseAnExistingRowInsteadOfCreatingAnOverlappingRow() {
+        val upper=desktopRow(1,desktopColumn(1,desktopSlot(b),width=28))
+        val lower=desktopRow(2,desktopColumn(2,desktopSlot(a),width=28))
+        val state=tiledTopology(upper,lower,active=lower.id,selected=a)
+        val plan=(tiling.plan(ShellLayoutInput(state,state,0,listOf(a,b).associateWith {desktopFact(it)},
+            ShellPose(Vector3.ZERO),DesktopPreferences())) as ShellPlanResult.Success).plan
+        val tracks=shellTiledDragTracks(plan)
+        val viewport=ShellCurvedViewport(plan.preferences)
+        val key=ShellTiledRowTarget.Existing(upper.id)
+        val hit=viewport.closestTrack(viewport.trackPoint(-.1,0.0,0.0,tracks.getValue(key)).position,tracks)!!
+        assertEquals(key,hit.workspace)
+        assertEquals(ShellTiledDrop.Transfer(upper.id,0),ShellTiledDragTarget.resolve(plan,a,hit,null) {false})
+    }
+
+    @Test fun twoSingleWindowsUseNearSideForOneStepCentreForStackingAndFarSideForSwap() {
+        val plan=planFor(desktopColumn(1,desktopSlot(a),width=28),desktopColumn(2,desktopSlot(b),width=28))
+        for((source,receiver) in listOf(b to a,a to b)) {
+            val center=arcOf(plan,receiver)
+            val y=bodyCenter(plan,receiver)
+            val sign=if(center>=arcOf(plan,source))1.0 else -1.0
+            val id=(plan.topology.membership.getValue(receiver) as ShellMembership.Tiled).column
+            assertEquals(ShellTiledDrop.Step(id),drop(plan,source,center-sign*.25,y))
+            assertEquals(ShellTiledDrop.Stack(id,0),drop(plan,source,center,y+.06))
+            assertEquals(ShellTiledDrop.Stack(id,1),drop(plan,source,center,y-.06))
+            assertEquals(ShellTiledDrop.Swap(id),drop(plan,source,center+sign*.25,y))
+            assertEquals(ShellTiledDrop.Step(id),drop(plan,source,center-sign*.25,y,canStack=false))
+            assertNull(drop(plan,source,center,y+.06,canStack=false))
+            assertEquals(ShellTiledDrop.Step(id),drop(plan,source,center-sign*.09,y,
+                previous=ShellTiledDrop.Step(id)))
+            assertEquals(ShellTiledDrop.Stack(id,0),drop(plan,source,center-sign*.11,y+.06,
+                previous=ShellTiledDrop.Stack(id,0)))
+        }
+        val feedback=shellDropFeedback(plan,plan,b,ShellTiledDrop.Step(ShellColumnId(1)))
+        assertEquals(setOf(b),feedback.ghosts)
+        assertTrue(feedback.hidden.isEmpty())
+    }
+
 }

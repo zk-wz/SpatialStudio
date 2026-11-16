@@ -49,13 +49,16 @@ internal class ShellResidency(private val port: ShellResidencyPort) {
             if (port.restore(id)) opened(id) else failed += id
         }
     }
-    fun tick() {
+    fun tick(parkBudget: Int = Int.MAX_VALUE) {
+        var remaining = parkBudget
         val iterator = resident.iterator()
         while (iterator.hasNext()) {
             val (id, value) = iterator.next()
             value.protection = port.protections(id)
             if (!hidden(id)) { value.state = ShellResidencyState.VISIBLE; continue }
             if (id in warm || value.protection != 0 || id in failed) { value.state = ShellResidencyState.WARM; continue }
+            if (remaining <= 0) { value.state = ShellResidencyState.WARM; continue }
+            remaining--
             if (port.park(id)) iterator.remove() else { failed += id; value.state = ShellResidencyState.WARM }
         }
     }

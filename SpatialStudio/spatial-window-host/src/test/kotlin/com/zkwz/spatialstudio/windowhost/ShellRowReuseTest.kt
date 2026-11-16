@@ -52,9 +52,8 @@ class ShellRowReuseTest {
         val editedRow = desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(d)))
         val edited = seed.topology.withTopology(rows = listOf(editedRow, seed.topology.rows[1]))
 
-        // The reused row is now visible below the active row, so its live facts are still needed
-        // for projection; only its solved slots/rects are reused from the seed.
-        val next = success(plan(edited, facts = baseFacts() + mapOf(d to desktopFact(d)), seed = seed))
+        // The lower row is hidden: its solved slots survive without any live endpoint facts.
+        val next = success(plan(edited, facts = mapOf(a to desktopFact(a), d to desktopFact(d)), seed = seed))
         val geometry = checkNotNull(next.tiledGeometry)
 
         assertEquals(2, next.topology.rows[0].columns.single().members.size)
@@ -93,7 +92,7 @@ class ShellRowReuseTest {
     @Test fun invalidatedRowRereadsItsFactsInsteadOfTheCachedSlots() {
         val seed = success(plan(tiled(baseRows()), facts = baseFacts()))
         val seedGeometry = checkNotNull(seed.tiledGeometry)
-        val cachedWidth = seed.topology.rows[1].columns.first().widthCells
+        val cachedWidth = seed.topology.rows[1].columns.first().members.first().widthCells
 
         val changed = mapOf(
             a to desktopFact(a),
@@ -104,10 +103,10 @@ class ShellRowReuseTest {
             seed = seed, invalidated = setOf(b)))
         val solved = next.topology.rows[1].columns.first()
 
-        assertTrue("the real maxWidth now decides the shared column", solved.widthCells < cachedWidth)
+        assertTrue("the real maxWidth now decides this member", solved.members.first().widthCells < cachedWidth)
         assertNull("the minimized member presents no body", next.windows.getValue(b).pose)
         assertFalse(next.windows.getValue(b).interactive)
-        assertEquals(ShellDesktopDefaults.TITLE_M, next.windows.getValue(b).rect.height, 1e-6)
+        assertEquals(ShellDesktopDefaults.FREE_BOTTOM_M, next.windows.getValue(b).rect.height, 1e-6)
         // The untouched row was not solved again: its facts were absent from the request.
         assertEquals(seedGeometry.rows.getValue(row1).rects, checkNotNull(next.tiledGeometry).rows.getValue(row1).rects)
         assertEquals(seedGeometry.rows.getValue(row1).arcs, checkNotNull(next.tiledGeometry).rows.getValue(row1).arcs)
@@ -163,11 +162,11 @@ class ShellRowReuseTest {
         assertEquals(ShellDesktopMode.TILED, untouched.mode)
         assertNull(untouched.selected)
 
-        // The last managed member really closes the desktop.
+        // The last managed member leaves a reusable central workspace.
         val emptied = tiled.without(setOf(a, b, c))
-        assertEquals(ShellDesktopMode.FREEFORM, emptied.mode)
+        assertEquals(ShellDesktopMode.TILED, emptied.mode)
         assertTrue(emptied.membership.isEmpty())
-        assertNull(emptied.activeRow)
+        assertEquals(tiled.activeRow, emptied.activeRow)
     }
 
     @Test fun withoutDropsOnlyTheEmptiedFocusTask() {

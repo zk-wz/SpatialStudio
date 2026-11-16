@@ -4,20 +4,44 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
 import kotlin.math.min
 
+/** A drag receiver is either a real row or a not-yet-committed neighbour of an edge row. */
+internal sealed interface ShellTiledRowTarget {
+    data class Existing(val workspace: ShellWorkspaceId) : ShellTiledRowTarget
+    data class NewRow(val edge: ShellWorkspaceId, val above: Boolean) : ShellTiledRowTarget
+}
+
+internal fun shellTiledDragTracks(plan: ShellDesktopPlan): Map<ShellTiledRowTarget,ShellRowTrack> {
+    val rows=plan.topology.rows
+    val active=plan.topology.activeRow?.let(plan.topology.topology.rowPositions::get) ?: return emptyMap()
+    val geometry=plan.tiledGeometry ?: return emptyMap()
+    val extended=ShellTrackLayout.layout(rows.size+2,active+1,plan.preferences.layoutDistanceM.toDouble(),
+        bendDegrees=plan.preferences.verticalBendDegrees)
+    return buildMap {
+        rows.forEach {row ->geometry.tracks[row.id]?.let {put(ShellTiledRowTarget.Existing(row.id),it)}}
+        extended.firstOrNull()?.let {put(ShellTiledRowTarget.NewRow(rows.first().id,true),it)}
+        extended.lastOrNull()?.let {put(ShellTiledRowTarget.NewRow(rows.last().id,false),it)}
+    }
+}
+
 /**
  * A drag target either reorders inside one column, splits a stacked member into a new column,
  * combines two columns vertically, or exchanges their positions. The zones are independent: the
- * outer share away from the source exchanges, the centre and near side combine, and the vertical
- * offset inside the combine zone decides the insertion seam.
+ * far side exchanges, the narrow centre combines, and the near side steps at most one column towards the dragged member.
+ * The vertical offset inside the combine zone decides the insertion seam.
  */
 internal sealed interface ShellTiledDrop {
     /** Insert the dragged member into [column] at [index]; zero is the top seam. */
     data class Stack(val column: ShellColumnId, val index: Int) : ShellTiledDrop
     data class Swap(val column: ShellColumnId) : ShellTiledDrop
+    /** Keep column order and step towards the dragged column by at most one reading column. */
+    data class Step(val column: ShellColumnId) : ShellTiledDrop
     /** Reorder inside the source column; [index] is the seam after removing the dragged slot. */
     data class Reorder(val index: Int) : ShellTiledDrop
     /** Pull the dragged member out into its own column before [before]; null is the row end. */
     data class Split(val before: ShellColumnId?) : ShellTiledDrop
+    /** Insert a separate column in another workspace; viewport movement is not a drop side effect. */
+    data class Transfer(val workspace: ShellWorkspaceId, val index: Int) : ShellTiledDrop
+    data class NewRow(val edge: ShellWorkspaceId, val above: Boolean) : ShellTiledDrop
 }
 
 /**
@@ -33,12 +57,20 @@ internal fun shellDropFeedback(source: ShellDesktopPlan, candidate: ShellDesktop
     val ghosts = LinkedHashSet<WindowId>()
     val hidden = LinkedHashSet<WindowId>()
     ghosts += dragged
-    val group = when (drop) {
+    val group = LinkedHashSet<WindowId>()
+    group += when (drop) {
         is ShellTiledDrop.Stack -> columnOf(candidate, drop.column)?.members?.map { it.id }
         is ShellTiledDrop.Split -> (source.topology.membership[dragged] as? ShellMembership.Tiled)
             ?.let { columnOf(source, it.column) }?.members?.map { it.id }
-        is ShellTiledDrop.Swap, is ShellTiledDrop.Reorder -> null
+        is ShellTiledDrop.Swap, is ShellTiledDrop.Reorder, is ShellTiledDrop.Transfer, is ShellTiledDrop.NewRow, is ShellTiledDrop.Step -> null
     }.orEmpty()
+    // Leaving a stack can grow its survivors even when the drop is a cross-row Move. Their old
+    // short bodies need the same full-height preview that an in-row split already provides.
+    if(drop is ShellTiledDrop.Stack || drop is ShellTiledDrop.Transfer || drop is ShellTiledDrop.NewRow) {
+        val owner=source.topology.membership[dragged] as? ShellMembership.Tiled
+        val original=owner?.let {columnOf(source,it.column)}
+        if(original!=null && original.members.size>1)group += original.members.map {it.id}
+    }
     for (id in group) {
         ghosts += id
         // The dragged body follows the hand: it is never hidden, only its landing slot is grey.
@@ -63,10 +95,9 @@ private fun columnOf(plan: ShellDesktopPlan, id: ShellColumnId): ShellColumn? {
  */
 internal object ShellTiledDragTarget {
     const val EDGE_MARGIN_M = .10
-    /** Share of the target's visible width past its centre that exchanges instead of combining. */
-    const val SWAP_FRACTION = .10
-    /** Exchange never needs more than this much travel past the target centre. */
-    const val SWAP_MAX_M = .10
+    /** Only the narrow central strip combines vertically; the two sides stay horizontal. */
+    const val STACK_HALF_WIDTH_FRACTION = .10
+    const val STACK_HALF_WIDTH_MAX_M = .10
     /** Vertical distance from a member's body centre before above/below is decided. */
     const val VERTICAL_DEAD_ZONE_M = .02
     /** Lateral hysteresis between the combine and exchange zones. */
@@ -90,6 +121,39 @@ internal object ShellTiledDragTarget {
 
     private class Gap(val center: Double, val before: ShellColumnId?)
 
+    fun resolve(plan: ShellDesktopPlan, dragged: WindowId, hit: ShellTrackHit<ShellTiledRowTarget>,
+        previous: ShellTiledDrop?, canStack: (ShellColumn) -> Boolean): ShellTiledDrop? = when(val row=hit.workspace) {
+        is ShellTiledRowTarget.Existing -> resolve(plan,dragged,row.workspace,hit.relativeU,hit.localY,previous,canStack)
+        is ShellTiledRowTarget.NewRow -> {
+            // Apply the same finite-track receive band as existing workspaces.
+            if (!hit.relativeU.isFinite() || !hit.localY.isFinite() || !hit.track.comfortable ||
+                abs(hit.localY)>hit.track.height/2+EDGE_MARGIN_M) null
+            else ShellTiledDrop.NewRow(row.edge,row.above)
+        }
+    }
+
+    /** The actual track hit supplies the receiving row and its local coordinates. */
+    fun resolve(plan: ShellDesktopPlan, dragged: WindowId, workspace: ShellWorkspaceId,
+        relativeU: Double, localY: Double, previous: ShellTiledDrop?,
+        canStack: (ShellColumn) -> Boolean): ShellTiledDrop? {
+        if (!relativeU.isFinite() || !localY.isFinite()) return null
+        val source = plan.topology.membership[dragged] as? ShellMembership.Tiled ?: return null
+        val receiving = plan.topology.rows.firstOrNull { it.id==workspace } ?: return null
+        val track = plan.tiledGeometry?.tracks?.get(workspace) ?: return null
+        if(!track.comfortable || abs(localY)>track.height/2+EDGE_MARGIN_M)return null
+        val arc = relativeU+receiving.focusU
+        if(receiving.id==source.workspace)
+            return destination(receiving,plan,dragged,arc,localY,previous,canStack)
+        val geometry = plan.tiledGeometry.rows[receiving.id]
+        val index = receiving.columns.indexOfFirst { column ->
+            val columnArc = geometry?.let { row ->
+                column.members.firstOrNull()?.id?.let(row.positions::get)?.let(row.arcs::get)
+            }
+            columnArc != null && arc < columnArc
+        }.let { if (it < 0) receiving.columns.size else it }
+        return ShellTiledDrop.Transfer(receiving.id,index)
+    }
+
     fun destination(
         row: ShellDesktopRow,
         plan: ShellDesktopPlan,
@@ -108,7 +172,7 @@ internal object ShellTiledDragTarget {
         val sourceHalfWidth = geometry.rects[sourcePosition].width / 2
         // The whole row band is reachable; a stacked member is short, so its own half height must
         // not shrink the gesture into a narrow strip.
-        val foldHeight = plan.tiledGeometry?.folds?.get(row.id)?.height ?: ShellFoldLayout.HEIGHT_M
+        val foldHeight = plan.tiledGeometry?.tracks?.get(row.id)?.height ?: ShellTrackLayout.HEIGHT_M
         if (abs(y) > foldHeight / 2 + EDGE_MARGIN_M) return null
         val stacked = sourceColumn.members.size > 1
         val columns = ArrayList<TargetColumn>(row.columns.size)
@@ -148,18 +212,19 @@ internal object ShellTiledDragTarget {
         if (target.column.id == sourceColumn.id) return null
         val direction = if (target.center >= sourceArc) 1.0 else -1.0
         val offset = direction * (arc - target.center)
-        val swapAt = min(SWAP_MAX_M, target.halfWidth * 2 * SWAP_FRACTION)
+        val halfBand = min(STACK_HALF_WIDTH_MAX_M, target.halfWidth * 2 * STACK_HALF_WIDTH_FRACTION)
         val previousSwap = (previous as? ShellTiledDrop.Swap)?.column == target.column.id
+        val previousStep = (previous as? ShellTiledDrop.Step)?.column == target.column.id
         val previousStack = (previous as? ShellTiledDrop.Stack)?.takeIf { it.column == target.column.id }
-        val swap = when {
-            previousSwap -> offset >= swapAt - LATERAL_HYSTERESIS_M
-            previousStack != null -> offset >= swapAt + LATERAL_HYSTERESIS_M
-            else -> offset >= swapAt
-        }
-        if (swap) {
+        val farBoundary=halfBand+(if(previousSwap)-LATERAL_HYSTERESIS_M else if(previousStack!=null)LATERAL_HYSTERESIS_M else 0.0)
+        val nearBoundary=-halfBand+(if(previousStep)LATERAL_HYSTERESIS_M else if(previousStack!=null)-LATERAL_HYSTERESIS_M else 0.0)
+        if (offset >= farBoundary) {
             val sourceSingle = sourceColumn.members.size == 1
             if (sourceSingle && target.column.members.size == 1) return ShellTiledDrop.Swap(target.column.id)
             return null
+        }
+        if (offset <= nearBoundary) {
+            return if (sourceColumn.members.size == 1) ShellTiledDrop.Step(target.column.id) else null
         }
         if (!canStack(target.column)) return null
         val index = insertionIndex(target.bodyCenters, y, previousStack?.index)
@@ -174,6 +239,7 @@ internal object ShellTiledDragTarget {
     private fun nearest(columns: List<TargetColumn>, arc: Double, previous: ShellTiledDrop?): TargetColumn? {
         val previousColumn = (previous as? ShellTiledDrop.Stack)?.column
             ?: (previous as? ShellTiledDrop.Swap)?.column
+            ?: (previous as? ShellTiledDrop.Step)?.column
         var best: TargetColumn? = null
         var bestDistance = Double.POSITIVE_INFINITY
         for (column in columns) {
@@ -191,13 +257,20 @@ internal object ShellTiledDragTarget {
     }
 
     /**
-     * Seams between visible columns plus the two outer edges of the row. A stacked member can be
-     * pulled out there even when no neighbour exists yet.
+     * Interior seams stay narrow. The row's outer sides keep receiving a split however far the
+     * hand moves out, including a packet that jumps over the old narrow edge band.
      */
     private fun splitGap(columns: List<TargetColumn>, arc: Double, previous: ShellTiledDrop?): Gap? {
         if (columns.isEmpty()) return null
-        val outer = ShellDesktopDefaults.SNAP_STEP_M
         val previousBefore = (previous as? ShellTiledDrop.Split)?.before
+        val wasSplit = previous is ShellTiledDrop.Split
+        val edgeHold = SPLIT_HOLD_M - SPLIT_BAND_M
+        val first = columns.first()
+        val last = columns.last()
+        val leftHold = if (wasSplit && previousBefore == first.column.id) edgeHold else 0.0
+        val rightHold = if (wasSplit && previousBefore == null) edgeHold else 0.0
+        if (arc <= first.left + leftHold) return Gap(first.left, first.column.id)
+        if (arc >= last.right - rightHold) return Gap(last.right, null)
         var best: Gap? = null
         var bestDistance = Double.POSITIVE_INFINITY
         fun consider(gap: Gap) {
@@ -212,10 +285,8 @@ internal object ShellTiledDragTarget {
             if (abs(distance - bestDistance) > 1e-9) return
             if (gap.before == previousBefore) best = gap
         }
-        consider(Gap(columns.first().left - outer, columns.first().column.id))
         for (index in 0 until columns.size - 1)
             consider(Gap((columns[index].right + columns[index + 1].left) / 2, columns[index + 1].column.id))
-        consider(Gap(columns.last().right + outer, null))
         return best
     }
 

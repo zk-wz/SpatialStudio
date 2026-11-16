@@ -49,9 +49,9 @@ class ShellFocusLayoutTest {
         val window = (plan(listOf(task), task.id, facts) as ShellPlanResult.Success).plan.windows.getValue(a)
         val body = window.pose!!.position
         assertEquals(.05, window.rect.x - body.x.toDouble(), 1e-9)
-        assertEquals(ShellDesktopDefaults.TITLE_M / 2, window.rect.y - body.y.toDouble(), 1e-9)
+        assertEquals(-ShellDesktopDefaults.FREE_BOTTOM_M / 2, window.rect.y - body.y.toDouble(), 1e-9)
         assertEquals(.6 + .1, window.rect.width, 1e-9)
-        assertEquals(.4 + ShellDesktopDefaults.TITLE_M, window.rect.height, 1e-9)
+        assertEquals(.4 + ShellDesktopDefaults.FREE_BOTTOM_M, window.rect.height, 1e-9)
     }
 
     @Test fun explicitTaskThatCannotFitIsRejectedNotSplit() {

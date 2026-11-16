@@ -16,13 +16,14 @@ class ShellDesktopControllerTest {
 
     private class ControllerPort(var factsById: Map<WindowId, ShellWindowFacts>) : ShellTransitionPort {
         var prepared = true
+        var committedSizes: Map<WindowId,ShellContentSize> = emptyMap()
         var published: ShellDesktopPlan? = null
         val requested = ArrayList<Pair<WindowId, ShellContentSize>>()
         override fun facts(id: WindowId) = factsById[id]
         override fun ensurePresentation(id: WindowId) = true
         override fun requestSize(id: WindowId, size: ShellContentSize): Boolean { requested += id to size; return true }
         override fun contentPrepared(id: WindowId, size: ShellContentSize) = prepared
-        override fun committedPresentationSize(id: WindowId): ShellContentSize? = null
+        override fun committedPresentationSize(id: WindowId): ShellContentSize? = committedSizes[id]
         override fun contentPreparationPending(id: WindowId, size: ShellContentSize) = false
         override fun presentationFailed(id: WindowId) = false
         override fun publish(plan: ShellDesktopPlan) { published = plan }
@@ -32,7 +33,7 @@ class ShellDesktopControllerTest {
     }
 
     private class Rig(vararg facts: ShellWindowFacts,reference: ()->ShellPose? = {ShellPose(Vector3.ZERO)}) {
-        val factsById = facts.associateBy { it.id }
+        var factsById = facts.associateBy { it.id }
         var factReads = 0
         val desktop = ShellDesktop { true }
         val metadata = WindowMetadataStore { true }.also { ShellMetadata.register(it) }
@@ -76,11 +77,153 @@ class ShellDesktopControllerTest {
         val preview = rig.controller.request(ShellDesktopCommand.ResizeMemberSpan(a, widthCells = 30, heightCells = 12))
             as ShellCommandResult.Preview
         val column = preview.plan.topology.rows.single().columns.single()
-        assertEquals(30, column.widthCells)
+        assertEquals(30, column.members.first().widthCells)
         assertEquals(12, column.members.first { it.id == a }.heightCells)
         assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
         rig.transitions.tick(0)
         assertEquals("each changed member gets exactly one real request", 1, rig.port.requested.count { it.first == a })
+    }
+
+    @Test fun liveBendTuningIsAPurePreviewAndDoesNotRevealTheSelectedSideWindow() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(desktopRow(1,
+            desktopColumn(1, desktopSlot(a), width = 28),
+            desktopColumn(2, desktopSlot(b), width = 28)), active = 1, selected = b)))
+        val source = rig.desktop.state.value
+        rig.transitions.adopt(committed(rig))
+        val value = DesktopPreferences(verticalBendDegrees = 0f)
+        val preview = rig.controller.request(ShellDesktopCommand.Configure(preferences = value))
+            as ShellCommandResult.Preview
+        assertEquals(value, preview.plan.preferences)
+        assertEquals(0.0, preview.plan.topology.rows.single().focusU, 0.0)
+        assertEquals(source, rig.desktop.state.value)
+        assertTrue(rig.port.requested.isEmpty())
+        rig.controller.request(ShellDesktopCommand.Cancel)
+        assertEquals(source, rig.desktop.state.value)
+    }
+
+    @Test fun draggingEitherCombinedTitlePastEitherRowEdgeShowsAndAppliesTheSplitOutline() {
+        for(member in listOf(a,b))for(direction in listOf(-1,1)) {
+            val rig=Rig(desktopFact(a,width=320,height=160),desktopFact(b,width=576,height=160))
+            val row=desktopRow(100,desktopColumn(10,
+                desktopSlot(a,height=10,locked=true).copy(widthCells=20,widthLocked=true),
+                desktopSlot(b,height=10,locked=true).copy(widthCells=36,widthLocked=true)))
+            assertTrue(rig.desktop.commit(0,tiled(row,active=100,selected=member)))
+            val original=rig.desktop.state.value
+            val source=committed(rig);rig.transitions.adopt(source)
+            rig.port.committedSizes=source.windows.mapValues {it.value.size}
+            val viewport=ShellCurvedViewport(source.preferences)
+            val tracks=shellTiledDragTracks(source)
+            val receiver=ShellTiledRowTarget.Existing(row.id)
+            val start=source.reference.relative(source.windows.getValue(member).pose!!).position
+            val data=source.tiledGeometry!!.rows.getValue(row.id)
+            val half=data.rects[data.positions.getValue(member)].width/2
+            val remaining=if(member==a)b else a
+            fun assertOriginalColumnCentred(plan: ShellDesktopPlan) {
+                assertEquals(ShellMembership.Tiled(row.id,ShellColumnId(10)),plan.topology.membership[remaining])
+                assertEquals(0f,plan.reference.relative(plan.windows.getValue(remaining).pose!!).position.x,1e-5f)
+                assertTrue("the dragged member stays on the requested side",
+                    direction*plan.reference.relative(plan.windows.getValue(member).pose!!).position.x>0f)
+                val geometry=plan.tiledGeometry!!.rows.getValue(row.id)
+                assertEquals(geometry.arcs[geometry.positions.getValue(remaining)],
+                    plan.topology.rows.single().focusU,1e-8)
+            }
+            var last: ShellCommandResult.Preview?=null
+            for(extra in listOf(.04,.4,2.0)) {
+                // Same raw accumulated body displacement used by a title drag, including a jump.
+                val point=start+Vector3((direction*(half+extra)).toFloat(),0f,0f)
+                val hit=viewport.closestTrack(point,tracks,receiver)!!
+                assertEquals(receiver,hit.workspace)
+                val drop=ShellTiledDragTarget.resolve(source,member,hit,null) {false} as ShellTiledDrop.Split
+                assertEquals(if(direction<0)row.columns.single().id else null,drop.before)
+                val preview=rig.controller.request(ShellDesktopCommand.SplitTiledMember(member,drop.before))
+                    as ShellCommandResult.Preview
+                assertOriginalColumnCentred(preview.plan)
+                val columns=preview.plan.topology.rows.single().columns
+                assertEquals(member,columns[if(direction<0)0 else 1].members.single().id)
+                for(id in listOf(a,b)) {
+                    assertEquals(source.windows.getValue(id).size.width,preview.plan.windows.getValue(id).size.width)
+                    assertEquals(352,preview.plan.windows.getValue(id).size.height)
+                }
+                val feedback=shellDropFeedback(source,preview.plan,member,drop)
+                assertEquals(setOf(a,b),feedback.ghosts)
+                assertEquals(setOf(if(member==a)b else a),feedback.hidden)
+                assertTrue(shellDesktopDragGhostSpec(preview.plan,member,400f)!!.outlineOnly)
+                assertEquals(original,rig.desktop.state.value)
+                assertTrue(rig.port.requested.isEmpty())
+                last=preview
+            }
+            rig.controller.request(ShellDesktopCommand.Cancel)
+            assertEquals(original,rig.desktop.state.value)
+            val command=ShellDesktopCommand.SplitTiledMember(member,if(direction<0)row.columns.single().id else null)
+            val preview=rig.controller.request(command) as ShellCommandResult.Preview
+            val shown=shellDesktopDragGhostSpec(preview.plan,member,400f)!!
+            assertEquals(last!!.plan.windows.getValue(member).pose,shown.pose)
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+            repeat(preview.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+            val applied=rig.transitions.applied!!
+            assertOriginalColumnCentred(applied)
+            assertEquals(2,applied.topology.rows.single().columns.size)
+            assertEquals(shown.pose,shellDesktopDragGhostSpec(applied,member,400f)!!.pose)
+            assertEquals(row.id,applied.topology.activeRow)
+            for(id in listOf(a,b))assertEquals(1,rig.port.requested.count {it.first==id && it.second.height==352})
+        }
+    }
+
+    @Test fun resizingOneStackedMemberNeverResizesTheOtherAndCancellationKeepsBothSpans() {
+        for(edited in listOf(a,b)) {
+            val neighbour=if(edited==a)b else a
+            val rig=Rig(desktopFact(edited,width=448,height=160,maxWidth=448),
+                desktopFact(neighbour,width=576,height=160,minWidth=576,maxWidth=576))
+            val row=desktopRow(100,desktopColumn(10,
+                desktopSlot(a,height=10,locked=true).copy(widthCells=if(a==edited)28 else 36,widthLocked=true),
+                desktopSlot(b,height=10,locked=true).copy(widthCells=if(b==edited)28 else 36,widthLocked=true)))
+            assertTrue(rig.desktop.commit(0,tiled(row,active=100,selected=edited)))
+            val original=rig.desktop.state.value
+            val source=committed(rig);rig.transitions.adopt(source)
+            rig.port.committedSizes=source.windows.mapValues {it.value.size}
+            val command=ShellDesktopCommand.ResizeMemberSpan(edited,widthCells=20)
+            val first=rig.controller.request(command) as ShellCommandResult.Preview
+            assertEquals(ShellContentSize(320,160),first.plan.windows.getValue(edited).size)
+            assertEquals(source.windows.getValue(neighbour).size,first.plan.windows.getValue(neighbour).size)
+            assertEquals(source.windows.getValue(neighbour).pose,first.plan.windows.getValue(neighbour).pose)
+            assertTrue(rig.port.requested.isEmpty())
+            rig.controller.request(ShellDesktopCommand.Cancel)
+            assertEquals(original,rig.desktop.state.value)
+            val next=rig.controller.request(command) as ShellCommandResult.Preview
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(next.id)) is ShellCommandResult.Accepted)
+            repeat(next.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+            assertEquals(listOf(edited to ShellContentSize(320,160)),rig.port.requested)
+            assertEquals(20,rig.metadata.get(edited,ShellMetadata.tiledLayout)!!.widthCells)
+            assertEquals(36,rig.metadata.get(neighbour,ShellMetadata.tiledLayout)!!.widthCells)
+        }
+    }
+
+    @Test fun mergingAndRestoringOneColumnPreservesDifferentMemberWidthConstraintsAndMemories() {
+        val rig=Rig(desktopFact(a,width=320,height=352,maxWidth=320),
+            desktopFact(b,width=576,height=352,minWidth=576,maxWidth=576))
+        val row=desktopRow(100,desktopColumn(10,desktopSlot(a,height=22),width=20),
+            desktopColumn(20,desktopSlot(b,height=22),width=36))
+        assertTrue(rig.desktop.commit(0,tiled(row,active=100,selected=a)))
+        val merge=rig.controller.request(ShellDesktopCommand.StackTiledMember(a,ShellColumnId(20),0))
+            as ShellCommandResult.Preview
+        assertEquals(listOf(20,36),merge.plan.topology.rows.single().columns.single().members.map {it.widthCells})
+        assertEquals(listOf(10,10),merge.plan.topology.rows.single().columns.single().members.map {it.heightCells})
+        rig.controller.request(ShellDesktopCommand.Cancel)
+        assertTrue(rig.metadata.commit(rig.metadata.revision,listOf(
+            WindowMetadataMutation.Put(a,ShellMetadata.tiledLayout,ShellTiledLayoutMemory(200,0,30,0,0,20,10)),
+            WindowMetadataMutation.Put(b,ShellMetadata.tiledLayout,ShellTiledLayoutMemory(200,0,30,0,1,36,10)))))
+        val focus=focusTopology(desktopTask(1,desktopTaskMember(a),desktopTaskMember(b)),active=ShellTaskId(1),selected=a)
+        assertTrue(rig.desktop.commit(rig.desktop.state.value.revision,focus))
+        val restored=rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED,listOf(a,b)))
+            as ShellCommandResult.Preview
+        assertEquals(listOf(20,36),restored.plan.topology.rows.single().columns.single().members.map {it.widthCells})
+        assertTrue(rig.controller.request(ShellDesktopCommand.Apply(restored.id)) is ShellCommandResult.Accepted)
+        repeat(restored.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+        val split=rig.controller.request(ShellDesktopCommand.SplitTiledMember(a,null)) as ShellCommandResult.Preview
+        assertEquals(320,split.plan.windows.getValue(a).size.width)
+        assertEquals(576,split.plan.windows.getValue(b).size.width)
+        assertEquals(listOf(36,20),split.plan.topology.rows.single().columns.map {it.members.single().widthCells})
     }
 
     @Test fun jointSpanResizeRejectsASpanThatBreaksTheRowCapacity() {
@@ -118,6 +261,7 @@ class ShellDesktopControllerTest {
 
     @Test fun aLegalRealSizeProposalKeepsBothMembersAndTheOriginalFreePreferences() {
         val rig=Rig(desktopFact(a,width=1040,height=600),desktopFact(b,width=1040,height=600))
+        assertTrue(rig.desktop.commit(0, ShellDesktopSnapshot(mode = ShellDesktopMode.FOCUS)))
         val preview=rig.controller.request(ShellDesktopCommand.CreateTask(listOf(a,b))) as ShellCommandResult.Preview
         assertEquals(setOf(a,b),preview.plan.topology.tasks.single().members.map {it.id}.toSet())
         for(id in listOf(a,b)) {
@@ -209,22 +353,24 @@ class ShellDesktopControllerTest {
         val plan = (rig.controller.request(ShellDesktopCommand.Move(listOf(a),
             ShellDestination.Workspace(ShellWorkspaceId(1), null, 1))) as ShellCommandResult.Preview).plan
         val column = plan.topology.rows.single().columns.single()
-        assertEquals(30, column.widthCells)
+        assertEquals(30, column.members.first().widthCells)
         assertEquals(12, column.members.single().heightCells)
     }
 
-    @Test fun movingAMemberIntoAnExistingColumnUsesTheSharedWidthAndKeepsItsHeight() {
+    @Test fun movingAMemberIntoAnExistingColumnKeepsItsOwnWidthAndHeight() {
         val rig = Rig(desktopFact(a), desktopFact(b))
         assertTrue(rig.desktop.commit(0, tiled(
             desktopRow(1,
                 desktopColumn(1, desktopSlot(a, height = 8), width = 30),
                 desktopColumn(2, desktopSlot(b, height = 10), width = 24)),
             active = 1, selected = a)))
+        rig.transitions.adopt(committed(rig))
         val plan = (rig.controller.request(ShellDesktopCommand.Move(listOf(a),
             ShellDestination.Workspace(ShellWorkspaceId(1), ShellColumnId(2), 0))) as ShellCommandResult.Preview).plan
         val column = plan.topology.rows.single().columns.single()
-        assertEquals(24, column.widthCells)
+        assertEquals(listOf(30,24), column.members.map {it.widthCells})
         assertEquals(listOf(8, 10), column.members.map { it.heightCells })
+        assertEquals(0f,plan.reference.relative(plan.windows.getValue(b).pose!!).position.x,1e-5f)
         assertEquals("a structural move must not rotate the row", 0.0,
             plan.topology.rows.single().focusU, 0.0)
         assertNotNull("the dragged member must have a projectable landing ghost",
@@ -265,24 +411,13 @@ class ShellDesktopControllerTest {
         assertNull(rig.transitions.applied!!.windows.getValue(a).pose)
     }
 
-    @Test fun centerWritesAFiniteExplicitFocus() {
-        val rig = Rig(desktopFact(a))
-        val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
-        assertTrue(rig.desktop.commit(0, tiled(row, active = 1, selected = a)))
-        assertTrue(rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.CENTER)) is ShellCommandResult.Accepted)
-        rig.transitions.tick(0)
-        val focus = rig.transitions.applied!!.topology.rows.single().focusU
-        assertTrue(focus.isFinite())
-        assertEquals(0.0, focus, 1e-6)
-    }
-
-    @Test fun centeringOneWorkspaceDoesNotMoveAnother() {
+    @Test fun rotatingOneWorkspaceDoesNotMoveAnother() {
         val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
         assertTrue(rig.desktop.commit(0, tiled(
             desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
             desktopRow(2, desktopColumn(1, desktopSlot(c), width = 28)),
             active = 1, selected = a)))
-        assertTrue(rig.controller.request(ShellDesktopCommand.Center(b)) is ShellCommandResult.Accepted)
+        assertTrue(rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_WINDOW)) is ShellCommandResult.Accepted)
         rig.transitions.tick(0)
         rig.transitions.tick(0)
         rig.transitions.tick(0)
@@ -292,12 +427,10 @@ class ShellDesktopControllerTest {
         assertTrue("the active row focus moved", first.focusU > 0.0)
         assertEquals("the other workspace keeps its focus", 0.0, second.focusU, 0.0)
         val cWindow = plan.windows.getValue(c)
-        assertNotNull("the row below stays visible", cWindow.pose)
-        assertEquals(1f, cWindow.visibility, 0f)
-        assertEquals(ModelVerticalEdge.BOTTOM, cWindow.edgeFade?.vertical)
-        assertTrue("the row below stays below the active row",
-            plan.reference.relative(cWindow.pose!!).position.y <
-                plan.reference.relative(plan.windows.getValue(a).pose!!).position.y)
+        assertNull("the row below has only a boundary hint", cWindow.pose)
+        assertEquals(0f, cWindow.visibility, 0f)
+        assertNull(cWindow.edgeFade)
+        assertEquals(listOf(-1), shellRowHints(plan).map { it.relativeRow })
     }
 
     @Test fun anEdgeSwitchCreatesOneEmptyWorkspaceAndReturningRemovesIt() {
@@ -311,9 +444,10 @@ class ShellDesktopControllerTest {
         val empty = outPlan.topology.rows.first()
         assertEquals(empty.id, outPlan.topology.activeRow)
         assertTrue(empty.columns.isEmpty())
-        assertEquals(1f, outPlan.windows.getValue(a).visibility, 0f)
-        assertEquals(ModelVerticalEdge.BOTTOM, outPlan.windows.getValue(a).edgeFade?.vertical)
-        assertNotNull(outPlan.windows.getValue(a).pose)
+        assertEquals(0f, outPlan.windows.getValue(a).visibility, 0f)
+        assertNull(outPlan.windows.getValue(a).edgeFade)
+        assertNull(outPlan.windows.getValue(a).pose)
+        assertEquals(listOf(-1), shellRowHints(outPlan).map { it.relativeRow })
         rig.transitions.tick(0)
         assertEquals(empty.id, rig.desktop.state.value.activeRow)
 
@@ -351,11 +485,28 @@ class ShellDesktopControllerTest {
         assertTrue(rig.desktop.commit(0, focusTopology(
             desktopTask(1, desktopTaskMember(a), desktopTaskMember(b)),
             active = ShellTaskId(1), selected = a)))
-        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED))
+        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(a, b)))
             as ShellCommandResult.Preview
         assertEquals(listOf(ShellWorkspaceId(20), ShellWorkspaceId(10)),
             preview.plan.topology.rows.map { it.id })
         assertEquals(ShellWorkspaceId(10), preview.plan.topology.activeRow)
+    }
+
+    @Test fun joiningANewWindowExplicitlyCentersItsNewColumnBeforeAndAfterApply() {
+        val rig=Rig(desktopFact(a),desktopFact(b),desktopFact(c))
+        val row=desktopRow(1,desktopColumn(1,desktopSlot(a),width=28),desktopColumn(2,desktopSlot(b),width=28))
+        assertTrue(rig.desktop.commit(0,tiled(row,active=1,selected=a)))
+        rig.transitions.adopt(committed(rig))
+        val source=rig.desktop.state.value
+        val preview=rig.controller.request(ShellDesktopCommand.Join(listOf(c),
+            ShellDestination.Workspace(row.id,index=1))) as ShellCommandResult.Preview
+        val geometry=preview.plan.tiledGeometry!!.rows.getValue(row.id)
+        assertEquals(geometry.arcs[geometry.positions.getValue(c)],preview.plan.topology.rows.single().focusU,1e-9)
+        assertEquals(0f,preview.plan.reference.relative(preview.plan.windows.getValue(c).pose!!).position.x,1e-5f)
+        assertEquals(source,rig.desktop.state.value)
+        assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+        repeat(preview.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+        assertEquals(preview.plan.topology.rows.single().focusU,rig.desktop.state.value.rows.single().focusU,0.0)
     }
 
     @Test fun joiningANewWorkspaceInsertsBelowTheActiveRow() {
@@ -387,59 +538,43 @@ class ShellDesktopControllerTest {
         assertEquals(empty, plan.topology.activeRow)
     }
 
-    @Test fun arrangeSelectionOfAVisibleUpperRowKeepsTheActiveRow() {
+    @Test fun normalSelectionOfAVisibleUpperRowKeepsAllViewportPositions() {
         val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
         val upper = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28),
             desktopColumn(2, desktopSlot(b), width = 28))
         val active = desktopRow(2, desktopColumn(3, desktopSlot(c), width = 28))
         assertTrue(rig.desktop.commit(0, tiled(upper, active, active = 2, selected = c)))
-        assertTrue(rig.controller.request(ShellDesktopCommand.Arrange(true)) is ShellCommandResult.Accepted)
-        assertTrue(rig.controller.request(ShellDesktopCommand.Select(b, keepActiveRow = true))
-            is ShellCommandResult.Accepted)
-        rig.transitions.tick(0)
-        rig.transitions.tick(0)
-        rig.transitions.tick(0)
-        val plan = rig.transitions.applied!!
-        assertEquals(active.id, plan.topology.activeRow)
+        val before = rig.desktop.state.value
+        val outcome = rig.controller.request(ShellDesktopCommand.Select(b)) as ShellCommandResult.Accepted
+        assertNull("selection submits no pose or size transaction", outcome.plan)
         assertEquals(active.id, rig.desktop.state.value.activeRow)
         assertEquals(b, rig.desktop.state.value.selected)
-        assertTrue(plan.topology.rows.first { it.id == upper.id }.focusU > 0.0)
-        assertEquals(0.0, plan.topology.rows.first { it.id == active.id }.focusU, 0.0)
+        assertSame(before.topology, rig.desktop.state.value.topology)
     }
 
-    @Test fun selectingAnotherTiledMemberRotatesTheRowAndKeepsColumnWidths() {
+    @Test fun selectingAnotherTiledMemberOnlyChangesSelection() {
         val rig = Rig(desktopFact(a), desktopFact(b))
         assertTrue(rig.desktop.commit(0, tiled(
             desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 30)),
             active = 1, selected = a)))
-        val widths = rig.desktop.state.value.rows.single().columns.map { it.widthCells }
-        assertTrue(rig.controller.request(ShellDesktopCommand.Select(b)) is ShellCommandResult.Accepted)
-        rig.transitions.tick(0)
-        rig.transitions.tick(0)
+        val before = rig.desktop.state.value
+        val outcome = rig.controller.request(ShellDesktopCommand.Select(b)) as ShellCommandResult.Accepted
+        assertNull(outcome.plan)
         assertEquals(b, rig.desktop.state.value.selected)
-        val plan = rig.transitions.applied!!
-        assertTrue("the selected column moves to the reading position", plan.topology.rows.single().focusU > 0.0)
-        assertEquals("focus selection never re-solves the integer layout", widths,
-            plan.topology.rows.single().columns.map { it.widthCells })
+        assertSame("rotation, order and integer sizes stay unchanged", before.topology, rig.desktop.state.value.topology)
     }
 
-
-    @Test fun centeringKeepsTheReferenceAndRelocateReplacesIt() {
+    @Test fun rotationKeepsTheCentralReference() {
         val initial = ShellPose(Vector3(.6f, .2f, -1.8f))
         var viewer = initial
         val rig = Rig(desktopFact(a), desktopFact(b), reference = { viewer })
         assertTrue(rig.desktop.commit(0, tiled(
             desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
             active = 1, selected = a)))
-        assertTrue(rig.controller.request(ShellDesktopCommand.Center(a)) is ShellCommandResult.Accepted)
+        assertTrue(rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_WINDOW)) is ShellCommandResult.Accepted)
         rig.transitions.tick(0)
         rig.transitions.tick(0)
         assertEquals(initial, rig.transitions.applied!!.reference)
-        viewer = ShellPose(Vector3(-.5f, 0f, -2.2f))
-        assertTrue(rig.controller.request(ShellDesktopCommand.Relocate(viewer)) is ShellCommandResult.Accepted)
-        rig.transitions.tick(0)
-        rig.transitions.tick(0)
-        assertEquals(viewer, rig.transitions.applied!!.reference)
     }
 
     @Test fun configureProducesAPreviewWithoutPublishing() {
@@ -457,52 +592,6 @@ class ShellDesktopControllerTest {
         assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Select(a)))
         assertEquals(a, rig.desktop.state.value.selected)
         assertNull(rig.transitions.applied)
-    }
-
-    @Test fun arrangingAndOverviewPublishStateWithoutRebuildingTheTopology() {
-        val rig = Rig(desktopFact(a))
-        assertTrue(rig.desktop.commit(0, tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30)), active = 1, selected = a)))
-        val topology = rig.desktop.state.value.topology
-        assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Arrange(true)))
-        assertTrue(rig.desktop.state.value.arranging)
-        assertEquals(a, rig.desktop.state.value.selected)
-        assertEquals(ShellCommandResult.Unchanged, rig.controller.request(ShellDesktopCommand.Arrange(true)))
-        assertEquals(ShellCommandResult.Accepted(2), rig.controller.request(ShellDesktopCommand.Overview(true)))
-        assertTrue(rig.desktop.state.value.overview)
-        assertEquals(0, rig.factReads)
-        assertSame(topology, rig.desktop.state.value.topology)
-        assertNull(rig.transitions.applied)
-    }
-
-    @Test fun arrangingSelectsTheFirstActiveMemberWhenNothingWasSelected() {
-        val rig = Rig(desktopFact(a), desktopFact(b))
-        assertTrue(rig.desktop.commit(0, tiledTopology(
-            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
-            active = ShellWorkspaceId(1), selected = null)))
-        assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Arrange(true)))
-        assertEquals(a, rig.desktop.state.value.selected)
-        assertEquals(0, rig.factReads)
-    }
-
-    @Test fun arrangingKeepsAnExistingActiveSelection() {
-        val rig = Rig(desktopFact(a), desktopFact(b))
-        assertTrue(rig.desktop.commit(0, tiledTopology(
-            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
-            active = ShellWorkspaceId(1), selected = b)))
-        assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Arrange(true)))
-        assertEquals(b, rig.desktop.state.value.selected)
-        assertEquals(0, rig.factReads)
-    }
-
-    @Test fun arrangingUsesTheInputFocusedMemberOverAStaleDesktopSelection() {
-        val rig = Rig(desktopFact(a), desktopFact(b))
-        assertTrue(rig.desktop.commit(0, tiledTopology(
-            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
-            active = ShellWorkspaceId(1), selected = a)))
-        assertEquals(ShellCommandResult.Accepted(1),
-            rig.controller.request(ShellDesktopCommand.Arrange(true, selected = b)))
-        assertEquals(b, rig.desktop.state.value.selected)
-        assertEquals(0, rig.factReads)
     }
 
     @Test fun focusWindowKeysPublishSelectionWithoutFactsOrALayout() {
@@ -541,7 +630,7 @@ class ShellDesktopControllerTest {
         rig.transitions.tick(0)
         assertEquals(ShellTransitionPhase.PREPARING_CONTENT, rig.transitions.phase)
         val revision = rig.desktop.state.value.revision
-        assertEquals(ShellPlanRejection.BUSY, (rig.controller.request(ShellDesktopCommand.Arrange(true)) as ShellCommandResult.Rejected).reason)
+        assertEquals(ShellPlanRejection.BUSY, (rig.controller.request(ShellDesktopCommand.Select(a)) as ShellCommandResult.Rejected).reason)
         assertEquals(revision, rig.desktop.state.value.revision)
         assertEquals(ShellCommandResult.Unchanged, rig.controller.request(ShellDesktopCommand.Cancel))
     }
@@ -572,7 +661,7 @@ class ShellDesktopControllerTest {
         assertTrue(rig.metadata.commit(0, listOf(WindowMetadataMutation.Put(a, ShellMetadata.focusLayout,
             ShellFocusLayoutMemory(1, 0, 0.0, 0.0, 640, 320)))))
         assertTrue(rig.desktop.commit(0, tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30)), active = 1, selected = a)))
-        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FOCUS)) as ShellCommandResult.Preview
+        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FOCUS, listOf(a))) as ShellCommandResult.Preview
         assertEquals(ShellContentSize(640, 320), preview.plan.windows.getValue(a).size)
         assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
         rig.transitions.tick(0)
@@ -649,40 +738,7 @@ class ShellDesktopControllerTest {
         assertEquals(setOf(a, b), preview.plan.topology.membership.keys)
     }
 
-    @Test fun resizingTheActiveFocusMemberWaitsForTheRealContentFrameBeforeCommitting() {
-        val rig = focusRig()
-        rig.port.prepared = false
-        val preview = rig.controller.request(ShellDesktopCommand.ResizeFocusMember(a, 320, 200))
-            as ShellCommandResult.Preview
-        assertEquals(ShellContentSize(320, 200), preview.plan.windows.getValue(a).size)
-        assertEquals(ShellContentSize(240, 160), preview.plan.windows.getValue(b).size)
-        assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
-        rig.transitions.tick(0)
-        assertEquals(ShellTransitionPhase.PREPARING_CONTENT, rig.transitions.phase)
-        assertEquals(a to ShellContentSize(320, 200), rig.port.requested.last())
-        assertNull(rig.transitions.applied)
-        assertNull(rig.metadata.get(a, ShellMetadata.focusLayout))
-        rig.port.prepared = true
-        rig.transitions.tick(1)
-        rig.transitions.tick(2)
-        val applied = rig.transitions.applied!!
-        assertEquals(ShellContentSize(320, 200), applied.windows.getValue(a).size)
-        assertEquals(320, rig.metadata.get(a, ShellMetadata.focusLayout)?.widthPx)
-        assertEquals(ShellTransitionPhase.IDLE, rig.transitions.phase)
-    }
-
-    @Test fun resizingPastTheFocusAreaIsRejectedWithoutStartingAResize() {
-        val rig = focusRig()
-        val revision = rig.desktop.state.value.revision
-        val rejected = rig.controller.request(ShellDesktopCommand.ResizeFocusMember(a, 1000, 160))
-            as ShellCommandResult.Rejected
-        assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, rejected.reason)
-        assertEquals(revision, rig.desktop.state.value.revision)
-        assertTrue(rig.port.requested.isEmpty())
-        assertNull(rig.transitions.applied)
-    }
-
-    @Test fun focusEditsRejectFixedAxesBackgroundMembersAndUnusableTargets() {
+    @Test fun focusMovesRejectBackgroundMembersAndUnusableTargets() {
         val rig = Rig(desktopFact(a, width = 240, height = 160, minWidth = 240, maxWidth = 240),
             desktopFact(b, width = 240))
         val source = focusTopology(
@@ -693,12 +749,9 @@ class ShellDesktopControllerTest {
         val revision = rig.desktop.state.value.revision
         fun reason(command: ShellDesktopCommand) =
             (rig.controller.request(command) as ShellCommandResult.Rejected).reason
-        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.ResizeFocusMember(a, 300, 160)))
-        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.ResizeFocusMember(a, 240, 900)))
         assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.MoveFocusMember(a, Double.NaN, 0.0)))
         assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, reason(ShellDesktopCommand.MoveFocusMember(a, 4.0, 0.0)))
         assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.MoveFocusMember(b, 0.0, 0.0)))
-        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.ResizeFocusMember(b, 320, 160)))
         assertEquals(ShellPlanRejection.UNKNOWN_WINDOW, reason(ShellDesktopCommand.MoveFocusMember(WindowId("win-x"), 0.0, 0.0)))
         assertEquals(revision, rig.desktop.state.value.revision)
         assertEquals(source.topology, rig.desktop.state.value.topology)
@@ -713,8 +766,6 @@ class ShellDesktopControllerTest {
         val mode = rig.desktop.state.value
         assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS,
             (rig.controller.request(ShellDesktopCommand.MoveFocusMember(a, .0, .0)) as ShellCommandResult.Rejected).reason)
-        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS,
-            (rig.controller.request(ShellDesktopCommand.ResizeFocusMember(a, 320, 160)) as ShellCommandResult.Rejected).reason)
         assertEquals(mode, rig.desktop.state.value)
     }
 
@@ -744,7 +795,7 @@ class ShellDesktopControllerTest {
         assertEquals(1, row.columns.size)
         val column = row.columns.single()
         assertEquals(ShellColumnId(2), column.id)
-        assertEquals(28, column.widthCells)
+        assertEquals(28, column.members.first().widthCells)
         assertEquals(listOf(b, a), column.members.map { it.id })
         assertEquals(listOf(10, 10), column.members.map { it.heightCells })
         assertTrue("the combination is a preview, never a real resize", rig.port.requested.isEmpty())
@@ -803,16 +854,16 @@ class ShellDesktopControllerTest {
         val rig = Rig(desktopFact(a), desktopFact(b))
         assertTrue(rig.desktop.commit(0, tiled(
             desktopRow(1, desktopColumn(1,
-                desktopSlot(a, height = 8, locked = true), desktopSlot(b, height = 12, locked = true),
+                desktopSlot(a, height = 8, locked = true), desktopSlot(b, height = 10, locked = true),
                 width = 28)),
             active = 1, selected = a)))
         val preview = rig.controller.request(ShellDesktopCommand.ReorderTiledMember(a, 1))
             as ShellCommandResult.Preview
         val column = preview.plan.topology.rows.single().columns.single()
         assertEquals(ShellColumnId(1), column.id)
-        assertEquals(28, column.widthCells)
+        assertEquals(28, column.members.first().widthCells)
         assertEquals(listOf(b, a), column.members.map { it.id })
-        assertEquals(listOf(12, 8), column.members.map { it.heightCells })
+        assertEquals(listOf(10, 8), column.members.map { it.heightCells })
         assertTrue(column.members.all { it.heightLocked })
         assertEquals("a vertical reorder must not rotate the row", 0.0,
             preview.plan.topology.rows.single().focusU, 0.0)
@@ -833,6 +884,7 @@ class ShellDesktopControllerTest {
 
     @Test fun splittingAStackedMemberRestoresBothColumnsToFullHeight() {
         val rig = Rig(desktopFact(a), desktopFact(b))
+        rig.desktop.columnId() // Initial column 1 already belongs to the source fixture.
         assertTrue(rig.desktop.commit(0, tiled(
             desktopRow(1, desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 10), width = 28)),
             active = 1, selected = a)))
@@ -847,12 +899,13 @@ class ShellDesktopControllerTest {
         assertTrue(row.columns[0].members.single().heightLocked)
         assertEquals(listOf(a), row.columns[1].members.map { it.id })
         assertEquals(22, row.columns[1].members.single().heightCells)
-        assertEquals(28, row.columns[1].widthCells)
+        assertEquals(28, row.columns[1].members.first().widthCells)
         assertTrue("a split is a preview, never a real resize", rig.port.requested.isEmpty())
     }
 
     @Test fun aSplitHonoursTheRealMaximumHeight() {
         val rig = Rig(desktopFact(a, maxHeight = 256), desktopFact(b))
+        rig.desktop.columnId() // Initial column 1 already belongs to the source fixture.
         assertTrue(rig.desktop.commit(0, tiled(
             desktopRow(1, desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 10), width = 28)),
             active = 1, selected = a)))
@@ -883,4 +936,393 @@ class ShellDesktopControllerTest {
                 as ShellCommandResult.Rejected).reason)
         assertEquals(1, rig.desktop.state.value.rows.single().columns.size)
     }
+
+    @Test fun zeroSelectionCreatesBothKindsOfManagedContainerWithoutChoosingTheFocusedFreeWindow() {
+        for (mode in listOf(ShellDesktopMode.TILED, ShellDesktopMode.FOCUS)) {
+            val rig = Rig(desktopFact(a))
+            assertTrue(rig.desktop.commit(0, ShellDesktopSnapshot(selected = a)))
+            val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(mode, emptyList())) as ShellCommandResult.Preview
+            assertEquals(mode, preview.plan.topology.mode)
+            assertTrue(preview.plan.topology.membership.isEmpty())
+            assertTrue(preview.plan.windows.isEmpty())
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+            rig.transitions.tick(0)
+            assertEquals(mode, rig.desktop.state.value.mode)
+            assertTrue(rig.desktop.state.value.membership.isEmpty())
+        }
+    }
+
+    @Test fun replacingTheSameModeChangesMembershipAndCanEmptyIt() {
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
+        assertTrue(rig.desktop.commit(0, tiled(desktopRow(1,
+            desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
+            active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(b, c))) as ShellCommandResult.Preview
+        assertEquals(setOf(b, c), preview.plan.topology.membership.keys)
+        assertEquals(b, preview.plan.topology.selected)
+        assertTrue(preview.plan.windows.getValue(a).interactive)
+        assertEquals(ShellContentSize(480, 160), preview.plan.windows.getValue(a).size)
+        rig.controller.request(ShellDesktopCommand.Apply(preview.id))
+        rig.transitions.tick(0)
+        val empty = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, emptyList())) as ShellCommandResult.Preview
+        assertEquals(ShellDesktopMode.TILED, empty.plan.topology.mode)
+        assertTrue(empty.plan.topology.membership.isEmpty())
+    }
+    @Test fun crossRowDragPreviewPreservesViewportSpansAndTheActiveEmptySource() {
+        val rig = Rig(desktopFact(a),desktopFact(b))
+        val first = desktopRow(1,desktopColumn(1,desktopSlot(a,height=12),width=30))
+        val second = desktopRow(2,desktopColumn(2,desktopSlot(b)),focusU=.48)
+        assertTrue(rig.desktop.commit(0,tiled(first,second,active=1,selected=a)))
+        val source = rig.desktop.state.value
+        val preview = rig.controller.request(ShellDesktopCommand.Move(listOf(a),
+            ShellDestination.Workspace(second.id,index=0),keepViewport=true)) as ShellCommandResult.Preview
+        assertEquals(first.id,preview.plan.topology.activeRow)
+        assertTrue(preview.plan.topology.rows.first().columns.isEmpty())
+        val destination = preview.plan.topology.rows.last()
+        assertEquals(.48,destination.focusU,0.0)
+        assertEquals(a,destination.columns.first().members.single().id)
+        assertEquals(30,destination.columns.first().members.first().widthCells)
+        assertEquals(12,destination.columns.first().members.single().heightCells)
+        assertEquals(ShellMembership.Tiled(second.id,destination.columns.first().id),preview.plan.topology.membership[a])
+        assertTrue(rig.desktop.canCommit(source.revision,preview.plan.topology))
+        assertNotNull(shellDesktopDragGhostSpec(preview.plan,a,400f))
+        assertEquals(source,rig.desktop.state.value)
+        rig.controller.request(ShellDesktopCommand.Cancel)
+        assertEquals(source,rig.desktop.state.value)
+    }
+
+    @Test fun mouseTitleSamplesReachHiddenAndVisibleRowsAndTheirOutlineCommitsTheSameSlot() {
+        for(receivingId in listOf(1L,3L)) {
+            val reference=DesktopPreferences().centralReference(1.6f)
+            val rig=Rig(desktopFact(a),desktopFact(b),desktopFact(c),reference={reference})
+            val upper=desktopRow(1,desktopColumn(1,desktopSlot(b),width=28))
+            val middle=desktopRow(2,desktopColumn(2,desktopSlot(a),width=28))
+            val lower=desktopRow(3,desktopColumn(3,desktopSlot(c),width=28))
+            assertTrue(rig.desktop.commit(0,tiled(upper,middle,lower,active=2,selected=a)))
+            val state=rig.desktop.state.value
+            val source=(ShellTilingLayout().plan(ShellLayoutInput(state,state,0,rig.factsById,reference,
+                DesktopPreferences())) as ShellPlanResult.Success).plan
+            rig.transitions.adopt(source)
+            val viewport=ShellCurvedViewport(source.preferences)
+            val tracks=source.tiledGeometry!!.tracks
+            val receiving=ShellWorkspaceId(receivingId)
+            val body=source.windows.getValue(a).pose!!
+            val titleOffset=body.rotation.rotateVector(Vector3(0f,-.5f*body.scale,0f))
+            val startPointer=body.position+titleOffset
+            val endBody=reference.compose(viewport.trackPoint(-.2,0.0,0.0,tracks.getValue(receiving))).position
+            var previous=startPointer
+            var raw=body.position
+            var hit=viewport.closestTrack(reference.relative(ShellPose(raw)).position,tracks,middle.id)!!
+            for(packet in 1..32) {
+                val point=startPointer+(endBody-body.position)*(packet/32f)
+                raw+=point-previous;previous=point
+                hit=viewport.closestTrack(reference.relative(ShellPose(raw)).position,tracks,hit.workspace)!!
+            }
+            assertEquals(receiving,hit.workspace)
+            val drop=ShellTiledDragTarget.resolve(source,a,hit.workspace,hit.relativeU,hit.localY,null) {false}
+                as ShellTiledDrop.Transfer
+            val preview=rig.controller.request(ShellDesktopCommand.Move(listOf(a),
+                ShellDestination.Workspace(drop.workspace,index=drop.index),keepViewport=true)) as ShellCommandResult.Preview
+            val outline=shellDesktopDragGhostSpec(preview.plan,a,400f)!!
+            assertTrue(outline.active && outline.outlineOnly)
+            assertEquals(middle.id,preview.plan.topology.activeRow)
+            if(receivingId==3L)assertNull(preview.plan.windows.getValue(a).pose)
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+            repeat(preview.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+            val applied=rig.transitions.applied!!
+            assertEquals(receiving,(applied.topology.membership.getValue(a) as ShellMembership.Tiled).workspace)
+            assertEquals(outline.pose,shellDesktopDragGhostSpec(applied,a,400f)!!.pose)
+            assertEquals(middle.id,applied.topology.activeRow)
+        }
+    }
+
+    @Test fun aSpatialCrossRowDropCommitsToTheReceivingRowWithoutNavigating() {
+        for (receivingId in listOf(1L, 3L)) {
+            val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
+            val upper = desktopRow(1, desktopColumn(1, desktopSlot(b)), focusU = .24)
+            val middle = desktopRow(2, desktopColumn(2, desktopSlot(a, height = 12), width = 30))
+            val lower = desktopRow(3, desktopColumn(3, desktopSlot(c)), focusU = -.16)
+            assertTrue(rig.desktop.commit(0, tiled(upper, middle, lower, active = 2, selected = a)))
+            val source = committed(rig)
+            val workspace = ShellWorkspaceId(receivingId)
+            val row = source.topology.rows.first { it.id == workspace }
+            val tracks = source.tiledGeometry!!.tracks
+            val viewport = ShellCurvedViewport(source.preferences)
+            val point = viewport.trackPoint(-row.focusU - .1, 0.0, 0.0, tracks.getValue(workspace)).position
+            val hit = viewport.closestTrack(point, tracks, middle.id)!!
+            val drop = ShellTiledDragTarget.resolve(source, a, hit.workspace, hit.relativeU, hit.localY,
+                null) { false } as ShellTiledDrop.Transfer
+            val preview = rig.controller.request(ShellDesktopCommand.Move(listOf(a),
+                ShellDestination.Workspace(drop.workspace, index = drop.index), keepViewport = true))
+                as ShellCommandResult.Preview
+            assertEquals(middle.id, rig.desktop.state.value.activeRow)
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+            repeat(preview.plan.windows.size + 1) { rig.transitions.tick(it.toLong()) }
+            val result = rig.desktop.state.value
+            assertEquals(middle.id, result.activeRow)
+            assertTrue(result.rows.first { it.id == middle.id }.columns.isEmpty())
+            val destination = result.rows.first { it.id == workspace }
+            val column = destination.columns.first { it.members.any { member -> member.id == a } }
+            assertEquals(ShellMembership.Tiled(workspace, column.id), result.membership[a])
+            assertEquals(30, column.members.first().widthCells)
+            assertEquals(12, column.members.single().heightCells)
+            assertEquals(row.focusU, destination.focusU, 0.0)
+            assertEquals(1, result.rows.sumOf { target -> target.columns.sumOf { col -> col.members.count { it.id == a } } })
+            assertNotNull(rig.port.published)
+        }
+    }
+
+    @Test fun droppingFromASingleRowCreatesTheChosenNeighbourAndCommitsItsShownOutline() {
+        for(above in listOf(true,false)) for(onlyMember in listOf(true,false)) {
+            val rig=Rig(desktopFact(a),desktopFact(b))
+            val columns=if(onlyMember) listOf(desktopColumn(1,desktopSlot(a,height=12),width=30))
+                else listOf(desktopColumn(1,desktopSlot(a,height=12),width=30),desktopColumn(2,desktopSlot(b),width=28))
+            val row=desktopRow(1,*columns.toTypedArray())
+            assertTrue(rig.desktop.commit(0,tiled(row,active=1,selected=a)))
+            val source=committed(rig)
+            rig.transitions.adopt(source)
+            val tracks=shellTiledDragTracks(source)
+            val target=ShellTiledRowTarget.NewRow(row.id,above)
+            val viewport=ShellCurvedViewport(source.preferences)
+            val hit=viewport.closestTrack(viewport.trackPoint(0.0,0.0,0.0,tracks.getValue(target)).position,tracks)!!
+            val drop=ShellTiledDragTarget.resolve(source,a,hit,null) {false} as ShellTiledDrop.NewRow
+            val command=ShellDesktopCommand.Move(listOf(a),ShellDestination.WorkspaceEdge(drop.edge,drop.above),keepViewport=true)
+            val preview=rig.controller.request(command) as ShellCommandResult.Preview
+            val newRow=preview.plan.topology.rows.first {it.id!=row.id}
+            assertEquals(if(above)0 else 1,preview.plan.topology.rows.indexOf(newRow))
+            assertEquals(row.id,preview.plan.topology.activeRow)
+            assertEquals(onlyMember,preview.plan.topology.rows.first {it.id==row.id}.columns.isEmpty())
+            assertEquals(1,rig.desktop.state.value.rows.size)
+            assertTrue(rig.desktop.canCommit(source.sourceRevision,preview.plan.topology))
+            val outline=shellDesktopDragGhostSpec(preview.plan,a,400f)!!
+            assertTrue(outline.active && outline.outlineOnly)
+            if(above)assertNotNull(preview.plan.windows.getValue(a).pose) else assertNull(preview.plan.windows.getValue(a).pose)
+            rig.controller.request(ShellDesktopCommand.Cancel)
+            assertEquals(1,rig.desktop.state.value.rows.size)
+            val next=rig.controller.request(command) as ShellCommandResult.Preview
+            val shown=shellDesktopDragGhostSpec(next.plan,a,400f)!!
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(next.id)) is ShellCommandResult.Accepted)
+            repeat(next.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+            val applied=rig.transitions.applied!!
+            assertEquals(2,applied.topology.rows.size)
+            assertEquals(row.id,applied.topology.activeRow)
+            val owner=applied.topology.membership.getValue(a) as ShellMembership.Tiled
+            assertTrue(owner.workspace!=row.id)
+            val column=applied.topology.rows.first {it.id==owner.workspace}.columns.single()
+            assertEquals(30,column.members.first().widthCells)
+            assertEquals(12,column.members.single().heightCells)
+            assertEquals(shown.pose,shellDesktopDragGhostSpec(applied,a,400f)!!.pose)
+        }
+    }
+
+    @Test fun leavingTheSourceRowCentersItsRemainingWindowInPreviewAndInTheAppliedPlan() {
+        for(destination in listOf("existing","new-above","new-below","free")) {
+            val rig=Rig(desktopFact(a),desktopFact(b),desktopFact(c))
+            val row=desktopRow(1,desktopColumn(1,desktopSlot(a),width=28),desktopColumn(2,desktopSlot(b),width=28))
+            val other=desktopRow(2,desktopColumn(3,desktopSlot(c),width=28))
+            assertTrue(rig.desktop.commit(0,tiled(row,other,active=1,selected=a)))
+            rig.transitions.adopt(committed(rig))
+            val original=rig.desktop.state.value
+            val command=when(destination) {
+                "existing" -> ShellDesktopCommand.Move(listOf(a),ShellDestination.Workspace(other.id),keepViewport=true)
+                "new-above" -> ShellDesktopCommand.Move(listOf(a),ShellDestination.WorkspaceEdge(row.id,true),keepViewport=true)
+                "new-below" -> ShellDesktopCommand.Move(listOf(a),ShellDestination.WorkspaceEdge(other.id,false),keepViewport=true)
+                else -> ShellDesktopCommand.Remove(listOf(a))
+            }
+            fun assertCentered(plan: ShellDesktopPlan) {
+                val geometry=plan.tiledGeometry!!.rows.getValue(row.id)
+                val source=plan.topology.rows.first {it.id==row.id}
+                assertEquals(geometry.arcs[geometry.positions.getValue(b)],source.focusU,1e-9)
+                val body=plan.reference.relative(plan.windows.getValue(b).pose!!)
+                assertEquals(0f,body.position.x,1e-5f)
+                assertEquals(0f,body.rotation.rotateVector(Vector3(0f,0f,1f)).x,1e-5f)
+                assertEquals(row.id,plan.topology.activeRow)
+            }
+            val preview=rig.controller.request(command) as ShellCommandResult.Preview
+            assertCentered(preview.plan)
+            rig.controller.request(ShellDesktopCommand.Cancel)
+            assertEquals(original,rig.desktop.state.value)
+            val next=rig.controller.request(command) as ShellCommandResult.Preview
+            assertCentered(next.plan)
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(next.id)) is ShellCommandResult.Accepted)
+            repeat(next.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+            assertCentered(rig.transitions.applied!!)
+        }
+    }
+
+    @Test fun theNearSideDragCentresBAndPushesALeftWithoutChangingTheColumnOrderOrSize() {
+        val rig=Rig(desktopFact(a,width=448,height=192),desktopFact(b,width=448,height=192))
+        val row=desktopRow(1,desktopColumn(1,desktopSlot(a,height=12),width=28),
+            desktopColumn(2,desktopSlot(b,height=12),width=28))
+        assertTrue(rig.desktop.commit(0,tiled(row,active=1,selected=a)))
+        val original=rig.desktop.state.value
+        val source=committed(rig)
+        rig.transitions.adopt(source)
+        rig.port.committedSizes=source.windows.mapValues {it.value.size}
+        val geometry=source.tiledGeometry!!.rows.getValue(row.id)
+        val aArc=geometry.arcs[geometry.positions.getValue(a)]
+        val drop=ShellTiledDragTarget.destination(source.topology.rows.single(),source,b,aArc+.25,0.0,null) {true}
+        assertEquals(ShellTiledDrop.Step(row.columns.first().id),drop)
+        val preview=rig.controller.request(ShellDesktopCommand.StepTiledRow(b)) as ShellCommandResult.Preview
+        assertEquals(source.topology.rows.single().columns,preview.plan.topology.rows.single().columns)
+        assertEquals(row.id,preview.plan.topology.activeRow)
+        assertEquals(0f,preview.plan.reference.relative(preview.plan.windows.getValue(b).pose!!).position.x,1e-5f)
+        assertTrue(preview.plan.reference.relative(preview.plan.windows.getValue(a).pose!!).position.x<0f)
+        assertEquals(source.windows.getValue(a).size,preview.plan.windows.getValue(a).size)
+        assertEquals(source.windows.getValue(b).size,preview.plan.windows.getValue(b).size)
+        val ghost=shellDesktopDragGhostSpec(preview.plan,b,400f)!!
+        assertEquals(preview.plan.windows.getValue(b).pose,ghost.pose)
+        rig.controller.request(ShellDesktopCommand.Cancel)
+        assertEquals(original,rig.desktop.state.value)
+        val next=rig.controller.request(ShellDesktopCommand.StepTiledRow(b)) as ShellCommandResult.Preview
+        assertTrue(rig.controller.request(ShellDesktopCommand.Apply(next.id)) is ShellCommandResult.Accepted)
+        repeat(next.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+        assertEquals(source.topology.rows.single().columns,rig.desktop.state.value.rows.single().columns)
+        val applied=rig.transitions.applied!!
+        assertEquals(0f,applied.reference.relative(applied.windows.getValue(b).pose!!).position.x,1e-5f)
+        assertTrue(applied.reference.relative(applied.windows.getValue(a).pose!!).position.x<0f)
+        assertTrue(rig.port.requested.isEmpty())
+    }
+
+    @Test fun draggingTheSecondNeighbourNearTheFirstStepsOnlyOnceInPreviewAndApply() {
+        for (direction in listOf(1, -1)) {
+            val rig=Rig(desktopFact(a,width=448,height=192),desktopFact(b,width=448,height=192),
+                desktopFact(c,width=448,height=192))
+            val ordered=if(direction>0)listOf(a,b,c) else listOf(c,b,a)
+            val row=desktopRow(100,*ordered.mapIndexed { index,id ->
+                desktopColumn(10L+index,desktopSlot(id,height=12),width=28)
+            }.toTypedArray())
+            // Selection may be on C while the actual reading centre is still A.
+            assertTrue(rig.desktop.commit(0,tiled(row,active=100,selected=c)))
+            val initial=committed(rig)
+            val initialData=initial.tiledGeometry!!.rows.getValue(row.id)
+            val aArc=initialData.arcs[initialData.positions.getValue(a)]
+            assertTrue(rig.desktop.commit(rig.desktop.state.value.revision,
+                rig.desktop.state.value.withViewports(listOf(row.copy(focusU=aArc)))))
+            val original=rig.desktop.state.value
+            val source=committed(rig)
+            rig.transitions.adopt(source)
+            rig.port.committedSizes=source.windows.mapValues {it.value.size}
+            val geometry=source.tiledGeometry!!.rows.getValue(row.id)
+            val bArc=geometry.arcs[geometry.positions.getValue(b)]
+            val bColumn=(source.topology.membership.getValue(b) as ShellMembership.Tiled).column
+            assertEquals(ShellTiledDrop.Step(bColumn),ShellTiledDragTarget.destination(
+                source.topology.rows.single(),source,c,bArc+direction*.25,0.0,null) {true})
+            fun assertOneStep(plan: ShellDesktopPlan) {
+                assertEquals(bArc,plan.topology.rows.single().focusU,1e-8)
+                assertEquals(0f,plan.reference.relative(plan.windows.getValue(b).pose!!).position.x,1e-5f)
+                assertTrue(direction*plan.reference.relative(plan.windows.getValue(a).pose!!).position.x<0f)
+                assertTrue(direction*plan.reference.relative(plan.windows.getValue(c).pose!!).position.x>0f)
+                assertEquals(source.topology.rows.single().columns,plan.topology.rows.single().columns)
+                assertEquals(source.topology.activeRow,plan.topology.activeRow)
+                for(id in ordered)assertEquals(source.windows.getValue(id).size,plan.windows.getValue(id).size)
+                assertEquals(plan.windows.getValue(c).pose,shellDesktopDragGhostSpec(plan,c,400f)!!.pose)
+            }
+            repeat(3) {
+                val preview=rig.controller.request(ShellDesktopCommand.StepTiledRow(c)) as ShellCommandResult.Preview
+                assertOneStep(preview.plan)
+                assertEquals(original,rig.desktop.state.value)
+            }
+            rig.controller.request(ShellDesktopCommand.Cancel)
+            assertEquals(original,rig.desktop.state.value)
+            val preview=rig.controller.request(ShellDesktopCommand.StepTiledRow(c)) as ShellCommandResult.Preview
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+            repeat(preview.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+            assertOneStep(rig.transitions.applied!!)
+            assertTrue(rig.port.requested.isEmpty())
+        }
+    }
+
+    @Test fun combiningIntoALeftColumnCentresTheResultForBothVerticalSeams() {
+        for(seam in listOf(0,1)) {
+            val rig=Rig(desktopFact(a,width=448,height=352),desktopFact(b,width=448,height=352))
+            val row=desktopRow(100,desktopColumn(20,desktopSlot(b,height=22),width=28),
+                desktopColumn(10,desktopSlot(a,height=22),width=28))
+            assertTrue(rig.desktop.commit(0,tiled(row,active=100,selected=a)))
+            val first=committed(rig)
+            val geometry=first.tiledGeometry!!.rows.getValue(row.id)
+            val focus=geometry.arcs[geometry.positions.getValue(a)]
+            assertTrue(rig.desktop.commit(rig.desktop.state.value.revision,rig.desktop.state.value.withViewports(
+                listOf(row.copy(focusU=focus)))))
+            val source=committed(rig);rig.transitions.adopt(source)
+            assertTrue(source.topology.rows.single().focusU>0.0)
+            val preview=rig.controller.request(ShellDesktopCommand.StackTiledMember(a,ShellColumnId(20),seam))
+                as ShellCommandResult.Preview
+            assertEquals(0.0,preview.plan.topology.rows.single().focusU,1e-9)
+            assertEquals(listOf(10,10),preview.plan.topology.rows.single().columns.single().members.map {it.heightCells})
+            for(id in listOf(a,b)) {
+                val body=preview.plan.reference.relative(preview.plan.windows.getValue(id).pose!!)
+                assertEquals(0f,body.position.x,1e-5f)
+                assertEquals(0f,body.rotation.rotateVector(Vector3(0f,0f,1f)).x,1e-5f)
+            }
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+            repeat(4) {rig.transitions.tick(it.toLong())}
+            assertEquals(0.0,rig.desktop.state.value.rows.single().focusU,1e-9)
+        }
+    }
+
+    @Test fun aRealShortStackRefillsBothResultsForSameRowExistingRowAndNewRowSplits() {
+        for(kind in listOf("split","existing","new-above","new-below")) {
+            val rig=Rig(desktopFact(a,width=448,height=160),desktopFact(b,width=448,height=160),
+                desktopFact(c,width=448,height=192))
+            val row=desktopRow(100,desktopColumn(10,desktopSlot(a,height=10,locked=true),
+                desktopSlot(b,height=10,locked=true),width=28))
+            val other=desktopRow(200,desktopColumn(20,desktopSlot(c,height=12,locked=true),width=28))
+            val rows=if(kind=="existing")listOf(other,row) else listOf(row)
+            assertTrue(rig.desktop.commit(0,tiled(*rows.toTypedArray(),active=100,selected=a)))
+            val source=committed(rig);rig.transitions.adopt(source)
+            val command=when(kind) {
+                "split" -> ShellDesktopCommand.SplitTiledMember(a,null)
+                "existing" -> ShellDesktopCommand.Move(listOf(a),ShellDestination.Workspace(other.id),keepViewport=true)
+                else -> ShellDesktopCommand.Move(listOf(a),ShellDestination.WorkspaceEdge(row.id,kind=="new-above"),keepViewport=true)
+            }
+            val preview=rig.controller.request(command) as ShellCommandResult.Preview
+            for(id in listOf(a,b)) {
+                val owner=preview.plan.topology.membership.getValue(id) as ShellMembership.Tiled
+                val column=preview.plan.topology.rows.first {it.id==owner.workspace}.columns.first {it.id==owner.column}
+                assertEquals(1,column.members.size)
+                assertEquals(22,column.members.single().heightCells)
+                assertEquals(352,preview.plan.windows.getValue(id).size.height)
+            }
+            val drop=when(kind) {
+                "split" -> ShellTiledDrop.Split(null)
+                "existing" -> ShellTiledDrop.Transfer(other.id,0)
+                else -> ShellTiledDrop.NewRow(row.id,kind=="new-above")
+            }
+            val feedback=shellDropFeedback(source,preview.plan,a,drop)
+            assertTrue(b in feedback.ghosts && b in feedback.hidden)
+            assertTrue(a in feedback.ghosts && a !in feedback.hidden)
+            assertTrue(rig.port.requested.isEmpty())
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+            repeat(6) {rig.transitions.tick(it.toLong())}
+            assertEquals(352,rig.transitions.applied!!.windows.getValue(b).size.height)
+            assertTrue(rig.port.requested.any {it.first==b && it.second.height==352})
+            if(kind!="new-below")assertTrue(rig.port.requested.any {it.first==a && it.second.height==352})
+        }
+    }
+
+    @Test fun mergeThenSplitRestoresRealHeightAfterTheMergedPixelsHaveCommitted() {
+        val rig=Rig(desktopFact(a,width=448,height=352),desktopFact(b,width=448,height=352))
+        val row=desktopRow(100,desktopColumn(10,desktopSlot(a,height=22),width=28),
+            desktopColumn(20,desktopSlot(b,height=22),width=28))
+        assertTrue(rig.desktop.commit(0,tiled(row,active=100,selected=a)))
+        rig.transitions.adopt(committed(rig))
+        val merge=rig.controller.request(ShellDesktopCommand.StackTiledMember(a,ShellColumnId(20),1)) as ShellCommandResult.Preview
+        rig.controller.request(ShellDesktopCommand.Apply(merge.id));repeat(4) {rig.transitions.tick(it.toLong())}
+        val merged=rig.transitions.applied!!
+        rig.factsById=rig.factsById.mapValues {(id,fact) ->
+            val size=merged.windows[id]?.size ?: return@mapValues fact
+            fact.copy(sizing=fact.sizing.copy(width=size.width,height=size.height))
+        }
+        rig.port.factsById=rig.factsById
+        rig.port.requested.clear()
+        assertEquals(160,rig.factsById.getValue(a).sizing.height)
+        val split=rig.controller.request(ShellDesktopCommand.SplitTiledMember(a,null)) as ShellCommandResult.Preview
+        rig.controller.request(ShellDesktopCommand.Apply(split.id));repeat(4) {rig.transitions.tick((10+it).toLong())}
+        for(id in listOf(a,b)) {
+            assertEquals(352,rig.transitions.applied!!.windows.getValue(id).size.height)
+            assertEquals(1,rig.port.requested.count {it.first==id && it.second.height==352})
+        }
+    }
+
 }

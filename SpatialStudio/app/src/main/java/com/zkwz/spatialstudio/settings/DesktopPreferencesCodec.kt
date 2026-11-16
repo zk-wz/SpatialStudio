@@ -22,9 +22,10 @@ internal object DesktopPreferencesCodec {
             issue = "field_fallback"
             return fallback
         }
-        val distance = number("distanceM", defaults.distanceM, .9f..3.5f)
-        val horizontal = number("horizontalCurvature", defaults.horizontalCurvature, 0f..1f)
-        val vertical = number("verticalCurvature", defaults.verticalCurvature, 0f..1f)
+        val storedDistance = number("distanceM", defaults.distanceM, DesktopPreferences.DISTANCE_RANGE)
+        // Apply the user's new 9 m trial baseline once; subsequent explicit distances remain intact.
+        // Loading stays read-only. The next ordinary settings save persists the migration marker.
+        val distance = if (source.optBoolean("centralDistanceDefaultApplied", false)) storedDistance else defaults.distanceM
         val reduced = if (!source.has("reducedMotion")) defaults.reducedMotion else
             (source.opt("reducedMotion") as? Boolean) ?: defaults.reducedMotion.also { issue = "field_fallback" }
         val rawBindings = source.opt("shortcuts")
@@ -39,7 +40,11 @@ internal object DesktopPreferencesCodec {
                 else -> defaults.shortcuts[action].also { issue = "field_fallback" }
             }
         }
-        return resolve(DesktopPreferences(distance, horizontal, vertical, reduced, shortcuts), reserved, issue)
+        val storedBend = (source.opt("verticalBendDegrees") as? Number)?.toFloat() ?: defaults.verticalBendDegrees
+        // Apply the user's chosen 10-degree baseline once; later explicit edits stay intact.
+        val bend = if (source.optBoolean("verticalBendDefaultApplied", false)) storedBend else defaults.verticalBendDegrees
+        return resolve(DesktopPreferences(distanceM = distance, reducedMotion = reduced, shortcuts = shortcuts,
+            verticalBendDegrees = bend), reserved, issue)
     }
 
     fun resolve(value: DesktopPreferences, reserved: Collection<String?>, issue: String? = null): Decoded {
@@ -52,7 +57,8 @@ internal object DesktopPreferencesCodec {
         val result = (previous.opt("shell.desktop") as? JSONObject)?.let { JSONObject(it.toString()) } ?: JSONObject()
         val bindings = (result.opt("shortcuts") as? JSONObject)?.let { JSONObject(it.toString()) } ?: JSONObject()
         for (action in DesktopAction.entries) bindings.put(action.name, value.shortcuts[action] ?: JSONObject.NULL)
-        return result.put("distanceM", value.distanceM).put("horizontalCurvature", value.horizontalCurvature)
-            .put("verticalCurvature", value.verticalCurvature).put("reducedMotion", value.reducedMotion).put("shortcuts", bindings)
+        return result.put("distanceM", value.distanceM).put("centralDistanceDefaultApplied", true)
+            .put("reducedMotion", value.reducedMotion).put("shortcuts", bindings)
+            .put("verticalBendDegrees", value.verticalBendDegrees).put("verticalBendDefaultApplied", true)
     }
 }

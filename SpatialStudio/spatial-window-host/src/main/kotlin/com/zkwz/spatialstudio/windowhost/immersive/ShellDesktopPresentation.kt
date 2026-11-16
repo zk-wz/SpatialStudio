@@ -19,20 +19,18 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : AutoCloseable {
     var cards by mutableStateOf<List<ShellDesktopCard>>(emptyList())
         private set
-    val snapSurface = ShellSnapSurface(scene)
+    val resizeGridPresentation = ShellResizeGridPresentation(scene)
+    val rowHints = ShellRowHintPresentation(scene)
     val count get() = active.size
 
     private val active = LinkedHashMap<String, ShellDesktopCard>()
     private val byTarget = LinkedHashMap<ShellRegionId, ShellDesktopCard>()
     private var lastPlan: ShellDesktopPlan? = null
     private var lastPreview: ShellDesktopPlan? = null
-    private var lastGridVisible = false
-    private var lastGridHighlight: ShellGridHighlight? = null
     private var lastGhosts: Set<WindowId> = emptySet()
     private var lastHidden: Set<WindowId> = emptySet()
     private var lastSpanSpec: ShellDesktopCardSpec? = null
     private var lastResizeGrid: ShellResizeGrid? = null
-    private var lastArranging = false
     private var lastGridCardCount = -1
     private var closed = false
     private var rackOffset = 0
@@ -46,27 +44,22 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     fun sync(plan: ShellDesktopPlan?, preview: ShellDesktopPlan?) {
         if (closed) return
         val frozenVersion = scene.frozenFrames.version
-        val gridVisible = scene.shell.gridVisible
-        val gridHighlight = scene.shell.gridHighlight
         val ghosts = scene.shell.previewGhosts
         val hidden = scene.shell.previewHidden
         val spanSpec = scene.shell.spanTargetSpec
         val resizeGrid = scene.shell.resizeGrid
-        val arranging = scene.shell.desktop.state.value.arranging
         if (plan === lastPlan && preview === lastPreview && lastFrozenVersion == frozenVersion &&
-            lastGridVisible == gridVisible && lastGridHighlight == gridHighlight && lastGhosts == ghosts &&
-            lastHidden == hidden && lastArranging == arranging && lastSpanSpec == spanSpec &&
+            lastGhosts == ghosts &&
+            lastHidden == hidden && lastSpanSpec == spanSpec &&
             lastResizeGrid == resizeGrid) return
         lastPlan = plan
         lastPreview = preview
         lastFrozenVersion = frozenVersion
-        lastGridVisible = gridVisible
-        lastGridHighlight = gridHighlight
         lastGhosts = ghosts
         lastHidden = hidden
-        lastArranging = arranging
         lastSpanSpec = spanSpec
         lastResizeGrid = resizeGrid
+        rowHints.update(preview ?: plan)
         // Hidden members are already covered by their landing ghost, so they must not also receive a
         // generic candidate face; the drag ghost below is the single representation for them.
         val specs = shellDesktopCandidateSpecs(preview, expandedMembers() - hidden + ghosts).toMutableList()
@@ -74,19 +67,15 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         spanSpec?.let { specs += it }
         // A new AttachmentPanel created inside a pinch causes a transient system window/focus
         // change and cancels the very gesture it is meant to preview. Keep the bounded set of
-        // landing cards attached for the whole arrange session, and animate only their visibility;
+        // landing cards attached for the whole managed session, and animate only their visibility;
         // the curved lattice is a scene mesh with no AttachmentPanel at all.
-        val tiledArrange = arranging && plan?.topology?.mode == ShellDesktopMode.TILED
-        val gridCount = if (tiledArrange && gridVisible) 1 else 0
-        if (tiledArrange) {
-            // Only visible columns are pre-warmed; a background row must not create cards.
-            val visibleMembers = plan.topology.activeRow
-                ?.let { plan.topology.topology.rowPositions[it] }
-                ?.let { plan.topology.rows.getOrNull(it) }
-                ?.columns
-                ?.filter { column -> column.members.any { plan.windows[it.id]?.interactive == true } }
-                ?.flatMap { column -> column.members.map { it.id } }
-                .orEmpty()
+        val tiledActive = plan?.topology?.mode == ShellDesktopMode.TILED
+        val gridCount = if (tiledActive && resizeGrid != null) 1 else 0
+        if (tiledActive) {
+            // Pre-warm every actually expanded member, including neighbours; cold rows create no cards.
+            val visibleMembers = plan.windows.values.filter {
+                it.interactive && it.pose != null && plan.topology.membership[it.id] is ShellMembership.Tiled
+            }.map { it.id }
             for (id in visibleMembers) {
                 if (spanSpec?.windowId == id) continue
                 val ghostSource = if (id in ghosts && preview != null) preview else plan
@@ -95,16 +84,11 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
                     specs += spec.copy(active = id in ghosts)
                 }
             }
-        } else if (!tiledArrange) {
-            snapSurface.update(null, false, null, null, null)
         }
-        if (tiledArrange) {
-            snapSurface.update(plan, gridVisible, gridHighlight, preview, resizeGrid)
-        }
+        resizeGridPresentation.update(resizeGrid.takeIf { tiledActive })
         if (gridCount != lastGridCardCount) {
             StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, "desktop_grid",
-                fields = mapOf("count" to gridCount.toString(), "visible" to gridVisible.toString(),
-                    "highlight" to (gridHighlight != null).toString()))
+                fields = mapOf("count" to gridCount.toString(), "visible" to (gridCount > 0).toString()))
             lastGridCardCount = gridCount
         }
         if (plan?.topology?.mode == ShellDesktopMode.FOCUS && preview == null) {
@@ -199,8 +183,10 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
                 byTarget[card.id] = card
                 membershipChanged = true
             } else if (existing.update(spec, ppm)) {
-                // The size gesture's own target is a discrete step: it must not trail the hand.
-                if (key == immediateKey) immediate += ShellTransitionTarget(existing.target, spec.pose)
+                // The displayed discrete landing slot is also the slot committed on release.
+                // Do not leave its outline trailing between the source row and the receiving row.
+                if (key == immediateKey || spec.outlineOnly && spec.active)
+                    immediate += ShellTransitionTarget(existing.target, spec.pose)
                 else retargets += ShellTransitionTarget(existing.target, spec.pose)
             }
         }
@@ -231,7 +217,8 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         active.clear()
         byTarget.clear()
         cards = emptyList()
-        snapSurface.close()
+        resizeGridPresentation.close()
+        rowHints.close()
         for (card in stale) card.close()
     }
 }

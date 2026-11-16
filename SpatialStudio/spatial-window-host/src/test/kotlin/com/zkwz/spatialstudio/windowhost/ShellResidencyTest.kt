@@ -32,6 +32,24 @@ class ShellResidencyTest {
         for (id in ids) { residency.opened(id); port.endpoints += id }
     }
 
+    @Test fun aMovingFrameDoesNoParkingAndIdleFramesSpendAtMostOneSlot() {
+        val port = HostEndpoints()
+        val residency = ShellResidency(port)
+        val ids = listOf(a, b, c, d)
+        openAll(residency, port, ids)
+        port.hiddenIds += ids
+        residency.target(only(d))
+        residency.tick(parkBudget = 0)
+        assertEquals(ids.toSet(), port.endpoints)
+        residency.tick(parkBudget = 1)
+        assertEquals(setOf(b, c, d), port.endpoints)
+        // The next queued endpoint becomes visible again before its cleanup slot is spent.
+        port.hiddenIds.remove(b)
+        residency.tick(parkBudget = 1)
+        assertEquals(setOf(b, c, d), port.endpoints)
+        assertEquals(ShellResidencyState.VISIBLE, residency.state(b))
+    }
+
     @Test fun earlierMinimizationsAreParkedInsteadOfAccumulatingWarmEndpoints() {
         val port = HostEndpoints()
         val residency = ShellResidency(port)

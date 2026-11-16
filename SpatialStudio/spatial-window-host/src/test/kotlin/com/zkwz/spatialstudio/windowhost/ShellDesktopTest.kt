@@ -30,7 +30,7 @@ class ShellDesktopTest {
         val desktop = ShellDesktop { true }
         assertTrue(desktop.commit(0, topology))
         val committed = desktop.state.value
-        val selected = committed.copy(selected = b, arranging = true)
+        val selected = committed.copy(selected = b)
         assertTrue(desktop.commit(committed.revision, selected))
         val after = desktop.state.value
         assertEquals(committed.revision + 1, after.revision)
@@ -66,7 +66,7 @@ class ShellDesktopTest {
         assertEquals(1, desktop.state.value.revision)
         desktop.remove(a)
         val after = desktop.state.value
-        assertEquals(ShellDesktopMode.FREEFORM, after.mode)
+        assertEquals(ShellDesktopMode.TILED, after.mode)
         assertTrue(after.membership.isEmpty())
         assertEquals(null, after.selected)
     }

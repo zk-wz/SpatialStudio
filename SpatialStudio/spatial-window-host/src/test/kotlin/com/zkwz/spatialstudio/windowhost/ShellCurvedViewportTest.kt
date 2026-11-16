@@ -1,188 +1,83 @@
 package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.Vector3
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import kotlin.math.abs
-import kotlin.math.sqrt
+import kotlin.math.*
 
 class ShellCurvedViewportTest {
-    private val reference = ShellPose(Vector3.ZERO)
-    private val flat = ShellCurvedViewport(DesktopPreferences(horizontalCurvature = 0f, verticalCurvature = 0f))
-    private fun fold(activeIndex: Int = 0, rowCount: Int = 1): ShellRowFold =
-        ShellFoldLayout.layout(rowCount, activeIndex, DesktopPreferences().distanceM.toDouble())[activeIndex]
+    private val preferences=DesktopPreferences()
+    private val viewport=ShellCurvedViewport(preferences)
+    private val distance=preferences.layoutDistanceM.toDouble()
+    private val tracks=ShellTrackLayout.layout(3,1,distance)
 
-    private fun distanceToEye(pose: ShellPose, eye: Double = DesktopPreferences().distanceM.toDouble()): Double {
-        val dx = pose.position.x.toDouble()
-        val dy = pose.position.y.toDouble()
-        val dz = pose.position.z.toDouble() - eye
-        return sqrt(dx * dx + dy * dy + dz * dz)
+    @Test fun everyTrackUsesItsOwnDepthProfileAndOnePitchForAllMemberHeights() {
+        for(track in tracks) for(u in listOf(-.8,0.0,1.1)) for(y in listOf(-.3,0.0,.3)) {
+            val pose=viewport.trackPoint(u,y,0.0,track)
+            val v=y+track.height/2
+            val profileZ=track.lowerZ+v*sin(track.pitch)
+            assertEquals(track.lowerY+v*cos(track.pitch),pose.position.y.toDouble(),1e-5)
+            assertEquals(distance-profileZ,hypot(pose.position.x.toDouble(),distance-pose.position.z),1e-5)
+            assertEquals(-sin(track.pitch),pose.rotation.rotateVector(Vector3(0f,0f,1f)).y.toDouble(),1e-5)
+            assertEquals(1f,pose.scale,0f)
+        }
+        assertTrue(tracks[0].pitch>0 && tracks[2].pitch<0)
+        assertEquals(0.0,tracks[1].pitch,0.0)
     }
 
-    private fun assertPoseEquals(expected: ShellPose, actual: ShellPose, delta: Float = 1e-4f) {
-        assertEquals(expected.position.x, actual.position.x, delta)
-        assertEquals(expected.position.y, actual.position.y, delta)
-        assertEquals(expected.position.z, actual.position.z, delta)
-        val dot = abs(expected.rotation.x * actual.rotation.x + expected.rotation.y * actual.rotation.y +
-            expected.rotation.z * actual.rotation.z + expected.rotation.w * actual.rotation.w)
-        assertEquals(1f, dot, 1e-4f)
+    @Test fun aShorterOrTallerWindowDoesNotBendOrGainAnExtraProjectionScale() {
+        val low=viewport.trackPoint(.6,-.3,0.0,tracks[1])
+        val high=viewport.trackPoint(.6,.3,0.0,tracks[1])
+        assertEquals(low.rotation,high.rotation)
+        assertEquals(low.position.x,high.position.x,1e-6f)
+        assertEquals(low.position.z,high.position.z,1e-6f)
+        assertEquals(.6f,high.position.y-low.position.y,1e-6f)
+        assertEquals(1f,low.scale,0f)
     }
 
-    @Test fun surfaceAtTheOriginIsTheReferencePoint() {
-        val pose = ShellCurvedViewport(DesktopPreferences()).surface(0.0, 0.0)
-        assertEquals(0f, pose.position.x, 1e-6f)
-        assertEquals(0f, pose.position.y, 1e-6f)
-        assertEquals(0f, pose.position.z, 1e-6f)
-        val normal = pose.rotation.rotateVector(Vector3(0f, 0f, 1f))
-        assertEquals(0f, normal.x, 1e-6f)
-        assertEquals(1f, normal.z, 1e-6f)
-    }
-
-    @Test fun defaultCurvatureKeepsEveryVisibleMemberAtTheWorkingDistance() {
-        val preferences = DesktopPreferences(verticalCurvature = 0f)
-        val viewport = ShellCurvedViewport(preferences)
-        val d = preferences.distanceM.toDouble()
-        for (u in listOf(-1.16, 0.0, 1.16)) {
-            val pose = viewport.surface(u, 0.0)
-            assertEquals(d, distanceToEye(pose), 1e-4)
-            val x = pose.position.x.toDouble()
-            assertEquals(d - sqrt(d * d - x * x), pose.position.z.toDouble(), 1e-4)
+    @Test fun nineMetresAndOrdinaryWindowDistanceCompensationRemainTheOnlyWorldScale() {
+        val reference=preferences.centralReference(1.6f)
+        val front=reference.compose(viewport.trackPoint(0.0,0.0,0.0,tracks[1]))
+        assertEquals(-9f,front.position.z,1e-5f)
+        for(track in tracks) for(u in listOf(-1.0,0.0,1.0)) {
+            val pose=reference.compose(viewport.trackPoint(u,.15,0.0,track))
+            assertEquals(preferences.presentationScale,pose.scale,0f)
         }
     }
 
-    @Test fun verticalProfileIsBoundedAndZeroAtTheCenter() {
-        val viewport = ShellCurvedViewport(DesktopPreferences())
-        val pose = viewport.surface(0.0, .48)
-        assertEquals(.48f, pose.position.y, 1e-6f)
-        assertEquals(.0227f, pose.position.z, 1e-3f)
-        assertEquals(0f, viewport.surface(0.0, 0.0).position.z, 1e-6f)
-    }
-
-    @Test fun zeroHorizontalCurvatureIsAPlane() {
-        val pose = flat.surface(1.2, .3)
-        assertEquals(1.2f, pose.position.x, 1e-6f)
-        assertEquals(.3f, pose.position.y, 1e-6f)
-        assertEquals(0f, pose.position.z, 1e-6f)
-        val normal = pose.rotation.rotateVector(Vector3(0f, 0f, 1f))
-        assertEquals(1f, normal.z, 1e-6f)
-    }
-
-    @Test fun zeroVerticalCurvatureIsACylinder() {
-        val viewport = ShellCurvedViewport(DesktopPreferences(verticalCurvature = 0f))
-        val pose = viewport.surface(1.0, .5)
-        assertEquals(.5f, pose.position.y, 1e-6f)
-        val d = DesktopPreferences().distanceM.toDouble()
-        val horizontal = sqrt(pose.position.x.toDouble() * pose.position.x +
-            (pose.position.z.toDouble() - d) * (pose.position.z.toDouble() - d))
-        assertEquals(d, horizontal, 1e-4)
-    }
-
-    @Test fun foldPointMapsLocalHeightOnAPitchedSegment() {
-        val viewport = ShellCurvedViewport(DesktopPreferences())
-        val upper = ShellFoldLayout.layout(2, 1, DesktopPreferences().distanceM.toDouble())[0]
-        val local = viewport.foldPoint(0.0, .2, 0.0, upper)
-        val v = .2 + upper.height / 2
-        assertEquals(upper.lowerY + v * kotlin.math.cos(upper.pitch), local.position.y.toDouble(), 1e-5)
-        val normal = local.rotation.rotateVector(Vector3(0f, 0f, 1f))
-        assertTrue("upper row front faces down", normal.y < 0f)
-        assertEquals(0f, local.rotation.rotateVector(Vector3(0f, 1f, 0f)).x, 1e-5f)
-    }
-
-    @Test fun foldProjectionKeepsTheActiveRowAtTheReference() {
-        val viewport = ShellCurvedViewport(DesktopPreferences())
-        val rect = ShellRect(0.0, .1, 1.12, .6)
-        val active = viewport.project(rect, 0.0, 0.0, reference, fold())!!
-        assertEquals(0f, active.local.position.z, 1e-5f)
-        assertEquals(0f, active.local.rotation.rotateVector(Vector3(0f, 0f, 1f)).y, 1e-5f)
-    }
-
-    @Test fun rowTransformBringsTheFocusedMemberToTheForwardAxis() {
-        val viewport = ShellCurvedViewport(DesktopPreferences())
-        val u = .9
-        val local = viewport.rowTransform(u).compose(viewport.surface(u, .2))
-        assertEquals(0f, local.position.x, 1e-4f)
-        assertEquals(.2f, local.position.y, 1e-4f)
-        val normal = local.rotation.rotateVector(Vector3(0f, 0f, 1f))
-        assertEquals(0f, normal.x, 1e-4f)
-        assertEquals(1f, normal.z, 1e-4f)
-    }
-
-    @Test fun focusRotationKeepsPairwiseDistanceAndRelativeHeading() {
-        val viewport = ShellCurvedViewport(DesktopPreferences())
-        val a = viewport.surface(-.8, .1)
-        val b = viewport.surface(1.1, -.2)
-        val beforeA = viewport.rowTransform(0.0).compose(a)
-        val beforeB = viewport.rowTransform(0.0).compose(b)
-        val afterA = viewport.rowTransform(.7).compose(a)
-        val afterB = viewport.rowTransform(.7).compose(b)
-        val before = beforeA.position - beforeB.position
-        val after = afterA.position - afterB.position
-        assertEquals(sqrt(before.x * before.x + before.y * before.y + before.z * before.z),
-            sqrt(after.x * after.x + after.y * after.y + after.z * after.z), 1e-4f)
-        assertPoseEquals(beforeA.relative(beforeB), afterA.relative(afterB))
-    }
-
-    @Test fun aTiledRowKeepsOneDistanceAndTheInnerEdgeStaysInFront() {
-        val preferences = DesktopPreferences()
-        val viewport = ShellCurvedViewport(preferences)
-        val width = 1.12
-        val middle = viewport.project(ShellRect(0.0, 0.0, width, .88), 0.0, 0.0, reference, fold())!!
-        val side = viewport.project(ShellRect(0.0, 0.0, width, .88), 1.16, 0.0, reference, fold())!!
-        assertEquals(preferences.distanceM.toDouble(), distanceToEye(side.local), 1e-4)
-        assertEquals(0f, middle.local.position.z, 1e-6f)
-        val inner = side.local.position + side.local.rotation.rotateVector(Vector3(-width.toFloat() / 2, 0f, 0f))
-        assertTrue("the middle plane must pass behind the side inner edge", inner.z > middle.local.position.z + 1e-3f)
-    }
-
-    @Test fun comfortableTargetDoesNotNavigateAndOffscreenTargetMovesMinimally() {
-        val rect = ShellRect(0.0, 0.0, .5, .3)
-        assertEquals(0.0, flat.navigate(rect, 0.0, 0.0, reference, fold())!!, 1e-9)
-        val focus = flat.navigate(rect, 0.0, 2.0, reference, fold())
-        assertNotNull(focus)
-        assertTrue(focus!! in .1..1.0)
-        assertTrue(flat.project(rect, 0.0, focus, reference, fold())!!.comfortable)
-    }
-
-    @Test fun oversizedEnvelopeRemainsProjectableAndCanBeCentered() {
-        val rect = ShellRect(0.0, 0.0, 3.0, .3)
-        val projection = flat.project(rect, 0.0, 0.0, reference, fold())!!
-        assertFalse(projection.comfortable)
-        assertEquals(0.0, flat.navigate(rect, 0.0, 2.0, reference, fold())!!, 1e-9)
-    }
-
-    @Test fun thickEnvelopesOnlyIntersectWhenTheyActuallyOverlap() {
-        val first = flat.project(ShellRect(0.0, 0.0, .5, .3), 0.0, 0.0, reference, fold())!!
-        val same = flat.project(ShellRect(0.0, 0.0, .5, .3), 0.0, 0.0, reference, fold())!!
-        val far = flat.project(ShellRect(3.0, 0.0, .5, .3), 3.0, 0.0, reference, fold())!!
-        assertTrue(flat.intersects(first, ShellRect(0.0, 0.0, .5, .3), same, ShellRect(0.0, 0.0, .5, .3)))
-        assertFalse(flat.intersects(first, ShellRect(0.0, 0.0, .5, .3), far, ShellRect(3.0, 0.0, .5, .3)))
-    }
-
-    @Test fun aTiledRowStaysUprightForEveryMemberHeight() {
-        val viewport = ShellCurvedViewport(DesktopPreferences())
-        val low = viewport.project(ShellRect(0.0, -.40, 1.12, .88), 0.0, 0.0, reference, fold())!!
-        val high = viewport.project(ShellRect(0.0, .30, 1.12, .30), 0.0, 0.0, reference, fold())!!
-        for (projection in listOf(low, high)) {
-            val normal = projection.pose.rotation.rotateVector(Vector3(0f, 0f, 1f))
-            val up = projection.pose.rotation.rotateVector(Vector3(0f, 1f, 0f))
-            assertEquals("the panel normal stays horizontal", 0f, normal.y, 1e-5f)
-            assertEquals("the panel up stays the Stage up", 1f, up.y, 1e-5f)
-            assertEquals(0f, up.x, 1e-5f)
+    @Test fun inverseAndSpatialReceiverFollowEachTrackInsteadOfAnImaginaryGlobalSurface() {
+        val byId=tracks.mapIndexed { index,track -> ShellWorkspaceId(index+1L) to track }.toMap()
+        for((id,track) in byId) for(u in listOf(-.8,.7)) for(y in listOf(-.25,.2)) {
+            val point=viewport.trackPoint(u,y,0.0,track).position
+            val inverse=viewport.coordinates(point,.4,track)
+            assertEquals(u+.4,inverse.first,1e-5)
+            assertEquals(y,inverse.second,1e-5)
+            val hit=viewport.closestTrack(point,byId)!!
+            assertEquals(id,hit.workspace)
+            assertEquals(u,hit.relativeU,1e-5)
+            assertEquals(y,hit.localY,1e-5)
         }
-        // The active row is a straight, front-facing segment; only local y changes.
-        assertEquals(0f, low.local.position.z, 1e-6f)
-        assertEquals(0f, high.local.position.z, 1e-6f)
-        assertTrue(low.local.position.y != high.local.position.y)
     }
 
-    @Test fun largeLogicalOffsetIsRebasedBeforeFloatConversion() {
-        val viewport = ShellCurvedViewport(DesktopPreferences(horizontalCurvature = .5f, verticalCurvature = .2f))
-        val projection = viewport.project(ShellRect(1_000_000.0, 0.0, .8, .5), .2, 0.0, reference, fold())
-        assertNotNull(projection)
-        assertTrue(projection!!.local.position.x.isFinite())
-        assertEquals(.2, projection.local.position.x.toDouble(), .21)
+    @Test fun aSharedBoundaryKeepsThePreviousReceiverOnAnExactTie() {
+        val byId=mapOf(ShellWorkspaceId(1) to tracks[0],ShellWorkspaceId(2) to tracks[1])
+        val point=viewport.trackPoint(.3,tracks[1].height/2,0.0,tracks[1]).position
+        assertEquals(ShellWorkspaceId(2),viewport.closestTrack(point,byId,ShellWorkspaceId(2))!!.workspace)
+        assertEquals(ShellWorkspaceId(1),viewport.closestTrack(point,byId,ShellWorkspaceId(1))!!.workspace)
+    }
+
+    @Test fun navigationAndThickEnvelopeChecksRemainActive() {
+        val reference=ShellPose(Vector3.ZERO)
+        val rect=ShellRect(0.0,0.0,.5,.3)
+        val track=tracks[1]
+        assertEquals(0.0,viewport.navigate(rect,0.0,0.0,reference,track)!!,1e-9)
+        val focus=viewport.navigate(rect,0.0,2.0,reference,track)!!
+        assertTrue(focus in .1..1.9)
+        assertTrue(viewport.project(rect,0.0,focus,reference,track)!!.comfortable)
+        val first=viewport.project(rect,0.0,0.0,reference,track)!!
+        val other=viewport.project(rect,1.0,0.0,reference,track)!!
+        assertTrue(viewport.intersects(first,rect,first,rect))
+        assertFalse(viewport.intersects(first,rect,other,rect))
+        assertNull(viewport.project(rect.copy(width=-1.0),0.0,0.0,reference,track))
     }
 }

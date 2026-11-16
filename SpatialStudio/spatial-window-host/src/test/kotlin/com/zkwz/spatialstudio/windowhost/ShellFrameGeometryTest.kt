@@ -83,13 +83,13 @@ class ShellFrameGeometryTest {
             val toolbar=ShellFrameRect(-ModelWindowChrome.WIDTH_M/2,cy-ModelWindowChrome.HEIGHT_M/2,
                 ModelWindowChrome.WIDTH_M/2,cy+ModelWindowChrome.HEIGHT_M/2)
             val bottom=m.edges.getValue(ModelControl.MOVE_BOTTOM)
-            assertEquals(-.4f-ModelWindowChrome.TOP_INSET_M,toolbar.top,eps)
+            assertEquals(-.4f-(ModelWindowChrome.GAP_M-ModelWindowChrome.HEIGHT_M/2f),toolbar.top,eps)
             val gridEdgeY=-m.heightM/2f-ShellFrameLayout.FRAME_OUTSET
             assertEquals("collapsed pill shares the grid edge",gridEdgeY,m.handleVisual.centerY,eps)
             assertEquals("grab region follows the visible pill",gridEdgeY,m.handle.centerY,eps)
             assertEquals("expanded bar uses the same anchor",gridEdgeY,toolbar.centerY,eps)
             assertTrue("collapsed grab region meets the bottom frame",m.handle.top>=bottom.bottom)
-            val title=ShellFrameLayout.titleRect(.8f,managed=false)
+            val title=ShellFrameLayout.titleRect(.8f)
             for(i in 0..100) {
                 val y=-.4f+(title.bottom+.4f)*i/100f
                 assertTrue("body-to-title path stays grabbable",bottom.contains(0f,y)||title.contains(0f,y))
@@ -212,7 +212,7 @@ class ShellFrameGeometryTest {
 
     @Test fun freeTitleDragPlaneMatchesTheRenderedTitleLeafAndNeverTheActionButtons() {
         val width=.9f;val height=.8f;val rowCenterY=-height/2-ModelWindowChrome.GAP_M
-        val title=ShellFrameLayout.titleRect(height,managed=false)
+        val title=ShellFrameLayout.titleRect(height)
         val leafWidth=ModelWindowChrome.WIDTH_M*ModelChromePart.TITLE.widthDp/ModelWindowChrome.WIDTH_DP
         assertEquals(ModelWindowChrome.WIDTH_M*ModelChromePart.TITLE.offsetDp/ModelWindowChrome.WIDTH_DP,title.centerX,eps)
         assertEquals(rowCenterY,title.centerY,eps)
@@ -223,7 +223,7 @@ class ShellFrameGeometryTest {
         assertTrue("the RIGHT action leaf is not a drag plane",title.right<=chromeLeaf(ModelChromePart.RIGHT,rowCenterY).left+eps)
         assertFalse("the title plane never covers the body",title.overlaps(ShellFrameRect(-width/2,-height/2,width/2,height/2)))
         assertTrue(title.outsideBody(width,height))
-        val bar=ShellFrameLayout.chromeRect(height,managed=false)
+        val bar=ShellFrameLayout.chromeRect(height)
         for(part in ModelChromePart.entries) {
             val leaf=chromeLeaf(part,rowCenterY)
             assertTrue("the full toolbar owns $part",bar.contains(leaf.centerX,leaf.centerY))

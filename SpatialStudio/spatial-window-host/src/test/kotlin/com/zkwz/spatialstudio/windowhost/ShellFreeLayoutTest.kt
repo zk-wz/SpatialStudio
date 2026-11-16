@@ -11,7 +11,7 @@ class ShellFreeLayoutTest {
     private val a = WindowId("win-a")
     private val b = WindowId("win-b")
     private val reference = ShellPose(Vector3.ZERO)
-    private val flat = DesktopPreferences(horizontalCurvature = 0f, verticalCurvature = 0f)
+    private val flat = DesktopPreferences(distanceM = ModelWindowPlacement.DISTANCE_M)
 
     private fun plan(visible: List<WindowId>, minimized: Set<WindowId>, facts: Map<WindowId, ShellWindowFacts>,
         preferences: DesktopPreferences = flat, reflow: Boolean = true) =
@@ -45,8 +45,8 @@ class ShellFreeLayoutTest {
 
     @Test fun aWindowThatCannotFitKeepsItsLegalPoseAndIsReportedLimited() {
         val pose = ShellPose(Vector3(1.2f, .1f, .2f))
-        val window = plan(listOf(a), emptySet(), mapOf(a to desktopFact(a, width = 1200, pose = pose)),
-            DesktopPreferences(distanceM = .9f, horizontalCurvature = 0f, verticalCurvature = 0f))
+        val window = plan(listOf(a), emptySet(), mapOf(a to desktopFact(a, width = 2400, maxWidth = 2400, pose = pose)),
+            DesktopPreferences(distanceM = .9f, ))
         assertEquals(pose, window.windows.getValue(a).pose)
         assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, window.limited[a])
         assertTrue(window.rejected.isEmpty())

@@ -177,6 +177,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     SideEffect {scene.workbenchContent={ModelWindowList(scene) {latestOpenApplications.value()}}}
     val regionBarContent: @Composable ()->Unit=remember(scene) {{ShellRegionBar(scene,scene.region)}}
     val regionMenuContent: @Composable ()->Unit=remember(scene) {{ShellRegionMenu(scene,scene.region)}}
+    val regionOperationsContent: @Composable ()->Unit=remember(scene) {{ShellRegionOperations(scene,scene.region)}}
+    val regionEmptyContent: @Composable ()->Unit=remember(scene) {{ShellEmptyRegion(scene,scene.region)}}
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
         remember(scene,chromeSize) {{_,attachments ->scene.mount(attachments,chromeSize)}}
     PicoTheme {
@@ -211,7 +213,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                         content=contents.body(item.window))
                 }
                 chromeWindows.forEach {window ->
-                    val metrics=ModelWindowChrome.metrics(window.managed,window.persistent)
+                    val metrics=ModelWindowChrome.metrics(window.persistent)
                     ModelChromePart.entries.forEach partLoop@ {part ->
                         if(scene.shell.chromeExposure(window,part)==ShellComponentExposure.NONE)return@partLoop
                         val partMetrics=metrics.part(part)
@@ -224,8 +226,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 if(scene.placementReady && scene.region.active) {
                     AttachmentPanel(scene.region.barKey,size=scene.region.barSize,
                         alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionBarContent)
-                    if(scene.region.menuOpen)AttachmentPanel(scene.region.menuKey,size=scene.region.menuSize,
+                    if(scene.region.surfaceVisible(scene.region.menuKey))AttachmentPanel(scene.region.menuKey,size=scene.region.menuSize,
                         alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionMenuContent)
+                    if(scene.region.surfaceVisible(scene.region.operationsKey))AttachmentPanel(scene.region.operationsKey,size=scene.region.operationsSize,
+                        alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionOperationsContent)
+                    if(scene.region.empty) AttachmentPanel(scene.region.emptyKey, size=scene.region.emptySize,
+                        alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionEmptyContent)
                 }
                 if(scene.placementReady)scene.desktopPresentation.cards.forEach {card ->
                     AttachmentPanel(card.key,alignment=AttachmentPanelComponent.Alignment.CENTER,content=card.content)

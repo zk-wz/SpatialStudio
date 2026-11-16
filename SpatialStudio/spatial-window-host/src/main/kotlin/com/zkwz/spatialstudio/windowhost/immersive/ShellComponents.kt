@@ -4,11 +4,11 @@ internal enum class ShellComponentRole { FREE_WINDOW, MANAGED_MEMBER, MANAGED_RE
 internal enum class ShellComponentExposure { NONE, DISCOVERY, VISUAL_ONLY, INTERACTIVE }
 internal enum class ShellComponentKind {
     BODY, FREE_FRAME, FREE_TOOLBAR, WINDOW_HANDLE, WINDOW_ACTIONS, MEMBER_ACTIONS, MEMBER_RESIZE,
-    REGION_NAVIGATION, REGION_MENU, REGION_HANDLE, OPTIONAL_TOOL, REQUIRED_PANEL, PREVIEW,
+    REGION_NAVIGATION, REGION_MENU, REGION_EMPTY, OPTIONAL_TOOL, REQUIRED_PANEL, PREVIEW,
 }
 internal data class ShellComponentContext(
     val role: ShellComponentRole, val ready: Boolean, val visible: Boolean, val selected: Boolean = false,
-    val arranging: Boolean = false, val modal: Boolean = false, val captured: Boolean = false,
+    val modal: Boolean = false, val captured: Boolean = false,
     val managementBlocked: Boolean = false,
     /** Title-handle readiness: the body can accept input before the handle has a real frame. */
     val handleReady: Boolean = ready,
@@ -67,26 +67,25 @@ internal class ShellComponents : AutoCloseable {
                 ShellComponentKind.FREE_TOOLBAR -> role == ShellComponentRole.FREE_WINDOW
                 ShellComponentKind.FREE_FRAME ->
                     role == ShellComponentRole.FREE_WINDOW ||
-                        role == ShellComponentRole.MANAGED_MEMBER &&
-                        (state.arranging || state.captured) && (state.selected || state.captured)
+                        role == ShellComponentRole.MANAGED_MEMBER
                 ShellComponentKind.WINDOW_HANDLE -> role == ShellComponentRole.FREE_WINDOW || role == ShellComponentRole.MANAGED_MEMBER
                 ShellComponentKind.MEMBER_RESIZE ->
                     role == ShellComponentRole.FREE_WINDOW ||
-                        role == ShellComponentRole.MANAGED_MEMBER &&
-                        (state.arranging || state.captured) && (state.selected || state.captured)
+                        role == ShellComponentRole.MANAGED_MEMBER
                 ShellComponentKind.WINDOW_ACTIONS -> when (role) {
                     ShellComponentRole.FREE_WINDOW -> true
                     ShellComponentRole.MANAGED_MEMBER -> true
                     else -> false
                 }
-                ShellComponentKind.MEMBER_ACTIONS -> role == ShellComponentRole.MANAGED_MEMBER && (state.selected || state.arranging)
+                ShellComponentKind.MEMBER_ACTIONS -> role == ShellComponentRole.MANAGED_MEMBER && state.selected
                 ShellComponentKind.REGION_NAVIGATION, ShellComponentKind.REGION_MENU,
-                ShellComponentKind.REGION_HANDLE -> role == ShellComponentRole.MANAGED_REGION
+                ShellComponentKind.REGION_EMPTY -> role == ShellComponentRole.MANAGED_REGION
                 ShellComponentKind.OPTIONAL_TOOL -> role == ShellComponentRole.FREE_WINDOW || state.selected || state.captured
                 ShellComponentKind.REQUIRED_PANEL -> role != ShellComponentRole.MANAGED_REGION
                 ShellComponentKind.PREVIEW -> false
             }
             if (!exposed) return ShellComponentExposure.NONE
+            if (kind == ShellComponentKind.REGION_EMPTY) return ShellComponentExposure.VISUAL_ONLY
             // A modal absorbs every affected window before any captured exception below.
             if (state.modal && kind != ShellComponentKind.REQUIRED_PANEL) return ShellComponentExposure.VISUAL_ONLY
             if(state.managementBlocked && (kind==ShellComponentKind.FREE_FRAME || kind==ShellComponentKind.WINDOW_HANDLE ||
@@ -97,8 +96,6 @@ internal class ShellComponents : AutoCloseable {
                 // The handle owns its own real frame and committed outer geometry; a body that is
                 // still resizing must not turn the title drag into a visual-only highlight.
                 kind == ShellComponentKind.WINDOW_HANDLE -> state.handleReady
-                // The region pill certifies its own GPU commit; navigation/menu rasters never gate it.
-                kind == ShellComponentKind.REGION_HANDLE -> state.handleReady
                 kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.MEMBER_RESIZE ->
                     state.frameReady || state.captured
                 kind == ShellComponentKind.WINDOW_ACTIONS -> state.frameReady

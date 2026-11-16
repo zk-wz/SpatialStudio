@@ -13,16 +13,16 @@ class ShellComponentsTest {
         fun bind(value: ShellComponentExposure) { binds++; last = value; exposure = value }
     }
     private fun context(role: ShellComponentRole, visible: Boolean = true, ready: Boolean = true,
-        selected: Boolean = false, arranging: Boolean = false, modal: Boolean = false, captured: Boolean = false,
+        selected: Boolean = false, modal: Boolean = false, captured: Boolean = false,
         handleReady: Boolean = ready, frameReady: Boolean = ready) =
-        ShellComponentContext(role, ready, visible, selected, arranging, modal, captured,
+        ShellComponentContext(role, ready, visible, selected, modal, captured,
             handleReady = handleReady, frameReady = frameReady)
 
     @Test fun registrationAppliesAnInitialNoneBindingInsteadOfLeavingResourcesAlive() {
         val components = ShellComponents()
         val bound = Bound()
         val lease = components.register(ShellComponentSpec("free-edge", owner, ShellComponentKind.FREE_FRAME,
-            { context(ShellComponentRole.MANAGED_MEMBER) }, bound::bind))
+            { context(ShellComponentRole.MANAGED_REGION) }, bound::bind))
         assertEquals(1, bound.binds)
         assertEquals(ShellComponentExposure.NONE, bound.last)
         assertEquals(ShellComponentExposure.NONE, components.exposure("free-edge"))
@@ -31,9 +31,9 @@ class ShellComponentsTest {
         components.close()
     }
 
-    @Test fun managedMemberRetiresFreeFrameButKeepsItsTitleHandle() {
+    @Test fun managedMemberAlwaysExposesItsFrameAndTitleHandle() {
         val state = context(ShellComponentRole.MANAGED_MEMBER)
-        assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, state))
+        assertEquals(ShellComponentExposure.DISCOVERY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, state))
         assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.FREE_TOOLBAR, state))
         assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, state))
         assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.REGION_NAVIGATION, state))
@@ -42,7 +42,7 @@ class ShellComponentsTest {
     @Test fun windowActionsExistForFreeAndManagedWindowsButNotRegionsOrCards() {
         assertEquals(ShellComponentExposure.INTERACTIVE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.FREE_WINDOW)))
-        // A managed member keeps its own menu, arrange and close actions on the shared bottom bar.
+        // A managed member keeps its own back, minimize, detach and close actions on the shared bottom bar.
         assertEquals(ShellComponentExposure.INTERACTIVE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.MANAGED_MEMBER)))
         assertEquals(ShellComponentExposure.NONE,
@@ -51,51 +51,27 @@ class ShellComponentsTest {
             ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.RACK_PREVIEW)))
     }
 
-    @Test fun onlyTheFocusedManagedMemberExposesItsEdgeAndCorners() {
-        // A managed corner/edge is an arranging affordance, not a permanent free-window frame.
-        assertEquals(ShellComponentExposure.NONE,
-            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, context(ShellComponentRole.MANAGED_MEMBER)))
-        assertEquals(ShellComponentExposure.NONE,
-            ShellComponents.resolve(ShellComponentKind.FREE_FRAME, context(ShellComponentRole.MANAGED_MEMBER)))
-        assertEquals(ShellComponentExposure.NONE,
-            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, context(ShellComponentRole.MANAGED_REGION)))
-        val arranging = context(ShellComponentRole.MANAGED_MEMBER, selected = true, arranging = true)
-        assertEquals(ShellComponentExposure.DISCOVERY,
-            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, arranging))
-        assertEquals(ShellComponentExposure.DISCOVERY,
-            ShellComponents.resolve(ShellComponentKind.FREE_FRAME, arranging))
-        // Unfocused members stay quiet even while the region is arranging.
-        assertEquals(ShellComponentExposure.NONE,
-            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, arranging.copy(selected = false)))
-        assertEquals(ShellComponentExposure.NONE,
-            ShellComponents.resolve(ShellComponentKind.FREE_FRAME, arranging.copy(selected = false)))
-        // The frame certifies its own committed outer bounds, not the title raster or the body.
-        assertEquals(ShellComponentExposure.VISUAL_ONLY,
-            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
-                arranging.copy(frameReady = false, handleReady = false)))
-        assertEquals(ShellComponentExposure.VISUAL_ONLY,
-            ShellComponents.resolve(ShellComponentKind.FREE_FRAME,
-                arranging.copy(frameReady = false, handleReady = false)))
-        assertEquals(ShellComponentExposure.DISCOVERY,
-            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
-                arranging.copy(frameReady = true, handleReady = false)))
-        // A held corner keeps its lease while the body prepares a replacement frame.
-        assertEquals(ShellComponentExposure.DISCOVERY,
-            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
-                context(ShellComponentRole.MANAGED_MEMBER, arranging = true, ready = false,
-                    frameReady = false, captured = true)))
-        assertEquals(ShellComponentExposure.DISCOVERY,
-            ShellComponents.resolve(ShellComponentKind.FREE_FRAME,
-                context(ShellComponentRole.MANAGED_MEMBER, arranging = true, ready = false,
-                    frameReady = false, captured = true)))
+    @Test fun managedMembersAlwaysExposeControlsWithoutSelectionAndKeepReadinessAndCaptureGates() {
+        for(selected in listOf(false,true)) {
+            val member=context(ShellComponentRole.MANAGED_MEMBER,selected=selected)
+            for(kind in listOf(ShellComponentKind.FREE_FRAME,ShellComponentKind.MEMBER_RESIZE)) {
+                assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(kind,member))
+                assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(kind,member.copy(frameReady=false)))
+                assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(kind,member.copy(modal=true)))
+                assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(kind,member.copy(managementBlocked=true)))
+                assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(kind,member.copy(frameReady=false,captured=true)))
+            }
+        }
+        assertEquals(ShellComponentExposure.NONE,ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
+            context(ShellComponentRole.MANAGED_REGION)))
     }
 
-    @Test fun regionHandleCertifiesItsOwnFrameNotTheNavigationRaster() {
-        assertEquals(ShellComponentExposure.INTERACTIVE,
-            ShellComponents.resolve(ShellComponentKind.REGION_HANDLE,
+    @Test fun emptyRegionNeverAcceptsInput() {
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.REGION_EMPTY,
                 context(ShellComponentRole.MANAGED_REGION, ready = false, handleReady = true)))
         assertEquals(ShellComponentExposure.VISUAL_ONLY,
-            ShellComponents.resolve(ShellComponentKind.REGION_HANDLE,
+            ShellComponents.resolve(ShellComponentKind.REGION_EMPTY,
                 context(ShellComponentRole.MANAGED_REGION, ready = true, handleReady = false)))
     }
 

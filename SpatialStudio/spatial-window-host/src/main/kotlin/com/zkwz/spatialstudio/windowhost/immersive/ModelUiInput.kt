@@ -119,11 +119,29 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             scene.syncEyeTracking()
         } finally {switchingSource=false}
     }
+    private fun windowPointerInput(native: MotionEvent) = hoverAdapter.convertToPointerInputEvent(native,
+        object: PositionCalculator {
+            private val windowOffset=Offset(native.rawX-native.x,native.rawY-native.y)
+            override fun screenToLocal(positionOnScreen: Offset)=positionOnScreen-windowOffset
+            override fun localToScreen(localPosition: Offset)=localPosition+windowOffset
+        })
     /** Mouse hover must reach its own raster before Compose's spatial layer hit-path filter.
      * The disabled AttachmentPanel proxy cannot supply that path for the replacement Stage entity.
      * Use the pinned SDK adapter for metadata only; never synthesize or choose a different hit UUID.
      */
     fun dispatchWindowPointer(native: MotionEvent): Boolean {
+        // An owned tiled title drag needs the actual global pointer even after the SDK's local
+        // title hit path is left. Only transport its position; SDK capture/Up/Cancel stay the owner.
+        if(scene.mouseControl && scene.shell.tiledTitleDragActive && !dispatching && native.pointerCount>0 &&
+            !HandInputPolicy.isHand(native) && native.actionMasked in listOf(MotionEvent.ACTION_MOVE,
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_BUTTON_RELEASE)) {
+            val input=windowPointerInput(native)
+            input?.pointers?.firstOrNull()?.extra?.position3d?.let {point ->
+                scene.content?.convertPosition(Vector3(point.x,point.y,point.z),ViewCoordinateSpace.Global,scene.owner)
+                    ?.let {scene.managedWindowPointer(it,native.eventTime)}
+            }
+            return false
+        }
         // Held model/Guest gestures own their wheel stream through the original Stage path.
         if(!scene.acceptsContentInput || scene.modelDragActive || scene.guestPointerCaptured)return false
         if(HandInputPolicy.isHand(native))return false
@@ -133,12 +151,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             native.actionMasked !in listOf(MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE,MotionEvent.ACTION_HOVER_EXIT,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_SCROLL))return false
         val currentOwner=pointerSample?.owner?:hoverOwner
         if(native.actionMasked==MotionEvent.ACTION_HOVER_EXIT && currentOwner!=null && currentOwner!=owner(native))return false
-        val windowOffset=Offset(native.rawX-native.x,native.rawY-native.y)
-        val calculator=object: PositionCalculator {
-            override fun screenToLocal(positionOnScreen: Offset)=positionOnScreen-windowOffset
-            override fun localToScreen(localPosition: Offset)=localPosition+windowOffset
-        }
-        val input=hoverAdapter.convertToPointerInputEvent(native,calculator)?:return false
+        val input=windowPointerInput(native)?:return false
         // A metadata envelope, not a second gesture processor. The SDK producer class is
         // JVM package-private; suppressing Kotlin visibility cannot make it runtime-accessible.
         val changes=input.pointers.map {pointer ->
@@ -218,7 +231,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             }
             val metres=picked.inputPointMeters(pixels)
             if(owner!=null && metres!=null) {
-                scene.shell.memberPressed(owner)
+                scene.shell.pauseNavigationForPress()
                 scene.memberClick.down(ShellInputOwner.CONTENT_HOST,owner,pointer,metres.x,metres.y)
                 scene.inputContact("host_spatial","down",contact,pointer,owner,
                     mapOf("target" to "true","delivered" to "true"))
@@ -401,7 +414,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             val first=current.firstOrNull()
             val metres=first?.let(picked::inputPointMeters)
             if(owner!=null && first!=null && metres!=null) {
-                scene.shell.memberPressed(owner)
+                scene.shell.pauseNavigationForPress()
                 scene.memberClick.down(ShellInputOwner.CONTENT_HOST,owner,native.getPointerId(0).toLong(),metres.x,metres.y)
                 scene.inputContact("host_mouse","down",contact,native.getPointerId(0).toLong(),owner,
                     mapOf("target" to "true","delivered" to "true"))

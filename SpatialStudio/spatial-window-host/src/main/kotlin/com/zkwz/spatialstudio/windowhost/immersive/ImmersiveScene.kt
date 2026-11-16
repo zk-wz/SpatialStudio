@@ -41,6 +41,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val resources=ModelResources()
     internal val hostRasters=mutableMapOf<Any,ModelHostRaster>()
     val workbenchSelection = ShellWorkbenchSelection()
+    internal var controlPage by mutableStateOf(ControlPanelPage.WINDOWS)
+    internal fun selectControlPage(page: ControlPanelPage) {
+        if (workbenchSelection.flow?.additive == false) {
+            shell.cancelPreview(); workbenchSelection.finish()
+        }
+        controlPage = page
+    }
     var workbenchContent: @Composable () -> Unit = {}
     fun contentKey(id: WindowId) = if (id == DOCK_ID) DOCK_KEY else "content-${id.raw}"
     fun chromeKey(id: WindowId,part: ModelChromePart)="chrome-${part.name.lowercase()}-${id.raw}"
@@ -56,12 +63,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         isShellDesktopCardKey(key) ->ShellComponentKind.PREVIEW
         key==region.barKey ->ShellComponentKind.REGION_NAVIGATION
         key==region.menuKey ->ShellComponentKind.REGION_MENU
+        region.isOperationsKey(key) ->ShellComponentKind.REGION_NAVIGATION
+        key==region.emptyKey ->ShellComponentKind.REGION_EMPTY
         key==DOCK_KEY ->ShellComponentKind.REQUIRED_PANEL
         id!=null && key=="content-${id.raw}" ->ShellComponentKind.BODY
         id!=null && key==chromeKey(id,ModelChromePart.TITLE) ->ShellComponentKind.WINDOW_HANDLE
         id!=null && isChromeKey(key,id) ->ShellComponentKind.WINDOW_ACTIONS
         panels.entries[key]?.semanticKey==TRANSLATION_ACCESSORY_PANEL_KEY ->ShellComponentKind.OPTIONAL_TOOL
-        panels.entries[key]?.semanticKey=="desktop-window-menu" ->ShellComponentKind.WINDOW_ACTIONS
         else ->ShellComponentKind.REQUIRED_PANEL
     }
     private val controlContext=ShellComponentContext(ShellComponentRole.FREE_WINDOW,true,true)
@@ -73,30 +81,24 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(region.ownsKey(key))return regionComponentContext(region,key)
         return if(id==null)controlContext else windows[id]?.let(shell::componentContext)?:absentContext
     }
-    /**
-     * Each region face certifies its own raster. The shared handle certifies its own GPU commit, so a
-     * hidden menu or a still-loading navigation face can never take the grab away.
-     */
+    /** Every fixed region face certifies its own raster, independently of member content. */
     internal fun regionComponentContext(value: ShellRegionPresentation,key: Any=value.barKey): ShellComponentContext {
-        val state=host.workspace.desktop.state.value
         val ready=hostRasters[key]?.visible==true && !shell.transitions.preparing
         val captured=interactions.capture?.owner==ShellInputOwner.REGION_FRAME
-        val visible=value.active && (key!=value.menuKey || value.menuOpen)
-        val handleReady=value.handlePrepared && !shell.transitions.preparing
+        val visible=value.surfaceVisible(key)
         val previous=regionContexts[key]
         if(previous!=null && previous.ready==ready && previous.visible==visible &&
-            previous.arranging==state.arranging && previous.captured==captured &&
-            previous.handleReady==handleReady)return previous
+            previous.captured==captured &&
+            previous.managementBlocked==shell.transitions.preparing)return previous
         return ShellComponentContext(ShellComponentRole.MANAGED_REGION,ready,visible,
-            arranging=state.arranging,captured=captured,handleReady=handleReady).also {regionContexts[key]=it}
+            captured=captured,managementBlocked=shell.transitions.preparing).also {regionContexts[key]=it}
     }
     /** Separators own their own GPU commit; they never wait for a navigation raster. */
     internal fun regionDividerContext(value: ShellRegionPresentation): ShellComponentContext {
-        val state=host.workspace.desktop.state.value
         val previous=dividerContext
-        if(previous!=null && previous.visible==value.active && previous.arranging==state.arranging)return previous
+        if(previous!=null && previous.visible==value.active)return previous
         return ShellComponentContext(ShellComponentRole.MANAGED_REGION,true,value.active,
-            arranging=state.arranging,handleReady=true).also {dividerContext=it}
+            handleReady=true).also {dividerContext=it}
     }
     internal fun componentExposure(key: Any,id: WindowId?): ShellComponentExposure =
         ShellComponents.resolve(componentKind(key,id),componentContext(key,id))
@@ -122,6 +124,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         catch(failure: Exception) {environmentDrawOrders-=order;throw failure}
         return AutoCloseable {environmentDrawOrders-=order}
     }
+    private fun updateForegroundGroup(): Set<Any> {
+        val membership=shell.desktop.state.value.membership
+        val containerFocused=focusedTarget==region.target || (focusedTarget as? ShellTargetId.Window)?.id in membership
+        val foreground=if(containerFocused)membership.keys.toSet<Any>()+region.id else emptySet()
+        occlusion.setForeground(foreground)
+        val members=membership.keys.toSet<Any>()
+        val inactive=membership.keys.filterTo(hashSetOf<Any>()) {!shell.occlusionCasterReady(it)}
+        occlusion.setContainerPolicy(if(region.active)ModelContainerPolicy(region.id,members,inactive) else null)
+        return foreground
+    }
     private fun updateDrawOrder(now: Long=java.lang.System.nanoTime()) {
         // Retain the last valid reference through a temporary tracking gap.
         head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}?.takeIf {
@@ -139,6 +151,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             val distance=kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
             if(distance.isFinite())familySortDistances[window.id]=distance
         }
+        val foreground=updateForegroundGroup()
         val families=occlusion.priority.snapshot()
         val visible=ArrayList<ModelWindowStack.Window>(families.size+desktopPresentation.count)
         fun append(id: Any) {
@@ -158,15 +171,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.forEach {append(it.id)}
         frozenFrames.appendStack(visible,viewer,sortForward)
         val stack=drawLayers.stack
-        val background = if(desktopPresentation.snapSurface.visible) setOf(desktopPresentation.snapSurface.stackId) else emptySet()
-        val desired = stack.desired(visible, background).toMutableList()
-        // The shared region bar/menu is a foreground control face. A window behind it must never
-        // win the depth sort and cover the controls the user is reaching for.
-        if (region.active) {
-            desired.remove(region.id)
-            desired += region.id
-        }
-        stack.update(desired,visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now) {a,b ->
+        val background = desktopPresentation.rowHints.visibleIds +
+            if(desktopPresentation.resizeGridPresentation.visible) setOf(desktopPresentation.resizeGridPresentation.stackId) else emptySet()
+        // Landing outlines are gesture feedback, above the dragged bodies and their foreground
+        // group. They remain input-free and never change a business window's pin/focus state.
+        val ghosts = desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST && it.active}.map {it.id}.toSet()
+        val desired = stack.desired(visible, background, foreground, ghosts, occlusion.containerPolicy)
+        stack.update(desired,visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now,occlusion.containerPolicy) {a,b ->
             (a is WindowId && b is WindowId && overlaps(a,b)) || drawLayers.overlaps(a,b,owner,viewer)
         }
     }
@@ -364,6 +375,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     val targets=mutableMapOf<Entity,ModelHit>()
     var focused by mutableStateOf<WindowId?>(null)
+    /** Interaction focus may belong to the container even when it has no keyboard-input window. */
+    private var focusedTarget: ShellTargetId?=null
         private set
     var content: SpatialViewContent?=null
         private set
@@ -397,7 +410,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun releaseControlPress() {controlPress?.second?.window?.chromePressed=false;controlPress=null}
     internal fun confirmedControl(id: WindowId): ModelControl? =
         (drag?:controlPress?.second)?.takeIf {it.window.id==id}?.control
-    val modelDragActive get()=drag!=null || regionDragging
+    val modelDragActive get()=drag!=null
     val guestPointerCaptured get()=capture!=null
     internal val scheduler = ShellFrameScheduler()
     internal val components = ShellComponents()
@@ -414,9 +427,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun nextRegionId() = ShellRegionId(nextPresentationRegion--)
     internal fun routeDesktopScroll(key: Any, point: androidx.compose.ui.geometry.Offset, delta: PointerAxisDelta) =
         region.routeScroll(key,point,delta) || desktopPresentation.routeScroll(key,delta)
-    private var regionDragging=false
-    private var regionPressed: Long?=null
-    private var regionPoint: Vector3?=null
     internal var frameTimeNanos=0L;private set
     val shell by lazy { ShellSceneController(this) }
     var gazeCursorEnabled=false
@@ -575,14 +585,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
       ModelRenderTrace.section("ss.window.open") {
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
-        val window=ModelRenderTrace.section("ss.window.construct") {ModelWindow(id,this,sizing,slot)}
+        val window=ModelRenderTrace.section("ss.window.construct") {ModelWindow(id,this,sizing,slot,
+            initialDesktopAlpha=if(id in shell.preparedHiddenIds)0f else 1f)}
         startPresentation(window)
       }
     }
     override fun openHost(id: WindowId,sizing: LinuxWindowSizing,content: @Composable () -> Unit) {
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
-        val window=ModelWindow(id,this,sizing.normalized(),slot,content)
+        val window=ModelWindow(id,this,sizing.normalized(),slot,content,
+            initialDesktopAlpha=if(id in shell.preparedHiddenIds)0f else 1f)
         startPresentation(window)
     }
     private fun startPresentation(window: ModelWindow) {
@@ -757,11 +769,21 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun syncGuestTier(window: ModelWindow) {
         if(window.hostContent==null)sink.onVisibility(window.id,guestTier(window))
     }
-    fun activate(id: WindowId?) {
+    fun activate(id: WindowId?)=activateTarget(id?.let(ShellTargetId::Window),id)
+    fun activateRegion(inputWindow: WindowId?)=activateTarget(region.target,inputWindow)
+    private fun activateTarget(target: ShellTargetId?,id: WindowId?) {
         if(id!=null && drag?.window?.id?.let {it!=id}==true)return
         if(id!=null)shell.inputFocused(id)
         if(id!=null && pendingTranslation!=id) {pendingTranslation=null;translationTransition=null}
-        id?.takeIf {windows.containsKey(it)}?.let {occlusion.promote(it)}
+        focusedTarget=target
+        // Leave the old foreground tier before promoting the new target, or a free window stays
+        // ranked below the formerly focused container even after that temporary group is released.
+        updateForegroundGroup()
+        when (target) {
+            is ShellTargetId.Window -> if (windows.containsKey(target.id)) occlusion.promote(target.id)
+            is ShellTargetId.Region -> occlusion.promote(target.id)
+            null -> Unit
+        }
         updateDrawOrder()
         if(focused==id)return
         textInput.blur()
@@ -841,6 +863,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val controlHover=ModelControlHover()
     internal var controlHoverActive=false;private set
     private var mouseEventTimeMillis=0L
+    private var managedWindowPointerTime=Long.MIN_VALUE
+    /** Window metadata keeps an owned mouse drag moving after it leaves the original title hit path. */
+    internal fun managedWindowPointer(point: Vector3, timeMillis: Long) {
+        if (!mouseControl || !shell.tiledTitleDragActive || timeMillis < managedWindowPointerTime) return
+        managedWindowPointerTime=timeMillis
+        shell.managedPointer(point)
+    }
     internal fun clearMouseApproach() {
         approachMouse=null
         updateControlHover(null,null,WorkspaceInputSource.POINTER)
@@ -882,14 +911,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             updateControlHover(approachMouse,head.latestData?.hmdPose?.position,WorkspaceInputSource.POINTER)
         if(mouse!=null)mouseEventTimeMillis=mouse.uptimeMillis
         if(mouseControl && event.type in listOf(PointerEventType.Move,PointerEventType.Release) && mouse!=null && point!=null) {
-            if(regionDragging) {
-                regionPoint?.let {region.drag(point-it)}
-                regionPoint=point
-            } else if(!shell.spanEditActive) {
+            if(!shell.spanEditActive) {
                 // A span draft consumes only the SDK drag packet; the absolute mouse stream would
                 // double the movement and is deliberately skipped here.
                 if(managedFreeResize)drag?.window?.mousePoint(point,mouse.uptimeMillis,event.type==PointerEventType.Release && !mouse.pressed)
-                else if(drag?.window?.managed==true)shell.managedPointer(point)
+                else if(drag?.window?.managed==true) {
+                    // A global Window packet may already have carried this physical sample.
+                    // Keep the SDK drag/release stream intact without adding its movement twice.
+                    if(mouse.uptimeMillis>managedWindowPointerTime)shell.managedPointer(point)
+                }
                 else if(drag?.control?.isMove==true)drag?.window?.mousePoint(point,mouse.uptimeMillis,event.type==PointerEventType.Release && !mouse.pressed)
             }
         }
@@ -924,7 +954,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if (!modelDragActive && event.changes.any { !it.pressed && it.previousPressed }) {
             interactions.finish(ShellInputOwner.WINDOW_FRAME)
             interactions.finish(ShellInputOwner.REGION_FRAME)
-            regionPressed=null
         }
     }
     fun pointer(infos: List<SpatialPointerInfo>): Boolean {
@@ -994,7 +1023,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(requested.isNotEmpty() && capture==null) {
                 if (!interactions.begin(ShellInputOwner.CONTENT_LINUX, window.id, info.pointerId.value)) continue
                 clearNativeFocus();activate(window.id);capture=info.pointerId.value to window;ime.offer()
-                shell.memberPressed(window.id)
+                shell.pauseNavigationForPress()
                 guestContact=nextContactId()
                 memberClick.down(ShellInputOwner.CONTENT_LINUX,window.id,info.pointerId.value,bodyX,bodyY)
                 inputContact("guest","down",guestContact,info.pointerId.value,window.id,
@@ -1019,7 +1048,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(capture!=null ||
             interactions.owns(ShellInputOwner.CONTENT_HOST) || interactions.owns(ShellInputOwner.CONTENT_SCROLL))return false
         val target=hitPlanes.canonical(entity)
-        if(region.ownsControl(target))return region.active && !shell.transitions.preparing
         val hit=targets[target]?:return false
         val window=hit.window
         return hit.control!=ModelControl.CONTENT && window.placed && window.root.enabled && !window.minimized &&
@@ -1050,21 +1078,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                         memberClick.up(ShellInputOwner.WINDOW_FRAME,pointer)?.let(shell::memberConfirmed)
                     }
                 }
-                if(regionPressed==pointer) {
-                    regionPressed=null
-                    if(!regionDragging)interactions.finish(ShellInputOwner.REGION_FRAME)
-                }
                 continue
             }
             if(!isFrameGrabInput(info.kind))continue
             val entity=info.targetedEntity?:continue
             if(!isControl(entity))continue
             val target=hitPlanes.canonical(entity)
-            if(region.ownsControl(target)) {
-                if(!interactions.begin(ShellInputOwner.REGION_FRAME,null,pointer))continue
-                regionPressed=pointer
-            } else {
-                val hit=targets[target]?:continue
+            val hit=targets[target]?:continue
                 if(!interactions.begin(ShellInputOwner.WINDOW_FRAME,hit.window.id,pointer))continue
                 var localMetres: Vector3?=null
                 if(controlPress==null)content?.let {view ->
@@ -1075,12 +1095,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 }
                 controlPress=pointer to hit
                 hit.window.chromePressed=hit.control==ModelControl.DRAG
-                shell.memberPressed(hit.window.id)
+                shell.pauseNavigationForPress()
                 val local=localMetres?:hit.window.root.convertPositionFrom(
                     checkNotNull(content).convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,owner),owner)
                 memberClick.down(ShellInputOwner.WINDOW_FRAME,hit.window.id,pointer,local.x,local.y)
                 activate(hit.window.id)
-            }
             if(info.kind==InteractionKind.DirectPinch && !modelDragActive) {
                 val point=info.position3D
                 beginFrameDrag(point,SpatialDragValue(Offset3D.Zero,info.kind,info.inputDevicePose,entity))
@@ -1102,15 +1121,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val point=checkNotNull(content).convertPosition(Vector3(start.x,start.y,start.z),ViewCoordinateSpace.Local,owner)
         val pointer=interactions.capture?.pointer?:-1L
         uiInput.selectInputSource(if(mouse)WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
-        if(region.ownsControl(target)) {
-            if(!interactions.begin(ShellInputOwner.REGION_FRAME,null,pointer))return
-            if(region.beginDrag(point,mouse)) {regionDragging=true;regionPoint=point;mouseControl=mouse}
-            else {
-                interactions.finish(ShellInputOwner.REGION_FRAME)
-                inputRejected("region_grab_rejected",null)
-            }
-            return
-        }
         val hit=targets[target]?:return
         if(!interactions.begin(ShellInputOwner.WINDOW_FRAME,hit.window.id,pointer))return
         val managedResize=hit.window.managed && hit.control.isResize
@@ -1138,6 +1148,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!shell.beginManipulation(hit)) {interactions.finish(ShellInputOwner.WINDOW_FRAME);return}
         releaseButtons();activate(hit.window.id)
         if(hit.window.managed) {
+            managedWindowPointerTime=Long.MIN_VALUE
             shell.beginManagedPointer(point);drag=hit;mouseControl=mouse
         } else if(hit.window.begin(hit.control,point,mouse,
             if(mouse || value.interactionKind==InteractionKind.DirectPinch)null else handPosition(value.inputDevicePose.rawPosition),
@@ -1159,14 +1170,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     private fun dragControl(delta: Vector3,hand: Vector3?) {
         if(!modelDragActive)return
-        val stageDelta=if(regionDragging || drag?.window?.managed==true)content?.let {
+        val stageDelta=if(drag?.window?.managed==true)content?.let {
             it.convertPosition(delta,ViewCoordinateSpace.Local,owner)-it.convertPosition(Vector3.ZERO,ViewCoordinateSpace.Local,owner)
         }else null
-        if(regionDragging) {
-            interactions.capture?.let {interactions.refresh(ShellInputOwner.REGION_FRAME,null,it.pointer)}
-            if(!mouseControl && stageDelta!=null)region.drag(stageDelta)
-            return
-        }
         val hit=drag?:return
         interactions.capture?.let {interactions.refresh(ShellInputOwner.WINDOW_FRAME,hit.window.id,it.pointer)}
         if(shell.spanEditActive) {if(stageDelta!=null)shell.spanDrag(stageDelta);return}
@@ -1197,11 +1203,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val framePointer=controlPress?.first
         releaseControlPress()
         if(framePointer!=null)memberClick.cancel(ShellInputOwner.WINDOW_FRAME,framePointer)
-        val hit=drag;val area=regionDragging
-        drag=null;regionDragging=false;regionPressed=null;regionPoint=null;mouseControl=false
+        val hit=drag
+        drag=null;mouseControl=false;managedWindowPointerTime=Long.MIN_VALUE
         interactions.finish(ShellInputOwner.WINDOW_FRAME);interactions.finish(ShellInputOwner.REGION_FRAME)
-        if(area)region.endDrag(cancelled)
-        else if(shell.spanEditActive) shell.endSpanEdit(cancelled)
+        if(shell.spanEditActive) shell.endSpanEdit(cancelled)
         else if(managedFreeResize) {
             managedFreeResize=false
             if(cancelled)hit?.window?.cancel() else hit?.window?.end()
@@ -1336,9 +1341,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         finishTranslation()
         desktopPresentation.sync(shell.currentPlan,shell.presentationPreview)
         region.sync(shell.currentPlan,shell.preview?.second)
-        region.tick(time)
         panelVisibility[region.barKey]=region.active
-        panelVisibility[region.menuKey]=region.active && region.menuOpen
+        panelVisibility[region.menuKey]=region.surfaceVisible(region.menuKey)
+        for (key in region.operationsKeys) panelVisibility[key]=region.surfaceVisible(key)
+        panelVisibility[region.emptyKey]=region.surfaceVisible(region.emptyKey)
         ModelRenderTrace.counter("ss.chrome.animating",windows.values.count {it.chromeProgress>0f && it.chromeProgress<1f}.toLong())
         panels.tick(time)
         updateDrawOrder(time)
@@ -1445,7 +1451,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             visible.flatMap {layout ->
                 ModelChromePart.entries.filter {shell.chromeExposure(layout.window,it)!=ShellComponentExposure.NONE}.map {chromeKey(layout.window.id,it)}
             }+DOCK_KEY+(if(region.active)setOf(region.barKey)else emptySet())+
-                (if(region.active && region.menuOpen)setOf(region.menuKey)else emptySet())+desktopPresentation.cards.map {it.key}
+                (if(region.surfaceVisible(region.menuKey))setOf(region.menuKey)else emptySet())+
+                (if(region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
+                (if(region.surfaceVisible(region.emptyKey))setOf(region.emptyKey)else emptySet())+desktopPresentation.cards.map {it.key}
         mounted.keys.filter {it !in live}.toList().forEach {key ->
             hostRasters[key]?.bind(null)
             panelVisibility.remove(key)
@@ -1469,8 +1477,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 }
             }
             if(layout.minimized || !window.placed)continue
-            val chromeMetrics=ModelWindowChrome.metrics(window.managed,window.persistent)
-            val title=ShellFrameLayout.titleRect(layout.geometry.heightM,window.managed,window.persistent)
+            val chromeMetrics=ModelWindowChrome.metrics(window.persistent)
+            val title=ShellFrameLayout.titleRect(layout.geometry.heightM,window.persistent)
             for(part in ModelChromePart.entries) {
                 val key=chromeKey(window.id,part)
                 if(shell.chromeExposure(window,part)==ShellComponentExposure.NONE)continue
@@ -1504,7 +1512,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(setPanelTransform(panel,Vector3.ZERO,fittedScale(panel,size.width,size.height,surface.widthM))) {
                 changed+=key;invalidateMasks()
             }
-            val shown=region.active && (key!=region.menuKey || region.menuOpen)
+            val shown=region.surfaceVisible(key)
             if(setPanelVisibility(key,shown))changed+=key
             if(panelOcclusion[key]?.entity!==panel) {
                 panelOcclusion.remove(key)?.lease?.close()
@@ -1512,6 +1520,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val geometry=ModelGeometry(size.width,size.height,1,abs(local.x),abs(local.y))
                 val visual=when(key) {
                     region.barKey -> region.barOcclusion
+                    region.operationsKey -> region.operationsOcclusion
+                    region.emptyKey -> region.emptyOcclusion
                     else -> region.menuOcclusion
                 }
                 val lease=occlusion.register(key,region.id,null,panel,{geometry},

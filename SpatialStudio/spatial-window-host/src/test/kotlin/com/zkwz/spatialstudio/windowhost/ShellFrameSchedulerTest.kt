@@ -214,8 +214,8 @@ class ShellFrameSchedulerTest {
         scheduler.tick(1)
         val row = ShellWorkspaceId(1)
         val targets = listOf(
-            ShellRowTarget(first, viewport.rowTransform(.6).compose(viewport.surface(0.0, 0.0)), 1f),
-            ShellRowTarget(second, viewport.rowTransform(.6).compose(viewport.surface(1.2, 0.0)), 1f),
+            ShellRowTarget(first, 0.0, 0.0, ShellTrackLayout.layout(1, 0, viewport.radiusM).single(), Vector3.ZERO, 1f),
+            ShellRowTarget(second, 1.2, 0.0, ShellTrackLayout.layout(1, 0, viewport.radiusM).single(), Vector3.ZERO, 1f),
         )
         scheduler.submitRow(row, viewport, 0.0, .6, ShellPose(Vector3.ZERO), targets, reduced = false)
         scheduler.tick(100_000_000)
@@ -238,61 +238,188 @@ class ShellFrameSchedulerTest {
         scheduler.close()
     }
 
-    @Test fun foldMotionMovesTheWholeBandAndSettlesOnTheTargetFold() {
+    @Test fun aRowSwitchMovesAndFadesTogetherAndCanReverseFromThePresentedFrame() {
+        val scheduler = ShellFrameScheduler()
+        val prefs = DesktopPreferences()
+        val viewport = ShellCurvedViewport(prefs)
+        val reference = ShellPose(Vector3.ZERO)
+        val heights = List(3) { ShellTrackLayout.HEIGHT_M }
+        val start = ShellTrackState.from(ShellTrackLayout.layout(heights, 1, viewport.eyeDistanceM))!!
+        val end = ShellTrackState.from(ShellTrackLayout.layout(heights, 2, viewport.eyeDistanceM))!!
+        val rows = (1L..3L).map(::ShellWorkspaceId)
+        val ids = rows.map { ShellTargetId.Window(WindowId("row-fade-${it.raw}")) }
+        val sinks = ids.map { Sink() }
+        val members = ids.mapIndexed { index, id ->
+            val from = if (index == 2) 0f else 1f
+            val to = if (index == 0) 0f else 1f
+            val pose = viewport.trackPoint(0.0, 0.0, 0.0, start.tracks(heights)[index])
+            scheduler.bind(id, pose, sinks[index].present)
+            scheduler.setAlpha(id, from)
+            ShellTrackMember(id.id, index, ShellRect(0.0, 0.0, 1.0, .5),
+                0.0, 0.0, 0f, 0f, to, startVisibility = from)
+        }
+        scheduler.tick(1)
+        scheduler.submitTracks(viewport, reference, heights, start, end, members, false, rows)
+        scheduler.tick(1)
+        assertEquals("no full-opacity entry frame", 0f, sinks[2].alpha, 0f)
+        assertEquals("no exit fade before movement starts", 1f, sinks[0].alpha, 0f)
+        val initialY = sinks[0].pose.position.y
+        scheduler.tick(100_000_001)
+        assertTrue(sinks[0].pose.position.y != initialY)
+        assertTrue(sinks[2].alpha > 0f && sinks[2].alpha < 1f)
+        assertEquals(1f, sinks[0].alpha + sinks[2].alpha, 1e-6f)
+        assertEquals(1f, sinks[1].alpha, 0f)
+        val actual = sinks.map { it.pose to it.alpha }
+        scheduler.pause(100_000_001)
+        scheduler.tick(900_000_001)
+        scheduler.resume(900_000_001)
+        scheduler.tick(900_000_001)
+        for (index in sinks.indices) {
+            assertEquals(actual[index].second, sinks[index].alpha, 1e-6f)
+            assertEquals(actual[index].first.position.y, sinks[index].pose.position.y, 1e-5f)
+        }
+        val mid = scheduler.trackState()!!
+        assertEquals(rows.toSet(), scheduler.trackProfiles().keys)
+        val reverse = members.mapIndexed { index, member ->
+            val local = viewport.coordinates(sinks[index].pose.position, 0.0, mid.tracks(heights)[index])
+            member.copy(startVisibility = sinks[index].alpha,
+                visibility = if (index == 2) 0f else 1f, startU = local.first, startY = local.second)
+        }
+        scheduler.submitTracks(viewport, reference, heights, mid, start, reverse, false, rows)
+        scheduler.tick(900_000_001)
+        for (index in sinks.indices) {
+            assertEquals(actual[index].second, sinks[index].alpha, 1e-6f)
+            assertEquals(actual[index].first.position.y, sinks[index].pose.position.y, 1e-5f)
+            assertEquals(actual[index].first.position.z, sinks[index].pose.position.z, 1e-5f)
+        }
+        scheduler.configureMotion(true)
+        scheduler.tick(900_000_002)
+        assertEquals(1f, sinks[0].alpha, 0f)
+        assertEquals(0f, sinks[2].alpha, 0f)
+        assertEquals(0, scheduler.motionCount)
+        scheduler.close()
+    }
+
+    @Test fun trackMotionMovesTheWholeBandAndSettlesOnTheTargetFold() {
         val scheduler = ShellFrameScheduler()
         val viewport = ShellCurvedViewport(DesktopPreferences())
-        val heights = List(2) { ShellFoldLayout.HEIGHT_M }
-        val start = ShellFoldBandState.from(ShellFoldLayout.layout(heights, 0,
-            DesktopPreferences().distanceM.toDouble()))!!
-        val target = ShellFoldBandState.from(ShellFoldLayout.layout(heights, 1,
-            DesktopPreferences().distanceM.toDouble()))!!
-        val ids = listOf(ShellTargetId.Window(WindowId("fold-0")),
-            ShellTargetId.Window(WindowId("fold-1")))
+        val heights = List(2) { ShellTrackLayout.HEIGHT_M }
+        val start = ShellTrackState.from(ShellTrackLayout.layout(heights, 0,
+            DesktopPreferences().layoutDistanceM.toDouble()))!!
+        val target = ShellTrackState.from(ShellTrackLayout.layout(heights, 1,
+            DesktopPreferences().layoutDistanceM.toDouble()))!!
+        val ids = listOf(ShellTargetId.Window(WindowId("band-0")),
+            ShellTargetId.Window(WindowId("band-1")))
         val sinks = ids.map { Sink() }
-        ids.forEachIndexed { index, id -> scheduler.bind(id, pose(0f), sinks[index].present) }
+        ids.forEachIndexed { index, id -> scheduler.bind(id,
+            viewport.trackPoint(0.0, 0.0, 0.0, start.tracks(heights)[index]), sinks[index].present) }
         scheduler.tick(1)
         val members = ids.mapIndexed { index, id ->
-            ShellFoldMember((id as ShellTargetId.Window).id, index, ShellRect(0.0, 0.0, 1.0, .5),
+            ShellTrackMember((id as ShellTargetId.Window).id, index, ShellRect(0.0, 0.0, 1.0, .5),
                 0.0, 0.0, 0f, 0f, 1f)
         }
-        scheduler.submitFold(viewport, ShellPose(Vector3.ZERO), heights, start, target, members, reduced = false)
+        scheduler.submitTracks(viewport, ShellPose(Vector3.ZERO), heights, start, target, members, reduced = false)
         scheduler.tick(100_000_000)
         assertTrue(scheduler.motionCount > 0)
+        val intermediate=scheduler.trackState()!!.tracks(heights)
+        for(index in sinks.indices) {
+            val expected=viewport.trackPoint(0.0,0.0,0.0,intermediate[index])
+            assertEquals(expected.position.y,sinks[index].pose.position.y,1e-5f)
+            assertEquals(expected.position.z,sinks[index].pose.position.z,1e-5f)
+            assertEquals(1f,sinks[index].pose.scale,0f)
+        }
+        assertNotNull(scheduler.trackState())
         scheduler.tick(3_000_000_000)
         assertEquals(0, scheduler.motionCount)
-        val expected = viewport.foldPoint(0.0, 0.0, 0.0, target.folds(heights)[0])
+        val expected = viewport.trackPoint(0.0, 0.0, 0.0, target.tracks(heights)[0])
         assertEquals(expected.position.x, sinks[0].pose.position.x, 1e-4f)
         assertEquals(expected.position.y, sinks[0].pose.position.y, 1e-4f)
         assertEquals(expected.position.z, sinks[0].pose.position.z, 1e-4f)
         scheduler.close()
     }
 
-    @Test fun aRigidRowBatchKeepsPairwiseGeometryMidFlight() {
+    @Test fun horizontalBatchUsesOneFocusWithTheTracksOwnProjection() {
         val scheduler = ShellFrameScheduler()
         val viewport = ShellCurvedViewport(DesktopPreferences())
+        val band = ShellTrackLayout.layout(1, 0, viewport.radiusM).single()
         val us = listOf(-.8, 0.0, 1.1)
         val ys = listOf(.1, 0.0, -.2)
-        val ids = us.indices.map { ShellTargetId.Window(WindowId("rigid-$it")) }
+        val ids = us.indices.map { ShellTargetId.Window(WindowId("grid-$it")) }
         val sinks = us.indices.map { Sink() }
-        val initial = us.mapIndexed { index, u -> viewport.rowTransform(0.0).compose(viewport.surface(u, ys[index])) }
-        val target = us.mapIndexed { index, u -> viewport.rowTransform(.7).compose(viewport.surface(u, ys[index])) }
-        for (index in ids.indices) scheduler.bind(ids[index], initial[index], sinks[index].present)
+        for (index in ids.indices) scheduler.bind(ids[index], viewport.surface(us[index], ys[index]), sinks[index].present)
         scheduler.tick(1)
-        scheduler.submitRow(ShellWorkspaceId(1), viewport, 0.0, .7, ShellPose(Vector3.ZERO),
-            ids.indices.map { ShellRowTarget(ids[it], target[it], 1f) }, reduced = false)
+        val row = ShellWorkspaceId(1)
+        scheduler.submitRow(row, viewport, 0.0, .7, ShellPose(Vector3.ZERO),
+            ids.indices.map { ShellRowTarget(ids[it], us[it], ys[it], band, Vector3.ZERO, 1f) }, reduced = false)
         scheduler.tick(100_000_000)
-        for (i in ids.indices) for (j in i + 1 until ids.size) {
-            val expected = initial[i].relative(initial[j])
-            val actual = sinks[i].pose.relative(sinks[j].pose)
-            assertEquals(expected.position.x, actual.position.x, 1e-3f)
-            assertEquals(expected.position.y, actual.position.y, 1e-3f)
-            assertEquals(expected.position.z, actual.position.z, 1e-3f)
-            val dot = kotlin.math.abs(expected.rotation.x * actual.rotation.x +
-                expected.rotation.y * actual.rotation.y +
-                expected.rotation.z * actual.rotation.z +
-                expected.rotation.w * actual.rotation.w)
-            assertEquals(1f, dot, 1e-3f)
+        val focus = scheduler.rowFocus(row)!!
+        for (index in ids.indices) {
+            val actual = sinks[index].pose
+            val coordinates = viewport.coordinates(actual.position, focus, band)
+            assertEquals(us[index], coordinates.first, 1e-5)
+            assertEquals(ys[index], coordinates.second, 1e-5)
+            assertEquals(viewport.surface(us[index] - focus, ys[index]).scale, actual.scale, 1e-5f)
         }
         scheduler.close()
     }
+    @Test fun verticalBatchUsesEachTracksInterpolatedProfileAndConnectedBoundaries() {
+        val scheduler=ShellFrameScheduler()
+        val viewport=ShellCurvedViewport(DesktopPreferences())
+        val heights=List(3) {ShellTrackLayout.HEIGHT_M}
+        val start=ShellTrackState.from(ShellTrackLayout.layout(heights,1,viewport.radiusM))!!
+        val target=ShellTrackState.from(ShellTrackLayout.layout(heights,2,viewport.radiusM))!!
+        val ids=(0 until 3).map {ShellTargetId.Window(WindowId("track-$it"))}
+        val sinks=ids.map {Sink()}
+        ids.indices.forEach { scheduler.bind(ids[it],viewport.trackPoint(.4,0.0,0.0,start.tracks(heights)[it]),sinks[it].present) }
+        scheduler.tick(1)
+        val members=ids.indices.map {ShellTrackMember((ids[it] as ShellTargetId.Window).id,it,
+            ShellRect(0.0,0.0,1.12,.8),.4,0.0,0f,0f,1f)}
+        scheduler.submitTracks(viewport,ShellPose(Vector3.ZERO),heights,start,target,members,false)
+        scheduler.tick(100_000_000)
+        val current=scheduler.trackState()!!.tracks(heights)
+        for(index in ids.indices) {
+            val expected=viewport.trackPoint(.4,0.0,0.0,current[index])
+            assertEquals(expected.position.x,sinks[index].pose.position.x,1e-5f)
+            assertEquals(expected.position.y,sinks[index].pose.position.y,1e-5f)
+            assertEquals(expected.position.z,sinks[index].pose.position.z,1e-5f)
+            assertEquals(1f,sinks[index].pose.scale,0f)
+            if(index<current.lastIndex) {
+                assertEquals(current[index].lowerY,current[index+1].upperY,1e-9)
+                assertEquals(current[index].lowerZ,current[index+1].upperZ,1e-9)
+            }
+        }
+        scheduler.close()
+    }
+    @Test fun applyingAPresentedFocusPreviewKeepsCompletedAndInFlightNeighbourMotion() {
+        for(completed in listOf(false,true)) for(direction in listOf(-1f,1f)) {
+            val scheduler=ShellFrameScheduler();val referenceScheduler=ShellFrameScheduler()
+            val a=ShellTargetId.Window(WindowId("preview-a"));val b=ShellTargetId.Window(WindowId("preview-b"))
+            val actual=Sink();val expected=Sink();val dragged=Sink()
+            scheduler.bind(a,pose(0f),actual.present);scheduler.bind(b,pose(-direction),dragged.present)
+            referenceScheduler.bind(a,pose(0f),expected.present)
+            scheduler.tick(1);referenceScheduler.tick(1)
+            val direct=scheduler.acquire(b,ShellPoseDriver.DIRECT)!!
+            scheduler.presentDirect(direct,Vector3(-direction*.2f,0f,0f),Quat(),1f)
+            val preview=ShellTransitionBatch(listOf(ShellTransitionTarget(a,pose(direction))))
+            scheduler.submit(preview);referenceScheduler.submit(preview)
+            val release=if(completed)3_000_000_000L else 100_000_000L
+            scheduler.tick(release);referenceScheduler.tick(release)
+            val before=actual.pose
+            direct.close()
+            // publish continues the same per-window goals; it must not create a row scalar from old focus.
+            scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(a,pose(direction)),ShellTransitionTarget(b,pose(0f)))))
+            assertEquals(before,actual.pose)
+            for(frame in 1..10) {
+                val time=release+frame*20_000_000L
+                scheduler.tick(time);referenceScheduler.tick(time)
+                assertEquals(expected.pose,actual.pose)
+                assertFalse(scheduler.rowMoving)
+            }
+            scheduler.tick(release+3_000_000_000L)
+            assertEquals(direction,actual.pose.position.x,0f)
+            assertEquals(0f,dragged.pose.position.x,0f)
+            scheduler.close();referenceScheduler.close()
+        }
+    }
+
 }

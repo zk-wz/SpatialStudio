@@ -11,6 +11,42 @@ class ModelWindowStackTest {
     private val ordinary=listOf<Any>("N","P")
     private val exception=listOf<Any>("P","N")
 
+    @Test fun focusedContainerMembersFormOneForegroundBandWithoutChangingPins() {
+        val stack=ModelWindowStack()
+        val windows=listOf(window("managed-left",false,9f),window("managed-right",false,10f),
+            window("free",false,2f),window("pin",true,3f))
+        val group=setOf<Any>("managed-left","managed-right")
+        val focused=stack.desired(windows,foreground=group)
+        assertEquals(group,focused.takeLast(2).toSet())
+        assertTrue(focused.indexOf("free")<focused.indexOf("managed-left"))
+        assertEquals("pin",stack.desired(windows).last())
+    }
+
+    @Test fun theRegionHasNoPermanentFrontSlotAfterItsGroupLosesFocus() {
+        val stack=ModelWindowStack()
+        val group=setOf<Any>("member","region")
+        val windows=listOf(window("member",false,9f),window("region",false,9f),window("free",false,9f))
+        assertEquals(listOf("free","member","region"),stack.desired(windows,foreground=group))
+        // At equal depth the new free focus wins; at a nearer depth it keeps normal physical order.
+        val released=stack.desired(windows)
+        stack.update(released,emptySet(),0) {_,_->true}
+        assertEquals(listOf("member","region","free"),stack.base)
+        assertEquals(stack.base,stack.inputOrder)
+        assertEquals("free",stack.desired(listOf(window("free",false,8f),
+            window("region",false,9f),window("member",false,9f))).last())
+        assertEquals("pin",stack.desired(windows+window("pin",true,9f)).last())
+    }
+
+    @Test fun anActiveLandingOutlineStaysAboveTheContainerAndLosesTheOverrideWhenInactive() {
+        val stack=ModelWindowStack()
+        val windows=listOf(window("ghost",false,10f),window("member",false,9f),
+            window("region",false,9f),window("pin",true,8f))
+        val group=setOf<Any>("member","region")
+        assertEquals("ghost",stack.desired(windows,foreground=group,feedback=setOf("ghost")).last())
+        assertEquals("region",stack.desired(windows,foreground=group).last())
+        assertEquals("pin",stack.desired(windows).last())
+    }
+
     @Test fun defaultPinWinsForSimilarDistancesEvenWhenNormalIsFocusedAndCloser() {
         for(distance in listOf(2.95f,2.8f,2.4f)) {
             assertEquals(ordinary,ModelWindowStack().desired(listOf(window("P",true,3f),window("N",false,distance))))

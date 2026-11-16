@@ -23,11 +23,11 @@ import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.settings.AppPreferences
 import com.zkwz.spatialstudio.windowhost.DesktopAction
+import com.zkwz.spatialstudio.windowhost.DesktopPreferences
 import com.zkwz.spatialstudio.windowhost.KeyboardShortcut
 import com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction
 import com.zkwz.spatialstudio.windowhost.WorkspaceSlider
 import com.zkwz.spatialstudio.windowhost.keyboardShortcutLabel
-import kotlin.math.roundToInt
 
 @Composable
 internal fun DesktopSetting(graph: AppGraph) {
@@ -36,8 +36,6 @@ internal fun DesktopSetting(graph: AppGraph) {
     val value = preferences.values.desktop
     val enabled = preferences.ready && preferences.writable && !saving
     var distance by remember(value.distanceM) { mutableStateOf(value.distanceM) }
-    var horizontalCurvature by remember(value.horizontalCurvature) { mutableStateOf(value.horizontalCurvature) }
-    var verticalCurvature by remember(value.verticalCurvature) { mutableStateOf(value.verticalCurvature) }
     var recording by remember { mutableStateOf<DesktopAction?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         ManagementSectionHeading(stringResource(R.string.desktop_settings_title))
@@ -46,36 +44,10 @@ internal fun DesktopSetting(graph: AppGraph) {
             label = stringResource(R.string.desktop_settings_distance),
             valueText = stringResource(R.string.desktop_settings_distance_value, distance),
             value = distance,
-            range = .9f..3.5f,
+            range = DesktopPreferences.DISTANCE_RANGE,
             enabled = enabled,
             onValueChange = { distance = it },
             onValueChangeFinished = { if (distance != value.distanceM) graph.settings.saveDesktopPreferences(value.copy(distanceM = distance)) },
-        )
-        DesktopSlider(
-            label = stringResource(R.string.desktop_settings_horizontal_curvature),
-            valueText = stringResource(R.string.desktop_settings_curvature_value, (horizontalCurvature * 100).roundToInt()),
-            value = horizontalCurvature,
-            range = 0f..1f,
-            enabled = enabled,
-            onValueChange = { horizontalCurvature = it },
-            onValueChangeFinished = {
-                if (horizontalCurvature != value.horizontalCurvature) {
-                    graph.settings.saveDesktopPreferences(value.copy(horizontalCurvature = horizontalCurvature))
-                }
-            },
-        )
-        DesktopSlider(
-            label = stringResource(R.string.desktop_settings_vertical_curvature),
-            valueText = stringResource(R.string.desktop_settings_curvature_value, (verticalCurvature * 100).roundToInt()),
-            value = verticalCurvature,
-            range = 0f..1f,
-            enabled = enabled,
-            onValueChange = { verticalCurvature = it },
-            onValueChangeFinished = {
-                if (verticalCurvature != value.verticalCurvature) {
-                    graph.settings.saveDesktopPreferences(value.copy(verticalCurvature = verticalCurvature))
-                }
-            },
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             ManagementBody(stringResource(R.string.desktop_settings_reduced_motion))
@@ -145,7 +117,4 @@ private fun DesktopAction.label() = when (this) {
     DesktopAction.NEXT_WINDOW -> R.string.desktop_settings_action_next_window
     DesktopAction.PREVIOUS_CONTEXT -> R.string.desktop_settings_action_previous_context
     DesktopAction.NEXT_CONTEXT -> R.string.desktop_settings_action_next_context
-    DesktopAction.OVERVIEW -> R.string.desktop_settings_action_overview
-    DesktopAction.CENTER -> R.string.desktop_settings_action_center
-    DesktopAction.RELOCATE -> R.string.desktop_settings_action_relocate
 }

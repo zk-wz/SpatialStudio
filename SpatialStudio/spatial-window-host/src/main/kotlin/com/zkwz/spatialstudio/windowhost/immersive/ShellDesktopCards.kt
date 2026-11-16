@@ -84,18 +84,19 @@ internal fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlanne
         val geometry=plan.tiledGeometry?.rows?.get(row.id)?:return null
         val position=geometry.positions[window.id]?:return null
         val u=geometry.arcs.getOrNull(position)?:return null
-        val fold=plan.tiledGeometry?.folds?.get(row.id)
-            ?: ShellFoldLayout.layout(plan.topology.rows.size,
+        val band=plan.tiledGeometry?.tracks?.get(row.id)
+            ?: ShellTrackLayout.layout(plan.topology.rows.size,
                 plan.topology.activeRow?.let { topology.rowPositions[it] } ?: return null,
-                plan.preferences.distanceM.toDouble()).getOrNull(rowIndex)
+                plan.preferences.layoutDistanceM.toDouble(),
+                bendDegrees = plan.preferences.verticalBendDegrees).getOrNull(rowIndex)
             ?: return null
-        if(!fold.comfortable)return null
+        if(!band.comfortable)return null
         return ShellCurvedViewport(plan.preferences)
-            .project(window.rect,u,row.focusU,plan.reference,fold)?.pose
+            .project(window.rect,u,row.focusU,plan.reference,band)?.pose
     }
     val z=plan.reference.relative(body).position.z
     val position=plan.reference.compose(ShellPose(Vector3(window.rect.x.toFloat(),window.rect.y.toFloat(),z))).position
-    return ShellPose(position,body.rotation)
+    return ShellPose(position,body.rotation,body.scale)
 }
 
 /**
@@ -127,7 +128,17 @@ internal fun shellDesktopDragGhostKey(window: WindowId) =
 internal fun shellDesktopDragGhostSpec(preview: ShellDesktopPlan, id: WindowId,
     pixelsPerMeter: Float): ShellDesktopCardSpec? {
     val window = preview.windows[id] ?: return null
-    val pose = window.pose ?: return null
+    val pose = window.pose ?: run {
+        val owner = preview.topology.membership[id] as? ShellMembership.Tiled ?: return null
+        val row = preview.topology.rows[preview.topology.topology.rowPositions[owner.workspace] ?: return null]
+        val geometry = preview.tiledGeometry?.rows?.get(row.id) ?: return null
+        val band = preview.tiledGeometry.tracks[row.id] ?: return null
+        if (!band.comfortable) return null
+        val position = geometry.positions[id] ?: return null
+        val envelope = ShellCurvedViewport(preview.preferences).project(window.rect,geometry.arcs[position],
+            row.focusU,preview.reference,band)?.pose ?: return null
+        envelope.compose(ShellPose((geometry.bodyOffsets.getOrNull(position) ?: Vector3.ZERO) * -1f))
+    }
     if (!pixelsPerMeter.isFinite() || pixelsPerMeter <= 0f) return null
     val widthM = window.size.width / pixelsPerMeter
     val heightM = window.size.height / pixelsPerMeter

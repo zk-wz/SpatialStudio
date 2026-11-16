@@ -12,7 +12,7 @@ internal class ShellFocusLayout : ShellLayoutStrategy {
         a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom
 
     private fun envelopeHeight(fact: ShellWindowFacts) =
-        (if (fact.minimized) 0.0 else fact.heightM) + fact.accessoryBottomM + fact.topExtentM
+        (if (fact.minimized) 0.0 else fact.heightM) + fact.bottomExtentM + fact.topExtentM
 
     /** Member coordinates are body centres; the envelope centre carries the real panel/title offset. */
     private fun envelope(fact: ShellWindowFacts, bodyX: Double, bodyY: Double) =
@@ -159,7 +159,7 @@ internal class ShellFocusLayout : ShellLayoutStrategy {
     override fun plan(input: ShellLayoutInput): ShellPlanResult {
         val target = input.target
         val taskList = target.topology.tasks
-        if (target.mode != ShellDesktopMode.FOCUS || taskList.isEmpty() || !input.preferences.valid())
+        if (target.mode != ShellDesktopMode.FOCUS || !input.preferences.valid())
             return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
         val windows = LinkedHashMap<WindowId, ShellPlannedWindow>()
         val tasks = ArrayList<ShellTask>(taskList.size)
@@ -194,6 +194,9 @@ internal class ShellFocusLayout : ShellLayoutStrategy {
         memories: List<WindowMetadataMutation> = emptyList()): ShellPlanResult {
         if (!input.preferences.valid()) return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
         val target = input.target
+        if (target.tasks.isEmpty() && target.activeTask == null && target.membership.isEmpty())
+            return ShellPlanResult.Success(ShellDesktopPlan(input.source.revision, input.metadataRevision, target,
+                emptyMap(), input.affected, memories, input.reference, input.preferences, focusGeometry = geometry))
         val task=target.activeTask?.let {target.topology.taskPositions[it]}?.let {target.tasks[it]}
             ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
         val projected = LinkedHashMap<WindowId, ShellPlannedWindow>()

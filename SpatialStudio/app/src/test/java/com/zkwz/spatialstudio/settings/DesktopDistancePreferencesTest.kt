@@ -1,0 +1,56 @@
+package com.zkwz.spatialstudio.settings
+
+import com.zkwz.spatialstudio.windowhost.DesktopPreferences
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class DesktopDistancePreferencesTest {
+    @Test fun perTrackBendDefaultsToTenDegreesAndSurvivesSavingIncludingTheCylinderLimit() {
+        val previous = JSONObject("""{"shell.desktop":{"future":23,"verticalCurvature":0.8}}""")
+        assertEquals(10f, DesktopPreferencesCodec.decode(previous, emptyList()).value.verticalBendDegrees, 0f)
+        for (bend in listOf(0f, 2f, 12.5f)) {
+            val encoded = DesktopPreferencesCodec.encode(DesktopPreferences(verticalBendDegrees = bend), previous)
+            val decoded = DesktopPreferencesCodec.decode(JSONObject().put("shell.desktop", encoded), emptyList())
+            assertEquals(bend, decoded.value.verticalBendDegrees, 0f)
+            assertEquals(9f, decoded.value.distanceM, 0f)
+            assertEquals(23, encoded.getInt("future"))
+            assertEquals(.8, encoded.getDouble("verticalCurvature"), 1e-9)
+        }
+    }
+    @Test fun legacyNearDistanceUsesTheNewBaselineWithoutChangingOtherParametersOrWritingOnRead() {
+        val document = JSONObject("""{"shell.desktop":{"distanceM":1.75,"verticalBendDegrees":2,"horizontalCurvature":0.4,"reducedMotion":true,"future":23}}""")
+        val before = document.toString()
+        val decoded = DesktopPreferencesCodec.decode(document, emptyList()).value
+        assertEquals(9f, decoded.distanceM, 0f)
+        assertEquals(10f, decoded.verticalBendDegrees, 0f)
+        val saved = DesktopPreferencesCodec.encode(decoded, document)
+        assertEquals(.4, saved.getDouble("horizontalCurvature"), 1e-6)
+        assertTrue(decoded.reducedMotion)
+        assertEquals(before, document.toString())
+    }
+
+    @Test fun anExplicitDistanceSurvivesSavingAndReopeningAfterTheBaselineChange() {
+        val previous = JSONObject("""{"shell.desktop":{"future":23}}""")
+        val encoded = DesktopPreferencesCodec.encode(DesktopPreferences(distanceM = 2.5f), previous)
+        assertTrue(encoded.getBoolean("centralDistanceDefaultApplied"))
+        val decoded = DesktopPreferencesCodec.decode(JSONObject().put("shell.desktop", encoded), emptyList())
+        assertEquals(2.5f, decoded.value.distanceM, 0f)
+        assertEquals(23, encoded.getInt("future"))
+        assertNull(decoded.issue)
+    }
+
+    @Test fun defaultNineAndMaximumFifteenMetresAreAcceptedAndSurviveStorage() {
+        assertTrue(DesktopPreferences().valid())
+        assertEquals(9f, DesktopPreferences().distanceM, 0f)
+        assertEquals(15f, DesktopPreferences.MAX_DISTANCE_M, 0f)
+        for (distance in listOf(9f, 15f)) {
+            val value = DesktopPreferences(distanceM = distance)
+            assertTrue(value.valid())
+            val encoded = DesktopPreferencesCodec.encode(value, JSONObject())
+            val decoded = DesktopPreferencesCodec.decode(JSONObject().put("shell.desktop", encoded), emptyList())
+            assertEquals(distance, decoded.value.distanceM, 0f)
+            assertNull(decoded.issue)
+        }
+    }
+}

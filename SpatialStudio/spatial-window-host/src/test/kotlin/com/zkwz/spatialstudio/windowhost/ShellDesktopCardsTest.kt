@@ -67,4 +67,29 @@ class ShellDesktopCardsTest {
         assertNull(shellDesktopDragGhostSpec(preview, WindowId("win-missing"), 400f))
     }
 
+    @Test fun originOutlineExistsBeforeAnyLayoutCandidateOrAffectedTransaction() {
+        val actual = pose(.3f,scale=2f)
+        val source = plan(listOf(planned(a,pose=actual)),affected=emptySet())
+        assertTrue(shellDesktopCandidateSpecs(source).isEmpty())
+        val reference = shellDesktopDragGhostSpec(source,a,400f)!!
+        assertEquals(actual,reference.pose)
+        assertTrue(reference.outlineOnly && reference.active)
+        assertEquals(320,reference.contentSize.width)
+        assertEquals(240,reference.contentSize.height)
+    }
+
+    @Test fun crossRowLandingOutlineDoesNotNeedToWakeAHiddenBody() {
+        val rows = listOf(desktopRow(1,desktopColumn(1,desktopSlot(b))),
+            desktopRow(2,desktopColumn(2,desktopSlot(c))),desktopRow(3,desktopColumn(3,desktopSlot(a))))
+        val source = ShellDesktopSnapshot(mode=ShellDesktopMode.TILED,activeRow=rows.first().id)
+            .withTopology(rows=rows)
+        val layout = (ShellTilingLayout().plan(ShellLayoutInput(source,source,0,
+            listOf(a,b,c).associateWith { desktopFact(it) },ShellPose(Vector3.ZERO),DesktopPreferences())) as ShellPlanResult.Success).plan
+        assertNull(layout.windows.getValue(a).pose)
+        val reference = shellDesktopDragGhostSpec(layout,a,400f)!!
+        assertTrue(reference.outlineOnly)
+        assertTrue(reference.pose.position.y<0f)
+        assertNull(layout.windows.getValue(a).pose)
+    }
+
 }

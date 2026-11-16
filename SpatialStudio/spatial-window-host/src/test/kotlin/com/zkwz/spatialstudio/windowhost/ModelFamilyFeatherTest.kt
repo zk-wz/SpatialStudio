@@ -5,6 +5,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelFamilyFeatherTest {
+    @Test fun aTransientContainerForegroundMatchesMaskPriorityAndRestoresPinProtection() {
+        val order=ModelFamilyPriority()
+        order.promote("member-a");order.promote("free");order.promote("member-b")
+        order.setPinned("free",true)
+        order.setForeground(setOf("member-a","member-b"))
+        assertEquals(setOf("member-a","member-b"),order.snapshot().takeLast(2).toSet())
+        order.promote("free")
+        assertEquals("free",order.snapshot().first())
+        assertTrue(order.isPinned("free"))
+        order.setForeground(emptySet())
+        assertEquals("free",order.snapshot().last())
+        assertFalse(order.isPinned("member-a"))
+    }
+
+    @Test fun focusingAFreeWindowReleasesTheContainerTierBeforePromotingTheTarget() {
+        val order=ModelFamilyPriority()
+        order.promote("free");order.promote("member");order.promote("region")
+        order.setForeground(setOf("member","region"))
+        // Same sequence as activation: clear the old temporary group, then promote the new target.
+        order.setForeground(emptySet());order.promote("free")
+        assertEquals(listOf("member","region","free"),order.snapshot())
+        assertFalse(order.isPinned("region"))
+        order.setForeground(setOf("member","region"));order.promote("region")
+        assertEquals(listOf("free","member","region"),order.snapshot())
+        order.setForeground(emptySet());order.promote("free")
+        assertEquals("free",order.snapshot().last())
+    }
+
     @Test fun pinnedWindowsStayAboveOrdinaryWindowsAndFollowTheirOwnFocusOrder() {
         val order=ModelFamilyPriority()
         order.promote("A");order.promote("B");order.promote("C")

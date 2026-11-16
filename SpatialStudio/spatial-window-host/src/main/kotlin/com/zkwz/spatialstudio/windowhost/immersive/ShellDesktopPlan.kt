@@ -7,8 +7,8 @@ import kotlin.math.tan
 
 /**
  * Real constraints of one business window. Content pixels are joined to meters only through this
- * window's ppm. Attached panels are recorded per side; the title band always occupies the top edge,
- * so a top panel shares that band instead of adding a second one.
+ * window's ppm. Both window roles reserve the shared bottom toolbar's complete footprint,
+ * including its action zones; attached panels share the corresponding side's envelope.
  */
 internal data class ShellWindowFacts(
     val id: WindowId, val sizing: LinuxWindowSizing, val pixelsPerMeter: Float, val pose: ShellPose,
@@ -26,11 +26,11 @@ internal data class ShellWindowFacts(
         sizing.height in sizing.minHeight..sizing.maxHeight
     val widthM get() = sizing.width.toDouble() / pixelsPerMeter
     val heightM get() = sizing.height.toDouble() / pixelsPerMeter
-    val topExtentM get() = max(ShellDesktopDefaults.TITLE_M, accessoryTopM)
-    val bottomExtentM get() = accessoryBottomM
+    val topExtentM get() = accessoryTopM
+    val bottomExtentM get() = max(ShellDesktopDefaults.FREE_BOTTOM_M, accessoryBottomM)
     /** Complete body envelope; the layout rect is this, while the presented pose stays the body. */
-    private val leftExtent get()=max(widthM/2+accessoryLeftM,ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
-    private val rightExtent get()=max(widthM/2+accessoryRightM,ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
+    private val leftExtent get()=max(widthM/2+accessoryLeftM,ModelWindowChrome.WIDTH_M.toDouble()/2)
+    private val rightExtent get()=max(widthM/2+accessoryRightM,ModelWindowChrome.WIDTH_M.toDouble()/2)
     val envelopeWidthM get() = leftExtent+rightExtent
     val envelopeHeightM get() = heightM + bottomExtentM + topExtentM
     val envelopeOffsetX get() = (rightExtent-leftExtent) / 2
@@ -62,7 +62,8 @@ internal data class ShellDesktopPlan(
 )
 
 /** Transient request hint; it never becomes a second viewport source. */
-internal data class ShellNavigation(val center: WindowId? = null, val reveal: WindowId? = null)
+internal data class ShellNavigation(val center: WindowId? = null, val reveal: WindowId? = null,
+    val stepToward: WindowId? = null)
 
 internal data class ShellLayoutInput(
     val source: ShellDesktopSnapshot, val target: ShellDesktopSnapshot, val metadataRevision: Long,
@@ -75,6 +76,8 @@ internal data class ShellLayoutInput(
     val focusEdit: WindowId? = null,
     val geometrySource: ShellDesktopPlan? = null,
     val invalidated: Set<WindowId> = emptySet(),
+    /** Keep the committed reading coordinates even when its slot geometry must be rebuilt. */
+    val reuseGeometry: Boolean = true,
 )
 internal sealed interface ShellPlanResult {
     data class Success(val plan: ShellDesktopPlan) : ShellPlanResult
@@ -86,15 +89,17 @@ internal object ShellDesktopDefaults {
     /** User-visible snap step: explicit edits land on this many layout cells. */
     const val SNAP_CELLS = 2
     const val SNAP_STEP_M = CELL_M * SNAP_CELLS
+    /** One visible square of clearance between actual managed application footprints. */
+    const val TILED_GAP_M = SNAP_STEP_M
     const val MIN_WIDTH = 12
     const val MAX_WIDTH = 40
     const val MIN_HEIGHT = 8
     const val MAX_HEIGHT = 22
-    const val ROW_HEIGHT = 24
+    /** Maximum content height: eleven visible two-cell squares. */
+    const val ROW_HEIGHT = 11 * SNAP_CELLS
     const val GAP_M = .04
     /** First unbounded column width; a fresh member takes it instead of its own free size. */
     const val DEFAULT_COLUMN_CELLS = 28
-    val TITLE_M = ModelWindowChrome.HEIGHT_M.toDouble()
     const val FOCUS_WIDTH_M = 2.0
     const val FOCUS_HEIGHT_M = 1.05
     const val SAFE_YAW_DEGREES = 55.0
@@ -104,8 +109,8 @@ internal object ShellDesktopDefaults {
     val FREE_SIDE_M = (ShellFrameLayout.FRAME_OUTSET + ShellFrameLayout.CORNER_HIT_SIZE / 2f).toDouble()
     /** A fixed free window hides its corners and keeps only the edge band. */
     val FREE_FIXED_SIDE_M = ShellFrameLayout.EDGE_DEPTH.toDouble()
-    /** The lower toolbar and its gap; the body's own bottom edge is not the envelope's bottom. */
-    val FREE_BOTTOM_M = (ModelWindowChrome.GAP_M + ModelWindowChrome.HEIGHT_M).toDouble()
+    /** Real lower toolbar edge: GAP_M is the centre offset, so only half the toolbar follows it. */
+    val FREE_BOTTOM_M = (ModelWindowChrome.GAP_M + ModelWindowChrome.HEIGHT_M / 2f).toDouble()
 }
 
 /** Windows that really change resource use: goal pose, content size, preview or interaction state. */
@@ -150,6 +155,7 @@ internal object ShellFreeLayout {
         val height get() = top + bottom
         val offsetX get() = (right - left) / 2
         val offsetY get() = (top - bottom) / 2
+        fun scaled(scale: Double) = Insets(left * scale, right * scale, top * scale, bottom * scale)
     }
 
     private fun insets(fact: ShellWindowFacts,widthM: Double): Insets {
@@ -158,6 +164,19 @@ internal object ShellFreeLayout {
         return Insets(
             left = max(side, fact.accessoryLeftM), right = max(side, fact.accessoryRightM),
             top = max(side, fact.accessoryTopM), bottom = max(ShellDesktopDefaults.FREE_BOTTOM_M, fact.accessoryBottomM))
+    }
+
+    internal fun restoredSize(fact: ShellWindowFacts, memory: ShellFreeLayoutMemory?): ShellContentSize =
+        if (memory != null && memory.widthPx in fact.sizing.minWidth..fact.sizing.maxWidth &&
+            memory.heightPx in fact.sizing.minHeight..fact.sizing.maxHeight)
+            ShellContentSize(memory.widthPx, memory.heightPx)
+        else ShellContentSize(fact.sizing.width, fact.sizing.height)
+
+    /** Complete body-local footprint, shared by free expansion and boundary-aware detachment. */
+    internal fun envelope(fact: ShellWindowFacts, size: ShellContentSize): ShellRect {
+        val edge = insets(fact, size.width.toDouble() / fact.pixelsPerMeter)
+        return ShellRect(edge.offsetX, edge.offsetY, size.width.toDouble() / fact.pixelsPerMeter + edge.width,
+            size.height.toDouble() / fact.pixelsPerMeter + edge.height)
     }
 
     fun plan(
@@ -169,46 +188,47 @@ internal object ShellFreeLayout {
         val limited = LinkedHashMap<WindowId, ShellPlanRejection>()
         val rejected = ArrayList<WindowId>()
         if (!preferences.valid()) return ShellFreePlanResult(windows, limited, (visible + minimized).distinct())
-        val distance = preferences.distanceM.toDouble()
+        val distance = preferences.distanceM.toDouble() / reference.scale
         val halfWidth = distance * tan(ShellDesktopDefaults.SAFE_YAW_DEGREES * Math.PI / 180)
         val halfHeight = distance * tan(ShellDesktopDefaults.SAFE_PITCH_DEGREES * Math.PI / 180)
         var cursorX = -halfWidth
         var cursorTop = halfHeight
         var rowHeight = 0.0
-        fun content(fact: ShellWindowFacts): ShellContentSize {
-            val memory = memories[fact.id]
-            return if (memory != null && memory.widthPx in fact.sizing.minWidth..fact.sizing.maxWidth &&
-                memory.heightPx in fact.sizing.minHeight..fact.sizing.maxHeight) {
-                ShellContentSize(memory.widthPx, memory.heightPx)
-            } else ShellContentSize(fact.sizing.width, fact.sizing.height)
+        fun localScale(id: WindowId): Float {
+            val memory = memories[id]
+            return ModelDistanceScale(memory?.referenceDistance ?: ModelWindowPlacement.DISTANCE_M,
+                memory?.baseScale ?: 1f).factor(preferences.distanceM) / reference.scale
         }
-        fun preserved(id: WindowId, fact: ShellWindowFacts, size: ShellContentSize, insets: Insets) {
+        fun preserved(id: WindowId, fact: ShellWindowFacts, size: ShellContentSize) {
             val local = reference.relative(fact.pose)
+            val insets = insets(fact, size.width.toDouble() / fact.pixelsPerMeter).scaled(local.scale.toDouble())
             val bodyX = local.position.x.toDouble()
             val bodyY = local.position.y.toDouble()
             windows[id] = ShellPlannedWindow(id,
                 ShellRect(bodyX + insets.offsetX, bodyY + insets.offsetY,
-                    size.width / fact.pixelsPerMeter + insets.width, size.height / fact.pixelsPerMeter + insets.height),
+                    size.width / fact.pixelsPerMeter * local.scale + insets.width,
+                    size.height / fact.pixelsPerMeter * local.scale + insets.height),
                 size, fact.pose, true)
         }
         for (id in visible) {
             val fact = facts[id]
             if(fact==null) {rejected+=id;continue}
             if (!fact.usable) { rejected += id; continue }
-            val size = content(fact)
-            val insets = insets(fact,size.width.toDouble()/fact.pixelsPerMeter)
-            val width = size.width.toDouble() / fact.pixelsPerMeter
-            val height = size.height.toDouble() / fact.pixelsPerMeter
+            val size = restoredSize(fact, memories[fact.id])
+            val scale = localScale(id)
+            val insets = insets(fact,size.width.toDouble()/fact.pixelsPerMeter).scaled(scale.toDouble())
+            val width = size.width.toDouble() / fact.pixelsPerMeter * scale
+            val height = size.height.toDouble() / fact.pixelsPerMeter * scale
             val envelopeWidth = width + insets.width
             val envelopeHeight = height + insets.height
             val fitsRow = envelopeWidth <= halfWidth * 2 && envelopeHeight <= halfHeight * 2
             val kept = !reflow && legal(fact.pose)
             if (!fitsRow || kept) {
                 if (kept) {
-                    preserved(id, fact, size, insets)
+                    preserved(id, fact, size)
                     if (!fitsRow) limited[id] = ShellPlanRejection.NO_FEASIBLE_LAYOUT
                 } else if (legal(fact.pose)) {
-                    preserved(id, fact, size, insets)
+                    preserved(id, fact, size)
                     limited[id] = ShellPlanRejection.NO_FEASIBLE_LAYOUT
                 } else rejected += id
                 continue
@@ -220,7 +240,7 @@ internal object ShellFreeLayout {
             }
             if (cursorTop - envelopeHeight < -halfHeight - 1e-7) {
                 if (legal(fact.pose)) {
-                    preserved(id, fact, size, insets)
+                    preserved(id, fact, size)
                     limited[id] = ShellPlanRejection.NO_FEASIBLE_LAYOUT
                 } else rejected += id
                 continue
@@ -230,7 +250,8 @@ internal object ShellFreeLayout {
             val x = envelopeX - insets.offsetX
             val y = envelopeY - insets.offsetY
             windows[id] = ShellPlannedWindow(id, ShellRect(envelopeX, envelopeY, envelopeWidth, envelopeHeight), size,
-                reference.compose(ShellPose(Vector3(x.toFloat(), y.toFloat(), depthM.toFloat()))), true)
+                reference.compose(ShellPose(Vector3(x.toFloat(), y.toFloat(), (depthM / reference.scale).toFloat()),
+                    scale = scale)), true)
             cursorX += envelopeWidth + ShellDesktopDefaults.GAP_M
             rowHeight = max(rowHeight, envelopeHeight)
         }
@@ -238,7 +259,7 @@ internal object ShellFreeLayout {
             val fact = facts[id]
             if(fact==null) {rejected+=id;continue}
             if (!fact.usable) { rejected += id; continue }
-            val size = content(fact)
+            val size = restoredSize(fact, memories[fact.id])
             windows[id] = ShellPlannedWindow(id, ShellRect(0.0, 0.0, size.width.toDouble() / fact.pixelsPerMeter,
                 size.height.toDouble() / fact.pixelsPerMeter), size, null, false)
         }

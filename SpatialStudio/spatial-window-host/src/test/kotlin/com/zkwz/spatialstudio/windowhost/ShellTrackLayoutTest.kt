@@ -1,0 +1,69 @@
+package com.zkwz.spatialstudio.windowhost
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ShellTrackLayoutTest {
+    private val distance=DesktopPreferences().layoutDistanceM.toDouble()
+    private val height=ShellTrackLayout.HEIGHT_M
+
+    @Test fun smallPerTrackAnglesConvergeToAVerticalCylinderWithoutChangingHorizontalCurvature() {
+        val zero = ShellTrackLayout.layout(5, 2, distance, bendDegrees = 0f)
+        for ((index, track) in zero.withIndex()) {
+            assertEquals(0.0, track.pitch, 0.0)
+            assertEquals(0.0, track.lowerZ, 0.0)
+            assertEquals((2 - index) * height - height / 2, track.lowerY, 1e-9)
+        }
+        val small = ShellTrackLayout.layout(5, 2, distance, bendDegrees = 2f)
+        for ((index, track) in small.withIndex())
+            assertEquals((2 - index) * 2.0 * Math.PI / 180, track.pitch, 1e-9)
+        val viewport = ShellCurvedViewport(DesktopPreferences())
+        for (u in listOf(-1.2, 0.0, 1.2)) {
+            val baseline = viewport.trackPoint(u, 0.0, 0.0, zero[2])
+            val tuned = viewport.trackPoint(u, 0.0, 0.0, small[2])
+            assertEquals(baseline, tuned)
+        }
+    }
+
+    @Test fun neighbouringTracksShareTheirEdgesAndHaveIndependentPitch() {
+        val tracks=ShellTrackLayout.layout(3,1,distance)
+        assertEquals(-height/2,tracks[1].lowerY,1e-9)
+        assertEquals(0.0,tracks[1].lowerZ,0.0)
+        assertEquals(tracks[1].upperY,tracks[0].lowerY,1e-9)
+        assertEquals(tracks[1].upperZ,tracks[0].lowerZ,1e-9)
+        assertEquals(tracks[1].lowerY,tracks[2].upperY,1e-9)
+        assertEquals(tracks[1].lowerZ,tracks[2].upperZ,1e-9)
+        assertTrue(tracks[0].pitch>0 && tracks[2].pitch<0)
+    }
+
+    @Test fun trackStateReconstructsBothEndpointsAndKeepsSeamsConnectedMidFlight() {
+        val heights=listOf(height,height*.8,height,height)
+        val first=ShellTrackLayout.layout(heights,1,distance)
+        val last=ShellTrackLayout.layout(heights,2,distance)
+        val start=ShellTrackState.from(first)!!
+        val target=ShellTrackState.from(last)!!
+        for((expected,state) in listOf(first to start,last to start.lerp(target,1f))) {
+            val actual=state.tracks(heights)
+            for(index in heights.indices) {
+                assertEquals(expected[index].lowerY,actual[index].lowerY,1e-9)
+                assertEquals(expected[index].lowerZ,actual[index].lowerZ,1e-9)
+                assertEquals(expected[index].pitch,actual[index].pitch,1e-9)
+            }
+        }
+        val mid=start.lerp(target,.4f).tracks(heights)
+        for(index in 0 until mid.lastIndex) {
+            assertEquals(mid[index].lowerY,mid[index+1].upperY,1e-9)
+            assertEquals(mid[index].lowerZ,mid[index+1].upperZ,1e-9)
+        }
+    }
+
+    @Test fun priorGeometryLimitsRemainAndColdTracksKeepTheirTopology() {
+        assertTrue(ShellTrackLayout.layout(0,0,distance).isEmpty())
+        assertTrue(ShellTrackLayout.layout(2,0,Double.NaN).isEmpty())
+        assertTrue(ShellTrackState(0.0,0.0,listOf(0.0)).tracks(listOf(height,height)).isEmpty())
+        val tracks=ShellTrackLayout.layout(80,0,distance)
+        assertTrue(tracks.first().comfortable)
+        assertFalse(tracks.last().comfortable)
+        assertEquals(80,tracks.size)
+    }
+}

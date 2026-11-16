@@ -17,7 +17,8 @@ internal class ModelWindowStack {
     private var presentationPins=emptySet<Any>()
     val inputOrder get()=if(incoming!=null && blend>=.5f)next else base
 
-    fun desired(windows: List<Window>, background: Set<Any> = emptySet()): List<Any> {
+    fun desired(windows: List<Window>, background: Set<Any> = emptySet(), foreground: Set<Any> = emptySet(),
+        feedback: Set<Any> = emptySet(), container: ModelContainerPolicy? = null): List<Any> {
         val live=windows.associateBy {it.id}
         near.removeAll {(normal,pin) ->live[normal]?.pinned!=false || live[pin]?.pinned!=true}
         val pins=windows.filter {it.pinned}
@@ -39,14 +40,18 @@ internal class ModelWindowStack {
             }
             buckets[passed]+=window.id
         }
-        return buildList {
+        val ordered=buildList {
             addAll(background)
             addAll(buckets[0])
             pins.forEachIndexed {index,pin ->add(pin.id);addAll(buckets[index+1])}
         }
+        val grouped=if(foreground.isEmpty())ordered else ordered.filterNot {it in foreground}+ordered.filter {it in foreground}
+        val internalOrder=container?.arrange(grouped) ?: grouped
+        return if(feedback.isEmpty())internalOrder else internalOrder.filterNot {it in feedback}+internalOrder.filter {it in feedback}
     }
 
-    fun update(desired: List<Any>,pinned: Set<Any>,now: Long,overlaps: (Any,Any)->Boolean) {
+    fun update(desired: List<Any>,pinned: Set<Any>,now: Long,container: ModelContainerPolicy? = null,
+        overlaps: (Any,Any)->Boolean) {
         val live=desired.toSet()
         presentationPins=(presentationPins+pinned).intersect(live)
         fun reconcile(order: List<Any>): List<Any> {
@@ -54,7 +59,8 @@ internal class ModelWindowStack {
             desired.forEachIndexed {index,id ->if(id !in result)result.add(index.coerceAtMost(result.size),id)}
             return result
         }
-        base=reconcile(base);next=reconcile(next)
+        base=reconcile(base).let {container?.arrange(it) ?: it}
+        next=reconcile(next).let {container?.arrange(it) ?: it}
         if(incoming !in live || base==next) {incoming=null;blend=0f}
         if(incoming!=null) {
             advance(now)

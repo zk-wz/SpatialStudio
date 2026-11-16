@@ -18,3 +18,7 @@ internal data class ShellPose(val position: Vector3, val rotation: Quat = Quat()
         fun relative(parent: ShellPose, world: ShellPose): ShellPose = parent.relative(world)
     }
 }
+
+/** One distance/scale frame for initial placement, empty controls and every parameter reprojection. */
+internal fun DesktopPreferences.centralReference(eyeHeight: Float): ShellPose =
+    ShellPose(Vector3(0f, eyeHeight, -distanceM), scale = presentationScale)

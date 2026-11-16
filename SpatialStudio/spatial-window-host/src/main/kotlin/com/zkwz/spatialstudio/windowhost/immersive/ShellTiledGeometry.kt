@@ -17,8 +17,8 @@ internal data class ShellTiledGeometry(
     val windows: Map<WindowId,ShellPlannedWindow>,
     val rows: Map<ShellWorkspaceId,ShellTiledRowGeometry>,
     val preferences: DesktopPreferences,
-    /** Vertical fold used by the last projection; absent in hand-built test geometry. */
-    val folds: Map<ShellWorkspaceId, ShellRowFold> = emptyMap(),
+    /** Per-row track profile used by the last projection; absent in hand-built test geometry. */
+    val tracks: Map<ShellWorkspaceId, ShellRowTrack> = emptyMap(),
 )
 
 /** Current-row projection over immutable slots; navigation never copies background workspace slots. */

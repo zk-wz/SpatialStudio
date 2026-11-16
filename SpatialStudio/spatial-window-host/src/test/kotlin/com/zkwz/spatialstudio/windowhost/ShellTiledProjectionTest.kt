@@ -90,7 +90,7 @@ class ShellTiledProjectionTest {
         assertEquals(lower.id, switched.topology.activeRow)
         assertEquals(first.windows.getValue(a).size, switched.windows.getValue(a).size)
         assertEquals(first.windows.getValue(b).size, switched.windows.getValue(b).size)
-        assertTrue(first.tiledGeometry!!.folds != switched.tiledGeometry!!.folds)
+        assertTrue(first.tiledGeometry!!.tracks != switched.tiledGeometry!!.tracks)
         assertNotNull(switched.windows.getValue(a).pose)
         assertNotNull(switched.windows.getValue(b).pose)
     }
@@ -130,5 +130,70 @@ class ShellTiledProjectionTest {
         assertEquals(geometry.windows.getValue(d).size, centered.windows.getValue(d).size)
         assertEquals(geometry.windows.getValue(d).rect, centered.windows.getValue(d).rect)
         assertEquals(first.topology.membership, centered.topology.membership)
+    }
+    @Test fun changingLatitudeKeepsThePreviouslyFacingColumnOnItsMeridian() {
+        val upper = desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b)))
+        val lower = desktopRow(2, desktopColumn(3, desktopSlot(c)), desktopColumn(4, desktopSlot(d)))
+        val source = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED,
+            activeRow = upper.id, selected = b).withTopology(rows = listOf(upper, lower))
+        val first = (layout.plan(ShellLayoutInput(source, source, 0, facts(), reference, preferences))
+            as ShellPlanResult.Success).plan.projected(ShellNavigation(center = b))
+        val target = first.topology.copy(activeRow = lower.id, selected = c)
+        val switched = (layout.reproject(ShellLayoutInput(first.topology, target, 0, facts(),
+            reference, preferences), first.tiledGeometry!!) as ShellPlanResult.Success).plan
+        val row = switched.topology.rows.first { it.id == upper.id }
+        val geometry = switched.tiledGeometry!!.rows.getValue(upper.id)
+        assertEquals(geometry.arcs[geometry.positions.getValue(b)], row.focusU, 1e-6)
+        assertEquals(first.windows.getValue(b).size, switched.windows.getValue(b).size)
+        assertEquals(first.topology.membership, switched.topology.membership)
+    }
+
+    @Test fun distantTracksRetainTopologyWithoutEnteringTheVisibleRange() {
+        val ids = (0 until 14).map { WindowId("track-cold-$it") }
+        val facts = ids.associateWith { desktopFact(it) }
+        val rows = (0 until 7).map { index -> desktopRow(index + 1L,
+            desktopColumn(index * 2L + 1, desktopSlot(ids[index * 2])),
+            desktopColumn(index * 2L + 2, desktopSlot(ids[index * 2 + 1]))) }
+        val source = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED,
+            activeRow = rows.first().id).withTopology(rows = rows)
+        val plan = (layout.plan(ShellLayoutInput(source, source, 0, facts, reference, preferences))
+            as ShellPlanResult.Success).plan
+        assertEquals(ids.toSet(), plan.topology.membership.keys)
+        assertFalse(ShellRowLanes.visible(rows.lastIndex, 0))
+        assertFalse(plan.tiledGeometry!!.tracks.getValue(rows.last().id).comfortable)
+        assertNull(plan.windows.getValue(ids.last()).pose)
+        assertTrue(plan.tiledGeometry!!.rows.getValue(rows.last().id).arcs.all { it.isFinite() })
+    }
+
+    @Test fun changingLayersRestoresEachTracksOwnTrajectoryWithoutResizing() {
+        val upper = desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b)))
+        val lower = desktopRow(2, desktopColumn(3, desktopSlot(c)), desktopColumn(4, desktopSlot(d)))
+        val source = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED,
+            activeRow = upper.id, selected = a).withTopology(rows = listOf(upper, lower))
+        val first = (layout.plan(ShellLayoutInput(source, source, 0, facts(), reference, preferences))
+            as ShellPlanResult.Success).plan
+        val target = first.topology.copy(activeRow = lower.id, selected = c)
+        val switched = (layout.reproject(ShellLayoutInput(first.topology, target, 0, facts(), reference,
+            preferences), first.tiledGeometry!!) as ShellPlanResult.Success).plan
+        val viewport=ShellCurvedViewport(preferences)
+        assertEquals(0.0,switched.tiledGeometry!!.tracks.getValue(lower.id).pitch,0.0)
+        assertTrue(switched.tiledGeometry!!.tracks.getValue(upper.id).pitch>0)
+        for(id in listOf(a,b,c,d)) {
+            val before=first.windows.getValue(id)
+            val after=switched.windows.getValue(id)
+            assertEquals(before.rect,after.rect)
+            assertEquals(before.size,after.size)
+            val owner=switched.topology.membership.getValue(id) as ShellMembership.Tiled
+            val row=switched.topology.rows.first {it.id==owner.workspace}
+            val geometry=switched.tiledGeometry!!.rows.getValue(row.id)
+            val position=geometry.positions.getValue(id)
+            val expected=viewport.project(after.rect,geometry.arcs[position],row.focusU,reference,
+                switched.tiledGeometry!!.tracks.getValue(row.id))!!.pose.compose(
+                ShellPose(geometry.bodyOffsets[position] * -1f))
+            assertEquals(expected.position.x,after.pose!!.position.x,1e-5f)
+            assertEquals(expected.position.y,after.pose.position.y,1e-5f)
+            assertEquals(expected.position.z,after.pose.position.z,1e-5f)
+            assertEquals(1f,after.pose.scale,0f)
+        }
     }
 }

@@ -184,15 +184,10 @@ internal object ShellFrameLayout {
 
     /**
      * Native drag plane of the real TITLE leaf; the outer action buttons never feed the drag owner.
-     * Managed members sit compactly above the body at the body's centre line. A free expanded
-     * window uses the rendered TITLE leaf centre, while a collapsed free window keeps [metrics].
+     * All business windows share the same bottom title span and collapsed handle.
      */
-    fun titleRect(heightM: Float,managed: Boolean,persistent: Boolean = false): ShellFrameRect {
-        if(managed) {
-            val width=ModelWindowChrome.metrics(managed=true,persistent=false).widthM
-            return ShellFrameRect(-width/2f,heightM/2f,width/2f,heightM/2f+ModelWindowChrome.HEIGHT_M)
-        }
-        val width=if(persistent) ModelWindowChrome.metrics(managed=false,persistent=true).widthM
+    fun titleRect(heightM: Float,persistent: Boolean = false): ShellFrameRect {
+        val width=if(persistent) ModelWindowChrome.metrics(persistent=true).widthM
             else ModelWindowChrome.TITLE_WIDTH_M
         val centerX=if(persistent) 0f else ModelWindowChrome.WIDTH_M*ModelChromePart.TITLE.offsetDp/ModelWindowChrome.WIDTH_DP
         val centerY=-heightM/2f-ModelWindowChrome.GAP_M
@@ -201,9 +196,9 @@ internal object ShellFrameLayout {
     }
 
     /** Full opened toolbar footprint; action zones keep hover but never become drag targets. */
-    fun chromeRect(heightM: Float,managed: Boolean,persistent: Boolean=false): ShellFrameRect {
-        val title=titleRect(heightM,managed,persistent)
-        val half=ModelWindowChrome.metrics(managed,persistent).widthM/2f
+    fun chromeRect(heightM: Float,persistent: Boolean=false): ShellFrameRect {
+        val title=titleRect(heightM,persistent)
+        val half=ModelWindowChrome.metrics(persistent).widthM/2f
         return ShellFrameRect(-half,title.bottom,half,title.top)
     }
 
@@ -225,6 +220,14 @@ internal object ShellFrameLayout {
  * hover targeting, sorters and the transparent Surface-free presentation. Content surfaces and
  * resize tickets stay in [ModelWindow].
  */
+/** Managed windows expose only the approached mouse corner, plus an actually captured corner. */
+internal fun shellFrameAffordanceVisible(managed: Boolean, control: ModelControl, source: WorkspaceInputSource,
+    nearestCorner: ModelControl?, grabbed: Boolean): Boolean = when {
+    !managed || control == ModelControl.DRAG -> true
+    control.isResize -> grabbed || source == WorkspaceInputSource.POINTER && control == nearestCorner
+    else -> false
+}
+
 internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable {
     private val scene get()=window.scene
     private val executor get()=scene.occlusion.controlExecutor
@@ -286,8 +289,8 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
      */
     private val highlightState=mutableFloatStateOf(0f)
     val persistentHandleHighlight: Float get()=highlightState.floatValue
-    /** Every role but the persistent workbench and managed members still submits its own GPU leaf. */
-    private fun ownVisual(p: Part)=p.visual!=null && !(p.control==ModelControl.DRAG && (window.persistent || window.managed))
+    /** Every role but the persistent workbench still submits its own GPU leaf. */
+    private fun ownVisual(p: Part)=p.visual!=null && !(p.control==ModelControl.DRAG && window.persistent)
 
     init {
         // The persistent capsule is already painted by the title raster; only its brightness moves.
@@ -324,10 +327,6 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         parts+=Part(control,hit,visual,ModelOcclusionVisual(),contours,order,baseAlpha,corner,
             visualWidth,visualHeight,focusGain,color,appearance)
     }
-
-    /** Static baseline of a corner while the region is arranging. */
-    private val ARRANGE_CORNER_ALPHA=.62f
-    private var arrangeFocus=false
 
     private fun part(control: ModelControl)=parts.firstOrNull {it.control==control}
     private fun order(p: Part)=if(p.control==ModelControl.DRAG && window.chromeVisible)ModelWindowChrome.TITLE_ORDER else p.order
@@ -412,17 +411,14 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
             chromeExpanded==expanded && managedState==managedNow) {refreshEnabled();return}
         val next=ShellFrameLayout.metrics(widthM,heightM,fixed)
         metrics=next;chromeExpanded=expanded;managedState=managedNow
-        chromeBounds=if(expanded)ShellFrameLayout.chromeRect(heightM,managedNow,window.persistent)else null
+        chromeBounds=if(expanded)ShellFrameLayout.chromeRect(heightM,window.persistent)else null
         refreshEnabled()
         val handle=when {
-            managedNow -> ShellFrameLayout.titleRect(heightM,managed=true)
-            chromeExpanded -> ShellFrameLayout.titleRect(heightM,managed=false,persistent=window.persistent)
+            chromeExpanded -> ShellFrameLayout.titleRect(heightM,persistent=window.persistent)
             else -> next.handle
         }
         dragRect=handle
         val dragVisual=when {
-            managedNow -> ShellFrameRect(-handle.width*.43f,handle.centerY-handle.height*.26f,
-                handle.width*.43f,handle.centerY+handle.height*.26f)
             window.persistent -> handle
             else -> next.handleVisual
         }
@@ -503,8 +499,6 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         controlTime=now
         val movable=movable()
         val resizable=movable && (window.canResize || dragging && active?.isResize==true)
-        val arranging=window.managed && scene.shell.desktop.state.value.arranging
-        arrangeFocus=arranging && scene.shell.desktop.state.value.selected==window.id
         // Corner discovery continues to use the current real proximity sample.
         val onlyCorner=if(!resizable || chromeOwnsPoint && confirmed==null)null else hoveredControl?.takeIf {it.isResize}?:proximity?.let {point ->
             metrics?.let {ShellFrameLayout.cornerAt(it,point.x,point.y,point.z,ShellFrameLayout.CONTROL_REVEAL_RADIUS_M)}
@@ -525,8 +519,9 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
                 cornerOwner!=null && p.control!=cornerOwner && !grabbed
             // A discovered corner does not suppress the resting bottom handle.
             val suppressed=if(confirmed!=null)p.control!=confirmed else
-                chromeOwnsPoint && p.control!=ModelControl.DRAG || !arranging && discoverySuppressed
-            val enabled=p.exposure!=ShellComponentExposure.NONE && overlayEnabled && !suppressed && if(p.corner) resizable else movable
+                chromeOwnsPoint && p.control!=ModelControl.DRAG || discoverySuppressed
+            val visibleAffordance=shellFrameAffordanceVisible(window.managed,p.control,scene.host.workspace.inputSource,onlyCorner,grabbed)
+            val enabled=p.exposure!=ShellComponentExposure.NONE && overlayEnabled && !suppressed && visibleAffordance && if(p.corner) resizable else movable
             val strength=if(suppressed || discoverySuppressed)0f
                 else if(p.corner && p.control==cornerOwner && !grabbed)cornerMix else reveal(p,grabbed)
             val hovered=hoveredControl==p.control || strength>0f
@@ -552,7 +547,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
                 p.control!=ModelControl.DRAG -> 1f
                 // The Host title already draws the full bar; the GPU handle is only the hover/grab
                 // highlight, so it must not sit as a second pill at rest.
-                window.persistent || window.managed ->
+                window.persistent ->
                     if(state==ShellOverlayState.TARGETED || state==ShellOverlayState.GRABBED) 1f else 0f
                 window.titleDragReady -> 1f-window.chromeProgress
                 else -> 1f
@@ -563,7 +558,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
             p.focus=approach(p.focus,if(focused) p.focusGain else 1f,dt,tau,.002f)
             val on=p.alpha>.0001f
             val own=ownVisual(p)
-            // The persistent workbench and managed members delegate the fill to the Host title raster.
+            // Only the persistent workbench delegates its fill to the Host title raster.
             if(!own && retireOwnVisual(p))masksDirty=true
             if(on!=p.occlusionOn) {
                 p.occlusionOn=on
@@ -580,10 +575,9 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         if(masksDirty)scene.occlusion.invalidate()
     }
 
-    /** The managed title keeps its original compact affordance; free corners stay discovery-only. */
+    /** Business windows share the resting bottom handle; the workbench owns its title fill. */
     private fun baseAlpha(p: Part): Float = when {
-        p.control==ModelControl.DRAG && (window.persistent || window.managed) -> 0f
-        arrangeFocus && p.corner -> ARRANGE_CORNER_ALPHA
+        p.control==ModelControl.DRAG && window.persistent -> 0f
         else -> p.baseAlpha
     }
 

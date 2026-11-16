@@ -67,12 +67,13 @@ internal class ModelWindow(
     val hostContent: (@androidx.compose.runtime.Composable () -> Unit)? = null,
     val persistent: Boolean = false,
     initialWidthM: Float? = null,
+    initialDesktopAlpha: Float = 1f,
 ) : AutoCloseable {
     val root = Entity()
     internal val poseTarget = ShellTargetId.Window(id)
     private var poseBinding: AutoCloseable? = null
     private var poseLease: ShellPoseLease? = null
-    internal var desktopAlpha = 1f; private set
+    internal var desktopAlpha = initialDesktopAlpha; private set
     /** Host-side only: read by the raster effect each frame, never captured by composition. */
     internal var desktopEdgeFade: ModelEdgeFade? = null; private set
     internal val managed get() = id in scene.host.workspace.desktop.state.value.membership
@@ -184,7 +185,7 @@ internal class ModelWindow(
     private var frameWhilePaused=false
     private val preview = Entity()
     private val contentOpacity = OpacityControllerComponent(1f)
-    private val familyOpacity = OpacityControllerComponent(1f)
+    private val familyOpacity = OpacityControllerComponent(initialDesktopAlpha)
     private val previewOpacity = OpacityControllerComponent(0f)
     var minimized by androidx.compose.runtime.mutableStateOf(false)
         private set
@@ -213,7 +214,6 @@ internal class ModelWindow(
         "alwaysVisible" to scene.freeChromeAlwaysVisible,"persistent" to persistent,"managed" to managed)
     internal val titleDragReady get()=scene.hostRasters[scene.chromeKey(id,ModelChromePart.TITLE)]?.framePrepared==true
     internal val dragHandlePrepared get()=titleDragReady || frame.dragHandlePrepared
-    private var managedChrome=false
     private var chromeNear=false
     private var chromeGazeNear=false
     private var chromeHeldByGaze=false
@@ -398,16 +398,6 @@ internal class ModelWindow(
     fun setOverlayEnabled(value: Boolean) {frame.setOverlayEnabled(value)}
     private fun animateControls(now: Long) {
         val wasVisible=chromeVisible
-        if(managed) {
-            // Managed members always expose the compact title handle; no free reveal timeline.
-            chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L
-            managedChrome=true
-            chromeProgress=1f
-            if(wasVisible!=chromeVisible)layout()
-            frame.tick(now,dragging,activeControl)
-            return
-        }
-        if(managedChrome) {managedChrome=false;chromeMotion.reset();chromeProgress=0f}
         val holdingChrome=chromePressed || dragging && resizeStart==null || scene.uiInput.capturesChrome(id)
         // The drag discovery band covers only the title, whereas the opened bar also has real
         // action rasters. Their retained mouse hover keeps it open, but never freezes its timeline
@@ -417,7 +407,7 @@ internal class ModelWindow(
             chromeLastNear=now
             chromeHeldByGaze=chromeNear && chromeGazeNear && !pointerOnChrome && !holdingChrome
         }
-        // Free windows reveal their bar on approach; the workbench switch can pin it open.
+        // Business windows reveal their bar on approach; the workbench switch can pin it open.
         val expanded=!minimized && !draggingCollapsedHandle &&
             (persistent || scene.freeChromeAlwaysVisible || chromeNear || pointerOnChrome || holdingChrome ||
                 chromeLastNear!=0L && now-chromeLastNear<ModelChromeMotion.LEAVE_NS)
@@ -1229,7 +1219,7 @@ internal class ModelWindow(
         val viewer=viewerPosition()?:return null
         val d=viewer-position;val horizontal=sqrt(d.x*d.x+d.z*d.z)
         if(horizontal<.00001f)return null
-        return EulerAngles(-atan2(d.y,horizontal)*180f/PI.toFloat(),atan2(d.x,d.z)*180f/PI.toFloat(),0f).toQuat()
+        return shellFacingViewer(position,viewer)
     }
 
     private fun viewerPosition()=scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}

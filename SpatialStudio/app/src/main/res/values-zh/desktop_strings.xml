@@ -1,11 +1,8 @@
 <resources>
     <string name="desktop_settings_title">空间桌面</string>
-    <string name="desktop_settings_description">管理窗口共用的曲面布局。距离与曲率作用于整个桌面。</string>
+    <string name="desktop_settings_description">无界多窗按多层轨道排布，各层独立计算位置和朝向；工作距离沿中央阅读轴调整。</string>
     <string name="desktop_settings_distance">距离</string>
     <string name="desktop_settings_distance_value">%1$.2f 米</string>
-    <string name="desktop_settings_horizontal_curvature">水平曲率</string>
-    <string name="desktop_settings_vertical_curvature">垂直曲率</string>
-    <string name="desktop_settings_curvature_value">%1$d%%</string>
     <string name="desktop_settings_reduced_motion">减少动态效果</string>
     <string name="desktop_settings_reduced_motion_description">缩短布局切换的过渡；窗口内容仍会等待真实首帧。</string>
     <string name="desktop_settings_shortcuts">键盘快捷键</string>
@@ -14,9 +11,6 @@
     <string name="desktop_settings_action_next_window">下一个窗口</string>
     <string name="desktop_settings_action_previous_context">上一工作区/任务</string>
     <string name="desktop_settings_action_next_context">下一工作区/任务</string>
-    <string name="desktop_settings_action_overview">总览</string>
-    <string name="desktop_settings_action_center">居中</string>
-    <string name="desktop_settings_action_relocate">回到面前</string>
     <string name="desktop_settings_shortcut_unassigned">未设置</string>
     <string name="desktop_settings_shortcut_record">录制</string>
     <string name="desktop_settings_shortcut_remove">删除</string>
