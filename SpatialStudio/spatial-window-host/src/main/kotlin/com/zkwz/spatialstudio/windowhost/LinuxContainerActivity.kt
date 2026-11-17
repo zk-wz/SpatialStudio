@@ -66,8 +66,11 @@ class LinuxContainerActivity : ComponentActivity() {
     internal val fullKeyboardShortcut: FullKeyboardShortcut?
         get() = cursorKeyboardShortcut ?: sidebarKeyboardShortcut
     private var keyboardMode by mutableStateOf(LinuxKeyboardMode.HIDDEN)
-    internal var keyboardExpanded by mutableStateOf(false)
-        private set
+    private var systemKeyboardExpanded by mutableStateOf(false)
+    private val sharedKeyboard get()=windowHost(this).sharedKeyboard
+    private var builtinTarget: SharedKeyboardTarget?=null
+    internal val keyboardExpanded get()=if(keyboardMode==LinuxKeyboardMode.BUILTIN)sharedKeyboard.expanded else systemKeyboardExpanded
+    private val inputFocused get()=windowInputFocused || sharedKeyboard.serves(builtinTarget)
     private var windowInputFocused by mutableStateOf(false)
     private var physicalTypingEpoch by mutableStateOf<Long?>(null)
     internal var chineseCandidateRoot: android.view.View? = null
@@ -170,9 +173,8 @@ class LinuxContainerActivity : ComponentActivity() {
                     }
                     Lifecycle.Event.ON_PAUSE -> {
                         releasePressedInput(id)
-                        sink()?.onFocus(id, false)
-                        sink()?.onVisibility(id, 0)
-                        imeView?.hideIme()
+                        if(sharedKeyboard.serves(builtinTarget))recomputeVisibility(id)
+                        else {sink()?.onFocus(id,false);sink()?.onVisibility(id,0);imeView?.hideIme()}
                     }
                     else -> Unit
                 }
@@ -323,14 +325,19 @@ class LinuxContainerActivity : ComponentActivity() {
         }
         imeSettingsScope.launch { provider.linuxInputMethod.collect { ime.setInputMethodMode(it) } }
         imeSettingsScope.launch {
-            provider.linuxKeyboardMode.collect { mode ->
+            kotlinx.coroutines.flow.combine(provider.linuxKeyboardMode,windowHost(this@LinuxContainerActivity).sharedKeyboardInputOverride) {mode,override ->
+                mode to override
+            }.collect { (mode,override) ->
+                val transport=override.transport(mode)
                 window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
-                    if (mode == LinuxKeyboardMode.STANDARD) android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+                    if(transport==LinuxKeyboardMode.STANDARD)android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
                     else android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-                pendingKeyboardOpen = false
-                if (mode != LinuxKeyboardMode.FULL) keyboardExpanded = false
-                keyboardMode = mode
-                ime.setKeyboardMode(mode)
+                pendingKeyboardOpen=false
+                if(mode!=LinuxKeyboardMode.FULL)systemKeyboardExpanded=false
+                val keepPhysical=keyboardMode==mode && physicalTypingEpoch==ime.editorEpoch
+                keyboardMode=mode
+                ime.setKeyboardMode(transport)
+                if(keepPhysical)physicalTypingEpoch=ime.editorEpoch
             }
         }
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -354,9 +361,16 @@ class LinuxContainerActivity : ComponentActivity() {
         val loading = LinuxLoadingView(this, contentCornerRadiusPx)
         root.addView(loading, android.widget.FrameLayout.LayoutParams(match))
         ime.onKeyboardVisibilityChanged = { visible ->
-            keyboardExpanded = visible && keyboardMode == LinuxKeyboardMode.FULL
+            if(keyboardMode==LinuxKeyboardMode.FULL)systemKeyboardExpanded=visible
         }
         ime.onKeyBeforeIme = ::observePhysicalKeyboardInput
+        ime.retainEditorWindowFocus={sharedKeyboard.serves(builtinTarget)}
+        builtinTarget=SharedKeyboardTarget(id,
+            available={!isFinishing && !isDestroyed && sink()!=null && imeView?.directHardwareInput==true},
+            key={dispatchKeyEvent(it)},literal={sink()?.imeCommit(it)},
+            acquire={sink()?.onFocus(id,true)},release={replacement ->if(replacement!=id)sink()?.onFocus(id,false)},
+            literalAvailable={imeView?.inputActive==true})
+
         imeSettingsScope.launch {
             windowHost(this@LinuxContainerActivity).registry.windows.collect { windows ->
                 val record = windows[id] ?: return@collect
@@ -401,10 +415,9 @@ class LinuxContainerActivity : ComponentActivity() {
             val editor=imeView
             val cursor=editor?.candidateCursor
             val editorEpoch=editor?.editorEpoch
-            val cursorKeyboard=keyboardMode==LinuxKeyboardMode.FULL && windowInputFocused && cursor!=null &&
-                !keyboardExpanded && physicalTypingEpoch!=editorEpoch
-            WindowSideControls(protection, keyboardMode == LinuxKeyboardMode.FULL, keyboardExpanded, ::openFullKeyboard,
-                onCloseKeyboard = ::closeFullKeyboard,
+            val cursorKeyboard=keyboardMode.ownsShortcut && inputFocused && cursor!=null &&
+                !keyboardExpanded && !(keyboardMode!=LinuxKeyboardMode.BUILTIN && sharedKeyboard.window.requested) && physicalTypingEpoch!=editorEpoch
+            WindowSideControls(protection,beforeOpenBuiltinKeyboard=::hideSystemKeyboard,
                 onKeyboardAttach = {sidebarKeyboardShortcut=it as FullKeyboardShortcut},
                 onKeyboardDetach = {if(sidebarKeyboardShortcut===it)sidebarKeyboardShortcut=null},
                 windowKey = windowId?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
@@ -422,13 +435,17 @@ class LinuxContainerActivity : ComponentActivity() {
             val panel=input?.panel?.collectAsState()?.value?:ChineseCandidatePanel()
             val scale=input?.scalePercent?.collectAsState()?.value?:InputMethodSettings.DEFAULT_SCALE
             val ownPanel=panel.takeIf {it.windowId==windowId?.raw}?:ChineseCandidatePanel()
-            if (windowInputFocused && cursor != null && (cursorKeyboard || ownPanel.preedit.isNotEmpty() || ownPanel.candidates.isNotEmpty())) {
+            androidx.compose.runtime.SideEffect {
+                if(windowInputFocused && cursor!=null)
+                    builtinTarget?.takeIf {it.available()}?.let(sharedKeyboard::select)
+            }
+            if (inputFocused && cursor != null && (cursorKeyboard || ownPanel.preedit.isNotEmpty() || ownPanel.candidates.isNotEmpty())) {
                 ChineseCandidatePopup(ownPanel, cursor, input, scale,
                     attach = { chineseCandidateRoot = it },
                     detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
                     firstCandidateBounds = { firstChineseCandidateBounds = it },
                     keyboard = if(cursorKeyboard)CursorKeyboardControl(
-                        {if(imeView===editor && editor?.editorEpoch==editorEpoch && windowInputFocused && keyboardMode==LinuxKeyboardMode.FULL) {
+                        {if(imeView===editor && editor?.editorEpoch==editorEpoch && inputFocused && keyboardMode.ownsShortcut) {
                             openFullKeyboard()
                         }},{cursorKeyboardShortcut=it as FullKeyboardShortcut},
                         {if(cursorKeyboardShortcut===it)cursorKeyboardShortcut=null},editorEpoch?:0L)else null)
@@ -444,10 +461,18 @@ class LinuxContainerActivity : ComponentActivity() {
         return moveTaskToBack(false)
     }
 
+    private fun hideSystemKeyboard() {
+        pendingKeyboardOpen=false;keyboardOpenDeadline=0L
+        imeView?.releasePcKeys();imeView?.hideIme()
+    }
+
     private fun openFullKeyboard() {
-        if (keyboardMode != LinuxKeyboardMode.FULL || isFinishing || isDestroyed) return
-        if (hasWindowFocus()) {
-            imeView?.openKeyboard()
+        if (!keyboardMode.ownsShortcut || isFinishing || isDestroyed || (keyboardMode==LinuxKeyboardMode.FULL && sharedKeyboard.window.requested)) return
+        if (inputFocused) {
+            if(keyboardMode==LinuxKeyboardMode.BUILTIN) {
+                builtinTarget?.takeIf {it.available()}?.let(sharedKeyboard::select)
+                sharedKeyboard.open()
+            } else imeView?.openKeyboard()
         } else {
             // The clicked window owns the keyboard. Wait for real focus, never send to a stale seat.
             pendingKeyboardOpen = true
@@ -455,13 +480,6 @@ class LinuxContainerActivity : ComponentActivity() {
             val id = windowId
             if (id == null || !windowHost(this).restoreWindow(id)) pendingKeyboardOpen = false
         }
-    }
-
-    private fun closeFullKeyboard() {
-        pendingKeyboardOpen = false
-        keyboardOpenDeadline = 0L
-        imeView?.releasePcKeys()
-        imeView?.hideIme()
     }
 
     /**
@@ -507,14 +525,14 @@ class LinuxContainerActivity : ComponentActivity() {
         if (focused != null && focused != spatialFocused) {
             spatialFocused = focused
             if (!focused) { screenshot?.focusLost(); releasePressedInput(id) }
-            sink()?.onFocus(id, focused)
+            sink()?.onFocus(id, focused || sharedKeyboard.serves(builtinTarget))
         }
         sink()?.onVisibility(id, state?.visibility ?: 1)
     }
 
-    /** Android 16: only read the clipboard while focused. Origin token skips loops. */
+    /** Android 16: the source or its leased input-device window must hold focus. Origin token skips loops. */
     private fun offerAndroidClipboard() {
-        if (!hasWindowFocus()) return
+        if (!hasWindowFocus() && !sharedKeyboard.hasInputWindowFocus(builtinTarget)) return
         runCatching {
             val clip = getSystemService(android.content.ClipboardManager::class.java) ?: return
             val text = ClipboardBridge.textForGuest(clip.primaryClip) ?: return
@@ -542,6 +560,12 @@ class LinuxContainerActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         windowInputFocused=hasFocus
+        if(hasFocus) {
+            windowId?.let(sharedKeyboard::focusWindow)
+            // Application key focus exists before (and without) an IME text editor.
+            builtinTarget?.let(sharedKeyboard::select)
+        }
+
         if (!hasFocus) screenshot?.focusLost()
         val id = windowId ?: return
         StructuredLog.event(
@@ -559,12 +583,12 @@ class LinuxContainerActivity : ComponentActivity() {
             offerAndroidClipboard()
             if (pendingKeyboardOpen) {
                 pendingKeyboardOpen = false
-                if (android.os.SystemClock.uptimeMillis() <= keyboardOpenDeadline) imeView?.openKeyboard()
+                if (android.os.SystemClock.uptimeMillis() <= keyboardOpenDeadline) openFullKeyboard()
                 else imeView?.offerImeIfActive()
             } else imeView?.offerImeIfActive()
         } else {
             releasePressedInput(id)
-            sink()?.onFocus(id, false)
+            sink()?.onFocus(id, sharedKeyboard.serves(builtinTarget))
         }
     }
 
@@ -938,7 +962,10 @@ class LinuxContainerActivity : ComponentActivity() {
         t: Long,
     ): Boolean {
         if (pressed) {
-            if(button==LinuxEvdev.BTN_LEFT)physicalTypingEpoch=null
+            if(button==LinuxEvdev.BTN_LEFT) {
+                physicalTypingEpoch=null
+                builtinTarget?.let(sharedKeyboard::select)
+            }
             pressedPointerButtons.add(button)
         } else {
             pressedPointerButtons.remove(button)
@@ -1024,12 +1051,13 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     private fun observePhysicalKeyboardInput(ev: KeyEvent) {
-        if(ev.action==KeyEvent.ACTION_DOWN && keyboardMode==LinuxKeyboardMode.FULL &&
-            imeView?.inputActive==true && screenshot?.active!=true &&
+        if(ev.action==KeyEvent.ACTION_DOWN && (keyboardMode.ownsShortcut || sharedKeyboard.serves(builtinTarget)) &&
+            (imeView?.inputActive==true || sharedKeyboard.serves(builtinTarget)) && screenshot?.active!=true &&
             ev.keyCode!=LinuxKeycodes.KEYCODE_BACK && !LinuxKeycodes.isSystemKey(ev.keyCode) &&
             ev.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) && ev.device?.isVirtual==false &&
             ev.flags and KeyEvent.FLAG_SOFT_KEYBOARD==0) {
             physicalTypingEpoch=imeView?.editorEpoch
+            sharedKeyboard.physical(builtinTarget)
         }
     }
 
@@ -1167,6 +1195,7 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        builtinTarget?.let(sharedKeyboard::forget);builtinTarget=null
         cancelDragScroll()
         screenshot?.destroy()
         screenshot = null

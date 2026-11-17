@@ -211,14 +211,13 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         }
         val keyboard = androidx.compose.runtime.remember { HostPcKeyboardController(restoreWindow = { windowId?.let { (applicationContext as SpatialWindowHostProvider).windowHost.restoreWindow(it) } }, nonEditingKey = ::handleHostPcKey) }
         androidx.compose.runtime.DisposableEffect(keyboard) { hostKeyboard = keyboard; onDispose { if (hostKeyboard === keyboard) hostKeyboard = null } }
-        WindowSideControls(protection, keyboardMode == LinuxKeyboardMode.FULL, keyboard.expanded, keyboard::open,
-            onCloseKeyboard = keyboard::close,
+        WindowSideControls(protection,beforeOpenBuiltinKeyboard=keyboard::closeSystemKeyboard,
             onKeyboardAttach = { keyboard.shortcut = it }, onKeyboardDetach = { if (keyboard.shortcut === it) keyboard.shortcut = null },
             windowKey = windowId?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
             scrollEnabled = dragScroll.enabled.takeIf { dragScroll.available }, onScrollChanged = dragScroll.change,
             translationState = screenshot?.translationState,
             onOpenTranslation = { screenshotController()?.openTranslation() })
-        HostPcKeyboardContent(keyboard, keyboardMode == LinuxKeyboardMode.FULL, owner=windowId) {
+        HostPcKeyboardContent(keyboard, keyboardMode == LinuxKeyboardMode.FULL, owner=windowId,builtin=keyboardMode==LinuxKeyboardMode.BUILTIN) {
         androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll.enabled) {
         MediaPlayerContent(filesDir, sourceFile, uiSnapshot,
             videoView = { buildView(sourceFile?.name.orEmpty()) },

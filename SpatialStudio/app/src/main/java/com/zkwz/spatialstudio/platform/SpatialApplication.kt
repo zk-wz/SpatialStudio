@@ -208,10 +208,17 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
     override val surfaceSink: com.zkwz.spatialstudio.windowhost.LinuxSurfaceSink?
         get() = graph.compositorHost
 
-    override val linuxInputMethod: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.LinuxInputMethod>
+    override val selectedLinuxInputMethod: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.LinuxInputMethod>
         get() = combine(graph.settings.snapshot.filter {it.ready},graph.windowHost.workspace.state) {settings,workspace ->
             workspace.inputMethod(settings.values.linuxInputMethod)
         }.distinctUntilChanged()
+    override val linuxInputMethod: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.LinuxInputMethod>
+        get() = combine(selectedLinuxInputMethod,graph.windowHost.workspace.state,graph.windowHost.sharedKeyboardInputOverride) {selected,workspace,override ->
+            if(workspace.usesImmersiveInput)selected else override.inputMethod(selected)
+        }.distinctUntilChanged()
+    override fun selectSharedInputMethod(method: com.zkwz.spatialstudio.windowhost.LinuxInputMethod) {
+        graph.settings.saveLinuxInputMethod(method)
+    }
 
     override val linuxSoftKeyboardOnClick: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }
@@ -537,12 +544,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 })
             compositorHost.chineseInput = chineseInput
             appScope.launch(Dispatchers.Main.immediate) {
-                combine(settings.snapshot.filter {it.ready}.map {it.values},windowHost.workspace.state) {preferences,workspace ->
-                    preferences to workspace
-                }.distinctUntilChanged().collect { (preferences,workspace) ->
+                combine(settings.snapshot.filter {it.ready}.map {it.values},windowHost.workspace.state,windowHost.sharedKeyboardInputOverride) {preferences,workspace,override ->
+                    Triple(preferences,workspace,override)
+                }.distinctUntilChanged().collect { (preferences,workspace,override) ->
                     chineseInput?.setFullKeyboard(preferences.linuxKeyboardMode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL &&
                         (workspace.mode==com.zkwz.spatialstudio.windowhost.WorkspaceMode.IMMERSIVE || pcKeyboardSupport.canRequestInput()))
-                    chineseInput?.configure(workspace.inputMethod(preferences.linuxInputMethod), workspace.builtinInputMethod(preferences.linuxBuiltinInputMethod), preferences.linuxInputMethodScalePercent)
+                    val selected=workspace.inputMethod(preferences.linuxInputMethod)
+                    chineseInput?.configure(if(workspace.usesImmersiveInput)selected else override.inputMethod(selected), workspace.builtinInputMethod(preferences.linuxBuiltinInputMethod), preferences.linuxInputMethodScalePercent)
                 }
             }
             WindowNameController(windowHost, catalog, launcher, supervisor).start(appScope)

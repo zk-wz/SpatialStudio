@@ -23,10 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 @Composable
 internal fun WindowSideControls(
     protectionEnabled: Boolean?,
-    keyboardEnabled: Boolean = false,
-    keyboardExpanded: Boolean = false,
-    onOpenKeyboard: () -> Unit = {},
-    onCloseKeyboard: () -> Unit = {},
+    beforeOpenBuiltinKeyboard: () -> Unit = {},
     onKeyboardAttach: (android.view.View) -> Unit = {},
     onKeyboardDetach: (android.view.View) -> Unit = {},
     windowKey: String,
@@ -38,7 +35,6 @@ internal fun WindowSideControls(
     onOpenTranslation: (() -> Unit)? = null,
 ) {
     val view = LocalView.current
-    val currentKeyboardExpanded by rememberUpdatedState(keyboardExpanded)
     val activity = remember(view) { view.context.sideControlsActivity() }
     var initialized by rememberSaveable(windowKey) { mutableStateOf(false) }
     var locked by rememberSaveable(windowKey) { mutableStateOf(false) }
@@ -68,10 +64,11 @@ internal fun WindowSideControls(
         }
     }
     val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
+    val keyboard=provider.windowHost.sharedKeyboard
     val translationSettings = remember(provider) { provider.translationSettings }
     val settings by translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
     val translationAvailable = onOpenTranslation != null && settings.enabled
-    val count = (if (protectionEnabled == true) 1 else 0) + (if (scrollEnabled != null) 1 else 0) + (if (keyboardEnabled) 1 else 0) + (if (translationAvailable) 1 else 0)
+    val count = (if (protectionEnabled == true) 1 else 0) + (if (scrollEnabled != null) 1 else 0) + 1 + (if (translationAvailable) 1 else 0)
     if (count == 0) return
     val translation = translationState?.collectAsStateWithLifecycle()?.value
     // Remove the entire SDK toolbar window and its UI tree while translation resizes/restores.
@@ -84,10 +81,10 @@ internal fun WindowSideControls(
         enableMaterialBackground = false, focusable = false, windowSizeBehaviors = WindowSizeBehaviors.Adaptive) {
         PicoTheme {
             NativeWindowSidePanel(windowKey, protectionEnabled == true, locked, scrollEnabled,
-                keyboardEnabled, keyboardExpanded,
+                true, keyboard.expanded,
                 onLock = { if (guard?.enabled == true) { locked = !locked; guard.setLocked(locked) } },
                 onScroll = onScrollChanged,
-                onKeyboard = { if (currentKeyboardExpanded) onCloseKeyboard() else onOpenKeyboard() },
+                onKeyboard = { if(keyboard.expanded)keyboard.close()else {beforeOpenBuiltinKeyboard();keyboard.open()} },
                 onKeyboardAttach = onKeyboardAttach, onKeyboardDetach = onKeyboardDetach,
                 placementKey = placement,
                 translationOpen = translation?.visible == true, onTranslation = onOpenTranslation.takeIf { translationAvailable })

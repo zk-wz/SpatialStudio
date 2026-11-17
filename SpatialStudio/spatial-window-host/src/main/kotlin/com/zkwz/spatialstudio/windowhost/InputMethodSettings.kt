@@ -11,7 +11,7 @@ object InputMethodSettings {
     fun effectiveMethod(keyboard: LinuxKeyboardMode, requested: LinuxInputMethod, fullSpace: Boolean = false): LinuxInputMethod = when {
         fullSpace -> if(requested==LinuxInputMethod.SYSTEM)LinuxInputMethod.BUILTIN else requested
         keyboard == LinuxKeyboardMode.STANDARD -> LinuxInputMethod.SYSTEM
-        keyboard == LinuxKeyboardMode.FULL && requested == LinuxInputMethod.SYSTEM -> LinuxInputMethod.BUILTIN
+        keyboard.ownsShortcut && requested == LinuxInputMethod.SYSTEM -> LinuxInputMethod.BUILTIN
         else -> requested
     }
     fun isAllowed(keyboard: LinuxKeyboardMode, method: LinuxInputMethod, fullSpace: Boolean = false) = effectiveMethod(keyboard, method, fullSpace) == method

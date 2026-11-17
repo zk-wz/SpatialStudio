@@ -117,8 +117,10 @@ internal class HostTextInput(private val engine: ChineseInputController?,
 internal class HostEditorContext(val input: HostTextInput, val owner: WindowId, val requestFrame: () -> Unit,
     val systemKeyboard: Boolean = false, val platformSessionOwnedByParent: Boolean = false,
     val appManaged: Boolean = true, val autoShowKeyboard: Boolean = false,
+    private val keyboardFocusRetained: ()->Boolean = {false},
     private val sourceCoordinates: (() -> LayoutCoordinates?)? = null) {
     val preserveSystemFocus get()=platformSessionOwnedByParent && systemKeyboard
+    val preserveWindowFocus get()=preserveSystemFocus || keyboardFocusRetained()
     var cursor by mutableStateOf<RectF?>(null)
         private set
     private fun update(value: RectF?) {

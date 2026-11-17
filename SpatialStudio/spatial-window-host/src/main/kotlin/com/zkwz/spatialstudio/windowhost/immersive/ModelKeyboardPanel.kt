@@ -66,7 +66,7 @@ internal fun ModelKeyboardPanel(scene: ImmersiveScene) {
         CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,null)) {
             ModelPanel(ModelPanelAnchor.CENTER,widthM=ModelKeyboard.WIDTH*width/KeyboardPalette.WIDTH,pose=ShellPose(Vector3.ZERO),
                 semanticKey=ModelKeyboard.BODY,dismissOnBack=true,onDismiss=keyboard::close,
-                motion=WorkspacePanelMotion(0,0,1f,0f)) {KeyboardBody(keyboard)}
+                motion=WorkspacePanelMotion(0,0,1f,0f)) {SpatialKeyboardBody(keyboard.input)}
             // Only the thin line is painted. Its larger transparent contact area owns drag capture.
             ModelPanel(ModelPanelAnchor.CENTER,widthM=.12f,pose=ShellPose(Vector3(0f,handleY,0f)),
                 semanticKey=ModelKeyboard.HANDLE,dismissOnBack=false,motion=WorkspacePanelMotion(0,0,1f,0f)) {
@@ -85,12 +85,12 @@ internal fun ModelKeyboardPanel(scene: ImmersiveScene) {
 }
 
 @Composable
-private fun KeyboardBody(keyboard: ModelKeyboard) {
+internal fun SpatialKeyboardBody(keyboard: SpatialKeyboardInput) {
     ModelPresentationFrame(keyboard.shift,keyboard.symbols,keyboard.emoji,keyboard.chinese,keyboard.full)
     val width=if(keyboard.full)ModelFullKeyboardLayout.WIDTH else KeyboardPalette.WIDTH
     val height=if(keyboard.full)ModelFullKeyboardLayout.HEIGHT else KeyboardPalette.HEIGHT
     CompositionLocalProvider(LocalKeyboardSounds provides keyboard.sounds) {
-        // design-style: opaque-root Flat Stage raster; no WindowContainer glass under this face.
+        // design-style: opaque-root Same flat key face; Stage has no glass and Shared Augment explicitly disables it.
         Column(Modifier.width(width.dp).height(height.dp)
             .clip(RoundedCornerShape(ShellDockAppearance.RootCorner)).drawBehind {
                 drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(KeyboardPalette.boardTop,KeyboardPalette.board)))
@@ -103,7 +103,7 @@ private fun KeyboardBody(keyboard: ModelKeyboard) {
                         if(keyboard.emoji)keyboard.letters()else keyboard.toggleLayout()
                     }
                 }
-                KeyboardHeaderIcon(KeyboardGlyph.CLOSE,stringResource(R.string.spatial_keyboard_close),keyboard::close)
+                KeyboardHeaderIcon(KeyboardGlyph.CLOSE,stringResource(R.string.spatial_keyboard_close),keyboard::dismiss)
             }
             Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=8.dp,bottom=14.dp)) {
                 when {
@@ -128,7 +128,7 @@ private fun KeyboardHeaderIcon(icon: KeyboardGlyph,description: String,onClick: 
 }
 
 @Composable
-private fun AlphabetKeys(keyboard: ModelKeyboard) {
+private fun AlphabetKeys(keyboard: SpatialKeyboardInput) {
     KeyRow("1234567890",keyboard)
     KeyRow(if(keyboard.symbols)"@#$%&*()-_" else "qwertyuiop",keyboard,KeyboardPalette.CELL/2f)
     Row(Modifier.height(KeyboardPalette.ROW.dp)) {
@@ -159,7 +159,7 @@ private fun AlphabetKeys(keyboard: ModelKeyboard) {
 }
 
 @Composable
-internal fun LanguageKey(keyboard: ModelKeyboard,width: Float=72f,height: Float=KeyboardPalette.ROW) {
+internal fun LanguageKey(keyboard: SpatialKeyboardInput,width: Float=72f,height: Float=KeyboardPalette.ROW) {
     val description=stringResource(R.string.spatial_keyboard_language)
     KeyboardKey("",Modifier.width(width.dp),height=height,functional=true,description=description,content={
         Column(horizontalAlignment=Alignment.CenterHorizontally) {
@@ -178,7 +178,7 @@ internal fun LanguageKey(keyboard: ModelKeyboard,width: Float=72f,height: Float=
 }
 
 @Composable
-private fun KeyRow(text: String,keyboard: ModelKeyboard,offset: Float=0f) {
+private fun KeyRow(text: String,keyboard: SpatialKeyboardInput,offset: Float=0f) {
     Row(Modifier.height(KeyboardPalette.ROW.dp)) {
         Spacer(Modifier.width(offset.dp))
         text.forEach {LetterKey(it,keyboard,Modifier.width(KeyboardPalette.CELL.dp))}
@@ -186,7 +186,7 @@ private fun KeyRow(text: String,keyboard: ModelKeyboard,offset: Float=0f) {
 }
 
 @Composable
-private fun EmojiKeys(keyboard: ModelKeyboard) {
+private fun EmojiKeys(keyboard: SpatialKeyboardInput) {
     listOf("😀 😃 😄 😁 😆 😅 😂 🙂","😊 😍 🥰 😎 🤔 😴 😢 😭","👍 👎 👏 🙏 💪 🎉 ❤️ 💯").forEach {row ->
         Row(Modifier.height(KeyboardPalette.ROW.dp)) {row.split(" ").forEach {emoji ->KeyboardKey(emoji,Modifier.width(90.dp)) {keyboard.commitLiteral(emoji)}}}
     }
@@ -195,7 +195,7 @@ private fun EmojiKeys(keyboard: ModelKeyboard) {
 }
 
 @Composable
-private fun LetterKey(letter: Char,keyboard: ModelKeyboard,modifier: Modifier) {
+private fun LetterKey(letter: Char,keyboard: SpatialKeyboardInput,modifier: Modifier) {
     val (code,shifted)=when(letter) {
         in 'a'..'z' -> KeyEvent.KEYCODE_A+(letter-'a') to false
         in '0'..'9' -> KeyEvent.KEYCODE_0+(letter-'0') to false

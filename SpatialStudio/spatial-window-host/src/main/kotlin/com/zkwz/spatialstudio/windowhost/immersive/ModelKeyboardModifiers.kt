@@ -6,8 +6,10 @@ import android.view.KeyEvent
 internal data class ModelKeyboardModifiers(val armed: List<Int> = emptyList()) {
     fun contains(code: Int)=code in armed
     val shift get()=contains(KeyEvent.KEYCODE_SHIFT_LEFT) || contains(KeyEvent.KEYCODE_SHIFT_RIGHT)
-    fun click(code: Int): Pair<ModelKeyboardModifiers,List<ModelKeyboardStroke>> =
-        if(contains(code))ModelKeyboardModifiers(armed-code) to chord(code,emptyList())
+    fun click(code: Int,canSend: Boolean=true): Pair<ModelKeyboardModifiers,List<ModelKeyboardStroke>> =
+        if(contains(code)) {
+            ModelKeyboardModifiers(armed-code) to if(canSend)chord(code,emptyList()) else emptyList()
+        }
         else ModelKeyboardModifiers(armed+code) to emptyList()
 
     fun key(code: Int,shifted: Boolean=false,caps: Boolean=false): List<ModelKeyboardStroke> =

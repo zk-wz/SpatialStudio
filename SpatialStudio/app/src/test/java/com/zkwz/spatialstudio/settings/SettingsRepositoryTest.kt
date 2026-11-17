@@ -284,6 +284,23 @@ class SettingsRepositoryTest {
         assertEquals(LinuxInputMethod.ENGLISH,SettingsCodec.decode(storage.text).values.linuxInputMethod)
     }
 
+    @Test fun builtinKeyboardPersistsWithoutRequiringThePicoPcProtocol() = runTest {
+        var picoChecks=0
+        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={picoChecks++;false})
+        assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.BUILTIN).await())
+        assertEquals(0,picoChecks)
+        val saved=SettingsCodec.decode(storage.text).values
+        assertEquals(LinuxKeyboardMode.BUILTIN,saved.linuxKeyboardMode)
+        assertEquals(LinuxInputMethod.BUILTIN,saved.linuxInputMethod)
+        assertTrue(repo.saveLinuxInputMethod(LinuxInputMethod.ENGLISH).await())
+        val english=storage.text
+        assertFalse(repo.saveLinuxInputMethod(LinuxInputMethod.SYSTEM).await())
+        assertEquals(english,storage.text)
+        val loaded=SettingsCodec.decode(english).values
+        assertEquals(LinuxKeyboardMode.BUILTIN,loaded.linuxKeyboardMode)
+        assertEquals(LinuxInputMethod.ENGLISH,loaded.linuxInputMethod)
+    }
+
     @Test fun failedKeyboardCheckDoesNotSwitchTheInputMethod() = runTest {
         val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={false})
         assertFalse(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())

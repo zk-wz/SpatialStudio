@@ -1,8 +1,30 @@
 package com.zkwz.spatialstudio.windowhost
 
+import android.view.View
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zkwz.spatialstudio.runtime.api.WindowId
+
+/** A source editor lease; displaying/clicking the independent keyboard never replaces it. */
+private class SharedHostKeyboardBinding(private val view: View,private val owner: WindowId?,
+    engine: ChineseInputController?,private val keyboard: SharedKeyboardController): AutoCloseable {
+    val input: HostTextInput=HostTextInput(engine,onEditorInteraction={interact()},onPhysicalInput={keyboard.physical(target)}) {
+        if(view.hasWindowFocus() || keyboard.serves(target))owner else null
+    }
+    val target: SharedKeyboardTarget?=owner?.let {id ->SharedKeyboardTarget(id,
+        available={view.isAttachedToWindow && input.session?.window==id && input.session?.context?.let {it.appManaged && !it.systemKeyboard}==true},
+        key={input.key(it)},literal={input.session?.commit(it)},
+        acquire={input.windowFocus(true)},release={input.windowFocus(false)})}
+    fun interact() {target?.takeIf {it.available()}?.let(keyboard::select)}
+    fun focus(value: Boolean) {
+        if(value && owner!=null) {keyboard.focusWindow(owner);interact()}
+        input.windowFocus(value || keyboard.serves(target))
+    }
+    override fun close() {target?.let(keyboard::forget);input.close()}
+}
 
 /** Bind the real editor in its own native window, including file dialogs and translation Augments. */
 @Composable
@@ -13,31 +35,53 @@ internal fun SharedHostEditorContent(content: @Composable () -> Unit) {
     val owner=LocalHostEditorWindow.current
     val method by provider.linuxInputMethod.collectAsStateWithLifecycle(LinuxInputMethod.SYSTEM)
     val mode by provider.linuxKeyboardMode.collectAsStateWithLifecycle(LinuxKeyboardMode.HIDDEN)
-    val managed=owner!=null && method!=LinuxInputMethod.SYSTEM && mode!=LinuxKeyboardMode.STANDARD
+    val override by provider.windowHost.sharedKeyboardInputOverride.collectAsStateWithLifecycle()
+    val transport=override.transport(mode)
+    val managed=owner!=null && method!=LinuxInputMethod.SYSTEM
+    val physicalSystem=owner!=null && mode==LinuxKeyboardMode.HIDDEN && method==LinuxInputMethod.SYSTEM
     val engine=provider.chineseInput
+    val shared=provider.windowHost.sharedKeyboard
     val inheritedKeyboard=LocalHostKeyboardController.current
     val ownKeyboard=remember(view) {HostPcKeyboardController(restoreWindow={},nonEditingKey={})}
     val keyboard=inheritedKeyboard?:ownKeyboard
-    SideEffect {if(inheritedKeyboard==null)ownKeyboard.setMode(mode==LinuxKeyboardMode.FULL)}
+    SideEffect {if(inheritedKeyboard==null) {ownKeyboard.setMode(transport==LinuxKeyboardMode.FULL);ownKeyboard.configureBuiltin(mode==LinuxKeyboardMode.BUILTIN,shared)}}
     DisposableEffect(ownKeyboard) {onDispose {ownKeyboard.dispose()}}
-    val input=remember(view,owner,engine,method,mode) {HostTextInput(engine) {if(view.hasWindowFocus())owner else null}}
-    val editor=remember(input) {if(managed && owner!=null)HostEditorContext(input,owner,{view.invalidate()},systemKeyboard=mode==LinuxKeyboardMode.FULL)else null}
-    var focused by remember(view) {mutableStateOf(view.hasWindowFocus())}
-    DisposableEffect(input,view) {
+    val binding=remember(view,owner,engine,method,transport) {SharedHostKeyboardBinding(view,owner,engine,shared)}
+    val input=binding.input
+    val editor=remember(binding) {if((managed || physicalSystem) && owner!=null)HostEditorContext(input,owner,{view.invalidate()},systemKeyboard=!managed || transport==LinuxKeyboardMode.FULL,
+        appManaged=managed,autoShowKeyboard=false,keyboardFocusRetained={shared.serves(binding.target)})else null}
+    var nativeFocused by remember(view) {mutableStateOf(view.hasWindowFocus())}
+    val focused=nativeFocused || shared.serves(binding.target)
+    val nativeWindow=LocalWindowInfo.current
+    val editorWindow=remember(nativeWindow,binding) {object: WindowInfo by nativeWindow {
+        override val isWindowFocused get()=nativeWindow.isWindowFocused || shared.serves(binding.target)
+    }}
+    DisposableEffect(binding,view) {
         val observer=view.viewTreeObserver
-        val listener=android.view.ViewTreeObserver.OnWindowFocusChangeListener {value ->focused=value;input.windowFocus(value)}
+        val listener=android.view.ViewTreeObserver.OnWindowFocusChangeListener {value ->nativeFocused=value;binding.focus(value)}
         observer.addOnWindowFocusChangeListener(listener)
-        onDispose {if(observer.isAlive)observer.removeOnWindowFocusChangeListener(listener);input.close()}
+        if(view.hasWindowFocus())binding.focus(true)
+        onDispose {if(observer.isAlive)observer.removeOnWindowFocusChangeListener(listener);binding.close()}
     }
-    CompositionLocalProvider(LocalHostEditor provides editor, LocalHostKeyboardController provides keyboard,
-        LocalHostFullKeyboard provides (mode==LinuxKeyboardMode.FULL)) {
+    val originalSoftware=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val software=remember(originalSoftware,mode,override.active) {
+        if(mode==LinuxKeyboardMode.HIDDEN || override.active)object: androidx.compose.ui.platform.SoftwareKeyboardController {
+            override fun show() = Unit
+            override fun hide() {originalSoftware?.hide()}
+        }else originalSoftware
+    }
+    CompositionLocalProvider(LocalWindowInfo provides editorWindow,androidx.compose.ui.platform.LocalSoftwareKeyboardController provides software,LocalHostEditor provides editor, LocalHostKeyboardController provides keyboard,
+        LocalHostFullKeyboard provides (transport==LinuxKeyboardMode.FULL)) {
         content()
-        val panel=engine?.panel?.collectAsStateWithLifecycle()?.value
+        val panel=engine?.panel?.collectAsStateWithLifecycle()?.value?:ChineseCandidatePanel()
         val scale=engine?.scalePercent?.collectAsStateWithLifecycle()?.value?:InputMethodSettings.DEFAULT_SCALE
         val cursor=editor?.cursor
-        if(focused && editor!=null && input.session?.context===editor && panel!=null && panel.windowId==owner?.raw && cursor!=null &&
-            (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty())) {
-            ChineseCandidatePopup(panel,cursor,engine,scale,{}, {}, {})
+        val session=input.session?.takeIf {it.context===editor}
+        val candidates=panel.windowId==owner?.raw && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty())
+        val shortcut=mode==LinuxKeyboardMode.BUILTIN && session!=null && !session.physicalTyping && !shared.expanded
+        if(focused && editor!=null && session!=null && cursor!=null && (candidates || shortcut)) {
+            ChineseCandidatePopup(if(candidates)panel else ChineseCandidatePanel(),cursor,if(candidates)engine else null,scale,{}, {}, {},
+                keyboard=if(shortcut)CursorKeyboardControl({binding.interact();shared.open()}, {}, {},session.epoch)else null)
         }
     }
 }

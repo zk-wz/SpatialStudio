@@ -48,7 +48,7 @@ internal class TranslationInputFocus(private val view: EditText) : View.OnAttach
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         if(hasFocus)schedule()
-        else if((view as? HostPcEditText)?.hostEditor?.preserveSystemFocus!=true)blur()
+        else if((view as? HostPcEditText)?.hostEditor?.preserveWindowFocus!=true)blur()
     }
     override fun onGlobalLayout() { if (requested != 0L && requested != completed) schedule() }
     override fun onViewAttachedToWindow(v: View) {

@@ -83,7 +83,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
     private val pcKeyboard get()=pcInputType(keyboardMode)!=null
     private val cursorKeyboard get()=stageEndpoint && keyboardMode.showsShortcut
     private var keyboardSessionRequested = false
-    private val directHardwareInput: Boolean get() = !pcKeyboard && inputMethod != LinuxInputMethod.SYSTEM && !keyboardSessionRequested
+    internal val directHardwareInput: Boolean get() = !pcKeyboard && inputMethod != LinuxInputMethod.SYSTEM && !keyboardSessionRequested
     internal val fullKeyboard: Boolean get() = keyboardMode == LinuxKeyboardMode.FULL
     val pcKeyPairVerified: Boolean get() = pcKeyboard && connection?.pcKeyPairVerified == true
     private val imm get() = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -316,8 +316,9 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
         return super.onApplyWindowInsets(insets)
     }
 
+    internal var retainEditorWindowFocus: ()->Boolean = {false}
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        if(!hasWindowFocus && !stageEndpoint)editorEpoch++
+        if(!hasWindowFocus && !stageEndpoint && !(directHardwareInput && retainEditorWindowFocus()))editorEpoch++
         if (!hasWindowFocus && pcKeyboard && !stageEndpoint) {
             keyboardShowPending = false
             imeRequestEpoch++

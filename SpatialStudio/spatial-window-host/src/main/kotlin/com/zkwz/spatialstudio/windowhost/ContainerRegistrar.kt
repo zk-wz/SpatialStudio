@@ -15,6 +15,18 @@ import com.pico.spatial.ui.platform.resize.ContainerResizeType
 @Suppress("UNUSED_PARAMETER")
 fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
     WindowContainer(
+        id = WindowContainerSpecs.SHARED_KEYBOARD.containerName,
+        form = Form.Planar,
+        defaultSize = WindowContainerSize(WindowContainerSpecs.SHARED_KEYBOARD.widthDp.dp,WindowContainerSpecs.SHARED_KEYBOARD.heightDp.dp),
+        resizeType = ContainerResizeType.ContentSize,
+        enableMaterialBackground = false,
+        targetActivity = SharedKeyboardActivity::class.java,
+    ) {
+        (LocalContext.current as SharedKeyboardActivity).KeyboardContent {modifier,width,height ->
+            modifier.windowConstraints(minWidth=width,maxWidth=width,minHeight=height,maxHeight=height)
+        }
+    }
+    WindowContainer(
         id = WindowContainerSpecs.TRANSLATION.containerName,
         form = Form.Planar,
         defaultSize = WindowContainerSize(344.dp, 472.dp),

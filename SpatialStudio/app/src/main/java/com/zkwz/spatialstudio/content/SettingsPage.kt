@@ -170,13 +170,14 @@ private fun KeyboardSetting(graph: AppGraph) {
                 onClick = { graph.settings.saveImmersiveKeyboardEntryVisible(visible) }) {
                 Text(stringResource(if(visible)R.string.management_keyboard_show else R.string.management_keyboard_entry_off))
             }
-        } else for (mode in LinuxKeyboardMode.entries) {
+        } else for (mode in listOf(LinuxKeyboardMode.STANDARD,LinuxKeyboardMode.FULL,LinuxKeyboardMode.BUILTIN,LinuxKeyboardMode.HIDDEN)) {
             ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
                 tone = if (preferences.values.linuxKeyboardMode == mode) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
                 onClick = { graph.settings.saveLinuxKeyboardMode(mode) }) {
                 Text(stringResource(when (mode) {
-                    LinuxKeyboardMode.STANDARD -> R.string.management_keyboard_show
+                    LinuxKeyboardMode.STANDARD -> R.string.management_keyboard_pico_default
                     LinuxKeyboardMode.FULL -> R.string.management_keyboard_full
+                    LinuxKeyboardMode.BUILTIN -> R.string.management_keyboard_builtin
                     LinuxKeyboardMode.HIDDEN -> R.string.management_keyboard_hide
                 }))
             }

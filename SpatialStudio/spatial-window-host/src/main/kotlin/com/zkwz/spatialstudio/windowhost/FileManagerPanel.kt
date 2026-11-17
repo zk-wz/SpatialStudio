@@ -409,7 +409,7 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
                     .spatialHoverEffectGroup(hover.behavior(SpatialHoverEffectGroup.Behavior.Trigger)).spatialHoverEffect { alpha(1f) }, enabled = enabled, lineLimits=androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                     textStyle = PicoTheme.typography.bodySmall.copy(color = FileManagerColors.Ink, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(FileManagerColors.Ink),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Go,showKeyboardOnFocus=hostEditor?.autoShowKeyboard?:true),
                     onKeyboardAction={submit()},
                     decorator = { editor -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                         Box(Modifier.onGloballyPositioned {textCoordinates=it}) {editor()}

@@ -138,13 +138,12 @@ class FileManagerActivity : ComponentActivity() {
         }
         val controller = remember { HostPcKeyboardController(restoreWindow = { id?.let(provider.windowHost::restoreWindow) }, nonEditingKey = { event -> if (!model.fileShortcut(event) && screenshotController()?.key(event) != true && event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) back() }) }
         DisposableEffect(controller) { keyboard = controller; onDispose { keyboard = null } }
-        WindowSideControls(protection, mode == LinuxKeyboardMode.FULL, controller.expanded, controller::open,
-            onCloseKeyboard = controller::close, onKeyboardAttach = { controller.shortcut = it },
+        WindowSideControls(protection,beforeOpenBuiltinKeyboard=controller::closeSystemKeyboard, onKeyboardAttach = { controller.shortcut = it },
             onKeyboardDetach = { if (controller.shortcut === it) controller.shortcut = null }, windowKey = id?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
             scrollEnabled = dragScroll.enabled.takeIf { dragScroll.available }, onScrollChanged = dragScroll.change,
             translationState = screenshot?.translationState,
             onOpenTranslation = { screenshotController()?.openTranslation() })
-        HostPcKeyboardContent(controller, mode == LinuxKeyboardMode.FULL, owner=id) {
+        HostPcKeyboardContent(controller, mode == LinuxKeyboardMode.FULL, owner=id,builtin=mode==LinuxKeyboardMode.BUILTIN) {
         CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll.enabled) {
             val density = LocalDensity.current
             val edge = with(density) { (intent.getBundleExtra(EXTRA_DATA_BUNDLE_KEY)?.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX) ?: 0).toDp() }

@@ -9,7 +9,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /** Submit a frame at the real companion-window size before exposing content across a resize. */
-internal suspend fun awaitSidePanelFrame(root: View, size: IntSize, awaitVisualState: Boolean = true) {
+internal suspend fun awaitSidePanelFrame(root: View, size: IntSize, awaitVisualState: Boolean = true, atLeastSize: Boolean = false) {
     // Let Compose apply the transparent visual state before observing its Android drawing pass.
     if (awaitVisualState) withFrameNanos { }
     suspendCancellableCoroutine<Unit> { continuation ->
@@ -20,6 +20,8 @@ internal suspend fun awaitSidePanelFrame(root: View, size: IntSize, awaitVisualS
         }
         val observer = root.viewTreeObserver
         var submitted = false
+        fun matchesSize()=if(atLeastSize)root.width>=size.width && root.height>=size.height
+            else root.width==size.width && root.height==size.height
         lateinit var draw: ViewTreeObserver.OnDrawListener
         lateinit var committed: Runnable
         lateinit var attachment: View.OnAttachStateChangeListener
@@ -33,7 +35,7 @@ internal suspend fun awaitSidePanelFrame(root: View, size: IntSize, awaitVisualS
         committed = Runnable {
             handler.post {
                 if (!continuation.isActive) cleanup()
-                else if (root.width == size.width && root.height == size.height) {
+                else if (matchesSize()) {
                     cleanup()
                     continuation.resume(Unit)
                 } else {
@@ -43,7 +45,7 @@ internal suspend fun awaitSidePanelFrame(root: View, size: IntSize, awaitVisualS
             }
         }
         draw = ViewTreeObserver.OnDrawListener {
-            if (!submitted && root.width == size.width && root.height == size.height && observer.isAlive) {
+            if (!submitted && matchesSize() && observer.isAlive) {
                 submitted = true
                 observer.registerFrameCommitCallback(committed)
                 root.postInvalidateOnAnimation()

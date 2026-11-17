@@ -5,6 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelKeyboardModifiersTest {
+    @Test fun modifiersCanBePreselectedBeforeTheEditorBecomesReady() {
+        val (ctrl,first)=ModelKeyboardModifiers().click(KeyEvent.KEYCODE_CTRL_LEFT,canSend=false)
+        val (both,second)=ctrl.click(KeyEvent.KEYCODE_SHIFT_LEFT,canSend=false)
+        assertTrue(first.isEmpty());assertTrue(second.isEmpty())
+        assertEquals(listOf(KeyEvent.KEYCODE_CTRL_LEFT,KeyEvent.KEYCODE_SHIFT_LEFT),both.armed)
+        val events=both.key(KeyEvent.KEYCODE_A)
+        assertEquals(listOf(113,59,29,29,59,113),events.map {it.code})
+        assertEquals(listOf(true,true,true,false,false,false),events.map {it.pressed})
+        assertEquals(0,events.last().meta)
+    }
+    @Test fun secondClickCancelsAnUnreadySelectionWithoutSendingAnEvent() {
+        val pending=ModelKeyboardModifiers().click(KeyEvent.KEYCODE_SHIFT_LEFT,canSend=false).first
+        val (cancelled,none)=pending.click(KeyEvent.KEYCODE_SHIFT_LEFT,canSend=false)
+        assertTrue(cancelled.armed.isEmpty());assertTrue(none.isEmpty())
+        val (selected,first)=cancelled.click(KeyEvent.KEYCODE_SHIFT_LEFT,canSend=true)
+        assertTrue(first.isEmpty())
+        val (cleared,tap)=selected.click(KeyEvent.KEYCODE_SHIFT_LEFT,canSend=true)
+        assertTrue(cleared.armed.isEmpty())
+        assertEquals(listOf(59,59),tap.map {it.code})
+        assertEquals(listOf(true,false),tap.map {it.pressed})
+    }
     @Test fun selectingCtrlAndShiftSendsNothingUntilTheLetter() {
         val (ctrl,first)=ModelKeyboardModifiers().click(KeyEvent.KEYCODE_CTRL_LEFT)
         val (both,second)=ctrl.click(KeyEvent.KEYCODE_SHIFT_LEFT)

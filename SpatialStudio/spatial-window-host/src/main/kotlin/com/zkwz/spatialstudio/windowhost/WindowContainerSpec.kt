@@ -19,6 +19,11 @@ data class WindowContainerSpec(
 )
 
 object WindowContainerSpecs {
+    val SHARED_KEYBOARD = WindowContainerSpec(
+        containerName = "shared-keyboard", widthDp = SharedKeyboardSizing.widthDp(false).toInt(), heightDp = SharedKeyboardSizing.heightDp(false).toInt(),
+        materialBackground = false, captionBarAutoHide = true,
+        resizeType = ContainerResizeType.ContentSize,
+    )
     val TRANSLATION = WindowContainerSpec(
         containerName = "translation", widthDp = 344, heightDp = 472,
         materialBackground = false, captionBarAutoHide = false,

@@ -1,9 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.os.SystemClock
-import android.view.InputDevice
-import android.view.KeyCharacterMap
-import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.runtime.*
 import com.pico.spatial.core.math.Vector3
@@ -19,20 +16,15 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
     val root=Entity().also {it.enabled=false;it.components.set(transform);scene.owner.addChild(it)}
     var placed by mutableStateOf(false);private set
     val pose: ShellPose? get()=if(placed)ShellPose(transform.position,transform.quaternion,transform.scaleVector.x)else null
-    private val preferences=scene.activity.getSharedPreferences("immersive-keyboard",android.content.Context.MODE_PRIVATE)
-    var full by mutableStateOf(preferences.getBoolean("full-layout",false));private set
-    private var modifiers by mutableStateOf(ModelKeyboardModifiers())
-    val shift get()=modifiers.shift
-    var capsLock by mutableStateOf(false);private set
-    var scrollLock by mutableStateOf(false);private set
-    val sounds=ModelKeyboardSounds(scene.activity)
-    fun armed(code: Int)=modifiers.contains(code)
-    fun toggleLayout() {
-        full=!full;preferences.edit().putBoolean("full-layout",full).apply()
-        modifiers=ModelKeyboardModifiers();letters()
-    }
-    var symbols by mutableStateOf(false);private set
-    var emoji by mutableStateOf(false);private set
+    val input=SpatialKeyboardInput(scene.activity,
+        enabled={visible && target!=null && target==scene.focused},
+        chineseState={scene.inputMethod==LinuxInputMethod.BUILTIN},
+        deliverKey={if(scene.textInput.session!=null)scene.textInput.key(it)else scene.key(it)},
+        deliverLiteral={text ->val editor=scene.textInput.session;if(editor!=null)editor.commit(text)else scene.sink.imeCommit(text)},
+        changeLanguage={scene.host.workspace.selectImmersiveInputMethod(
+            if(scene.inputMethod==LinuxInputMethod.BUILTIN)LinuxInputMethod.ENGLISH else LinuxInputMethod.BUILTIN)},
+        dismiss=::close)
+    val full get()=input.full
     var dragging by mutableStateOf(false);private set
     private var target: WindowId?=null
     private var placementRequest: WindowId?=null
@@ -53,40 +45,18 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
         return semantic==BODY || semantic==HANDLE
     }
     fun focus(key: Any) {if(owns(key))scene.focusKeyboard()}
-    val chinese get()=scene.inputMethod==LinuxInputMethod.BUILTIN
     fun open() {target=scene.focused?:return;placementRequest=target;visible=true;root.enabled=true;initializePose();scene.focusKeyboard()}
     fun close() {
         visible=false;root.enabled=false;motion?.cancel();motion=null;dragging=false;mouse=false;mousePending=false;mouseVelocity=null
-        placementRequest=null;modifiers=ModelKeyboardModifiers();letters();scene.releaseKeyboardFocus()
+        placementRequest=null;input.reset();scene.releaseKeyboardFocus()
     }
     fun physicalTyping(window: WindowId) {
         if(visible && target==window)close()
     }
-    fun retarget(id: WindowId?) {if(target!=id)placementRequest=null;target=id;modifiers=ModelKeyboardModifiers();if(id==null)close()}
+    fun retarget(id: WindowId?) {if(target!=id)placementRequest=null;target=id;input.clearModifiers();if(id==null)close()}
     /** Only real editing interaction requests a comfort check; gaze/cursor refreshes do not. */
     fun editorActivated(window: WindowId) {
         if(visible && target==window && scene.focused==window)placementRequest=window
-    }
-    fun toggleShift() {modifier(KeyEvent.KEYCODE_SHIFT_LEFT)}
-    fun modifier(code: Int) {
-        if(!visible || target==null || target!=scene.focused)return
-        val (next,strokes)=modifiers.click(code)
-        modifiers=next
-        send(strokes)
-    }
-    fun toggleSymbols() {symbols=!symbols;modifiers=ModelKeyboardModifiers()}
-    fun toggleEmoji() {emoji=!emoji}
-    fun letters() {emoji=false;symbols=false}
-    fun switchLanguage() {
-        scene.host.workspace.selectImmersiveInputMethod(
-            if(scene.inputMethod==LinuxInputMethod.BUILTIN)LinuxInputMethod.ENGLISH else LinuxInputMethod.BUILTIN)
-    }
-    fun commitLiteral(text: String) {
-        if(!visible)return
-        val destination=target?:return
-        if(destination!=scene.focused)return
-        val editor=scene.textInput.session
-        if(editor!=null)editor.commit(text)else scene.sink.imeCommit(text)
     }
     private fun viewer()=scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}
     fun cancelDrag() {dragging=false;motion?.cancel();motion=null;mouseVelocity=null;mousePending=false}
@@ -177,7 +147,7 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
         if(scene.setPanelTransform(root,value.position,Vector3(value.scale,value.scale,value.scale),value.rotation))scene.invalidateMasks()
         placed=true
     }
-    fun dispose() {sounds.close();root.removeFromParent();root.destroy()}
+    fun dispose() {input.close();root.removeFromParent();root.destroy()}
     fun tick(time: Long) {
         val dt=if(lastFrame==0L)0f else (time-lastFrame)/1_000_000_000f
         lastFrame=time
@@ -190,24 +160,6 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
         val movement=motion?:return
         if(dragging && mouse && dt>0f)presentMouse(eye)
         if(!dragging && !movement.settled) {movement.tick(dt,eye);present(movement,eye)}
-    }
-    fun type(code: Int,shifted: Boolean=false) {
-        if(!visible)return
-        val destination=target?:return
-        if(destination!=scene.focused)return
-        if(code==KeyEvent.KEYCODE_CAPS_LOCK)capsLock=!capsLock
-        if(code==KeyEvent.KEYCODE_SCROLL_LOCK)scrollLock=!scrollLock
-        val strokes=modifiers.key(code,shifted,capsLock)
-        modifiers=ModelKeyboardModifiers()
-        send(strokes)
-    }
-    private fun send(strokes: List<ModelKeyboardStroke>) {
-        val now=SystemClock.uptimeMillis()
-        strokes.forEach {stroke ->
-            val event=KeyEvent(now,now,if(stroke.pressed)KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,stroke.code,0,stroke.meta,
-                KeyCharacterMap.VIRTUAL_KEYBOARD,0,KeyEvent.FLAG_SOFT_KEYBOARD,InputDevice.SOURCE_KEYBOARD)
-            if(scene.textInput.session!=null)scene.textInput.key(event)else scene.key(event)
-        }
     }
     companion object {
         const val BODY="spatial-keyboard-body"

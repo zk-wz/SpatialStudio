@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton as IconButton
 
 import android.content.ClipData
@@ -295,12 +297,14 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
     val keyboardMode by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val inheritedKeyboard = LocalHostKeyboardController.current
     val parentKeyboard = LocalHostEditor.current?.platformSessionOwnedByParent == true
+    val sharedOverride by (context.applicationContext as SpatialWindowHostProvider).windowHost.sharedKeyboardInputOverride.collectAsStateWithLifecycle()
+    val keyboardTransport=sharedOverride.transport(keyboardMode)
     val ownKeyboard = remember(model) { HostPcKeyboardController(restoreWindow = {}, nonEditingKey = { inputKey(it) }) }
     val keyboard = if(parentKeyboard)null else inheritedKeyboard ?: ownKeyboard
     val speech = remember(model) { TranslationSpeech(context, checkNotNull(provider.translationService)) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(keyboardMode, inheritedKeyboard, parentKeyboard) {
-        if(!parentKeyboard && inheritedKeyboard == null)ownKeyboard.setMode(keyboardMode == LinuxKeyboardMode.FULL)
+    LaunchedEffect(keyboardMode, keyboardTransport, inheritedKeyboard, parentKeyboard) {
+        if(!parentKeyboard && inheritedKeyboard == null) {ownKeyboard.setMode(keyboardTransport == LinuxKeyboardMode.FULL);ownKeyboard.configureBuiltin(keyboardMode == LinuxKeyboardMode.BUILTIN,(context.applicationContext as SpatialWindowHostProvider).windowHost.sharedKeyboard)}
     }
     LaunchedEffect(state.text, state.source, state.target) { speech.stop() }
     LaunchedEffect(state.visible) { if (!state.visible) speech.stop() }
@@ -310,7 +314,7 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
         onDispose { lifecycle.removeObserver(observer); speech.close(); ownKeyboard.close(); ownKeyboard.setMode(false) }
     }
     PicoTheme { CompositionLocalProvider(LocalContentColor provides FileManagerColors.Ink,
-        LocalHostKeyboardController provides keyboard, LocalHostFullKeyboard provides (!parentKeyboard && keyboardMode == LinuxKeyboardMode.FULL),
+        LocalHostKeyboardController provides keyboard, LocalHostFullKeyboard provides (!parentKeyboard && keyboardTransport == LinuxKeyboardMode.FULL),
         LocalHostEditorWindow provides (editorWindow?:LocalHostEditorWindow.current)) {
         // design-style: opaque-root — user-specified white canvas; system material is disabled on the container.
         Box(modifier.clip(RoundedCornerShape(10.dp)).background(TranslationColors.Canvas).onPreviewKeyEvent {

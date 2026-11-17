@@ -48,7 +48,7 @@ internal object ModelFullKeyboardLayout {
 }
 
 @Composable
-internal fun ModelFullKeyboard(keyboard: ModelKeyboard) {
+internal fun ModelFullKeyboard(keyboard: SpatialKeyboardInput) {
     ModelFullKeyboardLayout.rows.forEachIndexed {index,keys ->
         Row(Modifier.height(ModelFullKeyboardLayout.ROW.dp)) {
             keys.forEach {FullKey(it,keyboard)}
@@ -59,7 +59,7 @@ internal fun ModelFullKeyboard(keyboard: ModelKeyboard) {
 }
 
 @Composable
-private fun FullKey(key: ModelFullKeyboardLayout.Key,keyboard: ModelKeyboard) {
+private fun FullKey(key: ModelFullKeyboardLayout.Key,keyboard: SpatialKeyboardInput) {
     val width=ModelFullKeyboardLayout.UNIT*key.units
     val modifier=Modifier.width(width.dp)
     if(key.code==0) {Spacer(modifier);return}

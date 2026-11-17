@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="shared_keyboard_window_failed">无法打开或关闭键盘窗口</string>
     <string name="model_window_actions">操作</string>
     <string name="model_minimize">最小化</string>
     <string name="model_close">关闭</string>

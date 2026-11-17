@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="shared_keyboard_window_failed">Could not open or close the keyboard window</string>
     <string name="model_window_actions">Actions</string>
     <string name="model_minimize">Minimize</string>
     <string name="model_close">Close</string>

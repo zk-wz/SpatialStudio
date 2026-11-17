@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
@@ -33,8 +34,14 @@ internal class HostPcKeyboardController(private val restoreWindow: () -> Unit, v
     private val ownsKeyboard: () -> Boolean = { true }) {
     var fullMode = false
         private set
-    var expanded by mutableStateOf(false)
-        private set
+    private var systemExpanded by mutableStateOf(false)
+    var builtinMode by mutableStateOf(false);private set
+    private var sharedKeyboard: SharedKeyboardController?=null
+    val expanded get()=if(builtinMode)sharedKeyboard?.expanded==true else systemExpanded
+    fun configureBuiltin(enabled: Boolean,keyboard: SharedKeyboardController?=sharedKeyboard) {
+        sharedKeyboard=keyboard;builtinMode=enabled
+    }
+    fun closeBuiltin() {sharedKeyboard?.close()}
     var mainView: View? = null
     var activeView: View? = null
         private set
@@ -62,7 +69,7 @@ internal class HostPcKeyboardController(private val restoreWindow: () -> Unit, v
             showRequested = false
             connection?.retire(); connection = null; session = null
             hideKeyboard("mode-change", insets=false)
-            expanded = false
+            systemExpanded = false
         }
     }
     fun begin(view: View): Any = Any().also { token ->
@@ -81,18 +88,23 @@ internal class HostPcKeyboardController(private val restoreWindow: () -> Unit, v
     fun connectionClosed(candidate: HostPcInputConnection, token: Any) {
         if (session !== token || connection !== candidate) return
         connection = null; session = null
-        expanded = false
+        systemExpanded = false
     }
     fun accepts(candidate: HostPcInputConnection, token: Any): Boolean =
         fullMode && session === token && connection === candidate && activeView?.hasWindowFocus() == true && activeView?.hasFocus() == true
 
     fun open() {
+        if(builtinMode) {sharedKeyboard?.open();return}
         if (!fullMode) return
         showRequested = true; deadline = SystemClock.uptimeMillis() + 2500
         if (activeView?.hasWindowFocus() != true && anchors.none { it.hasWindowFocus() }) restoreWindow()
         (activeView ?: mainView)?.post { attemptOpen() }
     }
     fun close() {
+        if(builtinMode) {closeBuiltin();return}
+        closeSystemKeyboard()
+    }
+    fun closeSystemKeyboard() {
         showRequested = false
         deadline = 0L
         connection?.releaseKeys()
@@ -126,13 +138,14 @@ internal class HostPcKeyboardController(private val restoreWindow: () -> Unit, v
         }
     }
     fun syncVisibility() {
+        if(builtinMode)return
         val view = activeView ?: mainView
         val visible = fullMode && connection != null && view?.hasWindowFocus() == true && view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
         if (expanded && !visible) showRequested = false
-        expanded = visible
+        systemExpanded = visible
         if (view?.hasWindowFocus() == false) connection?.releaseKeys()
     }
-    fun dispose() { setMode(false); anchors.clear(); mainView = null; activeView = null; shortcut = null }
+    fun dispose() { configureBuiltin(false);setMode(false); anchors.clear(); mainView = null; activeView = null; shortcut = null }
 }
 
 /** Keeps the actual focused editor's InputConnection, selection and native edit behavior. */
@@ -197,10 +210,21 @@ internal class HostPcInputConnection(
 }
 
 @Composable
-internal fun HostPcKeyboardContent(controller: HostPcKeyboardController, full: Boolean, owner: com.zkwz.spatialstudio.runtime.api.WindowId? = null, content: @Composable () -> Unit) {
-    SideEffect { controller.setMode(full) }
+internal fun HostPcKeyboardContent(controller: HostPcKeyboardController, full: Boolean, owner: com.zkwz.spatialstudio.runtime.api.WindowId? = null, builtin: Boolean=false, content: @Composable () -> Unit) {
+    val view=androidx.compose.ui.platform.LocalView.current
+    val shared=(view.context.applicationContext as SpatialWindowHostProvider).windowHost.sharedKeyboard
+    val override by (view.context.applicationContext as SpatialWindowHostProvider).windowHost.sharedKeyboardInputOverride.collectAsStateWithLifecycle()
+    val systemFull=full && !override.active
+    SideEffect { controller.setMode(systemFull);controller.configureBuiltin(builtin,shared) }
+    DisposableEffect(view,owner,shared) {
+        val observer=view.viewTreeObserver
+        val listener=android.view.ViewTreeObserver.OnWindowFocusChangeListener {focused ->if(focused && owner!=null)shared.focusWindow(owner)}
+        observer.addOnWindowFocusChangeListener(listener)
+        if(view.hasWindowFocus() && owner!=null)shared.focusWindow(owner)
+        onDispose {if(observer.isAlive)observer.removeOnWindowFocusChangeListener(listener)}
+    }
     DisposableEffect(controller) { onDispose { controller.dispose() } }
-    CompositionLocalProvider(LocalHostFullKeyboard provides full, LocalHostKeyboardController provides controller, LocalHostEditorWindow provides owner) {
+    CompositionLocalProvider(LocalHostFullKeyboard provides systemFull, LocalHostKeyboardController provides controller, LocalHostEditorWindow provides owner) {
         Box(Modifier.fillMaxSize()) { content(); HostPcKeyboardAnchor() }
     }
 }
@@ -287,7 +311,7 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
     }
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if(!hasWindowFocus && hostEditor?.preserveSystemFocus!=true) {hostSession?.let {hostEditor?.input?.end(it)};hostSession=null}
+        if(!hasWindowFocus && hostEditor?.preserveWindowFocus!=true) {hostSession?.let {hostEditor?.input?.end(it)};hostSession=null}
         else if(hasWindowFocus && hasFocus() && hostSession==null)bindHostEditor()
     }
     override fun onSelectionChanged(selStart: Int,selEnd: Int) {super.onSelectionChanged(selStart,selEnd);if(hasFocus())hostEditor?.cursor(this)}

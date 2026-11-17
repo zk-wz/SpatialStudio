@@ -37,6 +37,9 @@ interface SpatialWindowHostProvider {
     val chineseInput: ChineseInputController? get() = null
     val linuxInputMethod: kotlinx.coroutines.flow.Flow<LinuxInputMethod>
         get() = kotlinx.coroutines.flow.flowOf(LinuxInputMethod.SYSTEM)
+    val selectedLinuxInputMethod: kotlinx.coroutines.flow.Flow<LinuxInputMethod>
+        get()=linuxInputMethod
+    fun selectSharedInputMethod(method: LinuxInputMethod) {}
 
     /** Surface + input sink for the Linux window (null = compositor absent). */
     val surfaceSink: LinuxSurfaceSink?

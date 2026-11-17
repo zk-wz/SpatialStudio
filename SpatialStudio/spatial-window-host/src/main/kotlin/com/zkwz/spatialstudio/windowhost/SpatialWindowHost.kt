@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -68,6 +69,21 @@ class SpatialWindowHost(
     /** Validate the passthrough portal before entering Full; scene files load over that backdrop. */
     suspend fun prepareEnvironmentStageEntry(): AutoCloseable = environmentPreparation.reserve()
     internal fun surfaceSink(): LinuxSurfaceSink? = (context.applicationContext as? SpatialWindowHostProvider)?.surfaceSink
+    private val sharedKeyboardRoute=kotlinx.coroutines.flow.MutableStateFlow(SharedKeyboardInputOverride())
+    val sharedKeyboardInputOverride: kotlinx.coroutines.flow.StateFlow<SharedKeyboardInputOverride> = sharedKeyboardRoute.asStateFlow()
+    internal val sharedKeyboard by lazy {SharedKeyboardController(context.applicationContext,this,sharedKeyboardRoute)}
+    private val sharedKeyboardTag get()="shared-keyboard-${sessionId.raw}"
+    internal fun openSharedKeyboardWindow(generation: Long) {
+        StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,Events.CONTAINER_OPEN_REQUEST,
+            fields=mapOf("container" to WindowContainerSpecs.SHARED_KEYBOARD.containerName,"generation" to generation.toString()))
+        SpatialContainerManager.openWindowContainer(context,WindowContainerSpecs.SHARED_KEYBOARD.containerName,
+            sharedKeyboardTag,Bundle().apply {putLong("keyboard-generation",generation)})
+    }
+    internal fun closeSharedKeyboardWindow() {
+        StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,Events.CONTAINER_CLOSE_REQUEST,
+            fields=mapOf("container" to WindowContainerSpecs.SHARED_KEYBOARD.containerName))
+        SpatialContainerManager.closeWindowContainer(WindowContainerSpecs.SHARED_KEYBOARD.containerName,sharedKeyboardTag)
+    }
 
     /** One app-owned Back correlation state shared by every content Activity, including screenshots. */
     internal val backInputCoordinator = BackInputCoordinator()

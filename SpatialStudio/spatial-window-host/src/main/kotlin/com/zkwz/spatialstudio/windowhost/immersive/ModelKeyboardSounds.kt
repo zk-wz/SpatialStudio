@@ -8,7 +8,7 @@ import kotlin.random.Random
 
 internal enum class ModelKeyboardSound { DEFAULT, DELETE, SPACE }
 
-/** Original PicoIME samples and gains; one pool belongs to one immersive Stage. */
+/** Original PicoIME samples with reduced playback gain; one pool belongs to one keyboard owner. */
 internal class ModelKeyboardSounds(context: Context) {
     private val pool=SoundPool.Builder().setMaxStreams(1).setAudioAttributes(
         AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build()).build()
@@ -17,7 +17,7 @@ internal class ModelKeyboardSounds(context: Context) {
     private val space=pool.load(context,R.raw.pico_keyboard_space,1)
     fun play(sound: ModelKeyboardSound) {
         val sample=when(sound) {ModelKeyboardSound.DEFAULT -> normal[Random.nextInt(2)];ModelKeyboardSound.DELETE -> delete;ModelKeyboardSound.SPACE -> space}
-        val gain=if(sound==ModelKeyboardSound.DEFAULT).5f else 1f
+        val gain=(if(sound==ModelKeyboardSound.DEFAULT).5f else 1f)*.8f
         pool.play(sample,gain,gain,1,0,1f)
     }
     fun close() {pool.release()}

@@ -1,9 +1,10 @@
 package com.zkwz.spatialstudio.windowhost
 
 enum class LinuxKeyboardMode(val wireValue: String) {
-    STANDARD("standard"), HIDDEN("hidden"), FULL("full");
+    STANDARD("standard"), HIDDEN("hidden"), FULL("full"), BUILTIN("builtin");
 
     val showsShortcut: Boolean get() = this != HIDDEN
+    val ownsShortcut: Boolean get() = this == FULL || this == BUILTIN
 }
 
 /** The system owns Shared's normal shortcut; a Stage source owns its cursor button. */
