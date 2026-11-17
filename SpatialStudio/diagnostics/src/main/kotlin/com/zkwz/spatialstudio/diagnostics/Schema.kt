@@ -33,6 +33,7 @@ object Events {
     const val DESKTOP_TRANSITION_REPAIR = "desktop_transition_repair"
     const val DESKTOP_CONTENT_PREPARATION = "desktop_content_preparation"
     const val SETTINGS_STATE = "settings_state"
+    const val INPUT_METHOD_FLOW = "input_method_flow"
     const val APP_COLD_START = "app_cold_start"
     const val APP_RESTART = "app_restart"
     const val SPATIAL_APP_READY = "spatial_app_ready"

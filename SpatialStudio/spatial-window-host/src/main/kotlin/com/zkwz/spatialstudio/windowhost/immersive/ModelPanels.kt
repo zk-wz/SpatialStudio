@@ -51,6 +51,7 @@ internal data class ModelPanelPresentation(
     /** Distance below the owner body for a BOTTOM anchor; the bottom bar owns its own clearance. */
     val bottomGapM: Float = .12f,
     val pose: ShellPose? = null,
+    val receivesKeyboardInput: Boolean = false,
 )
 /**
  * Final parent-local bounds of one attached panel, derived only from its target transform and real
@@ -97,8 +98,10 @@ internal class ModelPanelEntry(
     dismissOnOutside: Boolean = false,
     val semanticKey: String? = null,
     bottomGapM: Float = .12f,
+    receivesKeyboardInput: Boolean = false,
 ) {
-    var presentation by mutableStateOf(ModelPanelPresentation(anchor,modal,widthM,onDismiss,placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM))
+    var presentation by mutableStateOf(ModelPanelPresentation(anchor,modal,widthM,onDismiss,placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,
+        receivesKeyboardInput=receivesKeyboardInput))
         internal set
     val anchor get()=presentation.anchor
     val modal get()=presentation.modal
@@ -111,6 +114,7 @@ internal class ModelPanelEntry(
     val dismissOnOutside get()=presentation.dismissOnOutside
     val bottomGapM get()=presentation.bottomGapM
     val pose get()=presentation.pose
+    val receivesKeyboardInput get()=presentation.receivesKeyboardInput
     val occlusion=ModelOcclusionVisual()
     internal var occlusionGeometry: ModelGeometry?=null
     val envelope=ModelPanelEnvelope()
@@ -203,7 +207,8 @@ internal val LocalModelPanelContext = staticCompositionLocalOf<ModelPanelContext
 internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM: Float? = .46f, onDismiss: (() -> Unit)? = null,
     placement: ModelPanelPlacement? = null, motion: WorkspacePanelMotion = WorkspacePanelMotion(),
     popup: ModelPopupPlacement? = null,dismissOnBack: Boolean = true,dismissOnOutside: Boolean = false,
-    semanticKey: String? = null, bottomGapM: Float = .12f, pose: ShellPose? = null, content: @Composable () -> Unit) {
+    semanticKey: String? = null, bottomGapM: Float = .12f, pose: ShellPose? = null,
+    receivesKeyboardInput: Boolean = false, content: @Composable () -> Unit) {
     val context = checkNotNull(LocalModelPanelContext.current)
     val callSite=currentCompositeKeyHash
     val key = remember(context.owner,context.panelKey,semanticKey,callSite) {"model-panel-${context.owner?.raw}-${semanticKey ?: context.panelKey}-$callSite"}
@@ -211,10 +216,10 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     val dismiss by rememberUpdatedState(onDismiss)
     val dismissAction=remember(key) {{dismiss?.invoke();Unit}}
     val presentation=ModelPanelPresentation(anchor,modal,widthM,if(onDismiss==null)null else dismissAction,
-        placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,pose)
+        placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,pose,receivesKeyboardInput)
     // Placement, sizing and policy updates keep content, animation and descendants mounted.
     val entry = remember(context.registry, key) {
-        ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey,bottomGapM)
+        ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey,bottomGapM,receivesKeyboardInput)
     }
     val density=LocalDensity.current
     SideEffect {entry.pixelsPerDp=density.density;entry.density=density;context.registry.configure(entry,presentation)}
@@ -233,7 +238,7 @@ fun WorkspaceAugment(
     cornerRadius: Dp = 20.dp,
     enableMaterialBackground: Boolean = true,
     rotation3D: Rotation3D? = null,
-    focusable: Boolean = true,
+    focusable: Boolean? = null,
     windowSizeBehaviors: com.pico.spatial.ui.foundation.window.WindowSizeBehaviors = com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.Adaptive,
     visible: Boolean = true,
     motion: WorkspacePanelMotion = WorkspacePanelMotion(),
@@ -241,13 +246,13 @@ fun WorkspaceAugment(
 ) {
     if (LocalModelPanelContext.current == null) {
         if(visible)Augment(anchor=anchor,alignment=alignment,offset=offset,cornerRadius=cornerRadius,
-            enableMaterialBackground=enableMaterialBackground,rotation3D=rotation3D,focusable=focusable,
+            enableMaterialBackground=enableMaterialBackground,rotation3D=rotation3D,focusable=focusable?:true,
             windowSizeBehaviors=windowSizeBehaviors,content=content)
     } else if(visible) {
         val density=LocalDensity.current
         val placement=ModelPanelPlacement(anchor,alignment,
             with(density) {com.pico.spatial.core.math.Vector3(offset.x.toPx(),offset.y.toPx(),offset.z.toPx())},rotation3D)
-        ModelPanel(ModelPanelAnchor.CENTER,widthM=null,placement=placement,motion=motion) {
+        ModelPanel(ModelPanelAnchor.CENTER,widthM=null,placement=placement,motion=motion,receivesKeyboardInput=focusable?:false) {
             val geometry=LocalModelPanelContext.current?.geometry
             val sizing=with(LocalDensity.current) {when(windowSizeBehaviors) {
                 com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.MatchContainerWidth -> Modifier.width((geometry?.widthPx?:1).toDp())
@@ -263,7 +268,7 @@ fun WorkspaceAugment(
 @Composable
 fun WorkspaceAlertDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
     if (LocalModelPanelContext.current == null) BasicAlertDialog(onDismissRequest = onDismissRequest, dialogContent = content)
-    else ModelPanel(ModelPanelAnchor.CENTER, modal = true, widthM = .56f, onDismiss = onDismissRequest) {
+    else ModelPanel(ModelPanelAnchor.CENTER, modal = true, widthM = .56f, onDismiss = onDismissRequest,receivesKeyboardInput=true) {
         Column(Modifier.width(480.dp).workspacePanelBackground(RoundedCornerShape(20.dp))) { content() }
     }
 }
@@ -291,7 +296,7 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
     val view=androidx.compose.ui.platform.LocalView.current
     DisposableEffect(entry,view) {entry.view=view;onDispose {if(entry.view===view)entry.view=null}}
     val source=remember(entry.key) {ModelPanelSourceSpace(entry.key)}
-    ModelRasterScope(raster) {
+    ModelRasterScope(raster,receivesKeyboardInput=entry.receivesKeyboardInput) {
         CompositionLocalProvider(LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=geometry,panelKey=entry.key,source=source)) {
             PicoTheme {
                 Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={owner?.occlusion?.alpha?:1f}) {entry.alpha*(owner?.contentAlpha?:1f)}.pointerInput(entry,registry,ownerInteractive) {
@@ -307,7 +312,7 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
                     }}
                 }) {
                     val ownerId=entry.owner
-                    if(ownerId==null)entry.content()
+                    if(ownerId==null || !entry.receivesKeyboardInput)entry.content()
                     else ModelEditorContent(scene,ownerId,source,raster::requestFrame) {entry.content()}
                 }
             }
@@ -353,7 +358,8 @@ fun WorkspaceSpatialPopup(
         LaunchedEffect(source.coordinates,source.size,marker) {updateAnchor(marker)}
         Box(Modifier.onGloballyPositioned {marker=it;updateAnchor(it)})
         ModelPanel(ModelPanelAnchor.CENTER,widthM=null,modal=properties.focusable,onDismiss=onDismissRequest,
-            popup=popup,motion=motion,dismissOnBack=properties.dismissOnBackPress,dismissOnOutside=properties.dismissOnClickOutside) {
+            popup=popup,motion=motion,dismissOnBack=properties.dismissOnBackPress,dismissOnOutside=properties.dismissOnClickOutside,
+            receivesKeyboardInput=properties.focusable) {
             val minWidth=defaultMinWidth.takeIf {it!=Dp.Unspecified}?:0.dp
             val minHeight=defaultMinHeight.takeIf {it!=Dp.Unspecified}?:0.dp
             Box(modifier.defaultMinSize(minWidth,minHeight).then(if(disableMaterialBackground)Modifier else

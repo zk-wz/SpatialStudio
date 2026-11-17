@@ -59,6 +59,9 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
         visible=false;root.enabled=false;motion?.cancel();motion=null;dragging=false;mouse=false;mousePending=false;mouseVelocity=null
         placementRequest=null;modifiers=ModelKeyboardModifiers();letters();scene.releaseKeyboardFocus()
     }
+    fun physicalTyping(window: WindowId) {
+        if(visible && target==window)close()
+    }
     fun retarget(id: WindowId?) {if(target!=id)placementRequest=null;target=id;modifiers=ModelKeyboardModifiers();if(id==null)close()}
     /** Only real editing interaction requests a comfort check; gaze/cursor refreshes do not. */
     fun editorActivated(window: WindowId) {

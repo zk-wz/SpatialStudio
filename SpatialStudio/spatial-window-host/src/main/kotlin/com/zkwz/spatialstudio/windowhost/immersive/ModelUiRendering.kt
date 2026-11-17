@@ -1,6 +1,8 @@
 package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.Modifier
 import com.pico.spatial.ui.design.ButtonColors
 import com.pico.spatial.ui.design.ButtonDefaults
@@ -22,9 +24,13 @@ fun workspaceButtonColors(): ButtonColors {
 
 /** Rendering context must not overwrite business typography or inherited foreground colors. */
 @Composable
-internal fun ModelRasterScope(raster: ModelHostRaster,content: @Composable () -> Unit) {
+internal fun ModelRasterScope(raster: ModelHostRaster,receivesKeyboardInput: Boolean=false,content: @Composable () -> Unit) {
+    ModelAttachmentKeyboard(receivesKeyboardInput)
     val request=remember(raster) {{raster.requestFrame()}}
-    CompositionLocalProvider(LocalModelHoverRaster provides raster,LocalModelHostFrameRequest provides request,content=content)
+    CompositionLocalProvider(LocalModelHoverRaster provides raster,LocalModelHostFrameRequest provides request) {
+        // Existing attachment focus stays in place; preview never creates an editor or a focus target.
+        Box(Modifier.onPreviewKeyEvent {raster.scene.dispatchKeyboardEvent(it.nativeKeyEvent)},propagateMinConstraints=true) {content()}
+    }
 }
 
 /** A changed descendant display-list does not itself submit our independent HardwareRenderer. */

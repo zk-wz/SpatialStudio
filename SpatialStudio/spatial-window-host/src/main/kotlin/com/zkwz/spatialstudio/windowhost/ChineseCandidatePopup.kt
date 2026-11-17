@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -149,6 +150,14 @@ internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, 
 @Composable
 internal fun ChineseCandidateRow(panel: ChineseCandidatePanel, cursor: RectF, input: ChineseInputController?, scalePercent: Int,
     keyboard: CursorKeyboardControl?, attach: (View) -> Unit = {}, detach: (View) -> Unit = {}, firstCandidateBounds: (RectF) -> Unit = {}) {
+    if(LocalModelHoverRaster.current!=null) {
+        val request=LocalModelHostFrameRequest.current
+        LaunchedEffect(request,panel,scalePercent,keyboard!=null,keyboard?.editorEpoch,
+            cursor.left,cursor.top,cursor.right,cursor.bottom) {
+            request()
+            input?.candidateFrameRequested(panel)
+        }
+    }
     PicoTheme {Row(verticalAlignment=androidx.compose.ui.Alignment.Top) {
         if(keyboard!=null)key(keyboard.editorEpoch) {CursorKeyboardButton(keyboard)}
         if(input!=null && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty()))

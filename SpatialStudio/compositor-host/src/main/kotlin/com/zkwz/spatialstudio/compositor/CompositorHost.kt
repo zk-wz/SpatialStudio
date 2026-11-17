@@ -696,6 +696,9 @@ class CompositorHost(
 
     override fun onFocus(windowId: WindowId, focused: Boolean) {
         chineseInput?.onFocus(windowId.raw, focused)
+        if(focused)currentIme?.takeIf {it.windowId==windowId.raw}?.let {
+            chineseInput?.onEditor(windowId.raw,true,it.purpose)
+        }
         if (focused) {
             focusedWindows.add(windowId.raw)
         } else {
@@ -748,6 +751,7 @@ class CompositorHost(
     override fun attachIme(windowId: WindowId, target: LinuxImeTarget) {
         imeTargets[windowId.raw] = target
         currentIme?.takeIf { it.windowId == windowId.raw }?.let { state ->
+            chineseInput?.onEditor(windowId.raw,true,state.purpose)
             target.onImeEnable(state.purpose, state.hint)
             state.cursor?.let { target.onImeCursor(it[0], it[1], it[2], it[3], it[4], it[5]) }
         }

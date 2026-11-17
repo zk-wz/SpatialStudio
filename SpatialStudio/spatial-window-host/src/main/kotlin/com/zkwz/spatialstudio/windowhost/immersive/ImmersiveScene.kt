@@ -278,7 +278,20 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     var clearNativeFocus: () -> Unit = {activity.currentFocus?.clearFocus()}
     internal val textInput=HostTextInput((activity.applicationContext as SpatialWindowHostProvider).chineseInput,
-        onEditorInteraction={keyboard.editorActivated(it)}) {focused}
+        onEditorInteraction={hardwareKeyboardView?.releaseInputFocus();keyboard.editorActivated(it)},onPhysicalInput={keyboard.physicalTyping(it)}) {focused}
+    internal var hardwareKeyboardView: ModelHardwareKeyboardView?=null
+    internal fun focusHardwareKeyboard() {
+        if(closed)return
+        val window=focused?.let(windows::get)
+        if(window!=null && window.hostContent==null && textInput.session==null)hardwareKeyboardView?.claimInputFocus()
+        else hardwareKeyboardView?.releaseInputFocus()
+    }
+    internal fun hardwareFocusObserved(focused: Boolean) {
+        (activity.applicationContext as SpatialWindowHostProvider).chineseInput?.observeHardwareFocus(focused,this.focused)
+    }
+    internal fun hardwareKeyObserved(action: Int) {
+        (activity.applicationContext as SpatialWindowHostProvider).chineseInput?.observeHardwareKey(action,focused)
+    }
     internal val keyboard=ModelKeyboard(this)
     internal var keyboardMode by mutableStateOf(LinuxKeyboardMode.HIDDEN)
         private set
@@ -352,8 +365,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(windows[id]?.minimized!=false || panels.modal(id))return false
         return translationTool(id)?.key(event)==true
     }
-    fun ownsGuestKeyRelease(event: KeyEvent)=event.action==KeyEvent.ACTION_UP &&
-        LinuxKeycodes.resolve(event.scanCode,event.keyCode) in keys
     private val desktopPressActions=mutableMapOf<Int,DesktopAction>()
     private var desktopBindingsSource: DesktopPreferences?=null
     private val desktopBindingCodes=IntArray(DesktopAction.entries.size) {-1}
@@ -802,7 +813,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             null -> Unit
         }
         updateDrawOrder()
-        if(focused==id)return
+        if(focused==id) {focusHardwareKeyboard();return}
         // A Host controller's window token also belongs to this Activity. It must not hide a Guest IME.
         textInput.blur()
         clearNativeFocus()
@@ -810,7 +821,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         previous?.let { old ->
             keys.toList().forEach { sink.onKey(old,it,false,android.os.SystemClock.uptimeMillis()) };keys.clear()
         }
-        focused=id;keyboard.retarget(id);ime.focus(id?.takeIf {windows[it]?.hostContent==null})
+        focused=id;keyboard.retarget(id);ime.focus(id?.takeIf {windows[it]?.hostContent==null});focusHardwareKeyboard()
         // Tiers are derived after the focus change, so the old window drops to 1 and the new one gets 2.
         previous?.let { old -> windows[old]?.takeIf {it.hostContent==null}?.let {window ->
             sink.onFocus(old,false);syncGuestTier(window)
@@ -1040,7 +1051,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
             if(requested.isNotEmpty() && capture==null) {
                 if (!interactions.begin(ShellInputOwner.CONTENT_LINUX, window.id, info.pointerId.value)) continue
-                clearNativeFocus();activate(window.id);capture=info.pointerId.value to window;ime.offer()
+                val wasHostEditor=textInput.session!=null
+                textInput.blur();clearNativeFocus();activate(window.id)
+                if(wasHostEditor)sink.onFocus(window.id,true)
+                capture=info.pointerId.value to window;ime.offer()
                 shell.pauseNavigationForPress()
                 guestContact=nextContactId()
                 memberClick.down(ShellInputOwner.CONTENT_LINUX,window.id,info.pointerId.value,bodyX,bodyY)
@@ -1292,6 +1306,19 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
         }
     }
+    /** Activity and attachment roots share this owner; a Host raw replay must reach its editor once. */
+    internal fun dispatchKeyboardEvent(event: KeyEvent,platformBeforeShortcut: ((KeyEvent)->Boolean)?=null): Boolean {
+        if(textInput.deliveringToEditor)return platformBeforeShortcut?.invoke(event)?:false
+        if(desktopKey(event))return true
+        if(translationKey(event))return true
+        val desktopAction=desktopShortcutCandidate(event)
+        if(desktopAction!=null && platformBeforeShortcut?.invoke(event)==true)return true
+        if(desktopKey(event,desktopAction))return true
+        val system=event.keyCode==KeyEvent.KEYCODE_BACK || LinuxKeycodes.isSystemKey(event.keyCode)
+        if(!system && textInput.previewKey(event))return true
+        if(key(event))return true
+        return if(desktopAction==null)platformBeforeShortcut?.invoke(event)?:false else false
+    }
     override fun key(event: KeyEvent): Boolean {
         if(closed || !active)return false
         if(event.keyCode==KeyEvent.KEYCODE_BACK) {
@@ -1306,6 +1333,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         ime.observePhysicalKey(event)
         val scan=LinuxKeycodes.resolve(event.scanCode,event.keyCode)
         if(scan==0)return false
+        if(event.isPhysicalKeyboardPress())keyboard.physicalTyping(id)
         if(event.action==KeyEvent.ACTION_DOWN)keys+=scan else keys-=scan
         sink.onKey(id,scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime);return true
     }
@@ -1346,12 +1374,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         focusedTarget=keyboard.displayTarget
         updateForegroundGroup()
         occlusion.promote(keyboard.family)
+        focusHardwareKeyboard()
     }
     internal fun releaseKeyboardFocus() {
         if(focusedTarget==keyboard.displayTarget) {
             focusedTarget=focused?.let(ShellTargetId::Window)
             updateForegroundGroup()
             focused?.let(occlusion::promote)
+            focusHardwareKeyboard()
         }
     }
     /** Native hit planes track complete geometry/eye snapshots; this invalidates only GPU masks. */
@@ -1768,6 +1798,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     override fun close() {
         if(closed)return
         closed=true
+        hardwareKeyboardView?.releaseInputFocus();hardwareKeyboardView=null
         controlHover.clear();controlHoverActive=false
         inputModeObserver.close()
         handProximity.close()

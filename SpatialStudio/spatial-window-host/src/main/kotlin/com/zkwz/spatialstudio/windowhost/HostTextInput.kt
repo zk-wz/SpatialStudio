@@ -14,7 +14,8 @@ internal val LocalHostEditor = staticCompositionLocalOf<HostEditorContext?> { nu
 
 /** One real Host editor; Shared and Full use the same engine ownership and key delivery. */
 internal class HostTextInput(private val engine: ChineseInputController?,
-    private val onEditorInteraction: (WindowId) -> Unit = {}, private val focused: () -> WindowId?) : AutoCloseable {
+    private val onEditorInteraction: (WindowId) -> Unit = {},
+    private val onPhysicalInput: (WindowId) -> Unit = {}, private val focused: () -> WindowId?) : AutoCloseable {
     internal inner class Session(val context: HostEditorContext, val connection: InputConnection, info: EditorInfo,
         val clearFocus: () -> Unit, val rawKey: (KeyEvent) -> Boolean) : ChineseHostEditor {
         val epoch=++nextEpoch
@@ -62,6 +63,7 @@ internal class HostTextInput(private val engine: ChineseInputController?,
         override fun reset() {release();observed.clear()}
     }
     private var delivering=false
+    internal val deliveringToEditor get()=delivering
     private var nextEpoch=0L
     var session by mutableStateOf<Session?>(null)
         private set
@@ -78,9 +80,10 @@ internal class HostTextInput(private val engine: ChineseInputController?,
     }
     fun physicalKey(context: HostEditorContext, event: KeyEvent) {
         val current=session?.takeIf {it.context===context && it.window==focused()}?:return
-        if(event.action==KeyEvent.ACTION_DOWN && event.keyCode!=KeyEvent.KEYCODE_BACK && !LinuxKeycodes.isSystemKey(event.keyCode) &&
-            event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) && event.device?.isVirtual==false &&
-            event.flags and KeyEvent.FLAG_SOFT_KEYBOARD==0)current.physicalTyping=true
+        if(event.isPhysicalKeyboardPress()) {
+            current.physicalTyping=true
+            onPhysicalInput(current.window)
+        }
     }
     fun placeCursor(context: HostEditorContext) {session?.takeIf {it.context===context}?.let {it.physicalTyping=false;onEditorInteraction(context.owner)}}
     fun key(event: KeyEvent): Boolean {

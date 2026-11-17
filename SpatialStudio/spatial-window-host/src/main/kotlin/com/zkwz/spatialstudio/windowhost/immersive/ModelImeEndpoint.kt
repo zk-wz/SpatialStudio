@@ -27,10 +27,7 @@ internal class ModelImeEndpoint(private val scene: ImmersiveScene) : LinuxImeTar
     }
     fun offer() {physicalEpoch=null;epoch++;if(active)id?.let(scene.keyboard::editorActivated)}
     fun observePhysicalKey(event: KeyEvent) {
-        if(mode.showsShortcut && active && event.action==KeyEvent.ACTION_DOWN &&
-            event.keyCode!=KeyEvent.KEYCODE_BACK && !LinuxKeycodes.isSystemKey(event.keyCode) &&
-            event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) && event.device?.isVirtual==false &&
-            event.flags and KeyEvent.FLAG_SOFT_KEYBOARD==0)physicalEpoch=epoch
+        if(mode.showsShortcut && active && event.isPhysicalKeyboardPress())physicalEpoch=epoch
     }
     fun keyboardControl(window: WindowId): CursorKeyboardControl? {
         val generation=epoch

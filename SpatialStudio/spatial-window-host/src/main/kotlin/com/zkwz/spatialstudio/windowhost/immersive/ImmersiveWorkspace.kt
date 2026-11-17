@@ -133,15 +133,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 previous.onWindowFocusChanged(hasFocus)
             }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                if(scene.desktopKey(event))return true
-                if(scene.translationKey(event))return true
-                val desktopAction=scene.desktopShortcutCandidate(event)
-                if(desktopAction!=null && previous.dispatchKeyEvent(event))return true
-                if(scene.desktopKey(event,desktopAction))return true
-                if(scene.textInput.key(event))return true
-                val editor=activity.currentFocus
-                if((editor?.onCheckIsTextEditor()!=true || scene.ownsGuestKeyRelease(event)) && scene.key(event))return true
-                return if(desktopAction==null)previous.dispatchKeyEvent(event)else false
+                return scene.dispatchKeyboardEvent(event,previous::dispatchKeyEvent)
             }
         }
         activity.window.callback=callback
@@ -163,6 +155,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     LaunchedEffect(scene) {
         while(isActive)withFrameNanos {scene.tick(it)}
     }
+    ModelHardwareKeyboard(scene)
     ModelKeyboardPanel(scene)
     ModelWindowActionPanels(scene)
     SideEffect {scene.recordComposition()}
@@ -276,7 +269,7 @@ private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
     val state by model.state.collectAsStateWithLifecycle()
     val panelHeight=(state.heightDp?:(window.geometry.heightM*.8f*state.widthDp/.46f).coerceIn(240f,1200f)).dp
     if(state.visible) {
-        ModelPanel(ModelPanelAnchor.RIGHT,widthM=.46f,semanticKey=TRANSLATION_ACCESSORY_PANEL_KEY) {
+        ModelPanel(ModelPanelAnchor.RIGHT,widthM=.46f,semanticKey=TRANSLATION_ACCESSORY_PANEL_KEY,receivesKeyboardInput=true) {
             Column(Modifier.width(state.widthDp.dp).height(panelHeight)) {
                 TranslationPanelBody(model,state,panelHeight,shortcut=tool::key,modifier=Modifier.fillMaxSize(),reserveResizeSpace=false,
                     detach={height ->

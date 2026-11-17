@@ -98,6 +98,26 @@ class ChineseInputControllerTest {
         } finally {Dispatchers.resetMain()}
     }
 
+    @Test fun repeatedEditorConfigurationKeepsCompositionAndItsCandidateSelectionLive() = runTest {
+        val dispatcher=StandardTestDispatcher(testScheduler);Dispatchers.setMain(dispatcher)
+        try {
+            val operations=mutableListOf<String>()
+            val input=ChineseInputController(backgroundScope,{r ->
+                operations.add(r.getString("op"))
+                reply().put("preedit","ni").put("candidates",JSONArray().put(JSONObject().put("label","1").put("text","你")))
+            },{_,_,_,_->},{_,_,_->},{},{fail("unexpected failure")},dispatcher,{0})
+            input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100)
+            input.onFocus(a.raw,true);input.onEditor(a.raw,true)
+            input.filterKey(a,49,true,1);runCurrent()
+            val composing=input.panel.value
+            input.onEditor(a.raw,true);runCurrent()
+            assertEquals(composing,input.panel.value)
+            assertFalse(operations.contains("reset"))
+            input.select(composing,0);runCurrent()
+            assertEquals(listOf("key","select"),operations)
+        } finally {Dispatchers.resetMain()}
+    }
+
     @Test fun replacingTheEditorRejectsAnOldCandidateSelection() = runTest {
         val dispatcher=StandardTestDispatcher(testScheduler);Dispatchers.setMain(dispatcher)
         try {
