@@ -22,7 +22,7 @@ fun WindowRecord.displayLabel(): String {
             WindowContentSource.HOST_MEDIA -> "内置媒体"
             WindowContentSource.HOST_IMAGE -> "截图贴图"
             WindowContentSource.HOST_TRANSLATION -> "翻译"
-            WindowContentSource.HOST_RENDER_DEMO -> "Host 渲染对照"
+            WindowContentSource.HOST_GESTURE_DEBUG -> "手势调试"
             WindowContentSource.LINUX -> "Linux 应用"
         }
     }

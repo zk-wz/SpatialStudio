@@ -47,7 +47,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 class SpatialApplication : Application(), SpatialWindowHostProvider {
     val resourceCache by lazy { com.zkwz.spatialstudio.resourcecache.ResourceCacheController(this, appScope) }
-    override val renderComparisonControls by lazy { createRenderComparisonControls(this) { graph } }
     override val immersiveEnvironments by lazy { com.zkwz.spatialstudio.content.environments.SpatialEnvironmentController(this, appScope, resourceCache) }
     override val translationService by lazy { com.zkwz.spatialstudio.translation.TranslationService(com.zkwz.spatialstudio.translation.TranslationCredentials(this)) }
     override val translationPreferences get() = graph.settings.snapshot.value.values.translation

@@ -89,9 +89,14 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val target: ShellTargetId = ShellTargetId.Region(id)
     val barKey = "region-bar-${id.raw}"
     val menuKey = "region-menu-${id.raw}"
-    val operationsKey = "region-operations-${id.raw}"
-    val operationsKeys = listOf(operationsKey)
-    fun isOperationsKey(key: Any) = key == operationsKey
+    private data class OperationsLayout(val key: String, val heightM: Float)
+    private val compactOperations = OperationsLayout("region-operations-${id.raw}", .18f)
+    private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", .34f)
+    private var operationsLayout by mutableStateOf(compactOperations)
+    val operationsKey get() = operationsLayout.key
+    val gestureControlsVisible get() = operationsLayout == gestureOperations
+    val operationsKeys = listOf(compactOperations.key, gestureOperations.key)
+    fun isOperationsKey(key: Any) = key in operationsKeys
     val emptyKey = "region-empty-${id.raw}"
     val root = Entity()
     val barAnchor = Entity()
@@ -102,7 +107,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val barHeightM = .075f
     val menuWidthM = .46f
     val menuHeightM = .72f
-    val operationsHeightM = .18f
+    val operationsHeightM get() = operationsLayout.heightM
     private var page by mutableStateOf<ShellRegionPage?>(null)
     val menuOpen get() = page == ShellRegionPage.MENU
     val operationsOpen get() = page == ShellRegionPage.OPERATIONS
@@ -125,13 +130,17 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     }
     val barSize by lazy { size(barWidthM, barHeightM) }
     val menuSize by lazy { size(menuWidthM, menuHeightM) }
-    val operationsSize by lazy { size(menuWidthM, operationsHeightM) }
+    private val compactOperationsSize by lazy { size(menuWidthM, compactOperations.heightM) }
+    private val gestureOperationsSize by lazy { size(menuWidthM, gestureOperations.heightM) }
+    val operationsSize get() = if (gestureControlsVisible) gestureOperationsSize else compactOperationsSize
     val emptySize by lazy { size(EMPTY_REGION_WIDTH_M, EMPTY_REGION_HEIGHT_M) }
     internal data class Surface(val key: String, val anchor: Entity, val size: IntSize, val widthM: Float)
-    private val surfaces by lazy { listOf(
+    private fun surfacesFor(layout: OperationsLayout, operationsSize: IntSize) = listOf(
         Surface(barKey, barAnchor, barSize, barWidthM), Surface(menuKey, menuAnchor, menuSize, menuWidthM),
-        Surface(operationsKey, operationsAnchor, operationsSize, menuWidthM), Surface(emptyKey, emptyAnchor, emptySize, EMPTY_REGION_WIDTH_M)) }
-    fun surfaces(): List<Surface> = surfaces
+        Surface(layout.key, operationsAnchor, operationsSize, menuWidthM), Surface(emptyKey, emptyAnchor, emptySize, EMPTY_REGION_WIDTH_M))
+    private val compactSurfaces by lazy { surfacesFor(compactOperations, compactOperationsSize) }
+    private val gestureSurfaces by lazy { surfacesFor(gestureOperations, gestureOperationsSize) }
+    fun surfaces(): List<Surface> = if (gestureControlsVisible) gestureSurfaces else compactSurfaces
     fun ownsKey(key: Any) = key == barKey || key == menuKey || isOperationsKey(key) || key == emptyKey
     fun surfaceVisible(key: Any) = active && when {
         key == menuKey -> menuOpen
@@ -184,6 +193,13 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     fun sync(plan: ShellDesktopPlan?, preview: ShellDesktopPlan?) {
         if (closed) return
         val state = scene.shell.desktop.state.value
+        val nextLayout = if (state.mode == ShellDesktopMode.TILED) gestureOperations else compactOperations
+        val layoutChanged = operationsLayout != nextLayout
+        operationsLayout = nextLayout
+        if (layoutChanged) {
+            navigationBand = androidx.compose.ui.geometry.Rect.Zero
+            endScroll()
+        }
         // The committed mode owns the container. An uncommitted preview cannot create or remove it.
         val base = if (preview?.topology?.mode == state.mode) preview else plan
         val nextActive = state.mode != ShellDesktopMode.FREEFORM && base != null
@@ -194,7 +210,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         if (!nextActive) { closePanels(); lastPlacement = null; return }
         if (!wasActive) scene.occlusion.promote(id)
         val placement = shellRegionPlacement(checkNotNull(base), barHeightM, menuHeightM)
-        if (lastPlacement == placement) return
+        if (lastPlacement == placement && !layoutChanged) return
         lastPlacement = placement
         barAnchor.components.get<TransformComponent>()!!.position = placement.bar
         menuAnchor.components.get<TransformComponent>()!!.position = placement.menu

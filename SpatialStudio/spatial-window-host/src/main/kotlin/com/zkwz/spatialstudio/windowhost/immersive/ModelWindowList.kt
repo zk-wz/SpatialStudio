@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -19,7 +20,6 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.runtime.api.WindowId
-import kotlinx.coroutines.launch
 
 /** Bounded, single-line display title shared by the window and desktop pages. */
 internal fun modelWindowTitle(records: Map<WindowId, WindowRecord>, id: WindowId, fallback: String): String {
@@ -29,7 +29,7 @@ internal fun modelWindowTitle(records: Map<WindowId, WindowRecord>, id: WindowId
         ?: fallback
 }
 
-internal enum class ControlPanelPage { WINDOWS, DESKTOP, ENVIRONMENTS }
+internal enum class ControlPanelPage { WINDOWS, DESKTOP, ENVIRONMENTS, GESTURES }
 
 /** Header is a quiet title plus counts; the mode entry states the real current product state. */
 @Composable
@@ -86,6 +86,7 @@ private fun ControlPanelPage.labelRes(): Int = when (this) {
     ControlPanelPage.WINDOWS -> R.string.desktop_dock_windows
     ControlPanelPage.DESKTOP -> R.string.desktop_page_title
     ControlPanelPage.ENVIRONMENTS -> R.string.desktop_dock_environments
+    ControlPanelPage.GESTURES -> R.string.hand_control_title
 }
 
 /**
@@ -97,13 +98,12 @@ private fun ControlPanelPage.labelRes(): Int = when (this) {
 internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Unit) {
     val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
     val environments = provider.immersiveEnvironments
-    val comparisons = provider.renderComparisonControls
-    var debugExpanded by remember { mutableStateOf(false) }
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
     val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val gazeCursor by provider.immersiveGazeCursorEnabled.collectAsStateWithLifecycle(initialValue = true)
     val freeChromeAlways by provider.immersiveFreeChromeAlwaysVisible.collectAsStateWithLifecycle(initialValue = false)
     val mode = scene.controlPage
+    val recording by scene.gestures.profiles.recording.collectAsStateWithLifecycle()
     val preview = scene.shell.preview
     val windowIds = records.keys.filter { records[it]?.parentId == PARENT_ID_MAIN }
     // One workbench owner for every page: the region face reads the same selection.
@@ -115,7 +115,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     }
     // A changed child display list does not submit this workbench's own HardwareRenderer. External
     // preview/state changes and page switches must request that real frame explicitly.
-    ModelPresentationFrame(activeMode, desktop.revision, preview?.first)
+    ModelPresentationFrame(activeMode, desktop.revision, preview?.first, recording)
     val applicationFallback = stringResource(R.string.model_application_window)
     val contextCount = when (desktop.mode) {
         ShellDesktopMode.FREEFORM -> 0
@@ -138,6 +138,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
                 onSelect = scene::selectControlPage,
             )
             when (activeMode) {
+                ControlPanelPage.GESTURES -> HandGestureControlPanel(scene, Modifier.fillMaxWidth().weight(1f))
                 ControlPanelPage.ENVIRONMENTS -> if (environments != null) ModelEnvironmentPicker(environments)
                 ControlPanelPage.DESKTOP -> ShellDesktopControls(
                     scene = scene,
@@ -153,10 +154,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
                     onClear = { scene.workbenchSelection.clear() },
                 )
             }
-            if (debugExpanded && comparisons != null) RenderComparisonPanelButtons(comparisons)
             DockFooter(
-                showDebug = comparisons != null,
-                debugExpanded = debugExpanded,
                 gazeCursor = gazeCursor,
                 freeChromeAlways = freeChromeAlways,
                 onOpenManagement = { scene.restore(ImmersiveScene.MANAGEMENT_ID) },
@@ -166,10 +164,12 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
                 },
                 onToggleGazeCursor = { provider.setImmersiveGazeCursorEnabled(!gazeCursor) },
                 onToggleFreeChrome = { provider.setImmersiveFreeChromeAlwaysVisible(!freeChromeAlways) },
-                onToggleDebug = { debugExpanded = !debugExpanded },
             )
         }
-
+        recording?.takeIf { it.active }?.let {
+            HandGestureRecordingOverlay(scene.gestures, it,
+                Modifier.matchParentSize().clip(RoundedCornerShape(ShellDockAppearance.RootCorner)))
+        }
     }
 }
 
@@ -286,18 +286,15 @@ private fun ShellWindowRow(
     }
 }
 
-/** Management/App Center shortcuts and the collapsed debug tools share one quiet footer row. */
+/** Management/App Center shortcuts and input display toggles share one footer row. */
 @Composable
 private fun DockFooter(
-    showDebug: Boolean,
-    debugExpanded: Boolean,
     gazeCursor: Boolean,
     freeChromeAlways: Boolean,
     onOpenManagement: () -> Unit,
     onOpenApplications: () -> Unit,
     onToggleGazeCursor: () -> Unit,
     onToggleFreeChrome: () -> Unit,
-    onToggleDebug: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
@@ -325,27 +322,6 @@ private fun DockFooter(
             Text(stringResource(R.string.desktop_free_chrome_always), style = PicoTheme.typography.labelMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (showDebug) Button(colors = shellDockSelectedColors(debugExpanded), onClick = onToggleDebug,
-            size = ButtonDefaults.Small, contentPadding = ShellDockAppearance.RowActionPadding) {
-            Text(stringResource(R.string.desktop_debug), style = PicoTheme.typography.labelMedium, maxLines = 1)
-        }
-    }
-}
 
-@Composable
-private fun RenderComparisonPanelButtons(controls: RenderComparisonControls) {
-    val opening by controls.opening.collectAsStateWithLifecycle()
-    val scope=rememberCoroutineScope()
-    var failed by remember {mutableStateOf(false)}
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
-        RenderComparisonKind.entries.forEach {kind ->
-            Button(onClick={scope.launch {failed=false;failed=!controls.open(kind)}},
-                enabled=kind !in opening,modifier=Modifier.weight(1f),size=ButtonDefaults.Small,
-                colors=shellDockQuietButtonColors()) {
-                Text(if(kind==RenderComparisonKind.HOST)"Host" else "Linux",style=PicoTheme.typography.labelMedium)
-            }
-        }
     }
-    if(failed)Text(stringResource(R.string.desktop_reject_presentation_unavailable),
-        style=PicoTheme.typography.bodySmall,color=workspaceComponentColors().labelSecondary)
 }

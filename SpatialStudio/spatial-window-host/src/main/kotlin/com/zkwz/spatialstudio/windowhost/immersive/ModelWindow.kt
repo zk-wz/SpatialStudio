@@ -692,6 +692,7 @@ internal class ModelWindow(
         if(minimized==value)return
         minimized=value
         if(value) {
+            if(scene.gestures.windowId==id)scene.gestures.pause("minimized")
             scene.releaseInput(this);pauseMotion()
             pausedAt=java.lang.System.nanoTime();root.enabled=false
         } else {

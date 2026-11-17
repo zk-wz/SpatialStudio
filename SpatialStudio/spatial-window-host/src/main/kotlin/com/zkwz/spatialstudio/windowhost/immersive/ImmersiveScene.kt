@@ -48,6 +48,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         controlPage = page
     }
+    internal fun showGestureControls() {
+        if (!acceptsInput) return
+        selectControlPage(ControlPanelPage.GESTURES)
+        windows[DOCK_ID]?.let { dock ->
+            dock.placeInFrontOfViewer()
+            activate(DOCK_ID)
+        }
+    }
     var workbenchContent: @Composable () -> Unit = {}
     fun contentKey(id: WindowId) = if (id == DOCK_ID) DOCK_KEY else "content-${id.raw}"
     fun chromeKey(id: WindowId,part: ModelChromePart)="chrome-${part.name.lowercase()}-${id.raw}"
@@ -461,7 +469,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     /** Free-window bottom bar: false reveals on approach, true stays expanded (workbench switch). */
     var freeChromeAlwaysVisible=false
         set(value) {field=value;if(!value)gazeOverlay?.hide()}
-    internal val handProximity=ShellHandProximity()
+    private val handTracking=ShellHandTracking()
+    internal val handProximity=ShellHandProximity(handTracking)
+    internal val gestures=HandGestureSession(handTracking, host.handGestureTraces, host.handGestureProfiles) { gesture ->
+        gesture.navigationAction(shell.desktop.state.value.mode)?.let { action ->
+            shell.request(ShellDesktopCommand.Navigate(action))
+        }
+    }
     var mouseControl by mutableStateOf(false)
         private set
     private data class Metadata(val time: Long,val buttons: Set<Int>,val mouse: Boolean,val scrollX: Float,val scrollY: Float)
@@ -542,7 +556,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         value.addEntity(owner)
         reportPresentation("attached")
         binding=host.workspace.bind(this)
-        inputModeObserver.start();startHeadTracking();syncEyeTracking();handProximity.start()
+        inputModeObserver.start();startHeadTracking();syncEyeTracking();handTracking.start()
         captureEnvironmentOrigin()
         createManagement()
         val density=activity.resources.displayMetrics.density
@@ -597,18 +611,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return com.pico.spatial.core.math.Quat(Vector3(0f,1f,0f),yaw).normalize()
     }
 
-    override fun placeDiagnostic(id: WindowId,lateral: Float): Boolean {
-        if(!BuildConfig.DEBUG || !lateral.isFinite() || kotlin.math.abs(lateral)>1.5f)return false
-        val window=windows[id]?:return false
-        val pose=placementPose()?:return false
-        if(!window.placeInFrontOfViewer())return false
-        val point=pose.position+pose.rotation.rotateVector(Vector3(lateral,0f,-2.1f))
-        val current=window.shellPose()
-        window.presentImmediate(ShellPose(owner.convertPositionFrom(point,null),current.rotation,current.scale))
-        shell.adoptPose(id)
-        invalidateMasks()
-        return true
-    }
     override fun open(id: WindowId,sizing: LinuxWindowSizing) {
       ModelRenderTrace.section("ss.window.open") {
         if(windows.containsKey(id))return
@@ -624,6 +626,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val window=ModelWindow(id,this,sizing.normalized(),slot,content,
             initialDesktopAlpha=if(id in shell.preparedHiddenIds)0f else 1f)
         startPresentation(window)
+        if(host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_GESTURE_DEBUG)gestures.attach(id)
     }
     private fun startPresentation(window: ModelWindow) {
         val id=window.id
@@ -654,6 +657,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun park(id: WindowId): Boolean {
         val window=windows[id]?:return true
         if(window.persistent || id==MANAGEMENT_ID || shell.protections(id)!=0)return false
+        if(gestures.windowId==id)gestures.pause("parked")
         if(focused==id)activate(null)
         releaseInput(window)
         host.registry.windows.value[id]?.let {host.registry.setContentReady(id,it.generation,it.presentationRevision,false)}
@@ -667,6 +671,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     override fun remove(id: WindowId) {
         val value=windows[id]
         if(value?.persistent==true)return
+        gestures.detach(id)
         workbenchSelection.remove(id)
         frozenFrames.remove(id)
         val wasFocused=focused==id
@@ -1345,7 +1350,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val now=java.lang.System.nanoTime()
         if(visible) {scheduler.resume(now);shell.resume(now)} else {scheduler.pause(now);shell.pause(now)}
         if(visible)inputModeObserver.start()else inputModeObserver.stop()
-        if(visible)handProximity.start()else handProximity.stop()
+        if(visible)handTracking.start()else {gestures.pause("stage_hidden");handTracking.stop()}
         if(visible)hostRasters.values.toList().forEach {it.requestFrame()}
         if(!visible) {drawLayers.pause();presentationReady=false;managementBodyVisible=false;host.workspace.markNotReady(this)}
         if(visible)startHeadTracking()else {approachMouse=null;controlHover.clear();controlHoverActive=false;releaseButtons();cancelDrag();windows.values.forEach {it.hoverControl(null,false);it.pauseMotion()};stopHeadTracking()}
@@ -1407,6 +1412,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows.values.filter {!it.placed && it.id!=MANAGEMENT_ID}.forEach {it.placeInFrontOfViewer()}
         scheduler.tick(time)
         ModelRenderTrace.section("ss.desktop.prepare") {shell.beforeFrame(time)}
+        val gestureWindow=gestures.windowId?.let(windows::get)
+        gestures.tick(java.lang.System.nanoTime(),
+            gestureWindow?.let {!it.minimized && it.placed && it.root.enabled}==true,
+            placementPose(),
+            modelDragActive && host.workspace.inputSource==WorkspaceInputSource.SPATIAL)
         // Transient pose is used only for proximity, never retained, logged or exported.
         val eye=if(eyes.state==com.pico.spatial.tracking.DataProvider.State.STARTED &&
             eyes.supportState==com.pico.spatial.tracking.DataProvider.SupportState.SUPPORTED)
@@ -1801,7 +1811,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         hardwareKeyboardView?.releaseInputFocus();hardwareKeyboardView=null
         controlHover.clear();controlHoverActive=false
         inputModeObserver.close()
-        handProximity.close()
+        gestures.pause("stage_closed");handTracking.close()
         keyboard.close();textInput.close();uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()
         gazeOverlay?.close();gazeOverlay=null
         shell.close()

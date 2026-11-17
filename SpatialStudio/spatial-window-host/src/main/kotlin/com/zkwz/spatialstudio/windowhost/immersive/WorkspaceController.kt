@@ -198,7 +198,6 @@ class WorkspaceController(private val host: SpatialWindowHost) {
 
 /** Presentation endpoints are replaceable; these methods never create or launch a Guest process. */
 internal interface ImmersiveWindowPresenter : AutoCloseable {
-    fun placeDiagnostic(id: WindowId,lateral: Float): Boolean = false
     fun open(id: WindowId, sizing: LinuxWindowSizing)
     fun openHost(id: WindowId, sizing: LinuxWindowSizing, content: @androidx.compose.runtime.Composable () -> Unit)
     fun resize(id: WindowId, sizing: LinuxWindowSizing): Boolean

@@ -200,7 +200,7 @@ GuestFileAssociations在已有UID1000会话复用单一GIO/GAppInfo原生元数�
 
 项目file仓库配置在options中Include标准/etc/pacman.d/spatialstudio-ignore.conf，创建空文件时不覆盖已有内容。供给源切换只更新默认pacman.conf中项目spatial仓库的旧Server行，不整体覆盖用户配置；用户IgnorePkg/IgnoreGroup/Include保留。应用中心成功事务追加名单与libalpm忽略规则由PackageService负责，常规升级不越过受管应用，终端显式强制更新归用户管理。
 
-- 可选guest-render-demo仅从Debug APK的guest-bin资产随正常离线stageHostFiles核验/写入，不改变rootfs版本或包数据库、不下载运行负载、不在安装APK时启动。启动继续走普通GUI GPU/凭据准备和受监督用户进程，复用单PRoot/Smithay。
+- Host/Linux渲染对照已退役；GuestProvisioner不再部署该对照程序，原两个GPU探针及其它正常工具沿既有stageHostFiles路径处理。普通安装不启动或清理用户Guest环境。
 
 applyCapabilityPatch复用既有维护准入、单PRoot和真实apply/verify入口，补丁身份与日期目标版本分别传递；wine-前缀用于日志及暂存目录隔离，版本提交归调用方的独立ledger。该入口不自行写版本、初始化用户prefix、选择应用或联网安装。
 

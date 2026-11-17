@@ -44,9 +44,11 @@ object WindowContainerSpecs {
         captionBarAutoHide = false,
         resizeType = ContainerResizeType.ContentSize,
     )
-    val RENDER_COMPARISON = LAUNCHER.copy(
-        containerName = "render-comparison", materialBackground = false,
-        captionBarAutoHide = true, resizeType = ContainerResizeType.ContentMinSize,
+    /** Full Space Host diagnostic; no Shared WindowContainer is registered. */
+    val HAND_GESTURE_DEBUG = WindowContainerSpec(
+        containerName = "hand-gesture-debug", widthDp = 880, heightDp = 640,
+        materialBackground = false, captionBarAutoHide = true,
+        resizeType = ContainerResizeType.ContentMinSize,
     )
 
     /** Placeholder Linux content window: no guest process in Phase 1. */

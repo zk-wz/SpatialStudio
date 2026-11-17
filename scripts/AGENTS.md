@@ -259,7 +259,7 @@ PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite 
 
 rootfs及补丁下载由Host下载器负责，首次rootfs下载独占初始化传输队列，本地解包复制时开始预取补丁，前一包安装与后续下载可并行；Guest安装保持单PRoot及串行写入。完整下载、分卷组装和摘要校验后才使用本地签名file仓库，不执行-Sy/-Su/-Syu、远程镜像回退或自动取钥。缺包/依赖/公钥或后置检查失败即停，不自动回滚或恢复旧环境。
 
-- build-gpuclients-linux.sh同时编译guest-render-demo，源文件、common.h或构建助手变化时更新；校验AArch64及动态依赖，只将该fixture复制到app/build/generated/render-demo-assets，Gradle仅Debug打包。编译不启动Guest或执行GPU验证，不能把产物生成标为已运行。
+- build-gpuclients-linux.sh仅编译并核对原Vulkan/EGL两个GPU探针，复用Linux构建域及AArch64/动态依赖检查；已退役的渲染对照不再生成或打包。编译不启动Guest或执行GPU验证。
 
 
 独立初始化Debug可用-PinitializationGate=true、-PinitializationGateId=initialization.<用途>及可选-PinitializationGateLabel指定并存身份与名称；仍使用--apk和--no-launch仅安装。已有失败实例保留，不为再次手测删除pending、改写版本或清数据；新增实例在安装前确认包名不存在。

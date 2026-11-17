@@ -205,4 +205,4 @@ RemoteEnvironment及SpatialEnvironmentController共用AppGraph注入的ResourceC
 
 - 下载资源缓存整块仅在本机文件访问已授权后出现；保留“资源缓存”分组标题和一句“保留已下载资源，避免重复下载。”，下方为“下载资源缓存”开关、合计占用与“清理缓存”。不展示缓存过程进度/状态、目录、包名、共享/迁移或调试预置信息；失败反馈使用短句，不把简洁解释为删除功能标题和用途。
 
-- Debug组合根通过RenderComparisonControls为Full常驻控制面板提供Host/Linux对照按钮，不注册应用中心条目或desktop入口；Linux仍复用固定受监督GUI/GPU启动流程。启动应用或进入Full不自动打开两个对照窗，只在控制面板点击后按真实HMD摆放；关闭/重新进入不自动重开，未准备rootfs不初始化。Release controller为空；部署始终--no-launch。
+- Host/Linux渲染对照及其Debug/Release组合根、固定Guest启动命令和资产已退役，不重新注册目录/桌面入口。手势调试入口由窗口模块手势控制页承载，部署仍为--no-launch，运行由用户手测。

@@ -88,16 +88,33 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
     }
 }
 
-/** Four directional operations share one fixed, certified region surface. */
+/** Navigation and hand controls share the existing region surface and its certified extent. */
 @Composable
 internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPresentation) {
     val raster = rememberModelHostRaster(scene, region.operationsKey, null)
+    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
+    val profiles by scene.gestures.profiles.state.collectAsStateWithLifecycle()
     ModelRasterScope(raster) {
+        ModelPresentationFrame(state.mode, profiles, region.gestureControlsVisible)
         Column(Modifier.fillMaxSize().modelOcclusionLayer(region.operationsOcclusion, raster) { 1f }
             .workspacePanelBackground(RoundedCornerShape(16.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
             ShellDirectionalOperations(scene)
-
+            if (region.gestureControlsVisible) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (hand in GestureHand.entries) {
+                        val profile = profiles.getValue(hand)
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(if (hand == GestureHand.RIGHT) R.string.hand_control_right else R.string.hand_control_left),
+                                Modifier.weight(1f), style = PicoTheme.typography.labelMedium)
+                            WorkspaceSwitch(checked = profile.enabled,
+                                onCheckedChange = { scene.gestures.setEnabled(hand, it) },
+                                enabled = profile.phase != GestureProfilePhase.LOADING)
+                        }
+                    }
+                }
+                DesktopButton(R.string.hand_control_manage, scene::showGestureControls, Modifier.fillMaxWidth())
+            }
         }
     }
 }
