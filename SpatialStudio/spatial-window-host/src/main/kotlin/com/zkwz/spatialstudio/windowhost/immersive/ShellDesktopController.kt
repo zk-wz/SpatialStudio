@@ -26,7 +26,8 @@ internal class ShellDesktopController(
     private var nextPreview = 1L
     val pendingPreview get() = preview
 
-    fun request(command: ShellDesktopCommand): ShellCommandResult {
+    /** Directly presented members still need a desktop target when the logical layout is unchanged. */
+    fun request(command: ShellDesktopCommand, presentationAffected: Set<WindowId> = emptySet()): ShellCommandResult {
         if (command == ShellDesktopCommand.Cancel) { if (preview != null) preview = null; return ShellCommandResult.Unchanged }
         if (command is ShellDesktopCommand.Apply) {
             val candidate = preview?.takeIf { it.first == command.previewId }
@@ -495,7 +496,7 @@ internal class ShellDesktopController(
             if(fitted.second.isNotEmpty())workingFacts=FactOverrides(workingFacts,fitted.second)
         }
         return layout(command, source, target, anchor, workingFacts, needsPreview, navigation, freeVisible, freeMinimized,
-            freeReflow, extra, forced, focusEdit, actual)
+            freeReflow, extra, forced, focusEdit, actual, presentationAffected)
     }
 
     private fun layout(
@@ -506,6 +507,7 @@ internal class ShellDesktopController(
         extra: List<WindowMetadataMutation> = emptyList(), forced: Set<WindowId> = emptySet(),
         focusEdit: WindowId? = null,
         sourceFacts: Map<WindowId,ShellWindowFacts> = workingFacts,
+        presentationAffected: Set<WindowId> = emptySet(),
     ): ShellCommandResult {
         val prefs = (command as? ShellDesktopCommand.Configure)?.preferences ?: preferences()
         val base: ShellDesktopPlan? = if (target.mode == ShellDesktopMode.FREEFORM) null else {
@@ -604,6 +606,8 @@ internal class ShellDesktopController(
             ?: ShellDesktopPlan(source.revision, metadata.revision, target, windows, emptySet(), mutations, anchor, prefs, limited))
         val affected = LinkedHashSet(affectedPlanWindows(transitions.applied, windows))
         affected += forced.filter { it in windows }
+        // This is presentation ownership, not geometry invalidation or a content-size change.
+        affected += presentationAffected.filter { it in windows }
         val complete = plan.copy(affected = affected)
         val id = nextPreview++
         if (previewRequested) {

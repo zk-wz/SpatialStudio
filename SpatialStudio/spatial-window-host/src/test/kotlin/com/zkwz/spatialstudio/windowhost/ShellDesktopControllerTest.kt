@@ -18,6 +18,7 @@ class ShellDesktopControllerTest {
         var prepared = true
         var committedSizes: Map<WindowId,ShellContentSize> = emptyMap()
         var published: ShellDesktopPlan? = null
+        var onPublish: ((ShellDesktopPlan) -> Unit)? = null
         val requested = ArrayList<Pair<WindowId, ShellContentSize>>()
         override fun facts(id: WindowId) = factsById[id]
         override fun ensurePresentation(id: WindowId) = true
@@ -26,7 +27,7 @@ class ShellDesktopControllerTest {
         override fun committedPresentationSize(id: WindowId): ShellContentSize? = committedSizes[id]
         override fun contentPreparationPending(id: WindowId, size: ShellContentSize) = false
         override fun presentationFailed(id: WindowId) = false
-        override fun publish(plan: ShellDesktopPlan) { published = plan }
+        override fun publish(plan: ShellDesktopPlan) { published = plan; onPublish?.invoke(plan) }
         override fun moving() = false
         override fun prepareHandoff(plan: ShellDesktopPlan) = true
         override fun repair(source: ShellDesktopPlan, resized: Set<WindowId>, reason: ShellPlanRejection) = Unit
@@ -1147,6 +1148,74 @@ class ShellDesktopControllerTest {
             assertTrue(rig.controller.request(ShellDesktopCommand.Apply(next.id)) is ShellCommandResult.Accepted)
             repeat(next.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
             assertCentered(rig.transitions.applied!!)
+        }
+    }
+
+    @Test fun draggingTheReadingWindowTowardEitherNeighbourReturnsItEvenWhenTheLayoutDoesNotChange() {
+        for(side in listOf(-1,1)) {
+            val rig=Rig(desktopFact(a,width=448,height=192),desktopFact(b,width=448,height=192))
+            val ordered=if(side>0)listOf(a,b) else listOf(b,a)
+            val row=desktopRow(100,*ordered.mapIndexed { index,id ->
+                desktopColumn(10L+index,desktopSlot(id,height=12),width=28)
+            }.toTypedArray())
+            assertTrue(rig.desktop.commit(0,tiled(row,active=100,selected=a)))
+            val initial=committed(rig)
+            val data=initial.tiledGeometry!!.rows.getValue(row.id)
+            val focus=data.arcs[data.positions.getValue(a)]
+            assertTrue(rig.desktop.commit(rig.desktop.state.value.revision,
+                rig.desktop.state.value.withViewports(listOf(row.copy(focusU=focus)))))
+            val source=committed(rig);rig.transitions.adopt(source)
+            rig.port.committedSizes=source.windows.mapValues {it.value.size}
+            val geometry=source.tiledGeometry!!.rows.getValue(row.id)
+            val bArc=geometry.arcs[geometry.positions.getValue(b)]
+            val bColumn=(source.topology.membership.getValue(b) as ShellMembership.Tiled).column
+            assertEquals(ShellTiledDrop.Step(bColumn),ShellTiledDragTarget.destination(
+                source.topology.rows.single(),source,a,bArc-side*.25,0.0,null) {true})
+            val regular=rig.controller.request(ShellDesktopCommand.StepTiledRow(a)) as ShellCommandResult.Preview
+            assertTrue("an ordinary non-drag request still uses logical differences",regular.plan.affected.isEmpty())
+            rig.controller.request(ShellDesktopCommand.Cancel)
+            val scheduler=ShellFrameScheduler()
+            val presented=source.windows.mapValues {it.value.pose!!}.toMutableMap()
+            for(id in ordered)scheduler.bind(ShellTargetId.Window(id),presented.getValue(id)) {position,rotation,scale,_ ->
+                presented[id]=ShellPose(position,rotation,scale)
+            }
+            scheduler.tick(1)
+            val direct=scheduler.acquire(ShellTargetId.Window(a),ShellPoseDriver.DIRECT)!!
+            val origin=source.windows.getValue(a).pose!!
+            val released=origin.copy(position=origin.position+Vector3(side*.6f,.1f,.05f))
+            assertTrue(scheduler.presentDirect(direct,released.position,released.rotation,released.scale))
+            val preview=rig.controller.request(ShellDesktopCommand.StepTiledRow(a),presentationAffected=setOf(a))
+                as ShellCommandResult.Preview
+            assertEquals(setOf(a),preview.plan.affected)
+            assertEquals(source.topology.rows,preview.plan.topology.rows)
+            for(id in ordered) {
+                assertEquals(source.windows.getValue(id).pose,preview.plan.windows.getValue(id).pose)
+                assertEquals(source.windows.getValue(id).size,preview.plan.windows.getValue(id).size)
+            }
+            rig.port.onPublish={ plan ->
+                scheduler.submit(ShellTransitionBatch(plan.affected.map {id ->
+                    val target=plan.windows.getValue(id)
+                    ShellTransitionTarget(ShellTargetId.Window(id),target.pose!!,target.visibility)
+                }))
+            }
+            direct.close()
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+            repeat(preview.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
+            assertEquals(setOf(a),rig.port.published!!.affected)
+            assertEquals(released,presented.getValue(a))
+            assertTrue(scheduler.moving(ShellTargetId.Window(a)))
+            val neighbour=source.windows.getValue(b).pose!!
+            for(frame in 1..12) {
+                scheduler.tick(frame*20_000_000L)
+                assertEquals(neighbour,presented.getValue(b))
+                assertTrue(!scheduler.moving(ShellTargetId.Window(b)))
+                assertTrue(!scheduler.rowMoving)
+            }
+            scheduler.tick(3_000_000_000L)
+            assertEquals(origin,presented.getValue(a))
+            assertEquals(neighbour,presented.getValue(b))
+            assertTrue(rig.port.requested.isEmpty())
+            scheduler.close()
         }
     }
 

@@ -247,7 +247,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             is ShellDesktopCommand.Apply -> previewFocus
             else -> windowFocus?.let(ShellTargetId::Window)
         }
-        val value = controller.request(resolved)
+        val presentationAffected = if (fromDrag) setOfNotNull(spanEdit?.id ?: grabbed?.window?.id) else emptySet()
+        val value = controller.request(resolved, presentationAffected)
         result = value; preview = controller.pendingPreview
         if(value is ShellCommandResult.Preview && !fromDrag) presentPreview(value.plan)
         when(value) {

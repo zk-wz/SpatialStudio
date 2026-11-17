@@ -1,6 +1,6 @@
 <resources>
     <string name="desktop_settings_title">Spatial desktop</string>
-    <string name="desktop_settings_description">Unbounded windows use layered tracks with individual positions and orientations. Working distance adjusts placement along the central reading axis.</string>
+    <string name="desktop_settings_description">Infinite Multi-track uses layered tracks with individual positions and orientations. Working distance adjusts placement along the central reading axis.</string>
     <string name="desktop_settings_distance">Distance</string>
     <string name="desktop_settings_distance_value">%1$.2f m</string>
     <string name="desktop_settings_reduced_motion">Reduce motion</string>

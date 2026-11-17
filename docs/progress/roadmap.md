@@ -1,5 +1,7 @@
 # SpatialStudio 功能范围与验收路线图
 
+2026-11-17窗口管理入口按[产品§3.1](../design/SPATIAL-DESKTOP.md#31-全局空间桌面入口)改为横向四项：自由窗口、自由穹幕、聚焦窗口、无限多轨（原无界多窗）。当前仅自由窗口与无限多轨开放切换，另外两项仅占位；[Plan§37](IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#37-四模式横向入口与无限多轨命名)不增加Phase、不提升历史运行Gate。
+
 > 范围核对：2026-11-15；目标：PICO Swan / Android 16 API 36 / arm64-only。Phase 1～9保留既有建设与验收记录，后续产品迭代按有效设计→Plan→新会话实施，不自动续加阶段。
 > 最新真机记录：PICO OS 6.3.0；工程冻结 SDK 版本由项目版本清单管理，不因工具 doctor 或文档语料版本自动升级；主线osu/Wine记录中的6.2.0仍只属于当时设备版本。
 > 唯一 Android 工程：`SpatialStudio/`；独立分发项目：`AppCenterServer/`。

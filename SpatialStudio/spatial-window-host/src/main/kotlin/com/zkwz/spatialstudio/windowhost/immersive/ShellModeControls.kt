@@ -22,7 +22,8 @@ internal fun ShellDesktopControls(scene: ImmersiveScene, modifier: Modifier = Mo
     val selection = scene.workbenchSelection
     val flow = selection.flow?.takeUnless { it.additive }
     var leaveManaged by remember { mutableStateOf(false) }
-    ModelPresentationFrame(state.revision, flow, selection.selected, leaveManaged, scene.shell.result)
+    var comingSoon by remember { mutableStateOf<Int?>(null) }
+    ModelPresentationFrame(state.revision, flow, selection.selected, leaveManaged, comingSoon, scene.shell.result)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         when {
             flow != null -> ShellWindowSelectionPage(scene, flow, Modifier.weight(1f))
@@ -40,16 +41,29 @@ internal fun ShellDesktopControls(scene: ImmersiveScene, modifier: Modifier = Mo
                 SelectionFailure(scene)
             }
             else -> {
-                listOf(ShellDesktopMode.FREEFORM, ShellDesktopMode.FOCUS, ShellDesktopMode.TILED).forEach { mode ->
-                    Button(colors = shellDockSelectedColors(state.mode == mode), onClick = {
-                        if (mode == ShellDesktopMode.FREEFORM) leaveManaged = state.mode != mode
-                        else {
-                            scene.shell.cancelPreview()
-                            selection.begin(mode, additive = false, initial = state.membership.keys)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        R.string.desktop_mode_freeform to ShellDesktopMode.FREEFORM,
+                        R.string.desktop_mode_canopy to null,
+                        R.string.desktop_mode_focus to null,
+                        R.string.desktop_mode_boundless to ShellDesktopMode.TILED,
+                    ).forEach { (name, mode) ->
+                        Button(colors = shellDockSelectedColors(state.mode == mode), onClick = {
+                            comingSoon = if (mode == null) name else null
+                            if (mode == ShellDesktopMode.FREEFORM) leaveManaged = state.mode != mode
+                            else if (mode != null) {
+                                scene.shell.cancelPreview()
+                                selection.begin(mode, additive = false, initial = state.membership.keys)
+                            }
+                        }, modifier = Modifier.weight(1f), size = ButtonDefaults.Regular) {
+                            Text(stringResource(name), style = PicoTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                    }, modifier = Modifier.fillMaxWidth(), size = ButtonDefaults.Regular) {
-                        Text(stringResource(mode.productNameRes()), style = PicoTheme.typography.bodyMedium)
                     }
+                }
+                comingSoon?.let { name ->
+                    Text(stringResource(R.string.desktop_mode_coming_soon, stringResource(name)),
+                        style = PicoTheme.typography.bodyMedium, color = workspaceComponentColors().labelSecondary)
                 }
                 Spacer(Modifier.weight(1f))
             }

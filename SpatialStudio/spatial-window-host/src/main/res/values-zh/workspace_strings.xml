@@ -24,8 +24,10 @@
     <string name="desktop_page_title">空间桌面</string>
     <string name="desktop_header_count">%1$d 个窗口 · %2$d 个工作区/任务</string>
     <string name="desktop_entry">空间桌面 · %1$s</string>
-    <string name="desktop_mode_freeform">自由多窗</string>
-    <string name="desktop_mode_boundless">无界多窗</string>
+    <string name="desktop_mode_freeform">自由窗口</string>
+    <string name="desktop_mode_boundless">无限多轨</string>
+    <string name="desktop_mode_canopy">自由穹幕</string>
+    <string name="desktop_mode_coming_soon">%1$s正在开发中</string>
     <string name="desktop_mode_focus">聚焦窗口</string>
     <string name="desktop_operations">操作</string>
     <string name="desktop_menu">菜单</string>

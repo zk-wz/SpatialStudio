@@ -1,6 +1,6 @@
 <resources>
     <string name="desktop_settings_title">空间桌面</string>
-    <string name="desktop_settings_description">无界多窗按多层轨道排布，各层独立计算位置和朝向；工作距离沿中央阅读轴调整。</string>
+    <string name="desktop_settings_description">无限多轨按多层轨道排布，各层独立计算位置和朝向；工作距离沿中央阅读轴调整。</string>
     <string name="desktop_settings_distance">距离</string>
     <string name="desktop_settings_distance_value">%1$.2f 米</string>
     <string name="desktop_settings_reduced_motion">减少动态效果</string>

@@ -1,5 +1,9 @@
 # 沉浸工作区
 
+- 管理模式首页一行四个等宽按钮：自由窗口、自由穹幕、聚焦窗口、无限多轨（原无界多窗）；当前只有FREEFORM/TILED入口发事务，两个未完模式只显示开发中，不新增虚假策略或修改窗口归属。占位提示变更同样经ModelPresentationFrame请求实际纹理提交；内部FOCUS和布局记忆保留。
+
+- 直接拖动的临时呈现位姿不等于计划目标。Scene.execute(fromDrag)将当前spanEdit/grabbed窗口的presentationAffected显式传入控制器，只合入候选affected，不作geometry invalidated/真实resize依据；即使StepTiledRow目标仍是原阅读列，也必须在释放DIRECT后经原coordinator/publish/scheduler回位。Apply复用同一候选，不在松手重新求落点或另建归位动画，未变化邻窗不扩大呈现集合，非拖动调用保持原布局差异优化；原捕获/模态/版本/内容首帧条件保持。
+
 - 无界操作面0.46m×0.34m、聚焦保留0.46m×0.18m，各自附件key/像素尺寸由原区域sync选择，当前Surface、AttachmentPanel、锚点、组件可见性与实际命中/遮挡共用该布局，旧布局退役不能认证新布局的GPU帧；原navigationBand仅覆盖四方向，新增管理/开关区域不扩大普通滚动热区。不得只改Compose高度而漏掉空间/Surface消费者，或新增平行的操作窗口。
 
 交互目标与实施依据见[可用性Plan](../../../../../../../../../../docs/progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)及其引用的正式设计，当前实现与后续整理修订以[实施映射](../../../../../../../../../../docs/design/SPATIAL-SHELL-IMPLEMENTATION.md)为准；代码、构建与用户反馈分别记录，不据此提升逐项运行Gate。管理成员底栏/边角、真实让位预览、所属层轨道姿态和显式导航旋转按新设计执行，不恢复已被替代的“管理成员隐藏全部动作”规则。

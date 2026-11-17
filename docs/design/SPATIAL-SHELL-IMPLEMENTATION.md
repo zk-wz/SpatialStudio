@@ -1,5 +1,9 @@
 # Spatial Shell 实施映射
 
+2026-11-17模式首页改为一行四个等宽按钮：自由窗口、自由穹幕、聚焦窗口、无限多轨。当前只开放自由窗口与无限多轨（原无界多窗）的切换；自由穹幕和聚焦窗口只提示开发中，不进入选择/切换事务，不增加运行时策略，既有FOCUS实现保留为未开放能力。见[产品§3.1](SPATIAL-DESKTOP.md#31-全局空间桌面入口)与[Plan§37](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#37-四模式横向入口与无限多轨命名)。
+
+2026-11-17无布局差异拖动的回位修订：Scene.execute在fromDrag调用中将当前spanEdit/grabbed窗口作为瞬时presentationAffected传给DesktopController；控制器只在最终候选affected中合入该集合，不改变几何失效/真实尺寸或目标计算。StepTiledRow保持原阅读列时即使affectedPlanWindows没有布局差异，被直接抓取的成员也会参与原coordinator检查及publish；释放DIRECT后由原scheduler接收原目标，从实际放手位姿归位。Apply仍复用已展示候选，未变邻窗不加入运动，非拖动调用保留原差异路径，见[设计§20](MULTI-TRACK-WORKSPACE.md#20-布局不变的拖动松手仍归还窗口位置)与[Plan§36](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#36-原阅读列侧边拖动松手返回目标位置)。
+
 2026-11-16拆列原列阅读锚点修订：共同ShellTilingLayout.remapFocus以geometrySource对应的原拓扑和目标membership比较稳定workspace/column归属。同排成员拆向新列时，先由保留原列的可读成员换算focus，再走一般同序/插入规则；不再把同列重复弧距交给末成员或因成员顺序变化留在新列旧坐标。原行实际移出仍优先原最近存活成员策略，交换等归属未变场景不进入拆列锚点分支；没有松手后导航或独立动画修正。中央合并向左/右拆出，余窗保持中心，新列在对应侧；侧列拆分保持其它原阅读列，见[设计§19](MULTI-TRACK-WORKSPACE.md#19-拆出侧窗时阅读位置跟随原列)及[Plan§35](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#35-拆列时原列保留中央阅读位置)。
 
 2026-11-16合并列外侧拆分修订：ShellTiledDragTarget.splitGap把最左/最右可见列外沿以外改为持续接收区域，沿原SPLIT_HOLD_M与SPLIT_BAND_M差额保留回入迟滞；内部列间缝继续原有限窄带。删除旧外侧有限seam中心±band限制，快速跳过窄带和继续拖远均返回同侧Split，不改行接收/有限坐标/纵向范围/单成员限制。仍经SplitTiledMember共同布局、原GHOST与Apply，独立宽度、拆后恢复高度及真实首帧条件保持，见[设计§18](MULTI-TRACK-WORKSPACE.md#18-合并成员向行外侧拖出时持续接收拆列)及[Plan§34](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#34-合并成员拖过左右外沿后保持拆分候选)。
