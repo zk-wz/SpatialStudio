@@ -40,6 +40,7 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
   （`appScope.launch { supervisor.stopLaunch(...) }`）。
 - 每帧指标留在 native JSONL，Kotlin 侧无 onFramePresented upcall。
 - 占位请求通过 onWindowRequest.preparing 传递；首 buffer 的同版本请求只更新既有容器自然尺寸与约束，不关闭重开。独立 onWindowFrameSubmitted 只在该 SurfaceHandle/revision 的真实内容首次成功交换时到达，主线程再次核对端点身份后更新 window-host 的 contentReady；不按计时或日志决定隐藏动画。
+- Shared/Full 切换期间由同一回调队列保留最新窗口请求及元数据，工作区切换结束才交 window-host。关闭、内嵌版本替换及会话停止清理等待请求；迟到事件不另外启动 Guest。
 - 客户端自主 `window_geometry` 尺寸变化经 `onWindowResizeRequest` 合并到最新值并调用
   spatial-window-host；Activity/Surface 尚未 ready 时保留请求，`onSurfaceReady` 后补发。
   该路径只按 windowId/尺寸工作，禁止按 app-id、可执行文件或 toolkit 特判。

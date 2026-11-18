@@ -73,3 +73,11 @@
 完成 Debug、规格源码编译、模块边界和样式/放置/TODO 静态检查后仅安装。由用户手测 F1 拖框松手后直接按 F3、不同旋转和距离下的主窗接缝、截图文字编辑及取消后重新按 F1。
 
 Debug、窗口规格源码编译、模块边界、定向样式、放置和 TODO 静态检查通过，已保留数据仅安装。原操作及头显接缝待复验。见[交付记录](../research/device-validation-phase6.md#full框选后f3与贴图接缝修订)。
+
+## 两种空间的贴图等比放大与固定分辨率
+
+2026-11-18 用户报告 Shared 和 Full 的独立贴图随外框单轴拉伸产生大片空白，要求窗口能复用比例锁定以及互斥的分辨率属性，内容所有者可更新比例。按[窗口等比放大与渲染分辨率设计](../design/SPATIAL-SHELL.md#window-aspect-and-render-resolution)，先以稳定窗口元数据注册属性，再接入 Shared 的原生等比限制及对应透明框、Full 的拖角与布局目标、Host 渲染像素和空间尺寸换算，最后检查恢复和初始摆放。贴图采用原图比例及固定分辨率。
+
+查阅 PICO 官方中文窗口尺寸指南和项目 BOM 6.1.9 的 WindowContainer、ContainerResizeRestriction、WindowContainerParamsUpdater 接口。Shared 外框由系统合成，应用决定使用的内容源像素。Full 可分别控制目标像素和物理大小。完成静态检查、Debug 构建和仅安装后，由用户在两种模式复验宽图、高图的外部拖角、常规窗口回归及固定原图观感。
+
+交付状态：Shared 使用原生等比限制和独立内容视口，固定模式保持贴图的原始 View 布局像素及位图，系统将其合成到新尺寸。Full 将窗口比例传入拖缩及布局，用受附件上限约束的固定栅格显示贴图，再由真实帧完成物理尺寸提交。最终 Debug 组装、模块边界、规格源码编译、差异及 TODO 静态通过，已保留数据仅安装。运行待用户手测，见[交付记录](../research/device-validation-phase6.md#shared-与-full-贴图等比放大及固定分辨率)。

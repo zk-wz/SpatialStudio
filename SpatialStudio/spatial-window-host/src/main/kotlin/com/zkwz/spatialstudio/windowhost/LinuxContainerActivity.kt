@@ -14,12 +14,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -103,8 +108,15 @@ class LinuxContainerActivity : ComponentActivity() {
     private val touchpadScroll = TouchpadScrollTracker()
     private var touchpadScrollPercent = TouchpadScrollSpeed.DEFAULT
     private var picoWindowSizing: PicoWindowSizing? = null
-    private var lastSurfaceWidth = 0
-    private var lastSurfaceHeight = 0
+    private var lastSurfacePixels by mutableStateOf(IntSize.Zero)
+    private val lastSurfaceWidth get() = lastSurfacePixels.width
+    private val lastSurfaceHeight get() = lastSurfacePixels.height
+    private var fixedSurfaceSize: IntSize? = null
+    private var restoredFixedSize: IntSize? = null
+    private var nativeFrameSize by mutableStateOf(IntSize.Zero)
+    private var committedSurfaceViewport by mutableStateOf<IntRect?>(null)
+    private var sharedSurfaceProjection: SharedLinuxSurfaceProjection? = null
+    private var frameEdgePx = 0
     private var backPolicy = LinuxBackPolicy.PICO_SYSTEM
     private var claimedBackDownTime: Long? = null
     private lateinit var platformBackCallback: OnBackPressedCallback
@@ -132,6 +144,7 @@ class LinuxContainerActivity : ComponentActivity() {
         }
         val transparentEdgePx = bundle?.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0)
             ?.coerceAtLeast(0) ?: 0
+        frameEdgePx = transparentEdgePx
         val contentCornerRadiusPx = bundle?.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0)
             ?.coerceAtLeast(0) ?: 0
         backPolicy = LinuxBackPolicy.fromWireValue(bundle?.getString(BUNDLE_KEY_BACK_POLICY))
@@ -158,7 +171,12 @@ class LinuxContainerActivity : ComponentActivity() {
             windowHost(this).currentLinuxWindowSizing(id, windowGeneration, windowPresentationRevision)
                 ?: LinuxWindowSizingState(bundleWindowSizing(bundle)),
             transparentEdgePx,
-        )
+        ) {
+            windowHost(this).fixedLinuxRenderSize(id)?.let { pixels ->
+                LinuxWindowSizing(pixels.width,pixels.height).normalized()
+            }
+        }
+        restoredFixedSize = windowHost(this).fixedLinuxRenderSize(id)
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 StructuredLog.event(
@@ -223,6 +241,10 @@ class LinuxContainerActivity : ComponentActivity() {
             // translucent so unavoidable PICO-floor padding is not flattened
             // to black before the spatial compositor receives it.
             holder.setFormat(PixelFormat.TRANSLUCENT)
+            restoredFixedSize?.let {
+                holder.setFixedSize(it.width,it.height)
+                fixedSurfaceSize=it
+            }
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
                     if (!windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) return
@@ -230,8 +252,7 @@ class LinuxContainerActivity : ComponentActivity() {
                     val frame = holder.surfaceFrame
                     val width = frame.width().coerceAtLeast(1)
                     val height = frame.height().coerceAtLeast(1)
-                    lastSurfaceWidth = width
-                    lastSurfaceHeight = height
+                    lastSurfacePixels = IntSize(width,height)
                     StructuredLog.event(
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_CREATED,
                         windowId = id.raw,
@@ -260,14 +281,14 @@ class LinuxContainerActivity : ComponentActivity() {
                     windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, windowPresentationRevision, width, height)
                     if (width != lastSurfaceWidth || height != lastSurfaceHeight) {
                         cancelDragScroll()
-                        lastSurfaceWidth = width
-                        lastSurfaceHeight = height
+                        lastSurfacePixels = IntSize(width,height)
                         surfaceSink(this@LinuxContainerActivity)?.onSurfaceSizeChanged(id, width, height)
                     }
                 }
 
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
                     cancelDragScroll()
+                    committedSurfaceViewport = null
                     StructuredLog.event(
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_DESTROYED,
                         windowId = id.raw,
@@ -388,17 +409,74 @@ class LinuxContainerActivity : ComponentActivity() {
         contentRoot = root
         spatialDelegate.setSpatialContent()
         screenshot = WindowScreenshot(this, id, root,
-            contentBounds = { android.graphics.Rect(surfaceView.left, surfaceView.top, surfaceView.right, surfaceView.bottom) },
+            contentBounds = { sharedSurfaceProjection?.content?.let { android.graphics.Rect(it.left,it.top,it.right,it.bottom) }
+                ?: android.graphics.Rect(surfaceView.left, surfaceView.top, surfaceView.right, surfaceView.bottom) },
             cornerRadiusPx = contentCornerRadiusPx,
             linuxSurface = surfaceView,
             beforeCapture = { releasePressedInput(id) },
             backInputCoordinator = backInputCoordinator,
             saveDialog = screenshotSave,
-            copyToGuest = { sink()?.clipboardSetImage(it) })
+            copyToGuest = { sink()?.clipboardSetImage(it) },
+            surfaceCrop = { sharedSurfaceProjection?.crop?.let { android.graphics.Rect(it.left,it.top,it.right,it.bottom) } })
         guestDragEndpoint = LinuxGuestDrag(id, root, surfaceView, {
             (lastSurfaceWidth.takeIf { it > 0 } ?: surfaceView.width) to
                 (lastSurfaceHeight.takeIf { it > 0 } ?: surfaceView.height)
         }, ::sink).also { windowHost(this).registerLinuxDragEndpoint(id, it) }
+    }
+
+    internal fun onCommittedSurfaceViewport(viewport: IntRect) {
+        committedSurfaceViewport = viewport
+    }
+
+    @Composable
+    private fun LinuxSurfaceContent() {
+        val id = windowId ?: return
+        val host = windowHost(this)
+        val revision by host.workspace.metadata.revisions.collectAsState()
+        val policy = remember(id,revision) { host.windowResizePolicy(id) }
+        val pixels = if (policy.resolution is WindowRenderResolution.Fixed) host.fixedLinuxRenderSize(id) else null
+        val projection = if (pixels == null) null else {
+            val state = host.currentLinuxWindowSizing(id,windowGeneration,windowPresentationRevision)
+            val visualPolicy = policy.copy(aspect=pixels)
+            val temporary = state?.temporaryRenderSize != null
+            val reference = remember(id,pixels,temporary) {
+                val seed = if(!temporary && pixels==restoredFixedSize)state?.committedDisplaySize?:pixels else pixels
+                visualPolicy.sharedReference(seed,frameEdgePx)
+            }
+            androidx.compose.runtime.SideEffect { if (!temporary) restoredFixedSize = pixels }
+            val locked = SharedWindowResize(this,id,visualPolicy.sharedFrame(reference,frameEdgePx)) { nativeFrameSize }
+            val available = visualPolicy.sharedContentRect(nativeFrameSize,reference,frameEdgePx)
+            val projected = if (available.isEmpty) null else projectSharedLinuxSurface(
+                lastSurfacePixels.takeUnless { it == IntSize.Zero } ?: pixels, committedSurfaceViewport, available)
+            val content = projected?.content
+            LaunchedEffect(id,locked,content) {
+                if(locked && content!=null &&
+                    host.ownsLinuxEndpoint(id,windowGeneration,windowPresentationRevision))
+                    host.rememberLinuxDisplaySize(id,IntSize(content.width,content.height))
+            }
+            projected
+        }
+        val bodyModifier = Modifier.fillMaxSize().handProtectedContent()
+        val measured = if(pixels==null)bodyModifier else bodyModifier.onSizeChanged {nativeFrameSize=it}
+        AndroidView(factory = { contentRoot }, modifier = measured, update = { root ->
+            if(pixels!=null && fixedSurfaceSize!=pixels) {
+                fixedSurfaceSize=pixels
+                surfaceView.holder.setFixedSize(pixels.width,pixels.height)
+            }
+            if (projection != null && projection != sharedSurfaceProjection) {
+                sharedSurfaceProjection = projection
+                for(index in 0 until root.childCount) {
+                    val child = root.getChildAt(index)
+                    // Existing pointer and cursor conversions use the View bounds and the full buffer.
+                    val rect = if (child === surfaceView || child === imeView) projection.backing else projection.content
+                    child.layoutParams=android.widget.FrameLayout.LayoutParams(
+                        rect.width,rect.height,android.view.Gravity.TOP or android.view.Gravity.LEFT).apply {
+                        leftMargin=rect.left
+                        topMargin=rect.top
+                    }
+                }
+            }
+        })
     }
 
     @Composable
@@ -406,7 +484,7 @@ class LinuxContainerActivity : ComponentActivity() {
         var handLocked by androidx.compose.runtime.remember { mutableStateOf(false) }
         androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked) {
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-            AndroidView(factory = { contentRoot }, modifier = Modifier.fillMaxSize().handProtectedContent())
+            LinuxSurfaceContent()
             screenshot?.ControlsPanel()
             screenshotSave.notice.Content()
             ScreenshotSavePanel(screenshotSave, owner=windowId)

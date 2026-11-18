@@ -12,6 +12,7 @@ import android.os.Looper
 import android.view.SurfaceView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntSize
 import com.zkwz.spatialstudio.media.MediaBenchmarkDecode
 import com.zkwz.spatialstudio.media.MediaCommand
 import com.zkwz.spatialstudio.media.MediaPlaybackSnapshot
@@ -197,15 +198,60 @@ class SpatialWindowHost(
             if(!bundle.containsKey(BUNDLE_KEY_WINDOW_WIDTH) || !bundle.containsKey(BUNDLE_KEY_WINDOW_HEIGHT))null
             else LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH),bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT))
         } ?: return null
-        return if(record.contentSource==WindowContentSource.LINUX)(state?.restorable ?: base).normalized() else hostAttachmentSizing(base)
+        return if(record.contentSource==WindowContentSource.LINUX) {
+            val display=state?.committedDisplaySize
+            if(fixedLinuxRenderSize(id)!=null && display!=null) linuxDisplaySizing(id, base.copy(width=display.width,height=display.height))
+            else linuxDisplaySizing(id,state?.restorable ?: base)
+        }
+            else hostAttachmentSizing(base, windowResizePolicy(id))
     }
-    private fun hostAttachmentSizing(value: LinuxWindowSizing): LinuxWindowSizing? {
+    private fun hostAttachmentSizing(value: LinuxWindowSizing, policy: WindowResizePolicy): LinuxWindowSizing? {
         val normalized=value.normalized()
         val maximum=(MAX_HOST_PANEL_DP*spatialDensity).roundToInt().coerceAtLeast(1)
         if(normalized.minWidth>maximum || normalized.minHeight>maximum)return null
         val maxWidth=minOf(normalized.maxWidth,maximum);val maxHeight=minOf(normalized.maxHeight,maximum)
-        return normalized.copy(width=normalized.width.coerceIn(normalized.minWidth,maxWidth),height=normalized.height.coerceIn(normalized.minHeight,maxHeight),
-            maxWidth=maxWidth,maxHeight=maxHeight)
+        return policy.constrain(normalized.copy(width=normalized.width.coerceIn(normalized.minWidth,maxWidth),
+            height=normalized.height.coerceIn(normalized.minHeight,maxHeight),maxWidth=maxWidth,maxHeight=maxHeight))
+    }
+    internal fun windowResizePolicy(id: WindowId): WindowResizePolicy =
+        workspace.metadata.get(id, ShellMetadata.resizePolicy) ?: WindowResizePolicy.Default
+
+    private fun setFixedLinuxResize(id: WindowId, size: IntSize) {
+        val metadata = workspace.metadata
+        val raster = size.fitInside(PICO_PLANAR_MAX_WIDTH, PICO_PLANAR_MAX_HEIGHT)
+        metadata.commit(metadata.revision, listOf(WindowMetadataMutation.Put(id, ShellMetadata.resizePolicy,
+            WindowResizePolicy(aspect = size, resolution = WindowRenderResolution.Fixed(raster)))))
+    }
+
+    internal fun fixedLinuxRenderSize(id: WindowId): IntSize? {
+        val fixed = windowResizePolicy(id).resolution as? WindowRenderResolution.Fixed ?: return null
+        return linuxSizing[id]?.temporaryRenderSize ?: fixed.pixels
+    }
+
+    internal fun linuxDisplaySizing(id: WindowId, value: LinuxWindowSizing): LinuxWindowSizing {
+        if (fixedLinuxRenderSize(id) == null || linuxSizing[id]?.temporaryRenderSize != null) return value.normalized()
+        // Guest min/max limit its render dimensions. They do not cap the size of that texture on screen.
+        return windowResizePolicy(id).constrain(LinuxWindowSizing(value.width, value.height).normalized())
+    }
+
+    internal fun rememberLinuxDisplaySize(id: WindowId, size: IntSize) {
+        if (linuxSizing[id]?.temporaryRenderSize == null)
+            linuxSizing[id]?.onPresentationCommitted(size.width, size.height)
+    }
+
+    /** Called by the content owner for a new natural size, never by external window gestures. */
+    internal fun updateHostContentSize(id: WindowId, size: IntSize): Boolean {
+        val metadata = workspace.metadata
+        val policy = windowResizePolicy(id)
+        if (policy.aspect == null) return false
+        if (!metadata.commit(metadata.revision, listOf(
+                WindowMetadataMutation.Put(id, ShellMetadata.resizePolicy, policy.copy(aspect = size))))) return false
+        // A live Full endpoint commits its display size with its next frame. Shared observes the
+        // owner property. A cold endpoint seeds its next presentation from this request.
+        if (workspace.state.value.mode != WorkspaceMode.IMMERSIVE ||
+            workspace.presenter?.resize(id, LinuxWindowSizing(size.width, size.height)) != true)
+            rememberHostSize(id, size.width, size.height)
+        return true
     }
     internal fun recreateImmersiveEndpoint(id: WindowId): Boolean {
         val record=registry.windows.value[id]?:return false
@@ -267,6 +313,7 @@ class SpatialWindowHost(
         backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
         peerPid: Int = 0,
         presentationRevision: Int = 0,
+        fixedResize: Boolean = false,
     ): WindowId {
         check(!workspace.state.value.switching) { "workspace switch in progress" }
         linuxSizing[windowId] = LinuxWindowSizingState(sizing)
@@ -287,9 +334,10 @@ class SpatialWindowHost(
         )
         if (appId.isNotEmpty()) registry.updateAppId(windowId, appId)
         registry.updatePeerPid(windowId, peerPid)
+        if (fixedResize) setFixedLinuxResize(windowId, IntSize(sizing.width, sizing.height))
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             try {
-                checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }.open(windowId, sizing.normalized())
+                checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }.open(windowId, linuxDisplaySizing(windowId, sizing))
                 registry.onContainerOpened(windowId)
                 return windowId
             } catch (error: Exception) {
@@ -370,12 +418,13 @@ class SpatialWindowHost(
     internal fun currentLinuxWindowSizing(id: WindowId, generation: Int, revision: Int): LinuxWindowSizingState? =
         linuxSizing[id]?.takeIf { ownsLinuxEndpoint(id, generation, revision) }
 
-    fun updateLinuxWindowSizing(id: WindowId, sizing: LinuxWindowSizing, revision: Int) {
+    fun updateLinuxWindowSizing(id: WindowId, sizing: LinuxWindowSizing, revision: Int, fixedResize: Boolean = false) {
         if (registry.windows.value[id]?.presentationRevision != revision) return
         val normalized = sizing.normalized()
         linuxSizing[id]?.updateNatural(normalized)
+        if (fixedResize && fixedLinuxRenderSize(id) == null) setFixedLinuxResize(id, IntSize(sizing.width, sizing.height))
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
-            workspace.presenter?.constraintsChanged(id,normalized)
+            workspace.presenter?.constraintsChanged(id,linuxDisplaySizing(id,normalized))
             return
         }
         PicoWindowSizing.updateSizing(id)
@@ -389,11 +438,15 @@ class SpatialWindowHost(
         // out-of-target rect leaves the previous committed display in place.
         val presenter = workspace.presenter
         if (presenter == null) {
+            if (fixedLinuxRenderSize(id) != null) {
+                val activity = linuxSurfaces[id]?.get()?.context as? LinuxContainerActivity
+                activity?.onCommittedSurfaceViewport(modelContentViewport(contentLeft, contentTop, contentWidth, contentHeight))
+            }
             registry.setContentReady(id, record.generation, revision, true)
             return
         }
         val committed = presenter.frameReady(id, contentLeft, contentTop, contentWidth, contentHeight) ?: return
-        linuxSizing[id]?.onPresentationCommitted(committed.width, committed.height)
+        rememberLinuxDisplaySize(id, IntSize(committed.width, committed.height))
         registry.setContentReady(id, record.generation, revision, true)
     }
 
@@ -403,7 +456,7 @@ class SpatialWindowHost(
 
     internal fun onLinuxSurfaceReady(id: WindowId, generation: Int, revision: Int, width: Int, height: Int) {
         if (!ownsLinuxEndpoint(id, generation, revision)) return
-        linuxSizing[id]?.onSurfaceSize(width, height)
+        if (fixedLinuxRenderSize(id) == null) linuxSizing[id]?.onSurfaceSize(width, height)
         if (registry.onRecoveredSurface(id, generation)) {
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_recovered", windowId = id.raw,
                 fields = mapOf("generation" to generation.toString()))
@@ -473,11 +526,38 @@ class SpatialWindowHost(
         height: Int,
         transientOverflow: Boolean = false,
     ): Boolean {
+        if (fixedLinuxRenderSize(windowId) != null) {
+            return workspace.presenter?.resize(windowId, linuxDisplaySizing(windowId, LinuxWindowSizing(width, height))) == true
+        }
         linuxSizing[windowId]?.requestResize(width, height, transientOverflow)
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             return workspace.presenter?.resize(windowId, linuxSizing[windowId]?.effective ?: return false) == true
         }
         return PicoWindowSizing.requestResize(windowId, width, height, transientOverflow)
+    }
+
+    fun resizeLinuxClientWindow(id: WindowId, width: Int, height: Int, transientOverflow: Boolean,
+        clientGeometryChanged: Boolean): Boolean {
+        val policy = windowResizePolicy(id)
+        val fixed = policy.resolution as? WindowRenderResolution.Fixed
+            ?: return resizeWindow(id, width, height, transientOverflow)
+        val state = linuxSizing[id] ?: return false
+        val requested = IntSize(width, height)
+        var display = requested
+        if (clientGeometryChanged) {
+            setFixedLinuxResize(id, requested)
+            state.updateTemporaryRenderSize(null)
+        } else if (transientOverflow) {
+            val raster = requested.fitInside(PICO_PLANAR_MAX_WIDTH,PICO_PLANAR_MAX_HEIGHT)
+            if (raster == fixed.pixels && state.temporaryRenderSize != null)
+                display = state.committedDisplaySize ?: requested
+            state.updateTemporaryRenderSize(raster.takeUnless { it == fixed.pixels })
+        }
+        state.requestResize(width, height, transientOverflow)
+        return if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+            workspace.presenter?.resize(id, linuxDisplaySizing(id,
+                state.effective.copy(width=display.width,height=display.height))) == true
+        } else true // The live Activity observes the natural size and applies it to its native window.
     }
 
     internal fun registerLinuxSurface(windowId: WindowId, surfaceView: SurfaceView) {
@@ -570,8 +650,8 @@ class SpatialWindowHost(
         check(!immersive || seed != null) { "translation seed unavailable" }
         val placement = seed?.placement?.let {
             require(it.pixelsPerMeter.isFinite() && it.pixelsPerMeter > 0f) { "translation seed scale invalid" }
-            // Measured meters already contain the parent's visual scale; the new root starts at 1.
-            it.copy(visualScale = 1f)
+            // The seed keeps root scale separate from body geometry for standard window chrome.
+            it
         }
         if (immersive) {
             requireNotNull(seed) { "translation seed unavailable" }
@@ -614,7 +694,7 @@ class SpatialWindowHost(
                 val realPlacement = checkNotNull(placement)
                 check(workspace.rememberPresentation(id,realPlacement)) { "translation seed rejected" }
                 // The measured Stage pose is already owner-space; the saved copy carries its reference.
-                val windowPose = checkNotNull(seed).pose.copy(scale = 1f)
+                val windowPose = checkNotNull(seed).pose
                 val ownerPose = checkNotNull(workspace.presenter?.presentationPose(source)) {
                     "translation owner pose unavailable"
                 }
@@ -711,7 +791,9 @@ class SpatialWindowHost(
         val tag = containerTag(sessionId.raw, id.raw)
         val edge = childWindowFrameConfig.edgePx(spatialDensity)
         val radius = childWindowFrameConfig.contentCornerRadiusPx(spatialDensity)
-        val size = LinuxWindowSizing(width, height).withTransparentEdge(edge).container
+        val original = IntSize(width, height)
+        val policy = WindowResizePolicy(aspect = original, resolution = WindowRenderResolution.Fixed(original))
+        val size = LinuxWindowSizing(width, height)
         val bundle = Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, id.raw)
             putString("screenshot-token", file.name)
@@ -723,13 +805,16 @@ class SpatialWindowHost(
         registry.onOpenRequested(id, WindowContentSource.HOST_IMAGE, spec.containerName, tag, PARENT_ID_MAIN,
             title = context.getString(R.string.screenshot_pin_title))
         val metadata = workspace.metadata
-        metadata.commit(metadata.revision, listOf(WindowMetadataMutation.Put(id, ShellMetadata.windowOptions,
-            ShellWindowOptions(pinned = true))))
+        metadata.commit(metadata.revision, listOf(
+            WindowMetadataMutation.Put(id, ShellMetadata.windowOptions, ShellWindowOptions(pinned = true)),
+            WindowMetadataMutation.Put(id, ShellMetadata.resizePolicy, policy),
+        ))
         screenshotPins[id] = file
         screenshotPinPixels[id] = width.toLong() * height
         try {
             if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE && source != null) {
-                workspace.presenter?.screenshotPlacement(source, size.normalized().width, 32f * spatialDensity)?.let {
+                val displayWidth = hostAttachmentSizing(size, policy)?.width ?: width
+                workspace.presenter?.screenshotPlacement(source, displayWidth, 32f * spatialDensity)?.let {
                     workspace.rememberPresentation(id, it)
                 }
             }
@@ -948,7 +1033,8 @@ class SpatialWindowHost(
         windowBundles[id] = Bundle(bundle)
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             val presenter = checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }
-            val sizing = LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1200), bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 800)).normalized()
+            val sizing = LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1200), bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 800))
+                .let { windowResizePolicy(id).constrain(it.normalized()) }
             when (registry.windows.value[id]?.contentSource) {
                 WindowContentSource.HOST_GESTURE_DEBUG -> {
                     val minimum = expectedPx(440, 300, spatialDensity)

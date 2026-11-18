@@ -20,9 +20,10 @@ internal class PicoWindowSizing(
     private val windowId: WindowId,
     private val sizingState: LinuxWindowSizingState,
     transparentEdgePx: Int,
+    private val displayBounds: () -> LinuxWindowSizing? = { null },
 ) {
     private val sizing get() = sizingState.effective
-    private val framedSizing get() = sizing.withTransparentEdge(transparentEdgePx)
+    private val framedSizing get() = displayBounds()?.withTransparentEdge(0) ?: sizing.withTransparentEdge(transparentEdgePx)
     private val transparentEdgePx = transparentEdgePx
     private val containerId: Int?
     private var boundaryApplied = false
@@ -35,6 +36,10 @@ internal class PicoWindowSizing(
 
         containerId?.let { id ->
             active[windowId.raw] = WeakReference(this)
+            if (displayBounds() != null) {
+                applyBoundary(id, "display_bounds")
+                return@let
+            }
             runCatching {
                 SpatialContainerManager.resizeWindowContainer(
                     id,
@@ -95,7 +100,7 @@ internal class PicoWindowSizing(
     /** Apply boundaries only after the initial resize has reached the Surface. */
     fun onSurfaceSize(width: Int, height: Int) {
         val id = containerId ?: return
-        if (boundaryApplied || width != sizing.width || height != sizing.height) return
+        if (boundaryApplied || displayBounds() == null && (width != sizing.width || height != sizing.height)) return
         applyBoundary(id, "surface_size")
     }
 

@@ -123,8 +123,9 @@ internal object ShellMetadata {
     val canopyLayout = WindowMetadataKey("shell.canopy-layout", ShellCanopyMember::class.java)
     val focusLayout = WindowMetadataKey("shell.focus-layout", ShellFocusLayoutMemory::class.java)
     val windowOptions = WindowMetadataKey("shell.window-options", ShellWindowOptions::class.java)
+    val resizePolicy = WindowMetadataKey("window.resize-policy", WindowResizePolicy::class.java)
     fun register(store: WindowMetadataStore) {
         store.register(presentation); store.register(freeLayout); store.register(tiledLayout)
-        store.register(canopyLayout); store.register(focusLayout); store.register(windowOptions)
+        store.register(canopyLayout); store.register(focusLayout); store.register(windowOptions); store.register(resizePolicy)
     }
 }

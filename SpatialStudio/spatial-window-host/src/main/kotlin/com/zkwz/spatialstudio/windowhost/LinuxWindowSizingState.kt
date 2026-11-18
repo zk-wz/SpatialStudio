@@ -1,5 +1,8 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 
 /** Window-owned bounds survive Activity replacement and late Surface/focus callbacks. */
@@ -8,6 +11,9 @@ internal class LinuxWindowSizingState(sizing: LinuxWindowSizing) {
     private var transientTarget: IntSize? = null
     /** Last logical size that really swapped a frame; null until the first real frame. */
     private var committed: IntSize? = null
+    var temporaryRenderSize by mutableStateOf<IntSize?>(null)
+        private set
+    val committedDisplaySize get() = committed
 
     val effective: LinuxWindowSizing
         get() = transientTarget?.let { natural.withTransientOverflow(it.width, it.height) } ?: natural
@@ -26,6 +32,10 @@ internal class LinuxWindowSizingState(sizing: LinuxWindowSizing) {
 
     fun updateNatural(sizing: LinuxWindowSizing) {
         natural = sizing.normalized()
+    }
+
+    fun updateTemporaryRenderSize(size: IntSize?) {
+        temporaryRenderSize = size
     }
 
     /** A real swap certified this logical target; only this updates the recovery baseline. */

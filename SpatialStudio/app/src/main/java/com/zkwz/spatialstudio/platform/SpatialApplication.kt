@@ -459,6 +459,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     }
                 },
                 applyClipboard = { text -> applyLinuxClipboard(text) },
+                fixedWindowResizeLookup = catalog::usesFixedWindowResize,
                 backPolicyLookup = { appId ->
                     when (catalog.backBehaviorForAppId(appId)) {
                         com.zkwz.spatialstudio.catalog.BackBehavior.PICO_SYSTEM ->

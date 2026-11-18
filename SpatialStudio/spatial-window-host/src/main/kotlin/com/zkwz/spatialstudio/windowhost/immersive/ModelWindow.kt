@@ -88,6 +88,7 @@ internal class ModelWindow(
     private val savedPlacement=scene.host.workspace.presentation(id,persistent)?.takeIf {slot>=0 || persistent || scene.host.workspace.isEnvironmentRecreating}
     /** User intent is a single source in metadata; Stage retirement never rewrites it. */
     private val savedOptions=if(persistent)null else scene.host.workspace.metadata.get(id,ShellMetadata.windowOptions)
+    internal val resizePolicy get() = scene.host.windowResizePolicy(id)
     private val resolvedPlacement=savedPlacement?.let {memory ->
         val owner=stageReference()
         memory.resolve(owner.position,owner.rotation,owner.scale)
@@ -294,8 +295,8 @@ internal class ModelWindow(
         val tw=target.geometry.widthPx.toFloat();val th=target.geometry.heightPx.toFloat()
         if(tw<=0f || th<=0f || pixelsPerMeter<=0f)return Vector3.ZERO
         return Vector3(
-            (tw/2f-(viewport.left+viewport.width/2f))/pixelsPerMeter,
-            ((viewport.top+viewport.height/2f)-th/2f)/pixelsPerMeter,
+            (tw/2f-(viewport.left+viewport.width/2f))*contentGeometry.widthM/tw,
+            ((viewport.top+viewport.height/2f)-th/2f)*contentGeometry.heightM/th,
             0f)
     }
     val contentOffset get() = viewportOffset + (if (!resizeMotion.busy) Vector3.ZERO else
@@ -328,7 +329,7 @@ internal class ModelWindow(
         contentGeometry=if(hostContent==null)geometry else hostGeometry(geometry)
         if(hostContent!=null)contentTarget=ShellContentSize(geometry.widthPx,geometry.heightPx)
         if(hostContent==null) {
-            activeTarget=createTarget(geometry)
+            activeTarget=createTarget(linuxTargetGeometry(geometry))
             bindVisual(checkNotNull(activeTarget))
             attachTarget(checkNotNull(activeTarget))
         }
@@ -496,7 +497,8 @@ internal class ModelWindow(
         if(finalRequested)queuedSizing=null
         sizing=normalized
         val active=activeTarget
-        val next=if(active!=null && active.geometry.widthPx==normalized.width && active.geometry.heightPx==normalized.height)
+        val fixedPixels=if(hostContent==null)scene.host.fixedLinuxRenderSize(id)else null
+        val next=if(fixedPixels==null && active!=null && active.geometry.widthPx==normalized.width && active.geometry.heightPx==normalized.height)
             active.geometry
             else ModelGeometry(normalized.width,normalized.height,geometry.revision+1,normalized.width/pixelsPerMeter)
         requestedGeometry=next
@@ -507,10 +509,24 @@ internal class ModelWindow(
             contentTarget=ShellContentSize(next.widthPx,next.heightPx)
             scene.invalidateMasks()
         }
-        else if(active==null || active.geometry.widthPx!=next.widthPx || active.geometry.heightPx!=next.heightPx) {
-            val target=createTarget(next)
-            pendingTarget=target
-            attachTarget(target)
+        else {
+            val raster=linuxTargetGeometry(next)
+            if(active==null || active.geometry.widthPx!=raster.widthPx || active.geometry.heightPx!=raster.heightPx) {
+                val target=createTarget(raster)
+                pendingTarget=target
+                attachTarget(target)
+            } else if(fixedPixels!=null && firstContentFrame && committedViewport!=null) {
+                // This Surface already contains a real frame for the unchanged render target.
+                applyCommittedGeometry(active)
+                promoteCommitted(active)
+                scene.host.rememberLinuxDisplaySize(id,androidx.compose.ui.unit.IntSize(geometry.widthPx,geometry.heightPx))
+                draftSpan=false
+                spanGeometry=null
+                commitFreeLayoutIfResized()
+                revealFrame()
+                plane.components.get<TransformComponent>()!!.position=contentOffset
+                layout();scene.invalidateMasks()
+            }
         }
         return true
     }
@@ -521,13 +537,14 @@ internal class ModelWindow(
     }
     internal fun normalizedSizing(value: LinuxWindowSizing): LinuxWindowSizing {
         val normalized=value.normalized()
-        if(hostContent==null)return normalized
+        if(hostContent==null)return scene.host.linuxDisplaySizing(id,value)
         // The SDK clamps attachments to 2048dp; never wait for a larger impossible content frame.
         val maximum=hostAttachmentMaximumPx()
         val minWidth=minOf(normalized.minWidth,maximum);val minHeight=minOf(normalized.minHeight,maximum)
         val maxWidth=minOf(normalized.maxWidth,maximum);val maxHeight=minOf(normalized.maxHeight,maximum)
-        return normalized.copy(width=normalized.width.coerceIn(minWidth,maxWidth),height=normalized.height.coerceIn(minHeight,maxHeight),
-            minWidth=minWidth,minHeight=minHeight,maxWidth=maxWidth,maxHeight=maxHeight)
+        return resizePolicy.constrain(normalized.copy(
+            width=normalized.width.coerceIn(minWidth,maxWidth),height=normalized.height.coerceIn(minHeight,maxHeight),
+            minWidth=minWidth,minHeight=minHeight,maxWidth=maxWidth,maxHeight=maxHeight))
     }
     private fun hostAttachmentMaximumPx(): Int =
         (MAX_HOST_PANEL_DP * scene.activity.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
@@ -537,6 +554,13 @@ internal class ModelWindow(
         val metrics=scene.activity.resources.displayMetrics
         val maxWidth=(root.width.takeIf {it>0}?:metrics.widthPixels).coerceAtLeast(1)
         val maxHeight=(root.height.takeIf {it>0}?:metrics.heightPixels).coerceAtLeast(1)
+        val fixed=resizePolicy.resolution as? WindowRenderResolution.Fixed
+        if(fixed!=null) {
+            val maximum=hostAttachmentMaximumPx()
+            val pixels=fixed.pixels.fitInside(minOf(maxWidth,maximum),minOf(maxHeight,maximum))
+            hostDensityScale=pixels.width.toFloat()/fixed.pixels.width
+            return ModelGeometry(pixels.width,pixels.height,value.revision,value.widthM,value.heightM)
+        }
         val scale=minOf(1f,maxWidth.toFloat()/value.widthPx,maxHeight.toFloat()/value.heightPx)
         hostDensityScale=scale
         return ModelGeometry((value.widthPx*scale).toInt().coerceAtLeast(1),(value.heightPx*scale).toInt().coerceAtLeast(1),
@@ -551,11 +575,21 @@ internal class ModelWindow(
         val surface=ModelRenderTrace.section("ss.window.surface_acquire") {checkNotNull(texture.acquireSurface())}
         return Target(texture,surface,material,value)
     }
+    private fun linuxTargetGeometry(display: ModelGeometry): ModelGeometry {
+        val pixels=scene.host.fixedLinuxRenderSize(id)?:return display
+        return ModelGeometry(pixels.width,pixels.height,display.revision,pixels.width/pixelsPerMeter)
+    }
+    private fun isFixedLinuxTarget(target: Target): Boolean =
+        scene.host.fixedLinuxRenderSize(id)?.let {it.width==target.geometry.widthPx && it.height==target.geometry.heightPx}==true
+
     /** Only the visual child is normalized; input, resize offsets and occlusion stay in meters. */
     private fun bindVisual(target: Target) {
-        bodyVisual.components.get<TransformComponent>()!!.scaleVector=Vector3(target.geometry.widthM,target.geometry.heightM,1f)
+        updateBodyVisualSize()
         bodyVisual.components.set(VideoComponent(scene.resources.surfaceMesh,target.material))
         scene.drawLayers.refresh(bodyVisual)
+    }
+    private fun updateBodyVisualSize() {
+        bodyVisual.components.get<TransformComponent>()!!.scaleVector=Vector3(contentGeometry.widthM,contentGeometry.heightM,1f)
     }
     private fun attachTarget(target: Target) {
         attachedTarget=target
@@ -598,7 +632,7 @@ internal class ModelWindow(
         activeTarget=target
         committedViewport=modelContentViewport(contentLeft,contentTop,contentWidth,contentHeight)
         // A frame that commits after a failed request is the real size; it can never certify the request earlier.
-        if(target.geometry.revision>geometry.revision)
+        if(target.geometry.revision>geometry.revision && !isFixedLinuxTarget(target))
             sizing=sizing.copy(width=target.geometry.widthPx,height=target.geometry.heightPx)
         applyCommittedGeometry(target)
         promoteCommitted(target)
@@ -616,6 +650,14 @@ internal class ModelWindow(
     /** Publishes the visible body and the full texture target as one boundary. */
     private fun applyCommittedGeometry(target: Target) {
         val viewport=committedViewport
+        if(isFixedLinuxTarget(target) && viewport!=null && viewport.width>0 && viewport.height>0) {
+            geometry=requestedGeometry?:committedGeometry?:geometry
+            val raster=target.geometry
+            contentGeometry=ModelGeometry(raster.widthPx,raster.heightPx,geometry.revision,
+                geometry.widthM*raster.widthPx/viewport.width,geometry.heightM*raster.heightPx/viewport.height)
+            updateBodyVisualSize()
+            return
+        }
         if(hostContent!=null || viewport==null || viewport.width<=0 || viewport.height<=0) {
             geometry=target.geometry
             contentGeometry=if(hostContent==null)target.geometry else hostGeometry(target.geometry)
@@ -627,8 +669,8 @@ internal class ModelWindow(
     }
     /** Surface pixels for a point in the full texture plane's local space. */
     internal fun surfacePixels(point: Vector3): androidx.compose.ui.geometry.Offset? {
-        val target=activeTarget?:return null
-        val (x,y)=target.geometry.pixels(point)
+        if(activeTarget==null)return null
+        val (x,y)=contentGeometry.pixels(point)
         if(!x.isFinite() || !y.isFinite())return null
         return androidx.compose.ui.geometry.Offset(x,y)
     }
@@ -677,13 +719,15 @@ internal class ModelWindow(
     }
     /** Linux targets carry logical pixels directly; only a framed target defines the committed boundary. */
     private fun promoteCommitted(target: Target) {
-        committedContent=ShellContentSize(target.geometry.widthPx,target.geometry.heightPx)
+        val fixed=isFixedLinuxTarget(target)
+        committedContent=if(fixed)ShellContentSize(geometry.widthPx,geometry.heightPx)
+            else ShellContentSize(target.geometry.widthPx,target.geometry.heightPx)
         committedViewportValue=committedViewport
         committedGeometry=geometry
         committedContentGeometry=contentGeometry
         // A completed client/desktop resize must not become the next manual gesture's target.
         // A newer request can coexist with a frame from the currently visible Surface.
-        if(requestedGeometry===target.geometry)requestedGeometry=null
+        if(fixed || requestedGeometry===target.geometry)requestedGeometry=null
     }
     /**
      * A failed or partial size transaction must keep the real committed boundary. The repair plan
@@ -881,7 +925,8 @@ internal class ModelWindow(
     }
     internal fun previewResize(width: Int,height: Int): Boolean {
         if(!dragging || resizeStart==null || width<=0 || height<=0)return false
-        proposed=width.coerceIn(sizing.minWidth,sizing.maxWidth) to height.coerceIn(sizing.minHeight,sizing.maxHeight)
+        val size=resizePolicy.constrain(sizing,width,height,drag=true)
+        proposed=size.width to size.height
         return true
     }
     /**
@@ -1010,6 +1055,7 @@ internal class ModelWindow(
                 if(sizing.width==requested.widthPx && sizing.height==requested.heightPx && hostConfirmedRevision==requested.revision)resizeMotion.frame(pendingTicket,time)
                 else resize(sizing.copy(width=requested.widthPx,height=requested.heightPx))
             }
+            else if(scene.host.fixedLinuxRenderSize(id)!=null)resize(sizing.copy(width=requested.widthPx,height=requested.heightPx))
             else if(attachedTarget===activeTarget && pendingTarget==null &&
                 activeTarget?.geometry?.let {it.widthPx==requested.widthPx && it.heightPx==requested.heightPx}==true) {
                 // Reusing real committed pixels also reuses their visible body boundary. The
@@ -1140,6 +1186,9 @@ internal class ModelWindow(
 
     private fun contentPrepared(width: Int, height: Int): Boolean {
         if(closed || scene.windows[id]!==this || !placed)return false
+        if(hostContent!=null && resizePolicy.resolution is WindowRenderResolution.Fixed)
+            return hostConfirmedRevision==geometry.revision &&
+                committedContent?.let {it.width==width && it.height==height}==true
         if(hostContent!=null)
             return contentGeometry.widthPx==width && contentGeometry.heightPx==height &&
                 hostConfirmedRevision==geometry.revision

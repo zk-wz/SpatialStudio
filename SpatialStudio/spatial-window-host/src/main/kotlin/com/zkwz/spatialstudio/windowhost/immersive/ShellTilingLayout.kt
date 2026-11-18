@@ -21,7 +21,8 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             else (slotWidthM * ppm).roundToInt().coerceIn(sizing.minWidth, sizing.maxWidth)
         val height = if (sizing.minHeight == sizing.maxHeight) sizing.height
             else (heightM * ppm).roundToInt().coerceIn(sizing.minHeight, sizing.maxHeight)
-        return ShellContentSize(width, height)
+        val size = fact.resizePolicy.constrain(sizing, width, height)
+        return ShellContentSize(size.width, size.height)
     }
 
     }

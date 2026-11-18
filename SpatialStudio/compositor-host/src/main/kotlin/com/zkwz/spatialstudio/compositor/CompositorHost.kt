@@ -22,9 +22,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
@@ -59,6 +61,7 @@ class CompositorHost(
     private val applyClipboard: (String) -> Unit = {},
     /** Explicit app capability; unknown app_ids retain the PICO system fallback. */
     private val backPolicyLookup: (String) -> LinuxBackPolicy = { LinuxBackPolicy.PICO_SYSTEM },
+    private val fixedWindowResizeLookup: (String) -> Boolean = { false },
 ) : LinuxSurfaceSink {
 
     var chineseInput: com.zkwz.spatialstudio.windowhost.ChineseInputController? = null
@@ -67,7 +70,23 @@ class CompositorHost(
         val width: Int,
         val height: Int,
         val transientOverflow: Boolean,
+        val clientGeometryChanged: Boolean = false,
     )
+
+    private data class WindowRequest(
+        val id: String,
+        val appId: String,
+        val pid: Int,
+        val parentId: String?,
+        val sizing: LinuxWindowSizing,
+        val revision: Int,
+        val preparing: Boolean,
+        val title: String? = null,
+    )
+
+    // Main-thread only. Native grants a toplevel one initial presentation request per revision.
+    private val deferredWindows = linkedMapOf<String, WindowRequest>()
+    private var deferredWindowDrain: Job? = null
 
     private val _state = MutableStateFlow<CompositorState>(CompositorState.Stopped)
     val state: StateFlow<CompositorState> = _state.asStateFlow()
@@ -103,44 +122,14 @@ class CompositorHost(
             presentationRevision: Int,
             preparing: Boolean,
         ) {
+            val sizing = LinuxWindowSizing(width, height, minWidth, minHeight, maxWidth, maxHeight)
             mainHandler.post {
-                try {
-                    val parent = parentId ?: PARENT_ID_MAIN
-                    val sizing = LinuxWindowSizing(width, height, minWidth, minHeight, maxWidth, maxHeight)
-                    val id = WindowId(windowId)
-                    val current = windowHost.registry.windows.value[id]
-                    if (current != null && current.presentationRevision == presentationRevision) {
-                        if (!preparing) {
-                            windowHost.updateLinuxWindowSizing(id, sizing, presentationRevision)
-                            pendingClientResizes[windowId] = ClientResizeRequest(width, height, false)
-                            dispatchPendingClientResize(windowId)
-                        }
-                    } else {
-                        windowHost.openLinuxWindow(id, parent, sizing, appId, backPolicyLookup(appId),
-                            peerPid = pid, presentationRevision = presentationRevision)
-                    }
-                    launchLookup(pid)?.let { launchId ->
-                        CompositorNative.nativeSetLaunchId(windowId, launchId)
-                    }
-                    StructuredLog.event(
-                        LogLevel.INFO, Component.NATIVE_BRIDGE, Events.CONTAINER_OPEN_REQUEST,
-                        windowId = windowId, result = "ok",
-                        fields = mapOf(
-                            "appId" to appId,
-                            "pid" to pid.toString(),
-                            "parentId" to parent,
-                            "initialSize" to "${width}x$height",
-                            "minSize" to "${minWidth}x$minHeight",
-                            "maxSize" to "${maxWidth}x$maxHeight",
-                        ),
-                    )
-                } catch (e: Exception) {
-                    StructuredLog.event(
-                        LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.CONTAINER_OPEN_REQUEST,
-                        windowId = windowId, result = "error",
-                        errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
-                        fields = mapOf("detail" to (e.message ?: "")),
-                    )
+                val request = WindowRequest(windowId, appId, pid, parentId, sizing, presentationRevision, preparing)
+                if (windowHost.workspace.state.value.switching || deferredWindows.isNotEmpty()) {
+                    deferredWindows[windowId] = request.copy(title = deferredWindows[windowId]?.title)
+                    scheduleDeferredWindowDrain()
+                } else {
+                    presentWindowRequest(request)
                 }
             }
         }
@@ -165,7 +154,7 @@ class CompositorHost(
             // geometry commit must win even before the loading Surface exists.
             mainHandler.post {
                 pendingClientResizes[windowId] =
-                    ClientResizeRequest(width, height, transientOverflow)
+                    ClientResizeRequest(width, height, transientOverflow, clientGeometryChanged = !transientOverflow)
                 dispatchPendingClientResize(windowId)
             }
         }
@@ -178,6 +167,7 @@ class CompositorHost(
 
         override fun onWindowClose(windowId: String) {
             mainHandler.post {
+                deferredWindows.remove(windowId)
                 pendingClientResizes.remove(windowId)
                 try {
                     windowHost.closeWindow(WindowId(windowId))
@@ -212,6 +202,7 @@ class CompositorHost(
 
         override fun onWindowParentChanged(windowId: String, parentId: String?) {
             mainHandler.post {
+                deferredWindows[windowId]?.let { deferredWindows[windowId] = it.copy(parentId = parentId) }
                 windowHost.registry.updateParent(WindowId(windowId), parentId)
                 StructuredLog.event(
                     LogLevel.INFO, Component.NATIVE_BRIDGE, Events.WINDOW_PARENT,
@@ -224,6 +215,10 @@ class CompositorHost(
         override fun onWindowPresentationChanged(windowId: String, embedded: Boolean, revision: Int) {
             mainHandler.post {
                 if (embedded) {
+                    if (deferredWindows[windowId]?.let { it.revision < revision } == true) {
+                        deferredWindows.remove(windowId)
+                        pendingClientResizes.remove(windowId)
+                    }
                     val id = WindowId(windowId)
                     val record = windowHost.registry.windows.value[id]
                     if (record != null && record.presentationRevision < revision) {
@@ -247,6 +242,7 @@ class CompositorHost(
 
         override fun onWindowMetadataChanged(windowId: String, appId: String, title: String) {
             mainHandler.post {
+                deferredWindows[windowId]?.let { deferredWindows[windowId] = it.copy(appId = appId, title = title) }
                 windowHost.registry.updateMetadata(WindowId(windowId), appId, title)
                 StructuredLog.event(
                     LogLevel.DEBUG, Component.NATIVE_BRIDGE, Events.WINDOW_TITLE,
@@ -258,6 +254,8 @@ class CompositorHost(
 
         override fun onWindowRejected(windowId: String, reason: String) {
             mainHandler.post {
+                deferredWindows.remove(windowId)
+                pendingClientResizes.remove(windowId)
                 StructuredLog.event(
                     LogLevel.WARN, Component.NATIVE_BRIDGE, Events.WINDOW_REJECTED,
                     windowId = windowId, result = "error",
@@ -269,6 +267,8 @@ class CompositorHost(
 
         override fun onFatal(errorCode: Int, detail: String) {
             mainHandler.post {
+                clearDeferredWindows()
+                pendingClientResizes.clear()
                 guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
                 pointerButtons.clear()
                 clearImeState()
@@ -363,6 +363,73 @@ class CompositorHost(
                 val request = guestDrag.current()?.takeIf { it.dragId == dragId } ?: return@post
                 windowHost.updateGuestDragIcon(request, width, height, rgba)
             }
+        }
+    }
+
+    private fun scheduleDeferredWindowDrain() {
+        if (deferredWindowDrain != null) return
+        deferredWindowDrain = CoroutineScope(Dispatchers.Main).launch {
+            windowHost.workspace.state.first { !it.switching }
+            onWindowCallbackQueue {
+                deferredWindowDrain = null
+                if (windowHost.workspace.state.value.switching) {
+                    if (deferredWindows.isNotEmpty()) scheduleDeferredWindowDrain()
+                } else {
+                    val requests = deferredWindows.values.toList()
+                    deferredWindows.clear()
+                    requests.forEach { presentWindowRequest(it, deferred = true) }
+                }
+            }
+        }
+    }
+
+    private fun clearDeferredWindows() {
+        deferredWindowDrain?.cancel()
+        deferredWindowDrain = null
+        deferredWindows.clear()
+    }
+
+    private fun presentWindowRequest(request: WindowRequest, deferred: Boolean = false) {
+        val id = WindowId(request.id)
+        val sizing = request.sizing
+        val parent = request.parentId ?: PARENT_ID_MAIN
+        try {
+            val fixedResize = !request.preparing && fixedWindowResizeLookup(request.appId)
+            val current = windowHost.registry.windows.value[id]
+            if (current != null && current.presentationRevision == request.revision) {
+                if (!request.preparing) {
+                    windowHost.updateLinuxWindowSizing(id, sizing, request.revision, fixedResize)
+                    val resize = ClientResizeRequest(sizing.width, sizing.height, false)
+                    if (deferred) pendingClientResizes.putIfAbsent(request.id, resize)
+                    else pendingClientResizes[request.id] = resize
+                    dispatchPendingClientResize(request.id)
+                }
+            } else {
+                windowHost.openLinuxWindow(id, parent, sizing, request.appId, backPolicyLookup(request.appId),
+                    peerPid = request.pid, presentationRevision = request.revision, fixedResize = fixedResize)
+            }
+            request.title?.let { windowHost.registry.updateMetadata(id, request.appId, it) }
+            launchLookup(request.pid)?.let { CompositorNative.nativeSetLaunchId(request.id, it) }
+            StructuredLog.event(
+                LogLevel.INFO, Component.NATIVE_BRIDGE, Events.CONTAINER_OPEN_REQUEST,
+                windowId = request.id, result = "ok",
+                fields = mapOf(
+                    "appId" to request.appId,
+                    "pid" to request.pid.toString(),
+                    "parentId" to parent,
+                    "initialSize" to "${sizing.width}x${sizing.height}",
+                    "minSize" to "${sizing.minWidth}x${sizing.minHeight}",
+                    "maxSize" to "${sizing.maxWidth}x${sizing.maxHeight}",
+                    "deferredForWorkspace" to deferred.toString(),
+                ),
+            )
+        } catch (e: Exception) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.CONTAINER_OPEN_REQUEST,
+                windowId = request.id, result = "error",
+                errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
+                fields = mapOf("detail" to (e.message ?: "")),
+            )
         }
     }
 
@@ -476,6 +543,7 @@ class CompositorHost(
                     onWindowCallbackQueue {
                         surfaceHandles.clear()
                         pendingClientResizes.clear()
+                        clearDeferredWindows()
                         clearImeState()
                         pointerButtons.clear()
                         guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
@@ -504,6 +572,7 @@ class CompositorHost(
             mainHandler.post {
                 surfaceHandles.clear()
                 pendingClientResizes.clear()
+                clearDeferredWindows()
                 clearImeState()
                 pointerButtons.clear()
                 guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
@@ -553,13 +622,15 @@ class CompositorHost(
         check(Looper.myLooper() == Looper.getMainLooper()) {
             "PICO client resize must run on the main thread"
         }
+        if (windowId in deferredWindows) return
         val request = pendingClientResizes[windowId] ?: return
         if (
-            !windowHost.resizeWindow(
+            !windowHost.resizeLinuxClientWindow(
                 WindowId(windowId),
                 request.width,
                 request.height,
                 request.transientOverflow,
+                request.clientGeometryChanged,
             )
         ) return
         if (!pendingClientResizes.remove(windowId, request)) {

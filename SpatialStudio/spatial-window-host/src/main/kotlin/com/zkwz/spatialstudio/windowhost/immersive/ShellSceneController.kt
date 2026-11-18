@@ -141,6 +141,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val revision: Long,
         val pixelsPerMeter: Float,
         val sizing: LinuxWindowSizing,
+        val resizePolicy: WindowResizePolicy,
         val startWidthM: Float,
         val startHeightM: Float,
         val grid: ShellResizeGrid?,
@@ -429,7 +430,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             resizing = (window?.resizeMotion?.busy == true && window.managedSpanDrafting != true) || spanEdit?.id == id,
             accessoryLeftM=left,accessoryRightM=right,accessoryTopM=top,accessoryBottomM=bottom,
             followOwner=scene.host.workspace.accessories.binding(id)?.takeIf {it.policy==ShellAccessoryPolicy.FLEX}?.owner,
-            dependentWindow=scene.hasDependentWindow(id))
+            dependentWindow=scene.hasDependentWindow(id), resizePolicy=scene.host.windowResizePolicy(id))
     }
     private fun allFacts(): Map<WindowId,ShellWindowFacts> {
         val ids=scene.host.registry.windows.value.keys
@@ -1426,7 +1427,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             lease, widthCells, heightRange, slot.widthCells, slot.heightCells, capacity, others,
             HashMap(allFacts()),
             ShellScalarMotion(start.widthM), ShellScalarMotion(start.heightM), start.widthM, start.heightM,
-            state.revision, window.pixelsPerMeter, fact.sizing, start.widthM, start.heightM,
+            state.revision, window.pixelsPerMeter, fact.sizing, fact.resizePolicy, start.widthM, start.heightM,
             resizeGrid(anchor, hit.control, highWidth, highHeight))
         spanPreview = null
         logGesture("begin", id, "span", hit.control.name)
@@ -1461,7 +1462,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             lease,widths,heights,
             fact.sizing.width,fact.sizing.height,fact.sizing.maxHeight,0,emptyMap(),
             ShellScalarMotion(start.widthM),ShellScalarMotion(start.heightM),start.widthM,start.heightM,
-            state.revision,window.pixelsPerMeter,fact.sizing,start.widthM,start.heightM,null,canopy=member)
+            state.revision,window.pixelsPerMeter,fact.sizing,fact.resizePolicy,start.widthM,start.heightM,null,canopy=member)
         spanPreview=null
         updateSpanTarget(checkNotNull(spanEdit))
         logGesture("begin",window.id,"span",hit.control.name)
@@ -1493,30 +1494,45 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val local = localDelta(edit.startPose.rotation, delta)
         // The gesture supplies incremental Stage metres; the draft accumulates them once.
         edit.draft.addLocalDelta(local.x / edit.startPose.scale, local.y / edit.startPose.scale)
-        if (abs(edit.draft.widthM - edit.startWidthM) > .001f) edit.editedX = true
-        if (abs(edit.draft.heightM - edit.startHeightM) > .001f) edit.editedY = true
-        val pose = edit.anchor.pose(edit.draft.widthM, edit.draft.heightM)
+        val (width, height) = spanDraftSize(edit)
+        if (abs(width - edit.startWidthM) > .001f) edit.editedX = true
+        if (abs(height - edit.startHeightM) > .001f) edit.editedY = true
+        val pose = edit.anchor.pose(width, height)
         scene.scheduler.presentDirect(edit.lease, pose.position, pose.rotation, pose.scale)
-        window.draftManagedSpan(edit.draft.widthM, edit.draft.heightM)
+        window.draftManagedSpan(width, height)
         val now = System.nanoTime()
         val reduced = provider.desktopPreferences.reducedMotion
-        edit.previewWidth.target(edit.draft.widthM, now, reduced)
-        edit.previewHeight.target(edit.draft.heightM, now, reduced)
+        edit.previewWidth.target(width, now, reduced)
+        edit.previewHeight.target(height, now, reduced)
         updateSpanTarget(edit)
+    }
+
+    private fun spanDraftSize(edit: SpanEdit): Pair<Float, Float> {
+        val policy = edit.resizePolicy
+        if (policy.aspect == null) return edit.draft.widthM to edit.draft.heightM
+        val bounds = if (edit.canopy == null) edit.sizing else edit.sizing.copy(
+            minWidth = edit.widthCells.first, maxWidth = edit.widthCells.last,
+            minHeight = edit.heightCells.first, maxHeight = edit.heightCells.last)
+        val ppm = edit.pixelsPerMeter
+        val size = policy.constrain(bounds, (edit.draft.widthM * ppm).roundToInt(),
+            (edit.draft.heightM * ppm).roundToInt(), drag = true)
+        return size.width / ppm to size.height / ppm
     }
 
     /** A constraint change under the hand ends the gesture instead of committing a stale target. */
     private fun spanEditValid(edit: SpanEdit): Boolean {
         if (desktop.state.value.revision != edit.revision) return false
         val fact = facts(edit.id) ?: return false
-        return fact.pixelsPerMeter == edit.pixelsPerMeter && fact.sizing == edit.sizing
+        return fact.pixelsPerMeter == edit.pixelsPerMeter && fact.sizing == edit.sizing &&
+            fact.resizePolicy == edit.resizePolicy
     }
 
     private fun snapSpanCells(edit: SpanEdit): Pair<Int, Int> {
-        val width = ShellSpanSnap.nearest(edit.draft.widthM.toDouble(), edit.widthCells,
+        val (draftWidth, draftHeight) = spanDraftSize(edit)
+        val width = ShellSpanSnap.nearest(draftWidth.toDouble(), edit.widthCells,
             edit.originalWidthCells, keepOriginal = !edit.editedX) ?: edit.originalWidthCells
         val maxHeight = (edit.capacity - edit.othersCells).coerceAtLeast(edit.heightCells.first)
-        val height = ShellSpanSnap.nearest(edit.draft.heightM.toDouble(),
+        val height = ShellSpanSnap.nearest(draftHeight.toDouble(),
             edit.heightCells.first..minOf(edit.heightCells.last, maxHeight),
             edit.originalHeightCells, keepOriginal = !edit.editedY) ?: edit.originalHeightCells
         return width to height
@@ -1631,9 +1647,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     }
 
     /** CANOPY edits preserve pixel precision instead of quantizing to the reference lattice. */
-    private fun canopyDraftPixels(edit: SpanEdit): Pair<Int,Int> =
-        (if(edit.editedX)(edit.draft.widthM*edit.pixelsPerMeter).roundToInt().coerceIn(edit.widthCells) else edit.originalWidthCells) to
-            (if(edit.editedY)(edit.draft.heightM*edit.pixelsPerMeter).roundToInt().coerceIn(edit.heightCells) else edit.originalHeightCells)
+    private fun canopyDraftPixels(edit: SpanEdit): Pair<Int,Int> {
+        val (width, height) = spanDraftSize(edit)
+        return (if(edit.editedX)(width*edit.pixelsPerMeter).roundToInt().coerceIn(edit.widthCells) else edit.originalWidthCells) to
+            (if(edit.editedY)(height*edit.pixelsPerMeter).roundToInt().coerceIn(edit.heightCells) else edit.originalHeightCells)
+    }
 
     /** CANOPY follows pixel targets; TILED retains its bounded search of legal integer spans. */
     private fun searchSpanTarget(edit: SpanEdit): ShellCommandResult {
@@ -1658,8 +1676,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             if (h + edit.othersCells <= edit.capacity) candidates += w to h
         if (candidates.isEmpty())
             return ShellCommandResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(edit.id))
-        val draftWidth = edit.draft.widthM
-        val draftHeight = edit.draft.heightM
+        val (draftWidth, draftHeight) = spanDraftSize(edit)
         candidates.sortWith(compareBy<Pair<Int,Int>> {
             val dw = it.first * cell - draftWidth
             val dh = it.second * cell - draftHeight

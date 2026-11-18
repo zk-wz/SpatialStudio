@@ -74,7 +74,7 @@ internal class ShellFocusLayout : ShellLayoutStrategy {
                 ShellDesktopDefaults.MIN_HEIGHT*ShellDesktopDefaults.CELL_M*fact.pixelsPerMeter).toInt())
             val width=max(max(sizing.minWidth,readableWidth),(sizing.width*factor).toInt()).coerceAtMost(sizing.width)
             val height=max(max(sizing.minHeight,readableHeight),(sizing.height*factor).toInt()).coerceAtMost(sizing.height)
-            member.id to fact.copy(sizing=sizing.copy(width=width,height=height))
+            member.id to fact.copy(sizing=fact.resizePolicy.constrain(sizing.copy(width=width,height=height)))
         }
         var best=sizes(0.0)
         var layout=arrange(task,best)?:return null

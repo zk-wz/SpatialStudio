@@ -7,6 +7,7 @@ import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
 import com.pico.spatial.ui.foundation.dsl.WindowContainer
 import com.pico.spatial.ui.foundation.dsl.WindowContainerSize
 import com.pico.spatial.ui.platform.resize.ContainerResizeType
+import com.pico.spatial.ui.platform.resize.ContainerResizeRestriction
 
 /**
  * Registers all non-default WindowContainers via the PICO DSL. Called once from
@@ -50,6 +51,7 @@ fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
         form = Form.Planar,
         defaultSize = WindowContainerSize(640.dp, 400.dp),
         resizeType = ContainerResizeType.ContentMinSize,
+        defaultResizeRestriction = ContainerResizeRestriction.UniformResizable,
         enableMaterialBackground = false,
         targetActivity = ScreenshotPinActivity::class.java,
     ) {

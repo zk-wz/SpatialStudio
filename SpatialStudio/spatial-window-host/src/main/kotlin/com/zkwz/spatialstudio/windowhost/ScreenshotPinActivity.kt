@@ -30,12 +30,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import java.util.concurrent.Executors
@@ -54,6 +59,11 @@ class ScreenshotPinActivity : ComponentActivity() {
     private var opacity = 1f
     private var contentRoot: FrameLayout? = null
     private var imageView: ImageView? = null
+    private var initialContentSize = IntSize.Zero
+    private var initialAspect: IntSize? = null
+    private var frameSize by mutableStateOf(IntSize.Zero)
+    private var contentRect = IntRect.Zero
+    private var frameEdge = 0
     private val shortcuts = ScreenshotShortcutKeys(this)
     private var translationCapture: WindowScreenshot? by mutableStateOf(null)
     private val consumedKeys = mutableSetOf<Int>()
@@ -76,19 +86,28 @@ class ScreenshotPinActivity : ComponentActivity() {
         window.decorView.setBackgroundColor(Color.TRANSPARENT)
         host.bindScreenshotPin(windowId, this)
         val edge = data.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX).coerceAtLeast(0)
+        frameEdge = edge
+        initialContentSize = IntSize(data.getInt(BUNDLE_KEY_WINDOW_WIDTH), data.getInt(BUNDLE_KEY_WINDOW_HEIGHT))
+        initialAspect = host.windowResizePolicy(windowId).aspect
         val radius = data.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX).coerceAtLeast(0)
         val root = object : FrameLayout(this) {
             override fun dispatchDraw(canvas: Canvas) {
                 val checkpoint = canvas.save()
-                canvas.clipPath(Path().apply { addRoundRect(edge.toFloat(), edge.toFloat(), width - edge.toFloat(), height - edge.toFloat(),
+                val rect = contentRect
+                canvas.clipPath(Path().apply { addRoundRect(rect.left.toFloat(), rect.top.toFloat(), rect.right.toFloat(), rect.bottom.toFloat(),
                     radius.toFloat(), radius.toFloat(), Path.Direction.CW) })
                 super.dispatchDraw(canvas)
                 canvas.restoreToCount(checkpoint)
             }
         }
-        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.MATRIX; alpha = opacity }
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.MATRIX
+            alpha = opacity
+            pivotX = 0f
+            pivotY = 0f
+        }
         imageView = image
-        root.addView(image, FrameLayout.LayoutParams(-1, -1).apply { setMargins(edge, edge, edge, edge) })
+        root.addView(image, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT))
         val scale = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 zoom = (zoom * detector.scaleFactor).coerceIn(0.25f, 1f); fitImage(); return true
@@ -101,7 +120,8 @@ class ScreenshotPinActivity : ComponentActivity() {
             scale.onTouchEvent(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; moved = false }
-                MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) + kotlin.math.abs(event.y - downY) > dp(8)) moved = true
+                MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) * image.scaleX +
+                    kotlin.math.abs(event.y - downY) * image.scaleY > dp(8)) moved = true
                 MotionEvent.ACTION_UP -> if (!moved && !scale.isInProgress) {
                     image.performClick()
                 }
@@ -121,19 +141,12 @@ class ScreenshotPinActivity : ComponentActivity() {
         image.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitImage() }
         contentRoot = root
         translationCapture = WindowScreenshot(this, windowId, root,
-            contentBounds = { android.graphics.Rect(edge, edge, root.width - edge, root.height - edge) },
+            contentBounds = { contentRect.let { android.graphics.Rect(it.left, it.top, it.right, it.bottom) } },
             cornerRadiusPx = radius, backInputCoordinator = host.backInputCoordinator, saveDialog = screenshotSave,
             allowCaptureShortcut = false, copyToGuest = { (applicationContext as SpatialWindowHostProvider).surfaceSink?.clipboardSetImage(it) })
         bindWindowLabel(host.registry, windowId)
         host.registry.onContainerOpened(windowId)
         spatialDelegate.setSpatialContent()
-        runCatching {
-            com.pico.spatial.core.container.SpatialContainerManager.resizeWindowContainer(
-                retrievePicoContainerId(this), data.getInt(BUNDLE_KEY_WINDOW_WIDTH), data.getInt(BUNDLE_KEY_WINDOW_HEIGHT))
-        }.onFailure {
-            com.zkwz.spatialstudio.diagnostics.StructuredLog.event(com.zkwz.spatialstudio.diagnostics.LogLevel.WARN,
-                com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST, "screenshot_pin_resize", windowId = windowId.raw, result = "failed")
-        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (translationCapture?.platformBack() == true) return
@@ -264,7 +277,33 @@ class ScreenshotPinActivity : ComponentActivity() {
     @Composable
     internal fun PinContent() {
         translationCapture?.ControlsPanel()
-        contentRoot?.let { root -> AndroidView(factory = { root }, modifier = Modifier.fillMaxSize()) }
+        val windowId = id ?: return
+        val root = contentRoot ?: return
+        val revision by host.workspace.metadata.revisions.collectAsStateWithLifecycle()
+        val policy = androidx.compose.runtime.remember(windowId, revision) { host.windowResizePolicy(windowId) }
+        val reference = policy.sharedReference(policy.aspect?.takeUnless { it == initialAspect } ?: initialContentSize, frameEdge)
+        val target = policy.sharedFrame(reference, frameEdge)
+        val locked = SharedWindowResize(this, windowId, target) { frameSize }
+        val rect = policy.sharedContentRect(frameSize, reference, frameEdge)
+        LaunchedEffect(windowId, locked, rect) {
+            if (locked && rect.width > 0 && rect.height > 0) host.rememberHostSize(windowId, rect.width, rect.height)
+        }
+        val raster = policy.resolution.pixelsFor(IntSize(rect.width, rect.height))
+        AndroidView(factory = { root }, modifier = Modifier.fillMaxSize().onSizeChanged { frameSize = it }, update = {
+            if (contentRect != rect) {
+                contentRect = rect
+                root.invalidate()
+            }
+            if (rect.width > 0 && rect.height > 0) imageView?.let { image ->
+                if (image.layoutParams.width != raster.width || image.layoutParams.height != raster.height)
+                    image.layoutParams = FrameLayout.LayoutParams(raster.width, raster.height, Gravity.TOP or Gravity.LEFT)
+                // Keep the authored view and bitmap pixels; Android composites them into the resized viewport.
+                image.translationX = rect.left.toFloat()
+                image.translationY = rect.top.toFloat()
+                image.scaleX = rect.width.toFloat() / raster.width
+                image.scaleY = rect.height.toFloat() / raster.height
+            }
+        })
         screenshotSave.notice.Content()
             ScreenshotSavePanel(screenshotSave, owner=id)
     }

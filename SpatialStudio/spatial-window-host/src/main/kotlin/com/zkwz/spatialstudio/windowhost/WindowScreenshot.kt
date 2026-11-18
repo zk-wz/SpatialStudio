@@ -54,6 +54,7 @@ internal class WindowScreenshot(
     private val translationSource: WindowId? = if (linuxSurface != null) id else null,
     private val onEditorInteraction: () -> Unit = {},
     private val onCaptureEnded: (returnFocus: Boolean) -> Unit = {},
+    private val surfaceCrop: () -> Rect? = { null },
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -364,7 +365,11 @@ internal class WindowScreenshot(
         }
         try {
             if (captureFrame != null) captureFrame.invoke(bitmap) { callback.onPixelCopyFinished(it) }
-            else if (linuxSurface != null) PixelCopy.request(linuxSurface, bitmap, callback, main)
+            else if (linuxSurface != null) {
+                val crop = surfaceCrop()
+                if (crop == null) PixelCopy.request(linuxSurface, bitmap, callback, main)
+                else PixelCopy.request(linuxSurface.holder.surface, crop, bitmap, callback, main)
+            }
             else {
                 val origin = IntArray(2)
                 root.getLocationInWindow(origin)
