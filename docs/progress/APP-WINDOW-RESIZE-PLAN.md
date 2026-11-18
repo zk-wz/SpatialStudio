@@ -21,3 +21,5 @@
 ## Shared 固定 Surface 的可见正文
 
 2026-11-18 用户报告 Shared 启动融合版后图像居左上，右下出现大片透明区域。按[窗口尺寸设计](../design/APP-WINDOW-RESIZE.md#融合版默认启动分辨率)，Shared 使用既有真实帧回调取得 Surface 中的可见正文，沿实际布局投影到窗口。指针、输入法及截图处理对应画面区域，保留 Android 固定尺寸 Surface 与原 GPU 提交路径。查验 1080p 首窗、等比拖大和实际点击，见[现场证据](../research/wine-capability-delivery.md#shared-融合版画面缩在左上角)。
+
+最终 Debug 构建、模块边界和规格源码编译通过，已保留数据仅安装。用户实际复验待完成。

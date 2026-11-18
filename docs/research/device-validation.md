@@ -711,7 +711,7 @@
 |---|---|
 |[设备权限](device-validation-early.md)|release 应用域的 KGSL、DRM、dma_heap、ptrace、W^X 和独立 PRoot 前置|
 |[Phase 1](device-validation-phase1.md)|产品骨架、density、容器生命周期和日志|
-|[Phase 2](device-validation-phase2.md)|rootfs、PRoot、会话和基础恢复|
+|[Phase 2](device-validation-phase2.md)|rootfs、PRoot、会话和基础恢复，[系统清理 PRoot 后的重开故障](device-validation-phase2.md#系统清理-proot-后的重新打开)|
 |[Phase 3](device-validation-phase3.md)|wl_shm、真实像素、方向和基本输入|
 |[Phase 4](device-validation-phase4.md)|Turnip/Zink L1、L2阻断、呈现信号量复用错误与修复复验及性能限制|
 |[Phase 5](device-validation-phase5.md)|多窗口、parent/popup/subsurface、关闭与可见性|
