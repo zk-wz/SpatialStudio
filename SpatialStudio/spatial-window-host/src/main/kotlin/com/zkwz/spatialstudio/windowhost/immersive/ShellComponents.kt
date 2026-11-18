@@ -14,6 +14,8 @@ internal data class ShellComponentContext(
     val handleReady: Boolean = ready,
     /** Committed outer bounds can remain movable while a replacement body has failed. */
     val frameReady: Boolean = ready,
+    /** Only the window's own frame remains operable while its contents are modal. */
+    val ownerFrame: Boolean = true,
 )
 internal data class ShellComponentSpec(
     val key: Any, val owner: ShellTargetId, val kind: ShellComponentKind,
@@ -86,7 +88,10 @@ internal class ShellComponents : AutoCloseable {
             }
             if (!exposed) return ShellComponentExposure.NONE
             if (kind == ShellComponentKind.REGION_EMPTY) return ShellComponentExposure.VISUAL_ONLY
-            if (state.modal && kind != ShellComponentKind.REQUIRED_PANEL) {
+            val movesOrResizesOwner = state.ownerFrame &&
+                (kind == ShellComponentKind.WINDOW_HANDLE || kind == ShellComponentKind.MEMBER_RESIZE)
+            // A modal gates business input independently of the owner's move and resize controls.
+            if (state.modal && !movesOrResizesOwner && kind != ShellComponentKind.REQUIRED_PANEL) {
                 return if (kind == ShellComponentKind.BODY && state.ready) ShellComponentExposure.FOCUS_ONLY
                     else ShellComponentExposure.VISUAL_ONLY
             }

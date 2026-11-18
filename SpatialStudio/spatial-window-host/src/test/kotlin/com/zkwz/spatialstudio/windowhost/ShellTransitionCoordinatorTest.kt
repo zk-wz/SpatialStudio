@@ -211,6 +211,29 @@ class ShellTransitionCoordinatorTest {
         assertNull(coordinator.applied)
     }
 
+    @Test fun aFrameGestureCanCommitWithItsAttachedModalButStillProtectsOtherWindows() {
+        val owner = desktopFact(a, modal = true)
+        val window = plannedWindow(a, ShellPose(Vector3.ZERO))
+        val neighbor = plannedWindow(b, ShellPose(Vector3.ZERO))
+        val gesture = desktopPlan(0, topology = topology(a, b), windows = mapOf(a to window, b to neighbor),
+            affected = setOf(a, b)).copy(frameGestureOwner = a)
+        val port = FakePort(mapOf(a to owner, b to desktopFact(b, modal = true)))
+        val coordinator = coordinator(port)
+        val blocked = coordinator.submit(1, gesture) as ShellCommandResult.Rejected
+        assertEquals(ShellPlanRejection.MODAL_ACTIVE, blocked.reason)
+        assertEquals(listOf(b), blocked.windows)
+
+        port.factsById = mapOf(a to owner.copy(dependentWindow = true), b to desktopFact(b))
+        val dependent = coordinator.submit(2, gesture) as ShellCommandResult.Rejected
+        assertEquals(listOf(a), dependent.windows)
+
+        port.factsById = mapOf(a to owner, b to desktopFact(b))
+        assertTrue(coordinator.submit(3, gesture) is ShellCommandResult.Accepted)
+        coordinator.tick(0)
+        coordinator.tick(1)
+        assertEquals(gesture, port.published)
+    }
+
     @Test fun acceptedRequestIsNotACommittedResize() {
         val fact = desktopFact(a)
         val port = FakePort(mapOf(a to fact), prepared = { false })

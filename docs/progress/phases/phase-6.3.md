@@ -425,8 +425,8 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：P6-009
   - 验收：APK默认内置，应用中心影音可直接打开媒体库并选择本地视频；记录实际硬解与GPU输出证据和限制，管理员确认指定版本及有效配置后完成审核。
-  - 进展：2026-10-30｜选片和字幕已改用共享浅色空间子窗；最终Debug正常入口home/共享选片实际帧与参考匹配，字幕过滤/实际选择、Back仅关子窗通过；整窗alpha问题、完整媒体及头显审核开放。
-  - 证据：[共用选择面板](../../research/device-validation-phase6.md#共享文件管理组件与默认文件管理器)；[Linux文件关联](../../research/device-validation-phase6.md#内置播放器的linux文件关联)；[播放器配方](../../../AppCenterServer/apps/spatialstudio-player/app.json)；[4K60对照与部署](../../research/device-validation-phase6.md#spatialstudio播放器4k60软硬解对照与默认内置)；[全部列表与滚动条](../../research/device-validation-phase6.md#应用中心全部列表滚动条与播放器svg图标)；[用途文案](../../research/device-validation-phase6.md#应用中心搜索单行与播放器文案)；[播放器验证](../../research/device-validation-phase6.md#播放器spatial-ui与绝对定位进度条)；[固定浮窗](../../research/device-validation-phase6.md#播放器固定深色浮窗与初始控制栏)
+  - 进展：2026-11-18｜Full选文件后本体不可选已修订公共模态选中；Debug静态/编译及仅安装完成，原故障待用户复验；整窗alpha问题、完整媒体及头显审核仍开放。
+  - 证据：[Full本体选中修订](../../research/device-validation-phase6.md#full模态附件本体选中修订)；[共用选择面板](../../research/device-validation-phase6.md#共享文件管理组件与默认文件管理器)；[Linux文件关联](../../research/device-validation-phase6.md#内置播放器的linux文件关联)；[播放器配方](../../../AppCenterServer/apps/spatialstudio-player/app.json)；[4K60对照与部署](../../research/device-validation-phase6.md#spatialstudio播放器4k60软硬解对照与默认内置)；[全部列表与滚动条](../../research/device-validation-phase6.md#应用中心全部列表滚动条与播放器svg图标)；[用途文案](../../research/device-validation-phase6.md#应用中心搜索单行与播放器文案)；[播放器验证](../../research/device-validation-phase6.md#播放器spatial-ui与绝对定位进度条)；[固定浮窗](../../research/device-validation-phase6.md#播放器固定深色浮窗与初始控制栏)
   - 问题记录：
 
     | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
@@ -441,6 +441,7 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
     | `P6.3-028-I08` | 已解决 | 2026-10-27 | 问题：Thunar打开方式无法发现内置播放器；处理：补标准desktop/MIME注册和Guest到Host文件桥；验证：五类关联、Thunar菜单及home/共享真实播放通过 | [接入诊断](../../research/device-validation-phase6.md#内置播放器的linux文件关联) |
     | `P6.3-028-I09` | 已解决 | 2026-10-28 | 问题：选片路径不可编辑且主目录无法向上；处理：统一来源导航、路径输入和主目录按钮；验证：真机根及路径跳转、长路径和选片通过 | [路径栏改造](../../research/device-validation-phase6.md#播放器文件选择器的路径栏与根目录导航) |
     | `P6.3-028-I10` | 待定位 | 2026-10-28 | 问题：帧探针整窗内部alpha断言未通过；处理：保留解码帧和窗口像素，独立定位；验证：参考帧匹配，整窗内部采样alpha为0 | [探针边界](../../research/device-validation-phase6.md#播放器文件选择器的路径栏与根目录导航) |
+    | `P6.3-028-I11` | 待验证 | 2026-11-18 | 问题：Full选择文件后播放器本体无法点击选中；处理：公共模态路径保留本体选中并隔离正文事件；验证：已编译及仅安装，原故障待用户复验 | [修订证据](../../research/device-validation-phase6.md#full模态附件本体选中修订) |
 
 - [ ] `P6.3-029` Discord：Electron应用接入与测试供给
   - 状态：进行中

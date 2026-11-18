@@ -114,7 +114,8 @@ internal class ShellTransitionCoordinator(
             return ShellCommandResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS, plan.affected.filter { it !in plan.windows })
         for (window in plan.affected) {
             val fact = port.facts(window) ?: return ShellCommandResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(window))
-            if (fact.modal) return ShellCommandResult.Rejected(ShellPlanRejection.MODAL_ACTIVE, listOf(window))
+            if (plan.blocksModal(window, fact.modal, fact.dependentWindow))
+                return ShellCommandResult.Rejected(ShellPlanRejection.MODAL_ACTIVE, listOf(window))
             if (fact.captured || fact.guestDrag || fact.resizing)
                 return ShellCommandResult.Rejected(ShellPlanRejection.BUSY, listOf(window))
         }
@@ -188,7 +189,7 @@ internal class ShellTransitionCoordinator(
         // Async close, modal or capture can appear while content prepares; validate once at the handoff.
         for (window in plan.affected) {
             val fact = port.facts(window) ?: run { fail(ShellPlanRejection.UNKNOWN_WINDOW); return }
-            if (fact.modal) { fail(ShellPlanRejection.MODAL_ACTIVE); return }
+            if (plan.blocksModal(window, fact.modal, fact.dependentWindow)) { fail(ShellPlanRejection.MODAL_ACTIVE); return }
             if (fact.captured || fact.guestDrag) { fail(ShellPlanRejection.BUSY); return }
         }
         if (desktop.state.value.revision != plan.sourceRevision || metadata.revision != plan.metadataRevision) {

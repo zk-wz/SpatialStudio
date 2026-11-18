@@ -34,7 +34,8 @@ internal data class ModelWindowPointerSample(val device: Int,val pointer: Int,va
 }
 
 /** Actual hit identity, independent of the SDK proxy path that produced a hover Exit. */
-internal data class ModelPointerHoverTarget(val entity: Long,val window: WindowId?,val chrome: Boolean,val control: Boolean) {
+internal data class ModelPointerHoverTarget(val entity: Long,val window: WindowId?,val chrome: Boolean,val control: Boolean,
+    val titleGap: Boolean=false) {
     fun continues(previous: ModelPointerHoverTarget?)=previous!=null &&
         (entity==previous.entity && control || chrome && window!=null && window==previous.window)
 }
@@ -59,6 +60,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val point: Offset,val window: WindowId?,val owns: Boolean=true,val leasePointer: Long=owner.pointer.toLong())
     private var touchpadCapture: TouchpadCapture?=null
     private var pointerSample: PointerSample?=null
+    val titleGapOwner get()=pointerSample?.target?.takeIf {it.titleGap}?.window
     private var gazing: ModelHostRaster?=null
     private var last: MotionEvent?=null
     private var lastPixels: List<Offset> = emptyList()
@@ -376,10 +378,13 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val exiting=passive && held==null && native.actionMasked==MotionEvent.ACTION_HOVER_EXIT
         val rayHit=if(held==null || scrolling)scene.entityOnRay(eye,samplePoint)else null
         val nativeTarget=rayHit?.let {scene.rasterByNativeHit(it.getUUID())}
-        val targetWindow=nativeTarget?.inputOwner?:scene.targets[rayHit]?.window?.id
+        val support=scene.hitPlanes.pointerSupport(rayHit)
+        val titleGap=support?.kind==ModelPointerSupport.TITLE_GAP
+        val targetWindow=nativeTarget?.inputOwner?:scene.targets[rayHit]?.window?.id?:support?.window
         val chrome=nativeTarget?.inputOwner?.takeIf {scene.isChromeKey(nativeTarget.key,it)}
             ?:scene.targets[rayHit]?.takeIf {it.control==ModelControl.DRAG}?.window?.id
-        val hoverTarget=rayHit?.let {ModelPointerHoverTarget(it.getUUID(),targetWindow,chrome!=null,scene.isControl(it))}
+        val hoverTarget=rayHit?.let {ModelPointerHoverTarget(it.getUUID(),targetWindow,chrome!=null || titleGap,
+            scene.isControl(it),titleGap)}
         if(!scrolling && native.actionMasked!=MotionEvent.ACTION_HOVER_EXIT)
             pointerSample=PointerSample(pointerOwner,samplePoint,hoverTarget)
         if(touchpad && dispatchTouchpad(native,eye,samplePoint,nativeTarget))return true
@@ -419,6 +424,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         }
         if(picked==null) {
             leave()
+            if(support!=null)return true
             val scroll=if(scrolling)event.changes.first().scrollDelta else Offset.Zero
             return passive && rayHit!=null && scene.passivePointer(rayHit,eye,samplePoint,native.eventTime,scroll.x,scroll.y)
         }

@@ -1066,9 +1066,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val captured=drag?:controlPress?.second
         controlHoverActive=point!=null && origin!=null || captured!=null || controlPress!=null || uiInput.hasCapture || guestPointerCaptured
         val selected=if(point!=null && origin!=null && captured==null && controlPress==null && !uiInput.hasCapture && !guestPointerCaptured) {
-            val order=inputOrderSnapshot().withIndex().associate {it.value to it.index}
-            val samples=windows.values.sortedByDescending {order[it.id]?:-1}.mapNotNull {it.controlSample(point,origin)}
-            controlHover.update(source,samples)
+            val window=if(source==WorkspaceInputSource.POINTER)uiInput.titleGapOwner?.let(windows::get) else null
+            if(window!=null && window.pointerSupportVisible(ModelPointerSupport.TITLE_GAP)) {
+                controlHover.clear()
+                ModelControlHover.Candidate(window.id,null,0f)
+            } else {
+                val order=inputOrderSnapshot().withIndex().associate {it.value to it.index}
+                val samples=windows.values.sortedByDescending {order[it.id]?:-1}.mapNotNull {it.controlSample(point,origin)}
+                controlHover.update(source,samples)
+            }
         }else {controlHover.clear();null}
         windows.values.forEach {window ->
             val control=if(captured?.window===window)captured.control else selected?.takeIf {it.window==window.id}?.control
@@ -1275,7 +1281,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val hit=targets[target]?:return false
         val window=hit.window
         return hit.control!=ModelControl.CONTENT && window.placed && window.root.enabled && !window.minimized &&
-            shell.isInteractive(window.id) && (hit.control.isMove || window.canResize) && !panels.modal(window.id)
+            shell.isInteractive(window.id) && (hit.control.isMove || window.canResize)
     }
     fun controlPointer(infos: List<SpatialPointerInfo>): Boolean {
         if(!acceptsInput)return false
@@ -1960,7 +1966,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 panelOcclusion[entry.key]=PanelOcclusion(panel,entry.occlusion,lease)
             }
         }
-        changed.forEach {hostRasters[it]?.syncPose()}
+        if(changed.isNotEmpty()) {
+            changed.forEach {hostRasters[it]?.syncPose()}
+            // SDK attachment layout can update after the Stage tick. Publish sorting and ray
+            // apertures against these same transforms before the frame is presented.
+            hitPlanes.tick(head.latestData?.hmdPose?.position)
+            syncDrawLeaves()
+        }
         ModelRenderTrace.counter("ss.attachments.changed",changed.size.toLong())
     }
     private fun mountPanel(key: Any,panel: Entity,parent: Entity,window: WindowId?): Boolean {

@@ -205,6 +205,12 @@ internal class ModelWindow(
     val occlusion=ModelOcclusionVisual()
     private var occlusionLease: AutoCloseable?=null
     private var contentHitLease: AutoCloseable?=null
+    private class PointerSurface {
+        val entity=Entity()
+        var geometry: ModelGeometry?=null
+        var lease: AutoCloseable?=null
+    }
+    private val pointerSurfaces=mutableMapOf<ModelPointerSupport,PointerSurface>()
     private var bodyComponentLease: ShellComponentLease?=null
     private var bodyExposure=ShellComponentExposure.INTERACTIVE
     internal val bodyFocusOnly get()=bodyExposure==ShellComponentExposure.FOCUS_ONLY
@@ -342,7 +348,27 @@ internal class ModelWindow(
         if(slot>=0 && !placed)placeInFrontOfViewer()
     }
 
-    private fun layout()=frame.layout()
+    private fun layout() {
+        frame.layout()
+        layoutPointerSurfaces()
+    }
+
+    private fun layoutPointerSurfaces() {
+        val margin=ShellFrameLayout.POINTER_MARGIN_M
+        val halfWidth=geometry.widthM/2f
+        val halfHeight=geometry.heightM/2f
+        for((kind,surface) in pointerSurfaces) {
+            val rect=when(kind) {
+                ModelPointerSupport.BODY_MARGIN -> ShellFrameRect(-halfWidth-margin,-halfHeight-margin,
+                    halfWidth+margin,halfHeight+margin)
+                ModelPointerSupport.TITLE_GAP -> ShellFrameLayout.pointerTitleGap(
+                    geometry.widthM,geometry.heightM,chromeVisible,persistent)
+            }
+            surface.geometry=ModelGeometry(geometry.widthPx,geometry.heightPx,geometry.revision,rect.width,rect.height)
+            // The thin support is slightly behind the actual pixels so exact hits win over it.
+            surface.entity.components.get<TransformComponent>()!!.position=Vector3(rect.centerX,rect.centerY,-.001f)
+        }
+    }
 
     private fun applyBodyExposure(value: ShellComponentExposure) {
         if(bodyExposure==value)return
@@ -350,6 +376,7 @@ internal class ModelWindow(
         bodyExposure=value
         if(value==ShellComponentExposure.NONE) {
             contentHitLease?.close();contentHitLease=null
+            closePointerSurfaces()
             occlusionLease?.close();occlusionLease=null
             releaseBodyDrawLeases()
             // Hide the existing presentation without closing its Surface/decoder: parking is a
@@ -369,10 +396,25 @@ internal class ModelWindow(
         bodyDrawLeases+=scene.drawLayers.register(bodyVisual,id,{
             if(bodyVisible && hostContent==null && firstContentFrame)ModelGeometry(contentGeometry.widthPx,contentGeometry.heightPx,1,1f,1f)else null
         }){0L}
-        bodyDrawLeases+=scene.drawLayers.register(preview,id,{if(bodyVisible && preview.enabled)geometry else null}){2_000_000L}
+        // The grey size preview replaces the body, below the window's actual controls and panels.
+        bodyDrawLeases+=scene.drawLayers.register(preview,id,{if(bodyVisible && preview.enabled)geometry else null}){1L}
         bodyDrawLeases+=scene.drawLayers.register(cursor,id,{if(bodyVisible && cursor.enabled)ModelGeometry(32,48,1,.022f,.033f)else null}){3_000_000L}
     }
     private fun releaseBodyDrawLeases() {bodyDrawLeases.forEach {it.close()};bodyDrawLeases.clear()}
+    private fun bodyHitVisible()=!closed && placed && !minimized && !resizeMotion.busy && root.enabled &&
+        bodyInput && (hostContent==null || scene.bodyRaster(id)?.visible==true)
+
+    internal fun pointerSupportVisible(kind: ModelPointerSupport): Boolean =
+        scene.host.workspace.inputSource==WorkspaceInputSource.POINTER && bodyHitVisible() && hitMask(null).full &&
+            (kind!=ModelPointerSupport.TITLE_GAP || dragHandlePrepared)
+
+    private fun closePointerSurfaces() {
+        pointerSurfaces.values.forEach {surface ->
+            surface.lease?.close()
+            surface.entity.destroy()
+        }
+        pointerSurfaces.clear()
+    }
     /** Existing hit/occlusion registrations are the only cache; eligibility stays in their predicates. */
     private fun registerBodyLeases() {
         registerBodyDrawLeases()
@@ -381,8 +423,20 @@ internal class ModelWindow(
             {!closed && !minimized && !resizeMotion.busy && root.enabled && bodyOccluding && (hostContent!=null || firstContentFrame)},
             occlusion,nativeMask=hostContent==null)
         if(contentHitLease==null)contentHitLease=scene.hitPlanes.register(id,id,root,{geometry},
-            {!closed && placed && !minimized && !resizeMotion.busy && root.enabled && bodyInput && (hostContent==null || scene.bodyRaster(id)?.visible==true)},
+            ::bodyHitVisible,
             hitMask={hitMask(null)})
+        if(pointerSurfaces.isEmpty()) {
+            for(kind in ModelPointerSupport.entries) {
+                val surface=PointerSurface()
+                root.addChild(surface.entity)
+                surface.entity.components.set(TransformComponent())
+                surface.lease=scene.hitPlanes.register(surface.entity,id,surface.entity,{surface.geometry},{
+                    pointerSupportVisible(kind)
+                },order={-1L},pointerSupport=ModelHitPlanes.PointerSurface(id,kind))
+                pointerSurfaces[kind]=surface
+            }
+            layoutPointerSurfaces()
+        }
     }
     private fun stageReference(): ShellStageReference {
         val owner=scene.owner
@@ -392,7 +446,7 @@ internal class ModelWindow(
 
     /** Project actual approach data to the frame without making it an input target. */
     fun controlSample(point: Vector3,source: Vector3): ModelControlHover.Sample? {
-        if(closed || minimized || !placed || !root.enabled || scene.panels.modal(id))return null
+        if(closed || minimized || !placed || !root.enabled)return null
         val origin=root.convertPositionFrom(source,null)
         val ray=root.convertPositionFrom(point,scene.owner)-origin
         if(!ray.x.isFinite() || !ray.y.isFinite() || !ray.z.isFinite() || abs(ray.z)<.00001f)return null
@@ -725,7 +779,7 @@ internal class ModelWindow(
         pinned=value;scene.occlusion.setPinned(id,value);scene.invalidateMasks()
     }
     fun begin(control: ModelControl,pointerStart: Vector3?=null,mouse: Boolean=false,hand: Vector3?=null,collapsedHandle: Boolean=false,inputTimeMillis: Long=android.os.SystemClock.uptimeMillis()): Boolean {
-        if(control==ModelControl.CONTENT || dragging || scene.panels.modal(id) || (!control.isMove && !canResize))return false
+        if(control==ModelControl.CONTENT || dragging || (!control.isMove && !canResize))return false
         val viewer=viewerPosition()
         if((mouse || control.isMove) && (pointerStart==null || viewer==null))return false
         poseLease?.close()
@@ -1204,11 +1258,11 @@ internal class ModelWindow(
             ?.copy(horizontal = null)
     }
     /**
-     * Fast click-through mask: a fully dimmed window has no collider, and an edge-faded window
-     * exposes only its opaque band. This is a rectangle clip, not a per-pixel collision query.
+     * Presentation fades and edge bands still clip input. Occlusion's whole-window translucency
+     * is visual feedback: its exposed area must remain selectable through the normal hit geometry.
      */
     internal fun hitMask(part: ModelChromePart?): ModelHitMask {
-        if (desktopAlpha * occlusion.alpha < ModelHitMask.OPAQUE_ALPHA) return ModelHitMask.EMPTY
+        if (desktopAlpha < ModelHitMask.OPAQUE_ALPHA) return ModelHitMask.EMPTY
         return ModelHitMask.from(edgeFadeFor(part))
     }
     internal fun hitMaskFor(control: ModelControl): ModelHitMask = hitMask(when (control) {
@@ -1286,6 +1340,7 @@ internal class ModelWindow(
         scene.detachPanels(id)
         scene.panels.removeOwner(id)
         contentHitLease?.close();contentHitLease=null
+        closePointerSurfaces()
         bodyComponentLease?.close();bodyComponentLease=null
         // Presentation retirement only: registry records, topology and business sessions stay alive.
         rememberPresentation()

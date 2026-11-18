@@ -74,6 +74,7 @@ internal object ShellFrameLayout {
     const val HANDLE_HIT_HEIGHT=.044f
     /** The lower toolbar must also clear the outer corner hits on very narrow windows. */
     const val HANDLE_GAP=ModelWindowChrome.GAP_M
+    const val POINTER_MARGIN_M=.004f
     const val CORNER_HIT_SIZE=.080f
     const val EDGE_DEPTH=.060f
     const val FRAME_OUTSET=.050f
@@ -200,6 +201,15 @@ internal object ShellFrameLayout {
         val title=titleRect(heightM,persistent)
         val half=ModelWindowChrome.metrics(persistent).widthM/2f
         return ShellFrameRect(-half,title.bottom,half,title.top)
+    }
+
+    /** Mouse travel from the body's small margin to the visible bar or the collapsed handle. */
+    fun pointerTitleGap(widthM: Float,heightM: Float,expanded: Boolean,persistent: Boolean): ShellFrameRect {
+        val bodyBottom=-heightM/2f
+        val target=if(expanded) chromeRect(heightM,persistent) else handleRect(bodyBottom,HANDLE_GAP)
+        val half=min(widthM,target.width)/2f
+        // Overlap the upper half of the target to join the slightly offset title plane.
+        return ShellFrameRect(-half,target.centerY,half,bodyBottom-POINTER_MARGIN_M)
     }
 
     /** Root-local shift that keeps the corner opposite to [control] fixed during a resize. */

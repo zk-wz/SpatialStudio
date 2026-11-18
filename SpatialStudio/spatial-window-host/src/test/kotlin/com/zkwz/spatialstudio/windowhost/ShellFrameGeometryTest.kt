@@ -129,6 +129,20 @@ class ShellFrameGeometryTest {
         }
     }
 
+    @Test fun pointerGapJoinsTheBodyMarginToTheActualBarAcrossWindowWidths() {
+        val height=.8f
+        for(width in listOf(.08f,1.2f)) for(expanded in listOf(false,true)) {
+            val bar=if(expanded)ShellFrameLayout.chromeRect(height) else ShellFrameLayout.metrics(width,height,false).handle
+            val gap=ShellFrameLayout.pointerTitleGap(width,height,expanded,persistent=false)
+            val marginBottom=-height/2f-ShellFrameLayout.POINTER_MARGIN_M
+            assertTrue(gap.contains(0f,(bar.top+marginBottom)/2f))
+            assertTrue(gap.contains(0f,marginBottom))
+            assertTrue(gap.overlaps(bar))
+            assertTrue(gap.width<=width+eps && gap.width<=bar.width+eps)
+            assertFalse(gap.contains(0f,-height/2f))
+        }
+    }
+
     @Test fun fixedWindowsKeepMovesButLoseResizeCorners() {
         val fixed=ShellFrameLayout.metrics(1.2f,.8f,fixed=true)
         assertEquals(4,fixed.edges.size)

@@ -27,7 +27,7 @@ internal class ShellDesktopController(
     val pendingPreview get() = preview
 
     /** Directly presented members still need a desktop target when the logical layout is unchanged. */
-    fun request(command: ShellDesktopCommand, presentationAffected: Set<WindowId> = emptySet()): ShellCommandResult {
+    fun request(command: ShellDesktopCommand, frameGestureOwner: WindowId? = null): ShellCommandResult {
         if (command == ShellDesktopCommand.Cancel) { if (preview != null) preview = null; return ShellCommandResult.Unchanged }
         if (command is ShellDesktopCommand.Apply) {
             val candidate = preview?.takeIf { it.first == command.previewId }
@@ -521,7 +521,7 @@ internal class ShellDesktopController(
             if(fitted.second.isNotEmpty())workingFacts=FactOverrides(workingFacts,fitted.second)
         }
         return layout(command, source, target, anchor, prefs, workingFacts, needsPreview, navigation, freeVisible, freeMinimized,
-            freeReflow, extra, forced, focusEdit, actual, presentationAffected)
+            freeReflow, extra, forced, focusEdit, actual, frameGestureOwner)
     }
 
     private fun layout(
@@ -532,7 +532,7 @@ internal class ShellDesktopController(
         extra: List<WindowMetadataMutation> = emptyList(), forced: Set<WindowId> = emptySet(),
         focusEdit: WindowId? = null,
         sourceFacts: Map<WindowId,ShellWindowFacts> = workingFacts,
-        presentationAffected: Set<WindowId> = emptySet(),
+        frameGestureOwner: WindowId? = null,
     ): ShellCommandResult {
         val base: ShellDesktopPlan? = if (target.mode == ShellDesktopMode.FREEFORM) null else {
             val applied=transitions.applied
@@ -632,8 +632,8 @@ internal class ShellDesktopController(
         val affected = LinkedHashSet(affectedPlanWindows(transitions.applied, windows))
         affected += forced.filter { it in windows }
         // This is presentation ownership, not geometry invalidation or a content-size change.
-        affected += presentationAffected.filter { it in windows }
-        val complete = plan.copy(affected = affected)
+        if (frameGestureOwner != null && frameGestureOwner in windows) affected += frameGestureOwner
+        val complete = plan.copy(affected = affected, frameGestureOwner = frameGestureOwner)
         val id = nextPreview++
         if (previewRequested) {
             preview = id to complete

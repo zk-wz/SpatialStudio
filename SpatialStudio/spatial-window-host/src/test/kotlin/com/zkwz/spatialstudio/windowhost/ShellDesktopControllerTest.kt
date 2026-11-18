@@ -1369,7 +1369,7 @@ class ShellDesktopControllerTest {
             val origin=source.windows.getValue(a).pose!!
             val released=origin.copy(position=origin.position+Vector3(side*.6f,.1f,.05f))
             assertTrue(scheduler.presentDirect(direct,released.position,released.rotation,released.scale))
-            val preview=rig.controller.request(ShellDesktopCommand.StepTiledRow(a),presentationAffected=setOf(a))
+            val preview=rig.controller.request(ShellDesktopCommand.StepTiledRow(a),frameGestureOwner=a)
                 as ShellCommandResult.Preview
             assertEquals(setOf(a),preview.plan.affected)
             assertEquals(source.topology.rows,preview.plan.topology.rows)

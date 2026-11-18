@@ -196,11 +196,17 @@ ModelHitPlanes 使用主线完整快照：成员实例、可见几何、优先�
 
 Wayland的configure尺寸是建议值，客户端首个应用该serial的提交可合法取整。`ResizeFeedback`将这个首个响应与后续自主尺寸变化分开：真实客体geometry照常更新，首个响应不反向重建宿主Surface或覆盖桌面目标；旧serial仍被隔离，后续同serial自主变更仍走普通尺寸路径。正文就绪继续要求目标Surface的真实提交，不把GPU已经画过旧内容、收到ACK或合法取整本身当作新目标帧认证。
 
-正文就绪与 handle 就绪分开：正文只要求自己的真实内容与转换交接条件，不依赖标题输入开关；标题生产者以已提交 GPU 帧、绑定和 panel 可见认证，不把其父永久 drag owner 的 effective enabled 反向作为像素就绪前提。handle capture 的配对释放及模态优先级保持。
+正文就绪与 handle 就绪分开：正文只要求自己的真实内容与转换交接条件，不依赖标题输入开关；标题生产者以已提交 GPU 帧、绑定和 panel 可见认证，不把其父永久 drag owner 的 effective enabled 反向作为像素就绪前提。标题和缩放角使用原配对捕获。附加模态窗口打开后，主窗自身的标题和四角可继续响应，管理提交仍保护独立从属窗口和其它受影响窗口。
 
 永久DRAG父实体在VISUAL_ONLY时保留显示，输入由真实hit lease退役，不因碰撞关停使TITLE子图黑缺。`frameReady`只认证最后已提交外部几何且没有进行中的交接/resize，允许失败正文替换后的自由移动/窗口动作；BODY仍要求自己的真实像素，modal保持最高优先级。ModelControlVisual只在HardwareRenderer真实commit回调后置prepared，丢帧交给原Stage下一次绘制，失效Surface明确记录失败，不伪造就绪或启动后台重试循环。
 
 ModelResizeMotion超时保留FAILED并恢复已提交画面的透明度，不用frame回执假装完成；ModelWindow分别保存实际附着目标与已提交显示目标。新明确resize/prepare可退役旧失败候选，重新取得真实端点；同尺寸但失败的端点也必须重新准备，立即发布本次准备阶段。旧候选的迟到回调继续由既有handle/实例/代际校验隔离，不自动反向配置Guest尺寸。
+
+鼠标出边余量与标题通道使用两个同窗薄平面，在真实命中面之后1毫米。原遮挡差集可以裁剪它们，它们不会从其它表面扣除命中。命中通道由现有鼠标样本保持所属标题接近。两处复用正文就绪及可见性，旁路应用事件、布局占用和渲染。
+
+ModelWindowLayers按同窗真实叶中心间距分配子层偏置，父正文、灰色尺寸预览及底栏绘制在业务附件下方。窗口组间隔包含最大子层跨度，并供既有置顶过渡及环境排序参考消费。附件挂载变换若在Stage tick后更新，则在挂载路径同步同一批几何的绘制排序与命中。
+
+整窗遮挡半透明与命中独立：ModelWindow.hitMask只对管理呈现desktopAlpha和边缘渐隐做原矩形裁剪，occlusion.alpha不再导致整窗EMPTY。原命中平面按优先级和实际投影扣除前窗覆盖，露出区域保留正文/标题/附件/角标输入，不经点击后改派或新增输入层恢复聚焦；遮挡视觉覆盖率、50%alpha及羽化保持。
 
 截图主面以replacesBodyInput声明当前本体编辑职责；源窗原正文命中在同owner内解析到已提交且可见的编辑栅格，主编辑面不另注册碰撞租约。操作栏仍为局部附件，保存等更深模态仍由原blocked策略转为仅选中。取消/退役立即撤去输入替代，源正文栅格及Surface所有权不变，不把编辑帧当作原应用首帧，见[修订Plan](../progress/FULL-SCREENSHOT-PLAN.md#框选后操作栏与截图本体选中)。
 
@@ -400,7 +406,7 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - `ShellDesktopController` 的上一/下一工作区走 `rowSwitch`：边缘按需创建一个空工作区，空行至多一个且必须活动；离开时收敛。新工作区插入活动行下方。行切换复用已提交的行几何，只改变 `activeRow`，不重新求解尺寸或等待内容准备。`Center` 允许任意可见行，只旋转该行，不改 `activeRow`。整理模式点击相邻行成员使用 `Select(keepActiveRow=true)`，同样只旋转该行，不改变纵向活动行；复用行在插入/删除后补写 `rowOrder`，FOCUS→TILED 按记忆行序恢复。
 - `ShellSceneController.publish` 用 `shellRowFocusChange` 识别唯一行焦点变化，并只对该行调用 `submitRow`；其它行保持自己的焦点。`ShellFrameScheduler.cancelRowMotion(rows)` 按行身份释放 lease。跨工作区切换构造 `ShellFoldBandState`，由 `ShellFrameScheduler.submitFold` 用同一 `ShellScalarMotion` 进度驱动所有行；每帧从同一 anchor/pitches 重算边界，快速切换从当前 `foldState()` 接续。按压冻结集合扩大到所有可见交互成员，并取消行/折叠运动。
 - 区域底栏的纵向基准改为最低可见行的 fold 下边界；下面第一行有交互成员时使用该行 fold，否则回退活动行。`ShellRegionPresentation.sync` 只提交区域根目标，`handle/bar/menu` 保持固定局部偏移；以完整 `ShellRegionPlacement` 去重，后台恢复/停放改变下面行交互性时也会更新。区域 family 在绘制栈中固定排到窗口之后，并提升遮挡优先级，后方应用不能覆盖或压暗底栏。
-- `ModelHitPlanes` 在平台 raycast 前应用 `ModelHitMask`：`ModelEdgeFade` 的渐隐带被矩形裁掉，`desktopAlpha * occlusion.alpha` 低于阈值时整窗不建碰撞；渐隐窗口也不再作为高优先级遮挡源裁切后方窗口。裁剪只在归一化平面坐标做四次半平面切割，不逐像素查询，也不新增第二套命中状态。
+- `ModelHitPlanes` 在平台 raycast 前应用 `ModelHitMask`：`ModelEdgeFade` 的渐隐带被矩形裁掉，管理呈现 `desktopAlpha` 低于阈值时整窗不建碰撞，遮挡视觉不撤销露出区域命中；渐隐窗口也不再作为高优先级遮挡源裁切后方窗口。裁剪只在归一化平面坐标做四次半平面切割，不逐像素查询，也不新增第二套命中状态。
 - 菜单复用原有 `PREVIOUS_CONTEXT/NEXT_CONTEXT` 按钮：TILED 显示“工作区”，FOCUS 显示“任务”，删除无实际作用的“区域”文案。
 - 回归：`ShellFoldLayoutTest` 三行接缝/pitch/眼点/插值、`ShellRowLanesTest`、`ShellTilingLayoutTest` 五行/空活动行/最大高度、`ShellTiledProjectionTest` 非活动行 Center、`ShellDesktopControllerTest` 空行/插入/行序/整理选择/两行切换、`ShellDesktopTest` 空行 commit、`ShellRowReuseTest` 多行可见、`ShellFrameSchedulerTest` 行取消/折叠动画、`ShellRegionReferenceTest` 最低可见行、`ShellCurvedViewportTest` foldPoint、`ModelHitMaskTest` 渐隐带矩形掩码。`:spatial-window-host:testDebugUnitTest` 全量通过；`:app:assembleDebug checkModuleBoundaries` 通过。Debug APK 96490141 字节，SHA-256 `4eb8eb06560e8ac59de4e23528b507db6a129e95075cb76233de98829599944e`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G。未启动应用、未注入输入或截图；真实折叠观感、接缝、快速切换、渐隐亮度、底栏遮挡与实体点击待用户手测。
 

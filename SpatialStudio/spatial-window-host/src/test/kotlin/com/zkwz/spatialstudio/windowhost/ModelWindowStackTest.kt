@@ -141,11 +141,26 @@ class ModelWindowStackTest {
         val runtime=Vector3(0f,0f,1f)
         for(count in listOf(2,8,32,128))for(radius in listOf(1f,4f,12f)) {
             val front=Vector3(0f,0f,radius);val back=Vector3(0f,0f,-radius)
-            val frontTarget=ModelWindowLayers.depth(count,count-.5f,radius)
-            val backTarget=ModelWindowLayers.depth(count,count-1f,radius)-.4f
+            val childSpan=6f*radius
+            val frontTarget=ModelWindowLayers.depth(count,count-.5f,radius,childSpan)
+            val backTarget=ModelWindowLayers.depth(count,count-1f,radius,childSpan)-childSpan
             fun actual(point: Vector3,target: Float): Float = point.z*runtime.z-ModelWindowLayers.bias(point,sampled,target)
             assertTrue(actual(front,frontTarget)>0f)
             assertTrue(actual(back,backTarget)-actual(front,frontTarget)>1f)
         }
+    }
+
+    @Test fun displacedPopupStaysAboveItsBodyWhenRuntimeHeadAxisChanges() {
+        val body=Vector3(0f,0f,2f)
+        val popup=Vector3(.8f,0f,1.99f)
+        val sampled=Vector3(0f,0f,1f)
+        val runtime=Vector3(.5f,0f,kotlin.math.sqrt(.75f))
+        val minimum=.4f/6f
+        val gap=ModelWindowLayers.childGap(body,popup,minimum)
+        val slot=ModelWindowLayers.depth(2,1f,3f,gap)
+        fun actual(point: Vector3,target: Float) =
+            point.x*runtime.x+point.z*runtime.z-ModelWindowLayers.bias(point,sampled,target)
+        assertTrue(actual(popup,slot-minimum)>actual(body,slot))
+        assertTrue(actual(popup,slot-gap)<actual(body,slot))
     }
 }

@@ -17,6 +17,7 @@ internal data class ShellWindowFacts(
     val accessoryLeftM: Double = 0.0, val accessoryRightM: Double = 0.0,
     val accessoryTopM: Double = 0.0, val accessoryBottomM: Double = 0.0,
     val followOwner: WindowId? = null,
+    val dependentWindow: Boolean = false,
 ) {
     /** Constraint updates can precede the real buffer that fits their new bounds. */
     val constraintsValid get() = pixelsPerMeter.isFinite() && pixelsPerMeter > 0f &&
@@ -59,7 +60,17 @@ internal data class ShellDesktopPlan(
     val limited: Map<WindowId, ShellPlanRejection> = emptyMap(),
     val tiledGeometry: ShellTiledGeometry? = null,
     val focusGeometry: ShellFocusGeometry? = null,
-)
+    /** A direct frame gesture can carry this window's attached modal with its visible target. */
+    val frameGestureOwner: WindowId? = null,
+) {
+    fun blocksModal(id: WindowId, attachedModal: Boolean, dependentWindow: Boolean): Boolean {
+        if (dependentWindow) return true
+        if (!attachedModal) return false
+        if (id != frameGestureOwner) return true
+        val target = windows[id]
+        return target?.interactive != true || target.pose == null
+    }
+}
 
 /** Transient request hint; it never becomes a second viewport source. */
 internal data class ShellNavigation(val center: WindowId? = null, val reveal: WindowId? = null,

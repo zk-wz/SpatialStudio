@@ -4,6 +4,7 @@ import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.resource.*
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.math.Quat
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.*
 
 /** Radius in the Stage owner frame enclosing the full rectangle and its collision thickness. */
@@ -17,8 +18,8 @@ internal fun modelHitRayDistance(origin: Vector3,reachM: Float): Float =
 internal enum class ModelPointerSupport { BODY_MARGIN, TITLE_GAP }
 
 /**
- * Opaque part of a window in normalized plane coordinates (0..1, y up). Faded edge bands and
- * fully dimmed windows are excluded before the platform raycast; no per-pixel mask is needed.
+ * Interactive part of a window in normalized plane coordinates (0..1, y up). Presentation fades
+ * and edge bands clip input; whole-window occlusion translucency does not remove the window.
  */
 internal data class ModelHitMask(val left: Float = 0f, val bottom: Float = 0f,
     val right: Float = 1f, val top: Float = 1f) {
@@ -56,7 +57,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private class Member(val key: Any,val family: Any,val entity: Entity,val geometry: ()->ModelGeometry?,
         val visible: ()->Boolean,val order: ()->Long,val center: Vector3,val fullShape: ((ModelGeometry)->List<ShapeResource>)?,
-        val depthM: Float,val hitMask: (() -> ModelHitMask?)?) {
+        val depthM: Float,val hitMask: (() -> ModelHitMask?)?,val pointerSupport: ModelPointerSupport?) {
         var signature: List<Int>?=null
         var resource: Resource?=null
         val leaves=mutableListOf<Entity>()
@@ -73,6 +74,9 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         fun local(p: Vector3): Vector3 {val q=p-origin;return Vector3(dot(q,inverseU)-.5f,dot(q,inverseV)-.5f,dot(q,normal))}
     }
     private val members=linkedMapOf<Any,Member>()
+    data class PointerSurface(val window: WindowId,val kind: ModelPointerSupport)
+    private val pointerSupports=mutableMapOf<Entity,PointerSurface>()
+    fun pointerSupport(entity: Entity?)=pointerSupports[entity]
     private val retired=mutableListOf<Pair<Resource,Long>>()
     private val material=PhysicsMaterialResource().also {it.toGlobal()}
     private var previous: List<Int>?=null
@@ -113,12 +117,17 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     // proximity sampling; thickening a collider also lifts the native mouse/ray hit off the plane.
     fun register(key: Any,family: Any,entity: Entity,geometry: ()->ModelGeometry?,visible: ()->Boolean,order: ()->Long = {0},
         center: Vector3=Vector3.ZERO,fullShape: ((ModelGeometry)->List<ShapeResource>)?=null,depthM: Float=.001f,
-        hitMask: (() -> ModelHitMask?)? = null): AutoCloseable {
-        val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM,hitMask)
-        members.put(key,value)?.let(::remove)
+        hitMask: (() -> ModelHitMask?)? = null,pointerSupport: PointerSurface? = null): AutoCloseable {
+        val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM,hitMask,pointerSupport?.kind)
+        members.put(key,value)?.let {pointerSupports.remove(it.entity);remove(it)}
+        if(pointerSupport!=null)pointerSupports[entity]=pointerSupport
         previous=null
         entity.components.set(InteractableComponent())
-        return AutoCloseable {if(members[key]===value){members.remove(key);remove(value);previous=null}}
+        return AutoCloseable {
+            if(members[key]===value) {
+                members.remove(key);pointerSupports.remove(entity);remove(value);previous=null
+            }
+        }
     }
     private fun remove(member: Member) {
         member.entity.components.remove(CollisionComponent::class.java)
@@ -163,6 +172,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             }
         }
         if(previous==state)return
+        // Pointer-only surfaces can receive the usual clipping but never cut another hit plane.
+        val occluders=planes.filter {it.member.pointerSupport==null && it.mask.full}
         // Geometry is already being sampled for the real collision leaves. Cache only its reach;
         // pointer packets do not enumerate windows or rebuild the clipping/collision resources.
         rayReachM=planes.maxOfOrNull {plane ->
@@ -177,10 +188,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         try {
         for(receiver in planes) {
             var pieces=listOf(listOf(Point(0f,0f),Point(1f,0f),Point(1f,1f),Point(0f,1f)))
-            for(source in planes) {
+            for(source in occluders) {
                 if(source===receiver)continue
-                // A faded source is click-through, so it must not cut the receiver's collider.
-                if(!source.mask.full)continue
                 val sourceFamily=source.member.family;val receiverFamily=receiver.member.family
                 val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
                 val high = containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
@@ -328,6 +337,6 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         rayReachM=0f
         members.values.forEach(::remove)
         reserve.forEach {it.destroy()};reserve.clear()
-        members.clear();retired.forEach {it.first.close()};retired.clear();triangleShape.close();triangleMesh.close();leafOwners.clear();material.close();previous=null
+        members.clear();pointerSupports.clear();retired.forEach {it.first.close()};retired.clear();triangleShape.close();triangleMesh.close();leafOwners.clear();material.close();previous=null
     }
 }

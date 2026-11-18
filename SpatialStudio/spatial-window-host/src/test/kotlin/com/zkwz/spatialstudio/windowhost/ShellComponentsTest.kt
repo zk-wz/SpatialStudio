@@ -57,7 +57,8 @@ class ShellComponentsTest {
             for(kind in listOf(ShellComponentKind.FREE_FRAME,ShellComponentKind.MEMBER_RESIZE)) {
                 assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(kind,member))
                 assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(kind,member.copy(frameReady=false)))
-                assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(kind,member.copy(modal=true)))
+                assertEquals(if(kind==ShellComponentKind.MEMBER_RESIZE) ShellComponentExposure.DISCOVERY else ShellComponentExposure.VISUAL_ONLY,
+                    ShellComponents.resolve(kind,member.copy(modal=true)))
                 assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(kind,member.copy(managementBlocked=true)))
                 assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(kind,member.copy(frameReady=false,captured=true)))
             }
@@ -75,13 +76,24 @@ class ShellComponentsTest {
                 context(ShellComponentRole.MANAGED_REGION, ready = true, handleReady = false)))
     }
 
-    @Test fun notReadyAndModalBlockWindowControlsButKeepRequiredBusinessPanelsUsable() {
+    @Test fun modalAllowsTheOwnersFrameAndKeepsBusinessInputScopedToTheRequiredPanel() {
         val notReady = context(ShellComponentRole.FREE_WINDOW, ready = false)
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, notReady))
-        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, notReady))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, notReady))
         val modal = context(ShellComponentRole.MANAGED_MEMBER, modal = true, selected = true)
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, modal))
         assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.REQUIRED_PANEL, modal))
+        // A modal keeps only the ready visible body's family selection, never business input.
+        for(role in listOf(ShellComponentRole.FREE_WINDOW,ShellComponentRole.MANAGED_MEMBER)) {
+            val body=modal.copy(role=role,selected=false)
+            assertEquals(ShellComponentExposure.INTERACTIVE,ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,body))
+            assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,body))
+            assertEquals(ShellComponentExposure.FOCUS_ONLY,ShellComponents.resolve(ShellComponentKind.BODY,body))
+            assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(ShellComponentKind.BODY,body.copy(ready=false)))
+            assertEquals(ShellComponentExposure.NONE,ShellComponents.resolve(ShellComponentKind.BODY,body.copy(visible=false)))
+        }
+        assertEquals(ShellComponentExposure.NONE,ShellComponents.resolve(ShellComponentKind.BODY,
+            modal.copy(role=ShellComponentRole.RACK_PREVIEW)))
     }
 
     @Test fun hiddenMemberRetiresEveryLeaseAndVisibilityTogglesOnlyExposure() {
@@ -119,9 +131,10 @@ class ShellComponentsTest {
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, loading))
     }
 
-    @Test fun modalOutranksACapturedNotReadyException() {
-        val modal = context(ShellComponentRole.FREE_WINDOW, ready = false, captured = true, modal = true)
+    @Test fun modalStillBlocksAnAttachedToolsFrameEvenWithCapture() {
+        val modal = context(ShellComponentRole.FREE_WINDOW, ready = false, captured = true, modal = true).copy(ownerFrame=false)
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, modal))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, modal))
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, modal))
     }
 
@@ -148,7 +161,7 @@ class ShellComponentsTest {
     @Test fun heldManagedHandleKeepsItsLeaseWhileItsTitleFrameIsReplaced() {
         val held = context(ShellComponentRole.MANAGED_MEMBER, ready = true, handleReady = false, captured = true)
         assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, held))
-        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+        assertEquals(ShellComponentExposure.INTERACTIVE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, held.copy(modal = true)))
     }
 
@@ -158,7 +171,7 @@ class ShellComponentsTest {
         assertEquals(ShellComponentExposure.INTERACTIVE,ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,failed))
         assertEquals(ShellComponentExposure.INTERACTIVE,ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS,failed))
         assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(ShellComponentKind.BODY,failed))
-        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+        assertEquals(ShellComponentExposure.INTERACTIVE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,failed.copy(modal=true)))
         // A managed member's handle is certified by its own title frame, not by the failed body.
         assertEquals(ShellComponentExposure.INTERACTIVE,

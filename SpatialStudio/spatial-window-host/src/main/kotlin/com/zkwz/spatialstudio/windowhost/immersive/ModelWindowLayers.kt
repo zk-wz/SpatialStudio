@@ -21,7 +21,8 @@ internal class ModelWindowLayers {
     val stack=ModelWindowStack()
     private val leaves=linkedMapOf<Entity,Leaf>()
     private var extent=1f
-    val maximumSortDistance get()=depth(stack.base.size,0f,extent)
+    private var childSpan=0f
+    val maximumSortDistance get()=depth(stack.base.size,0f,extent,childSpan)
     fun register(entity: Entity,family: Any?,geometry: ()->ModelGeometry? = {null},order: ()->Long): AutoCloseable {
         val leaf=Leaf(entity,family,geometry,order)
         check(leaves.put(entity,leaf)==null)
@@ -69,14 +70,24 @@ internal class ModelWindowLayers {
         val count=stack.base.size
         val incoming=stack.incoming
         val childOffsets=mutableMapOf<Entity,Float>()
-        leaves.values.groupBy {it.family}.values.forEach {family ->
-            family.sortedBy {it.order()}.forEachIndexed {index,leaf ->childOffsets[leaf.entity]=.4f*(index+1)/(family.size+1)}
+        childSpan=0f
+        points.keys.groupBy {it.family}.values.forEach {family ->
+            val minimum=.4f/(family.size+1)
+            var previous: Vector3?=null
+            var offset=0f
+            for(leaf in family.sortedBy {it.order()}) {
+                val point=points.getValue(leaf)
+                previous?.let {offset+=childGap(it,point,minimum)}
+                childOffsets[leaf.entity]=offset
+                previous=point
+            }
+            childSpan=maxOf(childSpan,offset)
         }
         for(leaf in leaves.values) {
             val rank=ranks[leaf.family]?:count.toFloat()
             val point=points[leaf]?:continue
             val offset=childOffsets[leaf.entity]?:0f
-            leaf.sorting.distanceBias=bias(point,forward,depth(count,rank,extent)-offset)
+            leaf.sorting.distanceBias=bias(point,forward,depth(count,rank,extent,childSpan)-offset)
             val active=leaf.family==incoming && incoming!=null && stack.blend>0f
             if(active && leaf.overlay==null && (leaf.entity.components.get<VideoComponent>()!=null || leaf.entity.components.get<ModelComponent>()!=null)) {
                 val overlay=Entity().also {it.enabled=false}
@@ -90,7 +101,7 @@ internal class ModelWindowLayers {
                 // Inherits the source's true transform, masks, material and opacity, never its input.
                 if(active) {
                     val overlayRank=stack.next.indexOf(incoming).toFloat()+.5f
-                    leaf.overlaySorting!!.distanceBias=bias(point,forward,depth(count,overlayRank,extent)-offset)
+                    leaf.overlaySorting!!.distanceBias=bias(point,forward,depth(count,overlayRank,extent,childSpan)-offset)
                     leaf.opacity!!.opacity=stack.blend
                 }
                 overlay.enabled=active
@@ -99,10 +110,17 @@ internal class ModelWindowLayers {
     }
     fun pause() {leaves.values.forEach {it.overlay?.enabled=false};stack.reset()}
     companion object {
-        // Linear, bounded-away-from-zero slots cannot collapse like nearestDepth / 2^rank.
-        // The SDK can consume a newer head axis than our sample: each projected depth error is
-        // at most 2R. Even a half-slot overlay gap exceeds the pair's 4R error plus child offsets.
-        fun depth(count: Int,rank: Float,extent: Float)=2f*extent+2f+(count-rank)*(8f*extent+4f)
+        // A new runtime head axis changes the relative depth by at most twice the separation
+        // of the two leaf centres. Reserve that difference before adding the minimum sort gap.
+        fun childGap(back: Vector3,front: Vector3,minimum: Float): Float {
+            val dx=front.x-back.x
+            val dy=front.y-back.y
+            val dz=front.z-back.z
+            return 2f*kotlin.math.sqrt(dx*dx+dy*dy+dz*dz)+minimum
+        }
+        // A half-slot must cover both the maximum pair error (4R) and the widest family.
+        fun depth(count: Int,rank: Float,extent: Float,childSpan: Float)=
+            2f*extent+2f+childSpan+(count-rank)*(8f*extent+4f+2f*childSpan)
         fun bias(delta: Vector3,forward: Vector3,target: Float)=delta.x*forward.x+delta.y*forward.y+delta.z*forward.z-target
     }
 }
