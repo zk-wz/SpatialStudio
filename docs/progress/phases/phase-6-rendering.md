@@ -1,5 +1,7 @@
 # Phase 6 Full Stage渲染优化专项 TODO
 
+2026-11-18 Full 进场后双面板移动卡顿已由用户复现。主线程长帧由 ART 分配等待及 GC 主导，优先核查个人录制档案的加载责任。已有羽化和碰撞专项验收继续沿各自证据，见[本次测量](../../research/device-validation-phase6.md#full-进场后手势档案加载与-gc-卡顿)。
+
 > 更新：2026-11-15
 > 阶段状态：进行中
 
@@ -97,8 +99,9 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 优先级：P1
   - 依赖：P6-041
   - 验收：源节点更新/同步所有权明确，frame时间有证据，保留无阻塞关闭及真实commit，不改变UI宿主。
-  - 进展：2026-11-15｜用户报告原生UI响应慢，新增ss.host.input/source及queue_us/root_reused/sync_flags/commit_callback_us标记；共享节点录制、提交、回调及销毁全部保持Main，保留真实首帧、尺寸代际和两帧退役。Debug打包、模块边界、回归源码编译及仅安装通过，用户手动确认明显更流畅；只读当前gfxinfo及结构化日志，没有新Trace，帧根复用率与端到端时延仍待量化。
-  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[控件初始化](../../research/device-validation-phase6.md#full新窗瞬时轻顿控件初始化静态交付)；[单窗静态交付](../../research/device-validation-phase6.md#full单窗更新范围收窄静态交付)；[新窗全局卡顿](../../research/device-validation-phase6.md#full新窗全局卡顿动态定位)；[原生绘制崩溃](../../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)
+  - 进展：2026-11-15｜用户报告原生UI响应慢，新增ss.host.input/source及queue_us/root_reused/sync_flags/commit_callback_us标记；共享节点录制、提交、回调及销毁全部保持Main，保留真实首帧、尺寸代际和两帧退役。Debug打包、模块边界、回归源码编译及仅安装通过，用户手动确认明显更流畅；只读当前gfxinfo及结构化日志，没有新Trace，帧根复用率与端到端时延仍待量化。；2026-11-16按用户换层反馈修订先隐藏后滚动和入场alpha突跳，位姿/透明度共同进度，冷恢复从创建即透明，后台实际隐藏/停放延后分帧，Debug/模块/规格源码及静态检查通过，未运行测试，无本轮Trace或帧耗时证据，不据源码量化收益。
+  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[控件初始化](../../research/device-validation-phase6.md#full新窗瞬时轻顿控件初始化静态交付)；[单窗静态交付](../../research/device-validation-phase6.md#full单窗更新范围收窄静态交付)；[新窗全局卡顿](../../research/device-validation-phase6.md#full新窗全局卡顿动态定位)；[原生绘制崩溃](../../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)；[换层交接修订](../../research/device-validation-phase6.md#无界换层同步透明度与延后隐藏静态交付)
+
 - [ ] `P6-050` 最终纹理承载的等价替代评估
   - 状态：进行中
   - 优先级：P1

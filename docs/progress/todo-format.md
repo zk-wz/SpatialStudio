@@ -2,7 +2,7 @@
 
 > 版本：1；更新：2026-10-08；应用问题记录格式：1。
 
-既有客户端任务状态保留在 `docs/progress/phases/phase-*.md`，服务器任务定义在 `AppCenterServer/docs/TODO.md`，逐款应用供给保留在Phase 6.3。后续产品与重构采用 `docs/design/` 有效规格→引用具体章节的Plan→新会话实施，不为每项新设计再开阶段或向Phase 6持续追加。
+既有客户端任务状态保留在 `docs/progress/phases/phase-*.md`，服务器任务定义在 `AppCenterServer/docs/TODO.md`，逐款应用供给保留在Phase 6.3。后续产品与重构维护 `docs/design/` 有效规格及引用具体章节的Plan，用户要求修改/实施时同轮补齐后直接实现，只有用户要求分析/规划时才停在相应范围；不设新会话门槛，不为每项新设计再开阶段或向Phase 6持续追加。
 
 设计中的需求/验收编号用于稳定引用，不是另一套勾选进度；已有任务ID继续原位记录实际结果，不能因设计收口自动标完成。`roadmap.md`描述全局范围、依赖与历史验收概况，`progress.md`写当前工作、结果和下一步，不用“当前Phase”替代具体目标。维护流程见本节与[根协作约定](../../AGENTS.md#73-阶段-todo-维护)。
 
