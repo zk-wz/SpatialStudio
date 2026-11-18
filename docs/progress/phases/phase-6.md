@@ -250,6 +250,8 @@
   - 依赖：P6-028、P6-029
   - 验收：设置提供默认系统、含实际名称的内置和英文输入法，支持发现已安装Fcitx引擎；显示普通入口仅系统可选并自动切系统，隐藏入口三者可选，全功能键盘禁选系统并默认内置；联动在UI/保存/读取一致，候选大小以缩小/放大/恢复默认调节，大小与Tips只在内置输入法出现，中英文切换实际有效；Full仅提供内置Fcitx5拼音和英文两个选项，不显示PICO；进入默认拼音，退出恢复Shared输入法选择。
   - 进展：2026-11-16｜按用户最新要求Full仅列内置拼音/英文，PICO入口已移除；设置与实际路由共用工作区选择、不写Shared输入法，键盘入口显隐独立保存。Debug/静态及仅安装通过，选项显隐/输入/恢复待用户手测。
+    2026-11-18｜修订侧栏关闭翻译后源 Linux 窗口绕过 Fcitx 的问题。Debug 与保留数据仅安装完成，拼音与 Shift 切换待用户复验。见[交付记录](../../research/device-validation-phase6.md#关闭附属翻译后恢复-linux-输入法)。
+    2026-11-18｜修订 Linux 与原生窗口之间的输入交接。Debug 已保留数据仅安装，原操作待复验。见[交付记录](../../research/device-validation-phase6.md#原生窗口与-linux-窗口之间的输入交接)。
   - 证据：[Full灰显及固件链路](../../research/device-validation-phase6.md#full禁用pico输入法与指定固件键盘链路静态交付)；[候选复验与能力划界](../../research/device-validation-phase6.md#full系统候选再次失败与键盘能力划界)；[Full Linux浏览器定位](../../research/device-validation-phase6.md#full-linux浏览器系统键盘未弹出反馈与定位)；[Full原生静态交付](../../research/device-validation-phase6.md#full-space原生系统输入与全功能键盘静态交付)；[Shared用户确认](../../research/device-validation-phase6.md#shared-space键盘适配用户确认通过)；[Shared原生编辑器统一输入](../../research/device-validation-phase6.md#shared原生编辑器统一输入静态交付)；[Shared英文直通](../../research/device-validation-phase6.md#shared英文选项直通与候选层距改为二分之一)；[Shared系统候选残留](../../research/device-validation-phase6.md#shared内置输入法仍出现pico候选)；[Full输入法生效规则](../../research/device-validation-phase6.md#沉浸模式文件编辑与中文候选缺失)；[PICO互斥修复](../../research/device-validation-phase6.md#pico输入法与fcitx侧车互斥)；[键盘输入法联动](../../research/device-validation-phase6.md#设置紧凑侧栏与键盘联动)；[输入法设置与候选验证](../../research/device-validation-phase6.md#全功能键盘中文候选浮层)
 
 - [ ] `P6-031` 窗口防误触与侧边按钮分组

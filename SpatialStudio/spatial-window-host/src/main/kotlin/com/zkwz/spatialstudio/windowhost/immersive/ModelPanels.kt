@@ -315,7 +315,7 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
     val view=androidx.compose.ui.platform.LocalView.current
     DisposableEffect(entry,view) {entry.view=view;onDispose {if(entry.view===view)entry.view=null}}
     val source=remember(entry.key) {ModelPanelSourceSpace(entry.key)}
-    ModelRasterScope(raster,receivesKeyboardInput=entry.receivesKeyboardInput) {
+    ModelRasterScope(raster) {
         CompositionLocalProvider(LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=geometry,panelKey=entry.key,source=source)) {
             PicoTheme {
                 Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={owner?.occlusion?.alpha?:1f}) {entry.alpha*(owner?.contentAlpha?:1f)}.pointerInput(entry,registry,ownerInteractive) {

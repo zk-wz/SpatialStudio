@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.content.SpatialView
+import com.pico.spatial.ui.foundation.content.AttachmentPanelBuilder
 import com.pico.spatial.ui.foundation.gesture.*
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
 import kotlinx.coroutines.flow.first
@@ -32,6 +33,26 @@ private data class ModelWindowAttachments(val window: ModelWindow,val body: Bool
 
 /** Existing SDK attachment IDs retain the very same content function across membership changes. */
 private class ModelAttachmentContents(private val scene: ImmersiveScene) {
+    private class AttachmentContent(scene: ImmersiveScene,content: @Composable ()->Unit,receivesKeyboardInput: Boolean) {
+        var content by mutableStateOf(content,referentialEqualityPolicy())
+        var receivesKeyboardInput by mutableStateOf(receivesKeyboardInput)
+        val render: @Composable ()->Unit = {
+            ModelAttachmentKeyboard(scene,this.receivesKeyboardInput)
+            this.content()
+        }
+    }
+    private val attachments=mutableMapOf<Any,AttachmentContent>()
+    private val declared=mutableSetOf<Any>()
+    fun begin() {declared.clear()}
+    /** Every native attachment declares keyboard capability here; non-editor models default to deny. */
+    fun attach(builder: AttachmentPanelBuilder,key: Any,size: IntSize?=null,receivesKeyboardInput: Boolean=false,
+        content: @Composable ()->Unit) {
+        declared+=key
+        val entry=attachments.getOrPut(key) {AttachmentContent(scene,content,receivesKeyboardInput)}
+        entry.content=content;entry.receivesKeyboardInput=receivesKeyboardInput
+        builder.AttachmentPanel(key,size=size,alignment=AttachmentPanelComponent.Alignment.CENTER,content=entry.render)
+    }
+    fun finish() {attachments.keys.retainAll(declared)}
     private class WindowContents(scene: ImmersiveScene,window: ModelWindow) {
         val body: @Composable ()->Unit = {ModelHostedSurface(scene,window)}
         val chrome=ModelChromePart.entries.associateWith {part ->
@@ -221,8 +242,9 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                         onDragStart=scene::beginDrag,onDragEnd=scene::endGesture,onDragCancel=scene::cancelGesture,onDrag=scene::drag)
                 },
             attachments={
+                contents.begin()
                 windowAttachments.filter {it.body}.forEach {item ->
-                    AttachmentPanel(scene.contentKey(item.window.id),alignment=AttachmentPanelComponent.Alignment.CENTER,
+                    contents.attach(this,scene.contentKey(item.window.id),receivesKeyboardInput=true,
                         content=contents.body(item.window))
                 }
                 chromeWindows.forEach {window ->
@@ -232,26 +254,22 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                         val partMetrics=metrics.part(part)
                         if(partMetrics.widthDp<=0)return@partLoop
                         val partSize=IntSize(chromeSize.width*partMetrics.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
-                        AttachmentPanel(scene.chromeKey(window.id,part),size=partSize,
-                            alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.chrome(window,part))
+                        contents.attach(this,scene.chromeKey(window.id,part),size=partSize,content=contents.chrome(window,part))
                     }
                 }
                 if(scene.placementReady && scene.region.active) {
-                    AttachmentPanel(scene.region.barKey,size=scene.region.barSize,
-                        alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionBarContent)
-                    if(scene.region.surfaceVisible(menuSurfaceKey))AttachmentPanel(menuSurfaceKey,size=scene.region.menuSize,
-                        alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionMenuContent)
-                    if(scene.region.surfaceVisible(scene.region.operationsKey))AttachmentPanel(scene.region.operationsKey,size=scene.region.operationsSize,
-                        alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionOperationsContent)
-                    if(scene.region.empty) AttachmentPanel(scene.region.emptyKey, size=scene.region.emptySize,
-                        alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionEmptyContent)
+                    contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)
+                    if(scene.region.surfaceVisible(menuSurfaceKey))contents.attach(this,menuSurfaceKey,size=scene.region.menuSize,content=regionMenuContent)
+                    if(scene.region.surfaceVisible(scene.region.operationsKey))contents.attach(this,scene.region.operationsKey,size=scene.region.operationsSize,content=regionOperationsContent)
+                    if(scene.region.empty)contents.attach(this,scene.region.emptyKey,size=scene.region.emptySize,content=regionEmptyContent)
                 }
                 if(scene.placementReady)scene.desktopPresentation.cards.forEach {card ->
-                    AttachmentPanel(card.key,alignment=AttachmentPanelComponent.Alignment.CENTER,content=card.content)
+                    contents.attach(this,card.key,content=card.content)
                 }
                 panelAttachments.forEach {entry ->
-                    AttachmentPanel(entry.key,alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.panel(entry))
+                    contents.attach(this,entry.key,receivesKeyboardInput=entry.receivesKeyboardInput,content=contents.panel(entry))
                 }
+                contents.finish()
             },
             initial={content,_ ->scene.attach(content)},
             update=mount,

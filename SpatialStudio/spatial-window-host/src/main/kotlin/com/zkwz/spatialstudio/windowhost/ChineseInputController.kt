@@ -53,13 +53,14 @@ class ChineseInputController(
     val scalePercent = scaleState.asStateFlow()
     private val methodsState = MutableStateFlow(listOf(InputMethodSettings.pinyin))
     val availableMethods = methodsState.asStateFlow()
-    private var focused: String? = null
-    private var editor: String? = null
-    private var password = false
+    private data class GuestEditor(val window: String, val password: Boolean)
+    private var guestFocus: String? = null
+    private var guestEditor: GuestEditor? = null
     private var epoch = 0L
     private var sessionUsed = false
     private var configured = false
     private var hostEditor: ChineseHostEditor? = null
+    private val focused get() = hostEditor?.window?.raw ?: guestFocus
     private val held = mutableSetOf<Int>()
     private val forwarded = mutableSetOf<Int>()
     private data class Work(val window: String, val epoch: Long, val request: JSONObject,
@@ -157,26 +158,42 @@ class ChineseInputController(
         methodsState.value = (listOf(InputMethodSettings.pinyin) + discovered).distinctBy { it.id }
     }
     fun onFocus(windowId: String, enabled: Boolean) {
-        if (enabled && focused != windowId) { reset(); hostEditor = null; focused = windowId }
-        else if (!enabled && focused == windowId) { reset(); focused = null }
+        if (enabled) {
+            if (focused != windowId) {
+                reset()
+                hostEditor = null
+            }
+            guestFocus = windowId
+        } else if (guestFocus == windowId) {
+            if (hostEditor == null) reset()
+            guestFocus = null
+        }
     }
     fun onEditor(windowId: String, enabled: Boolean, purpose: Int = 0) {
-        if (hostEditor != null) return
-        if (enabled) {
-            val sensitive=purpose==8 || purpose==9
-            if(editor==windowId && password==sensitive)return
-            reset()
-            editor = windowId; password = sensitive
-        } else if (editor == windowId) { reset(); editor = null }
+        val next = if (enabled) GuestEditor(windowId, password = purpose == 8 || purpose == 9)
+            else if (guestEditor?.window == windowId) null else return
+        if (guestEditor == next) return
+        // Wayland can change its editor while a Host field temporarily owns the engine.
+        if (hostEditor == null) reset()
+        guestEditor = next
     }
-    private fun active(window: String) = inputMethod == LinuxInputMethod.BUILTIN && focused == window && editor == window && !password
+    private fun active(window: String): Boolean {
+        if (inputMethod != LinuxInputMethod.BUILTIN) return false
+        val host = hostEditor
+        if (host != null) return host.window.raw == window && !host.password
+        val editor = guestEditor ?: return false
+        return guestFocus == window && editor.window == window && !editor.password
+    }
 
     internal fun bindHost(target: ChineseHostEditor) {
-        reset(); hostEditor = target; focused = target.window.raw; editor = focused; password = target.password
+        if (hostEditor === target) return
+        reset()
+        hostEditor = target
     }
     internal fun releaseHost(target: ChineseHostEditor) {
         if (hostEditor !== target) return
-        reset(); hostEditor = null; focused = null; editor = null
+        reset()
+        hostEditor = null
     }
     private fun deliverKey(window: WindowId, scan: Int, pressed: Boolean, time: Long) {
         val host = hostEditor
@@ -193,6 +210,16 @@ class ChineseInputController(
 
     /** True takes responsibility for both delivery and paired releases, never blocks the UI thread. */
     fun filterKey(window: WindowId, scan: Int, pressed: Boolean, time: Long): Boolean {
+        if (hostEditor != null) return false
+        return filterFocusedKey(window, scan, pressed, time)
+    }
+
+    internal fun filterHostKey(target: ChineseHostEditor, scan: Int, pressed: Boolean, time: Long): Boolean {
+        if (hostEditor !== target) return false
+        return filterFocusedKey(target.window, scan, pressed, time)
+    }
+
+    private fun filterFocusedKey(window: WindowId, scan: Int, pressed: Boolean, time: Long): Boolean {
         flow.record("received",window.raw)
         if (!active(window.raw)) {flow.record("inactive",window.raw);return false}
         sessionUsed = true
@@ -208,6 +235,7 @@ class ChineseInputController(
     }
 
     fun filterCommit(window: String, text: String): Boolean {
+        if (hostEditor != null) return false
         if (!active(window) || text.isEmpty() || text.any { it.code !in 32..126 && it != '\n' && it != '\t' } || text.length > 256) return false
         sessionUsed = true
         for (character in text) {

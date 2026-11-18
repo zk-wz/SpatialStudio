@@ -222,6 +222,106 @@ class ChineseInputControllerTest {
         override fun preedit(text: String, cursor: Int) = Unit
         override fun commit(text: String) {commits++}
     }
+
+    @Test fun releasingHostEditorRestoresSameWindowGuestAndShiftWithoutRefocus() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val pendingHostReply = CompletableDeferred<JSONObject>()
+            val keys = mutableListOf<Pair<Int, Boolean>>()
+            val guestCommits = mutableListOf<String>()
+            val input = ChineseInputController(backgroundScope, { request ->
+                if (request.getString("op") != "key") reply() else {
+                    val scan = request.getInt("scan")
+                    val pressed = request.getBoolean("pressed")
+                    keys += scan to pressed
+                    when (scan) {
+                        49 -> pendingHostReply.await()
+                        42 -> reply().put("chinese", pressed)
+                        else -> reply().put("commits", JSONArray().put("中"))
+                    }
+                }
+            }, { _, _, _, _ -> fail("unexpected raw key") }, { _, _, _ -> },
+                { guestCommits += it }, { fail("unexpected failure") }, dispatcher, { 0 })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.onFocus(a.raw, true)
+            input.onEditor(a.raw, true)
+            val host = Host(a)
+            input.bindHost(host)
+            assertFalse(input.filterKey(a, 49, true, 1))
+            assertTrue(input.filterHostKey(host, 49, true, 1))
+            runCurrent()
+
+            input.releaseHost(host)
+            pendingHostReply.complete(reply().put("commits", JSONArray().put("旧")))
+            assertTrue(input.filterKey(a, 30, true, 2))
+            assertTrue(input.filterKey(a, 42, true, 3))
+            assertTrue(input.filterKey(a, 42, false, 4))
+            runCurrent()
+            assertFalse(input.chineseEnabled.value)
+            assertEquals(listOf(49 to true, 30 to true, 42 to true, 42 to false), keys)
+            assertEquals(listOf("中"), guestCommits)
+            assertEquals(0, host.commits)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun releaseUsesLatestGuestEditorAndFocusWhileHostOwnsEngine() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val input = ChineseInputController(backgroundScope, { reply() },
+                { _, _, _, _ -> }, { _, _, _ -> }, {}, {}, dispatcher, { 0 })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.onFocus(a.raw, true)
+            input.onEditor(a.raw, true)
+            val first = Host(a)
+            val current = Host(a)
+            input.bindHost(first)
+            input.bindHost(current)
+            input.releaseHost(first)
+            input.onEditor(a.raw, false)
+            assertFalse(input.filterHostKey(first, 42, true, 1))
+            assertTrue(input.filterHostKey(current, 42, true, 1))
+            input.releaseHost(current)
+            assertFalse(input.filterKey(a, 42, true, 2))
+
+            input.bindHost(current)
+            input.onEditor(a.raw, true, purpose = 8)
+            input.releaseHost(current)
+            assertFalse(input.filterKey(a, 42, true, 3))
+
+            input.bindHost(current)
+            input.onEditor(a.raw, true)
+            input.onFocus(a.raw, false)
+            assertTrue(input.filterHostKey(current, 42, true, 4))
+            input.releaseHost(current)
+            assertFalse(input.filterKey(a, 42, true, 5))
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun guestFocusTakesOverWhileAnotherHostWindowStaysOpen() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val input = ChineseInputController(backgroundScope, { reply() },
+                { _, _, _, _ -> }, { _, _, _ -> }, {}, {}, dispatcher, { 0 })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            val host = Host(WindowId("win-native-editor"))
+            input.bindHost(host)
+            input.onFocus(a.raw, true)
+            input.onEditor(a.raw, true)
+            assertFalse(input.filterHostKey(host, 42, true, 1))
+            assertTrue(input.filterKey(a, 42, true, 2))
+            input.releaseHost(host)
+            assertTrue(input.filterKey(a, 42, false, 3))
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
     @Test fun hostPreparationCannotReplayIntoAnotherEditor() = runTest {
         val dispatcher=StandardTestDispatcher(testScheduler);Dispatchers.setMain(dispatcher)
         try {
@@ -232,11 +332,11 @@ class ChineseInputControllerTest {
                 {fail("unexpected failure")},dispatcher,{0},prepareHostInput={preparations++;ready.await()})
             input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100)
             val old=Host(a);val next=Host(WindowId("win-ime-b"))
-            input.bindHost(old);input.filterKey(a,49,true,1);runCurrent()
+            input.bindHost(old);input.filterHostKey(old,49,true,1);runCurrent()
             assertEquals(1,preparations)
             input.bindHost(next);ready.complete(Unit);runCurrent()
             assertEquals(0,keys);assertEquals(0,old.commits);assertEquals(0,next.commits)
-            input.filterKey(next.window,49,true,2);runCurrent()
+            input.filterHostKey(next,49,true,2);runCurrent()
             assertEquals(2,preparations);assertEquals(1,keys);assertEquals(1,next.commits)
         } finally {Dispatchers.resetMain()}
     }
@@ -250,10 +350,11 @@ class ChineseInputControllerTest {
             },{_,_,_,_->},{_,_,_->},{},{fail("unexpected failure")},dispatcher,{0},
                 prepareHostInput={preparations++;ready.await()})
             input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100)
-            input.bindHost(Host(a));input.filterKey(a,49,true,1);runCurrent()
+            val host=Host(a)
+            input.bindHost(host);input.filterHostKey(host,49,true,1);runCurrent()
             input.runtimeStopped();ready.complete(Unit);runCurrent()
             assertEquals(1,preparations);assertEquals(0,keys)
-            input.filterKey(a,49,true,2);runCurrent()
+            input.filterHostKey(host,49,true,2);runCurrent()
             assertEquals(2,preparations);assertEquals(1,keys)
         } finally {Dispatchers.resetMain()}
     }

@@ -1,14 +1,20 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.LocalView
 
-/** Keyboard focus belongs to an editor's native window; pointer interaction stays independent. */
-private class ModelAttachmentKeyboardBinding(private val view: View,private val receivesKeyboardInput: Boolean): AutoCloseable {
+/** An attachment owns its View subtree, but V2 ViewLink does NOT own its root Window. */
+private class ModelAttachmentKeyboardBinding(private val scene: ImmersiveScene,private val view: View,
+    private var receivesKeyboardInput: Boolean): AutoCloseable {
+    private val host=generateSequence(view) {it.parent as? View}.firstOrNull {it is AbstractComposeView}?:view
     private var root: View?=null
     private var observer: ViewTreeObserver?=null
     private val layout=ViewTreeObserver.OnGlobalLayoutListener {apply()}
@@ -16,19 +22,35 @@ private class ModelAttachmentKeyboardBinding(private val view: View,private val 
         override fun onViewAttachedToWindow(v: View) {bind()}
         override fun onViewDetachedFromWindow(v: View) {unbind()}
     }
-    init {
+    fun attach() {
         view.addOnAttachStateChangeListener(attachment)
         if(view.isAttachedToWindow)bind()
+    }
+    fun update(receivesKeyboardInput: Boolean) {
+        if(this.receivesKeyboardInput==receivesKeyboardInput)return
+        this.receivesKeyboardInput=receivesKeyboardInput
+        apply()
     }
     private fun bind() {
         unbind()
         root=view.rootView
-        observer=root?.viewTreeObserver?.also {it.addOnGlobalLayoutListener(layout)}
         apply()
+        // Shared-root V2 needs no layout observer: its subtree policy survives size/content changes.
+        if(root!==scene.activity.window.decorView.rootView)
+            observer=root?.viewTreeObserver?.also {it.addOnGlobalLayoutListener(layout)}
     }
     private fun apply() {
         val target=root?:return
-        // Attachment content may compose before the SDK has installed its native layout params.
+        val hadFocus=host.hasFocus()
+        // Block the whole SDK ComposeView, including AndroidView editors and Compose's focus owner.
+        // Changing button focus properties alone cannot prevent native focus entering this subtree.
+        (host as? ViewGroup)?.descendantFocusability=if(receivesKeyboardInput)ViewGroup.FOCUS_AFTER_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        host.isFocusableInTouchMode=receivesKeyboardInput
+        host.isFocusable=receivesKeyboardInput
+        if(!receivesKeyboardInput && hadFocus) {host.clearFocus();scene.focusHardwareKeyboard()}
+        // V2 panels all reach the Stage DecorView here. Never change that shared Window's flags.
+        if(target===scene.activity.window.decorView.rootView)return
+        // Legacy panels have their own Window; only that independent root gets a Window policy.
         val params=target.layoutParams as? WindowManager.LayoutParams?:return
         val flag=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         val flags=if(receivesKeyboardInput)params.flags and flag.inv()else params.flags or flag
@@ -47,12 +69,14 @@ private class ModelAttachmentKeyboardBinding(private val view: View,private val 
     }
 }
 
-/** Called only inside SDK AttachmentPanel content, never against the Stage Activity root. */
+/** Applied by the sole AttachmentPanel declaration adapter, independently of raster rendering. */
 @Composable
-internal fun ModelAttachmentKeyboard(receivesKeyboardInput: Boolean) {
+internal fun ModelAttachmentKeyboard(scene: ImmersiveScene,receivesKeyboardInput: Boolean) {
     val view=LocalView.current
-    DisposableEffect(view,receivesKeyboardInput) {
-        val binding=ModelAttachmentKeyboardBinding(view,receivesKeyboardInput)
+    val binding=remember(scene,view) {ModelAttachmentKeyboardBinding(scene,view,receivesKeyboardInput)}
+    SideEffect {binding.update(receivesKeyboardInput)}
+    DisposableEffect(binding) {
+        binding.attach()
         onDispose {binding.close()}
     }
 }

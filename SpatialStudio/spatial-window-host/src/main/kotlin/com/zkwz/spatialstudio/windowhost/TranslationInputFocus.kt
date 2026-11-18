@@ -23,7 +23,7 @@ internal class TranslationInputFocus(private val view: EditText) : View.OnAttach
     private var completed = 0L
     private var observer: ViewTreeObserver? = null
     private val attempt = Runnable {
-        if (requested != 0L && requested != completed && view.isAttachedToWindow && view.isShown && view.hasWindowFocus() && view.requestFocus()) {
+        if (requested != 0L && requested != completed && view.isAttachedToWindow && view.isShown && (view.hasWindowFocus() || (view as? HostPcEditText)?.hostEditor?.preserveWindowFocus==true) && view.requestFocus()) {
             view.isCursorVisible = true
             view.setSelection(view.length())
             completed = requested

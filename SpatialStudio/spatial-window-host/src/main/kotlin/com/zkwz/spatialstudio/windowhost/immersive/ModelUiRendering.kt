@@ -24,8 +24,7 @@ fun workspaceButtonColors(): ButtonColors {
 
 /** Rendering context must not overwrite business typography or inherited foreground colors. */
 @Composable
-internal fun ModelRasterScope(raster: ModelHostRaster,receivesKeyboardInput: Boolean=false,content: @Composable () -> Unit) {
-    ModelAttachmentKeyboard(receivesKeyboardInput)
+internal fun ModelRasterScope(raster: ModelHostRaster,content: @Composable () -> Unit) {
     val request=remember(raster) {{raster.requestFrame()}}
     CompositionLocalProvider(LocalModelHoverRaster provides raster,LocalModelHostFrameRequest provides request) {
         // Existing attachment focus stays in place; preview never creates an editor or a focus target.

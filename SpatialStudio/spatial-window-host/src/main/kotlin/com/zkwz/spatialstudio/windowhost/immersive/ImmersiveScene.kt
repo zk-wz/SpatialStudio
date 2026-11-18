@@ -304,11 +304,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     var clearNativeFocus: () -> Unit = {activity.currentFocus?.clearFocus()}
     internal val textInput=HostTextInput((activity.applicationContext as SpatialWindowHostProvider).chineseInput,
-        onEditorInteraction={hardwareKeyboardView?.releaseInputFocus();keyboard.editorActivated(it)},onPhysicalInput={keyboard.physicalTyping(it)}) {focused}
+        onEditorInteraction={hardwareKeyboardView?.releaseInputFocus();keyboard.editorActivated(it)},
+        onPhysicalInput={keyboard.physicalTyping(it)},retainUnfocusedEditor=false) {focused.takeIf {acceptsContentInput}}
     internal var hardwareKeyboardView: ModelHardwareKeyboardView?=null
     internal fun focusHardwareKeyboard() {
-        val nativeEditor=activity.currentFocus?.let {it.onCheckIsTextEditor() && it.hasWindowFocus()}==true ||
-            screenshots.values.any {it.controller.nativeEditorFocused}
+        val owner=focused?.let(windows::get)
+        val nativeEditor=screenshots[focused]?.controller?.nativeEditorFocused==true ||
+            ((owner==null || owner.hostContent!=null) &&
+                activity.currentFocus?.let {it.onCheckIsTextEditor() && it.hasWindowFocus()}==true)
         if (!closed && active && !host.recordingShortcut && textInput.session == null && !nativeEditor) {
             if (screenshots[focused]?.claimKeyboardFocus() != true) hardwareKeyboardView?.claimInputFocus()
         } else hardwareKeyboardView?.releaseInputFocus()
@@ -929,15 +932,17 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         updateDrawOrder()
         if(focused==id) {focusHardwareKeyboard();return}
-        // A Host controller's window token also belongs to this Activity. It must not hide a Guest IME.
-        textInput.blur()
-        clearNativeFocus()
         val previous=focused
         previous?.let {screenshots[it]?.controller?.focusLost()}
         previous?.let { old ->
             keys.toList().forEach { sink.onKey(old,it,false,android.os.SystemClock.uptimeMillis()) };keys.clear()
         }
-        focused=id;keyboard.retarget(id);ime.focus(id?.takeIf {windows[it]?.hostContent==null});focusHardwareKeyboard()
+        // Publish the new owner before clearing the old native focus. Editor callbacks may run
+        // synchronously during clearFocus, and must see that the old window is already inactive.
+        focused=id
+        textInput.blur()
+        clearNativeFocus()
+        keyboard.retarget(id);ime.focus(id?.takeIf {windows[it]?.hostContent==null});focusHardwareKeyboard()
         // Tiers are derived after the focus change, so the old window drops to 1 and the new one gets 2.
         previous?.let { old -> windows[old]?.takeIf {it.hostContent==null}?.let {window ->
             sink.onFocus(old,false);syncGuestTier(window)
@@ -1228,9 +1233,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
             if(requested.isNotEmpty() && capture==null) {
                 if (!interactions.begin(ShellInputOwner.CONTENT_LINUX, window.id, info.pointerId.value)) continue
-                val wasHostEditor=textInput.session!=null
-                textInput.blur();clearNativeFocus();activate(window.id)
-                if(wasHostEditor)sink.onFocus(window.id,true)
+                // An attached Host editor can share the Guest's WindowId. A content press
+                // explicitly returns keyboard ownership to the Guest even in that case.
+                if(focused==window.id && textInput.session!=null) {
+                    textInput.blur()
+                    clearNativeFocus()
+                    sink.onFocus(window.id,true)
+                }
+                activate(window.id)
                 capture=info.pointerId.value to window;ime.offer()
                 shell.pauseNavigationForPress()
                 guestContact=nextContactId()

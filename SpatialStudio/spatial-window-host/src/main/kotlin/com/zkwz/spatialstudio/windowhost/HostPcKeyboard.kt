@@ -291,6 +291,14 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
         hostSession=editor.input.begin(editor,original,info,{clearFocus()}) {super.dispatchKeyEvent(it)}
         editor.cursor(this)
     }
+    /** Synthetic Stage pointer delivery can revisit an already-focused view after its session ended. */
+    internal fun focusHostEditorFromPointer(): Boolean {
+        if(!requestFocus())return false
+        val editor=hostEditor
+        if(editor!=null && (hostSession==null || editor.input.session!==hostSession))bindHostEditor()
+        editor?.input?.placeCursor(editor)
+        return true
+    }
     private fun localConnection(info: EditorInfo): InputConnection? {
         // TextView checks its virtual onCheckIsTextEditor while creating the real Editable connection.
         // Only this synchronous local call declares it; Android/PICO still sees no hidden-mode editor.

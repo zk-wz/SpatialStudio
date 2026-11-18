@@ -47,7 +47,7 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
     val sourceRevision=remember(window) {androidx.compose.runtime.mutableLongStateOf(0L)}
     val requestFrame: ()->Unit=remember(window) {{sourceRevision.longValue++;Unit}}
     val source=remember(window) {ModelPanelSourceSpace(scene.contentKey(window.id))}
-    ModelRasterScope(raster,receivesKeyboardInput=true) {
+    ModelRasterScope(raster) {
         CompositionLocalProvider(LocalDensity provides renderDensity,LocalHostDragScrollEnabled provides window.sideScrollEnabled,LocalModelHostFrameRequest provides requestFrame,LocalModelPanelContext provides ModelPanelContext(scene.panels, window.id,window.contentGeometry,source=source)) {
             Box(Modifier.size(with(renderDensity){window.contentGeometry.widthPx.toDp()},with(renderDensity){window.contentGeometry.heightPx.toDp()}).onGloballyPositioned {source.update(it);raster.inputOrigin=it.positionInRoot()}.pointerInput(scene, window.id) {
                 awaitPointerEventScope {

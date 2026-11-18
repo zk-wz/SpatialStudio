@@ -72,7 +72,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
         offerImeIfActive()
     }
     internal var onKeyboardVisibilityChanged: ((Boolean) -> Unit)? = null
-    internal var onKeyBeforeIme: ((KeyEvent) -> Unit)? = null
+    internal var onKeyBeforeIme: ((KeyEvent) -> Boolean)? = null
     private var keyboardVisible = false
     private var imeRequestEpoch = 0L
     private var keyboardShowPending = false
@@ -118,8 +118,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
     override fun onCheckIsTextEditor(): Boolean = editorEnabled && !directHardwareInput
 
     override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
-        onKeyBeforeIme?.invoke(event)
-        return super.onKeyPreIme(keyCode, event)
+        return onKeyBeforeIme?.invoke(event) == true || super.onKeyPreIme(keyCode, event)
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {

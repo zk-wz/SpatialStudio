@@ -11,3 +11,7 @@ internal fun physicalKeyboardPress(action: Int,code: Int,source: Int,virtualDevi
 
 internal fun KeyEvent.isPhysicalKeyboardPress()=
     physicalKeyboardPress(action,keyCode,source,device?.isVirtual,flags)
+
+internal fun KeyEvent.isPhysicalKeyboardKey() =
+    (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) &&
+        physicalKeyboardPress(KeyEvent.ACTION_DOWN, keyCode, source, device?.isVirtual, flags)

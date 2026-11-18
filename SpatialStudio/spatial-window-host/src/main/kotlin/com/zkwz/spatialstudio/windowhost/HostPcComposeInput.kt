@@ -5,8 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.SoftwareKeyboardController
 
 /** Preserve Compose's editor, selection and painting while adapting the full-PC IME protocol. */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -30,7 +32,7 @@ internal fun HostPlatformTextInput(host: HostPcKeyboardController?, full: Boolea
                 val info=EditorInfo()
                 val connection=request.createInputConnection(info)
                 val session=editor.input.begin(editor,connection,info,{focusManager.clearFocus(force=true)}) {next.view.dispatchKeyEvent(it)}
-                try {kotlinx.coroutines.awaitCancellation()} finally {editor.input.end(session)}
+                try {kotlinx.coroutines.awaitCancellation()} finally {session?.let(editor.input::end)}
             } else if (editor==null && (host==null || !full)) next.startInputMethod(request)
             else {
                 val pc=host?.takeIf {full}
@@ -52,5 +54,16 @@ internal fun HostPlatformTextInput(host: HostPcKeyboardController?, full: Boolea
             }
         }
     }
-    InterceptPlatformTextInput(interceptor, content)
+    if (editor != null && !editor.systemKeyboard) {
+        val previous = LocalSoftwareKeyboardController.current
+        val software = remember(previous) {
+            object : SoftwareKeyboardController {
+                override fun show() = Unit
+                override fun hide() { previous?.hide() }
+            }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(LocalSoftwareKeyboardController provides software) {
+            InterceptPlatformTextInput(interceptor, content)
+        }
+    } else InterceptPlatformTextInput(interceptor, content)
 }

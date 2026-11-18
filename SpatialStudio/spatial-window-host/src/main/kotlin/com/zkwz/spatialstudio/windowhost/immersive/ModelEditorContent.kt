@@ -17,7 +17,8 @@ internal fun ModelEditorContent(scene: ImmersiveScene, owner: WindowId, source: 
     val context=remember(scene,owner,source,mode,method) {
         HostEditorContext(scene.textInput,owner,requestFrame,
             systemKeyboard=false,platformSessionOwnedByParent=true,
-            appManaged=true,autoShowKeyboard=false) {source.coordinates}
+            appManaged=true,autoShowKeyboard=false,
+            keyboardFocusRetained={scene.acceptsContentInput && scene.focused==owner}) {source.coordinates}
     }
     DisposableEffect(context) {onDispose {scene.textInput.session?.takeIf {it.context===context}?.let {
         scene.textInput.end(it)

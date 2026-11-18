@@ -256,3 +256,12 @@ ModelImeEndpoint变为Guest状态适配器，复用同一Android View，切目�
 |是否可以只聚焦Full Activity，再任意转给Guest|业务上由Activity统一路由，但Android层必须先有持续存活的真实编辑Window/View与有效InputConnection，Activity名相同本身不够|
 
 下一步先以同一Stage中的原生真实编辑附件做最小平台基线，普通布局与TYPE26分别验证显示保持、实际可点击输入及回到原编辑器；普通模式额外区分物理键盘共存的软硬选择，不用TYPE26冒充普通。基线通过后，Linux转发复用同一实际编辑宿主，候选/图标显示变化不得改变系统served窗口，普通/PC回调继续按原稳定WindowId及编辑代际路由。只增加请求延时、忽略系统连接关闭或再次修改show参数不再作为有效修复路线。若基线本身失败，再据其系统目标/权限/Full准入证据划定受限范围；当前未执行此基线，不承诺两种布局均已支持。
+
+
+## 16. Full附件键盘能力与V2共享根修订
+
+2026-11-18用户反馈内置输入法物理按键仍短暂输入后停住，重点击应用恢复。此前§15的Sys2996窗口事实只证明Legacy/独立原生窗口确实存在，不能外推所有SDK附件都有独立ViewRoot。再次核对项目BOM6.1.9、AttachmentPanelComponent.a(View)及f/g分支：V2采用ViewLink，Legacy才使用独立窗口。既有OTA的ViewLink.link实际以Activity.addContentView挂载内部FrameLayout，附件ComposeView属于Stage同一DecorView。旧ModelAttachmentKeyboardBinding无条件通过view.rootView改NOT_FOCUSABLE，因此在V2会误改Stage根；编辑正文和候选等附件在同一次全局布局中可能反复覆盖相同标志。这是代码与静态固件证据确认的缺陷，尚未用本轮头显运行证明它覆盖了全部用户断流原因。
+
+本轮已有日志10:34:59Z显示累计received/queued/replies/applied均140，物理接收endpoint_down74/endpoint_up54且focus_in154/focus_out153；10:35:01Z再收到事件后四段均146。该汇总支持入队引擎未冻结、焦点多次转移，不能据此指定某一语义候选为每次断流的唯一来源。只读取现成日志，未启动重现；临时保留的取证仅聚合计数，不含输入或候选正文。
+
+实现将receivesKeyboardInput默认false收口到所有AttachmentPanel声明入口，独立于GPU栅格。对附件自己的ComposeView禁用原生聚焦及FOCUS_BLOCK_DESCENDANTS，业务正文/真实编辑面板显式启用；当root与Stage相同绝不改Window flags，确有独立根才同步NOT_FOCUSABLE。共享根不挂全局布局回写，不轮询抢焦点，不改Shared独立键盘Activity的可聚焦策略。参考[精确6.1.9附件接口](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.content/-attachment-panel-builder/index.html)、[Android子树焦点策略](https://developer.android.com/reference/android/view/ViewGroup#FOCUS_BLOCK_DESCENDANTS)及[独立窗口标志](https://developer.android.com/reference/android/view/WindowManager.LayoutParams#FLAG_NOT_FOCUSABLE)；中文llms入口本轮不可达，未声称知识库或新真机实验证明。

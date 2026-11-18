@@ -357,7 +357,15 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
     var pathFocused by remember {mutableStateOf(false)}
     var textCoordinates by remember {mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null)}
     var textLayout by remember {mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)}
-    SideEffect {if(pathFocused)hostEditor?.cursor(textCoordinates,textLayout?.let {it.getCursorRect(value.selection.end.coerceIn(0,it.layoutInput.text.length)).translate(Offset(-textScroll.value.toFloat(),0f))})}
+    if (pathFocused && hostEditor != null) {
+        // Observe these values during composition so focus, caret and scroll changes schedule publication.
+        val coordinates = textCoordinates
+        val caret = textLayout?.let { layout ->
+            val offset = value.selection.end.coerceIn(0, layout.layoutInput.text.length)
+            layout.getCursorRect(offset).translate(Offset(-textScroll.value.toFloat(), 0f))
+        }
+        SideEffect { hostEditor.cursor(coordinates, caret) }
+    }
     fun submit() { runCatching { currentNavigate(value.text.toString()) }.onSuccess { focus.clearFocus(); keyboard?.hide(); invalid = false }.onFailure { invalid = true } }
     val hover = remember { SpatialHoverEffectGroup.obtain() }
     val context = LocalContext.current
@@ -409,7 +417,10 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
                     .spatialHoverEffectGroup(hover.behavior(SpatialHoverEffectGroup.Behavior.Trigger)).spatialHoverEffect { alpha(1f) }, enabled = enabled, lineLimits=androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                     textStyle = PicoTheme.typography.bodySmall.copy(color = FileManagerColors.Ink, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(FileManagerColors.Ink),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Go,showKeyboardOnFocus=hostEditor?.autoShowKeyboard?:true),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Go,
+                        // Compose 1.10 also delays creating the input session when this is false.
+                        showKeyboardOnFocus = hostEditor?.let { !it.systemKeyboard || it.autoShowKeyboard } ?: true),
                     onKeyboardAction={submit()},
                     decorator = { editor -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                         Box(Modifier.onGloballyPositioned {textCoordinates=it}) {editor()}

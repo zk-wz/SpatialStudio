@@ -185,7 +185,9 @@ class LinuxContainerActivity : ComponentActivity() {
                 )
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> {
-                        sink()?.onFocus(id, true)
+                        if (imeView?.directHardwareInput != true || hasWindowFocus() || sharedKeyboard.serves(builtinTarget)) {
+                            sink()?.onFocus(id, true)
+                        }
                         recomputeVisibility(id)
                         offerAndroidClipboard()
                     }
@@ -384,7 +386,15 @@ class LinuxContainerActivity : ComponentActivity() {
         ime.onKeyboardVisibilityChanged = { visible ->
             if(keyboardMode==LinuxKeyboardMode.FULL)systemKeyboardExpanded=visible
         }
-        ime.onKeyBeforeIme = ::observePhysicalKeyboardInput
+        ime.onKeyBeforeIme = { event ->
+            if (ime.directHardwareInput && hasWindowFocus() && event.isPhysicalKeyboardKey()) {
+                provider.chineseInput?.observeHardwareKey(event.action, id)
+                dispatchKeyEvent(event)
+            } else {
+                observePhysicalKeyboardInput(event)
+                false
+            }
+        }
         ime.retainEditorWindowFocus={sharedKeyboard.serves(builtinTarget)}
         builtinTarget=SharedKeyboardTarget(id,
             available={!isFinishing && !isDestroyed && sink()!=null && imeView?.directHardwareInput==true},
@@ -602,8 +612,14 @@ class LinuxContainerActivity : ComponentActivity() {
         val focused = state?.focused
         if (focused != null && focused != spatialFocused) {
             spatialFocused = focused
-            if (!focused) { screenshot?.focusLost(); releasePressedInput(id) }
-            sink()?.onFocus(id, focused || sharedKeyboard.serves(builtinTarget))
+            // Direct keyboard ownership follows Android window focus. The PICO state can arrive
+            // earlier or later and still controls visibility and frame pacing.
+            val direct = imeView?.directHardwareInput == true
+            if (!focused) {
+                screenshot?.focusLost()
+                if (!direct) releasePressedInput(id)
+            }
+            if (!direct) sink()?.onFocus(id, focused || sharedKeyboard.serves(builtinTarget))
         }
         sink()?.onVisibility(id, state?.visibility ?: 1)
     }

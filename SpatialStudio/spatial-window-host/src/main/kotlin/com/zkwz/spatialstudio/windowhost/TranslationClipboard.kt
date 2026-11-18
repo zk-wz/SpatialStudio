@@ -53,7 +53,7 @@ internal class TranslationEditText(context: Context) : HostPcEditText(context) {
         return handled
     }
     private fun focusFromPointer() {
-        if (hasWindowFocus() && requestFocus()) { isCursorVisible = true; keyboard?.focusEditor(this) }
+        if ((hasWindowFocus() || hostEditor?.preserveWindowFocus==true) && focusHostEditorFromPointer()) { isCursorVisible = true; keyboard?.focusEditor(this) }
     }
 }
 

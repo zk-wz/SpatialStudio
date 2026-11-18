@@ -32,12 +32,12 @@ internal class ModelImeEndpoint(private val scene: ImmersiveScene) : LinuxImeTar
     fun keyboardControl(window: WindowId): CursorKeyboardControl? {
         val generation=epoch
         if(id!=window || scene.focused!=window || !scene.presentationReady || !mode.showsShortcut || !active ||
-            scene.keyboard.visible || physicalEpoch==epoch)return null
-        return CursorKeyboardControl(open={if(id==window && epoch==generation)scene.keyboard.open()},
+            scene.textInput.session!=null || scene.keyboard.visible || physicalEpoch==epoch)return null
+        return CursorKeyboardControl(open={if(id==window && epoch==generation && scene.textInput.session==null)scene.keyboard.open()},
             attach={},detach={},editorEpoch=generation)
     }
-    fun active(window: WindowId)=id==window && active
-    fun cursor(window: WindowId,size: ModelGeometry): RectF? = if(id==window && active)
+    fun active(window: WindowId)=id==window && active && scene.textInput.session==null
+    fun cursor(window: WindowId,size: ModelGeometry): RectF? = if(active(window))
         geometry?.inView(size.widthPx,size.heightPx)?.let {RectF(it[0],it[1],it[2],it[3])}else null
     override fun close() {id?.let {scene.sink.detachIme(it,this)};id=null;active=false;geometry=null;epoch++;physicalEpoch=null}
 }
