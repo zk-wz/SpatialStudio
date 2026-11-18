@@ -13,7 +13,6 @@ DEFAULT_SELECTION = APPS / 'client-versions/1.0.0.json'
 ENTRY_POLICY_PACKAGE = 'spatialdesktop-app-entries'
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
-from lib.environment_identity import environment_identity, require_environment
 
 
 def digest(path):
@@ -192,11 +191,15 @@ def recipe(name, version, apps_root=APPS):
         if row['backend'] != 'native-wayland' or row['validation'] != 'unverified':
             raise ValueError('当前配方只支持未验证的原生Wayland候选')
     for row in app['client']:
+        if row.get('minimumSystemVersion'):
+            sys.path.insert(0, str(ROOT / 'scripts/initial-software'))
+            from environment_version import version_key
+            version_key(row['minimumSystemVersion'])
         requirements = row.get('prerequisites', [])
         if not isinstance(requirements, list) or len(requirements) > 4 or len({r.get('capability') for r in requirements if isinstance(r, dict)}) != len(requirements):
             raise ValueError('应用前置能力必须有界且无重复')
         for requirement in requirements:
-            if not isinstance(requirement, dict) or set(requirement) != {'capability', 'minVersion'} or requirement['capability'] != 'wine':
+            if not isinstance(requirement, dict) or set(requirement) != {'capability', 'minVersion'}:
                 raise ValueError('未知应用前置能力')
             sys.path.insert(0, str(ROOT / 'scripts/initial-software'))
             from environment_version import version_key
@@ -375,7 +378,7 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
             display = next(d for d in app['display'] if d['desktopId'] == row['desktopId'])
             presentations.append(dict(desktopId=display['desktopId'], name=display.get('name', ''),
                 communityClient=display.get('communityClient', False), summary=display['summary'],
-                description=display['description'], notice=display.get('notice', ''), usageInstructions=display['usageInstructions'],
+                description=display['description'], notice=display.get('notice', ''), launchNotice=display.get('launchNotice', ''), usageInstructions=display['usageInstructions'],
                 packageName=app['packageName'], version=lock['packageVersion'],
                 softwareVersions=copy.deepcopy(display.get('softwareVersions', {}))))
     for visible in body['entryPolicy']['visibleEntries']:
@@ -388,7 +391,7 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         display = next(d for d in app['display'] if d['desktopId'] == visible['desktopId'])
         presentations.append(dict(desktopId=display['desktopId'], name=display.get('name', ''),
             communityClient=display.get('communityClient', False), summary=display['summary'],
-            description=display['description'], notice=display.get('notice', ''), usageInstructions=display['usageInstructions'],
+            description=display['description'], notice=display.get('notice', ''), launchNotice=display.get('launchNotice', ''), usageInstructions=display['usageInstructions'],
             packageName=app['packageName'], version=lock['packageVersion']))
     # APK-owned Host apps have no Linux desktop/package or signed download transaction.
     builtins = body.get('builtinApps', [])
@@ -413,7 +416,7 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         seen_builtins.add(desktop)
         display = next(d for d in app['display'] if d['desktopId'] == desktop)
         presentations.append(dict(desktopId=desktop, name=display.get('name', ''),
-            communityClient=display.get('communityClient', False), summary=display['summary'], description=display['description'], notice=display.get('notice', ''),
+            communityClient=display.get('communityClient', False), summary=display['summary'], description=display['description'], notice=display.get('notice', ''), launchNotice=display.get('launchNotice', ''),
             usageInstructions=display['usageInstructions'], packageName=app['packageName'], version=lock['packageVersion']))
     local_launchers = body.get('localLaunchers', [])
     if not isinstance(local_launchers, list) or len(local_launchers) > 16:
@@ -525,7 +528,7 @@ def build_config():
     return config
 
 
-def input_snapshot(config, *, require_target=True):
+def input_snapshot(config):
     from importlib.util import spec_from_file_location, module_from_spec
     spec = spec_from_file_location('recipe_publish', ROOT / 'AppCenterServer/scripts/publish-links.py')
     publisher = module_from_spec(spec)
@@ -541,11 +544,6 @@ def input_snapshot(config, *, require_target=True):
         p = source / 'repo' / f['filename']
         if p.is_symlink() or not p.is_file():
             raise ValueError('已签快照内容改变')
-    target = environment_identity(ROOT)
-    if require_target:
-        require_environment(body, target)
-    elif (body.get('rootfsVersion') != target['rootfsVersion'] or body.get('runtimeId') != 'arch-arm-20260815-overlay-v1' or body.get('architecture') != 'aarch64'):
-        raise ValueError('独立Windows载荷的包输入仍须匹配固定rootfs、runtime及宿主架构')
     return source, body
 
 

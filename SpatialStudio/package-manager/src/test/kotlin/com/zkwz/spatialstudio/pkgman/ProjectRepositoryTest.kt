@@ -12,6 +12,27 @@ import java.security.Signature
 import javax.net.ssl.HttpsURLConnection
 
 class ProjectRepositoryTest {
+    @Test fun confirmedRedownloadRemovesOnlyTheFailedBundleAndFetchesItAgain() = withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val repo = server.repo()
+            assertTrue(repo.prepare(dir, mousepad.appId))
+            val bundles = File(dir, "usr/local/share/spatialdesktop/appcenter/bundles/test-1")
+            val damaged = File(bundles, bundleName)
+            damaged.writeBytes(ByteArray(damaged.length().toInt()))
+            val unrelated = File(bundles, "other.tar.gz").apply { writeText("preserved") }
+            val home = File(dir, "home/user-data").apply { parentFile.mkdirs(); writeText("user data") }
+            assertThrows(ProjectRepositoryArchiveException::class.java) { repo.prepare(dir, mousepad.appId) }
+            assertThrows(IllegalStateException::class.java) { repo.discardFailedDownload(dir, "another-app") }
+            assertTrue(damaged.exists())
+            repo.discardFailedDownload(dir, mousepad.appId)
+            assertFalse(damaged.exists())
+            assertEquals("preserved", unrelated.readText())
+            assertEquals("user data", home.readText())
+            assertTrue(repo.prepare(dir, mousepad.appId))
+            assertEquals(2, server.downloads.size)
+            assertArrayEquals(server.payloads.getValue(bundleName), damaged.readBytes())
+        }
+    }
     private val key by lazy { KeyPairGenerator.getInstance("RSA").apply { initialize(3072) }.generateKeyPair() }
     private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     private fun signed(bytes: ByteArray)=Signature.getInstance("SHA256withRSA").run { initSign(key.private);update(bytes);sign() }
@@ -87,51 +108,45 @@ class ProjectRepositoryTest {
         assertTrue(repo.applications.isEmpty())
     }
 
-    @Test fun signatureRuntimeExpiryUnsafePathsAndPolicyFailClosed()=withDirectory { dir ->
-        val repo=repository(9,dir);val bytes=body().toString().toByteArray();repo.parseCatalog(bytes)
-        repo.parseCatalog(bytes)
-        fun rejected(value: JSONObject) { val b=value.toString().toByteArray();assertThrows(Exception::class.java){repo.parseCatalog(b)} }
-        for((field,value) in listOf("rootfsVersion" to "wrong","runtimeId" to "unknown","expiresAt" to 1,"sequence" to 0)) {
-            rejected(body().put(field,value))
-        }
-        rejected(body().put("argv",JSONArray().put("sh")))
+    @Test fun oldEnvironmentAndExpiredCatalogDoNotBlockDownloadsButPathsStayBounded()=withDirectory { dir ->
+        val repo=repository(9,dir)
+        val value=body().put("environmentVersion","older-than-apk").put("rootfsVersion","other-base")
+            .put("runtimeId","legacy-runtime").put("expiresAt",1).put("sequence",0)
+            .put("schemaVersion",99).put("minimumApkVersion",999).put("channel","other")
+            .put("argv",JSONArray().put("ignored"))
+        repo.parseCatalog(value.toString().toByteArray())
         for(url in listOf("http://host/x","file:///x","https://user:pass@host/x","https://host/x#bad","http://127.0.0.1:9/x")) {
-            rejected(body().apply { getJSONArray("files").getJSONObject(0).put("url",url) })
+            assertThrows(Exception::class.java) { repo.parseCatalog(body().apply {
+                getJSONArray("files").getJSONObject(0).put("url",url)
+            }.toString().toByteArray()) }
         }
-        rejected(body().apply { getJSONArray("files").getJSONObject(0).put("filename","../evil") })
-        rejected(body().apply { getJSONArray("files").put(getJSONArray("files").getJSONObject(0)) })
-        repo.parseCatalog(body().put("repositorySha256","ignored legacy value").toString().toByteArray())
-        val duplicate=bytes.toString(Charsets.UTF_8).replace("\"schemaVersion\":5","\"schemaVersion\":5,\"schemaVersion\":5").toByteArray()
-        assertThrows(Exception::class.java){repo.parseCatalog(duplicate)}
+        assertThrows(Exception::class.java) { repo.parseCatalog(body().apply {
+            getJSONArray("files").getJSONObject(0).put("filename","../evil")
+        }.toString().toByteArray()) }
     }
 
-    @Test fun serverCannotChangeClientIdentityVersionDescriptionOrCommands()=withDirectory { dir ->
+    @Test fun serverVersionAndExtraMetadataDoNotGateLocalLaunchPolicy()=withDirectory { dir ->
         Fixture(dir).use { server ->
-            val repo=server.repo();assertTrue(repo.refresh());assertEquals(mousepad.name,repo.applications.single().name)
-            for((field,value) in listOf("version" to "99-1","desktopId" to "other.desktop","packageName" to "other",
-                "launchProfileId" to "remote")) {
-                val app=server.json.getJSONArray("apps").getJSONObject(0);val old=app.getString(field)
-                app.put(field,value)
-                if (field == "version" || field == "packageName") server.json.getJSONArray("files").getJSONObject(0).put(field,value)
-                server.json.put("sequence", server.json.getLong("sequence") + 1)
-                server.update();assertTrue(repo.refresh());assertTrue(repo.applications.isEmpty())
-                assertThrows(ProjectRepositoryApplicationMissingException::class.java) { repo.prepare(dir,mousepad.appId,mousepad.version) }
-                app.put(field,old)
-                if (field == "version" || field == "packageName") server.json.getJSONArray("files").getJSONObject(0).put(field,old)
-            }
-            for(field in listOf("name","description","argv","installCommand")) {
-                val app=server.json.getJSONArray("apps").getJSONObject(0);app.put(field,"remote-content");server.update()
-                assertFalse(repo.refresh());app.remove(field)
-            }
+            val app=server.json.getJSONArray("apps").getJSONObject(0)
+            app.put("version","99-1").put("desktopId","other.desktop").put("launchProfileId","remote")
+                .put("argv",JSONArray().put("ignored")).put("name","remote-content")
+            server.update()
+            val repo=server.repo()
+            assertTrue(repo.prepare(dir,mousepad.appId))
+            assertEquals("99-1",repo.applications.single().version)
+            assertEquals(mousepad.desktopId,repo.applications.single().desktopId)
+            assertEquals(mousepad.launchProfileId,repo.applications.single().launchProfileId)
+            assertEquals(mousepad.name,repo.applications.single().name)
+            assertEquals(listOf(mousepad.appId to "99-1"),server.installRequests)
         }
     }
 
     @Test fun missingPackageCanBePublishedWhileBothServicesRemainRunning()=withDirectory { dir ->
         Fixture(dir).use { server ->
             val saved=server.payloads.remove(bundleName)!!
-            assertThrows(ProjectRepositoryApplicationMissingException::class.java) { server.repo().prepare(dir,mousepad.appId,mousepad.version) }
+            assertThrows(ProjectRepositoryApplicationMissingException::class.java) { server.repo().prepare(dir,mousepad.appId) }
             server.payloads[bundleName]=saved
-            assertTrue(server.repo().prepare(dir,mousepad.appId,mousepad.version))
+            assertTrue(server.repo().prepare(dir,mousepad.appId))
         }
     }
 
@@ -143,8 +158,8 @@ class ProjectRepositoryTest {
             server.json.getJSONArray("files").getJSONObject(1).put("version","99-1")
             server.update()
             val repo=server.repo()
-            assertTrue(repo.prepare(dir,mousepad.appId,mousepad.version))
-            assertThrows(ProjectRepositoryApplicationMissingException::class.java) { repo.prepare(dir,imv.appId,imv.version) }
+            assertTrue(repo.prepare(dir,mousepad.appId))
+            assertTrue(repo.prepare(dir,imv.appId))
         }
     }
 
@@ -164,35 +179,30 @@ class ProjectRepositoryTest {
             val repo=server.repo()
             assertTrue(repo.refresh())
             assertTrue(repo.applications.isEmpty())
-            assertThrows(ProjectRepositoryApplicationMissingException::class.java) { repo.prepare(dir,mousepad.appId,mousepad.version) }
+            assertThrows(ProjectRepositoryApplicationMissingException::class.java) { repo.prepare(dir,mousepad.appId) }
         }
     }
 
     @Test fun applicationRequestDownloadsOneBundleThenPlansEntirelyLocally()=withDirectory { dir ->
         Fixture(dir).use { server ->
-            val repo=server.repo();assertTrue(repo.prepare(dir,mousepad.appId,mousepad.version))
+            val repo=server.repo();assertTrue(repo.prepare(dir,mousepad.appId))
             assertEquals(listOf(mousepad.appId to mousepad.version),server.installRequests)
             assertEquals(listOf(bundleName),server.downloads)
             repo.validatePreparedPlan(dir,plan("mousepad" to mousepad.version,CandidateProfiles.entryPolicyPackage to CandidateProfiles.entryPolicyVersion))
             assertEquals(listOf(bundleName),server.downloads)
             assertEquals(0,server.metadataPayloadRequests)
-            assertThrows(Exception::class.java){repo.prepare(dir,mousepad.appId,"wrong-version")}
             assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,plan("mousepad" to "wrong-version"))}
             assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,plan("unrelated" to "1-1"))}
         }
     }
 
-    @Test fun applicationIdentityAndLocationMustMatchButLegacyHashesAreIgnored()=withDirectory { dir ->
+    @Test fun legacyIdentityVersionAndCatalogHashDoNotOverrideTheDownloadLink()=withDirectory { dir ->
         Fixture(dir).use { server ->
-            for((field,value) in listOf("appId" to "other","version" to "wrong",
-                "url" to "https://other.example/package","filename" to "unrelated-1-1-aarch64.pkg.tar.xz")) {
-                server.installMutation={it.put(field,value)}
-                assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,mousepad.version)}
-                assertTrue(server.downloads.isEmpty())
-            }
-            server.installMutation={it.put("catalogSha256","0".repeat(64)).put("sha256","0".repeat(64))}
+            server.installMutation={it.put("appId","legacy").put("version","legacy")
+                .put("releaseId","legacy").put("schemaVersion",99)
+                .put("catalogSha256","ignored")}
             val repo=server.repo()
-            assertTrue(repo.prepare(dir,mousepad.appId,mousepad.version))
+            assertTrue(repo.prepare(dir,mousepad.appId))
             assertEquals(listOf(bundleName),server.downloads)
             assertArrayEquals(byteArrayOf(42),File(dir,repo.guestRepository.removePrefix("/")+"/spatial.db").readBytes())
         }
@@ -202,18 +212,18 @@ class ProjectRepositoryTest {
         Fixture(dir).use { server ->
             val imv=CandidateProfiles.all.single { it.packageName == "imv" }; val name=server.addApplication(imv)
             val repo=server.repo();val both=plan("mousepad" to mousepad.version,"imv" to imv.version)
-            repo.prepare(dir,mousepad.appId,mousepad.version)
+            repo.prepare(dir,mousepad.appId)
             repo.validatePreparedPlan(dir,both)
             assertEquals(listOf(bundleName,name),server.downloads)
             assertTrue(server.installRequests.contains(imv.appId to imv.version))
-            repo.prepare(dir,imv.appId,imv.version)
+            repo.prepare(dir,imv.appId)
             repo.validatePreparedPlan(dir,both)
             assertEquals(listOf(bundleName,name),server.downloads)
             val cache=File(dir,"usr/local/share/spatialdesktop/appcenter/bundles/test-1/$bundleName")
             cache.writeText("damaged")
             server.installMutation={it.put("sha256","0".repeat(64))}
-            repo.validatePreparedPlan(dir,both)
-            assertArrayEquals(server.payloads.getValue(bundleName),cache.readBytes())
+            assertThrows(ProjectRepositoryHashMismatchException::class.java) { repo.validatePreparedPlan(dir,both) }
+            assertEquals("damaged",cache.readText())
             server.installMutation={}
             repo.validatePreparedPlan(dir,both)
             assertEquals(listOf(bundleName,name,bundleName),server.downloads)
@@ -228,30 +238,82 @@ class ProjectRepositoryTest {
     @Test fun bundleCacheRepairRangeResumeAndRollback()=withDirectory { dir ->
         Fixture(dir).use { server ->
             val repo=server.repo();val planned=plan("mousepad" to mousepad.version)
-            repo.prepare(dir,mousepad.appId,mousepad.version);repo.validatePreparedPlan(dir,planned)
+            repo.prepare(dir,mousepad.appId);repo.validatePreparedPlan(dir,planned)
             val count=server.downloads.size
-            repo.prepare(dir,mousepad.appId,mousepad.version);repo.validatePreparedPlan(dir,planned);assertEquals(count,server.downloads.size)
+            repo.prepare(dir,mousepad.appId);repo.validatePreparedPlan(dir,planned);assertEquals(count,server.downloads.size)
             val cache=File(dir,repo.guestRepository.removePrefix("/"));File(cache,"spatial.db").writeText("damaged")
-            repo.prepare(dir,mousepad.appId,mousepad.version);assertEquals(count,server.downloads.size)
+            repo.prepare(dir,mousepad.appId);assertEquals(count,server.downloads.size)
             assertArrayEquals(byteArrayOf(42),File(cache,"spatial.db").readBytes())
             val bundles=File(dir,"usr/local/share/spatialdesktop/appcenter/bundles/test-1")
             File(bundles,bundleName).delete();File(bundles,bundleName+".part").writeBytes(server.payloads.getValue(bundleName).copyOfRange(0,40))
-            repo.prepare(dir,mousepad.appId,mousepad.version);assertEquals(40,server.resumeOffset)
+            repo.prepare(dir,mousepad.appId);assertEquals(40,server.resumeOffset)
             server.json.put("sequence",2);server.update();assertTrue(repo.refresh())
             server.json.put("sequence",1);server.update();assertTrue(repo.refresh())
+        }
+    }
+
+    @Test fun downloadHashIsRequiredBeforeRequestingPayloadAndDoesNotGateOtherApps()=withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val imv=CandidateProfiles.all.single { it.packageName == "imv" }
+            server.addApplication(imv)
+            server.json.getJSONArray("files").getJSONObject(1).remove("sha256")
+            server.update()
+            val repo=server.repo()
+            assertTrue(repo.prepare(dir,mousepad.appId))
+            val count=server.downloads.size
+            server.installMutation={ it.remove("sha256") }
+            assertThrows(ProjectRepositoryDownloadInfoException::class.java) { repo.prepare(dir,mousepad.appId) }
+            assertEquals(count,server.downloads.size)
+        }
+    }
+
+    @Test fun mismatchedDownloadNeverUnpacksOrPublishesPackageFiles()=withDirectory { dir ->
+        Fixture(dir).use { server ->
+            server.installMutation={ it.put("sha256","0".repeat(64)) }
+            val repo=server.repo()
+            val phases=mutableListOf<String>()
+            assertThrows(ProjectRepositoryHashMismatchException::class.java) {
+                repo.prepare(dir,mousepad.appId,progress={ phase,_,_ -> phases+=phase })
+            }
+            assertTrue(phases.contains("Verifying"))
+            assertFalse(phases.contains("Unpacking"))
+            assertFalse(File(dir,repo.guestRepository.removePrefix("/")).exists())
+            val bundles=File(dir,"usr/local/share/spatialdesktop/appcenter/bundles/test-1")
+            assertFalse(File(bundles,bundleName).exists())
+            assertTrue(File(bundles,bundleName+".part").exists())
+            // A complete partial is checked again against the fresh service response.
+            assertThrows(ProjectRepositoryHashMismatchException::class.java) { repo.prepare(dir,mousepad.appId) }
+            assertEquals(1,server.downloads.size)
+            server.installMutation={}
+            assertTrue(repo.prepare(dir,mousepad.appId))
+            assertEquals(1,server.downloads.size)
+        }
+    }
+
+    @Test fun sameLengthCorruptedCacheCannotOverwriteAlreadyPreparedRepository()=withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val repo=server.repo()
+            assertTrue(repo.prepare(dir,mousepad.appId))
+            val database=File(dir,repo.guestRepository.removePrefix("/")+"/spatial.db")
+            database.writeText("keep existing repository")
+            val archive=File(dir,"usr/local/share/spatialdesktop/appcenter/bundles/test-1/$bundleName")
+            archive.writeBytes(ByteArray(archive.length().toInt()))
+            assertThrows(ProjectRepositoryHashMismatchException::class.java) { repo.prepare(dir,mousepad.appId) }
+            assertEquals("keep existing repository",database.readText())
+            assertEquals(1,server.downloads.size)
         }
     }
 
     @Test fun insecureRedirectChangedBytesCancellationAndUntrustedTlsFailClosed()=withDirectory { dir ->
         Fixture(dir).use { server ->
             server.redirect="http://127.0.0.1:${server.metadata.localPort}/payload"
-            assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,mousepad.version)}
+            assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId)}
             server.redirect=null
-            assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,mousepad.version,cancelled = {true})}
+            assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,cancelled = {true})}
             val saved=server.payloads.getValue(bundleName);server.payloads[bundleName]="changed bytes".toByteArray()
-            assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,mousepad.version)};server.payloads[bundleName]=saved
+            assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId)};server.payloads[bundleName]=saved
             HttpsURLConnection.setDefaultSSLSocketFactory(server.originalTls)
-            assertThrows(Exception::class.java){server.repo().prepare(File(dir,"untrusted"),mousepad.appId,mousepad.version)}
+            assertThrows(Exception::class.java){server.repo().prepare(File(dir,"untrusted"),mousepad.appId)}
         }
     }
 
@@ -267,7 +329,7 @@ class ProjectRepositoryTest {
                 val bytes=archive(manifest(),change);server.payloads[bundleName]=bytes
                 server.json.getJSONArray("files").getJSONObject(0).put("size",bytes.size).put("sha256",hash(bytes));server.update()
                 val root=File(dir,"root$index").apply { mkdirs() }
-                assertThrows(Exception::class.java){server.repo().prepare(root,mousepad.appId,mousepad.version)}
+                assertThrows(Exception::class.java){server.repo().prepare(root,mousepad.appId)}
                 assertFalse(File(root,server.repo().guestRepository.removePrefix("/")).exists())
                 assertFalse(File(root,"usr/local/share/spatialdesktop/appcenter/bundles/test-1/unpacking").exists())
             }
@@ -276,7 +338,7 @@ class ProjectRepositoryTest {
         Fixture(File(dir,"bad-policy").apply { mkdirs() }).use { server ->
             val bytes=archive(bad);server.payloads[bundleName]=bytes
             server.json.getJSONArray("files").getJSONObject(0).put("size",bytes.size).put("sha256",hash(bytes));server.update()
-            assertThrows(Exception::class.java){server.repo().prepare(File(dir,"bad-root"),mousepad.appId,mousepad.version)}
+            assertThrows(Exception::class.java){server.repo().prepare(File(dir,"bad-root"),mousepad.appId)}
         }
     }
 

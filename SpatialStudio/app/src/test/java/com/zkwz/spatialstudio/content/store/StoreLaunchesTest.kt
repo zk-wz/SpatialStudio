@@ -5,6 +5,7 @@ import com.zkwz.spatialstudio.runtime.api.SessionCtlMessage
 import com.zkwz.spatialstudio.supervisor.LaunchOutcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
@@ -12,6 +13,78 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class StoreLaunchesTest {
+    @Test fun configuredNoticeExpiresWhileLaunchKeepsRunning() = runTest {
+        val launches = StoreLaunches(this)
+        val response = CompletableDeferred<StoreLaunchResult>()
+        val notice = "该应用启动等待时间较长，请耐心等待。"
+        val task = launches.submit(key = "slow.desktop", launchNotice = notice) { response.await() }
+        assertEquals(notice, launches.feedback.value!!.message)
+        assertTrue(launches.feedback.value!!.running)
+        advanceTimeBy(4_999)
+        assertEquals(notice, launches.feedback.value!!.message)
+        advanceTimeBy(1)
+        runCurrent()
+        assertNull(launches.feedback.value)
+        assertEquals(setOf("slow.desktop"), launches.starting.value)
+        assertFalse(task.isCompleted)
+        response.complete(StoreLaunchResult.Command(LaunchOutcome.TimedOut(LaunchId("slow"))))
+        task.await()
+        assertNull(launches.feedback.value)
+    }
+
+    @Test fun earlyLaunchResultKeepsTheOriginalNoticeDeadline() = runTest {
+        val launches = StoreLaunches(this)
+        val response = CompletableDeferred<StoreLaunchResult>()
+        val task = launches.submit(launchNotice = "耐心等待") { response.await() }
+        advanceTimeBy(4_000)
+        response.complete(StoreLaunchResult.Command(LaunchOutcome.TimedOut(LaunchId("slow"))))
+        task.await()
+        assertEquals("耐心等待", launches.feedback.value!!.message)
+        assertFalse(launches.feedback.value!!.running)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertNull(launches.feedback.value)
+    }
+
+    @Test fun failureAfterNoticeExpiresStillAppears() = runTest {
+        val launches = StoreLaunches(this)
+        val response = CompletableDeferred<StoreLaunchResult>()
+        val task = launches.submit(launchNotice = "耐心等待") { response.await() }
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertNull(launches.feedback.value)
+        response.complete(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.GPU))
+        task.await()
+        assertEquals("无法准备图形环境，请重试", launches.feedback.value!!.message)
+        assertEquals(3500L, launches.feedback.value!!.dismissAfterMillis)
+    }
+
+    @Test fun actualFailureReplacesConfiguredNoticeAndNormalAppsKeepNormalFeedback() = runTest {
+        val launches = StoreLaunches(this)
+        launches.submit(launchNotice = "耐心等待") { StoreLaunchResult.Rejected(StoreLaunchResult.Reason.GPU) }.await()
+        assertEquals("无法准备图形环境，请重试", launches.feedback.value!!.message)
+        assertEquals(3500L, launches.feedback.value!!.dismissAfterMillis)
+        launches.submit { StoreLaunchResult.Command(LaunchOutcome.TimedOut(LaunchId("normal"))) }.await()
+        assertEquals("启动请求已发送，请在运行中查看窗口", launches.feedback.value!!.message)
+        assertEquals(3500L, launches.feedback.value!!.dismissAfterMillis)
+    }
+
+    @Test fun oldSlowLaunchResultCannotReplaceAnotherApplicationsFeedback() = runTest {
+        val launches = StoreLaunches(this)
+        val old = CompletableDeferred<StoreLaunchResult>()
+        val first = launches.submit(key = "first.desktop", launchNotice = "旧应用等待提示") { old.await() }
+        advanceTimeBy(1_000)
+        launches.submit(key = "second.desktop", launchNotice = "新应用等待提示") {
+            StoreLaunchResult.Command(LaunchOutcome.TimedOut(LaunchId("second")))
+        }.await()
+        val current = launches.feedback.value
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertEquals("新应用等待提示", launches.feedback.value!!.message)
+        old.complete(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.GPU))
+        first.await()
+        assertEquals(current, launches.feedback.value)
+    }
     @Test fun feedbackMarksPendingUntilLaunchResultAndOldDismissCannotClearLatest() = runTest {
         val launches = StoreLaunches(this)
         val response = CompletableDeferred<StoreLaunchResult>()
@@ -184,18 +257,21 @@ class StoreLaunchesTest {
     }
 
     @Test fun commandResultsPreserveUnknownExitAndSessionCloseWithoutClaimingWindowSuccess() = runTest {
+        val launches = StoreLaunches(this)
         val outcomes = listOf(
-            LaunchOutcome.TimedOut(LaunchId("launch-unknown")),
-            LaunchOutcome.Completed(SessionCtlMessage.Exit(6, "launch-reused-or-exited", 4, 0, null)),
-            LaunchOutcome.Completed(SessionCtlMessage.Exit(6, "launch-failed", 5, 127, null)),
-            LaunchOutcome.SessionClosed(LaunchId("launch-closed")),
+            LaunchOutcome.TimedOut(LaunchId("launch-unknown")) to "启动请求已发送，请在运行中查看窗口",
+            LaunchOutcome.Completed(SessionCtlMessage.Exit(6, "launch-reused-or-exited", 4, 0, null)) to
+                "启动命令已结束，请在运行中确认窗口",
+            LaunchOutcome.Completed(SessionCtlMessage.Exit(6, "launch-failed", 5, 127, null)) to
+                "启动命令异常退出，请检查运行时状态",
+            LaunchOutcome.SessionClosed(LaunchId("launch-closed")) to "启动期间 Linux 会话已关闭",
         )
-        for (outcome in outcomes) {
-            val result = prepareStoreLaunch(false, { true }, { true }, { true }, { outcome })
+        for ((outcome, message) in outcomes) {
+            val result = launches.submit {
+                prepareStoreLaunch(false, { true }, { true }, { true }, { outcome })
+            }.await()
             assertEquals(StoreLaunchResult.Command(outcome), result)
-            assertFalse(result.message().contains("成功"))
+            assertEquals(message, launches.feedback.value!!.message)
         }
-        assertTrue(StoreLaunchResult.Command(outcomes[1]).message().contains("确认窗口"))
-        assertTrue(StoreLaunchResult.Command(outcomes[2]).message().contains("异常退出"))
     }
 }

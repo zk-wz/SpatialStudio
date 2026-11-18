@@ -22,6 +22,17 @@ class CatalogStore(
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
     private val clientDocument by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { JSONObject(curatedJson()) }
+    private val fixedResizeAppIds by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val rows = clientDocument.optJSONArray("apps") ?: JSONArray()
+        (0 until rows.length()).mapNotNull { index ->
+            val config = rows.optJSONObject(index)?.optJSONObject("windowResize") ?: return@mapNotNull null
+            config.optString("waylandAppId").takeIf {
+                it.isNotEmpty() && config.optString("mode") == "aspect-locked-fixed"
+            }
+        }.toSet()
+    }
+
+    fun usesFixedWindowResize(waylandAppId: String): Boolean = waylandAppId in fixedResizeAppIds
     private val curatedEntries: List<AppEntry> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         parseCurated()
     }
@@ -34,7 +45,7 @@ class CatalogStore(
                 row.optString("name"), row.optBoolean("communityClient", false),
                 row.optJSONObject("softwareVersions")?.let { versions ->
                     versions.keys().asSequence().associateWith { versions.getString(it) }
-                }.orEmpty(), notice = row.optString("notice"))
+                }.orEmpty(), notice = row.optString("notice"), launchNotice = row.optString("launchNotice"))
         }.also { check(it.map(StorePresentation::desktopId).distinct().size == it.size) }
     }
     private val inputCapabilities: Map<String, BackBehavior> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -259,6 +270,7 @@ class CatalogStore(
             description = CatalogTranslations.text(item.desktopId, "description", localeTag, item.description),
             usageInstructions = CatalogTranslations.text(item.desktopId, "usageInstructions", localeTag, item.usageInstructions),
             notice = CatalogTranslations.text(item.desktopId, "notice", localeTag, item.notice),
+            launchNotice = CatalogTranslations.text(item.desktopId, "launchNotice", localeTag, item.launchNotice),
         )
         return RegisteredLocalApps.apply(storeSnap.copy(
             discover = storeSnap.discover.map(::localize), installed = storeSnap.installed.map(::localize)),

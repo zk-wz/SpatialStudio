@@ -176,6 +176,7 @@ data class StorePresentation(
     val communityClient: Boolean = false,
     val softwareVersions: Map<String, String> = emptyMap(),
     val notice: String = "",
+    val launchNotice: String = "",
 )
 
 data class StoreItemSnapshot(
@@ -209,6 +210,7 @@ data class StoreItemSnapshot(
     val communityClient: Boolean = false,
     val softwareVersion: String? = null,
     val notice: String = "",
+    val launchNotice: String = "",
 ) {
     val includedInAll: Boolean get() = source != StoreSource.LOCAL
 }

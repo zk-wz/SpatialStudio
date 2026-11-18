@@ -52,6 +52,7 @@ class ArtifactTransferFailureTest {
 
     @Test fun aggregateFailureRetainsIntegrityPrecedenceAndUsesAMatchingRepresentativeCause() {
         val cases = listOf(
+            Triple(listOf(ArtifactHashMismatch(), UnknownHostException()), ArtifactHashMismatch::class.java, 1),
             Triple(listOf(ArtifactIntegrityFailure(), UnknownHostException()), ArtifactIntegrityFailure::class.java, 1),
             Triple(listOf(ArtifactMissing(), UnknownHostException()), ArtifactUnavailable::class.java, 2),
             Triple(listOf(ArtifactMissing(), ArtifactMissing()), ArtifactMissing::class.java, 2),

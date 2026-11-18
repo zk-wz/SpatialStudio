@@ -29,7 +29,7 @@ def https(url):
         raise ValueError('Artifact requires HTTPS')
     return url
 
-def validate(row, *, verify_patch=False):
+def validate(row, *, verify_patch=False, allow_extra_fields=False):
     safe_name(row.get('fileName', row.get('filename')))
     size = row['size']
     if type(size) is not int or not 1 <= size <= MAX_BYTES or (verify_patch and not re.fullmatch('[a-f0-9]{64}', row.get('sha256', ''))):
@@ -39,7 +39,7 @@ def validate(row, *, verify_patch=False):
         raise ValueError('Invalid volume count')
     offset = 0
     for index, part in enumerate(parts, 1):
-        if set(part) - {'sha256'} != {'index','offset','fileName','size','urls'}:
+        if not allow_extra_fields and set(part) - {'sha256'} != {'index','offset','fileName','size','urls'}:
             raise ValueError('Invalid volume fields')
         safe_name(part['fileName'])
         if (type(part['index']) is not int or type(part['offset']) is not int or type(part['size']) is not int
@@ -95,8 +95,8 @@ class Redirect(urllib.request.HTTPRedirectHandler):
         https(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
-def download(row, target, offline=False, *, verify_patch=False):
-    validate(row, verify_patch=verify_patch)
+def download(row, target, offline=False, *, verify_patch=False, allow_extra_fields=False):
+    validate(row, verify_patch=verify_patch, allow_extra_fields=allow_extra_fields)
     target=Path(target)
     target.parent.mkdir(parents=True,exist_ok=True)
     if target.is_symlink(): raise ValueError('Artifact symlink')

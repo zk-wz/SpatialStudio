@@ -82,6 +82,7 @@ impl ErrorCode {
     pub const PKG_RECOVERY_REQUIRED: ErrorCode = ErrorCode(7006);
     pub const PKG_COMMIT_FAILED: ErrorCode = ErrorCode(7007);
     pub const PKG_CANCELLED: ErrorCode = ErrorCode(7008);
+    pub const PKG_DEPENDENCY_CONFLICT: ErrorCode = ErrorCode(7009);
     pub const CATALOG_PARSE_FAILED: ErrorCode = ErrorCode(7101);
     pub const CATALOG_EXEC_REJECTED: ErrorCode = ErrorCode(7102);
     pub const IME_UNAVAILABLE: ErrorCode = ErrorCode(7201);

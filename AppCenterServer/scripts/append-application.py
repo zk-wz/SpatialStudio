@@ -12,8 +12,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT/'scripts'), str(ROOT/'AppCenterServer/apps/tools')]
 from lib.project_config import load_config
+from lib.environment_identity import environment_identity
+from lib.app_download import require_hashes
 from recipes import client_documents, inside, write
-from lib.environment_identity import environment_identity, require_environment
 
 
 def main():
@@ -30,26 +31,24 @@ def main():
     previous=json.loads((source/'catalog.json').read_text())
     bundle=json.loads(inside(args.bundle).read_text())
     artifact=json.loads(inside(args.artifact).read_text())
-    require_environment(bundle,environment_identity(ROOT))
+    require_hashes(artifact)
     if bundle['filename'] != artifact['fileName'] or bundle['size'] != artifact['size']:
         raise ValueError('应用合集名称或长度不一致')
     registry,_=client_documents(inside(args.selection))
     profile=next(p for p in registry['apps'] if p['appId']==args.app_id)
-    if (bundle['packageName'],bundle['version']) != (profile['packageName'],profile['version']):
-        raise ValueError('应用包身份或版本不一致')
     catalog=copy.deepcopy(previous)
     catalog['files']=[r for r in catalog['files'] if r['packageName'] != profile['packageName']]
-    # New metadata needs only the download layout; legacy hash fields are unnecessary.
-    parts=[{k:v for k,v in part.items() if k!='sha256'} for part in artifact['parts']]
+    parts=copy.deepcopy(artifact['parts'])
     catalog['files'].append(dict(packageName=profile['packageName'], version=profile['version'],
-        filename=bundle['filename'],size=bundle['size'],parts=parts))
+        filename=bundle['filename'],size=bundle['size'],sha256=artifact['sha256'],parts=parts))
     catalog['apps']=[r for r in catalog['apps'] if r['appId'] != args.app_id]
     catalog['apps'].append({k:profile[k] for k in ('appId','desktopId','packageName','version','launchProfileId')})
     catalog['apps'][-1]['validationStatus']='candidate'
     # Preserve all previous application routes, including v5 single-file entries.
     for row in catalog['files']:
         if 'parts' not in row:
-            row['parts']=[dict(index=1,offset=0,fileName=row['filename'],size=row['size'],urls=[row.pop('url')])]
+            row['parts']=[dict(index=1,offset=0,fileName=row['filename'],size=row['size'],sha256=row['sha256'],urls=[row.pop('url')])]
+        require_hashes(row)
     now=int(time.time())
     catalog.update(schemaVersion=6,releaseId=args.release_id,sequence=now,generatedAt=now,expiresAt=now+30*86400,**environment_identity(ROOT))
     for key in ('repositorySha256','repositorySignatureSha256'):catalog.pop(key,None)

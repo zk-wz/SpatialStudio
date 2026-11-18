@@ -2,13 +2,16 @@ package com.zkwz.spatialstudio.content.store
 
 import com.zkwz.spatialstudio.supervisor.LaunchOutcome
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 /** A command result is not a window association or proof of single-instance reuse. */
@@ -19,7 +22,10 @@ sealed interface StoreLaunchResult {
     enum class Reason { ENTRY, SESSION, PROVISION, GPU, MAINTENANCE, BUSY, UNAVAILABLE, CAPABILITY }
 }
 
-data class StoreLaunchFeedback(val request: Long, val message: String, val running: Boolean = false)
+data class StoreLaunchFeedback(val request: Long, val message: String, val running: Boolean = false,
+                               val dismissAfterMillis: Long? = 3500)
+
+private const val LAUNCH_NOTICE_MILLIS = 5_000L
 
 /** Per-call results survive concurrent clicks; only the latest click owns the UI feedback. */
 internal class StoreLaunches(private val scope: CoroutineScope) {
@@ -30,7 +36,8 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
     private val busy = MutableStateFlow<Set<String>>(emptySet())
     val starting = busy.asStateFlow()
 
-    fun submit(key: String? = null, lease: AutoCloseable? = null, operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
+    fun submit(key: String? = null, lease: AutoCloseable? = null, launchNotice: String = "",
+               operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
         synchronized(gate) {
             if (key != null) {
                 if (key in busy.value) {
@@ -41,13 +48,31 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
             }
         }
         val token = serial.incrementAndGet()
-        state.update { if (serial.get() == token) StoreLaunchFeedback(token, "正在准备启动…", running = true) else it }
+        val notice = launchNotice.trim()
+        val hasNotice = notice.isNotEmpty()
+        val pending = if (hasNotice) StoreLaunchFeedback(token, notice, running = true, dismissAfterMillis = null)
+            else StoreLaunchFeedback(token, "正在准备启动…", running = true)
+        state.update { if (serial.get() == token) pending else it }
+        val noticeExpiry = if (hasNotice) scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            delay(LAUNCH_NOTICE_MILLIS)
+            state.update { if (it?.request == token && it.dismissAfterMillis == null) null else it }
+        } else null
         return scope.async {
             val result = try { operation() }
             catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) { StoreLaunchResult.Rejected(StoreLaunchResult.Reason.UNAVAILABLE) }
-            state.update { if (it?.request == token) StoreLaunchFeedback(token, result.message()) else it }
+            val message = result.message(showAcknowledgement = !hasNotice)
+            if (message == null) {
+                state.update { if (it?.request == token) it.copy(running = false) else it }
+            } else {
+                noticeExpiry?.cancel()
+                state.update {
+                    if (it?.request == token || (hasNotice && it == null && serial.get() == token)) {
+                        StoreLaunchFeedback(token, message)
+                    } else it
+                }
+            }
             result
         }.also { task ->
             // Also runs when a caller cancels before the async body is dispatched.
@@ -55,7 +80,10 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
                 try { lease?.close() } finally {
                     synchronized(gate) { if (key != null) busy.value = busy.value - key }
                 }
-                if (cause is CancellationException) state.update { if (it?.request == token) null else it }
+                if (cause is CancellationException) {
+                    noticeExpiry?.cancel()
+                    dismiss(token)
+                }
             }
         }
     }
@@ -81,7 +109,7 @@ internal suspend fun prepareStoreLaunch(
     return StoreLaunchResult.Command(launch())
 }
 
-internal fun StoreLaunchResult.message(): String = when (this) {
+private fun StoreLaunchResult.message(showAcknowledgement: Boolean): String? = when (this) {
     is StoreLaunchResult.Rejected -> when (reason) {
         StoreLaunchResult.Reason.MAINTENANCE -> "运行时正在维护，请稍后重试启动"
         StoreLaunchResult.Reason.BUSY -> "该应用正在启动，请稍候"
@@ -92,11 +120,11 @@ internal fun StoreLaunchResult.message(): String = when (this) {
         StoreLaunchResult.Reason.GPU -> "无法准备图形环境，请重试"
         StoreLaunchResult.Reason.UNAVAILABLE -> "无法完成启动请求，请检查运行时状态后重试"
     }
-    is StoreLaunchResult.HostWindow -> "应用窗口已打开"
+    is StoreLaunchResult.HostWindow -> "应用窗口已打开".takeIf { showAcknowledgement }
     is StoreLaunchResult.Command -> when (val result = outcome) {
-        is LaunchOutcome.TimedOut -> "启动请求已发送，请在运行中查看窗口"
+        is LaunchOutcome.TimedOut -> "启动请求已发送，请在运行中查看窗口".takeIf { showAcknowledgement }
         is LaunchOutcome.Completed -> if (result.exit.exitCode == 0 && result.exit.signal == null)
-            "启动命令已结束，请在运行中确认窗口" else "启动命令异常退出，请检查运行时状态"
+            "启动命令已结束，请在运行中确认窗口".takeIf { showAcknowledgement } else "启动命令异常退出，请检查运行时状态"
         is LaunchOutcome.SessionClosed -> "启动期间 Linux 会话已关闭"
         LaunchOutcome.NotRunning -> "Linux 会话未运行，请重试"
         is LaunchOutcome.Failed -> "无法发送启动请求，请检查运行时状态"

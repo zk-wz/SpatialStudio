@@ -19,6 +19,26 @@ import org.junit.Test
 import org.json.JSONObject
 
 class PackageClientTest {
+    @Test fun `finishing retry uses its RPC and unknown commit discovers finishing failure without recommitting`() = runBlocking {
+        val factory = ScriptedConnectionFactory("", txSnapshot("tx-7", "PostProcessingFailed", false),
+            """{"v":5,"ok":true}""")
+        val c = client(factory)
+        val commit = c.commit(plan("tx-7"))
+        assertTrue(commit is PkgResult.Err && commit.code == ErrorCode.PKG_COMMIT_FAILED)
+        assertTrue((commit as PkgResult.Err).detail.startsWith("packages installed"))
+        assertTrue(c.retryPostprocessing("tx-7") is PkgResult.Ok)
+        assertEquals(listOf("commit", "get_tx", "retry_postprocessing"), factory.ops())
+    }
+    @Test fun `lock repair uses its explicit RPC and preserves busy errors`() = runBlocking {
+        val factory = ScriptedConnectionFactory("""{"v":5,"ok":false,"errorCode":7002,"detail":"in use"}""",
+            """{"v":5,"ok":true}""")
+        val c = client(factory)
+        val blocked = c.repairLock()
+        assertTrue(blocked is PkgResult.Err && blocked.code == ErrorCode.PKG_LOCK_BUSY)
+        assertTrue(c.repairLock() is PkgResult.Ok)
+        assertEquals(listOf("repair_lock", "repair_lock"), factory.ops())
+    }
+
     @Test
     fun `pages share one operation deadline and never publish late final pages`() = runBlocking {
         for (op in listOf("list", "search", "details", "plan")) {

@@ -564,16 +564,22 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             val onboarding = com.zkwz.spatialstudio.content.onboarding.OnboardingStore(
                 File(filesDir, "onboarding-completed"),
             )
+            val environmentPatchWrites = kotlinx.coroutines.sync.Mutex()
+            val generalInstaller = GeneralEnvironmentInstaller(filesDir, rootfsManager, remoteEnvironment,
+                provisioner, supervisor, launcher, environmentPatchWrites)
             val wineRemote = RemoteEnvironment(this, resourceCache, "wine-patches/downloads.json", "wine", remoteEnvironment.transferQueue)
             val wineInstaller = WineCapabilityInstaller(filesDir, rootfsManager, wineRemote, provisioner,
                 refreshCatalog = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { catalog.refresh() } },
+                english = { resources.configuration.locales[0].language != "zh" }, writes = environmentPatchWrites)
+            val requirementInstaller = ApplicationRequirementInstaller(filesDir, rootfsManager, remoteEnvironment,
+                wineRemote, generalInstaller, wineInstaller, refreshCatalog = { catalog.refreshAfterRootfsChange() },
                 english = { resources.configuration.locales[0].language != "zh" })
             val capabilities = com.zkwz.spatialstudio.content.tools.AdditionalCapabilityWorkflow(appScope,
-                ready = wineInstaller::ready, install = wineInstaller::install,
+                inspect = requirementInstaller::inspect, install = requirementInstaller::install,
                 report = { result, reason -> StructuredLog.event(
                     if (result == "error") LogLevel.ERROR else LogLevel.INFO,
                     Component.ROOTFS_MANAGER, Events.ENVIRONMENT_PATCH_STEP, result = result,
-                    fields = mapOf("capability" to "wine", "phase" to "capability", "reason" to reason)) })
+                    fields = mapOf("phase" to "application-requirement", "reason" to reason)) })
             val storeController = StoreController(
                 catalog = catalog,
                 packages = packageClient,
@@ -670,110 +676,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                         com.zkwz.spatialstudio.rootfs.InitializationProgress.parsePlan(plan,
                             resources.configuration.locales[0].language != "zh")
                     },
-                    prepareApplications = { progress ->
-                        val root = checkNotNull(rootfsManager.liveRootfsDir())
-                        val ledger = com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
-                        val knownRows = remoteEnvironment.selection.getJSONArray("knownVersions")
-                        val known = (0 until knownRows.length()).map(knownRows::getString).toSet()
-                        val admission = ledger.inspect(known)
-                        StructuredLog.event(if (admission.version == null) LogLevel.WARN else LogLevel.INFO,
-                            Component.ROOTFS_MANAGER, Events.ENVIRONMENT_VERSION_CHECK,
-                            result = if (admission.version == null) "rejected" else "ok",
-                            fields = mapOf("reason" to (admission.rejection?.name ?: "ACCEPTED"),
-                                "environment_version" to (admission.version ?: ""), "step" to "admission"))
-                        var current = admission.version ?: run {
-                            remoteEnvironment.stop()
-                            throw com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejected(checkNotNull(admission.rejection))
-                        }
-                        val pending = remoteEnvironment.patches.filter { row ->
-                            com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(row.getJSONObject("metadata").getString("id")) >
-                                com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(current)
-                        }
-                        if (pending.isEmpty()) remoteEnvironment.stop()
-                        else remoteEnvironment.prefetch(pending.map { it.getJSONObject("metadata").getString("id") }.toSet())
-                        try {
-                            for ((index, row) in remoteEnvironment.patches.withIndex()) {
-                                val meta = row.getJSONObject("metadata"); val id = meta.getString("id")
-                                val reporter = progress.forPatch(id)
-                                val steps = row.getJSONObject("installPlan")
-                                val progressRows = org.json.JSONObject(assets.open("environment-patches/progress-plan.json")
-                                    .bufferedReader().use { it.readText() }).getJSONArray("patches").getJSONObject(index).getJSONArray("steps")
-                                if (row !in pending) {
-                                    for (j in 0 until progressRows.length()) {
-                                        val key = progressRows.getJSONObject(j).getString("id")
-                                        if (key != "catalog" || index != remoteEnvironment.patches.lastIndex) reporter.skip(key)
-                                    }
-                                    continue
-                                }
-                                val sources = meta.getJSONArray("supportedSourceVersions")
-                                check((0 until sources.length()).any { sources.getString(it) == current })
-                                val directory = remoteEnvironment.prepare(id, reporter)
-                                var patchBegun = false
-                                val beginPatch: () -> Unit = {
-                                    if (!patchBegun) {
-                                        remoteEnvironment.requireInstallSpace(id)
-                                        ledger.begin(current, id)
-                                        remoteEnvironment.patchInProgress = true
-                                        patchBegun = true
-                                    }
-                                }
-                                when (steps.getString("executor")) {
-                                    "offline-initialization" -> {
-                                        val modes = steps.optJSONObject("sourceModes")
-                                        val mode = modes?.getString(current) ?: "initialize"
-                                        val protection = if (modes != null)
-                                            com.zkwz.spatialstudio.supervisor.EnvironmentPatchSource(
-                                                File(directory, "payload/managed-upgrades"), current, id) else null
-                                        if (mode == "initialize") {
-                                            check(current == remoteEnvironment.selection.getString("baselineVersion"))
-                                            check(rootfsManager.applyInitialEnvironment(reporter, beginPatch))
-                                            val manifest = remoteEnvironment.payload.open("initial-apps/manifest.json").use { it.readBytes() }
-                                            val applications = com.zkwz.spatialstudio.rootfs.InitialApplications(manifest) { name ->
-                                                remoteEnvironment.payload.open("initial-apps/$name")
-                                            }
-                                            check(provisioner.ensureInitialApplications(applications, reporter, protection))
-                                            reporter.begin("credentials")
-                                            if (supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING) {
-                                                check(launcher.prepareSessionCredentials() != com.zkwz.spatialstudio.supervisor.CredentialReadiness.UNAVAILABLE)
-                                            }
-                                            reporter.done("credentials")
-                                        } else {
-                                            check(mode == "protect-installed" && protection != null)
-                                            for (j in 0 until progressRows.length()) {
-                                                val key = progressRows.getJSONObject(j).getString("id")
-                                                if (key !in setOf("upgrade-exclusions", "catalog")) reporter.skip(key)
-                                            }
-                                        }
-                                        if (protection != null) {
-                                            reporter.begin("upgrade-exclusions")
-                                            check(provisioner.applyEnvironmentPatch(protection.directory, current, id,
-                                                "upgrade-exclusions", beginPatch))
-                                            reporter.done("upgrade-exclusions")
-                                        }
-                                    }
-                                    "local-script-v1" -> {
-                                        for (j in 0 until progressRows.length()) {
-                                            val key = progressRows.getJSONObject(j).getString("id")
-                                            if (key != "catalog") reporter.begin(key)
-                                            if (key != "catalog") {
-                                                check(provisioner.applyEnvironmentPatch(directory, current, id, key, beginPatch))
-                                                reporter.done(key)
-                                            }
-                                        }
-                                    }
-                                    else -> error("Unsupported environment patch executor")
-                                }
-                                check(patchBegun) { "Patch performed no admitted operation" }
-                                ledger.commit(current, id)
-                                remoteEnvironment.activate(id)
-                                current = id
-                                remoteEnvironment.patchInProgress = false
-                                if (index != remoteEnvironment.patches.lastIndex) reporter.skip("catalog")
-                            }
-                            ledger.requireTarget(known, remoteEnvironment.selection.getString("targetVersion"))
-                        } catch (failure: Exception) { remoteEnvironment.stop(); throw failure }
-                        finally { remoteEnvironment.patchInProgress = false }
-                    },
+                    prepareApplications = { progress -> generalInstaller.prepare(progress) },
                 ),
                 appScope = appScope,
             )

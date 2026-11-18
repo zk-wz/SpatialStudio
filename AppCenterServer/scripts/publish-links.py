@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""签署应用版本直链与依赖元信息，发布单应用完整依赖压缩包；不上传或代理包。"""
+"""发布应用版本直链、下载摘要与完整依赖压缩包；不签名、不上传或代理包。"""
 import argparse
 import copy
 import hashlib
@@ -15,6 +15,7 @@ from urllib.parse import quote, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
+from lib.app_download import describe, require_hashes
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}')
 
 
@@ -44,9 +45,7 @@ def write_metadata(body, folder, key, stem):
 
 
 def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=None):
-    """签署单应用合集链接；文件宿主只保存tar.gz，不公开内部包或数据库。"""
-    from lib.environment_identity import environment_identity, require_environment
-    require_environment(catalog, environment_identity(ROOT))
+    """发布单应用合集链接和摘要；文件宿主不公开内部包或数据库。"""
     safe_url(base_url)
     if release.exists() or storage.exists(): raise ValueError('不可变目录或制品已存在，必须使用新release ID')
     if not bundles: raise ValueError('必须提供各应用完整依赖合集')
@@ -58,7 +57,6 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
     draft['repositorySha256'] = db['spatial.db']['sha256']
     draft['repositorySignatureSha256'] = ''
     for receipt in bundles:
-        require_environment(receipt, environment_identity(ROOT))
         name = receipt['filename']
         if not NAME.fullmatch(name) or '..' in name or not name.endswith('.tar.gz') or name in sources:
             raise ValueError('合集文件名非法/重复')
@@ -75,6 +73,11 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
             transport=dict(filename=name,size=source.stat().st_size,sha256=digest(source),parts=copy.deepcopy(value['parts']))
             validate_artifact(transport)
             materialize(transport,source,source.parent/'volumes')
+            actual=describe(transport,[source.parent/'volumes'/part['fileName'] for part in transport['parts']])
+            for old, computed in zip(transport['parts'],actual['parts']):
+                if old.get('sha256') and old['sha256'] != computed['sha256']:
+                    raise ValueError('直链分卷摘要与待发布文件不一致')
+            transport=actual
         else:
             transport=split_artifact(source,source.parent if source.stat().st_size<=1_900_000_000 else source.parent/'volumes')
             for part in transport['parts']:
@@ -85,7 +88,7 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
         for part in transport['parts']:
             volume=source.parent/'volumes'/part['fileName'] if isinstance(value,dict) or part['fileName']!=name else source
             sources[part['fileName']]=volume
-        validate_artifact(transport)
+        require_hashes(transport)
         draft['files'].append(dict(packageName=identity,version=receipt['version'],filename=name,
             size=transport['size'],sha256=transport['sha256'],parts=transport['parts']))
     if links is not None and set(links) != {row['filename'] for row in draft['files']}: raise ValueError('直链映射不完整或含未知合集')

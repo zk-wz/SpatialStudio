@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从公开制品清单恢复本地HTTPS文件目录和签名目录，不部署远程服务。"""
+"""从公开制品清单恢复本地HTTPS文件及下载摘要目录，不部署远程服务。"""
 import argparse
 import copy
 import fcntl
@@ -21,12 +21,11 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/scripts'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/server'))
-from lib.environment_identity import environment_identity
 from lib.artifact import validate as validate_artifact, download as download_artifact, split as split_artifact
-from recipes import inside, digest, client_documents
+from lib.app_download import require_hashes
+from recipes import inside, digest
 from build_bundle import verify
 from service import load_release
-from client_source import validate_client_source, validate_bundle_source
 from local_setup import local_config
 
 DEFAULT_MANIFEST = 'AppCenterServer/bootstrap/gitcode-app.json'
@@ -51,8 +50,6 @@ def load_manifest(path):
     body = json.loads(path.read_text())
     if body['schemaVersion'] != 1 or not 1 <= len(body['bundles']) <= 32:
         raise ValueError('制品清单格式不兼容')
-    if body['catalog'].get('schemaVersion') not in (5, 6):
-        raise ValueError('恢复清单须使用环境版本协议schema v5，请更新默认公开清单')
     names, packages = set(), set()
     for row in body['bundles']:
         name = row['filename']
@@ -61,7 +58,7 @@ def load_manifest(path):
         if row['packageName'] in packages or type(row['size']) is not int or not 1 <= row['size'] <= 4 * 1024**3:
             raise ValueError('制品身份或大小非法')
         pass
-        if 'parts' in row: validate_artifact(row)
+        if 'parts' in row: validate_artifact(row, allow_extra_fields=True)
         else: https_url(row['url'])
         names.add(name); packages.add(row['packageName'])
     if packages != {r['packageName'] for r in body['catalog']['apps']}:
@@ -72,13 +69,15 @@ def load_manifest(path):
 def intact(path, row):
     if path.is_symlink():
         raise ValueError('制品路径不得为符号链接')
-    return path.is_file() and path.stat().st_size == row['size']
+    require_hashes(row)
+    return path.is_file() and path.stat().st_size == row['size'] and digest(path) == row['sha256']
 
 
 def download(row, target, offline=False, opener=None):
     """保持部分下载，校验全部卷及整体后才发布缓存。"""
     if 'parts' in row:
-        download_artifact(row,target,offline)
+        require_hashes(row)
+        download_artifact(row,target,offline,verify_patch=True,allow_extra_fields=True)
         return True
     if intact(target, row):
         return False
@@ -130,13 +129,12 @@ def download(row, target, offline=False, opener=None):
     return True
 
 
-def verify_bundle(path, row, template, registry, *, downloaded=True):
+def verify_bundle(path, *, downloaded=True):
     with tarfile.open(path, 'r:gz') as archive:
         first = archive.next()
         if first is None or first.name != 'bundle.json' or not first.isfile() or first.size > 1024**2:
             raise ValueError('缺少有界合集清单')
         manifest = json.loads(archive.extractfile(first).read())
-    validate_bundle_source(manifest, row, template, registry)
     verify(path, manifest, downloaded=downloaded)
 
 
@@ -224,8 +222,6 @@ def main():
     for field in ('appcenter.data_dir', 'appcenter_files.data_dir', 'appcenter_files.tls_certificate', 'appcenter_files.tls_private_key'):
         if subprocess.run(['git', 'check-ignore', '-q', str(cfg.path_value(field).relative_to(ROOT))], cwd=ROOT).returncode:
             raise ValueError('生成目录、制品与密钥必须位于Git忽略路径：' + field)
-    registry = client_documents(inside(body['selection']))[0]
-    validate_client_source(body['catalog'], registry, environment_identity(ROOT))
     release_id = cfg.get('appcenter.release_id')
     target = cfg.path_value('appcenter_files.data_dir') / release_id
     metadata = cfg.path_value('appcenter.data_dir') / 'releases' / release_id
@@ -251,12 +247,12 @@ def main():
                         source.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(candidate, source)
                 download(row, source, args.offline)
-                verify_bundle(source, row, body['catalog'], registry)
+                verify_bundle(source)
                 part = dest.with_name('.' + dest.name + '.bootstrap')
                 if part.exists(): raise ValueError('存在制品发布暂存，请核查后清理')
                 shutil.copyfile(source, part); part.replace(dest)
             else:
-                verify_bundle(dest, row, body['catalog'], registry)
+                verify_bundle(dest)
         for row in body['bundles']:
             if not (target / row['filename']).is_file():
                 print('WARNING: 缺少安装包：' + row['packageName'] + '；可使用 --package ' + row['packageName'] + ' 补充下载', flush=True)
@@ -274,7 +270,9 @@ def main():
                                 block=stream.read(min(1024*1024,remaining))
                                 if not block: raise ValueError('Local volume source truncated')
                                 sink.write(block); remaining-=len(block)
-                        pass
+                        if digest(temporary) != volume['sha256']:
+                            temporary.unlink()
+                            raise ValueError('本地分卷SHA-256不匹配')
                         temporary.replace(part)
         catalog = local_catalog(body, release_id, cfg.get('appcenter_files.device_base_url'))
         created = publish_catalog(catalog, metadata, key, public)
@@ -282,7 +280,7 @@ def main():
         print(json.dumps(dict(result='ok', releaseId=release_id, bundles=len(selected),
                               applications=len(catalog['apps']), selection=body['selection'],
                               catalogCreated=created, totalBytes=sum(r['size'] for r in selected))), flush=True)
-        print('所选安装包已就绪；运行中的服务自动识别新增目录与安装包，无需重启。客户端按所需版本和实际安装结果处理，不验签或比较哈希。')
+        print('所选安装包及下载摘要已就绪；客户端下载后比较服务提供的SHA-256，通过后才解包，不验签。')
 
 
 if __name__ == '__main__':

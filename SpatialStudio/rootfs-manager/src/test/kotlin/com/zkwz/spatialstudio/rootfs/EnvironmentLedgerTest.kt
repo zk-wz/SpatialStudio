@@ -34,6 +34,13 @@ class EnvironmentLedgerTest {
         return Triple(EnvironmentLedger(host, root), root, host)
     }
 
+    @Test fun applicationVersionReadsDoNotImposeTheUpdaterKnownVersionList() {
+        val (ledger, _, _) = ledger()
+        ledger.initialize("270101")
+        assertEquals("270101", ledger.requireVersion())
+        assertEquals(EnvironmentVersionRejection.VERSION_UNKNOWN, ledger.inspect(setOf("261115")).rejection)
+    }
+
     private fun rejected(reason: EnvironmentVersionRejection, block: () -> Unit) {
         try { block(); fail("Version rejection required") }
         catch (failure: EnvironmentVersionRejected) { assertEquals(reason, failure.reason) }

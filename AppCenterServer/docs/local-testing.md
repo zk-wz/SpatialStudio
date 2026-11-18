@@ -46,7 +46,7 @@ GitCode 的制品范围、Tag、标题、凭据、上传、复用和清理统一
 |recipeVersion|选择供给锁文件|源码配方版本与包版本不同时明确填写|
 |launchProfileId|APK启动契约与服务身份匹配|实质启动适配变化维护新profile并确认受影响应用|
 |releaseId|不可变签名目录、URL及依赖集合|目录内容或包文件改变时发布新ID|
-|runtime/rootfsVersion/environmentVersion|应用与实际运行环境兼容|按基础镜像、日期环境版本及真实包依赖维护，不比较本机归档摘要|
+|runtime/rootfsVersion/environmentVersion|来源记录|不作APK/目录/合集的版本准入；真实依赖交包管理器|
 
 ## 按修改类型维护
 
@@ -202,3 +202,7 @@ python3 AppCenterServer/scripts/verify-bundles.py --release-id <新发布ID>
 切换本机来源前，可用--release-id核验指定已发布目录。
 
 指定应用子集的上传与恢复清单生成见[GitCode 制品管理](../../docs/guides/GITCODE.md#上传与登记成品)。
+
+## 应用下载摘要
+
+安装响应中的`sha256`及每个分卷的`sha256`对应本地实际下载文件；客户端下载完成或复用缓存后，先比较再解包，不匹配停止安装。新打包发布直接生成并保留摘要。已有本地目录可运行`python3 AppCenterServer/scripts/refresh-local-download-hashes.py`补全当前配置目录的下载摘要，该命令不改安装包和链接，不上传或操作设备。正式GitCode供给使用同一字段和客户端流程，预期摘要跟随服务元数据，不固化到APK。

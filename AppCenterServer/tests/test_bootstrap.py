@@ -73,10 +73,16 @@ class BootstrapTest(unittest.TestCase):
             bootstrap.download(self.row, self.target, opener=Opener(Response(self.payload[:5])))
         self.assertEqual(self.target.with_name(self.target.name + '.part').read_bytes(), self.payload[:5])
 
-    def test_download_does_not_compare_application_hash(self):
+    def test_download_rejects_same_length_content_with_wrong_hash(self):
         replacement = b'x' * len(self.payload)
-        bootstrap.download(self.row, self.target, opener=Opener(Response(replacement)))
-        self.assertEqual(replacement, self.target.read_bytes())
+        with self.assertRaises(ValueError):
+            bootstrap.download(self.row, self.target, opener=Opener(Response(replacement)))
+        self.assertFalse(self.target.exists())
+
+    def test_same_length_completed_cache_is_verified_before_reuse(self):
+        self.target.write_bytes(b'x' * len(self.payload))
+        with self.assertRaises(ValueError): bootstrap.download(self.row, self.target, offline=True)
+        self.assertEqual(b'x' * len(self.payload), self.target.read_bytes())
 
     def test_existing_corruption_and_symlinks_are_preserved_and_rejected(self):
         self.target.write_bytes(b'corrupt')

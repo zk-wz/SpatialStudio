@@ -36,16 +36,19 @@ class PublishTest(unittest.TestCase):
         return publish.publish(self.catalog,self.repo,self.key,self.release,self.storage,url,links,self.bundles)
     def test_standard_packages_and_metadata_are_separate_and_immutable(self):
         result=self.run_publish()
-        self.assertEqual(result['schemaVersion'],5)
+        self.assertEqual(result['schemaVersion'],6)
         self.assertNotIn('artifact',result)
         self.assertEqual(set(p.name for p in self.storage.iterdir()),{self.bundle})
         self.assertFalse(any(p.suffix=='.zip' for p in self.storage.iterdir()))
         for row in result['files']:
             self.assertEqual(row['sha256'],publish.digest(self.storage/row['filename']))
-            self.assertTrue(row['url'].endswith(row['filename']))
+            self.assertTrue(row['parts'][0]['urls'][0].endswith(row['filename']))
+            self.assertEqual(row['sha256'],row['parts'][0]['sha256'])
         response=json.loads((self.release/'applications/imv/1-1/install.json').read_text())
         self.assertEqual((response['appId'],response['version']),('imv','1-1'))
         self.assertEqual(response['filename'],self.bundle)
+        self.assertEqual(response['sha256'],result['files'][0]['sha256'])
+        self.assertEqual(response['parts'],result['files'][0]['parts'])
         self.assertEqual(response['catalogSha256'],publish.digest(self.release/'catalog.json'))
         self.assertFalse(any(p.suffix not in ('.json','.sig') for p in self.release.rglob('*') if p.is_file()))
         with self.assertRaises(ValueError):self.run_publish()
@@ -63,7 +66,7 @@ class PublishTest(unittest.TestCase):
         links={r['filename']:'https://gitcode.example/attachments/'+str(i) for i,r in enumerate(self.bundles)}
         with self.assertRaises((ValueError,KeyError)):self.run_publish(links={})
         result=self.run_publish(links=links)
-        self.assertEqual({r['filename']:r['url'] for r in result['files']},links)
+        self.assertEqual({r['filename']:r['parts'][0]['urls'][0] for r in result['files']},links)
     def test_inconsistent_application_version_refuses_publication(self):
         self.catalog['apps'][0]['version']='2-1'
         with self.assertRaises(ValueError):self.run_publish()

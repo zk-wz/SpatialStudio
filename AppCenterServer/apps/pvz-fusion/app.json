@@ -19,7 +19,7 @@
       "prerequisites": [
         {
           "capability": "wine",
-          "minVersion": "261111"
+          "minVersion": "261112-3"
         }
       ]
     }
@@ -36,6 +36,10 @@
         "Game"
       ],
       "backend": "native-wayland",
+      "windowResize": {
+        "waylandAppId": "plantsvszombiesrh.exe",
+        "mode": "aspect-locked-fixed"
+      },
       "validation": "unverified",
       "execOverride": [
         "/usr/local/bin/spatial-wine",
@@ -43,9 +47,9 @@
         "-screen-fullscreen",
         "0",
         "-screen-width",
-        "960",
+        "1920",
         "-screen-height",
-        "540"
+        "1080"
       ]
     }
   ],
@@ -80,7 +84,8 @@
       "usageInstructions": "",
       "softwareVersions": {
         "4.1-1": "4.1"
-      }
+      },
+      "launchNotice": "该应用启动等待时间较长，请耐心等待，窗口出现前请勿重复点击。"
     }
   ]
 }

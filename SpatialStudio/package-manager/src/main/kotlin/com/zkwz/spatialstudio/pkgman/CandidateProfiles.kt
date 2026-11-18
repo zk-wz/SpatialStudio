@@ -4,13 +4,17 @@ import org.json.JSONObject
 
 data class CapabilityRequirement(val capability: String, val minVersion: String)
 
-/** APK-owned identity and presentation; the signed server catalogue supplies no launch policy. */
+/** APK-owned identity and presentation; the server catalogue supplies no launch policy. */
 data class CandidateProfile(
     val appId: String, val desktopId: String, val packageName: String, val version: String,
     val launchProfileId: String, val name: String, val categories: List<String>,
     val homepage: String, val license: String, val extraPackages: List<String> = emptyList(),
     val prerequisites: List<CapabilityRequirement> = emptyList(),
-)
+    val minimumSystemVersion: String? = null,
+) {
+    val installationRequirements: List<CapabilityRequirement> get() =
+        listOfNotNull(minimumSystemVersion?.let { CapabilityRequirement("system", it) }) + prerequisites
+}
 
 object CandidateProfiles {
     private val body: JSONObject by lazy {
@@ -39,12 +43,11 @@ object CandidateProfiles {
                     require(requirements.length() <= 4)
                     (0 until requirements.length()).map { i ->
                         val row = requirements.getJSONObject(i)
-                        require(row.getString("capability") == "wine")
                         val version = row.getString("minVersion")
                         require(version.matches(Regex("[0-9]{6}(?:-[1-9][0-9]*)?")))
-                        CapabilityRequirement("wine", version)
+                        CapabilityRequirement(row.getString("capability"), version)
                     }.also { require(it.map(CapabilityRequirement::capability).distinct().size == it.size) }
-                }.orEmpty())
+                }.orEmpty(), app.optString("minimumSystemVersion").takeIf(String::isNotEmpty))
         }.also { profiles ->
             check(profiles.isNotEmpty() && profiles.size <= 32)
             check(profiles.map { it.appId }.toSet().size == profiles.size)

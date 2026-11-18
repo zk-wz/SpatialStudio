@@ -26,7 +26,7 @@ class EnvironmentLedger(private val host: File, private val root: File,
     private val pending get() = File(host.parentFile, host.name + ".pending")
     fun read(known: Set<String>): String? = inspect(known).version
 
-    fun inspect(known: Set<String>): EnvironmentAdmission {
+    fun inspect(known: Set<String>? = null): EnvironmentAdmission {
         fun reject(reason: EnvironmentVersionRejection) = EnvironmentAdmission(rejection = reason)
         return try {
             if (interrupted) return reject(EnvironmentVersionRejection.INTERRUPTED)
@@ -38,7 +38,7 @@ class EnvironmentLedger(private val host: File, private val root: File,
                 return reject(EnvironmentVersionRejection.GUEST_VERSION_MISSING)
             val version = EnvironmentVersion.parseVersionFile(boundedRead(guest, 512), capability)?.value
                 ?: return reject(EnvironmentVersionRejection.GUEST_VERSION_INVALID)
-            if (version !in known) return reject(EnvironmentVersionRejection.VERSION_UNKNOWN)
+            if (known != null && version !in known) return reject(EnvironmentVersionRejection.VERSION_UNKNOWN)
             val hostBytes = boundedRead(host, 4096)
             if (hostBytes.size > 4096) return reject(EnvironmentVersionRejection.HOST_RECORD_INVALID)
             val recorded = try { JSONObject(hostBytes.toString(Charsets.UTF_8)).getString("version") }
@@ -49,12 +49,12 @@ class EnvironmentLedger(private val host: File, private val root: File,
         } catch (_: SecurityException) { reject(EnvironmentVersionRejection.IO_FAILURE) }
     }
 
-    fun requireVersion(known: Set<String>): String {
+    fun requireVersion(known: Set<String>? = null): String {
         val result = inspect(known)
         return result.version ?: throw EnvironmentVersionRejected(checkNotNull(result.rejection))
     }
 
-    fun requireTarget(known: Set<String>, target: String): String {
+    fun requireTarget(known: Set<String>?, target: String): String {
         val version = requireVersion(known)
         if (EnvironmentVersion.parse(version) < EnvironmentVersion.parse(target))
             throw EnvironmentVersionRejected(EnvironmentVersionRejection.TARGET_NOT_REACHED)

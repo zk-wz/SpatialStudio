@@ -89,6 +89,7 @@ object StoreMerger {
                 description = copy?.description?.trim() ?: item.description,
                 communityClient = copy?.communityClient ?: false,
                 notice = copy?.notice?.trim().orEmpty(),
+                launchNotice = copy?.launchNotice?.trim().orEmpty(),
                 version = packageVersion,
                 softwareVersion = packageVersion?.let { copy?.softwareVersions?.get(it) },
                 usageInstructions = copy?.usageInstructions?.trim().orEmpty())

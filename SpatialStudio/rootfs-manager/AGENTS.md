@@ -1,6 +1,6 @@
 # :rootfs-manager 模块约定
 
-制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
 ## 责任
 rootfs 校验（manifest）、顺序安装/重装/取消、post-extract 供给（locale/hosts/resolv.conf/版本文件/guest-init/passwd+group 持久 HOME 条目）+ **已校验环境补丁负载**（foot/yay/fonts/git/base-devel/pulse等由最终补丁提供，宿主解包或交固定本地安装计划处理；通过注入接口取得已校验文件，不直接实现Android网络访问；按补丁精确清单处理受管包数据库）、中断失败报告、单 `RootfsSnapshot` StateFlow。布局唯一来源：`RootfsPaths`（<version>/rootfs + staging + runtime + home）。`ensureIdentityDefaults(rootfsDir)`：/etc/shadow 默认 root 密码（仅替换出厂 `$y$`/锁定行，用户 `$6$`/`$5$`/`$1$` 不动）、/etc/pam.d/system-auth 密码行加 `sha512`、`/usr/local/bin/su` → `/sbin/guest-init` 符号链接；写入Chromium Wayland/ANGLE Vulkan显示配置（直接使用Turnip/KGSL，避免无DRM环境的GBM空显示初始化失败），不关闭沙箱、不忽略GPU黑名单、`foot.ini`（1280×800初始尺寸、scrollback；新安装及会话启动同步APK默认值，保留用户自有配置及HOME覆盖）、mpv `gpu-next` + Turnip Vulkan 配置（`hwdec=no` 记录 guest 无 VAAPI/v4l2/MediaCodec）；会话启动删除仍带 SpatialStudio-managed 标记的 `/usr/local/bin/mpv` 软件 WSI 包装器，用户自有文件不动；linux-dmabuf LINEAR 客户共用 host L1；把 spatialdesktop 加入 video/render 组（有 SpatialStudio-managed 标记才覆盖项目托管文件，用户自有文件不动）。Chromium flags 只以 rootfs `/etc` 为权威；启动时删除旧的 managed HOME 副本但保留用户自有配置，避免 launcher 重复读取同一 GL selector。与 provision 共用同一哈希常量 `DEFAULT_ROOT_PASSWD_HASH`。
 ## 顺序安装

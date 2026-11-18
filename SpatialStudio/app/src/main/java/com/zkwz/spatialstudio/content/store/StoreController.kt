@@ -33,6 +33,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class LockRepairFailure { IN_USE, INSPECTION_UNAVAILABLE, LOCK_CHANGED, PERMISSION_DENIED, SERVICE_UNAVAILABLE, RECOVERY_REQUIRED, IO_ERROR }
+enum class StoreRetryAction { NONE, RETRY, RECONNECT, REPLAN, REDOWNLOAD }
+
 data class StoreTxState(
     val kind: Kind = Kind.NONE,
     val item: StoreItemSnapshot? = null,
@@ -47,6 +50,9 @@ data class StoreTxState(
     val checkingRecovery: Boolean = false,
     internal val commitSubmitted: Boolean = false,
     internal val requestToken: Long = 0,
+    val lockRepairFailure: LockRepairFailure? = null,
+    val retryAction: StoreRetryAction = StoreRetryAction.NONE,
+    val failureDetail: String? = null,
 ) {
     val inFlight: Boolean
         get() = kind != Kind.NONE && phase !in TERMINAL_PHASES
@@ -66,7 +72,7 @@ data class StoreTxState(
     }
 
     companion object {
-        val TERMINAL_PHASES = setOf("Idle", "Completed", "Failed", "Cancelled")
+        val TERMINAL_PHASES = setOf("Idle", "Completed", "Failed", "Cancelled", "LockRepaired")
         val EMPTY = StoreTxState()
     }
 }
@@ -108,6 +114,13 @@ class StoreController(
         },
         cancel = packages::cancel,
         snapshot = packages::getTx,
+        repairLock = packages::repairLock,
+        recovery = packages::recoveryState,
+        retryPostprocessing = packages::retryPostprocessing,
+        clearFailedDownload = { item -> withContext(Dispatchers.IO) {
+            val use = checkNotNull(rootfs.tryAcquireUse())
+            use.use { checkNotNull(projectRepository).discardFailedDownload(checkNotNull(rootfs.liveRootfsDir()), item?.appId) }
+        } },
         afterCommit = {
             // Refresh wrappers and retire legacy sandbox shims after package changes.
             check(provisioner.ensureProvisioned())
@@ -204,7 +217,7 @@ class StoreController(
     }
 
     fun open(item: StoreItemSnapshot): Deferred<StoreLaunchResult> =
-        submitLaunch(item.desktopId) { openSuspend(item) }
+        submitLaunch(item.desktopId, item.launchNotice) { openSuspend(item) }
 
     /** Opens a user-visible path through the guest's default handler; used by Home recents. */
     fun openGuestPath(guestPath: String, desktopId: String? = null): Deferred<StoreLaunchResult> =
@@ -243,7 +256,11 @@ class StoreController(
         }
         val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
         scope.launch {
-            if (profile.prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(profile.prerequisites) != true) return@launch
+            if (tx.value.inFlight) return@launch
+            val workflow = additionalCapabilities
+            if (workflow != null && !workflow.checkAndRequest(profile.installationRequirements, item.name, profile.appId) {
+                    installWithPrerequisitesReady(item)
+                }) return@launch
             installWithPrerequisitesReady(item)
         }
     }
@@ -282,8 +299,15 @@ class StoreController(
 
     fun cancelOrDismiss() = transactions.cancelOrDismiss()
     fun dismiss() = transactions.dismiss()
+    fun dismissTransaction(request: Long) = transactions.dismiss(request)
     fun retryReindex() = transactions.retryReindex()
     fun checkTransaction() = transactions.checkTransaction()
+    fun retryTransaction(request: Long) = transactions.retry(request)
+    fun confirmRedownload(request: Long) = transactions.confirmRedownload(request)
+    fun dismissRedownload(request: Long) = transactions.dismissRedownload(request)
+    fun retryPostprocessing(request: Long) = transactions.retryPostprocessing(request)
+    fun confirmLockRepair(request: Long) = transactions.repairLock(request)
+    fun dismissLockRepair(request: Long) = transactions.dismissLockRepair(request)
 
     fun resolveIconFile(item: StoreItemSnapshot): File? {
         catalog.resolveDesktopIcon(item)?.let { return it }
@@ -313,12 +337,12 @@ class StoreController(
         transactions.plan(kind, item, op)
     }
 
-    private fun submitLaunch(key: String, operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
+    private fun submitLaunch(key: String, launchNotice: String = "", operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
         if (applicationRestart.snapshot.value.running || windowHost.workspace.state.value.switching) {
             return kotlinx.coroutines.CompletableDeferred(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE))
         }
         val use = supervisor.tryAcquireRuntimeUse()
-        return launches.submit(key = key, lease = use) {
+        return launches.submit(key = key, lease = use, launchNotice = launchNotice) {
             if (use == null) StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE)
             else operation()
         }
@@ -333,8 +357,8 @@ class StoreController(
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
         val prerequisites = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
             it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
-        }?.prerequisites.orEmpty()
-        if (prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(prerequisites) != true)
+        }?.installationRequirements.orEmpty()
+        if (prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(prerequisites, item.name, item.appId) != true)
             return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.CAPABILITY)
         if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_FILES) {
             val result = withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openFileManager(title = entry.name)) }
@@ -399,7 +423,7 @@ class StoreController(
             val profile = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }?.let { item ->
                 com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
             }
-            use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, profile?.appId, profile?.version, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
+            use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, profile?.appId, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
         }
         if (!prepared) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
         return provisioner.ensureProjectRepository(repository.guestRepository)

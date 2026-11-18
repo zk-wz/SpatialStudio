@@ -70,6 +70,7 @@ value class ErrorCode(val code: Int) {
         val PKG_RECOVERY_REQUIRED = ErrorCode(7006)
         val PKG_COMMIT_FAILED = ErrorCode(7007)
         val PKG_CANCELLED = ErrorCode(7008)
+        val PKG_DEPENDENCY_CONFLICT = ErrorCode(7009)
         val CATALOG_PARSE_FAILED = ErrorCode(7101)
         val CATALOG_EXEC_REJECTED = ErrorCode(7102)
         val IME_UNAVAILABLE = ErrorCode(7201)

@@ -120,6 +120,9 @@
       "name": "File Manager",
       "summary": "Browse and manage local files",
       "description": "Browse Linux home and shared storage, create folders, copy, move, rename and delete files, and open them with their default apps."
+    },
+    "spatialstudio-pvz-fusion.desktop": {
+      "launchNotice": "This app can take longer to start. Please wait and avoid opening it again before its window appears."
     }
   }
 }

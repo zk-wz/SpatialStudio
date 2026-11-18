@@ -583,12 +583,17 @@ class DeviceDebugProvider : ContentProvider() {
                         if (method == "app_center_capability_confirm") {
                             val request = requireNotNull(extras?.getString("capability_request")).toLong()
                             val state = workflow.snapshot.value
-                            check(state.request == request && state.phase == com.zkwz.spatialstudio.content.tools.CapabilityInstallPhase.CONFIRMATION)
+                            check(state.request == request && state.phase in setOf(
+                                com.zkwz.spatialstudio.content.tools.CapabilityInstallPhase.CONFIRMATION,
+                                com.zkwz.spatialstudio.content.tools.CapabilityInstallPhase.FAILED))
                             workflow.confirm(request)
                         }
                         val state = workflow.snapshot.value
                         body.put("result", "ok").put("capabilityRequest", state.request)
                             .put("capabilityPhase", state.phase.name).put("running", state.running)
+                            .put("applicationName", state.appName)
+                            .put("applicationId", state.appId)
+                            .put("currentVersions", JSONObject(state.currentVersions.mapValues { it.value ?: JSONObject.NULL }))
                             .put("requirements", JSONArray(state.requirements.map { row ->
                                 JSONObject().put("capability", row.capability).put("minVersion", row.minVersion)
                             })).put("progressStage", state.progress.stage.name)
@@ -614,20 +619,19 @@ class DeviceDebugProvider : ContentProvider() {
                                 val item = graph.catalog.store.value.discover.single { it.appId == appId }
                                 if (method == "app_center_update") {
                                     require(graph.catalog.store.value.installed.any { it.desktopId == item.desktopId })
-                                    // Explicit Debug maintenance: use the same signed per-app plan/commit
-                                    // pipeline for an installed package. libalpm also upgrades installed
-                                    // dependencies; every added/upgraded member still requires its signed bundle.
+                                    // Explicit Debug maintenance uses the same per-app plan/commit pipeline.
+                                    // libalpm resolves installed dependencies from the prepared bundles.
                                     controller.requestInstall(item.copy(action = com.zkwz.spatialstudio.catalog.StoreAction.INSTALL))
                                 } else {
                                     require(item.action == com.zkwz.spatialstudio.catalog.StoreAction.INSTALL) { "Application is already installed; use app_center_update" }
                                     controller.requestInstall(item)
                                 }
-                                withTimeout(1_200_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled") } }
+                                withTimeout(1_200_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled", "PostProcessingFailed", "LockRepairConfirmation", "LockRepairFailed", "LockRepaired", "DownloadRepairConfirmation") } }
                             }
                             "app_center_remove" -> {
                                 val item = graph.catalog.store.value.installed.single { it.appId == appId }
                                 controller.requestRemove(item)
-                                withTimeout(180_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled") } }
+                                withTimeout(180_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled", "PostProcessingFailed", "LockRepairConfirmation", "LockRepairFailed", "LockRepaired", "DownloadRepairConfirmation") } }
                             }
                             "app_center_open", "app_center_open_twice" -> {
                                 val item = graph.catalog.store.value.installed.single { it.appId == appId }

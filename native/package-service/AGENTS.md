@@ -1,6 +1,6 @@
 # native/package-service 模块约定
 
-制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
 
 ## 责任
 guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.md`）。
@@ -17,7 +17,7 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
 
 ## 约定
 - 监听 `/run/spatialdesktop/package.sock`；peer UID == 真实宿主 uid（PRoot fake getuid 不作比较）；协议 `v` 必须为 5
-- 写事务单飞；ALPM lock 被外部 pacman 占用 → 7002，不删锁
+- 写事务单飞；ALPM lock 被外部 pacman 占用 → 7002，普通操作不删锁；只有用户在7002弹窗明确确认后，repair_lock才按默认方式释放未被同UID进程使用的遗留db.lck，不终止进程或修改数据库
 - `plan_install` 与 `plan_sysupgrade` 刷新 sync db 后必须带完整 `alpm_sync_sysupgrade(0)` 进 plan（禁止只 -Sy 再装包）
 - 刷新前删除 `/var/lib/pacman/sync/*.db`、`*.db.sig`、`*.db.part`、`*.db.sig.part`，规避 mtime 导致的假“已是最新”；不删 local、不删 pkg cache
 - 签名与仓库包摘要验证关闭；禁止 partial upgrade
@@ -49,7 +49,7 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
   变化后用公共 libalpm API 重建 handle、提升 generation；Awaiting plan 释放快照并保留
   原 tx 的 Failed 终态。无法扫描或重载不能继续输出旧缓存。
 - 数据只读 RPC 每次短持 ALPM lock，响应后释放，不跨页或等待确认持锁；外部锁返回
-  7002，不删除。prepare/commit 拿锁后再次检查基线，迟到变化在应用目标前返回 7003。
+  7002，读取及普通写入不删除；确认修复的独立repair_lock按上述规则执行。prepare/commit 拿锁后再次检查基线，迟到变化在应用目标前返回 7003。
 - load_handle 新增配置时必须同步 reopen_configured_handle 与保留配置测试：签名策略、
   repository/servers/usage、缓存/gpg/log、sandbox、callbacks/context 均不得重载丢失。
 - 回复用非阻塞 send + 单调 5 秒发送预算，进展不续期；超时关闭 peer、释放读锁。
@@ -90,4 +90,8 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
 
 应用中心安装事务成功（包括确认无须重装的空事务）后，按实际安装的显式目标包名检查排除规则，缺少时追加到/etc/pacman.d/spatialstudio-ignore.conf的标准IgnorePkg，并在默认及项目pacman配置的options中Include；保留用户原规则、注释及通配符，不把传递系统依赖全部加入名单。名单写入失败返回7007并说明包已安装，不伪报全部成功，不自动卸载或回滚；普通卸载不移除排除项。
 
-每次计划/提交用pacman-conf只读解析默认配置的IgnorePkg/IgnoreGroup（包括Include和通配符），同步到libalpm；handle重载保留两项，planHash绑定有效名单，确认期间修改名单返回7003。sysupgrade跳过受管应用，只有本次plan_install明确列出的目标可更新；依赖/冲突准备牵连其他被忽略应用时返回7005，保留真实依赖约束，不强行升级/移除它们。终端用户主动指定包、修改名单或强制安装不由本服务拦截。
+每次计划/提交用pacman-conf只读解析默认配置的IgnorePkg/IgnoreGroup（包括Include和通配符），同步到libalpm；handle重载保留两项，planHash绑定有效名单，确认期间修改名单返回7003。sysupgrade跳过受管应用，只有本次plan_install明确列出的目标可更新；依赖/冲突准备牵连其他被忽略应用时返回7009，保留真实依赖约束，不强行升级/移除它们。终端用户主动指定包、修改名单或强制安装不由本服务拦截。
+
+确认修复按/proc描述符链接与锁的内核路径识别持有，不对无关socket/匿名FD/设备执行stat或因其权限错误返回忙。O_PATH只定位模式0000的目标锁且从扫描中排除自身引用，不chmod、不杀进程；读取占用失败与实际占用分别返回7007/7002及固定detail，前端必须显示真实原因。
+
+提交前alpm_trans_prepare错误按真实分类返回，不标已部分提交；7005只用于空间，7009用于依赖/文件或现有忽略应用变更冲突。安装后升级排除写失败保留原tx及显式目标，get_tx报告PostProcessingFailed，retry_postprocessing只按该有界记录补写规则；同tx已Completed时幂等返回，记录缺失不得猜测或重装。新plan使旧收尾记录失效，确认释放锁和已有7006处理不变。

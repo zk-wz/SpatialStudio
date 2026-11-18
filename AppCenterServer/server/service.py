@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""只发签名目录/HTTPS直链；不读取、保存或转发安装包。"""
+"""提供目录和下载链接；不绑定APK版本，不读取或转发安装包。"""
 import json
 import logging
 from pathlib import Path
@@ -19,19 +19,11 @@ from lib.artifact import validate as validate_artifact
 MAX_CATALOG = 1024 * 1024
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}')
 RELEASE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
-MAX_RELEASES = 64
 
 
 def file_tag(path):
     state = path.stat()
     return f'{state.st_ino:x}-{state.st_size:x}-{state.st_mtime_ns:x}'
-
-
-def metadata_identity(value):
-    if isinstance(value, dict):
-        return {k:metadata_identity(v) for k,v in value.items() if k not in {'sha256','catalogSha256','repositorySha256','repositorySignatureSha256'}}
-    if isinstance(value, list): return [metadata_identity(v) for v in value]
-    return value
 
 
 def load_release(folder, public_key):
@@ -46,21 +38,13 @@ def load_release(folder, public_key):
             out[key] = value
         return out
     catalog = json.loads(body.read_bytes(), object_pairs_hook=pairs)
-    if catalog['schemaVersion'] not in (5, 6) or catalog['channel'] != 'testing' or catalog['releaseId'] != folder.name or 'artifact' in catalog:
-        raise ValueError('发布不兼容')
-    expected = {'schemaVersion', 'channel', 'sequence', 'generatedAt', 'expiresAt', 'releaseId', 'runtimeId',
-                'architecture', 'minimumApkVersion', 'rootfsVersion', 'environmentVersion', 'apps', 'files',
-                'repositorySha256', 'repositorySignatureSha256'}
-    if set(catalog) - {'repositorySha256','repositorySignatureSha256'} != expected - {'repositorySha256','repositorySignatureSha256'}: raise ValueError('目录包含未知字段')
     names = set()
-    if not 0 <= len(catalog['files']) <= 32: raise ValueError('包文件元信息超限')
     for entry in catalog['files']:
-        if set(entry) - {'sha256'} != {'packageName', 'version', 'filename', 'size'} | ({'parts'} if catalog['schemaVersion']==6 else {'url'}): raise ValueError('合集字段不匹配')
         name = entry['filename']
         if not NAME.fullmatch(name) or '..' in name or name in names or not name.endswith('.tar.gz'): raise ValueError('文件名不安全/重复')
         names.add(name)
-        if catalog['schemaVersion']==6:
-            validate_artifact(entry)
+        if 'parts' in entry:
+            validate_artifact(entry, allow_extra_fields=True)
         else:
             url = urlsplit(entry['url'])
             if url.scheme != 'https' or not url.hostname or url.username or url.password or url.fragment or len(entry['url']) > 4096:
@@ -71,27 +55,17 @@ def load_release(folder, public_key):
     files = {}
     for route, path in [('catalog', body)] + ([('catalog.sig', signature)] if signature.is_file() else []):
         value = (path, file_tag(path))
-        files[f"/v1/releases/{catalog['releaseId']}/{route}"] = value
+        files[f"/v1/releases/{folder.name}/{route}"] = value
         files[f'/v1/testing/{route}'] = value
-    body_hash = file_tag(body)
-    if not 0 <= len(catalog['apps']) <= 32: raise ValueError('应用集合超限')
     if not catalog['apps']: logging.warning('应用目录没有应用；服务继续运行，缺失目标返回404')
-    member_rows = {p['packageName']: p for p in catalog['files']}
-    if len(member_rows) != len(catalog['files']) or set(member_rows) != {a['packageName'] for a in catalog['apps']}:
-        raise ValueError('合集与应用集合不一致')
     identities = set()
     for app in catalog['apps']:
-        if set(app) != {'appId', 'desktopId', 'packageName', 'version', 'launchProfileId', 'validationStatus'} or app['validationStatus'] != 'candidate': raise ValueError('应用字段不匹配')
         app_id, version = app['appId'], app['version']
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', app_id) or not NAME.fullmatch(version) or '..' in version or app_id in identities:
             raise ValueError('应用身份/版本非法或重复')
         identities.add(app_id)
         location = folder / 'applications' / app_id / version
-        response = verify_install(location, None)
-        if metadata_identity(response) != metadata_identity(dict(schemaVersion=catalog["schemaVersion"], releaseId=folder.name,
-                            appId=app_id, **member_rows[app['packageName']])):
-            raise ValueError('应用版本直链与目录不一致')
-        if member_rows[app['packageName']]['version'] != version: raise ValueError('应用包版本不一致')
+        verify_install(location, None)
         route = '/v1/releases/' + folder.name + '/applications/' + quote(app_id, safe='') + '/' + quote(version, safe='') + '/install'
         files[route] = (location / 'install.json', file_tag(location / 'install.json'))
         if (location / 'install.sig').is_file():
@@ -121,8 +95,6 @@ def load_releases(folder, selected, public_key):
             raise ValueError('发布目录不得为符号链接')
         if entry.is_dir():
             published.append(entry)
-    if len(published) > MAX_RELEASES:
-        raise ValueError('保留发布数量超限')
     current = folder / selected
     files = {}
     if current in published:
@@ -154,7 +126,7 @@ class CatalogRoutes(dict):
             if match is None: return default
             release = match[1]
         with self.lock:
-            if release not in self.loaded and len(self.loaded) < MAX_RELEASES:
+            if release not in self.loaded:
                 folder = self.folder / release
                 if folder.is_dir() and not folder.is_symlink():
                     try:

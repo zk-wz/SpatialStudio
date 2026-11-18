@@ -108,10 +108,38 @@ static void schema_state_tests(void) {
     printf("request schema: %d production state cases PASS\n", schema_cases);
 }
 
+static void postprocessing_state_tests(void) {
+    strcpy(plan_tx, "installed-tx"); strcpy(post_tx, plan_tx);
+    post_npkgs = 1; strcpy(post_pkgs[0], "installed-package");
+    phase = PHASE_FAILED;
+    const char *requests[] = {
+        "{\"v\":5,\"id\":\"post-wrong\",\"op\":\"retry_postprocessing\",\"tx\":\"other-tx\"}",
+        "{\"v\":5,\"id\":\"post-busy\",\"op\":\"retry_postprocessing\",\"tx\":\"installed-tx\"}",
+        "{\"v\":5,\"id\":\"post-status\",\"op\":\"get_tx\"}",
+        "{\"v\":5,\"id\":\"post-repeat\",\"op\":\"retry_postprocessing\",\"tx\":\"installed-tx\"}",
+    };
+    const char *expected[] = {"\"errorCode\":7003", "\"errorCode\":7002", "PostProcessingFailed", "\"ok\":true"};
+    for (int i = 0; i < 4; i++) {
+        busy = i == 1;
+        if (i == 3) { post_npkgs = 0; phase = PHASE_COMPLETED; }
+        int pair[2]; assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+        handle_line(pair[0], requests[i]);
+        char out[2048]; ssize_t n = recv(pair[1], out, sizeof(out) - 1, MSG_DONTWAIT);
+        assert(n > 0); out[n] = 0;
+        assert(strstr(out, expected[i]));
+        assert(!strcmp(plan_tx, "installed-tx"));
+        if (i < 3) assert(post_npkgs == 1 && !strcmp(post_pkgs[0], "installed-package"));
+        close(pair[0]); close(pair[1]);
+    }
+    clear_tx(PHASE_IDLE);
+    puts("postprocessing RPC: ownership, busy, retained result and idempotent reply");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     signal(SIGPIPE, SIG_IGN);
     schema_state_tests();
+    postprocessing_state_tests();
     assert(exchange(query, strlen(query), 1) == 1);
     assert(exchange(query, strlen(query), 0) == 1);
     /* Idle peer expiry must leave later connections available. */

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""按需上传已签完整合集到 GitCode Release，生成可恢复的公开清单。"""
+"""按需上传完整合集到 GitCode Release，记录直链及下载摘要，不签名。"""
 import argparse
 import copy
 import getpass
@@ -26,7 +26,7 @@ sys.path[:0] = [str(ROOT / 'AppCenterServer/server'), str(ROOT / 'AppCenterServe
                 str(ROOT / 'AppCenterServer/scripts'), str(ROOT / 'scripts')]
 from lib.project_config import load_config
 from lib.artifact import split as split_artifact, validate as validate_artifact, PART_BYTES
-from lib.environment_identity import environment_identity, require_environment
+from lib.app_download import require_hashes
 from recipes import client_documents, digest
 from service import load_release
 
@@ -222,13 +222,14 @@ def previous_links(paths):
         else:
             body = load_manifest(source)
         for row in body['bundles']:
-            if not all(k in row for k in ('packageName','version','filename','size','sha256')):
+            if not all(k in row for k in ('packageName','version','filename','size')):
                 raise ValueError('附件字段不完整')
             if 'parts' in row:
-                validate_artifact(row); link={'parts':row['parts']}
+                validate_artifact(row, allow_extra_fields=True); link={'parts':row['parts']}
             else:
                 secure_url(row['url']); link={'url':row['url']}
-            identity=(row['packageName'],row['version'],row['filename'],row['size'],row['sha256'])
+            if 'sha256' in row: link['sha256']=row['sha256']
+            identity=(row['packageName'],row['version'],row['filename'],row['size'])
             if identity in found and found[identity]!=link: raise ValueError('成品链接记录冲突')
             found[identity]=link
 
@@ -296,12 +297,14 @@ def prepare(catalog, package_dir, registry, old_links, selected=None):
     for entry in catalog['files']:
         name = entry['filename']
         path = package_dir / name
-        row = {k: entry[k] for k in ('packageName', 'version', 'filename', 'size', 'sha256')}
+        row = {k: entry[k] for k in ('packageName', 'version', 'filename', 'size')}
+        if 'sha256' in entry: row['sha256'] = entry['sha256']
         if not selected or entry['packageName'] in selected:
             if path.is_symlink() or not path.is_file() or path.stat().st_size != entry['size']:
                 raise ValueError('本地合集缺失或与签名目录不符：' + name)
-            verify_bundle(path, row, catalog, registry, downloaded=False)
-        identity = tuple(row[k] for k in ('packageName', 'version', 'filename', 'size', 'sha256'))
+            verify_bundle(path, downloaded=False)
+            row['sha256'] = digest(path)
+        identity = tuple(row[k] for k in ('packageName', 'version', 'filename', 'size'))
         if identity in old_links:
             row.update(old_links[identity])
         else:
@@ -311,6 +314,7 @@ def prepare(catalog, package_dir, registry, old_links, selected=None):
 
 
 def output_manifest(path, catalog, rows, selection, release_url, cfg):
+    for row in rows: require_hashes(row)
     if path.exists():
         raise ValueError('输出清单已存在，不能覆盖')
     if path.parent != ROOT / 'AppCenterServer/bootstrap':
@@ -383,10 +387,6 @@ def main():
     release_id = cfg.get('appcenter.release_id')
     catalog, _ = load_release(cfg.path_value('appcenter.data_dir') / 'releases' / release_id,
                               None)
-    require_environment(catalog, environment_identity(ROOT))
-    if {tuple(app[k] for k in ('appId', 'desktopId', 'packageName', 'version', 'launchProfileId')) for app in catalog['apps']} != {
-            tuple(app[k] for k in ('appId', 'desktopId', 'packageName', 'version', 'launchProfileId')) for app in registry['apps']}:
-        raise ValueError('签名目录与指定客户端清单不匹配')
     package_dir = cfg.path_value('appcenter_files.data_dir') / release_id
     selected = set(args.package)
     if len(selected) != len(args.package) or selected - {row['packageName'] for row in catalog['files']}:
@@ -424,12 +424,9 @@ def main():
                               '源码提交：' + subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() + '（含本轮工作区修改）',
                               '发布日期：' + datetime.now().strftime('%Y-%m-%d'), '保留状态：使用中',
                               '每个合集均按实际环境包数据库重新求解；包和数据库保持原始签名。',
-                              *[f'{row["filename"]} | {row["size"]} bytes | SHA-256 {row["sha256"]}' for row, _ in pending]]))
+                              *[f'{row["filename"]} | {row["size"]} bytes' for row, _ in pending]]))
     elif existing.get('name') != f'应用中心合集｜客户端 {Path(selection).stem}｜{args.tag}' or not existing.get('body', '').startswith('类别：apps'):
         raise ValueError('既有 Release 不是本工具创建的日期批次，不可继续')
-    if existing is not None and any(line not in existing.get('body', '').splitlines() for line in
-                                    (f'供给releaseId：{release_id}', f'环境版本：{catalog["environmentVersion"]}')):
-        raise ValueError('同一发布批次不能复用不同供给或环境版本')
     if existing is not None:
         verify_existing(existing, pending, owner, repo, args.tag)
     verified_existing = sum('url' in row for row, _ in pending)
@@ -446,7 +443,8 @@ def main():
                 url=public_asset(api.release(args.tag) or {},part['fileName'],owner,repo,args.tag)
                 pass
                 part['urls']=[url]
-            validate_artifact(descriptor)
+            require_hashes(descriptor)
+            row['sha256']=descriptor['sha256']
             row['parts']=descriptor['parts']
             continue
         print(f'[{index}/{len(pending)}] 上传 {row["filename"]}', flush=True)

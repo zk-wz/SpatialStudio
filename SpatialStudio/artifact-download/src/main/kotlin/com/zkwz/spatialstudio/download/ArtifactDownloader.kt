@@ -14,8 +14,10 @@ import java.util.concurrent.atomic.AtomicLong
 
 class ArtifactUnavailable : IOException("artifact unavailable")
 class ArtifactMissing : IOException("artifact missing")
-class ArtifactIntegrityFailure : IOException("artifact integrity failure")
+open class ArtifactIntegrityFailure : IOException("artifact integrity failure")
+class ArtifactHashMismatch : ArtifactIntegrityFailure()
 class ArtifactLocalUnavailable : IOException("local artifact unavailable or invalid; network disabled")
+class ArtifactSpaceInsufficient : IOException("insufficient download space")
 data class TransferProgress(val stage: String, val bytes: Long, val total: Long, val part: Int, val parts: Int)
 
 /** One instance serializes its queue. Callers run blocking work on their IO dispatcher. */
@@ -59,7 +61,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         if (importLocal(artifact, target, { localSource(artifact) }, ::active, progress)) return target
         if (!allowNetwork) throw ArtifactLocalUnavailable()
         val need = Math.multiplyExact(artifact.size, 2L) + 64L * 1024 * 1024
-        check(cache.usableSpace >= need) { "insufficient download space" }
+        if (cache.usableSpace < need) throw ArtifactSpaceInsufficient()
         val downloadId = nextDownloadId.incrementAndGet()
         val files = artifact.parts.map { part ->
             active()
@@ -68,6 +70,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                 var complete = false
                 var missingMirrors = 0
                 var integrityFailure = false
+                var hashMismatch = false
                 var failures: MutableList<ArtifactTransferFailure>? = null
                 for (sourceIndex in part.urls.indices) {
                     val url = part.urls[sourceIndex]
@@ -83,9 +86,10 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                         trace.phase = "verify"
                         if (artifact.verifyDigest) progress(TransferProgress("Verifying", part.offset + part.size, artifact.size, part.index, artifact.parts.size))
                         if (!valid(temporary, part.size, part.sha256)) {
+                            val failure = if (artifact.verifyDigest && temporary.length() == part.size) ArtifactHashMismatch() else ArtifactIntegrityFailure()
                             Files.deleteIfExists(temporary.toPath())
                             Files.deleteIfExists(safe(part.sha256 + ".etag").toPath())
-                            throw ArtifactIntegrityFailure()
+                            throw failure
                         }
                         trace.phase = "cache_publish"
                         Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
@@ -97,6 +101,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                     } catch (failure: IOException) {
                         when (failure) {
                             is ArtifactMissing -> missingMirrors++
+                            is ArtifactHashMismatch -> { integrityFailure = true; hashMismatch = true }
                             is ArtifactIntegrityFailure -> integrityFailure = true
                         }
                         val captured = trace.failed(failure)
@@ -108,12 +113,14 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                 }
                 if (!complete) {
                     val failure = when {
+                        hashMismatch -> ArtifactHashMismatch()
                         integrityFailure -> ArtifactIntegrityFailure()
                         missingMirrors == part.urls.size -> ArtifactMissing()
                         else -> ArtifactUnavailable()
                     }
                     val attempts = checkNotNull(failures)
                     val representative = when {
+                        hashMismatch -> attempts.last { it.cause is ArtifactHashMismatch }
                         integrityFailure -> attempts.last { it.cause is ArtifactIntegrityFailure }
                         missingMirrors == part.urls.size -> attempts.last()
                         else -> attempts.last { it.cause !is ArtifactMissing }
@@ -146,7 +153,8 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
             } }
             output.fd.sync()
         }
-        require(count == artifact.size && (!artifact.verifyDigest || hex(checkNotNull(digest).digest()) == artifact.sha256)) { "assembled artifact mismatch" }
+        require(count == artifact.size) { "assembled artifact size mismatch" }
+        if (artifact.verifyDigest && hex(checkNotNull(digest).digest()) != artifact.sha256) throw ArtifactHashMismatch()
         active()
         Files.move(assembled.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         return target
@@ -159,7 +167,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         try {
             val stream = source() ?: return false
             stream.use { input ->
-                if (cache.usableSpace < artifact.size + 64L * 1024 * 1024) throw IOException("insufficient import space")
+                if (cache.usableSpace < artifact.size + 64L * 1024 * 1024) throw ArtifactSpaceInsufficient()
                 val digest = if (artifact.verifyDigest) MessageDigest.getInstance("SHA-256") else null
                 var count = 0L
                 FileOutputStream(temporary).use { output ->
@@ -185,6 +193,15 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         } catch (_: IOException) { return false
         } catch (_: SecurityException) { return false
         } finally { Files.deleteIfExists(temporary.toPath()) }
+    }
+
+    /** Explicit maintenance of one failed download; no shared cache or other artifact is removed. */
+    @Synchronized fun discard(artifact: Artifact) {
+        if (!cache.exists()) return
+        check(!Files.isSymbolicLink(cache.toPath()))
+        val names = listOf(artifact.sha256 + ".artifact", artifact.sha256 + ".assembling") +
+            artifact.parts.flatMap { part -> listOf(".volume", ".partial", ".etag").map { part.sha256 + it } }
+        names.distinct().forEach { Files.deleteIfExists(safe(it).toPath()) }
     }
 
     private fun safe(name: String): File = File(cache, name).also {

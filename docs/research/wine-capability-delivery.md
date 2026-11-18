@@ -16,6 +16,8 @@ Wine261112-3包含无诊断插桩QEMU10.0.13（0001 GPU及0009 INT80 ABI补丁�
 
 ## 应用中心行为
 
+本节描述2026-11-12已实现并验证过的旧两次点击流程。2026-11-15用户已确认[最低要求与自动续装设计](../design/APP-CENTER-INSTALL-REQUIREMENTS.md)，要求按应用本地最低版本判断、补丁完成后重检自动继续、无路径引导商城；新设计已实现并完成静态/Debug编译，实际运行待用户手测，以下历史运行事实不作改写。
+
 prerequisites为APK本地应用属性，目前融合版要求capability=wine、minVersion=261111；目录服务不能下发能力安装命令。首次点击安装时先只读检查能力，缺少时显示“运行该应用需要额外能力，是否安装”。取消无安装、版本或下载副作用；确认后显示真实下载、准备及安装进度和“请勿关闭应用”，不允许误关闭正在执行的任务弹窗。顺序安装及后置检查完成后自动关闭弹窗，不继续原游戏事务；再次点击安装，能力已满足才进入普通包服务，不验证签名或文件哈希。失败保留已提交版本和中断记录，不假报成功；旧确认令牌、重复确认和迟到回调不执行新任务。
 
 融合版4.1-1改为正常下载条目，归游戏及全部，图标从原PE直接提取为256×256 PNG，去掉仅打开条目的“内置应用”提示。原ZIP、PE和资源变体来源记录在应用配方，历史SHA仅作出处信息，不参与制作或运行准入，原PE和逻辑内容保持；游戏不包含Wine，普通卸载不清prefix或存档。包仅在固定原始rootfs/runtime/ARM64宿主合同下复用包输入，不要求签名，依赖求解仍取当前最终通用补丁的真实ALPM基线；应用包和数据库不制作或验证签名，也不作文件哈希比较。
@@ -80,3 +82,43 @@ wine-261112-3已制作发布，保留原Wine11.21/DXVK3.1.1/Mesa26.2.2及40ms音
 2026-11-12，用户在普通SpatialStudio Debug对当前Wine及融合版完成手动测试并明确确认“当前验证已通过”。当前组合为Wine261112-3与融合版4.1-1，客户端清单按该确认标verified；此确认不宣称启动/场景加载性能已消除，也不扩展为其他Windows应用、Release或完整故障矩阵通过。
 
 随后按用户要求恢复此前普通SpatialStudio的playerData.json与GardenUnifiedData.json到该实例当前实际使用的default prefix，写入前确认游戏进程已退出，覆盖前当前进度另存user-backups/pvz-fusion/的独立持久快照。恢复为15216与111字节，原始备份保持；没有恢复独立验证版进度、重置环境或启动游戏。备份及恢复记录均被Git忽略，不纳入本轮提交。
+
+## 2026-11-15 应用中心目录与APK环境版本不匹配
+
+用户在普通SpatialStudio点击安装融合版，Wine261112-3的apply、verify及能力安装终态均已成功；随后四次游戏安装在planning阶段失败，未进入游戏包提交。已安装Debug的assets/appcenter/config.json要求rootfsVersion=20260815、environmentVersion=261115，固定releaseId为apps-osu-261112；服务该目录仍声明environmentVersion=261105。ProjectRepository.parseCatalog对目录与APK的环境版本作精确比较，失败由refresh映射为“应用中心下载信息校验失败”。本次是供给元数据与APK不匹配，不是下载包摘要或签名失败，也不是Wine安装失败。此前链接、长度与HTTPS Range检查只证明传输可达，没有证明客户端目录准入或游戏安装。
+
+按用户明确要求，当前修订直接移除应用中心的APK/目录/合集环境及系统版本绑定、兼容环境白名单、runtime/最低APK准入、目录有效期/序列、APK固定应用版本与启动profile匹配、共享入口包精确版本及安装响应快照比较。新来源配置只携带地址和目录路由，目录服务及恢复、发布、构建输入、合集检查工具不再要求当前APK环境与源目录相等。旧签名和摘要字段不参与准入，应用分发仍不验签、不比较文件哈希；保留已有传输长度、分卷布局、归档/路径边界和包管理器真实依赖处理。解析错误文案改为“应用中心下载信息解析失败”，不将真实格式错误误说成签名失败。
+
+本机恢复使用原apps-osu-261112目录及其声明261105的原数据，撤回要求服务同步到261115的处理；原始26份应用合集与全部GitCode来源未重制或重传。目录服务已加载新逻辑，Debug完成assembleDebug、package-manager规格源码编译及checkModuleBoundaries，通过--no-launch保留数据覆盖安装。未自动启动应用或游戏、未执行主机/真机测试，未清数据或重置环境；实际游戏安装、存档恢复及原报错复验仍未完成，不标故障已解决。
+
+项目根协作约定要求修改前自动读取仓库内development-validation-policy skill；该skill仅定义通用开发决策，不包含具体业务示例。新增功能不擅自增加防御性校验，必要时先说明并取得用户确认；已有校验默认保留，无法判断历史原因不能自行删除，只有用户明确指定时按指定范围变更。本轮删除仅依据用户对应用中心的明确授权，不扩展到补丁下载摘要、平台APK签名和其他已有检查。
+
+## 融合版等比缩放及固定渲染分辨率
+
+2026-11-18 用户指定植物大战僵尸融合版使用等比缩放和固定渲染分辨率。项目原真机记录确认 Wine 261112-3 与融合版 4.1-1 能正常显示游戏。当前 APK 从配方生成窗口属性，以精确的 `plantsvszombiesrh.exe` 匹配实际游戏窗口。Wine 11.21 从过程映像取得含扩展名的小写 basename，并将其作为 Wayland app_id。[Wine 进程名实现](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/winewayland.drv/waylanddrv_main.c#L62)、[Wine Wayland 窗口实现](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/winewayland.drv/wayland_surface.c#L438)。
+
+Shared 使用 PICO 6.1.9 的原生等比缩放，固定 SurfaceHolder 宽高，Android 显示矩形到缓冲区复用现有输入换算。Full 在保留当前 GPU Surface 的情况下调整空间尺寸，渲染和指针映射共享同一可见矩形。应用自身改变自然尺寸才提交新渲染目标。父子临时容纳保持独立于持久比例，原游戏发布、安装和启动参数保持。[PICO 原生等比缩放](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/platform/com.pico.spatial.ui.platform.resize/-container-resize-restriction/index.html)、[Android 固定大小 Surface](https://developer.android.com/reference/android/view/SurfaceHolder#setFixedSize(int,int))。
+
+最终 Debug 和模块边界、受影响规格源码编译通过。已读取 APK 验证只有融合版入口携带该配置，其现有启动参数逐项一致。保留数据仅安装成功，未启动游戏或执行运行测试。待用户分别复验 Shared 和 Full 的外框比例、渲染像素、缩放后输入和游戏内主动换尺寸。验收沿用[实施 Plan](../progress/APP-WINDOW-RESIZE-PLAN.md)。
+
+### Shared Space 单次外框缩放实测
+
+2026-11-18 20:13–20:14（UTC+8），Swan 固件 build 20261113034845、SpatialStudio Debug 1.0。用户重新打开融合版，并在同一 Shared 窗口内只调整外框。通过 `scripts/adb-linux.sh` 读取 `dumpsys window windows` 和应用已有的 Host/Native 结构化日志。精确匹配同一 `plantsvszombiesrh.exe` 顶层与 Activity，外框由 1049×623 变为 2282×1354，拖动途中采得 1816×1078。
+
+合成器实际采样的 Guest dma-buf 纹理在拖动前后均为 960×540，拖动期间的采样也相同。启动稳定后的 Android Surface 和 Host 渲染目标为 968×575，拖动期间未记录 Surface 尺寸变化、渲染目标重建或新增 Wayland 尺寸 configure。Shared 外框缩放保持游戏输出分辨率通过。上一窗口另有 1920×1081 和 3840×2160 的画面样本，用户确认主动修改过游戏内分辨率，未把它们计入外框拖动结果。本次只读取证，未注入输入或保留原始日志。Full Space、缩放后点击落点及其他环境未纳入本次检查。
+
+### 融合版 1080p 启动默认值
+
+2026-11-18 用户观察到游戏内手动切换分辨率后重开恢复较小画面。源码确认 SpatialStudio 的融合版启动入口每次明确传入 960×540。Unity 的 `-screen-width` 和 `-screen-height` 用于覆盖默认启动尺寸。已按[设计](../design/APP-WINDOW-RESIZE.md#融合版默认启动分辨率)将客户端入口改为窗口模式 1920×1080，保留既有等比缩放及固定渲染分辨率属性，沿用已发布游戏包和用户数据。[Unity Player 启动参数](https://docs.unity.cn/Documentation/Manual/PlayerCommandLineArguments.html)。
+
+Debug 打包和模块边界通过，已静态核对 APK 中的融合版启动参数和窗口属性，并保留数据仅安装。未启动游戏，实际首个稳定游戏帧待用户重新打开后复验。
+
+### Full 切换期间融合版首窗丢失
+
+2026-11-18 20:36（UTC+8），Swan 固件 build 20261113034845、Debug 1.0。用户保留 Full Space 现场并确认弹窗只有 Fatal Error 标题。定向读取系统、Native/Host 日志和正在运行进程的启动尺寸。20:36:15 切换请求后，合成器先后发出同一顶层的占位及 1928×1114 真实缓冲尺寸，两次宿主申请均因 `workspace switch in progress` 失败，原顶层始终没有宿主 Surface。20:36:17 Full 就绪后没有重放。20:36:59 第二次启动只提交 264×114 的错误窗，走 L0，无游戏 dma-buf。
+
+现场有两个同一游戏的存活进程，两者都请求 1920×1080。只有首个进程持有 Player.log，记录 Unity 2022.3.62f1c1、Direct3D 11 已初始化并执行到 GameAPP.Start。第二进程只对应 Fatal Error 小窗，推断为首实例仍活跃时的重复启动，弹窗正文没有可核对证据。此前同一 Debug 的 Shared 启动日志有实际 1920×1080 游戏帧。960×540 参数时期的源码已含同一切换拒绝点，现有证据支持切换时序缺陷，未重跑旧版 Full 对照。[Unity 2022.3 单实例行为](https://docs.unity3d.com/2022.3/Documentation/ScriptReference/PlayerSettings-forceSingleInstance.html)。
+
+修复由合成器宿主在同一主线程队列跨切换合并窗口请求，保留同一窗口及原参数。真实切换结束后呈现一次，已经关闭或改为内嵌的旧端点不重开。另在同一系统 crash 缓冲发现 20:20 的独立 Android 崩溃，发生在自由穹幕缩放读取缺失策略条目时，已令该手势直接保留开始时取到的窗口策略。两条故障的进程、时间与入口独立。
+
+读取原窗口 GPU 画面时 PixelCopy 端点报错，因而现场弹框采用用户目视记录。没有记录路径、正文或游戏存档。正式实施见[Plan](../progress/APP-WINDOW-RESIZE-PLAN.md#切换空间时承接已启动的首窗)。

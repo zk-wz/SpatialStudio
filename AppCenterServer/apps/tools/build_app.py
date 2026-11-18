@@ -279,7 +279,7 @@ def main():
     config = build_config()
     # A Windows PE is not compiled against a native sysroot. Bundle dependency solving
     # still uses the selected final environment's actual ALPM baseline.
-    snapshot, catalog = input_snapshot(config, require_target=lock['mode'] != 'windows')
+    snapshot, catalog = input_snapshot(config)
     if lock['mode'] == 'builtin':
         from environment_baseline import final_archives
         _, overlay = final_archives()

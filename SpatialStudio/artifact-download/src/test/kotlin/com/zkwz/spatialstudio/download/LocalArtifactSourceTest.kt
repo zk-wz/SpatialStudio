@@ -8,6 +8,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LocalArtifactSourceTest {
+    @Test fun applicationVolumesWithMatchingIndividualHashesStillRequireMatchingAggregate() {
+        val cache = Files.createTempDirectory("application-volumes").toFile()
+        try {
+            val parts = listOf("first", "second").mapIndexed { index, value ->
+                val bytes = value.toByteArray()
+                val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+                cache.resolve(hash + ".volume").writeBytes(bytes)
+                ArtifactPart(index + 1, if (index == 0) 0L else 5L, "app.part0${index + 1}", bytes.size.toLong(),
+                    hash, listOf("https://invalid.example/part${index + 1}"))
+            }
+            val artifact = Artifact("application.tar.gz", 11, "0".repeat(64), parts, verifyDigest = true)
+            assertThrows(ArtifactHashMismatch::class.java) {
+                ArtifactDownloader(cache).obtain(artifact, urlPolicy = { error("Verified volumes need no network") })
+            }
+            assertFalse(cache.resolve(artifact.sha256 + ".artifact").exists())
+        } finally { cache.deleteRecursively() }
+    }
+    @Test fun explicitDiscardRemovesOnlyTheChosenDownloadAndLeavesOtherArtifacts() {
+        val cache = Files.createTempDirectory("artifact-discard").toFile()
+        try {
+            val artifact = descriptor("broken bytes".toByteArray())
+            val other = cache.resolve("other.artifact").apply { writeText("preserved") }
+            val names = listOf(".artifact", ".assembling", ".volume", ".partial", ".etag")
+            names.forEach { cache.resolve(artifact.sha256 + it).writeText("incomplete") }
+            ArtifactDownloader(cache).discard(artifact)
+            assertTrue(names.all { !cache.resolve(artifact.sha256 + it).exists() })
+            assertEquals("preserved", other.readText())
+            ArtifactDownloader(cache).discard(artifact)
+            assertTrue(other.exists())
+        } finally { cache.deleteRecursively() }
+    }
     @Test fun pinnedPatchRejectsMissingAndCorruptSourcesBeforeAnyNetworkOperation() {
         val bytes = "fixed official bytes".toByteArray()
         val artifact = descriptor(bytes).copy(verifyDigest = true)

@@ -18,7 +18,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
-from lib.environment_identity import environment_identity, require_environment
+from lib.environment_identity import environment_identity
 
 
 def digest(path):
@@ -246,7 +246,6 @@ def main():
         validate_snapshot_profiles(selected, original, locks, args.update_launch_profile)
         source_repo = source / 'repo'
         if source_repo.is_symlink(): raise ValueError('快照目录不能为软链接')
-        require_environment(original, environment_identity(ROOT))
         signed_names = set()
         for row in original['files']:
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}', row['filename']) or '..' in row['filename'] or row['filename'] in signed_names:

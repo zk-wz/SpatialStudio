@@ -19,8 +19,3 @@ def environment_identity(root):
     if not isinstance(base, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,79}', base):
         raise ValueError('基础镜像版本无效')
     return dict(rootfsVersion=base, environmentVersion=version)
-
-
-def require_environment(value, expected):
-    if any(value.get(field) != expected[field] for field in ('rootfsVersion', 'environmentVersion')):
-        raise ValueError('应用供给与所选基础镜像/环境版本不匹配')

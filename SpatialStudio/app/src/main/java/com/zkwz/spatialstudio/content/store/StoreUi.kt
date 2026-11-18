@@ -334,15 +334,19 @@ fun StoreAppGrid(
 /** Timers affect presentation only; active package and launch work stays Application-owned. */
 @Composable
 fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controller: StoreController) {
+    StoreLockRepairPrompt(state, controller)
+    StoreDownloadRepairPrompt(state, controller)
     val host = LocalSnackbarHostState.current
     LaunchedEffect(feedback?.request, feedback?.running) {
-        if (feedback != null && !feedback.running) {
-            delay(3500)
+        val dismissAfterMillis = feedback?.dismissAfterMillis
+        if (feedback != null && !feedback.running && dismissAfterMillis != null) {
+            delay(dismissAfterMillis)
             controller.dismissLaunchFeedback(feedback.request)
         }
     }
     LaunchedEffect(state.requestToken, state.phase) {
-        if (state.kind != StoreTxState.Kind.NONE && state.phase in StoreTxState.TERMINAL_PHASES) {
+        if (state.kind != StoreTxState.Kind.NONE && state.phase in StoreTxState.TERMINAL_PHASES &&
+            state.phase != "Failed" && !state.reindexFailed && state.retryAction == StoreRetryAction.NONE) {
             delay(4500)
             if (controller.tx.value.requestToken == state.requestToken && controller.tx.value.phase == state.phase) controller.dismiss()
         }
@@ -359,8 +363,19 @@ fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controlle
         when {
             transactionNotice -> host.show(
                 message = { Text(transactionTitle(currentState), fontSize = 15.sp) },
-                description = { Text(statusText(currentState.error ?: currentState.message), fontSize = 13.sp) },
-                leadingIcon = { if (currentState.inFlight) CircularProgressIndicator() },
+                description = {
+                    Column {
+                        if (currentState.phase == "PostProcessingFailed") Text(stringResource(R.string.management_postprocessing_failed), fontSize = 13.sp)
+                        val body = currentState.error ?: currentState.message
+                        if (currentState.phase != "PostProcessingFailed" || body != "应用已安装，收尾未完成")
+                            Text(statusText(body), fontSize = 13.sp)
+                        currentState.failureDetail?.takeIf { it != currentState.error }?.let {
+                            Text(statusText(it), fontSize = 12.sp)
+                        }
+                    }
+                },
+                leadingIcon = { if (currentState.inFlight && currentState.phase !in setOf("RecoveryRequired",
+                        "LockRepairConfirmation", "LockRepairFailed", "PostProcessingFailed", "DownloadRepairConfirmation")) CircularProgressIndicator() },
                 trailingActions = {
                     val current = currentState
                     if (current.inFlight) {
@@ -374,11 +389,25 @@ fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controlle
                             Button(onClick = { controller.cancelOrDismiss() },
                                 size = ButtonDefaults.Small) { Text(stringResource(R.string.management_cancel)) }
                         }
-                        if (current.reindexFailed) {
-                            Button(onClick = { controller.retryReindex() },
-                                size = ButtonDefaults.Small) { Text(stringResource(R.string.management_retry_refresh)) }
+                    }
+                    if (current.reindexFailed && current.phase == "Completed") Button(onClick = { controller.retryReindex() },
+                        size = ButtonDefaults.Small) { Text(stringResource(R.string.management_retry_refresh)) }
+                    if (current.phase == "PostProcessingFailed") Button(onClick = { controller.retryPostprocessing(current.requestToken) },
+                        size = ButtonDefaults.Small) { Text(stringResource(R.string.management_retry_postprocessing)) }
+                    if (current.phase == "Failed" && current.retryAction != StoreRetryAction.NONE) {
+                        Button(onClick = { controller.retryTransaction(current.requestToken) }, size = ButtonDefaults.Small) {
+                            Text(stringResource(when (current.retryAction) {
+                                StoreRetryAction.RECONNECT -> R.string.management_reconnect
+                                StoreRetryAction.REPLAN -> R.string.management_replan
+                                StoreRetryAction.REDOWNLOAD -> R.string.management_redownload
+                                else -> R.string.management_capability_retry
+                            }))
                         }
                     }
+                    if (current.phase in setOf("Failed", "PostProcessingFailed") || current.reindexFailed)
+                        Button(onClick = { controller.dismissTransaction(current.requestToken) }, size = ButtonDefaults.Small) {
+                            Text(stringResource(R.string.management_close))
+                        }
                 },
                 // The existing request-scoped timers above dismiss terminal/launch feedback.
                 duration = SnackbarDuration.custom(Long.MAX_VALUE),

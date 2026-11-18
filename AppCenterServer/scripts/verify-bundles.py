@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""验签当前目录，核对每个公开合集及其内部成员；不安装应用或修改制品。"""
+"""读取当前目录并检查合集格式和成员长度；不作版本、哈希或签名准入。"""
 import argparse
 import json
 from pathlib import Path
@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / 'AppCenterServer/server'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
 from lib.project_config import load_config
 from service import load_release
-from recipes import digest, identifier
+from recipes import identifier
 from build_bundle import verify
 
 
@@ -38,16 +38,9 @@ def main():
             if first.name != 'bundle.json' or not first.isfile() or first.size > 1024**2:
                 raise ValueError('合集清单缺失')
             manifest = json.loads(archive.extractfile(first).read())
-        if any(manifest[field] != catalog[field] for field in ('runtimeId', 'architecture', 'rootfsVersion',
-                'environmentVersion')):
-            raise ValueError('合集基线或统一数据库不一致')
-        if any(manifest[field] != entry[field] for field in ('packageName', 'version')):
-            raise ValueError('合集应用身份不匹配')
-        package = next(p for p in manifest['packages'] if p['name'] == entry['packageName'])
-        if package['version'] != entry['version']: raise ValueError('合集内部主包版本不匹配')
         verify(path, manifest)
         rows.append(dict(filename=path.name, packageName=entry['packageName'], version=entry['version'],
-                         size=entry['size'], sha256=entry['sha256'], packages=len(manifest['packages']), members=len(manifest['files'])))
+                         size=entry['size'], packages=len(manifest['packages']), members=len(manifest['files'])))
         print(json.dumps(rows[-1], ensure_ascii=False), flush=True)
     print(json.dumps(dict(result='ok', releaseId=release, bundles=len(rows), applications=len(catalog['apps']),
                           totalBytes=sum(r['size'] for r in rows)), ensure_ascii=False), flush=True)

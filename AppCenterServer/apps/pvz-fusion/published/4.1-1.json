@@ -12,8 +12,10 @@
       "size": 920870075,
       "urls": [
         "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-12-pvz-fusion/pvz-fusion-4.1-1-3dbd22ed0dbc368d-aarch64.tar.gz"
-      ]
+      ],
+      "sha256": "7be3973bdeb7b4b047bd8e7a45afc5c34edafca8e46c683824622b8601ad5740"
     }
   ],
-  "format": "tar.gz"
+  "format": "tar.gz",
+  "sha256": "7be3973bdeb7b4b047bd8e7a45afc5c34edafca8e46c683824622b8601ad5740"
 }

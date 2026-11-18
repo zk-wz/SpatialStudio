@@ -7,6 +7,13 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class CatalogTranslationsTest {
+    @Test fun launchNoticeUsesClientTranslationWithSourceFallback() {
+        val desktop = "spatialstudio-pvz-fusion.desktop"
+        assertEquals("This app can take longer to start. Please wait and avoid opening it again before its window appears.",
+            CatalogTranslations.text(desktop, "launchNotice", "en-US", "启动等待时间较长"))
+        assertEquals("启动等待时间较长", CatalogTranslations.text(desktop, "launchNotice", "zh-CN", "启动等待时间较长"))
+        assertEquals("", CatalogTranslations.text("custom.desktop", "launchNotice", "en-US", ""))
+    }
     @get:Rule val temporary = TemporaryFolder(File("../../tmp/catalog-language-tests").apply { mkdirs() })
 
     @Test fun localeRefreshChangesBuiltinNameWithoutChangingLaunchIdentity() {

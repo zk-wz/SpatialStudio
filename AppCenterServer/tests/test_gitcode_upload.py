@@ -221,7 +221,7 @@ class GitCodeUploadTest(unittest.TestCase):
                 upload.output_assets(path, 'b' * 64, [row], 'AppCenterServer/apps/client-versions/1.0.25.json',
                                      'https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-10-13')
                 self.assertEqual(upload.previous_links([str(path.relative_to(fake_root))]),
-                                 {('chromium', '1-1', row['filename'], 12, 'a' * 64): row['url']})
+                                 {('chromium', '1-1', row['filename'], 12): {'url': row['url'], 'sha256': row['sha256']}})
                 with self.assertRaises(ValueError): upload.output_assets(path, 'b' * 64, [row], 'x', 'https://gitcode.com/x')
 
 

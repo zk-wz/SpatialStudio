@@ -27,6 +27,7 @@
 #include "request-frame.h"
 #include "package-request.h"
 #include "local-database-integrity.h"
+#include "package-lock.h"
 
 #define PROTO_V 5
 #define PAGE_SIZE 128
@@ -84,6 +85,9 @@ static off_t dl_total;
 static int pumping;
 static struct database_state observed_database;
 static int local_integrity_verified;
+static char post_tx[64];
+static char post_pkgs[16][MAX_NAME];
+static int post_npkgs;
 
 static const char *PROTECTED[] = {
     "pacman", "glibc", "filesystem", "bash",
@@ -232,9 +236,10 @@ static int request_valid(const struct package_request *r) {
         required |= (1u << RF_TX) | (1u << RF_HASH) | (1u << RF_GENERATION);
         if (!strcmp(op, "get_plan_page")) required |= 1u << RF_OFFSET;
         allowed = required;
-    } else if (!strcmp(op, "cancel")) {
+    } else if (!strcmp(op, "cancel") || !strcmp(op, "retry_postprocessing")) {
         required |= 1u << RF_TX; allowed = required;
-    } else if (strcmp(op, "get_tx") && strcmp(op, "get_recovery_state") && strcmp(op, "plan_sysupgrade")) return 0;
+    } else if (strcmp(op, "get_tx") && strcmp(op, "get_recovery_state") && strcmp(op, "plan_sysupgrade") &&
+            strcmp(op, "repair_lock")) return 0;
     if ((r->present & required) != required || (r->present & ~allowed)) return 0;
     if ((r->present & (1u << RF_OFFSET)) && (r->number[RF_OFFSET] < 0 || r->number[RF_OFFSET] > MAX_PLAN_ITEMS)) return 0;
     if ((r->present & (1u << RF_NAME)) && !valid_pkgname(r->text[RF_NAME])) return 0;
@@ -311,6 +316,10 @@ static int map_alpm_err(alpm_errno_t err) {
             return 7004;
         case ALPM_ERR_DISK_SPACE:
             return 7005;
+        case ALPM_ERR_UNSATISFIED_DEPS:
+        case ALPM_ERR_CONFLICTING_DEPS:
+        case ALPM_ERR_FILE_CONFLICTS:
+            return 7009;
         case ALPM_ERR_TRANS_ABORT:
             return cancel_requested ? 7008 : 7007;
         default:
@@ -319,6 +328,7 @@ static int map_alpm_err(alpm_errno_t err) {
 }
 
 static void clear_tx(int next_phase) {
+    if (next_phase == PHASE_IDLE) { post_tx[0] = 0; post_npkgs = 0; }
     char terminal_tx[sizeof(plan_tx)] = {0};
     int keep_tx = next_phase == PHASE_COMPLETED || next_phase == PHASE_FAILED ||
         next_phase == PHASE_RECOVERY || next_phase == PHASE_CANCELLED;
@@ -1230,7 +1240,7 @@ static int prepare_plan(int fd, const char *id, int kind) {
     if (!ignored_changes_allowed(kind)) {
         alpm_trans_release(handle);
         clear_tx(PHASE_FAILED);
-        err_reply(fd, id, 7005, "transaction would change another ignored application");
+        err_reply(fd, id, 7009, "transaction would change another ignored application");
         return -1;
     }
     if (capture_plan() != 0) {
@@ -1326,28 +1336,17 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     alpm_list_t *data = NULL;
     if (alpm_trans_prepare(handle, &data) != 0) {
         alpm_errno_t err = alpm_errno(handle);
-        alpm_trans_release(handle);
         int code = map_alpm_err(err);
-        if (code == 7008) {
-            clear_tx(PHASE_CANCELLED);
-            err_reply(fd, id, 7008, "cancelled");
-            return;
-        }
-        if (code == 7004 || code == 7005) {
-            clear_tx(PHASE_FAILED);
-            err_reply(fd, id, code, alpm_strerror(err));
-            return;
-        }
-        recovery = 1;
-        snprintf(recovery_detail, sizeof(recovery_detail), "%s", alpm_strerror(err));
-        clear_tx(PHASE_RECOVERY);
-        err_reply(fd, id, 7006, recovery_detail);
+        alpm_trans_release(handle);
+        /* Preparation has not committed packages; report its real failure. */
+        clear_tx(code == 7008 ? PHASE_CANCELLED : PHASE_FAILED);
+        err_reply(fd, id, code, alpm_strerror(err));
         return;
     }
     if (!ignored_changes_allowed(kind)) {
         alpm_trans_release(handle);
         clear_tx(PHASE_FAILED);
-        err_reply(fd, id, 7005, "transaction would change another ignored application");
+        err_reply(fd, id, 7009, "transaction would change another ignored application");
         return;
     }
     if (cancel_requested && !cancel_blocked) {
@@ -1392,6 +1391,9 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     alpm_trans_release(handle);
     generation++;
     if (exclusions_failed) {
+        snprintf(post_tx, sizeof(post_tx), "%s", plan_tx);
+        post_npkgs = plan_npkgs;
+        memcpy(post_pkgs, plan_pkgs, sizeof(post_pkgs));
         clear_tx(PHASE_FAILED);
         err_reply(fd, id, 7007, "packages installed but upgrade exclusions could not be saved");
         return;
@@ -1443,7 +1445,7 @@ static void op_get_tx(int fd, const char *id) {
     reply(fd,
         "{\"v\":%d,\"id\":%s,\"ok\":true,\"tx\":%s,\"phase\":\"%s\","
         "\"cancelRequested\":%s,\"busy\":%s,\"generation\":%d}",
-        PROTO_V, ids, txs, phase_name(phase),
+        PROTO_V, ids, txs, post_npkgs && !strcmp(plan_tx, post_tx) ? "PostProcessingFailed" : phase_name(phase),
         cancel_requested ? "true" : "false",
         busy ? "true" : "false", generation);
 }
@@ -1623,6 +1625,50 @@ static void dispatch_line(int fd, const struct package_request *request) {
         op_cancel(fd, id, tx);
     } else if (strcmp(op, "get_tx") == 0) {
         op_get_tx(fd, id);
+    } else if (strcmp(op, "retry_postprocessing") == 0) {
+        char tx[64];
+        request_string_field(request, "tx", tx, sizeof(tx));
+        if (!post_npkgs && phase == PHASE_COMPLETED && !strcmp(tx, plan_tx)) {
+            char ids[512]; json_str(ids, sizeof(ids), id);
+            reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true}", PROTO_V, ids);
+            return;
+        }
+        if (!post_npkgs || strcmp(tx, post_tx) || strcmp(tx, plan_tx)) {
+            err_reply(fd, id, 7003, "postprocessing record unavailable; packages may already be installed");
+            return;
+        }
+        int code = reconcile_database(0);
+        if (code) { err_reply(fd, id, code, "database unavailable for postprocessing"); return; }
+        if (alpm_trans_init(handle, 0)) {
+            err_reply(fd, id, alpm_errno(handle) == ALPM_ERR_HANDLE_LOCK ? 7002 : 7007, "postprocessing lock unavailable");
+            return;
+        }
+        busy = 1;
+        int failed = upgrade_load_policy(handle) || upgrade_record_targets(handle, post_pkgs, post_npkgs);
+        alpm_trans_release(handle);
+        busy = 0;
+        if (failed) {
+            err_reply(fd, id, 7007, "packages installed but upgrade exclusions could not be saved");
+            return;
+        }
+        post_tx[0] = 0; post_npkgs = 0;
+        generation++;
+        clear_tx(PHASE_COMPLETED);
+        char ids[512]; json_str(ids, sizeof(ids), id);
+        reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true}", PROTO_V, ids);
+    } else if (strcmp(op, "repair_lock") == 0) {
+        if (recovery) { err_reply(fd, id, 7006, recovery_detail); return; }
+        const char *detail;
+        int code = package_release_unused_lock(alpm_option_get_lockfile(handle), real_uid(), &detail);
+        if (code) {
+            err_reply(fd, id, code, detail);
+            return;
+        }
+        invalidate_database_plan();
+        char ids[512];
+        json_str(ids, sizeof(ids), id);
+        pkglog("database lock repair completed");
+        reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true}", PROTO_V, ids);
     } else if (strcmp(op, "get_recovery_state") == 0) {
         char ids[512], d[256];
         json_str(ids, sizeof(ids), id);

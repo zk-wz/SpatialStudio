@@ -1,6 +1,6 @@
 # 直链分发工具
 
-制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
 
 - publish-artifact.py的scenes类别通过--scene-id和--scene-version发布完整原始.bundle，复用分卷、同名不覆盖及匿名完整摘要核验；空间目录由项目scripts/publish-spatial-environments.py在全部场景核验后原子写入versions/spatial-environments.json，不上传固件APK或制作中间材料。
 
@@ -21,5 +21,7 @@
 
 - initial-apps.py为供给维护复用本机或下载默认应用合集，生成当前文件清单；不依赖冻结目录、历史产物摘要或已运行服务，包与数据库原签名保持。
 
-- rebuild-supply.py从已验签标准包快照按实际环境local DB重新求解，对外只生成client入口的完整合集；内部构建组件不建立下载卡片。发布前必须匹配基础镜像版本、日期环境版本及客户端清单，本地构造物不与固定hash比较。
+- rebuild-supply.py从已验签标准包快照按实际环境local DB重新求解，对外只生成client入口的完整合集；内部构建组件不建立下载卡片。发布不将基础镜像/环境版本或客户端清单相等作为准入，本地构造物不与固定hash比较。
 - 环境补丁上传入口只处理本机制作完的最终归档或其分卷，核验全部公开字节后将固定直链、大小及各卷/整体SHA-256写入对应配方artifact.json。不得上传补丁复建材料、生成其中间材料GitCode直链或由普通APK构建隐式触发上传；具体制作入口与工具实施状态按[补丁指南](../../docs/guides/PATCH-AND-APK-BUILD.md)维护。
+
+- 用户明确要求完整应用下载摘要：publish-links/上传回执记录最终归档及逐卷SHA-256，append-application不得丢字段，bootstrap-local恢复后比较下载字节；refresh-local-download-hashes仅从所选目录实际本地供给文件补元数据，不改包、不上传或操作设备。客户端从install响应取得预期值，不能固定到APK，不能恢复内部成员摘要或签名检查。

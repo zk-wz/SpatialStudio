@@ -3,7 +3,7 @@ package com.zkwz.spatialstudio.download
 import org.json.JSONObject
 import java.net.URI
 
-/** Download layout. Only APK-pinned environment patches request a digest comparison. */
+/** Download layout. Application archives use service-provided hashes; environment patches use APK-pinned hashes. */
 data class ArtifactPart(val index: Int, val offset: Long, val fileName: String, val size: Long,
                         val sha256: String, val urls: List<String>)
 data class Artifact(val fileName: String, val size: Long, val sha256: String, val parts: List<ArtifactPart>, val verifyDigest: Boolean = false) {
@@ -35,14 +35,14 @@ data class Artifact(val fileName: String, val size: Long, val sha256: String, va
             val n = value.get(key); require(n is Int || n is Long)
             return (n as Number).toLong()
         }
-        fun parse(value: JSONObject, verifyDigest: Boolean = false): Artifact {
+        fun parse(value: JSONObject, verifyDigest: Boolean = false, allowExtraFields: Boolean = false): Artifact {
             val name = value.getString(if (value.has("fileName")) "fileName" else "filename")
             val size = integer(value, "size"); val hash = value.optString("sha256", "")
             val rows = value.getJSONArray("parts")
             require(rows.length() in 1..128)
             val parts = (0 until rows.length()).map { i ->
                 val row = rows.getJSONObject(i)
-                require(row.keys().asSequence().toSet() - "sha256" == setOf("index", "offset", "fileName", "size", "urls"))
+                if (!allowExtraFields) require(row.keys().asSequence().toSet() - "sha256" == setOf("index", "offset", "fileName", "size", "urls"))
                 val urls = row.getJSONArray("urls"); require(urls.length() in 1..16)
                 val index = integer(row, "index"); require(index in 1..128)
                 ArtifactPart(index.toInt(), integer(row, "offset"), row.getString("fileName"), integer(row, "size"),

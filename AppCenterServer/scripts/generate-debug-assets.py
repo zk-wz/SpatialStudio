@@ -9,7 +9,6 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts'))
 from lib.project_config import load_config
 from local_setup import prepare
-from lib.environment_identity import environment_identity
 def write_changed(path, data):
     if not path.is_file() or path.read_bytes() != data:
         part = path.with_name(path.name + '.tmp')
@@ -28,7 +27,7 @@ if 'appcenter' not in cfg.data:
         if path.is_file(): path.unlink()
 else:
     row=cfg.data['appcenter']
-    write_changed(output/'config.json', json.dumps(dict(baseUrl=row['device_base_url'],releaseId=row['release_id'],compatibleEnvironmentVersions=json.loads((ROOT/'versions/environment-patches.json').read_text())['knownVersions'],**environment_identity(ROOT))).encode())
+    write_changed(output/'config.json', json.dumps(dict(baseUrl=row['device_base_url'],releaseId=row['release_id'])).encode())
     for legacy in ('catalog-public.der','repository.asc'):
         (output/legacy).unlink(missing_ok=True)
 

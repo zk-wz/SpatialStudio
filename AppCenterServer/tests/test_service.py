@@ -42,7 +42,7 @@ class CatalogTest(unittest.TestCase):
         (self.release/'catalog.json').write_text(json.dumps(self.catalog))
         subprocess.run(['openssl','dgst','-sha256','-sign',str(self.key),'-out',str(self.release/'catalog.sig'),str(self.release/'catalog.json')],check=True)
         row=self.catalog['files'][0]
-        response=dict(schemaVersion=5,releaseId=self.release.name,catalogSha256=service.digest(self.release/'catalog.json'),
+        response=dict(schemaVersion=5,releaseId=self.release.name,catalogSha256='ignored-legacy-digest',
                       appId='imv',**row)
         folder=self.release/'applications/imv'/self.catalog['apps'][0]['version'];folder.mkdir(parents=True,exist_ok=True)
         (folder/'install.json').write_text(json.dumps(response))
@@ -89,7 +89,7 @@ class CatalogTest(unittest.TestCase):
         (self.release/'catalog.json').write_text('{"schemaVersion":2,"schemaVersion":2}')
         subprocess.run(['openssl','dgst','-sha256','-sign',str(self.key),'-out',str(self.release/'catalog.sig'),str(self.release/'catalog.json')],check=True)
         row=self.catalog['files'][0]
-        response=dict(schemaVersion=5,releaseId=self.release.name,catalogSha256=service.digest(self.release/'catalog.json'),
+        response=dict(schemaVersion=5,releaseId=self.release.name,catalogSha256='ignored-legacy-digest',
                       appId='imv',**row)
         folder=self.release/'applications/imv/1-1';folder.mkdir(parents=True,exist_ok=True)
         (folder/'install.json').write_text(json.dumps(response))
@@ -187,35 +187,31 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(json.loads(self.request('/v1/testing/catalog')[2])['apps'], [])
         self.assertEqual(self.request('/v1/releases/testing-fixture/applications/imv/1-1/install')[0], 404)
 
-    def test_invalid_new_release_is_never_served_and_can_be_repaired(self):
+    def test_new_release_ignores_legacy_signature_files(self):
         self.server.files = service.CatalogRoutes(self.work, self.release.name, self.public)
         second = self.add_release('testing-next')
-        signature = (second / 'catalog.sig').read_bytes()
-        (second / 'catalog.sig').write_bytes(b'wrong')
-        with self.assertLogs(level='WARNING'):
-            self.assertEqual(self.request('/v1/releases/testing-next/catalog')[0], 404)
-        self.assertEqual(self.request('/v1/releases/testing-fixture/catalog')[0], 200)
-        (second / 'catalog.sig').write_bytes(signature)
+        (second / 'catalog.sig').write_bytes(b'ignored')
         self.assertEqual(self.request('/v1/releases/testing-next/catalog')[0], 200)
-
-    def test_full_retained_release_capacity_keeps_fixed_routes(self):
-        for index in range(service.MAX_RELEASES - 1):
+    def test_many_retained_releases_keep_the_selected_routes(self):
+        for index in range(65):
             (self.work / ('extra-' + str(index))).mkdir()
         def loaded(folder, public_key):
             route = '/v1/releases/' + folder.name + '/catalog'
-            entry = (folder / 'catalog.json', 'hash')
+            entry = (folder / 'catalog.json', 'revision')
             return {}, {route: entry, '/v1/testing/catalog': entry}
-        with patch.object(service, 'load_release', side_effect=loaded) as verify:
+        with patch.object(service, 'load_release', side_effect=loaded) as read:
             routes = service.load_releases(self.work, self.release.name, self.public)
-        self.assertEqual(verify.call_count, service.MAX_RELEASES)
-        self.assertEqual(len(routes), service.MAX_RELEASES + 1)
+        self.assertEqual(read.call_count, 66)
         self.assertEqual(routes['/v1/testing/catalog'][0].parent, self.release)
 
-    def test_retained_release_count_is_bounded_before_verification(self):
-        for index in range(service.MAX_RELEASES):
-            (self.work / ('extra-' + str(index))).mkdir()
-        with self.assertRaisesRegex(ValueError, '数量超限'):
-            service.load_releases(self.work, self.release.name, self.public)
+    def test_environment_expiry_and_extra_metadata_do_not_block_links(self):
+        self.catalog.update(environmentVersion='old', rootfsVersion='old', expiresAt=1,
+                            minimumApkVersion=999, runtimeId='legacy', channel='other', extra='ignored')
+        self.catalog['apps'][0].update(launchProfileId='legacy', validationStatus='old', extra='ignored')
+        self.sign()
+        catalog, routes = service.load_release(self.release, None)
+        self.assertEqual(catalog['environmentVersion'], 'old')
+        self.assertIn('/v1/testing/catalog', routes)
 
 
 class HttpsFilesTest(unittest.TestCase):

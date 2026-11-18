@@ -211,6 +211,12 @@ class PackageClient internal constructor(
     suspend fun recoveryState(): PkgResult<PkgRecoveryState> =
         lockedRpc("get_recovery_state") { PackageCodec.parseRecovery(it) }
 
+    /** Explicit user-confirmed release; ordinary package calls never remove locks. */
+    suspend fun repairLock(): PkgResult<Unit> = lockedRpc("repair_lock") { }
+
+    suspend fun retryPostprocessing(tx: String): PkgResult<Unit> =
+        lockedRpc("retry_postprocessing", JSONObject().put("tx", tx)) { }
+
     private suspend fun <T> lockedRpc(
         op: String,
         extra: JSONObject = JSONObject(),
@@ -334,13 +340,15 @@ class PackageClient internal constructor(
             if (snapshot is PkgResult.Ok) {
                 val state = snapshot.value
                 if (state.tx != tx) return original
-                when (state.phase) {
+                if (!state.busy) when (state.phase) {
                     "Completed" -> return PkgResult.Ok(Unit)
                     "Cancelled" -> return PkgResult.Err(ErrorCode.PKG_CANCELLED, "cancelled")
                     "RecoveryRequired" -> {
                         return PkgResult.Err(ErrorCode.PKG_RECOVERY_REQUIRED, "recovery required")
                     }
                     "Failed" -> return PkgResult.Err(ErrorCode.PKG_COMMIT_FAILED, "commit failed")
+                    "PostProcessingFailed" -> return PkgResult.Err(ErrorCode.PKG_COMMIT_FAILED,
+                        "packages installed but upgrade exclusions could not be saved")
                     "Downloading", "Verifying", "Committing", "PostProcessing" -> Unit
                     else -> return original
                 }

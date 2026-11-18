@@ -72,6 +72,12 @@ binary模式的必要CLI文本修订使用版本锁`patches`引用JSON精确补�
 
 `runtimeRecipes`固定公共运行库的recipe、version及packageName；配方不能声明client、launch或display入口，且包身份不得与应用重复。构建与发布将这些库纳入统一签名仓库及各应用的依赖合集，不为库生成应用中心卡片或独立下载链接。源码及编译内容变化必须提升包修订，仍使用同一客户端清单核对供给。
 
+## 可选启动提示
+
+在对应应用`app.json`的`display`入口填写`launchNotice`即可启用启动提示，例如融合版当前为“该应用启动等待时间较长，请耐心等待，窗口出现前请勿重复点击。”；缺省或空白不额外提示。该字段与详情页的`notice`独立，按精确desktopId及包身份编入客户端，英文文案可在`SpatialStudio/app-catalog/src/main/resources/catalog-translations.json`同一入口下填写`launchNotice`。
+
+点击首页、应用中心或详情的打开入口时，沿现有非阻塞启动反馈立即展示并正常执行启动；准备期间保留真实状态，请求提交后的提示额外保留12秒供阅读。失败/异常退出显示实际错误，不用等待提示覆盖故障，也不增加确认或启动门槛。仅修改展示元数据并重编APK即可生效，无需重制应用包或重传GitCode；不根据应用名、Wine或等待时长自动添加文案。
+
 ## 应用展示文本
 
 编辑对应应用的 `app.json` 中的 `display`，每个入口有一条记录：

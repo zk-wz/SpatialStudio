@@ -20,7 +20,7 @@ class RecipeTest(unittest.TestCase):
     def test_windows_game_download_requires_explicit_wine_capability(self):
         registry, catalog = client_documents(APPS / 'client-versions/1.0.56.json')
         row = next(r for r in registry['apps'] if r['desktopId'] == 'spatialstudio-pvz-fusion.desktop')
-        self.assertEqual([dict(capability='wine', minVersion='261111')], row['prerequisites'])
+        self.assertEqual([dict(capability='wine', minVersion='261112-3')], row['prerequisites'])
         self.assertEqual('pvz-fusion', row['packageName'])
         self.assertEqual(['Game'], row['categories'])
         self.assertNotIn(row['desktopId'], {r['desktopId'] for r in catalog['localLaunchers']})
@@ -356,6 +356,7 @@ class RecipeTest(unittest.TestCase):
         app['display'][0]['description'] = '管理员编辑的详细简介'
         app['display'][0]['name'] = 'Mousepad'
         app['display'][0]['communityClient'] = True
+        app['display'][0]['launchNotice'] = '启动等待时间较长'
         write(path, app)
         _, catalog = client_documents(self.path, self.root)
         row = next(d for d in catalog['presentations'] if d['desktopId'] == 'org.xfce.mousepad.desktop')
@@ -363,6 +364,7 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual('管理员编辑的详细简介', row['description'])
         self.assertEqual('Mousepad', row['name'])
         self.assertTrue(row['communityClient'])
+        self.assertEqual('启动等待时间较长', row['launchNotice'])
         self.assertNotIn('descriptionSources', row)
         self.assertEqual('第一行\n第二行', row['usageInstructions'])
         self.assertEqual('0.7.0-1', row['version'])
