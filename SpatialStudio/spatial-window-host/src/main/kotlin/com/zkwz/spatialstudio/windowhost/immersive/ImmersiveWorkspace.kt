@@ -290,38 +290,19 @@ private fun ModelWindowActionPanels(scene: ImmersiveScene) {
 
 @Composable
 private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
+    scene.screenshot(window.id)?.Content()
+    if(scene.focused==window.id && window.hostContent==null)ModelGuestCandidates(scene,window)
     val record by remember(scene,window) {
         scene.host.registry.windows.map {it[window.id]}.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue=scene.host.registry.windows.value[window.id])
     val source=record?.contentSource
     if(source?.hasSideControls==true)FullWindowSideControls(scene,window,record?.appId,source)
-    scene.screenshot(window.id)?.Content()
-    if(scene.focused!=window.id)return
-    if(window.hostContent==null)ModelGuestCandidates(scene,window)
-    if(scene.host.registry.windows.value[window.id]?.contentSource==WindowContentSource.HOST_TRANSLATION)return
+    if(source==WindowContentSource.HOST_TRANSLATION)return
     val tool=scene.translationTool(window.id)?:return
-    val context=androidx.compose.ui.platform.LocalContext.current
     val density=androidx.compose.ui.platform.LocalDensity.current
     // Detach/attach transfers the store; the revision re-queries this window's own session.
     val accessories=scene.host.workspace.accessories
-    val model=remember(window.id,accessories.revision) {scene.host.translationSessions.model(window.id)}
+    val model=remember(window.id,accessories.revision,tool.existingModel) {tool.existingModel}?:return
     val state by model.state.collectAsStateWithLifecycle()
-    val panelHeight=(state.heightDp?:(window.geometry.heightM*.8f*state.widthDp/.46f).coerceIn(240f,1200f)).dp
-    if(state.visible) {
-        ModelPanel(ModelPanelAnchor.RIGHT,widthM=.46f,semanticKey=TRANSLATION_ACCESSORY_PANEL_KEY,receivesKeyboardInput=true) {
-            Column(Modifier.width(state.widthDp.dp).height(panelHeight)) {
-                TranslationPanelBody(model,state,panelHeight,shortcut=tool::key,modifier=Modifier.fillMaxSize(),reserveResizeSpace=false,
-                    detach={height ->
-                        val widthPx=(model.state.value.widthDp*density.density).toInt()
-                        runCatching {
-                            scene.host.detachTranslation(window.id,height,
-                                scene.accessorySeed(window.id,TRANSLATION_ACCESSORY_PANEL_KEY,widthPx))
-                        }.onFailure {
-                            android.widget.Toast.makeText(context,R.string.translation_detach_failed,android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    inputController=tool.inputController)
-            }
-        }
-    }
+    if(state.visible) FullTranslationPanel(scene,window,tool,model,state,density)
 }

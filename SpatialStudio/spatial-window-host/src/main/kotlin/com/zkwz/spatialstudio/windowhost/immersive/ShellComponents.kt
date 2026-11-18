@@ -3,7 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 internal enum class ShellComponentRole { FREE_WINDOW, MANAGED_MEMBER, MANAGED_REGION, RACK_PREVIEW }
 internal enum class ShellComponentExposure { NONE, DISCOVERY, VISUAL_ONLY, FOCUS_ONLY, INTERACTIVE }
 internal enum class ShellComponentKind {
-    BODY, FREE_FRAME, FREE_TOOLBAR, WINDOW_HANDLE, WINDOW_ACTIONS, MEMBER_ACTIONS, MEMBER_RESIZE,
+    BODY, FREE_TOOLBAR, WINDOW_HANDLE, WINDOW_ACTIONS, MEMBER_ACTIONS, MEMBER_RESIZE,
     REGION_NAVIGATION, REGION_MENU, REGION_EMPTY, OPTIONAL_TOOL, REQUIRED_PANEL, PREVIEW,
 }
 internal data class ShellComponentContext(
@@ -67,9 +67,6 @@ internal class ShellComponents : AutoCloseable {
             val exposed = when (kind) {
                 ShellComponentKind.BODY -> role != ShellComponentRole.MANAGED_REGION
                 ShellComponentKind.FREE_TOOLBAR -> role == ShellComponentRole.FREE_WINDOW
-                ShellComponentKind.FREE_FRAME ->
-                    role == ShellComponentRole.FREE_WINDOW ||
-                        role == ShellComponentRole.MANAGED_MEMBER
                 ShellComponentKind.WINDOW_HANDLE -> role == ShellComponentRole.FREE_WINDOW || role == ShellComponentRole.MANAGED_MEMBER
                 ShellComponentKind.MEMBER_RESIZE ->
                     role == ShellComponentRole.FREE_WINDOW ||
@@ -95,7 +92,7 @@ internal class ShellComponents : AutoCloseable {
                 return if (kind == ShellComponentKind.BODY && state.ready) ShellComponentExposure.FOCUS_ONLY
                     else ShellComponentExposure.VISUAL_ONLY
             }
-            if(state.managementBlocked && (kind==ShellComponentKind.FREE_FRAME || kind==ShellComponentKind.WINDOW_HANDLE ||
+            if(state.managementBlocked && (kind==ShellComponentKind.WINDOW_HANDLE ||
                     kind==ShellComponentKind.WINDOW_ACTIONS || kind==ShellComponentKind.FREE_TOOLBAR ||
                     kind==ShellComponentKind.MEMBER_RESIZE))
                 return ShellComponentExposure.VISUAL_ONLY
@@ -103,21 +100,19 @@ internal class ShellComponents : AutoCloseable {
                 // The handle owns its own real frame and committed outer geometry; a body that is
                 // still resizing must not turn the title drag into a visual-only highlight.
                 kind == ShellComponentKind.WINDOW_HANDLE -> state.handleReady
-                kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.MEMBER_RESIZE ->
+                kind == ShellComponentKind.MEMBER_RESIZE ->
                     state.frameReady || state.captured
                 kind == ShellComponentKind.WINDOW_ACTIONS -> state.frameReady
                 else -> state.ready
             }
             if (!ready) {
-                // A confirmed capture keeps the real hit lease it already owns: a free-edge resize
-                // previews outer geometry while the old buffer stays frozen, so readiness is briefly
-                // false. This is lease continuation, never a new grab; BODY and other chrome wait.
-                if (state.captured && (kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.WINDOW_HANDLE))
-                    return if (kind == ShellComponentKind.FREE_FRAME) ShellComponentExposure.DISCOVERY
-                    else ShellComponentExposure.INTERACTIVE
+                // A held title retains its existing lease while its raster is replaced;
+                // this does not grant a new grab or certify the body and unrelated controls.
+                if (state.captured && kind == ShellComponentKind.WINDOW_HANDLE)
+                    return ShellComponentExposure.INTERACTIVE
                 return ShellComponentExposure.VISUAL_ONLY
             }
-            return if (kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.MEMBER_RESIZE)
+            return if (kind == ShellComponentKind.MEMBER_RESIZE)
                 ShellComponentExposure.DISCOVERY else ShellComponentExposure.INTERACTIVE
         }
     }

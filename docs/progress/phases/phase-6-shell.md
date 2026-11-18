@@ -21,9 +21,9 @@ P6-106～P6-111保留既有ID，状态按当前实现与剩余合同维护，不
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-039
-  - 验收：四边移动、四角缩放、固定窗策略、正文点击、遮挡命中与捕获取消一致；Host/Linux 使用原输入桥，纯视觉不命中。
+  - 验收：仅标题/细柄移动、四角缩放、空白四边无抓取、固定窗策略、正文点击、遮挡命中与捕获取消一致；Host/Linux 使用原输入桥，纯视觉不命中。
   - 进展：2026-11-18｜修订拖缩主窗时正文可能压过文件选择窗的组内层序，附件变换更新后同步排序与命中。Debug、规格源码和静态通过，已保留数据仅安装，头显重叠与点击待复验。
-  - 证据：[拖动时附加窗口层序](../../research/device-validation-phase6.md#full移动主窗时附加窗口的组内层序)；[本轮只读排查](../../research/device-validation-phase6.md#full自由缩放异常只读排查)；[外壳合同](../../design/SPATIAL-DESKTOP.md#chrome)；[用户失败与主审](../../research/device-validation-phase6.md#自由窗外壳与无界多窗可用性审计)；[既有静态交付](../../research/device-validation-phase6.md#自由外壳与无界可用性修复交付)；[边缘碰撞分析](../../research/full-stage-native-hit-plane.md#2026-11-15-边缘鼠标浮离平面)；[细柄闪烁修订](../../research/full-stage-control-input-coverage.md#2026-11-15-标题栏悬停收起与细柄闪烁)；[角标边缘互斥](../../research/full-stage-control-input-coverage.md#2026-11-15-角标接近与边缘高亮互斥)；[连续高亮](../../research/full-stage-control-input-coverage.md#2026-11-15-鼠标边框低延迟连续高亮)；[渐隐交接](../../research/full-stage-control-input-coverage.md#2026-11-15-边缘到角标的渐隐交接)；[单边与标题栏细化](../../research/full-stage-control-input-coverage.md#2026-11-15-单边发现与标题栏贴边细化)
+  - 证据：[拖动时附加窗口层序](../../research/device-validation-phase6.md#full移动主窗时附加窗口的组内层序)；[模态期间主窗拖缩](../../research/device-validation-phase6.md#full模态附件打开时主窗拖缩静态交付)；[边缘与标题通道](../../research/device-validation-phase6.md#full鼠标边缘与标题栏间隙静态交付)；[半透明窗口命中](../../research/device-validation-phase6.md#full整窗半透明后露出区域命中修订)；[透明边环退役](../../research/device-validation-phase6.md#full窗口透明四边拖动热区退役)；[本轮只读排查](../../research/device-validation-phase6.md#full自由缩放异常只读排查)；[外壳合同](../../design/SPATIAL-DESKTOP.md#chrome)；[用户失败与主审](../../research/device-validation-phase6.md#自由窗外壳与无界多窗可用性审计)；[既有静态交付](../../research/device-validation-phase6.md#自由外壳与无界可用性修复交付)；[边缘碰撞分析](../../research/full-stage-native-hit-plane.md#2026-11-15-边缘鼠标浮离平面)；[细柄闪烁修订](../../research/full-stage-control-input-coverage.md#2026-11-15-标题栏悬停收起与细柄闪烁)；[角标边缘互斥](../../research/full-stage-control-input-coverage.md#2026-11-15-角标接近与边缘高亮互斥)；[连续高亮](../../research/full-stage-control-input-coverage.md#2026-11-15-鼠标边框低延迟连续高亮)；[渐隐交接](../../research/full-stage-control-input-coverage.md#2026-11-15-边缘到角标的渐隐交接)；[单边与标题栏细化](../../research/full-stage-control-input-coverage.md#2026-11-15-单边发现与标题栏贴边细化)
 - [ ] `P6-101` 逻辑窗口组与 Stage 呈现分离
   - 状态：进行中
   - 优先级：P1

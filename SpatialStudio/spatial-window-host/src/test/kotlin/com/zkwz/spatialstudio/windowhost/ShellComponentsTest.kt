@@ -21,11 +21,11 @@ class ShellComponentsTest {
     @Test fun registrationAppliesAnInitialNoneBindingInsteadOfLeavingResourcesAlive() {
         val components = ShellComponents()
         val bound = Bound()
-        val lease = components.register(ShellComponentSpec("free-edge", owner, ShellComponentKind.FREE_FRAME,
+        val lease = components.register(ShellComponentSpec("free-corner", owner, ShellComponentKind.MEMBER_RESIZE,
             { context(ShellComponentRole.MANAGED_REGION) }, bound::bind))
         assertEquals(1, bound.binds)
         assertEquals(ShellComponentExposure.NONE, bound.last)
-        assertEquals(ShellComponentExposure.NONE, components.exposure("free-edge"))
+        assertEquals(ShellComponentExposure.NONE, components.exposure("free-corner"))
         lease.close()
         assertEquals(ShellComponentExposure.NONE, bound.last)
         components.close()
@@ -33,7 +33,7 @@ class ShellComponentsTest {
 
     @Test fun managedMemberAlwaysExposesItsFrameAndTitleHandle() {
         val state = context(ShellComponentRole.MANAGED_MEMBER)
-        assertEquals(ShellComponentExposure.DISCOVERY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, state))
+        assertEquals(ShellComponentExposure.DISCOVERY, ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, state))
         assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.FREE_TOOLBAR, state))
         assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, state))
         assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.REGION_NAVIGATION, state))
@@ -54,11 +54,10 @@ class ShellComponentsTest {
     @Test fun managedMembersAlwaysExposeControlsWithoutSelectionAndKeepReadinessAndCaptureGates() {
         for(selected in listOf(false,true)) {
             val member=context(ShellComponentRole.MANAGED_MEMBER,selected=selected)
-            for(kind in listOf(ShellComponentKind.FREE_FRAME,ShellComponentKind.MEMBER_RESIZE)) {
+            for(kind in listOf(ShellComponentKind.MEMBER_RESIZE)) {
                 assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(kind,member))
                 assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(kind,member.copy(frameReady=false)))
-                assertEquals(if(kind==ShellComponentKind.MEMBER_RESIZE) ShellComponentExposure.DISCOVERY else ShellComponentExposure.VISUAL_ONLY,
-                    ShellComponents.resolve(kind,member.copy(modal=true)))
+                assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(kind,member.copy(modal=true)))
                 assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(kind,member.copy(managementBlocked=true)))
                 assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(kind,member.copy(frameReady=false,captured=true)))
             }
@@ -100,7 +99,7 @@ class ShellComponentsTest {
         val components = ShellComponents()
         val bound = Bound()
         var visible = true
-        val lease = components.register(ShellComponentSpec("member-edge", owner, ShellComponentKind.FREE_FRAME,
+        val lease = components.register(ShellComponentSpec("member-corner", owner, ShellComponentKind.MEMBER_RESIZE,
             { context(ShellComponentRole.FREE_WINDOW, visible = visible) }, bound::bind))
         assertEquals(ShellComponentExposure.DISCOVERY, bound.exposure)
         visible = false
@@ -114,12 +113,12 @@ class ShellComponentsTest {
         components.close()
     }
 
-    @Test fun capturedResizeKeepsTheRealFreeEdgeAndHandleLeaseWhileTheBufferIsNotReady() {
+    @Test fun capturedResizeKeepsTheRealCornerAndHandleLeaseWhileTheBufferIsNotReady() {
         val resizing = context(ShellComponentRole.FREE_WINDOW, ready = false, captured = true)
         assertEquals(ShellComponentExposure.INTERACTIVE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, resizing))
         assertEquals(ShellComponentExposure.DISCOVERY,
-            ShellComponents.resolve(ShellComponentKind.FREE_FRAME, resizing))
+            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, resizing))
         // Capture never widens readiness for the body or unrelated chrome.
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.BODY, resizing))
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_TOOLBAR, resizing))
@@ -128,14 +127,13 @@ class ShellComponentsTest {
     @Test fun uncapturedNotReadyWindowGetsNoInputLease() {
         val loading = context(ShellComponentRole.FREE_WINDOW, ready = false)
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, loading))
-        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, loading))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, loading))
     }
 
     @Test fun modalStillBlocksAnAttachedToolsFrameEvenWithCapture() {
         val modal = context(ShellComponentRole.FREE_WINDOW, ready = false, captured = true, modal = true).copy(ownerFrame=false)
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, modal))
         assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, modal))
-        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, modal))
     }
 
     @Test fun managedMemberBodyAcceptsInputWhileItsTitleHandleHasNoRealFrame() {
@@ -167,7 +165,7 @@ class ShellComponentsTest {
 
     @Test fun failedBodyReplacementDoesNotDisableTheCommittedFreeFrameOrCertifyBodyInput() {
         val failed=context(ShellComponentRole.FREE_WINDOW,ready=false,handleReady=true).copy(frameReady=true)
-        assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(ShellComponentKind.FREE_FRAME,failed))
+        assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,failed))
         assertEquals(ShellComponentExposure.INTERACTIVE,ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,failed))
         assertEquals(ShellComponentExposure.INTERACTIVE,ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS,failed))
         assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(ShellComponentKind.BODY,failed))

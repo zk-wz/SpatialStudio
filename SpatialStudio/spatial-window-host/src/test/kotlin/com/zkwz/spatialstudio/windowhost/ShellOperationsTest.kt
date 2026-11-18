@@ -21,13 +21,11 @@ class ShellOperationsTest {
             assertFalse(shellFrameAffordanceVisible(true,corner,WorkspaceInputSource.SPATIAL,corner,false))
             assertTrue(shellFrameAffordanceVisible(true,corner,WorkspaceInputSource.SPATIAL,null,true))
         }
-        for(edge in listOf(ModelControl.MOVE_TOP,ModelControl.MOVE_BOTTOM,ModelControl.MOVE_LEFT,ModelControl.MOVE_RIGHT))
-            assertFalse(shellFrameAffordanceVisible(true,edge,WorkspaceInputSource.POINTER,null,false))
         assertTrue(shellFrameAffordanceVisible(true,ModelControl.DRAG,WorkspaceInputSource.POINTER,null,false))
     }
 
     @Test fun freeWindowDiscoveryKeepsItsExistingAffordances() {
-        for(control in ShellFrameLayout.cornerControls+listOf(ModelControl.MOVE_TOP,ModelControl.DRAG))
+        for(control in ShellFrameLayout.cornerControls+listOf(ModelControl.DRAG))
             assertTrue(shellFrameAffordanceVisible(false,control,WorkspaceInputSource.SPATIAL,null,false))
     }
 }

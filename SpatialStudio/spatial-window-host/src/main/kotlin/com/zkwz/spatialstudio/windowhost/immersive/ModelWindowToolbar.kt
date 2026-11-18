@@ -34,7 +34,7 @@ internal object ModelWindowChrome {
     const val WIDTH_M=.46f
     const val HEIGHT_M=WIDTH_M*HEIGHT_DP/WIDTH_DP
     const val TITLE_WIDTH_M=WIDTH_M*224/WIDTH_DP
-    const val GAP_M=ShellFrameLayout.FRAME_OUTSET // Collapsed pill shares the grid's outer edge line.
+    const val GAP_M=ShellFrameLayout.FRAME_OUTSET // Keep the original shared title/handle anchor.
     const val PLANE_Z_M=.008f
     const val TITLE_ORDER=4L
     const val ACTION_ORDER=5L

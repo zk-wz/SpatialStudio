@@ -53,6 +53,7 @@ internal data class ModelPanelPresentation(
     val bottomGapM: Float = .12f,
     val pose: ShellPose? = null,
     val receivesKeyboardInput: Boolean = false,
+    val resize: ModelPanelResizeSpec? = null,
 )
 /**
  * Final parent-local bounds of one attached panel, derived only from its target transform and real
@@ -118,6 +119,8 @@ internal class ModelPanelEntry(
     val bottomGapM get()=presentation.bottomGapM
     val pose get()=presentation.pose
     val receivesKeyboardInput get()=presentation.receivesKeyboardInput
+    val resizeSpec get()=presentation.resize
+    internal var resizeController: ModelPanelResize?=null
     val occlusion=ModelOcclusionVisual()
     internal var occlusionGeometry: ModelGeometry?=null
     val envelope=ModelPanelEnvelope()
@@ -125,6 +128,7 @@ internal class ModelPanelEntry(
     var alpha by mutableFloatStateOf(0f)
     var visualProgress by mutableFloatStateOf(0f)
     internal var view: android.view.View?=null
+    internal var contentFrameReady=false
     var sideControlsHitMask=ModelHitMask.EMPTY
     var sideControlsAnchor: Entity?=null
     internal var attachmentResizing by mutableStateOf(false)
@@ -160,6 +164,9 @@ internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val
     }
     fun tick(now: Long) {
         for(entry in entries.values.toList()) {
+            // An attached resizable tool starts its entrance with a real prepared content frame.
+            // Source creation remains live at alpha zero; no empty/synthetic frame certifies it.
+            if(entry.resizeSpec!=null && !entry.contentFrameReady && !entry.retiring)continue
             if(entry.since==null)entry.since=now
             val duration=if(entry.retiring)entry.motion.exitMillis else entry.motion.enterMillis
             val t=if(duration==0)1f else ((now-checkNotNull(entry.since))/(duration*1_000_000f)).coerceIn(0f,1f)
@@ -225,7 +232,7 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     placement: ModelPanelPlacement? = null, motion: WorkspacePanelMotion = WorkspacePanelMotion(),
     popup: ModelPopupPlacement? = null,dismissOnBack: Boolean = true,dismissOnOutside: Boolean = false,
     semanticKey: String? = null, bottomGapM: Float = .12f, pose: ShellPose? = null,
-    receivesKeyboardInput: Boolean = false,
+    receivesKeyboardInput: Boolean = false, resize: ModelPanelResizeSpec? = null,
     replacesBodyInput: Boolean = false, presentationGeneration: Int = 0, content: @Composable () -> Unit) {
     val context = checkNotNull(LocalModelPanelContext.current)
     val callSite=currentCompositeKeyHash
@@ -234,7 +241,7 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     val dismiss by rememberUpdatedState(onDismiss)
     val dismissAction=remember(key) {{dismiss?.invoke();Unit}}
     val presentation=ModelPanelPresentation(anchor,modal,widthM,if(onDismiss==null)null else dismissAction,
-        placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,pose,receivesKeyboardInput)
+        placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,pose,receivesKeyboardInput,resize)
     // Placement, sizing and policy updates keep content, animation and descendants mounted.
     val entry = remember(context.registry, key, replacesBodyInput) {
         ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey,bottomGapM,receivesKeyboardInput,replacesBodyInput)
@@ -315,10 +322,15 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
     val view=androidx.compose.ui.platform.LocalView.current
     DisposableEffect(entry,view) {entry.view=view;onDispose {if(entry.view===view)entry.view=null}}
     val source=remember(entry.key) {ModelPanelSourceSpace(entry.key)}
+    DisposableEffect(scene,entry,owner) {
+        val resize=if(entry.resizeSpec!=null)owner?.let {ModelPanelResize(scene,it,entry)}else null
+        entry.resizeController=resize
+        onDispose {entry.resizeController=null;resize?.close()}
+    }
     ModelRasterScope(raster) {
         CompositionLocalProvider(LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=geometry,panelKey=entry.key,source=source)) {
             PicoTheme {
-                Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={owner?.occlusion?.alpha?:1f}) {entry.alpha*(owner?.contentAlpha?:1f)}.pointerInput(entry,registry,ownerInteractive) {
+                Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={owner?.occlusion?.alpha?:1f}) {entry.alpha*(owner?.contentAlpha?:1f)*(entry.resizeController?.alpha?:1f)}.pointerInput(entry,registry,ownerInteractive) {
                     awaitPointerEventScope {while(true) {
                         val event=awaitPointerEvent(PointerEventPass.Initial)
                         if(event.changes.any {it.isConsumed})continue

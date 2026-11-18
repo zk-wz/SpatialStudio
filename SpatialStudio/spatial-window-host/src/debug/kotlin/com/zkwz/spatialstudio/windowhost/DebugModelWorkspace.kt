@@ -598,7 +598,7 @@ object DebugModelWorkspace {
         val metrics=ShellFrameLayout.metrics(window.geometry.widthM,window.geometry.heightM,window.sizing.isFullyFixed)
         val points=linkedMapOf<ModelControl,Vector3>(ModelControl.CONTENT to Vector3.ZERO)
         if(window.frame.exposure(ModelControl.DRAG)!=ShellComponentExposure.NONE)points[ModelControl.DRAG]=window.frame.dragHandleCenter
-        for((control,rect) in metrics.edges+metrics.corners)
+        for((control,rect) in metrics.corners)
             if(window.frame.exposure(control)!=ShellComponentExposure.NONE)
                 points[control]=Vector3(rect.centerX,rect.centerY,0f)
         val rows=JSONArray()

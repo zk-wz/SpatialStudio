@@ -13,7 +13,7 @@ import com.pico.spatial.core.math.*
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.*
 
-internal data class ModelHit(val window: ModelWindow, val control: ModelControl)
+internal data class ModelHit(val window: ModelWindow, val control: ModelControl, val panel: ModelPanelResize? = null)
 
 /** One scene-owned resource pool; instance transforms and hit shapes remain independent. */
 internal class ModelResources : AutoCloseable {
@@ -87,10 +87,11 @@ internal class ModelWindow(
     internal val dragHandleEntity get()=frame.dragHandleEntity
     private val sink get() = scene.sink
     private val savedPlacement=scene.host.workspace.presentation(id,persistent)?.takeIf {slot>=0 || persistent || scene.host.workspace.isEnvironmentRecreating}
+    private val fixedInitialPlacement=id==ImmersiveScene.MANAGEMENT_ID || id==ImmersiveScene.DOCK_ID
     /** User intent is a single source in metadata; Stage retirement never rewrites it. */
     private val savedOptions=if(persistent)null else scene.host.workspace.metadata.get(id,ShellMetadata.windowOptions)
     internal val resizePolicy get() = scene.host.windowResizePolicy(id)
-    private val resolvedPlacement=savedPlacement?.let {memory ->
+    private val resolvedPlacement=savedPlacement?.takeUnless {fixedInitialPlacement}?.let {memory ->
         val owner=stageReference()
         memory.resolve(owner.position,owner.rotation,owner.scale)
     }
@@ -135,7 +136,7 @@ internal class ModelWindow(
     private var draftSpan=false
     internal val managedSpanDrafting get()=draftSpan
     internal var firstContentFrame=false; private set
-    var placed by androidx.compose.runtime.mutableStateOf(savedPlacement!=null); private set
+    var placed by androidx.compose.runtime.mutableStateOf(resolvedPlacement!=null); private set
     /**
      * Host content readiness is a Compose observation, not a plain map probe. The attachment's
      * pointerInput and the central exposure policy must recompose when the real raster becomes
@@ -347,7 +348,7 @@ internal class ModelWindow(
         updatePreview()
         layout()
         if(!persistent && savedOptions?.minimized==true)minimize(true)
-        if(slot>=0 && !placed)placeInFrontOfViewer()
+        if(slot>=0 && !placed)placeInitially()
     }
 
     private fun layout() {
@@ -1150,6 +1151,15 @@ internal class ModelWindow(
     }
     private fun scaleAt(position: Vector3,viewer: Vector3): Float =
         if(resizeMotion.busy || managed)visualScale else distanceScale.factor(distance(position,viewer))
+    /** Entry panels use the scenery axes; ordinary new windows still use the current viewer. */
+    fun placeInitially(): Boolean {
+        if(!fixedInitialPlacement)return placeInFrontOfViewer()
+        val eye=Vector3(0f,scene.environmentEyeHeight?:return false,0f)
+        val forward=Vector3(0f,0f,-1f)
+        val offset=Vector3(if(persistent)-1.2f else .35f,0f,-2.25f)
+        return placeAt(eye+offset,eye,forward,Vector3(0f,1f,0f))
+    }
+    /** An explicit summon remains relative to the current viewer, including for the control panel. */
     fun placeInFrontOfViewer(): Boolean {
         val pose=scene.placementPose()?:return false
         // Wait for a real sample, not the SDK's initial identity. A Stage origin may be at eye height.
@@ -1159,10 +1169,14 @@ internal class ModelWindow(
         val up=pose.rotation.rotateVector(Vector3(0f,1f,0f))
         val side=if(persistent)pose.rotation.rotateVector(Vector3(-.9f,0f,0f))else Vector3.ZERO
         val position=scene.owner.convertPositionFrom(ModelWindowPlacement.position(eye,forward)+side,null)
-        visualScale=1f;distanceScale.reset(distance(position,scene.owner.convertPositionFrom(pose.position,null)))
         val viewer=scene.owner.convertPositionFrom(eye,null)
         val headForward=scene.owner.convertPositionFrom(eye+forward,null)-viewer
         val headUp=scene.owner.convertPositionFrom(eye+up,null)-viewer
+        return placeAt(position,viewer,headForward,headUp)
+    }
+    /** All arguments are in the Stage owner's space, shared with the window's root transform. */
+    private fun placeAt(position: Vector3,viewer: Vector3,headForward: Vector3,headUp: Vector3): Boolean {
+        visualScale=1f;distanceScale.reset(distance(position,viewer))
         val rotation=ModelSpatialDrag.facing(position,viewer,headForward,headUp)?:facingViewer(position)?:shellPose().rotation
         presentImmediate(ShellPose(position,rotation,1f))
         placed=true;root.enabled=!minimized;scene.invalidateMasks()
@@ -1317,8 +1331,8 @@ internal class ModelWindow(
     }
     internal fun hitMaskFor(control: ModelControl): ModelHitMask = hitMask(when (control) {
         ModelControl.DRAG -> ModelChromePart.TITLE
-        ModelControl.MOVE_LEFT, ModelControl.RESIZE_TOP_LEFT, ModelControl.RESIZE_LEFT -> ModelChromePart.LEFT
-        ModelControl.MOVE_RIGHT, ModelControl.RESIZE_TOP_RIGHT, ModelControl.RESIZE_RIGHT -> ModelChromePart.RIGHT
+        ModelControl.RESIZE_TOP_LEFT, ModelControl.RESIZE_LEFT -> ModelChromePart.LEFT
+        ModelControl.RESIZE_TOP_RIGHT, ModelControl.RESIZE_RIGHT -> ModelChromePart.RIGHT
         else -> null
     })
     /** Compose bodies read the fade through their raster effect; Linux bodies render natively. */
@@ -1403,7 +1417,7 @@ internal class ModelWindow(
         activeTarget?.close();pendingTarget?.close()
         retired.forEach {it.first.close()};retired.clear()
     }
-    private companion object {
+    companion object {
         const val MAX_DRAG_DISTANCE_M=ModelWindowLimits.MAX_DISTANCE_M
     }
 }

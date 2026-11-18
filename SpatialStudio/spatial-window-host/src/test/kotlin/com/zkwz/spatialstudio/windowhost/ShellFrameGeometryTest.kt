@@ -9,22 +9,17 @@ import org.junit.Test
 class ShellFrameGeometryTest {
     private val eps=.0001f
 
-    @Test fun edgesAndResizeCornersRemainDisjointAndAllControlsStayOutsideTheBody() {
+    @Test fun resizeCornersRemainDisjointAndAllControlsStayOutsideTheBody() {
         for(width in listOf(.08f,.12f,.4f,1.2f)) for(height in listOf(.2f,.8f)) {
             val m=ShellFrameLayout.metrics(width,height,fixed=false)
             val body=ShellFrameRect(-width/2,-height/2,width/2,height/2)
-            for((control,rect) in m.edges) {
-                assertTrue("$control must stay outside the body",rect.outsideBody(width,height))
-                assertFalse("$control must not steal the body",rect.overlaps(body))
-            }
             for((control,rect) in m.corners) {
                 assertTrue("$control must stay outside the body",rect.outsideBody(width,height))
                 assertFalse("$control must not steal the body",rect.overlaps(body))
             }
             assertFalse("handle must not steal the body",m.handle.overlaps(body))
-            // The connected handle intentionally meets the bottom move band. An opened bar
-            // owns overlaps; uncovered resize corners retain their own input regions.
-            val all=(m.edges.values+m.corners.values).toList()
+            // An opened title owns overlaps; uncovered corners keep their original input regions.
+            val all=m.corners.values.toList()
             for(i in all.indices) for(j in i+1 until all.size) {
                 assertFalse("${width}x$height frame hits %d and %d overlap".format(i,j),all[i].overlaps(all[j]))
             }
@@ -35,14 +30,12 @@ class ShellFrameGeometryTest {
         val metrics=ShellFrameLayout.metrics(1.2f,.8f,fixed=false)
         val radius=ShellFrameLayout.CONTROL_REVEAL_RADIUS_M
         for((control,rect) in metrics.corners) {
-            // Reported overlap: the pointer is just outside the real corner hit but both the
-            // adjoining edge and corner are within discovery distance. The corner must own it.
+            // A corner keeps its original local discovery volume outside the actual hit rect.
             val x=rect.centerX
             val y=if(control.resizeY>0)rect.bottom-.02f else rect.top+.02f
             assertFalse(rect.contains(x,y))
             assertEquals(null,ShellFrameLayout.cornerAt(metrics,x,y))
             assertTrue(rect.distanceSquared(x,y)<radius*radius)
-            assertTrue(metrics.edges.values.any {it.distanceSquared(x,y)<radius*radius})
             assertEquals(control,ShellFrameLayout.cornerAt(metrics,x,y,0f,radius))
             assertEquals(null,ShellFrameLayout.cornerAt(metrics,x,y,radius+.001f,radius))
         }
@@ -52,7 +45,7 @@ class ShellFrameGeometryTest {
 
     @Test fun cornerHandoffIsContinuousAndCompletesCloserThanDiscovery() {
         val outer=ShellFrameLayout.CONTROL_REVEAL_RADIUS_M
-        val inner=ShellFrameLayout.CORNER_EDGE_HANDOFF_M
+        val inner=ShellFrameLayout.CORNER_FULL_REVEAL_M
         assertTrue(inner<outer)
         assertEquals(0f,ShellFrameLayout.cornerHandoff(outer+.01f),eps)
         assertEquals(0f,ShellFrameLayout.cornerHandoff(outer),eps)
@@ -65,38 +58,21 @@ class ShellFrameGeometryTest {
             assertTrue(weight>=previous-eps)
             previous=weight
         }
-        for(length in listOf(.01f,.04f,.12f,1.2f)) {
-            val metrics=ShellFrameLayout.metrics(length,length,fixed=false)
-            val hit=metrics.edges.getValue(ModelControl.MOVE_TOP).width
-            assertTrue(hit>0f && hit<=length)
-            if(length>2f*ShellFrameLayout.CORNER_RESERVE) {
-                assertEquals(length-2f*.006f,hit,eps)
-                assertTrue(hit>length-2f*.012f)
-            }
-        }
     }
 
-    @Test fun lowerToolbarAndHandleJoinTheFrameWithoutAnInputGap() {
+    @Test fun lowerToolbarAndHandleKeepTheirOriginalAnchor() {
         for(width in listOf(.04f,.08f,.12f,1.2f)) {
             val m=ShellFrameLayout.metrics(width,.8f,fixed=false)
             val cy=-m.heightM/2-ModelWindowChrome.GAP_M
             val toolbar=ShellFrameRect(-ModelWindowChrome.WIDTH_M/2,cy-ModelWindowChrome.HEIGHT_M/2,
                 ModelWindowChrome.WIDTH_M/2,cy+ModelWindowChrome.HEIGHT_M/2)
-            val bottom=m.edges.getValue(ModelControl.MOVE_BOTTOM)
             assertEquals(-.4f-(ModelWindowChrome.GAP_M-ModelWindowChrome.HEIGHT_M/2f),toolbar.top,eps)
-            val gridEdgeY=-m.heightM/2f-ShellFrameLayout.FRAME_OUTSET
-            assertEquals("collapsed pill shares the grid edge",gridEdgeY,m.handleVisual.centerY,eps)
-            assertEquals("grab region follows the visible pill",gridEdgeY,m.handle.centerY,eps)
-            assertEquals("expanded bar uses the same anchor",gridEdgeY,toolbar.centerY,eps)
-            assertTrue("collapsed grab region meets the bottom frame",m.handle.top>=bottom.bottom)
-            val title=ShellFrameLayout.titleRect(.8f)
-            for(i in 0..100) {
-                val y=-.4f+(title.bottom+.4f)*i/100f
-                assertTrue("body-to-title path stays grabbable",bottom.contains(0f,y)||title.contains(0f,y))
-            }
+            val anchorY=-m.heightM/2f-ShellFrameLayout.FRAME_OUTSET
+            assertEquals("collapsed pill keeps its original anchor",anchorY,m.handleVisual.centerY,eps)
+            assertEquals("grab region follows the visible pill",anchorY,m.handle.centerY,eps)
+            assertEquals("expanded bar uses the same anchor",anchorY,toolbar.centerY,eps)
             assertTrue("open title wins narrow-bar overlap",ModelWindowChrome.TITLE_ORDER>ShellFrameLayout.CORNER_ORDER)
             assertTrue("open actions win narrow-bar overlap",ModelWindowChrome.ACTION_ORDER>ShellFrameLayout.CORNER_ORDER)
-            for(rect in m.corners.values)assertFalse("edge and corner colliders remain disjoint",bottom.overlaps(rect))
         }
     }
 
@@ -110,22 +86,6 @@ class ShellFrameGeometryTest {
             assertTrue("pill top margin",pill.top<m.handle.top)
             assertTrue("the visible resting line is thin",pill.height<=.005f)
             assertTrue("the thin line retains a generous grab region",m.handle.height>pill.height*8f)
-        }
-    }
-
-    @Test fun edgesLeaveTheCornerQuadrantFree() {
-        val width=1.2f;val height=.8f
-        val m=ShellFrameLayout.metrics(width,height,fixed=false)
-        val halfW=width/2;val halfH=height/2
-        for((control,rect) in m.corners) {
-            val horizontal=if(control.resizeX<0) rect.right<=-halfW else rect.left>=halfW
-            val vertical=if(control.resizeY>0) rect.bottom>=halfH else rect.top<=-halfH
-            assertTrue("$control must occupy the outward corner quadrant",horizontal && vertical)
-        }
-        for((control,rect) in m.edges) {
-            val horizontalEdge=rect.width>rect.height
-            assertFalse("$control must stop at the body side",
-                if(horizontalEdge) rect.width>width else rect.height>height)
         }
     }
 
@@ -143,9 +103,19 @@ class ShellFrameGeometryTest {
         }
     }
 
-    @Test fun fixedWindowsKeepMovesButLoseResizeCorners() {
+    @Test fun resizeControlsRemainInTheirOutwardCornerQuadrants() {
+        val width=1.2f;val height=.8f
+        val m=ShellFrameLayout.metrics(width,height,fixed=false)
+        val halfW=width/2;val halfH=height/2
+        for((control,rect) in m.corners) {
+            val horizontal=if(control.resizeX<0) rect.right<=-halfW else rect.left>=halfW
+            val vertical=if(control.resizeY>0) rect.bottom>=halfH else rect.top<=-halfH
+            assertTrue("$control must occupy the outward corner quadrant",horizontal && vertical)
+        }
+    }
+
+    @Test fun fixedWindowsKeepOnlyTheTitleHandle() {
         val fixed=ShellFrameLayout.metrics(1.2f,.8f,fixed=true)
-        assertEquals(4,fixed.edges.size)
         assertTrue(fixed.corners.isEmpty())
         assertTrue("fixed windows keep a handle below the body",fixed.handle.top<-.4f)
         assertTrue("fixed windows keep a visible pill inside the grab rect",
@@ -188,7 +158,7 @@ class ShellFrameGeometryTest {
         assertTrue(bottom.y>0f)
     }
 
-    @Test fun roundedCornerGlyphsClearTheBodyAndAdjoiningEdgeBands() {
+    @Test fun roundedCornerGlyphsKeepTheirOriginalPositionOutsideTheBody() {
         for(width in listOf(.04f,.08f,.12f,1.2f)) {
             val m=ShellFrameLayout.metrics(width,.8f,fixed=false)
             for(control in ShellFrameLayout.cornerControls) {
@@ -201,7 +171,6 @@ class ShellFrameGeometryTest {
                 val bounds=ShellFrameRect(points.minOf {it.first},points.minOf {it.second},
                     points.maxOf {it.first},points.maxOf {it.second})
                 assertTrue("$control must stay outside content",bounds.outsideBody(width,.8f))
-                for(rect in m.edges.values) assertFalse("$control must not overlap any edge",bounds.overlaps(rect))
                 val hit=m.corners.getValue(control)
                 for((x,y)in points) assertTrue("$control visible stroke must be clickable",hit.contains(x,y))
                 assertEquals(control,ShellFrameLayout.cornerAt(m,hit.centerX,hit.centerY))
@@ -255,6 +224,18 @@ class ShellFrameGeometryTest {
         }
     }
 
+
+    @Test fun emptyPerimeterHasNoWindowControlOrHandDiscoveryBand() {
+        val metrics=ShellFrameLayout.metrics(1.2f,.8f,fixed=false)
+        val controls=metrics.corners.values+metrics.handle
+        for((x,y)in listOf(0f to .43f,-.63f to 0f,.63f to 0f,.45f to -.43f)) {
+            assertTrue(controls.none {it.contains(x,y)})
+            assertTrue(ShellFrameLayout.proximityDistanceSquared(1.2f,.8f,x,y,0f)>
+                ShellFrameLayout.CONTROL_REVEAL_RADIUS_M*ShellFrameLayout.CONTROL_REVEAL_RADIUS_M)
+        }
+        assertEquals(listOf(ModelControl.DRAG),ModelControl.entries.filter {it.isMove})
+        assertEquals(ShellFrameLayout.cornerControls.toSet(),ModelControl.entries.filter {it.isResize}.toSet())
+    }
 
     private fun chromeLeaf(part: ModelChromePart,rowCenterY: Float)=ShellFrameRect(
         ModelWindowChrome.WIDTH_M*(part.offsetDp-part.widthDp/2f)/ModelWindowChrome.WIDTH_DP,

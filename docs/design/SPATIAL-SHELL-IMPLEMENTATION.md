@@ -6,11 +6,13 @@
 
 2026-11-17[穹幕局部置顶与连锁推让](FREE-CANOPY-WORKSPACE.md#14-容器内互不羽化无重叠推让与连续动画)：ModelContainerPolicy/FamilyPriority/WindowStack统一局部顺序与有效pin，旧pin记忆保留，进出作用域清理旧遮罩并使异步优先级版本失效；CanopyLayout规范化真实大小后通过ShellCanopyPacking按当前两参考框几何关系选择轴/侧，并用只读实际呈现采样选择最近接触链，连锁推让并在原位腾出后回位，边界失败保留最后合法预览并在正常松手时提交。活动直接租约可复用ShellMotion连续追踪，参考框以ShellCanopyOutlineMotion在原帧钟插值、仅替换正在运动的小Mesh几何；大网格几何缓存保留、仅CANOPY拖动/缩放期间显示，真实内容及其他模式保持。静态/Debug/用户手测边界见专项Plan。
 
+2026-11-17首页与常驻控制窗的初始放置改为场景固定坐标：ModelWindow.placeInitially使用environmentEyeHeight及固定前向，当前试用深度2.25m、首页右侧0.35m、控制窗左侧1.2m（用户复验后调远并向两侧分开）；忽略两者旧位置/旋转/呈现scale，保留原像素密度与普通窗口恢复。ImmersiveScene初建与tick补放及ModelWindow普通新建共用该入口，主动呼回仍用placeInFrontOfViewer，首次有效眼高与真实GPU首帧条件保持。见[产品§2.1](SPATIAL-DESKTOP.md#21-full-space首页与控制面板的初始位置)与[Plan§38](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#38-full-space首页与控制面板固定初始位置)；运行和光学效果待用户手测。
+
 2026-11-17[自由穹幕调试版](FREE-CANOPY-WORKSPACE.md)接入第二入口：CANOPY拓扑保存二维整格参考坐标及跨度，默认正前方9米、竖向总弯折角可调1°～200°的正交参考网格由同一函数生成，窗口通过区域中心与对边平均方向确定平面姿态；移动保留真实像素和显示比例，只改位置与旋转，曲面与原平面网格共用材质及GPU呈现。完整/零选、增量添加、标题移动、共用SpanEdit缩放、移出及关闭接入原桌面事务；移动/缩放显示曲面占位边框，管理栏与无限多轨共用锚点，Debug菜单可直接添加默认14×10格Host调试窗；聚焦仍仅占位。静态交付与运行边界见[专项Plan](../progress/FREE-CANOPY-WORKSPACE-PLAN.md)。
 
-2026-11-17模式首页改为一行四个等宽按钮：自由窗口、自由穹幕、聚焦窗口、无限多轨。当前只开放自由窗口与无限多轨（原无界多窗）的切换；自由穹幕和聚焦窗口只提示开发中，不进入选择/切换事务，不增加运行时策略，既有FOCUS实现保留为未开放能力。见[产品§3.1](SPATIAL-DESKTOP.md#31-全局空间桌面入口)与[Plan§37](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#37-四模式横向入口与无限多轨命名)。
+模式首页按 FREEFORM、CANOPY、TILED 的顺序提供三个等宽按钮，共用中英文模式名和现有切换事务。FOCUS 仍可用于内部逻辑。见[产品§3.1](SPATIAL-DESKTOP.md#31-全局空间桌面入口)与[Plan§41](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#41-三个布局入口与模式命名)。
 
-2026-11-17无布局差异拖动的回位修订：Scene.execute在fromDrag调用中将当前spanEdit/grabbed窗口作为瞬时presentationAffected传给DesktopController；控制器只在最终候选affected中合入该集合，不改变几何失效/真实尺寸或目标计算。StepTiledRow保持原阅读列时即使affectedPlanWindows没有布局差异，被直接抓取的成员也会参与原coordinator检查及publish；释放DIRECT后由原scheduler接收原目标，从实际放手位姿归位。Apply仍复用已展示候选，未变邻窗不加入运动，非拖动调用保留原差异路径，见[设计§20](MULTI-TRACK-WORKSPACE.md#20-布局不变的拖动松手仍归还窗口位置)与[Plan§36](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#36-原阅读列侧边拖动松手返回目标位置)。
+2026-11-17无布局差异拖动的回位修订：Scene.execute在fromDrag调用中将当前spanEdit/grabbed窗口作为瞬时frameGestureOwner传给DesktopController。控制器在最终候选affected中合入该窗口，并记录此次外壳手势归属，不改变几何失效、真实尺寸或目标计算。StepTiledRow保持原阅读列时即使affectedPlanWindows没有布局差异，被直接抓取的成员也会参与原coordinator检查及publish；释放DIRECT后由原scheduler接收原目标，从实际放手位姿归位。Apply仍复用已展示候选，未变邻窗不加入运动，非拖动调用保留原差异路径，见[设计§20](MULTI-TRACK-WORKSPACE.md#20-布局不变的拖动松手仍归还窗口位置)与[Plan§36](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#36-原阅读列侧边拖动松手返回目标位置)。
 
 2026-11-16拆列原列阅读锚点修订：共同ShellTilingLayout.remapFocus以geometrySource对应的原拓扑和目标membership比较稳定workspace/column归属。同排成员拆向新列时，先由保留原列的可读成员换算focus，再走一般同序/插入规则；不再把同列重复弧距交给末成员或因成员顺序变化留在新列旧坐标。原行实际移出仍优先原最近存活成员策略，交换等归属未变场景不进入拆列锚点分支；没有松手后导航或独立动画修正。中央合并向左/右拆出，余窗保持中心，新列在对应侧；侧列拆分保持其它原阅读列，见[设计§19](MULTI-TRACK-WORKSPACE.md#19-拆出侧窗时阅读位置跟随原列)及[Plan§35](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#35-拆列时原列保留中央阅读位置)。
 
@@ -29,7 +31,7 @@
 
 2026-11-16侧边居中与控制内部层序：ShellTiledDragTarget将中央叠放收窄为目标宽约20%（半宽最多10cm），近来源侧走Step→StepTiledRow纯阅读预览，ShellNavigation.stepToward在共同reproject中按原focus最近列朝被拖列最多前进一列，不使用selected作为阅读位置，也不按预览累积旋转；原CenterTiledMember命令及调用者已替换，显式center导航保持。远侧沿原Swap；列顺序/尺寸/活动行不因Step变化。ModelContainerPolicy由实际成员/计划与共享alpha派生，ModelFamilyPriority/ModelWindowStack复用同一组内顺序，只将管理成员移到控制后，不改变自由窗相对控制的位置；绘制基态/过渡目标和原命中共同遵守。ModelOcclusionRegistry按family过滤隐藏目标/未完全入场的发送者、禁止成员对区域控制发送效果，立即清除失效来源旧mask/渐隐并以priority revision拒绝旧异步结果。没有全局pin或额外Surface，见[Plan§27](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#27-目标窄区叠放侧边居中与管理控制内部层序)。
 
-2026-11-16外框特效删除：按[产品§9](SPATIAL-DESKTOP.md#chrome)删除Full窗口网格圈、点阵、最外层边线和高亮跟随。ShellWindowFrame的四边只保留原命中实体，不创建视觉Entity或GPU/绘制/遮挡资源；ModelContours/ModelControlPaint/ModelControlVisual删除横纵边轮廓、渐变、点阵halo与裁切/跟随参数，ModelResources删除两类边缘预备目标，Debug外观入口与专属规格同步退役。四角几何/反馈与底部标题/细柄保持，无界拖角吸附网格和落点框保持；静态交付与运行边界见[外框删除Plan](../progress/FULL-SPACE-WINDOW-FRAME-PLAN.md)。下文早期边线/点阵实施描述仅为原版本记录，不代表当前呈现。
+2026-11-17外框特效与透明热区删除：按[产品§9](SPATIAL-DESKTOP.md#chrome)，Full窗口网格圈、点阵、最外层边线与高亮，以及原四边透明拖动环均删除。ShellWindowFrame只创建底部DRAG和四个resize角，MOVE四边控制项、edges矩形、FREE_FRAME组件及四边近手距离计算退役；固定窗不再为已删边带预留侧向布局包络。原手动/管理缩放、四角几何和标题/细柄owner保持；Debug命中查询、规格、文档与[外框Plan](../progress/FULL-SPACE-WINDOW-FRAME-PLAN.md)同步，运行待用户复验。
 
 
 2026-11-16来源行居中：ShellTilingLayout的共同成员映射检测到原成员离开来源行时，不再向旧阅读空位外推/插值；选择距离旧阅读位置最近的未最小化剩余成员，等距优先右侧，并使用其新列弧距作为focus。原中央列仍存活则保持该列，仅余一列时必定正对中央。Move到已有行/相邻新行、Remove和关闭重排共用该计算，预览与提交同源，取消回原计划；纯插入/尺寸调整及显式导航合同保持，见[Plan§26](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#26-移出来源行后的剩余窗口居中)。
@@ -100,6 +102,8 @@
 
 Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作区；不更换容器声明、SDK 或 Linux 架构。Shell 管理稳定窗口身份、桌面拓扑与呈现，不创建第二个 PRoot/Smithay，不合并 Linux 内容纹理。
 
+已经发出的 Linux 启动可能在 Shared/Full 切换过程中才提交首窗。合成器宿主保留该窗口的最新有效呈现请求，切换结束后在实际生效的空间创建窗口。占位与真实首尺寸、元数据和客体尺寸调整按同一 WindowId 交接。客体关闭、退回父窗内嵌或会话停止时清理尚未呈现的请求。切换前已存在窗口的确认关闭仍沿原生命周期。
+
 |实现|责任与约束|
 |---|---|
 |SpatialWindowHost / WindowContainerRegistry|业务窗口、内容生命周期、generation、presentationRevision、contentReady 与端点版本；WindowId 不随模式或停放变化，映射迭代保留首次注册顺序|
@@ -169,7 +173,13 @@ Hover、视觉注视点与选中轮廓不激活窗口，不注入正文点击，
 
 ## 工具附件
 
-翻译沿用既有会话和 ViewModelStore，通过实际测量尺寸及完整位姿种子在首次显示前完成移交；不复制正文，不以默认尺寸伪装连续分离。Full 为每个源窗复用一个 TranslationWindow 委托，窗内面板与原翻译窗共用这套按键、返回、划词读取和分离命令，不另写第二套面板逻辑；分离工具接管同一 TranslationSessions 会话，只把 Owner 换到工具 WindowId，不复制正文。窗口页每行的翻译按钮走 toggleTranslation，先恢复源窗再打开面板；ImmersiveWorkspace 的 Window.Callback 在 dispatchKeyEvent 先把“打开／关闭翻译”“划词翻译”等按键交给 scene.translationKey，命中后由同一 translationShortcutPresses 归属按下与抬起，未命中才回落到原分派和编辑器。Full截图端点同时提供该TranslationWindow的capture回调，截图翻译/识字使用同一窗口抓帧与框选，详见[Full截图Plan](../progress/FULL-SCREENSHOT-PLAN.md)。
+FullTranslationPanel只声明业务正文、尺寸和分离动作，不再拥有面板内缩放线标或pointerInput。ModelPanelResize连接现有ShellWindowFrame：附件只创建右上/右下两个实际外角，沿同一绘制、碰撞、hover及Stage捕获路径；ModelHit以所属面板区分同一源窗的角标，不能让附件捕获点亮/结束源窗相同方向的角标。缩放用ModelGesturePlane固定按下平面、ModelResizeMotion复用灰色GPU预览和真实帧恢复；从实际挂载变换求左侧铰链，宽度右移半差、高度中心不移并按拖动竖向位移的两倍对称变化。拖动不更新Compose尺寸、不卸载正文、编辑器或滚动状态，UP只提交一次model.resize，按目标实际像素帧恢复；关闭/退役/Stage销毁精确释放外角、预览及捕获。翻译展开挂载不依赖focused，曝光走REQUIRED_PANEL而非OPTIONAL_TOOL的selected分支；未使用的源窗只观察existingModel，不因保持全窗挂载而预建全部会话。320×600dp/20°折角及accessorySeed的root scale/pixelsPerMeter分离保持。
+
+附属翻译松手后按精确目标像素和所属raster的contentFrameCommitted确认真实GPU帧，不把panelVisible/交互曝光当作帧提交条件；最终尺寸提交显式请求绘制，8秒失败期限保持，失败只记录一次尺寸/帧状态摘要。released只阻挡仍忙的已松手事务，恢复IDLE/FAILED后沿canBegin允许重新缩放，不能永久丢失外角。Full Host编辑上下文保留当前活动Stage/所属焦点内的编辑租约，真实指针点击可重新绑定已经丢失的本地会话；虚拟键盘/物理键仍进入同一HostTextInput，切换源/暂停及销毁沿原释放路径，不依赖代理Window取得原生焦点才承接实际点击。
+
+空白展开同样需要Android编辑器及GPU栅格实际首帧；附属翻译的空间进入动画从所属真实内容帧就绪开始计时，不能让冷布局/首次输出耗掉动画时间。TranslationSpeech只在用户首次朗读时初始化AudioManager/AudioAttributes/AudioFocusRequest，仅释放实际申请成功的焦点，空白面板初始stop不再触发音频系统调用；没有Trace证明唯一卡顿根因或已完全消除。
+
+翻译沿用既有会话和 ViewModelStore，通过实际测量尺寸及完整位姿种子在首次显示前完成移交；不复制正文，不以默认尺寸伪装连续分离。Full 为每个源窗复用一个 TranslationWindow 委托，窗内面板与原翻译窗共用这套按键、返回、划词读取和分离命令，不另写第二套面板逻辑；分离工具接管同一 TranslationSessions 会话，只把 Owner 换到工具 WindowId，不复制正文。侧边工具栏的翻译按钮走 toggleTranslation，沿原窗口显示与焦点交接打开面板。ImmersiveWorkspace 的 Window.Callback 在 dispatchKeyEvent 先把“打开／关闭翻译”“划词翻译”等按键交给 scene.translationKey，命中后由同一 translationShortcutPresses 归属按下与抬起，未命中才回落到原分派和编辑器。Full截图端点同时提供该TranslationWindow的capture回调，截图翻译/识字使用同一窗口抓帧与框选，详见[Full截图Plan](../progress/FULL-SCREENSHOT-PLAN.md)。
 
 |策略|实际行为|
 |---|---|
@@ -196,7 +206,7 @@ ModelHitPlanes 使用主线完整快照：成员实例、可见几何、优先�
 
 Wayland的configure尺寸是建议值，客户端首个应用该serial的提交可合法取整。`ResizeFeedback`将这个首个响应与后续自主尺寸变化分开：真实客体geometry照常更新，首个响应不反向重建宿主Surface或覆盖桌面目标；旧serial仍被隔离，后续同serial自主变更仍走普通尺寸路径。正文就绪继续要求目标Surface的真实提交，不把GPU已经画过旧内容、收到ACK或合法取整本身当作新目标帧认证。
 
-正文就绪与 handle 就绪分开：正文只要求自己的真实内容与转换交接条件，不依赖标题输入开关；标题生产者以已提交 GPU 帧、绑定和 panel 可见认证，不把其父永久 drag owner 的 effective enabled 反向作为像素就绪前提。标题和缩放角使用原配对捕获。附加模态窗口打开后，主窗自身的标题和四角可继续响应，管理提交仍保护独立从属窗口和其它受影响窗口。
+正文就绪与 handle 就绪分开：正文只要求自己的真实内容与转换交接条件，不依赖标题输入开关；标题生产者以已提交 GPU 帧、绑定和 panel 可见认证，不把其父永久 drag owner 的 effective enabled 反向作为像素就绪前提。标题和缩放角复用原配对捕获。ShellComponents只让主窗自身的标题和四角在附加模态窗口打开时继续响应。管理成员的候选只允许可见且可交互的手势主窗带着附加模态窗口提交，独立从属窗口及其它受影响模态窗口继续按原事务保护。Full模态BODY由ShellComponents给FOCUS_ONLY，原正文命中租约继续按真实geometry/遮挡裁剪；ModelUiInput只选中所属family并沿原捕获吃完整手势，被更深模态阻挡的父附件也走同一选中路径。Guest截图源窗复用CONTENT_LINUX捕获但不发送Guest事件，不增加第二个输入面或正文驱动，见[Plan](../progress/FULL-MODAL-OWNER-FOCUS-PLAN.md)。
 
 永久DRAG父实体在VISUAL_ONLY时保留显示，输入由真实hit lease退役，不因碰撞关停使TITLE子图黑缺。`frameReady`只认证最后已提交外部几何且没有进行中的交接/resize，允许失败正文替换后的自由移动/窗口动作；BODY仍要求自己的真实像素，modal保持最高优先级。ModelControlVisual只在HardwareRenderer真实commit回调后置prepared，丢帧交给原Stage下一次绘制，失效Surface明确记录失败，不伪造就绪或启动后台重试循环。
 
@@ -208,7 +218,7 @@ ModelWindowLayers按同窗真实叶中心间距分配子层偏置，父正文、
 
 整窗遮挡半透明与命中独立：ModelWindow.hitMask只对管理呈现desktopAlpha和边缘渐隐做原矩形裁剪，occlusion.alpha不再导致整窗EMPTY。原命中平面按优先级和实际投影扣除前窗覆盖，露出区域保留正文/标题/附件/角标输入，不经点击后改派或新增输入层恢复聚焦；遮挡视觉覆盖率、50%alpha及羽化保持。
 
-截图主面以replacesBodyInput声明当前本体编辑职责；源窗原正文命中在同owner内解析到已提交且可见的编辑栅格，主编辑面不另注册碰撞租约。操作栏仍为局部附件，保存等更深模态仍由原blocked策略转为仅选中。取消/退役立即撤去输入替代，源正文栅格及Surface所有权不变，不把编辑帧当作原应用首帧，见[修订Plan](../progress/FULL-SCREENSHOT-PLAN.md#框选后操作栏与截图本体选中)。
+截图主面以replacesBodyInput声明当前本体编辑职责；源窗原正文命中在同owner内解析到已提交且可见的编辑栅格，主编辑面不另注册碰撞租约。操作栏仍为局部附件，保存等更深模态仍由原blocked策略转为仅选中。取消/退役立即撤去输入替代，源正文栅格及Surface所有权不变，不把编辑帧当作原应用首帧，见[修订Plan](../progress/FULL-MODAL-OWNER-FOCUS-PLAN.md#截图画框后操作栏出现时的本体选中)。
 
 正文曝光从NONE恢复为可见时，ModelWindow按既有contentAlpha与真实帧事实同步恢复plane并更新预览，不等待Guest新damage或resize去偶然点亮。内容就绪认证与实际实体显隐是两个条件；重新登记绘制租约不能替代恢复显示父实体，也不能因恢复显隐伪造新内容帧。暂隐继续复用原Surface，真正停放仍负责资源退役；本轮仅静态交付，见[显隐修订](../research/device-validation-phase6.md#无界与聚焦正文显隐恢复缺陷)。
 
@@ -406,7 +416,7 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - `ShellDesktopController` 的上一/下一工作区走 `rowSwitch`：边缘按需创建一个空工作区，空行至多一个且必须活动；离开时收敛。新工作区插入活动行下方。行切换复用已提交的行几何，只改变 `activeRow`，不重新求解尺寸或等待内容准备。`Center` 允许任意可见行，只旋转该行，不改 `activeRow`。整理模式点击相邻行成员使用 `Select(keepActiveRow=true)`，同样只旋转该行，不改变纵向活动行；复用行在插入/删除后补写 `rowOrder`，FOCUS→TILED 按记忆行序恢复。
 - `ShellSceneController.publish` 用 `shellRowFocusChange` 识别唯一行焦点变化，并只对该行调用 `submitRow`；其它行保持自己的焦点。`ShellFrameScheduler.cancelRowMotion(rows)` 按行身份释放 lease。跨工作区切换构造 `ShellFoldBandState`，由 `ShellFrameScheduler.submitFold` 用同一 `ShellScalarMotion` 进度驱动所有行；每帧从同一 anchor/pitches 重算边界，快速切换从当前 `foldState()` 接续。按压冻结集合扩大到所有可见交互成员，并取消行/折叠运动。
 - 区域底栏的纵向基准改为最低可见行的 fold 下边界；下面第一行有交互成员时使用该行 fold，否则回退活动行。`ShellRegionPresentation.sync` 只提交区域根目标，`handle/bar/menu` 保持固定局部偏移；以完整 `ShellRegionPlacement` 去重，后台恢复/停放改变下面行交互性时也会更新。区域 family 在绘制栈中固定排到窗口之后，并提升遮挡优先级，后方应用不能覆盖或压暗底栏。
-- `ModelHitPlanes` 在平台 raycast 前应用 `ModelHitMask`：`ModelEdgeFade` 的渐隐带被矩形裁掉，管理呈现 `desktopAlpha` 低于阈值时整窗不建碰撞，遮挡视觉不撤销露出区域命中；渐隐窗口也不再作为高优先级遮挡源裁切后方窗口。裁剪只在归一化平面坐标做四次半平面切割，不逐像素查询，也不新增第二套命中状态。
+- `ModelHitPlanes` 在平台 raycast 前应用 `ModelHitMask`：`ModelEdgeFade` 的渐隐带被矩形裁掉，管理呈现 `desktopAlpha` 低于阈值时整窗不建碰撞；遮挡视觉 `occlusion.alpha` 不撤销露出区域命中；渐隐窗口也不再作为高优先级遮挡源裁切后方窗口。裁剪只在归一化平面坐标做四次半平面切割，不逐像素查询，也不新增第二套命中状态。
 - 菜单复用原有 `PREVIOUS_CONTEXT/NEXT_CONTEXT` 按钮：TILED 显示“工作区”，FOCUS 显示“任务”，删除无实际作用的“区域”文案。
 - 回归：`ShellFoldLayoutTest` 三行接缝/pitch/眼点/插值、`ShellRowLanesTest`、`ShellTilingLayoutTest` 五行/空活动行/最大高度、`ShellTiledProjectionTest` 非活动行 Center、`ShellDesktopControllerTest` 空行/插入/行序/整理选择/两行切换、`ShellDesktopTest` 空行 commit、`ShellRowReuseTest` 多行可见、`ShellFrameSchedulerTest` 行取消/折叠动画、`ShellRegionReferenceTest` 最低可见行、`ShellCurvedViewportTest` foldPoint、`ModelHitMaskTest` 渐隐带矩形掩码。`:spatial-window-host:testDebugUnitTest` 全量通过；`:app:assembleDebug checkModuleBoundaries` 通过。Debug APK 96490141 字节，SHA-256 `4eb8eb06560e8ac59de4e23528b507db6a129e95075cb76233de98829599944e`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G。未启动应用、未注入输入或截图；真实折叠观感、接缝、快速切换、渐隐亮度、底栏遮挡与实体点击待用户手测。
 
@@ -503,6 +513,6 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 令d为普通距离补偿后的局部眼距，轨道下边界为(y₀,z₀)、行高H、俯仰p；窗口局部高度y对应v=y+H/2、Y=y₀+v·cos(p)、Z=z₀+v·sin(p)。横向角θ=(u−focusU)/d，位置为((d−Z)·sinθ,Y,d−(d−Z)·cosθ)，朝向Ry(−θ)Rx(p)，轨道投影不附加局部缩放。活动层p=0、下边界(−H/2,0)，邻层p取相对行号乘已保存的每层偏角，从相邻上/下边界递推；各层共有边界相接，但不是同一球面函数。状态插值保留最上层上边界和各层p，从上向下重建，避免动画中连接边界分离。逆变换先取θ=atan2(x,d−z)及剖面深度d−hypot(x,d−z)，再向接收层的俯仰轴投影；跨层先按实际有限轨道段选最近接收层，原边缘接收范围保持。原应用/容量、有限几何、呈现角度与实际分离检查保留；没有恢复已退役的独立横纵曲率控件。
 
-## Full 截图与工作区快捷键
+## Full工作区独立快捷键接收
 
 Full物理按键先经既有Stage Window.Callback或ModelRasterScope进入ImmersiveScene.dispatchKeyboardEvent。ModelHardwareKeyboardView作为工作区非编辑接收端，在无选中业务窗口时继续可聚焦；真实Host会话、实际持有原生窗口焦点的文字输入及快捷键录入保留原接收者，指针Up/Cancel、源焦点或前台可见状态变化时同步一次，不增加定时器/轮询/输入窗口。截图贴图/关闭全部的ScreenshotShortcutKeys先于具体窗口处理；Scene仅记录最近实际编辑/点击的截图WindowId，当前选中截图稿优先，否则用该最近稿，均不存在则显式读取剪贴板。稿取消后不能再导出，源退役/关闭清除目标；截图正文与导出仍只由WindowScreenshot拥有，原按压去重和自定义绑定保持。

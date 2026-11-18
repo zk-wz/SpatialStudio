@@ -65,7 +65,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     val hitEntity get()=drawable
     val visible get()=drawable.enabled && active?.framed==true
     // A title drawable is below its hit owner; that owner's input gate must not certify its own pixels.
-    val framePrepared get()=active?.framed==true && parent!=null && scene.panelVisible(key)
+    val contentFrameCommitted get()=active?.framed==true
+    val framePrepared get()=contentFrameCommitted && parent!=null && scene.panelVisible(key)
     val inputSize get()=active?.let {androidx.compose.ui.unit.IntSize(it.width,it.height)}
     val presentationPlane get()=parent
     val presentationGeometry get()=active?.geometry

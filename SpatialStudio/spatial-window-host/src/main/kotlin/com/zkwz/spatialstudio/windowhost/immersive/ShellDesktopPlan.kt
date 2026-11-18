@@ -120,10 +120,8 @@ internal object ShellDesktopDefaults {
     const val SAFE_YAW_DEGREES = 55.0
     const val SAFE_PITCH_DEGREES = 35.0
     const val FREE_DEPTH_M = .12
-    /** Outboard free frame: corner hit plus frame outset, because both are real input bounds. */
+    /** Outboard resize corners: their hit size and outset are the only lateral controls. */
     val FREE_SIDE_M = (ShellFrameLayout.FRAME_OUTSET + ShellFrameLayout.CORNER_HIT_SIZE / 2f).toDouble()
-    /** A fixed free window hides its corners and keeps only the edge band. */
-    val FREE_FIXED_SIDE_M = ShellFrameLayout.EDGE_DEPTH.toDouble()
     /** Real lower toolbar edge: GAP_M is the centre offset, so only half the toolbar follows it. */
     val FREE_BOTTOM_M = (ModelWindowChrome.GAP_M + ModelWindowChrome.HEIGHT_M / 2f).toDouble()
 }
@@ -174,7 +172,7 @@ internal object ShellFreeLayout {
     }
 
     private fun insets(fact: ShellWindowFacts,widthM: Double): Insets {
-        val frame = if (fact.sizing.isFullyFixed) ShellDesktopDefaults.FREE_FIXED_SIDE_M else ShellDesktopDefaults.FREE_SIDE_M
+        val frame = if (fact.sizing.isFullyFixed) 0.0 else ShellDesktopDefaults.FREE_SIDE_M
         val side=max(frame,(ModelWindowChrome.WIDTH_M-widthM)/2)
         return Insets(
             left = max(side, fact.accessoryLeftM), right = max(side, fact.accessoryRightM),

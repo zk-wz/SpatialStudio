@@ -32,6 +32,8 @@ internal class TranslationWindow(
         return modelRef?.takeIf { sessions.owns(sourceWindowId, it) }
             ?: sessions.model(sourceWindowId, this).also { modelRef = it }
     }
+    internal val existingModel get() = modelRef?.takeIf {provider.windowHost.translationSessions.owns(sourceWindowId,it)}
+        ?: provider.windowHost.translationSessions.existing(sourceWindowId)
     val state get() = model.state
     private val presentation = TranslationPanelLifecycle()
     val sidebarState get() = presentation.state
