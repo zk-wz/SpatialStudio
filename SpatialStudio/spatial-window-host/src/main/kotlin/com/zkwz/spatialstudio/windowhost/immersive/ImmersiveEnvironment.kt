@@ -74,6 +74,13 @@ private fun reportEnvironmentTransition(phase: String, candidate: WorkspaceEnvir
             "fade_duration_ms" to ENVIRONMENT_FADE_DURATION_MS.toString()))
 }
 
+internal suspend fun awaitEntryBackdropFrame(scene: ImmersiveScene) {
+    if (scene.entryEnvironmentPresented) return
+    snapshotFlow { scene.entryBackdropAttached }.first { it }
+    withFrameNanos { }
+    scene.markEntryEnvironmentPresented()
+}
+
 /** One persistent Progressive Stage: old scenery → real passthrough → fully loaded new scenery. */
 @Composable
 internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnvironmentSource) {
@@ -85,7 +92,8 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
     val clearing = state.stage == "Saving" && candidate == null
     val passthrough = state.ready && state.stage == "Idle" && state.selectedId == null &&
         state.activeId == null && state.pendingId == null && candidate == null
-    LaunchedEffect(scene, state.ready, state.pendingId, candidate?.ticket, clearing, passthrough) {
+    val fallback = state.ready && state.stage == "Idle" && state.pendingId == null && candidate == null && state.error != null
+    LaunchedEffect(scene, state.ready, state.pendingId, candidate?.ticket, clearing, passthrough, fallback) {
         if (!state.ready || lifetime.closed) return@LaunchedEffect
         var root: Entity? = null
         var drawOrder: EnvironmentDrawOrder? = null
@@ -98,7 +106,11 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 fadeEnvironment(listOfNotNull(lifetime.current, lifetime.incoming), 0f)
                 lifetime.discardIncoming()
                 reportEnvironmentTransition("passthrough", candidate)
-                if (passthrough) { lifetime.clear(); return@LaunchedEffect }
+                if (passthrough) {
+                    lifetime.clear()
+                    awaitEntryBackdropFrame(scene)
+                    return@LaunchedEffect
+                }
                 if (clearing || candidate == null) return@LaunchedEffect
             }
             if (candidate == null) {
@@ -106,6 +118,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 fadeEnvironment(listOfNotNull(lifetime.incoming), 0f)
                 lifetime.discardIncoming()
                 fadeEnvironment(listOfNotNull(lifetime.current), 1f)
+                if (fallback) awaitEntryBackdropFrame(scene)
                 return@LaunchedEffect
             }
             lifetime.current?.takeIf { it.model.candidate.ticket == candidate.ticket }?.let {
@@ -143,6 +156,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             lifetime.current = incoming
             lifetime.incoming = null
             previous?.close()
+            scene.markEntryEnvironmentPresented()
             source.applied(candidate.ticket)
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, Events.SPATIAL_ENVIRONMENT, result = "attached",
                 fields = mapOf("scene_id" to candidate.choice.id, "models" to model.models.toString(), "lights" to model.lights.toString(),

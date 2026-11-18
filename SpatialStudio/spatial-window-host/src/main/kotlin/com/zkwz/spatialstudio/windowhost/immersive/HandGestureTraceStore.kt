@@ -20,9 +20,9 @@ import java.util.UUID
 
 internal enum class HandTracePhase { PREPARING, PERFORMING, RECORDING, SAVING, SAVED, FAILED }
 internal enum class HandTraceMode { GUIDED, NO_INTENT }
-internal data class HandTraceTarget(val hand: GestureHand, val direction: GestureDirection)
+internal data class HandTraceTarget(val direction: GestureDirection)
 internal data class HandTraceRound(val number: Int, val phase: HandTracePhase,
-    val target: HandTraceTarget? = null, val detected: List<HandGesture> = emptyList(),
+    val target: HandTraceTarget? = null, val detected: List<GestureDirection> = emptyList(),
     val endReason: String? = null, val mode: HandTraceMode = HandTraceMode.GUIDED)
 internal data class HandTraceState(val batch: String, val active: Int? = null,
     val rounds: List<HandTraceRound> = emptyList())
@@ -51,25 +51,21 @@ internal class HandGestureTraceStore(context: Context) {
         if (capture != null) return false
         val number = ++nextNumber
         val guided = mode == HandTraceMode.GUIDED
-        val vertical = target?.direction?.vertical == true
         val value = Capture(owner, number, java.lang.System.nanoTime(), target, mode, Channel(Channel.UNLIMITED))
         capture = value
         mutable.value = mutable.value.copy(active = value.number,
             rounds = mutable.value.rounds + HandTraceRound(value.number,
                 if (guided) HandTracePhase.PREPARING else HandTracePhase.RECORDING, target, mode = mode))
-        value.rows.trySend(mapOf("kind" to "header", "schema" to 14, "batch" to batch, "view_required" to true,
-            "view_policy" to "right_horizontal_central_crossing",
+        value.rows.trySend(mapOf("kind" to "header", "schema" to HandGestureCapture.SCHEMA, "batch" to batch,
             "round" to value.number, "started_ns" to value.started, "started_utc_ms" to System.currentTimeMillis(),
-            "hand" to (target?.hand?.name ?: "BOTH"), "algorithm" to HandSwipeModel.ID, "mode" to mode.name,
-            "protocol" to when { vertical -> "vertical-capture-v1"; guided -> "direction-cue-v1"; else -> "no-intent-v1" },
-            "purpose" to if (vertical) "vertical_recognition_trial" else "horizontal_recognition",
-            "target_model_available" to true, "world_up" to listOf(0f, 1f, 0f),
-            "joint_coordinates" to "tracking_global_m", "joint_rotation_order" to "xyzw",
+            "hand" to "RIGHT", "algorithm" to initial["model_id"], "mode" to mode.name, "protocol" to HandGestureCapture.PROTOCOL,
+            "purpose" to "replacement_model_capture", "target_model_available" to initial["model_available"],
+            "world_up" to listOf(0f, 1f, 0f), "joint_coordinates" to "tracking_global_m", "joint_rotation_order" to "xyzw",
             "expected" to (target?.direction?.name ?: "NONE"), "target_source" to if (guided) "button" else "no_intent",
             "prepare_ns" to if (guided) PREPARE_MS * 1_000_000L else null,
-            "action_ns" to if (guided) ACTION_MS * 1_000_000L else null, "recognizer_reset" to (guided && !vertical),
-            "parameters" to initial["parameters"], "enabled_hands" to initial["enabled_hands"],
-            "hand_parameters" to initial["hand_parameters"], "initial" to initial))
+            "action_ns" to if (guided) ACTION_MS * 1_000_000L else null, "recognizer_reset" to guided,
+            "enabled" to initial["enabled"], "recognition_enabled" to initial["model_available"],
+            "parameters" to initial["parameters"], "initial" to initial))
         scope.launch { write(value) }
         if (guided) value.timer = scope.launch {
             delay(PREPARE_MS)
@@ -111,30 +107,24 @@ internal class HandGestureTraceStore(context: Context) {
     @Synchronized fun raw(owner: Any, sample: ShellHandTracking.Sample) {
         val value = capture?.takeIf { it.owner === owner } ?: return
         if (sample.receivedAt < value.started) return
-        for (hand in GestureHand.entries) {
-            if (value.mode == HandTraceMode.GUIDED && hand != value.target?.hand) continue
-            val pose = if (hand == GestureHand.RIGHT) sample.data.right else sample.data.left
-            val p = pose?.handJoints?.firstOrNull { it.index == HandJoint.Index.PALM }?.position
-            record(owner, if (hand == GestureHand.RIGHT) "raw" else "hand_raw", sample.receivedAt, mapOf(
-                "hand" to hand.name, "sample_ns" to sample.receivedAt,
-                "hand_present" to (pose != null), "palm_valid" to
-                    (p != null && p.x.isFinite() && p.y.isFinite() && p.z.isFinite()),
-                "palm" to p?.let { listOf(it.x, it.y, it.z) }) + HandPalmOrientation.from(pose).traceFields() +
-                HandPinchObservation.from(sample.data, hand).traceFields() +
-                if (value.target?.direction?.vertical == true) mapOf("joints" to pose?.handJoints?.map { joint ->
-                    mapOf("index" to joint.index.name,
-                        "position" to listOf(joint.position.x, joint.position.y, joint.position.z),
-                        "rotation" to listOf(joint.rotation.x, joint.rotation.y, joint.rotation.z, joint.rotation.w))
-                }) else emptyMap())
-        }
+        val pose = sample.data.right
+        val p = pose?.handJoints?.firstOrNull { it.index == HandJoint.Index.PALM }?.position
+        record(owner, "raw", sample.receivedAt, mapOf(
+            "hand" to "RIGHT", "sample_ns" to sample.receivedAt,
+            "hand_present" to (pose != null), "palm_valid" to
+                (p != null && p.x.isFinite() && p.y.isFinite() && p.z.isFinite()),
+            "palm" to p?.let { listOf(it.x, it.y, it.z) },
+            "joints" to pose?.handJoints?.map { joint -> mapOf("index" to joint.index.name,
+                "position" to listOf(joint.position.x, joint.position.y, joint.position.z),
+                "rotation" to listOf(joint.rotation.x, joint.rotation.y, joint.rotation.z, joint.rotation.w)) }) +
+            HandPalmOrientation.from(pose).traceFields() + HandPinchObservation.from(sample.data).traceFields())
     }
 
-    @Synchronized fun gesture(owner: Any, direction: GestureDirection, at: Long, sampleAt: Long, hand: GestureHand = GestureHand.RIGHT) {
+    @Synchronized fun gesture(owner: Any, direction: GestureDirection, at: Long, sampleAt: Long) {
         val value = capture?.takeIf { it.owner === owner } ?: return
-        if (value.cueAt?.let { at > it + ACTION_MS * 1_000_000L } == true) return
-        record(owner, "gesture", at, mapOf("hand" to hand.name, "direction" to direction.name, "sample_ns" to sampleAt))
-        val gesture = HandGesture.entries.first { it.hand == hand && it.direction == direction }
-        change(value.number) { it.copy(detected = it.detected + gesture) }
+        if(value.cueAt?.let { at>it+ACTION_MS*1_000_000L }==true)return
+        record(owner,"gesture",at,mapOf("hand" to "RIGHT","direction" to direction.name,"sample_ns" to sampleAt))
+        change(value.number) { it.copy(detected=it.detected+direction) }
     }
 
     @Synchronized fun finish(owner: Any, reason: String = "interrupted") {
@@ -158,7 +148,7 @@ internal class HandGestureTraceStore(context: Context) {
 
     private suspend fun write(value: Capture) {
         try {
-            val directory = File(app.noBackupFilesDir, "hand-gesture-traces")
+            val directory = File(app.noBackupFilesDir, "${HandGestureCapture.DIRECTORY}/traces")
             if (!directory.isDirectory && !directory.mkdirs()) throw IOException("trace directory unavailable")
             val target = File(directory, "$batch-${value.number.toString().padStart(4, '0')}.jsonl")
             val partial = File(directory, target.name + ".partial")

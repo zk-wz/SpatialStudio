@@ -20,6 +20,7 @@ import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.gesture.*
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
 const val IMMERSIVE_WORKSPACE_ID="immersive-workspace"
@@ -105,6 +106,11 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val freeChromeAlways by provider.immersiveFreeChromeAlwaysVisible.collectAsState(false)
     LaunchedEffect(scene,freeChromeAlways) {scene.freeChromeAlwaysVisible=freeChromeAlways}
     environments?.let { ImmersiveEnvironment(scene, it) }
+    LaunchedEffect(scene, environments) {
+        if (environments == null) awaitEntryBackdropFrame(scene)
+        snapshotFlow { scene.entryEnvironmentPresented }.first { it }
+        scene.prepareGestureEntry()
+    }
     val keyboard by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val method by provider.linuxInputMethod.collectAsState(LinuxInputMethod.SYSTEM)
     DisposableEffect(activity) {

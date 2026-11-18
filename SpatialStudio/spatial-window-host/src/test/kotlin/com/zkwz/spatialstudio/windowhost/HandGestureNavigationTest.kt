@@ -1,32 +1,35 @@
 package com.zkwz.spatialstudio.windowhost
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.*
 import org.junit.Test
 
 class HandGestureNavigationTest {
-    @Test fun bothHandsPreserveTheExistingButtonsContentMotionDirection() {
-        // The public left-motion button advances the internal index; names alone are misleading.
-        assertEquals(DesktopAction.NEXT_WINDOW, ShellOperation.ROTATE_LEFT.action)
-        assertEquals(DesktopAction.PREVIOUS_WINDOW, ShellOperation.ROTATE_RIGHT.action)
-        for (gesture in listOf(HandGesture.RIGHT_LEFT, HandGesture.LEFT_LEFT))
-            assertEquals(ShellOperation.ROTATE_LEFT.action, gesture.navigationAction(ShellDesktopMode.TILED))
-        for (gesture in listOf(HandGesture.RIGHT_RIGHT, HandGesture.LEFT_RIGHT))
-            assertEquals(ShellOperation.ROTATE_RIGHT.action, gesture.navigationAction(ShellDesktopMode.TILED))
+    @Test fun rightHandDirectionsUseTheExistingContentMotionCommands() {
+        assertEquals(ShellOperation.ROTATE_LEFT.action, GestureDirection.LEFT.navigationAction(ShellDesktopMode.TILED))
+        assertEquals(ShellOperation.ROTATE_RIGHT.action, GestureDirection.RIGHT.navigationAction(ShellDesktopMode.TILED))
+        assertEquals(ShellOperation.MOVE_UP.action, GestureDirection.UP.navigationAction(ShellDesktopMode.TILED))
+        assertEquals(ShellOperation.MOVE_DOWN.action, GestureDirection.DOWN.navigationAction(ShellDesktopMode.TILED))
+    }
+    @Test fun directionsDoNotNavigateOtherWorkspaceModes() {
+        for (mode in listOf(ShellDesktopMode.FREEFORM, ShellDesktopMode.CANOPY, ShellDesktopMode.FOCUS))
+            for (direction in GestureDirection.entries) assertNull(direction.navigationAction(mode))
     }
 
-    @Test fun swipesCannotFallThroughIntoFocusTaskOrFreeWindowNavigation() {
-        for (mode in listOf(ShellDesktopMode.FOCUS, ShellDesktopMode.FREEFORM)) {
-            for (gesture in HandGesture.entries) assertNull(gesture.navigationAction(mode))
+    @Test fun openingDebugActivatesRecognitionEvenWithShortcutsDisabled() {
+        for (mode in ShellDesktopMode.entries) {
+            assertEquals(HandGestureActivation.DEBUG, HandGestureActivation.resolve(mode, false, true))
+            assertEquals(HandGestureActivation.INACTIVE, HandGestureActivation.resolve(mode, false, false))
         }
     }
 
-    @Test fun bothHandsUseTheExistingUpDownButtonsContentMotionDirection() {
-        assertEquals(DesktopAction.NEXT_CONTEXT, ShellOperation.MOVE_UP.action)
-        assertEquals(DesktopAction.PREVIOUS_CONTEXT, ShellOperation.MOVE_DOWN.action)
-        for (gesture in listOf(HandGesture.RIGHT_UP, HandGesture.LEFT_UP))
-            assertEquals(ShellOperation.MOVE_UP.action, gesture.navigationAction(ShellDesktopMode.TILED))
-        for (gesture in listOf(HandGesture.RIGHT_DOWN, HandGesture.LEFT_DOWN))
-            assertEquals(ShellOperation.MOVE_DOWN.action, gesture.navigationAction(ShellDesktopMode.TILED))
+    @Test fun defaultOnTracksActivateNavigationOnlyInInfiniteTrackMode() {
+        assertTrue(GestureProfileState().enabled)
+        for (mode in ShellDesktopMode.entries) {
+            val tiled = mode == ShellDesktopMode.TILED
+            assertEquals(if (tiled) HandGestureActivation.NAVIGATION else HandGestureActivation.INACTIVE,
+                HandGestureActivation.resolve(mode, true, false))
+            assertEquals(if (tiled) HandGestureActivation.NAVIGATION else HandGestureActivation.DEBUG,
+                HandGestureActivation.resolve(mode, true, true))
+        }
     }
 }

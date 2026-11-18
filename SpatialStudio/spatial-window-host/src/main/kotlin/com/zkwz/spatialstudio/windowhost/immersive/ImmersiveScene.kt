@@ -488,10 +488,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         set(value) {field=value;if(!value)gazeOverlay?.hide()}
     private val handTracking=ShellHandTracking()
     internal val handProximity=ShellHandProximity(handTracking)
-    internal val gestures=HandGestureSession(handTracking, host.handGestureTraces, host.handGestureProfiles) { gesture ->
-        gesture.navigationAction(shell.desktop.state.value.mode)?.let { action ->
-            shell.request(ShellDesktopCommand.Navigate(action))
-        }
+    internal val gestures=HandGestureSession(handTracking, host.handGestureTraces, host.handGestureProfiles) { direction ->
+        direction.navigationAction(shell.desktop.state.value.mode)?.let { action -> shell.request(ShellDesktopCommand.Navigate(action)) }
     }
     var mouseControl by mutableStateOf(false)
         private set
@@ -510,6 +508,21 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     var managementBodyVisible by mutableStateOf(false);private set
     // Environment placement needs the scene and the first real tracking sample, not a UI texture.
     var environmentEyeHeight by mutableStateOf<Float?>(null);private set
+    var entryBackdropAttached by mutableStateOf(false); private set
+    var entryEnvironmentPresented by mutableStateOf(false); private set
+    private var gestureEntryPrepared = false
+    fun markEntryEnvironmentPresented() {
+        if (closed || entryEnvironmentPresented) return
+        entryEnvironmentPresented = true
+        reportPresentation("entry_environment_frame")
+    }
+    suspend fun prepareGestureEntry() {
+        val weights = host.handGestureProfiles.prepareForEntry()
+        if (closed) return
+        gestures.prepare(weights)
+        gestureEntryPrepared = true
+        reportPresentation("entry_gestures_prepared")
+    }
     private fun captureEnvironmentOrigin() {
         if (environmentEyeHeight != null || content == null) return
         val position = placementPose()?.position ?: return
@@ -571,17 +584,23 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         backdrop = prepared
         prepared.attach(this)
         value.addEntity(owner)
+        entryBackdropAttached = true
         reportPresentation("attached")
         binding=host.workspace.bind(this)
         inputModeObserver.start();startHeadTracking();syncEyeTracking();handTracking.start()
         captureEnvironmentOrigin()
         createManagement()
+        host.recreateImmersiveEndpoints()
+    }
+    private fun createControlWindow() {
         val density=activity.resources.displayMetrics.density
         val dock=ModelWindow(DOCK_ID,this,LinuxWindowSizing(dockSize.width,dockSize.height,
             minWidth=(400*density).toInt(),maxWidth=(1200*density).toInt(),
             minHeight=(480*density).toInt(),maxHeight=(1100*density).toInt()),-2,{workbenchContent()},persistent=true,initialWidthM=.72f)
-        windows[DOCK_ID]=dock;dock.start();if(!dock.placed)dock.placeInFrontOfViewer();activate(MANAGEMENT_ID)
-        host.recreateImmersiveEndpoints()
+        windows[DOCK_ID] = dock
+        dock.start()
+        if (!dock.placed) dock.placeInFrontOfViewer()
+        reportPresentation("entry_control_window_created")
     }
     fun defaultPixelsPerMeter(): Float {
         val view=checkNotNull(content)
@@ -1435,6 +1454,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         frameTimeNanos=time
         reportHeadReadiness()
         captureEnvironmentOrigin()
+        if (gestureEntryPrepared && DOCK_ID !in windows) createControlWindow()
         initialManagement?.let {window ->
             if(windows[window.id]!==window)initialManagement=null
             else if(window.placeInFrontOfViewer()) {window.root.enabled=!window.minimized;placementReady=true;initialManagement=null}
@@ -1442,11 +1462,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows.values.filter {!it.placed && it.id!=MANAGEMENT_ID}.forEach {it.placeInFrontOfViewer()}
         scheduler.tick(time)
         ModelRenderTrace.section("ss.desktop.prepare") {shell.beforeFrame(time)}
-        val gestureWindow=gestures.windowId?.let(windows::get)
-        gestures.tick(java.lang.System.nanoTime(),
-            gestureWindow?.let {!it.minimized && it.placed && it.root.enabled}==true,
-            placementPose(),
-            modelDragActive && host.workspace.inputSource==WorkspaceInputSource.SPATIAL)
+        if (gestureEntryPrepared) {
+            val gestureWindow=gestures.windowId?.let(windows::get)
+            ModelRenderTrace.section("ss.gesture.tick") {
+                gestures.tick(java.lang.System.nanoTime(),
+                    gestureWindow?.let {!it.minimized && it.placed && it.root.enabled}==true,
+                    shell.desktop.state.value.mode,
+                    placementPose(),
+                    modelDragActive && host.workspace.inputSource==WorkspaceInputSource.SPATIAL)
+            }
+        }
         // Transient pose is used only for proximity, never retained, logged or exported.
         val eye=if(eyes.state==com.pico.spatial.tracking.DataProvider.State.STARTED &&
             eyes.supportState==com.pico.spatial.tracking.DataProvider.SupportState.SUPPORTED)
@@ -1572,7 +1597,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             current.filter {it.window.hostContent!=null}.map {contentKey(it.window.id)}+
             visible.flatMap {layout ->
                 ModelChromePart.entries.filter {shell.chromeExposure(layout.window,it)!=ShellComponentExposure.NONE}.map {chromeKey(layout.window.id,it)}
-            }+DOCK_KEY+(if(region.active)setOf(region.barKey)else emptySet())+
+            }+(if(region.active)setOf(region.barKey)else emptySet())+
                 (if(region.surfaceVisible(region.menuKey))setOf(region.menuKey)else emptySet())+
                 (if(region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
                 (if(region.surfaceVisible(region.emptyKey))setOf(region.emptyKey)else emptySet())+desktopPresentation.cards.map {it.key}

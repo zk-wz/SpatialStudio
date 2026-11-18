@@ -114,15 +114,10 @@ internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPre
             } else ShellDirectionalOperations(scene)
             if (region.gestureControlsVisible) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (hand in GestureHand.entries) {
-                        val profile = profiles.getValue(hand)
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(if (hand == GestureHand.RIGHT) R.string.hand_control_right else R.string.hand_control_left),
-                                Modifier.weight(1f), style = PicoTheme.typography.labelMedium)
-                            WorkspaceSwitch(checked = profile.enabled,
-                                onCheckedChange = { scene.gestures.setEnabled(hand, it) },
-                                enabled = profile.phase != GestureProfilePhase.LOADING)
-                        }
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.hand_control_right), Modifier.weight(1f), style = PicoTheme.typography.labelMedium)
+                        WorkspaceSwitch(checked = profiles.enabled, onCheckedChange = scene.gestures::setEnabled,
+                            enabled = profiles.phase != GestureProfilePhase.LOADING)
                     }
                 }
                 DesktopButton(R.string.hand_control_manage, scene::showGestureControls, Modifier.fillMaxWidth())

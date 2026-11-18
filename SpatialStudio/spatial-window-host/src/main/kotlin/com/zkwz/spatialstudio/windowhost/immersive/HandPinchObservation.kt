@@ -15,9 +15,9 @@ internal data class HandPinchObservation(val sdkPresent: Boolean, val sdkReady: 
         "pinch_tip_distance_m" to distanceM, "palm_width_m" to palmWidthM)
 
     companion object {
-        fun from(data: HandTrackingData, hand: GestureHand = GestureHand.RIGHT): HandPinchObservation {
-            val pose = if (hand == GestureHand.RIGHT) data.right else data.left
-            val sdk = if (hand == GestureHand.RIGHT) data.rightPinch else data.leftPinch
+        fun from(data: HandTrackingData, fingers: GestureFingerExtensions? = null): HandPinchObservation {
+            val pose = data.right
+            val sdk = data.rightPinch
             val strength = sdk?.takeIf { it.isReady }?.pinchValue?.takeIf { it.isFinite() }
             val thumb = handJointPoint(pose, HandJoint.Index.THUMB_TIP)
             val index = handJointPoint(pose, HandJoint.Index.INDEX_TIP)
@@ -26,7 +26,7 @@ internal data class HandPinchObservation(val sdkPresent: Boolean, val sdkReady: 
             val little = handJointPoint(pose, HandJoint.Index.LITTLE_PROXIMAL)
             val width = if (base != null && little != null) base.distance(little) else null
             val ratio = if (width != null && width > .0001f && distance != null) distance / width else null
-            val extension = HandFingerShape.extension(listOf(
+            val extension = if (fingers != null) HandFingerShape.extension(fingers) else HandFingerShape.extension(listOf(
                 HandJoint.Index.MIDDLE_PROXIMAL, HandJoint.Index.MIDDLE_INTERMEDIATE, HandJoint.Index.MIDDLE_DISTAL, HandJoint.Index.MIDDLE_TIP,
                 HandJoint.Index.RING_PROXIMAL, HandJoint.Index.RING_INTERMEDIATE, HandJoint.Index.RING_DISTAL, HandJoint.Index.RING_TIP,
                 HandJoint.Index.LITTLE_PROXIMAL, HandJoint.Index.LITTLE_INTERMEDIATE, HandJoint.Index.LITTLE_DISTAL, HandJoint.Index.LITTLE_TIP

@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
@@ -104,6 +105,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     val freeChromeAlways by provider.immersiveFreeChromeAlwaysVisible.collectAsStateWithLifecycle(initialValue = false)
     val mode = scene.controlPage
     val recording by scene.gestures.profiles.recording.collectAsStateWithLifecycle()
+    val personalPrompt = recording?.takeIf { it.active }
     val preview = scene.shell.preview
     val windowIds = records.keys.filter { records[it]?.parentId == PARENT_ID_MAIN }
     // One workbench owner for every page: the region face reads the same selection.
@@ -113,9 +115,14 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
         mode == ControlPanelPage.ENVIRONMENTS && environments == null -> ControlPanelPage.WINDOWS
         else -> mode
     }
+    if (activeMode == ControlPanelPage.GESTURES) LifecycleStartEffect(scene) {
+        val observer = Any()
+        scene.gestures.profiles.observeMatches(observer, true)
+        onStopOrDispose { scene.gestures.profiles.observeMatches(observer, false) }
+    }
     // A changed child display list does not submit this workbench's own HardwareRenderer. External
     // preview/state changes and page switches must request that real frame explicitly.
-    ModelPresentationFrame(activeMode, desktop.revision, preview?.first, recording)
+    ModelPresentationFrame(activeMode, desktop.revision, preview?.first, personalPrompt)
     val applicationFallback = stringResource(R.string.model_application_window)
     val contextCount = when (desktop.mode) {
         ShellDesktopMode.FREEFORM -> 0
@@ -125,7 +132,9 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     }
     // design-style: opaque-root Existing Stage attachment, shared by all control pages.
     Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(ShellDockAppearance.RootCorner))) {
-        Column(Modifier.fillMaxSize().padding(ShellDockAppearance.RootPadding),
+        if (personalPrompt != null) HandGestureRecordingOverlay(scene.gestures, personalPrompt,
+            Modifier.matchParentSize().clip(RoundedCornerShape(ShellDockAppearance.RootCorner)))
+        else Column(Modifier.fillMaxSize().padding(ShellDockAppearance.RootPadding),
             verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap)) {
             DockHeader(
                 windowCount = windowIds.size,
@@ -167,10 +176,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
                 onToggleFreeChrome = { provider.setImmersiveFreeChromeAlwaysVisible(!freeChromeAlways) },
             )
         }
-        recording?.takeIf { it.active }?.let {
-            HandGestureRecordingOverlay(scene.gestures, it,
-                Modifier.matchParentSize().clip(RoundedCornerShape(ShellDockAppearance.RootCorner)))
-        }
+
     }
 }
 
