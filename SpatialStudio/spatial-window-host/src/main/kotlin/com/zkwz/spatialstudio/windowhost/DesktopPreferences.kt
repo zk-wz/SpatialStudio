@@ -9,11 +9,22 @@ data class DesktopPreferences(
     val shortcuts: Map<DesktopAction, String?> = defaultShortcuts,
     val conflictedShortcuts: Set<DesktopAction> = emptySet(),
     val verticalBendDegrees: Float = DEFAULT_VERTICAL_BEND_DEGREES,
+    val canopyVerticalBendDegrees: Float = DEFAULT_CANOPY_VERTICAL_BEND_DEGREES,
+    val canopyDistanceM: Float = DEFAULT_DISTANCE_M,
 ) {
     /** Baseline logical sizes remain the sizes of an ordinary newly placed window. */
     internal val presentationScale = ModelDistanceScale.normalizedFactor(distanceM, ModelWindowPlacement.DISTANCE_M)
     internal val layoutDistanceM = distanceM / presentationScale
-    fun valid(): Boolean = distanceM.isFinite() && distanceM in DISTANCE_RANGE
+    internal val canopySurface by lazy { ShellCanopySurface(this) }
+    internal val canopyGeometryKey get() = layoutDistanceM to canopyVerticalBendDegrees
+    private val canopyPreferences by lazy {
+        if (distanceM == canopyDistanceM) this else copy(distanceM = canopyDistanceM)
+    }
+    internal fun forMode(mode: ShellDesktopMode): DesktopPreferences =
+        if (mode == ShellDesktopMode.CANOPY) canopyPreferences else this
+
+    fun valid(): Boolean = distanceM.isFinite() && distanceM in DISTANCE_RANGE &&
+        canopyDistanceM.isFinite() && canopyDistanceM in CANOPY_DISTANCE_RANGE
     fun binding(action: DesktopAction): String? = shortcuts[action]?.takeUnless { action in conflictedShortcuts }
     fun withBinding(action: DesktopAction, value: String?) = copy(shortcuts = shortcuts + (action to value),
         conflictedShortcuts = conflictedShortcuts - action)
@@ -26,11 +37,26 @@ data class DesktopPreferences(
         const val MIN_DISTANCE_M = .9f
         const val MAX_DISTANCE_M = 15f
         val DISTANCE_RANGE = MIN_DISTANCE_M..MAX_DISTANCE_M
+        val CANOPY_DISTANCE_RANGE = 5f..12f
         const val DEFAULT_VERTICAL_BEND_DEGREES = 10f
         val VERTICAL_BEND_RANGE = 0f..20f
+        const val DEFAULT_CANOPY_VERTICAL_BEND_DEGREES = 100f
+        val CANOPY_VERTICAL_BEND_RANGE = 1f..200f
+        const val CANOPY_VERTICAL_BEND_STEP = 10f
         // Android semantic key codes; the wire format remains keyCode:modifiers (Ctrl+Alt+Shift).
         val defaultShortcuts: Map<DesktopAction, String?> = mapOf(
             DesktopAction.PREVIOUS_WINDOW to "21:7", DesktopAction.NEXT_WINDOW to "22:7",
             DesktopAction.PREVIOUS_CONTEXT to "19:7", DesktopAction.NEXT_CONTEXT to "20:7")
     }
+}
+
+/** One-degree endpoint plus adjacent ten-degree stops, shared by the slider and +/- buttons. */
+internal fun canopyBendStop(value: Float): Float =
+    (kotlin.math.round(value/DesktopPreferences.CANOPY_VERTICAL_BEND_STEP)*DesktopPreferences.CANOPY_VERTICAL_BEND_STEP)
+        .coerceIn(DesktopPreferences.CANOPY_VERTICAL_BEND_RANGE)
+
+internal fun canopyBendStep(value: Float,increase: Boolean): Float {
+    val step=DesktopPreferences.CANOPY_VERTICAL_BEND_STEP
+    val next=if(increase)(kotlin.math.floor(value/step)+1)*step else (kotlin.math.ceil(value/step)-1)*step
+    return next.coerceIn(DesktopPreferences.CANOPY_VERTICAL_BEND_RANGE)
 }

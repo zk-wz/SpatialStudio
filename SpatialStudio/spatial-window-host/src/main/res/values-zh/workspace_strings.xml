@@ -38,6 +38,8 @@
     <string name="desktop_surface_distance">距离</string>
     <string name="desktop_surface_vertical_bend">上下每层偏角</string>
     <string name="desktop_surface_bend_hint">0° 为竖直圆柱，左右弧度保持不变</string>
+    <string name="desktop_surface_canopy_curvature">竖向总弯折角</string>
+    <string name="desktop_surface_canopy_curvature_hint">1°～200°，按10°调节并保留1°端点；窗口尺寸保持不变</string>
     <string name="desktop_surface_reset">恢复默认</string>
     <string name="desktop_menu_title">空间桌面 · %1$s</string>
     <string name="desktop_select_windows">选择要整理的真实窗口，再选择一种管理桌面。</string>
@@ -120,4 +122,8 @@
     <string name="desktop_leave_managed">将当前管理成员恢复为自由窗口，应用继续运行。</string>
     <string name="desktop_rotate_left">左旋转</string>
     <string name="desktop_rotate_right">右旋转</string>
+    <string name="desktop_canopy_operations_hint">拖动窗口标题调整网格位置，拖动角落调整大小。</string>
+    <string name="desktop_add_debug_window">添加调试窗口</string>
+    <string name="desktop_debug_window_title">穹幕调试窗口</string>
+    <string name="desktop_debug_window_span">%1$.2f × %2$.2f 格</string>
 </resources>

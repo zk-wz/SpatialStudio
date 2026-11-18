@@ -20,6 +20,8 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     var cards by mutableStateOf<List<ShellDesktopCard>>(emptyList())
         private set
     val resizeGridPresentation = ShellResizeGridPresentation(scene)
+    val canopyGrid = ShellGridMeshPresentation(scene,"canopy-grid")
+    val canopyOutline = ShellGridMeshPresentation(scene,"canopy-outline",outline=true)
     val rowHints = ShellRowHintPresentation(scene)
     val count get() = active.size
 
@@ -31,8 +33,31 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     private var lastHidden: Set<WindowId> = emptySet()
     private var lastSpanSpec: ShellDesktopCardSpec? = null
     private var lastResizeGrid: ShellResizeGrid? = null
+    private var lastCanopyOutline: ShellCanopyOutline? = null
+    private var lastCanopyGridActive = false
     private var lastGridCardCount = -1
     private var closed = false
+    private val outlineMotion=ShellCanopyOutlineMotion()
+    private val gridFade=ShellCanopyGridFade()
+    private val feedbackFrames=scene.scheduler.registerFrameObserver {now ->
+        if(!closed) {
+            renderCanopyOutline(outlineMotion.sample(now))
+            canopyGrid.updateOpacity(gridFade.sample(now))
+        }
+    }
+    private fun renderCanopyOutline(outline: ShellCanopyOutline?) {
+        if(outline==null)canopyOutline.clearGeometry()
+        else canopyOutline.update(outline.preferences.canopyGeometryKey to outline.member,outline.reference) {
+            outline.preferences.canopySurface.outline(outline.member)
+        }
+    }
+    fun pause(now: Long) {
+        outlineMotion.clear();canopyOutline.clearGeometry()
+        gridFade.clear();canopyGrid.updateOpacity(0f)
+        outlineMotion.pause(now)
+    }
+    fun resume(now: Long)=outlineMotion.resume(now)
+
     private var rackOffset = 0
     val rackPageOffset get()=rackOffset
     private var lastFrozenVersion = -1L
@@ -48,10 +73,13 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val hidden = scene.shell.previewHidden
         val spanSpec = scene.shell.spanTargetSpec
         val resizeGrid = scene.shell.resizeGrid
+        val outline = scene.shell.canopyOutline
+        val canopyGridActive = scene.shell.canopyGridActive
         if (plan === lastPlan && preview === lastPreview && lastFrozenVersion == frozenVersion &&
             lastGhosts == ghosts &&
             lastHidden == hidden && lastSpanSpec == spanSpec &&
-            lastResizeGrid == resizeGrid) return
+            lastResizeGrid == resizeGrid && lastCanopyOutline == outline &&
+            lastCanopyGridActive == canopyGridActive) return
         lastPlan = plan
         lastPreview = preview
         lastFrozenVersion = frozenVersion
@@ -59,7 +87,22 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         lastHidden = hidden
         lastSpanSpec = spanSpec
         lastResizeGrid = resizeGrid
+        lastCanopyOutline = outline
+        lastCanopyGridActive = canopyGridActive
         rowHints.update(preview ?: plan)
+        val canopyPlan = plan?.takeIf {it.topology.mode == ShellDesktopMode.CANOPY}
+            ?.let {base -> preview?.takeIf {it.topology.mode == ShellDesktopMode.CANOPY} ?: base}
+        if (canopyPlan == null) {canopyGrid.clearGeometry();gridFade.clear()}
+        gridFade.target(canopyPlan!=null && canopyGridActive,scene.frameTimeNanos,reducedMotion())
+        canopyGrid.update(canopyPlan?.preferences?.canopyGeometryKey,canopyPlan?.reference,
+            opacity=gridFade.sample(scene.frameTimeNanos)) {
+            canopyPlan?.let {it.preferences.canopySurface.mesh()}
+        }
+        if(canopyPlan==null) {outlineMotion.clear();canopyOutline.clearGeometry()}
+        else {
+            outlineMotion.target(outline,scene.frameTimeNanos,reducedMotion())
+            renderCanopyOutline(outlineMotion.sample(scene.frameTimeNanos))
+        }
         // Hidden members are already covered by their landing ghost, so they must not also receive a
         // generic candidate face; the drag ghost below is the single representation for them.
         val specs = shellDesktopCandidateSpecs(preview, expandedMembers() - hidden + ghosts).toMutableList()
@@ -218,6 +261,9 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         byTarget.clear()
         cards = emptyList()
         resizeGridPresentation.close()
+        canopyGrid.close()
+        feedbackFrames.close();outlineMotion.clear()
+        canopyOutline.close()
         rowHints.close()
         for (card in stale) card.close()
     }

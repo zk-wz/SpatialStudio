@@ -174,7 +174,10 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val latestOpenApplications=rememberUpdatedState(onOpenApplications)
     SideEffect {scene.workbenchContent={ModelWindowList(scene) {latestOpenApplications.value()}}}
     val regionBarContent: @Composable ()->Unit=remember(scene) {{ShellRegionBar(scene,scene.region)}}
-    val regionMenuContent: @Composable ()->Unit=remember(scene) {{ShellRegionMenu(scene,scene.region)}}
+    val menuSurfaceKey = scene.region.menuKey
+    val regionMenuContent: @Composable () -> Unit = remember(scene, menuSurfaceKey) {
+        { ShellRegionMenu(scene, scene.region, menuSurfaceKey) }
+    }
     val regionOperationsContent: @Composable ()->Unit=remember(scene) {{ShellRegionOperations(scene,scene.region)}}
     val regionEmptyContent: @Composable ()->Unit=remember(scene) {{ShellEmptyRegion(scene,scene.region)}}
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
@@ -224,7 +227,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 if(scene.placementReady && scene.region.active) {
                     AttachmentPanel(scene.region.barKey,size=scene.region.barSize,
                         alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionBarContent)
-                    if(scene.region.surfaceVisible(scene.region.menuKey))AttachmentPanel(scene.region.menuKey,size=scene.region.menuSize,
+                    if(scene.region.surfaceVisible(menuSurfaceKey))AttachmentPanel(menuSurfaceKey,size=scene.region.menuSize,
                         alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionMenuContent)
                     if(scene.region.surfaceVisible(scene.region.operationsKey))AttachmentPanel(scene.region.operationsKey,size=scene.region.operationsSize,
                         alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionOperationsContent)

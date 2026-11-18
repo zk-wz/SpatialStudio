@@ -236,6 +236,7 @@ object DebugModelWorkspace {
             val membership=snapshot.membership[id]
             val tiled=membership as? ShellMembership.Tiled
             val focus=membership as? ShellMembership.Focus
+            val canopy=snapshot.canopy.firstOrNull {it.id==id}
             val column=tiled?.let {owner ->snapshot.rows.firstOrNull {it.id==owner.workspace}?.columns?.firstOrNull {it.id==owner.column}}
             val slot=column?.members?.firstOrNull {it.id==id}
             val taskMember=focus?.let {owner ->snapshot.tasks.firstOrNull {it.id==owner.task}?.members?.firstOrNull {it.id==id}}
@@ -243,10 +244,12 @@ object DebugModelWorkspace {
             val window=scene?.windows?.get(id)
             put(JSONObject().put("windowId",id.raw).put("registryState",record.state.name)
                 .put("generation",record.generation).put("presentationRevision",record.presentationRevision)
-                .put("membership",when(membership) {is ShellMembership.Tiled->"tiled";is ShellMembership.Focus->"focus";null->"freeform"})
+                .put("membership",when(membership) {is ShellMembership.Tiled->"tiled";is ShellMembership.Focus->"focus";ShellMembership.Canopy->"canopy";null->"freeform"})
                 .put("workspace",tiled?.workspace?.raw?:JSONObject.NULL).put("column",tiled?.column?.raw?:JSONObject.NULL)
                 .put("heightCells",slot?.heightCells?:JSONObject.NULL).put("task",focus?.task?.raw?:JSONObject.NULL)
                 .put("xM",taskMember?.xM?:JSONObject.NULL).put("yM",taskMember?.yM?:JSONObject.NULL)
+                .put("canopyX",canopy?.x?:JSONObject.NULL).put("canopyY",canopy?.y?:JSONObject.NULL)
+                .put("canopyWidth",canopy?.width?:JSONObject.NULL).put("canopyHeight",canopy?.height?:JSONObject.NULL)
                 .put("realWidth",fact?.sizing?.width?:JSONObject.NULL).put("realHeight",fact?.sizing?.height?:JSONObject.NULL)
                 .put("minWidth",fact?.sizing?.minWidth?:JSONObject.NULL).put("maxWidth",fact?.sizing?.maxWidth?:JSONObject.NULL)
                 .put("minHeight",fact?.sizing?.minHeight?:JSONObject.NULL).put("maxHeight",fact?.sizing?.maxHeight?:JSONObject.NULL)
@@ -275,6 +278,10 @@ object DebugModelWorkspace {
         val transitions=scene?.shell?.transitions
         return JSONObject().put("desktopSchemaVersion",2)
             .put("mode",snapshot.mode.name).put("revision",snapshot.revision)
+            .put("canopyBounds",if(snapshot.mode==ShellDesktopMode.CANOPY)JSONObject()
+                .put("left",ShellCanopyBounds.LEFT).put("right",ShellCanopyBounds.RIGHT)
+                .put("bottom",ShellCanopyBounds.BOTTOM).put("top",ShellCanopyBounds.TOP)
+                .put("width",ShellCanopyBounds.WIDTH).put("height",ShellCanopyBounds.HEIGHT) else JSONObject.NULL)
             .put("activeRow",snapshot.activeRow?.raw?:JSONObject.NULL).put("activeTask",snapshot.activeTask?.raw?:JSONObject.NULL)
             .put("selected",snapshot.selected?.raw?:JSONObject.NULL)
             .put("rows",rows).put("tasks",tasks).put("windows",members).put("residency",residency)

@@ -775,6 +775,24 @@ class SpatialWindowHost(
     internal fun screenshotPinFile(id: WindowId, token: String): java.io.File? =
         screenshotPins[id]?.takeIf { it.name == token }
 
+    internal val desktopDebugWindowsAvailable get() = BuildConfig.DEBUG
+
+    /** Debug menu shortcut uses the same Host endpoint and lifecycle as other Full windows. */
+    internal fun openDesktopDebugWindow(widthPx: Int,heightPx: Int): WindowId {
+        val id=Ids.newWindowId()
+        val tag=containerTag(sessionId.raw,id.raw)
+        val name="desktop-debug"
+        registry.onOpenRequested(id,WindowContentSource.HOST_DESKTOP_DEBUG,name,tag,PARENT_ID_MAIN,
+            title=context.getString(R.string.desktop_debug_window_title))
+        val bundle=Bundle().apply {
+            putString(BUNDLE_KEY_WINDOW_ID,id.raw);putString(BUNDLE_KEY_PARENT_ID,PARENT_ID_MAIN)
+            putInt(BUNDLE_KEY_WINDOW_WIDTH,widthPx);putInt(BUNDLE_KEY_WINDOW_HEIGHT,heightPx)
+        }
+        try {openTaggedContainer(id,name,tag,bundle);registry.onContainerOpened(id)}
+        catch (error: Throwable) {onHostWindowDestroyed(id);throw error}
+        return id
+    }
+
     /** The gesture control page reuses this registered Full Space Host window. */
     internal fun openHandGestureDebug(): WindowId {
         registry.windows.value.values.firstOrNull {
@@ -927,6 +945,9 @@ class SpatialWindowHost(
                     presenter.openHost(id, sizing.copy(minWidth = minimum.width, minHeight = minimum.height).normalized()) {
                         contentSessions.Content(id) { com.pico.spatial.ui.design.PicoTheme { HandGestureDebugPanel() } }
                     }
+                }
+                WindowContentSource.HOST_DESKTOP_DEBUG -> presenter.openHost(id,sizing) {
+                    contentSessions.Content(id) {ShellDebugWindow(this,id)}
                 }
                 WindowContentSource.HOST_FILES -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedFileManager(id, bundle.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "/home/spatialdesktop")}}
                 WindowContentSource.HOST_MEDIA -> presenter.openHost(id, sizing) {contentSessions.Content(id) {

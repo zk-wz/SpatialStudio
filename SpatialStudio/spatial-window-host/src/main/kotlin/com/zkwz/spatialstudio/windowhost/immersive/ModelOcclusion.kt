@@ -87,7 +87,7 @@ internal class ModelFamilyPriority {
     private var container: ModelContainerPolicy?=null
     fun setContainer(value: ModelContainerPolicy?): Boolean {
         if(container==value)return false
-        container=value;revision++;return true
+        container=value;order.sortBy(::tier);revision++;return true
     }
     var revision=0L; private set
     fun promote(family: Any): Boolean {
@@ -104,8 +104,8 @@ internal class ModelFamilyPriority {
         if(!promote(family))revision++
         return true
     }
-    fun isPinned(family: Any)=family in pinned
-    private fun tier(family: Any)=if(family in foreground)2 else if(family in pinned)1 else 0
+    fun isPinned(family: Any)=family in pinned && container?.suppressesPin(family)!=true
+    private fun tier(family: Any)=if(family in foreground)2 else if(isPinned(family))1 else 0
     fun setForeground(families: Set<Any>): Boolean {
         if(foreground==families)return false
         foreground=families
@@ -127,16 +127,21 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
     val priority=ModelFamilyPriority()
     var containerPolicy: ModelContainerPolicy?=null;private set
     fun setContainerPolicy(value: ModelContainerPolicy?) {
-        if(containerPolicy==value)return
+        val previous = containerPolicy
+        if(previous==value)return
         containerPolicy=value
         priority.setContainer(value)
-        fun allowed(source: Any, receiver: Any)=value?.canCast(source,receiver)!=false
+        // A closed menu leaves the active caster set like a closed window. Keep the current
+        // composite mask so evaluation can blend directly to the remaining casters.
+        fun allowed(source: Any, receiver: Any)=!priority.isPinned(source) && !priority.isPinned(receiver) &&
+            value?.canCast(source,receiver)!=false &&
+            previous?.excludedCasterSurface(source, receiver) == value?.excludedCasterSurface(source, receiver)
         fun allowed(relation: ModelOcclusionRelation): Boolean {
             val source=if(relation.kind==ModelOcclusionKind.FEATHER_OCCLUDER)relation.occluded else relation.occluder
             return allowed(source,relation.affected)
         }
         val affected=relations.filterNot(::allowed).mapTo(hashSetOf()) {it.affected}
-        members.values.filter {part ->part.family in affected ||
+        members.values.filter {part ->priority.isPinned(part.family) || part.family in affected ||
             part.visual.mask?.sourceFamilies?.any { !allowed(it,part.family) }==true ||
             part.visual.previousMask?.sourceFamilies?.any { !allowed(it,part.family) }==true
         }.forEach {it.visual.clearOcclusion()}
@@ -280,13 +285,17 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
                 val dim=targets.associateWith {mutableListOf<ModelOverlapRegion>()}
                 val sourcesForFamily=mutableListOf<Triple<Any,ModelContourFrame,ModelMaskImage>>()
                 for((sourceFamily,sources) in families) {
-                    if(sourceFamily==family || policy?.canCast(sourceFamily,family)==false ||
-                        (ranks[sourceFamily]?:-1)<=(ranks[family]?:-1))continue
+                    if (sourceFamily == family || policy?.canCast(sourceFamily, family) == false) continue
+                    val above = (ranks[sourceFamily] ?: -1) > (ranks[family] ?: -1)
+                    if (!above && policy?.controlsPrecedeMember(sourceFamily, family) != true) continue
+                    val excludedSurface = policy?.excludedCasterSurface(sourceFamily, family)
+                    val castingSurfaces = if (excludedSurface == null) sources else sources.filterNot { it.part.key == excludedSurface }
+                    val casterKey = excludedSurface ?: sourceFamily
                     var featherCoverage=0f;var dimCoverage=0f
                     for(target in targets) {
                         if(!target.part.receiver)continue
-                        for(source in sources) {
-                            if(!source.part.caster)continue
+                        for(source in castingSurfaces) {
+                            if (!source.part.caster) continue
                             val projection=Mapping(viewer,source,target).projection
                             val obstruction=projection.region(receiverInFront=true)
                             featherCoverage=maxOf(featherCoverage,obstruction.area)
@@ -295,12 +304,12 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
                         }
                     }
                     if(featherCoverage>0f) {
-                        used+=sourceFamily
-                        val cached=casters[sourceFamily]?:run {
+                        used+=casterKey
+                        val cached=casters[casterKey]?:run {
                             val anchor=sources.firstOrNull {it.part.key==sourceFamily}?:sources.first()
                             val frame=ModelContourFrame(viewer,anchor.center)
-                            val polygons=sources.filter {it.part.caster}.flatMap {it.contours(frame)}
-                            (frame to renderer.caster(sourceFamily,polygons)).also {casters[sourceFamily]=it}
+                            val polygons=castingSurfaces.filter { it.part.caster }.flatMap { it.contours(frame) }
+                            (frame to renderer.caster(casterKey,polygons)).also {casters[casterKey]=it}
                         }
                         sourcesForFamily+=Triple(sourceFamily,cached.first,cached.second)
                         nextRelations+=ModelOcclusionRelation(family,sourceFamily,family,featherCoverage,ModelOcclusionKind.FEATHER_OCCLUDER)

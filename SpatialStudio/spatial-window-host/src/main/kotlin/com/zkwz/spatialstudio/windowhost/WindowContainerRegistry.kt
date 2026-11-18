@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
-enum class WindowContentSource { LINUX, HOST_MEDIA, HOST_IMAGE, HOST_FILES, HOST_TRANSLATION, HOST_GESTURE_DEBUG }
+enum class WindowContentSource { LINUX, HOST_MEDIA, HOST_IMAGE, HOST_FILES, HOST_TRANSLATION, HOST_GESTURE_DEBUG, HOST_DESKTOP_DEBUG }
 
 enum class WindowState { OPENING, OPEN, CLOSING, CLOSED }
 

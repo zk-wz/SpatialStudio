@@ -120,10 +120,11 @@ internal object ShellMetadata {
     val presentation = WindowMetadataKey("shell.presentation", ShellPresentationMemory::class.java)
     val freeLayout = WindowMetadataKey("shell.free-layout", ShellFreeLayoutMemory::class.java)
     val tiledLayout = WindowMetadataKey("shell.tiled-layout", ShellTiledLayoutMemory::class.java)
+    val canopyLayout = WindowMetadataKey("shell.canopy-layout", ShellCanopyMember::class.java)
     val focusLayout = WindowMetadataKey("shell.focus-layout", ShellFocusLayoutMemory::class.java)
     val windowOptions = WindowMetadataKey("shell.window-options", ShellWindowOptions::class.java)
     fun register(store: WindowMetadataStore) {
         store.register(presentation); store.register(freeLayout); store.register(tiledLayout)
-        store.register(focusLayout); store.register(windowOptions)
+        store.register(canopyLayout); store.register(focusLayout); store.register(windowOptions)
     }
 }

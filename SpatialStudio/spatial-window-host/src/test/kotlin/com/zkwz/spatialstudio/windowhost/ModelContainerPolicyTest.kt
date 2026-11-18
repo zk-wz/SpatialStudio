@@ -11,6 +11,11 @@ class ModelContainerPolicyTest {
     private fun permutations(values: List<Any>): List<List<Any>> = if(values.isEmpty()) listOf(emptyList())
         else values.flatMap {head ->permutations(values-head).map {listOf(head)+it}}
 
+    @Test fun bothManagedLayoutsSelectTheSameLayeringTemplate() {
+        assertEquals(setOf(ShellDesktopMode.TILED, ShellDesktopMode.CANOPY),
+            ShellDesktopMode.entries.filter { it.usesLocalWindowLayers }.toSet())
+    }
+
     @Test fun controlsAlwaysFollowMembersWhileKeepingTheirOriginalRelationToEveryFreeWindow() {
         for(order in permutations(listOf("a","b","controls","free","pin"))) {
             val arranged=policy.arrange(order)
@@ -58,6 +63,132 @@ class ModelContainerPolicyTest {
         assertTrue(changing.canCast("controls","a"))
         assertTrue(changing.copy(inactiveCasters=emptySet()).canCast("a","free"))
         assertTrue(changing.copy(members=setOf("b"),inactiveCasters=emptySet()).canCast("a","controls"))
+    }
+
+    @Test fun canopyMembersAreMutuallyOpaqueWhileBothDirectionsWithFreeWindowsStayNormal() {
+        val canopy=policy.copy(usesLocalWindowLayers=true)
+        assertFalse(canopy.canCast("a","b"));assertFalse(canopy.canCast("b","a"))
+        assertTrue(canopy.canCast("a","free"));assertTrue(canopy.canCast("free","a"))
+        assertFalse(canopy.canCast("a","controls"));assertTrue(canopy.canCast("free","controls"))
+        assertTrue(policy.canCast("a","b"))
+        val priority=ModelFamilyPriority();listOf("a","b","controls","free").forEach(priority::promote)
+        priority.setPinned("a",true)
+        priority.setContainer(canopy)
+        assertFalse(priority.isPinned("a"));assertFalse(priority.isPinned("b"))
+        priority.promote("free");assertEquals("free",priority.snapshot().last())
+        val version=priority.revision
+        priority.setContainer(policy);assertTrue(priority.revision>version)
+        assertTrue(priority.isPinned("a"))
+    }
+
+    @Test fun canopyLocalPriorityReordersOnlyContiguousMemberRunsWithoutCrossingFreeWindows() {
+        val canopy=policy.copy(usesLocalWindowLayers=true)
+        val before=listOf<Any>("a","free","b","controls")
+        assertEquals(before,canopy.arrange(before,listOf("b","a")))
+        assertEquals(listOf("b","a","free","controls"),
+            canopy.arrange(listOf("a","b","free","controls"),listOf("b","a")))
+        val stack=ModelWindowStack()
+        val windows=listOf(ModelWindowStack.Window("b",false,8f),ModelWindowStack.Window("a",false,10f),
+            ModelWindowStack.Window("controls",false,9f),ModelWindowStack.Window("free",false,7f))
+        val desired=stack.desired(windows,container=canopy)
+        assertTrue(desired.indexOf("a")>desired.indexOf("b"))
+        assertEquals("free",desired.last())
+        stack.update(desired,emptySet(),0,canopy) {_,_->true}
+        assertEquals(desired,stack.base);assertEquals(desired,stack.inputOrder)
+    }
+
+    @Test fun canopyControlsAndMembersCannotCrossTheOutsideWindowWhenLocallyReordered() {
+        val canopy = policy.copy(usesLocalWindowLayers = true)
+        val order = listOf<Any>("controls", "free", "a", "b")
+        assertEquals(order, canopy.arrange(order))
+        assertEquals(listOf("controls", "free", "b", "a"), canopy.arrange(order, listOf("b", "a")))
+        val localOrder = listOf<Any>("a", "controls", "b", "free")
+        assertEquals(listOf("a", "b", "controls", "free"), canopy.arrange(localOrder))
+    }
+
+    @Test fun expandedMenuYieldsToOutsideFocusWithoutClosing() {
+        val closed = policy.copy(usesLocalWindowLayers = true, compactControls = "bar")
+        val open = closed.copy(expandedMenu = "menu", expandedMenuFocused = true)
+        val windows = listOf(
+            ModelWindowStack.Window("a", false, 10f),
+            ModelWindowStack.Window("controls", false, 9f),
+            ModelWindowStack.Window("menu", false, 9f),
+            ModelWindowStack.Window("free", false, 4f),
+            ModelWindowStack.Window("pinned", true, 4f),
+        )
+        val stack = ModelWindowStack()
+        val desired = stack.desired(windows, foreground = open.focusGroup(false), container = open)
+        assertEquals("menu", desired.last())
+        assertTrue(desired.indexOf("free") > desired.indexOf("controls"))
+        assertEquals(true, open.controlHitPriority("menu", "free"))
+        assertEquals(false, open.controlHitPriority("pinned", "menu"))
+        assertNull(open.controlHitPriority("controls", "free"))
+        val outsideFocused = open.copy(expandedMenuFocused = false)
+        val priority = ModelFamilyPriority()
+        windows.forEach { priority.promote(it.id) }
+        priority.setContainer(open)
+        priority.setForeground(open.focusGroup(true))
+        assertEquals("menu", priority.snapshot().last())
+        priority.setContainer(outsideFocused)
+        priority.setForeground(outsideFocused.focusGroup(false))
+        priority.promote("free")
+        val outsideOrder = priority.snapshot()
+        assertTrue(outsideOrder.indexOf("free") > outsideOrder.indexOf("menu"))
+        assertTrue(outsideFocused.canCast("free", "menu"))
+        assertNull(outsideFocused.controlHitPriority("menu", "free"))
+        assertEquals(true, outsideFocused.controlHitPriority("menu", "a"))
+        val ordinary = stack.desired(windows, foreground = outsideFocused.focusGroup(false),
+            container = outsideFocused)
+        assertTrue(ordinary.indexOf("free") > ordinary.indexOf("menu"))
+        val afterClose = stack.desired(windows.filterNot { it.id == "menu" },
+            foreground = closed.focusGroup(true), container = closed)
+        assertEquals(desired.filterNot { it == "menu" }, afterClose)
+    }
+
+    @Test fun canopyMenuOwnsTheHitOverlapEvenWhenAFreeFamilySeparatesItFromAMember() {
+        val canopy = policy.copy(usesLocalWindowLayers = true, compactControls = "bar")
+        val order = listOf<Any>("controls", "free", "a")
+        assertEquals(order, canopy.arrange(order))
+        assertEquals(true, canopy.controlHitPriority("controls", "a"))
+        assertEquals(false, canopy.controlHitPriority("a", "controls"))
+        assertNull(canopy.controlHitPriority("free", "controls"))
+        assertNull(canopy.controlHitPriority("controls", "free"))
+        assertNull(canopy.controlHitPriority("a", "b"))
+        assertNull(policy.controlHitPriority("controls", "a"))
+    }
+
+    @Test fun onlyTheCompactControlsSurfaceIsExcludedFromCastingOnCanopyMembers() {
+        val canopy = policy.copy(usesLocalWindowLayers = true, compactControls = "bar")
+        assertTrue(canopy.canCast("controls", "a"))
+        assertEquals("bar", canopy.excludedCasterSurface("controls", "a"))
+        assertTrue(canopy.controlsPrecedeMember("controls", "a"))
+        assertFalse(canopy.canCast("a", "controls"))
+        assertFalse(canopy.canCast("a", "b"))
+        assertTrue(canopy.canCast("free", "controls"))
+        assertTrue(canopy.canCast("controls", "free"))
+        assertNull(canopy.excludedCasterSurface("controls", "free"))
+        assertNull(canopy.excludedCasterSurface("free", "controls"))
+        assertNull(policy.excludedCasterSurface("controls", "a"))
+    }
+
+    @Test fun clickingCanopyBDoesNotPromoteAAboveTheOutsideWindowC() {
+        val canopy=policy.copy(usesLocalWindowLayers=true)
+        val priority=ModelFamilyPriority()
+        listOf("a","b","controls","c").forEach(priority::promote)
+        priority.setContainer(canopy)
+        assertTrue(canopy.focusGroup(true).isEmpty())
+        assertEquals(policy.members+policy.controls,policy.focusGroup(true))
+        priority.setForeground(canopy.focusGroup(true))
+        priority.promote("b")
+        val order=priority.snapshot()
+        assertTrue(order.indexOf("a")<order.indexOf("c"))
+        assertTrue(order.indexOf("b")>order.indexOf("c"))
+        val stack=ModelWindowStack()
+        val windows=order.map {ModelWindowStack.Window(it,false,9f)}
+        val desired=stack.desired(windows,foreground=canopy.focusGroup(true),container=canopy)
+        assertTrue(desired.indexOf("a")<desired.indexOf("c"))
+        stack.update(desired,emptySet(),0,canopy) {_,_->true}
+        assertEquals(desired,stack.inputOrder)
     }
 
     @Test fun aCastEligibilityChangeInvalidatesThePriorityVersionHeldByAnAsyncEvaluation() {

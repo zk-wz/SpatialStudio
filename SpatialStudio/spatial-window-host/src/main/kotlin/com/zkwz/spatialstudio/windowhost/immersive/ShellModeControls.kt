@@ -44,7 +44,7 @@ internal fun ShellDesktopControls(scene: ImmersiveScene, modifier: Modifier = Mo
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         R.string.desktop_mode_freeform to ShellDesktopMode.FREEFORM,
-                        R.string.desktop_mode_canopy to null,
+                        R.string.desktop_mode_canopy to ShellDesktopMode.CANOPY,
                         R.string.desktop_mode_focus to null,
                         R.string.desktop_mode_boundless to ShellDesktopMode.TILED,
                     ).forEach { (name, mode) ->
@@ -127,6 +127,7 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellWorkbenc
             val command = if (!flow.additive) ShellDesktopCommand.SwitchMode(flow.mode, selected.toList())
                 else when (flow.mode) {
                     ShellDesktopMode.TILED -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Workspace(state.activeRow))
+                    ShellDesktopMode.CANOPY -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Canopy)
                     ShellDesktopMode.FOCUS -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Task(state.activeTask))
                     ShellDesktopMode.FREEFORM -> return ShellCommandResult.Unchanged
                 }

@@ -78,6 +78,8 @@ internal data class ShellLayoutInput(
     val invalidated: Set<WindowId> = emptySet(),
     /** Keep the committed reading coordinates even when its slot geometry must be rebuilt. */
     val reuseGeometry: Boolean = true,
+    /** The active CANOPY edit supplies the moved member and optional exact content pixels. */
+    val canopyEdit: ShellDesktopCommand.EditCanopyMember? = null,
 )
 internal sealed interface ShellPlanResult {
     data class Success(val plan: ShellDesktopPlan) : ShellPlanResult

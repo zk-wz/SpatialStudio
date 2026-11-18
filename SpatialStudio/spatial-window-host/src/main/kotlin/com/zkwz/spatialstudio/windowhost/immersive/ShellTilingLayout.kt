@@ -9,6 +9,22 @@ internal data class ShellSpanPreview(val id: WindowId, val widthM: Float, val he
 
 /** Integer slots obey real per-window pixel constraints; fixed content may leave empty slot space. */
 internal class ShellTilingLayout : ShellLayoutStrategy {
+    companion object {
+    /** Each axis independently: fixed pixels stay natural, the flexible axis follows the slot. */
+    fun contentSize(fact: ShellWindowFacts, slotWidthM: Double, heightM: Double,
+        allowResize: Boolean): ShellContentSize {
+        // A frozen transaction returns the real current pixels; the slot only pads, never resizes.
+        if (fact.minimized || !allowResize) return ShellContentSize(fact.sizing.width, fact.sizing.height)
+        val sizing = fact.sizing
+        val ppm = fact.pixelsPerMeter.toDouble()
+        val width = if (sizing.minWidth == sizing.maxWidth) sizing.width
+            else (slotWidthM * ppm).roundToInt().coerceIn(sizing.minWidth, sizing.maxWidth)
+        val height = if (sizing.minHeight == sizing.maxHeight) sizing.height
+            else (heightM * ppm).roundToInt().coerceIn(sizing.minHeight, sizing.maxHeight)
+        return ShellContentSize(width, height)
+    }
+
+    }
     private data class Axis(val minimum: Int, val maximum: Int, val preferred: Int)
     /** Conservative sweep bounds reject distant columns before the exact thick-envelope SAT. */
     private class Projected(val id: WindowId,val rect: ShellRect,val projection: ShellCurvedViewport.Projection,
@@ -116,19 +132,6 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
     private fun centeredColumnTop(heights: List<Double>, gaps: List<Double>): Double =
         (heights.sum() + gaps.sum()) / 2
 
-    /** Each axis independently: fixed pixels stay natural, the flexible axis follows the slot. */
-    private fun contentSize(fact: ShellWindowFacts, slotWidthM: Double, heightM: Double,
-        allowResize: Boolean): ShellContentSize {
-        // A frozen transaction returns the real current pixels; the slot only pads, never resizes.
-        if (fact.minimized || !allowResize) return ShellContentSize(fact.sizing.width, fact.sizing.height)
-        val sizing = fact.sizing
-        val ppm = fact.pixelsPerMeter.toDouble()
-        val width = if (sizing.minWidth == sizing.maxWidth) sizing.width
-            else (slotWidthM * ppm).roundToInt().coerceIn(sizing.minWidth, sizing.maxWidth)
-        val height = if (sizing.minHeight == sizing.maxHeight) sizing.height
-            else (heightM * ppm).roundToInt().coerceIn(sizing.minHeight, sizing.maxHeight)
-        return ShellContentSize(width, height)
-    }
 
     /**
      * Unwrapped arc centres for every slot. Null means no forward step satisfies the separation

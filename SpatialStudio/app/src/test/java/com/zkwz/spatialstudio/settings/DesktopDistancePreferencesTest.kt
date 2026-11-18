@@ -6,6 +6,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DesktopDistancePreferencesTest {
+    @Test fun canopyTotalAngleDefaultsToOneHundredAndIsIndependentOfTheTrackAngleAndOldMultiplier() {
+        val previous=JSONObject("""{"shell.desktop":{"future":23,"verticalCurvature":0.8,"canopyVerticalCurvature":6}}""")
+        val before=previous.toString()
+        assertEquals(100f,DesktopPreferencesCodec.decode(previous,emptyList()).value.canopyVerticalBendDegrees,0f)
+        assertEquals(before,previous.toString())
+        for(degrees in listOf(1f,10f,100f,200f)) {
+            val encoded=DesktopPreferencesCodec.encode(DesktopPreferences(verticalBendDegrees=12.5f,
+                canopyVerticalBendDegrees=degrees),previous)
+            val decoded=DesktopPreferencesCodec.decode(JSONObject().put("shell.desktop",encoded),emptyList()).value
+            assertEquals(degrees,decoded.canopyVerticalBendDegrees,0f)
+            assertEquals(12.5f,decoded.verticalBendDegrees,0f)
+            assertEquals(23,encoded.getInt("future"))
+            assertEquals(.8,encoded.getDouble("verticalCurvature"),1e-9)
+            assertEquals(6,encoded.getInt("canopyVerticalCurvature"))
+        }
+    }
+
+    @Test fun theExplicitNewCanopyAngleRangeBoundsOnlyItsOwnLegacyValue() {
+        for((stored,expected) in listOf(1000f to 200f,0f to 1f,150f to 150f)) {
+            val document=JSONObject("""{"shell.desktop":{"canopyVerticalBendDegrees":$stored,"verticalBendDegrees":12.5,"verticalBendDefaultApplied":true,"future":23}}""")
+            val before=document.toString()
+            val decoded=DesktopPreferencesCodec.decode(document,emptyList()).value
+            assertEquals(expected,decoded.canopyVerticalBendDegrees,0f)
+            assertEquals(12.5f,decoded.verticalBendDegrees,0f)
+            assertEquals(before,document.toString())
+            assertEquals(23,DesktopPreferencesCodec.encode(decoded,document).getInt("future"))
+        }
+    }
+
     @Test fun perTrackBendDefaultsToTenDegreesAndSurvivesSavingIncludingTheCylinderLimit() {
         val previous = JSONObject("""{"shell.desktop":{"future":23,"verticalCurvature":0.8}}""")
         assertEquals(10f, DesktopPreferencesCodec.decode(previous, emptyList()).value.verticalBendDegrees, 0f)
@@ -38,6 +67,21 @@ class DesktopDistancePreferencesTest {
         assertEquals(2.5f, decoded.value.distanceM, 0f)
         assertEquals(23, encoded.getInt("future"))
         assertNull(decoded.issue)
+    }
+
+    @Test fun canopyDistanceDefaultsIndependentlyAndRoundTripsBothLimits() {
+        val legacy = JSONObject("""{"shell.desktop":{"distanceM":15,"centralDistanceDefaultApplied":true}}""")
+        assertEquals(9f, DesktopPreferencesCodec.decode(legacy, emptyList()).value.canopyDistanceM, 0f)
+        for (distance in listOf(5f, 12f)) {
+            val value = DesktopPreferences(distanceM = 15f, canopyDistanceM = distance)
+            assertTrue(value.valid())
+            val document = JSONObject().put("shell.desktop", DesktopPreferencesCodec.encode(value, legacy))
+            val decoded = DesktopPreferencesCodec.decode(document, emptyList()).value
+            assertEquals(distance, decoded.canopyDistanceM, 0f)
+            assertEquals(15f, decoded.distanceM, 0f)
+        }
+        assertFalse(DesktopPreferences(canopyDistanceM = 4f).valid())
+        assertFalse(DesktopPreferences(canopyDistanceM = 13f).valid())
     }
 
     @Test fun defaultNineAndMaximumFifteenMetresAreAcceptedAndSurviveStorage() {

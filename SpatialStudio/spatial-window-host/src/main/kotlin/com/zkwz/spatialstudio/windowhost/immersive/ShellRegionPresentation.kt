@@ -76,8 +76,9 @@ internal fun shellRegionPlacement(
 ): ShellRegionPlacement {
     val height = if (plan.topology.mode == ShellDesktopMode.FOCUS) ShellDesktopDefaults.FOCUS_HEIGHT_M
         else ShellTrackLayout.HEIGHT_M
-    val bar = Vector3(0f, -height.toFloat() / 2f - barHeightM / 2f - .045f, .02f)
-    val menu = Vector3(bar.x, bar.y - barHeightM / 2f - menuHeightM / 2f - .05f, .02f)
+    val depth = .02f
+    val bar = Vector3(0f, -height.toFloat() / 2f - barHeightM / 2f - .045f, depth)
+    val menu = Vector3(bar.x, bar.y - barHeightM / 2f - menuHeightM / 2f - .05f, depth)
     return ShellRegionPlacement(plan.reference, bar, menu)
 }
 
@@ -88,7 +89,11 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val id = ShellRegionId(1)
     val target: ShellTargetId = ShellTargetId.Region(id)
     val barKey = "region-bar-${id.raw}"
-    val menuKey = "region-menu-${id.raw}"
+    private val regularMenuKey = "region-menu-${id.raw}"
+    val independentMenuKey = "region-independent-menu-${id.raw}"
+    var menuKey by mutableStateOf(regularMenuKey); private set
+    fun isMenuKey(key: Any) = key == regularMenuKey || key == independentMenuKey
+    fun surfaceFamily(key: Any): Any = if (key == independentMenuKey) independentMenuKey else id
     private data class OperationsLayout(val key: String, val heightM: Float)
     private val compactOperations = OperationsLayout("region-operations-${id.raw}", .18f)
     private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", .34f)
@@ -136,14 +141,17 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val emptySize by lazy { size(EMPTY_REGION_WIDTH_M, EMPTY_REGION_HEIGHT_M) }
     internal data class Surface(val key: String, val anchor: Entity, val size: IntSize, val widthM: Float)
     private fun surfacesFor(layout: OperationsLayout, operationsSize: IntSize) = listOf(
-        Surface(barKey, barAnchor, barSize, barWidthM), Surface(menuKey, menuAnchor, menuSize, menuWidthM),
+        Surface(barKey, barAnchor, barSize, barWidthM),
         Surface(layout.key, operationsAnchor, operationsSize, menuWidthM), Surface(emptyKey, emptyAnchor, emptySize, EMPTY_REGION_WIDTH_M))
     private val compactSurfaces by lazy { surfacesFor(compactOperations, compactOperationsSize) }
     private val gestureSurfaces by lazy { surfacesFor(gestureOperations, gestureOperationsSize) }
-    fun surfaces(): List<Surface> = if (gestureControlsVisible) gestureSurfaces else compactSurfaces
-    fun ownsKey(key: Any) = key == barKey || key == menuKey || isOperationsKey(key) || key == emptyKey
+    private val regularMenuSurface by lazy { Surface(regularMenuKey, menuAnchor, menuSize, menuWidthM) }
+    private val independentMenuSurface by lazy { Surface(independentMenuKey, menuAnchor, menuSize, menuWidthM) }
+    fun surfaces(): List<Surface> = (if (gestureControlsVisible) gestureSurfaces else compactSurfaces) +
+        (if (menuKey == independentMenuKey) independentMenuSurface else regularMenuSurface)
+    fun ownsKey(key: Any) = key == barKey || isMenuKey(key) || isOperationsKey(key) || key == emptyKey
     fun surfaceVisible(key: Any) = active && when {
-        key == menuKey -> menuOpen
+        isMenuKey(key) -> key == menuKey && menuOpen
         isOperationsKey(key) -> key == operationsKey && operationsOpen
         key == emptyKey -> empty
         else -> true
@@ -182,7 +190,10 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private fun togglePage(next: ShellRegionPage) {
         val previous = page
         closePanels()
-        if (previous != next) page = next
+        if (previous != next) {
+            page = next
+            if (next == ShellRegionPage.MENU) scene.focusExpandedMenu(menuKey)
+        }
     }
     fun closePanels() {
         page = null
@@ -193,6 +204,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     fun sync(plan: ShellDesktopPlan?, preview: ShellDesktopPlan?) {
         if (closed) return
         val state = scene.shell.desktop.state.value
+        menuKey = if (state.mode.usesLocalWindowLayers) independentMenuKey else regularMenuKey
         val nextLayout = if (state.mode == ShellDesktopMode.TILED) gestureOperations else compactOperations
         val layoutChanged = operationsLayout != nextLayout
         operationsLayout = nextLayout

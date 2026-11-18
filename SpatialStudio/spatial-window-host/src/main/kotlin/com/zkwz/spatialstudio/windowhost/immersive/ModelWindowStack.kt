@@ -46,7 +46,7 @@ internal class ModelWindowStack {
             pins.forEachIndexed {index,pin ->add(pin.id);addAll(buckets[index+1])}
         }
         val grouped=if(foreground.isEmpty())ordered else ordered.filterNot {it in foreground}+ordered.filter {it in foreground}
-        val internalOrder=container?.arrange(grouped) ?: grouped
+        val internalOrder=container?.arrange(grouped,windows.map {it.id}) ?: grouped
         return if(feedback.isEmpty())internalOrder else internalOrder.filterNot {it in feedback}+internalOrder.filter {it in feedback}
     }
 

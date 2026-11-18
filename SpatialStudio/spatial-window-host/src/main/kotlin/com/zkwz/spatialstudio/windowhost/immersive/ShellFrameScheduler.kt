@@ -106,6 +106,14 @@ internal class ShellFrameScheduler : AutoCloseable {
         entry.present(position, rotation, scale, entry.alpha.value)
         return true
     }
+    /** A captured managed drag may ease toward a grid target without yielding its pose lease. */
+    fun animateOwned(lease: ShellPoseLease,pose: ShellPose,reduced: Boolean=false): Boolean {
+        if(!valid(lease))return false
+        val entry=entries.getValue(lease.target)
+        entry.motion.target(pose,now,reducedOverride ?: reduced)
+        entry.pending=null;entry.dirty=true
+        return true
+    }
     /** Opacity handoff does not take a captured pose lease from its owner. */
     fun setAlpha(target: ShellTargetId,alpha: Float) {
         val entry=entries[target]?:return
@@ -128,8 +136,8 @@ internal class ShellFrameScheduler : AutoCloseable {
      * The Stage's motion preference, set from its frame loop so batches queued by older plans
      * cannot override a newer setting. Enabling reduced motion completes desktop tracks that are
      * already running instead of leaving them to finish at their own pace; captured direct and
-     * resize poses keep their lease and value, while the opacity handoff channel finishes for any
-     * driver. Nothing is written here: [tick] presents the next real frame.
+     * resize poses keep their lease. Owned grid motion completes; raw direct values stay unchanged.
+     * The opacity handoff channel finishes for any driver. Nothing is written here: [tick] presents the next real frame.
      */
     fun configureMotion(reduced: Boolean) {
         if (reducedOverride == reduced) return
@@ -141,7 +149,7 @@ internal class ShellFrameScheduler : AutoCloseable {
         for (entry in entries.values) {
             if (entry.pending != null) entry.pendingReduced = reduced
             if (!reduced) continue
-            if (entry.lease?.driver == ShellPoseDriver.DESKTOP) entry.motion.finish()
+            if (entry.lease?.driver == ShellPoseDriver.DESKTOP || entry.motion.running) entry.motion.finish()
             entry.alpha.finish()
             entry.dirty = true
         }
@@ -330,7 +338,7 @@ internal class ShellFrameScheduler : AutoCloseable {
             }
         }
         for (entry in entries.values) {
-            if (entry.lease?.driver != ShellPoseDriver.DESKTOP && !entry.dirty && !entry.alpha.running) continue
+            if (entry.lease?.driver != ShellPoseDriver.DESKTOP && !entry.dirty && !entry.alpha.running && !entry.motion.running) continue
             val changed = entry.motion.tick(nowNanos)
             val oldAlpha = entry.alpha.value
             entry.alpha.tick(nowNanos)

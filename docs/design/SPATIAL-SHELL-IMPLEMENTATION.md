@@ -1,5 +1,13 @@
 # Spatial Shell 实施映射
 
+2026-11-18按[穹幕内外遮挡设计](FREE-CANOPY-WORKSPACE.md#21-自由窗口遮挡与收起菜单的局部优先级)修订家族排序及羽化。外部窗口分隔穹幕局部排序，收起条排除在对内轮廓之外，展开表面保留对内羽化。对内外轮廓分别缓存，现有家族和输入身份共用。
+
+2026-11-18穹幕[参考反馈§19](FREE-CANOPY-WORKSPACE.md#19-参考边框及时撤除与网格渐变)/[独立焦点§20](FREE-CANOPY-WORKSPACE.md#20-成员点击不联动其他成员的外部层级)：canopyOutline只消费当前手势，ShellCanopyOutlineMotion空目标直接清除，不等待dragFeedback/尺寸交接或运动退休；ShellCanopyGridFade在原帧观察者驱动140/160ms透明度，ShellGridMeshPresentation复用材质。ModelContainerPolicy.focusGroup保留CANOPY独立家族，局部排序只重排连续成员段，ImmersiveScene统一消费，现由CANOPY与TILED共用局部窗口层级。
+
+2026-11-17[穹幕局部置顶与连锁推让](FREE-CANOPY-WORKSPACE.md#14-容器内互不羽化无重叠推让与连续动画)：ModelContainerPolicy/FamilyPriority/WindowStack统一局部顺序与有效pin，旧pin记忆保留，进出作用域清理旧遮罩并使异步优先级版本失效；CanopyLayout规范化真实大小后通过ShellCanopyPacking按当前两参考框几何关系选择轴/侧，并用只读实际呈现采样选择最近接触链，连锁推让并在原位腾出后回位，边界失败保留最后合法预览并在正常松手时提交。活动直接租约可复用ShellMotion连续追踪，参考框以ShellCanopyOutlineMotion在原帧钟插值、仅替换正在运动的小Mesh几何；大网格几何缓存保留、仅CANOPY拖动/缩放期间显示，真实内容及其他模式保持。静态/Debug/用户手测边界见专项Plan。
+
+2026-11-17[自由穹幕调试版](FREE-CANOPY-WORKSPACE.md)接入第二入口：CANOPY拓扑保存二维整格参考坐标及跨度，默认正前方9米、竖向总弯折角可调1°～200°的正交参考网格由同一函数生成，窗口通过区域中心与对边平均方向确定平面姿态；移动保留真实像素和显示比例，只改位置与旋转，曲面与原平面网格共用材质及GPU呈现。完整/零选、增量添加、标题移动、共用SpanEdit缩放、移出及关闭接入原桌面事务；移动/缩放显示曲面占位边框，管理栏与无限多轨共用锚点，Debug菜单可直接添加默认14×10格Host调试窗；聚焦仍仅占位。静态交付与运行边界见[专项Plan](../progress/FREE-CANOPY-WORKSPACE-PLAN.md)。
+
 2026-11-17模式首页改为一行四个等宽按钮：自由窗口、自由穹幕、聚焦窗口、无限多轨。当前只开放自由窗口与无限多轨（原无界多窗）的切换；自由穹幕和聚焦窗口只提示开发中，不进入选择/切换事务，不增加运行时策略，既有FOCUS实现保留为未开放能力。见[产品§3.1](SPATIAL-DESKTOP.md#31-全局空间桌面入口)与[Plan§37](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#37-四模式横向入口与无限多轨命名)。
 
 2026-11-17无布局差异拖动的回位修订：Scene.execute在fromDrag调用中将当前spanEdit/grabbed窗口作为瞬时presentationAffected传给DesktopController；控制器只在最终候选affected中合入该集合，不改变几何失效/真实尺寸或目标计算。StepTiledRow保持原阅读列时即使affectedPlanWindows没有布局差异，被直接抓取的成员也会参与原coordinator检查及publish；释放DIRECT后由原scheduler接收原目标，从实际放手位姿归位。Apply仍复用已展示候选，未变邻窗不加入运动，非拖动调用保留原差异路径，见[设计§20](MULTI-TRACK-WORKSPACE.md#20-布局不变的拖动松手仍归还窗口位置)与[Plan§36](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#36-原阅读列侧边拖动松手返回目标位置)。

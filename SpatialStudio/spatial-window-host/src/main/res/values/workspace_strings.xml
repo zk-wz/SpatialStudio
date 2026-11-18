@@ -38,6 +38,8 @@
     <string name="desktop_surface_distance">Distance</string>
     <string name="desktop_surface_vertical_bend">Vertical angle per track</string>
     <string name="desktop_surface_bend_hint">0° forms a vertical cylinder; horizontal curvature stays unchanged</string>
+    <string name="desktop_surface_canopy_curvature">Total vertical bend</string>
+    <string name="desktop_surface_canopy_curvature_hint">1°–200° in 10° steps, including the 1° endpoint. Window sizes stay fixed.</string>
     <string name="desktop_surface_reset">Reset</string>
     <string name="desktop_menu_title">Spatial Desktop · %1$s</string>
     <string name="desktop_select_windows">Select the real windows to arrange, then choose a managed desktop.</string>
@@ -120,4 +122,8 @@
     <string name="desktop_leave_managed">Return managed windows to freeform. Applications remain open.</string>
     <string name="desktop_rotate_left">Rotate left</string>
     <string name="desktop_rotate_right">Rotate right</string>
+    <string name="desktop_canopy_operations_hint">Drag a window title to move it on the grid. Drag a corner to resize it.</string>
+    <string name="desktop_add_debug_window">Add debug window</string>
+    <string name="desktop_debug_window_title">Canopy debug window</string>
+    <string name="desktop_debug_window_span">%1$.2f × %2$.2f cells</string>
 </resources>

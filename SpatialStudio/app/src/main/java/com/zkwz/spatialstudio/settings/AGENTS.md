@@ -1,5 +1,7 @@
 # 设置持久化
 
+- shell.desktop.canopyVerticalBendDegrees独立保存自由穹幕整片竖向总弯折角，缺省100°，Debug菜单1°～200°、按10°调节并保留1°端点，读取时仅把该字段的旧超范围值归到新范围。旧canopyVerticalCurvature倍率不再消费，按未知字段规则保留历史键；原桌面单飞/Mutex/AtomicFile、读取不写盘、未知字段和既有校验保持，不改无限多轨verticalBendDegrees。滑动只预览，松手保存；窗口真实宽高及参考尺度保持。
+
 - translation.enabled默认true，translation.providers默认DeepSeek/Bing/Google全开，selection/input/ocr/screenshot缺省Alt+1/2/3/4；显式null移除绑定，保存与截图快捷键双向拒绝冲突，服务空集合有效。偏好沿既有单飞/Mutex/AtomicFile提交，Key仅由translation模块写入noBackupFilesDir加密文件，不写普通偏好或SavedState。Key位于DeepSeek开关下，仅开启时显示标准TextField；只限制最大512字符，输入即异步加密保存，切换不丢值，不做预鉴权或提供校验按钮，首尾四位加星号展示；真实翻译才检查格式/鉴权。
 
 - Application级SettingsRepository通过AppGraph注入；IO读写，Mutex串行，AtomicFile提交后核对。

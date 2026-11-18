@@ -131,9 +131,9 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
      * Use the pinned SDK adapter for metadata only; never synthesize or choose a different hit UUID.
      */
     fun dispatchWindowPointer(native: MotionEvent): Boolean {
-        // An owned tiled title drag needs the actual global pointer even after the SDK's local
+        // An owned managed title drag needs the actual global pointer even after the SDK's local
         // title hit path is left. Only transport its position; SDK capture/Up/Cancel stay the owner.
-        if(scene.mouseControl && scene.shell.tiledTitleDragActive && !dispatching && native.pointerCount>0 &&
+        if(scene.mouseControl && scene.shell.managedTitleDragActive && !dispatching && native.pointerCount>0 &&
             !HandInputPolicy.isHand(native) && native.actionMasked in listOf(MotionEvent.ACTION_MOVE,
                 MotionEvent.ACTION_UP,MotionEvent.ACTION_BUTTON_RELEASE)) {
             val input=windowPointerInput(native)
@@ -228,7 +228,9 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             leave()
             val contact=nextContactId()
             held=Capture(0,android.view.InputDevice.SOURCE_TOUCHSCREEN,picked,true,pointer,time,contact,pixels)
-            capture=held;scene.keyboard.focus(picked.key);owner?.let(scene::activate)
+            capture=held
+            scene.keyboard.focus(picked.key)
+            if (owner == null) scene.focusExpandedMenu(picked.key) else scene.activate(owner)
             if(capture!==held) {
                 scene.inputContact("host_spatial","down",contact,pointer,owner,
                     mapOf("target" to "true","gate" to "activation_retired"))
@@ -416,7 +418,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             val contact=nextContactId()
             capture=Capture(native.deviceId,native.source,picked,false,native.getPointerId(0).toLong(),native.downTime,contact)
             scene.keyboard.focus(picked.key)
-            owner?.let(scene::activate)
+            if (owner == null) scene.focusExpandedMenu(picked.key) else scene.activate(owner)
             if(capture?.target!==picked) { // Activation may synchronously retire/cancel this endpoint.
                 scene.inputContact("host_mouse","down",contact,native.getPointerId(0).toLong(),owner,
                     mapOf("target" to "true","gate" to "activation_retired"))

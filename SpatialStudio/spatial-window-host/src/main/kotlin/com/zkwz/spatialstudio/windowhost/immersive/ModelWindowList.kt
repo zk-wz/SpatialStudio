@@ -119,6 +119,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     val applicationFallback = stringResource(R.string.model_application_window)
     val contextCount = when (desktop.mode) {
         ShellDesktopMode.FREEFORM -> 0
+        ShellDesktopMode.CANOPY -> 1
         ShellDesktopMode.TILED -> desktop.rows.size
         ShellDesktopMode.FOCUS -> desktop.tasks.size
     }

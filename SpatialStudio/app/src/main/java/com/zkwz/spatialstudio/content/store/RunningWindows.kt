@@ -26,6 +26,7 @@ internal fun runningWindowItems(
         val source = when (record.contentSource) {
             WindowContentSource.LINUX -> "Linux 应用"
             WindowContentSource.HOST_GESTURE_DEBUG -> "手势调试"
+            WindowContentSource.HOST_DESKTOP_DEBUG -> "桌面调试窗口"
             WindowContentSource.HOST_FILES -> "文件管理器"
             WindowContentSource.HOST_MEDIA -> "内置媒体"
             WindowContentSource.HOST_IMAGE -> "截图贴图"

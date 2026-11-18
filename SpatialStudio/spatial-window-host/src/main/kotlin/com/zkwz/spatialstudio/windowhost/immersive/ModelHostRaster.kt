@@ -31,7 +31,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     internal val inputOwner=owner?.takeUnless {semanticOwner is ShellTargetId.Region}
     private val family=when(val target=semanticOwner) {
         is ShellTargetId.Window ->target.id
-        is ShellTargetId.Region ->target.id
+        is ShellTargetId.Region -> if (target == scene.region.target) scene.region.surfaceFamily(key) else target.id
     }
     private var componentExposure=ShellComponentExposure.NONE
     private var componentLease: ShellComponentLease?=null

@@ -21,7 +21,7 @@ internal class ShellDesktopController(
     private val tiled = ShellTilingLayout()
     private val focus = ShellFocusLayout()
     private val strategies: Map<ShellDesktopMode, ShellLayoutStrategy> =
-        mapOf(ShellDesktopMode.TILED to tiled, ShellDesktopMode.FOCUS to focus)
+        mapOf(ShellDesktopMode.TILED to tiled, ShellDesktopMode.FOCUS to focus, ShellDesktopMode.CANOPY to ShellCanopyLayout())
     private var preview: Pair<Long, ShellDesktopPlan>? = null
     private var nextPreview = 1L
     val pendingPreview get() = preview
@@ -61,10 +61,14 @@ internal class ShellDesktopController(
             else -> Unit
         }
         val actual = facts()
-        val anchor = when (command) {
-            is ShellDesktopCommand.Configure -> command.reference ?: reference()
-            else -> reference()
-        } ?: return rejected(ShellPlanRejection.PRESENTATION_UNAVAILABLE)
+        val storedPreferences = preferences()
+        val targetMode = (command as? ShellDesktopCommand.SwitchMode)?.mode ?: source.mode
+        val configure = command as? ShellDesktopCommand.Configure
+        val prefs = (configure?.preferences ?: storedPreferences).forMode(targetMode)
+        val reference = configure?.reference ?: reference()
+            ?: return rejected(ShellPlanRejection.PRESENTATION_UNAVAILABLE)
+        val anchor = if (configure?.reference == null && prefs.distanceM != storedPreferences.forMode(source.mode).distanceM)
+            prefs.centralReference(reference.position.y) else reference
         var target = source
         var workingFacts = actual
         var needsPreview = true
@@ -84,6 +88,13 @@ internal class ShellDesktopController(
         }
 
         when (command) {
+            is ShellDesktopCommand.EditCanopyMember -> {
+                val members = source.canopy.map {
+                    if (it.id == command.id) it.copy(x = command.x, y = command.y) else it
+                }
+                target = source.withTopology(canopy = members)
+                forced = setOf(command.id)
+            }
             is ShellDesktopCommand.SwitchMode -> {
                 val ids = if (command.mode == ShellDesktopMode.FREEFORM) emptyList() else command.selection.distinct()
                 if (ids.isNotEmpty()) manageable(ids)?.let { return it }
@@ -97,7 +108,7 @@ internal class ShellDesktopController(
                 val selected = source.selected?.takeIf { it in ids } ?: ids.firstOrNull()
                 when (command.mode) {
                     ShellDesktopMode.FREEFORM -> {
-                        target = source.withTopology(emptyList(), emptyList()).copy(mode = ShellDesktopMode.FREEFORM,
+                        target = source.withTopology(emptyList(), emptyList(), emptyList()).copy(mode = ShellDesktopMode.FREEFORM,
                             activeRow = null, activeTask = null, selected = selected)
                     }
                     ShellDesktopMode.TILED -> {
@@ -107,6 +118,18 @@ internal class ShellDesktopController(
                             ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
                         navigation = if(source.mode==ShellDesktopMode.FREEFORM)ShellNavigation(center=target.selected)
                             else ShellNavigation(reveal=target.selected)
+                    }
+                    ShellDesktopMode.CANOPY -> {
+                        val survivors = if (source.mode == ShellDesktopMode.CANOPY) source.canopy.filter {it.id in ids} else emptyList()
+                        val members = survivors.toMutableList()
+                        for (id in ids) if (members.none {it.id == id}) {
+                            val member = metadata.get(id, ShellMetadata.canopyLayout)
+                                ?: ShellCanopyLayout.member(id, actual.getValue(id))
+                            members += ShellCanopyLayout.place(member, members)
+                                ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(id))
+                        }
+                        target = source.withTopology(emptyList(), emptyList(), members).copy(
+                            mode = ShellDesktopMode.CANOPY, activeRow = null, activeTask = null, selected = selected)
                     }
                     ShellDesktopMode.FOCUS -> {
                         // Only a tiled band keeps its remembered focus geometry/size; leaving freeform
@@ -131,7 +154,8 @@ internal class ShellDesktopController(
                 if (source.mode == ShellDesktopMode.FREEFORM) return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, ids)
                 if (ids.any { it in source.membership }) return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, ids)
                 target = insert(source, ids, command.destination, actual, anchor, sourceSlot = null)
-                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, ids)
+                    ?: return rejected(if(command.destination==ShellDestination.Canopy)ShellPlanRejection.NO_FEASIBLE_LAYOUT
+                        else ShellPlanRejection.UNKNOWN_WINDOW, ids)
                 navigation = ShellNavigation(center = ids.first())
             }
             is ShellDesktopCommand.Move -> {
@@ -143,7 +167,8 @@ internal class ShellDesktopController(
                     slots[slot.id] = slot
                 }
                 target = insert(moveBase(source, ids, command.destination), ids, command.destination, actual, anchor, slots)
-                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, ids)
+                    ?: return rejected(if(command.destination==ShellDestination.Canopy)ShellPlanRejection.NO_FEASIBLE_LAYOUT
+                        else ShellPlanRejection.UNKNOWN_WINDOW, ids)
                 if (command.keepViewport && source.mode == ShellDesktopMode.TILED) {
                     val retained = source.rows.mapNotNull { row ->
                         target.rows.firstOrNull { it.id == row.id }
@@ -495,13 +520,13 @@ internal class ShellDesktopController(
             target=target.withTopology(tasks=target.tasks.map {if(it.id==task.id)fitted.first else it})
             if(fitted.second.isNotEmpty())workingFacts=FactOverrides(workingFacts,fitted.second)
         }
-        return layout(command, source, target, anchor, workingFacts, needsPreview, navigation, freeVisible, freeMinimized,
+        return layout(command, source, target, anchor, prefs, workingFacts, needsPreview, navigation, freeVisible, freeMinimized,
             freeReflow, extra, forced, focusEdit, actual, presentationAffected)
     }
 
     private fun layout(
         command: ShellDesktopCommand, source: ShellDesktopSnapshot, target: ShellDesktopSnapshot, anchor: ShellPose,
-        workingFacts: Map<WindowId, ShellWindowFacts>, previewRequested: Boolean,
+        prefs: DesktopPreferences, workingFacts: Map<WindowId, ShellWindowFacts>, previewRequested: Boolean,
         navigation: ShellNavigation? = null, freeVisible: List<WindowId> = emptyList(),
         freeMinimized: Set<WindowId> = LinkedHashSet(), freeReflow: Boolean = true,
         extra: List<WindowMetadataMutation> = emptyList(), forced: Set<WindowId> = emptySet(),
@@ -509,7 +534,6 @@ internal class ShellDesktopController(
         sourceFacts: Map<WindowId,ShellWindowFacts> = workingFacts,
         presentationAffected: Set<WindowId> = emptySet(),
     ): ShellCommandResult {
-        val prefs = (command as? ShellDesktopCommand.Configure)?.preferences ?: preferences()
         val base: ShellDesktopPlan? = if (target.mode == ShellDesktopMode.FREEFORM) null else {
             val applied=transitions.applied
             val reuse=reuseGeometry()
@@ -518,7 +542,8 @@ internal class ShellDesktopController(
                 else forced
             val input=ShellLayoutInput(source,target,metadata.revision,workingFacts,anchor,prefs,
                 target.membership.keys,navigation,focusEdit=focusEdit,
-                geometrySource=applied,invalidated=invalidated,reuseGeometry=reuse)
+                geometrySource=applied,invalidated=invalidated,reuseGeometry=reuse,
+                canopyEdit=command as? ShellDesktopCommand.EditCanopyMember)
             val viewportOnly=command is ShellDesktopCommand.StepTiledRow || command is ShellDesktopCommand.Navigate ||
                 command is ShellDesktopCommand.Select ||
                 command is ShellDesktopCommand.Configure ||
@@ -631,10 +656,11 @@ internal class ShellDesktopController(
      */
     private fun navigateState(action: DesktopAction, source: ShellDesktopSnapshot): ShellCommandResult? = when (action) {
         DesktopAction.PREVIOUS_WINDOW, DesktopAction.NEXT_WINDOW ->
-            if (source.mode == ShellDesktopMode.FOCUS) focusStep(source, action == DesktopAction.NEXT_WINDOW) else null
+            if (source.mode == ShellDesktopMode.FOCUS || source.mode == ShellDesktopMode.CANOPY) focusStep(source, action == DesktopAction.NEXT_WINDOW) else null
         DesktopAction.PREVIOUS_CONTEXT, DesktopAction.NEXT_CONTEXT -> when (source.mode) {
             ShellDesktopMode.FREEFORM -> ShellCommandResult.Unchanged
             ShellDesktopMode.TILED, ShellDesktopMode.FOCUS -> null
+            ShellDesktopMode.CANOPY -> ShellCommandResult.Unchanged
         }
     }
 
@@ -754,7 +780,7 @@ internal class ShellDesktopController(
     private fun emptyMode(source: ShellDesktopSnapshot, mode: ShellDesktopMode): ShellDesktopSnapshot {
         val rows = if (mode == ShellDesktopMode.TILED)
             listOf(ShellDesktopRow(source.activeRow ?: freshWorkspaceId(source), emptyList())) else emptyList()
-        return source.withTopology(rows, emptyList()).copy(mode = mode, activeRow = rows.firstOrNull()?.id,
+        return source.withTopology(rows, emptyList(), emptyList()).copy(mode = mode, activeRow = rows.firstOrNull()?.id,
             activeTask = null, selected = null)
     }
 
@@ -813,7 +839,7 @@ internal class ShellDesktopController(
         }
         if (rows.isEmpty()) return null
         val active = rows.firstOrNull { row -> row.columns.any { column -> column.members.any { it.id == selected } } }?.id ?: rows.first().id
-        return source.withTopology(rows, emptyList()).copy(mode = ShellDesktopMode.TILED, activeRow = active,
+        return source.withTopology(rows, emptyList(), emptyList()).copy(mode = ShellDesktopMode.TILED, activeRow = active,
             activeTask = null, selected = selected?.takeIf { it in ids } ?: ids.firstOrNull(),
         )
     }
@@ -856,7 +882,7 @@ internal class ShellDesktopController(
     private fun focusTargetOf(source: ShellDesktopSnapshot, tasks: List<ShellTask>, ids: List<WindowId>,
         selected: WindowId?): ShellDesktopSnapshot {
         val active = tasks.firstOrNull { task -> task.members.any { it.id == selected } }?.id ?: tasks.first().id
-        return source.withTopology(emptyList(), tasks).copy(mode = ShellDesktopMode.FOCUS, activeRow = null,
+        return source.withTopology(emptyList(), tasks, emptyList()).copy(mode = ShellDesktopMode.FOCUS, activeRow = null,
             activeTask = active, selected = selected?.takeIf { it in ids } ?: ids.firstOrNull(),
         )
     }
@@ -868,6 +894,7 @@ internal class ShellDesktopController(
     private fun moveBase(source: ShellDesktopSnapshot, ids: List<WindowId>, destination: ShellDestination): ShellDesktopSnapshot {
         val base = source.without(ids.toSet())
         return when (destination) {
+            ShellDestination.Canopy -> base
             is ShellDestination.Workspace -> {
                 val rowId = destination.id ?: return base
                 val original = source.rows.firstOrNull { it.id == rowId } ?: return base
@@ -899,6 +926,11 @@ internal class ShellDesktopController(
         sourceSlot: Map<WindowId, ShellSlot>?): ShellDesktopSnapshot? {
         fun slot(id: WindowId) = sourceSlot?.get(id) ?: ShellSlot(id, 0)
         return when (destination) {
+            ShellDestination.Canopy -> {
+                val members = source.canopy.toMutableList()
+                for (id in ids) members += ShellCanopyLayout.place(ShellCanopyLayout.member(id, facts.getValue(id)), members)?:return null
+                source.withTopology(canopy = members).copy(selected = ids.first())
+            }
             is ShellDestination.Workspace -> {
                 if (source.mode == ShellDesktopMode.FOCUS) return null
                 if (destination.id == null) {

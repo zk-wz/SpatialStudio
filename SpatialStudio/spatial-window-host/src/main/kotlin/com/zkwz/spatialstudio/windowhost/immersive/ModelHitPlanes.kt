@@ -6,6 +6,16 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.math.Quat
 import kotlin.math.*
 
+/** Radius in the Stage owner frame enclosing the full rectangle and its collision thickness. */
+internal fun modelHitRayReach(origin: Vector3,u: Vector3,v: Vector3,depthM: Float): Float =
+    listOf(origin,origin+u,origin+v,origin+u+v).maxOf {sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}+depthM
+
+/** Triangle inequality covers every registered corner from the current, possibly moved, eye. */
+internal fun modelHitRayDistance(origin: Vector3,reachM: Float): Float =
+    sqrt(origin.x*origin.x+origin.y*origin.y+origin.z*origin.z)+reachM+HIT_VIEWER_QUANTUM_M
+
+internal enum class ModelPointerSupport { BODY_MARGIN, TITLE_GAP }
+
 /**
  * Opaque part of a window in normalized plane coordinates (0..1, y up). Faded edge bands and
  * fully dimmed windows are excluded before the platform raycast; no per-pixel mask is needed.
@@ -66,6 +76,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     private val retired=mutableListOf<Pair<Resource,Long>>()
     private val material=PhysicsMaterialResource().also {it.toGlobal()}
     private var previous: List<Int>?=null
+    private var rayReachM=0f
+    fun rayDistance(origin: Vector3)=modelHitRayDistance(origin,rayReachM)
     // Upload/cook only once. Moving apertures instance this convex prism, never upload new meshes.
     private val triangleMesh=ModelRenderTrace.section("ss.hit.prototype_upload") {
         val positions=listOf(.0005f,-.0005f).flatMap {z ->listOf(Vector3(0f,0f,z),Vector3(1f,0f,z),Vector3(0f,1f,z))}
@@ -136,6 +148,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val order=scene.inputOrderSnapshot()
         val priorities=order.withIndex().associate {it.value to it.index}
         val ordinaryPriorities=scene.occlusion.priority.snapshot().withIndex().associate {it.value to it.index}
+        val containerPolicy = scene.occlusion.containerPolicy
         var band=0
         val bands=order.associateWith {family ->if(scene.occlusion.priority.isPinned(family))++band else band}
         val state=buildList {
@@ -150,6 +163,17 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             }
         }
         if(previous==state)return
+        // Geometry is already being sampled for the real collision leaves. Cache only its reach;
+        // pointer packets do not enumerate windows or rebuild the clipping/collision resources.
+        rayReachM=planes.maxOfOrNull {plane ->
+            val a=scene.owner.convertPositionFrom(plane.origin,null)
+            val u=scene.owner.convertPositionFrom(plane.origin+plane.u,null)-a
+            val v=scene.owner.convertPositionFrom(plane.origin+plane.v,null)-a
+            val member=plane.member
+            val centre=member.entity.convertPositionTo(member.center,scene.owner)
+            val depth=member.entity.convertPositionTo(member.center+Vector3(0f,0f,member.depthM),scene.owner)-centre
+            modelHitRayReach(a,u,v,sqrt(depth.x*depth.x+depth.y*depth.y+depth.z*depth.z))
+        }?:0f
         try {
         for(receiver in planes) {
             var pieces=listOf(listOf(Point(0f,0f),Point(1f,0f),Point(1f,1f),Point(0f,1f)))
@@ -159,9 +183,11 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 if(!source.mask.full)continue
                 val sourceFamily=source.member.family;val receiverFamily=receiver.member.family
                 val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
-                val high=if(sourceFamily==receiverFamily)source.member.order()>receiver.member.order()
-                    else if(pinCrossing)(priorities[sourceFamily]?:-1)>(priorities[receiverFamily]?:-1)
-                    else (ordinaryPriorities[sourceFamily]?:-1)>(ordinaryPriorities[receiverFamily]?:-1)
+                val high = containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
+                    sourceFamily == receiverFamily -> source.member.order() > receiver.member.order()
+                    pinCrossing -> (priorities[sourceFamily] ?: -1) > (priorities[receiverFamily] ?: -1)
+                    else -> (ordinaryPriorities[sourceFamily] ?: -1) > (ordinaryPriorities[receiverFamily] ?: -1)
+                }
                 if(!high)continue
                 val a=source.local(receiver.origin)
                 val u=source.local(receiver.origin+receiver.u)-a
@@ -299,6 +325,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     override fun close() {
         closing=true
+        rayReachM=0f
         members.values.forEach(::remove)
         reserve.forEach {it.destroy()};reserve.clear()
         members.clear();retired.forEach {it.first.close()};retired.clear();triangleShape.close();triangleMesh.close();leafOwners.clear();material.close();previous=null

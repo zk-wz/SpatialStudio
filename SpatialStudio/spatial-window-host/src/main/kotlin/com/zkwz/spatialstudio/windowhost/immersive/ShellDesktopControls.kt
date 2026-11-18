@@ -22,6 +22,7 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 @StringRes
 internal fun ShellDesktopMode.productNameRes(): Int = when (this) {
     ShellDesktopMode.FREEFORM -> R.string.desktop_mode_freeform
+    ShellDesktopMode.CANOPY -> R.string.desktop_mode_canopy
     ShellDesktopMode.TILED -> R.string.desktop_mode_boundless
     ShellDesktopMode.FOCUS -> R.string.desktop_mode_focus
 }

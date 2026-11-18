@@ -5,7 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal enum class ShellDesktopMode { FREEFORM, TILED, FOCUS }
+internal enum class ShellDesktopMode(val usesLocalWindowLayers: Boolean = false) {
+    FREEFORM, TILED(usesLocalWindowLayers = true), FOCUS, CANOPY(usesLocalWindowLayers = true)
+}
 @JvmInline internal value class ShellWorkspaceId(val raw: Long)
 @JvmInline internal value class ShellColumnId(val raw: Long)
 @JvmInline internal value class ShellTaskId(val raw: Long)
@@ -17,7 +19,9 @@ internal data class ShellColumn(val id: ShellColumnId, val members: List<ShellSl
 internal data class ShellDesktopRow(val id: ShellWorkspaceId, val columns: List<ShellColumn>, val focusU: Double = 0.0)
 internal data class ShellTaskMember(val id: WindowId, val xM: Double, val yM: Double)
 internal data class ShellTask(val id: ShellTaskId, val members: List<ShellTaskMember>)
+internal data class ShellCanopyMember(val id: WindowId, val x: Double, val y: Double, val width: Double, val height: Double)
 internal sealed interface ShellMembership {
+    data object Canopy : ShellMembership
     data class Tiled(val workspace: ShellWorkspaceId, val column: ShellColumnId) : ShellMembership
     data class Focus(val task: ShellTaskId) : ShellMembership
 }
@@ -28,11 +32,13 @@ internal sealed interface ShellMembership {
 internal class ShellDesktopTopology private constructor(
     val rows: List<ShellDesktopRow>,
     val tasks: List<ShellTask>,
+    val canopy: List<ShellCanopyMember>,
     inheritedMembership: Map<WindowId,ShellMembership>?,
     inheritedRowPositions: Map<ShellWorkspaceId,Int>?,
     inheritedTaskPositions: Map<ShellTaskId,Int>?,
 ) {
-    constructor(rows: List<ShellDesktopRow> = emptyList(),tasks: List<ShellTask> = emptyList()):this(rows,tasks,null,null,null)
+    constructor(rows: List<ShellDesktopRow> = emptyList(), tasks: List<ShellTask> = emptyList(),
+        canopy: List<ShellCanopyMember> = emptyList()):this(rows,tasks,canopy,null,null,null)
     /** Stable ID -> display position, built with the structure and shared by viewport-only copies. */
     val rowPositions: Map<ShellWorkspaceId, Int> = inheritedRowPositions ?: buildMap {
         rows.forEachIndexed { index, row -> put(row.id, index) }
@@ -44,6 +50,9 @@ internal class ShellDesktopTopology private constructor(
         for (row in rows) for (column in row.columns) for (slot in column.members) {
             check(put(slot.id, ShellMembership.Tiled(row.id, column.id)) == null) { "duplicate desktop member" }
         }
+        for (member in canopy) {
+            check(put(member.id, ShellMembership.Canopy) == null) { "duplicate desktop member" }
+        }
         for (task in tasks) for (member in task.members) {
             check(put(member.id, ShellMembership.Focus(task.id)) == null) { "duplicate desktop member" }
         }
@@ -52,7 +61,7 @@ internal class ShellDesktopTopology private constructor(
         require(rows.size==this.rows.size && rows.indices.all {
             rows[it].id==this.rows[it].id && rows[it].columns===this.rows[it].columns
         })
-        return ShellDesktopTopology(rows,tasks,membership,rowPositions,taskPositions)
+        return ShellDesktopTopology(rows,tasks,canopy,membership,rowPositions,taskPositions)
     }
     /**
      * Real close: the caller already kept every untouched row/task by reference. Only the removed
@@ -61,10 +70,10 @@ internal class ShellDesktopTopology private constructor(
     internal fun without(ids: Set<WindowId>, rows: List<ShellDesktopRow>, tasks: List<ShellTask>): ShellDesktopTopology {
         val keptMembership = if (ids.none { it in membership }) membership
             else LinkedHashMap(membership).apply { ids.forEach { remove(it) } }
-        return ShellDesktopTopology(rows,tasks,keptMembership,null,null)
+        return ShellDesktopTopology(rows,tasks,canopy.filterNot {it.id in ids},keptMembership,null,null)
     }
-    override fun equals(other: Any?)=this===other || other is ShellDesktopTopology && rows==other.rows && tasks==other.tasks
-    override fun hashCode()=31*rows.hashCode()+tasks.hashCode()
+    override fun equals(other: Any?)=this===other || other is ShellDesktopTopology && rows==other.rows && tasks==other.tasks && canopy==other.canopy
+    override fun hashCode()=31*(31*rows.hashCode()+tasks.hashCode())+canopy.hashCode()
 }
 
 internal data class ShellDesktopSnapshot(
@@ -77,21 +86,25 @@ internal data class ShellDesktopSnapshot(
 ) {
     val rows get() = topology.rows
     val tasks get() = topology.tasks
+    val canopy get() = topology.canopy
     val membership get() = topology.membership
 
     /** Structural change builds the index once; passing the current lists back keeps this snapshot. */
     fun withTopology(rows: List<ShellDesktopRow> = this.rows,
-        tasks: List<ShellTask> = this.tasks): ShellDesktopSnapshot =
-        if (rows === topology.rows && tasks === topology.tasks) this else copy(topology = ShellDesktopTopology(rows, tasks))
+        tasks: List<ShellTask> = this.tasks, canopy: List<ShellCanopyMember> = this.canopy): ShellDesktopSnapshot =
+        if (rows === topology.rows && tasks === topology.tasks && canopy === topology.canopy) this
+        else copy(topology = ShellDesktopTopology(rows, tasks, canopy))
     fun withViewports(rows: List<ShellDesktopRow>)=copy(topology=topology.withViewports(rows))
 
     fun orderedMembers(): List<WindowId> = when (mode) {
         ShellDesktopMode.FREEFORM -> emptyList()
+        ShellDesktopMode.CANOPY -> canopy.map {it.id}
         ShellDesktopMode.TILED -> rows.flatMap { row -> row.columns.flatMap { it.members.map(ShellSlot::id) } }
         ShellDesktopMode.FOCUS -> tasks.flatMap { task -> task.members.map(ShellTaskMember::id) }
     }
     fun activeMembers(): List<WindowId> = when (mode) {
         ShellDesktopMode.FREEFORM -> emptyList()
+        ShellDesktopMode.CANOPY -> canopy.map {it.id}
         ShellDesktopMode.TILED -> activeRow?.let { topology.rowPositions[it] }?.let { rows[it].columns }
             ?.flatMap { column -> column.members.map(ShellSlot::id) }.orEmpty()
         ShellDesktopMode.FOCUS -> activeTask?.let { topology.taskPositions[it] }?.let { tasks[it].members }
@@ -104,6 +117,7 @@ internal data class ShellDesktopSnapshot(
         val columns = HashSet<ShellColumnId>()
         val closedTasks = HashSet<ShellTaskId>()
         for (id in issued) when (val owner = membership.getValue(id)) {
+            ShellMembership.Canopy -> Unit
             is ShellMembership.Tiled -> { workspaces += owner.workspace; columns += owner.column }
             is ShellMembership.Focus -> closedTasks += owner.task
         }
@@ -122,7 +136,7 @@ internal data class ShellDesktopSnapshot(
         // An empty boundless mode keeps one real workspace as the next Add destination.
         val retainedRows = if (mode == ShellDesktopMode.TILED && keptRows.isEmpty())
             listOf(rows.first { it.id == activeRow }.copy(columns = emptyList())) else keptRows
-        val keptTopology = if (retainedRows === rows && keptTasks === tasks) topology
+        val keptTopology = if (retainedRows === rows && keptTasks === tasks && issued.none {membership[it] == ShellMembership.Canopy}) topology
             else topology.without(ids, retainedRows, keptTasks)
         return copy(topology = keptTopology,
             activeRow = activeRow?.takeIf { it in keptTopology.rowPositions } ?: retainedRows.firstOrNull()?.id,
@@ -179,6 +193,8 @@ internal class ShellDesktop(private val isLive: (WindowId) -> Boolean) {
     /** Mode/context shape only; per-member structure is validated when the topology itself changes. */
     private fun stateShapeValid(target: ShellDesktopSnapshot): Boolean = when (target.mode) {
         ShellDesktopMode.FREEFORM -> target.rows.isEmpty() && target.tasks.isEmpty()
+        ShellDesktopMode.CANOPY -> target.rows.isEmpty() && target.tasks.isEmpty() &&
+            target.activeRow == null && target.activeTask == null
         ShellDesktopMode.TILED -> target.rows.isNotEmpty() && target.tasks.isEmpty() &&
             target.activeRow?.let { it in target.topology.rowPositions } == true &&
             target.rows.count { it.columns.isEmpty() } <= 1 &&
@@ -210,11 +226,14 @@ internal enum class ShellPlanRejection {
     STALE_REVISION, CONTENT_NOT_READY, PRESENTATION_UNAVAILABLE,
 }
 internal sealed interface ShellDestination {
+    data object Canopy : ShellDestination
     data class Workspace(val id: ShellWorkspaceId?, val column: ShellColumnId? = null, val index: Int = Int.MAX_VALUE) : ShellDestination
     data class WorkspaceEdge(val workspace: ShellWorkspaceId, val above: Boolean) : ShellDestination
     data class Task(val id: ShellTaskId?, val index: Int = Int.MAX_VALUE) : ShellDestination
 }
 internal sealed interface ShellDesktopCommand {
+    data class EditCanopyMember(val id: WindowId, val x: Double, val y: Double,
+        val size: ShellContentSize? = null, val drag: ShellCanopyDragSample? = null) : ShellDesktopCommand
     data class SwitchMode(val mode: ShellDesktopMode, val selection: List<WindowId> = emptyList()) : ShellDesktopCommand
     data class Join(val ids: List<WindowId>, val destination: ShellDestination) : ShellDesktopCommand
     data class Remove(val ids: List<WindowId>) : ShellDesktopCommand

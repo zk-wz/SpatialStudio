@@ -38,6 +38,25 @@ class ShellFrameSchedulerTest {
         scheduler.close()
     }
 
+    @Test fun capturedGridAnimationKeepsItsLeaseAndHandsOffWithoutReplayingItsStart() {
+        val scheduler=ShellFrameScheduler();val sink=Sink()
+        scheduler.bind(target,pose(0f),sink.present);scheduler.tick(1)
+        val lease=checkNotNull(scheduler.acquire(target,ShellPoseDriver.DIRECT))
+        assertTrue(scheduler.animateOwned(lease,pose(4f)))
+        scheduler.tick(50_000_001)
+        val first=sink.pose.position.x
+        assertTrue(first>0 && first<4)
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target,pose(-4f)))))
+        scheduler.tick(100_000_001)
+        assertTrue(lease.valid);assertTrue(sink.pose.position.x>first)
+        val before=sink.pose.position.x
+        lease.close();scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target,pose(4f)))))
+        assertEquals(before,sink.pose.position.x,0f)
+        scheduler.tick(110_000_001);assertTrue(sink.pose.position.x>=before)
+        scheduler.tick(2_000_000_001);assertEquals(4f,sink.pose.position.x,1e-5f)
+        scheduler.close()
+    }
+
     @Test fun directWriterKeepsTheTargetAgainstADesktopBatch() {
         val scheduler = ShellFrameScheduler()
         val sink = Sink()
