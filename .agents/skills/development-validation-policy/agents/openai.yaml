@@ -1,0 +1,5 @@
+interface:
+  display_name: "开发校验决策"
+  short_description: "新增功能不擅自增加防御校验；已有校验默认保留，按用户明确要求变更"
+policy:
+  allow_implicit_invocation: true
