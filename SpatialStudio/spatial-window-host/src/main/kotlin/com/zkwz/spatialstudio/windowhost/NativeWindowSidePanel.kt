@@ -157,17 +157,8 @@ internal fun NativeWindowSidePanel(
         hoverGate.controlClicked(android.os.SystemClock.uptimeMillis())
         collapseDeadline = hoverGate.autoCollapseAt
     }
-    val controls = buildList {
-        if (protection) add(NativeSideControl("window-hand-lock", locked,
-            if (locked) R.drawable.ic_window_locked else R.drawable.ic_window_unlocked, R.string.side_control_lock_hint) { onLock(); controlActivated() })
-        if (scroll != null) add(NativeSideControl("window-drag-scroll", scroll,
-            R.drawable.ic_window_drag_scroll, R.string.side_control_scroll_hint) { onScroll(!scroll); controlActivated() })
-        if (keyboard) add(NativeSideControl("full-keyboard-shortcut", keyboardExpanded,
-            R.drawable.ic_full_keyboard,
-            if (keyboardExpanded) R.string.side_control_keyboard_close_hint else R.string.side_control_keyboard_hint) { onKeyboard(); controlActivated() })
-        if (onTranslation != null) add(NativeSideControl("window-translation", translationOpen,
-            R.drawable.ic_window_translate, if (translationOpen) R.string.side_control_translation_close_hint else R.string.side_control_translation_hint) { onTranslation(); controlActivated() })
-    }
+    val controls = windowSideButtons(protection, locked, scroll, keyboard, keyboardExpanded,
+        onLock, onScroll, onKeyboard, translationOpen, onTranslation, controlActivated)
     SideEffect {
         marker.value?.let {
             it.nativeControls = controls
@@ -278,12 +269,28 @@ internal fun NativeWindowSidePanel(
     }
 }
 
+internal fun windowSideButtons(
+    protection: Boolean, locked: Boolean, scroll: Boolean?, keyboard: Boolean, keyboardExpanded: Boolean,
+    onLock: () -> Unit, onScroll: (Boolean) -> Unit, onKeyboard: () -> Unit,
+    translationOpen: Boolean, onTranslation: (() -> Unit)?, onActivated: () -> Unit,
+): List<NativeSideControl> = buildList {
+    if (protection) add(NativeSideControl("window-hand-lock", locked,
+        if (locked) R.drawable.ic_window_locked else R.drawable.ic_window_unlocked, R.string.side_control_lock_hint) { onLock(); onActivated() })
+    if (scroll != null) add(NativeSideControl("window-drag-scroll", scroll,
+        R.drawable.ic_window_drag_scroll, R.string.side_control_scroll_hint) { onScroll(!scroll); onActivated() })
+    if (keyboard) add(NativeSideControl("full-keyboard-shortcut", keyboardExpanded,
+        R.drawable.ic_full_keyboard,
+        if (keyboardExpanded) R.string.side_control_keyboard_close_hint else R.string.side_control_keyboard_hint) { onKeyboard(); onActivated() })
+    if (onTranslation != null) add(NativeSideControl("window-translation", translationOpen,
+        R.drawable.ic_window_translate, if (translationOpen) R.string.side_control_translation_close_hint else R.string.side_control_translation_hint) { onTranslation(); onActivated() })
+}
+
 internal class NativeSideControl(val tag: String, val active: Boolean, val icon: Int, val description: Int, val click: () -> Unit) {
     var bounds = android.graphics.Rect()
 }
 
 @Composable
-private fun NativeSideButton(control: NativeSideControl, ready: Boolean, modifier: Modifier) {
+internal fun NativeSideButton(control: NativeSideControl, ready: Boolean, modifier: Modifier) {
     val tint = Color(if (control.active) windowControlActive else windowControlInactive)
     Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
         Image(painterResource(control.icon), stringResource(control.description), Modifier.size(24.dp),
@@ -296,7 +303,8 @@ private fun NativeSideButton(control: NativeSideControl, ready: Boolean, modifie
                 .spatialHoverEffectGroup(buttonHover.behavior(SpatialHoverEffectGroup.Behavior.Trigger))
                 .spatialHoverEffect { alpha(1f) }
                 .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = control.click))
-            NativeSideRing(control, buttonHover, Modifier.fillMaxSize())
+            if (LocalModelHoverRaster.current == null) NativeSideRing(control, buttonHover, Modifier.fillMaxSize())
+            else ModelSideRing(tint)
         }
     }
 }

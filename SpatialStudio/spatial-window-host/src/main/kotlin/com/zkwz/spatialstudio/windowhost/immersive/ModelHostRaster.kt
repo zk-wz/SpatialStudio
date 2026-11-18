@@ -219,6 +219,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
                     hitMask={
                         if(scene.keyboard.owns(key) && (scene.panels.entries[key]?.occlusion?.alpha?:1f)<ModelHitMask.OPAQUE_ALPHA)
                             ModelHitMask.EMPTY
+                        else if(scene.isSideControls(key))scene.panels.entries[key]?.sideControlsHitMask
                         else owner?.let {scene.windows[it]?.hitMask(null)} ?: ModelHitMask.FULL
                     })
             requestFrame()

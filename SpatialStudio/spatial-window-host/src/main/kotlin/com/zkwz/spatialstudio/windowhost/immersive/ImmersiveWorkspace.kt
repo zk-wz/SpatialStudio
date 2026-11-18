@@ -22,6 +22,8 @@ import com.pico.spatial.ui.foundation.gesture.*
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 const val IMMERSIVE_WORKSPACE_ID="immersive-workspace"
 
@@ -270,6 +272,11 @@ private fun ModelWindowActionPanels(scene: ImmersiveScene) {
 
 @Composable
 private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
+    val record by remember(scene,window) {
+        scene.host.registry.windows.map {it[window.id]}.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue=scene.host.registry.windows.value[window.id])
+    val source=record?.contentSource
+    if(source?.hasSideControls==true)FullWindowSideControls(scene,window,record?.appId,source)
     scene.screenshot(window.id)?.Content()
     if(scene.focused!=window.id)return
     if(window.hostContent==null)ModelGuestCandidates(scene,window)

@@ -1,0 +1,155 @@
+package com.zkwz.spatialstudio.windowhost
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.graphics.SpatialHoverStyle
+import kotlinx.coroutines.delay
+
+internal const val WINDOW_SIDE_CONTROLS_KEY = "window-side-controls"
+internal const val SIDE_CONTROL_GAP_DP = 8f
+private const val REVEAL_MS = 220
+
+@Composable
+internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, appId: String?, source: WindowContentSource) {
+    val provider = scene.activity.applicationContext as SpatialWindowHostProvider
+    val protection by provider.windowHandProtection.collectAsStateWithLifecycle(initialValue = null)
+    val defaultLocked by provider.windowHandProtectionDefaultLocked.collectAsStateWithLifecycle(initialValue = null)
+    val scrollPreferences by provider.dragScrollPreferences.collectAsStateWithLifecycle(initialValue = null)
+    val translationSettings by provider.translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
+    val scrollAppId = when (source) {
+        WindowContentSource.HOST_FILES -> "com.zkwz.spatialstudio.files"
+        WindowContentSource.HOST_MEDIA -> "com.zkwz.spatialstudio.player"
+        else -> appId
+    }
+    val keyboardOpen = scene.keyboard.visible
+    val translation = scene.panels.attachedTranslation(window.id)
+    SideEffect {
+        if (protection != null && defaultLocked != null) {
+            if (protection == false) window.sideHandLocked = false
+            else if (window.sideHandLocked == null) window.sideHandLocked = defaultLocked
+        }
+        scene.applySideScroll(window, scrollPreferences?.let { settings ->
+            settings.provided && (window.sideScrollChoice ?: settings.initialMode(scrollAppId))
+        } == true)
+    }
+    val scroll = window.sideScrollEnabled.takeIf { scrollPreferences?.provided == true }
+    ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,semanticKey=WINDOW_SIDE_CONTROLS_KEY,
+        motion=WorkspacePanelMotion(0,0,1f,0f)) {
+        FullSideControlsPanel(scene, window, translation) { activated ->
+            windowSideButtons(protection == true, window.sideHandLocked == true, scroll, true, keyboardOpen,
+                onLock = { window.sideHandLocked = window.sideHandLocked != true },
+                onScroll = { enabled ->
+                    window.sideScrollChoice = enabled
+                    scene.applySideScroll(window, enabled)
+                    if (scrollPreferences?.rememberApplications == true && scrollAppId != null)
+                        provider.rememberApplicationDragScrollMode(scrollAppId, enabled)
+                },
+                onKeyboard = { if (scene.keyboard.visible) scene.keyboard.close() else scene.openKeyboard() },
+                translationOpen = translation?.retiring == false,
+                onTranslation = if (translationSettings.enabled) ({ scene.toggleTranslation(window.id) }) else null,
+                onActivated = activated)
+        }
+    }
+}
+
+@Composable
+private fun FullSideControlsPanel(
+    scene: ImmersiveScene, window: ModelWindow, translation: ModelPanelEntry?,
+    buttons: (() -> Unit) -> List<NativeSideControl>,
+) {
+    val raster = checkNotNull(LocalModelHoverRaster.current)
+    val entry = scene.panels.entries[raster.key] ?: return
+    val resizing = translation?.attachmentResizing == true
+    val interactive = !resizing && !scene.panels.modal(window.id) && window.resizePhase == ModelResizeMotion.Phase.IDLE
+    var open by remember(translation, resizing, interactive) { mutableStateOf(false) }
+    var manualUntil by remember(translation, resizing, interactive) { mutableLongStateOf(0L) }
+    val pressing by remember(scene,raster) { derivedStateOf { scene.uiInput.captures(raster) } }
+    val region = rememberModelHoverRegion()
+    val controls = buttons {
+        if (manualUntil != 0L) manualUntil = minOf(manualUntil, android.os.SystemClock.uptimeMillis() + 1_000L)
+    }
+    val geometry = sidePanelGeometry(controls.size)
+    val progress by animateFloatAsState(if (open) 1f else 0f, tween(REVEAL_MS), label = "window-side-controls")
+    ModelPresentationFrame(progress)
+    val ready = interactive && open && progress == 1f
+    val compact = interactive && !open && progress == 0f
+    val hover = region.hovered
+    val closing = !open && progress > 0f
+    LaunchedEffect(hover, pressing, manualUntil, interactive, translation, closing) {
+        if (!interactive || closing) return@LaunchedEffect
+        if (hover || pressing && open) {
+            open = true
+            return@LaunchedEffect
+        }
+        val remaining = manualUntil - android.os.SystemClock.uptimeMillis()
+        if (remaining > 0) {
+            open = true
+            delay(remaining)
+            manualUntil = 0L
+        } else if (open) {
+            // Give the pointer/eyes time to travel from the arrow to the first revealed button.
+            delay(REVEAL_MS.toLong())
+            open = false
+        }
+    }
+    SideEffect {
+        val aperture = geometry.handleHeight.toFloat() / geometry.height
+        entry.sideControlsHitMask = when {
+            !interactive -> ModelHitMask.EMPTY
+            ready -> ModelHitMask.FULL
+            else -> ModelHitMask(right = geometry.handleWidth.toFloat() / geometry.width,
+                bottom = (1f - aperture) / 2f, top = (1f + aperture) / 2f)
+        }
+    }
+    Box(Modifier.requiredSize(geometry.width.dp, geometry.height.dp)
+        .onGloballyPositioned(region::update).clip(RoundedCornerShape(50))) {
+        Image(painterResource(R.drawable.ic_window_side_arrow), stringResource(R.string.side_controls_title),
+            colorFilter = ColorFilter.tint(Color(windowControlInactive)),
+            modifier = Modifier.align(Alignment.CenterStart).size(geometry.handleWidth.dp, geometry.handleHeight.dp)
+                .clip(RoundedCornerShape(50))
+                .then(if (compact) Modifier.spatialHoverEffect(style = SpatialHoverStyle.Highlight)
+                    .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) {
+                        manualUntil = android.os.SystemClock.uptimeMillis() + 5_000L
+                    } else Modifier)
+                .graphicsLayer { alpha = 1f - progress; translationX = -14.dp.toPx() * progress }.padding(5.dp))
+        Column(Modifier.align(Alignment.CenterStart)
+            .graphicsLayer { alpha = progress; translationX = -20.dp.toPx() * (1f - progress) }
+            .padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            controls.forEach { control -> key(control.tag, ready) { NativeSideButton(control, ready, Modifier) } }
+        }
+    }
+}
+
+@Composable
+internal fun ModelSideRing(tint: Color) {
+    val region = rememberModelHoverRegion()
+    val progress by animateFloatAsState(if (region.hovered) 1f else 0f, tween(180), label = "window-side-control-hover")
+    ModelPresentationFrame(progress)
+    Box(Modifier.fillMaxSize().onGloballyPositioned(region::update).drawBehind {
+        val stroke = 1.5.dp.toPx()
+        drawCircle(tint.copy(alpha = .85f * progress),
+            radius = (size.minDimension / 2f - stroke / 2f - 1.dp.toPx()) * (.94f + .06f * progress),
+            style = Stroke(stroke))
+    })
+}

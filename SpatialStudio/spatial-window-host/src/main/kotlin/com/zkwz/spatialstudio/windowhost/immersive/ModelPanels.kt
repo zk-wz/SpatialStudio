@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.core.ecs.Entity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -124,6 +125,9 @@ internal class ModelPanelEntry(
     var alpha by mutableFloatStateOf(0f)
     var visualProgress by mutableFloatStateOf(0f)
     internal var view: android.view.View?=null
+    var sideControlsHitMask=ModelHitMask.EMPTY
+    var sideControlsAnchor: Entity?=null
+    internal var attachmentResizing by mutableStateOf(false)
     var retiring by mutableStateOf(false)
     var order=0L
     var since: Long? = null
@@ -195,6 +199,9 @@ internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val
         if(panel.dismissOnBack)panel.onDismiss?.invoke()
         return true
     }
+    fun attachedTranslation(owner: WindowId?) = entries.values
+        .filter {it.owner==owner && it.semanticKey==TRANSLATION_ACCESSORY_PANEL_KEY}
+        .maxByOrNull {it.order}
     fun modal(owner: WindowId?) = entries.values.any { it.owner == owner && it.modal && !it.retiring }
     fun bodyInput(owner: WindowId): ModelPanelEntry? {
         var current: ModelPanelEntry?=null

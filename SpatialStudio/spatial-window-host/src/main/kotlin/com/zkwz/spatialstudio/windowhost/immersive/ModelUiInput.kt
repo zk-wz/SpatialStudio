@@ -3,6 +3,9 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.view.MotionEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.MotionEventAdapter
@@ -41,7 +44,8 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private class Capture(val device: Int,val source: Int,val target: ModelHostRaster,val spatial: Boolean,
         val pointer: Long,val downTime: Long,val contact: Long,var point: Offset=Offset.Zero,val focusOnly: Boolean=false)
     private data class PointerSample(val owner: PointerOwner,val point: Vector3,val target: ModelPointerHoverTarget?)
-    private var capture: Capture?=null
+    private var capture by mutableStateOf<Capture?>(null)
+    fun captures(raster: ModelHostRaster)=capture?.target===raster
     val hasCapture get()=capture!=null || touchpadCapture!=null
     fun capturesChrome(id: WindowId)=capture?.target?.let {it.inputOwner==id && scene.isChromeKey(it.key,id)}==true
     /** A stationary pointer keeps its actual action leaf open without taking a press capture. */
@@ -187,10 +191,12 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             scene.placementPose()?.let {head ->ModelSpatialDepth.Sample(hand,
                 scene.owner.convertPositionFrom(head.position+head.rotation.rotateVector(Vector3(0f,-.02f,.08f)),null))}
         }
-        return spatialContact(info.pointerId.value,info.pressed,info.isUpEvent(),info.targetedEntity,point,info.uptimeMillis)
+        return spatialContact(info.pointerId.value,info.pressed,info.isUpEvent(),info.targetedEntity,point,info.uptimeMillis,
+            isHand={scene.isHandContact(info)})
     }
 
-    internal fun spatialContact(pointer: Long,pressed: Boolean,up: Boolean,entity: com.pico.spatial.core.ecs.Entity?,point: Vector3?,time: Long): Boolean {
+    internal fun spatialContact(pointer: Long,pressed: Boolean,up: Boolean,entity: com.pico.spatial.core.ecs.Entity?,point: Vector3?,time: Long,
+        isHand: () -> Boolean = {false}): Boolean {
         if(dispatching)return false
         if(pressed && !up && scene.host.workspace.inputSource!=WorkspaceInputSource.SPATIAL)selectInputSource(WorkspaceInputSource.SPATIAL)
         if(!scene.acceptsContentInput || scene.modelDragActive || scene.guestPointerCaptured)return false
@@ -203,6 +209,8 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         }
         val action=modelHostSpatialAction(pressed,up,held!=null)?:return false
         val owner=picked.inputOwner
+        if(held==null && owner!=null && picked.key==scene.contentKey(owner) &&
+            scene.windows[owner]?.sideHandLocked==true && isHand())return true
         if(focusOnlyContact(picked,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,true,pointer,time,time,action))return true
         // A held operation keeps its original endpoint. Only a new Down is gated by readiness.
         if(held==null && !scene.rasterInputEnabled(picked)) {
@@ -238,7 +246,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
                 return true
             }
             val metres=picked.inputPointMeters(pixels)
-            if(owner!=null && metres!=null) {
+            if(owner!=null && metres!=null && !scene.isSideControls(picked.key)) {
                 scene.shell.pauseNavigationForPress()
                 scene.memberClick.down(ShellInputOwner.CONTENT_HOST,owner,pointer,metres.x,metres.y)
                 scene.inputContact("host_spatial","down",contact,pointer,owner,
@@ -458,7 +466,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             }
             val first=current.firstOrNull()
             val metres=first?.let(picked::inputPointMeters)
-            if(owner!=null && first!=null && metres!=null) {
+            if(owner!=null && first!=null && metres!=null && !scene.isSideControls(picked.key)) {
                 scene.shell.pauseNavigationForPress()
                 scene.memberClick.down(ShellInputOwner.CONTENT_HOST,owner,native.getPointerId(0).toLong(),metres.x,metres.y)
                 scene.inputContact("host_mouse","down",contact,native.getPointerId(0).toLong(),owner,
