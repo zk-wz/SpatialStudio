@@ -22,8 +22,7 @@ internal fun ShellDesktopControls(scene: ImmersiveScene, modifier: Modifier = Mo
     val selection = scene.workbenchSelection
     val flow = selection.flow?.takeUnless { it.additive }
     var leaveManaged by remember { mutableStateOf(false) }
-    var comingSoon by remember { mutableStateOf<Int?>(null) }
-    ModelPresentationFrame(state.revision, flow, selection.selected, leaveManaged, comingSoon, scene.shell.result)
+    ModelPresentationFrame(state.revision, flow, selection.selected, leaveManaged, scene.shell.result)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         when {
             flow != null -> ShellWindowSelectionPage(scene, flow, Modifier.weight(1f))
@@ -43,27 +42,21 @@ internal fun ShellDesktopControls(scene: ImmersiveScene, modifier: Modifier = Mo
             else -> {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        R.string.desktop_mode_freeform to ShellDesktopMode.FREEFORM,
-                        R.string.desktop_mode_canopy to ShellDesktopMode.CANOPY,
-                        R.string.desktop_mode_focus to null,
-                        R.string.desktop_mode_boundless to ShellDesktopMode.TILED,
-                    ).forEach { (name, mode) ->
+                        ShellDesktopMode.FREEFORM,
+                        ShellDesktopMode.CANOPY,
+                        ShellDesktopMode.TILED,
+                    ).forEach { mode ->
                         Button(colors = shellDockSelectedColors(state.mode == mode), onClick = {
-                            comingSoon = if (mode == null) name else null
                             if (mode == ShellDesktopMode.FREEFORM) leaveManaged = state.mode != mode
-                            else if (mode != null) {
+                            else {
                                 scene.shell.cancelPreview()
                                 selection.begin(mode, additive = false, initial = state.membership.keys)
                             }
                         }, modifier = Modifier.weight(1f), size = ButtonDefaults.Regular) {
-                            Text(stringResource(name), style = PicoTheme.typography.bodyMedium,
+                            Text(stringResource(mode.productNameRes()), style = PicoTheme.typography.bodyMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                }
-                comingSoon?.let { name ->
-                    Text(stringResource(R.string.desktop_mode_coming_soon, stringResource(name)),
-                        style = PicoTheme.typography.bodyMedium, color = workspaceComponentColors().labelSecondary)
                 }
                 Spacer(Modifier.weight(1f))
             }
@@ -94,7 +87,8 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellWorkbenc
                 stringResource(flow.mode.productNameRes())), Modifier.weight(1f).padding(start = 8.dp),
                 style = PicoTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap)) {
             if (candidates.isEmpty()) item("empty") {
                 Text(stringResource(if (flow.additive) R.string.desktop_no_addable_windows else R.string.desktop_zero_selection_hint),
                     style = PicoTheme.typography.bodyMedium, color = colors.labelSecondary)
@@ -102,18 +96,15 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellWorkbenc
             items(candidates, key = { it.raw }) { id ->
                 val title = records[id]?.title.orEmpty()
                 val name = modelWindowTitle(records, id, fallback)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WorkspaceCheckbox(checked = id in selected, onCheckedChange = {
+                ShellWindowSelectionRow(
+                    title = name,
+                    detail = title.takeIf { it.isNotBlank() && it != name },
+                    selected = id in selected,
+                    onSelectedChange = {
                         if (scene.shell.preview != null) scene.shell.cancelPreview()
                         selection.toggle(id, it)
-                    })
-                    Column(Modifier.weight(1f)) {
-                        Text(name, style = PicoTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (title.isNotBlank() && title != name) Text(title, style = PicoTheme.typography.bodySmall,
-                            color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                    },
+                )
             }
             if (previewOpen) scene.shell.preview?.let { desktopPreviewWindowItems(scene, it.second) }
         }
@@ -133,9 +124,7 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellWorkbenc
                 }
             return scene.shell.request(command)
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.desktop_selected, selected.size), Modifier.weight(1f),
-                style = PicoTheme.typography.bodySmall)
+        ShellWindowSelectionSummary(selected.size) {
             DesktopButton(R.string.desktop_preview_title, { prepare(); previewOpen = !previewOpen })
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

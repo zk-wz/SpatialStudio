@@ -36,7 +36,8 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
     private var mouseVelocity: ModelMouseDragVelocity?=null
     private var lastFrame=0L
     private var frameSeconds=1f/90f
-    private val distanceScale=ModelDistanceScale(ModelKeyboardPlacement.REFERENCE_DISTANCE,BASE_SCALE)
+    private val recall = ModelWindowRecall.BELOW
+    private val distanceScale=ModelDistanceScale(REFERENCE_DISTANCE,BASE_SCALE)
     val family=ShellRegionId(-2)
     val pinned=true // Same stacking, hit ordering and effect exclusion as a pinned free window.
     val displayTarget=ShellTargetId.Region(family)
@@ -66,7 +67,7 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
         val eye=viewer()?:return
         val forward=scene.owner.convertPositionFrom(head.position+head.rotation.rotateVector(Vector3(0f,0f,-1f)),null)-eye
         val yaw=atan2(-forward.x,-forward.z)
-        val offset=ModelKeyboardPlacement.frontOffset(ModelKeyboardPlacement.INITIAL_DISTANCE)
+        val offset=recall.frontOffset(INITIAL_DISTANCE)
         val position=eye+Vector3(sin(yaw)*offset.z,offset.y,cos(yaw)*offset.z)
         presentPose(ShellPose(position,scene.spatialFacing(position,eye)?:com.pico.spatial.core.math.Quat(),
             distanceScale.factor(length(position-eye))))
@@ -74,13 +75,9 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
     private fun checkPlacement(): Boolean {
         val current=pose?:return false
         val head=scene.placementPose()?:return false
-        val headLocal=head.rotation.conjugate().rotateVector(root.convertPositionTo(Vector3.ZERO,null)-head.position)
-        if(!ModelKeyboardPlacement.outsideView(headLocal))return true
-        val eye=scene.owner.convertPositionFrom(head.position,null)
-        val front=scene.owner.convertPositionFrom(head.position+head.rotation.rotateVector(ModelKeyboardPlacement.frontOffset(1f)),null)-eye
-        val position=ModelKeyboardPlacement.recentered(current.position,eye,front)
+        val recalled=scene.recallPose(current, recall, head)?:return true
         cancelDrag()
-        presentPose(current.copy(position=position,rotation=scene.spatialFacing(position,eye)?:current.rotation))
+        presentPose(recalled)
         scene.focusKeyboard()
         return true
     }
@@ -167,6 +164,8 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
         const val WIDTH=.5f
         const val BASE_SCALE=.56f
         const val MAX_DISTANCE=ModelWindowPlacement.DISTANCE_M-.5f
+        private const val REFERENCE_DISTANCE = .45f
+        private const val INITIAL_DISTANCE = .9f
         private fun length(v: Vector3)=sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
     }
 }

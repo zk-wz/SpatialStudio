@@ -98,23 +98,42 @@ internal fun DesktopLabelButton(
     }
 }
 
-/**
- * One full-width scope action plus the sentence that states its real reach. Every scope action is
- * its own list row, so a narrow workbench wraps text instead of squeezing four labels into one line.
- */
 @Composable
-internal fun DesktopScopeAction(
-    @StringRes label: Int,
-    caption: String?,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    primary: Boolean = false,
+internal fun ShellWindowSelectionRow(
+    title: String,
+    detail: String?,
+    selected: Boolean,
+    onSelectedChange: (Boolean) -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = workspaceComponentColors()
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        DesktopButton(label, onClick, Modifier.fillMaxWidth(), enabled, primary)
-        if (caption != null) Text(caption, style = PicoTheme.typography.bodySmall,
-            color = colors.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WorkspaceCheckbox(checked = selected, onCheckedChange = onSelectedChange)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = PicoTheme.typography.bodyMedium, color = colors.labelPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) Text(detail, style = PicoTheme.typography.bodySmall,
+                color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        actions()
+    }
+}
+
+@Composable
+internal fun ShellWindowSelectionSummary(count: Int, actions: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.desktop_selected, count), Modifier.weight(1f),
+            style = PicoTheme.typography.bodySmall, color = workspaceComponentColors().labelSecondary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        actions()
     }
 }
 

@@ -4,13 +4,13 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -180,11 +180,6 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     }
 }
 
-/**
- * Each registry window gets a readable title, a real state caption and one restore/show action.
- * The selection summary stays fixed; every scope action is a full-width row in the same bounded
- * list, so no four-way squeeze and every affected window stays scrollable.
- */
 @Composable
 private fun ColumnScope.ShellWindowPage(
     scene: ImmersiveScene,
@@ -196,23 +191,9 @@ private fun ColumnScope.ShellWindowPage(
     onClear: () -> Unit,
 ) {
     val colors = workspaceComponentColors()
-    if (selection.isNotEmpty()) {
-        Row(Modifier.fillMaxWidth().padding(bottom = ShellDockAppearance.ListGap),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
-            Text(stringResource(R.string.desktop_selected, selection.size), Modifier.weight(1f),
-                style = PicoTheme.typography.bodySmall, color = colors.labelSecondary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Button(colors = shellDockQuietButtonColors(), onClick = onClear,
-                size = ButtonDefaults.Small, contentPadding = ShellDockAppearance.RowActionPadding) {
-                Text(stringResource(R.string.desktop_clear_selection),
-                    style = PicoTheme.typography.labelMedium, maxLines = 1)
-            }
-        }
-    }
+    ModelPresentationFrame(selection)
     LazyColumn(Modifier.fillMaxWidth().weight(1f),
-        verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.ListGap)) {
-        if (selection.isNotEmpty()) selectionActionItems(scene, selection, mode)
+        verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap)) {
         if (records.isEmpty()) {
             item("window-empty") {
                 Text(stringResource(R.string.model_window_list_hint), style = PicoTheme.typography.bodySmall,
@@ -230,29 +211,52 @@ private fun ColumnScope.ShellWindowPage(
             )
         }
     }
+    ShellWindowSelectionActions(scene, selection, mode, onClear)
 }
 
-/** Selected windows enter a managed desktop through the shared command owners, one row at a time. */
-private fun LazyListScope.selectionActionItems(
+@Composable
+private fun ShellWindowSelectionActions(
     scene: ImmersiveScene,
     selection: Set<WindowId>,
     mode: ShellDesktopMode,
+    onClear: () -> Unit,
 ) {
-    if (mode == ShellDesktopMode.TILED) item("selection-current-workspace") {
-        DesktopScopeAction(R.string.desktop_join_workspace, null,
-            { scene.shell.organizeSelection(selection.toList()) })
-    }
-    if (mode == ShellDesktopMode.FOCUS) item("selection-focus-task") {
-        DesktopScopeAction(R.string.desktop_create_focus_task, null,
-            { scene.shell.organizeSelection(selection.toList()) })
-    }
-    // Merging into the current task is a focus-desktop action only; a tiled band has no task.
-    if (mode == ShellDesktopMode.FOCUS) item("selection-current-task") {
-        DesktopScopeAction(
-            label = R.string.desktop_add_current_task,
-            caption = null,
-            onClick = { scene.shell.addToCurrentTask(selection.toList()) },
-        )
+    val visible = selection.isNotEmpty()
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap)) {
+                ShellWindowSelectionSummary(selection.size) {
+                    DesktopButton(R.string.desktop_clear_selection, onClear, enabled = visible)
+                }
+                when (mode) {
+                    ShellDesktopMode.TILED -> DesktopButton(
+                        R.string.desktop_join_workspace, { scene.shell.organizeSelection(selection.toList()) },
+                        Modifier.fillMaxWidth(), enabled = visible, primary = true,
+                    )
+                    ShellDesktopMode.FOCUS -> Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap),
+                    ) {
+                        DesktopButton(
+                            R.string.desktop_create_focus_task, { scene.shell.organizeSelection(selection.toList()) },
+                            Modifier.weight(1f), enabled = visible, primary = true,
+                        )
+                        DesktopButton(
+                            R.string.desktop_add_current_task, { scene.shell.addToCurrentTask(selection.toList()) },
+                            Modifier.weight(1f), enabled = visible,
+                        )
+                    }
+                    ShellDesktopMode.FREEFORM, ShellDesktopMode.CANOPY -> Unit
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        // Reserve the measured footer height so selection never shifts or clips window rows.
+        val footer = measurables.single().measure(constraints)
+        layout(footer.width, footer.height) {
+            if (visible) footer.placeRelative(0, 0)
+        }
     }
 }
 
@@ -265,31 +269,11 @@ private fun ShellWindowRow(
     selected: Boolean,
     onSelectedChange: (Boolean) -> Unit,
 ) {
-    val colors = workspaceComponentColors()
     val window = scene.windows[id]
     val minimized = window?.minimized == true
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        WorkspaceCheckbox(checked = selected, onCheckedChange = onSelectedChange)
-        Column(Modifier.weight(1f)) {
-            Text(title, style = PicoTheme.typography.bodyMedium, color = colors.labelPrimary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(desktopWindowState(scene, id, records), style = PicoTheme.typography.bodySmall,
-                color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if(records[id]?.contentSource!=WindowContentSource.HOST_TRANSLATION) {
-            val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
-            Button(colors = shellDockQuietButtonColors(), onClick = { scene.toggleTranslation(id) },
-                enabled = provider.translationPreferences.enabled && !scene.panels.modal(id),
-                size = ButtonDefaults.Small, contentPadding = ShellDockAppearance.RowActionPadding) {
-                Text(stringResource(R.string.translation_title), style = PicoTheme.typography.labelMedium, maxLines = 1)
-            }
-        }
-        Button(colors = shellDockQuietButtonColors(), onClick = { scene.restore(id) },
-            size = ButtonDefaults.Small, contentPadding = ShellDockAppearance.RowActionPadding) {
-            Text(stringResource(if (window == null || minimized) R.string.model_restore else R.string.model_show),
-                style = PicoTheme.typography.labelMedium, maxLines = 1)
-        }
+    ShellWindowSelectionRow(title, desktopWindowState(scene, id, records), selected, onSelectedChange) {
+        DesktopButton(if (window == null || minimized) R.string.model_restore else R.string.model_show,
+            { scene.restore(id) })
     }
 }
 

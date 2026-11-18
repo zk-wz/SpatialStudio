@@ -409,7 +409,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             host.recordingShortcut || !provider.translationPreferences.enabled)return false
         val record=host.registry.windows.value[id]?:return false
         if(record.contentSource==WindowContentSource.HOST_TRANSLATION)return false
-        if(!restore(id))return false
+        if(!restore(id, recall = false))return false
         pendingTranslation=id
         translationTransition=(shell.result as? ShellCommandResult.Accepted)?.takeIf {it.plan!=null}?.id
         finishTranslation()
@@ -694,10 +694,22 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun revision(id: WindowId)=host.registry.windows.value[id]?.presentationRevision?:0
     /** Current owner-space native facing, shared by free-window and whole-region direct manipulation. */
-    fun spatialFacing(position: Vector3,viewer: Vector3): com.pico.spatial.core.math.Quat? {
-        val pose=placementPose()?:return null
+    fun spatialFacing(position: Vector3,viewer: Vector3,
+        pose: com.pico.spatial.tracking.hmd.HMDPose? = placementPose()): com.pico.spatial.core.math.Quat? {
+        if(pose==null)return null
         fun direction(local: Vector3)=owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(local),null)-viewer
         return ModelSpatialDrag.facing(position,viewer,direction(Vector3(0f,0f,-1f)),direction(Vector3(0f,1f,0f)))
+    }
+    internal fun recallPose(current: ShellPose, recall: ModelWindowRecall,
+        head: com.pico.spatial.tracking.hmd.HMDPose? = placementPose()): ShellPose? {
+        if (head == null) return null
+        val world = owner.convertPositionTo(current.position, null)
+        val headLocal = head.rotation.conjugate().rotateVector(world - head.position)
+        if (!ModelWindowRecall.outsideView(headLocal)) return null
+        val eye = owner.convertPositionFrom(head.position, null)
+        val front = owner.convertPositionFrom(head.position + head.rotation.rotateVector(recall.frontOffset(1f)), null) - eye
+        val position = ModelWindowRecall.recentered(current.position, eye, front)
+        return current.copy(position = position, rotation = spatialFacing(position, eye, head) ?: current.rotation)
     }
     /**
      * Managed panels stay vertical: only the yaw that faces the viewer is applied, so a member above
@@ -809,13 +821,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         return shell.request(ShellDesktopCommand.Minimize(id)) is ShellCommandResult.Accepted
     }
-    override fun restore(id: WindowId): Boolean {
+    override fun restore(id: WindowId): Boolean = restore(id, recall = true)
+
+    private fun restore(id: WindowId, recall: Boolean): Boolean {
         if(!acceptsInput)return false
         if(id==MANAGEMENT_ID) {
             val manager=windows[id]?:createManagement()
             manager.minimize(false);activate(id);return true
         }
-        val result=shell.request(ShellDesktopCommand.Restore(id))
+        val result=shell.request(ShellDesktopCommand.Restore(id, recall))
         return result is ShellCommandResult.Accepted || result==ShellCommandResult.Unchanged
     }
     fun closeWindow(id: WindowId) {

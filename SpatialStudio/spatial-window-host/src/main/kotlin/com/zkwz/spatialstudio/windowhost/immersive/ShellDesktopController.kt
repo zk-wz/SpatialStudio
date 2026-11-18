@@ -17,6 +17,7 @@ internal class ShellDesktopController(
     private val transitions: ShellTransitionCoordinator,
     private val reuseGeometry: ()->Boolean = {false},
     private val viewer: ()->com.pico.spatial.core.math.Vector3? = {null},
+    private val recallPose: (ShellWindowFacts) -> ShellPose? = { null },
 ) {
     private val tiled = ShellTilingLayout()
     private val focus = ShellFocusLayout()
@@ -78,6 +79,7 @@ internal class ShellDesktopController(
         var freeReflow = true
         var forced: Set<WindowId> = emptySet()
         var focusEdit: WindowId? = null
+        var recalledWindow: WindowId? = null
         val extra = ArrayList<WindowMetadataMutation>()
 
         fun manageable(ids: List<WindowId>): ShellCommandResult.Rejected? = when {
@@ -493,8 +495,14 @@ internal class ShellDesktopController(
                 }
                 val owner=source.membership[id]
                 forced=setOf(id)
+                val poseProtected = fact.captured || fact.guestDrag || fact.resizing || fact.modal || fact.dependentWindow
+                val recalled = if (command.recall && !poseProtected && (owner == null || owner is ShellMembership.Tiled))
+                    recallPose(fact) else null
                 if(owner==null) {
-                    if(!fact.minimized && fact.contentReady)return ShellCommandResult.Unchanged
+                    if (recalled != null) {
+                        workingFacts = FactOverrides(actual, mapOf(id to fact.copy(pose = recalled)))
+                        recalledWindow = id
+                    } else if(!fact.minimized && fact.contentReady)return ShellCommandResult.Unchanged
                     freeVisible=listOf(id);freeReflow=false
                 } else {
                     if(fact.minimized)workingFacts=FactOverrides(actual,mapOf(id to fact.copy(minimized=false)))
@@ -503,10 +511,13 @@ internal class ShellDesktopController(
                         extra+=WindowMetadataMutation.Put(id,ShellMetadata.windowOptions,options.copy(minimized=false))
                     val contextChanged=(owner is ShellMembership.Tiled && owner.workspace!=source.activeRow) ||
                         (owner is ShellMembership.Focus && owner.task!=source.activeTask)
-                    if(!fact.minimized && fact.contentReady && options?.minimized!=true && !contextChanged && extra.isEmpty())
+                    val revealTrack = command.recall && owner is ShellMembership.Tiled &&
+                        (recalled != null || transitions.applied?.windows?.get(id)?.interactive != true)
+                    if(!fact.minimized && fact.contentReady && options?.minimized!=true && !contextChanged &&
+                        !revealTrack && extra.isEmpty())
                         return stateOnly(source.copy(selected=id))
                     target=select(source,id,changeContext=true)
-                    navigation=ShellNavigation(reveal=id)
+                    navigation=if (revealTrack && recalled != null) ShellNavigation(center=id) else ShellNavigation(reveal=id)
                 }
                 needsPreview = false
             }
@@ -521,7 +532,7 @@ internal class ShellDesktopController(
             if(fitted.second.isNotEmpty())workingFacts=FactOverrides(workingFacts,fitted.second)
         }
         return layout(command, source, target, anchor, prefs, workingFacts, needsPreview, navigation, freeVisible, freeMinimized,
-            freeReflow, extra, forced, focusEdit, actual, frameGestureOwner)
+            freeReflow, extra, forced, focusEdit, actual, frameGestureOwner, recalledWindow)
     }
 
     private fun layout(
@@ -533,6 +544,7 @@ internal class ShellDesktopController(
         focusEdit: WindowId? = null,
         sourceFacts: Map<WindowId,ShellWindowFacts> = workingFacts,
         frameGestureOwner: WindowId? = null,
+        recalledWindow: WindowId? = null,
     ): ShellCommandResult {
         val base: ShellDesktopPlan? = if (target.mode == ShellDesktopMode.FREEFORM) null else {
             val applied=transitions.applied
@@ -569,7 +581,12 @@ internal class ShellDesktopController(
         }
         val freeResult = if (freeVisible.isNotEmpty() || freeMinimized.isNotEmpty()) {
             val all = freeVisible + freeMinimized
-            val memories = all.associateWith { id -> workingFacts[id]?.let(::freeMemory) }
+            val memories = all.associateWith { id ->
+                workingFacts[id]?.let { fact ->
+                    // Moving an already visible window keeps the pixels it is currently displaying.
+                    if (id == recalledWindow && fact.contentReady && !fact.minimized) null else freeMemory(fact)
+                }
+            }
             if (source.mode != ShellDesktopMode.FREEFORM && target.mode != ShellDesktopMode.FREEFORM && freeReflow) {
                 val eye = viewer() ?: anchor.compose(ShellPose(com.pico.spatial.core.math.Vector3(0f, 0f,
                     prefs.distanceM / anchor.scale))).position
@@ -633,7 +650,7 @@ internal class ShellDesktopController(
         affected += forced.filter { it in windows }
         // This is presentation ownership, not geometry invalidation or a content-size change.
         if (frameGestureOwner != null && frameGestureOwner in windows) affected += frameGestureOwner
-        val complete = plan.copy(affected = affected, frameGestureOwner = frameGestureOwner)
+        val complete = plan.copy(affected = affected, frameGestureOwner = frameGestureOwner, recalledWindow = recalledWindow)
         val id = nextPreview++
         if (previewRequested) {
             preview = id to complete

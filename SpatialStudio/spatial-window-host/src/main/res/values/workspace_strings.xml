@@ -27,8 +27,7 @@
     <string name="desktop_entry">Spatial Desktop · %1$s</string>
     <string name="desktop_mode_freeform">Freeform</string>
     <string name="desktop_mode_boundless">Infinite Multi-track</string>
-    <string name="desktop_mode_canopy">Free Canopy</string>
-    <string name="desktop_mode_coming_soon">%1$s is under development</string>
+    <string name="desktop_mode_canopy">Curved Canopy</string>
     <string name="desktop_mode_focus">Focused windows</string>
     <string name="desktop_operations">Operations</string>
     <string name="desktop_menu">Menu</string>

@@ -38,6 +38,7 @@ class ShellDesktopControllerTest {
         vararg facts: ShellWindowFacts,
         reference: () -> ShellPose? = { ShellPose(Vector3.ZERO) },
         preferences: DesktopPreferences = DesktopPreferences(),
+        recallPose: (ShellWindowFacts) -> ShellPose? = { null },
     ) {
         var factsById = facts.associateBy { it.id }
         var factReads = 0
@@ -46,7 +47,7 @@ class ShellDesktopControllerTest {
         val port = ControllerPort(factsById)
         val transitions = ShellTransitionCoordinator(desktop, metadata, port)
         val controller = ShellDesktopController(desktop, metadata, { factReads++; factsById }, reference,
-            { preferences }, transitions)
+            { preferences }, transitions, recallPose = recallPose)
     }
 
     private fun tiled(vararg rows: ShellDesktopRow, active: Long, selected: WindowId): ShellDesktopSnapshot =
@@ -587,6 +588,32 @@ class ShellDesktopControllerTest {
         assertNotNull(applied)
         assertNotNull(applied!!.windows.getValue(a).pose)
         assertEquals(ShellDesktopMode.FREEFORM, rig.desktop.state.value.mode)
+    }
+
+    @Test fun explicitRestoreRecallsBothVisibleAndMinimizedFreeWindows() {
+        for (minimized in listOf(false, true)) {
+            val fact = desktopFact(a, minimized = minimized)
+            val recalled = fact.pose.copy(position = Vector3(0f, 0f, -2f))
+            val rig = Rig(fact, recallPose = { recalled })
+
+            val result = rig.controller.request(ShellDesktopCommand.Restore(a)) as ShellCommandResult.Accepted
+            val plan = result.plan!!
+            assertEquals(a, plan.recalledWindow)
+            assertEquals(recalled, plan.windows.getValue(a).pose)
+            assertEquals(ShellContentSize(fact.sizing.width, fact.sizing.height), plan.windows.getValue(a).size)
+            assertTrue(plan.topology.membership.isEmpty())
+        }
+    }
+
+    @Test fun showingWithoutRelocationPreservesTheExistingFocusPath() {
+        val visible = desktopFact(a)
+        val blocked = visible.copy(modal = true)
+        val recall: (ShellWindowFacts) -> ShellPose? = { it.pose.copy(position = Vector3(0f, 0f, -2f)) }
+        assertEquals(ShellCommandResult.Unchanged, Rig(visible).controller.request(ShellDesktopCommand.Restore(a)))
+        assertEquals(ShellCommandResult.Unchanged,
+            Rig(visible, recallPose = recall).controller.request(ShellDesktopCommand.Restore(a, recall = false)))
+        assertEquals(ShellCommandResult.Unchanged,
+            Rig(blocked, recallPose = recall).controller.request(ShellDesktopCommand.Restore(a)))
     }
 
     @Test fun minimizingAFreeWindowOnlyHidesThatWindow() {

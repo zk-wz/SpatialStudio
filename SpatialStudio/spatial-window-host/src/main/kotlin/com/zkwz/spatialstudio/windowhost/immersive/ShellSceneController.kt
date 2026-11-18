@@ -72,7 +72,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     val controller = ShellDesktopController(desktop, metadata, ::allFacts,
         {centralReference()},
         { provider.desktopPreferences }, transitions,{!geometryDirty},
-        {scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}})
+        {scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}}, ::recallPose)
     val residency = ShellResidency(this)
     private val accessoryMotion = ShellAccessoryMotion(scene)
     private var anchor: ShellPose? = null
@@ -326,6 +326,18 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         memory.resolve(scene.owner.convertPositionTo(Vector3.ZERO,null),
             scene.owner.convertRotationTo(com.pico.spatial.core.math.Quat(),null),
             scene.owner.convertScaleTo(Vector3(1f),null).x)
+
+    private fun recallPose(fact: ShellWindowFacts): ShellPose? {
+        val enabled = scene.windows[fact.id]?.recallInFullSpace
+            ?: scene.host.registry.windows.value[fact.id]?.recallInFullSpace
+        if (enabled != true) return null
+        // A following or anchored tool already has a separate owner for its pose.
+        when (scene.host.workspace.accessories.binding(fact.id)?.policy) {
+            ShellAccessoryPolicy.FLEX, ShellAccessoryPolicy.ANCHORED -> return null
+            else -> Unit
+        }
+        return scene.recallPose(fact.pose, ModelWindowRecall.FRONT)
+    }
     internal fun suppressOpeningFocus(id: WindowId)=openingForDesktop==id
     fun inputFocused(id: WindowId) {if(pendingFocus!=ShellTargetId.Window(id)){pendingFocus=null;pendingFocusTransition=null}}
     /**
@@ -816,10 +828,12 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 }
             } else {
                 outgoing.remove(id)
-                if(window.minimized || id in preparedHidden) {
+                val hidden = window.minimized || id in preparedHidden
+                val recalled = id == plan.recalledWindow
+                if(hidden || recalled) {
                     val pose=target.pose
                     val lease=checkNotNull(scene.scheduler.acquire(window.poseTarget,ShellPoseDriver.DESKTOP))
-                    scene.scheduler.presentDirect(lease,pose.position,pose.rotation,pose.scale,0f)
+                    scene.scheduler.presentDirect(lease,pose.position,pose.rotation,pose.scale,if(hidden)0f else null)
                     lease.close()
                 }
                 window.minimize(false)
@@ -1104,7 +1118,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         }
     }
     fun minimized(id: WindowId) { request(ShellDesktopCommand.Minimize(id)) }
-    fun restored(id: WindowId) { if(id in desktop.state.value.membership)request(ShellDesktopCommand.Restore(id)) }
+    fun restored(id: WindowId) { if(id in desktop.state.value.membership)request(ShellDesktopCommand.Restore(id, recall = false)) }
     fun adoptPose(id: WindowId) { scene.windows[id]?.let {it.adoptDistanceBaseline();it.rememberPresentation()} }
     fun beginManipulation(hit: ModelHit): Boolean {
         if(transitions.preparing || scene.hasDependentWindow(hit.window.id))return false

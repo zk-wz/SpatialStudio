@@ -32,6 +32,7 @@ data class WindowRecord(
     val recovering: Boolean = false,
     val presentationRevision: Int = 0,
     val contentReady: Boolean = false,
+    val recallInFullSpace: Boolean = true,
 )
 
 /**
@@ -58,6 +59,7 @@ class WindowContainerRegistry {
         title: String? = null,
         backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
         presentationRevision: Int = 0,
+        recallInFullSpace: Boolean = true,
     ) {
         _windows.update { m ->
             m + (windowId to WindowRecord(
@@ -71,6 +73,7 @@ class WindowContainerRegistry {
                 title = title,
                 backPolicy = backPolicy,
                 presentationRevision = presentationRevision,
+                recallInFullSpace = recallInFullSpace,
             ))
         }
         relationships.incrementAndGet()

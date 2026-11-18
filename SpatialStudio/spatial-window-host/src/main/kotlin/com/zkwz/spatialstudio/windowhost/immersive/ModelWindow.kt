@@ -68,6 +68,7 @@ internal class ModelWindow(
     val persistent: Boolean = false,
     initialWidthM: Float? = null,
     initialDesktopAlpha: Float = 1f,
+    val recallInFullSpace: Boolean = slot >= 0 && !persistent && scene.host.registry.windows.value[id]?.recallInFullSpace != false,
 ) : AutoCloseable {
     val root = Entity()
     internal val poseTarget = ShellTargetId.Window(id)

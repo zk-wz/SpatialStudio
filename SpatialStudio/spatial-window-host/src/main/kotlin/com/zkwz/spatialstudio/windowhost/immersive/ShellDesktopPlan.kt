@@ -63,6 +63,7 @@ internal data class ShellDesktopPlan(
     val focusGeometry: ShellFocusGeometry? = null,
     /** A direct frame gesture can carry this window's attached modal with its visible target. */
     val frameGestureOwner: WindowId? = null,
+    val recalledWindow: WindowId? = null,
 ) {
     fun blocksModal(id: WindowId, attachedModal: Boolean, dependentWindow: Boolean): Boolean {
         if (dependentWindow) return true
