@@ -104,18 +104,25 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         val output=active
         if(closed || output?.framed!=true) {complete(null,android.view.PixelCopy.ERROR_SOURCE_NO_DATA);return}
         val bitmap=android.graphics.Bitmap.createBitmap(output.width,output.height,android.graphics.Bitmap.Config.ARGB_8888)
+        captureFrame(bitmap) {code ->complete(bitmap,code)}
+    }
+    /** Explicit user screenshots can copy straight into their owned document bitmap. */
+    fun captureFrame(bitmap: android.graphics.Bitmap,complete: (Int)->Unit) {
+        val output=active
+        if(closed || output?.framed!=true) {complete(android.view.PixelCopy.ERROR_SOURCE_NO_DATA);return}
         val hold=owner?.let(scene::holdCapture)
         output.retainCapture()
         try {
             android.view.PixelCopy.request(output.surface,bitmap,{code ->
-                try {complete(bitmap,code)}finally {output.releaseCapture();hold?.close()}
+                try {complete(code)}finally {output.releaseCapture();hold?.close()}
             },handler)
         } catch(error: IllegalArgumentException) {
-            output.releaseCapture();hold?.close();bitmap.recycle()
-            complete(null,android.view.PixelCopy.ERROR_SOURCE_INVALID)
+            output.releaseCapture();hold?.close()
+            complete(android.view.PixelCopy.ERROR_SOURCE_INVALID)
         }
     }
     private val body=key=="content-${owner?.raw}" || key==ImmersiveScene.DOCK_KEY
+    private val usesBodyHit=body || scene.panels.entries[key]?.replacesBodyInput==true
     val nativeDrag=owner!=null && key==scene.chromeKey(owner,ModelChromePart.TITLE)
     private var hitLease: AutoCloseable?=null
     private class Target(private val handler: Handler,val width: Int,val height: Int,val widthM: Float,val heightM: Float,val requestDraw: ()->Unit) {
@@ -190,8 +197,11 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             {scene.componentContext(key,owner)}) {exposure ->setExposure(exposure)})
     }
     private fun setExposure(exposure: ShellComponentExposure) {
+        val previous=componentExposure
         componentExposure=exposure
-        val input=exposure==ShellComponentExposure.INTERACTIVE || exposure==ShellComponentExposure.DISCOVERY
+        val input=exposure==ShellComponentExposure.INTERACTIVE || exposure==ShellComponentExposure.DISCOVERY || exposure==ShellComponentExposure.FOCUS_ONLY
+        // Opening a modal still cancels any business press already sent to this View.
+        if(exposure==ShellComponentExposure.FOCUS_ONLY && previous!=exposure)scene.uiInput.retire(this)
         if(!input) {scene.uiInput.retire(this);hitLease?.close();hitLease=null}
         if(exposure==ShellComponentExposure.NONE) {
             drawable.enabled=false;hoverPosition=null;gazePosition=null
@@ -202,7 +212,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             releaseTargets()
         } else {
             if(drawLease==null)drawLease=registerDraw()
-            if(input && hitLease==null && !body && !nativeDrag)
+            if(input && hitLease==null && !usesBodyHit && !nativeDrag)
                 hitLease=scene.hitPlanes.register(key,family,drawable,
                     {active?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},
                     {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY)},{scene.inputChildOrder(key)},

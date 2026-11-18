@@ -19,7 +19,7 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
     val input=SpatialKeyboardInput(scene.activity,
         enabled={visible && target!=null && target==scene.focused},
         chineseState={scene.inputMethod==LinuxInputMethod.BUILTIN},
-        deliverKey={if(scene.textInput.session!=null)scene.textInput.key(it)else scene.key(it)},
+        deliverKey={scene.dispatchKeyboardEvent(it)},
         deliverLiteral={text ->val editor=scene.textInput.session;if(editor!=null)editor.commit(text)else scene.sink.imeCommit(text)},
         changeLanguage={scene.host.workspace.selectImmersiveInputMethod(
             if(scene.inputMethod==LinuxInputMethod.BUILTIN)LinuxInputMethod.ENGLISH else LinuxInputMethod.BUILTIN)},

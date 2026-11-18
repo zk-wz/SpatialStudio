@@ -11,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
-/** One real, non-editor Android key receiver; neither an IME connection nor a cursor anchor. */
+/** Stage-owned shortcut receiver stays available without a selected business window or editor. */
 internal class ModelHardwareKeyboardView(context: Context,private val scene: ImmersiveScene): View(context) {
     init {
         isFocusable=false;isFocusableInTouchMode=false;isClickable=false;alpha=0f

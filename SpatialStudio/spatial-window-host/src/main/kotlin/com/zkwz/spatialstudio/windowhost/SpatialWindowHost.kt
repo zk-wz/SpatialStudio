@@ -702,7 +702,7 @@ class SpatialWindowHost(
     }
 
     /** Takes ownership only after the container open succeeds. No guest process/session is created. */
-    internal fun openScreenshotPin(file: java.io.File, width: Int, height: Int): WindowId {
+    internal fun openScreenshotPin(file: java.io.File, width: Int, height: Int, source: WindowId? = null): WindowId {
         check(screenshotPins.size < 16 && screenshotPinPixels.values.sum() + width.toLong() * height <= 64_000_000L) { "pin_limit" }
         require(file.parentFile == java.io.File(context.cacheDir, "screenshot-pins"))
         require(width > 0 && height > 0 && width.toLong() * height <= WindowScreenshot.MAX_PIXELS)
@@ -722,9 +722,17 @@ class SpatialWindowHost(
         }
         registry.onOpenRequested(id, WindowContentSource.HOST_IMAGE, spec.containerName, tag, PARENT_ID_MAIN,
             title = context.getString(R.string.screenshot_pin_title))
+        val metadata = workspace.metadata
+        metadata.commit(metadata.revision, listOf(WindowMetadataMutation.Put(id, ShellMetadata.windowOptions,
+            ShellWindowOptions(pinned = true))))
         screenshotPins[id] = file
         screenshotPinPixels[id] = width.toLong() * height
         try {
+            if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE && source != null) {
+                workspace.presenter?.screenshotPlacement(source, size.normalized().width, 32f * spatialDensity)?.let {
+                    workspace.rememberPresentation(id, it)
+                }
+            }
             openTaggedContainer(id, spec.containerName, tag, bundle)
             registry.onContainerOpened(id)
         } catch (e: Exception) {
@@ -774,6 +782,8 @@ class SpatialWindowHost(
 
     internal fun screenshotPinFile(id: WindowId, token: String): java.io.File? =
         screenshotPins[id]?.takeIf { it.name == token }
+
+    internal fun screenshotPinSource(id: WindowId): java.io.File? = screenshotPins[id]
 
     internal val desktopDebugWindowsAvailable get() = BuildConfig.DEBUG
 

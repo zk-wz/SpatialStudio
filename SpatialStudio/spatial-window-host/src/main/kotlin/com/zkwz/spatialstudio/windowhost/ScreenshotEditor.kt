@@ -36,6 +36,7 @@ internal class ScreenshotEditor(
     private val cancel: () -> Unit,
     windowLeft: Int,
     windowTop: Int,
+    private val localCoordinates: Boolean = false,
     private val panelKey: (ScreenshotEditor, KeyEvent) -> Boolean,
 ) : FrameLayout(context) {
     var crop by mutableStateOf(initialCrop)
@@ -58,12 +59,17 @@ internal class ScreenshotEditor(
     val tooltipAnchor: ScreenshotPanelPlacement? get() {
         val target = tooltip.target?.takeIf { it.isAttachedToWindow && it.isShown && it.rootView === panelRoot } ?: return null
         val position = IntArray(2).also(target::getLocationInWindow)
+        if (localCoordinates) {
+            val base = IntArray(2).also(controls::getLocationInWindow)
+            position[0] -= base[0]; position[1] -= base[1]
+        }
         val panel = panelPlacement
         return ScreenshotPanelPlacement(panel.left+position[0],panel.top+position[1],target.width,target.height)
     }
     private var textInput: EditText? = null
     var textEditing by mutableStateOf(false)
         private set
+    internal val nativeEditorFocused get() = textInput?.let { it.hasFocus() && it.hasWindowFocus() } == true
     private var originX by mutableStateOf(windowLeft)
     private var originY by mutableStateOf(windowTop)
     val frameLeftInWindow get() = originX
@@ -96,6 +102,10 @@ internal class ScreenshotEditor(
     val saveAnchor: androidx.compose.ui.unit.IntRect? get() {
         if (!saveButton.isAttachedToWindow) return null
         val location = IntArray(2).also(saveButton::getLocationInWindow)
+        if (localCoordinates) {
+            val base = IntArray(2).also(controls::getLocationInWindow)
+            location[0] -= base[0]; location[1] -= base[1]
+        }
         val panel = panelPlacement
         return androidx.compose.ui.unit.IntRect(panel.left + location[0], panel.top + location[1],
             panel.left + location[0] + saveButton.width, panel.top + location[1] + saveButton.height)
@@ -357,7 +367,8 @@ internal class ScreenshotEditor(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed,left,top,right,bottom)
         val location = IntArray(2).also(::getLocationInWindow)
-        originX = location[0]; originY = location[1]
+        originX = if (localCoordinates) left else location[0]
+        originY = if (localCoordinates) top else location[1]
     }
 
     private fun textAt(x: Float, y: Float): View? = textViews().asReversed().firstOrNull {

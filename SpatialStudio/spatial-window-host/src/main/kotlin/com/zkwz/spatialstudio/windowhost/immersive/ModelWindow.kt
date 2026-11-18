@@ -162,15 +162,25 @@ internal class ModelWindow(
         val target=activeTarget
         if(closed || !firstContentFrame || target==null) {complete(null,android.view.PixelCopy.ERROR_SOURCE_NO_DATA);return}
         val bitmap=android.graphics.Bitmap.createBitmap(target.geometry.widthPx,target.geometry.heightPx,android.graphics.Bitmap.Config.ARGB_8888)
+        copyFrame(bitmap,null) {code ->complete(bitmap,code)}
+    }
+    /** User capture shares the retained producer target and crops out its transparent frame. */
+    internal fun captureContent(bitmap: android.graphics.Bitmap,complete: (Int)->Unit) {
+        val viewport=committedViewport?.let {android.graphics.Rect(it.left,it.top,it.right,it.bottom)}
+        copyFrame(bitmap,viewport,complete)
+    }
+    private fun copyFrame(bitmap: android.graphics.Bitmap,crop: android.graphics.Rect?,complete: (Int)->Unit) {
+        val target=activeTarget
+        if(closed || !firstContentFrame || target==null) {complete(android.view.PixelCopy.ERROR_SOURCE_NO_DATA);return}
         val hold=scene.holdCapture(id)
         target.retainCapture()
         try {
-            android.view.PixelCopy.request(target.surface,bitmap,{code ->
-                try {complete(bitmap,code)}finally {target.releaseCapture();hold.close()}
+            android.view.PixelCopy.request(target.surface,crop,bitmap,{code ->
+                try {complete(code)}finally {target.releaseCapture();hold.close()}
             },android.os.Handler(android.os.Looper.getMainLooper()))
         } catch(error: IllegalArgumentException) {
-            target.releaseCapture();hold.close();bitmap.recycle()
-            complete(null,android.view.PixelCopy.ERROR_SOURCE_INVALID)
+            target.releaseCapture();hold.close()
+            complete(android.view.PixelCopy.ERROR_SOURCE_INVALID)
         }
     }
     internal var hostDrawWidth=0
@@ -194,7 +204,8 @@ internal class ModelWindow(
     private var contentHitLease: AutoCloseable?=null
     private var bodyComponentLease: ShellComponentLease?=null
     private var bodyExposure=ShellComponentExposure.INTERACTIVE
-    private val bodyInput get()=bodyExposure==ShellComponentExposure.INTERACTIVE
+    internal val bodyFocusOnly get()=bodyExposure==ShellComponentExposure.FOCUS_ONLY
+    private val bodyInput get()=bodyExposure==ShellComponentExposure.INTERACTIVE || bodyFocusOnly
     private val bodyOccluding get()=bodyExposure!=ShellComponentExposure.NONE
     private val bodyVisible get()=bodyExposure!=ShellComponentExposure.NONE
     val chromeOcclusions=ModelChromePart.entries.associateWith {ModelOcclusionVisual()}
@@ -455,12 +466,15 @@ internal class ModelWindow(
         val normalized=value.normalized()
         if(hostContent==null)return normalized
         // The SDK clamps attachments to 2048dp; never wait for a larger impossible content frame.
-        val maximum=(MAX_HOST_PANEL_DP*scene.activity.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+        val maximum=hostAttachmentMaximumPx()
         val minWidth=minOf(normalized.minWidth,maximum);val minHeight=minOf(normalized.minHeight,maximum)
         val maxWidth=minOf(normalized.maxWidth,maximum);val maxHeight=minOf(normalized.maxHeight,maximum)
         return normalized.copy(width=normalized.width.coerceIn(minWidth,maxWidth),height=normalized.height.coerceIn(minHeight,maxHeight),
             minWidth=minWidth,minHeight=minHeight,maxWidth=maxWidth,maxHeight=maxHeight)
     }
+    private fun hostAttachmentMaximumPx(): Int =
+        (MAX_HOST_PANEL_DP * scene.activity.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+
     private fun hostGeometry(value: ModelGeometry): ModelGeometry {
         val root=scene.activity.window.decorView
         val metrics=scene.activity.resources.displayMetrics
@@ -1118,6 +1132,26 @@ internal class ModelWindow(
         val requested=requestedGeometry?:return false
         if(requested.widthPx!=size.width || requested.heightPx!=size.height)return false
         return requestedGeometry!=null && (resizeMotion.busy || pendingTarget!=null)
+    }
+
+    /** Place the pin's left edge at the source-right seam using the pin's own rotation. */
+    internal fun screenshotPlacement(widthPx: Int, gapPx: Float): ShellPresentationMemory {
+        val pixelsPerMeter = contentGeometry.widthPx / contentGeometry.widthM
+        val source = shellPose()
+        val seamX = geometry.widthM / 2f + gapPx * hostDensityScale / pixelsPerMeter
+        val seam = source.position + source.rotation.rotateVector(Vector3(seamX * source.scale, 0f, 0f))
+        val halfWidth = minOf(widthPx, hostAttachmentMaximumPx()) * source.scale / (2f * pixelsPerMeter)
+        val centerOffset = Vector3(halfWidth, 0f, 0f)
+        val viewer = viewerPosition()
+        var center = seam + source.rotation.rotateVector(centerOffset)
+        var rotation = Quat()
+        // Facing depends on the center. Refine both together, keeping the inner edge anchored.
+        repeat(4) {
+            rotation = viewer?.let { scene.spatialFacing(center, it) } ?: facingViewer(center) ?: Quat()
+            center = seam + rotation.rotateVector(centerOffset)
+        }
+        return ShellPresentationMemory(center, rotation.toEulerAngles(), pixelsPerMeter,
+            stageReference(), visualScale = source.scale, distanceScaleBase = source.scale)
     }
 
     /** Stores a resource-free Stage-local snapshot plus the owner frame that makes it reproducible. */

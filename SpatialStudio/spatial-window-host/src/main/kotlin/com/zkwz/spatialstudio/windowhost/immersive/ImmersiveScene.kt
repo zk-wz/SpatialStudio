@@ -306,10 +306,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         onEditorInteraction={hardwareKeyboardView?.releaseInputFocus();keyboard.editorActivated(it)},onPhysicalInput={keyboard.physicalTyping(it)}) {focused}
     internal var hardwareKeyboardView: ModelHardwareKeyboardView?=null
     internal fun focusHardwareKeyboard() {
-        if(closed)return
-        val window=focused?.let(windows::get)
-        if(window!=null && window.hostContent==null && textInput.session==null)hardwareKeyboardView?.claimInputFocus()
-        else hardwareKeyboardView?.releaseInputFocus()
+        val nativeEditor=activity.currentFocus?.let {it.onCheckIsTextEditor() && it.hasWindowFocus()}==true ||
+            screenshots.values.any {it.controller.nativeEditorFocused}
+        if (!closed && active && !host.recordingShortcut && textInput.session == null && !nativeEditor) {
+            if (screenshots[focused]?.claimKeyboardFocus() != true) hardwareKeyboardView?.claimInputFocus()
+        } else hardwareKeyboardView?.releaseInputFocus()
     }
     internal fun hardwareFocusObserved(focused: Boolean) {
         (activity.applicationContext as SpatialWindowHostProvider).chineseInput?.observeHardwareFocus(focused,this.focused)
@@ -350,13 +351,53 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
     private val translationTools=mutableMapOf<WindowId,TranslationWindow>()
+    private val screenshots=mutableMapOf<WindowId,FullWindowScreenshot>()
+    private var screenshotPinOwner: WindowId?=null
+    internal fun screenshotEdited(id: WindowId) {screenshotPinOwner=id;focusHardwareKeyboard()}
+    internal fun screenshotEnded(window: ModelWindow, returnFocus: Boolean) {
+        val id = window.id
+        if (windows[id] !== window) return
+        panels.bodyInput(id)?.takeIf { it.semanticKey == SCREENSHOT_PANEL_KEY }?.let(panels::retire)
+        if (screenshotPinOwner == id) screenshotPinOwner = null
+        if (returnFocus && acceptsInput && window.contentInteractive && !panels.modal(id)) {
+            when (focused) {
+                id -> focusHardwareKeyboard()
+                null -> activate(id)
+            }
+        }
+    }
+    private val screenshotShortcuts=ScreenshotShortcutKeys(activity,pin={
+        val selected=screenshots[focused]?.controller?.takeIf {it.hasEditor}
+        (selected?:screenshots[screenshotPinOwner]?.controller)?.pinSelection()==true
+    })
+    internal fun screenshot(id: WindowId): FullWindowScreenshot? {
+        val window=windows[id]?:return null
+        if(window.persistent || id==MANAGEMENT_ID)return null
+        return screenshots.getOrPut(id) {FullWindowScreenshot(this,window)}
+    }
+    private fun screenshotKey(event: KeyEvent): Boolean {
+        if(host.screenshotShortcutPresses.consumeExisting(event.keyCode,event.downTime,
+                event.action==KeyEvent.ACTION_UP,event.repeatCount>0))return true
+        if(closed || !active || host.workspace.state.value.switching)return false
+        if(screenshotShortcuts.key(event))return true
+        val id=focused
+        val shot=id?.let(screenshots::get)
+        if(shot?.controller?.active==true || shot?.save?.open==true)return shot.controller.key(event)
+        if(id!=null && windows[id]?.let {!it.minimized && it.contentInteractive}==true && !panels.modal(id)) {
+            val controller=screenshot(id)?.controller
+            if(controller?.key(event)==true)return true
+            val file=host.screenshotPinSource(id)
+            if(file!=null && controller?.pinKey(event,file)==true)return true
+        }
+        return false
+    }
     private var pendingTranslation: WindowId?=null
     private var translationTransition: Long?=null
     fun translationTool(id: WindowId): TranslationWindow? {
         val window=windows[id]?:return null
         if(window.persistent || id==MANAGEMENT_ID ||
             host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_TRANSLATION)return null
-        return translationTools.getOrPut(id) {TranslationWindow(activity,id,windowId=id)}
+        return translationTools.getOrPut(id) {checkNotNull(screenshot(id)).translation}
     }
     fun toggleTranslation(id: WindowId): Boolean {
         val provider=activity.applicationContext as SpatialWindowHostProvider
@@ -496,6 +537,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private data class Metadata(val time: Long,val buttons: Set<Int>,val mouse: Boolean,val scrollX: Float,val scrollY: Float)
     private val metadata=mutableMapOf<Long,Metadata>()
     private var capture: Pair<Long,ModelWindow>?=null
+    private var guestFocusOnly=false
     private val pressed=linkedSetOf<Int>()
     private val keys=linkedSetOf<Int>()
     private var closed=false
@@ -543,7 +585,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun bodyRaster(id: WindowId)=hostRasters[contentKey(id)]
     fun rasterByNativeHit(nativeUuid: Long): ModelHostRaster? {
         val uuid=hitPlanes.canonical(nativeUuid)
-        windows.values.firstOrNull {it.root.getUUID()==uuid}?.let {return bodyRaster(it.id)}
+        windows.values.firstOrNull {it.root.getUUID()==uuid}?.let {window ->
+            val editor=panels.bodyInput(window.id)?.let {hostRasters[it.key]}
+            return editor?.takeIf {it.visible && it.framePrepared}?:bodyRaster(window.id)
+        }
         return hostRasters.values.firstOrNull {!it.nativeDrag && it.hitEntity.getUUID()==uuid}
     }
     private val hostPanelOwners=mutableMapOf<Entity,WindowId>()
@@ -578,6 +623,17 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun rasterInputEnabled(raster: ModelHostRaster): Boolean =
         components.exposure(raster.key)==ShellComponentExposure.INTERACTIVE &&
             (raster.owner?.let {hostInputEnabled(raster.key,it)}!=false)
+    internal fun rasterFocusOnly(raster: ModelHostRaster): Boolean {
+        val id=raster.owner?:return false
+        val window=windows[id]?:return false
+        if(!shell.isInteractive(id) || !window.contentInteractive)return false
+        if(raster.key==contentKey(id))return window.bodyFocusOnly
+        // A deeper modal can also cover a screenshot editor or an attached translation panel.
+        // Keep their existing real hit target, but never send this selection to the blocked View.
+        val entry=panels.entries[raster.key]?:return false
+        return components.exposure(raster.key)==ShellComponentExposure.INTERACTIVE &&
+            !entry.retiring && entry.alpha>.15f && panels.blocked(entry)
+    }
     fun attach(value: SpatialViewContent) {
         check(content==null);content=value
         val prepared = host.environmentPreparation.takeBackdrop() ?: PassthroughBackdrop.create()
@@ -690,6 +746,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         shell.geometryChanged(id)
     }
     override fun presentationPose(id: WindowId): ShellPose? = windows[id]?.takeIf {it.placed}?.shellPose()
+    override fun screenshotPlacement(source: WindowId, widthPx: Int, gapPx: Float): ShellPresentationMemory? =
+        windows[source]?.takeIf {it.placed}?.screenshotPlacement(widthPx, gapPx)
     internal fun park(id: WindowId): Boolean {
         val window=windows[id]?:return true
         if(window.persistent || id==MANAGEMENT_ID || shell.protections(id)!=0)return false
@@ -700,6 +758,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(window.hostContent==null)sink.onVisibility(id,0)
         shell.retired(id)
         translationTools.remove(id)?.cancelInput();host.translationSessions.forgetEndpoint(id)
+        screenshots.remove(id)?.close()
+        if(screenshotPinOwner==id)screenshotPinOwner=null
         closeRasters(id)
         windows.remove(id);window.close();invalidateMasks()
         return true
@@ -713,6 +773,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val wasFocused=focused==id
         if(wasFocused)activate(null)
         translationTools.remove(id)?.cancelInput()
+        screenshots.remove(id)?.close()
+        if(screenshotPinOwner==id)screenshotPinOwner=null
         host.translationSessions.forgetEndpoint(id)
         closeRasters(id)
         windows.remove(id)
@@ -864,6 +926,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         textInput.blur()
         clearNativeFocus()
         val previous=focused
+        previous?.let {screenshots[it]?.controller?.focusLost()}
         previous?.let { old ->
             keys.toList().forEach { sink.onKey(old,it,false,android.os.SystemClock.uptimeMillis()) };keys.clear()
         }
@@ -904,14 +967,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val held=capture?:return
         if(held.first!=pointer)return
         val id=held.second.id
+        val focusOnly=guestFocusOnly
         pressed.toList().forEach { sink.onPointerButton(id,it,false,time) }
         if(pressed.isNotEmpty())sink.onPointerFrame(id,time)
-        pressed.clear();capture=null
+        pressed.clear();capture=null;guestFocusOnly=false
         interactions.finish(ShellInputOwner.CONTENT_LINUX,id,pointer)
-        if(cancelled)memberClick.cancel(ShellInputOwner.CONTENT_LINUX,pointer)
+        if(cancelled || focusOnly)memberClick.cancel(ShellInputOwner.CONTENT_LINUX,pointer)
         else memberClick.up(ShellInputOwner.CONTENT_LINUX,pointer)?.let(shell::memberConfirmed)
         inputContact("guest","terminal",guestContact,pointer,id,
-            mapOf("cancelled" to cancelled.toString(),"delivered" to "true"))
+            mapOf("cancelled" to cancelled.toString(),"delivered" to (!focusOnly).toString()))
     }
     /** Forced cancel for every guest contact this scene owns; never confirms a click. */
     private fun releaseButtons() {
@@ -1066,6 +1130,17 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 // A normal SDK release keeps the click; only a non-transition unpressed sample is a cancel.
                 finishGuestContact(info.pointerId.value,info.uptimeMillis,
                     cancelled=!info.isUpEvent() && !info.pressed)
+                continue
+            }
+            if(capture?.first==info.pointerId.value && guestFocusOnly) {
+                interactions.refresh(ShellInputOwner.CONTENT_LINUX,window.id,info.pointerId.value)
+                continue
+            }
+            if(capture==null && window.bodyFocusOnly && info.isDownEvent()) {
+                if(!interactions.begin(ShellInputOwner.CONTENT_LINUX,window.id,info.pointerId.value))continue
+                capture=info.pointerId.value to window;guestFocusOnly=true;guestContact=nextContactId()
+                activate(window.id)
+                panels.dismissOutside(window.id,null)
                 continue
             }
             if(info.isDownEvent()) {
@@ -1302,6 +1377,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         uiInput.cancel();releaseButtons();cancelDrag();interactions.cancel();memberClick.cancelAll()
     }
     fun cancelInput() {
+        screenshots.values.forEach {it.controller.focusLost()}
         translationTools.values.forEach {it.cancelInput()}
         releasePointerOperations()
         releaseGuestKeys()
@@ -1314,7 +1390,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun editorWindowFocus(hasFocus: Boolean) {
         // Native attachments share the Activity; their focus transfer does not end a captured key/grab.
         // Activity pause/stop and actual target retirement remain the terminal owners.
-        if(hasFocus)textInput.windowFocus(true)else {textInput.session?.release();releaseGuestKeys()}
+        if(hasFocus) {textInput.windowFocus(true);focusHardwareKeyboard()}
+        else {textInput.session?.release();releaseGuestKeys()}
     }
     private fun releaseGuestKeys() {
         focused?.let {id ->
@@ -1325,6 +1402,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun backFromPlatform() {
         if(closed || host.workspace.state.value.switching)return
+        val shot=screenshots[focused]
+        if((shot?.controller?.active==true || shot?.save?.open==true) && shot.controller.platformBack())return
         if(!keyboard.visible && !panels.modal(focused) && translationTools[focused]?.back()==true)return
         if(host.backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis()))routeBack()
     }
@@ -1355,6 +1434,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     /** Activity and attachment roots share this owner; a Host raw replay must reach its editor once. */
     internal fun dispatchKeyboardEvent(event: KeyEvent,platformBeforeShortcut: ((KeyEvent)->Boolean)?=null): Boolean {
         if(textInput.deliveringToEditor)return platformBeforeShortcut?.invoke(event)?:false
+        if(screenshotKey(event))return true
         if(desktopKey(event))return true
         if(translationKey(event))return true
         val desktopAction=desktopShortcutCandidate(event)
@@ -1388,6 +1468,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!visible) {cancelInput();gazeOverlay?.hide()}
         if(closed)return
         active=visible
+        focusHardwareKeyboard()
         val now=java.lang.System.nanoTime()
         if(visible) {
             scheduler.resume(now)
@@ -1877,6 +1958,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         captures.clear();interactions.cancel()
         translationTools.forEach {(id,tool) ->tool.cancelInput();host.translationSessions.forgetEndpoint(id)}
         translationTools.clear()
+        screenshots.values.forEach {it.close()};screenshots.clear()
         hostRasters.values.toList().forEach {it.close()};hostRasters.clear()
         mounted.values.toList().forEach {panel ->panel.enabled=false;panel.removeFromParent()}
         panelOcclusion.values.forEach {it.lease.close()};panelOcclusion.clear()

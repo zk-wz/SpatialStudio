@@ -203,6 +203,7 @@ internal interface ImmersiveWindowPresenter : AutoCloseable {
     fun resize(id: WindowId, sizing: LinuxWindowSizing): Boolean
     fun constraintsChanged(id: WindowId, sizing: LinuxWindowSizing)
     fun presentationPose(id: WindowId): ShellPose?
+    fun screenshotPlacement(source: WindowId, widthPx: Int, gapPx: Float): ShellPresentationMemory?
     fun remove(id: WindowId)
     fun minimize(id: WindowId): Boolean
     fun restore(id: WindowId): Boolean

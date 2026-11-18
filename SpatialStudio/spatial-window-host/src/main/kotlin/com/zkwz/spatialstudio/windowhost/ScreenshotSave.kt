@@ -19,10 +19,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 
 /** An in-place SDK popup; never starts another Activity or a system file manager. */
-internal class ScreenshotSave(private val activity: ComponentActivity) : DefaultLifecycleObserver {
+internal class ScreenshotSave(private val activity: ComponentActivity, private val modelKey: String? = null) : DefaultLifecycleObserver {
     val notice = ScreenshotNotice()
     val browser by lazy { ScreenshotSaveBrowser(activity) }
-    private val model by lazy { ViewModelProvider(activity)[ScreenshotSaveModel::class.java] }
+    private val model by lazy {
+        if (modelKey == null) ViewModelProvider(activity)[ScreenshotSaveModel::class.java]
+        else ViewModelProvider(activity)[modelKey, ScreenshotSaveModel::class.java]
+    }
     private val ui = CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private var observer: Job? = null
     private var finished: ((String) -> Unit)? = null
@@ -88,7 +91,7 @@ internal class ScreenshotSave(private val activity: ComponentActivity) : Default
         }
     }
     override fun onStop(owner: LifecycleOwner) { observer?.cancel(); observer = null }
-    override fun onDestroy(owner: LifecycleOwner) { model.cancelUnselected(); open = false; finished = null; ui.cancel() }
+    override fun onDestroy(owner: LifecycleOwner) { activity.lifecycle.removeObserver(this); model.cancelUnselected(); open = false; finished = null; ui.cancel() }
 }
 
 /** Owns immutable PNGs; an accepted write never needs the source Activity to stay alive. */

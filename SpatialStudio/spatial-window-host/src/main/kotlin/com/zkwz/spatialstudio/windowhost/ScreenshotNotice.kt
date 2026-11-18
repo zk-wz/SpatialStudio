@@ -42,7 +42,7 @@ internal class ScreenshotNotice {
     fun show(value: String) { shownAt = android.os.SystemClock.elapsedRealtime(); label = null; message = value; serial++ }
 
     @Composable
-    fun Content() {
+    fun Content(inline: Boolean = false) {
         val text = message ?: label?.let { stringResource(it) } ?: return
         val generation = serial
         LaunchedEffect(generation) { delay(1800); if (serial == generation) { label = null; message = null } }
@@ -53,6 +53,13 @@ internal class ScreenshotNotice {
             constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxWidth)).size
         val width = measured.width+with(density) { 24.dp.roundToPx() }
         val height = measured.height+with(density) { 16.dp.roundToPx() }
+        if (inline) {
+            Box(Modifier.requiredSize(with(density) { width.toDp() },with(density) { height.toDp() })
+                .background(Color(0xF0222830),RoundedCornerShape(8.dp)),contentAlignment = Alignment.Center) { // design-style: fixed-figma-color — preserve existing screenshot notice ink across modes.
+                BasicText(text,style = style,maxLines = 3,overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            return
+        }
         val gap = with(density) { 16.dp.roundToPx() }
         val position = remember(gap) { object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect,windowSize: IntSize,layoutDirection: LayoutDirection,popupContentSize: IntSize) =
@@ -76,7 +83,7 @@ internal class ScreenshotNotice {
                 if (root.isAttachedToWindow) attachedAt = android.os.SystemClock.elapsedRealtime()
                 onDispose { root.removeOnAttachStateChangeListener(listener); if (rootRef?.get() === root) rootRef = null }
             }
-            Box(Modifier.fillMaxSize().background(Color(0xF0222830),RoundedCornerShape(8.dp)),contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Color(0xF0222830),RoundedCornerShape(8.dp)),contentAlignment = Alignment.Center) { // design-style: fixed-figma-color — preserve existing screenshot notice ink across modes.
                 BasicText(text, style = style, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }

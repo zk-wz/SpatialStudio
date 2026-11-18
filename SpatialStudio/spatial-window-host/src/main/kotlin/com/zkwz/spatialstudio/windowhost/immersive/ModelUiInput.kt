@@ -39,7 +39,7 @@ internal data class ModelPointerHoverTarget(val entity: Long,val window: WindowI
 internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private data class PointerOwner(val device: Int,val pointer: Int)
     private class Capture(val device: Int,val source: Int,val target: ModelHostRaster,val spatial: Boolean,
-        val pointer: Long,val downTime: Long,val contact: Long,var point: Offset=Offset.Zero)
+        val pointer: Long,val downTime: Long,val contact: Long,var point: Offset=Offset.Zero,val focusOnly: Boolean=false)
     private data class PointerSample(val owner: PointerOwner,val point: Vector3,val target: ModelPointerHoverTarget?)
     private var capture: Capture?=null
     val hasCapture get()=capture!=null || touchpadCapture!=null
@@ -203,6 +203,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         }
         val action=modelHostSpatialAction(pressed,up,held!=null)?:return false
         val owner=picked.inputOwner
+        if(focusOnlyContact(picked,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,true,pointer,time,time,action))return true
         // A held operation keeps its original endpoint. Only a new Down is gated by readiness.
         if(held==null && !scene.rasterInputEnabled(picked)) {
             scene.inputRejected("host_raster_not_interactive",owner)
@@ -257,13 +258,37 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         return true
     }
 
-    /** One host terminal: deliver the View event first, then settle the click classification once. */
+    /** Select the actual hit owner while retaining the whole contact outside its business View. */
+    private fun focusOnlyContact(target: ModelHostRaster,device: Int,source: Int,spatial: Boolean,
+        pointer: Long,downTime: Long,time: Long,action: Int): Boolean {
+        val held=capture
+        if(held?.focusOnly!=true && (held!=null || !scene.rasterFocusOnly(target)))return false
+        val owner=target.inputOwner
+        if(held==null && action==MotionEvent.ACTION_DOWN) {
+            if(!target.visible || target.inputView?.isAttachedToWindow!=true)return true
+            if(!scene.interactions.begin(ShellInputOwner.CONTENT_HOST,owner,pointer))return true
+            leave()
+            capture=Capture(device,source,target,spatial,pointer,downTime,nextContactId(),focusOnly=true)
+            owner?.let {scene.activate(it);scene.panels.dismissOutside(it,null)}
+        }
+        if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL)
+            finishHostContact(action==MotionEvent.ACTION_CANCEL,time,null)
+        else capture?.let {scene.interactions.refresh(ShellInputOwner.CONTENT_HOST,it.target.inputOwner,it.pointer)}
+        return true
+    }
+
+    /** One host terminal: selection contacts never deliver a View event or confirm a body click. */
     private fun finishHostContact(cancelled: Boolean,time: Long,pixels: Offset?): Boolean {
         val held=capture?:return false
         val point=pixels?:held.point
         capture=null
         scene.interactions.finish(ShellInputOwner.CONTENT_HOST,held.target.inputOwner,held.pointer)
         val action=if(cancelled)MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
+        if(held.focusOnly) {
+            scene.inputContact(if(held.spatial)"host_spatial" else "host_mouse","terminal",held.contact,held.pointer,
+                held.target.inputOwner,mapOf("cancelled" to cancelled.toString(),"delivered" to "false"))
+            return true
+        }
         if(held.spatial)sendSpatial(held.target,held.downTime,time,action,point)
         else {
             val event=last
@@ -392,6 +417,13 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val terminal=masked==MotionEvent.ACTION_UP || masked==MotionEvent.ACTION_CANCEL ||
             masked==MotionEvent.ACTION_BUTTON_RELEASE && native.buttonState==0
         val owner=picked.inputOwner
+        val contactAction=when {
+            down -> MotionEvent.ACTION_DOWN
+            terminal -> if(masked==MotionEvent.ACTION_CANCEL)MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
+            else -> masked
+        }
+        if(focusOnlyContact(picked,native.deviceId,native.source,false,native.getPointerId(0).toLong(),
+                native.downTime,native.eventTime,contactAction))return true
         if(held==null && !scene.rasterInputEnabled(picked)) {
             scene.inputRejected("host_raster_not_interactive",owner)
             leave()
@@ -651,8 +683,10 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         target?.hoverPosition=null
         gazing?.gazePosition=null;gazing=null
         try {
-            if(held?.spatial==true)sendSpatial(held.target,held.downTime,android.os.SystemClock.uptimeMillis(),MotionEvent.ACTION_CANCEL,held.point)
-            else if(held!=null && event!=null)send(held.target,event,pixels,emptyList(),MotionEvent.ACTION_CANCEL)
+            if(held?.focusOnly!=true) {
+                if(held?.spatial==true)sendSpatial(held.target,held.downTime,android.os.SystemClock.uptimeMillis(),MotionEvent.ACTION_CANCEL,held.point)
+                else if(held!=null && event!=null)send(held.target,event,pixels,emptyList(),MotionEvent.ACTION_CANCEL)
+            }
             if(target!=null && event!=null)send(target,event,pixels,emptyList(),MotionEvent.ACTION_HOVER_EXIT)
         } finally {event?.recycle()}
     }

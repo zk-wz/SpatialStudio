@@ -99,6 +99,8 @@ internal class ModelPanelEntry(
     val semanticKey: String? = null,
     bottomGapM: Float = .12f,
     receivesKeyboardInput: Boolean = false,
+    /** This panel is the owner's current body editor; the existing body owns its hit plane. */
+    val replacesBodyInput: Boolean = false,
 ) {
     var presentation by mutableStateOf(ModelPanelPresentation(anchor,modal,widthM,onDismiss,placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,
         receivesKeyboardInput=receivesKeyboardInput))
@@ -137,6 +139,8 @@ internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val
         val newlyModal=entry.modal && entries[entry.key]?.takeUnless {it.retiring}?.modal!=true
         entries[entry.key]?.let {entry.alpha=it.alpha;entry.from=it.alpha}
         entry.order=entries[entry.key]?.takeUnless {it.retiring}?.order?: (++nextOrder)
+        entry.retiring=false
+        entry.since=null
         entries[entry.key]=entry
         if(newlyModal)entry.owner?.let(clearOwnerFocus)
     }
@@ -146,7 +150,7 @@ internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val
         if(newlyModal)entry.owner?.let(clearOwnerFocus)
     }
     fun retire(entry: ModelPanelEntry) {
-        if(entries[entry.key]!==entry)return
+        if(entries[entry.key]!==entry || entry.retiring)return
         entry.retiring=true;entry.from=entry.alpha;entry.since=null
         entries.values.filter {it.parentKey==entry.key && !it.retiring}.toList().forEach(::retire)
     }
@@ -192,6 +196,12 @@ internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val
         return true
     }
     fun modal(owner: WindowId?) = entries.values.any { it.owner == owner && it.modal && !it.retiring }
+    fun bodyInput(owner: WindowId): ModelPanelEntry? {
+        var current: ModelPanelEntry?=null
+        for(entry in entries.values)if(entry.owner==owner && entry.replacesBodyInput && !entry.retiring &&
+            (current==null || entry.order>current.order))current=entry
+        return current
+    }
     fun removeOwner(owner: WindowId) { entries.keys.filter { entries[it]?.owner == owner }.forEach(entries::remove);ownerGeometries.remove(owner) }
 }
 internal class ModelPanelSourceSpace(val key: Any) {
@@ -208,7 +218,8 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     placement: ModelPanelPlacement? = null, motion: WorkspacePanelMotion = WorkspacePanelMotion(),
     popup: ModelPopupPlacement? = null,dismissOnBack: Boolean = true,dismissOnOutside: Boolean = false,
     semanticKey: String? = null, bottomGapM: Float = .12f, pose: ShellPose? = null,
-    receivesKeyboardInput: Boolean = false, content: @Composable () -> Unit) {
+    receivesKeyboardInput: Boolean = false,
+    replacesBodyInput: Boolean = false, presentationGeneration: Int = 0, content: @Composable () -> Unit) {
     val context = checkNotNull(LocalModelPanelContext.current)
     val callSite=currentCompositeKeyHash
     val key = remember(context.owner,context.panelKey,semanticKey,callSite) {"model-panel-${context.owner?.raw}-${semanticKey ?: context.panelKey}-$callSite"}
@@ -218,12 +229,13 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     val presentation=ModelPanelPresentation(anchor,modal,widthM,if(onDismiss==null)null else dismissAction,
         placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,pose,receivesKeyboardInput)
     // Placement, sizing and policy updates keep content, animation and descendants mounted.
-    val entry = remember(context.registry, key) {
-        ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey,bottomGapM,receivesKeyboardInput)
+    val entry = remember(context.registry, key, replacesBodyInput) {
+        ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey,bottomGapM,receivesKeyboardInput,replacesBodyInput)
     }
     val density=LocalDensity.current
     SideEffect {entry.pixelsPerDp=density.density;entry.density=density;context.registry.configure(entry,presentation)}
-    DisposableEffect(context.registry, entry) {
+    // A new presentation can arrive before Compose observes the previous close.
+    DisposableEffect(context.registry, entry, presentationGeneration) {
         context.registry.publish(entry)
         onDispose {context.registry.retire(entry)}
     }

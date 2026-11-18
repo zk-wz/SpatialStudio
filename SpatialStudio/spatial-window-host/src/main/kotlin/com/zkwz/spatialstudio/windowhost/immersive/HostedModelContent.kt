@@ -102,7 +102,34 @@ internal fun HostedTranslation(host: SpatialWindowHost,id: WindowId) {
 
 @Composable
 internal fun HostedImage(file: File) {
-    AndroidView(factory={context ->ImageView(context).apply {scaleType=ImageView.ScaleType.FIT_CENTER;setImageURI(android.net.Uri.fromFile(file))}},modifier=Modifier.fillMaxSize())
+    var zoom by androidx.compose.runtime.saveable.rememberSaveable(file.name) {mutableFloatStateOf(1f)}
+    AndroidView(factory={context ->
+        val image=ImageView(context).apply {scaleType=ImageView.ScaleType.MATRIX;setImageURI(android.net.Uri.fromFile(file))}
+        fun fit() {
+            val source=image.drawable?:return
+            if(image.width<=0 || image.height<=0)return
+            val scale=minOf(image.width.toFloat()/source.intrinsicWidth,image.height.toFloat()/source.intrinsicHeight)*zoom
+            image.imageMatrix=Matrix().apply {
+                postScale(scale,scale)
+                postTranslate((image.width-source.intrinsicWidth*scale)/2,(image.height-source.intrinsicHeight*scale)/2)
+            }
+        }
+        val pinch=android.view.ScaleGestureDetector(context,object: android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                zoom=(zoom*detector.scaleFactor).coerceIn(.25f,1f);fit();return true
+            }
+        })
+        image.setOnTouchListener {_,event ->pinch.onTouchEvent(event);true}
+        image.setOnGenericMotionListener {_,event ->
+            if(event.actionMasked==android.view.MotionEvent.ACTION_SCROLL) {
+                val delta=event.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL)
+                if(delta.isFinite() && delta!=0f) {zoom=(zoom*if(delta>0)1.1f else 1/1.1f).coerceIn(.25f,1f);fit()}
+                true
+            } else false
+        }
+        image.addOnLayoutChangeListener {_,_,_,_,_,_,_,_,_ ->fit()}
+        image
+    },modifier=Modifier.fillMaxSize())
 }
 
 /** Existing decoder/controller and browser, mounted into a model attachment without any system window. */

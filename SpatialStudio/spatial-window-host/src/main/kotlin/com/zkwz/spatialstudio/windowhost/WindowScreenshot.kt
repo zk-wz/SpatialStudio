@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -22,6 +23,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import com.zkwz.spatialstudio.diagnostics.Component
@@ -48,25 +50,33 @@ internal class WindowScreenshot(
     private val allowCaptureShortcut: Boolean = true,
     private val copyToGuest: (ByteArray) -> Unit,
     private val translationInput: TranslationInputController = TranslationInputController(),
+    private val captureFrame: ((Bitmap, (Int) -> Unit) -> Unit)? = null,
+    private val translationSource: WindowId? = if (linuxSurface != null) id else null,
+    private val onEditorInteraction: () -> Unit = {},
+    private val onCaptureEnded: (returnFocus: Boolean) -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private var generation = 0
+    private var generation by mutableIntStateOf(0)
+    internal val presentationGeneration get() = generation
     var exportTimings: Map<String,Long> = emptyMap()
         private set
-    private var pending = false
+    private var pending by mutableStateOf(false)
+    private var pinWorking = false
     private var destroyed = false
     private var selectedImage: ((Bitmap) -> Unit)? = null
-    private val translation = TranslationWindow(activity, id, if (linuxSurface != null) id else null, translationInput) { consume ->
+    internal val translation = TranslationWindow(activity, id, translationSource, translationInput) { consume ->
         cancel("translation")
         selectedImage = consume
         start()
     }
     internal val translationState get() = translation.sidebarState
     internal fun openTranslation() = translation.openInput()
-    private val shortcuts = ScreenshotShortcutKeys(activity, if (allowCaptureShortcut) ::start else null) {
+    private val shortcuts = ScreenshotShortcutKeys(activity, if (allowCaptureShortcut) ::start else null, ::pinSelection)
+    internal val hasEditor get() = overlay is ScreenshotEditor
+    internal val nativeEditorFocused get() = (overlay as? ScreenshotEditor)?.nativeEditorFocused == true
+    internal fun pinSelection(): Boolean =
         (overlay as? ScreenshotEditor)?.let { it.export(ScreenshotOutput.PIN); true } ?: false
-    }
     private var cancelKey: Int? = null
     private var drainRightRelease = false
     private var overlay: View? by mutableStateOf(null)
@@ -110,7 +120,7 @@ internal class WindowScreenshot(
         val owner = overlay
         val crop = currentCrop
         if (owner != null && crop != null) {
-            val origin = IntArray(2).also(root::getLocationInWindow)
+            val origin = IntArray(2).also { if (captureFrame == null) root.getLocationInWindow(it) }
             val editor = owner as? ScreenshotEditor
             ScreenshotSizeBadge(owner, crop, editor?.frameLeftInWindow ?: (origin[0]+bounds.left),
                 editor?.frameTopInWindow ?: (origin[1]+bounds.top),
@@ -149,8 +159,41 @@ internal class WindowScreenshot(
             if (event.keyCode == KeyEvent.KEYCODE_BACK && !backInputCoordinator.claimKeyDelivery(
                     event.eventTime, android.os.SystemClock.uptimeMillis())) return true
             cancelKey = event.keyCode
-            cancel("key")
+            cancel("key", returnFocus = true)
         } else (overlay as? ScreenshotEditor)?.key(event)
+        return true
+    }
+
+    /** Full image windows use the same export transaction as an edited crop. */
+    internal fun pinKey(event: KeyEvent, file: File): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN || !(event.keyCode == KeyEvent.KEYCODE_ESCAPE ||
+                event.isCtrlPressed && event.keyCode in listOf(KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_S))) return false
+        (activity.applicationContext as SpatialWindowHostProvider).windowHost.screenshotShortcutPresses.claim(event.keyCode, event.downTime)
+        if (event.repeatCount != 0) return true
+        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            (activity.applicationContext as SpatialWindowHostProvider).windowHost.closeWindow(id)
+            return true
+        }
+        if (pinWorking || pending || saveDialog.open) return true
+        pinWorking = true
+        val token = generation
+        val requestedAt = android.os.SystemClock.elapsedRealtime()
+        val action = if (event.keyCode == KeyEvent.KEYCODE_C) ScreenshotOutput.COPY else ScreenshotOutput.SAVE
+        worker.execute {
+            val decoded = runCatching {
+                // Keep the existing pin document limits, shared with ScreenshotPinActivity.
+                check(file.length() in 1..MAX_PNG_BYTES.toLong())
+                val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.path, info)
+                check(info.outWidth > 0 && info.outHeight > 0 && info.outWidth.toLong() * info.outHeight <= MAX_PIXELS)
+                checkNotNull(BitmapFactory.decodeFile(file.path))
+            }
+            main.post {
+                pinWorking = false
+                if (destroyed || token != generation) decoded.getOrNull()?.recycle()
+                else decoded.onSuccess { finish(action, it, requestedAt, 0) }.onFailure { failure("pin_decode_failed") }
+            }
+        }
         return true
     }
 
@@ -164,6 +207,9 @@ internal class WindowScreenshot(
 
     /** Activity coordinates. Dispatch editing only into our isolated tree, never into the guest. */
     fun motion(event: MotionEvent): Boolean {
+        if (hasEditor && (event.actionMasked == MotionEvent.ACTION_DOWN ||
+                event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && event.actionButton == MotionEvent.BUTTON_PRIMARY))
+            onEditorInteraction()
         if (event.actionMasked == MotionEvent.ACTION_DOWN ||
             event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && event.actionButton == MotionEvent.BUTTON_PRIMARY)
             translationInput.blur()
@@ -182,7 +228,7 @@ internal class WindowScreenshot(
         }
         if (!active) return false
         if (event.actionButton == MotionEvent.BUTTON_SECONDARY || event.buttonState and MotionEvent.BUTTON_SECONDARY != 0) {
-            drainRightRelease = true; cancel("pointer"); return true
+            drainRightRelease = true; cancel("pointer", returnFocus = true); return true
         }
         if (!event.x.isFinite() || !event.y.isFinite()) return true
         val normalized = pointer.normalize(event.actionMasked, event.actionButton) ?: return true
@@ -225,7 +271,7 @@ internal class WindowScreenshot(
         return true
     }
 
-    fun cancel() = cancel("user")
+    fun cancel() = cancel("user", returnFocus = true)
 
     private fun resetDoubleTap() {
         quickCopyTap = null
@@ -235,8 +281,9 @@ internal class WindowScreenshot(
         try { doubleTap.onTouchEvent(event) } finally { event.recycle() }
     }
 
-    private fun cancel(reason: String) {
-        if (active) log("cancel_$reason", 0, 0)
+    private fun cancel(reason: String, returnFocus: Boolean = false) {
+        val wasActive = active
+        if (wasActive) log("cancel_$reason", 0, 0)
         generation++
         pending = false
         pointer.reset()
@@ -249,6 +296,7 @@ internal class WindowScreenshot(
         frame = null
         candidates = emptyList()
         selectedImage = null
+        if (wasActive) onCaptureEnded(returnFocus)
     }
 
     /** A selected image is an unsaved document; gaze/IME focus changes must not discard annotations. */
@@ -264,8 +312,8 @@ internal class WindowScreenshot(
         if (overlay !is ScreenshotEditor) cancel("focus")
     }
 
-    fun destroy() {
-        translation.destroy()
+    fun destroy(releaseTranslation: Boolean = true) {
+        if (releaseTranslation) translation.destroy() else translation.cancelInput()
         destroyed = true
         cancel("destroyed")
         root.removeOnLayoutChangeListener(layoutListener)
@@ -315,7 +363,8 @@ internal class WindowScreenshot(
             }
         }
         try {
-            if (linuxSurface != null) PixelCopy.request(linuxSurface, bitmap, callback, main)
+            if (captureFrame != null) captureFrame.invoke(bitmap) { callback.onPixelCopyFinished(it) }
+            else if (linuxSurface != null) PixelCopy.request(linuxSurface, bitmap, callback, main)
             else {
                 val origin = IntArray(2)
                 root.getLocationInWindow(origin)
@@ -350,11 +399,13 @@ internal class WindowScreenshot(
             consume(selected)
             return
         }
-        val origin = IntArray(2).also(root::getLocationInWindow)
+        val origin = IntArray(2).also { if (captureFrame == null) root.getLocationInWindow(it) }
         attach(ScreenshotEditor(activity, bitmap, crop, ::finish, ::cancel,
-            windowLeft = origin[0]+bounds.left, windowTop = origin[1]+bounds.top) { owner,event ->
+            windowLeft = origin[0]+bounds.left, windowTop = origin[1]+bounds.top,
+            localCoordinates = captureFrame != null) { owner,event ->
             if (overlay === owner && !destroyed) key(event) else false
         })
+        onEditorInteraction()
         log("editing", crop.width, crop.height)
     }
 
@@ -418,9 +469,9 @@ internal class WindowScreenshot(
                             cancel()
                         }.onFailure { file.delete(); retry("clipboard_failed") }
                         ScreenshotOutput.PIN -> runCatching {
-                            (context as SpatialWindowHostProvider).windowHost.openScreenshotPin(file,width,height)
+                            (context as SpatialWindowHostProvider).windowHost.openScreenshotPin(file,width,height,source = id)
                             log("pinned",width,height)
-                            cancel()
+                            cancel("user")
                         }.onFailure { file.delete(); retry("pin_failed") }
                         ScreenshotOutput.SAVE -> Unit
                     }

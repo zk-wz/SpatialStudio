@@ -1,7 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
 internal enum class ShellComponentRole { FREE_WINDOW, MANAGED_MEMBER, MANAGED_REGION, RACK_PREVIEW }
-internal enum class ShellComponentExposure { NONE, DISCOVERY, VISUAL_ONLY, INTERACTIVE }
+internal enum class ShellComponentExposure { NONE, DISCOVERY, VISUAL_ONLY, FOCUS_ONLY, INTERACTIVE }
 internal enum class ShellComponentKind {
     BODY, FREE_FRAME, FREE_TOOLBAR, WINDOW_HANDLE, WINDOW_ACTIONS, MEMBER_ACTIONS, MEMBER_RESIZE,
     REGION_NAVIGATION, REGION_MENU, REGION_EMPTY, OPTIONAL_TOOL, REQUIRED_PANEL, PREVIEW,
@@ -86,8 +86,10 @@ internal class ShellComponents : AutoCloseable {
             }
             if (!exposed) return ShellComponentExposure.NONE
             if (kind == ShellComponentKind.REGION_EMPTY) return ShellComponentExposure.VISUAL_ONLY
-            // A modal absorbs every affected window before any captured exception below.
-            if (state.modal && kind != ShellComponentKind.REQUIRED_PANEL) return ShellComponentExposure.VISUAL_ONLY
+            if (state.modal && kind != ShellComponentKind.REQUIRED_PANEL) {
+                return if (kind == ShellComponentKind.BODY && state.ready) ShellComponentExposure.FOCUS_ONLY
+                    else ShellComponentExposure.VISUAL_ONLY
+            }
             if(state.managementBlocked && (kind==ShellComponentKind.FREE_FRAME || kind==ShellComponentKind.WINDOW_HANDLE ||
                     kind==ShellComponentKind.WINDOW_ACTIONS || kind==ShellComponentKind.FREE_TOOLBAR ||
                     kind==ShellComponentKind.MEMBER_RESIZE))

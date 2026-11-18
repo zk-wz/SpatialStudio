@@ -169,7 +169,7 @@ Hover、视觉注视点与选中轮廓不激活窗口，不注入正文点击，
 
 ## 工具附件
 
-翻译沿用既有会话和 ViewModelStore，通过实际测量尺寸及完整位姿种子在首次显示前完成移交；不复制正文，不以默认尺寸伪装连续分离。Full 为每个源窗复用一个 TranslationWindow 委托，窗内面板与原翻译窗共用这套按键、返回、划词读取和分离命令，不另写第二套面板逻辑；分离工具接管同一 TranslationSessions 会话，只把 Owner 换到工具 WindowId，不复制正文。窗口页每行的翻译按钮走 toggleTranslation，先恢复源窗再打开面板；ImmersiveWorkspace 的 Window.Callback 在 dispatchKeyEvent 先把“打开／关闭翻译”“划词翻译”等按键交给 scene.translationKey，命中后由同一 translationShortcutPresses 归属按下与抬起，未命中才回落到原分派和编辑器。截图翻译/识别文字在 Full 委托没有 capture 回调，快捷键不接管，仍依赖原窗口截图的 capture 路径。
+翻译沿用既有会话和 ViewModelStore，通过实际测量尺寸及完整位姿种子在首次显示前完成移交；不复制正文，不以默认尺寸伪装连续分离。Full 为每个源窗复用一个 TranslationWindow 委托，窗内面板与原翻译窗共用这套按键、返回、划词读取和分离命令，不另写第二套面板逻辑；分离工具接管同一 TranslationSessions 会话，只把 Owner 换到工具 WindowId，不复制正文。窗口页每行的翻译按钮走 toggleTranslation，先恢复源窗再打开面板；ImmersiveWorkspace 的 Window.Callback 在 dispatchKeyEvent 先把“打开／关闭翻译”“划词翻译”等按键交给 scene.translationKey，命中后由同一 translationShortcutPresses 归属按下与抬起，未命中才回落到原分派和编辑器。Full截图端点同时提供该TranslationWindow的capture回调，截图翻译/识字使用同一窗口抓帧与框选，详见[Full截图Plan](../progress/FULL-SCREENSHOT-PLAN.md)。
 
 |策略|实际行为|
 |---|---|
@@ -202,6 +202,8 @@ Wayland的configure尺寸是建议值，客户端首个应用该serial的提交�
 
 ModelResizeMotion超时保留FAILED并恢复已提交画面的透明度，不用frame回执假装完成；ModelWindow分别保存实际附着目标与已提交显示目标。新明确resize/prepare可退役旧失败候选，重新取得真实端点；同尺寸但失败的端点也必须重新准备，立即发布本次准备阶段。旧候选的迟到回调继续由既有handle/实例/代际校验隔离，不自动反向配置Guest尺寸。
 
+截图主面以replacesBodyInput声明当前本体编辑职责；源窗原正文命中在同owner内解析到已提交且可见的编辑栅格，主编辑面不另注册碰撞租约。操作栏仍为局部附件，保存等更深模态仍由原blocked策略转为仅选中。取消/退役立即撤去输入替代，源正文栅格及Surface所有权不变，不把编辑帧当作原应用首帧，见[修订Plan](../progress/FULL-SCREENSHOT-PLAN.md#框选后操作栏与截图本体选中)。
+
 正文曝光从NONE恢复为可见时，ModelWindow按既有contentAlpha与真实帧事实同步恢复plane并更新预览，不等待Guest新damage或resize去偶然点亮。内容就绪认证与实际实体显隐是两个条件；重新登记绘制租约不能替代恢复显示父实体，也不能因恢复显隐伪造新内容帧。暂隐继续复用原Surface，真正停放仍负责资源退役；本轮仅静态交付，见[显隐修订](../research/device-validation-phase6.md#无界与聚焦正文显隐恢复缺陷)。
 
 Stage 端点按 ID 重建而不重启业务：冷窗经 `recreateImmersiveEndpoint` 调用 presenter 的 `open`/`openTaggedContainer`，尺寸取 `linuxSizing` 或 bundle 记录；Host 附件按当前密度把最大尺寸截到 2048dp，真实最小值超过上限时报告不可呈现而不伪造缩放，失败以 `PRESENTATION_UNAVAILABLE` 拒绝且不自动重试。统一 tick 必须 active、真实 content 已 attach 且自身仍是当前 presenter，避免未接管的 Stage 执行冷恢复。除真实播放媒体保护外，冷启动不预实例化管理成员、用户最小化窗和冷 FLEX 跟随者；目标按新 Stage 实际参考准备，FLEX 等源窗真实可见后恢复。
@@ -210,7 +212,7 @@ Stage 端点按 ID 重建而不重启业务：冷窗经 `recreateImmersiveEndpoi
 
 桌面与呈现不逐帧复制全量快照：只在逻辑发布时改变桌面状态，调度器复用轨道与observer快照，驻留增量维护，后台冷索引不进入帧、命中或挂载遍历。分配失败报告`PRESENTATION_UNAVAILABLE`，不无限重试或改CPU路径。旧10,000冷槽位证明只属于当时的局部投影合同，不能用于当前工作区全展开的性能结论；本轮无新设备性能样本。
 
-`ss.*` Trace 标签只有阶段名，不含输入正文、头眼位姿或文件内容。生产呈现不使用 PixelCopy；Debug 截图仅复制已经提交的 GPU 输出，用于界面取证，不代表头显完整光学合成。
+`ss.*` Trace 标签只有阶段名，不含输入正文、头眼位姿或文件内容。常规呈现不使用 PixelCopy；用户显式窗口截图及Debug截图只复制已经提交的 GPU 输出，用于界面取证，不代表头显完整光学合成。
 
 ## Debug 合同
 
@@ -494,3 +496,7 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 ### 当前多层轨道投影的实际实现
 
 令d为普通距离补偿后的局部眼距，轨道下边界为(y₀,z₀)、行高H、俯仰p；窗口局部高度y对应v=y+H/2、Y=y₀+v·cos(p)、Z=z₀+v·sin(p)。横向角θ=(u−focusU)/d，位置为((d−Z)·sinθ,Y,d−(d−Z)·cosθ)，朝向Ry(−θ)Rx(p)，轨道投影不附加局部缩放。活动层p=0、下边界(−H/2,0)，邻层p取相对行号乘已保存的每层偏角，从相邻上/下边界递推；各层共有边界相接，但不是同一球面函数。状态插值保留最上层上边界和各层p，从上向下重建，避免动画中连接边界分离。逆变换先取θ=atan2(x,d−z)及剖面深度d−hypot(x,d−z)，再向接收层的俯仰轴投影；跨层先按实际有限轨道段选最近接收层，原边缘接收范围保持。原应用/容量、有限几何、呈现角度与实际分离检查保留；没有恢复已退役的独立横纵曲率控件。
+
+## Full 截图与工作区快捷键
+
+Full物理按键先经既有Stage Window.Callback或ModelRasterScope进入ImmersiveScene.dispatchKeyboardEvent。ModelHardwareKeyboardView作为工作区非编辑接收端，在无选中业务窗口时继续可聚焦；真实Host会话、实际持有原生窗口焦点的文字输入及快捷键录入保留原接收者，指针Up/Cancel、源焦点或前台可见状态变化时同步一次，不增加定时器/轮询/输入窗口。截图贴图/关闭全部的ScreenshotShortcutKeys先于具体窗口处理；Scene仅记录最近实际编辑/点击的截图WindowId，当前选中截图稿优先，否则用该最近稿，均不存在则显式读取剪贴板。稿取消后不能再导出，源退役/关闭清除目标；截图正文与导出仍只由WindowScreenshot拥有，原按压去重和自定义绑定保持。

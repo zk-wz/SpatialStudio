@@ -24,6 +24,25 @@ class ModelPanelRegistryTest {
         registry.tick(300_000_000);registry.tick(600_000_000)
         assertSame(current,registry.entries["menu"]);assertFalse(current.retiring)
     }
+
+    @Test fun immediateScreenshotReopenReusesTheAttachmentAndLeavesTheOldPopupRetired() {
+        val registry = ModelPanelRegistry()
+        val screenshot = entry("screenshot", modal = true)
+        val save = entry("save", modal = true, parent = screenshot.key)
+        registry.publish(screenshot)
+        registry.publish(save)
+
+        registry.retire(screenshot)
+        assertFalse(registry.modal(owner))
+        registry.publish(screenshot)
+        registry.tick(0)
+        registry.tick(200_000_000)
+
+        assertTrue(registry.modal(owner))
+        assertSame(screenshot, registry.entries[screenshot.key])
+        assertNull(registry.entries[save.key])
+        assertFalse(registry.blocked(screenshot))
+    }
     @Test fun clickingNestedPopupDoesNotDismissItsAncestor() {
         val registry=ModelPanelRegistry();var dismissals=0
         registry.publish(entry("parent",dismiss={dismissals++},outside=true))
@@ -63,6 +82,24 @@ class ModelPanelRegistryTest {
         val modal=panel.presentation.copy(modal=true)
         registry.configure(panel,modal);registry.configure(panel,modal)
         assertEquals(1,clears);assertTrue(registry.modal(owner));assertSame(panel,registry.entries["panel"])
+    }
+
+    @Test fun screenshotBodyRemainsTheInputOwnerWhenToolbarAndSaveAppearAndRetiresPrecisely() {
+        val registry=ModelPanelRegistry()
+        val screenshot=ModelPanelEntry("screenshot",owner,ModelPanelAnchor.CENTER,true,.4f,null,{},replacesBodyInput=true)
+        registry.publish(screenshot)
+        registry.publish(entry("toolbar",parent="screenshot"))
+        assertSame(screenshot,registry.bodyInput(owner))
+        assertFalse(registry.blocked(screenshot))
+        val save=entry("save",modal=true,parent="screenshot")
+        registry.publish(save)
+        assertSame(screenshot,registry.bodyInput(owner))
+        assertTrue(registry.blocked(screenshot))
+        assertNull(registry.bodyInput(WindowId("another-window")))
+        registry.retire(save)
+        assertFalse(registry.blocked(screenshot))
+        registry.retire(screenshot)
+        assertNull(registry.bodyInput(owner))
     }
 
 }

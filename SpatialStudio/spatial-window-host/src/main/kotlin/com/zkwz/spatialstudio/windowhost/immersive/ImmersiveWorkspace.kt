@@ -124,12 +124,16 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
         val previous=activity.window.callback
         val callback=object: Window.Callback by previous {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                if(scene.uiInput.dispatchWindowPointer(event))return true
-                return previous.dispatchTouchEvent(event)
+                val handled=scene.uiInput.dispatchWindowPointer(event) || previous.dispatchTouchEvent(event)
+                if(event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL)
+                    activity.window.decorView.post {scene.focusHardwareKeyboard()}
+                return handled
             }
             override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-                if(scene.uiInput.dispatchWindowPointer(event))return true
-                return previous.dispatchGenericMotionEvent(event)
+                val handled=scene.uiInput.dispatchWindowPointer(event) || previous.dispatchGenericMotionEvent(event)
+                if(event.actionMasked==MotionEvent.ACTION_BUTTON_RELEASE || event.actionMasked==MotionEvent.ACTION_CANCEL)
+                    activity.window.decorView.post {scene.focusHardwareKeyboard()}
+                return handled
             }
             override fun onWindowFocusChanged(hasFocus: Boolean) {
                 // Attachment focus changes are not a terminal for a held spatial gesture.
@@ -266,6 +270,7 @@ private fun ModelWindowActionPanels(scene: ImmersiveScene) {
 
 @Composable
 private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
+    scene.screenshot(window.id)?.Content()
     if(scene.focused!=window.id)return
     if(window.hostContent==null)ModelGuestCandidates(scene,window)
     if(scene.host.registry.windows.value[window.id]?.contentSource==WindowContentSource.HOST_TRANSLATION)return

@@ -178,3 +178,9 @@
 - Full自有键盘按用户最新要求作为置顶family：主体/横柄共享pin，ModelWindowStack与ModelOcclusionRegistry同时登记，退出双向羽化及整窗半透明，命中复用公共置顶层序/距离例外，不另做永久最前排序。键盘拖动/滚轮/惯性最大中心距离为ModelWindowPlacement.DISTANCE_M减0.5米（当前1.25米），0.3米近端、0.9米首次打开及原距离补偿/等距召回保持；普通窗边界不改。
 
 - Full自有键盘按用户最新要求作为置顶family：主体/横柄共享pin，ModelWindowStack与ModelOcclusionRegistry同时登记，退出双向羽化及整窗半透明，命中复用公共置顶层序/距离例外，不另做永久最前排序。键盘拖动/滚轮/惯性最大中心距离为ModelWindowPlacement.DISTANCE_M减0.5米（当前1.25米），0.3米近端、0.9米首次打开及原距离补偿/等距召回保持；普通窗边界不改。
+
+- Full截图与贴图复用[设计](../../../../../../../../../../docs/design/SPATIAL-SHELL.md#full-screenshot)及[Plan](../../../../../../../../../../docs/progress/FULL-SCREENSHOT-PLAN.md)：FullWindowScreenshot仅拥有本次呈现，WindowScreenshot共享选区/编辑/导出，截图期间持有原驻留保护；Linux按committedViewport从原Surface直接PixelCopy，Host从原GPU输出复制进截图自有位图。物理键与Full键盘共用原快捷键所有权；截图附件局部坐标、modal/Back去重、保存按WindowId分隔，退役释放不销毁仍存活翻译业务。HOST_IMAGE沿原Host路由与缓存所有权，25%～100%缩放、Ctrl+C/S及Esc保持；常规帧不读回，运行待用户手测。
+
+- 截图编辑PIN导出通过稳定source WindowId请求原呈现端点的一次screenshotPlacement，按源实际geometry/内容栅格比、目标归一化宽及32dp求局部右侧不重叠位置，沿原ShellPose组合中心与scale，旋转复用普通新窗scene.spatialFacing，首帧前写原PresentationMemory；非编辑剪贴板F3无源、Shared系统放置保持，不创建跟随绑定或新位姿owner。默认置顶保持，真实首帧位置及旋转/缩放源窗待用户手测，见[Plan](../../../../../../../../../../docs/progress/FULL-SCREENSHOT-PLAN.md#截图导出贴图初始放到源窗右侧)。
+
+- Full工作区非编辑键盘接收端不依赖focused业务窗口；原Window.Callback/附件/内置键盘统一dispatchKeyboardEvent，F3/关闭全部先由原ScreenshotShortcutKeys接收。当前截图稿或最近实际编辑/点击稿优先，失效稿不导出才回落显式剪贴板；只记录稳定WindowId，不复制截图状态。指针Up/Cancel及前台/窗口焦点恢复同步一次，真实Host编辑、实际原生文字焦点和录入保留；不加轮询、第二窗口或系统全局hook。按下/抬起去重、配置和源要求保持，原故障待用户复验，见[Plan](../../../../../../../../../../docs/progress/FULL-SCREENSHOT-PLAN.md#full无选中窗口的全局贴图快捷键)。
