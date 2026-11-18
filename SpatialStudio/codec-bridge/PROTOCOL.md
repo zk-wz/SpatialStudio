@@ -2,6 +2,8 @@
 
 服务为APK UID独占的abstract Unix socket，由GuestAppLauncher提供SPATIAL_CODEC_SOCKET及真实SPATIAL_CODEC_UID，Host和Guest双方检查SO_PEERCRED。最多两连接，每连接独占一个硬件codec；请求失败、断开、15秒空闲及Linux会话停止会释放。线程与监听器由app组合根注入，不用日志或文件名代替协议。媒体负载与平台异常完整文本不写日志；日志仅记录decoder_id、peer_pid、codec、尺寸、实际帧计数和cpu_yuv_copy。
 
+每次建立监听时分配独立地址。地址以启动时注入的环境为准，监听退役后结束所属连接和待交接连接。新会话建立监听可以与旧地址的内核回收重叠。
+
 所有数值使用网络字节序，int32为4字节，int64为8字节。握手为8个int32：magic=0x53434431、version（1或2）、kind（1=AVC、2=HEVC）、width、height、bits=8、fps、csdLength，然后跟csd字节。尺寸范围64..4096×64..2160且必须偶数，fps为1..120，csd最多256KiB；成功回status=0、nameLength及UTF-8实际硬件codec名称。失败回负status并关闭；不能据实例创建成功假定出帧成功。
 
 | 操作 | 请求 | 响应 |

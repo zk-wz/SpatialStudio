@@ -93,13 +93,18 @@
           "file": "upstream/patches/proot/0012-preserve-real-netlink-results.patch",
           "sha256": "91a66327a4540a93b95d40a2c3f2eddd405832f04a9c570152eeeede9b78695b",
           "note": "撤除NETLINK_ROUTE替换Unix套接字、合成接口与成功ACK，保留原始socket/消息及内核权限结果，避免地址枚举在假套接字永久阻塞。"
+        },
+        {
+          "file": "upstream/patches/proot/0013-reap-tracees-on-tracer-exit.patch",
+          "sha256": "f42df88eae025ed380d768fe56c138f77f95a805a5e5f91d995ce6d0104e056f",
+          "note": "沿用现有kill-on-exit选项，在tracer异常退出时由内核结束仍被跟踪的客体进程。"
         }
       ],
       "artifacts": {
-        "libspatial_proot.so": "9ca2dece8ef804204dc6c9476c17a2fe7a12e2c77ac5a5550f0ecf8da6f7a159",
+        "libspatial_proot.so": "41e8c4820ac324cfde8875d2a9e763e292db01d8d52e986a32ef29c2900a7a20",
         "libspatial_proot_loader.so": "b47aa59668582d89e25b15bf06bd90db4ceef023251f6ef4ce45e1674644593e"
       },
-      "mainBuildId": "efe382445497bab69cfc1f8691e92bacd88e8588"
+      "mainBuildId": "34935b380fcca444aa31ef716d1b2b3738aaf569"
     },
     "libandroidShmem": {
       "source": "https://github.com/termux/libandroid-shmem",

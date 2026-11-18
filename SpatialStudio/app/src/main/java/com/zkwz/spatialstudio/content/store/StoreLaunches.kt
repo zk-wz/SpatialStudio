@@ -127,6 +127,7 @@ private fun StoreLaunchResult.message(showAcknowledgement: Boolean): String? = w
             "启动命令已结束，请在运行中确认窗口".takeIf { showAcknowledgement } else "启动命令异常退出，请检查运行时状态"
         is LaunchOutcome.SessionClosed -> "启动期间 Linux 会话已关闭"
         LaunchOutcome.NotRunning -> "Linux 会话未运行，请重试"
-        is LaunchOutcome.Failed -> "无法发送启动请求，请检查运行时状态"
+        is LaunchOutcome.Failed -> if (result.environmentPart != null)
+            "无法准备应用运行环境，请重试" else "无法发送启动请求，请检查运行时状态"
     }
 }

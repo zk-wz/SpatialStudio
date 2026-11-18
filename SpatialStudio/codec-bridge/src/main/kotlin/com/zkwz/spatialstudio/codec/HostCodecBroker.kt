@@ -7,6 +7,9 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.net.LocalServerSocket
 import android.net.LocalSocket
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -23,7 +26,6 @@ class HostCodecBroker(
     private val uid: Int,
     private val event: (String, Map<String, Any>) -> Unit,
 ) : Closeable {
-    private val socketName = "spatialstudio.codec.$uid"
     private var listener: LocalServerSocket? = null
     private val sockets = mutableSetOf<LocalSocket>()
     private val workers = ThreadPoolExecutor(0, 2, 15, TimeUnit.SECONDS, SynchronousQueue<Runnable>()) { task ->
@@ -32,12 +34,12 @@ class HostCodecBroker(
 
     @Synchronized
     fun environment(): Map<String, String> {
-        if (listener == null) {
-            val server = LocalServerSocket(socketName)
-            listener = server
-            Thread({ accept(server) }, "spatial-codec-accept").apply { isDaemon = true; start() }
+        // A replacement listener must not depend on the old endpoint being released.
+        val server = listener ?: LocalServerSocket("spatialstudio.codec.$uid.${UUID.randomUUID()}").also { bound ->
+            listener = bound
+            Thread({ accept(bound) }, "spatial-codec-accept").apply { isDaemon = true; start() }
         }
-        return mapOf("SPATIAL_CODEC_SOCKET" to socketName, "SPATIAL_CODEC_UID" to uid.toString())
+        return mapOf("SPATIAL_CODEC_SOCKET" to server.localSocketAddress.name, "SPATIAL_CODEC_UID" to uid.toString())
     }
 
     private fun accept(server: LocalServerSocket) {
@@ -46,8 +48,14 @@ class HostCodecBroker(
             try {
                 socket.soTimeout = 15_000
                 if (socket.peerCredentials.uid != uid) throw IOException("peer_uid")
-                synchronized(this) { sockets.add(socket) }
-                workers.execute { serve(socket) }
+                val accepted = synchronized(this) {
+                    if (listener !== server) false else {
+                        sockets.add(socket)
+                        workers.execute { serve(socket) }
+                        true
+                    }
+                }
+                if (!accepted) socket.close()
             } catch (_: Exception) {
                 synchronized(this) { sockets.remove(socket) }
                 try { socket.close() } catch (_: IOException) { }
@@ -187,8 +195,13 @@ class HostCodecBroker(
 
     @Synchronized
     override fun close() {
-        try { listener?.close() } catch (_: IOException) { }
+        val server = listener
         listener = null
+        if (server != null) {
+            // Wake an accept already blocked on the old listener before closing its descriptor.
+            try { Os.shutdown(server.fileDescriptor, OsConstants.SHUT_RDWR) } catch (_: ErrnoException) { }
+            try { server.close() } catch (_: IOException) { }
+        }
         sockets.toList().forEach { try { it.close() } catch (_: IOException) { } }
         sockets.clear()
     }

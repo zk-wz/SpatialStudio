@@ -41,9 +41,15 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Outcome of one guest command launch attempt. */
 sealed interface LaunchOutcome {
+    enum class EnvironmentPart { DISPLAY_SCALE, LOCALE, CODEC }
+
     data class Completed(val exit: SessionCtlMessage.Exit) : LaunchOutcome
     data object NotRunning : LaunchOutcome
-    data class Failed(val errorCode: ErrorCode, val detail: String) : LaunchOutcome
+    data class Failed(
+        val errorCode: ErrorCode,
+        val detail: String,
+        val environmentPart: EnvironmentPart? = null,
+    ) : LaunchOutcome
     data class TimedOut(val launchId: LaunchId) : LaunchOutcome
     data class SessionClosed(val launchId: LaunchId) : LaunchOutcome
 }

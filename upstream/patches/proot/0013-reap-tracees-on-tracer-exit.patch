@@ -1,0 +1,15 @@
+diff --git a/src/tracee/event.c b/src/tracee/event.c
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -507,7 +507,10 @@
+ 				PTRACE_O_TRACEVFORKDONE	|
+ 				PTRACE_O_TRACEEXEC	|
+ 				PTRACE_O_TRACECLONE	|
+-				PTRACE_O_TRACEEXIT);
++				PTRACE_O_TRACEEXIT	|
++				/* The kernel inherits this for traced descendants and
++				 * cleans them up even if the tracer is killed. */
++				(tracee->killall_on_exit ? PTRACE_O_EXITKILL : 0));
+ 
+ 			/* Distinguish some events from others and
+ 			 * automatically trace each new process with

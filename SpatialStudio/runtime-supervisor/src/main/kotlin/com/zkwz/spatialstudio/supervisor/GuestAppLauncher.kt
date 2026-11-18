@@ -208,17 +208,28 @@ class GuestAppLauncher(
                 if (requireCredentials && ensureCredentials() == CredentialReadiness.UNAVAILABLE) {
                     return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "credential_keyring_unavailable")
                 }
-                val fonts = try { fontEnvironment() + languageEnvironment() + codecEnvironment() }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) {
-                    StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                var preparing = LaunchOutcome.EnvironmentPart.DISPLAY_SCALE
+                val environment = try {
+                    val display = fontEnvironment()
+                    preparing = LaunchOutcome.EnvironmentPart.LOCALE
+                    val language = languageEnvironment()
+                    preparing = LaunchOutcome.EnvironmentPart.CODEC
+                    display + language + codecEnvironment()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (failure: Exception) {
+                    val reason = "launch_environment_unavailable"
+                    StructuredLog.event(
+                        LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
                         result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
-                        fields = mapOf("reason" to "font_defaults_unavailable"))
-                    return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "font_defaults_unavailable")
+                        fields = mapOf("reason" to reason, "part" to preparing.name,
+                            "exceptionType" to failure.javaClass.simpleName),
+                    )
+                    return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, reason, preparing)
                 }
                 launchArgvResult(
                     argv = argv,
-                    env = waylandEnv + fonts + extraEnv + mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS),
+                    env = waylandEnv + environment + extraEnv + mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS),
                     uid = GuestIdentity.USER_UID,
                     gid = GuestIdentity.USER_GID,
                 )
