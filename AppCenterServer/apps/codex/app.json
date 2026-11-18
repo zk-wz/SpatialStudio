@@ -9,14 +9,8 @@
       "desktopId": "chatgpt.desktop",
       "packageName": "chatgpt",
       "launchProfileId": "chatgpt-wayland-unsandboxed-v1",
-      "name": "ChatGPT",
-      "categories": [
-        "Development",
-        "Utility"
-      ],
       "homepage": "https://learn.chatgpt.com/docs/linux/linux-app",
-      "license": "LicenseRef-OpenAI-Proprietary",
-      "iconResource": "store_codex"
+      "license": "LicenseRef-OpenAI-Proprietary"
     }
   ],
   "launch": [
@@ -24,23 +18,7 @@
       "appId": "codex",
       "desktopId": "chatgpt.desktop",
       "packageName": "chatgpt",
-      "name": "ChatGPT",
-      "comment": "OpenAI 桌面助手与 Codex 编程工作区",
-      "icon": "chatgpt",
-      "categories": [
-        "Development",
-        "Utility"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/lib/chatgpt/ChatGPT",
-        "--no-sandbox",
-        "--ozone-platform=wayland",
-        "--use-gl=angle",
-        "--use-angle=gles",
-        "--disable-features=Vulkan"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -81,7 +59,52 @@
         "26.1007.71326-2": "26.1007.71326",
         "26.1007.71326-3": "26.1007.71326"
       },
-      "name": "ChatGPT"
+      "name": "ChatGPT",
+      "attributes": {
+        "categories": [
+          "Development",
+          "Utility"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/lib/chatgpt/ChatGPT",
+            "--no-sandbox",
+            "--ozone-platform=wayland",
+            "--use-gl=angle",
+            "--use-angle=gles",
+            "--disable-features=Vulkan"
+          ],
+          "windowComment": "OpenAI 桌面助手与 Codex 编程工作区",
+          "guestIcon": "chatgpt"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "iconResource": "store_codex",
+      "translations": {
+        "en": {
+          "name": "ChatGPT",
+          "summary": "Desktop AI assistant and Codex workspace",
+          "description": "ChatGPT brings Codex to a desktop workspace for local projects and files. Organize conversations, explore code, make project changes and review development work after signing in with your ChatGPT account."
+        }
+      }
     }
   ]
 }

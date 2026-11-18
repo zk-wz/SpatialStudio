@@ -17,7 +17,6 @@ class CatalogStore(
     private val homeDir: () -> File,
     private val userConfigFile: () -> File,
     private val curatedJson: () -> String = { readClasspathCurated() },
-    private val inputCapabilitiesJson: () -> String = { readClasspathInputCapabilities() },
     private val locale: () -> String = { "zh_CN" },
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
@@ -45,7 +44,11 @@ class CatalogStore(
                 row.optString("name"), row.optBoolean("communityClient", false),
                 row.optJSONObject("softwareVersions")?.let { versions ->
                     versions.keys().asSequence().associateWith { versions.getString(it) }
-                }.orEmpty(), notice = row.optString("notice"), launchNotice = row.optString("launchNotice"))
+                }.orEmpty(), notice = row.optString("notice"), launchNotice = row.optString("launchNotice"),
+                resourceIntensive = row.optBoolean("resourceIntensive"),
+                categories = row.optJSONArray("categories")?.let { values ->
+                    (0 until values.length()).map(values::getString)
+                }.orEmpty())
         }.also { check(it.map(StorePresentation::desktopId).distinct().size == it.size) }
     }
     private val inputCapabilities: Map<String, BackBehavior> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -270,7 +273,9 @@ class CatalogStore(
             description = CatalogTranslations.text(item.desktopId, "description", localeTag, item.description),
             usageInstructions = CatalogTranslations.text(item.desktopId, "usageInstructions", localeTag, item.usageInstructions),
             notice = CatalogTranslations.text(item.desktopId, "notice", localeTag, item.notice),
-            launchNotice = CatalogTranslations.text(item.desktopId, "launchNotice", localeTag, item.launchNotice),
+            launchNotice = item.launchNotice.takeIf(String::isNotBlank)?.let {
+                CatalogTranslations.text(item.desktopId, "launchNotice", localeTag, it)
+            }.orEmpty(),
         )
         return RegisteredLocalApps.apply(storeSnap.copy(
             discover = storeSnap.discover.map(::localize), installed = storeSnap.installed.map(::localize)),
@@ -299,9 +304,8 @@ class CatalogStore(
 
     /**
      * Resolve a Wayland app_id to its explicit Back contract. Desktop/user and
-     * curated declarations override the shared compatibility registry. The
-     * registry is available before App Center refresh and is deliberately
-     * independent of whether an application is curated or merely test-supplied.
+     * curated declarations override the compiled recipe input defaults. The
+     * defaults are available before App Center refresh, including for local installs.
      */
     fun backBehaviorForAppId(appId: String): BackBehavior {
         val active = snapshot.installed.asSequence() + snapshot.discover.asSequence()
@@ -522,8 +526,7 @@ class CatalogStore(
     }
 
     private fun parseInputCapabilities(): Map<String, BackBehavior> {
-        val json = runCatching { JSONObject(inputCapabilitiesJson()) }.getOrElse { return emptyMap() }
-        val apps = json.optJSONArray("apps") ?: return emptyMap()
+        val apps = clientDocument.optJSONArray("inputCapabilities") ?: return emptyMap()
         val out = LinkedHashMap<String, BackBehavior>()
         for (i in 0 until apps.length()) {
             val entry = apps.optJSONObject(i) ?: continue
@@ -580,12 +583,6 @@ class CatalogStore(
 
         private fun readClasspathCurated(): String {
             val stream = CatalogStore::class.java.classLoader.getResourceAsStream("curated-catalog.json")
-                ?: return "{\"schemaVersion\":1,\"apps\":[]}"
-            return stream.bufferedReader().use { it.readText() }
-        }
-
-        private fun readClasspathInputCapabilities(): String {
-            val stream = CatalogStore::class.java.classLoader.getResourceAsStream("input-capabilities.json")
                 ?: return "{\"schemaVersion\":1,\"apps\":[]}"
             return stream.bufferedReader().use { it.readText() }
         }

@@ -9,14 +9,8 @@
       "desktopId": "obsidian.desktop",
       "packageName": "obsidian",
       "launchProfileId": "obsidian-wayland-unsandboxed-v1",
-      "name": "Obsidian",
-      "categories": [
-        "Office",
-        "Utility"
-      ],
       "homepage": "https://obsidian.md/",
-      "license": "LicenseRef-Obsidian",
-      "iconResource": "store_obsidian"
+      "license": "LicenseRef-Obsidian"
     }
   ],
   "launch": [
@@ -24,23 +18,7 @@
       "appId": "obsidian",
       "desktopId": "obsidian.desktop",
       "packageName": "obsidian",
-      "name": "Obsidian",
-      "comment": "Obsidian 是基于本地 Markdown 文件的笔记与知识管理工具",
-      "icon": "obsidian",
-      "categories": [
-        "Office",
-        "Utility"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/lib/obsidian/obsidian",
-        "--no-sandbox",
-        "--ozone-platform=wayland",
-        "--use-gl=angle",
-        "--use-angle=gles",
-        "--disable-features=Vulkan"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -78,6 +56,52 @@
       "usageInstructions": "",
       "softwareVersions": {
         "1.14.4-1": "1.14.4"
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "Utility"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/lib/obsidian/obsidian",
+            "--no-sandbox",
+            "--ozone-platform=wayland",
+            "--use-gl=angle",
+            "--use-angle=gles",
+            "--disable-features=Vulkan"
+          ],
+          "windowComment": "Obsidian 是基于本地 Markdown 文件的笔记与知识管理工具",
+          "guestIcon": "obsidian"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Obsidian",
+      "iconResource": "store_obsidian",
+      "translations": {
+        "en": {
+          "name": "Obsidian",
+          "summary": "Local Markdown notes and knowledge management",
+          "description": "Obsidian stores notes as local Markdown files and connects ideas with backlinks, graphs and canvases. Themes and plugins let you shape the editing and reading experience around your own knowledge base."
+        }
       }
     }
   ]

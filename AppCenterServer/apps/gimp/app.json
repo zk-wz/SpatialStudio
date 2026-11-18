@@ -9,14 +9,8 @@
       "desktopId": "gimp.desktop",
       "packageName": "gimp",
       "launchProfileId": "gimp-wayland-v2",
-      "name": "GIMP 图像编辑器",
-      "categories": [
-        "Graphics",
-        "RasterGraphics"
-      ],
       "homepage": "https://www.gimp.org/",
-      "license": "GPL-3.0-or-later",
-      "iconResource": "store_gimp"
+      "license": "GPL-3.0-or-later"
     }
   ],
   "launch": [
@@ -24,20 +18,7 @@
       "appId": "gimp",
       "desktopId": "gimp.desktop",
       "packageName": "gimp",
-      "name": "GIMP 图像编辑器",
-      "comment": "GIMP 3 原生 Wayland 图像编辑器",
-      "icon": "gimp",
-      "categories": [
-        "Graphics",
-        "2DGraphics",
-        "RasterGraphics"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/local/bin/gimp",
-        "--no-splash"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -75,7 +56,65 @@
       ],
       "softwareVersions": {
         "3.2.6-2": "3.2.6"
+      },
+      "attributes": {
+        "categories": [
+          "Graphics",
+          "RasterGraphics",
+          "2DGraphics"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/gimp",
+            "--no-splash"
+          ],
+          "windowComment": "GIMP 3 原生 Wayland 图像编辑器",
+          "guestIcon": "gimp"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "GIMP 图像编辑器",
+      "iconResource": "store_gimp",
+      "translations": {
+        "en": {
+          "name": "GIMP",
+          "summary": "Image editing and drawing",
+          "description": "GIMP is an open-source image editor for retouching photos, drawing and compositing images. Crop, adjust colors and use layers to organize your work."
+        }
       }
     }
-  ]
+  ],
+  "guestSetup": {
+    "gimp": {
+      "initialWindowSize": [
+        1720,
+        976
+      ],
+      "dockWindowHint": "keep-above"
+    },
+    "wrappers": [
+      {
+        "name": "gimp",
+        "program": "/usr/bin/gimp"
+      }
+    ]
+  }
 }

@@ -9,14 +9,8 @@
       "desktopId": "postman.desktop",
       "packageName": "postman",
       "launchProfileId": "postman-wayland-unsandboxed-v1",
-      "name": "Postman",
-      "categories": [
-        "Development",
-        "Utility"
-      ],
       "homepage": "https://www.postman.com/",
-      "license": "LicenseRef-Postman",
-      "iconResource": "store_postman"
+      "license": "LicenseRef-Postman"
     }
   ],
   "launch": [
@@ -24,23 +18,7 @@
       "appId": "postman",
       "desktopId": "postman.desktop",
       "packageName": "postman",
-      "name": "Postman",
-      "comment": "Postman 是 API 开发与测试工具",
-      "icon": "postman",
-      "categories": [
-        "Development",
-        "Utility"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/lib/postman/app/postman",
-        "--no-sandbox",
-        "--ozone-platform=wayland",
-        "--use-gl=angle",
-        "--use-angle=gles",
-        "--disable-features=Vulkan"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -78,6 +56,52 @@
       "usageInstructions": "",
       "softwareVersions": {
         "12.32.1-1": "12.32.1"
+      },
+      "attributes": {
+        "categories": [
+          "Development",
+          "Utility"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/lib/postman/app/postman",
+            "--no-sandbox",
+            "--ozone-platform=wayland",
+            "--use-gl=angle",
+            "--use-angle=gles",
+            "--disable-features=Vulkan"
+          ],
+          "windowComment": "Postman 是 API 开发与测试工具",
+          "guestIcon": "postman"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Postman",
+      "iconResource": "store_postman",
+      "translations": {
+        "en": {
+          "name": "Postman",
+          "summary": "API development and request testing",
+          "description": "Postman helps design, debug and test APIs. Send HTTP requests, inspect responses, organize collections and create automated tests. Workspaces and sync make it easier to collaborate on API projects."
+        }
       }
     }
   ]

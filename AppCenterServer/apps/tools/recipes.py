@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 APPS = ROOT / 'AppCenterServer/apps'
-DEFAULT_SELECTION = APPS / 'client-versions/1.0.0.json'
+DEFAULT_SELECTION = ROOT / json.loads((APPS / 'defaults.json').read_text())['selection']
 ENTRY_POLICY_PACKAGE = 'spatialdesktop-app-entries'
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
@@ -39,9 +39,43 @@ def write(path, value):
     part.replace(path)
 
 
+def project_entry_attributes(app):
+    """Project recipe-owned entry properties into the existing build and client records."""
+    displays = {display['desktopId']: display for display in app['display']}
+    for row in app['client']:
+        display = displays.get(row['desktopId'], {})
+        attributes = display.get('attributes', {})
+        for field in ('name', 'iconResource'):
+            if field in display:
+                row[field] = display[field]
+        if 'categories' in attributes:
+            row['categories'] = copy.deepcopy(attributes['categories'])
+        requirements = attributes.get('installationRequirements')
+        if requirements is not None:
+            for field in ('minimumSystemVersion', 'prerequisites'):
+                row.pop(field, None)
+                if requirements.get('enabled') is True and field in requirements:
+                    row[field] = copy.deepcopy(requirements[field])
+    for row in app['launch']:
+        display = displays.get(row['desktopId'], {})
+        attributes = display.get('attributes', {})
+        if 'categories' in attributes:
+            row['categories'] = copy.deepcopy(attributes['categories'])
+        launch = attributes.get('launch', {})
+        for field in ('backend', 'execOverride'):
+            if field in launch:
+                row[field] = copy.deepcopy(launch[field])
+        for target, source in (('name', 'windowName'), ('comment', 'windowComment'), ('icon', 'guestIcon')):
+            value = launch.get(source, display.get('name') if target == 'name' else None)
+            if value is not None:
+                row[target] = value
+    return app
+
+
 def build_inputs(app):
-    inputs = copy.deepcopy(app)
+    inputs = project_entry_attributes(copy.deepcopy(app))
     inputs.pop('display', None)
+    inputs.pop('guestSetup', None)
     inputs.get('management', {}).pop('dataPolicy', None)
     return inputs
 
@@ -84,10 +118,14 @@ def identifier(value, pattern=r'[a-z0-9][a-z0-9-]*'):
     return value
 
 
+def community_client(display):
+    return display.get('attributes', {}).get('communityClient', display.get('communityClient', False))
+
+
 def validate_display(row):
     if 'name' in row and (not isinstance(row['name'], str) or not 1 <= len(row['name']) <= 160):
         raise ValueError('应用展示名称不合法')
-    if 'communityClient' in row and type(row['communityClient']) is not bool:
+    if type(community_client(row)) is not bool:
         raise ValueError('社区客户端标记必须为布尔值')
     if not isinstance(row.get('notice', ''), str) or len(row.get('notice', '')) > 256:
         raise ValueError('详情提示必须为有界纯文本')
@@ -101,7 +139,7 @@ def validate_display(row):
     if any(marker in copy for marker in ('待用户确认', '待用户验证', '待审核', '本测试供给',
                                        'await review', 'testing supply')):
         raise ValueError('应用展示文案不能包含测试或审核状态')
-    if row.get('communityClient') and any(marker in copy for marker in ('非官方', 'unofficial', 'slacky', 'vesktop')):
+    if community_client(row) and any(marker in copy for marker in ('非官方', 'unofficial', 'slacky', 'vesktop')):
         raise ValueError('社区客户端来源仅在详情提示中展示')
     if not isinstance(row['summary'], str) or not row['summary'].strip() or len(row['summary']) > 80:
         raise ValueError('应用简介必须为简短的功能描述')
@@ -183,6 +221,7 @@ def recipe(name, version, apps_root=APPS):
                 app['management']['installArgv'] != ['pacman', '-Syu', '--'] + expected_install or
                 app['management']['removeArgv'] != ['pacman', '-Rns', '--', app['packageName']]):
             raise ValueError('管理声明与客户端包事务契约不一致')
+    project_entry_attributes(app)
     for row in app['launch']:
         argv = row['execOverride']
         if (not argv or not argv[0].startswith('/') or
@@ -300,7 +339,8 @@ def entry_policy(body):
             raise ValueError('仅隐藏入口可声明命令行手动供给')
     result = {key: policy[key] for key in ('packageName', 'version', 'buildDate')}
     result['entries'] = [{key: row[key] for key in ('desktopId', 'name', 'exec', 'reason')} for row in policy['entries']]
-    result['visibleEntries'] = [{key: row[key] for key in ('desktopId', 'iconResource', 'reason')} for row in policy['visibleEntries']]
+    result['visibleEntries'] = [{key: row[key] for key in ('desktopId', 'iconResource', 'reason') if key in row}
+                                for row in policy['visibleEntries']]
     return result
 
 
@@ -360,9 +400,54 @@ def selection(path=DEFAULT_SELECTION, apps_root=APPS):
     return body, list(grouped.values())
 
 
+def client_presentation(display, package_name, version):
+    attributes = display.get('attributes', {})
+    startup_notice = attributes.get('launchNotice')
+    launch_notice = display.get('launchNotice', '')
+    if startup_notice is not None:
+        launch_notice = startup_notice.get('text', '') if startup_notice.get('enabled') is True else ''
+    return dict(desktopId=display['desktopId'], name=display.get('name', ''),
+                communityClient=community_client(display), summary=display['summary'],
+                description=display['description'], notice=display.get('notice', ''),
+                launchNotice=launch_notice, resourceIntensive=attributes.get('resourceIntensive') is True,
+                categories=copy.deepcopy(attributes.get('categories', [])),
+                usageInstructions=display['usageInstructions'], packageName=package_name, version=version)
+
+
+def client_input_capabilities(apps_root):
+    # Local installations of known applications use the same input contract.
+    capabilities = {}
+    for file in sorted(apps_root.glob('*/app.json')):
+        for display in read(file)['display']:
+            back = display.get('attributes', {}).get('backBehavior', {})
+            if back.get('enabled') is True:
+                for app_id in back.get('waylandAppIds', []):
+                    capabilities[app_id] = back.get('mode', 'pico-system')
+    return [dict(appId=app_id, backBehavior=mode) for app_id, mode in capabilities.items()]
+
+
+def application_resources(apps_root):
+    translations = {}
+    guest_setup = {}
+    wrappers = []
+    for file in sorted(apps_root.glob('*/app.json')):
+        app = read(file)
+        for display in app['display']:
+            for language, fields in display.get('translations', {}).items():
+                translations.setdefault(language, {})[display['desktopId']] = fields
+        setup = app.get('guestSetup', {})
+        wrappers.extend(setup.get('wrappers', []))
+        for key, value in setup.items():
+            if key != 'wrappers':
+                guest_setup[key] = value
+    return translations, dict(guest_setup, wrappers=wrappers)
+
+
 def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
     body, rows = selection(path, apps_root)
+    policy = entry_policy(body)
     clients, launches, presentations = [], [], []
+    entry_attributes = {}
     for _, app, lock, ids in rows:
         for name in ids:
             row = copy.deepcopy(next(a for a in app['client'] if a['appId'] == name))
@@ -374,13 +459,19 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
             launch['validation'] = pick.get('validation', 'unverified')
             launch['homepage'] = row['homepage']
             launch['license'] = row['license']
-            launches.append(launch)
             display = next(d for d in app['display'] if d['desktopId'] == row['desktopId'])
-            presentations.append(dict(desktopId=display['desktopId'], name=display.get('name', ''),
-                communityClient=display.get('communityClient', False), summary=display['summary'],
-                description=display['description'], notice=display.get('notice', ''), launchNotice=display.get('launchNotice', ''), usageInstructions=display['usageInstructions'],
-                packageName=app['packageName'], version=lock['packageVersion'],
-                softwareVersions=copy.deepcopy(display.get('softwareVersions', {}))))
+            attributes = display.get('attributes', {})
+            entry_attributes[row['desktopId']] = attributes
+            resize = attributes.get('windowResize')
+            if resize is not None:
+                launch.pop('windowResize', None)
+                if resize.get('enabled') is True:
+                    launch['windowResize'] = dict(waylandAppId=resize.get('waylandAppId', ''),
+                                                  mode='aspect-locked-fixed')
+            launches.append(launch)
+            presentation = client_presentation(display, app['packageName'], lock['packageVersion'])
+            presentation['softwareVersions'] = copy.deepcopy(display.get('softwareVersions', {}))
+            presentations.append(presentation)
     for visible in body['entryPolicy']['visibleEntries']:
         directory = apps_root / visible['packageName']
         if not (directory / 'app.json').is_file() or not read(directory / 'app.json')['builtin']:
@@ -389,18 +480,24 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         if visible['desktopId'] not in {row['desktopId'] for row in app['display']}:
             raise ValueError('额外展示入口不属于平台内置配方')
         display = next(d for d in app['display'] if d['desktopId'] == visible['desktopId'])
-        presentations.append(dict(desktopId=display['desktopId'], name=display.get('name', ''),
-            communityClient=display.get('communityClient', False), summary=display['summary'],
-            description=display['description'], notice=display.get('notice', ''), launchNotice=display.get('launchNotice', ''), usageInstructions=display['usageInstructions'],
-            packageName=app['packageName'], version=lock['packageVersion']))
+        policy_row = next(row for row in policy['visibleEntries'] if row['desktopId'] == visible['desktopId'])
+        policy_row['iconResource'] = display.get('iconResource', visible.get('iconResource'))
+        entry_attributes[visible['desktopId']] = display.get('attributes', {})
+        presentations.append(client_presentation(display, app['packageName'], lock['packageVersion']))
     # APK-owned Host apps have no Linux desktop/package or signed download transaction.
     builtins = body.get('builtinApps', [])
     if not isinstance(builtins, list) or len(builtins) > 8:
         raise ValueError('APK内置应用必须为有界列表')
     seen_builtins = {row['desktopId'] for row in clients + body['entryPolicy']['visibleEntries']}
+    compiled_builtins = []
     for visible in builtins:
         _, app, lock = recipe(visible['recipe'], visible['version'], apps_root)
         desktop = identifier(visible['desktopId'], r'[A-Za-z0-9._-]+\.desktop')
+        display = next(d for d in app['display'] if d['desktopId'] == desktop)
+        attributes = display.get('attributes', {})
+        visible = dict(visible, name=display.get('name', visible.get('name')),
+                       iconResource=display.get('iconResource', visible.get('iconResource')),
+                       backend=attributes.get('launch', {}).get('backend', visible.get('backend')))
         if (not app['builtin'] or app['packageName'] != visible['packageName']
                 or desktop in seen_builtins or (visible['backend'], visible['recipe'], visible['appId'], desktop) not in {
                     ('host-media', 'spatialstudio-player', 'com.zkwz.spatialstudio.player', 'spatialstudio-player.desktop'),
@@ -411,13 +508,13 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         identifier(visible['iconResource'], r'store_[a-z0-9_]+')
         if not isinstance(visible['name'], str) or not 1 <= len(visible['name']) <= 160:
             raise ValueError('APK内置应用名称不合法')
-        if not isinstance(visible['categories'], list) or len(visible['categories']) > 16 or any(not isinstance(x, str) for x in visible['categories']):
+        categories = attributes.get('categories', visible.get('categories', []))
+        if not isinstance(categories, list) or len(categories) > 16 or any(not isinstance(x, str) for x in categories):
             raise ValueError('APK内置应用分类不合法')
         seen_builtins.add(desktop)
-        display = next(d for d in app['display'] if d['desktopId'] == desktop)
-        presentations.append(dict(desktopId=desktop, name=display.get('name', ''),
-            communityClient=display.get('communityClient', False), summary=display['summary'], description=display['description'], notice=display.get('notice', ''), launchNotice=display.get('launchNotice', ''),
-            usageInstructions=display['usageInstructions'], packageName=app['packageName'], version=lock['packageVersion']))
+        entry_attributes[desktop] = attributes
+        compiled_builtins.append(dict(visible, categories=copy.deepcopy(categories)))
+        presentations.append(client_presentation(display, app['packageName'], lock['packageVersion']))
     local_launchers = body.get('localLaunchers', [])
     if not isinstance(local_launchers, list) or len(local_launchers) > 16:
         raise ValueError('本地打开入口必须为有界列表')
@@ -457,6 +554,16 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
                 or identities.get(policy['desktopId']) != policy['packageName']):
             raise ValueError('应用中心打开策略必须绑定唯一入口及真实包身份')
         seen.add(policy['desktopId'])
+    policies_by_desktop = {policy['desktopId']: policy for policy in open_policies}
+    for presentation in presentations:
+        desktop = presentation['desktopId']
+        attributes = entry_attributes[desktop]
+        if 'openFromCenter' in attributes:
+            if attributes['openFromCenter'] is False:
+                policies_by_desktop[desktop] = dict(desktopId=desktop, packageName=presentation['packageName'],
+                                                    openFromCenter=False)
+            else:
+                policies_by_desktop.pop(desktop, None)
     order = [desktop for desktop in order if desktop in supported]
     order += [row['desktopId'] for row in clients + body['entryPolicy']['visibleEntries'] if row['desktopId'] not in order]
     environments = []
@@ -476,7 +583,13 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
             client = next(row for row in clients if row['desktopId'] == launch['desktopId'])
             environments.append(dict(desktopId=client['desktopId'], packageName=client['packageName'],
                                      version=client['version'], environment=environment))
-    handlers = body.get('defaultHandlers', [])
+    handlers = body.get('defaultHandlers')
+    if handlers is None:
+        configured_handlers = [(desktop, attributes.get('defaultFileHandler', {}))
+                               for desktop, attributes in entry_attributes.items()]
+        handlers = [dict(desktopId=desktop, mimePrefixes=value.get('mimePrefixes', []))
+                    for desktop, value in sorted(configured_handlers, key=lambda entry: entry[1].get('priority', 0))
+                    if value.get('enabled') is True]
     if (not isinstance(handlers, list) or len(handlers) > 16 or
             any(set(row) != {'desktopId', 'mimePrefixes'} or row['desktopId'] not in supported or
                 not isinstance(row['mimePrefixes'], list) or not 1 <= len(row['mimePrefixes']) <= 16 or
@@ -484,25 +597,31 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
                     for mime in row['mimePrefixes']) for row in handlers)):
         raise ValueError('默认文件处理器必须绑定正式desktop身份和MIME类别')
     integration = dict(schemaVersion=1, environments=environments, handlers=handlers)
-    return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body), desktopIntegration=integration), dict(
-        schemaVersion=2, clientVersion=body['clientVersion'], apps=launches, builtinApps=copy.deepcopy(builtins), presentations=presentations,
-        recommendationOrder=order, storeOpenPolicies=copy.deepcopy(open_policies), localLaunchers=copy.deepcopy(local_launchers))
+    return dict(schemaVersion=1, apps=clients, entryPolicy=policy, desktopIntegration=integration), dict(
+        schemaVersion=2, clientVersion=body['clientVersion'], apps=launches, builtinApps=compiled_builtins, presentations=presentations,
+        recommendationOrder=order, storeOpenPolicies=copy.deepcopy(list(policies_by_desktop.values())),
+        localLaunchers=copy.deepcopy(local_launchers), inputCapabilities=client_input_capabilities(apps_root))
 
 
 
 def supply_audit_registry(path=DEFAULT_SELECTION, apps_root=APPS, package_names=None):
     """完整输入可包含未选中的已知应用；入口显示规则取选定客户端版本。"""
     body = client_manifest(path)
+    policy = entry_policy(body)
     manual_hidden = {row['desktopId'] for row in body['entryPolicy']['entries'] if row.get('manualOnly', False)}
     clients = []
     for file in sorted(apps_root.glob('*/app.json')):
-        app = read(file)
+        app = project_entry_attributes(read(file))
+        icons = {row['desktopId']: row['iconResource'] for row in app['display'] if 'iconResource' in row}
+        for row in policy['visibleEntries']:
+            if row['desktopId'] in icons:
+                row['iconResource'] = icons[row['desktopId']]
         if package_names is None or app['packageName'] in package_names:
             clients.extend(row for row in app['client'] if row['desktopId'] not in manual_hidden)
     ids = [row['desktopId'] for row in clients]
     if len(ids) != len(set(ids)):
         raise ValueError('供给desktop身份重复')
-    return dict(apps=clients, entryPolicy=entry_policy(body))
+    return dict(apps=clients, entryPolicy=policy)
 
 
 def validate_entry_versions(path, packages, apps_root=APPS):

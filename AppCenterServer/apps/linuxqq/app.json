@@ -9,14 +9,8 @@
       "desktopId": "qq.desktop",
       "packageName": "linuxqq",
       "launchProfileId": "qq-wayland-unsandboxed-v4",
-      "name": "QQ",
-      "categories": [
-        "Network",
-        "InstantMessaging"
-      ],
       "homepage": "https://im.qq.com/linuxqq/",
-      "license": "LicenseRef-QQ",
-      "iconResource": "store_qq"
+      "license": "LicenseRef-QQ"
     }
   ],
   "launch": [
@@ -24,22 +18,7 @@
       "appId": "qq",
       "desktopId": "qq.desktop",
       "packageName": "linuxqq",
-      "name": "QQ",
-      "comment": "即时通讯工具",
-      "icon": "qq",
-      "categories": [
-        "Network",
-        "InstantMessaging"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/opt/QQ/qq",
-        "--no-sandbox",
-        "--disable-gpu-sandbox",
-        "--use-angle=opengles",
-        "--ignore-gpu-blocklist"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -79,6 +58,51 @@
         "5:3.2.34_53644-1": "3.2.34-53644",
         "5:3.2.34_53644-2": "3.2.34-53644",
         "5:3.2.34_53644-3": "3.2.34-53644"
+      },
+      "attributes": {
+        "categories": [
+          "Network",
+          "InstantMessaging"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/opt/QQ/qq",
+            "--no-sandbox",
+            "--disable-gpu-sandbox",
+            "--use-angle=opengles",
+            "--ignore-gpu-blocklist"
+          ],
+          "windowComment": "即时通讯工具",
+          "guestIcon": "qq"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "QQ",
+      "iconResource": "store_qq",
+      "translations": {
+        "en": {
+          "name": "QQ",
+          "summary": "Messaging and social app",
+          "description": "QQ is Tencent’s messaging app for chatting with friends, group discussions and sharing files. The Linux version provides a desktop chat interface."
+        }
       }
     }
   ]

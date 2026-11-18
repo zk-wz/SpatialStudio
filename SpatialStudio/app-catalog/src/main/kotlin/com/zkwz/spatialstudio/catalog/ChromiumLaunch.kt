@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.catalog
 
+import com.zkwz.spatialstudio.runtime.api.GuestApplicationDefaults
 import java.io.File
 import java.util.Locale
 
@@ -9,17 +10,6 @@ import java.util.Locale
  * upstream sandbox enforcement or overriding driver blocklists.
  */
 object ChromiumLaunch {
-    val FLAGS = listOf(
-        "--ozone-platform=wayland",
-        // Ozone's GBM build passes GBM with a null native display to ANGLE.
-        // Its OpenGLES backend cannot initialize that display without a DRM
-        // render node. ANGLE Vulkan uses the managed Turnip/KGSL ICD directly.
-        "--use-gl=angle",
-        "--use-angle=vulkan",
-        // Keep Chromium's separate native Vulkan/Skia path disabled.
-        "--disable-features=Vulkan",
-    )
-
     private val KNOWN = setOf(
         "chromium",
         "chromium-browser",
@@ -70,7 +60,7 @@ object ChromiumLaunch {
         // flags. Appending the same flags to argv creates duplicate GL
         // selectors; keep argv injection for Electron/direct binaries only.
         if (usesManagedSystemFlags(inner, rootfsDir)) return argv
-        val extra = FLAGS.filter { flag -> !hasFlag(inner, flag) }
+        val extra = GuestApplicationDefaults.chromiumFlags.filter { flag -> !hasFlag(inner, flag) }
         if (extra.isEmpty()) return argv
         if (prefix.size + inner.size + extra.size > ExecParser.MAX_ARGC) return argv
         return prefix + inner + extra

@@ -5,6 +5,7 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.runtime.api.GuestApplicationDefaults
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,20 +69,12 @@ class RootfsManager internal constructor(
         const val DEFAULT_ROOT_PASSWD_HASH =
             "\$6\$8EzC3MLlZB49TRza\$qpobSIITPVQr4JhGVzNeRzi.OZVozlH/u/We3LnFLJ70cqrRWf80K86077hecDzfsSP.C3q4x3tyPPDx0kH1s1"
 
-        private const val CHROMIUM_FLAGS_BODY =
-            "# SpatialStudio-managed Chromium flags.\n" +
-                "# ANGLE Vulkan uses Turnip/KGSL without requiring a GBM/DRM display.\n" +
-                "--ozone-platform=wayland\n" +
-                "--use-gl=angle\n" +
-                "--use-angle=vulkan\n" +
-                "--disable-features=Vulkan\n"
-
-        private const val FOOT_INI_BODY =
+        private val FOOT_INI_BODY =
             "# SpatialStudio-managed\n" +
                 "[main]\n" +
                 "font=DejaVu Sans Mono:size=14,WenQuanYi Micro Hei:size=14\n" +
                 "dpi-aware=no\n" +
-                "initial-window-size-pixels=1280x800\n" +
+                "initial-window-size-pixels=${GuestApplicationDefaults.footInitialWindowSize}\n" +
                 "pad=8x8\n" +
                 "[scrollback]\n" +
                 "lines=10000\n" +
@@ -96,15 +89,11 @@ class RootfsManager internal constructor(
                 "font=DejaVu Sans Mono:size=14,WenQuanYi Micro Hei:size=14\n" +
                 "dpi-aware=no\n"
 
-        private const val MPV_CONF_BODY =
+        private val MPV_CONF_BODY =
             "# SpatialStudio-managed\n" +
                 "# Guest has no VAAPI, v4l2 decoder, or MediaCodec; hwdec=no records that fact.\n" +
-                "vo=gpu-next\n" +
-                "gpu-api=vulkan\n" +
-                "gpu-context=waylandvk\n" +
-                "profile=fast\n" +
-                "ao=pulse\n" +
-                "hwdec=no\n"
+                GuestApplicationDefaults.mpvOptions.joinToString("\n", postfix = "\n")
+
 
         /** Composition root builds instances; no static singleton is kept. */
         fun create(
@@ -660,7 +649,9 @@ class RootfsManager internal constructor(
      * not turn off protection or override the GPU blocklist.
      */
     private fun ensureChromiumFlags(rootfsDir: File) {
-        val body = CHROMIUM_FLAGS_BODY
+        val body = "# SpatialStudio-managed Chromium flags.\n" +
+            "# ANGLE Vulkan uses Turnip/KGSL without requiring a GBM/DRM display.\n" +
+            GuestApplicationDefaults.chromiumFlags.joinToString("\n", postfix = "\n")
         writeManaged(File(rootfsDir, "etc/chromium-flags.conf"), body)
         writeManaged(File(rootfsDir, "etc/chrome-flags.conf"), body)
         // Arch's launchers read both /etc and $XDG_CONFIG_HOME. Keeping our
@@ -700,7 +691,7 @@ class RootfsManager internal constructor(
         if (bytes.toString(Charsets.UTF_8).lineSequence().any { it.trimStart().startsWith("(dock-window-hint ") }) return
         val updated = bytes.toString(Charsets.UTF_8) +
             "\n# SpatialStudio dialog parenting default; personal gimprc takes precedence.\n" +
-            "(dock-window-hint keep-above)\n"
+            "(dock-window-hint ${GuestApplicationDefaults.gimpDockWindowHint})\n"
         publishApplicationDefault(file, updated)
     }
 
@@ -716,7 +707,7 @@ class RootfsManager internal constructor(
     (size 800 600)"""
         check(original.contains(factorySize))
         val updated = "# SpatialStudio first-launch default; personal sessionrc takes precedence.\n" +
-            original.replace(factorySize, factorySize.replace("800 600", "1720 976"))
+            original.replace(factorySize, factorySize.replace("800 600", GuestApplicationDefaults.gimpInitialWindowSize))
         publishApplicationDefault(file, updated)
     }
 

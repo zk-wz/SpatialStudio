@@ -54,7 +54,8 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 | 指南 | 用途 |
 |---|---|
 | [CONFIGURATION.md](docs/guides/CONFIGURATION.md) | 本机配置、ADB 连接和本地显示环境 |
-| [APP-CENTER.md](docs/guides/APP-CENTER.md) | 恢复应用供给、搭建本地目录和 HTTPS 文件服务 |
+| [APP-CENTER.md](docs/guides/APP-CENTER.md) | 搭建应用供给、维护发布版本与配置入口 |
+| [应用属性](AppCenterServer/apps/APP-ATTRIBUTES.md) | 填写各入口的名称、图标、行为与 Guest 适配 |
 | [GITCODE.md](docs/guides/GITCODE.md) | 最终制品发布、分卷校验、凭据、直链与清理 |
 | [SPATIAL-ENVIRONMENTS.md](docs/guides/SPATIAL-ENVIRONMENTS.md) | Full模式场景选择、共享缓存与场景供给 |
 | [SPATIAL-SHELL.md](docs/guides/SPATIAL-SHELL.md) | Full窗口边框、任务组、布局、收纳与翻译工具 |

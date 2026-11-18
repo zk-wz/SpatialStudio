@@ -37,7 +37,7 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
     val starting = busy.asStateFlow()
 
     fun submit(key: String? = null, lease: AutoCloseable? = null, launchNotice: String = "",
-               operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
+               operation: suspend ((String) -> Unit) -> StoreLaunchResult): Deferred<StoreLaunchResult> {
         synchronized(gate) {
             if (key != null) {
                 if (key in busy.value) {
@@ -48,20 +48,28 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
             }
         }
         val token = serial.incrementAndGet()
-        val notice = launchNotice.trim()
-        val hasNotice = notice.isNotEmpty()
-        val pending = if (hasNotice) StoreLaunchFeedback(token, notice, running = true, dismissAfterMillis = null)
-            else StoreLaunchFeedback(token, "正在准备启动…", running = true)
-        state.update { if (serial.get() == token) pending else it }
-        val noticeExpiry = if (hasNotice) scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            delay(LAUNCH_NOTICE_MILLIS)
-            state.update { if (it?.request == token && it.dismissAfterMillis == null) null else it }
-        } else null
+        var noticeExpiry: kotlinx.coroutines.Job? = null
+        fun showNotice(message: String) {
+            val notice = message.trim()
+            if (notice.isEmpty() || serial.get() != token) return
+            state.update {
+                if (serial.get() == token) StoreLaunchFeedback(token, notice, running = true, dismissAfterMillis = null) else it
+            }
+            noticeExpiry?.cancel()
+            noticeExpiry = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                delay(LAUNCH_NOTICE_MILLIS)
+                state.update { if (it?.request == token && it.dismissAfterMillis == null) null else it }
+            }
+        }
+        if (launchNotice.isBlank()) {
+            state.update { if (serial.get() == token) StoreLaunchFeedback(token, "正在准备启动…", running = true) else it }
+        } else showNotice(launchNotice)
         return scope.async {
-            val result = try { operation() }
+            val result = try { operation(::showNotice) }
             catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) { StoreLaunchResult.Rejected(StoreLaunchResult.Reason.UNAVAILABLE) }
+            val hasNotice = noticeExpiry != null
             val message = result.message(showAcknowledgement = !hasNotice)
             if (message == null) {
                 state.update { if (it?.request == token) it.copy(running = false) else it }

@@ -1,18 +1,14 @@
 # 初始环境默认软件供给
 
-客户端1.0.56的`initialApps`只声明Firefox157.0.1-4、imv5.0.1-4及Mousepad0.7.0-1；软件仍使用既有配方、适配、签名包和desktop身份。文件管理器与播放器由APK内置Host能力提供，不添加空壳Linux包。Thunar不再预装，保留可选下载与已有安装。
+默认客户端由 `apps/defaults.json` 选择。该版本的 `initialApps` 选择 Firefox 157.0.1-4、imv 5.0.1-4 与 Mousepad 0.7.0-1。文件管理器和播放器是 APK 内置应用。Thunar 由应用中心按需安装。
 
-默认仓库由构建任务自动从本机已有合集或公开下载准备，不需要`downloads/initial-apps/<摘要>/`、冻结guest-base、发布者私钥或已运行的本地服务。当前入口为`AppCenterServer/scripts/initial-apps.py --selection <客户端清单> --output <项目内输出目录>`，Gradle正常构建自动调用，无需手动冻结或填写摘要。
+Gradle 使用 `AppCenterServer/scripts/initial-apps.py --selection <客户端清单> --output <项目内输出目录>`，从本机已有或公开下载的合集准备初始软件。依赖及目标包来自所选发布记录。安装以目标包身份、实际依赖和归档结构为依据。开发交付使用 Debug 和 testing。
 
-构建只检查合集可读取、目标包及包签名/数据库文件齐备、成员路径合法且依赖无冲突，不与原开发机的初始化快照或APK底座hash比较；公开应用合集及其成员仍核对发布清单的大小和SHA，包与数据库仍保留原签名。下载和解包失败仍报告实际错误；按本轮文件生成大小和摘要供设备端复制完整性检查，包和仓库数据库原签名不变，Guest继续执行真实pacman事务。Debug使用testing，Android Release仍拒绝testing。
+默认 MIME 关联和标准 desktop 启动环境从应用配方生成。客户端按真实 desktop 的 MimeType 应用 `defaultFileHandler`，系统与用户的明确选择优先。应用中心与标准 desktop 共用配方声明的启动环境。[应用中心上架属性](../apps/APP-ATTRIBUTES.md)
 
-以下是原版本的设备证据；本轮构建流程调整不继承为新初始化验证：
+## 设备验证记录
 
-当前35项配方、4项离线快照检查及模块边界通过；469项相关客户端JVM与完整Debug构建通过。独立Debug从ABSENT/IDLE经正式完整签名事务到SUCCEEDED，Firefox、imv与Mousepad可执行，Thunar程序与安装身份均不存在，APK内置文件管理器身份存在。预装不代表各款应用完成审核。
-
-当前清单还声明defaultHandlers，按目标desktop实际MimeType生成默认媒体/文本/目录/网页关联；APK启动环境同时导出为desktopIntegration，文件管理器使用标准desktop时沿用同一配置。系统明确选择和用户HOME配置优先，不能只声明应用可识别而遗漏默认处理器；不以MIME声明代替全格式运行审核。
-
-当前APK由`apps/defaults.json`选择客户端清单，guest-base在本机安装后打包，默认软件仓库自动生成；公开下载批次只提供默认软件安装合集，不决定本机底座字节。
+35 项配方、4项离线快照检查及模块边界通过；469项相关客户端JVM与完整Debug构建通过。独立Debug从ABSENT/IDLE经正式完整签名事务到SUCCEEDED，Firefox、imv与Mousepad可执行，Thunar程序与安装身份均不存在，APK内置文件管理器身份存在。预装不代表各款应用完成审核。
 
 2026-10-27旧清单的空白环境曾验证Thunar及图片/文本/网页/视频默认打开，仅适用于其原版本。2026-10-30当前1.0.56空白环境验证目录关联指向spatialstudio-files.desktop，真实GIO打开进入APK内置文件管理器，取得浅色实际画面并真实新建目录；本轮独立安装已精确移除，既有验证安装、正常应用和个人数据保留。其它格式继续沿用各自版本证据，不宣告完整矩阵或应用审核完成。
 

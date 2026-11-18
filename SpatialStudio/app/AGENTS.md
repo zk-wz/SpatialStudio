@@ -141,7 +141,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   名称/summary/分类标签、右端主操作；正文顺序为简介、非空说明、含版本的详细信息、卸载。
   卡片仅显示简短功能简介与操作状态，不拼验证提醒；usageInstructions空白时标题和正文均隐藏。文本由AppCenterServer各款app.json的display生成，管理员手工文案随APK更新。
 
-- 应用中心图标以固定 desktopId 选择本地 drawable，无网络/rootfs 前置；SVG 来源、校验与许可随 assets/store-icons 分发，Fit 保持比例，未知应用用通用图形。Debug open_twice 仅核验实际启动占用/重复拒绝/终态释放，不代表窗口出图。
+- 应用中心按配方生成的 desktopId 和 drawable 绑定加载 APK 图标；SVG 来源、校验与许可随 assets/store-icons 分发，Fit 保持比例，未知应用用通用图形。Debug open_twice 仅核验实际启动占用/重复拒绝/终态释放，不代表窗口出图。
 
 - 下载应用安装目标由 APK 固定注册表给出主包与共享入口包；共享入口包受卸载保护，应用删除不删除全局 NoDisplay 规则。
 
@@ -153,7 +153,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - Debug clipboard_contract只验证统一文字剪贴板的真实ClipData入口，输出固定断言及当前类型/inline长度；禁止读取URI内容、导出正文或修改用户系统剪贴板。Release物理不存在。
 
-- 事件反馈位于窗口底部单行覆盖层。普通启动结果显示3.5秒，应用专属启动提示从点击起显示5秒，包事务终态显示4.5秒。安装和卸载单击执行，取消及恢复操作保留可达。展示计时与后台任务独立，旧请求的计时只清理自己的提示。
+- 事件反馈位于窗口底部单行覆盖层。普通启动结果显示3.5秒，应用专属启动提示显示5秒，首页和应用中心从点击计时，文件打开从解析出处理器计时，包事务终态显示4.5秒。安装和卸载单击执行，取消及恢复操作保留可达。展示计时与后台任务独立，旧请求的计时只清理自己的提示。
 
 - 窗口管理显示经StoreController.showWindow转入window-host；请求拒绝使用底部自动收起反馈。
   反馈与启动任务共享最新request令牌，但不释放启动占用或事务所有权；迟到启动结果不能覆盖新反馈。

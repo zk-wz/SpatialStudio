@@ -9,13 +9,8 @@
       "desktopId": "osu-arm64-trial.desktop",
       "packageName": "osu-lazer",
       "launchProfileId": "osu-arm64-v1",
-      "name": "osu! lazer",
-      "categories": [
-        "Game"
-      ],
       "homepage": "https://osu.ppy.sh/",
-      "license": "MIT, LicenseRef-osu-Trademark, LicenseRef-BASS",
-      "iconResource": "store_osu"
+      "license": "MIT, LicenseRef-osu-Trademark, LicenseRef-BASS"
     }
   ],
   "launch": [
@@ -23,18 +18,7 @@
       "appId": "osu",
       "desktopId": "osu-arm64-trial.desktop",
       "packageName": "osu-lazer",
-      "name": "osu! lazer",
-      "comment": "跟随音乐节奏点击、滑动与演奏的节奏游戏",
-      "icon": "osu-lazer",
-      "categories": [
-        "Game"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/python3",
-        "/usr/lib/osu-lazer/launch.py"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -75,7 +59,41 @@
       "usageInstructions": "",
       "softwareVersions": {
         "2026.1005-2": "2026.1005"
-      }
+      },
+      "attributes": {
+        "categories": [
+          "Game"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/python3",
+            "/usr/lib/osu-lazer/launch.py"
+          ],
+          "windowComment": "跟随音乐节奏点击、滑动与演奏的节奏游戏",
+          "guestIcon": "osu-lazer"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "osu! lazer",
+      "iconResource": "store_osu"
     }
   ]
 }

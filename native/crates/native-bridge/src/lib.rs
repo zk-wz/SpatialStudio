@@ -48,6 +48,26 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeVersion(
     }
 }
 
+/// Reads Android's persistent override for phantom process monitoring.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeChildProcessLimitingEnabled(
+    _env: JNIEnv,
+    _this: JObject,
+) -> jni::sys::jboolean {
+    let key = c"persist.sys.fflag.override.settings_enable_monitor_phantom_procs";
+    let mut value = [0 as libc::c_char; libc::PROP_VALUE_MAX as usize];
+    unsafe { libc::__system_property_get(key.as_ptr(), value.as_mut_ptr()) };
+    let value = unsafe { std::ffi::CStr::from_ptr(value.as_ptr()) }.to_bytes();
+    if value.is_empty() {
+        // On the target firmware this property is in system_prop. A missing override
+        // uses the enabled default only when that area is readable.
+        let area = c"/dev/__properties__/u:object_r:system_prop:s0";
+        return u8::from(unsafe { libc::access(area.as_ptr(), libc::R_OK) } == 0);
+    }
+    u8::from(value.eq_ignore_ascii_case(b"true"))
+}
+
 /// Extracts a tar.zst rootfs asset (streamed from a borrowed fd) into
 /// `destPath`. Progress is reported through `listener.onProgress(long,long,
 /// String)`; cancellation is polled on `cancelFlag.get()` (AtomicBoolean)

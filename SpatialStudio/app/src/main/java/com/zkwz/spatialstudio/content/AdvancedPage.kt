@@ -48,6 +48,13 @@ fun AdvancedPage() {
             AdvancedNumberedItem(2, R.string.management_advanced_limit_privileges)
             AdvancedNumberedItem(3, R.string.management_advanced_limit_isolation)
         }
+        AdvancedSection(R.string.management_subprocess_limit_title) {
+            AdvancedParagraph(R.string.management_subprocess_limit_intro)
+            AdvancedNumberedItem(1, R.string.management_subprocess_limit_entry)
+            AdvancedNumberedItem(2, R.string.management_subprocess_limit_find_developer)
+            AdvancedNumberedItem(3, R.string.management_subprocess_limit_change)
+            AdvancedParagraph(R.string.management_subprocess_limit_scope)
+        }
         AdvancedSection(R.string.management_advanced_root) {
             AdvancedParagraph(R.string.management_advanced_root_intro)
             Box(Modifier.fillMaxWidth().background(ManagementSurface, RoundedCornerShape(8.dp)).padding(16.dp)) {

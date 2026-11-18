@@ -9,15 +9,8 @@
       "desktopId": "com.microsoft.VSCode.desktop",
       "packageName": "code",
       "launchProfileId": "vscode-wayland-v3",
-      "name": "Visual Studio Code",
-      "categories": [
-        "TextEditor",
-        "Development",
-        "IDE"
-      ],
       "homepage": "https://code.visualstudio.com/",
-      "license": "LicenseRef-Microsoft-VSCode",
-      "iconResource": "store_vscode"
+      "license": "LicenseRef-Microsoft-VSCode"
     }
   ],
   "launch": [
@@ -25,20 +18,7 @@
       "appId": "vscode",
       "desktopId": "com.microsoft.VSCode.desktop",
       "packageName": "code",
-      "name": "Visual Studio Code",
-      "comment": "代码编辑与项目开发",
-      "icon": "vscode",
-      "categories": [
-        "TextEditor",
-        "Development",
-        "IDE"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/share/code/code",
-        "--no-sandbox"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -76,6 +56,49 @@
       "usageInstructions": "",
       "softwareVersions": {
         "1.140.0-7": "1.140.0"
+      },
+      "attributes": {
+        "categories": [
+          "TextEditor",
+          "Development",
+          "IDE"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/share/code/code",
+            "--no-sandbox"
+          ],
+          "windowComment": "代码编辑与项目开发",
+          "guestIcon": "vscode"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Visual Studio Code",
+      "iconResource": "store_vscode",
+      "translations": {
+        "en": {
+          "name": "Visual Studio Code",
+          "summary": "Code editor",
+          "description": "Edit code and use the integrated terminal for development."
+        }
       }
     }
   ]

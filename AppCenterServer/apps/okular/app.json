@@ -9,14 +9,8 @@
       "desktopId": "org.kde.okular.desktop",
       "packageName": "okular",
       "launchProfileId": "okular-wayland-v1",
-      "name": "Okular",
-      "categories": [
-        "Office",
-        "Viewer"
-      ],
       "homepage": "https://apps.kde.org/okular/",
-      "license": "GPL-2.0-or-later AND LGPL-2.0-or-later",
-      "iconResource": "store_okular"
+      "license": "GPL-2.0-or-later AND LGPL-2.0-or-later"
     }
   ],
   "launch": [
@@ -24,20 +18,7 @@
       "appId": "okular",
       "desktopId": "org.kde.okular.desktop",
       "packageName": "okular",
-      "name": "Okular",
-      "comment": "文档阅读、批注与表单",
-      "icon": "okular",
-      "categories": [
-        "Office",
-        "Viewer"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/env",
-        "QT_QPA_PLATFORM=wayland",
-        "/usr/bin/okular"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -79,7 +60,43 @@
       "usageInstructions": "",
       "softwareVersions": {
         "26.08.1-1": "26.08.1"
-      }
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "Viewer"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/env",
+            "QT_QPA_PLATFORM=wayland",
+            "/usr/bin/okular"
+          ],
+          "windowComment": "文档阅读、批注与表单",
+          "guestIcon": "okular"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Okular",
+      "iconResource": "store_okular"
     }
   ],
   "installExtraPackages": [

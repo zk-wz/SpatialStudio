@@ -9,14 +9,8 @@
       "desktopId": "thunar.desktop",
       "packageName": "thunar",
       "launchProfileId": "thunar-wayland-v2",
-      "name": "Thunar 文件管理器",
-      "categories": [
-        "System",
-        "FileManager"
-      ],
       "homepage": "https://docs.xfce.org/xfce/thunar/start",
-      "license": "GPL-2.0-or-later AND LGPL-2.1-only",
-      "iconResource": "store_thunar"
+      "license": "GPL-2.0-or-later AND LGPL-2.1-only"
     }
   ],
   "launch": [
@@ -24,19 +18,7 @@
       "appId": "thunar",
       "desktopId": "thunar.desktop",
       "packageName": "thunar",
-      "name": "Thunar 文件管理器",
-      "comment": "轻量级 GTK 3 Wayland 文件管理器",
-      "icon": "org.xfce.thunar",
-      "categories": [
-        "System",
-        "FileManager"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/local/bin/thunar",
-        "/home/spatialdesktop"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -74,7 +56,61 @@
       ],
       "softwareVersions": {
         "4.20.10-1": "4.20.10"
+      },
+      "attributes": {
+        "backBehavior": {
+          "enabled": true,
+          "mode": "history-alt-left",
+          "waylandAppIds": [
+            "thunar"
+          ]
+        },
+        "categories": [
+          "System",
+          "FileManager"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/thunar",
+            "/home/spatialdesktop"
+          ],
+          "windowComment": "轻量级 GTK 3 Wayland 文件管理器",
+          "guestIcon": "org.xfce.thunar"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Thunar 文件管理器",
+      "iconResource": "store_thunar",
+      "translations": {
+        "en": {
+          "name": "Thunar File Manager",
+          "summary": "File manager",
+          "description": "Thunar lets you browse folders and organize local files. Copy, move and rename files, and open documents and pictures with their associated apps."
+        }
       }
     }
-  ]
+  ],
+  "guestSetup": {
+    "wrappers": [
+      {
+        "name": "thunar",
+        "program": "/usr/bin/thunar"
+      }
+    ]
+  }
 }

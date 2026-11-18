@@ -9,14 +9,8 @@
       "desktopId": "vesktop.desktop",
       "packageName": "vesktop",
       "launchProfileId": "vesktop-wayland-unsandboxed-v1",
-      "name": "Discord",
-      "categories": [
-        "Network",
-        "InstantMessaging"
-      ],
       "homepage": "https://github.com/Vencord/Vesktop",
-      "license": "GPL-3.0-only",
-      "iconResource": "store_vesktop"
+      "license": "GPL-3.0-only"
     }
   ],
   "launch": [
@@ -24,23 +18,7 @@
       "appId": "vesktop",
       "desktopId": "vesktop.desktop",
       "packageName": "vesktop",
-      "name": "Discord",
-      "comment": "语音、聊天与社区交流",
-      "icon": "vesktop",
-      "categories": [
-        "Network",
-        "InstantMessaging"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/opt/Vesktop/vesktop",
-        "--no-sandbox",
-        "--ozone-platform=wayland",
-        "--use-gl=angle",
-        "--use-angle=gles",
-        "--disable-features=Vulkan"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -71,7 +49,6 @@
     {
       "desktopId": "vesktop.desktop",
       "name": "Discord",
-      "communityClient": true,
       "summary": "语音、聊天与社区交流",
       "description": "Discord 汇集好友、群组和社区交流，可以使用文字频道、语音频道和私信保持联系，也支持分享图片、文件与屏幕。通过服务器和频道组织不同话题，方便一起聊天、协作或游玩。",
       "descriptionSources": [
@@ -80,6 +57,51 @@
       "usageInstructions": "",
       "softwareVersions": {
         "1.6.7-2": "1.6.7"
+      },
+      "attributes": {
+        "communityClient": true,
+        "categories": [
+          "Network",
+          "InstantMessaging"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/opt/Vesktop/vesktop",
+            "--no-sandbox",
+            "--ozone-platform=wayland",
+            "--use-gl=angle",
+            "--use-angle=gles",
+            "--disable-features=Vulkan"
+          ],
+          "windowComment": "语音、聊天与社区交流",
+          "guestIcon": "vesktop"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "iconResource": "store_vesktop",
+      "translations": {
+        "en": {
+          "name": "Discord",
+          "summary": "Voice, chat and communities",
+          "description": "Discord brings friends and communities together through text channels, voice channels and direct messages. Share images, files and your screen, and organize conversations by server and topic."
+        }
       }
     }
   ]

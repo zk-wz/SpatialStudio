@@ -186,7 +186,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标题、工具包或画面变化猜测应用处理结果；历史为空时没有可见变化，也不能据此关闭窗口。
 
-共享能力位于 `SpatialStudio/app-catalog/src/main/resources/input-capabilities.json`，与精选收录无关。catalog 使用 `backBehavior`，desktop entry 使用 `X-SpatialDesktop-BackBehavior`；desktop/用户声明优先。
+共享能力由应用配方的 `display.attributes.backBehavior` 编译为 APK 内的输入能力清单，与精选收录无关。catalog 使用 `backBehavior`，desktop entry 使用 `X-SpatialDesktop-BackBehavior`；desktop/用户声明优先。
 
 | 能力值 | 手柄 B / Android Back 行为 |
 |---|---|
@@ -198,6 +198,8 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 - 鼠标 Back 在应用声明返回能力时作为 Linux BTN_SIDE 投递，未声明时走同一 PICO 回退；Forward 始终为 BTN_EXTRA，未知按钮不能伪装成左键。
 
 ### 5.4 应用中心
+
+- 每个上架入口的名称、图标、翻译和行为属性集中在应用配方，专属 Guest 适配写在同一配方。上架与更新按[应用属性协作说明](AppCenterServer/apps/APP-ATTRIBUTES.md)填写。有效设计、指南和 Agent 指令直接写适用范围、配置位置、操作及验收，不用迁移回顾解释当前规则。
 
 - 文件浏览由APK内置共享组件提供，截图保存、播放器选片/字幕及独立文件管理器共用浅色工具栏风格和授权路径；系统应用通过依附调用方的SDK空间子窗调用，不另开Guest文件管理器。内置文件管理器为默认目录入口，Thunar仅保留可选下载，不再预装；已有安装与用户明确关联保留。
 - 主窗口包含首页、应用中心、窗口管理、下载更新、高级和设置。应用中心负责安装管理，下载更新为 OTA 占位，环绕编辑器不在当前范围。

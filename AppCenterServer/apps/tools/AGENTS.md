@@ -27,4 +27,4 @@ geckoWindowContext为可复用的运行时集成，厂商与源码包共用：�
 
 Windows载荷使用windows模式，声明用户原始ZIP、PE架构及资源布局，生成明确依赖Wine前置能力的ARM64宿主包，不执行PE或厂商安装器。原PE图标通过pe_icon.py直接读取资源；与原生编译模式分开，复用符合固定rootfs/runtime/宿主架构的包输入，不验签，完整依赖求解使用当前通用补丁实际ALPM基线。包/DB及合集不验证签名或内容hash，不要求私钥。
 
-- display.launchNotice为可选客户端启动提示，生成presentations时保留，缺省空白；只影响APK展示，不参与包构建输入或远端下载元数据，不增加文案或启动准入检查。
+- 从应用配方生成启动、离线展示、图标、翻译、输入、窗口和 Guest 默认配置。编译按精确 desktopId 和包身份绑定入口。APK 和命令行共用 `apps/defaults.json` 的发布选择。填写规则见[应用属性协作说明](../APP-ATTRIBUTES.md)。

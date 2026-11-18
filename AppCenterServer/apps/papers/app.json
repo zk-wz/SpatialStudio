@@ -9,14 +9,8 @@
       "desktopId": "org.gnome.Papers.desktop",
       "packageName": "papers",
       "launchProfileId": "papers-wayland-v1",
-      "name": "Papers",
-      "categories": [
-        "Office",
-        "Viewer"
-      ],
       "homepage": "https://apps.gnome.org/Papers/",
-      "license": "GPL-2.0-or-later",
-      "iconResource": "store_papers"
+      "license": "GPL-2.0-or-later"
     }
   ],
   "launch": [
@@ -24,18 +18,7 @@
       "appId": "papers",
       "desktopId": "org.gnome.Papers.desktop",
       "packageName": "papers",
-      "name": "Papers",
-      "comment": "现代文档阅读与批注",
-      "icon": "org.gnome.Papers",
-      "categories": [
-        "Office",
-        "Viewer"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/papers"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -73,7 +56,41 @@
       "usageInstructions": "",
       "softwareVersions": {
         "50.3-1": "50.3"
-      }
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "Viewer"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/papers"
+          ],
+          "windowComment": "现代文档阅读与批注",
+          "guestIcon": "org.gnome.Papers"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Papers",
+      "iconResource": "store_papers"
     }
   ]
 }

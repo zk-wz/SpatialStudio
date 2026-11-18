@@ -9,19 +9,8 @@
       "desktopId": "spatialstudio-pvz-fusion.desktop",
       "packageName": "pvz-fusion",
       "launchProfileId": "pvz-fusion-wine-v1",
-      "name": "植物大战僵尸融合版",
-      "categories": [
-        "Game"
-      ],
       "homepage": "",
-      "license": "LicenseRef-PvZ-Fusion",
-      "iconResource": "store_pvz_fusion",
-      "prerequisites": [
-        {
-          "capability": "wine",
-          "minVersion": "261112-3"
-        }
-      ]
+      "license": "LicenseRef-PvZ-Fusion"
     }
   ],
   "launch": [
@@ -29,28 +18,7 @@
       "appId": "pvz-fusion",
       "desktopId": "spatialstudio-pvz-fusion.desktop",
       "packageName": "pvz-fusion",
-      "name": "植物大战僵尸融合版",
-      "comment": "融合植物搭配与僵尸防守的策略塔防游戏。",
-      "icon": "pvz-fusion",
-      "categories": [
-        "Game"
-      ],
-      "backend": "native-wayland",
-      "windowResize": {
-        "waylandAppId": "plantsvszombiesrh.exe",
-        "mode": "aspect-locked-fixed"
-      },
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/local/bin/spatial-wine",
-        "/opt/spatial-apps/pvz-fusion/PlantsVsZombiesRH.exe",
-        "-screen-fullscreen",
-        "0",
-        "-screen-width",
-        "1920",
-        "-screen-height",
-        "1080"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -85,7 +53,59 @@
       "softwareVersions": {
         "4.1-1": "4.1"
       },
-      "launchNotice": "该应用启动等待时间较长，请耐心等待，窗口出现前请勿重复点击。"
+      "attributes": {
+        "windowResize": {
+          "enabled": true,
+          "waylandAppId": "plantsvszombiesrh.exe"
+        },
+        "launchNotice": {
+          "enabled": true,
+          "text": "该应用启动等待时间较长，请耐心等待，窗口出现前请勿重复点击。"
+        },
+        "resourceIntensive": true,
+        "categories": [
+          "Game"
+        ],
+        "installationRequirements": {
+          "enabled": true,
+          "prerequisites": [
+            {
+              "capability": "wine",
+              "minVersion": "261112-3"
+            }
+          ]
+        },
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/spatial-wine",
+            "/opt/spatial-apps/pvz-fusion/PlantsVsZombiesRH.exe",
+            "-screen-fullscreen",
+            "0",
+            "-screen-width",
+            "1920",
+            "-screen-height",
+            "1080"
+          ],
+          "windowComment": "融合植物搭配与僵尸防守的策略塔防游戏。",
+          "guestIcon": "pvz-fusion"
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "openFromCenter": true,
+        "communityClient": false,
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "植物大战僵尸融合版",
+      "iconResource": "store_pvz_fusion",
+      "translations": {
+        "en": {
+          "launchNotice": "This app can take longer to start. Please wait and avoid opening it again before its window appears."
+        }
+      }
     }
   ]
 }

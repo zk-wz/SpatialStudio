@@ -9,14 +9,8 @@
       "desktopId": "imv.desktop",
       "packageName": "imv",
       "launchProfileId": "imv-wayland-v2",
-      "name": "imv 图片查看器",
-      "categories": [
-        "Graphics",
-        "Viewer"
-      ],
       "homepage": "https://sr.ht/~exec64/imv/",
-      "license": "MIT",
-      "iconResource": "store_image"
+      "license": "MIT"
     }
   ],
   "launch": [
@@ -24,18 +18,7 @@
       "appId": "imv",
       "desktopId": "imv.desktop",
       "packageName": "imv",
-      "name": "imv",
-      "comment": "Wayland 图片查看器",
-      "icon": "imv",
-      "categories": [
-        "Graphics",
-        "Viewer"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/imv"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -73,6 +56,52 @@
       ],
       "softwareVersions": {
         "5.0.1-4": "5.0.1"
+      },
+      "attributes": {
+        "defaultFileHandler": {
+          "enabled": true,
+          "mimePrefixes": [
+            "image/"
+          ],
+          "priority": 0
+        },
+        "categories": [
+          "Graphics",
+          "Viewer"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/imv"
+          ],
+          "windowName": "imv",
+          "windowComment": "Wayland 图片查看器",
+          "guestIcon": "imv"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        }
+      },
+      "name": "imv 图片查看器",
+      "iconResource": "store_image",
+      "translations": {
+        "en": {
+          "name": "imv",
+          "summary": "Lightweight image viewer",
+          "description": "imv displays common image formats including PNG, JPEG and WebP. Browse individual images or folders using keyboard shortcuts or timed slideshows."
+        }
       }
     }
   ]

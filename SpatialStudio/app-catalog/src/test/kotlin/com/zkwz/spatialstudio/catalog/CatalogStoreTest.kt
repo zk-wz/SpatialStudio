@@ -347,9 +347,8 @@ class CatalogStoreTest {
             rootfsDir = { root },
             homeDir = { home },
             userConfigFile = { File(tmp.root, "user-back.json") },
-            curatedJson = { """{"schemaVersion":2,"apps":[]}""" },
-            inputCapabilitiesJson = {
-                """{"schemaVersion":1,"apps":[
+            curatedJson = {
+                """{"schemaVersion":2,"apps":[],"inputCapabilities":[
                   {"appId":"files","backBehavior":"history-alt-left"}
                 ]}"""
             },
@@ -378,9 +377,8 @@ class CatalogStoreTest {
             rootfsDir = { root },
             homeDir = { home },
             userConfigFile = { File(tmp.root, "user-back-override.json") },
-            curatedJson = { """{"schemaVersion":2,"apps":[]}""" },
-            inputCapabilitiesJson = {
-                """{"schemaVersion":1,"apps":[
+            curatedJson = {
+                """{"schemaVersion":2,"apps":[],"inputCapabilities":[
                   {"appId":"browser","backBehavior":"history-alt-left"}
                 ]}"""
             },
@@ -396,9 +394,8 @@ class CatalogStoreTest {
             rootfsDir = { tmp.newFolder("rootfs-back-invalid") },
             homeDir = { tmp.newFolder("home-back-invalid") },
             userConfigFile = { File(tmp.root, "user-back-invalid.json") },
-            curatedJson = { """{"schemaVersion":2,"apps":[]}""" },
-            inputCapabilitiesJson = {
-                """{"schemaVersion":1,"apps":[
+            curatedJson = {
+                """{"schemaVersion":2,"apps":[],"inputCapabilities":[
                   {"appId":"unknown-contract","backBehavior":"magic"},
                   {"appId":"","backBehavior":"history-alt-left"}
                 ]}"""

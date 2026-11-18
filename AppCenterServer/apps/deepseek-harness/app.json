@@ -9,13 +9,8 @@
       "desktopId": "deepseek-harness.desktop",
       "packageName": "deepseek-harness",
       "launchProfileId": "deepseek-harness-wayland-unsandboxed-v2",
-      "name": "DeepSeek Harness",
-      "categories": [
-        "Development"
-      ],
       "homepage": "https://github.com/deepseek-ai/deepseek-harness",
-      "license": "MIT",
-      "iconResource": "store_deepseek_harness"
+      "license": "MIT"
     }
   ],
   "launch": [
@@ -23,17 +18,7 @@
       "appId": "deepseek-harness",
       "desktopId": "deepseek-harness.desktop",
       "packageName": "deepseek-harness",
-      "name": "DeepSeek Harness",
-      "categories": [
-        "Development"
-      ],
-      "comment": "An open-source agent harness",
-      "icon": "deepseek-harness",
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/deepseek-harness"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -74,6 +59,45 @@
         "0.2.1.alpha3-1": "0.2.1-alpha.3",
         "0.2.1.alpha3-2": "0.2.1-alpha.3",
         "0.2.1.alpha3-3": "0.2.1-alpha.3"
+      },
+      "attributes": {
+        "categories": [
+          "Development"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/deepseek-harness"
+          ],
+          "windowComment": "An open-source agent harness",
+          "guestIcon": "deepseek-harness"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "iconResource": "store_deepseek_harness",
+      "translations": {
+        "en": {
+          "name": "DeepSeek Harness",
+          "summary": "An open-source agent harness",
+          "description": "DeepSeek Harness is an open-source agent harness developed by DeepSeek AI. It uses an everything-is-a-plugin architecture powered by Cordis, with a desktop workspace for sessions, development tasks and plugin management."
+        }
       }
     }
   ]

@@ -87,9 +87,12 @@ object StoreMerger {
                 action = if (!openFromCenter && item.action == StoreAction.OPEN) StoreAction.NONE else item.action,
                 validation = validation,
                 description = copy?.description?.trim() ?: item.description,
+                storeCategory = copy?.categories?.takeIf { it.isNotEmpty() }
+                    ?.let { StoreCategory.map(it) } ?: item.storeCategory,
                 communityClient = copy?.communityClient ?: false,
                 notice = copy?.notice?.trim().orEmpty(),
                 launchNotice = copy?.launchNotice?.trim().orEmpty(),
+                resourceIntensive = copy?.resourceIntensive ?: false,
                 version = packageVersion,
                 softwareVersion = packageVersion?.let { copy?.softwareVersions?.get(it) },
                 usageInstructions = copy?.usageInstructions?.trim().orEmpty())

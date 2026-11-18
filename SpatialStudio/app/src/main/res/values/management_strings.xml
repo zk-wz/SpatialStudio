@@ -157,6 +157,16 @@
     <string name="management_onboarding_help">View the introduction again.</string>
     <string name="management_replay_onboarding">Replay onboarding</string>
     <string name="management_replay_onboarding_help">Only resets the tour marker. Apps, settings and the runtime are kept.</string>
+    <string name="management_subprocess_limit_title">Disable child process restrictions</string>
+    <string name="management_subprocess_limit_intro">Advanced users can enable “Disable child process restrictions” to reduce interruptions when Android stops the shared Linux session.</string>
+    <string name="management_subprocess_limit_entry">In SpatialStudio, go to Settings → General → Open Android Settings.</string>
+    <string name="management_subprocess_limit_find_developer">In Android Settings, go to About phone. Under Device identifiers, select Build number repeatedly to enable Android Developer options.</string>
+    <string name="management_subprocess_limit_change">Go to System → Developer options, scroll to Apps, and turn on “Disable child process restrictions.”</string>
+    <string name="management_subprocess_limit_scope">This setting affects the entire headset. You can turn it off in the same place.</string>
+    <string name="management_subprocess_limit_open_settings">Open Android Settings</string>
+    <string name="management_subprocess_limit_open_failed">Android Settings could not be opened on this device.</string>
+    <string name="management_subprocess_limit_reminder">%1$s uses significant resources. Android currently limits child processes. Disabling the limit can reduce interruptions to the Linux session. See Advanced for instructions.</string>
+    <string name="management_subprocess_limit_view_advanced">View Advanced</string>
     <string name="management_input">Input</string>
     <string name="management_touchpad_scroll">Scrolling speed</string>
     <string name="management_scroll_slower">Slower</string>

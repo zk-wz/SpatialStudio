@@ -9,14 +9,8 @@
       "desktopId": "tabby.desktop",
       "packageName": "tabby-terminal",
       "launchProfileId": "tabby-wayland-unsandboxed-v1",
-      "name": "Tabby",
-      "categories": [
-        "Development",
-        "TerminalEmulator"
-      ],
       "homepage": "https://tabby.sh/",
-      "license": "MIT",
-      "iconResource": "store_tabby"
+      "license": "MIT"
     }
   ],
   "launch": [
@@ -24,23 +18,7 @@
       "appId": "tabby",
       "desktopId": "tabby.desktop",
       "packageName": "tabby-terminal",
-      "name": "Tabby",
-      "comment": "SSH 连接管理与分屏终端",
-      "icon": "tabby",
-      "categories": [
-        "Development",
-        "TerminalEmulator"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/opt/Tabby/tabby",
-        "--no-sandbox",
-        "--ozone-platform=wayland",
-        "--use-gl=angle",
-        "--use-angle=vulkan",
-        "--disable-features=Vulkan"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -80,7 +58,46 @@
         "1.0.238-1": "1.0.238",
         "1.0.238-5": "1.0.238",
         "1.0.238-6": "1.0.238"
-      }
+      },
+      "attributes": {
+        "categories": [
+          "Development",
+          "TerminalEmulator"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/opt/Tabby/tabby",
+            "--no-sandbox",
+            "--ozone-platform=wayland",
+            "--use-gl=angle",
+            "--use-angle=vulkan",
+            "--disable-features=Vulkan"
+          ],
+          "windowComment": "SSH 连接管理与分屏终端",
+          "guestIcon": "tabby"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Tabby",
+      "iconResource": "store_tabby"
     }
   ]
 }

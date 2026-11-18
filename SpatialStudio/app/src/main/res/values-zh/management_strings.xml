@@ -157,6 +157,16 @@
     <string name="management_onboarding_help">重新查看使用引导。</string>
     <string name="management_replay_onboarding">重新播放引导</string>
     <string name="management_replay_onboarding_help">只重置引导标记，不会删除应用、设置或运行环境。</string>
+    <string name="management_subprocess_limit_title">建议关闭子进程限制</string>
+    <string name="management_subprocess_limit_intro">建议高级用户开启「停止限制子进程」，减少系统提前清理 Linux 会话造成的中断。</string>
+    <string name="management_subprocess_limit_entry">在本应用进入「设置 → 通用 → 打开 Android 原生设置」。</string>
+    <string name="management_subprocess_limit_find_developer">在原生设置的「关于本机」中，连续点击「设备标识符」一栏的「Build 号」，启用 Android 开发者选项。</string>
+    <string name="management_subprocess_limit_change">进入「系统 → 开发者选项」，下滑到「应用」一栏，开启「停止限制子进程」。</string>
+    <string name="management_subprocess_limit_scope">此开关影响整台头显，可在同一位置关闭。</string>
+    <string name="management_subprocess_limit_open_settings">打开 Android 原生设置</string>
+    <string name="management_subprocess_limit_open_failed">当前系统无法打开 Android 原生设置。</string>
+    <string name="management_subprocess_limit_reminder">%1$s 开销较大。系统当前仍限制子进程数量，关闭限制可减少 Linux 会话被提前清理造成的中断。操作步骤见「高级」。</string>
+    <string name="management_subprocess_limit_view_advanced">查看高级</string>
     <string name="management_input">输入</string>
     <string name="management_touchpad_scroll">滚动速度</string>
     <string name="management_scroll_slower">减慢</string>

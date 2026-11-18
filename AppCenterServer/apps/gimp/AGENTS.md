@@ -4,6 +4,6 @@ GIMP保持上游应用二进制；PNG/SVG使用公共Glycin AndroidIsolated后�
 
 入口与供给见[配方](app.json)及[启动说明](launch.md)。
 
-没有个人sessionrc的新配置首次单窗口尺寸由客户端RootfsManager采用GIMP上游系统sessionrc配置，只有原厂默认配置被调整；个人会话文件仍优先并记忆用户调整。卸载重装保留HOME和旧尺寸，排查时应核对实际个人配置；用户要求调整已有尺寸时保留其余设置并验证启动效果。此项是默认布局配置，不是PRoot兼容绕过或Host按应用名强制resize。
+GIMP 的初始尺寸和对话框行为在 `app.json` 的 `guestSetup.gimp` 配置。RootfsManager 对匹配上游默认布局的系统 sessionrc 应用 1720×976 初始尺寸。个人 sessionrc 记录用户尺寸并优先读取。
 
-GIMP3.2.6系统gimprc的原厂摘要匹配时，客户端RootfsManager采用上游`(dock-window-hint keep-above)`默认选项，使对话框工厂在显示前声明已知父窗口；GTK的无父对话框焦点补偿不再承担正常新建流程。只原子调整系统默认，个人gimprc优先，定制系统配置保留；浮动工具窗口同属此上游策略。保持应用二进制及保护，共享平台继续处理真实协议与迟到关系，不按应用名称猜测父窗口。
+系统 gimprc 未声明 `dock-window-hint` 时，RootfsManager 写入配方的 `keep-above`，使 GIMP 在对话框显示前声明父窗口。明确的系统和个人配置优先。共享窗口协议处理实际父子关系。

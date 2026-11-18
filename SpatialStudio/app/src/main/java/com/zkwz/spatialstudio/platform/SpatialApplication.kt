@@ -271,6 +271,14 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             .map { it.values.linuxTouchpadScrollPercent }.distinctUntilChanged()
 
 
+    private fun childProcessLimitingEnabled(): Boolean = runCatching {
+        val override = android.provider.Settings.Global.getString(
+            contentResolver, "settings_enable_monitor_phantom_procs",
+        )
+        if (override.isNullOrEmpty()) NativeBridge.nativeChildProcessLimitingEnabled()
+        else override.equals("true", ignoreCase = true)
+    }.getOrDefault(false)
+
     override fun onCreate() {
         super.onCreate()
         // Isolated decoders have no private files, PRoot or PICO lifecycle.
@@ -598,6 +606,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 recentApps = recentApps,
                 defaultFileAssociation = { path -> fileAssociations.resolve(path)?.desktopId },
                 additionalCapabilities = capabilities,
+                childProcessLimitingEnabled = ::childProcessLimitingEnabled,
             )
             val benchmarkKitDeployer = BenchmarkKitDeployer(
                 homeDirectory = File(filesDir, "linux/home"),

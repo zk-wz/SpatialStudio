@@ -9,14 +9,8 @@
       "desktopId": "slacky.desktop",
       "packageName": "slacky",
       "launchProfileId": "slacky-wayland-unsandboxed-v1",
-      "name": "Slack",
-      "categories": [
-        "Network",
-        "InstantMessaging"
-      ],
       "homepage": "https://github.com/andirsun/Slacky",
-      "license": "MIT",
-      "iconResource": "store_slacky"
+      "license": "MIT"
     }
   ],
   "launch": [
@@ -24,23 +18,7 @@
       "appId": "slack-web",
       "desktopId": "slacky.desktop",
       "packageName": "slacky",
-      "name": "Slack",
-      "comment": "团队消息与工作协作",
-      "icon": "slacky",
-      "categories": [
-        "Network",
-        "InstantMessaging"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/opt/Slacky/slacky",
-        "--no-sandbox",
-        "--ozone-platform=wayland",
-        "--use-gl=angle",
-        "--use-angle=gles",
-        "--disable-features=Vulkan"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -71,7 +49,6 @@
     {
       "desktopId": "slacky.desktop",
       "name": "Slack",
-      "communityClient": true,
       "summary": "团队消息与工作协作",
       "description": "Slack 将团队对话集中在工作区和频道中，支持私信、文件分享、搜索和消息通知，便于跟进项目进展与日常沟通。还可连接常用工作工具，在同一处查看相关消息与更新。",
       "descriptionSources": [
@@ -80,6 +57,51 @@
       "usageInstructions": "",
       "softwareVersions": {
         "1.0.0-2": "1.0.0"
+      },
+      "attributes": {
+        "communityClient": true,
+        "categories": [
+          "Network",
+          "InstantMessaging"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/opt/Slacky/slacky",
+            "--no-sandbox",
+            "--ozone-platform=wayland",
+            "--use-gl=angle",
+            "--use-angle=gles",
+            "--disable-features=Vulkan"
+          ],
+          "windowComment": "团队消息与工作协作",
+          "guestIcon": "slacky"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "iconResource": "store_slacky",
+      "translations": {
+        "en": {
+          "name": "Slack",
+          "summary": "Team messaging and collaboration",
+          "description": "Slack keeps team conversations in workspaces and channels. Use direct messages, file sharing, search and notifications to follow projects and daily work, with integrations that bring updates from other tools into one place."
+        }
       }
     }
   ]

@@ -9,14 +9,8 @@
       "desktopId": "firefox.desktop",
       "packageName": "firefox",
       "launchProfileId": "firefox-wayland-unsandboxed-v3",
-      "name": "Firefox 火狐浏览器",
-      "categories": [
-        "Network",
-        "WebBrowser"
-      ],
       "homepage": "https://www.firefox.com/",
-      "license": "MPL-2.0",
-      "iconResource": "store_firefox"
+      "license": "MPL-2.0"
     }
   ],
   "launch": [
@@ -24,24 +18,7 @@
       "appId": "firefox",
       "desktopId": "firefox.desktop",
       "packageName": "firefox",
-      "name": "Firefox 火狐浏览器",
-      "comment": "网页浏览、书签与下载管理",
-      "icon": "firefox",
-      "categories": [
-        "Network",
-        "WebBrowser"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/env",
-        "MOZ_DISABLE_CONTENT_SANDBOX=1",
-        "MOZ_DISABLE_RDD_SANDBOX=1",
-        "MOZ_DISABLE_UTILITY_SANDBOX=1",
-        "MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1",
-        "MOZ_DISABLE_GMP_SANDBOX=1",
-        "/usr/bin/firefox"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -71,6 +48,51 @@
   "display": [
     {
       "desktopId": "firefox.desktop",
+      "attributes": {
+        "windowResize": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": true,
+        "defaultFileHandler": {
+          "enabled": true,
+          "mimePrefixes": [
+            "text/html",
+            "application/xhtml+xml",
+            "x-scheme-handler/http",
+            "x-scheme-handler/https"
+          ],
+          "priority": 4
+        },
+        "categories": [
+          "Network",
+          "WebBrowser"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/env",
+            "MOZ_DISABLE_CONTENT_SANDBOX=1",
+            "MOZ_DISABLE_RDD_SANDBOX=1",
+            "MOZ_DISABLE_UTILITY_SANDBOX=1",
+            "MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1",
+            "MOZ_DISABLE_GMP_SANDBOX=1",
+            "/usr/bin/firefox"
+          ],
+          "windowComment": "网页浏览、书签与下载管理",
+          "guestIcon": "firefox"
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        }
+      },
       "summary": "网页浏览器",
       "description": "Firefox 是 Mozilla 的开源网页浏览器，提供多标签浏览、书签和下载管理，适合阅读网页与搜索资料。浏览器还提供隐私保护、扩展和网页开发工具，可按自己的习惯调整日常浏览体验。",
       "descriptionSources": [
@@ -83,6 +105,15 @@
         "157.0.1-2": "157.0.1",
         "157.0.1-3": "157.0.1",
         "157.0.1-4": "157.0.1"
+      },
+      "name": "Firefox 火狐浏览器",
+      "iconResource": "store_firefox",
+      "translations": {
+        "en": {
+          "name": "Firefox",
+          "summary": "Web browser",
+          "description": "Firefox is Mozilla’s open-source browser with tabs, bookmarks and download management. Privacy tools, extensions and developer tools help you customize your browsing experience."
+        }
       }
     }
   ]

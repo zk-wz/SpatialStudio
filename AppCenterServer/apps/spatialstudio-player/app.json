@@ -19,7 +19,47 @@
       "description": "SpatialStudio 默认的视频播放工具，用于浏览和播放本地视频。",
       "descriptionSources": [
         "https://mpv.io/manual/stable/"
-      ]
+      ],
+      "attributes": {
+        "defaultFileHandler": {
+          "enabled": true,
+          "mimePrefixes": [
+            "video/"
+          ],
+          "priority": 1
+        },
+        "categories": [
+          "AudioVideo",
+          "Player"
+        ],
+        "launch": {
+          "backend": "host-media"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        }
+      },
+      "name": "SpatialStudio 播放器",
+      "iconResource": "store_spatialstudio_player",
+      "translations": {
+        "en": {
+          "name": "SpatialStudio Player",
+          "summary": "SpatialStudio's default player",
+          "description": "SpatialStudio's default video player for browsing and playing local videos."
+        }
+      }
     }
   ]
 }

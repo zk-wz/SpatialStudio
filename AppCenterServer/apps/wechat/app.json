@@ -9,14 +9,8 @@
       "desktopId": "wechat.desktop",
       "packageName": "wechat",
       "launchProfileId": "wechat-qt-wayland-v1",
-      "name": "微信",
-      "categories": [
-        "Network",
-        "InstantMessaging"
-      ],
       "homepage": "https://linux.weixin.qq.com/",
-      "license": "LicenseRef-WeChat",
-      "iconResource": "store_wechat"
+      "license": "LicenseRef-WeChat"
     }
   ],
   "launch": [
@@ -24,20 +18,7 @@
       "appId": "wechat",
       "desktopId": "wechat.desktop",
       "packageName": "wechat",
-      "name": "微信",
-      "comment": "即时通讯与文件分享",
-      "icon": "wechat",
-      "categories": [
-        "Network",
-        "InstantMessaging"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/wechat",
-        "-platform",
-        "wayland"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -75,6 +56,49 @@
       "usageInstructions": "",
       "softwareVersions": {
         "4.1.13.26-2": "4.1.13.26"
+      },
+      "attributes": {
+        "categories": [
+          "Network",
+          "InstantMessaging"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/wechat",
+            "-platform",
+            "wayland"
+          ],
+          "windowComment": "即时通讯与文件分享",
+          "guestIcon": "wechat"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "微信",
+      "iconResource": "store_wechat",
+      "translations": {
+        "en": {
+          "name": "WeChat",
+          "summary": "Messaging and file sharing",
+          "description": "WeChat is Tencent’s messaging app for chatting with friends, group conversations and sharing files. The Linux version provides a desktop interface that works alongside WeChat on your phone."
+        }
       }
     }
   ]

@@ -9,14 +9,8 @@
       "desktopId": "com.moonlight_stream.Moonlight.desktop",
       "packageName": "moonlight-qt",
       "launchProfileId": "moonlight-wayland-v1",
-      "name": "Moonlight",
-      "categories": [
-        "Utility",
-        "RemoteAccess"
-      ],
       "homepage": "https://moonlight-stream.org/",
-      "license": "GPL-3.0-or-later",
-      "iconResource": "store_moonlight"
+      "license": "GPL-3.0-or-later"
     }
   ],
   "launch": [
@@ -24,18 +18,7 @@
       "appId": "moonlight",
       "desktopId": "com.moonlight_stream.Moonlight.desktop",
       "packageName": "moonlight-qt",
-      "name": "Moonlight",
-      "comment": "远程游戏与桌面串流",
-      "icon": "moonlight",
-      "categories": [
-        "Utility",
-        "RemoteAccess"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/moonlight"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -77,6 +60,47 @@
       "usageInstructions": "",
       "softwareVersions": {
         "6.1.0-9": "6.1.0"
+      },
+      "attributes": {
+        "categories": [
+          "Utility",
+          "RemoteAccess"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/moonlight"
+          ],
+          "windowComment": "远程游戏与桌面串流",
+          "guestIcon": "moonlight"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Moonlight",
+      "iconResource": "store_moonlight",
+      "translations": {
+        "en": {
+          "name": "Moonlight",
+          "summary": "Game streaming client",
+          "description": "Connect to a compatible streaming host to stream games."
+        }
       }
     }
   ],

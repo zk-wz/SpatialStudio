@@ -17,7 +17,47 @@
       "summary": "浏览和管理本地文件",
       "usageInstructions": "",
       "description": "浏览Linux主目录和共享存储，创建文件夹、复制、移动、重命名和删除文件，并用默认应用打开文件。",
-      "descriptionSources": []
+      "descriptionSources": [],
+      "attributes": {
+        "defaultFileHandler": {
+          "enabled": true,
+          "mimePrefixes": [
+            "inode/directory"
+          ],
+          "priority": 3
+        },
+        "categories": [
+          "System",
+          "FileManager"
+        ],
+        "launch": {
+          "backend": "host-files"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        }
+      },
+      "name": "文件管理器",
+      "iconResource": "store_spatialstudio_files",
+      "translations": {
+        "en": {
+          "name": "File Manager",
+          "summary": "Browse and manage local files",
+          "description": "Browse Linux home and shared storage, create folders, copy, move, rename and delete files, and open them with their default apps."
+        }
+      }
     }
   ]
 }

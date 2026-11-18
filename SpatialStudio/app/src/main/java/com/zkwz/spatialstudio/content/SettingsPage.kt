@@ -1,5 +1,8 @@
 package com.zkwz.spatialstudio.content
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
 
@@ -28,9 +31,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
 import com.zkwz.spatialstudio.windowhost.InputMethodSettings
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Text
@@ -140,6 +147,7 @@ private fun GeneralSetting(graph: AppGraph) {
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         LanguageSetting(graph)
         FontSizeSetting(graph)
+        AndroidSettingsShortcut()
     }
 }
 
@@ -152,6 +160,31 @@ private fun OnboardingSetting(graph: AppGraph) {
             Text(stringResource(R.string.management_replay_onboarding))
         }
         ManagementBody(stringResource(R.string.management_replay_onboarding_help))
+    }
+}
+
+@Composable
+private fun AndroidSettingsShortcut() {
+    val context = LocalContext.current
+    var openFailed by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ManagementButton(onClick = {
+            val intent = Intent(Settings.ACTION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            openFailed = try {
+                context.startActivity(intent)
+                false
+            } catch (_: ActivityNotFoundException) {
+                true
+            } catch (_: SecurityException) {
+                true
+            }
+        }) {
+            Text(stringResource(R.string.management_subprocess_limit_open_settings))
+        }
+        if (openFailed) {
+            ManagementBody(stringResource(R.string.management_subprocess_limit_open_failed))
+        }
     }
 }
 

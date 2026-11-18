@@ -6,6 +6,7 @@ import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.rootfs.InitializationReporter
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.runtime.api.GuestApplicationDefaults
 import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -548,11 +549,9 @@ class GuestProvisioner(
             StructuredLog.event(LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
                 result = "error", fields = mapOf("target" to "gui-compat-retirement", "package" to "bubblewrap", "reason" to "installed-package-backup-mismatch"))
         }
-        stageAppWrapper("mousepad", "/usr/bin/mousepad")
-        stageAppWrapper("thunar", "/usr/bin/thunar")
-        stageAppWrapper("gimp", "/usr/bin/gimp")
-        for (name in listOf("lowriter", "localc", "loimpress")) {
-            stageAppWrapper(name, "/usr/bin/libreoffice", libreOfficeWrapper)
+        for (wrapper in GuestApplicationDefaults.guiWrappers) {
+            val body = wrapper.officeModule?.let { officeWrapper(wrapper.program, it) } ?: guiWrapper(wrapper.program)
+            stageAppWrapper(wrapper.name, wrapper.program, body)
         }
         val hook = retirePackageShim(rootfsBase, "usr/bin/mkinitcpio", "mkinitcpio", LEGACY_MKINITCPIO_STUB, File(compat, "mkinitcpio.real"), requireElf = false)
         if (hook == ShimRetirement.PackageRepairRequired) {
@@ -563,7 +562,7 @@ class GuestProvisioner(
     }
 
     /** Only wrap packages that actually shipped a real binary. */
-    private fun stageAppWrapper(name: String, guestBinary: String, body: String = guiWrapper(guestBinary)) {
+    private fun stageAppWrapper(name: String, guestBinary: String, body: String) {
         val real = guestProgramFile(rootfsBase, guestBinary)
         val wrapper = File(rootfsBase, "usr/local/bin/$name")
         if (real == null) {
@@ -602,25 +601,22 @@ class GuestProvisioner(
     }
 
     // Keep upstream oosplash startup and restart semantics; expose host access failures.
-    private val libreOfficeWrapper: String get() = """
+    private fun officeWrapper(binary: String, module: String): String = """
         |#!/usr/bin/env bash
         |set -u
         |export GDK_BACKEND="${'$'}{GDK_BACKEND:-wayland}"
         |export SAL_USE_VCLPLUGIN="${'$'}{SAL_USE_VCLPLUGIN:-gtk3}"
-        |case "${'$'}{0##*/}" in
-        |    lowriter) set -- --writer "${'$'}@" ;;
-        |    localc) set -- --calc "${'$'}@" ;;
-        |    loimpress) set -- --impress "${'$'}@" ;;
-        |esac
-        |exec /usr/bin/libreoffice "${'$'}@"
+        |exec ${shellArgument(binary)} ${shellArgument("--$module")} "${'$'}@"
         |""".trimMargin()
 
     private fun guiWrapper(binary: String): String = """
         |#!/usr/bin/env bash
         |set -euo pipefail
         |export GDK_BACKEND="${'$'}{GDK_BACKEND:-wayland}"
-        |exec $binary "${'$'}@"
+        |exec ${shellArgument(binary)} "${'$'}@"
         |""".trimMargin()
+
+    private fun shellArgument(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
     private fun exitedOk(outcome: LaunchOutcome): Boolean {
         val completed = outcome as? LaunchOutcome.Completed ?: return false

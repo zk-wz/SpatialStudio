@@ -325,7 +325,6 @@
     "visibleEntries": [
       {
         "desktopId": "spatialdesktop-terminal.desktop",
-        "iconResource": "store_foot",
         "reason": "平台内置终端主入口",
         "packageName": "foot",
         "version": "1.28.0-2"
@@ -365,7 +364,6 @@
     "osu-arm64-trial.desktop",
     "spatialdesktop-terminal.desktop"
   ],
-  "storeOpenPolicies": [],
   "runtimeRecipes": [
     {
       "recipe": "glycin",
@@ -381,13 +379,6 @@
       "appId": "com.zkwz.spatialstudio.player",
       "desktopId": "spatialstudio-player.desktop",
       "packageName": "spatialstudio-player",
-      "name": "SpatialStudio 播放器",
-      "iconResource": "store_spatialstudio_player",
-      "categories": [
-        "AudioVideo",
-        "Player"
-      ],
-      "backend": "host-media",
       "validation": "unverified"
     },
     {
@@ -396,13 +387,6 @@
       "appId": "com.zkwz.spatialstudio.files",
       "desktopId": "spatialstudio-files.desktop",
       "packageName": "spatialstudio-files",
-      "name": "文件管理器",
-      "iconResource": "store_spatialstudio_files",
-      "categories": [
-        "System",
-        "FileManager"
-      ],
-      "backend": "host-files",
       "validation": "unverified"
     }
   ],
@@ -410,41 +394,6 @@
     "firefox",
     "imv",
     "org.xfce.mousepad"
-  ],
-  "defaultHandlers": [
-    {
-      "desktopId": "imv.desktop",
-      "mimePrefixes": [
-        "image/"
-      ]
-    },
-    {
-      "desktopId": "spatialstudio-player.desktop",
-      "mimePrefixes": [
-        "video/"
-      ]
-    },
-    {
-      "desktopId": "org.xfce.mousepad.desktop",
-      "mimePrefixes": [
-        "text/"
-      ]
-    },
-    {
-      "desktopId": "spatialstudio-files.desktop",
-      "mimePrefixes": [
-        "inode/directory"
-      ]
-    },
-    {
-      "desktopId": "firefox.desktop",
-      "mimePrefixes": [
-        "text/html",
-        "application/xhtml+xml",
-        "x-scheme-handler/http",
-        "x-scheme-handler/https"
-      ]
-    }
   ],
   "localLaunchers": []
 }

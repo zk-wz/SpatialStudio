@@ -188,6 +188,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
         // Transient store feedback stays in the main window, above the ornament toolbar.
         StoreSnackbar(tx, feedback, controller)
         com.zkwz.spatialstudio.content.store.AdditionalCapabilityPrompt(controller)
+        ChildProcessLimitPrompt(controller) { navigator.select(ManagementTab.ADVANCED) }
         FontSizeNotice(graph)
         com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt(graph, dialog = { dismiss, content ->
             com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog(dismiss, content)

@@ -23,18 +23,26 @@ import com.zkwz.spatialstudio.supervisor.GuestAppLauncher
 import com.zkwz.spatialstudio.supervisor.GuestProvisioner
 import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import com.zkwz.spatialstudio.supervisor.SessionState
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class LockRepairFailure { IN_USE, INSPECTION_UNAVAILABLE, LOCK_CHANGED, PERMISSION_DENIED, SERVICE_UNAVAILABLE, RECOVERY_REQUIRED, IO_ERROR }
 enum class StoreRetryAction { NONE, RETRY, RECONNECT, REPLAN, REDOWNLOAD }
+
+internal data class ChildProcessLimitReminder(val desktopId: String, val appName: String)
+
+private const val CHILD_PROCESS_LIMIT_QUERY_TIMEOUT_MS = 250L
 
 data class StoreTxState(
     val kind: Kind = Kind.NONE,
@@ -98,7 +106,32 @@ class StoreController(
     private val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore? = null,
     private val defaultFileAssociation: suspend (String) -> String? = { null },
     val additionalCapabilities: com.zkwz.spatialstudio.content.tools.AdditionalCapabilityWorkflow? = null,
+    private val childProcessLimitingEnabled: () -> Boolean = { false },
 ) {
+    private val checkedChildProcessLimitApps = ConcurrentHashMap.newKeySet<String>()
+    private val childProcessLimitReminderState = MutableStateFlow<List<ChildProcessLimitReminder>>(emptyList())
+    internal val childProcessLimitReminders = childProcessLimitReminderState.asStateFlow()
+
+    internal fun dismissChildProcessLimitReminder(desktopId: String) {
+        childProcessLimitReminderState.update { notices -> notices.filterNot { it.desktopId == desktopId } }
+    }
+
+    private fun checkChildProcessLimitFor(item: StoreItemSnapshot) {
+        if (!item.resourceIntensive || !checkedChildProcessLimitApps.add(item.desktopId)) return
+        scope.launch {
+            // A slow system call must not hold the timeout scope or the application launch open.
+            val query = scope.async(Dispatchers.IO) { childProcessLimitingEnabled() }
+            val limiting = try {
+                withTimeoutOrNull(CHILD_PROCESS_LIMIT_QUERY_TIMEOUT_MS) { query.await() }
+            } finally {
+                query.cancel()
+            }
+            if (limiting == true) {
+                childProcessLimitReminderState.update { it + ChildProcessLimitReminder(item.desktopId, item.name) }
+            }
+        }
+    }
+
     private val transactions = StoreTransactions(
         scope = scope,
         ready = ::ensurePackageReady,
@@ -221,7 +254,7 @@ class StoreController(
 
     /** Opens a user-visible path through the guest's default handler; used by Home recents. */
     fun openGuestPath(guestPath: String, desktopId: String? = null): Deferred<StoreLaunchResult> =
-        submitLaunch("path:$guestPath") {
+        submitLaunch("path:$guestPath") { showNotice ->
             prepareAndLaunch(builtin = false) {
                 // Use the same MIME/desktop resolver as Thunar. xdg-open's generic
                 // fallback can launch a browser when its external file probe fails.
@@ -230,6 +263,12 @@ class StoreController(
                 require(desktopId == null || desktop != null) { "selected application is no longer installed" }
                 val configured = desktop?.launchEntry
                 if (configured != null) {
+                    catalog.store.value.installed.singleOrNull {
+                        it.desktopId == configured.desktopId && configured.packageName in it.packageNames
+                    }?.let { application ->
+                        showNotice(application.launchNotice)
+                        checkChildProcessLimitFor(application)
+                    }
                     launcher.launchAppResult(ChromiumLaunch.adjust(checkNotNull(desktop).commandForFile(guestPath), rootfs.liveRootfsDir()), configured.env,
                         com.zkwz.spatialstudio.supervisor.GuestApplicationName(configured.appId, configured.name, configured.terminal))
                 } else {
@@ -337,14 +376,15 @@ class StoreController(
         transactions.plan(kind, item, op)
     }
 
-    private fun submitLaunch(key: String, launchNotice: String = "", operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
+    private fun submitLaunch(key: String, launchNotice: String = "",
+                             operation: suspend ((String) -> Unit) -> StoreLaunchResult): Deferred<StoreLaunchResult> {
         if (applicationRestart.snapshot.value.running || windowHost.workspace.state.value.switching) {
             return kotlinx.coroutines.CompletableDeferred(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE))
         }
         val use = supervisor.tryAcquireRuntimeUse()
-        return launches.submit(key = key, lease = use, launchNotice = launchNotice) {
+        return launches.submit(key = key, lease = use, launchNotice = launchNotice) { showNotice ->
             if (use == null) StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE)
-            else operation()
+            else operation(showNotice)
         }
     }
 
@@ -355,9 +395,10 @@ class StoreController(
     private suspend fun openSuspend(item: StoreItemSnapshot): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
-        val prerequisites = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
+        val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
             it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
-        }?.installationRequirements.orEmpty()
+        }
+        val prerequisites = profile?.installationRequirements.orEmpty()
         if (prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(prerequisites, item.name, item.appId) != true)
             return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.CAPABILITY)
         if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_FILES) {
@@ -371,6 +412,7 @@ class StoreController(
             return result
         }
         val builtin = entry.source == AppSource.BUILTIN
+        checkChildProcessLimitFor(item)
         val result = prepareAndLaunch(builtin) {
             if (builtin) launcher.launchTerminalResult()
             else launcher.launchAppResult(ChromiumLaunch.adjust(entry.argv, rootfs.liveRootfsDir()), entry.env,

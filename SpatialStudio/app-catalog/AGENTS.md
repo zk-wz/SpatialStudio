@@ -18,16 +18,16 @@
 - `Exec` 结构化为 argv，禁止 `sh -c`、管道、重定向、未加引号的 shell 元字符
 - Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
 - 可启动项的 `Terminal=true` 包成 `foot -- cmd args`（受控 argv，不是 shell）
-- Chromium/Electron：GUI 启动经 `ChromiumLaunch` 注入 `--ozone-platform=wayland`、
+- Chromium/Electron GUI 启动由 `ChromiumLaunch` 消费配方生成的显示参数 `--ozone-platform=wayland`、
   `--use-gl=angle`、`--use-angle=vulkan`、`--disable-features=Vulkan`；
   共享显示适配不注入沙箱关闭选项，不忽略GPU黑名单；配方及用户显式参数保持。ANGLE Vulkan直接使用Turnip/KGSL，避免OpenGLES后端的GBM空显示初始化失败；独立的Chromium原生Vulkan/Skia仍关闭。Chromium Wayland使用上述ANGLE配置，不允许 native `--use-gl=egl`。禁止默认
   `--in-process-gpu` / `--disable-dev-shm-usage`（前者扩大崩溃域，后者绕过现有 shm）。
   按 argv0 白名单或同目录 `chrome-sandbox` / `chrome_crashpad_handler` 识别；若
   distro launcher 已有 SpatialStudio-managed `/etc/*-flags.conf`，该文件是唯一
-  参数来源，catalog跳过重复注入；Electron/direct binary由catalog注入。
+  参数入口；Electron 和直接执行的二进制由 catalog 将同一组缺省参数合入 argv。
 - 商店/发现视图不收录 AUR；yay 只作为终端预装工具出现
-- Wayland 输入没有“已处理”回执；返回行为由独立 `input-capabilities.json` 兼容注册表、
-  精选 manifest 或 desktop 扩展字段 `X-SpatialDesktop-BackBehavior` 显式声明。能力注册
+- Wayland 输入没有“已处理”回执；返回行为由应用配方编译出的共享输入能力清单
+  或 desktop 扩展字段 `X-SpatialDesktop-BackBehavior` 显式声明。能力注册
   不得改变应用供给或审核状态；desktop/用户声明优先于注册表，全部缺失才回退
   `pico-system`。禁止根据标题、画面变化或超时猜测；`history-alt-left` 与
   `history-browser-back` 是通用能力值，不得在 Host 写应用名特判。
@@ -43,7 +43,7 @@
   失败保持空目录与待刷新说明，不能将被替换系统树上的旧卡片当仍已安装。
   只刷新目录，不执行安装/包事务，不依赖 :rootfs-manager 的具体类型。
 
-- 官方应用列表由编译进APK的客户端清单固定提供，浏览、搜索、分类和本地扫描不访问服务器；缺来源配置、离线或签名失败均不隐藏官方条目，未安装项保留安装动作。实际下载仅在点击安装后验证签名发布与精确版本，不以静态展示授予下载信任。包所有权来自实际pacman local files/desc；未知本地desktop动态归其他应用。APK兼容manifest提供启动策略及管理员确认的版本验证状态；未审核版本保持UNVERIFIED，服务器不能授予验证状态。
+- 官方应用列表由编译进APK的客户端清单固定提供，浏览、搜索、分类和本地扫描不访问服务器；缺来源配置或离线期间仍展示 APK 条目。安装时按服务响应查找对应归档，下载或复用完整缓存后、解包前比较服务提供的摘要。包所有权来自实际pacman local files/desc；未知本地desktop动态归其他应用。APK兼容manifest提供启动策略及管理员确认的版本验证状态；未审核版本保持UNVERIFIED，服务器不能授予验证状态。
 - APK精选入口必须有实际desktop才列为已安装；execOverride中的env或预置wrapper不能作为应用存在证据，卸载后须恢复安装动作并拒绝旧卡片启动。
 
 - LibreOffice Writer/Calc/Impress 的 APK 启动策略只指向本地 lowriter/localc/loimpress wrapper，实际 desktop/包存在才列为已安装；验证状态逐入口读取客户端清单，卸载影响以同一 libreoffice-fresh 包完整计划为准。
@@ -59,12 +59,11 @@
 - curated-catalog.json由AppCenterServer/apps/client-versions指定版本配方在Gradle构建中生成；本模块消费本地启动策略与presentations，不手写第二份名单，不从服务端接收argv。
 - presentations按精确desktopId及包身份提供简短summary、详细description、可选notice（详情红字提示）、版本和usageInstructions；发现与已安装共用，目录离线时也保留本地文案。notice为空时不显示，语言翻译使用同一身份，不能授予硬件或兼容能力。展示配置不改变验证状态或启动/安装资格。
 - 软件版本展示由presentations.softwareVersions按实际精确包版本映射，未知版本保留原值；StoreItemSnapshot.version始终保留包事务身份，softwareVersion只供UI展示。客户端clientVersion不用于应用版本，社区客户端使用真实上游客户端版本。
-- APK本地storeOpenPolicies独立于展示文案、文件关联和窗口身份，按desktopId及包身份限制
-  应用中心直接打开；禁用项不授予OPEN，旧卡片刷新后也拒绝启动，仍可安装/卸载。
+- 编译 `display[].attributes.openFromCenter` 后按 desktopId 和包身份控制中心打开。点击时重新解析实际入口。安装、卸载及文件关联分别使用各自的入口策略。
 
 - 应用中心是SpatialStudio管理页的子模块。StoreLibrary保留供给、内置与本地入口来源；按精确desktopId及包身份合并已装动作，不合并共包不同入口。recommendationOrder只配置官方及内置入口顺序，本地应用按名称排序。“全部”汇总应用中心所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，并列于“全部”末尾。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 
-- 展示语言由组合根注入并进入CatalogGeneration；刷新时重新解析APK翻译与desktop本地化字段，不缓存首轮语言。catalog-translations.json按稳定desktopId和语言保存展示文案；未知应用/语言保留来源文案。语言只改变名称与简介，不改变安装、启动或审核身份。
+- 展示语言由组合根注入并进入CatalogGeneration；刷新时重新解析APK翻译与desktop本地化字段，不缓存首轮语言。catalog-translations.json从应用配方的 `display[].translations` 按 desktopId 和语言生成；未知应用/语言保留来源文案。语言只改变名称与简介，不改变安装、启动或审核身份。
 
 
 APK内置Host播放器与文件管理器通过客户端builtinApps显式注册为HOST_MEDIA及HOST_FILES，默认已安装并分别归影音和工具，离线仍保留。Host入口没有Linux Exec/desktop文件，不交给Guest launcher；目录解析只承载身份与分类，打开由app层类型化路由。
@@ -77,4 +76,4 @@ APK内置Host播放器与文件管理器通过客户端builtinApps显式注册�
 
 APK可通过localLaunchers显式注册仅打开的本地入口，包含精确desktopId、本地化名称/简介、版本和分类，不包含argv、安装源或包事务。只有实际有效且无包所有权的本地desktop才授予OPEN，仍按标准Guest入口启动；文件缺失时保留不可用卡片，不提供安装或卸载，也不转授verified。注册项进入全部及指定分类，未注册本地入口仍归其他应用。游戏使用标准Game类别，界面显示“游戏”。
 
-- presentations的可选launchNotice为客户端本地化启动提示，按原desktopId及包身份合并到StoreItemSnapshot，缺省空白；与详情notice独立，不改变安装/启动资格、审核或后端。首页、中心和详情打开沿StoreController使用该文案，不根据应用名称或Wine自行推断。
+- 配方按[应用上架属性](../../AppCenterServer/apps/APP-ATTRIBUTES.md)维护。客户端按 desktopId 及包身份合并本地化启动提示与高开销标记，等待文案缺省空白；与详情notice独立，不改变安装/启动资格、审核或后端。首页、中心和详情打开沿StoreController使用该文案。SpatialStudio 文件打开按解析出的准确应用身份取得同一文案及高开销标记。

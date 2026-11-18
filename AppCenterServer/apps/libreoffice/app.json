@@ -9,42 +9,24 @@
       "desktopId": "libreoffice-writer.desktop",
       "packageName": "libreoffice-fresh",
       "launchProfileId": "libreoffice-writer-wayland-v2",
-      "name": "LibreOffice Writer",
-      "categories": [
-        "Office",
-        "WordProcessor"
-      ],
       "homepage": "https://www.libreoffice.org/",
-      "license": "MPL-2.0 AND LGPL-3.0-or-later",
-      "iconResource": "store_libreoffice_writer"
+      "license": "MPL-2.0 AND LGPL-3.0-or-later"
     },
     {
       "appId": "libreoffice-calc",
       "desktopId": "libreoffice-calc.desktop",
       "packageName": "libreoffice-fresh",
       "launchProfileId": "libreoffice-calc-wayland-v2",
-      "name": "LibreOffice Calc",
-      "categories": [
-        "Office",
-        "Spreadsheet"
-      ],
       "homepage": "https://www.libreoffice.org/",
-      "license": "MPL-2.0 AND LGPL-3.0-or-later",
-      "iconResource": "store_libreoffice_calc"
+      "license": "MPL-2.0 AND LGPL-3.0-or-later"
     },
     {
       "appId": "libreoffice-impress",
       "desktopId": "libreoffice-impress.desktop",
       "packageName": "libreoffice-fresh",
       "launchProfileId": "libreoffice-impress-wayland-v2",
-      "name": "LibreOffice Impress",
-      "categories": [
-        "Office",
-        "Presentation"
-      ],
       "homepage": "https://www.libreoffice.org/",
-      "license": "MPL-2.0 AND LGPL-3.0-or-later",
-      "iconResource": "store_libreoffice_impress"
+      "license": "MPL-2.0 AND LGPL-3.0-or-later"
     }
   ],
   "launch": [
@@ -52,52 +34,19 @@
       "appId": "libreoffice-writer",
       "desktopId": "libreoffice-writer.desktop",
       "packageName": "libreoffice-fresh",
-      "name": "LibreOffice Writer",
-      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
-      "icon": "libreoffice-writer",
-      "categories": [
-        "Office",
-        "WordProcessor"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/local/bin/lowriter"
-      ]
+      "validation": "unverified"
     },
     {
       "appId": "libreoffice-calc",
       "desktopId": "libreoffice-calc.desktop",
       "packageName": "libreoffice-fresh",
-      "name": "LibreOffice Calc",
-      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
-      "icon": "libreoffice-calc",
-      "categories": [
-        "Office",
-        "Spreadsheet"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/local/bin/localc"
-      ]
+      "validation": "unverified"
     },
     {
       "appId": "libreoffice-impress",
       "desktopId": "libreoffice-impress.desktop",
       "packageName": "libreoffice-fresh",
-      "name": "LibreOffice Impress",
-      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
-      "icon": "libreoffice-impress",
-      "categories": [
-        "Office",
-        "Presentation"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/local/bin/loimpress"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -142,6 +91,47 @@
       "softwareVersions": {
         "26.8.0-2": "26.8.0",
         "26.8.0-3": "26.8.0"
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "WordProcessor"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/lowriter"
+          ],
+          "windowComment": "原生 Wayland 办公套件；三个入口共用软件包",
+          "guestIcon": "libreoffice-writer"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "LibreOffice Writer",
+      "iconResource": "store_libreoffice_writer",
+      "translations": {
+        "en": {
+          "name": "LibreOffice Writer",
+          "summary": "Word processor",
+          "description": "Write notes, reports and documents with LibreOffice Writer. Organize content using styles, tables and pictures, lay out pages and export documents as PDF."
+        }
       }
     },
     {
@@ -156,6 +146,47 @@
       "softwareVersions": {
         "26.8.0-2": "26.8.0",
         "26.8.0-3": "26.8.0"
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "Spreadsheet"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/localc"
+          ],
+          "windowComment": "原生 Wayland 办公套件；三个入口共用软件包",
+          "guestIcon": "libreoffice-calc"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "LibreOffice Calc",
+      "iconResource": "store_libreoffice_calc",
+      "translations": {
+        "en": {
+          "name": "LibreOffice Calc",
+          "summary": "Spreadsheet editor",
+          "description": "Organize data with LibreOffice Calc. Use formulas and charts for budgets, lists, reports and data analysis."
+        }
       }
     },
     {
@@ -170,7 +201,67 @@
       "softwareVersions": {
         "26.8.0-2": "26.8.0",
         "26.8.0-3": "26.8.0"
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "Presentation"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/loimpress"
+          ],
+          "windowComment": "原生 Wayland 办公套件；三个入口共用软件包",
+          "guestIcon": "libreoffice-impress"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "LibreOffice Impress",
+      "iconResource": "store_libreoffice_impress",
+      "translations": {
+        "en": {
+          "name": "LibreOffice Impress",
+          "summary": "Presentation editor",
+          "description": "Create slides with text, images and charts. Use layouts and templates for reports, lessons and presentations, and prepare speaker notes."
+        }
       }
     }
-  ]
+  ],
+  "guestSetup": {
+    "wrappers": [
+      {
+        "name": "lowriter",
+        "program": "/usr/bin/libreoffice",
+        "officeModule": "writer"
+      },
+      {
+        "name": "localc",
+        "program": "/usr/bin/libreoffice",
+        "officeModule": "calc"
+      },
+      {
+        "name": "loimpress",
+        "program": "/usr/bin/libreoffice",
+        "officeModule": "impress"
+      }
+    ]
+  }
 }

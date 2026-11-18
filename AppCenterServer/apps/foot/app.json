@@ -19,7 +19,43 @@
       "description": "基于 foot 的命令行终端，提供轻量的 Linux 命令行环境。可以运行命令、查看程序输出和使用终端工具，适合文件操作、脚本执行与开发工作。",
       "descriptionSources": [
         "https://codeberg.org/dnkl/foot/raw/branch/master/README.md"
-      ]
+      ],
+      "attributes": {
+        "categories": [
+          "System",
+          "TerminalEmulator"
+        ],
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "终端",
+      "iconResource": "store_foot",
+      "translations": {
+        "en": {
+          "name": "Terminal",
+          "summary": "Command-line terminal",
+          "description": "A lightweight Linux command-line environment powered by foot. Run commands, view output and use terminal tools for file operations, scripts and development."
+        }
+      }
     }
-  ]
+  ],
+  "guestSetup": {
+    "footInitialWindowSize": "1280x800"
+  }
 }

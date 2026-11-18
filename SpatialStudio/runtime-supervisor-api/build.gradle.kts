@@ -9,10 +9,13 @@ java {
 }
 
 kotlin {
+    sourceSets["main"].kotlin.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/runtime-supervisor-api"))
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
     }
 }
+
+tasks.named("compileKotlin") { dependsOn(rootProject.tasks.named("generateAppCenterClient")) }
 
 dependencies {
     // org.json: platform-provided at runtime on Android; Maven artifact backs tests

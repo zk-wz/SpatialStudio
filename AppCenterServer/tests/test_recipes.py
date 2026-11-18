@@ -373,6 +373,37 @@ class RecipeTest(unittest.TestCase):
         app['management']['removePackages'] = ['different-package']
         self.assertNotEqual(before, build_inputs(app))
 
+    def test_entry_attributes_project_enabled_values_and_discard_disabled_parameters(self):
+        path = self.root / 'mousepad/app.json'
+        app = json.loads(path.read_text())
+        inputs = build_inputs(app)
+        attributes = {
+            'windowResize': {'enabled': True, 'waylandAppId': 'org.xfce.mousepad'},
+            'launchNotice': {'enabled': True, 'text': '启动等待时间较长'},
+            'resourceIntensive': True,
+        }
+        app['display'][0]['attributes'] = attributes
+        write(path, app)
+        _, catalog = client_documents(self.path, self.root)
+        desktop_id = 'org.xfce.mousepad.desktop'
+        launch = next(row for row in catalog['apps'] if row['desktopId'] == desktop_id)
+        display = next(row for row in catalog['presentations'] if row['desktopId'] == desktop_id)
+        self.assertEqual({'waylandAppId': 'org.xfce.mousepad', 'mode': 'aspect-locked-fixed'}, launch['windowResize'])
+        self.assertEqual('启动等待时间较长', display['launchNotice'])
+        self.assertTrue(display['resourceIntensive'])
+        self.assertEqual(inputs, build_inputs(app))
+
+        attributes['windowResize']['enabled'] = False
+        attributes['launchNotice']['enabled'] = False
+        attributes['resourceIntensive'] = False
+        write(path, app)
+        _, catalog = client_documents(self.path, self.root)
+        launch = next(row for row in catalog['apps'] if row['desktopId'] == desktop_id)
+        display = next(row for row in catalog['presentations'] if row['desktopId'] == desktop_id)
+        self.assertNotIn('windowResize', launch)
+        self.assertEqual('', display['launchNotice'])
+        self.assertFalse(display['resourceIntensive'])
+
     def test_display_copy_rejects_review_state_and_community_identity_in_intro(self):
         path = self.root / 'mousepad/app.json'
         app = json.loads(path.read_text())

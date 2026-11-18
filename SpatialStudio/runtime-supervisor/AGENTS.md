@@ -152,7 +152,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 
 - 换到新签名release的file仓库需没有旧受管PackageService驻留；运行中换源拒绝，不能让native旧内存仓库与新配置混用。切版前重启应用/会话，不清rootfs/home；旧包服务停止后删除appcenter/repos和bundles下非当前release的受管下载缓存，拒绝链接/危险目录。
 
-- 应用wrapper的真实入口按Guest根目录解析绝对/相对软链接，支持PRoot指向本rootfs的link2symlink目标；拒绝越界、循环、缺失及不可执行目标，不用脚本体积判断是否安装。LibreOffice固定GTK3/Wayland并执行原启动器，初始化与重启由原启动链承担；卸载后清自身wrapper，不假装应用仍存在。
+- 应用包装命令从配方的 `guestSetup.wrappers` 生成。真实入口按 Guest 根目录解析绝对/相对软链接，支持PRoot指向本rootfs的link2symlink目标；拒绝越界、循环、缺失及不可执行目标，不用脚本体积判断是否安装。LibreOffice固定GTK3/Wayland并执行原启动器，初始化与重启由原启动链承担；卸载后清自身wrapper，不假装应用仍存在。
 
 - GuestAppLauncher.applicationNames 只保存实际 launchId 对应的 Host 展示名，启动结果/guest 注册身份分别判断；不新增 guest IPC 字段，不把命名关联提升为关闭所有权。新启动清理已退出的名称记录。
 

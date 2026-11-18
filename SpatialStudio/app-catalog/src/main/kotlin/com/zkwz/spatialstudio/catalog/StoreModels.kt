@@ -177,6 +177,8 @@ data class StorePresentation(
     val softwareVersions: Map<String, String> = emptyMap(),
     val notice: String = "",
     val launchNotice: String = "",
+    val resourceIntensive: Boolean = false,
+    val categories: List<String> = emptyList(),
 )
 
 data class StoreItemSnapshot(
@@ -211,6 +213,7 @@ data class StoreItemSnapshot(
     val softwareVersion: String? = null,
     val notice: String = "",
     val launchNotice: String = "",
+    val resourceIntensive: Boolean = false,
 ) {
     val includedInAll: Boolean get() = source != StoreSource.LOCAL
 }

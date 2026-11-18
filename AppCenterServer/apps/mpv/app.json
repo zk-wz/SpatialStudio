@@ -9,14 +9,8 @@
       "desktopId": "mpv.desktop",
       "packageName": "mpv",
       "launchProfileId": "mpv-wayland-v1",
-      "name": "mpv 媒体播放器",
-      "categories": [
-        "AudioVideo",
-        "Player"
-      ],
       "homepage": "https://mpv.io/",
-      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
-      "iconResource": "store_mpv"
+      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later"
     }
   ],
   "launch": [
@@ -24,19 +18,7 @@
       "appId": "mpv",
       "desktopId": "mpv.desktop",
       "packageName": "mpv",
-      "name": "mpv",
-      "comment": "Wayland 视频播放器",
-      "icon": "mpv",
-      "categories": [
-        "AudioVideo",
-        "Player"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/mpv",
-        "--player-operation-mode=pseudo-gui"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -74,7 +56,60 @@
       ],
       "softwareVersions": {
         "1:0.41.0-6": "0.41.0"
+      },
+      "attributes": {
+        "categories": [
+          "AudioVideo",
+          "Player"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/mpv",
+            "--player-operation-mode=pseudo-gui"
+          ],
+          "windowName": "mpv",
+          "windowComment": "Wayland 视频播放器",
+          "guestIcon": "mpv"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "mpv 媒体播放器",
+      "iconResource": "store_mpv",
+      "translations": {
+        "en": {
+          "name": "mpv",
+          "summary": "Audio and video player",
+          "description": "mpv plays a wide range of video, audio and subtitle formats. Keyboard controls, configuration files and scripts let you customize playback."
+        }
       }
     }
-  ]
+  ],
+  "guestSetup": {
+    "mpvOptions": [
+      "vo=gpu-next",
+      "gpu-api=vulkan",
+      "gpu-context=waylandvk",
+      "profile=fast",
+      "ao=pulse",
+      "hwdec=no"
+    ]
+  }
 }

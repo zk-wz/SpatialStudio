@@ -9,14 +9,8 @@
       "desktopId": "zotero.desktop",
       "packageName": "zotero",
       "launchProfileId": "zotero-wayland-v1",
-      "name": "Zotero",
-      "categories": [
-        "Office",
-        "Education"
-      ],
       "homepage": "https://www.zotero.org/",
-      "license": "AGPL-3.0-or-later",
-      "iconResource": "store_zotero"
+      "license": "AGPL-3.0-or-later"
     }
   ],
   "launch": [
@@ -24,18 +18,7 @@
       "appId": "zotero",
       "desktopId": "zotero.desktop",
       "packageName": "zotero",
-      "name": "Zotero",
-      "comment": "文献管理与PDF阅读批注",
-      "icon": "/usr/lib/zotero/icons/icon128.png",
-      "categories": [
-        "Office",
-        "Education"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/bin/zotero"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -78,7 +61,41 @@
         "10.0.7-1": "10.0.7",
         "10.0.7-2": "10.0.7",
         "10.0.7-3": "10.0.7"
-      }
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "Education"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/zotero"
+          ],
+          "windowComment": "文献管理与PDF阅读批注",
+          "guestIcon": "/usr/lib/zotero/icons/icon128.png"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Zotero",
+      "iconResource": "store_zotero"
     }
   ]
 }

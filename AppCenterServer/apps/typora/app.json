@@ -9,14 +9,8 @@
       "desktopId": "typora.desktop",
       "packageName": "typora",
       "launchProfileId": "typora-wayland-unsandboxed-v1",
-      "name": "Typora",
-      "categories": [
-        "Office",
-        "WordProcessor"
-      ],
       "homepage": "https://typora.io/",
-      "license": "LicenseRef-Typora",
-      "iconResource": "store_typora"
+      "license": "LicenseRef-Typora"
     }
   ],
   "launch": [
@@ -24,23 +18,7 @@
       "appId": "typora",
       "desktopId": "typora.desktop",
       "packageName": "typora",
-      "name": "Typora",
-      "comment": "Markdown 编辑与实时预览",
-      "icon": "typora",
-      "categories": [
-        "Office",
-        "WordProcessor"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/share/typora/Typora",
-        "--no-sandbox",
-        "--ozone-platform=wayland",
-        "--use-gl=angle",
-        "--use-angle=gles",
-        "--disable-features=Vulkan"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -79,7 +57,46 @@
       "usageInstructions": "",
       "softwareVersions": {
         "1.14.9-1": "1.14.9"
-      }
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "WordProcessor"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/share/typora/Typora",
+            "--no-sandbox",
+            "--ozone-platform=wayland",
+            "--use-gl=angle",
+            "--use-angle=gles",
+            "--disable-features=Vulkan"
+          ],
+          "windowComment": "Markdown 编辑与实时预览",
+          "guestIcon": "typora"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "Typora",
+      "iconResource": "store_typora"
     }
   ]
 }

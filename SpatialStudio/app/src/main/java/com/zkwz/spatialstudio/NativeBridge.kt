@@ -13,6 +13,7 @@ object NativeBridge {
     }
 
     external fun nativeVersion(): String
+    external fun nativeChildProcessLimitingEnabled(): Boolean
     external fun nativeImageCreateInput(bytes: ByteArray): Int
     external fun nativeImageValidate(fd: Int, width: Int, height: Int, stride: Int): Int
     external fun nativeImageDecode(fd: Int, kind: Int, width: Int, height: Int): LongArray?

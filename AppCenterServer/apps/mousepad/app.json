@@ -9,14 +9,8 @@
       "desktopId": "org.xfce.mousepad.desktop",
       "packageName": "mousepad",
       "launchProfileId": "mousepad-wayland-v2",
-      "name": "Mousepad 文本编辑器",
-      "categories": [
-        "Office",
-        "TextEditor"
-      ],
       "homepage": "https://docs.xfce.org/apps/mousepad/start",
-      "license": "GPL-2.0-or-later",
-      "iconResource": "store_mousepad"
+      "license": "GPL-2.0-or-later"
     }
   ],
   "launch": [
@@ -24,18 +18,7 @@
       "appId": "org.xfce.mousepad",
       "desktopId": "org.xfce.mousepad.desktop",
       "packageName": "mousepad",
-      "name": "Mousepad 文本编辑器",
-      "comment": "轻量级 GTK 3 Wayland 文本编辑器",
-      "icon": "org.xfce.mousepad",
-      "categories": [
-        "Office",
-        "TextEditor"
-      ],
-      "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": [
-        "/usr/local/bin/mousepad"
-      ]
+      "validation": "unverified"
     }
   ],
   "management": {
@@ -73,7 +56,60 @@
       ],
       "softwareVersions": {
         "0.7.0-1": "0.7.0"
+      },
+      "attributes": {
+        "defaultFileHandler": {
+          "enabled": true,
+          "mimePrefixes": [
+            "text/"
+          ],
+          "priority": 2
+        },
+        "categories": [
+          "Office",
+          "TextEditor"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/mousepad"
+          ],
+          "windowComment": "轻量级 GTK 3 Wayland 文本编辑器",
+          "guestIcon": "org.xfce.mousepad"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "backBehavior": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        }
+      },
+      "name": "Mousepad 文本编辑器",
+      "iconResource": "store_mousepad",
+      "translations": {
+        "en": {
+          "name": "Mousepad Text Editor",
+          "summary": "Lightweight text editor",
+          "description": "Mousepad is a lightweight editor for plain text, notes and configuration files. It includes search, replace, automatic indentation and line wrapping."
+        }
       }
     }
-  ]
+  ],
+  "guestSetup": {
+    "wrappers": [
+      {
+        "name": "mousepad",
+        "program": "/usr/bin/mousepad"
+      }
+    ]
+  }
 }

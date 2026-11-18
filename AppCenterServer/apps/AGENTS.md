@@ -5,19 +5,17 @@
 - 每个软件包一份目录；办公套件可声明多个入口，内置终端不进入下载目录。
 - `app.json` 定义本地安装/卸载包名与结构化启动策略；`versions/*.json` 固定repository/source/binary/builtin模式、来源、hash、
   架构和补丁；`client-versions/*.json` 选择某版客户端与分发目录的相同应用版本。
-- Vim/GCC/SSH/Make等终端工具采用仅包管理类型，归开发并提供安装/卸载，显示禁用的“打开”按钮；
-  按真实包维护身份/版本/状态，无需desktop或启动profile。预装包不自动归为不可卸载builtin，
-  缺少schema支持时先实现明确的管理能力，不能伪造Exec或GUI入口。
-- storeOpenPolicies在客户端版本清单中按desktopId及包身份限制中心打开；imv采用普通GUI应用的打开规则，并保留文件关联启动与窗口身份。recommendationOrder优先文件管理器/主浏览器，低频社交及远程工具靠后。
+- 上架或更新时先读[应用属性协作说明](APP-ATTRIBUTES.md)，按精确 desktopId 逐项填写 `display` 和 `display.attributes`，有专属 Guest 适配时填写同一配方的 `guestSetup`，再核对生成的客户端配置。
+- Vim、GCC、SSH、Make 等命令由 rootfs/guest-base 提供，用户在终端管理。应用中心收录实际桌面入口及注册的内置应用。
+- `display[].attributes.openFromCenter` 控制中心打开。MIME 关联独立执行。`recommendationOrder` 写在客户端版本清单，文件管理器和主浏览器优先。
 - 每款 `workspace/` 是唯一应用下载、解包、sysroot、编译及产物目录，Git 忽略。
 - 源码修改使用可检查的 git patch，理由写在应用自身 patches/README.md；新版本必须判断
   需求是否仍存在。检查漂移时停止构建，不能自动模糊套用、删掉检查或静默跳过补丁。
 - 构建结果只代表候选供给；具体版本的功能验证和管理员确认不能由脚本自行授予。
-- 各款build.sh输出具名版本的逻辑完整依赖tar.gz与bundle-artifact.json，内部标准pkg/签名仅作构建输入；合集含签名DB、完整依赖及必要升级/GPU/共享入口包。发布超限合集时按[制品管理](../../docs/guides/GITCODE.md)分卷，逐卷及整体校验、组装后才解包并本地安装。
-- 复用完整升级快照、包与仓库签名，客户端不接受服务器下发命令；本地发布仍复用独立
-  HTTPS文件服务，应用审核状态由客户端版本清单管理。
-- 客户端注册表生成只读配方元数据；APK仅编入固定rootfs镜像及所选最终环境补丁的下载清单，不下载、重编或重复打包默认软件。默认应用随完整补丁成品发布，不要求其他开发者保留制作机快照。
+- 各款build.sh输出具名版本的逻辑完整依赖tar.gz与bundle-artifact.json，合集包括标准 pacman 包、仓库数据库、完整依赖和所需升级包、GPU 包及共享入口包。发布超限合集时按[制品管理](../../docs/guides/GITCODE.md)分卷，逐卷及整体校验、组装后才解包并本地安装。
+- 从固定供给准备完整依赖闭包。客户端从独立 HTTPS 文件服务获取归档，启动命令来自 APK 编译时配方，应用审核状态取客户端版本清单。
+- 客户端注册表从配方和版本清单生成。基础 rootfs 镜像、环境补丁及初始应用的准备方式见[初始环境供给](../docs/initial-apps-validation.md)。
 - 应用专属AGENTS只概述补丁/特殊启动/事务的原因和边界，链接应用内细节；无例外不创建，通用流程统一在上级约定。
 
 
-应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。
+应用中心使用固定包服务执行普通卸载。配方的卸载声明只填写包事务所需的目标。

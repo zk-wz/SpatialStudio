@@ -128,13 +128,15 @@ class StoreMergerTest {
 
     @Test fun `presentation requires matching desktop and package and also applies to discovery`() {
         val component = parseFixture().single { it.componentId == "org.xfce.mousepad" }
-        val copy = StorePresentation("org.xfce.mousepad.desktop", "mousepad", "0.7.0-1", "手写简介", "", "管理员编辑的功能介绍", notice = "独立详情提示", launchNotice = "启动需要等待")
+        val copy = StorePresentation("org.xfce.mousepad.desktop", "mousepad", "0.7.0-1", "手写简介", "", "管理员编辑的功能介绍",
+            notice = "独立详情提示", launchNotice = "启动需要等待", resourceIntensive = true)
         val snap = StoreMerger.merge(listOf(component), setOf("mousepad"), emptyList(), curatedMousepad(), "zh_CN", generation,
             presentations = listOf(copy))
         assertEquals("手写简介", snap.discover.single().summary)
         assertEquals("管理员编辑的功能介绍", snap.discover.single().description)
         assertEquals("独立详情提示", snap.discover.single().notice)
         assertEquals("启动需要等待", snap.discover.single().launchNotice)
+        assertTrue(snap.discover.single().resourceIntensive)
         assertEquals("0.7.0-1", snap.discover.single().version)
         val unrelated = launcher("other", "org.xfce.mousepad.desktop", "Other").copy(packageName = "other")
         val other = StoreMerger.merge(emptyList(), emptySet(), listOf(unrelated), emptyList(), "zh_CN", generation,
@@ -144,6 +146,7 @@ class StoreMergerTest {
         assertEquals("", other.usageInstructions)
         assertEquals("", other.notice)
         assertEquals("", other.launchNotice)
+        assertFalse(other.resourceIntensive)
         val local = StoreMerger.merge(emptyList(), emptySet(), listOf(unrelated), emptyList(), "zh_CN", generation,
             installedVersions = mapOf("other" to "1.0-1")).installed.single()
         assertEquals("1.0-1", local.version)
