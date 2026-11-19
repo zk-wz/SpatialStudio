@@ -27,8 +27,12 @@ internal class ShellCanopyLayout : ShellLayoutStrategy {
             slot
         }
         val edit=input.canopyEdit
-        val members=(if(edit==null)ShellCanopyPacking.restore(normalized)
-            else ShellCanopyPacking.edit(input.source.canopy,normalized,edit.id,edit.drag))
+        val insertion = input.canopyInsertion
+        val members = (when {
+            edit != null -> ShellCanopyPacking.edit(input.source.canopy, normalized, edit.id, edit.drag)
+            insertion != null -> ShellCanopyPacking.insert(input.source.canopy, normalized, insertion.id, insertion.drag)
+            else -> ShellCanopyPacking.restore(normalized)
+        })
             ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,input.target.canopy.map {it.id})
         for(slot in members) {
             val fact=input.facts.getValue(slot.id);val size=sizes.getValue(slot.id)

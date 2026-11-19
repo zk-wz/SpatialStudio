@@ -11,6 +11,7 @@ data class DesktopPreferences(
     val verticalBendDegrees: Float = DEFAULT_VERTICAL_BEND_DEGREES,
     val canopyVerticalBendDegrees: Float = DEFAULT_CANOPY_VERTICAL_BEND_DEGREES,
     val canopyDistanceM: Float = DEFAULT_DISTANCE_M,
+    val snapFreeWindows: Boolean = true,
 ) {
     /** Baseline logical sizes remain the sizes of an ordinary newly placed window. */
     internal val presentationScale = ModelDistanceScale.normalizedFactor(distanceM, ModelWindowPlacement.DISTANCE_M)

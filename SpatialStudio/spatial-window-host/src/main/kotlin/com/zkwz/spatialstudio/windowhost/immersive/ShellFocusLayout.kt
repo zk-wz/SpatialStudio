@@ -251,8 +251,7 @@ internal class ShellFocusLayout : ShellLayoutStrategy {
     internal fun unitsFromTiled(rows: List<ShellDesktopRow>, include: Set<WindowId>): List<List<WindowId>> {
         val units = ArrayList<List<WindowId>>()
         for (row in rows) for (column in row.columns) {
-            val ids = column.members.map { it.id }.filter { it in include }
-            if (ids.isNotEmpty()) units += ids
+            if (column.slot.id in include) units += listOf(column.slot.id)
         }
         return units
     }

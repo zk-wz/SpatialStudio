@@ -29,8 +29,21 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
         return ShellPose(position,rotation)
     }
 
+    /** Project a tangent body point across the row into the row's horizontal arc coordinate. */
+    internal fun bodyArc(centerU: Double, localY: Double, offsetX: Double, track: ShellRowTrack): Double {
+        val radial = distance - track.lowerZ - (localY + track.height / 2) * sin(track.pitch)
+        return centerU + distance * atan2(offsetX, radial)
+    }
+
     private fun profile(point: Vector3): Pair<Double,Double> =
         point.y.toDouble() to (distance-hypot(point.x.toDouble(),distance-point.z))
+
+    internal fun snapTrack(track: ShellRowTrack, receivingArcM: Double = 0.0): (ShellSnapRay) -> ShellSnapProjection? {
+        val from = ShellSnapSection(track.lowerY, distance - track.lowerZ, -track.height / 2)
+        val to = ShellSnapSection(track.upperY, distance - track.upperZ, track.height / 2)
+        val halfAngle = maxOf(COMFORT_YAW, receivingArcM / distance)
+        return { ray -> ray.intersect(from, to, halfAngle) }
+    }
 
     /** Invert a row's own pitched depth profile. */
     internal fun coordinates(point: Vector3, focusU: Double, track: ShellRowTrack): Pair<Double,Double> {

@@ -12,6 +12,18 @@ class ShellCanopySurfaceTest {
     private fun dot(a: Vector3,b: Vector3)=(a.x*b.x+a.y*b.y+a.z*b.z).toDouble()
     private fun length(a: Vector3)=sqrt(dot(a,a))
 
+    @Test fun snapProjectionUsesTheFirstIntersectionOfTheFold() {
+        val folded = DesktopPreferences(canopyVerticalBendDegrees = 200f).canopySurface
+        val v = (folded.topRow - .5) * folded.step
+        val point = folded.point(0.0, v)
+        val eye = point + Vector3(0f, 0f, 3f)
+        val ray = ShellSnapRay(eye, point.x.toDouble(), point.y.toDouble(), point.z.toDouble() - 1.0,
+            folded.radius, 1.0)
+        val projected = checkNotNull(folded.snapProjection(ray))
+        assertEquals(v, projected.v, .001)
+        assertEquals(.75, projected.t, .001)
+    }
+
     @Test fun orthogonalEqualSpeedTangentsReplaceEqualEdgesWithoutShearingTheLattice() {
         val epsilon=surface.step*.01
         for(x in -37..37 step 3)for(y in -12..18) {

@@ -211,7 +211,7 @@ object DebugModelWorkspace {
 
     private fun protectionNames(bits: Int)=ShellResidencyProtection.entries.filter {bits and (1 shl it.ordinal)!=0}.map {it.name}
 
-    /** desktopSchemaVersion 2 (per-member width): topology, real facts, components, transition, residency and real lease counts. */
+    /** desktopSchemaVersion 3 (one window per column): topology, real facts, components, transition, residency and real lease counts. */
     private fun desktopState(host: SpatialWindowHost,scene: ImmersiveScene?): JSONObject {
         val snapshot=host.workspace.desktop.state.value
         val registry=host.registry.windows.value
@@ -222,9 +222,9 @@ object DebugModelWorkspace {
         val scheduler=scene?.scheduler
         val rows=JSONArray().apply {snapshot.rows.forEach {row ->
             put(JSONObject().put("workspace",row.id.raw).put("focusU",row.focusU).put("columns",JSONArray().apply {row.columns.forEach {column ->
-                put(JSONObject().put("column",column.id.raw).put("members",JSONArray().apply {
-                    column.members.forEach {slot ->put(JSONObject().put("windowId",slot.id.raw).put("heightCells",slot.heightCells).put("widthCells",slot.widthCells))}
-                }))
+                val slot = column.slot
+                put(JSONObject().put("column", column.id.raw).put("windowId", slot.id.raw)
+                    .put("heightCells", slot.heightCells).put("widthCells", slot.widthCells))
             }}))
         }}
         val tasks=JSONArray().apply {snapshot.tasks.forEach {task ->
@@ -238,7 +238,7 @@ object DebugModelWorkspace {
             val focus=membership as? ShellMembership.Focus
             val canopy=snapshot.canopy.firstOrNull {it.id==id}
             val column=tiled?.let {owner ->snapshot.rows.firstOrNull {it.id==owner.workspace}?.columns?.firstOrNull {it.id==owner.column}}
-            val slot=column?.members?.firstOrNull {it.id==id}
+            val slot=column?.slot
             val taskMember=focus?.let {owner ->snapshot.tasks.firstOrNull {it.id==owner.task}?.members?.firstOrNull {it.id==id}}
             val fact=facts[id]
             val window=scene?.windows?.get(id)
@@ -276,7 +276,7 @@ object DebugModelWorkspace {
                 .put("protection",JSONArray(protectionNames(value.second))))
         }}
         val transitions=scene?.shell?.transitions
-        return JSONObject().put("desktopSchemaVersion",2)
+        return JSONObject().put("desktopSchemaVersion",3)
             .put("mode",snapshot.mode.name).put("revision",snapshot.revision)
             .put("canopyBounds",if(snapshot.mode==ShellDesktopMode.CANOPY)JSONObject()
                 .put("left",ShellCanopyBounds.LEFT).put("right",ShellCanopyBounds.RIGHT)
@@ -369,7 +369,6 @@ object DebugModelWorkspace {
         fun destination(): ShellDestination? {
             val task=longArg("task")
             val workspace=longArg("workspace")
-            val column=longArg("column")
             if(args?.getString("task")?.isNotBlank()==true) {
                 task?:return null
                 if(snapshot.tasks.none {it.id.raw==task})return null
@@ -379,13 +378,8 @@ object DebugModelWorkspace {
                 if(snapshot.rows.none {it.id.raw==workspace})return null
                 ShellWorkspaceId(workspace)
             }
-            val columnId=if(column==null) null else {
-                val owner=snapshot.rows.firstOrNull {it.columns.any {c -> c.id.raw==column}}?:return null
-                if(workspaceId!=null && owner.id!=workspaceId)return null
-                ShellColumnId(column)
-            }
             val index=intArg("index",Int.MAX_VALUE)?:return null
-            return ShellDestination.Workspace(workspaceId,columnId,index)
+            return ShellDestination.Workspace(workspaceId,index)
         }
         val command=when(action) {
             "join" -> {

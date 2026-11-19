@@ -15,7 +15,7 @@ internal enum class ShellDesktopMode(val usesLocalWindowLayers: Boolean = false)
 /** Each member owns its spans. Locks preserve explicit edits within that window's constraints. */
 internal data class ShellSlot(val id: WindowId, val heightCells: Int, val heightLocked: Boolean = false,
     val widthCells: Int = 0, val widthLocked: Boolean = false)
-internal data class ShellColumn(val id: ShellColumnId, val members: List<ShellSlot>)
+internal data class ShellColumn(val id: ShellColumnId, val slot: ShellSlot)
 internal data class ShellDesktopRow(val id: ShellWorkspaceId, val columns: List<ShellColumn>, val focusU: Double = 0.0)
 internal data class ShellTaskMember(val id: WindowId, val xM: Double, val yM: Double)
 internal data class ShellTask(val id: ShellTaskId, val members: List<ShellTaskMember>)
@@ -47,8 +47,8 @@ internal class ShellDesktopTopology private constructor(
         tasks.forEachIndexed { index, task -> put(task.id, index) }
     }
     val membership: Map<WindowId, ShellMembership> = inheritedMembership?:buildMap {
-        for (row in rows) for (column in row.columns) for (slot in column.members) {
-            check(put(slot.id, ShellMembership.Tiled(row.id, column.id)) == null) { "duplicate desktop member" }
+        for (row in rows) for (column in row.columns) {
+            check(put(column.slot.id, ShellMembership.Tiled(row.id, column.id)) == null) { "duplicate desktop member" }
         }
         for (member in canopy) {
             check(put(member.id, ShellMembership.Canopy) == null) { "duplicate desktop member" }
@@ -99,14 +99,14 @@ internal data class ShellDesktopSnapshot(
     fun orderedMembers(): List<WindowId> = when (mode) {
         ShellDesktopMode.FREEFORM -> emptyList()
         ShellDesktopMode.CANOPY -> canopy.map {it.id}
-        ShellDesktopMode.TILED -> rows.flatMap { row -> row.columns.flatMap { it.members.map(ShellSlot::id) } }
+        ShellDesktopMode.TILED -> rows.flatMap { row -> row.columns.map { it.slot.id } }
         ShellDesktopMode.FOCUS -> tasks.flatMap { task -> task.members.map(ShellTaskMember::id) }
     }
     fun activeMembers(): List<WindowId> = when (mode) {
         ShellDesktopMode.FREEFORM -> emptyList()
         ShellDesktopMode.CANOPY -> canopy.map {it.id}
         ShellDesktopMode.TILED -> activeRow?.let { topology.rowPositions[it] }?.let { rows[it].columns }
-            ?.flatMap { column -> column.members.map(ShellSlot::id) }.orEmpty()
+            ?.map { it.slot.id }.orEmpty()
         ShellDesktopMode.FOCUS -> activeTask?.let { topology.taskPositions[it] }?.let { tasks[it].members }
             ?.map(ShellTaskMember::id).orEmpty()
     }
@@ -123,10 +123,7 @@ internal data class ShellDesktopSnapshot(
         }
         val keptRows = if (workspaces.isEmpty()) rows else rows.mapNotNull { row ->
             if (row.id !in workspaces) return@mapNotNull row
-            val kept = row.columns.mapNotNull { column ->
-                if (column.id !in columns) column else
-                    column.copy(members = column.members.filterNot { it.id in ids }).takeIf { it.members.isNotEmpty() }
-            }
+            val kept = row.columns.filterNot { it.id in columns && it.slot.id in ids }
             row.copy(columns = kept).takeIf { kept.isNotEmpty() }
         }
         val keptTasks = if (closedTasks.isEmpty()) tasks else tasks.mapNotNull { task ->
@@ -179,8 +176,7 @@ internal class ShellDesktop(private val isLive: (WindowId) -> Boolean) {
             }
             if (row.columns.map { it.id }.distinct().size != row.columns.size) return false
             for (column in row.columns) {
-                if (column.members.isEmpty()) return false
-                if (column.members.any { it.widthCells <= 0 || it.heightCells <= 0 }) return false
+                if (column.slot.widthCells <= 0 || column.slot.heightCells <= 0) return false
             }
         }
         for (task in target.tasks) {
@@ -226,8 +222,9 @@ internal enum class ShellPlanRejection {
     STALE_REVISION, CONTENT_NOT_READY, PRESENTATION_UNAVAILABLE,
 }
 internal sealed interface ShellDestination {
-    data object Canopy : ShellDestination
-    data class Workspace(val id: ShellWorkspaceId?, val column: ShellColumnId? = null, val index: Int = Int.MAX_VALUE) : ShellDestination
+    data class Canopy(val center: Pair<Int, Int>? = null, val drag: ShellCanopyDragSample? = null) : ShellDestination
+    data class Workspace(val id: ShellWorkspaceId?, val index: Int = Int.MAX_VALUE,
+        val centerOnDrop: Boolean = false) : ShellDestination
     data class WorkspaceEdge(val workspace: ShellWorkspaceId, val above: Boolean) : ShellDestination
     data class Task(val id: ShellTaskId?, val index: Int = Int.MAX_VALUE) : ShellDestination
 }
@@ -235,34 +232,15 @@ internal sealed interface ShellDesktopCommand {
     data class EditCanopyMember(val id: WindowId, val x: Double, val y: Double,
         val size: ShellContentSize? = null, val drag: ShellCanopyDragSample? = null) : ShellDesktopCommand
     data class SwitchMode(val mode: ShellDesktopMode, val selection: List<WindowId> = emptyList()) : ShellDesktopCommand
-    data class Join(val ids: List<WindowId>, val destination: ShellDestination) : ShellDesktopCommand
+    data class Join(val ids: List<WindowId>, val destination: ShellDestination,
+        val keepViewport: Boolean = false) : ShellDesktopCommand
     data class Remove(val ids: List<WindowId>) : ShellDesktopCommand
     data class CreateTask(val ids: List<WindowId>) : ShellDesktopCommand
     data class MergeTask(val ids: List<WindowId>, val task: ShellTaskId) : ShellDesktopCommand
     data class Move(val ids: List<WindowId>, val destination: ShellDestination, val keepViewport: Boolean = false) : ShellDesktopCommand
-    /** Horizontal TILED exchange of two single-member columns; no vertical insertion is implied. */
-    data class SwapTiledMember(val id: WindowId, val column: ShellColumnId) : ShellDesktopCommand
+    /** Horizontal TILED exchange of two columns. */
     /** A drag candidate that moves the reading centre at most one column towards this member. */
-    data class StepTiledRow(val id: WindowId) : ShellDesktopCommand
-    /**
-     * Vertical combination into an existing column. Unlike [Move] this re-shares the column heights
-     * instead of preserving the dragged span, because a full-height pair has to shrink to fit.
-     */
-    data class StackTiledMember(val id: WindowId, val column: ShellColumnId, val index: Int) : ShellDesktopCommand
-    /**
-     * Vertical reorder inside one column. [index] is the seam in the member list after the dragged
-     * slot is removed, so every slot keeps its own height and lock.
-     */
-    data class ReorderTiledMember(val id: WindowId, val index: Int) : ShellDesktopCommand
-    /**
-     * Pulls one member out of a stacked column into its own column before [before] (null is the row
-     * end) and re-shares both columns' heights so the row fills again.
-     */
-    data class SplitTiledMember(val id: WindowId, val before: ShellColumnId?) : ShellDesktopCommand
-    /**
-     * One joint width/height edit for a tiled member. Width belongs to its whole column and height to
-     * its own slot, so both axes commit in a single transaction instead of two racing previews.
-     */
+    /** Joint width and height edit for one tiled window. */
     data class ResizeMemberSpan(val id: WindowId, val widthCells: Int? = null, val heightCells: Int? = null) : ShellDesktopCommand
     /** Active focus member body centre inside the fixed reference; other members give way. */
     data class MoveFocusMember(val id: WindowId, val xM: Double, val yM: Double) : ShellDesktopCommand

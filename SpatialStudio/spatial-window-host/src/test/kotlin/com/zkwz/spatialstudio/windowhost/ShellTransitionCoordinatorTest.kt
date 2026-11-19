@@ -61,7 +61,7 @@ class ShellTransitionCoordinatorTest {
 
     private fun topology(first: WindowId,second: WindowId?=null): ShellDesktopSnapshot {
         val ids=listOfNotNull(first,second)
-        val row = desktopRow(1, desktopColumnOf(1, ids.map { desktopSlot(it) }, width = 30))
+        val row = desktopRow(1, *ids.mapIndexed { i, id -> desktopColumn(i + 1L, desktopSlot(id), width = 30) }.toTypedArray())
         return tiledTopology(row, active = row.id, selected = ids.first())
     }
 

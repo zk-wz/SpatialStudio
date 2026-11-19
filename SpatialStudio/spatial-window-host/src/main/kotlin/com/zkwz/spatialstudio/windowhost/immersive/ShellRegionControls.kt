@@ -65,14 +65,27 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
                     scene.shell.cancelPreview()
                     selection.begin(state.mode, additive = true)
                 }, Modifier.fillMaxWidth(), primary = true)
-                if (state.mode == ShellDesktopMode.CANOPY && scene.host.desktopDebugWindowsAvailable) {
-                    DesktopButton(R.string.desktop_add_debug_window,scene.shell::addCanopyDebugWindow,Modifier.fillMaxWidth())
+                val showContainerTools = state.mode == ShellDesktopMode.CANOPY || state.mode == ShellDesktopMode.TILED
+                if (showContainerTools && scene.host.desktopDebugWindowsAvailable) {
+                    DesktopButton(R.string.desktop_add_debug_window, scene.shell::addDesktopDebugWindow, Modifier.fillMaxWidth())
                 }
                 if(state.mode==ShellDesktopMode.CANOPY && result is ShellCommandResult.Rejected &&
                     result.reason==ShellPlanRejection.NO_FEASIBLE_LAYOUT)
                     Text(stringResource(result.reason.labelRes()),style=PicoTheme.typography.bodySmall,
                         color=workspaceComponentColors().labelSecondary)
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                    if (showContainerTools) {
+                        item("free-window-snap") {
+                            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.desktop_snap_free_windows), Modifier.weight(1f),
+                                    style = PicoTheme.typography.bodySmall)
+                                WorkspaceSwitch(checked = preferences.snapFreeWindows, onCheckedChange = {
+                                    preferencesProvider.setDesktopPreferences(preferences.copy(snapFreeWindows = it))
+                                })
+                            }
+                        }
+                    }
                     item("parameters") { SurfacePreferences(preferences, state.mode,
                         scene.host.desktopDebugWindowsAvailable,
                         onBendPreview = { value ->
@@ -202,7 +215,7 @@ private fun SurfacePreferences(preferences: DesktopPreferences, mode: ShellDeskt
                 style = PicoTheme.typography.bodySmall, color = colors.labelSecondary)
         }
         DesktopButton(R.string.desktop_surface_reset, {
-            val defaults = DesktopPreferences()
+            val defaults = DesktopPreferences(snapFreeWindows = shown.snapFreeWindows)
             apply(if (canopyMode) defaults.copy(distanceM = shown.distanceM)
                 else defaults.copy(canopyDistanceM = shown.canopyDistanceM))
         }, Modifier.fillMaxWidth())

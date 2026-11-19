@@ -49,14 +49,14 @@ class ShellRowReuseTest {
         val seed = success(plan(tiled(baseRows()), facts = baseFacts()))
         val seedGeometry = checkNotNull(seed.tiledGeometry)
         // Only the edited row changes structurally; the untouched row is the very object it was solved as.
-        val editedRow = desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(d)))
+        val editedRow = desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(4, desktopSlot(d)))
         val edited = seed.topology.withTopology(rows = listOf(editedRow, seed.topology.rows[1]))
 
         // The lower row is hidden: its solved slots survive without any live endpoint facts.
         val next = success(plan(edited, facts = mapOf(a to desktopFact(a), d to desktopFact(d)), seed = seed))
         val geometry = checkNotNull(next.tiledGeometry)
 
-        assertEquals(2, next.topology.rows[0].columns.single().members.size)
+        assertEquals(2, next.topology.rows[0].columns.size)
         assertEquals(seedGeometry.rows.getValue(row2).ids, geometry.rows.getValue(row2).ids)
         assertEquals(seedGeometry.rows.getValue(row2).rects, geometry.rows.getValue(row2).rects)
         assertEquals(seedGeometry.rows.getValue(row2).arcs, geometry.rows.getValue(row2).arcs)
@@ -67,7 +67,7 @@ class ShellRowReuseTest {
 
     @Test fun navigationStillProjectsAReusedRowFromItsLiveFacts() {
         val seed = success(plan(tiled(baseRows()), facts = baseFacts()))
-        val editedRow = desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(d)))
+        val editedRow = desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(4, desktopSlot(d)))
         val edited = seed.topology.withTopology(rows = listOf(editedRow, seed.topology.rows[1]))
         val next = success(plan(edited, facts = baseFacts() + mapOf(d to desktopFact(d)), seed = seed))
         val geometry = checkNotNull(next.tiledGeometry)
@@ -92,7 +92,7 @@ class ShellRowReuseTest {
     @Test fun invalidatedRowRereadsItsFactsInsteadOfTheCachedSlots() {
         val seed = success(plan(tiled(baseRows()), facts = baseFacts()))
         val seedGeometry = checkNotNull(seed.tiledGeometry)
-        val cachedWidth = seed.topology.rows[1].columns.first().members.first().widthCells
+        val cachedWidth = seed.topology.rows[1].columns.first().slot.widthCells
 
         val changed = mapOf(
             a to desktopFact(a),
@@ -103,7 +103,7 @@ class ShellRowReuseTest {
             seed = seed, invalidated = setOf(b)))
         val solved = next.topology.rows[1].columns.first()
 
-        assertTrue("the real maxWidth now decides this member", solved.members.first().widthCells < cachedWidth)
+        assertTrue("the real maxWidth now decides this member", solved.slot.widthCells < cachedWidth)
         assertNull("the minimized member presents no body", next.windows.getValue(b).pose)
         assertFalse(next.windows.getValue(b).interactive)
         assertEquals(ShellDesktopDefaults.FREE_BOTTOM_M, next.windows.getValue(b).rect.height, 1e-6)
@@ -135,7 +135,7 @@ class ShellRowReuseTest {
     }
 
     @Test fun withoutKeepsUniqueOwnershipAndDropsOnlyClosedContexts() {
-        val firstRow = desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b)))
+        val firstRow = desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(4, desktopSlot(b)))
         val secondRow = desktopRow(2, desktopColumn(2, desktopSlot(c)))
         val tiled = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED, activeRow = firstRow.id, selected = b)
             .withTopology(rows = listOf(firstRow, secondRow))

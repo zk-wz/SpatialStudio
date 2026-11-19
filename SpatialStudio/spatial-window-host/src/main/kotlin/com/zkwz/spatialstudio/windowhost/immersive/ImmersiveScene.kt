@@ -204,14 +204,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.forEach {append(it.id)}
         frozenFrames.appendStack(visible,viewer,sortForward)
         val stack=drawLayers.stack
-        val canopyFeedback = if(desktopPresentation.canopyOutline.visible)
-            setOf(desktopPresentation.canopyOutline.stackId) else emptySet()
-        val background = desktopPresentation.rowHints.visibleIds + canopyFeedback +
+        val landingFeedback = if(desktopPresentation.landingOutline.visible)
+            setOf(desktopPresentation.landingOutline.stackId) else emptySet()
+        val background = desktopPresentation.rowHints.visibleIds + landingFeedback +
             (if(desktopPresentation.canopyGrid.visible) setOf(desktopPresentation.canopyGrid.stackId) else emptySet()) +
             if(desktopPresentation.resizeGridPresentation.visible) setOf(desktopPresentation.resizeGridPresentation.stackId) else emptySet()
         // Landing outlines are gesture feedback, above the dragged bodies and their foreground
         // group. They remain input-free and never change a business window's pin/focus state.
-        val ghosts = desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST && it.active}.map {it.id}.toSet() + canopyFeedback
+        val ghosts = desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST && it.active}.map {it.id}.toSet() + landingFeedback
         val desired = stack.desired(visible, background, foreground, ghosts, occlusion.containerPolicy)
         stack.update(desired,visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now,occlusion.containerPolicy) {a,b ->
             (a is WindowId && b is WindowId && overlaps(a,b)) || drawLayers.overlaps(a,b,owner,viewer)

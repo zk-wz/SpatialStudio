@@ -6,6 +6,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DesktopDistancePreferencesTest {
+    @Test fun dragSnapDefaultsOnAndRoundTripsBothStates() {
+        assertTrue(DesktopPreferencesCodec.decode(JSONObject(), emptyList()).value.snapFreeWindows)
+        val previous = JSONObject("""{"shell.desktop":{"future":23}}""")
+        assertTrue(DesktopPreferencesCodec.decode(previous, emptyList()).value.snapFreeWindows)
+        for (enabled in listOf(true, false)) {
+            val encoded = DesktopPreferencesCodec.encode(DesktopPreferences(snapFreeWindows = enabled), previous)
+            val document = JSONObject().put("shell.desktop", encoded)
+            assertEquals(enabled, DesktopPreferencesCodec.decode(document, emptyList()).value.snapFreeWindows)
+            assertEquals(23, encoded.getInt("future"))
+        }
+    }
+
     @Test fun canopyTotalAngleDefaultsToOneHundredAndIsIndependentOfTheTrackAngleAndOldMultiplier() {
         val previous=JSONObject("""{"shell.desktop":{"future":23,"verticalCurvature":0.8,"canopyVerticalCurvature":6}}""")
         val before=previous.toString()

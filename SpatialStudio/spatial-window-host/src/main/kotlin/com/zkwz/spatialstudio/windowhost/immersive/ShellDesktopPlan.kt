@@ -75,8 +75,9 @@ internal data class ShellDesktopPlan(
 }
 
 /** Transient request hint; it never becomes a second viewport source. */
-internal data class ShellNavigation(val center: WindowId? = null, val reveal: WindowId? = null,
-    val stepToward: WindowId? = null)
+internal data class ShellNavigation(val center: WindowId? = null, val reveal: WindowId? = null)
+
+internal data class ShellCanopyInsertion(val id: WindowId, val drag: ShellCanopyDragSample?)
 
 internal data class ShellLayoutInput(
     val source: ShellDesktopSnapshot, val target: ShellDesktopSnapshot, val metadataRevision: Long,
@@ -93,6 +94,8 @@ internal data class ShellLayoutInput(
     val reuseGeometry: Boolean = true,
     /** The active CANOPY edit supplies the moved member and optional exact content pixels. */
     val canopyEdit: ShellDesktopCommand.EditCanopyMember? = null,
+    val canopyInsertion: ShellCanopyInsertion? = null,
+    val tiledMoved: Set<WindowId> = emptySet(),
 )
 internal sealed interface ShellPlanResult {
     data class Success(val plan: ShellDesktopPlan) : ShellPlanResult
@@ -106,6 +109,7 @@ internal object ShellDesktopDefaults {
     const val SNAP_STEP_M = CELL_M * SNAP_CELLS
     /** One visible square of clearance between actual managed application footprints. */
     const val TILED_GAP_M = SNAP_STEP_M
+    const val TILED_VISIBLE_NEIGHBOURS = 2
     const val MIN_WIDTH = 12
     const val MAX_WIDTH = 40
     const val MIN_HEIGHT = 8

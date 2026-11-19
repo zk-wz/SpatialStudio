@@ -118,7 +118,7 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellWorkbenc
             val command = if (!flow.additive) ShellDesktopCommand.SwitchMode(flow.mode, selected.toList())
                 else when (flow.mode) {
                     ShellDesktopMode.TILED -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Workspace(state.activeRow))
-                    ShellDesktopMode.CANOPY -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Canopy)
+                    ShellDesktopMode.CANOPY -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Canopy())
                     ShellDesktopMode.FOCUS -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Task(state.activeTask))
                     ShellDesktopMode.FREEFORM -> return ShellCommandResult.Unchanged
                 }

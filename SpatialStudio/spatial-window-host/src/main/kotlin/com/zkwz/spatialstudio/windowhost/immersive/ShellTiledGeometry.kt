@@ -9,6 +9,7 @@ internal data class ShellTiledRowGeometry(
     val arcs: List<Double>,
     /** Envelope centre minus body centre per position; the presented pose is the body. */
     val bodyOffsets: List<com.pico.spatial.core.math.Vector3>,
+    val bodyWidthsM: List<Double>,
 ) {
     /** Window -> position in [ids]/[rects]/[arcs], built once so window navigation stays O(1). */
     val positions: Map<WindowId,Int> = buildMap { ids.forEachIndexed { index, id -> put(id,index) } }

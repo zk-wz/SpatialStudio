@@ -26,6 +26,19 @@ internal object ShellCanopyPacking {
         sample: ShellCanopyDragSample? = null): List<ShellCanopyMember>? {
         val original=source.firstOrNull {it.id==id} ?: return restore(target)
         val destination=target.first {it.id==id}
+        return push(source, target, original, destination, sample)
+    }
+
+    fun insert(source: List<ShellCanopyMember>, target: List<ShellCanopyMember>, id: WindowId,
+        sample: ShellCanopyDragSample?): List<ShellCanopyMember>? {
+        val destination = target.first { it.id == id }
+        return push(source, target, destination, destination, sample)
+    }
+
+    private fun push(source: List<ShellCanopyMember>, target: List<ShellCanopyMember>,
+        original: ShellCanopyMember, destination: ShellCanopyMember,
+        sample: ShellCanopyDragSample?): List<ShellCanopyMember>? {
+        val id = destination.id
         val origins=source.associateBy {it.id}
         val previous=sample?.previews?.get(id)?:original
         val positions=LinkedHashMap<WindowId,ShellCanopyMember>()

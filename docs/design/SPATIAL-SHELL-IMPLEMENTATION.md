@@ -1,5 +1,7 @@
 # Spatial Shell 实施映射
 
+2026-11-19，多轨一列一窗与穹幕拖入网格按[多轨设计](MULTI-TRACK-WORKSPACE.md)和[穹幕网格规则](FREE-CANOPY-WORKSPACE.md#18-网格仅在窗口拖动期间显示)实施。多轨标题候选使用起拖几何，按可见列中心决定列间和两端的插入位置，现有轨道共用Move与落点参考框，同行移动保留列身份。普通插入按稳定窗口身份保留旧阅读锚点，显式中央落点通过既有居中导航处理。穹幕自由窗的有效曲面参考框与原网格使用同一场景时钟同步渐变。下文保留先前各轮实施记录。
+
 2026-11-18按[穹幕内外遮挡设计](FREE-CANOPY-WORKSPACE.md#21-自由窗口遮挡与收起菜单的局部优先级)修订家族排序及羽化。外部窗口分隔穹幕局部排序，收起条排除在对内轮廓之外，展开表面保留对内羽化。对内外轮廓分别缓存，现有家族和输入身份共用。
 
 2026-11-18穹幕[参考反馈§19](FREE-CANOPY-WORKSPACE.md#19-参考边框及时撤除与网格渐变)/[独立焦点§20](FREE-CANOPY-WORKSPACE.md#20-成员点击不联动其他成员的外部层级)：canopyOutline只消费当前手势，ShellCanopyOutlineMotion空目标直接清除，不等待dragFeedback/尺寸交接或运动退休；ShellCanopyGridFade在原帧观察者驱动140/160ms透明度，ShellGridMeshPresentation复用材质。ModelContainerPolicy.focusGroup保留CANOPY独立家族，局部排序只重排连续成员段，ImmersiveScene统一消费，现由CANOPY与TILED共用局部窗口层级。
@@ -20,7 +22,7 @@
 
 2026-11-16十一格正文行高与独立成员宽度：ROW_HEIGHT为22基础格/11可见格，ShellTrackLayout另保留一格外置控制带；heightCapacity只扣内部一格竖缝，verticalGaps按正文边缘固定间距换算包络间距。FREE_BOTTOM_M修正为标题中心偏移＋半高，与真实titleRect一致，不改标题位置/样式。ShellSlot唯一持有widthCells/widthLocked，ShellColumn只持有结构；所有完整/连续布局、ResizeMemberSpan、抓角范围/目标、Stack/Split/Move/恢复和逐窗记忆改用成员宽度。列的最大包络只避让邻列，不再强制每窗内容同宽；删除widthRange整列交集及sourceColumns宽度副本，原逐窗尺寸范围/锁定拒绝仍保持。Debug desktopSchemaVersion升为2，将widthCells从列移入各成员。见[轨道设计§17](MULTI-TRACK-WORKSPACE.md#17-十一格正文行高严格一格竖缝与成员独立宽度)及[Plan§33](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#33-十一格正文高度严格一格竖缝与成员宽度独立)。
 
-2026-11-16侧边拖动单列上限：A中央/B右一/C右二，C拖到B右侧后B居中而非C居中；几何复用及重新求解共同应用stepToward，以原阅读位置选择相邻列，不按被拖窗直接跨列。预览/Apply仍接续当前呈现，详见[轨道设计§16](MULTI-TRACK-WORKSPACE.md#16-侧边拖动最多旋转一列)和[Plan§32](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#32-侧边拖动从原阅读列最多前进一列)。
+2026-11-16侧边拖动单列上限：A中央/B右一/C右二，C拖到B右侧后B居中而非C居中；几何复用及重新求解共同应用stepToward，以原阅读位置选择相邻列，不按被拖窗直接跨列。预览/Apply仍接续当前呈现，当时的实现见[Plan§32](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#32-侧边拖动从原阅读列最多前进一列)。
 
 2026-11-16合并/拆分与预览提交修订：StackTiledMember显式center合并列；ShellTilingLayout共享verticalGaps计算容量/完整布局/连续预览，底栏及附件占用与名义一格间隙合并；stackHeights自动用基础整数格均分并尊重真实固定轴，手动ShellSpanSnap步长不变。separatedColumn从geometrySource或原拓扑识别堆叠成员离开，共同填满原列余窗及新独立列，覆盖Split/Move/新行/Remove及关闭重排，独立列普通跨行仍保留自有高度；源码删除Split单入口的重复分高。源余窗真实尺寸会变化时，Transfer/NewRow/Stack反馈也使用预挂载GHOST，原短body按同一临时视觉合同交接。publish按已Apply且transitionId匹配的DragFeedback标记continuingPreview，shellRowFocusChange不再为已展示预览新建旧focus行标量；既有逐窗目标/速度接续，真正导航仍使用submitRow。交付见[Plan§30](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#30-合并列居中竖向留白与拆分恢复高度)及[§31](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#31-松手发布已呈现候选时不重播整行导航)。
 
@@ -112,7 +114,7 @@ Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作
 |WindowMetadataStore / WindowMetadataKey|按 WindowId 的类型化纯记忆：呈现基准、自由布局、平铺槽位、聚焦任务位置、最小化/置顶意图；revision 整批提交，非法项不部分写入，真实关窗才清除；常驻 Dock/控制锚使用独立 Stage 控制状态|
 |ShellDesktop / ShellDesktopSnapshot|唯一拓扑真源：工作区/列/槽位与任务，成员唯一归属，selected/arranging/overview；不持有 Entity、Surface、会话或帧状态，状态未变不发布|
 |ShellDesktopController|唯一命令入口 `request(ShellDesktopCommand)`；生成预览、应用/取消、拒绝原因；正常 UI、键鼠与 Debug 均调用它，不直接改状态表|
-|ShellTilingLayout / ShellFocusLayout / ShellCurvedViewport / ShellDesktopPlan|纯策略与投影：真实尺寸约束下的整数跨度、共同列宽、受限高度分配、包络无交叠、按列拆任务、曲面局部映射与舒适域判定；结构只解一次，`ShellTiledGeometry`/`ShellFocusGeometry` 保存冷条目，`ShellProjectedWindows` 只覆盖本次投影|
+|ShellTilingLayout / ShellFocusLayout / ShellCurvedViewport / ShellDesktopPlan|纯策略与投影：独立整数跨度、窗口实际包络、按列拆任务、曲面局部映射与舒适域。结构求解后由 `ShellTiledGeometry` 和 `ShellFocusGeometry` 缓存，`ShellProjectedWindows` 覆盖本次投影。|
 |ShellTransitionCoordinator|预检→内容准备→单一提交→协调运动→输入开放；等待本次真实尺寸与首帧，提交前再等来源呈现的真实退出（非计时），失败可诊断并只修复真实发生的尺寸变化，迟到帧不能提交旧拓扑|
 |ShellFrameScheduler / ShellMotion|Stage 唯一最终位姿写者与帧时钟；Window/Region 目标、DIRECT/RESIZE/ACCESSORY/DESKTOP 租期与 epoch；解析临界阻尼轨道保存当前值与速度，暂停/恢复不跳时|
 |ShellComponents|按角色与 kind 解析 NONE/DISCOVERY/VISUAL_ONLY/INTERACTIVE，驱动既有绘制、命中、遮挡与资源绑定；登记即应用初始结果（含 NONE），租约按登记实例身份退役，重复 key 明确拒绝|
@@ -135,7 +137,7 @@ Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作
 
 无界策略以应用真实 min/max、固定能力与每窗 pixelsPerMeter 求整数跨度：列内共同宽度、成员整数高度、显式编辑的高度保持、余数按原顺序分配，放不下时给出新列/其它工作区或明确拒绝。自由策略在参考面安全域内按阅读顺序做有界、无交叠展开；空间不足返回可观察的拒绝/受限结果并保留窗口，不把所有窗堆到同一点。
 
-聚焦策略使用连续尺寸与稳定分区，不继承整数格；同列叠放是拆分单元，超宽横带按列边界形成多个任务；显式 `CreateTask` 容量不足时拒绝并给可调整预览。TILED↔FOCUS 优先恢复仍有效的记忆，否则按确定顺序生成对方拓扑；单列本身无法放入时明确报告具体成员，不静默缩小或遗漏。
+聚焦策略使用连续尺寸与稳定分区，不继承整数格；多轨每列一个窗口，超宽横带按列边界形成多个任务；显式 `CreateTask` 容量不足时拒绝并给可调整预览。TILED↔FOCUS 优先恢复仍有效的记忆，否则按确定顺序生成对方拓扑；单列本身无法放入时明确报告具体成员，不静默缩小或遗漏。
 
 普通输入焦点只改焦点与层序，不触发导航或重排。导航仅在明确命令、区域控制或导航带滚动时执行；已完整处于舒适域时不移动，超大正文无法完整纳入舒适域时仍可明确居中，不因此隐藏或拒绝真实正文。首次从自由窗转换时采样当前追踪参考并居中主要窗口，预览和确认共用该采样；已有桌面加入成员不重置参考。区域抓拖复用原生朝向规则并同时携带成员与参考的完整刚体变换，不缩放网格尺寸，释放保留同一参考。
 
@@ -232,7 +234,7 @@ Stage 端点按 ID 重建而不重启业务：冷窗经 `recreateImmersiveEndpoi
 
 ## Debug 合同
 
-`model_workspace_desktop` 只接受类型化、白名单动作与显式解析的稳定 ID；`state.desktop.desktopSchemaVersion` 为 1，子对象列出 mode/revision、工作区/列/任务、成员唯一归属、整数跨度与实际尺寸、组件 role/exposure、转换阶段与失败、驻留保护原因、呈现实例就绪与真实租约计数。`accepted` 只表示命令已排队，临时驱动必须按 request_id 等待真实结果并等转换结束。
+`model_workspace_desktop` 只接受类型化、白名单动作与显式解析的稳定 ID；`state.desktop.desktopSchemaVersion` 为 3，每个多轨列直接记录单窗身份和跨度，子对象列出 mode/revision、工作区/列/任务、成员唯一归属、整数跨度与实际尺寸、组件 role/exposure、转换阶段与失败、驻留保护原因、呈现实例就绪与真实租约计数。`accepted` 只表示命令已排队，临时驱动必须按 request_id 等待真实结果并等转换结束。
 
 `model_workspace_host_capture`、`model_workspace_spatial_input`、`model_workspace_frame_hits` 保留实际 GPU 取证与射线分派，只随新 role/parked 状态适配。不记录逐帧 JSONL、输入正文、文件内容或本机路径。
 

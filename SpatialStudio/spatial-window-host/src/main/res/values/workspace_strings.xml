@@ -34,6 +34,7 @@
     <string name="desktop_gaze_cursor">Gaze cursor</string>
     <string name="desktop_free_chrome_always">Always show bar</string>
     <string name="desktop_surface_title">Surface</string>
+    <string name="desktop_snap_free_windows">Snap dragged windows</string>
     <string name="desktop_surface_distance">Distance</string>
     <string name="desktop_surface_vertical_bend">Vertical angle per track</string>
     <string name="desktop_surface_bend_hint">0° forms a vertical cylinder; horizontal curvature stays unchanged</string>
@@ -114,7 +115,7 @@
     <string name="desktop_select_mode_windows">Select windows · %1$s</string>
     <string name="desktop_no_addable_windows">No more windows available to add.</string>
     <string name="desktop_zero_selection_hint">No windows available. You can create an empty container.</string>
-    <string name="desktop_empty_container_hint">No windows yet. Add windows using the menu below.</string>
+    <string name="desktop_empty_container_hint">No windows yet. Create a window, then add it from the menu.</string>
     <string name="desktop_selection_effect">Joining: %1$d · Returning to freeform: %2$d</string>
     <string name="desktop_apply_empty">Apply (empty container)</string>
     <string name="desktop_add_windows_label">Add windows</string>

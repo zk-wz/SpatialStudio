@@ -23,6 +23,20 @@ internal class ShellCanopySurface(preferences: DesktopPreferences) {
         operator fun times(factor: Double)=Meridian(radius*factor,height*factor)
     }
     private val meridian = Array((topRow-bottomRow)*subdivisions+1) {Meridian(radius,0.0)}
+    private class SnapBand(val sections: List<ShellSnapSection>) {
+        val bottom = sections.minOf { it.y }
+        val top = sections.maxOf { it.y }
+        val minRadiusSquared = sections.minOf { it.radial * it.radial }
+        val maxRadiusSquared = sections.maxOf { it.radial * it.radial }
+    }
+    private val snapBands by lazy {
+        val sections = meridian.mapIndexed { i, point ->
+            ShellSnapSection(point.height, point.radius, (i - zero) * increment)
+        }
+        (0 until sections.lastIndex step subdivisions).map { i ->
+            SnapBand(sections.subList(i, minOf(i + subdivisions + 1, sections.size)))
+        }
+    }
 
     /** Nonzero gentle centre bend and a smooth sixth-power shoulder; endpoint turns sum to A. */
     internal fun meridianTurn(v: Double): Double {
@@ -59,6 +73,21 @@ internal class ShellCanopySurface(preferences: DesktopPreferences) {
     fun point(u: Double,v: Double): Vector3 {
         val a=u/radius;val p=section(v)
         return Vector3((p.radius*sin(a)).toFloat(),p.height.toFloat(),(radius-p.radius*cos(a)).toFloat())
+    }
+
+    /** First visible intersection, including folded meridian sections. */
+    internal fun snapProjection(ray: ShellSnapRay): ShellSnapProjection? {
+        var nearest: ShellSnapProjection? = null
+        val halfAngle = halfColumns * step / radius
+        for (band in snapBands) {
+            if (!ray.overlapsBand(band.bottom, band.top, band.minRadiusSquared, band.maxRadiusSquared,
+                    nearest?.t ?: ray.limit)) continue
+            for (i in 1 until band.sections.size) {
+                val hit = ray.intersect(band.sections[i - 1], band.sections[i], halfAngle, nearest?.t ?: ray.limit)
+                if (hit != null) nearest = hit
+            }
+        }
+        return nearest
     }
     /** Rotation gives u exactly; a nearest meridian segment seeds a continuous 1D projection. */
     fun coordinates(point: Vector3,near: Pair<Double,Double> = 0.0 to 0.0): Pair<Double,Double> {

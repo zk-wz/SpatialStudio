@@ -23,39 +23,6 @@ class ShellTilingLayoutTest {
 
 
 
-    @Test fun sideDragStepsOneGeometricColumnWithUnequalWidthsInCachedAndRebuiltLayouts() {
-        val widths=listOf(20,28,32,24,36)
-        val ids=widths.indices.map {WindowId("step-$it")}
-        val facts=ids.mapIndexed { index,id -> id to desktopFact(id,width=widths[index]*16,height=192) }.toMap()
-        val row=desktopRow(100,*ids.mapIndexed { index,id ->
-            desktopColumn(10L+index,desktopSlot(id,height=12),width=widths[index])
-        }.toTypedArray())
-        val initial=(plan(tiled(row),facts) as ShellPlanResult.Success).plan
-        for((reading,dragged) in listOf(0 to 2,2 to 0,1 to 4,3 to 0,2 to 2,2 to 3,2 to 1)) {
-            val centred=(layout.reproject(ShellLayoutInput(initial.topology,initial.topology,0,facts,
-                reference,flat,navigation=ShellNavigation(center=ids[reading])),initial.tiledGeometry!!)
-                as ShellPlanResult.Success).plan
-            val target=centred.topology.copy(selected=ids[dragged])
-            val expected=reading+(dragged-reading).coerceIn(-1,1)
-            for(reuse in listOf(true,false)) {
-                val input=ShellLayoutInput(centred.topology,target,0,facts,reference,flat,
-                    navigation=ShellNavigation(stepToward=ids[dragged]),geometrySource=centred,reuseGeometry=reuse)
-                val result=(if(reuse)layout.reproject(input,centred.tiledGeometry!!) else layout.plan(input))
-                    as ShellPlanResult.Success
-                val data=result.plan.tiledGeometry!!.rows.getValue(row.id)
-                assertEquals(data.arcs[data.positions.getValue(ids[expected])],
-                    result.plan.topology.rows.single().focusU,1e-8)
-                assertEquals(centred.topology.rows.single().columns,result.plan.topology.rows.single().columns)
-                assertEquals(0f,reference.relative(result.plan.windows.getValue(ids[expected]).pose!!).position.x,1e-5f)
-            }
-            // Explicit centring (join/stack/navigation) retains its original full-target contract.
-            val explicit=(layout.reproject(ShellLayoutInput(centred.topology,target,0,facts,reference,flat,
-                navigation=ShellNavigation(center=ids[dragged])),centred.tiledGeometry!!) as ShellPlanResult.Success).plan
-            val data=explicit.tiledGeometry!!.rows.getValue(row.id)
-            assertEquals(data.arcs[data.positions.getValue(ids[dragged])],explicit.topology.rows.single().focusU,1e-8)
-        }
-    }
-
     private fun plan(snapshot: ShellDesktopSnapshot, facts: Map<WindowId, ShellWindowFacts>,
         preferences: DesktopPreferences = DesktopPreferences()): ShellPlanResult =
         layout.plan(ShellLayoutInput(snapshot, snapshot, 0, facts, reference, preferences))
@@ -150,7 +117,7 @@ class ShellTilingLayoutTest {
         val full = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a, height = 20), width = 28)))
         val source = (plan(full, facts, flat) as ShellPlanResult.Success).plan
         val short = full.withTopology(rows = listOf(full.rows.single().copy(columns = listOf(
-            full.rows.single().columns.single().copy(members = listOf(desktopSlot(a, height = 8, locked = true)))))))
+            full.rows.single().columns.single().copy(slot = desktopSlot(a, height = 8, locked = true))))))
         val committed = (plan(short, facts, flat) as ShellPlanResult.Success).plan
         assertEquals(0.0, committed.windows.getValue(a).rect.y, 1e-8)
         assertEquals(.32 + facts.getValue(a).bottomExtentM, committed.windows.getValue(a).rect.height, 1e-8)
@@ -161,22 +128,6 @@ class ShellTilingLayoutTest {
         assertEquals(committed.windows.getValue(a).rect.height, preview.plan.windows.getValue(a).rect.height, 1e-6)
     }
 
-    @Test fun aStackedColumnHasEqualFreeSpaceAboveAndBelowAndOneVisibleSquareBetweenMembers() {
-        val facts = mapOf(a to desktopFact(a), b to desktopFact(b))
-        val state = tiled(desktopRow(1, desktopColumn(1,
-            desktopSlot(a, height = 8, locked = true), desktopSlot(b, height = 8, locked = true), width = 28)))
-        val result = (plan(state, facts, flat) as ShellPlanResult.Success).plan
-        val upper = result.windows.getValue(a).rect
-        val lower = result.windows.getValue(b).rect
-        assertEquals(-upper.top, lower.bottom, 1e-8)
-        val data=result.tiledGeometry!!.rows.values.single()
-        val upperBodyY=upper.y-data.bodyOffsets[data.positions.getValue(a)].y
-        val lowerBodyY=lower.y-data.bodyOffsets[data.positions.getValue(b)].y
-        assertEquals(ShellDesktopDefaults.SNAP_STEP_M,
-            upperBodyY-result.windows.getValue(a).size.height/400.0/2-
-                (lowerBodyY+result.windows.getValue(b).size.height/400.0/2),1e-8)
-    }
-
     @Test fun fixedNarrowBodiesDoNotReserveTheirOldWideIntegerSlotsOrHiddenCornerOutlines() {
         val facts = mapOf(a to desktopFact(a, width = 160, minWidth = 160, maxWidth = 160),
             b to desktopFact(b, width = 160, minWidth = 160, maxWidth = 160))
@@ -184,41 +135,30 @@ class ShellTilingLayoutTest {
             desktopColumn(2, desktopSlot(b, height = 8), width = 28)))
         val result = (plan(state, facts, flat) as ShellPlanResult.Success).plan
         assertEquals(ModelWindowChrome.WIDTH_M.toDouble(), result.windows.getValue(a).rect.width, 1e-6)
-        assertEquals(28, result.topology.rows.single().columns.first().members.first().widthCells)
+        assertEquals(28, result.topology.rows.single().columns.first().slot.widthCells)
         assertTrue(orderedGap(result, a, b, flat) >= ShellDesktopDefaults.SNAP_STEP_M - 1e-5)
         assertTrue(observationGap(result, a, b, flat) >= -1e-5)
     }
 
     @Test fun defaultMemberWidthsAndIntegerHeightsComeFromRealConstraints() {
         val facts = mapOf(a to desktopFact(a, width = 480), b to desktopFact(b, width = 320))
-        val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b))))
+        val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b))))
         val solved = (plan(snapshot, facts) as ShellPlanResult.Success).plan
-        val column = solved.topology.rows.single().columns.single()
-        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, column.members.first().widthCells)
-        assertEquals(listOf(10, 10), column.members.map { it.heightCells })
-        val sharedWidth = (ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M * 400).toInt()
-        assertEquals(sharedWidth, solved.windows.getValue(a).size.width)
-        assertEquals(sharedWidth, solved.windows.getValue(b).size.width)
+        val slots = solved.topology.rows.single().columns.map { it.slot }
+        assertEquals(List(2) { ShellDesktopDefaults.DEFAULT_COLUMN_CELLS }, slots.map { it.widthCells })
+        assertEquals(listOf(10, 10), slots.map { it.heightCells })
+        val defaultWidth = (ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M * 400).toInt()
+        assertEquals(defaultWidth, solved.windows.getValue(a).size.width)
+        assertEquals(defaultWidth, solved.windows.getValue(b).size.width)
     }
 
-    @Test fun editedHeightLockStaysExactWhileOtherMemberAbsorbs() {
+    @Test fun editedHeightLockStaysExactWithoutResizingTheNeighbor() {
         val facts = mapOf(a to desktopFact(a, height = 160), b to desktopFact(b, height = 192))
-        val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b, height = 12, locked = true))))
+        val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b, height = 12, locked = true))))
         val solved = (plan(snapshot, facts) as ShellPlanResult.Success).plan
-        val members = solved.topology.rows.single().columns.single().members
-        assertEquals(8, members.first().heightCells)
-        assertEquals(12, members.last().heightCells)
-    }
-
-    @Test fun allocationHonorsPreferenceOrderAndMinimums() {
-        val result = layout.allocateHeights(
-            intArrayOf(2, 2, 2), intArrayOf(10, 10, 10), intArrayOf(8, 3, 3), 10)
-        assertEquals(listOf(6, 2, 2), result!!.toList())
-        val locked = layout.allocateHeights(
-            intArrayOf(2, 2, 2), intArrayOf(10, 10, 10), intArrayOf(6, 4, 4), 10, booleanArrayOf(true, false, false))
-        assertEquals(listOf(6, 2, 2), locked!!.toList())
-        assertNull(layout.allocateHeights(
-            intArrayOf(8, 8, 8), intArrayOf(10, 10, 10), intArrayOf(10, 10, 10), 20))
+        val slots = solved.topology.rows.single().columns.map { it.slot }
+        assertEquals(10, slots.first().heightCells)
+        assertEquals(12, slots.last().heightCells)
     }
 
     @Test fun fixedContentKeepsNaturalPixelsAndPadsTheSlot() {
@@ -227,7 +167,7 @@ class ShellTilingLayoutTest {
         val window = solved.windows.getValue(a)
         assertEquals(ShellContentSize(160, 100), window.size)
         assertTrue(window.rect.width > window.size.width / fixed.pixelsPerMeter)
-        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, solved.topology.rows.single().columns.single().members.first().widthCells)
+        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, solved.topology.rows.single().columns.single().slot.widthCells)
     }
 
     @Test fun fixedWidthStillResizesItsFlexibleHeight() {
@@ -235,9 +175,9 @@ class ShellTilingLayoutTest {
         val solved = (plan(tiled(desktopRow(1, desktopColumn(1, desktopSlot(a)))), facts) as ShellPlanResult.Success).plan
         val window = solved.windows.getValue(a)
         assertEquals(160, window.size.width)
-        assertEquals(10, solved.topology.rows.single().columns.single().members.single().heightCells)
+        assertEquals(10, solved.topology.rows.single().columns.single().slot.heightCells)
         assertEquals(160, window.size.height)
-        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, solved.topology.rows.single().columns.single().members.first().widthCells)
+        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, solved.topology.rows.single().columns.single().slot.widthCells)
     }
 
     @Test fun fixedHeightStillResizesItsFlexibleWidth() {
@@ -245,7 +185,7 @@ class ShellTilingLayoutTest {
         val solved = (plan(tiled(desktopRow(1, desktopColumn(1, desktopSlot(a,height=0)))), facts) as ShellPlanResult.Success).plan
         val window = solved.windows.getValue(a)
         assertEquals(100, window.size.height)
-        assertEquals(ShellDesktopDefaults.MAX_HEIGHT, solved.topology.rows.single().columns.single().members.single().heightCells)
+        assertEquals(ShellDesktopDefaults.MAX_HEIGHT, solved.topology.rows.single().columns.single().slot.heightCells)
         assertEquals((ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M * 400).toInt(), window.size.width)
     }
 
@@ -256,12 +196,12 @@ class ShellTilingLayoutTest {
             allowResize = false)) as ShellPlanResult.Success).plan
         val column = frozen.topology.rows.single().columns.single()
         assertEquals(ShellContentSize(470, 150), frozen.windows.getValue(a).size)
-        assertEquals(10, column.members.single().heightCells)
+        assertEquals(10, column.slot.heightCells)
         // The ordinary plan takes the unified defaults; the freeze is the only difference.
         val resized = (plan(snapshot, facts, flat) as ShellPlanResult.Success).plan
         val resizedColumn = resized.topology.rows.single().columns.single()
-        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, resizedColumn.members.first().widthCells)
-        assertEquals(ShellDesktopDefaults.MAX_HEIGHT, resizedColumn.members.single().heightCells)
+        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, resizedColumn.slot.widthCells)
+        assertEquals(ShellDesktopDefaults.MAX_HEIGHT, resizedColumn.slot.heightCells)
         assertEquals((ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M * 400).toInt(),
             resized.windows.getValue(a).size.width)
         assertEquals((ShellDesktopDefaults.MAX_HEIGHT * ShellDesktopDefaults.CELL_M * 400).toInt(),
@@ -288,10 +228,10 @@ class ShellTilingLayoutTest {
 
     @Test fun minimizedMemberKeepsSlotMemoryButNeverPresentsABody() {
         val facts = mapOf(a to desktopFact(a), b to desktopFact(b, minimized = true))
-        val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b))))
+        val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b))))
         val solved = (plan(snapshot, facts) as ShellPlanResult.Success).plan
-        val column = solved.topology.rows.single().columns.single()
-        assertEquals(10, column.members.last().heightCells)
+        val column = solved.topology.rows.single().columns.last()
+        assertEquals(10, column.slot.heightCells)
         val bWindow = solved.windows.getValue(b)
         assertNull(bWindow.pose)
         assertFalse(bWindow.interactive)
@@ -316,7 +256,7 @@ class ShellTilingLayoutTest {
 
     @Test fun aClosedMemberLeavesNoGhostInTheNextAffectedSet() {
         val facts = mapOf(a to desktopFact(a), b to desktopFact(b))
-        val previous = (plan(tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b)))), facts)
+        val previous = (plan(tiled(desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b)))), facts)
             as ShellPlanResult.Success).plan
         assertNotNull(previous.windows.getValue(b).pose)
         val next = (plan(tiled(desktopRow(1, desktopColumn(1, desktopSlot(a))), selected = a), facts)
@@ -330,7 +270,7 @@ class ShellTilingLayoutTest {
         val base = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b))), selected = a)
         val first = (plan(base, facts) as ShellPlanResult.Success).plan
         val wider = base.withTopology(rows = listOf(base.topology.rows.single().copy(columns = listOf(
-            base.topology.rows.single().columns.first().let { it.copy(members = it.members.map { slot -> slot.copy(widthCells = 31) }) }, base.topology.rows.single().columns.last()))))
+            base.topology.rows.single().columns.first().let { it.copy(slot = it.slot.copy(widthCells = 31)) }, base.topology.rows.single().columns.last()))))
         val second = (plan(wider, facts) as ShellPlanResult.Success).plan
         assertTrue(second.windows.getValue(b).rect.x > first.windows.getValue(b).rect.x)
     }
@@ -340,14 +280,6 @@ class ShellTilingLayoutTest {
         val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), width = 100, locked = true)))
         val result = plan(snapshot, facts)
         assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, (result as ShellPlanResult.Rejected).reason)
-    }
-
-    @Test fun columnTallerThanRowIsRejectedWithItsMembers() {
-        val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
-        val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b), desktopSlot(c))))
-        val result = plan(snapshot, facts)
-        assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, (result as ShellPlanResult.Rejected).reason)
-        assertEquals(setOf(a, b, c), result.windows.toSet())
     }
 
     @Test fun threeEqualColumnsKeepTheRealEdgeGap() {
@@ -391,7 +323,7 @@ class ShellTilingLayoutTest {
         val base = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b))), selected = a)
         val first = (plan(base, facts) as ShellPlanResult.Success).plan
         val wider = base.withTopology(rows = listOf(base.topology.rows.single().copy(columns = listOf(
-            base.topology.rows.single().columns.first().let { it.copy(members = it.members.map { slot -> slot.copy(widthCells = 31) }) },
+            base.topology.rows.single().columns.first().let { it.copy(slot = it.slot.copy(widthCells = 31)) },
             base.topology.rows.single().columns.last()))))
         val second = (plan(wider, facts) as ShellPlanResult.Success).plan
         assertTrue(second.windows.getValue(b).rect.x > first.windows.getValue(b).rect.x)
@@ -402,8 +334,8 @@ class ShellTilingLayoutTest {
     @Test fun mixedHeightsKeepColumnsSeparated() {
         val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
         val snapshot = tiled(desktopRow(1,
-            desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 8)),
-            desktopColumn(2, desktopSlot(c, height = 12))))
+            desktopColumn(1, desktopSlot(a, height = 10)), desktopColumn(2, desktopSlot(b, height = 8)),
+            desktopColumn(3, desktopSlot(c, height = 12))))
         val result = plan(snapshot, facts)
         assertTrue(result is ShellPlanResult.Success)
         val plan = (result as ShellPlanResult.Success).plan
@@ -504,7 +436,7 @@ class ShellTilingLayoutTest {
             val preview = (layout.previewSpan(ShellLayoutInput(source, source, 0, facts,
                 reference, flat, geometrySource = centered), geometry, draft) as ShellPlanResult.Success).plan
             val columns = row.columns.map { column ->
-                if (column.members.none { it.id == edited }) column else column.copy(members = column.members.map { slot -> if(slot.id==edited)slot.copy(widthCells=width) else slot })
+                if (column.slot.id == edited) column.copy(slot = column.slot.copy(widthCells = width)) else column
             }
             val target = source.withTopology(rows = listOf(row.copy(columns = columns)))
             // Invalidating slot reuse must not discard the committed reading coordinates.
@@ -599,7 +531,7 @@ class ShellTilingLayoutTest {
         val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
             as ShellPlanResult.Success).plan
         assertTrue(preview.topology === committed.topology)
-        assertEquals(28, preview.topology.rows.single().columns.first().members.first().widthCells)
+        assertEquals(28, preview.topology.rows.single().columns.first().slot.widthCells)
         // The slot is the visible envelope now: wider than the body but narrower than the old
         // corner-hit reserve, so the nominal gap is what the user actually sees.
         assertTrue(preview.windows.getValue(a).rect.width > 30 * ShellDesktopDefaults.CELL_M)
@@ -624,22 +556,6 @@ class ShellTilingLayoutTest {
         assertTrue(observationGap(preview, a, b, flat) >= -1e-5)
         assertTrue(orderedGap(preview, a, b, flat) >= ShellDesktopDefaults.TILED_GAP_M - 1e-3)
         assertTrue(preview.windows.getValue(a).rect.width > 12 * ShellDesktopDefaults.CELL_M)
-    }
-
-    @Test fun previewSpanHeightPushesLowerMembersAndClampsCapacity() {
-        val facts = mapOf(a to desktopFact(a), b to desktopFact(b))
-        val snapshot = tiled(desktopRow(1,
-            desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 6), width = 28)))
-        val committed = (plan(snapshot, facts) as ShellPlanResult.Success).plan
-        val input = ShellLayoutInput(committed.topology, committed.topology, 0, facts, reference, flat)
-        val draft = ShellSpanPreview(a, 28 * ShellDesktopDefaults.CELL_M.toFloat(),
-            12 * ShellDesktopDefaults.CELL_M.toFloat())
-        val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
-            as ShellPlanResult.Success).plan
-        val fact = facts.getValue(a)
-        val bodyHeight = preview.windows.getValue(a).size.height / fact.pixelsPerMeter.toDouble()
-        assertEquals(12 * ShellDesktopDefaults.CELL_M, bodyHeight, 1e-4)
-        assertTrue(preview.windows.getValue(b).rect.bottom < committed.windows.getValue(b).rect.bottom)
     }
 
     @Test fun anEmptyActiveRowKeepsItsLowerNeighbourHiddenAndShowsOnlyABoundaryHint() {
@@ -713,116 +629,4 @@ class ShellTilingLayoutTest {
         assertEquals((30 * ShellDesktopDefaults.CELL_M * 400).toInt(), size.width)
         assertEquals((12 * ShellDesktopDefaults.CELL_M * 400).toInt(), size.height)
     }
-    @Test fun splittingEitherMemberOfASideColumnKeepsTheOtherReadingColumnAtTheCentre() {
-        val facts=mapOf(a to desktopFact(a,width=320,height=160),b to desktopFact(b,width=576,height=160),
-            c to desktopFact(c,width=448,height=352))
-        for(sourceSide in listOf(-1,1))for(member in listOf(a,b))for(dropSide in listOf(-1,1)) {
-            val stack=desktopColumn(10,desktopSlot(a,height=10).copy(widthCells=20),
-                desktopSlot(b,height=10).copy(widthCells=36))
-            val reader=desktopColumn(20,desktopSlot(c,height=22),width=28)
-            val row=desktopRow(100,*(if(sourceSide<0)listOf(stack,reader) else listOf(reader,stack)).toTypedArray())
-            val initial=(plan(tiled(row),facts) as ShellPlanResult.Success).plan
-            val source=(layout.reproject(ShellLayoutInput(initial.topology,initial.topology,0,facts,reference,flat,
-                navigation=ShellNavigation(center=c)),initial.tiledGeometry!!) as ShellPlanResult.Success).plan
-            val origin=source.topology.rows.single()
-            val columns=origin.columns.map { column ->
-                if(column.id!=stack.id)column else column.copy(members=column.members.filterNot {it.id==member})
-            }.toMutableList()
-            val split=ShellColumn(ShellColumnId(99),listOf(stack.members.first {it.id==member}))
-            columns.add(if(dropSide<0)0 else columns.size,split)
-            val target=source.topology.withTopology(rows=listOf(origin.copy(columns=columns)))
-            for(reuse in listOf(true,false)) {
-                val result=(layout.plan(ShellLayoutInput(source.topology,target,0,facts,reference,flat,
-                    geometrySource=source,reuseGeometry=reuse)) as ShellPlanResult.Success).plan
-                assertEquals(0f,reference.relative(result.windows.getValue(c).pose!!).position.x,1e-5f)
-                assertTrue(dropSide*reference.relative(result.windows.getValue(member).pose!!).position.x>0f)
-                val remaining=if(member==a)b else a
-                assertEquals(ShellMembership.Tiled(row.id,stack.id),result.topology.membership[remaining])
-                assertEquals(source.windows.getValue(member).size.width,result.windows.getValue(member).size.width)
-                assertEquals(352,result.windows.getValue(member).size.height)
-            }
-        }
-    }
-
-    @Test fun elevenContentSquaresSplitIntoFiveOneFiveWithAnUnchangedRealToolbar() {
-        val facts=listOf(a,b).associateWith {desktopFact(it)}
-        assertEquals(11*ShellDesktopDefaults.SNAP_CELLS,ShellDesktopDefaults.ROW_HEIGHT)
-        assertEquals(listOf(10,10),layout.stackHeights(facts.values.toList())!!.toList())
-        val source=(plan(tiled(desktopRow(1,desktopColumn(1,
-            desktopSlot(a,height=0),desktopSlot(b,height=0),width=28))),facts) as ShellPlanResult.Success).plan
-        val data=source.tiledGeometry!!.rows.values.single()
-        val upper=source.windows.getValue(a);val lower=source.windows.getValue(b)
-        val upperCenter=upper.rect.y-data.bodyOffsets[data.positions.getValue(a)].y
-        val lowerCenter=lower.rect.y-data.bodyOffsets[data.positions.getValue(b)].y
-        val upperHeight=upper.size.height/400.0;val lowerHeight=lower.size.height/400.0
-        assertEquals(5*ShellDesktopDefaults.SNAP_STEP_M,upperHeight,1e-8)
-        assertEquals(5*ShellDesktopDefaults.SNAP_STEP_M,lowerHeight,1e-8)
-        val upperBottom=upperCenter-upperHeight/2
-        val lowerTop=lowerCenter+lowerHeight/2
-        assertEquals(ShellDesktopDefaults.SNAP_STEP_M,upperBottom-lowerTop,1e-8)
-        assertEquals(11*ShellDesktopDefaults.SNAP_STEP_M,upperCenter+upperHeight/2-(lowerCenter-lowerHeight/2),1e-8)
-        val chromeBottom=upperCenter+ShellFrameLayout.titleRect(upperHeight.toFloat()).bottom
-        assertTrue("the original title fits inside the one-square seam",chromeBottom>=lowerTop-1e-6)
-        val solo=(plan(tiled(desktopRow(1,desktopColumn(1,desktopSlot(a,height=0),width=28))),
-            mapOf(a to facts.getValue(a))) as ShellPlanResult.Success).plan
-        assertEquals(11*ShellDesktopDefaults.SNAP_STEP_M,solo.windows.getValue(a).size.height/400.0,1e-8)
-    }
-
-    @Test fun stackedMembersKeepIndependentWidthsDuringContinuousAndCommittedResize() {
-        val facts=mapOf(a to desktopFact(a,width=448,height=160,maxWidth=448),
-            b to desktopFact(b,width=576,height=160,minWidth=576,maxWidth=576))
-        val snapshot=tiled(desktopRow(1,desktopColumn(1,
-            desktopSlot(a,height=10,locked=true).copy(widthCells=28,widthLocked=true),
-            desktopSlot(b,height=10,locked=true).copy(widthCells=36,widthLocked=true))))
-        val source=(plan(snapshot,facts) as ShellPlanResult.Success).plan
-        val preview=(layout.previewSpan(ShellLayoutInput(source.topology,source.topology,0,facts,reference,flat,
-            geometrySource=source),source.tiledGeometry!!,ShellSpanPreview(a,.8f,.4f)) as ShellPlanResult.Success).plan
-        val row=source.topology.rows.single()
-        val target=source.topology.withTopology(rows=listOf(row.copy(columns=row.columns.map { column ->
-            column.copy(members=column.members.map { if(it.id==a)it.copy(widthCells=20) else it })
-        })))
-        val applied=(layout.plan(ShellLayoutInput(source.topology,target,0,facts,reference,flat,
-            geometrySource=source)) as ShellPlanResult.Success).plan
-        for(result in listOf(preview,applied)) {
-            assertEquals(ShellContentSize(320,160),result.windows.getValue(a).size)
-            assertEquals(source.windows.getValue(b).size,result.windows.getValue(b).size)
-            assertEquals(source.windows.getValue(b).rect,result.windows.getValue(b).rect)
-            assertEquals(source.windows.getValue(b).pose,result.windows.getValue(b).pose)
-        }
-        assertEquals(listOf(20,36),applied.topology.rows.single().columns.single().members.map {it.widthCells})
-    }
-
-    @Test fun automaticSharingUsesEveryLegalBaseCellAndFixedAxesDoNotConsumePhantomHeight() {
-        val normal=listOf(desktopFact(a),desktopFact(b))
-        assertEquals(20,layout.heightCapacity(normal))
-        assertEquals(listOf(10,10),layout.stackHeights(normal)!!.toList())
-        assertEquals(listOf(22),layout.stackHeights(listOf(normal.first()))!!.toList())
-        val fixed=desktopFact(a,height=128,minHeight=128,maxHeight=128)
-        assertEquals(listOf(8,12),layout.stackHeights(listOf(fixed,normal.last()))!!.toList())
-        val minimumNine=listOf(desktopFact(a,minHeight=144),desktopFact(b,minHeight=144))
-        assertEquals(listOf(10,10),layout.stackHeights(minimumNine)!!.toList())
-        assertTrue(ShellSpanSnap.candidates(8..21,9,keepOriginal=true).contains(9))
-        assertFalse(ShellSpanSnap.candidates(8..21,9,keepOriginal=false).contains(9))
-    }
-
-    @Test fun verticalSeamsShareTheToolbarClearanceAndContinuousResizeUsesTheSameGap() {
-        val facts=listOf(a,b).associateWith {desktopFact(it)}
-        val snapshot=tiled(desktopRow(1,desktopColumn(1,desktopSlot(a,height=10,locked=true),
-            desktopSlot(b,height=10,locked=true),width=28)))
-        val source=(plan(snapshot,facts) as ShellPlanResult.Success).plan
-        val geometry=source.tiledGeometry!!.rows.getValue(source.topology.rows.single().id)
-        val occupied=geometry.rects.first().top-geometry.rects.last().bottom
-        assertTrue(occupied<=ShellTrackLayout.HEIGHT_M+1e-7)
-        assertTrue(ShellTrackLayout.HEIGHT_M-occupied<ShellDesktopDefaults.CELL_M)
-        val preview=(layout.previewSpan(ShellLayoutInput(source.topology,source.topology,0,facts,reference,flat,
-            geometrySource=source),source.tiledGeometry!!,ShellSpanPreview(a,1.12f,.32f)) as ShellPlanResult.Success).plan
-        for(result in listOf(source,preview)) {
-            val upper=result.windows.getValue(a);val lower=result.windows.getValue(b)
-            val upperBottom=reference.relative(upper.pose!!).position.y-upper.size.height/400f/2
-            val lowerTop=reference.relative(lower.pose!!).position.y+lower.size.height/400f/2
-            val expected=ShellDesktopDefaults.TILED_GAP_M
-            assertEquals(expected,(upperBottom-lowerTop).toDouble(),1e-6)
-        }
-    }
-
 }

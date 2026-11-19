@@ -52,8 +52,8 @@ class ShellManagedDistanceTest {
         val second = far.windows.getValue(id)
         assertEquals(first.size, second.size)
         assertEquals(first.rect, second.rect)
-        assertEquals(near.topology.rows.single().columns.single().members.single().widthCells,
-            far.topology.rows.single().columns.single().members.single().widthCells)
+        assertEquals(near.topology.rows.single().columns.single().slot.widthCells,
+            far.topology.rows.single().columns.single().slot.widthCells)
         assertEquals(far.reference.scale, second.pose!!.scale, 1e-5f)
         assertEquals(far.reference.scale, shellDesktopEnvelopePose(far, second)!!.scale, 1e-5f)
     }

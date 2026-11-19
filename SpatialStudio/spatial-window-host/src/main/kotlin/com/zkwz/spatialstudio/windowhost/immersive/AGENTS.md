@@ -22,7 +22,7 @@
 
 - 穹幕焦点按[设计§20](../../../../../../../../../../docs/design/FREE-CANOPY-WORKSPACE.md#20-成员点击不联动其他成员的外部层级)保持成员独立：ModelContainerPolicy.focusGroup不把CANOPY聚成前景带，点击B仅原promote(B)，不能抬高未点击A；局部绘制排序仅重排连续成员段，不跨外部C交换槽位。CANOPY与TILED共用局部优先级，FOCUS的旧路径保持。
 
-- 穹幕整片网格按[设计§18](../../../../../../../../../../docs/design/FREE-CANOPY-WORKSPACE.md#18-网格仅在窗口拖动期间显示)常态隐藏，仅原CANOPY标题移动/拖角缩放手势期间显示，起拖140ms渐显、松手/取消立即开始160ms渐隐，结束精确隐藏；显示状态纳入呈现同步缓存，几何/材质复用，参考边框随手势结束立即撤除，不等正文交接或位置阻尼尾部、不新增捕获或偏好。
+- 穹幕整片网格按[设计§18](../../../../../../../../../../docs/design/FREE-CANOPY-WORKSPACE.md#18-网格仅在窗口拖动期间显示)常态隐藏，CANOPY标题移动、拖角缩放及有效自由窗拖入预览期间显示，约140ms渐显，松手、取消或拖离有效落点时约160ms渐隐，结束精确隐藏；显示状态纳入呈现同步缓存，几何/材质复用，参考边框随手势结束立即撤除，不等正文交接或位置阻尼尾部、不新增捕获或偏好。
 
 - 右手模型right-fist-open-v1/schema18按[控制设计§21](../../../../../../../../../../docs/design/HAND-GESTURE-CONTROL.md#21-右手握拳松开时序模型)/[Plan](../../../../../../../../../../docs/progress/RIGHT-HAND-GESTURE-MODEL-PLAN.md)恢复实际识别，§20旧模型清理与右手采集保留。仅RIGHT、一份追踪/因果特征/序列/事件owner；110特征与96棵数值树由新27正例+2完整无意图训练，两个明显标签冲突经用户确认排除，原31文件保持。模型不收cue/标签/ID，不补点或恢复LEFT/旧模型；运动中张开、先停顿再张开都走真实历史，无先静止条件或旧FOV前置。默认.9/6cm/60ms、2.2秒/240点历史、主运动80～1200ms；提交后400ms忽略形态瞬时误差，再由真实收拢30ms重新准备，旧回程窗口不能复活，真实missing/150ms断档/实际窗口操纵清状态。仅无界菜单原启用为真时执行导航，主动录制仍运行识别并提供指示灯和日志反馈，旧日志评分依原字段解释；开关/个人/新trace保持，schema17无模型事实不改写。采集五入口与根灰色2+3秒提示保持，不加分步动作教程；ID/参数/真实事件进主动日志，普通追踪不写轨迹。APK只数值权重/小清单，不带私有完整记录；主机完整回放27/27与56.14秒无意图0，整条/整会话留出25/27及负例0均非新人群保证，详见[维护指南](../../../../../../../../../../docs/guides/RIGHT-HAND-GESTURE-MODEL.md)。
 
@@ -157,28 +157,24 @@
 
 - 区域共享条及menu/operations按模式固定名义高度（无界轨道0.96m、聚焦1.05m）锚在中央参考下方，不从活动成员、轨道剖面或空态计算位置；只随明确距离参考更新。区域启用时登记一次优先级，不逐帧promote或无条件追加绘制栈顶。activateTarget先更新临时管理前景组，再提升实际窗口/区域目标，避免自由焦点留在旧组之下；普通深度、pin及距离例外、共同绘制/羽化/命中规则保持。
 
-- 菜单Join无界首个新增窗明确center；插列/删列后按共同存活成员的稳定ID换算阅读弧距，不能只在ids完全相同时修正。鼠标抓取无界标题后Window全局元数据继续送原managedPointer累计器，使用同一MotionEventAdapter及既有Global→owner变换，同包Stage移动不重复累加；不另起识别器、不消费或伪造原SDK捕获/Up/Cancel。Transfer仍经Move/keepViewport提交，非展开接收行也可显示原预挂载无输入虚线框，落点立即呈现；只有活跃反馈临时排在正文前，不恢复区域永久置顶、不唤醒整行或改变0/+1正文策略。
+- 创建多轨或首次填充空轨道采用实际列序中间的可见窗，显式居中对准正文中心；已有轨道普通加入保留中央窗。结构插列及重排通过旧阅读窗口的稳定身份换算focusU。鼠标抓取无界标题后Window全局元数据继续送原managedPointer累计器，使用同一MotionEventAdapter及既有Global→owner变换，同包Stage移动不重复累加；不另起识别器、不消费或伪造原SDK捕获/Up/Cancel。跨轨仍经Move/keepViewport提交，非展开接收行也可显示原预挂载无输入虚线框，落点立即呈现；只有活跃反馈临时排在正文前，不恢复区域永久置顶、不唤醒整行或改变0/+1正文策略。
 
-- 无界拖动接收不能只查现有workspace。shellTiledDragTracks在抓取时以原ShellTrackLayout生成最上/最下边界之外的相邻轨道，ShellTiledRowTarget区分真实行与待创建新行，不用临时workspace ID。ShellTrackHit共用泛型有限轨道选取，NewRow经WorkspaceEdge→Move预览/提交创建真实行，keepViewport按稳定边界身份保留上/下插入顺序和原活动行，只允许保留活动空行；已有行仍Transfer，不新增重叠行。取消不创建已提交行，预挂载GHOST显示真实候选位置，最终0/+1正文策略与其它原校验保持。
+- 无界拖动接收不能只查现有workspace。shellTiledDragTracks在抓取时以原ShellTrackLayout生成最上/最下边界之外的相邻轨道，ShellTiledRowTarget区分真实行与待创建新行，不用临时workspace ID。ShellTrackHit共用泛型有限轨道选取，NewRow经WorkspaceEdge→Move预览/提交创建真实行，keepViewport按稳定边界身份保留上/下插入顺序和原活动行，只允许保留活动空行；已有行仍Insert，不新增重叠行。取消不创建已提交行，预挂载GHOST显示真实候选位置，最终0/+1正文策略与其它原校验保持。
 
 - 原成员离开无界来源行（跨已有/新行、Remove、关闭重排）时，ShellTilingLayout按旧阅读位置选择最近未最小化的剩余成员并对齐新列弧距，等距优先右侧；原中央列存活则保持，仅余一列必定居中。不再对被移走列的空阅读位置外推/插值。预览/Apply/取消共用原计划链，空行、接收行、活动行及其它校验/显示策略保持。
 
-- 同行拖动中央约20%宽区（半宽最多10cm）才Stack，近来源侧用Step/StepTiledRow保持列顺序/尺寸，ShellNavigation.stepToward在共同reproject内按原focus最近列朝被拖列最多前进一列，不能把第二邻列直接居中；selected不代替阅读位置，重复候选不累计旋转，几何复用/完整求解同源，旧CenterTiledMember链已删除。远侧仍Swap；迟滞/纵向插入缝及多成员列限制保留。ModelContainerPolicy是实际状态的派生视图：控制内部高于所有成员，自由窗相对控制的原排序不动；priority/stack基态及目标/命中共用顺序，不能无条件把区域追加栈顶或写pin。隐藏目标立即停用family发送，入场alpha完整到1才恢复；Registry清失效来源的当前/旧mask和渐隐，以同一priority revision隔离异步旧评估，覆盖正文/标题/附件，不等minimize。
+- 同行拖动以起拖时可见列中心决定插入缝，覆盖列间和两侧。Workspace.index使用移除被拖列后的索引，经Move及keepViewport预览和提交，同行复用原ShellColumn。普通插列保留原阅读窗口。中央、左、右的分界来自起拖时原中央窗的实际正文边缘。中央覆盖占优才设置Workspace.centerOnDrop并请求ShellNavigation.center，中央候选在覆盖接近时保留迟滞。成员用同一轨道上的正文横向投影，自由窗用已有眼位等面积射线采样，预览位姿与selected不参与基线。ModelContainerPolicy从实际状态派生控制、自由窗和成员的层序。隐藏目标立即停用family发送遮挡，入场alpha到1才恢复，同一priority revision隔离异步旧评估。
 
 - 按下冻结原导航由ShellPressMotion按实际ShellInteraction.Capture对象消费一次，静止初按也必须记住；同捕获HELD/MOVE不能冻结随后启动的预览。相同设备/指针的下一次真实捕获仍是新按下，不靠空闲帧/超时重置；无关窗口关闭不得重置当前接触。冻结原导航用既有scheduler acquire/presentDirect精确停在当前呈现点，再沿原alpha通道收敛，不能用会被Stage动效偏好覆盖的reduced=true批次冒充冻结。保留同候选不重复提交，不按帧重下发计划或伪造MOVE修补预览。
 
-- Stack显式居中结果列。ROW_HEIGHT为11可见格/22基础格，heightCapacity按正文容量仅扣每对相邻成员一格竖缝，ShellTrackLayout另预留一格外置控件。完整布局和previewSpan共用verticalGaps，以正文边缘严格一格间距换算包络间距，不因附件扩张缝；FREE_BOTTOM_M按真实中心偏移＋半高，标题实际位置/样式不变。自动stackHeights用基础整数格充分分高，固定轴按自然尺寸，手动两格吸附不变。separatedColumn从原拓扑/geometrySource识别多窗列成员离开，Split/跨行/新行/Remove/关闭重排均恢复来源余列和新独立列高度；独立列普通Move保留旧高度。source余窗size改变时也显示同key预挂载GHOST，不最小化或唤醒背景整行。
+- 每列持有一个ShellSlot，窗口独立拥有整数宽高与锁定。ROW_HEIGHT为11可见格/22基础格，ShellTrackLayout另留外置控件空间。完整布局和连续预览按真实尺寸与附件计算包络、层内居中及邻列间距。跨行、移出、关闭保留其它成员跨度。
 - publish接收匹配transitionId的已Apply DragFeedback时，将continuingPreview传给shellRowFocusChange，不从旧focus重建submitRow；保持原逐窗轨迹/目标/速度，完成的让位不重播，被拖窗只从当前实位落到目标。非预览导航仍共享行标量；原真实内容/尺寸/首帧、版本和捕获检查不能跳过。
 
-- ShellSlot是每窗widthCells/widthLocked及高度的唯一跨度所有者，ShellColumn仅持有稳定列身份/成员；禁止恢复列级宽度、共享范围交集或Move来源宽度副本。完整/连续投影以成员独立像素构造列最大包络供邻列避让，不能把最大宽写回其它窗。Resize/Stack/Split/Move/重排/记忆恢复/Debug都消费同一成员跨度，widthRange只接单窗事实并保留原尺寸/锁定约束；Debug desktopSchemaVersion=2的widthCells位于members中。
-
-- 合并成员Split外侧接收覆盖最左/最右可见列外沿以外，不能恢复成有限窄缝或要求先经过窄缝；原SPLIT_HOLD_M-SPLIT_BAND_M回入迟滞保持，内部列间缝仍用原窄带。规则仅在原来源多成员/同行/纵向有效范围内生效，跨行接收及单成员限制保持；原Split/GHOST/Apply负责拆后双侧高度/独立宽度，不新增并行拖动状态。
-
-- 同排组合成员拆向新列时，remapFocus先按原几何对应拓扑与目标membership的稳定workspace/column比较，保留原列的可读成员拥有阅读锚点；不得从重复弧距/成员数组首尾或被抓窗口决定中心。中央余窗继续居中，新列留在拖出侧；侧列拆分保持其它阅读列。真实移出行仍沿原最近存活成员策略；Swap等归属不变操作保持原空间参考，不另加松手居中/第二次运动。
+- Resize、Move、记忆恢复和Debug消费同一ShellSlot。Debug desktopSchemaVersion=3在每个列对象直接给出windowId、widthCells及heightCells。
 
 - Full自有键盘按用户最新要求作为置顶family：主体/横柄共享pin，ModelWindowStack与ModelOcclusionRegistry同时登记，退出双向羽化及整窗半透明，命中复用公共置顶层序/距离例外，不另做永久最前排序。键盘拖动/滚轮/惯性最大中心距离为ModelWindowPlacement.DISTANCE_M减0.5米（当前1.25米），0.3米近端、0.9米首次打开及原距离补偿/等距召回保持；普通窗边界不改。
 
-- 直接拖动的临时呈现位姿不等于计划目标。Scene.execute(fromDrag)将当前spanEdit/grabbed窗口作为frameGestureOwner传入控制器并合入候选affected，不作geometry invalidated或真实resize依据。只有仍可交互且有目标位姿的手势主窗可以在附加模态窗口打开时提交，受影响的其它窗口和独立从属窗口保持原限制；即使StepTiledRow目标仍是原阅读列，也必须在释放DIRECT后经原coordinator/publish/scheduler回位。Apply复用同一候选，不在松手重新求落点或另建归位动画，未变化邻窗不扩大呈现集合，非拖动调用保持原布局差异优化；原捕获/模态/版本/内容首帧条件保持。
+- 直接拖动的临时呈现位姿不等于计划目标。Scene.execute(fromDrag)将当前spanEdit/grabbed窗口作为frameGestureOwner传入控制器并合入候选affected，不作geometry invalidated或真实resize依据。只有仍可交互且有目标位姿的手势主窗可以在附加模态窗口打开时提交，受影响的其它窗口和独立从属窗口保持原限制；即使拖放目标仍是原列，也必须在释放DIRECT后经原coordinator/publish/scheduler回位。Apply复用同一候选，不在松手重新求落点或另建归位动画，未变化邻窗不扩大呈现集合，非拖动调用保持原布局差异优化；原捕获/模态/版本/内容首帧条件保持。
 
 - 自由穹幕移动/缩放的模拟窗口只有曲面四边，无填充/Surface/输入，使用同一候选m×n区域，最终正文仍是拟合平面。CANOPY拖角复用SpanEdit租约、灰色草稿、对角固定和真实首帧交接，不再并行走连续原生resize；临时Debug菜单通过真实HOST_DESKTOP_DEBUG窗口及原Host生命周期创建默认14×10格，等待同一桌面事务空闲后加入，不伪造Linux身份或启动Guest。
 

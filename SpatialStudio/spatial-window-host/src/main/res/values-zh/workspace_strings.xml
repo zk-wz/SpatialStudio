@@ -34,6 +34,7 @@
     <string name="desktop_gaze_cursor">注视光标</string>
     <string name="desktop_free_chrome_always">底栏常显</string>
     <string name="desktop_surface_title">曲面参数</string>
+    <string name="desktop_snap_free_windows">拖动吸附</string>
     <string name="desktop_surface_distance">距离</string>
     <string name="desktop_surface_vertical_bend">上下每层偏角</string>
     <string name="desktop_surface_bend_hint">0° 为竖直圆柱，左右弧度保持不变</string>
@@ -114,7 +115,7 @@
     <string name="desktop_select_mode_windows">选择窗口 · %1$s</string>
     <string name="desktop_no_addable_windows">暂无可添加的窗口</string>
     <string name="desktop_zero_selection_hint">暂无可添加的窗口，可直接创建空容器</string>
-    <string name="desktop_empty_container_hint">暂无窗口，可通过下方菜单添加</string>
+    <string name="desktop_empty_container_hint">暂无窗口，可创建窗口后通过菜单添加</string>
     <string name="desktop_selection_effect">加入 %1$d 个 · 转为自由 %2$d 个</string>
     <string name="desktop_apply_empty">应用（空容器）</string>
     <string name="desktop_add_windows_label">添加窗口</string>

@@ -20,14 +20,11 @@ internal fun desktopFact(
 
 internal fun desktopSlot(id: WindowId, height: Int = 10, locked: Boolean = false) = ShellSlot(id, height, locked)
 
-internal fun desktopColumn(id: Long, vararg members: ShellSlot, width: Int = 0, locked: Boolean = false) =
-    ShellColumn(ShellColumnId(id), members.map {
-        it.copy(widthCells = it.widthCells.takeIf { cells -> cells > 0 } ?: width,
-            widthLocked = it.widthLocked || locked)
-    })
-
-internal fun desktopColumnOf(id: Long, members: List<ShellSlot>, width: Int = 0) =
-    desktopColumn(id, *members.toTypedArray(), width = width)
+internal fun desktopColumn(id: Long, slot: ShellSlot, width: Int = 0, locked: Boolean = false) =
+    ShellColumn(ShellColumnId(id), slot.copy(
+        widthCells = slot.widthCells.takeIf { it > 0 } ?: width,
+        widthLocked = slot.widthLocked || locked,
+    ))
 
 internal fun desktopRow(id: Long, vararg columns: ShellColumn, focusU: Double = 0.0) =
     ShellDesktopRow(ShellWorkspaceId(id), columns.toList(), focusU)

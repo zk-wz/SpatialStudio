@@ -46,8 +46,11 @@ internal object DesktopPreferencesCodec {
         val canopyDistance = number("canopyDistanceM", defaults.canopyDistanceM, DesktopPreferences.CANOPY_DISTANCE_RANGE)
         val canopyBend = ((source.opt("canopyVerticalBendDegrees") as? Number)?.toFloat()
             ?: defaults.canopyVerticalBendDegrees).coerceIn(DesktopPreferences.CANOPY_VERTICAL_BEND_RANGE)
+        val snapFreeWindows = if (source.has("snapFreeWindows")) source.opt("snapFreeWindows") == true
+            else defaults.snapFreeWindows
         return resolve(DesktopPreferences(distanceM = distance, reducedMotion = reduced, shortcuts = shortcuts,
-            verticalBendDegrees = bend, canopyVerticalBendDegrees = canopyBend, canopyDistanceM = canopyDistance), reserved, issue)
+            verticalBendDegrees = bend, canopyVerticalBendDegrees = canopyBend, canopyDistanceM = canopyDistance,
+            snapFreeWindows = snapFreeWindows), reserved, issue)
     }
 
     fun resolve(value: DesktopPreferences, reserved: Collection<String?>, issue: String? = null): Decoded {
@@ -65,5 +68,6 @@ internal object DesktopPreferencesCodec {
             .put("verticalBendDegrees", value.verticalBendDegrees).put("verticalBendDefaultApplied", true)
             .put("canopyVerticalBendDegrees", value.canopyVerticalBendDegrees)
             .put("canopyDistanceM", value.canopyDistanceM)
+            .put("snapFreeWindows", value.snapFreeWindows)
     }
 }

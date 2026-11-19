@@ -1,11 +1,25 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.core.math.Vector3
 import org.junit.Assert.*
 import org.junit.Test
 
 class ShellTrackLayoutTest {
     private val distance=DesktopPreferences().layoutDistanceM.toDouble()
     private val height=ShellTrackLayout.HEIGHT_M
+
+    @Test fun farWindowRayHitsTheSamePointOnAPitchedTrackFromAnOffsetEye() {
+        val viewport = ShellCurvedViewport(DesktopPreferences())
+        val track = ShellTrackLayout.layout(2, 1, distance).first()
+        val target = viewport.trackPoint(.45, .08, 0.0, track).position
+        val eye = Vector3(.22f, -.08f, distance.toFloat() + .13f)
+        val far = eye + (target - eye) * 4f
+        val ray = ShellSnapRay(eye, far.x.toDouble(), far.y.toDouble(), far.z.toDouble(), distance, 1.0)
+        val hit = checkNotNull(viewport.snapTrack(track)(ray))
+        assertEquals(.45, hit.u, 1e-6)
+        assertEquals(.08, hit.v, 1e-6)
+        assertEquals(.25, hit.t, 1e-6)
+    }
 
     @Test fun smallPerTrackAnglesConvergeToAVerticalCylinderWithoutChangingHorizontalCurvature() {
         val zero = ShellTrackLayout.layout(5, 2, distance, bendDegrees = 0f)
