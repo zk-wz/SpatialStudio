@@ -36,9 +36,9 @@ internal data class ModelWindowPointerSample(val device: Int,val pointer: Int,va
 
 /** Actual hit identity, independent of the SDK proxy path that produced a hover Exit. */
 internal data class ModelPointerHoverTarget(val entity: Long,val window: WindowId?,val chrome: Boolean,val control: Boolean,
-    val support: ModelPointerSupport?=null) {
+    val support: ModelPointerSupport?=null,val resize: Boolean=false) {
     fun continues(previous: ModelPointerHoverTarget?)=previous!=null &&
-        (entity==previous.entity && control || (chrome || support!=null) && window!=null && window==previous.window)
+        (entity==previous.entity && control || (chrome || support!=null || resize) && window!=null && window==previous.window)
 }
 /** Transport from the ACTUAL Stage hit entity to its own UI; no priority picking or B-to-A retargeting. */
 internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
@@ -425,11 +425,15 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             }
         }
         val support=scene.hitPlanes.pointerSupport(rayHit)
-        val targetWindow=nativeTarget?.inputOwner?:scene.targets[rayHit]?.window?.id?:support?.window
+        val frameHit=scene.targets[rayHit]
+        val targetWindow=nativeTarget?.inputOwner?:frameHit?.window?.id?:support?.window
         val chrome=nativeTarget?.inputOwner?.takeIf {scene.isChromeKey(nativeTarget.key,it)}
-            ?:scene.targets[rayHit]?.takeIf {it.control==ModelControl.DRAG}?.window?.id
-        val hoverTarget=rayHit?.let {ModelPointerHoverTarget(it.getUUID(),targetWindow,chrome!=null,
-            scene.isControl(it),support?.kind)}
+            ?:frameHit?.takeIf {it.control==ModelControl.DRAG}?.window?.id
+        val hoverTarget=rayHit?.let {
+            val control=scene.isControl(it)
+            ModelPointerHoverTarget(it.getUUID(),targetWindow,chrome!=null,control,support?.kind,
+                resize=control && frameHit?.control?.isResize==true)
+        }
         if(!scrolling && native.actionMasked!=MotionEvent.ACTION_HOVER_EXIT)
             pointerSample=PointerSample(pointerOwner,samplePoint,hoverTarget)
         if(touchpad && dispatchTouchpad(native,eye,samplePoint,nativeTarget))return true
@@ -447,14 +451,22 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             }
             // Native controls have no UI raster. Preserve only an existing pointer's
             // actual control/chrome continuity; an Exit cannot invent a new UI hover.
-            val previous=pointerSample
-            if(previous!=null && previous.owner==pointerOwner && hoverTarget?.continues(previous.target)==true) {
+            val previous=pointerSample?.takeIf {it.owner==pointerOwner}
+            if(previous!=null && hoverTarget?.continues(previous.target)==true) {
                 // Open chrome can cover the previous grid hit, replace a carved collider,
                 // or hand over between title and buttons within the same semantic window.
                 // Keep real geometric approach; Exit still cannot enter a different 2D UI.
+                if(hoverTarget.resize)pointerSample=PointerSample(pointerOwner,samplePoint,hoverTarget)
                 if(hovering!==nativeTarget)leave()
                 scene.observeMouseApproach(samplePoint)
                 preservedHover=true;return hovering!=null
+            }
+            val previousWindow=previous?.target?.takeUnless {it.support==ModelPointerSupport.TITLE_GAP}?.window
+            if(rayHit==null && previousWindow!=null && scene.continueMouseResizeApproach(samplePoint,previousWindow)) {
+                // The corner may not have a hit surface until this approach selects it.
+                // Preserve only the existing window's approach. A press still needs a real hit.
+                leave()
+                preservedHover=true;return false
             }
             val leaving=hovering!=null
             pointerSample=null

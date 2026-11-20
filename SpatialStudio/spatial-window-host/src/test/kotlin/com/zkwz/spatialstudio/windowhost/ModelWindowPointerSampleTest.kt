@@ -54,6 +54,17 @@ class ModelWindowPointerSampleTest {
         assertFalse(gap.copy(window=WindowId("other")).continues(handle))
     }
 
+    @Test fun crossingFromTheBodyToAnActualResizeCornerKeepsTheWindowApproach() {
+        val body=ModelPointerHoverTarget(1,WindowId("body-to-corner"),chrome=false,control=false)
+        val margin=body.copy(entity=2,support=ModelPointerSupport.BODY_MARGIN)
+        val corner=body.copy(entity=3,control=true,resize=true)
+        assertTrue(corner.continues(body))
+        assertTrue(corner.continues(margin))
+        assertTrue(corner.copy(entity=4).continues(corner))
+        assertFalse(corner.copy(window=WindowId("other")).continues(body))
+        assertFalse(corner.continues(null))
+    }
+
     @Test fun orderingDoesNotDiscardAnotherDevicePointerOrSourceAndRejectsOlderDuplicates() {
         val window=ModelWindowPointerSample(7,2,8194,500)
         assertTrue(window.supersedes(7,2,8194,499))

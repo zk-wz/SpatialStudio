@@ -1147,6 +1147,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(host.workspace.inputSource==WorkspaceInputSource.POINTER)
             updateControlHover(point,head.latestData?.hmdPose?.position,WorkspaceInputSource.POINTER)
     }
+    internal fun continueMouseResizeApproach(point: Vector3,id: WindowId): Boolean {
+        val selected=updateControlHover(point,head.latestData?.hmdPose?.position,WorkspaceInputSource.POINTER)
+        if(selected?.window!=id || selected.control?.isResize!=true)return false
+        approachMouse=point
+        return true
+    }
     /** Observe the real left-button down without changing the SDK's normal click/drag dispatch. */
     internal fun observeTitlePress(event: MotionEvent,coordinates: ViewCoordinateSpace,position: () -> Offset3D?) {
         val primaryDown=when(event.actionMasked) {
@@ -1469,7 +1475,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 "wheel_position_dragged" to title.wheelPositionDragPackets.toString(),
                 "motion_without_position" to title.missingMotionPositionPackets.toString()))
     }
-    private fun updateControlHover(point: Vector3?,origin: Vector3?,source: WorkspaceInputSource) {
+    private fun updateControlHover(point: Vector3?,origin: Vector3?,source: WorkspaceInputSource): ModelControlHover.Candidate? {
         val captured=drag?:controlPress?.second
         controlHoverActive=point!=null && origin!=null || captured!=null || controlPress!=null || uiInput.hasCapture || guestPointerCaptured
         val selected=if(point!=null && origin!=null && captured==null && controlPress==null && !uiInput.hasCapture && !guestPointerCaptured) {
@@ -1488,6 +1494,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             window.hoverControl(control,source==WorkspaceInputSource.SPATIAL,
                 selected?.let {it.window==window.id && it.control==null}==true)
         }
+        return selected
     }
     fun raw(event: PointerEvent,contentEvents: Boolean=true,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local) {
         val native=event.motionEvent
