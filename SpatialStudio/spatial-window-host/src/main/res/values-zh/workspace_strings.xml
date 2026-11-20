@@ -98,7 +98,6 @@
     <string name="desktop_focus_planned_size">计划 %1$d × %2$d 像素</string>
 
     <!-- 工作台可用性：同一份选择、可滚动预览与任务架交接。 -->
-    <string name="desktop_workbench_title">空间工作台</string>
     <string name="desktop_clear_selection">清除</string>
     <string name="desktop_create_focus_task">创建聚焦任务</string>
     <string name="desktop_add_current_task">加入当前任务</string>
@@ -126,4 +125,8 @@
     <string name="desktop_add_debug_window">添加调试窗口</string>
     <string name="desktop_debug_window_title">穹幕调试窗口</string>
     <string name="desktop_debug_window_span">%1$.2f × %2$.2f 格</string>
+    <string name="full_navigation_library">资源库（即将推出）</string>
+    <string name="full_navigation_settings">设置</string>
+    <string name="full_navigation_keep_open">导航栏常驻显示</string>
+    <string name="full_navigation_restore">恢复 %1$s</string>
 </resources>

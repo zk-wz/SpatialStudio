@@ -1,10 +1,33 @@
-"""应用完整下载文件的摘要元数据；不检查内部包或签名。"""
+"""应用完整下载文件的路由定位与摘要元数据。"""
 import copy
 import hashlib
 from pathlib import Path
 import re
+from urllib.parse import quote, unquote, urlsplit
 
 from lib.artifact import validate
+
+
+def bundle_parts(row):
+    if 'parts' in row:
+        return row['parts']
+    return [dict(size=row['size'], urls=[row['url']])]
+
+
+def local_download_path(storage, url):
+    route = urlsplit(url).path.split('/')
+    if len(route) != 4 or route[1] != 'files':
+        return None
+    release, encoded_name = route[2:]
+    name = unquote(encoded_name)
+    if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}', release)
+            or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}', name)
+            or '..' in name or not name.endswith('.tar.gz') or quote(name, safe='') != encoded_name):
+        return None
+    path = storage / release / name
+    if path.parent.is_symlink() or path.is_symlink():
+        return None
+    return path
 
 
 def require_hashes(row):

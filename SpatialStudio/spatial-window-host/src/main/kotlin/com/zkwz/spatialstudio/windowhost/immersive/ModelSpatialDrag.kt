@@ -16,6 +16,7 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
     private var depth=depthSample?.let {ModelSpatialDepth(grabPoint,it,maximumDistance)}
     private var target=grabPoint
     private var filtered=grabPoint
+    val followedGrabPoint get()=filtered
     private val anchor=(initialPosition-grabPoint)/initialScale
     private var direction=Vector3.ZERO
     private var speed=0f
@@ -95,7 +96,6 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         val gain=minOf(1f,length(target-viewer)/radius)
         val proposed=target+inputDelta*gain
         val offset=anchor*scale
-        // Product distance limits remain .45–15m; they are not the firmware's 6m defaults.
         return bounded(viewer+ray*(length(proposed-viewer)/radius)+offset,viewer)-offset
     }
 

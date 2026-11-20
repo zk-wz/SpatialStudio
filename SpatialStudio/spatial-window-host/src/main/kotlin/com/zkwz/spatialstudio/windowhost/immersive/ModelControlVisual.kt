@@ -9,6 +9,7 @@ import kotlin.math.*
 
 internal object ModelControlDimensions {
     const val CORNER_SIZE_M=.064f
+    const val VISUAL_PLANE_Z_M=.004f
 }
 
 /** Normalised visible contours, used by both the control presentation and the group caster. */

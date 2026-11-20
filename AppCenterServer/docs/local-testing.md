@@ -5,7 +5,7 @@
 
 ## 启动与按需恢复开发供给
 
-服务只需要 Python 3.11+、Git 和 OpenSSL，不要求预先提供应用元数据或安装包。首次 `service.py start` 自动创建被 Git 忽略的本机配置、目录信任及开发 TLS；缺包逐应用输出包名和补下载命令，每款一行，仅记警告。目录与文件服务均可空仓启动。
+主机服务需要 Python 3.11+、Git 和 OpenSSL，首次 `service.py start` 自动创建被 Git 忽略的本机配置和开发 TLS。头显使用回环 URL 时，同一条命令恢复项目 USB 反向转发和必要的 Windows 到 WSL 回环转发，并启动断线守护。USB 部署以 `device_ready=true` 为准。设备离线时主机服务保留，守护在重连后恢复访问。
 
 ```bash
 python3 AppCenterServer/scripts/service.py start
@@ -13,6 +13,8 @@ python3 AppCenterServer/scripts/service.py status
 python3 AppCenterServer/scripts/bootstrap-local.py --list
 python3 AppCenterServer/scripts/bootstrap-local.py --package imv
 ```
+
+启动和状态命令按实际下载 URL 检查本地合集及分卷的文件和大小，并按 `apps/defaults.json` 报告入口版本差异。缺包逐应用警告，双服务可以空仓启动。仅在主机上部署时显式使用 `--host-only`。
 
 GitCode 仅供开发机恢复安装包，运行中的客户端仍访问本机 HTTPS 来源。`--package` 接受 `--list` 中的包名或该清单 appId，可重复；`--all` 显式下载全部，不带目标只列出清单。可叠加 `--manifest <公开清单>`、`--offline` 或 `--reuse-dir <项目内目录>`；未选择的包不下载、不核验、不阻塞服务。
 

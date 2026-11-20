@@ -1,7 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.graphics.Color
-import androidx.compose.runtime.mutableFloatStateOf
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
@@ -105,7 +104,7 @@ internal object ShellFrameLayout {
         return -bound..bound
     }
 
-    fun metrics(widthM: Float,heightM: Float,fixed: Boolean): ShellFrameMetrics {
+    fun metrics(widthM: Float,heightM: Float,fixed: Boolean,handleBounds: ShellFrameRect?=null): ShellFrameMetrics {
         require(widthM>0f && heightM>0f)
         val hw=widthM/2f;val hh=heightM/2f
         val corners=mutableMapOf<ModelControl,ShellFrameRect>()
@@ -120,7 +119,7 @@ internal object ShellFrameLayout {
                 sy*(hh+FRAME_OUTSET-CORNER_VERTEX_OFFSET),
                 contourSide,if(sy>0) 180f else 0f)
         }
-        val handle=handleRect(-hh,HANDLE_GAP)
+        val handle=handleBounds?:handleRect(-hh,HANDLE_GAP)
         val handleVisual=ShellFrameRect(
             handle.centerX-HANDLE_VISUAL_WIDTH/2f,handle.centerY-HANDLE_VISUAL_HEIGHT/2f,
             handle.centerX+HANDLE_VISUAL_WIDTH/2f,handle.centerY+HANDLE_VISUAL_HEIGHT/2f)
@@ -168,29 +167,27 @@ internal object ShellFrameLayout {
      * Native drag plane of the real TITLE leaf; the outer action buttons never feed the drag owner.
      * All business windows share the same bottom title span and collapsed handle.
      */
-    fun titleRect(heightM: Float,persistent: Boolean = false): ShellFrameRect {
-        val width=if(persistent) ModelWindowChrome.metrics(persistent=true).widthM
-            else ModelWindowChrome.TITLE_WIDTH_M
-        val centerX=if(persistent) 0f else ModelWindowChrome.WIDTH_M*ModelChromePart.TITLE.offsetDp/ModelWindowChrome.WIDTH_DP
+    fun titleRect(heightM: Float): ShellFrameRect {
+        val halfWidth=ModelWindowChrome.TITLE_WIDTH_M/2f
         val centerY=-heightM/2f-ModelWindowChrome.GAP_M
-        return ShellFrameRect(centerX-width/2f,centerY-ModelWindowChrome.HEIGHT_M/2f,
-            centerX+width/2f,centerY+ModelWindowChrome.HEIGHT_M/2f)
+        return ShellFrameRect(-halfWidth,centerY-ModelWindowChrome.HEIGHT_M/2f,
+            halfWidth,centerY+ModelWindowChrome.HEIGHT_M/2f)
     }
 
     /** Full opened toolbar footprint; action zones keep hover but never become drag targets. */
-    fun chromeRect(heightM: Float,persistent: Boolean=false): ShellFrameRect {
-        val title=titleRect(heightM,persistent)
-        val half=ModelWindowChrome.metrics(persistent).widthM/2f
+    fun chromeRect(heightM: Float): ShellFrameRect {
+        val title=titleRect(heightM)
+        val half=ModelWindowChrome.WIDTH_M/2f
         return ShellFrameRect(-half,title.bottom,half,title.top)
     }
 
     /** Mouse travel from the body's small margin to the visible bar or the collapsed handle. */
-    fun pointerTitleGap(widthM: Float,heightM: Float,expanded: Boolean,persistent: Boolean): ShellFrameRect {
+    fun pointerTitleGap(widthM: Float,heightM: Float,expanded: Boolean): ShellFrameRect {
         val bodyBottom=-heightM/2f
-        val target=if(expanded) chromeRect(heightM,persistent) else handleRect(bodyBottom,HANDLE_GAP)
+        val target=if(expanded) chromeRect(heightM) else handleRect(bodyBottom,HANDLE_GAP)
         val half=min(widthM,target.width)/2f
-        // Overlap the upper half of the target to join the slightly offset title plane.
-        return ShellFrameRect(-half,target.centerY,half,bodyBottom-POINTER_MARGIN_M)
+        // Overlap both ends so the thin planes still join when viewed at an angle.
+        return ShellFrameRect(-half,target.centerY,half,bodyBottom+POINTER_MARGIN_M)
     }
 
     /** Root-local shift that keeps the corner opposite to [control] fixed during a resize. */
@@ -219,12 +216,13 @@ internal fun shellFrameAffordanceVisible(managed: Boolean, control: ModelControl
     else -> false
 }
 
-internal class ShellWindowFrame(private val window: ModelWindow,private val panel: ModelPanelResize? = null) : AutoCloseable {
+internal class ShellWindowFrame(private val window: ModelWindow,private val panel: ModelPanelResize? = null,
+    private val handleBounds: ShellFrameRect? = null) : AutoCloseable {
     private val scene get()=window.scene
     private val executor get()=scene.occlusion.controlExecutor
     private val root get()=panel?.root?:window.root
     private val geometry get()=panel?.geometry?:window.presentedGeometry
-    private val fixed get()=if(panel!=null)false else window.sizing.isFullyFixed
+    private val fixed get()=panel==null && (handleBounds!=null || window.sizing.isFullyFixed)
     private val managed get()=if(panel!=null)false else window.managed
     private val chromeVisible get()=panel==null && window.chromeVisible
     private val canResize get()=panel?.canResize?:window.canResize
@@ -283,22 +281,12 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     val dragHandleCenter get()=dragRect?.let {Vector3(it.centerX,it.centerY,0f)}?:Vector3.ZERO
     fun exposure(control: ModelControl)=part(control)?.exposure?:ShellComponentExposure.NONE
 
-    /**
-     * The persistent workbench capsule is drawn once by its title raster. This projection of the
-     * real DRAG hover/grab strength only brightens that same capsule; it owns no extra visual.
-     */
-    private val highlightState=mutableFloatStateOf(0f)
-    val persistentHandleHighlight: Float get()=highlightState.floatValue
-    /** Every role but the persistent workbench still submits its own GPU leaf. */
-    private fun ownVisual(p: Part)=!(p.control==ModelControl.DRAG && window.persistent)
-
     init {
-        // The persistent capsule is already painted by the title raster; only its brightness moves.
         if(panel==null)add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,
-            if(window.persistent) 0f else .62f,false,1,
+            ModelWindowChrome.HANDLE_ALPHA,false,1,
             ModelContours.pill(ShellFrameLayout.HANDLE_VISUAL_HEIGHT/(2f*ShellFrameLayout.HANDLE_VISUAL_WIDTH)),
             ModelWindowChrome.HANDLE_COLOR,1.08f)
-        for(control in ShellFrameLayout.cornerControls.filter {panel==null || it.resizeX>0}) {
+        for(control in ShellFrameLayout.cornerControls.filter {handleBounds==null && (panel==null || it.resizeX>0)}) {
             val side=if(control.resizeX<0) -1 else 1
             val top=control.resizeY>0
             add(control,ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M,0f,true,ShellFrameLayout.CORNER_ORDER,
@@ -365,8 +353,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             p.drawLease?.close();p.drawLease=null
             // The GPU leaf is retired here; close() later only sees the released null reference.
             p.gpu?.close();p.gpu=null
-            if(p.control==ModelControl.DRAG && !ownVisual(p))highlightState.floatValue=0f
-        } else if(ownVisual(p)) {
+        } else {
             val visual=p.visual
             if(p.occlusionLease==null)p.occlusionLease=scene.occlusion.register("frame-occ-${p.control.name}-${identity}",window.id,window.id,
                 visual,{p.visualGeometry},{!closed && p.occlusionOn && movable()},p.occlusion,caster=false,receiver=true,contours=p.contours)
@@ -400,22 +387,15 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         val old=metrics
         if(old!=null && old.widthM==widthM && old.heightM==heightM && old.corners.isEmpty()==fixed &&
             chromeExpanded==expanded && managedState==managedNow) {refreshEnabled();return}
-        val full=ShellFrameLayout.metrics(widthM,heightM,fixed)
+        val full=ShellFrameLayout.metrics(widthM,heightM,fixed,handleBounds)
         val next=if(panel==null)full else full.copy(
             corners=full.corners.filterKeys {it.resizeX>0},cornerVisuals=full.cornerVisuals.filterKeys {it.resizeX>0})
         metrics=next;chromeExpanded=expanded;managedState=managedNow
-        chromeBounds=if(expanded)ShellFrameLayout.chromeRect(heightM,window.persistent)else null
+        chromeBounds=if(expanded)ShellFrameLayout.chromeRect(heightM)else null
         refreshEnabled()
-        val handle=when {
-            chromeExpanded -> ShellFrameLayout.titleRect(heightM,persistent=window.persistent)
-            else -> next.handle
-        }
+        val handle=if(chromeExpanded) ShellFrameLayout.titleRect(heightM) else next.handle
         dragRect=handle
-        val dragVisual=when {
-            window.persistent -> handle
-            else -> next.handleVisual
-        }
-        place(handle,part(ModelControl.DRAG),visualRect=dragVisual)
+        place(handle,part(ModelControl.DRAG),visualRect=next.handleVisual)
         for((control,rect) in next.corners) place(rect,part(control),next.cornerVisuals[control])
     }
 
@@ -428,7 +408,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         val depth=if(target.control==ModelControl.DRAG && chromeExpanded)ModelWindowChrome.PLANE_Z_M else 0f
         target.hit.components.get<TransformComponent>()!!.position=Vector3(rect.centerX,rect.centerY,depth)
         val visual=target.visual.components.get<TransformComponent>()?:return
-        visual.position=Vector3(corner?.centerX?:drawn.centerX,corner?.centerY?:drawn.centerY,.004f)
+        visual.position=Vector3(corner?.centerX?:drawn.centerX,corner?.centerY?:drawn.centerY,ModelControlDimensions.VISUAL_PLANE_Z_M)
         visual.eulerAngles=EulerAngles(0f,0f,corner?.rotationDeg?:0f)
         visual.scaleVector=Vector3(target.baseScaleX,target.baseScaleY,1f)
         target.appliedFocusX=target.baseScaleX
@@ -522,23 +502,19 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
                 hovered -> ShellOverlayState.TARGETED
                 p.state==ShellOverlayState.GRABBED || p.state==ShellOverlayState.TARGETED -> ShellOverlayState.RELEASING
                 p.state==ShellOverlayState.RELEASING ->
-                    if(p.alpha>baseAlpha(p)+.004f) ShellOverlayState.RELEASING else baseline(p)
+                    if(p.alpha>p.baseAlpha+.004f) ShellOverlayState.RELEASING else baseline(p)
                 else -> baseline(p)
             }
             p.state=state
             val targetAlpha=(when(state) {
                 ShellOverlayState.HIDDEN -> 0f
-                ShellOverlayState.AVAILABLE -> baseAlpha(p)
+                ShellOverlayState.AVAILABLE -> p.baseAlpha
                 // Proximity may brighten the handle without dimming its resting fill.
-                ShellOverlayState.TARGETED ->max(baseAlpha(p),strength)
+                ShellOverlayState.TARGETED ->max(p.baseAlpha,strength)
                 ShellOverlayState.GRABBED ->1f
-                ShellOverlayState.RELEASING -> baseAlpha(p)
+                ShellOverlayState.RELEASING -> p.baseAlpha
             })*when {
                 p.control!=ModelControl.DRAG -> 1f
-                // The Host title already draws the full bar; the GPU handle is only the hover/grab
-                // highlight, so it must not sit as a second pill at rest.
-                window.persistent ->
-                    if(state==ShellOverlayState.TARGETED || state==ShellOverlayState.GRABBED) 1f else 0f
                 window.titleDragReady -> 1f-window.chromeProgress
                 else -> 1f
             }
@@ -547,42 +523,18 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             p.alpha=if(suppressed)0f else targetAlpha
             p.focus=approach(p.focus,if(focused) p.focusGain else 1f,dt,tau,.002f)
             val on=p.alpha>.0001f
-            val own=ownVisual(p)
-            // Only the persistent workbench delegates its fill to the Host title raster.
-            if(!own && retireOwnVisual(p))masksDirty=true
             if(on!=p.occlusionOn) {
                 p.occlusionOn=on
                 // Only the pure visual leaf stops; the hit leaf stays registered for discovery.
-                if(own)p.visual.enabled=on
-                masksDirty=masksDirty||own
+                p.visual.enabled=on
+                masksDirty=true
             }
-            if(on && own)present(p)
-            if(!own) {
-                val highlight=p.alpha.coerceIn(0f,1f)
-                if(abs(highlight-highlightState.floatValue)>.002f)highlightState.floatValue=highlight
-            }
+            if(on)present(p)
         }
         if(masksDirty)scene.occlusion.invalidate()
     }
 
-    /** Business windows share the resting bottom handle; the workbench owns its title fill. */
-    private fun baseAlpha(p: Part): Float = when {
-        p.control==ModelControl.DRAG && window.persistent -> 0f
-        else -> p.baseAlpha
-    }
-
-    /** Drops a GPU leaf this role no longer owns; true when it was still contributing pixels. */
-    private fun retireOwnVisual(p: Part): Boolean {
-        val wasOn=p.visual.enabled || p.gpu!=null || p.drawLease!=null || p.occlusionLease!=null
-        p.occlusionLease?.close();p.occlusionLease=null
-        p.drawLease?.close();p.drawLease=null
-        p.gpu?.close();p.gpu=null
-        p.visual.enabled=false
-        p.occlusionOn=false
-        p.appliedOpacity=-1f;p.appliedFocusX=-1f;p.appliedFocusY=-1f
-        return wasOn
-    }
-    private fun baseline(p: Part)=if(baseAlpha(p)>0f) ShellOverlayState.AVAILABLE else ShellOverlayState.HIDDEN
+    private fun baseline(p: Part)=if(p.baseAlpha>0f) ShellOverlayState.AVAILABLE else ShellOverlayState.HIDDEN
     private fun approach(value: Float,target: Float,dt: Float,tau: Float,snap: Float): Float {
         val next=value+(target-value)*(1f-exp(-dt/tau))
         return if(abs(target-next)<snap) target else next
@@ -615,7 +567,6 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     override fun close() {
         if(closed)return
         closed=true
-        highlightState.floatValue=0f
         componentLeases.forEach {it.close()};componentLeases.clear()
         parts.forEach {it.hitLease?.close();it.occlusionLease?.close();it.drawLease?.close()}
         parts.forEach {p ->

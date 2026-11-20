@@ -134,7 +134,7 @@ def manage(action, role, config):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description=__doc__, epilog='为头显启动或恢复本地应用中心，直接使用 start。')
     p.add_argument('action', choices=['start', 'stop', 'status', 'restart'])
     p.add_argument('--role', choices=['catalog', 'files', 'all'], default='all')
     p.add_argument('--manifest', default='AppCenterServer/bootstrap/gitcode-app.json', help='缺包检查用公开清单；不要求包齐备')
@@ -145,6 +145,7 @@ def main():
     if args.action in ('stop', 'restart'): device_watch('stop')
     if args.action in ('start', 'restart'):
         prepare(cfg, roles)
+    if args.action in ('start', 'restart', 'status'):
         warn_missing(cfg, args.manifest)
     for role in roles: manage(args.action, role, cfg)
     if args.action == 'stop':

@@ -64,14 +64,13 @@ pacman-conf IgnorePkg
 
 ### 1. 启动本地服务
 
-服务本身只需要 Python 3.11 或以上、Git 和 OpenSSL；不需要 Android 工具链、应用编译域或预先下载任何安装包。从仓库根目录执行：
+主机服务需要 Python 3.11 或以上、Git 和 OpenSSL。为头显启动或恢复应用中心时，从仓库根目录执行这一条命令。
 
 ```bash
 python3 AppCenterServer/scripts/service.py start
-python3 AppCenterServer/scripts/service.py status
 ```
 
-首次启动自动从示例创建不提交的 `spatialstudio.local.toml`，生成开发 TLS 证书。目录和文件服务即使没有应用元数据或安装包也可就绪；启动检查逐行列出缺包应用的包名及补下载命令，缺包只记警告。回环地址用于USB调试时，启动还会自动恢复Windows回环转发和头显反向端口，从头显实际请求HTTP/HTTPS健康、已有应用目录及版本直链，并对可用安装包做1字节Range检查；全部通过才报告 `device_ready=true`。设备不在线或访问失败时命令非零退出，已运行的主机服务保留，USB守护继续等待连接恢复。
+首次启动自动从示例创建不提交的 `spatialstudio.local.toml` 并生成开发 TLS 证书。启动和状态命令按目录的实际下载地址核对本地合集或分卷的文件和大小，报告缺包及默认客户端清单的版本差异。目录和文件服务可以空仓启动。回环地址用于 USB 调试时，启动一并恢复 Windows 回环转发和头显反向端口，从头显请求 HTTP/HTTPS 健康接口、实际目录和版本直链，并对可用合集执行一次单字节 Range。USB 部署以 `device_ready=true` 为准。设备离线或访问失败时启动命令返回非零，主机服务和 USB 守护继续运行。
 
 默认目录地址为 `http://127.0.0.1:14221`，文件地址为 `https://127.0.0.1:14222`。本机参数按[配置指南](CONFIGURATION.md)修改；修改监听地址、端口或证书后重启服务。头显通过 USB 反向端口连接；需要大包走局域网时，调整文件服务监听地址及 `appcenter_files.device_base_url`，使用匹配主机的证书并开放端口。
 

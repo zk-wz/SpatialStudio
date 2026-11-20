@@ -225,6 +225,8 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 按任务加载宿主提供的对应 skill 和必要引用，不因普通打开应用或无关操作扩张专项流程。所有子目录 AGENTS、阶段任务、操作指南及插件/skill 中的测试、启动、真机回归与取证要求，均受第 4 节的当前会话授权边界约束；它们定义验收证据，不授权 Agent 自动执行。未获测试授权时完成静态修改、构建与仅安装，把运行项交用户手动测试，不因 skill 要求验证而自动测试或阻止交付。新建或实质修改 skill 时使用宿主提供的 `skill-creator`，同步引用、UI 元数据和触发规范，不纳入初始化占位内容。
 
+启动、恢复或检查本地应用中心，以及处理头显“尝试访问应用服务失败”时，自动读取并应用[应用中心服务 skill](.agents/skills/spatialstudio-appcenter/SKILL.md)。
+
 ### 7.1 PICO 官方资料
 
 涉及 PICO OS 6、Spatial SDK、WindowContainer/Stage、空间模式、Spatial UI、生命周期、焦点、Plugin/Editor/Emulator 或 SDK 兼容时，使用宿主提供的 PICO Spatial skill（如 `spatial-sdk-guideline`、`pico-cli`）。联网读取官方中文 llms.txt 与直接相关页面，核对语料版本和真机证据；网络失败按 skill 有界回退并注明未证明项，不整套复制动态语料。

@@ -488,13 +488,16 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val waiting=transitions.preparing(window.id) || presentationBlocked(window.id) ||
             follow?.let {transitions.preparing(it) || presentationBlocked(it)}==true
         val ready=pixelsReady && !waiting && window.id !in outgoing && window.desktopAlpha>.15f
-        val frameReady=window.committedPresentationSize!=null && !window.resizeMotion.busy &&
+        val navigationHandleVisible=window.isNavigationBar && scene.navigationBar.expanded &&
+            scene.navigationBar.gripReady && scene.hostRasters[ShellNavigationBar.KEY]?.visible==true
+        val frameReady=(window.committedPresentationSize!=null || navigationHandleVisible) && !window.resizeMotion.busy &&
             !waiting && window.id !in outgoing && window.desktopAlpha>.15f
         // Pixels and hit readiness are independent: a failed body replacement must not erase its handle.
         // The compact title handle is certified by its own committed frame and outer geometry, not by
         // the body pixels that may still be preparing a resize.
         val handleReady=frameReady && window.dragHandlePrepared
-        val visible = window.placed && !window.minimized && window.root.enabled
+        val visible = window.placed && !window.minimized && window.root.enabled &&
+            (!window.isNavigationBar || navigationHandleVisible)
         val selected = state.selected == window.id
         val modal = scene.panels.modal(window.id)
         val blocked=scene.hasDependentWindow(window.id)
@@ -508,7 +511,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         return ShellComponentContext(role,ready,visible,selected,modal,capture,blocked,handleReady,frameReady).also { contexts[key]=it }
     }
     fun chromeExposure(window: ModelWindow,part: ModelChromePart): ShellComponentExposure =
-        if(part!=ModelChromePart.TITLE && window.persistent) ShellComponentExposure.NONE
+        if(!window.hasExpandableChrome) ShellComponentExposure.NONE
         else scene.componentExposure(scene.chromeKey(window.id,part),window.id)
     fun beforeFrame(time: Long) {
         if (closed) return
@@ -1280,6 +1283,10 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
 
     private fun updateFreeWindowSnap() {
         val hit = grabbed?.takeIf { it.control.isMove && !it.window.managed } ?: return
+        if (hit.window.adjustingTitleDepth) {
+            clearFreeWindowSnap()
+            return
+        }
         val previous = freeWindowSnap
         val pending = controller.pendingPreview
         if (pending != null && pending.first != previous?.previewId) { clearFreeWindowSnap(); return }
@@ -1426,9 +1433,9 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         if(hit.window.managed) {
             if(cancelled || preview==null)cancelPreview()else applyPreview()
         } else {
-            val snapped = !cancelled && hit.control.isMove && applyFreeWindowSnap(hit.window)
+            val snapped = !cancelled && hit.control.isMove && !hit.window.finishingTitleDepth && applyFreeWindowSnap(hit.window)
             clearFreeWindowSnap()
-            if (!snapped) adoptPose(hit.window.id)
+            if (!snapped && !hit.window.finishingTitleDepth) adoptPose(hit.window.id)
         }
         accessoryMotion.released(hit.window.id);candidate=null
     }

@@ -93,14 +93,25 @@ class ShellFrameGeometryTest {
         val height=.8f
         for(width in listOf(.08f,1.2f)) for(expanded in listOf(false,true)) {
             val bar=if(expanded)ShellFrameLayout.chromeRect(height) else ShellFrameLayout.metrics(width,height,false).handle
-            val gap=ShellFrameLayout.pointerTitleGap(width,height,expanded,persistent=false)
+            val gap=ShellFrameLayout.pointerTitleGap(width,height,expanded)
             val marginBottom=-height/2f-ShellFrameLayout.POINTER_MARGIN_M
             assertTrue(gap.contains(0f,(bar.top+marginBottom)/2f))
-            assertTrue(gap.contains(0f,marginBottom))
+            assertTrue("the lower body margin and the gap must overlap",gap.top>marginBottom)
+            assertTrue("cover the lower body edge despite the depth offset",gap.top>-height/2f)
             assertTrue(gap.overlaps(bar))
             assertTrue(gap.width<=width+eps && gap.width<=bar.width+eps)
-            assertFalse(gap.contains(0f,-height/2f))
+            assertFalse(gap.contains(0f,0f))
         }
+    }
+
+    @Test fun aLargerHandleHitAreaKeepsTheSharedVisibleDimensions() {
+        val normal=ShellFrameLayout.metrics(1.2f,.8f,false)
+        val bounds=ShellFrameRect(-.158f,-.24f,.158f,-.165f)
+        val standalone=ShellFrameLayout.metrics(1.2f,.8f,true,bounds)
+        assertEquals(bounds,standalone.handle)
+        assertEquals(bounds.centerY,standalone.handleVisual.centerY,eps)
+        assertEquals(normal.handleVisual.width,standalone.handleVisual.width,eps)
+        assertEquals(normal.handleVisual.height,standalone.handleVisual.height,eps)
     }
 
     @Test fun resizeControlsRemainInTheirOutwardCornerQuadrants() {

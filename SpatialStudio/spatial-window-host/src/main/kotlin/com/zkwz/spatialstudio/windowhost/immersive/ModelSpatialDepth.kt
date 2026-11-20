@@ -3,6 +3,8 @@ package com.zkwz.spatialstudio.windowhost
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.expm1
+import kotlin.math.ln1p
 import kotlin.math.sqrt
 
 /** Replaces Stage trajectory depth with the firmware's spherical push/pull profile. */
@@ -44,7 +46,15 @@ internal class ModelSpatialDepth(grab: Vector3,initial: Sample,
     }
 
     companion object {
-        fun distanceGain(radius: Float)=maxOf(1f,1f+4f*radius)
+        private const val DISTANCE_GAIN_PER_METER=4f
+
+        fun distanceGain(radius: Float)=maxOf(1f,1f+DISTANCE_GAIN_PER_METER*radius)
+
+        /** Integrate the same radial gain over a discrete stroke, so reversing the same count reverses the travel. */
+        fun distanceAfterSteps(radius: Float,referenceDistance: Float,referenceStep: Float,steps: Float): Float {
+            val gainPerStep=ln1p(DISTANCE_GAIN_PER_METER*referenceStep/distanceGain(referenceDistance))
+            return radius+distanceGain(radius)*expm1(gainPerStep*steps)/DISTANCE_GAIN_PER_METER
+        }
         fun speedGain(speed: Float)=1f+1f/(1f+exp(-2f*exp(2f*maxOf(0f,speed)/1.7f)))
         private fun alpha(cutoff: Float,h: Float)=(1f-exp(-4.355172157287598f*cutoff*h)).coerceIn(0f,1f)
         private fun finite(v: Vector3)=v.x.isFinite() && v.y.isFinite() && v.z.isFinite()

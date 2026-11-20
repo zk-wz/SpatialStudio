@@ -40,6 +40,20 @@ class ModelWindowPointerSampleTest {
         assertEquals(0f,motion.update(false,976_000_000+ModelChromeMotion.CLOSE_NS,false),0f)
     }
 
+    @Test fun crossingTheBodyMarginAndTitleGapKeepsThePointerOnTheSameWindow() {
+        val window=WindowId("body-to-handle")
+        val body=ModelPointerHoverTarget(1,window,chrome=false,control=false)
+        val margin=body.copy(entity=2,support=ModelPointerSupport.BODY_MARGIN)
+        val gap=body.copy(entity=3,support=ModelPointerSupport.TITLE_GAP)
+        val handle=body.copy(entity=4,chrome=true,control=true)
+        assertTrue(margin.continues(body))
+        assertTrue(gap.continues(margin))
+        assertTrue(handle.continues(gap))
+        assertTrue(gap.continues(handle))
+        assertTrue(margin.continues(gap))
+        assertFalse(gap.copy(window=WindowId("other")).continues(handle))
+    }
+
     @Test fun orderingDoesNotDiscardAnotherDevicePointerOrSourceAndRejectsOlderDuplicates() {
         val window=ModelWindowPointerSample(7,2,8194,500)
         assertTrue(window.supersedes(7,2,8194,499))

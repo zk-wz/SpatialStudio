@@ -45,7 +45,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zkwz.spatialstudio.R
+import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.windowhost.WindowContentSource
+import com.zkwz.spatialstudio.windowhost.WindowRecord
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -135,11 +139,37 @@ fun StoreSearchField(
 }
 
 @Composable
+internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, requestFrame: () -> Unit) {
+    val catalog by graph.catalog.store.collectAsStateWithLifecycle()
+    val id = when (record?.contentSource) {
+        WindowContentSource.HOST_FILES -> "spatialstudio-files"
+        WindowContentSource.HOST_MEDIA -> "spatialstudio-player"
+        else -> record?.appId?.removeSuffix(".desktop")
+    }
+    val item = remember(catalog, id) {
+        id?.let {
+            val entries = (catalog.installed + catalog.discover).distinctBy { it.desktopId }
+            entries.firstOrNull { it.desktopId == "$id.desktop" }
+                ?: entries.singleOrNull { it.appId == id }
+        }
+    }
+    if (item != null) {
+        StoreAppIcon(item, graph.storeController, sizeDp = 32, requestFrame = requestFrame)
+    } else {
+        val icon = if (record == null) R.mipmap.ic_spatial_launcher
+        else id?.let { bundledStoreIcon("$it.desktop") } ?: R.drawable.store_generic
+        LaunchedEffect(icon, requestFrame) { requestFrame() }
+        Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(26.dp))
+    }
+}
+
+@Composable
 fun StoreAppIcon(
     item: StoreItemSnapshot,
     controller: StoreController,
     sizeDp: Int = 64,
     modifier: Modifier = Modifier,
+    requestFrame: (() -> Unit)? = null,
 ) {
     val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null
         else bundledStoreIcon(item.desktopId)
@@ -149,6 +179,7 @@ fun StoreAppIcon(
             controller.iconDecoder.decodeFile(file, controller.iconCacheKey(item, file))
         }
     }
+    LaunchedEffect(bundled, bitmap, requestFrame) { requestFrame?.invoke() }
     Box(
         modifier = modifier
             .size(sizeDp.dp)

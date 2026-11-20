@@ -9,7 +9,7 @@
 - 应用下载/源码补丁/编译由 apps/<应用>/build.sh 完成；本目录不维护应用名单或补丁。客户端注册表与发布元数据从同一选择列表生成。
 - 快照在downloads/appcenter/snapshots，成品在独立packages/<release>/，对外只含最终tar.gz或其分卷；目录服务data_dir只含元数据。发布ID和包版本不可覆盖。
 - init-local-files.py 根据下载 origin 创建 SAN 证书，--renew 后须重建 Debug；service.py 管理 catalog/files/all，完整本地部署运行catalog/files，独立目录部署使用--role catalog。
-- service.py start/restart在主机健康后自动调用device.py，为回环origin恢复真机reverse并从头显验证HTTP/HTTPS健康、已有签名目录/版本直链及可用合集的1字节Range；失败必须非零退出，不能只报告本机ready。独立主机部署显式用--host-only；LAN来源不自动操作设备。
+- 为头显启动或恢复应用中心使用service.py start。主机健康后由device.py恢复所需USB反向转发，从头显验证HTTP/HTTPS、实际目录、版本直链及可用合集的单字节Range，同时启动断线守护。设备访问失败时退出非零。独立主机部署显式使用--host-only，LAN来源不自动操作设备。
 - device.py拒绝模拟器，通过统一ADB只修复本项目端口，不重启全局ADB、不清除其它转发、不启动应用或安装软件；HTTPS使用临时公开CA并清理。服务启动的单实例USB守护在断连后重建链路，失败退避，恢复后重新核对供给；service.py stop收尾守护。Windows到WSL使用全局Zig编译的回环relay，仅回环监听、有界连接，不修改防火墙、目录签名或TLS校验。
 - generate-debug-assets.py 仅提供公开信任/配置和 Debug 指定下载域 CA；APK编译不读取catalog.json/catalog.sig或应用包目录，不验签发布目录、不比较发布环境版本或客户端清单，也不依赖服务运行。网络下载与实际安装校验保持。禁止私钥入 APK、TrustAll 或关闭 hostname 验证。
 - bootstrap-local.py --list列出目标，--package按包名或appId仅下载所选合集，--all显式下载全部；按Git跟踪的bootstrap清单取得并核验所选合集，生成本机信任、开发TLS和只含配置文件origin的本地签名目录；不上传制品、不部署远端服务、不将GitCode链接作为当前客户端链接。支持完整缓存复用和Range续传，下载失败不公开未校验文件。
@@ -17,7 +17,7 @@
 - 共享 spatialdesktop-app-entries 包只安装明确辅助入口的 NoDisplay 覆盖及供给审查/许可，不含脚本；由项目签名。源码重建包同样必须验签，官方依赖保持上游原包。
 - 完整扫描 base/overlay/全部依赖 desktop 与软链接；未知可见入口或缺图标阻断发布。输入可以包含未选中的已知应用，供给分类不授予其客户端启动兼容；用户本地应用不受该审查名单过滤。
 
-- local_setup.py准备本机配置与公开信任，service.py start自动初始化本地服务，零包/部分包只逐行警告并列出包名及补下载命令；无应用列表匹配准入。运行中的目录与文件进程自动识别新增签名发布和完整包；地址、端口、来源ID或证书变化仍需重启。
+- local_setup.py准备本机配置和开发TLS。service.py启动和查询时沿实际下载直链检查本地文件及大小，并报告默认客户端清单的入口版本差异。缺包逐行警告并列出包名及可用的补下载命令。运行中的目录与文件进程自动识别新增目录和完整包。地址、端口、来源ID或证书变化仍需重启。
 
 - initial-apps.py为供给维护复用本机或下载默认应用合集，生成当前文件清单；不依赖冻结目录、历史产物摘要或已运行服务，包与数据库原签名保持。
 

@@ -16,6 +16,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'scripts'))
+from lib.app_download import bundle_parts, local_download_path
 from lib.device_common import Adb
 from lib.project_config import load_config
 
@@ -123,7 +124,7 @@ class DeviceHttp:
         if not (local/'catalog.json').exists():
             print('WARNING: 尚无所选应用目录；设备健康可达，应用供给未就绪', flush=True)
             return
-        # Reuse signature/boundary checks and compare the device response bytes.
+        # Reuse catalog parsing and compare the device response bytes.
         sys.path.insert(0, str(ROOT/'AppCenterServer/server'))
         spec = importlib.util.spec_from_file_location('appcenter_catalog_verifier', ROOT/'AppCenterServer/server/service.py')
         verifier = importlib.util.module_from_spec(spec)
@@ -134,11 +135,13 @@ class DeviceHttp:
             expected = local/('catalog.json' if stem == 'catalog' else stem)
             if self.get(base+'/'+stem) != expected.read_bytes(): raise RuntimeError('头显收到的应用目录与本机发布不匹配')
         if not catalog['apps']: return
-        def parts(row):
-            return row.get('parts') or [dict(fileName=row['filename'], size=row['size'], urls=[row['url']])]
-        available = [row for row in catalog['files'] if 'appcenter_files' in self.selected and all(
-                     (self.cfg.path_value('appcenter_files.data_dir')/release/part['fileName']).is_file()
-                     for part in parts(row))]
+        available = []
+        if 'appcenter_files' in self.selected:
+            storage = self.cfg.path_value('appcenter_files.data_dir')
+            for row in catalog['files']:
+                paths = [local_download_path(storage, part['urls'][0]) for part in bundle_parts(row)]
+                if all(path is not None and path.is_file() for path in paths):
+                    available.append(row)
         package = min(available, key=lambda row: row['size']) if available else catalog['files'][0]
         app = next(row for row in catalog['apps'] if row['packageName'] == package['packageName'])
         suffix = '/applications/'+quote(app['appId'], safe='')+'/'+quote(app['version'], safe='')+'/install'
@@ -147,7 +150,7 @@ class DeviceHttp:
             if self.get(base+suffix+ending, limit=16384) != (folder/name).read_bytes():
                 raise RuntimeError('头显收到的版本直链响应与目录发布不匹配')
         if not available: return
-        part = parts(package)[0]
+        part = bundle_parts(package)[0]
         url = part['urls'][0]
         origin = urlsplit(url)
         configured = urlsplit(self.cfg.get('appcenter_files.device_base_url'))

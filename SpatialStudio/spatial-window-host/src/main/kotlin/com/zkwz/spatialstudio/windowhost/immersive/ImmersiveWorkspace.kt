@@ -100,7 +100,9 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
 }
 
 @Composable
-fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit = {}, management: @Composable () -> Unit) {
+fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit = {},
+    onOpenSettings: () -> Unit, navigationIcon: @Composable (WindowRecord?, () -> Unit) -> Unit,
+    management: @Composable () -> Unit) {
     val activity=LocalContext.current as ComponentActivity
     val provider=activity.applicationContext as SpatialWindowHostProvider
     val environments=provider.immersiveEnvironments
@@ -108,6 +110,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val size=with(density) {IntSize(WindowContainerSpecs.LAUNCHER.widthDp.dp.roundToPx(),WindowContainerSpecs.LAUNCHER.heightDp.dp.roundToPx())}
     val chromeSize=with(density) {IntSize(ModelWindowChrome.WIDTH_DP.dp.roundToPx(),ModelWindowChrome.HEIGHT_DP.dp.roundToPx())}
     val dockSize=with(density) {IntSize(560.dp.roundToPx(),620.dp.roundToPx())}
+    val navigationSize=with(density) {IntSize(ShellNavigationBar.Width.roundToPx(),ShellNavigationBar.Height.roundToPx())}
     val latestManagement by rememberUpdatedState(management)
     val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize) {
         Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(20.dp))) {latestManagement()}
@@ -148,12 +151,14 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
         val callback=object: Window.Callback by previous {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 val handled=scene.uiInput.dispatchWindowPointer(event) || previous.dispatchTouchEvent(event)
+                scene.finishTitleWheel(event)
                 if(event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL)
                     activity.window.decorView.post {scene.focusHardwareKeyboard()}
                 return handled
             }
             override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
                 val handled=scene.uiInput.dispatchWindowPointer(event) || previous.dispatchGenericMotionEvent(event)
+                scene.finishTitleWheel(event)
                 if(event.actionMasked==MotionEvent.ACTION_BUTTON_RELEASE || event.actionMasked==MotionEvent.ACTION_CANCEL)
                     activity.window.decorView.post {scene.focusHardwareKeyboard()}
                 return handled
@@ -205,7 +210,14 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val contents=remember(scene) {ModelAttachmentContents(scene)}
     SideEffect {contents.retain()}
     val latestOpenApplications=rememberUpdatedState(onOpenApplications)
+    val latestOpenSettings=rememberUpdatedState(onOpenSettings)
+    val latestNavigationIcon=rememberUpdatedState(navigationIcon)
     SideEffect {scene.workbenchContent={ModelWindowList(scene) {latestOpenApplications.value()}}}
+    val navigationContent: @Composable ()->Unit=remember(scene) {{
+        ShellNavigationSurface(scene,{latestOpenSettings.value()}) { record, requestFrame ->
+            latestNavigationIcon.value(record,requestFrame)
+        }
+    }}
     val regionBarContent: @Composable ()->Unit=remember(scene) {{ShellRegionBar(scene,scene.region)}}
     val menuSurfaceKey = scene.region.menuKey
     val regionMenuContent: @Composable () -> Unit = remember(scene, menuSurfaceKey) {
@@ -214,7 +226,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val regionOperationsContent: @Composable ()->Unit=remember(scene) {{ShellRegionOperations(scene,scene.region)}}
     val regionEmptyContent: @Composable ()->Unit=remember(scene) {{ShellEmptyRegion(scene,scene.region)}}
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
-        remember(scene,chromeSize) {{_,attachments ->scene.mount(attachments,chromeSize)}}
+        remember(scene,chromeSize,navigationSize) {{_,attachments ->scene.mount(attachments,chromeSize,navigationSize)}}
     PicoTheme {
         SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
@@ -243,17 +255,15 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 },
             attachments={
                 contents.begin()
+                if(scene.presentationReady)contents.attach(this,ShellNavigationBar.KEY,size=navigationSize,content=navigationContent)
                 windowAttachments.filter {it.body}.forEach {item ->
                     contents.attach(this,scene.contentKey(item.window.id),receivesKeyboardInput=true,
                         content=contents.body(item.window))
                 }
                 chromeWindows.forEach {window ->
-                    val metrics=ModelWindowChrome.metrics(window.persistent)
                     ModelChromePart.entries.forEach partLoop@ {part ->
                         if(scene.shell.chromeExposure(window,part)==ShellComponentExposure.NONE)return@partLoop
-                        val partMetrics=metrics.part(part)
-                        if(partMetrics.widthDp<=0)return@partLoop
-                        val partSize=IntSize(chromeSize.width*partMetrics.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
+                        val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
                         contents.attach(this,scene.chromeKey(window.id,part),size=partSize,content=contents.chrome(window,part))
                     }
                 }

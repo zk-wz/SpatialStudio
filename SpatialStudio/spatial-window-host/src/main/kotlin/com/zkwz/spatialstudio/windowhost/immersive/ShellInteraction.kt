@@ -39,10 +39,11 @@ internal class MemberClickTracker(private val slopM: Float = .012f) {
         startX = xM; startY = yM; moved = false
     }
 
-    fun move(owner: ShellInputOwner, pointer: Long, xM: Float, yM: Float) {
-        if (this.owner != owner || this.pointer != pointer || window == null) return
+    fun move(owner: ShellInputOwner, pointer: Long, xM: Float, yM: Float, travelZ: Float = 0f): Boolean {
+        if (this.owner != owner || this.pointer != pointer || window == null) return false
         val dx = xM - startX; val dy = yM - startY
-        if (dx * dx + dy * dy > slopM * slopM) moved = true
+        if (dx * dx + dy * dy + travelZ * travelZ > slopM * slopM) moved = true
+        return moved
     }
 
     /** Only the contact that produced this press can be ended by it. */

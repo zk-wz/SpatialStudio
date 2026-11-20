@@ -32,6 +32,7 @@ import com.zkwz.spatialstudio.content.ManagementPage
 import com.zkwz.spatialstudio.content.environments.prepareWorkspaceStageEntry
 import com.zkwz.spatialstudio.content.ManagementTab
 import com.zkwz.spatialstudio.content.rememberManagementNavigator
+import com.zkwz.spatialstudio.content.store.NavigationWindowIcon
 import com.zkwz.spatialstudio.content.onboarding.OnboardingPage
 import com.zkwz.spatialstudio.content.onboarding.OnboardingStore
 import com.zkwz.spatialstudio.platform.AppGraph
@@ -46,7 +47,12 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     Stage(id = IMMERSIVE_WORKSPACE_ID, targetActivity = ImmersiveWorkspaceActivity::class.java,
         immersion = Immersion(default = 100, min = 0, max = 100)) {
         val managementNavigator = rememberManagementNavigator()
-        ImmersiveWorkspace(graph.windowHost, onOpenApplications = { managementNavigator.select(ManagementTab.APPS) }) {
+        ImmersiveWorkspace(
+            graph.windowHost,
+            onOpenApplications = { managementNavigator.select(ManagementTab.APPS) },
+            onOpenSettings = { managementNavigator.select(ManagementTab.SETTINGS) },
+            navigationIcon = { record, requestFrame -> NavigationWindowIcon(graph, record, requestFrame) },
+        ) {
             PicoTheme { ManagementPage(graph, navigator = managementNavigator, modelHosted = true) }
         }
     }

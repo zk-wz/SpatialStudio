@@ -95,6 +95,7 @@ tmp/appcenter-files/                 # TLS/进程文件，私钥不入 Git
 
 机器差异统一读取 gitignored `spatialstudio.local.toml`；真实 IP、端口和工具路径不写入 Git。
 本地目录与HTTPS文件服务使用独立origin，均可按配置走USB reverse或LAN。
+本地启动入口统一管理双服务、USB 映射、需要时的 Windows 到 WSL 回环和断线守护。USB 部署成功须由头显请求健康接口、实际目录和版本下载元数据确认，有本地合集时读取一个字节核对 HTTPS Range。主机服务在头显离线时继续供给，守护负责重连恢复。供给诊断按目录内真实文件直链定位各卷，允许目录复用历史发布目录下的文件；缺包和与默认客户端清单的版本差异仅报告。
 WSL NAT 通过限来源的 Windows 转发与防火墙访问，证书 SAN 必须匹配下载主机。
 开发 CA 仅在 Debug 指定精确域受信，保持 TLS 链/主机名验证，Release 不继承。
 命令见 [本地使用](local-testing.md)。

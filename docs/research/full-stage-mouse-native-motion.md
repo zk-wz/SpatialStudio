@@ -94,3 +94,22 @@ ModelMouseDragVelocity继续只保存真实输入触发的下一步速度快照�
 固件证明公共底柄控制器不排除鼠标，并恢复其跟随/释放算法；尚未证明SDK位置生产者与系统location3DGlobal逐包等价，也未闭合鼠标急停后是否持续生成相同位置事件。完整真实包节奏、head movement及Shared同期体验对照保持待验；本次重复释放已获用户确认改善，不能据此宣称全链路1:1或所有卡顿解决。已联网读取[官方中文语料](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)及[空间手势](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_空间手势.md)，SDK仍为6.1.9，公开示例不证明系统输入节奏。
 
 本轮动态授权范围内执行7项边界、10项拖动及11项鼠标速度规格，28项均通过；Debug构建、模块检查及保留数据安装完成。用户连续十几次复验均有效后停止采集；独立70ms帧、实际8m触界、多窗/长稳及Shared严格同期对照保持待验证，不因本次反馈追加操作。
+
+## Swan 6.3.0鼠标拖拽与滚轮合成
+
+2026-11-19，用户确认6.3.0系统窗口能够边拖边滚，并报告Full切后台再回来偶尔只剩滚轮。已有手测日志在同一进程恢复输入模式后记录五次已取消原生接触的操作，滚轮入队3、2、17、25、5包，横移均为零。此前同一进程七次组合操作各接受118～458个横移样本。摘要无法区分操作系统没送移动、送出的原生包没有相对轴，或旧接收器拒绝该类移动。
+
+REA/IDA只读分析用户指定Windows固件子集的Swan 6.3.0 build 20261113120437。WorldSpace.apk SHA-256 `b769c8e9d7cd99d150e0c87aea1d412d180c17a9133e611521d39a9b8c071611`，APK内libworldspace.so SHA-256 `8d31a8ee6576c76a9da516a32b9139a691b7e1b2ab283d22b969294b324ecb74`。该分析子集只保留SpatialRuntimeService的DEX，缺少该APK内运行时ELF。通过项目设备入口只读提取当前Swan 6.3.0 build 20261118083453的libspatial-runtime.so，SHA-256 `ddcce03fe965c2aa91ca3702ed9b0bf2febd8f5c13aee33d4adff4d061c7a2b0`。设备WorldSpace库摘要为 `f8987667d09d8347241c3488a70c7bbe17955d39e25b934bdc0fed1d991defa2`，两版均导出鼠标专用拖动与目标函数，地址略有变动。两批静态证据各归其构建，未执行固件代码。
+
+| 位置 | 静态证据 |
+|---|---|
+| 指定WorldSpace `CaptionBar::getOrAddDragComponent` `0x2dde58` | `0x2ddf38`给标题实体挂接原生`PointerDepthControlComponent`。REA `ev_588bb2f8c134c6056523dcc0ff3bbb3507b37d85ab0898122667af29f03c0ea6`。 |
+| 设备Runtime `0xbbd394` → `0xbbd2a4` → `0xbbcf80` | 同次输入读取选择键、移动与滚轮。允许深度控制的已选实体将深度改成 `max(0, r - scrollY * coefficient)`，再用当前鼠标射线生成 `R = O + r * F`。REA `ev_6b69f358341c94e2943894e51e76154a3d8990372812b663c2c84fc9dc362f7b`、`ev_225ee342daa2f3436ae131589ef43e384d92e54ec4e99a885ef1c25e3dc5fb4c`、`ev_dc1c5fedb200cfd271add4dd17a613fe9e6201be3b379c32b480720971f606d6`。 |
+| 设备Runtime `XRIDebugConfig` | 构造在 `0x71cf4c` 初始化卷轴深度系数字段为字符串`0.06`，`0xbcb668`读数，`0xbbc3b4`装入拖动控制器。目标设备的对应系统属性未设覆盖值。REA `ev_365ba02ed3588a5fd6c553823bf5b1e55a91d0864de2caa349f8c95e7bd7edec`、`ev_9d5f89594b7beea274e780b0cee8d048a5100e04adbba05377310513679e6498`。 |
+| 指定WorldSpace `WorldSpaceSession::handleInputEvent` → `DragComponent::onDragging` → `onPointerDragging` | 从场景拉取同一个拖动事件。每次由绝对点变化及上个目标距离求候选 `T + (R - P) * length(T - O)`，在当前射线上按候选半径生成目标；`getPointerTargetPosition`补偿边界，减振位置按0.3向目标跟随，随后写根位置和朝向。REA `ev_27a941b02da9af9a99e21df3c01420c9279b53583b529ebf4faf099d7dcf3e08`、`ev_86a94c54a3122820faa06925693005972e1f989ad4ca3d8205add83dd09cdfd2`、`ev_e5d46fc6cf404004c6b64904f6bc8af28cd380ab2755639b23d50e67bfa456e7`、`ev_95433d10be4853b62d7d5676e727ab7659d025b798a2af3d843f950de02b2581`。 |
+
+项目BOM 6.1.9的公开核心库含InteractableComponent。原生PointerDepthControlComponent存在于系统客户端，锁定Java SDK没有该组件入口。实现通过现有Android MotionEvent、SDK三维样本及Stage帧调度重建同类轨迹。物理轮格对应原生Android竖轴单位，方向沿已经确认的产品规则，.06米为射线输入深度系数；中心步长随上次抓取距离增加。窗口用同一个三维抓点目标和.3位置跟随，使用实际标题局部锚点、已有距离尺寸和产品1～15米中心硬界。静止滚动不改变抓点方向；只有当前连续控制源提供角向变化时才续拖。View全局与Stage局部输入统一坐标，取消后首个无相对轴样本建立基准。生命周期清理、真实窗口对象归属、同一捕获和原正文输入继续走公共模块。原生软边界及系统专用输入部署和Full应用内Stage仍是两种承载，实际固件事件分组和头显体验须复验。[PICO中文语料](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt) · [产品架构](../design/SPATIAL-SHELL.md#components)
+
+### 普通平面窗口的最近距离
+
+2026-11-19用户确认前版组合拖滚体验通过，随后要求最近距离与PICO一致。复核指定固件和设备留存的两份Swan 6.3.0 WorldSpace。`DragComponent`构造给`+0x50`、`+0x60`分别写入0.45米稳定近端和0.40米拖动过程软边界。`ChromeControls::create`在`0x2e1f20`读取窗口形式，并在`0x2e1f2c`传给`CaptionBar::setWindowContainerForm`；`ContainerGroup::initialize`在`0x305bc8`显式传入平面形式值0。`CaptionBar::setWindowContainerForm`在`0x2de808`至`0x2de80c`为普通平面形式选0.45米并调用`setMinimumDeviceDistance`，该setter按5厘米余量派生过程软边界。`DragComponent::update`用`+0x50`作为释放回归的近端阈值。以0.45米作为Full滚轮硬下限并复用现有普通拖动限值，15米为项目原远端。证据仅覆盖固件静态配置与旧版体验，调整后的新近端由用户手测。
