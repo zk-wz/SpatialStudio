@@ -104,7 +104,7 @@ internal class ModelFamilyPriority {
         if(!promote(family))revision++
         return true
     }
-    fun isPinned(family: Any)=family in pinned && container?.suppressesPin(family)!=true
+    fun isPinned(family: Any)=container?.group(family)?.pinned ?: (family in pinned && container?.suppressesPin(family)!=true)
     private fun tier(family: Any)=if(family in foreground)2 else if(isPinned(family))1 else 0
     fun setForeground(families: Set<Any>): Boolean {
         if(foreground==families)return false

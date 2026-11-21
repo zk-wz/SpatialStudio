@@ -48,7 +48,7 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
     val requestFrame: ()->Unit=remember(window) {{sourceRevision.longValue++;Unit}}
     val source=remember(window) {ModelPanelSourceSpace(scene.contentKey(window.id))}
     ModelRasterScope(raster) {
-        CompositionLocalProvider(LocalDensity provides renderDensity,LocalHostDragScrollEnabled provides window.sideScrollEnabled,LocalModelHostFrameRequest provides requestFrame,LocalModelPanelContext provides ModelPanelContext(scene.panels, window.id,window.contentGeometry,source=source)) {
+        CompositionLocalProvider(LocalDensity provides renderDensity,LocalHostDragScrollEnabled provides window.effectiveSideScrollEnabled,LocalModelHostFrameRequest provides requestFrame,LocalModelPanelContext provides ModelPanelContext(scene.panels, window.id,window.contentGeometry,source=source)) {
             Box(Modifier.size(with(renderDensity){window.contentGeometry.widthPx.toDp()},with(renderDensity){window.contentGeometry.heightPx.toDp()}).onGloballyPositioned {source.update(it);raster.inputOrigin=it.positionInRoot()}.pointerInput(scene, window.id) {
                 awaitPointerEventScope {
                     // The press this surface already accepted owns its own Move/Up: a readiness or

@@ -62,6 +62,15 @@ internal class ShellDesktopController(
             else -> Unit
         }
         val actual = facts()
+        val joining = when (command) {
+            is ShellDesktopCommand.SwitchMode -> command.selection.takeUnless { command.mode == ShellDesktopMode.FREEFORM }.orEmpty()
+            is ShellDesktopCommand.Join -> command.ids
+            is ShellDesktopCommand.CreateTask -> command.ids
+            is ShellDesktopCommand.MergeTask -> command.ids
+            else -> emptyList()
+        }
+        val snapMembers = joining.distinct().filter { it !in source.membership && actual[it]?.canJoinEnvironment == false }
+        if (snapMembers.isNotEmpty()) return rejected(ShellPlanRejection.SNAP_GROUP, snapMembers)
         val storedPreferences = preferences()
         val targetMode = (command as? ShellDesktopCommand.SwitchMode)?.mode ?: source.mode
         val configure = command as? ShellDesktopCommand.Configure
@@ -223,7 +232,7 @@ internal class ShellDesktopController(
                 target = source.without(ids.toSet())
                 freeVisible = ids.filter { actual[it]?.minimized != true }
                 freeMinimized = LinkedHashSet(ids - freeVisible.toSet())
-                freeReflow = true
+                freeReflow = !command.retainPlacement
                 forced = ids.toSet()
                 navigation = null
             }
@@ -363,9 +372,12 @@ internal class ShellDesktopController(
                 var id=command.id
                 var fact=requested
                 val followed=requested.followOwner
-                if(followed!=null && followed in source.membership) {
+                if(followed!=null && (followed in source.membership || requested.snapOwner==followed)) {
                     val ownerFact=actual[followed]?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(followed))
-                    if(transitions.applied?.windows?.get(followed)?.interactive!=true || !ownerFact.contentReady) {
+                    val hidden = if (followed in source.membership)
+                        transitions.applied?.windows?.get(followed)?.interactive!=true || !ownerFact.contentReady
+                    else ownerFact.minimized
+                    if(hidden) {
                         val options=metadata.get(id,ShellMetadata.windowOptions)
                         if(options?.minimized==true)extra+=WindowMetadataMutation.Put(id,ShellMetadata.windowOptions,options.copy(minimized=false))
                         id=followed;fact=ownerFact
@@ -468,7 +480,8 @@ internal class ShellDesktopController(
             val memories = all.associateWith { id ->
                 workingFacts[id]?.let { fact ->
                     // Moving an already visible window keeps the pixels it is currently displaying.
-                    if (id == recalledWindow && fact.contentReady && !fact.minimized) null else freeMemory(fact)
+                    if (command is ShellDesktopCommand.Remove && command.retainPlacement ||
+                        id == recalledWindow && fact.contentReady && !fact.minimized) null else freeMemory(fact)
                 }
             }
             if (source.mode != ShellDesktopMode.FREEFORM && target.mode != ShellDesktopMode.FREEFORM && freeReflow) {

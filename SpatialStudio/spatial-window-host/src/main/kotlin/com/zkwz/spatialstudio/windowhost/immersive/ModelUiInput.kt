@@ -427,7 +427,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val action=modelHostSpatialAction(pressed,up,held!=null)?:return false
         val owner=picked.inputOwner
         if(held==null && owner!=null && picked.key==scene.contentKey(owner) &&
-            scene.windows[owner]?.sideHandLocked==true && isHand())return true
+            scene.windows[owner]?.effectiveSideHandLocked==true && isHand())return true
         if(focusOnlyContact(picked,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,true,pointer,time,time,action))return true
         // A held operation keeps its original endpoint. Only a new Down is gated by readiness.
         if(held==null && !scene.rasterInputEnabled(picked)) {

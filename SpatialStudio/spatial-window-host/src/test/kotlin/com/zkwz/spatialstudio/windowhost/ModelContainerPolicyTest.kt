@@ -81,6 +81,28 @@ class ModelContainerPolicyTest {
         assertTrue(priority.isPinned("a"))
     }
 
+    @Test fun snappedMembersShareOnlyTheirMainWindowsEffectivePinAndDoNotCastWithinTheGroup() {
+        val group = ModelWindowGroup("main", setOf("main", "wing"), pinned = false)
+        val local = ModelContainerPolicy(null, emptySet(), emptySet(), windowGroups = listOf(group))
+        val priority = ModelFamilyPriority()
+        listOf("main", "external", "wing").forEach(priority::promote)
+        priority.setPinned("wing", true)
+        priority.setContainer(local)
+
+        assertFalse(local.canCast("main", "wing"))
+        assertFalse(local.canCast("wing", "main"))
+        assertTrue(local.canCast("wing", "external"))
+        assertTrue(local.canCast("external", "main"))
+        assertEquals(listOf("main", "wing", "external"), priority.snapshot())
+        assertFalse(priority.isPinned("wing"))
+        priority.setContainer(local.copy(windowGroups = listOf(group.copy(pinned = true))))
+        assertTrue(priority.isPinned("main"))
+        assertTrue(priority.isPinned("wing"))
+        priority.setContainer(null)
+        assertTrue(priority.isPinned("wing"))
+        assertFalse(priority.isPinned("main"))
+    }
+
     @Test fun canopyLocalPriorityReordersOnlyContiguousMemberRunsWithoutCrossingFreeWindows() {
         val canopy=policy.copy(usesLocalWindowLayers=true)
         val before=listOf<Any>("a","free","b","controls")

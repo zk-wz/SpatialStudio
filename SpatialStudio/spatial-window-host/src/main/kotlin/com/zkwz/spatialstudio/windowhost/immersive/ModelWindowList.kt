@@ -225,6 +225,7 @@ private fun ShellWindowSelectionActions(
     onClear: () -> Unit,
 ) {
     val visible = selection.isNotEmpty()
+    val canJoin = visible && selection.all(scene.windowSnap::canJoinEnvironment)
     Layout(
         modifier = Modifier.fillMaxWidth(),
         content = {
@@ -235,7 +236,7 @@ private fun ShellWindowSelectionActions(
                 when (mode) {
                     ShellDesktopMode.TILED -> DesktopButton(
                         R.string.desktop_join_workspace, { scene.shell.organizeSelection(selection.toList()) },
-                        Modifier.fillMaxWidth(), enabled = visible, primary = true,
+                        Modifier.fillMaxWidth(), enabled = canJoin, primary = true,
                     )
                     ShellDesktopMode.FOCUS -> Row(
                         Modifier.fillMaxWidth(),
@@ -243,11 +244,11 @@ private fun ShellWindowSelectionActions(
                     ) {
                         DesktopButton(
                             R.string.desktop_create_focus_task, { scene.shell.organizeSelection(selection.toList()) },
-                            Modifier.weight(1f), enabled = visible, primary = true,
+                            Modifier.weight(1f), enabled = canJoin, primary = true,
                         )
                         DesktopButton(
                             R.string.desktop_add_current_task, { scene.shell.addToCurrentTask(selection.toList()) },
-                            Modifier.weight(1f), enabled = visible,
+                            Modifier.weight(1f), enabled = canJoin,
                         )
                     }
                     ShellDesktopMode.FREEFORM, ShellDesktopMode.CANOPY -> Unit

@@ -105,11 +105,20 @@ internal class ShellTransitionCoordinator(
     private var paused = false
     private var pausedAt = 0L
 
+    private fun snapGroupEntrants(plan: ShellDesktopPlan): List<WindowId> {
+        val source = desktop.state.value.membership
+        val destination = plan.topology.membership
+        if (source === destination) return emptyList()
+        return destination.keys.filter { it !in source && port.facts(it)?.canJoinEnvironment == false }
+    }
+
     fun submit(id: Long, plan: ShellDesktopPlan): ShellCommandResult {
         if (closed) return ShellCommandResult.Rejected(ShellPlanRejection.PRESENTATION_UNAVAILABLE)
         if (preparing) return ShellCommandResult.Rejected(ShellPlanRejection.BUSY)
         if (desktop.state.value.revision != plan.sourceRevision || metadata.revision != plan.metadataRevision)
             return ShellCommandResult.Rejected(ShellPlanRejection.STALE_REVISION)
+        val snapMembers = snapGroupEntrants(plan)
+        if (snapMembers.isNotEmpty()) return ShellCommandResult.Rejected(ShellPlanRejection.SNAP_GROUP, snapMembers)
         if (plan.affected.any { it !in plan.windows })
             return ShellCommandResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS, plan.affected.filter { it !in plan.windows })
         for (window in plan.affected) {
@@ -196,6 +205,10 @@ internal class ShellTransitionCoordinator(
             fail(ShellPlanRejection.STALE_REVISION); return
         }
         if (!desktop.canCommit(plan.sourceRevision, plan.topology)) { fail(ShellPlanRejection.STALE_REVISION); return }
+        snapGroupEntrants(plan).firstOrNull()?.let {
+            fail(ShellPlanRejection.SNAP_GROUP, window = it)
+            return
+        }
         // Waiting is not success. A failed frozen-frame allocation/copy must preserve the source.
         when(port.prepareHandoff(plan)) {
             null -> return

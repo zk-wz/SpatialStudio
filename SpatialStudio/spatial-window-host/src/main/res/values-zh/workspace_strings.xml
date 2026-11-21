@@ -87,6 +87,7 @@
     <string name="desktop_reject_no_feasible_layout">受影响窗口没有可行布局。</string>
     <string name="desktop_reject_stale_revision">布局已变化，请重新打开预览。</string>
     <string name="desktop_reject_content_not_ready">真实内容尚未到达首帧。</string>
+    <string name="desktop_reject_snap_group">请先解除所选窗口的吸附关系，再加入环境容器。</string>
     <string name="desktop_reject_presentation_unavailable">窗口呈现当前不可用。</string>
     <string name="desktop_insert_prev_column">前插列</string>
     <string name="desktop_insert_next_column">后插列</string>

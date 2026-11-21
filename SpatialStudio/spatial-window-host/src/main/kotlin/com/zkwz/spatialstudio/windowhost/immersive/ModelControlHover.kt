@@ -9,7 +9,7 @@ internal class ModelControlHover {
     data class Sample(val window: WindowId,val bodyDistance: Float,val nearBody: Boolean,val controls: List<Candidate>)
     private var source: WorkspaceInputSource?=null
     private var approach: WindowId?=null
-    private var selected: Candidate?=null
+    var selected: Candidate?=null;private set
 
     // Samples arrive in front-to-back order, used only to break equal-distance ties.
     fun update(input: WorkspaceInputSource,samples: List<Sample>): Candidate? {

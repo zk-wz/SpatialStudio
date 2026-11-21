@@ -207,7 +207,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
                 val high = containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
                     sourceFamily == receiverFamily -> source.member.order() > receiver.member.order()
-                    pinCrossing -> (priorities[sourceFamily] ?: -1) > (priorities[receiverFamily] ?: -1)
+                    pinCrossing || containerPolicy?.sameGroup(sourceFamily, receiverFamily) == true -> (priorities[sourceFamily] ?: -1) > (priorities[receiverFamily] ?: -1)
                     else -> (ordinaryPriorities[sourceFamily] ?: -1) > (ordinaryPriorities[receiverFamily] ?: -1)
                 }
                 if(!high)continue

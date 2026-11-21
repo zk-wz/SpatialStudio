@@ -72,22 +72,31 @@ class ShellCanopySurfaceTest {
         }
     }
 
-    @Test fun gridAndIntegerOutlineStayInsideTheInitialExtentWithoutAFilledInterior() {
+    @Test fun theGridStaysOnTheReferenceSurfaceAndInsideTheInitialExtent() {
         val mesh=surface.mesh()
         assertEquals(((76+1)*32+(32+1)*76)*6,mesh.indices.size)
-        val member=ShellCanopyMember(WindowId("outline"),-7.0,-5.0,14.0,10.0)
-        val outline=surface.outline(member)
-        assertEquals(2*(ceil(member.width).toInt()+ceil(member.height).toInt())*6,outline.indices.size)
-        for(p in mesh.positions+outline.positions) {
+        for(p in mesh.positions) {
             val (u,v)=surface.coordinates(p)
             assertTrue(u>=-38*surface.step-1e-6 && u<=38*surface.step+1e-6)
             assertTrue(v>=-13*surface.step-1e-6 && v<=19*surface.step+1e-6)
             assertEquals(0.0,length(p-surface.point(u,v)),1e-6)
         }
-        for(p in outline.positions) {
-            val (u,v)=surface.coordinates(p)
-            assertTrue(minOf(abs(u-member.x*surface.step),abs(u-(member.x+member.width)*surface.step),
-                abs(v-member.y*surface.step),abs(v-(member.y+member.height)*surface.step))<.002)
+    }
+
+    @Test fun landingStripsJoinContinuouslyAlongTheFourCurvedEdges() {
+        val member = ShellCanopyMember(WindowId("dashes"), -7.0, -5.0, 14.0, 10.0)
+        val outline = surface.outline(member)
+        assertEquals(2 * (14 + 10) * 6, outline.indices.size)
+        val coords = outline.positions.map { surface.coordinates(it) }
+        for ((u, v) in coords) {
+            val edgeDistance = minOf(abs(u - member.x * surface.step),
+                abs(u - (member.x + member.width) * surface.step), abs(v - member.y * surface.step),
+                abs(v - (member.y + member.height) * surface.step))
+            assertTrue(edgeDistance <= .002)
+        }
+        val leftStrips = coords.take(member.height.toInt() * 4).chunked(4)
+        leftStrips.zipWithNext().forEach { (first, second) ->
+            assertEquals(first.maxOf { it.second }, second.minOf { it.second }, 1e-6)
         }
     }
 

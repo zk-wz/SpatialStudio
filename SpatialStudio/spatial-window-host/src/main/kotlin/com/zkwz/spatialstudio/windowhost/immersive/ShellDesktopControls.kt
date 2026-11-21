@@ -38,6 +38,7 @@ internal fun ShellPlanRejection.labelRes(): Int = when (this) {
     ShellPlanRejection.STALE_REVISION -> R.string.desktop_reject_stale_revision
     ShellPlanRejection.CONTENT_NOT_READY -> R.string.desktop_reject_content_not_ready
     ShellPlanRejection.PRESENTATION_UNAVAILABLE -> R.string.desktop_reject_presentation_unavailable
+    ShellPlanRejection.SNAP_GROUP -> R.string.desktop_reject_snap_group
 }
 
 @StringRes

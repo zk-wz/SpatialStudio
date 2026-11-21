@@ -86,13 +86,17 @@ internal class ModelWindow(
     internal var desktopEdgeFade: ModelEdgeFade? = null; private set
     internal val managed get() = id in scene.host.workspace.desktop.state.value.membership
     internal val isNavigationBar get() = id == ShellNavigationBar.Window
-    internal val canAdjustDepth get() = !managed && !isNavigationBar
+    internal val snapEdge get() = scene.windowSnap.edge(id)
+    internal val canAdjustDepth get() = !managed && !isNavigationBar && snapEdge == null
     val plane = Entity()
     private val bodyVisual=Entity()
     val frame=ShellWindowFrame(this)
     var sideHandLocked by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
     var sideScrollChoice by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
     var sideScrollEnabled by androidx.compose.runtime.mutableStateOf(false)
+    private val sideControlsOwner get() = scene.windowSnap.owner(id)?.let(scene.windows::get) ?: this
+    val effectiveSideHandLocked get() = sideControlsOwner.sideHandLocked == true
+    val effectiveSideScrollEnabled get() = sideControlsOwner.sideScrollEnabled
     internal val dragHandleEntity get()=frame.dragHandleEntity
     private val sink get() = scene.sink
     private val savedPlacement=scene.host.workspace.presentation(id,persistent)?.takeIf {slot>=0 || persistent || scene.host.workspace.isEnvironmentRecreating}
@@ -282,6 +286,7 @@ internal class ModelWindow(
     private var resizeStart: Pair<ModelGeometry, Vector3>? = null
     private var resizeDelta = Vector3.ZERO
     private var resizeControl: ModelControl? = null
+    private var resizeSnapEdge: ShellWindowSnapEdge? = null
     private var activeControl: ModelControl? = null
     private var proposed: Pair<Int, Int>? = null
     private var finalRequested = false
@@ -317,9 +322,12 @@ internal class ModelWindow(
             ((viewport.top+viewport.height/2f)-th/2f)*contentGeometry.heightM/th,
             0f)
     }
-    val contentOffset get() = viewportOffset + (if (!resizeMotion.busy) Vector3.ZERO else
-        ShellFrameLayout.contentOffset(resizeControl?:ModelControl.RESIZE_RIGHT,
-            contentGeometry.widthM, contentGeometry.heightM, geometry.widthM, geometry.heightM))
+    val contentOffset get() = viewportOffset + if (!resizeMotion.busy) Vector3.ZERO else {
+        val control = resizeControl ?: ModelControl.RESIZE_RIGHT
+        val offset = ShellFrameLayout.contentOffset(control,
+            contentGeometry.widthM, contentGeometry.heightM, geometry.widthM, geometry.heightM)
+        resizeSnapEdge?.resizeShift(control, offset) ?: offset
+    }
 
     init {
         scene.owner.addChild(root)
@@ -500,9 +508,9 @@ internal class ModelWindow(
                 chromeLastNear=now
                 chromeHeldByGaze=chromeNear && chromeGazeNear && !pointerOnChrome && !holdingChrome
             }
-            val expanded=!minimized && !draggingCollapsedHandle &&
-                (scene.freeChromeAlwaysVisible || chromeNear || pointerOnChrome || holdingChrome ||
-                    chromeLastNear!=0L && now-chromeLastNear<ModelChromeMotion.LEAVE_NS)
+            val expanded=!minimized && !draggingCollapsedHandle && scene.windowSnap.titleAllowed(id) &&
+                (snapEdge == ShellWindowSnapEdge.TOP || scene.freeChromeAlwaysVisible || chromeNear ||
+                    pointerOnChrome || holdingChrome || chromeLastNear!=0L && now-chromeLastNear<ModelChromeMotion.LEAVE_NS)
             chromeProgress=chromeMotion.update(expanded,now,holdingChrome)
             if(wasVisible!=chromeVisible)layout()
         }
@@ -731,6 +739,7 @@ internal class ModelWindow(
             requestedGeometry=null
             draftSpan=false
             spanGeometry=null
+            if (snapEdge != null) scene.shell.geometryChanged(id)
         }
         commitFreeLayoutIfResized()
         // Cold restore reopens the attachment at the last really committed logical geometry.
@@ -744,8 +753,10 @@ internal class ModelWindow(
     /** Linux targets carry logical pixels directly; only a framed target defines the committed boundary. */
     private fun promoteCommitted(target: Target) {
         val fixed=isFixedLinuxTarget(target)
-        committedContent=if(fixed)ShellContentSize(geometry.widthPx,geometry.heightPx)
+        val size=if(fixed)ShellContentSize(geometry.widthPx,geometry.heightPx)
             else ShellContentSize(target.geometry.widthPx,target.geometry.heightPx)
+        if (snapEdge != null && committedContent != size) scene.shell.geometryChanged(id)
+        committedContent=size
         committedViewportValue=committedViewport
         committedGeometry=geometry
         committedContentGeometry=contentGeometry
@@ -864,7 +875,10 @@ internal class ModelWindow(
         draggingCollapsedHandle=control==ModelControl.DRAG && collapsedHandle
         resizeStart=if(control.isMove)null else geometry to root.components.get<TransformComponent>()!!.position
         resizeControl=control.takeIf {it.isResize}
-        if(control.isResize)requestedGeometry=null
+        if(control.isResize) {
+            resizeSnapEdge=snapEdge
+            requestedGeometry=null
+        }
         resizeDelta=Vector3.ZERO;proposed=null;finalRequested=false
         val transform=checkNotNull(root.components.get<TransformComponent>())
         gesturePlane=if(mouse && control.isResize && pointerStart!=null && viewer!=null)
@@ -912,8 +926,9 @@ internal class ModelWindow(
             val start=resizeStart?:return
             val corner=resizeControl?:return
             resizeDelta+=root.convertPositionFrom(parentDelta,scene.owner)-root.convertPositionFrom(Vector3.ZERO,scene.owner)
-            previewResize((start.first.widthPx+corner.resizeX*resizeDelta.x*pixelsPerMeter).toInt(),
-                (start.first.heightPx+corner.resizeY*resizeDelta.y*pixelsPerMeter).toInt())
+            val delta = resizeSnapEdge?.resizeDelta(resizeDelta) ?: resizeDelta
+            previewResize((start.first.widthPx+corner.resizeX*delta.x*pixelsPerMeter).toInt(),
+                (start.first.heightPx+corner.resizeY*delta.y*pixelsPerMeter).toInt())
         }
         updateCursor()
     }
@@ -1030,7 +1045,8 @@ internal class ModelWindow(
         val start=resizeStart?:return
         val control=resizeControl?:return
         geometry=ModelGeometry(size.first,size.second,geometry.revision+1,size.first/pixelsPerMeter)
-        val local=ShellFrameLayout.anchorShift(control,start.first.widthM,start.first.heightM,geometry.widthM,geometry.heightM)
+        val offset=ShellFrameLayout.anchorShift(control,start.first.widthM,start.first.heightM,geometry.widthM,geometry.heightM)
+        val local=resizeSnapEdge?.resizeShift(control, offset) ?: offset
         val shift=scene.owner.convertPositionFrom(local,root)-scene.owner.convertPositionFrom(Vector3.ZERO,root)
         presentOwned(start.second+shift,shellPose().rotation,visualScale)
         layout();scene.invalidateMasks()
@@ -1143,7 +1159,10 @@ internal class ModelWindow(
         plane.components.get<TransformComponent>()!!.position=contentOffset
         plane.enabled=bodyVisible && contentAlpha>0f && (hostContent!=null || firstContentFrame)
         updatePreview()
-        if(previous!=resizeMotion.phase) {layout();scene.invalidateMasks()}
+        if(previous!=resizeMotion.phase) {
+            if (!resizeMotion.busy) resizeSnapEdge = null
+            layout();scene.invalidateMasks()
+        }
         if(!resizeMotion.busy && pendingTarget==null)queuedSizing?.let {next ->queuedSizing=null;resize(next)}
         if(!dragging && spatialDrag==null && titleDepthMotion==null && !resizeMotion.busy)releasePoseLease()
     }

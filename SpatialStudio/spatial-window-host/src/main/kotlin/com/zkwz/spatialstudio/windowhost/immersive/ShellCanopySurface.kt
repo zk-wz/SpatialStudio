@@ -4,9 +4,6 @@ import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
-internal data class ShellCanopyOutline(val reference: ShellPose, val preferences: DesktopPreferences,
-    val member: ShellCanopyMember)
-
 /** Conformal reference lattice: orthogonal equal-speed tangents, never a body-size owner. */
 internal class ShellCanopySurface(preferences: DesktopPreferences) {
     val radius = preferences.layoutDistanceM.toDouble()

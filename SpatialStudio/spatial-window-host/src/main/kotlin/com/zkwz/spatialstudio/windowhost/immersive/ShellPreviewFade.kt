@@ -3,7 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import kotlin.math.abs
 
 /** Bounded visual fade on the scene clock; no gesture, topology or content ownership. */
-internal class ShellCanopyGridFade {
+internal class ShellPreviewFade {
     var value=0f;private set
     private var from=0f
     private var goal=0f

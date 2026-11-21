@@ -9,6 +9,7 @@ internal class ModelWindowStack {
     var base: List<Any> = emptyList();private set
     var incoming: Any?=null;private set
     var next: List<Any> = emptyList();private set
+    var incomingFamilies: Set<Any> = emptySet();private set
     var blend=0f;private set
     private var from=0f
     private var target=1f
@@ -61,31 +62,52 @@ internal class ModelWindowStack {
         }
         base=reconcile(base).let {container?.arrange(it) ?: it}
         next=reconcile(next).let {container?.arrange(it) ?: it}
-        if(incoming !in live || base==next) {incoming=null;blend=0f}
+        val group = incoming?.let { container?.group(it) }
+        if(incoming !in live || base==next || group?.members?.intersect(live)?.let { it != incomingFamilies }==true ||
+            group==null && incomingFamilies.size>1) clearIncoming()
         if(incoming!=null) {
             advance(now)
             val id=checkNotNull(incoming)
-            val crossed=next.take(next.indexOf(id)).filter {base.indexOf(it)>base.indexOf(id)}
+            val baseStart = base.indexOfFirst { it in incomingFamilies }
+            val nextStart = next.indexOfFirst { it in incomingFamilies }
+            val crossed = next.take(nextStart).filter { base.indexOf(it) > baseStart }
             val wanted=if(crossed.all {desired.indexOf(id)>desired.indexOf(it)})1f else 0f
             if(wanted!=target) {from=blend;target=wanted;started=now;duration=(DURATION_NS*abs(target-from)).toLong().coerceAtLeast(1)}
             if(blend==target) {
                 if(target==1f)base=next
-                incoming=null;blend=0f
+                clearIncoming()
             }
         }
         if(incoming!=null)return
         if(base==desired) {presentationPins=pinned;return}
         // Any permutation can be reached by promoting the first incorrect foreground entry.
         // Ordinary focus changes retain their existing immediate response; pin crossings crossfade.
+        fun block(family: Any) = container?.group(family)?.main ?: family
+        val desiredBlocks = desired.map(::block).distinct()
         repeat(desired.size) {
-            val index=desired.indices.reversed().firstOrNull {base[it]!=desired[it]}?:run {presentationPins=pinned;return}
-            val id=desired[index]
-            val old=base.indexOf(id)
-            val moved=base.toMutableList().apply {removeAt(old);add(index,id)}.toList()
-            val crossed=base.subList(old+1,index+1)
-            val animated=crossed.any {(id in presentationPins || it in presentationPins) && overlaps(id,it)}
+            val baseBlocks = base.map(::block).distinct()
+            val index=desiredBlocks.indices.reversed().firstOrNull {baseBlocks[it]!=desiredBlocks[it]}
+            if (index == null) {
+                base=desired
+                presentationPins=pinned
+                return
+            }
+            val id=desired.last { block(it)==desiredBlocks[index] }
+            val memberSet=container?.group(id)?.members
+            val members=if(memberSet==null)listOf(id) else desired.filter {it in memberSet}
+            val old=base.indexOfFirst {it in members}
+            val rest=base.filterNot {it in members}
+            val prefix=baseBlocks.filter {it!=desiredBlocks[index]}.take(index).toSet()
+            val start=rest.count {block(it) in prefix}
+            val moved=rest.toMutableList().apply {addAll(start,members)}
+            val crossed=if(old<start) rest.subList(old,start) else emptyList()
+            val animated=crossed.any { crossedFamily ->
+                members.any { member -> (member in presentationPins || crossedFamily in presentationPins) &&
+                    overlaps(member,crossedFamily) }
+            }
             if(animated) {
-                incoming=id;next=moved;blend=0f;from=0f;target=1f;started=now;duration=DURATION_NS
+                incoming=id;incomingFamilies=members.toSet();next=moved
+                blend=0f;from=0f;target=1f;started=now;duration=DURATION_NS
                 return
             }
             base=moved
@@ -95,7 +117,8 @@ internal class ModelWindowStack {
         val t=((now-started).coerceAtLeast(0).toFloat()/duration).coerceIn(0f,1f)
         blend=if(t==1f)target else from+(target-from)*t*t*(3f-2f*t)
     }
-    fun reset() {near.clear();presentationPins=emptySet();base=emptyList();next=emptyList();incoming=null;blend=0f}
+    private fun clearIncoming() {incoming=null;incomingFamilies=emptySet();blend=0f}
+    fun reset() {near.clear();presentationPins=emptySet();base=emptyList();next=emptyList();clearIncoming()}
     companion object {
         const val ENTER_GAP_M=.8f
         const val ENTER_RATIO=.6f

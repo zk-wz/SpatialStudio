@@ -355,6 +355,7 @@ private fun ModelWindowActionPanels(scene: ImmersiveScene) {
 private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
     scene.screenshot(window.id)?.Content()
     if(scene.focused==window.id && window.hostContent==null)ModelGuestCandidates(scene,window)
+    if(scene.windowSnap.owner(window.id) != null) return
     val record by remember(scene,window) {
         scene.host.registry.windows.map {it[window.id]}.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue=scene.host.registry.windows.value[window.id])

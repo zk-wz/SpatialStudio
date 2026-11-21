@@ -87,6 +87,7 @@
     <string name="desktop_reject_no_feasible_layout">No feasible layout for the affected windows.</string>
     <string name="desktop_reject_stale_revision">The layout changed. Reopen the preview.</string>
     <string name="desktop_reject_content_not_ready">Real content has not reached its first frame.</string>
+    <string name="desktop_reject_snap_group">Detach the selected windows from their window group before adding them.</string>
     <string name="desktop_reject_presentation_unavailable">The window presentation is unavailable.</string>
     <string name="desktop_insert_prev_column">Prev column</string>
     <string name="desktop_insert_next_column">Next column</string>

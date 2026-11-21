@@ -219,7 +219,7 @@ internal class ShellDesktop(private val isLive: (WindowId) -> Boolean) {
 
 internal enum class ShellPlanRejection {
     EMPTY_SELECTION, UNKNOWN_WINDOW, BUSY, MODAL_ACTIVE, INVALID_CONSTRAINTS, NO_FEASIBLE_LAYOUT,
-    STALE_REVISION, CONTENT_NOT_READY, PRESENTATION_UNAVAILABLE,
+    STALE_REVISION, CONTENT_NOT_READY, PRESENTATION_UNAVAILABLE, SNAP_GROUP,
 }
 internal sealed interface ShellDestination {
     data class Canopy(val center: Pair<Int, Int>? = null, val drag: ShellCanopyDragSample? = null) : ShellDestination
@@ -234,7 +234,7 @@ internal sealed interface ShellDesktopCommand {
     data class SwitchMode(val mode: ShellDesktopMode, val selection: List<WindowId> = emptyList()) : ShellDesktopCommand
     data class Join(val ids: List<WindowId>, val destination: ShellDestination,
         val keepViewport: Boolean = false) : ShellDesktopCommand
-    data class Remove(val ids: List<WindowId>) : ShellDesktopCommand
+    data class Remove(val ids: List<WindowId>, val retainPlacement: Boolean = false) : ShellDesktopCommand
     data class CreateTask(val ids: List<WindowId>) : ShellDesktopCommand
     data class MergeTask(val ids: List<WindowId>, val task: ShellTaskId) : ShellDesktopCommand
     data class Move(val ids: List<WindowId>, val destination: ShellDestination, val keepViewport: Boolean = false) : ShellDesktopCommand

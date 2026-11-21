@@ -136,6 +136,25 @@ class ModelWindowStackTest {
         stack.update(ordinary,pins,0) {_,_->false};stack.update(exception,pins,1) {_,_->false}
         assertEquals(exception,stack.base);assertNull(stack.incoming)
     }
+    @Test fun aWindowGroupCrossesOtherWindowsAsOnePinnedBlock() {
+        val stack = ModelWindowStack()
+        val members = setOf<Any>("main", "wing")
+        val back = listOf<Any>("main", "wing", "free")
+        val front = listOf<Any>("free", "main", "wing")
+        val policy = ModelContainerPolicy(null, emptySet(), emptySet(),
+            windowGroups = listOf(ModelWindowGroup("main", members, pinned = true)))
+
+        stack.update(back, emptySet(), 0L, policy) { _, _ -> true }
+        stack.update(front, members, 1L, policy) { _, _ -> true }
+        assertEquals(members, stack.incomingFamilies)
+        assertEquals(back, stack.inputOrder)
+        stack.update(front, members, 160_000_001L, policy) { _, _ -> true }
+        assertEquals(front, stack.inputOrder)
+        stack.update(front, members, 320_000_001L, policy) { _, _ -> true }
+        assertEquals(front, stack.base)
+        assertTrue(stack.incomingFamilies.isEmpty())
+    }
+
     @Test fun familySlotsAndHalfSlotOverlaysSurviveOppositeHeadAxesAndQuantizationMargin() {
         val sampled=Vector3(0f,0f,-1f)
         val runtime=Vector3(0f,0f,1f)

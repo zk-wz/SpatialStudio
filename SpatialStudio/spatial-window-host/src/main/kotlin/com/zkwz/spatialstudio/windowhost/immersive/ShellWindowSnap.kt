@@ -1,0 +1,369 @@
+package com.zkwz.spatialstudio.windowhost
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
+import com.pico.spatial.core.math.EulerAngles
+import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlin.math.sqrt
+
+/** Each folded window resizes around the centre of its edge next to the main window. */
+internal enum class ShellWindowSnapEdge {
+    TOP, LEFT, RIGHT;
+
+    fun resizeDelta(delta: Vector3): Vector3 = when (this) {
+        TOP -> Vector3(2f * delta.x, delta.y, delta.z)
+        LEFT, RIGHT -> Vector3(delta.x, 2f * delta.y, delta.z)
+    }
+
+    fun resizeShift(control: ModelControl, shift: Vector3): Vector3 = when (this) {
+        TOP -> Vector3(0f, control.resizeY * shift.y, 0f)
+        LEFT -> Vector3(-control.resizeX * shift.x, 0f, 0f)
+        RIGHT -> Vector3(control.resizeX * shift.x, 0f, 0f)
+    }
+
+    fun pose(main: ModelGeometry, child: ModelGeometry, scale: Float): ShellPose =
+        hinge(main).compose(ShellPose(bodyCenter(child) * scale, scale = scale))
+
+    /** The body's centre moves as its compensated scale changes, while the inner edge stays fixed. */
+    fun compensatedPose(main: ShellPose, mainGeometry: ModelGeometry, child: ModelGeometry,
+        source: ShellPose, eye: Vector3): ShellPose {
+        val seam = main.compose(hinge(mainGeometry))
+        val centerDirection = seam.rotation.rotateVector(bodyCenter(child))
+        fun distance(offset: Vector3) = sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z)
+        val referenceDistance = distance(source.position - eye)
+        var scale = source.scale
+        repeat(6) {
+            val center = seam.position + centerDirection * scale
+            scale = source.scale * ModelDistanceScale.normalizedFactor(distance(center - eye), referenceDistance)
+        }
+        return ShellPose(seam.position + centerDirection * scale, seam.rotation, scale)
+    }
+
+    private fun hinge(main: ModelGeometry): ShellPose {
+        val fold = when (this) {
+            TOP -> EulerAngles(20f, 0f, 0f)
+            LEFT -> EulerAngles(0f, 20f, 0f)
+            RIGHT -> EulerAngles(0f, -20f, 0f)
+        }.toQuat()
+        val seam = when (this) {
+            TOP -> Vector3(0f, main.heightM / 2f + .024f, 0f)
+            LEFT -> Vector3(-main.widthM / 2f - .024f, 0f, 0f)
+            RIGHT -> Vector3(main.widthM / 2f + .024f, 0f, 0f)
+        }
+        return ShellPose(seam, fold)
+    }
+
+    private fun bodyCenter(child: ModelGeometry): Vector3 = when (this) {
+        TOP -> Vector3(0f, child.heightM / 2f, 0f)
+        LEFT -> Vector3(-child.widthM / 2f, 0f, 0f)
+        RIGHT -> Vector3(child.widthM / 2f, 0f, 0f)
+    }
+}
+
+/** One Stage owns the relationships. The main window remains the desktop's pose owner. */
+internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseable {
+    data class Slot(val main: WindowId, val edge: ShellWindowSnapEdge)
+    data class Placement(val slot: Slot, val relativeScale: Float)
+    private data class Preview(val window: WindowId, val placement: Placement)
+    private data class Transfer(val target: Preview, val transition: Long)
+
+    private val enabled = mutableStateMapOf<WindowId, Unit>()
+    private val attachments = mutableStateMapOf<WindowId, Placement>()
+    private val leases = mutableMapOf<WindowId, ShellPoseLease>()
+    private val hiddenWithOwner = mutableSetOf<WindowId>()
+    private var preview: Preview? = null
+    private var dragStart: Pair<WindowId, ShellPose>? = null
+    private var revealedTitle by mutableStateOf<WindowId?>(null)
+    private var transfer: Transfer? = null
+    var landing: ShellLandingTarget? = null
+        private set
+
+    fun enabled(id: WindowId) = id in enabled
+    fun owner(id: WindowId) = attachments[id]?.slot?.main
+    private fun hasMembers(id: WindowId) = attachments.values.any { it.slot.main == id }
+    fun canJoinEnvironment(id: WindowId) = owner(id) == null && !hasMembers(id)
+    private fun canReceive(id: WindowId) = owner(id) == null && id !in scene.shell.desktop.state.value.membership
+
+    fun environmentJoined(members: Set<WindowId>) {
+        enabled.keys.filter { it in members }.forEach(::disable)
+    }
+    fun edge(id: WindowId) = attachments[id]?.slot?.edge
+    fun rootId(id: WindowId) = owner(id) ?: id
+    fun titleAllowed(id: WindowId) = edge(id) != ShellWindowSnapEdge.TOP || revealedTitle == id
+
+    fun confirmClick(id: WindowId) {
+        if (edge(id) == ShellWindowSnapEdge.TOP && scene.focused == id) revealedTitle = id
+    }
+
+    fun focusChanged(id: WindowId?) {
+        if (revealedTitle != id) revealedTitle = null
+    }
+
+    /** The group's tools keep their own session but follow this right edge in the main window's space. */
+    fun rightAnchor(main: ModelWindow): ShellPose? {
+        val right = attachments.entries.firstOrNull {
+            it.value.slot.main == main.id && it.value.slot.edge == ShellWindowSnapEdge.RIGHT
+        } ?: return null
+        val member = scene.windows[right.key]?.takeIf(::shown) ?: return null
+        val pose = right.value.slot.edge.pose(main.geometry, member.geometry, right.value.relativeScale)
+        return pose.compose(ShellPose(Vector3(member.geometry.widthM / 2f, 0f, 0f)))
+    }
+
+    fun toggle(id: WindowId) {
+        if (!canReceive(id)) return
+        if (enabled(id)) {
+            disable(id)
+            attachments.keys.filter { owner(it) == id }.forEach(::detach)
+        } else enabled[id] = Unit
+    }
+
+    private fun disable(id: WindowId) {
+        enabled.remove(id)
+        if (preview?.placement?.slot?.main == id) clearPreview()
+        cancelTransfer(id)
+    }
+
+    fun detach(id: WindowId) {
+        val relation = attachments.remove(id) ?: return
+        leases.remove(id)?.close()
+        scene.shell.setDerivedHidden(id, false)
+        if (hiddenWithOwner.remove(id) && !userMinimized(id)) scene.shell.restoreFollower(id)
+        scene.windows[id]?.let { child ->
+            scene.scheduler.setAlpha(child.poseTarget, 1f)
+            scene.shell.adoptPose(id)
+        }
+        scene.shell.geometryChanged(relation.slot.main)
+        scene.invalidateMasks()
+    }
+
+    fun removed(id: WindowId) {
+        enabled.remove(id)
+        attachments.keys.filter { owner(it) == id }.forEach(::detach)
+        attachments.remove(id)?.let { relation ->
+            leases.remove(id)?.close()
+            scene.shell.geometryChanged(relation.slot.main)
+        }
+        hiddenWithOwner.remove(id)
+        if (dragStart?.first == id) dragStart = null
+        if (preview?.let { it.window == id || it.placement.slot.main == id } == true) clearPreview()
+        cancelTransfer(id)
+    }
+
+    private fun cancelTransfer(id: WindowId) {
+        val pending = transfer?.takeIf { it.target.window == id || it.target.placement.slot.main == id } ?: return
+        transfer = null
+        val transitions = scene.shell.transitions
+        if (transitions.transitionId == pending.transition)
+            transitions.interrupt(pending.target.window, ShellPlanRejection.PRESENTATION_UNAVAILABLE)
+    }
+
+    fun retired(id: WindowId) { leases.remove(id)?.close() }
+
+    fun groups(): Map<WindowId, ModelWindowGroup> {
+        val byMain = attachments.entries.groupBy { it.value.slot.main }
+        return buildMap {
+            for (main in enabled.keys) {
+                if (owner(main) != null) continue
+                val pinned = scene.windows[main]?.pinned == true
+                val members = byMain[main].orEmpty()
+                if (members.isNotEmpty() || pinned)
+                    put(main, ModelWindowGroup(main, members.mapTo(linkedSetOf<Any>(main)) { it.key }, pinned))
+            }
+        }
+    }
+
+    fun promoteOrder(id: WindowId): List<WindowId> {
+        val main = owner(id) ?: id
+        if (main == id && attachments.values.none { it.slot.main == main }) return listOf(id)
+        return scene.occlusion.priority.snapshot().filterIsInstance<WindowId>().filter {
+            it != id && it in scene.windows && (it == main || owner(it) == main)
+        } + id
+    }
+
+    fun addBounds(window: ModelWindow, include: (ShellFrameRect) -> Unit) {
+        for ((id, relation) in attachments) {
+            if (relation.slot.main != window.id || userMinimized(id)) continue
+            val child = scene.windows[id] ?: continue
+            val geometry = child.geometry
+            val relative = relation.slot.edge.pose(window.geometry, geometry, relation.relativeScale)
+            val hw = geometry.widthM * relative.scale / 2f
+            val hh = geometry.heightM * relative.scale / 2f
+            val corners = listOf(Vector3(-hw, -hh, 0f), Vector3(-hw, hh, 0f),
+                Vector3(hw, -hh, 0f), Vector3(hw, hh, 0f)).map { relative.position + relative.rotation.rotateVector(it) }
+            include(ShellFrameRect(corners.minOf { it.x }, corners.minOf { it.y },
+                corners.maxOf { it.x }, corners.maxOf { it.y }))
+        }
+    }
+
+    fun beginMove(window: ModelWindow) {
+        dragStart = window.id to window.shellPose()
+    }
+
+    /** Snap feedback shares the real title capture. Position is unprojected during a desktop drag. */
+    fun updatePreview(window: ModelWindow, pose: ShellPose): Boolean {
+        val target = destination(window, pose)
+        if (target == null) {
+            clearPreview()
+            return false
+        }
+        val (placement, landing) = target
+        preview = Preview(window.id, placement)
+        val geometry = window.geometry
+        this.landing = ShellLandingTarget(landing, geometry.widthM, geometry.heightM)
+        return true
+    }
+
+    fun finish(window: ModelWindow, pose: ShellPose, cancelled: Boolean): Placement? {
+        val candidate = preview?.takeIf { it.window == window.id }?.placement
+        val accepted = candidate?.takeIf { !cancelled && destination(window, pose)?.first?.slot == it.slot }
+        clearPreview()
+        dragStart = null
+        return accepted
+    }
+
+    fun transfer(window: ModelWindow, placement: Placement, transition: Long) {
+        transfer = Transfer(Preview(window.id, placement), transition)
+    }
+
+    fun attach(window: ModelWindow, placement: Placement) {
+        val main = scene.windows[placement.slot.main] ?: return
+        if (!available(placement.slot, window.id) || window.managed || !shown(main)) return
+        window.interruptMotion()
+        if (revealedTitle == window.id) revealedTitle = null
+        attachments[window.id] = placement
+        follow(window, main, placement)
+        scene.shell.geometryChanged(main.id)
+        if (scene.focused == window.id) scene.activate(window.id)
+        scene.invalidateMasks()
+    }
+
+    private fun clearPreview() {
+        if (preview == null) return
+        preview = null
+        landing = null
+    }
+
+    /** The original relation keeps the slot reserved until the release commits another slot. */
+    fun finishMemberMove(window: ModelWindow, placement: Placement?) {
+        if (placement != null && attachments[window.id]?.slot != placement.slot) {
+            attach(window, placement)
+        } else {
+            val relation = attachments[window.id] ?: return
+            window.interruptMotion()
+            scene.windows[relation.slot.main]?.let { follow(window, it, relation) }
+        }
+    }
+
+    private fun destination(window: ModelWindow, pose: ShellPose): Pair<Placement, ShellPose>? {
+        if (enabled.isEmpty() || window.adjustingTitleDepth || window.finishingTitleDepth ||
+            hasMembers(window.id) || !shown(window) ||
+            scene.host.registry.windows.value[window.id]?.parentId != PARENT_ID_MAIN ||
+            scene.host.workspace.accessories.binding(window.id)?.policy?.driven == true) return null
+        val eye = scene.placementPose()?.position?.let { scene.owner.convertPositionFrom(it, null) } ?: return null
+        val relation = attachments[window.id]
+        val geometry = window.geometry
+        val body = pose.compose(ShellPose(window.contentOffset)).position
+        val start = dragStart?.takeIf { it.first == window.id }?.second ?: window.shellPose()
+        var best: Pair<Placement, ShellPose>? = null
+        var bestScore = Float.POSITIVE_INFINITY
+        for (id in enabled.keys) {
+            if (id == window.id || relation != null && relation.slot.main != id || owner(id) != null) continue
+            val main = scene.windows[id]?.takeIf(::shown) ?: continue
+            if (!scene.shell.isInteractive(id)) continue
+            val base = main.shellPose()
+            val reference = relation?.let { base.compose(it.slot.edge.pose(main.geometry, geometry, it.relativeScale)) } ?: start
+            for (edge in ShellWindowSnapEdge.entries) {
+                val slot = Slot(id, edge)
+                if (!available(slot, window.id)) continue
+                val landing = if (relation?.slot == slot) reference
+                    else edge.compensatedPose(base, main.geometry, geometry, reference, eye)
+                val score = shellWindowSnapScore(eye, body, landing, geometry.widthM, geometry.heightM) ?: continue
+                if (score < bestScore) {
+                    val placement = relation?.takeIf { it.slot == slot } ?: Placement(slot, landing.scale / base.scale)
+                    best = placement to landing
+                    bestScore = score
+                }
+            }
+        }
+        return best
+    }
+
+    private fun available(slot: Slot, window: WindowId) =
+        enabled(slot.main) && canReceive(slot.main) &&
+            shellSnapSlotAvailable(window, attachments.entries.firstOrNull { it.value.slot == slot }?.key)
+    private fun shown(window: ModelWindow) = window.placed && !window.minimized && window.root.enabled && window.desktopAlpha > .001f
+    private fun userMinimized(id: WindowId) =
+        scene.host.workspace.metadata.get(id, ShellMetadata.windowOptions)?.minimized == true
+
+    private fun follow(child: ModelWindow, main: ModelWindow, relation: Placement) {
+        if (child.manipulating || child.minimized || !child.placed) return
+        val pose = main.shellPose().compose(relation.slot.edge.pose(main.geometry, child.geometry, relation.relativeScale))
+        if (child.shellPose() == pose && child.desktopAlpha == main.desktopAlpha) return
+        val lease = leases[child.id]?.takeIf { it.valid }
+            ?: scene.scheduler.acquire(child.poseTarget, ShellPoseDriver.ACCESSORY)?.also { leases[child.id] = it }
+            ?: return
+        scene.scheduler.presentDirect(lease, pose.position, pose.rotation, pose.scale, main.desktopAlpha)
+    }
+
+    fun tick() {
+        transfer?.let { pending ->
+            val transitions = scene.shell.transitions
+            val child = scene.windows[pending.target.window]
+            val main = scene.windows[pending.target.placement.slot.main]
+            if (child == null || transitions.transitionId != pending.transition || transitions.phase == ShellTransitionPhase.FAILED) {
+                transfer = null
+            } else if (main == null || !shown(main)) {
+                cancelTransfer(pending.target.placement.slot.main)
+            } else if (!child.managed && !transitions.preparing(child.id)) {
+                transfer = null
+                attach(child, pending.target.placement)
+            }
+        }
+        for ((id, relation) in attachments) {
+            val main = scene.windows[relation.slot.main]?.takeIf(::shown)
+            if (main == null) {
+                if (hiddenWithOwner.add(id)) scene.shell.setDerivedHidden(id, true)
+                leases.remove(id)?.close()
+                scene.windows[id]?.takeUnless { it.minimized }?.let { child ->
+                    if (scene.focused == id) scene.activate(null)
+                    child.minimize(true)
+                }
+                continue
+            }
+            if (hiddenWithOwner.remove(id)) {
+                scene.shell.setDerivedHidden(id, false)
+                if (!userMinimized(id)) scene.shell.restoreFollower(id)
+            }
+            scene.windows[id]?.let { follow(it, main, relation) }
+        }
+    }
+
+    override fun close() {
+        clearPreview()
+        dragStart = null
+        leases.values.forEach(ShellPoseLease::close)
+        attachments.clear()
+        enabled.clear()
+    }
+}
+
+
+/** Intersect the viewing ray with the folded panel. The same ray can pass through any window depth. */
+internal fun shellWindowSnapScore(eye: Vector3, body: Vector3, landing: ShellPose,
+    width: Float, height: Float): Float? {
+    val origin = landing.relative(ShellPose(eye)).position
+    val direction = landing.relative(ShellPose(body)).position - origin
+    val t = -origin.z / direction.z
+    if (!t.isFinite() || t <= 0f) return null
+    val hit = origin + direction * t
+    val u = hit.x / width
+    val v = hit.y / height
+    if (u !in -0.5f..0.5f || v !in -0.5f..0.5f) return null
+    return u * u + v * v
+}
+
+internal fun shellSnapSlotAvailable(window: WindowId, occupant: WindowId?): Boolean =
+    occupant == null || occupant == window

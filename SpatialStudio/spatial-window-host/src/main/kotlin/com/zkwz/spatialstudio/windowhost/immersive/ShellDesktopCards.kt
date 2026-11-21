@@ -39,11 +39,6 @@ internal data class ShellDesktopCardSpec(
     val heightM: Float,
     val contentSize: ShellContentSize,
     val taskId: ShellTaskId? = null,
-    val key: String? = null,
-    /** Pre-attached during arrange; only the gesture phase makes the card visible. */
-    val active: Boolean = true,
-    /** Arrange targets are an outline plus a label; only mode transitions keep the grey face. */
-    val outlineOnly: Boolean = false,
 )
 
 internal const val SHELL_DESKTOP_CARD_KEY_PREFIX = "desktop-card-"
@@ -119,15 +114,9 @@ internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?,
     return result
 }
 
-internal fun shellDesktopDragGhostKey(window: WindowId) =
-    "${SHELL_DESKTOP_CARD_KEY_PREFIX}drag-ghost-${window.raw}"
-
-/**
- * A landing slot for one member: the body pose and the real body size of the target, so the outline
- * matches the window the user will actually get. The envelope is a layout fact, not a body size.
- */
-internal fun shellDesktopDragGhostSpec(preview: ShellDesktopPlan, id: WindowId,
-    pixelsPerMeter: Float): ShellDesktopCardSpec? {
+/** Draw the body at the planned slot. A non-resident track may supply only its layout pose. */
+internal fun shellDesktopLandingTarget(preview: ShellDesktopPlan, id: WindowId,
+    pixelsPerMeter: Float): ShellLandingTarget? {
     val window = preview.windows[id] ?: return null
     val pose = window.pose ?: run {
         val owner = preview.topology.membership[id] as? ShellMembership.Tiled ?: return null
@@ -144,16 +133,7 @@ internal fun shellDesktopDragGhostSpec(preview: ShellDesktopPlan, id: WindowId,
     val widthM = window.size.width / pixelsPerMeter
     val heightM = window.size.height / pixelsPerMeter
     if (!widthM.isFinite() || widthM <= 0f || !heightM.isFinite() || heightM <= 0f) return null
-    return ShellDesktopCardSpec(
-        windowId = id,
-        kind = ShellDesktopCardKind.GHOST,
-        pose = pose,
-        widthM = widthM,
-        heightM = heightM,
-        contentSize = window.size,
-        key = shellDesktopDragGhostKey(id),
-        outlineOnly = true,
-    )
+    return ShellLandingTarget(pose, widthM, heightM)
 }
 
 /**
@@ -174,8 +154,6 @@ internal class ShellDesktopCard internal constructor(
     initialContentSize: ShellContentSize,
     initialPose: ShellPose,
     val taskId: ShellTaskId? = null,
-    initialActive: Boolean = true,
-    initialOutlineOnly: Boolean = false,
 ) {
     val target: ShellTargetId.Region = ShellTargetId.Region(id)
     /** Candidates are visual-only; only a background task rack owns card input. */
@@ -189,10 +167,6 @@ internal class ShellDesktopCard internal constructor(
     var heightM by mutableFloatStateOf(initialHeightM)
         private set
     var contentSize by mutableStateOf(initialContentSize)
-        private set
-    var active by mutableStateOf(initialActive)
-        private set
-    var outlineOnly by mutableStateOf(initialOutlineOnly)
         private set
     var pose: ShellPose = initialPose
         private set
@@ -223,8 +197,6 @@ internal class ShellDesktopCard internal constructor(
         if (closed) return false
         if (!spec.widthM.isFinite() || spec.widthM <= 0f ||
             !spec.heightM.isFinite() || spec.heightM <= 0f) return false
-        if (spec.active != active) active = spec.active
-        if (spec.outlineOnly != outlineOnly) outlineOnly = spec.outlineOnly
         val nextPixels = shellDesktopCardPixels(kind,spec.widthM, spec.heightM, pixelsPerMeter)
         if (nextPixels.width != size.width || nextPixels.height != size.height ||
             spec.widthM != widthM || spec.heightM != heightM) {
@@ -295,10 +267,6 @@ internal class ShellDesktopCard internal constructor(
 
 @Composable
 internal fun ShellDesktopCardContent(scene: ImmersiveScene, card: ShellDesktopCard) {
-    // The AttachmentPanel stays mounted for the whole arrange session, so no native window is
-    // created inside a pinch. Only its content is composed while the card is active; an inactive
-    // card contributes neither a raster nor a preview behind a resting window.
-    if (!card.active) return
     val raster = rememberModelHostRaster(scene, card.key, null)
     val density=androidx.compose.ui.platform.LocalDensity.current
     ModelRasterScope(raster) {

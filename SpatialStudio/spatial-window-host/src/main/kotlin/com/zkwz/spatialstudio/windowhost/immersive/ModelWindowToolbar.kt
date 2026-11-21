@@ -71,7 +71,11 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
             }
             if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)
             if(part==ModelChromePart.RIGHT)Row(Modifier.fillMaxWidth().padding(end=ModelWindowChrome.ACTION_PADDING_DP.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
-                if(managed) ChromeButton(R.drawable.ic_translation_detach,stringResource(R.string.desktop_remove_free),enabled) {
+                if (scene.windowSnap.owner(window.id) != null) {
+                    ChromeButton(R.drawable.ic_translation_detach, stringResource(R.string.window_snap_detach), enabled) {
+                        scene.windowSnap.detach(window.id)
+                    }
+                } else if(managed) ChromeButton(R.drawable.ic_translation_detach,stringResource(R.string.desktop_remove_free),enabled) {
                     val outcome=scene.shell.request(ShellDesktopCommand.Remove(listOf(window.id)))
                     if(outcome is ShellCommandResult.Preview)scene.shell.applyPreview()
                 } else ChromeButton(R.drawable.ic_workspace_pin,

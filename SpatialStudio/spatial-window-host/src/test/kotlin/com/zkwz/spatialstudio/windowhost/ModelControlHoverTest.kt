@@ -24,4 +24,20 @@ class ModelControlHoverTest {
         assertEquals(corner,hover.update(WorkspaceInputSource.POINTER,sample(corner)))
         assertNull(hover.update(WorkspaceInputSource.POINTER,emptyList()))
     }
+    @Test fun overlappingCornersKeepTheWindowTheMouseWasOverBeforeEntering() {
+        val hover = ModelControlHover()
+        val first = WindowId("first")
+        val second = WindowId("second")
+        val firstCorner = ModelControlHover.Candidate(first, ModelControl.RESIZE_TOP_RIGHT, .01f)
+        val secondCorner = ModelControlHover.Candidate(second, ModelControl.RESIZE_LEFT, .001f)
+        val overlap = listOf(
+            ModelControlHover.Sample(second, 0f, true, listOf(secondCorner)),
+            ModelControlHover.Sample(first, 0f, true, listOf(firstCorner)),
+        )
+        for ((window, corner) in listOf(first to firstCorner, second to secondCorner)) {
+            hover.update(WorkspaceInputSource.POINTER, listOf(ModelControlHover.Sample(window, 0f, true, emptyList())))
+            assertEquals(corner, hover.update(WorkspaceInputSource.POINTER, overlap))
+            assertEquals(corner, hover.selected)
+        }
+    }
 }

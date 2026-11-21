@@ -61,6 +61,34 @@ class ShellDesktopControllerTest {
         return (result as ShellPlanResult.Success).plan
     }
 
+    @Test fun snappedWindowsAndTheirMainCannotEnterEitherEnvironmentLayout() {
+        val main = desktopFact(a).copy(canJoinEnvironment = false)
+        val member = desktopFact(b).copy(snapOwner = a, canJoinEnvironment = false)
+        val emptyMain = desktopFact(c)
+        for (mode in listOf(ShellDesktopMode.TILED, ShellDesktopMode.CANOPY)) {
+            val rig = Rig(main, member, emptyMain)
+            for (id in listOf(a, b)) {
+                val command = ShellDesktopCommand.SwitchMode(mode, listOf(id))
+                assertEquals(ShellCommandResult.Rejected(ShellPlanRejection.SNAP_GROUP, listOf(id)),
+                    rig.controller.request(command))
+            }
+            val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(mode, listOf(c)))
+                as ShellCommandResult.Preview
+            assertEquals(setOf(c), preview.plan.topology.membership.keys)
+        }
+    }
+
+    @Test fun aPreviouslyEligibleWindowCannotJoinAfterAcquiringASnappedMember() {
+        val main = desktopFact(a)
+        val rig = Rig(main)
+        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(a)))
+            as ShellCommandResult.Preview
+        rig.port.factsById = mapOf(a to main.copy(canJoinEnvironment = false))
+        assertEquals(ShellCommandResult.Rejected(ShellPlanRejection.SNAP_GROUP, listOf(a)),
+            rig.controller.request(ShellDesktopCommand.Apply(preview.id)))
+        assertEquals(ShellDesktopMode.FREEFORM, rig.desktop.state.value.mode)
+    }
+
     @Test fun canopyAndTracksUseTheirOwnSavedDistanceWhileSwitchingModes() {
         val preferences = DesktopPreferences(distanceM = 15f, canopyDistanceM = 5f)
         var reference = preferences.centralReference(1.6f)
@@ -574,7 +602,7 @@ class ShellDesktopControllerTest {
         assertEquals(before, rig.desktop.state.value)
 
         val next = rig.controller.request(move, frameGestureOwner = c) as ShellCommandResult.Preview
-        val outline = checkNotNull(shellDesktopDragGhostSpec(next.plan, c, 400f))
+        val outline = checkNotNull(shellDesktopLandingTarget(next.plan, c, 400f))
         assertTrue(rig.controller.request(ShellDesktopCommand.Apply(next.id)) is ShellCommandResult.Accepted)
         repeat(next.plan.windows.size + 1) { rig.transitions.tick(it.toLong()) }
         val applied = checkNotNull(rig.transitions.applied)
@@ -1094,7 +1122,7 @@ class ShellDesktopControllerTest {
         assertEquals(12,destination.columns.first().slot.heightCells)
         assertEquals(ShellMembership.Tiled(second.id,destination.columns.first().id),preview.plan.topology.membership[a])
         assertTrue(rig.desktop.canCommit(source.revision,preview.plan.topology))
-        assertNotNull(shellDesktopDragGhostSpec(preview.plan,a,400f))
+        assertNotNull(shellDesktopLandingTarget(preview.plan,a,400f))
         assertEquals(source,rig.desktop.state.value)
         rig.controller.request(ShellDesktopCommand.Cancel)
         assertEquals(source,rig.desktop.state.value)
@@ -1132,15 +1160,14 @@ class ShellDesktopControllerTest {
                 as ShellDestination.Workspace
             val preview=rig.controller.request(ShellDesktopCommand.Move(listOf(a),
                 drop,keepViewport=true)) as ShellCommandResult.Preview
-            val outline=shellDesktopDragGhostSpec(preview.plan,a,400f)!!
-            assertTrue(outline.active && outline.outlineOnly)
+            val outline=shellDesktopLandingTarget(preview.plan,a,400f)!!
             assertEquals(middle.id,preview.plan.topology.activeRow)
             if(receivingId==3L)assertNull(preview.plan.windows.getValue(a).pose)
             assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
             repeat(preview.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
             val applied=rig.transitions.applied!!
             assertEquals(receiving,(applied.topology.membership.getValue(a) as ShellMembership.Tiled).workspace)
-            assertEquals(outline.pose,shellDesktopDragGhostSpec(applied,a,400f)!!.pose)
+            assertEquals(outline.pose,shellDesktopLandingTarget(applied,a,400f)!!.pose)
             assertEquals(middle.id,applied.topology.activeRow)
         }
     }
@@ -1203,13 +1230,12 @@ class ShellDesktopControllerTest {
             assertEquals(onlyMember,preview.plan.topology.rows.first {it.id==row.id}.columns.isEmpty())
             assertEquals(1,rig.desktop.state.value.rows.size)
             assertTrue(rig.desktop.canCommit(source.sourceRevision,preview.plan.topology))
-            val outline=shellDesktopDragGhostSpec(preview.plan,a,400f)!!
-            assertTrue(outline.active && outline.outlineOnly)
+            val outline=shellDesktopLandingTarget(preview.plan,a,400f)!!
             if(above)assertNotNull(preview.plan.windows.getValue(a).pose) else assertNull(preview.plan.windows.getValue(a).pose)
             rig.controller.request(ShellDesktopCommand.Cancel)
             assertEquals(1,rig.desktop.state.value.rows.size)
             val next=rig.controller.request(command) as ShellCommandResult.Preview
-            val shown=shellDesktopDragGhostSpec(next.plan,a,400f)!!
+            val shown=shellDesktopLandingTarget(next.plan,a,400f)!!
             assertTrue(rig.controller.request(ShellDesktopCommand.Apply(next.id)) is ShellCommandResult.Accepted)
             repeat(next.plan.windows.size+1) {rig.transitions.tick(it.toLong())}
             val applied=rig.transitions.applied!!
@@ -1220,7 +1246,7 @@ class ShellDesktopControllerTest {
             val column=applied.topology.rows.first {it.id==owner.workspace}.columns.single()
             assertEquals(30,column.slot.widthCells)
             assertEquals(12,column.slot.heightCells)
-            assertEquals(shown.pose,shellDesktopDragGhostSpec(applied,a,400f)!!.pose)
+            assertEquals(shown.pose,shellDesktopLandingTarget(applied,a,400f)!!.pose)
         }
     }
 

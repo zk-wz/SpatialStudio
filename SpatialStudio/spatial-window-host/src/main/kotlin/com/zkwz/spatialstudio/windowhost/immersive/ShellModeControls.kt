@@ -73,7 +73,8 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellWorkbenc
     val selection = scene.workbenchSelection
     val colors = workspaceComponentColors()
     val candidates = records.keys.filter { id ->
-        scene.shell.facts(id)?.manageable == true && (!flow.additive || id !in state.membership)
+        scene.shell.facts(id)?.let { it.manageable && it.canJoinEnvironment } == true &&
+            (!flow.additive || id !in state.membership)
     }
     val selected = selection.selected.intersect(candidates.toSet())
     val fallback = stringResource(R.string.model_application_window)

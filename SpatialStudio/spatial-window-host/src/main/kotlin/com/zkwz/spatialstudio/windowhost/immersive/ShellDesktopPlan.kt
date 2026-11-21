@@ -19,6 +19,8 @@ internal data class ShellWindowFacts(
     val followOwner: WindowId? = null,
     val dependentWindow: Boolean = false,
     val resizePolicy: WindowResizePolicy = WindowResizePolicy.Default,
+    val snapOwner: WindowId? = null,
+    val canJoinEnvironment: Boolean = true,
 ) {
     /** Constraint updates can precede the real buffer that fits their new bounds. */
     val constraintsValid get() = pixelsPerMeter.isFinite() && pixelsPerMeter > 0f &&

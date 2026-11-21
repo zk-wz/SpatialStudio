@@ -25,6 +25,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.graphics.SpatialHoverStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 internal const val WINDOW_SIDE_CONTROLS_KEY = "window-side-controls"
 internal const val SIDE_CONTROL_GAP_DP = 8f
@@ -54,10 +56,14 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
         } == true)
     }
     val scroll = window.sideScrollEnabled.takeIf { scrollPreferences?.provided == true }
+    val managed by remember(scene, window.id) {
+        scene.shell.desktop.state.map { window.id in it.membership }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = window.managed)
+    val snapEnabled = scene.windowSnap.enabled(window.id)
     ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,semanticKey=WINDOW_SIDE_CONTROLS_KEY,
         motion=WorkspacePanelMotion(0,0,1f,0f)) {
         FullSideControlsPanel(scene, window, translation) { activated ->
-            windowSideButtons(protection == true, window.sideHandLocked == true, scroll, true, keyboardOpen,
+            val controls = windowSideButtons(protection == true, window.sideHandLocked == true, scroll, true, keyboardOpen,
                 onLock = { window.sideHandLocked = window.sideHandLocked != true },
                 onScroll = { enabled ->
                     window.sideScrollChoice = enabled
@@ -69,6 +75,11 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
                 translationOpen = translation?.retiring == false,
                 onTranslation = if (translationSettings.enabled) ({ scene.toggleTranslation(window.id) }) else null,
                 onActivated = activated)
+            if (managed) controls else controls + NativeSideControl("window-snap", snapEnabled, R.drawable.ic_window_snap,
+                if(snapEnabled) R.string.window_snap_disable else R.string.window_snap_enable) {
+                scene.windowSnap.toggle(window.id)
+                activated()
+            }
         }
     }
 }

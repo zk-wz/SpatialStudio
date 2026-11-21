@@ -6,4 +6,7 @@
     <string name="side_control_scroll_hint">开启拖动滚动模式</string>
     <string name="side_control_keyboard_hint">打开全功能键盘</string>
     <string name="side_control_keyboard_close_hint">关闭全功能键盘</string>
+    <string name="window_snap_enable">开启窗口吸附</string>
+    <string name="window_snap_disable">关闭窗口吸附</string>
+    <string name="window_snap_detach">拖出</string>
 </resources>

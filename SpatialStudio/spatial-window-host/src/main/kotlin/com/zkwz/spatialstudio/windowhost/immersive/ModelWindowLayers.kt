@@ -68,7 +68,7 @@ internal class ModelWindowLayers {
         extent=maxOf(1f,points.values.maxOfOrNull {kotlin.math.sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}?:1f)
         val ranks=stack.base.withIndex().associate {it.value to it.index.toFloat()}
         val count=stack.base.size
-        val incoming=stack.incoming
+        val incoming=stack.incomingFamilies
         val childOffsets=mutableMapOf<Entity,Float>()
         childSpan=0f
         points.keys.groupBy {it.family}.values.forEach {family ->
@@ -88,7 +88,7 @@ internal class ModelWindowLayers {
             val point=points[leaf]?:continue
             val offset=childOffsets[leaf.entity]?:0f
             leaf.sorting.distanceBias=bias(point,forward,depth(count,rank,extent,childSpan)-offset)
-            val active=leaf.family==incoming && incoming!=null && stack.blend>0f
+            val active=leaf.family in incoming && stack.blend>0f
             if(active && leaf.overlay==null && (leaf.entity.components.get<VideoComponent>()!=null || leaf.entity.components.get<ModelComponent>()!=null)) {
                 val overlay=Entity().also {it.enabled=false}
                 leaf.entity.addChild(overlay)
@@ -100,7 +100,7 @@ internal class ModelWindowLayers {
             leaf.overlay?.let {overlay ->
                 // Inherits the source's true transform, masks, material and opacity, never its input.
                 if(active) {
-                    val overlayRank=stack.next.indexOf(incoming).toFloat()+.5f
+                    val overlayRank=stack.next.indexOf(leaf.family).toFloat()+.5f
                     leaf.overlaySorting!!.distanceBias=bias(point,forward,depth(count,overlayRank,extent,childSpan)-offset)
                     leaf.opacity!!.opacity=stack.blend
                 }

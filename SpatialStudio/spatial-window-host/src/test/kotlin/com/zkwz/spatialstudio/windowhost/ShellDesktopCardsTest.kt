@@ -51,31 +51,26 @@ class ShellDesktopCardsTest {
     @Test fun dragGhostSpecUsesTheCandidateSlot() {
         val preview = plan(listOf(planned(a, widthM = 1.2, heightM = .5, pose = pose(2f),
             widthPx = 480, heightPx = 200)), affected = linkedSetOf(a))
-        val spec = shellDesktopDragGhostSpec(preview, a, 400f)!!
-        assertEquals(shellDesktopDragGhostKey(a), spec.key)
-        assertEquals(ShellDesktopCardKind.GHOST, spec.kind)
+        val spec = shellDesktopLandingTarget(preview, a, 400f)!!
         assertEquals(1.2f, spec.widthM, 1e-4f)
         assertEquals(.5f, spec.heightM, 1e-4f)
-        // Arrange targets keep the body readable behind the outline.
-        assertTrue(spec.outlineOnly)
         assertEquals(pose(2f), spec.pose)
     }
 
     @Test fun aLandingSlotWithoutARealBodySizeIsNotDrawn() {
         val preview = plan(listOf(planned(a, pose = pose(2f))), affected = linkedSetOf(a))
-        assertNull(shellDesktopDragGhostSpec(preview, a, 0f))
-        assertNull(shellDesktopDragGhostSpec(preview, WindowId("win-missing"), 400f))
+        assertNull(shellDesktopLandingTarget(preview, a, 0f))
+        assertNull(shellDesktopLandingTarget(preview, WindowId("win-missing"), 400f))
     }
 
     @Test fun originOutlineExistsBeforeAnyLayoutCandidateOrAffectedTransaction() {
         val actual = pose(.3f,scale=2f)
         val source = plan(listOf(planned(a,pose=actual)),affected=emptySet())
         assertTrue(shellDesktopCandidateSpecs(source).isEmpty())
-        val reference = shellDesktopDragGhostSpec(source,a,400f)!!
+        val reference = shellDesktopLandingTarget(source,a,400f)!!
         assertEquals(actual,reference.pose)
-        assertTrue(reference.outlineOnly && reference.active)
-        assertEquals(320,reference.contentSize.width)
-        assertEquals(240,reference.contentSize.height)
+        assertEquals(.8f,reference.widthM,0f)
+        assertEquals(.6f,reference.heightM,0f)
     }
 
     @Test fun crossRowLandingOutlineDoesNotNeedToWakeAHiddenBody() {
@@ -86,8 +81,7 @@ class ShellDesktopCardsTest {
         val layout = (ShellTilingLayout().plan(ShellLayoutInput(source,source,0,
             listOf(a,b,c).associateWith { desktopFact(it) },ShellPose(Vector3.ZERO),DesktopPreferences())) as ShellPlanResult.Success).plan
         assertNull(layout.windows.getValue(a).pose)
-        val reference = shellDesktopDragGhostSpec(layout,a,400f)!!
-        assertTrue(reference.outlineOnly)
+        val reference = shellDesktopLandingTarget(layout,a,400f)!!
         assertTrue(reference.pose.position.y<0f)
         assertNull(layout.windows.getValue(a).pose)
     }

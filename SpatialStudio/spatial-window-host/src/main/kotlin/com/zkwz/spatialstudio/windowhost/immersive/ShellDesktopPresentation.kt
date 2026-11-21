@@ -21,7 +21,8 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         private set
     val resizeGridPresentation = ShellResizeGridPresentation(scene)
     val canopyGrid = ShellGridMeshPresentation(scene,"canopy-grid")
-    val landingOutline = ShellGridMeshPresentation(scene,"desktop-landing-outline",outline=true)
+    val landingPreview = ShellLandingPreview(scene)
+    val canopyOutline = ShellCanopyOutlinePreview(scene)
     val rowHints = ShellRowHintPresentation(scene)
     val count get() = active.size
 
@@ -30,55 +31,27 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     private var lastPlan: ShellDesktopPlan? = null
     private var lastPreview: ShellDesktopPlan? = null
     private var lastGhosts: Set<WindowId> = emptySet()
-    private var lastSpanSpec: ShellDesktopCardSpec? = null
     private var lastResizeGrid: ShellResizeGrid? = null
+    private var lastLanding: ShellLandingTarget? = null
     private var lastCanopyOutline: ShellCanopyOutline? = null
-    private var lastFreeSnapCanopy: ShellCanopyOutline? = null
-    private var lastFreeSnapTarget: ShellPlannedWindow? = null
-    private data class PlanarOutline(val pose: ShellPose, val size: Pair<Double, Double>)
-    private var retainedPlanarOutline: PlanarOutline? = null
-    private var showingFreeSnap = false
+    private var lastReducedMotion: Boolean? = null
     private var lastCanopyGridActive = false
     private var lastGridCardCount = -1
     private var closed = false
-    private val outlineMotion=ShellCanopyOutlineMotion()
-    private val gridFade=ShellCanopyGridFade()
-    private val snapFade=ShellCanopyGridFade()
+    private val gridFade=ShellPreviewFade()
     private val feedbackFrames=scene.scheduler.registerFrameObserver {now ->
         if(!closed) {
-            renderLandingOutline(now)
+            landingPreview.present(now)
+            canopyOutline.present(now)
             canopyGrid.updateOpacity(gridFade.sample(now))
         }
     }
-    private fun clearFreeSnapOutline() {
-        showingFreeSnap = false
-        retainedPlanarOutline = null
-        snapFade.clear()
-        outlineMotion.clear()
-    }
-    private fun renderLandingOutline(now: Long) {
-        val opacity = if (showingFreeSnap) snapFade.sample(now) else 1f
-        if (showingFreeSnap && opacity == 0f && lastFreeSnapCanopy == null && lastFreeSnapTarget == null)
-            clearFreeSnapOutline()
-        val outline = outlineMotion.sample(now)
-        if (outline != null) {
-            landingOutline.update(outline.preferences.canopyGeometryKey to outline.member, outline.reference, opacity) {
-                outline.preferences.canopySurface.outline(outline.member)
-            }
-            return
-        }
-        val snap = retainedPlanarOutline
-        if (snap == null) { landingOutline.clearGeometry(); return }
-        landingOutline.update(snap.size, snap.pose, opacity) {
-            ShellPlanarGrid.outline(snap.size.first, snap.size.second)
-        }
-    }
-    fun pause(now: Long) {
-        clearFreeSnapOutline();lastFreeSnapCanopy=null;lastFreeSnapTarget=null;landingOutline.clearGeometry()
+    fun pause() {
+        landingPreview.clear();lastLanding=null
+        canopyOutline.clear();lastCanopyOutline=null
         gridFade.clear();canopyGrid.updateOpacity(0f)
-        outlineMotion.pause(now)
+        lastCanopyGridActive=false
     }
-    fun resume(now: Long)=outlineMotion.resume(now)
 
     private var rackOffset = 0
     val rackPageOffset get()=rackOffset
@@ -92,76 +65,40 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         if (closed) return
         val frozenVersion = scene.frozenFrames.version
         val ghosts = scene.shell.previewGhosts
-        val spanSpec = scene.shell.spanTargetSpec
         val resizeGrid = scene.shell.resizeGrid
-        val outline = scene.shell.canopyOutline
-        val freeSnapCanopy = scene.shell.freeWindowSnapCanopyOutline
-        val freeSnapTarget = scene.shell.freeWindowSnapTarget
-        val canopyGridActive = scene.shell.canopyGridActive || freeSnapCanopy != null
+        val smallSnap = scene.windowSnap.landing
+        val freeSnap = if (smallSnap == null) scene.shell.freeLandingTarget else null
+        val landing = smallSnap ?: freeSnap ?: scene.shell.managedLandingTarget
+        val outline = if (smallSnap == null) scene.shell.canopyLandingTarget else null
+        val mode = plan?.topology?.mode
+        val reduced = reducedMotion()
+        val canopyGridActive = scene.shell.canopyGridActive || outline != null
         if (plan === lastPlan && preview === lastPreview && lastFrozenVersion == frozenVersion &&
-            lastGhosts == ghosts &&
-            lastSpanSpec == spanSpec &&
-            lastResizeGrid == resizeGrid && lastCanopyOutline == outline && lastFreeSnapCanopy == freeSnapCanopy &&
-            lastFreeSnapTarget == freeSnapTarget &&
-            lastCanopyGridActive == canopyGridActive) return
-        if (plan?.topology?.mode != lastPlan?.topology?.mode || outline != null && showingFreeSnap)
-            clearFreeSnapOutline()
+            lastGhosts == ghosts && lastResizeGrid == resizeGrid && lastLanding == landing &&
+            lastCanopyOutline == outline && lastReducedMotion == reduced && lastCanopyGridActive == canopyGridActive) return
         lastPlan = plan
         lastPreview = preview
         lastFrozenVersion = frozenVersion
         lastGhosts = ghosts
-        lastSpanSpec = spanSpec
         lastResizeGrid = resizeGrid
+        lastLanding = landing
         lastCanopyOutline = outline
-        lastFreeSnapCanopy = freeSnapCanopy
-        lastFreeSnapTarget = freeSnapTarget
+        lastReducedMotion = reduced
         lastCanopyGridActive = canopyGridActive
         rowHints.update(preview ?: plan)
         val canopyPlan = plan?.takeIf {it.topology.mode == ShellDesktopMode.CANOPY}
             ?.let {base -> preview?.takeIf {it.topology.mode == ShellDesktopMode.CANOPY} ?: base}
         if (canopyPlan == null) {canopyGrid.clearGeometry();gridFade.clear()}
-        gridFade.target(canopyPlan!=null && canopyGridActive,scene.frameTimeNanos,reducedMotion())
+        gridFade.target(canopyPlan!=null && canopyGridActive,scene.frameTimeNanos,reduced)
         canopyGrid.update(canopyPlan?.preferences?.canopyGeometryKey,canopyPlan?.reference,
             opacity=gridFade.sample(scene.frameTimeNanos)) {
             canopyPlan?.let {it.preferences.canopySurface.mesh()}
         }
-        val now = scene.frameTimeNanos
-        val snapping = freeSnapCanopy != null || freeSnapTarget != null
-        if (snapping) {
-            if (!showingFreeSnap) outlineMotion.clear()
-            showingFreeSnap = true
-            retainedPlanarOutline = freeSnapTarget?.let { target ->
-                val pose = target.pose ?: return@let null
-                val ppm = scene.windows[target.id]?.pixelsPerMeter ?: return@let null
-                PlanarOutline(pose, target.size.width.toDouble() / ppm to target.size.height.toDouble() / ppm)
-            }
-            outlineMotion.target(freeSnapCanopy, now, reducedMotion())
-        } else if (!showingFreeSnap) outlineMotion.target(outline, now, reducedMotion())
-        snapFade.target(snapping, now, reducedMotion())
-        renderLandingOutline(now)
+        landingPreview.target(landing, scene.frameTimeNanos, reduced)
+        canopyOutline.target(outline, scene.frameTimeNanos, reduced)
         val specs = shellDesktopCandidateSpecs(preview, expandedMembers() + ghosts).toMutableList()
-        // One size gesture owns its landing card: it replaces the pre-warmed ghost of the same key.
-        spanSpec?.let { specs += it }
-        // A new AttachmentPanel created inside a pinch causes a transient system window/focus
-        // change and cancels the very gesture it is meant to preview. Keep the bounded set of
-        // landing cards attached for the whole managed session, and animate only their visibility;
-        // the curved lattice is a scene mesh with no AttachmentPanel at all.
-        val tiledActive = plan?.topology?.mode == ShellDesktopMode.TILED
+        val tiledActive = mode == ShellDesktopMode.TILED
         val gridCount = if (tiledActive && resizeGrid != null) 1 else 0
-        if (tiledActive) {
-            // Pre-warm every actually expanded member, including neighbours; cold rows create no cards.
-            val visibleMembers = plan.windows.values.filter {
-                it.interactive && it.pose != null && plan.topology.membership[it.id] is ShellMembership.Tiled
-            }.map { it.id }
-            for (id in visibleMembers) {
-                if (spanSpec?.windowId == id) continue
-                val ghostSource = if (id in ghosts && preview != null) preview else plan
-                val ppm = scene.windows[id]?.pixelsPerMeter ?: continue
-                ghostSource?.let { source -> shellDesktopDragGhostSpec(source, id, ppm) }?.let { spec ->
-                    specs += spec.copy(active = id in ghosts)
-                }
-            }
-        }
         resizeGridPresentation.update(resizeGrid.takeIf { tiledActive })
         if (gridCount != lastGridCardCount) {
             StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, "desktop_grid",
@@ -177,7 +114,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
                     ShellFocusRack.WIDTH_M, ShellFocusRack.HEIGHT_M, plan.windows.getValue(member.id).size, task.id)
             }
         }
-        reconcile(specs, spanSpec?.key)
+        reconcile(specs)
         active.values.forEach { it.syncThumbnails(plan) }
     }
 
@@ -239,32 +176,27 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     fun componentContext(card: ShellDesktopCard): ShellComponentContext =
         if(card.interactive && scene.hostRasters[card.key]?.visible==true)interactiveContext else visualContext
 
-    private fun reconcile(specs: List<ShellDesktopCardSpec>, immediateKey: String? = null) {
+    private fun reconcile(specs: List<ShellDesktopCardSpec>) {
         val wanted = LinkedHashSet<String>(specs.size)
         val ppm = shellDesktopCardPixelsPerMeter(scene)
         val retargets = ArrayList<ShellTransitionTarget>()
-        val immediate = ArrayList<ShellTransitionTarget>()
         var membershipChanged = false
         for (spec in specs) {
             if (!spec.widthM.isFinite() || spec.widthM <= 0f ||
                 !spec.heightM.isFinite() || spec.heightM <= 0f) continue
-            val key = spec.key ?: shellDesktopCardKey(spec.windowId, spec.kind, spec.taskId)
+            val key = shellDesktopCardKey(spec.windowId, spec.kind, spec.taskId)
             if (!wanted.add(key)) continue
             val existing = active[key]
             if (existing == null) {
                 val pixels = shellDesktopCardPixels(spec.kind,spec.widthM, spec.heightM, ppm)
                 val card = ShellDesktopCard(scene, key, spec.kind, spec.windowId, scene.nextRegionId(), Entity(),
                     IntSize(pixels.width, pixels.height), spec.widthM, spec.heightM, spec.contentSize, spec.pose,
-                    spec.taskId, spec.active, spec.outlineOnly)
+                    spec.taskId)
                 active[key] = card
                 byTarget[card.id] = card
                 membershipChanged = true
             } else if (existing.update(spec, ppm)) {
-                // The displayed discrete landing slot is also the slot committed on release.
-                // Do not leave its outline trailing between the source row and the receiving row.
-                if (key == immediateKey || spec.outlineOnly && spec.active)
-                    immediate += ShellTransitionTarget(existing.target, spec.pose)
-                else retargets += ShellTransitionTarget(existing.target, spec.pose)
+                retargets += ShellTransitionTarget(existing.target, spec.pose)
             }
         }
         for (key in active.keys.filterNot { it in wanted }) {
@@ -276,9 +208,6 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         if (membershipChanged) cards = active.values.toList()
         if (retargets.isNotEmpty()) {
             scene.scheduler.submit(ShellTransitionBatch(retargets, reducedMotion()))
-        }
-        if (immediate.isNotEmpty()) {
-            scene.scheduler.submit(ShellTransitionBatch(immediate, reducedMotion = true))
         }
     }
 
@@ -296,8 +225,9 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         cards = emptyList()
         resizeGridPresentation.close()
         canopyGrid.close()
-        feedbackFrames.close();outlineMotion.clear()
-        landingOutline.close()
+        feedbackFrames.close()
+        landingPreview.close()
+        canopyOutline.close()
         rowHints.close()
         for (card in stale) card.close()
     }

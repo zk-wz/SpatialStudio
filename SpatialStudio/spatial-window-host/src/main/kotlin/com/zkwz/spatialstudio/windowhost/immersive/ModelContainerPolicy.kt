@@ -1,27 +1,55 @@
 package com.zkwz.spatialstudio.windowhost
 
-/** Container-local ordering and casting; never a global pin or a new window family. */
+internal data class ModelWindowGroup(val main: Any, val members: Set<Any>, val pinned: Boolean)
+
+/** Shared ordering and casting for the environment and window-level containers. */
 internal data class ModelContainerPolicy(
-    val controls: Any,
+    val controls: Any?,
     val members: Set<Any>,
     val inactiveCasters: Set<Any>,
     val usesLocalWindowLayers: Boolean = false,
     val compactControls: Any? = null,
     val expandedMenu: Any? = null,
     val expandedMenuFocused: Boolean = false,
+    val windowGroups: Collection<ModelWindowGroup> = emptyList(),
 ) {
+    private val groupsByMember = buildMap {
+        windowGroups.forEach { group -> group.members.forEach { put(it, group) } }
+    }
+
+    fun group(family: Any): ModelWindowGroup? = groupsByMember[family]
+    fun sameGroup(first: Any, second: Any): Boolean = group(first)?.members?.contains(second) == true
+
     /** Managed members with local layers never form a foreground band on another member's focus. */
     fun focusGroup(focused: Boolean): Set<Any> = when {
         expandedMenu != null && expandedMenuFocused -> setOf(expandedMenu)
-        focused && !usesLocalWindowLayers -> members + controls
+        focused && !usesLocalWindowLayers && controls != null -> members + controls
         else -> emptySet()
     }
 
     /** Outside families are strict ordering boundaries even when a control surface is present. */
     fun arrange(order: List<Any>, localOrder: List<Any> = emptyList()): List<Any> {
+        val environment = arrangeEnvironment(order, localOrder)
+        if (windowGroups.isEmpty()) return environment
+        val anchor = windowGroups.associateWith { group ->
+            group.main.takeIf { it in environment } ?: environment.lastOrNull { it in group.members }
+        }
+        val ranks = localOrder.withIndex().associate { it.value to it.index }
+        return buildList {
+            for (family in environment) {
+                val group = group(family)
+                if (group == null) add(family)
+                else if (anchor[group] == family) {
+                    addAll(environment.filter { it in group.members }.sortedBy { ranks[it] ?: Int.MAX_VALUE })
+                }
+            }
+        }
+    }
+
+    private fun arrangeEnvironment(order: List<Any>, localOrder: List<Any>): List<Any> {
         if (usesLocalWindowLayers) {
             val ranks = localOrder.withIndex().associate { it.value to it.index }
-            val localFamilies = members + controls + listOfNotNull(expandedMenu)
+            val localFamilies = members + listOfNotNull(controls, expandedMenu)
             return order.toMutableList().also { result ->
                 var start = 0
                 while (start < result.size) {
@@ -39,7 +67,7 @@ internal data class ModelContainerPolicy(
                 }
             }
         }
-        val anchor=order.indexOf(controls)
+        val anchor=controls?.let(order::indexOf) ?: return order
         if(anchor<0)return order
         val ahead=order.drop(anchor+1).filter {it in members}
         if(ahead.isEmpty())return order
@@ -68,7 +96,7 @@ internal data class ModelContainerPolicy(
 
     fun suppressesPin(family: Any)=usesLocalWindowLayers && family in members
 
-    fun canCast(source: Any, receiver: Any): Boolean = source !in inactiveCasters &&
+    fun canCast(source: Any, receiver: Any): Boolean = !sameGroup(source, receiver) && source !in inactiveCasters &&
         !((receiver == controls || receiver == expandedMenu) && source in members) &&
         !(usesLocalWindowLayers && source in members && receiver in members)
 }

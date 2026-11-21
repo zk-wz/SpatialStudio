@@ -26,18 +26,6 @@ internal object ShellPlanarGrid {
         fun build() = ShellPlanarMesh(positions, indices)
     }
 
-    fun outline(width: Double, height: Double): ShellPlanarMesh {
-        val x = width / 2
-        val y = height / 2
-        val halfLine = .0015
-        return MeshBuilder().apply {
-            quad(-x - halfLine, -x + halfLine, -y, y)
-            quad(x - halfLine, x + halfLine, -y, y)
-            quad(-x, x, -y - halfLine, -y + halfLine)
-            quad(-x, x, y - halfLine, y + halfLine)
-        }.build()
-    }
-
     fun planeLines(u0: Double, u1: Double, y0: Double, y1: Double,
         step: Double, lineWidth: Double, maxQuads: Int = MAX_QUADS): ShellPlanarMesh? {
         if (!(u0 < u1) || !(y0 < y1)) return null
