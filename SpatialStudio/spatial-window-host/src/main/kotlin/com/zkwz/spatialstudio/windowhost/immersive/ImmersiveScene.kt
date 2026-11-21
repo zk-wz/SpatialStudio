@@ -79,7 +79,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val stageControlsTarget=ShellTargetId.Region(ShellRegionId(-1))
     internal fun componentOwner(key: Any,id: WindowId?): ShellTargetId = when {
         keyboard.owns(key) ->keyboard.displayTarget
-        key==ShellNavigationBar.KEY ->ShellTargetId.Window(ShellNavigationBar.Window)
+        key==ShellNavigationBar.KEY || key==ShellNavigationBar.TITLE_KEY ||
+            key==ShellNavigationBar.OVERFLOW_CARD_KEY || key is NavigationCardKey ->
+            ShellTargetId.Window(ShellNavigationBar.Window)
         isShellDesktopCardKey(key) ->checkNotNull(desktopPresentation.card(key)).target
         region.ownsKey(key) ->region.target
         id!=null ->ShellTargetId.Window(id)
@@ -220,7 +222,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         families.forEach(::append)
         desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.forEach {append(it.id)}
         frozenFrames.appendStack(visible,viewer,sortForward)
-        navigationBar.presentation?.takeIf { it.placed && panelVisible(ShellNavigationBar.KEY) }?.let {window ->
+        navigationBar.presentation?.takeIf { it.placed && it.root.enabled }?.let {window ->
             val position=window.shellPose().position
             val delta=position-viewer
             visible+=ModelWindowStack.Window(window.id,false,sqrt(delta.x*delta.x+delta.y*delta.y+delta.z*delta.z),
@@ -589,9 +591,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private var nextPresentationRegion = -2L
     fun nextRegionId() = ShellRegionId(nextPresentationRegion--)
     internal fun routeDesktopScroll(key: Any, point: androidx.compose.ui.geometry.Offset, delta: PointerAxisDelta) =
-        if(key==ShellNavigationBar.KEY)navigationBar.scroll(delta)
-        else region.routeScroll(key,point,delta) || desktopPresentation.routeScroll(key,delta)
-    internal val navigationBar=ShellNavigationBar()
+        region.routeScroll(key,point,delta) || desktopPresentation.routeScroll(key,delta)
+    internal val navigationBar=ShellNavigationBar(host.desktopDebugWindowsAvailable)
     internal var frameTimeNanos=0L;private set
     val shell by lazy { ShellSceneController(this) }
     var gazeCursorEnabled=false
@@ -684,6 +685,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     /** Content may accept input once its real home texture is visible, even while the host switch finishes. */
     val acceptsContentInput get()=!closed && active && (!host.workspace.state.value.switching || managementBodyVisible)
     fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:when {
+        key==ShellNavigationBar.TITLE_KEY -> 5L
+        key==ShellNavigationBar.OVERFLOW_CARD_KEY -> 1L
+        key is NavigationCardKey ->
+            (navigationBar.presentedCardFaces.indexOfFirst {it.id==key.id}-navigationBar.presentedCardFaces.size).toLong()
         key is PassthroughChromeKey -> if(key.part==PassthroughChromePart.TITLE)ModelWindowChrome.TITLE_ORDER else ModelWindowChrome.ACTION_ORDER
         key.toString().startsWith("chrome-") -> {
             // The full-width title pane is the managed bar background; action rasters stay above it.
@@ -703,6 +708,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     internal fun rasterInputEnabled(raster: ModelHostRaster): Boolean =
         components.exposure(raster.key)==ShellComponentExposure.INTERACTIVE &&
+            ((raster.key as? NavigationCardKey)?.let {navigationBar.cardInputEnabled(it.id)}!=false) &&
             (raster.owner?.let {hostInputEnabled(raster.key,it)}!=false)
     internal fun rasterFocusOnly(raster: ModelHostRaster): Boolean {
         val id=raster.owner?:return false
@@ -1069,7 +1075,26 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             com.pico.spatial.core.ecs.simulation.CollisionGroup(),owner)?.results?.minByOrNull {it.distance}?:return null
         return hitPlanes.canonical(hit.entity)
     }
-    fun rasterOnRay(origin: Vector3,point: Vector3)=entityOnRay(origin,point)?.let {rasterByNativeHit(it.getUUID())}
+    internal fun navigationCardAt(raster: ModelHostRaster?,eye: Vector3,point: Vector3): WindowId? {
+        val key=raster?.key as? NavigationCardKey?:return null
+        val size=raster.inputSize?:return null
+        val pixel=raster.hit(eye,point)?.minus(raster.inputOrigin)?:return null
+        return key.id.takeIf {NavigationCardGeometry.containsSurface(pixel,size)}
+    }
+
+    internal fun rasterByRayHit(entity: Entity?,eye: Vector3,point: Vector3): ModelHostRaster? {
+        val native=entity?.getUUID()?.let(::rasterByNativeHit)
+        if(native?.key !is NavigationCardKey)return native
+        // Stage decides the hit family. Within the overlapping fan, use the same front-to-back
+        // order as the visible textures and test each card's actual rounded surface.
+        for(face in navigationBar.presentedCardFaces.asReversed()) {
+            val raster=hostRasters[NavigationCardKey(face.id)]?:continue
+            if(rasterInputEnabled(raster) && navigationCardAt(raster,eye,point)!=null)return raster
+        }
+        return null
+    }
+
+    fun rasterOnRay(origin: Vector3,point: Vector3)=rasterByRayHit(entityOnRay(origin,point),origin,point)
     /** Passive mouse motion/wheel must not wait for the SDK's press-started gesture detector. */
     fun guestHit(entity: Entity,origin: Vector3,point: Vector3): Pair<ModelWindow,androidx.compose.ui.geometry.Offset>? {
         if(!acceptsInput || modelDragActive || guestPointerCaptured)return null
@@ -2394,6 +2419,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             panelVisibility[chromeKey(window.id,part)]=window.placed && !window.minimized && window.chromeVisible &&
                 shell.chromeExposure(window,part)!=ShellComponentExposure.NONE
         }}
+        syncNavigationCards()
+        syncNavigationTitle()
         hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
         val homeVisible=bodyRaster(MANAGEMENT_ID)?.visible==true
         if(homeVisible!=managementBodyVisible)managementBodyVisible=homeVisible
@@ -2473,7 +2500,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             window.setOverlayEnabled(true)
         }
         windows.values.forEach(::updateFrame)
-        if(navigationBar.expanded)navigationBar.presentation?.let(::updateFrame)
         panels.entries.values.forEach {entry ->entry.resizeController?.let {panel ->
             val hit=target?.takeIf {it.panel===panel && (held==null || held==panel.window.id)}
             val hand=if(panel.visible)handProximity.nearest(panel.root,panel.geometry.widthM,panel.geometry.heightM,
@@ -2527,6 +2553,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val changed=mutableSetOf<Any>()
         val current=windowLayouts.filter {windows[it.window.id]===it.window}
         val visible=current.filter {!it.minimized && it.window.placed}
+        val navigationCards=if(presentationReady)buildList<Any> {
+            navigationBar.cardRecords.keys.mapTo(this,::NavigationCardKey)
+            if(navigationBar.hasOverflowCardSurface)add(ShellNavigationBar.OVERFLOW_CARD_KEY)
+        }else emptyList()
         val apertureChrome=passthroughApertures.filterNot {it.preparing}.flatMap {it.chromeKeys}
         val live=panelLayouts.map {it.entry.key}.toSet()+
             current.filter {it.window.hostContent!=null}.map {contentKey(it.window.id)}+
@@ -2536,15 +2566,32 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 (if(region.surfaceVisible(region.menuKey))setOf(region.menuKey)else emptySet())+
                 (if(region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
                 (if(region.surfaceVisible(region.emptyKey))setOf(region.emptyKey)else emptySet())+desktopPresentation.cards.map {it.key}+
-                (if(presentationReady)setOf(ShellNavigationBar.KEY)else emptySet())+apertureChrome
+                (if(presentationReady)setOf(ShellNavigationBar.KEY,ShellNavigationBar.TITLE_KEY)else emptySet())+
+                navigationCards+apertureChrome
         mounted.keys.filter {it !in live}.toList().forEach(::unmountPanel)
         if(presentationReady)attachments.entity(ShellNavigationBar.KEY)?.let {panel ->
             val key=ShellNavigationBar.KEY
             val navigation=navigationBar.mount(this,navigationSize.width,navigationSize.height)
             if(mountPanel(key,panel,navigation.root,null))changed+=key
             val scale=fittedScale(panel,navigationSize.width,navigationSize.height,ShellNavigationBar.WidthMeters)
-            if(setPanelTransform(panel,Vector3.ZERO,scale))changed+=key
+            if(setPanelTransform(panel,navigationBar.utilityPosition,scale))changed+=key
             if(setPanelVisibility(key,navigation.placed))changed+=key
+            navigationCards.forEach {cardKey -> attachments.entity(cardKey)?.let {card ->
+                if(mountPanel(cardKey,card,navigation.root,null))changed+=cardKey
+                val transform=card.components.get<TransformComponent>()!!
+                if(transform.scaleVector!=scale) {
+                    transform.scaleVector=scale
+                    changed+=cardKey
+                }
+            }}
+            syncNavigationCards()
+            attachments.entity(ShellNavigationBar.TITLE_KEY)?.let {title ->
+                if(mountPanel(ShellNavigationBar.TITLE_KEY,title,navigation.root,null))changed+=ShellNavigationBar.TITLE_KEY
+                if(setPanelTransform(title,navigationBar.titlePosition,scale)) {
+                    changed+=ShellNavigationBar.TITLE_KEY
+                }
+                syncNavigationTitle()
+            }
         }
         for(layout in current) {
             val window=layout.window
@@ -2761,6 +2808,45 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             syncDrawLeaves()
         }
         ModelRenderTrace.counter("ss.attachments.changed",changed.size.toLong())
+    }
+    private fun syncNavigationCards() {
+        mounted[ShellNavigationBar.KEY]?.components?.get<TransformComponent>()?.let {transform ->
+            if(transform.position!=navigationBar.utilityPosition)transform.position=navigationBar.utilityPosition
+        }
+        val visible=panelVisible(ShellNavigationBar.KEY)
+        val faces=navigationBar.cardFaces
+        fun positionCard(panel: Entity,pose: NavigationCardPose) {
+            val transform=panel.components.get<TransformComponent>()!!
+            if(transform.position!=pose.position)transform.position=pose.position
+            if(transform.quaternion!=pose.rotation)transform.quaternion=pose.rotation
+        }
+        navigationBar.readyCards=buildSet {
+            mounted.forEach { (key,panel) ->
+                if(key !is NavigationCardKey)return@forEach
+                val face=faces.firstOrNull {it.id==key.id}
+                setPanelVisibility(key,visible && face!=null && face.alpha>0f)
+                if(face==null)return@forEach
+                positionCard(panel,face.pose)
+                // Incoming cards commit their raster at zero alpha before starting the slide and fade.
+                if(visible && hostRasters[key]?.contentFrameCommitted==true)add(key.id)
+            }
+        }
+        navigationBar.presentedCardFaces = faces.filter { it.alpha > 0f && it.id in navigationBar.readyCards }
+        val overflowKey=ShellNavigationBar.OVERFLOW_CARD_KEY
+        val overflowPanel=mounted[overflowKey]
+        navigationBar.overflowCardReady=visible && overflowPanel!=null && hostRasters[overflowKey]?.contentFrameCommitted==true
+        if(overflowPanel!=null) {
+            val feedback=navigationBar.overflowCard
+            setPanelVisibility(overflowKey,visible && feedback!=null && feedback.alpha>0f)
+            if(feedback!=null)positionCard(overflowPanel,feedback.pose)
+        }
+    }
+    private fun syncNavigationTitle() {
+        val key=ShellNavigationBar.TITLE_KEY
+        val panel=mounted[key]?:return
+        setPanelVisibility(key,navigationBar.titleAlpha>0f && panelVisible(ShellNavigationBar.KEY))
+        val transform=panel.components.get<TransformComponent>()!!
+        if(transform.position!=navigationBar.titlePosition)transform.position=navigationBar.titlePosition
     }
     private fun mountPanel(key: Any,panel: Entity,parent: Entity,window: WindowId?): Boolean {
         var changed=false

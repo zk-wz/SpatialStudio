@@ -52,7 +52,13 @@ private class ModelAttachmentContents(private val scene: ImmersiveScene) {
         entry.content=content;entry.receivesKeyboardInput=receivesKeyboardInput
         builder.AttachmentPanel(key,size=size,alignment=AttachmentPanelComponent.Alignment.CENTER,content=entry.render)
     }
-    fun finish() {attachments.keys.retainAll(declared)}
+    fun finish() {
+        attachments.keys.retainAll(declared)
+        navigationCards.keys.removeAll { it !in declared }
+    }
+    private val navigationCards = mutableMapOf<NavigationCardKey, @Composable () -> Unit>()
+    fun navigationCard(key: NavigationCardKey, content: @Composable (NavigationCardKey) -> Unit): @Composable () -> Unit =
+        navigationCards.getOrPut(key) {{ content(key) }}
     private class WindowContents(scene: ImmersiveScene,window: ModelWindow) {
         val body: @Composable ()->Unit = {ModelHostedSurface(scene,window)}
         val chrome=ModelChromePart.entries.associateWith {part ->
@@ -135,6 +141,9 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val chromeSize=with(density) {IntSize(ModelWindowChrome.WIDTH_DP.dp.roundToPx(),ModelWindowChrome.HEIGHT_DP.dp.roundToPx())}
     val dockSize=with(density) {IntSize(560.dp.roundToPx(),620.dp.roundToPx())}
     val navigationSize=with(density) {IntSize(ShellNavigationBar.Width.roundToPx(),ShellNavigationBar.Height.roundToPx())}
+    val navigationCardSize=with(density) {IntSize(NavigationCardGeometry.CardWidth.dp.roundToPx(),
+        NavigationCardGeometry.CardHeight.dp.roundToPx())}
+    val navigationTitleSize=with(density) {IntSize(ShellNavigationBar.TitleWidth.roundToPx(),ShellNavigationBar.TitleHeight.roundToPx())}
     val latestManagement by rememberUpdatedState(management)
     val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize) {
         Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(20.dp))) {latestManagement()}
@@ -238,10 +247,15 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val latestNavigationIcon=rememberUpdatedState(navigationIcon)
     SideEffect {scene.workbenchContent={ModelWindowList(scene) {latestOpenApplications.value()}}}
     val navigationContent: @Composable ()->Unit=remember(scene) {{
-        ShellNavigationSurface(scene,{latestOpenSettings.value()}) { record, requestFrame ->
+        ShellNavigationSurface(scene) {latestOpenSettings.value()}
+    }}
+    val navigationCard: @Composable (NavigationCardKey)->Unit=remember(scene) {{ key ->
+        ShellNavigationCardSurface(scene,key) { record, requestFrame ->
             latestNavigationIcon.value(record,requestFrame)
         }
     }}
+    val navigationTitle: @Composable ()->Unit=remember(scene) {{ShellNavigationTitle(scene)}}
+    val navigationOverflowCard: @Composable ()->Unit=remember(scene) {{ShellNavigationOverflowCardSurface(scene)}}
     val regionBarContent: @Composable ()->Unit=remember(scene) {{ShellRegionBar(scene,scene.region)}}
     val menuSurfaceKey = scene.region.menuKey
     val regionMenuContent: @Composable () -> Unit = remember(scene, menuSurfaceKey) {
@@ -279,7 +293,16 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 },
             attachments={
                 contents.begin()
-                if(scene.presentationReady)contents.attach(this,ShellNavigationBar.KEY,size=navigationSize,content=navigationContent)
+                if(scene.presentationReady) {
+                    contents.attach(this,ShellNavigationBar.KEY,size=navigationSize,content=navigationContent)
+                    scene.navigationBar.cardRecords.keys.forEach {id ->
+                        val key=NavigationCardKey(id)
+                        contents.attach(this,key,size=navigationCardSize,content=contents.navigationCard(key,navigationCard))
+                    }
+                    if(scene.navigationBar.hasOverflowCardSurface)contents.attach(this,ShellNavigationBar.OVERFLOW_CARD_KEY,
+                        size=navigationCardSize,content=navigationOverflowCard)
+                    contents.attach(this,ShellNavigationBar.TITLE_KEY,size=navigationTitleSize,content=navigationTitle)
+                }
                 windowAttachments.filter {it.body}.forEach {item ->
                     contents.attach(this,scene.contentKey(item.window.id),receivesKeyboardInput=true,
                         content=contents.body(item.window))

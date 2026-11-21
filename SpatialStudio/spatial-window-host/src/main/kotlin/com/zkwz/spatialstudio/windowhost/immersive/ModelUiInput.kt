@@ -36,6 +36,14 @@ internal data class ModelWindowPointerSample(val device: Int,val pointer: Int,va
         this.device==device && this.pointer==pointer && this.source==source && time<=this.time
 }
 
+/** The screen point remains available when the Window packet loses its spatial target. */
+internal data class NavigationCursorPosition(val screen: Offset, val aim: Offset) {
+    fun sameRay(point: Offset?) = point != null && (point - aim).getDistanceSquared() <= .0001f
+
+    fun sameBoundary(screen: Offset, point: Offset?, relativeMove: Boolean) =
+        !relativeMove && (this.screen == screen || sameRay(point))
+}
+
 /** Actual hit identity, independent of the SDK proxy path that produced a hover Exit. */
 internal data class ModelPointerHoverTarget(val entity: Long,val window: WindowId?,val chrome: Boolean,val control: Boolean,
     val support: ModelPointerSupport?=null,val resize: Boolean=false) {
@@ -48,12 +56,17 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private data class ApertureMouse(val owner: PointerOwner, val downTime: Long, val global: Boolean)
     private var apertureMouse: ApertureMouse? = null
     private class Capture(val device: Int,val source: Int,val target: ModelHostRaster,val spatial: Boolean,
-        val pointer: Long,val downTime: Long,val contact: Long,var point: Offset=Offset.Zero,val focusOnly: Boolean=false)
+        val pointer: Long,val downTime: Long,val contact: Long,var point: Offset=Offset.Zero,val focusOnly: Boolean=false,
+        val navigationMiddle: Boolean=false,var middleAim: Vector3?=null)
     private data class PointerSample(val owner: PointerOwner,val point: Vector3,val target: ModelPointerHoverTarget?,
         val windowPoint: Offset?=null)
+    private data class NavigationPointerSample(val owner: PointerOwner,val position: NavigationCursorPosition)
+    private var navigationPointerSample: NavigationPointerSample?=null
     private var capture by mutableStateOf<Capture?>(null)
     fun captures(raster: ModelHostRaster)=capture?.target===raster
     fun hovers(raster: ModelHostRaster)=hovering===raster && raster.visible && scene.rasterInputEnabled(raster)
+    fun capturesNavigation()=isNavigationKey(capture?.target?.key)
+    private fun isNavigationKey(key: Any?)=key==ShellNavigationBar.KEY || key is NavigationCardKey
     val hasCapture get()=capture!=null || touchpadCapture!=null
     fun capturesChrome(id: WindowId)=capture?.target?.let {it.inputOwner==id && scene.isChromeKey(it.key,id)}==true
     /** A stationary pointer keeps its actual action leaf open without taking a press capture. */
@@ -63,7 +76,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private var hovering: ModelHostRaster?=null
     private var hoverOwner: PointerOwner?=null
     private var windowSample: ModelWindowPointerSample?=null
-    private var navigationWindowExit: ModelWindowPointerSample?=null
+    private var finishedNavigationMiddle: ModelWindowPointerSample?=null
     private data class TouchpadCapture(val owner: PointerOwner,val downTime: Long,val raster: ModelHostRaster?,val guest: ModelWindow?,
         val point: Offset,val window: WindowId?,val owns: Boolean=true,val leasePointer: Long=owner.pointer.toLong())
     private var touchpadCapture: TouchpadCapture?=null
@@ -206,15 +219,20 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
      * Use the pinned SDK adapter for metadata only; never synthesize or choose a different hit UUID.
      */
     fun dispatchWindowPointer(native: MotionEvent): Boolean {
+        val input by lazy(LazyThreadSafetyMode.NONE) { windowPointerInput(native) }
         if (dispatchApertureMouse(native, ViewCoordinateSpace.Global) {
-                windowPointerInput(native)?.pointers?.firstOrNull()?.extra?.positionOnScreen3d
+                input?.pointers?.firstOrNull()?.extra?.positionOnScreen3d
             }) return true
         scene.observeTitleContactCancel(native)
-        if(native.actionMasked==MotionEvent.ACTION_HOVER_EXIT && native.pointerCount>0 && !HandInputPolicy.isHand(native) &&
-            (native.isFromSource(android.view.InputDevice.SOURCE_MOUSE) || native.getToolType(0)==MotionEvent.TOOL_TYPE_MOUSE))
-            observeNavigationWindowExit(native)
+        if(dispatchNavigationMiddle(native) {
+            input?.pointers?.firstOrNull()?.extra?.position3d?.let {point ->
+                scene.content?.convertPosition(Vector3(point.x,point.y,point.z),ViewCoordinateSpace.Global,scene.owner)
+            }
+        })return true
+        val mouse=native.pointerCount>0 && !HandInputPolicy.isHand(native) &&
+            (native.isFromSource(InputDevice.SOURCE_MOUSE) || native.getToolType(0)==MotionEvent.TOOL_TYPE_MOUSE)
         fun point()=
-            windowPointerInput(native)?.pointers?.firstOrNull()?.extra?.positionOnScreen3d
+            input?.pointers?.firstOrNull()?.extra?.positionOnScreen3d
         scene.observeTitlePress(native,ViewCoordinateSpace.Global,::point)
         if(scene.titleWheel(native,position=::point))return true
         scene.observeTitleMove(native,ViewCoordinateSpace.Global,::point)
@@ -223,7 +241,6 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         if(scene.mouseControl && scene.shell.managedTitleDragActive && !dispatching && native.pointerCount>0 &&
             !HandInputPolicy.isHand(native) && native.actionMasked in listOf(MotionEvent.ACTION_MOVE,
                 MotionEvent.ACTION_UP,MotionEvent.ACTION_BUTTON_RELEASE)) {
-            val input=windowPointerInput(native)
             input?.pointers?.firstOrNull()?.extra?.position3d?.let {point ->
                 scene.content?.convertPosition(Vector3(point.x,point.y,point.z),ViewCoordinateSpace.Global,scene.owner)
                     ?.let {scene.managedWindowPointer(it,native.eventTime)}
@@ -238,11 +255,14 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         if(dispatching || native.pointerCount==0 || native.buttonState!=0 || capture!=null || !touchpad &&
             native.actionMasked !in listOf(MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE,MotionEvent.ACTION_HOVER_EXIT,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_SCROLL))return false
         val currentOwner=pointerSample?.owner?:hoverOwner
-        if(native.actionMasked==MotionEvent.ACTION_HOVER_EXIT && currentOwner!=null && currentOwner!=owner(native))return false
-        val input=windowPointerInput(native)?:return false
+        val pointers=input?.pointers
+        if(pointers.isNullOrEmpty()) {
+            if(mouse && native.actionMasked==MotionEvent.ACTION_HOVER_EXIT) observeNavigationWindowMouse(native, null)
+            return false
+        }
         // A metadata envelope, not a second gesture processor. The SDK producer class is
         // JVM package-private; suppressing Kotlin visibility cannot make it runtime-accessible.
-        val changes=input.pointers.map {pointer ->
+        val changes=pointers.map {pointer ->
             PointerInputChange(id=pointer.id,uptimeMillis=pointer.uptime,position=pointer.position,pressed=false,
                 previousUptimeMillis=pointer.uptime,previousPosition=pointer.position,previousPressed=false,
                 isInitiallyConsumed=false,type=pointer.type,scrollDelta=pointer.scrollDelta).also {change ->
@@ -255,9 +275,11 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         // Native gaze and hand hover stay system-owned; only explicit pointer/mouse input is adapted.
         val event=PointerEvent(changes).copy(changes,native)
         if(!event.isWorkspacePointerInput())return false
-        if(native.actionMasked==MotionEvent.ACTION_HOVER_EXIT)observeNavigationWindowExit(native)
         if(!scene.modelDragActive && !scene.guestPointerCaptured)selectInputSource(WorkspaceInputSource.POINTER)
-        // copy attaches the original MotionEvent using the SDK's public JVM entry point.
+        if(!touchpad && native.actionMasked!=MotionEvent.ACTION_SCROLL) {
+            observeNavigationWindowMouse(native, pointers.first().extra?.positionOnScreen3d)
+        }
+        if(native.actionMasked==MotionEvent.ACTION_HOVER_EXIT && currentOwner!=null && currentOwner!=owner(native))return false
         val handled=dispatch(event,ViewCoordinateSpace.Global,passive=true)
         if(!preservedHover)scene.raw(event,contentEvents=false,coordinates=ViewCoordinateSpace.Global)
         // Observation owns ordering even when a native frame, rather than a 2D UI, owns the hit.
@@ -265,15 +287,111 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         windowSample=ModelWindowPointerSample(native.deviceId,native.getPointerId(0),native.source,native.eventTime)
         return handled
     }
-    private fun observeNavigationWindowExit(native: MotionEvent) {
-        val navigation=scene.navigationBar
-        if(dispatching || !navigation.hasMouseHover)return
-        val current=pointerSample?.owner?:hoverOwner
-        if(current!=null && current!=owner(native))return
-        // The Window departure can carry the old hit or no spatial coordinates. An equivalent
-        // local packet cannot renew navigation presence. Other Stage hover follows its own hit.
-        navigation.observeMouse(overGrip=false,overButtons=false)
-        navigationWindowExit=ModelWindowPointerSample(native.deviceId,native.getPointerId(0),native.source,native.eventTime)
+    /** A Window Exit terminates existing ownership. Only Enter and Move can acquire a new card. */
+    private fun observeNavigationWindowMouse(event: MotionEvent, point: Offset3D?) {
+        val navigation = scene.navigationBar
+        val owner = owner(event)
+        val previous = navigationPointerSample?.takeIf { it.owner == owner }?.position
+        val exiting = event.actionMasked == MotionEvent.ACTION_HOVER_EXIT
+        if (exiting && previous == null) return
+        val root = navigation.presentation?.root ?: return
+        val screen = Offset(event.rawX, event.rawY)
+        val ray = scene.frameCursorRay(ViewCoordinateSpace.Global) { point }
+        val aim = ray?.let {
+            NavigationCardGeometry.mouseAim(root.convertPositionFrom(it.eye, scene.owner),
+                root.convertPositionFrom(it.point, scene.owner))
+        }
+
+        val relativeMove = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X) != 0f ||
+            event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y) != 0f
+        val lifting = navigation.mousePreviewInFlight
+        if (exiting && previous?.sameBoundary(screen, aim?.point, relativeMove) == true) {
+            // Native leaf changes during the lift can lose the spatial point, or supply
+            // one at a different depth. The stationary screen cursor still owns the lift.
+            if (!lifting) navigation.leaveMouseWindow()
+            return
+        }
+        // The SDK can also report the new collision depth as a Move with unchanged X/Y.
+        if (!exiting && lifting && !relativeMove && previous?.screen == screen) return
+        if (ray == null || aim == null) {
+            if (exiting) {
+                navigation.leaveMouseWindow()
+            }
+            return
+        }
+        if (!exiting) {
+            if (previous?.sameRay(aim.point) == true) return
+            // Keep the last acquired position across Exit. A successor Enter at the new
+            // position can then select its face even if the mouse stops between packets.
+            navigationPointerSample = NavigationPointerSample(owner, NavigationCursorPosition(screen, aim.point))
+        }
+        val face = if (navigation.cardInputEnabled) navigation.cardAt(aim) else null
+        val native = if (face != null || navigation.nearMouse(aim.point)) scene.entityOnRay(ray.eye, ray.point) else null
+        val overOrb = navigation.ownsOrb(native)
+        val occluded = native != null && !overOrb && !isNavigationKey(scene.rasterByNativeHit(native.getUUID())?.key)
+        val selected = face?.id?.takeIf { !occluded && (!exiting || it == navigation.hoveredCard) }
+        navigation.observeMouse(overOrb, aim.point, selected, aim)
+    }
+
+    private fun dispatchNavigationMiddle(event: MotionEvent,aim: () -> Vector3?): Boolean {
+        val action=event.actionMasked
+        val release=action==MotionEvent.ACTION_UP && (event.buttonState and MotionEvent.BUTTON_TERTIARY)==0 ||
+            action==MotionEvent.ACTION_BUTTON_RELEASE && event.actionButton==MotionEvent.BUTTON_TERTIARY
+        val held=capture
+        val sameDevice=held?.device==event.deviceId && held.source==event.source
+        if(held?.navigationMiddle==true && sameDevice &&
+            (event.pointerCount==0 || held.pointer==event.getPointerId(0).toLong())) {
+            if(release || action==MotionEvent.ACTION_CANCEL) {
+                // Own both Android release variants, then release capture before the raster can retire.
+                finishedNavigationMiddle=ModelWindowPointerSample(held.device,held.pointer.toInt(),held.source,held.downTime)
+                val target=if(release)navigationCardOnRay(aim()?:held.middleAim)else null
+                capture=null
+                scene.interactions.finish(ShellInputOwner.CONTENT_HOST)
+                if(target===held.target)scene.closeWindow((held.target.key as NavigationCardKey).id)
+            } else {
+                if(action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_HOVER_MOVE) {
+                    held.middleAim=aim()
+                    if(scene.navigationBar.hoveredCard!=null && navigationCardOnRay(held.middleAim)!==held.target)
+                        scene.navigationBar.clearCardPointer()
+                } else if(action==MotionEvent.ACTION_HOVER_EXIT) {
+                    held.middleAim=null
+                    scene.navigationBar.clearCardPointer()
+                }
+                scene.interactions.refresh(ShellInputOwner.CONTENT_HOST,null,held.pointer)
+            }
+            return true
+        }
+        if(event.pointerCount==0)return false
+        val finished=finishedNavigationMiddle
+        if(release && finished?.time==event.downTime && finished.supersedes(
+                event.deviceId,event.getPointerId(0),event.source,event.downTime))return true
+        val press=action==MotionEvent.ACTION_DOWN && event.buttonState==MotionEvent.BUTTON_TERTIARY ||
+            action==MotionEvent.ACTION_BUTTON_PRESS && event.actionButton==MotionEvent.BUTTON_TERTIARY &&
+                event.buttonState==MotionEvent.BUTTON_TERTIARY
+        if(!press)return false
+        finishedNavigationMiddle=null
+        if(held!=null || dispatching || !scene.acceptsContentInput || scene.modelDragActive || scene.guestPointerCaptured ||
+            HandInputPolicy.isHand(event) || !event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+                event.getToolType(0)!=MotionEvent.TOOL_TYPE_MOUSE)return false
+        val point=aim()?:pointerSample?.takeIf {it.owner==owner(event)}?.let {sample ->
+            val lastWindowPoint=sample.windowPoint
+            val windowPoint=Offset(event.rawX,event.rawY)
+            sample.point.takeIf {lastWindowPoint!=null && (windowPoint-lastWindowPoint).getDistanceSquared()<.25f}
+        }?:return false
+        val target=navigationCardOnRay(point)?:return false
+        selectInputSource(WorkspaceInputSource.POINTER)
+        val pointer=event.getPointerId(0).toLong()
+        if(!scene.interactions.begin(ShellInputOwner.CONTENT_HOST,null,pointer))return true
+        capture=Capture(event.deviceId,event.source,target,false,pointer,event.downTime,nextContactId(),
+            navigationMiddle=true,middleAim=point)
+        return true
+    }
+
+    private fun navigationCardOnRay(point: Vector3?): ModelHostRaster? {
+        val aim=point?:return null
+        val eye=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}?:return null
+        val target=scene.rasterOnRay(eye,aim)?:return null
+        return target.takeIf {it.key is NavigationCardKey}
     }
     /** One authoritative SDK target, retained until this pointer releases even if the hit disappears. */
     fun dispatchSpatial(info: SpatialPointerInfo): Boolean {
@@ -281,22 +399,27 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val content=scene.content
         val point=if(content!=null && info.x.isFinite() && info.y.isFinite() && info.z.isFinite())
             content.convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,scene.owner)else null
-        keyboardDepth=if(info.kind==InteractionKind.DirectPinch)null else scene.handPosition(info.inputDevicePose.rawPosition)?.let {hand ->
+        val hand=if(info.kind==InteractionKind.DirectPinch)null else scene.handPosition(info.inputDevicePose.rawPosition)
+        keyboardDepth=hand?.let {
             scene.placementPose()?.let {head ->ModelSpatialDepth.Sample(hand,
                 scene.owner.convertPositionFrom(head.position+head.rotation.rotateVector(Vector3(0f,-.02f,.08f)),null))}
         }
+        fun eye()=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}
+        val rayOrigin=if(info.kind==InteractionKind.GazePinch || info.kind==InteractionKind.RayBasedPinch)
+            (hand.takeIf {info.kind==InteractionKind.RayBasedPinch}?:eye()) else null
         return spatialContact(info.pointerId.value,info.pressed,info.isUpEvent(),info.targetedEntity,point,info.uptimeMillis,
-            isHand={scene.isHandContact(info)})
+            rayOrigin=rayOrigin,isHand={scene.isHandContact(info)})
     }
 
     internal fun spatialContact(pointer: Long,pressed: Boolean,up: Boolean,entity: com.pico.spatial.core.ecs.Entity?,point: Vector3?,time: Long,
-        isHand: () -> Boolean = {false}): Boolean {
+        rayOrigin: Vector3? = null,isHand: () -> Boolean = {false}): Boolean {
         if(dispatching)return false
         if(pressed && !up && scene.host.workspace.inputSource!=WorkspaceInputSource.SPATIAL)selectInputSource(WorkspaceInputSource.SPATIAL)
         if(!scene.acceptsContentInput || scene.modelDragActive || scene.guestPointerCaptured)return false
         var held=capture
         if(held!=null && (!held.spatial || held.pointer!=pointer))return false
-        val picked=held?.target?:entity?.getUUID()?.let(scene::rasterByNativeHit)
+        val picked=held?.target?:if(rayOrigin!=null && point!=null)scene.rasterByRayHit(entity,rayOrigin,point)
+            else entity?.getUUID()?.let(scene::rasterByNativeHit)
         if(picked==null) {
             if(pressed && !up)scene.inputContact("host_spatial","down",0L,pointer,null,mapOf("target" to "false"))
             return false
@@ -320,7 +443,14 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             scene.inputRejected("content_surface_unattached",owner)
             if(held!=null)cancel();return true
         }
-        val pixels=point?.let {picked.pixelsAt(it,inside=held==null)}?:held?.point?:return true
+        val navigation=picked.key is NavigationCardKey
+        val pixels=point?.let {
+            if(navigation && rayOrigin!=null)picked.hit(rayOrigin,it,inside=held==null)
+            else picked.pixelsAt(it,inside=held==null)
+        }?:held?.point?:return true
+        if(held==null && navigation && picked.inputSize?.let {
+                NavigationCardGeometry.containsSurface(pixels-picked.inputOrigin,it)
+            }!=true)return true
         if(held==null) {
             if(!scene.interactions.begin(ShellInputOwner.CONTENT_HOST,owner,pointer)) {
                 scene.inputRejected("content_capture_busy",owner)
@@ -421,13 +551,22 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         try {return dispatchMapped(target,mapped)}finally {mapped.recycle()}
     }
 
-    private fun dispatch(event: PointerEvent,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local,passive: Boolean=false): Boolean {
+    private fun dispatch(event: PointerEvent,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local,
+        passive: Boolean=false): Boolean {
         preservedHover=false
         if(!scene.acceptsContentInput)return false
         val native=event.motionEvent?:return false
         if(event.changes.isEmpty() || native.pointerCount==0)return false
         val pointerInput=event.isWorkspacePointerInput()
         if(!pointerInput)return false
+        if(dispatchNavigationMiddle(native) {
+            event.changes.firstOrNull()?.takeIf {it.extra!=null}?.position3d()?.let {point ->
+                scene.content?.convertPosition(Vector3(point.x,point.y,point.z),coordinates,scene.owner)
+            }
+        }) {
+            preservedHover=true
+            return true
+        }
         val action=native.action
         val masked=action and MotionEvent.ACTION_MASK
         val down=masked==MotionEvent.ACTION_DOWN || masked==MotionEvent.ACTION_BUTTON_PRESS
@@ -452,8 +591,11 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         }
         val pointerOwner=owner(native)
         if(native.actionMasked==MotionEvent.ACTION_HOVER_EXIT && hoverOwner!=null && hoverOwner!=pointerOwner)return false
-        val content=scene.content?:return false
-        val eye=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}?:return false
+        val navigation=scene.navigationBar
+        val exiting=passive && held==null && masked==MotionEvent.ACTION_HOVER_EXIT
+        val content=scene.content
+        val eye=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}
+        if(content==null || eye==null)return false
         fun point(p: com.pico.spatial.ui.geometry.Offset3D)=content.convertPosition(Vector3(p.x,p.y,p.z),coordinates,scene.owner)
         val touchpad=native.hasTouchpadScroll() || touchpadCapture?.let {it.owner==pointerOwner && it.downTime==native.downTime}==true
         val scrolling=native.actionMasked==MotionEvent.ACTION_SCROLL || touchpad
@@ -464,32 +606,25 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             ?:point(event.changes.first().position3d()) else point(event.changes.first().position3d())
         val delta=samplePoint-eye
         val lengthSquared=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z
-        if(passive && (!lengthSquared.isFinite() || lengthSquared<1e-10f)) {
-            preservedHover=true;return hovering!=null
+        val unavailable=!lengthSquared.isFinite() || lengthSquared<1e-10f || exiting && event.changes.first().extra==null
+        if(passive && unavailable) {
+            preservedHover=true
+            return hovering!=null
         }
-        val exiting=passive && held==null && native.actionMasked==MotionEvent.ACTION_HOVER_EXIT
         val terminal=masked==MotionEvent.ACTION_UP || masked==MotionEvent.ACTION_CANCEL ||
             masked==MotionEvent.ACTION_BUTTON_RELEASE && native.buttonState==0
-        val navigation=scene.navigationBar
-        val navigationHover=(!navigation.expanded || navigation.gripReady) && !scrolling && masked!=MotionEvent.ACTION_CANCEL &&
-            (held==null || terminal && held.target.key==ShellNavigationBar.KEY)
+        val navigationHover=!scrolling && masked!=MotionEvent.ACTION_CANCEL &&
+            (held==null || terminal && isNavigationKey(held.target.key))
+        if(masked==MotionEvent.ACTION_MOVE && held?.target?.key is NavigationCardKey &&
+            scene.navigationCardAt(held.target,eye,samplePoint)==null)navigation.clearCardPointer()
         val rayHit=if(held==null || scrolling || navigationHover)scene.entityOnRay(eye,samplePoint)else null
-        val nativeTarget=rayHit?.let {scene.rasterByNativeHit(it.getUUID())}
-        // An Exit can end or preserve an existing hover. It cannot enter the navigation again.
-        if(navigationHover && (!exiting || navigation.hasMouseHover)) {
-            val obsolete=navigationWindowExit?.supersedes(native.deviceId,native.getPointerId(0),native.source,native.eventTime)==true
-            if(!obsolete || coordinates==ViewCoordinateSpace.Global && !exiting) {
-                if(navigation.expanded)
-                    navigation.observeMouse(navigation.ownsGrip(rayHit),nativeTarget?.key==ShellNavigationBar.KEY)
-                else navigation.observeMouse(overGrip=false,overButtons=false,overOrb=navigation.ownsOrb(rayHit))
-            }
-        }
+        val nativeTarget=scene.rasterByRayHit(rayHit,eye,samplePoint)
+        val windowPoint=Offset(native.rawX,native.rawY)
         val support=scene.hitPlanes.pointerSupport(rayHit)
         val frameHit=scene.targets[rayHit]
         val targetWindow=nativeTarget?.inputOwner?:frameHit?.window?.id?:support?.window
         val chrome=nativeTarget?.inputOwner?.takeIf {scene.isChromeKey(nativeTarget.key,it)}
             ?:frameHit?.takeIf {it.control==ModelControl.DRAG}?.window?.id
-        val windowPoint=Offset(native.rawX,native.rawY)
         val apertureResize = rayHit != null && scene.passthroughAperture(rayHit)?.ownsResize(rayHit) == true
         val hoverTarget=rayHit?.let {
             val control=scene.isControl(it)
@@ -506,7 +641,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             val current=hovering
             if(current!=null && current.visible && current.inputView?.isAttachedToWindow==true &&
                 scene.rasterInputEnabled(current) &&
-                rayHit?.let {scene.rasterByNativeHit(it.getUUID())}===current) {
+                nativeTarget===current) {
                 current.hit(eye,samplePoint)?.let {
                     current.hoverPosition=it;scene.observeMouseApproach(samplePoint);preservedHover=true;return true
                 }
@@ -545,7 +680,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             leave()
             return leaving
         }
-        val picked=held?.target?:nativeTarget?:rayHit?.let {scene.rasterByNativeHit(it.getUUID())}
+        val picked=held?.target?:nativeTarget
         if(scrolling && held!=null && scene.keyboard.dragDepth(held.target.key,event.changes.first().scrollDelta.y.coerceIn(-4f,4f)*.12f)) {
             scene.interactions.refresh(ShellInputOwner.CONTENT_HOST,held.target.inputOwner,held.pointer)
             return true
@@ -713,7 +848,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         }
         if(held==null) {
             val hit=scene.entityOnRay(eye,point)
-            val raster=nativeTarget?:hit?.let {scene.rasterByNativeHit(it.getUUID())}
+            val raster=nativeTarget?:scene.rasterByRayHit(hit,eye,point)
             val guest=if(raster==null)hit?.let {scene.guestHit(it,eye,point)}else null
             val anchor=raster?.hit(eye,point)?:guest?.second
             if(anchor==null) {
@@ -802,18 +937,23 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         if(gazing!==target)gazing?.gazePosition=null
         gazing=target
         target?.gazePosition=if(origin!=null && point!=null)target?.hit(origin,point)else null
+        if(scene.host.workspace.inputSource==WorkspaceInputSource.SPATIAL)
+            scene.navigationBar.observeGazeCard((target?.key as? NavigationCardKey)?.id)
     }
     fun cancel() {
         apertureMouse=null
         val held=capture
+        if(held?.navigationMiddle==true)
+            finishedNavigationMiddle=ModelWindowPointerSample(held.device,held.pointer.toInt(),held.source,held.downTime)
         val target=hovering
         val event=last
         val pixels=lastPixels
         // Retire all owned state BEFORE calling a View. Its focus/disposal callbacks
         // may re-enter cancel/retire; they must not redispatch or recycle this event.
-        capture=null;hovering=null;hoverOwner=null;windowSample=null;navigationWindowExit=null;pointerSample=null;touchpadCapture=null
+        capture=null;hovering=null;hoverOwner=null;windowSample=null;pointerSample=null;touchpadCapture=null
+        navigationPointerSample=null
         scene.keyboard.cancelDrag()
-        scene.navigationBar.observeMouse(overGrip=false,overButtons=false)
+        scene.navigationBar.clearMousePresence()
         scene.clearMouseApproach()
         scene.memberClick.cancelAll()
         if(held!=null)scene.inputContact(if(held.spatial)"host_spatial" else "host_mouse","terminal",
@@ -825,7 +965,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         target?.hoverPosition=null
         gazing?.gazePosition=null;gazing=null
         try {
-            if(held?.focusOnly!=true) {
+            if(held?.focusOnly!=true && held?.navigationMiddle!=true) {
                 if(held?.spatial==true)sendSpatial(held.target,held.downTime,android.os.SystemClock.uptimeMillis(),MotionEvent.ACTION_CANCEL,held.point)
                 else if(held!=null && event!=null)send(held.target,event,pixels,emptyList(),MotionEvent.ACTION_CANCEL)
             }

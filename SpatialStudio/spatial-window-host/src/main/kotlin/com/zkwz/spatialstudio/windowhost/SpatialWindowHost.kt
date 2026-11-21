@@ -873,7 +873,7 @@ class SpatialWindowHost(
     internal val desktopDebugWindowsAvailable get() = BuildConfig.DEBUG
 
     /** Debug menu shortcut uses the same Host endpoint and lifecycle as other Full windows. */
-    internal fun openDesktopDebugWindow(widthPx: Int,heightPx: Int): WindowId {
+    internal fun openDesktopDebugWindow(widthPx: Int,heightPx: Int,minimized: Boolean=false): WindowId {
         val id=Ids.newWindowId()
         val tag=containerTag(sessionId.raw,id.raw)
         val name="desktop-debug"
@@ -883,7 +883,15 @@ class SpatialWindowHost(
             putString(BUNDLE_KEY_WINDOW_ID,id.raw);putString(BUNDLE_KEY_PARENT_ID,PARENT_ID_MAIN)
             putInt(BUNDLE_KEY_WINDOW_WIDTH,widthPx);putInt(BUNDLE_KEY_WINDOW_HEIGHT,heightPx)
         }
-        try {openTaggedContainer(id,name,tag,bundle);registry.onContainerOpened(id)}
+        try {
+            if(minimized) {
+                val metadata=workspace.metadata
+                check(metadata.commit(metadata.revision,listOf(
+                    WindowMetadataMutation.Put(id,ShellMetadata.windowOptions,ShellWindowOptions(minimized=true)))))
+            }
+            openTaggedContainer(id,name,tag,bundle)
+            registry.onContainerOpened(id)
+        }
         catch (error: Throwable) {onHostWindowDestroyed(id);throw error}
         return id
     }

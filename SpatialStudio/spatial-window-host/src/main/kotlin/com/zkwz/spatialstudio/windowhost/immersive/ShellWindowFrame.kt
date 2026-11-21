@@ -104,7 +104,7 @@ internal object ShellFrameLayout {
         return -bound..bound
     }
 
-    fun metrics(widthM: Float,heightM: Float,fixed: Boolean,handleBounds: ShellFrameRect?=null): ShellFrameMetrics {
+    fun metrics(widthM: Float,heightM: Float,fixed: Boolean): ShellFrameMetrics {
         require(widthM>0f && heightM>0f)
         val hw=widthM/2f;val hh=heightM/2f
         val corners=mutableMapOf<ModelControl,ShellFrameRect>()
@@ -119,7 +119,7 @@ internal object ShellFrameLayout {
                 sy*(hh+FRAME_OUTSET-CORNER_VERTEX_OFFSET),
                 contourSide,if(sy>0) 180f else 0f)
         }
-        val handle=handleBounds?:handleRect(-hh,HANDLE_GAP)
+        val handle=handleRect(-hh,HANDLE_GAP)
         val handleVisual=ShellFrameRect(
             handle.centerX-HANDLE_VISUAL_WIDTH/2f,handle.centerY-HANDLE_VISUAL_HEIGHT/2f,
             handle.centerX+HANDLE_VISUAL_WIDTH/2f,handle.centerY+HANDLE_VISUAL_HEIGHT/2f)
@@ -216,13 +216,12 @@ internal fun shellFrameAffordanceVisible(managed: Boolean, control: ModelControl
     else -> false
 }
 
-internal class ShellWindowFrame(private val window: ModelWindow,private val panel: ModelPanelResize? = null,
-    private val handleBounds: ShellFrameRect? = null) : AutoCloseable {
+internal class ShellWindowFrame(private val window: ModelWindow,private val panel: ModelPanelResize? = null) : AutoCloseable {
     private val scene get()=window.scene
     private val executor get()=scene.occlusion.controlExecutor
     private val root get()=panel?.root?:window.root
     private val geometry get()=panel?.geometry?:window.presentedGeometry
-    private val fixed get()=panel==null && (handleBounds!=null || window.sizing.isFullyFixed)
+    private val fixed get()=panel==null && window.sizing.isFullyFixed
     private val managed get()=if(panel!=null)false else window.managed
     private val chromeVisible get()=panel==null && window.chromeVisible
     private val canResize get()=panel?.canResize?:window.canResize
@@ -282,11 +281,11 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     fun exposure(control: ModelControl)=part(control)?.exposure?:ShellComponentExposure.NONE
 
     init {
-        if(panel==null)add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,
+        if(panel==null && !window.isNavigationBar)add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,
             ModelWindowChrome.HANDLE_ALPHA,false,1,
             WindowDragHandleVisual.contours,
             ModelWindowChrome.HANDLE_COLOR,1.08f)
-        for(control in ShellFrameLayout.cornerControls.filter {handleBounds==null && (panel==null || it.resizeX>0)}) {
+        for(control in ShellFrameLayout.cornerControls.filter {!window.isNavigationBar && (panel==null || it.resizeX>0)}) {
             val side=if(control.resizeX<0) -1 else 1
             val top=control.resizeY>0
             add(control,ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M,0f,true,ShellFrameLayout.CORNER_ORDER,
@@ -387,7 +386,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         val old=metrics
         if(old!=null && old.widthM==widthM && old.heightM==heightM && old.corners.isEmpty()==fixed &&
             chromeExpanded==expanded && managedState==managedNow) {refreshEnabled();return}
-        val full=ShellFrameLayout.metrics(widthM,heightM,fixed,handleBounds)
+        val full=ShellFrameLayout.metrics(widthM,heightM,fixed)
         val next=if(panel==null)full else full.copy(
             corners=full.corners.filterKeys {it.resizeX>0},cornerVisuals=full.cornerVisuals.filterKeys {it.resizeX>0})
         metrics=next;chromeExpanded=expanded;managedState=managedNow

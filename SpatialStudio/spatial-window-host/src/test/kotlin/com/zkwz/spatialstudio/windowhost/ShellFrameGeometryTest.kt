@@ -104,16 +104,6 @@ class ShellFrameGeometryTest {
         }
     }
 
-    @Test fun aLargerHandleHitAreaKeepsTheSharedVisibleDimensions() {
-        val normal=ShellFrameLayout.metrics(1.2f,.8f,false)
-        val bounds=ShellFrameRect(-.158f,-.24f,.158f,-.165f)
-        val standalone=ShellFrameLayout.metrics(1.2f,.8f,true,bounds)
-        assertEquals(bounds,standalone.handle)
-        assertEquals(bounds.centerY,standalone.handleVisual.centerY,eps)
-        assertEquals(normal.handleVisual.width,standalone.handleVisual.width,eps)
-        assertEquals(normal.handleVisual.height,standalone.handleVisual.height,eps)
-    }
-
     @Test fun resizeControlsRemainInTheirOutwardCornerQuadrants() {
         val width=1.2f;val height=.8f
         val m=ShellFrameLayout.metrics(width,height,fixed=false)

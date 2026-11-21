@@ -214,10 +214,17 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     }
     fun addDesktopDebugWindow() {
         val mode = desktop.state.value.mode
+        pendingDebugWindows[openDesktopDebugWindow()] = mode
+    }
+
+    fun addMinimizedDebugWindow() {
+        openDesktopDebugWindow(minimized = true)
+    }
+
+    private fun openDesktopDebugWindow(minimized: Boolean = false): WindowId {
         val ppm=scene.defaultPixelsPerMeter()
-        val id=scene.host.openDesktopDebugWindow((14*ShellDesktopDefaults.SNAP_STEP_M*ppm).toInt(),
-            (10*ShellDesktopDefaults.SNAP_STEP_M*ppm).toInt())
-        pendingDebugWindows[id] = mode
+        return scene.host.openDesktopDebugWindow((14*ShellDesktopDefaults.SNAP_STEP_M*ppm).toInt(),
+            (10*ShellDesktopDefaults.SNAP_STEP_M*ppm).toInt(), minimized = minimized)
     }
 
     private fun addPendingDebugWindows() {
@@ -488,16 +495,13 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val waiting=transitions.preparing(window.id) || presentationBlocked(window.id) ||
             follow?.let {transitions.preparing(it) || presentationBlocked(it)}==true
         val ready=pixelsReady && !waiting && window.id !in outgoing && window.desktopAlpha>.15f
-        val navigationHandleVisible=window.isNavigationBar && scene.navigationBar.expanded &&
-            scene.navigationBar.gripReady && scene.hostRasters[ShellNavigationBar.KEY]?.visible==true
-        val frameReady=(window.committedPresentationSize!=null || navigationHandleVisible) && !window.resizeMotion.busy &&
+        val frameReady=window.committedPresentationSize!=null && !window.resizeMotion.busy &&
             !waiting && window.id !in outgoing && window.desktopAlpha>.15f
         // Pixels and hit readiness are independent: a failed body replacement must not erase its handle.
         // The compact title handle is certified by its own committed frame and outer geometry, not by
         // the body pixels that may still be preparing a resize.
         val handleReady=frameReady && window.dragHandlePrepared
-        val visible = window.placed && !window.minimized && window.root.enabled &&
-            (!window.isNavigationBar || navigationHandleVisible)
+        val visible = window.placed && !window.minimized && window.root.enabled
         val selected = state.selected == window.id
         val modal = scene.panels.modal(window.id)
         val blocked=scene.hasDependentWindow(window.id)

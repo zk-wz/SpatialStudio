@@ -218,14 +218,14 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             if(input && hitLease==null && !usesBodyHit && !nativeDrag)
                 hitLease=scene.hitPlanes.register(key,family,drawable,
                     {active?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},
-                    {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY)},{scene.inputChildOrder(key)},
+                    {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY) &&
+                        (key !is NavigationCardKey || scene.navigationBar.cardInputEnabled(key.id))},{scene.inputChildOrder(key)},
                     hitMask={
-                        if(key==ShellNavigationBar.KEY)scene.navigationBar.hitMask
-                        else if(scene.keyboard.owns(key) && (scene.panels.entries[key]?.occlusion?.alpha?:1f)<ModelHitMask.OPAQUE_ALPHA)
+                        if(scene.keyboard.owns(key) && (scene.panels.entries[key]?.occlusion?.alpha?:1f)<ModelHitMask.OPAQUE_ALPHA)
                             ModelHitMask.EMPTY
                         else if(scene.isSideControls(key))scene.panels.entries[key]?.sideControlsHitMask
                         else owner?.let {scene.windows[it]?.hitMask(null)} ?: ModelHitMask.FULL
-                    })
+                    }, hitPolygons=if(key==ShellNavigationBar.KEY) ({scene.navigationBar.hitPolygons}) else null)
             requestFrame()
         }
     }

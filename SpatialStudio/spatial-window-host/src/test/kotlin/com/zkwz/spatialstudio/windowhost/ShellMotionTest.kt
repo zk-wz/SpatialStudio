@@ -1,10 +1,14 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.atan2
 
 class ShellMotionTest {
     private fun pose(x: Float) = ShellPose(Vector3(x, 0f, 0f))
@@ -77,5 +81,268 @@ class ShellMotionTest {
         assertFalse(alpha.running)
         alpha.tick(9_000_000_000)
         assertEquals(0f, alpha.value, 0f)
+    }
+
+    @Test fun navigationCanReturnToTheCollapsedEndpointAndReopenWithoutRasterCallbacks() {
+        val navigation = ShellNavigationBar()
+        for (start in listOf(1L, 3_000_000_001L)) {
+            navigation.open(pointer = true)
+            navigation.tickOrb(start, true, null, false, null)
+            navigation.tickOrb(start + 1_000_000_000L, true, null, false, null)
+            assertEquals(1f, navigation.revealProgress, 0f)
+            assertTrue(navigation.controlsReady)
+
+            navigation.collapse()
+            navigation.tickOrb(start + 1_100_000_000L, true, null, false, null)
+            navigation.tickOrb(start + 2_100_000_000L, true, null, false, null)
+            assertEquals(0f, navigation.revealProgress, 0f)
+            assertFalse(navigation.controlsReady)
+        }
+    }
+
+    @Test fun navigationKeepsMousePresenceAcrossOrbCardGapAndDropsItOutside() {
+        val navigation = ShellNavigationBar()
+        navigation.open(pointer = true)
+        navigation.setFootprints(listOf(listOf(
+            Offset(210f, 150f), Offset(210f, 240f), Offset(290f, 240f), Offset(290f, 150f),
+        )), interactive = true)
+
+        navigation.observeMouse(overOrb = false, Offset(252f, 280f))
+        assertTrue(navigation.mouseInside)
+        navigation.observeMouse(overOrb = false, Offset(252f, 165f))
+        assertTrue(navigation.mouseInside)
+        navigation.observeMouse(overOrb = false, Offset(490f, 280f))
+        assertFalse(navigation.mouseInside)
+        assertTrue(navigation.pointerCloseArmed)
+    }
+
+    @Test fun navigationDropsPreviewBeforeLeavingTheWholeGroup() {
+        val navigation = ShellNavigationBar()
+        val card = WindowId("preview")
+        val onCard = Offset(255f, 239.9f)
+        navigation.open(pointer = true)
+        navigation.setFootprints(listOf(listOf(
+            Offset(210f, 150f), Offset(210f, 240f), Offset(290f, 240f), Offset(290f, 150f),
+        )), interactive = true)
+        navigation.tickOrb(1L, true, null, false, null)
+        navigation.tickOrb(1_000_000_001L, true, null, false, null)
+        val pose = NavigationCardPose(onCard - Offset(0f, NavigationCardGeometry.CardHeight / 2f), 0f, 0f)
+        val eye = Vector3(0f, .35f, 1.6f)
+        val on = NavigationMouseAim(eye, onCard - Offset(0f, .1f))
+        val off = NavigationMouseAim(eye, onCard + Offset(0f, .1f))
+        navigation.readyCards = setOf(card)
+        navigation.presentedCardFaces = listOf(NavigationCardFace(card, pose, 1f, entering = false, previewSettled = false))
+        navigation.observeMouse(overOrb = false, on.point, card = navigation.cardAt(on)?.id, aim = on)
+        assertEquals(card, navigation.hoveredCard)
+        navigation.observeMouse(overOrb = false, off.point, card = navigation.cardAt(off)?.id, aim = off)
+
+        assertNull(navigation.hoveredCard)
+        assertTrue(navigation.mouseInside)
+        navigation.observeMouse(overOrb = false, Offset(480f, 280f))
+        assertFalse(navigation.mouseInside)
+        assertTrue(navigation.pointerCloseArmed)
+        navigation.observeMouse(overOrb = false, Offset(255f, 280f))
+        assertTrue(navigation.mouseInside)
+    }
+
+    @Test fun navigationUsesPresentedDepthAndKeepsAStationaryCursorDuringLift() {
+        val navigation = ShellNavigationBar()
+        val back = WindowId("back")
+        val front = WindowId("front")
+        val eye = Vector3(0f, .35f, 1.6f)
+        val aim = NavigationMouseAim(eye, Offset(252f, 160f))
+        val face = NavigationCardFace(back, NavigationCardPose(aim.point, 0f, 0f), 1f,
+            entering = false, previewSettled = false)
+        val raised = face.copy(id = front, pose = face.pose.copy(depth = .12f))
+        navigation.open(pointer = true)
+        navigation.tickOrb(1L, true, null, false, null)
+        navigation.tickOrb(1_000_000_001L, true, null, false, null)
+        navigation.readyCards = setOf(back, front)
+        navigation.cardFaces = listOf(face.copy(pose = face.pose.copy(center = Offset.Zero)))
+        navigation.presentedCardFaces = listOf(face, raised)
+
+        navigation.observeMouse(false, aim.point, navigation.cardAt(aim)?.id, aim)
+        assertEquals(front, navigation.hoveredCard)
+        assertTrue(navigation.mousePreviewInFlight)
+
+        navigation.presentedCardFaces = listOf(face, raised.copy(previewSettled = true))
+        assertFalse(navigation.mousePreviewInFlight)
+        navigation.leaveMouseWindow()
+        assertNull(navigation.hoveredCard)
+        assertNull(navigation.previewAim)
+        assertFalse(navigation.mouseInside)
+        assertTrue(navigation.pointerCloseArmed)
+    }
+
+    @Test fun navigationBoundaryCanKeepAStationaryCursorWithoutASpatialPoint() {
+        val cursor = NavigationCursorPosition(Offset(510f, 290f), Offset(250f, 145f))
+        assertTrue(cursor.sameBoundary(cursor.screen, null, relativeMove = false))
+        assertTrue(cursor.sameBoundary(cursor.screen, cursor.aim + Offset(0f, -.25f), relativeMove = false))
+        assertTrue(cursor.sameBoundary(cursor.screen + Offset(1f, 0f), cursor.aim, relativeMove = false))
+        assertFalse(cursor.sameBoundary(cursor.screen, cursor.aim, relativeMove = true))
+        assertFalse(cursor.sameBoundary(cursor.screen + Offset(0f, -1f), cursor.aim + Offset(0f, -.25f), relativeMove = false))
+    }
+
+    @Test fun navigationAimIsStableWhenOnlyTheColliderDepthChanges() {
+        val eye = Vector3(.04f, .31f, 1.47f)
+        val point = NavigationCardGeometry.local(Offset(256f, 240f))
+        val direction = point - eye
+        val near = checkNotNull(NavigationCardGeometry.mouseAim(eye, eye + direction * .8f))
+        val far = checkNotNull(NavigationCardGeometry.mouseAim(eye, eye + direction * 1.1f))
+        assertEquals(256f, near.point.x, .001f)
+        assertEquals(240f, near.point.y, .001f)
+        assertEquals(near.point.x, far.point.x, .001f)
+        assertEquals(near.point.y, far.point.y, .001f)
+    }
+
+    @Test fun navigationCardHoverUsesItsRoundedSurface() {
+        val size = IntSize(148, 204)
+        assertTrue(NavigationCardGeometry.containsSurface(Offset(20f, 14f), size))
+        assertFalse(NavigationCardGeometry.containsSurface(Offset(1f, 1f), size))
+        assertFalse(NavigationCardGeometry.containsSurface(Offset(149f, 100f), size))
+    }
+
+    @Test fun navigationCardColliderHasAConvexRoundedOutline() {
+        val outline = NavigationCardGeometry.collisionOutline
+        val halfWidth = NavigationCardGeometry.CardWidth / 2f
+        val halfHeight = NavigationCardGeometry.CardHeight / 2f
+        assertEquals(halfWidth, outline.maxOf { it.x }, .001f)
+        assertEquals(halfHeight, outline.maxOf { it.y }, .001f)
+        assertFalse(Offset(halfWidth, halfHeight) in outline)
+        for (index in outline.indices) {
+            val point = outline[index]
+            val next = outline[(index + 1) % outline.size]
+            val after = outline[(index + 2) % outline.size]
+            val first = next - point
+            val second = after - next
+            assertTrue(first.x * second.y - first.y * second.x > 0f)
+            assertTrue(NavigationCardGeometry.containsCenteredFace(Offset(point.x, -point.y) * .999f))
+        }
+    }
+
+    @Test fun navigationLiftKeepsUpperEdgeAndCornerAimsInsideTheRaisedFace() {
+        val rest = NavigationFanLayout(8).pose(3)
+        val card = NavigationCard(WindowId("preview"), 3, rest)
+        val eye = Vector3(.04f, .31f, 1.47f)
+        val upperRim = -NavigationCardGeometry.CardHeight / 2f
+        for (point in listOf(Offset(0f, upperRim + .2f), Offset(-27f, upperRim + .2f))) {
+            val anchor = NavigationMouseAim(eye, rest.project(point, eye))
+            assertTrue(rest.contains(anchor))
+            for (lift in listOf(.1f, .5f, 1f)) {
+                val raised = card.pose(lift).keepingMouseAim(anchor)
+                val anchored = checkNotNull(raised.pointOnCard(eye, anchor.point))
+                assertTrue(anchored.y >= upperRim + 3.99f)
+                assertTrue(raised.contains(anchor))
+                val outside = NavigationMouseAim(eye, raised.project(Offset(0f, upperRim - .1f), eye))
+                assertFalse(raised.contains(outside))
+            }
+        }
+    }
+
+    @Test fun navigationPreviewRaisesDepthAndUsesTheSameVerticalTravel() {
+        val rest = NavigationCardPose(Offset(309f, 202f), -7f, 4f)
+        val card = NavigationCard(WindowId("preview"), 0, rest)
+        val neighbor = card.pose(.4f)
+        val preview = card.pose(1f)
+        assertEquals(17f, rest.center.y - preview.center.y, .001f)
+        assertEquals(0f, rest.position.z, .001f)
+        assertEquals(.048f, neighbor.position.z, .001f)
+        assertEquals(.12f, preview.position.z, .001f)
+        assertEquals(rest.rotation, preview.rotation)
+        val eye = Vector3(0f, .35f, 1.6f)
+        assertTrue(preview.project(Offset.Zero, eye).x > rest.project(Offset.Zero, eye).x)
+    }
+
+    @Test fun navigationLiftKeepsAStationaryPointerOnTheRoundedFace() {
+        val rest = NavigationCardPose(Offset(252f, 202f), -7f, -20f)
+        val card = NavigationCard(WindowId("preview"), 0, rest)
+        val eye = Vector3(0f, .35f, 1.6f)
+        val aim = rest.project(Offset(0f, 48f), eye)
+        val correction = card.pose(1f).previewCorrection(eye, aim)
+        val size = IntSize(NavigationCardGeometry.CardWidth.toInt(), NavigationCardGeometry.CardHeight.toInt())
+        val center = Offset(NavigationCardGeometry.CardWidth / 2f, NavigationCardGeometry.CardHeight / 2f)
+        assertNotEquals(Offset.Zero, correction)
+        for (lift in listOf(0f, .25f, .5f, .75f, 1f)) {
+            val raised = card.pose(lift).keepingMouseAim(NavigationMouseAim(eye, aim))
+            val onCard = checkNotNull(raised.pointOnCard(eye, aim))
+            assertTrue(NavigationCardGeometry.containsSurface(center + onCard, size))
+        }
+    }
+
+    @Test fun navigationFanUsesTheOrbCenterAndTapersTheCounterclockwiseTilt() {
+        val pivot = ShellNavigationBar.OrbCenterPoint
+        val radiansToDegrees = (180 / Math.PI).toFloat()
+        val tiltsByFanSize = listOf(
+            listOf(4f),
+            listOf(20f, 10f),
+            listOf(20f, 15f, 10f),
+            listOf(20f, 18f, 16f, 14f, 12f, 10f),
+        )
+        for (expectedTilts in tiltsByFanSize) {
+            val layout = NavigationFanLayout(expectedTilts.size)
+            expectedTilts.forEachIndexed { index, tilt ->
+                val face = layout.pose(index)
+                val radial = face.center - pivot
+                val up = face.rotation.rotateVector(Vector3(0f, 1f, 0f))
+                val axisAngle = atan2(up.x, up.y)
+                val radiusAngle = atan2(radial.x, -radial.y)
+                assertEquals(layout.radius, radial.getDistance(), .001f)
+                assertEquals(-tilt, (axisAngle - radiusAngle) * radiansToDegrees, .001f)
+                assertEquals(0f, up.z, .001f)
+            }
+        }
+    }
+
+    @Test fun navigationFanExposesEachCardsUpperLeftCorner() {
+        val eye = Vector3(0f, .35f, 1.6f)
+        val corner = NavigationCardGeometry.outline.first() + Offset(3.3f, 3.3f)
+        for (count in listOf(3, NavigationFanLayout.VisibleCards)) {
+            val layout = NavigationFanLayout(count)
+            val faces = (0 until count).map(layout::pose)
+            val outlines = faces.map {face -> NavigationCardGeometry.outline.map {face.project(it, eye)}}
+            faces.forEachIndexed {index, face ->
+                val point = face.project(corner, eye)
+                val covered = outlines.drop(index + 1).any {outline ->
+                    outline.indices.all {side ->
+                        val a = outline[side]
+                        val b = outline[(side + 1) % outline.size]
+                        (b.x - a.x) * (point.y - a.y) <= (b.y - a.y) * (point.x - a.x)
+                    }
+                }
+                assertFalse(covered)
+            }
+        }
+    }
+
+    @Test fun navigationFanExtendsAtADecreasingRateWithoutChangingRadius() {
+        val layouts = (1..NavigationFanLayout.VisibleCards).map(::NavigationFanLayout)
+        val increments = layouts.zipWithNext { previous, next -> next.sweep - previous.sweep }
+        assertEquals(listOf(23f, 19f, 17f, 16f), increments.take(4))
+        assertTrue(increments.drop(4).all {it == 15f})
+        assertTrue(layouts.all {it.radius == 109f && it.crown == layouts.first().crown})
+
+        assertEquals(16, NavigationFanLayout.VisibleCards)
+        assertEquals(240f, layouts.last().sweep, .001f)
+        assertEquals(255f, NavigationFanLayout(17).sweep, .001f)
+    }
+
+    @Test fun navigationKeepsOverflowWaitingUntilAVisibleCardLeaves() {
+        val capacity = NavigationFanLayout.VisibleCards
+        val visible = List(capacity) { WindowId("visible-$it") }
+        val firstWaiting = WindowId("waiting-first")
+        val secondWaiting = WindowId("waiting-second")
+        val queue = visible + firstWaiting + secondWaiting
+        assertEquals(visible, visibleNavigationCards(queue))
+        assertEquals(visible, visibleNavigationCards(queue - firstWaiting))
+        assertFalse(hasNewNavigationOverflow(visible.dropLast(1), visible))
+        assertTrue(hasNewNavigationOverflow(visible, visible + firstWaiting))
+        assertTrue(hasNewNavigationOverflow(visible + firstWaiting, queue))
+        assertFalse(hasNewNavigationOverflow(queue, queue))
+
+        val afterClose = queue - visible[2]
+        assertEquals(visible - visible[2] + firstWaiting, visibleNavigationCards(afterClose))
+        assertFalse(hasNewNavigationOverflow(queue, afterClose))
+        assertEquals(visible - visible[2] - visible[5] + firstWaiting + secondWaiting,
+            visibleNavigationCards(afterClose - visible[5]))
     }
 }

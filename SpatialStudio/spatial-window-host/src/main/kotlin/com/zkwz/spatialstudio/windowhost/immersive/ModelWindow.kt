@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 
 import android.view.Surface
 import com.pico.spatial.core.container.SpatialViewContent
@@ -19,13 +20,15 @@ import kotlin.math.*
 
 internal data class ModelHit(val window: ModelWindow, val control: ModelControl, val panel: ModelPanelResize? = null)
 
+internal val resizePreviewTint = Color(.48f,.50f,.53f,.58f)
+
 /** One scene-owned resource pool; instance transforms and hit shapes remain independent. */
 internal class ModelResources : AutoCloseable {
     val surfaceMesh=ModelRenderTrace.section("ss.surface.mesh_create") {MeshResource.createPlane(1f,1f).also {it.toGlobal()}}
     val previewMesh=MeshResource.createPlane(1f,1f,.012f).also {it.toGlobal()}
     val previewMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-        setBaseColor(Color4(.48f,.50f,.53f,1f));setCullingMode(MaterialCullingMode.NONE)
-        setOpacity(.58f);setDepthWrite(false);setDepthTest(false);toGlobal()
+        setBaseColor(Color4(resizePreviewTint.red,resizePreviewTint.green,resizePreviewTint.blue,1f));setCullingMode(MaterialCullingMode.NONE)
+        setOpacity(resizePreviewTint.alpha);setDepthWrite(false);setDepthTest(false);toGlobal()
     }
     val controlCornerMesh=ModelRenderTrace.section("ss.control.mesh_create") {
         MeshResource.createPlane(ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M).also {it.toGlobal()}
@@ -73,7 +76,6 @@ internal class ModelWindow(
     initialWidthM: Float? = null,
     initialDesktopAlpha: Float = 1f,
     val recallInFullSpace: Boolean = slot >= 0 && !persistent && scene.host.registry.windows.value[id]?.recallInFullSpace != false,
-    frameHandleBounds: ShellFrameRect? = null,
 ) : AutoCloseable {
     val root = Entity()
     internal val poseTarget = ShellTargetId.Window(id)
@@ -87,7 +89,7 @@ internal class ModelWindow(
     internal val canAdjustDepth get() = !managed && !isNavigationBar
     val plane = Entity()
     private val bodyVisual=Entity()
-    val frame=ShellWindowFrame(this,handleBounds=frameHandleBounds)
+    val frame=ShellWindowFrame(this)
     var sideHandLocked by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
     var sideScrollChoice by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
     var sideScrollEnabled by androidx.compose.runtime.mutableStateOf(false)
@@ -260,7 +262,7 @@ internal class ModelWindow(
     private var gesturePlane: ModelGesturePlane? = null
     private var mouseDragging=false
     private var draggingCollapsedHandle=false
-    fun isCollapsedHandle(entity: Entity?)=entity===dragHandleEntity && chromeProgress==0f
+    fun isCollapsedHandle(entity: Entity?)=!isNavigationBar && entity===dragHandleEntity && chromeProgress==0f
     private var mouseSample: Vector3?=null
     private var mouseSamplePending=false
     private var mouseSampleMillis=0L
@@ -1044,7 +1046,7 @@ internal class ModelWindow(
         if(closed || minimized)return
         presentationDelta=presentationTime?.let {((time-it).coerceAtLeast(0)/1_000_000_000f)}?:0f
         presentationTime=time
-        animateControls(time)
+        if(!isNavigationBar)animateControls(time)
         // Management owns the pose and the distance curve until the free handoff really settles.
         val currentlyManaged=managed
         if(currentlyManaged) {

@@ -33,8 +33,8 @@ private val frontCore = Color(0xFFD2FFF5) // design-style: fixed-figma-color nav
 private val rearHalo = Color(0xFF7852FF) // design-style: fixed-figma-color navigation orb indigo halo
 private val rearCore = Color(0xFFF4A7FF) // design-style: fixed-figma-color navigation orb orchid core
 
-/** The visual effects use the existing grab sphere's pose. They own no input geometry. */
-internal class ShellNavigationOrb(scene: ImmersiveScene, private val anchor: Entity, diameter: Float) : AutoCloseable {
+/** The orb and its collider share the navigation root; the model remains attached across open/close. */
+internal class ShellNavigationOrb(scene: ImmersiveScene, root: Entity, center: Vector3, diameter: Float) : AutoCloseable {
     private val visual = Entity()
     private val transform = TransformComponent()
     private val orbRadius = diameter * .445f
@@ -52,13 +52,13 @@ internal class ShellNavigationOrb(scene: ImmersiveScene, private val anchor: Ent
         surfaceMesh = scene.resources.surfaceMesh)
     private val hover = ShellScalarMotion(0f)
     private val press = ShellScalarMotion(0f)
-    private var visibility = 1f
     private var phase = 0.0
     private var lastFrame: Long? = null
     private var reducedMotion = false
 
     init {
-        anchor.addChild(visual)
+        root.addChild(visual)
+        transform.position = center
         visual.components.set(transform)
         halo.transform.scaleVector = Vector3(haloSize)
         present()
@@ -83,9 +83,7 @@ internal class ShellNavigationOrb(scene: ImmersiveScene, private val anchor: Ent
             setApplyToneMapping(false)
             toGlobal()
         }
-        private val layer = scene.drawLayers.register(entity, ShellNavigationBar.Window, {
-            geometry.takeIf { visual.enabled }
-        }) { order }
+        private val layer = scene.drawLayers.register(entity, ShellNavigationBar.Window, { geometry }) { order }
 
         init {
             visual.addChild(entity)
@@ -102,13 +100,6 @@ internal class ShellNavigationOrb(scene: ImmersiveScene, private val anchor: Ent
         }
     }
 
-    fun show(value: Float) {
-        if (visibility == value) return
-        visibility = value
-        visual.enabled = value > 0f
-        if (visual.enabled) present()
-    }
-
     fun tick(time: Long, targeted: Boolean, grabbed: Boolean, reducedMotion: Boolean, viewer: Vector3?) {
         val elapsed = time - (lastFrame ?: time)
         lastFrame = time
@@ -119,7 +110,6 @@ internal class ShellNavigationOrb(scene: ImmersiveScene, private val anchor: Ent
         press.target(pressTarget, time, reducedMotion)
         hover.tick(time)
         press.tick(time)
-        if (!visual.enabled) return
         if (!grabbed && !reducedMotion) {
             // Limit the phase step across a suspended Stage.
             val speed = 1.0 + .85 * hover.value
@@ -137,31 +127,28 @@ internal class ShellNavigationOrb(scene: ImmersiveScene, private val anchor: Ent
             transform.scaleVector = Vector3(1f, .96f, 1f)
             frontArc.transform.quaternion = Quat()
             rearArc.transform.quaternion = Quat()
-            shell.opacity.opacity = visibility
-            frontArc.opacity.opacity = visibility
-            rearArc.opacity.opacity = visibility
-            halo.opacity.opacity = visibility * (.67f + feedback)
+            shell.opacity.opacity = 1f
+            frontArc.opacity.opacity = 1f
+            rearArc.opacity.opacity = 1f
+            halo.opacity.opacity = .67f + feedback
             return
         }
-        val unfolding = 1f - visibility
         val breath = sin(phase).toFloat()
         val swell = .032f * breath + .052f * hoverAmount - .11f * pressAmount
-        val radius = 1f + swell - .08f * unfolding
-        transform.scaleVector = Vector3(radius, .96f + swell - .055f * breath - .38f * unfolding, radius)
+        val radius = 1f + swell
+        transform.scaleVector = Vector3(radius, .96f + swell - .055f * breath, radius)
         val flow = sin(phase + .8).toFloat()
         val roll = sin(phase - .6).toFloat()
-        frontArc.transform.quaternion = EulerAngles(0f, 44f * flow + 24f * unfolding, 18f * roll).toQuat()
-        rearArc.transform.quaternion = EulerAngles(0f, -48f * flow - 29f * unfolding, 27f * roll).toQuat()
-        shell.opacity.opacity = visibility * visibility
-        frontArc.opacity.opacity = visibility * (.89f + .09f * breath + .1f * hoverAmount).coerceAtMost(1f)
-        rearArc.opacity.opacity = visibility.pow(1.25f) * (.86f - .11f * breath + .13f * hoverAmount).coerceAtMost(1f)
-        halo.opacity.opacity = visibility.pow(.85f) * (.66f + .10f * roll + feedback).coerceAtMost(1f)
+        frontArc.transform.quaternion = EulerAngles(0f, 44f * flow, 18f * roll).toQuat()
+        rearArc.transform.quaternion = EulerAngles(0f, -48f * flow, 27f * roll).toQuat()
+        shell.opacity.opacity = 1f
+        frontArc.opacity.opacity = (.89f + .09f * breath + .1f * hoverAmount).coerceAtMost(1f)
+        rearArc.opacity.opacity = (.86f - .11f * breath + .13f * hoverAmount).coerceAtMost(1f)
+        halo.opacity.opacity = (.66f + .10f * roll + feedback).coerceAtMost(1f)
     }
 
     private fun orientHalo(viewer: Vector3) {
-        val localViewer = anchor.convertPositionFrom(viewer, null)
-        val scale = transform.scaleVector
-        val eye = Vector3(localViewer.x / scale.x, localViewer.y / scale.y, localViewer.z / scale.z)
+        val eye = visual.convertPositionFrom(viewer, null)
         val distance = sqrt(eye.x * eye.x + eye.y * eye.y + eye.z * eye.z)
         // Fit the plane to the perspective silhouette in the sphere's unscaled space.
         val fraction = orbRadius / distance.coerceAtLeast(orbRadius * 1.05f)
