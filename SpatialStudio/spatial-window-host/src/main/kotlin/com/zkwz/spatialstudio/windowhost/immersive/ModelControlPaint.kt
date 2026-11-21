@@ -7,16 +7,24 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 
-internal enum class ModelControlAppearance { SOLID, GAZE_DOT, GLOW_CORNER, HANDLE, CAPSULE }
+internal enum class ModelControlAppearance { SOLID, GAZE_DOT, GLOW_CORNER, GLOW_ARC, HANDLE, CAPSULE }
 
 /** App-owned visual tokens in 64 virtual units, sampled at the control's physical raster density. */
 internal class ModelControlPaint(contours: List<List<Pair<Float,Float>>>,color: Int,private val appearance: ModelControlAppearance) {
     private val handle=appearance==ModelControlAppearance.HANDLE
     private val capsule=appearance==ModelControlAppearance.CAPSULE
-    private val paths=Array(contours.size) {index ->Path().apply {
+    private val arc=appearance==ModelControlAppearance.GLOW_ARC
+    private var source=contours
+    private var paths=buildPaths(contours)
+    private fun buildPaths(contours: List<List<Pair<Float,Float>>>)=Array(contours.size) {index ->Path().apply {
         contours[index].forEachIndexed {i,(x,y) ->if(i==0)moveTo(x*64f,y*64f)else lineTo(x*64f,y*64f)}
-        close()
+        if(!arc)close()
     }}
+    fun updateContours(contours: List<List<Pair<Float,Float>>>) {
+        if(source===contours)return
+        source=contours
+        paths=buildPaths(contours)
+    }
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {this.color=color;strokeJoin=Paint.Join.ROUND;strokeCap=Paint.Cap.ROUND}
     private val white=Paint(Paint.ANTI_ALIAS_FLAG).apply {this.color=Color.WHITE}
     private val black=Paint(Paint.ANTI_ALIAS_FLAG).apply {this.color=Color.rgb(12,14,18)}
@@ -57,7 +65,9 @@ internal class ModelControlPaint(contours: List<List<Pair<Float,Float>>>,color: 
             paint.alpha=if(grabbed)172 else 110;paint.strokeWidth=if(grabbed)4f else 2.5f
             for(path in paths)canvas.drawPath(path,paint)
         }
-        paint.style=Paint.Style.FILL;paint.alpha=255
+        paint.style=if(arc)Paint.Style.STROKE else Paint.Style.FILL
+        paint.strokeWidth=2.6f
+        paint.alpha=255
         for(path in paths)canvas.drawPath(path,paint)
         canvas.restoreToCount(checkpoint)
     }

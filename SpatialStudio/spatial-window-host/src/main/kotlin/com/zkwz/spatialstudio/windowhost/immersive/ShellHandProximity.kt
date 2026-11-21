@@ -8,7 +8,13 @@ import kotlin.math.abs
 
 /** Full Stage visual proximity only. No pinch recognition, input dispatch, history or pose logging. */
 internal class ShellHandProximity(private val tracking: ShellHandTracking) {
-    fun nearest(root: Entity,width: Float,height: Float,now: Long): Vector3? {
+    fun nearest(root: Entity,width: Float,height: Float,now: Long): Vector3? =
+        nearest(root,now) { p -> ShellFrameLayout.proximityDistanceSquared(width,height,p.x,p.y,p.z) }
+
+    fun nearest(root: Entity,bounds: ShellFrameRect,now: Long): Vector3? =
+        nearest(root,now) { p -> bounds.distanceSquared(p.x,p.y,p.z) }
+
+    private fun nearest(root: Entity,now: Long,distanceSquared: (Vector3) -> Float): Vector3? {
         val data=tracking.latest(now)?.data?:return null
         val scale=abs(root.components[TransformComponent::class.java]?.scaleVector?.x?:1f).coerceAtLeast(.001f)
         val radius=.095f/scale
@@ -26,7 +32,7 @@ internal class ShellHandProximity(private val tracking: ShellHandTracking) {
                 if(!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite())continue
                 val p=root.convertPositionFrom(position,null)
                 if(abs(p.z)>radius)continue
-                val squared=ShellFrameLayout.proximityDistanceSquared(width,height,p.x,p.y,p.z)
+                val squared=distanceSquared(p)
                 if(squared<distance) {distance=squared;best=p}
             }
         }

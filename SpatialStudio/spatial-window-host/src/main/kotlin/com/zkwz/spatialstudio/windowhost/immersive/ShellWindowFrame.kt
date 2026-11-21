@@ -284,7 +284,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     init {
         if(panel==null)add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,
             ModelWindowChrome.HANDLE_ALPHA,false,1,
-            ModelContours.pill(ShellFrameLayout.HANDLE_VISUAL_HEIGHT/(2f*ShellFrameLayout.HANDLE_VISUAL_WIDTH)),
+            WindowDragHandleVisual.contours,
             ModelWindowChrome.HANDLE_COLOR,1.08f)
         for(control in ShellFrameLayout.cornerControls.filter {handleBounds==null && (panel==null || it.resizeX>0)}) {
             val side=if(control.resizeX<0) -1 else 1
@@ -542,8 +542,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
 
     private fun present(p: Part) {
         val visual=p.visual
-        val gpu=p.gpu?:ModelControlVisual(executor,visual,scene.resources.controlSquareMesh(p.visualWidth),
-            scene.resources.takeControlTarget(p.appearance),p.contours,p.color,p.appearance).also {
+        val gpu=p.gpu?:makeVisual(p).also {
             p.gpu=it;scene.drawLayers.refresh(visual)
         }
         gpu.draw(p.occlusion.mask,p.occlusion.previousMask,p.occlusion.maskBlend,
@@ -559,6 +558,11 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             visual.components.get<TransformComponent>()!!.scaleVector=Vector3(x,y,1f)
         }
     }
+
+    private fun makeVisual(part: Part): ModelControlVisual =
+        if (part.appearance == ModelControlAppearance.HANDLE) WindowDragHandleVisual.create(scene, part.visual)
+        else ModelControlVisual(executor, part.visual, scene.resources.controlSquareMesh(part.visualWidth),
+            scene.resources.takeControlTarget(part.appearance), part.contours, part.color, part.appearance)
 
     fun stateOf(control: ModelControl): ShellOverlayState?=part(control)?.state
     fun hovered(): ModelControl?=hoveredControl

@@ -34,6 +34,7 @@ dependencies {
     implementation(libs.platform)
     implementation(libs.foundation)
     implementation(libs.design)
+    implementation(libs.sense)
     implementation(libs.tracking)
     implementation(project(":diagnostics"))
     implementation(project(":runtime-supervisor-api"))

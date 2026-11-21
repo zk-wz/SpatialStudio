@@ -12,6 +12,18 @@ internal object ModelControlDimensions {
     const val VISUAL_PLANE_Z_M=.004f
 }
 
+internal object WindowDragHandleVisual {
+    val contours by lazy {
+        ModelContours.pill(ShellFrameLayout.HANDLE_VISUAL_HEIGHT / (2f * ShellFrameLayout.HANDLE_VISUAL_WIDTH))
+    }
+
+    fun create(scene: ImmersiveScene, entity: Entity) = ModelControlVisual(
+        scene.occlusion.controlExecutor, entity, scene.resources.controlSquareMesh(ShellFrameLayout.HANDLE_VISUAL_WIDTH),
+        scene.resources.takeControlTarget(ModelControlAppearance.HANDLE), contours,
+        ModelWindowChrome.HANDLE_COLOR, ModelControlAppearance.HANDLE,
+    )
+}
+
 /** Normalised visible contours, used by both the control presentation and the group caster. */
 internal object ModelContours {
     val rectangle=listOf(listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f))
@@ -89,9 +101,10 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
     private var node: RenderNode?=null
     private val maskShader=ModelMaskShader()
     private val maskPaint=Paint().apply {blendMode=BlendMode.DST_OUT}
+    private val baseContours=contours
     private val controlPaint=ModelControlPaint(contours,color,appearance)
     private data class Frame(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float,
-        val grabbed: Boolean=false)
+        val grabbed: Boolean=false,val contours: List<List<Pair<Float,Float>>>?=null)
     @Volatile private var applied: Frame?=null
     @Volatile private var drawn=false
     val prepared get()=drawn
@@ -101,12 +114,12 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
     private val queued=java.util.concurrent.atomic.AtomicBoolean(false)
     init {entity.components.set(VideoComponent(mesh,material));draw(null)}
     fun draw(mask: ModelFeatherMask?,previous: ModelFeatherMask?=null,blend: Float=1f,
-        grabbed: Boolean=false) {
+        grabbed: Boolean=false,contours: List<List<Pair<Float,Float>>>?=null) {
         if(closed)return
         val current=requested
         if(current.mask===mask && current.previous===previous && current.blend==blend &&
-            current.grabbed==grabbed) {enqueue();return}
-        requested=Frame(mask,previous,blend,grabbed)
+            current.grabbed==grabbed && current.contours===contours) {enqueue();return}
+        requested=Frame(mask,previous,blend,grabbed,contours)
         enqueue()
     }
     private fun enqueue() {
@@ -129,6 +142,7 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
         val layer=canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)
         val normalized=canvas.save()
         canvas.scale(width/64f,height/64f)
+        controlPaint.updateContours(frame.contours?:baseContours)
         controlPaint.draw(canvas,frame.grabbed)
         canvas.restoreToCount(normalized)
         if(mask!=null || frame.previous!=null) {

@@ -2,18 +2,86 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
+import androidx.annotation.StringRes
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
+
+@Composable
+internal fun PassthroughDebugControls(scene: ImmersiveScene) {
+    val apertures = scene.passthroughApertures.toList()
+    val selected = scene.selectedPassthroughAperture
+    val failed = scene.passthroughDebugFailed
+    val drawing = scene.passthroughDrawing
+    val placing = drawing?.aperture != null
+    ModelPresentationFrame(apertures.map { it.id to it.preparing }, selected?.id, failed, drawing, placing)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PassthroughDebugShape.entries.forEach { option ->
+            Button(onClick = { scene.createPassthroughDebug(option) }, colors = workspaceButtonColors(),
+                modifier = Modifier.weight(1f), size = ButtonDefaults.Small) {
+                Text(stringResource(option.labelResource))
+            }
+        }
+        Button(onClick = scene::togglePassthroughDrawing, colors = workspaceButtonColors(),
+            modifier = Modifier.weight(1f), size = ButtonDefaults.Small) {
+            Text(stringResource(if (drawing == null) R.string.model_environment_passthrough_draw
+                else R.string.model_environment_passthrough_draw_cancel))
+        }
+    }
+    if (drawing != null && !placing) Text(stringResource(R.string.model_environment_passthrough_draw_hint),
+        style = PicoTheme.typography.bodySmall, color = workspaceComponentColors().labelPrimary)
+    if (failed) Text(stringResource(R.string.model_environment_passthrough_debug_error),
+        color = workspaceComponentColors().labelPrimary)
+    if (apertures.isNotEmpty()) {
+        LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(apertures, key = { it.id }) { aperture ->
+                val label = stringResource(R.string.model_environment_passthrough_instance,
+                    stringResource(aperture.shape.labelResource), aperture.id)
+                Button(onClick = { scene.selectPassthroughDebug(aperture) },
+                    colors = shellDockSelectedColors(selected === aperture), size = ButtonDefaults.Small) {
+                    Text(label)
+                }
+            }
+        }
+    }
+    selected?.let { aperture ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(if (aperture.preparing) R.string.model_environment_passthrough_preparing
+                else R.string.model_environment_passthrough_move), Modifier.weight(1f),
+                style = PicoTheme.typography.bodySmall, color = workspaceComponentColors().labelPrimary)
+            if (!aperture.preparing) {
+                CutoutMoveButton(R.string.model_environment_passthrough_left, "←") { aperture.nudge(-1, 0) }
+                CutoutMoveButton(R.string.model_environment_passthrough_up, "↑") { aperture.nudge(0, 1) }
+                CutoutMoveButton(R.string.model_environment_passthrough_down, "↓") { aperture.nudge(0, -1) }
+                CutoutMoveButton(R.string.model_environment_passthrough_right, "→") { aperture.nudge(1, 0) }
+            }
+            Button(onClick = { scene.closePassthroughDebug(aperture) }, colors = workspaceButtonColors(),
+                size = ButtonDefaults.Small) { Text(stringResource(R.string.model_close)) }
+        }
+    }
+}
+
+@Composable
+private fun CutoutMoveButton(@StringRes label: Int, arrow: String, onClick: () -> Unit) {
+    val description = stringResource(label)
+    Button(onClick = onClick, modifier = Modifier.semantics { contentDescription = description },
+        size = ButtonDefaults.Small, colors = workspaceButtonColors()) { Text(arrow) }
+}
 
 /** Shares the persistent recovery panel; no new container or close/minimize controls. */
 @Composable

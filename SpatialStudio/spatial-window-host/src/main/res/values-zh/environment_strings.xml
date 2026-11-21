@@ -1,6 +1,19 @@
 <resources>
     <string name="model_environments">沉浸场景</string>
     <string name="model_environment_passthrough">透视</string>
+    <string name="model_environment_passthrough_debug_error">无法显示局部透视调试窗。</string>
+    <string name="model_environment_passthrough_rectangle">长方形透视窗</string>
+    <string name="model_environment_passthrough_ellipse">椭圆透视窗</string>
+    <string name="model_environment_passthrough_draw">手绘透视窗</string>
+    <string name="model_environment_passthrough_draw_cancel">取消手绘</string>
+    <string name="model_environment_passthrough_draw_hint">捏合手指沿边缘画框，松手生成透视窗。</string>
+    <string name="model_environment_passthrough_instance">%1$s %2$d</string>
+    <string name="model_environment_passthrough_preparing">正在测距…</string>
+    <string name="model_environment_passthrough_move">移动开口</string>
+    <string name="model_environment_passthrough_left">开口左移</string>
+    <string name="model_environment_passthrough_up">开口上移</string>
+    <string name="model_environment_passthrough_down">开口下移</string>
+    <string name="model_environment_passthrough_right">开口右移</string>
     <string name="model_environment_preparing">正在准备场景列表…</string>
     <string name="model_environment_switching">正在切换场景模式…</string>
     <string name="model_environment_hint">加载时保持透视，完成后渐显场景；系统沉浸度始终可调。</string>

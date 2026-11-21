@@ -15,8 +15,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val ENVIRONMENT_FADE_DURATION_MS = 650L
-
 private class EnvironmentInstance(val root: Entity, val drawOrder: EnvironmentDrawOrder,
     val model: PreparedEnvironment, val opacity: OpacityControllerComponent) : AutoCloseable {
     var alpha = 0f; private set
@@ -47,20 +45,19 @@ private class EnvironmentLifetime {
 }
 
 /** Drive only scenery opacity on the existing Compose frame clock, never the workspace root. */
-private suspend fun fadeEnvironment(instances: List<EnvironmentInstance>, target: Float) {
+private suspend fun EnvironmentLifetime.fadeEnvironment(scene: ImmersiveScene, instances: List<EnvironmentInstance>, target: Float) {
     val changes = instances.map { it to it.alpha }.filter { (_, alpha) -> alpha != target }
+    fun updateBackdrop() {
+        scene.updateEnvironmentVisibility((current?.alpha ?: 0f) > 0f || (incoming?.alpha ?: 0f) > 0f)
+    }
+    updateBackdrop()
     if (changes.isEmpty()) return
-    val duration = ENVIRONMENT_FADE_DURATION_MS * 1_000_000L
-    var elapsed = 0L
-    var previous = withFrameNanos { it }
-    while (elapsed < duration) {
-        val frame = withFrameNanos { it }
-        // A suspended/headset-sleep interval is not an animation frame to skip over.
-        elapsed += (frame - previous).coerceIn(0L, 50_000_000L)
-        previous = frame
-        val t = (elapsed.toFloat() / duration).coerceIn(0f, 1f)
-        val smooth = t * t * (3f - 2f * t)
-        changes.forEach { (instance, start) -> instance.show(start + (target - start) * smooth) }
+    val fade = EnvironmentFade()
+    var progress = withFrameNanos(fade::advance)
+    while (progress < 1f) {
+        progress = withFrameNanos(fade::advance)
+        changes.forEach { (instance, start) -> instance.show(start + (target - start) * progress) }
+        updateBackdrop()
     }
     changes.forEach { (instance, _) -> if (target == 0f) instance.hide() }
     // Yield the final alpha update to a display frame before retiring the hidden hierarchy.
@@ -103,7 +100,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             if (clearing || passthrough || state.pendingId != null ||
                 candidate != null && lifetime.current?.model?.candidate?.ticket != candidate.ticket) {
                 reportEnvironmentTransition("fade_out", candidate)
-                fadeEnvironment(listOfNotNull(lifetime.current, lifetime.incoming), 0f)
+                lifetime.fadeEnvironment(scene, listOfNotNull(lifetime.current, lifetime.incoming), 0f)
                 lifetime.discardIncoming()
                 reportEnvironmentTransition("passthrough", candidate)
                 if (passthrough) {
@@ -115,14 +112,14 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             }
             if (candidate == null) {
                 // Cancel/save/load failures restore the retained old scene rather than leaving it hidden.
-                fadeEnvironment(listOfNotNull(lifetime.incoming), 0f)
+                lifetime.fadeEnvironment(scene, listOfNotNull(lifetime.incoming), 0f)
                 lifetime.discardIncoming()
-                fadeEnvironment(listOfNotNull(lifetime.current), 1f)
+                lifetime.fadeEnvironment(scene, listOfNotNull(lifetime.current), 1f)
                 if (fallback) awaitEntryBackdropFrame(scene)
                 return@LaunchedEffect
             }
             lifetime.current?.takeIf { it.model.candidate.ticket == candidate.ticket }?.let {
-                fadeEnvironment(listOf(it), 1f)
+                lifetime.fadeEnvironment(scene, listOf(it), 1f)
                 return@LaunchedEffect
             }
             reportEnvironmentTransition("loading", candidate)
@@ -149,7 +146,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             ensureActive()
             if (lifetime.closed || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
             reportEnvironmentTransition("fade_in", candidate)
-            fadeEnvironment(listOf(incoming), 1f)
+            lifetime.fadeEnvironment(scene, listOf(incoming), 1f)
             ensureActive()
             if (lifetime.closed || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
             val previous = lifetime.current

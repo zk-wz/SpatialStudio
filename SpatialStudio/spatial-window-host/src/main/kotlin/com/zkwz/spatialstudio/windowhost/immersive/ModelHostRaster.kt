@@ -26,10 +26,11 @@ internal data class ModelHostEffect(val mask: ModelFeatherMask?,val previous: Mo
     val edge: ModelEdgeFade? = null)
 
 /** GPU-only presentation of the actual recorded UI. AttachmentPanel retains all layout/input ownership. */
-internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner: WindowId?) : AutoCloseable {
+internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner: WindowId?,
+    private val inputEnabled: Boolean = true) : AutoCloseable {
     internal val semanticOwner=scene.componentOwner(key,owner)
     internal val inputOwner=owner?.takeUnless {semanticOwner is ShellTargetId.Region}
-    private val family=when(val target=semanticOwner) {
+    private val family=(key as? PassthroughChromeKey)?.aperture?:when(val target=semanticOwner) {
         is ShellTargetId.Window ->target.id
         is ShellTargetId.Region -> if (target == scene.region.target) scene.region.surfaceFamily(key) else target.id
     }
@@ -200,7 +201,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private fun setExposure(exposure: ShellComponentExposure) {
         val previous=componentExposure
         componentExposure=exposure
-        val input=exposure==ShellComponentExposure.INTERACTIVE || exposure==ShellComponentExposure.DISCOVERY || exposure==ShellComponentExposure.FOCUS_ONLY
+        val input=inputEnabled && (exposure==ShellComponentExposure.INTERACTIVE ||
+            exposure==ShellComponentExposure.DISCOVERY || exposure==ShellComponentExposure.FOCUS_ONLY)
         // Opening a modal still cancels any business press already sent to this View.
         if(exposure==ShellComponentExposure.FOCUS_ONLY && previous!=exposure)scene.uiInput.retire(this)
         if(!input) {scene.uiInput.retire(this);hitLease?.close();hitLease=null}
@@ -503,8 +505,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
 }
 
 @Composable
-internal fun rememberModelHostRaster(scene: ImmersiveScene,key: Any,owner: WindowId?): ModelHostRaster {
-    val raster=remember(scene,key){ModelHostRaster(scene,key,owner)}
+internal fun rememberModelHostRaster(scene: ImmersiveScene,key: Any,owner: WindowId?,inputEnabled: Boolean=true): ModelHostRaster {
+    val raster=remember(scene,key,inputEnabled){ModelHostRaster(scene,key,owner,inputEnabled)}
     val view=androidx.compose.ui.platform.LocalView.current
     DisposableEffect(raster,view) {raster.inputView=view;onDispose {
         if(raster.inputView===view){scene.uiInput.retire(raster);raster.inputView=null}

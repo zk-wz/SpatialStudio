@@ -96,6 +96,30 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
         } else result()
     }
     internal fun detachCornerEyeTracking() {cornerEyeResult=null}
+    private var askedForApertureMesh = false
+    private var apertureMeshResult: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    private val apertureMeshPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        val pending = apertureMeshResult
+        apertureMeshResult = null
+        pending?.complete(granted)
+    }
+    internal suspend fun requestApertureMesh(): Boolean {
+        val permission = "com.picovr.permission.SPATIAL_DATA"
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return true
+        apertureMeshResult?.let { return it.await() }
+        if (askedForApertureMesh) return false
+        val pending = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        apertureMeshResult = pending
+        askedForApertureMesh = true
+        try {
+            apertureMeshPermission.launch(permission)
+        } catch (failure: IllegalStateException) {
+            apertureMeshResult = null
+            pending.completeExceptionally(failure)
+        }
+        return pending.await()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {super.onCreate(savedInstanceState);spatialDelegate.setSpatialContent()}
 }
 
@@ -250,7 +274,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                     detectSpatialPointerEvent(activity,targetedToEntity=null,onEvent=scene::pointer)
                 }
                 .pointerInput(scene) {
-                    detectSpatialDragGesture(activity,TargetEntity.any(scene::isControl),
+                    detectSpatialDragGesture(activity,TargetEntity.any(scene::isGestureControl),
                         onDragStart=scene::beginDrag,onDragEnd=scene::endGesture,onDragCancel=scene::cancelGesture,onDrag=scene::drag)
                 },
             attachments={
@@ -265,6 +289,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                         if(scene.shell.chromeExposure(window,part)==ShellComponentExposure.NONE)return@partLoop
                         val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
                         contents.attach(this,scene.chromeKey(window.id,part),size=partSize,content=contents.chrome(window,part))
+                    }
+                }
+                scene.passthroughApertures.filterNot {it.preparing}.forEach {aperture ->
+                    aperture.chromeKeys.forEach {key ->
+                        val partSize=IntSize(chromeSize.width*key.part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
+                        contents.attach(this,key,size=partSize) {PassthroughWindowToolbar(scene,key)}
                     }
                 }
                 if(scene.placementReady && scene.region.active) {

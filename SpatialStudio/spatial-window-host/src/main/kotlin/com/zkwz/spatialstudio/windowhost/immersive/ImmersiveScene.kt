@@ -38,7 +38,20 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val management: @Composable () -> Unit) : ImmersiveWindowPresenter, AutoCloseable {
     // Scene preparation is independent of the home UI: passthrough is ready before saved scenery.
     private var backdrop: PassthroughBackdrop? = null
-    val environmentOwner: Entity get() = checkNotNull(backdrop).world
+    val environmentOwner: Entity get() = checkNotNull(backdrop).scenery
+    internal fun updateEnvironmentVisibility(visible: Boolean) {
+        backdrop?.updateEnvironmentVisibility(visible)
+    }
+    internal val passthroughApertures = mutableStateListOf<PassthroughDebugAperture>()
+    internal var passthroughDrawing by mutableStateOf<PassthroughDrawing?>(null)
+        private set
+    internal var selectedPassthroughAperture by mutableStateOf<PassthroughDebugAperture?>(null)
+        private set
+    internal val passthroughRoomDepth = PassthroughRoomDepth()
+    private var nextPassthroughId = 0
+    private var heldPassthroughAperture: PassthroughDebugAperture? = null
+    internal var passthroughDebugFailed by mutableStateOf(false)
+        private set
     val sink=checkNotNull(host.surfaceSink())
     val owner=Entity()
     val resources=ModelResources()
@@ -216,12 +229,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val stack=drawLayers.stack
         val landingFeedback = if(desktopPresentation.landingOutline.visible)
             setOf(desktopPresentation.landingOutline.stackId) else emptySet()
-        val background = desktopPresentation.rowHints.visibleIds + landingFeedback +
+        val background = passthroughApertures.toSet() +
+            desktopPresentation.rowHints.visibleIds + landingFeedback +
             (if(desktopPresentation.canopyGrid.visible) setOf(desktopPresentation.canopyGrid.stackId) else emptySet()) +
             if(desktopPresentation.resizeGridPresentation.visible) setOf(desktopPresentation.resizeGridPresentation.stackId) else emptySet()
         // Landing outlines are gesture feedback, above the dragged bodies and their foreground
         // group. They remain input-free and never change a business window's pin/focus state.
-        val ghosts = desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST && it.active}.map {it.id}.toSet() + landingFeedback
+        val ghosts = desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST && it.active}.map {it.id}.toSet() + landingFeedback + listOfNotNull(passthroughDrawing)
         val desired = stack.desired(visible, background, foreground, ghosts, occlusion.containerPolicy)
         stack.update(desired,visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now,occlusion.containerPolicy) {a,b ->
             (a is WindowId && b is WindowId && overlaps(a,b)) || drawLayers.overlaps(a,b,owner,viewer)
@@ -669,10 +683,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val acceptsInput get()=!closed && active && !host.workspace.state.value.switching
     /** Content may accept input once its real home texture is visible, even while the host switch finishes. */
     val acceptsContentInput get()=!closed && active && (!host.workspace.state.value.switching || managementBodyVisible)
-    fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:if(key.toString().startsWith("chrome-")) {
-        // The full-width title pane is the managed bar background; action rasters stay above it.
-        if(key.toString().startsWith("chrome-title-"))ModelWindowChrome.TITLE_ORDER else ModelWindowChrome.ACTION_ORDER
-    } else 0L
+    fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:when {
+        key is PassthroughChromeKey -> if(key.part==PassthroughChromePart.TITLE)ModelWindowChrome.TITLE_ORDER else ModelWindowChrome.ACTION_ORDER
+        key.toString().startsWith("chrome-") -> {
+            // The full-width title pane is the managed bar background; action rasters stay above it.
+            if(key.toString().startsWith("chrome-title-"))ModelWindowChrome.TITLE_ORDER else ModelWindowChrome.ACTION_ORDER
+        }
+        else -> 0L
+    }
     fun isSideControls(key: Any)=panels.entries[key]?.semanticKey==WINDOW_SIDE_CONTROLS_KEY
     fun hostInputEnabled(key: Any,id: WindowId): Boolean {
         if(region.ownsKey(key))return components.exposure(key)==ShellComponentExposure.INTERACTIVE
@@ -795,6 +813,131 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         startPresentation(window)
         if(host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_GESTURE_DEBUG)gestures.attach(id)
     }
+    internal fun createPassthroughDebug(shape: PassthroughDebugShape) {
+        if (!acceptsInput) return
+        finishPassthroughDrawing()
+        passthroughDebugFailed = false
+        addPassthroughAperture(shape)
+    }
+
+    private fun addPassthroughAperture(shape: PassthroughDebugShape, placement: EnvironmentCutoutOpening? = null): PassthroughDebugAperture {
+        val aperture = PassthroughDebugAperture(this, ++nextPassthroughId, shape, placement)
+        passthroughApertures.add(aperture)
+        selectedPassthroughAperture = aperture
+        return aperture
+    }
+
+    internal fun togglePassthroughDrawing() {
+        if (finishPassthroughDrawing() || !acceptsInput) return
+        if (backdrop == null) return
+        passthroughDebugFailed = false
+        releasePointerOperations()
+        try {
+            passthroughDrawing = PassthroughDrawing(this)
+        } catch (failure: Exception) {
+            finishPassthroughDrawing()
+            reportPassthroughFailure(failure)
+        }
+    }
+
+    private fun finishPassthroughDrawing(keepAperture: Boolean = false): Boolean {
+        val drawing = passthroughDrawing ?: return false
+        passthroughDrawing = null
+        try {
+            if (!keepAperture) drawing.aperture?.let(::closePassthroughDebug)
+        } finally {
+            drawing.close()
+        }
+        return true
+    }
+
+    private fun tickPassthroughDrawing() {
+        val drawing = passthroughDrawing ?: return
+        if (drawing.aperture != null || backdrop?.environmentHiddenForDrawing != true) return
+        val now = System.nanoTime()
+        val eye = placementPose()?.position?.let { owner.convertPositionFrom(it, null) }
+        try {
+            val placement = drawing.tick(handTracking.latest(now), eye, now) ?: return
+            drawing.aperture = addPassthroughAperture(placement.shape, placement)
+        } catch (failure: Exception) {
+            finishPassthroughDrawing()
+            reportPassthroughFailure(failure)
+        }
+    }
+
+    internal fun selectPassthroughDebug(aperture: PassthroughDebugAperture) {
+        selectedPassthroughAperture = aperture
+    }
+
+    internal fun passthroughAperture(entity: Entity): PassthroughDebugAperture? =
+        passthroughApertures.firstOrNull { it.ownsControl(entity) }
+
+    internal fun passthroughAperture(entityId: Long): PassthroughDebugAperture? =
+        passthroughApertures.firstOrNull { it.ownsControl(entityId) }
+
+    internal fun nextPassthroughDirection(origin: Vector3, aim: EnvironmentCutoutDirection): EnvironmentCutoutDirection {
+        val occupied = passthroughApertures.mapNotNull { it.placement }.map {
+            val center = it.origin + it.direction.rotation().rotateVector(Vector3(0f, 0f, -it.distance))
+            EnvironmentCutoutDirection.fromOffset(center - origin) to it
+        }
+        for (index in 0..24) {
+            val step = (index + 1) / 2 * if (index % 2 == 0) -1 else 1
+            val candidate = aim.copy(yaw = aim.yaw + step * .27f)
+            val occupiedHere = occupied.any { (direction, opening) ->
+                val yaw = candidate.yaw - direction.yaw
+                kotlin.math.abs(kotlin.math.atan2(kotlin.math.sin(yaw), kotlin.math.cos(yaw))) <
+                    (14f + opening.widthDegrees) * (kotlin.math.PI / 360).toFloat() &&
+                    kotlin.math.abs(candidate.elevation - direction.elevation) <
+                    (9f + opening.heightDegrees) * (kotlin.math.PI / 360).toFloat()
+            }
+            if (!occupiedHere) return candidate
+        }
+        return aim
+    }
+
+    private fun presentPassthroughDebug(time: Long) {
+        val drawn = passthroughDrawing?.aperture
+        var drawnReady = false
+        val openings = passthroughApertures.toList().mapNotNull { aperture ->
+            try {
+                aperture.present(time).also { if (aperture === drawn && it != null) drawnReady = true }
+            } catch (failure: Exception) {
+                closePassthroughDebug(aperture)
+                reportPassthroughFailure(failure)
+                null
+            }
+        }
+        val viewer = sortViewer ?: openings.firstOrNull()?.origin ?: Vector3.ZERO
+        try {
+            backdrop?.updateOpenings(openings, viewer)
+            if (drawnReady) finishPassthroughDrawing(keepAperture = true)
+        } catch (failure: Exception) {
+            if (drawnReady) finishPassthroughDrawing()
+            reportPassthroughFailure(failure)
+            // Retain the last complete mask so moving or closing another aperture can retry.
+        }
+    }
+
+    private fun reportPassthroughFailure(failure: Exception) {
+        if (passthroughDebugFailed) return
+        passthroughDebugFailed = true
+        StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "debug_passthrough_window",
+            result = "error", fields = mapOf("reason" to failure.javaClass.simpleName))
+    }
+
+    internal fun closePassthroughDebug(aperture: PassthroughDebugAperture) {
+        if (!passthroughApertures.remove(aperture)) return
+        if (passthroughDrawing?.aperture === aperture) finishPassthroughDrawing(keepAperture = true)
+        if (heldPassthroughAperture === aperture) finishPassthroughDrag(remeasure = false)
+        if (selectedPassthroughAperture === aperture) selectedPassthroughAperture = passthroughApertures.lastOrNull()
+        for (key in aperture.chromeKeys) {
+            hostRasters.remove(key)?.close()
+            unmountPanel(key)
+        }
+        aperture.close()
+        if (passthroughApertures.isEmpty()) runCatching(passthroughRoomDepth::stop)
+    }
+
     private fun startPresentation(window: ModelWindow) {
         val id=window.id
         host.registry.windows.value[id]?.let {host.registry.setContentReady(id,it.generation,it.presentationRevision,false)}
@@ -1212,7 +1355,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             (press.ownsActiveTitle() || drag==null && press.pendingGrab!=null)
     }
 
-    private fun titleCursorRay(coordinates: ViewCoordinateSpace,position: () -> Offset3D?): ModelTitleCursorRay? {
+    internal fun frameCursorRay(coordinates: ViewCoordinateSpace,position: () -> Offset3D?): ModelTitleCursorRay? {
         val view=content?:return null
         val pose=placementPose()?:return null
         val sample=position()?:return null
@@ -1226,7 +1369,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val action=event.actionMasked
         if(action!=MotionEvent.ACTION_MOVE && action!=MotionEvent.ACTION_HOVER_MOVE)return
         if(event.pointerCount==0 || HandInputPolicy.isHand(event) || event.hasTouchpadScroll())return
-        fun cursor()=titleCursorRay(coordinates,position)
+        fun cursor()=frameCursorRay(coordinates,position)
         val press=mouseTitlePress?:run {
             if(!event.isButtonPressed(MotionEvent.BUTTON_PRIMARY) || titleWheelResume?.device!=event.deviceId)return
             val ray=cursor()?:return
@@ -1251,7 +1394,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val hit=press.wheelDrag?:return
         val mouse=event.changes.firstOrNull {it.type==PointerType.Mouse && it.pressed}?:return
         if(event.type!=PointerEventType.Move || !event.buttons.isPrimaryPressed)return
-        val ray=titleCursorRay(ViewCoordinateSpace.Local) {mouse.position3d()}?:return
+        val ray=frameCursorRay(ViewCoordinateSpace.Local) {mouse.position3d()}?:return
         if(press.contact.takeMotion(MotionEvent.ACTION_MOVE,true,mouse.uptimeMillis,mouse.uptimeMillis*1_000_000L)) {
             press.contact.confirmPrimaryHeld(mouse.uptimeMillis)
             moveTitleWithPosition(press,hit,ray)
@@ -1359,7 +1502,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!capturedSample || !acceptsInput)return false
         if(!queueTitleWheel(press,mouse.scrollDelta.y,mouse.uptimeMillis,event.buttons.isPrimaryPressed))return false
         queueTitleWheelPosition(press,mouse.uptimeMillis*1_000_000L) {
-            titleCursorRay(ViewCoordinateSpace.Local) {mouse.position3d()}
+            frameCursorRay(ViewCoordinateSpace.Local) {mouse.position3d()}
         }
         return true
     }
@@ -1383,7 +1526,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(HandInputPolicy.isHand(event) || event.hasTouchpadScroll())return false
         if(!queueTitleWheel(title,units,event.eventTime,primaryHeld))return false
         title.wheelDrag?.let {
-            applyTitleMotion(title,it,event,wheelReport=true) {titleCursorRay(coordinates,position)}
+            applyTitleMotion(title,it,event,wheelReport=true) {frameCursorRay(coordinates,position)}
         }
         return true
     }
@@ -1583,6 +1726,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun pointer(infos: List<SpatialPointerInfo>): Boolean {
         if(!acceptsContentInput)return false
+        if (passthroughDrawing != null && infos.any { it.kind != InteractionKind.Pointer }) return true
+        if (passthroughSpatial(infos)) return true
         var hostHandled=false
         for(info in infos) {
             if(uiInput.dispatchSpatial(info))hostHandled=true
@@ -1590,7 +1735,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(hostHandled)return true
         controlPointer(infos)
         if(interactions.owns(ShellInputOwner.CONTENT_HOST) || interactions.owns(ShellInputOwner.CONTENT_SCROLL) ||
-            interactions.owns(ShellInputOwner.WINDOW_FRAME) || interactions.owns(ShellInputOwner.REGION_FRAME))return directPinchPointer!=null
+            interactions.owns(ShellInputOwner.WINDOW_FRAME) || interactions.owns(ShellInputOwner.REGION_FRAME) ||
+            interactions.owns(ShellInputOwner.ENVIRONMENT_APERTURE))return directPinchPointer!=null
         // A held control gesture never synthesizes a fresh Guest press on a crossed plane.
         if(modelDragActive)return false
         for(info in infos) {
@@ -1713,6 +1859,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(capture!=null ||
             interactions.owns(ShellInputOwner.CONTENT_HOST) || interactions.owns(ShellInputOwner.CONTENT_SCROLL))return false
         val target=hitPlanes.canonical(entity)
+        if (passthroughAperture(target) != null)
+            return interactions.capture == null || interactions.owns(ShellInputOwner.ENVIRONMENT_APERTURE)
+        if (interactions.owns(ShellInputOwner.ENVIRONMENT_APERTURE)) return false
         val hit=targets[target]?:return false
         val window=hit.window
         return hit.control!=ModelControl.CONTENT && window.placed && window.root.enabled && !window.minimized &&
@@ -1909,6 +2058,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         finishDrag(true)
     }
     private fun finishDrag(cancelled: Boolean,titleTerminal: String=if(cancelled)"gesture_cancel" else "gesture_end") {
+        finishPassthroughDrag()
         clearMouseTitlePress(titleTerminal)
         titleWheelResume=null
         directPinchPointer=null;directPinchPoint=Offset3D.Zero;pendingOrbPinch=null
@@ -1932,11 +2082,86 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(hit?.window?.isNavigationBar!=true)shell.endManipulation(cancelled)
         }
     }
+    private var apertureSpatialKind: InteractionKind? = null
+
+    fun isGestureControl(entity: Entity): Boolean =
+        passthroughDrawing == null && passthroughAperture(hitPlanes.canonical(entity)) == null && isControl(entity)
+
+    private fun beginPassthroughContact(target: Entity, point: Vector3, rayOrigin: Vector3?,
+        pointer: Long, kind: InteractionKind): Boolean {
+        val aperture = passthroughAperture(target) ?: return false
+        if (!acceptsInput || !isControl(target)) return false
+        uiInput.selectInputSource(if (kind == InteractionKind.Pointer) WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
+        if (!interactions.begin(ShellInputOwner.ENVIRONMENT_APERTURE, null, pointer)) return false
+        if (!aperture.beginDrag(target, point, rayOrigin)) {
+            interactions.finish(ShellInputOwner.ENVIRONMENT_APERTURE, null, pointer)
+            return false
+        }
+        heldPassthroughAperture = aperture
+        selectedPassthroughAperture = aperture
+        apertureSpatialKind = kind.takeUnless { it == InteractionKind.Pointer }
+        return true
+    }
+
+    internal fun beginPassthroughMouse(pointer: Long, cursor: ModelTitleCursorRay): Boolean {
+        val target = entityOnRay(cursor.eye, cursor.point) ?: return false
+        return beginPassthroughContact(target, cursor.point, cursor.eye, pointer, InteractionKind.Pointer)
+    }
+
+    internal fun movePassthroughMouse(pointer: Long, cursor: ModelTitleCursorRay?) {
+        if (interactions.refresh(ShellInputOwner.ENVIRONMENT_APERTURE, null, pointer) && cursor != null)
+            heldPassthroughAperture?.dragTo(cursor.point, cursor.eye)
+    }
+
+    internal fun endPassthroughMouse(pointer: Long) {
+        if (interactions.finish(ShellInputOwner.ENVIRONMENT_APERTURE, null, pointer)) finishPassthroughDrag()
+    }
+
+    private fun passthroughSpatial(infos: List<SpatialPointerInfo>): Boolean {
+        if (passthroughApertures.isEmpty()) return false
+        val capture = interactions.capture
+        if (capture?.owner == ShellInputOwner.ENVIRONMENT_APERTURE) {
+            val kind = apertureSpatialKind ?: return false
+            val info = infos.firstOrNull { it.pointerId.value == capture.pointer && it.kind != InteractionKind.Pointer }
+                ?: return false
+            if (info.isUpEvent()) {
+                finishPassthroughDrag()
+            } else if (info.pressed) {
+                interactions.refresh(ShellInputOwner.ENVIRONMENT_APERTURE, null, capture.pointer)
+                val point = framePoint(info.position3D)
+                if (point != null) {
+                    val origin = if (kind == InteractionKind.DirectPinch) null else apertureRayOrigin(kind, info)
+                    if (origin != null || kind == InteractionKind.DirectPinch) heldPassthroughAperture?.dragTo(point, origin)
+                }
+            }
+            return true
+        }
+        for (info in infos) {
+            if (!info.isDownEvent() || !info.pressed || info.kind == InteractionKind.Pointer || !isFrameGrabInput(info.kind)) continue
+            val target = info.targetedEntity?.let(hitPlanes::canonical) ?: continue
+            val point = framePoint(info.position3D) ?: continue
+            val origin = if (info.kind == InteractionKind.DirectPinch) null else apertureRayOrigin(info.kind, info) ?: continue
+            if (beginPassthroughContact(target, point, origin, info.pointerId.value, info.kind)) return true
+        }
+        return false
+    }
+
+    private fun apertureRayOrigin(kind: InteractionKind, info: SpatialPointerInfo): Vector3? =
+        if (kind == InteractionKind.RayBasedPinch) handPosition(info.inputDevicePose.rawPosition) ?: sortViewer else sortViewer
+
+    private fun finishPassthroughDrag(remeasure: Boolean = true) {
+        interactions.finish(ShellInputOwner.ENVIRONMENT_APERTURE)
+        apertureSpatialKind = null
+        val aperture = heldPassthroughAperture
+        heldPassthroughAperture = null
+        aperture?.endDrag(remeasure)
+    }
     /**
      * Ends every pointer/frame operation this scene owns. Shared by cancellation and explicit
      * source switching; keyboard state is deliberately not part of a pointer operation.
      */
     internal fun releasePointerOperations() {
+        finishPassthroughDrag()
         uiInput.cancel();releaseButtons();cancelDrag();interactions.cancel();memberClick.cancelAll()
     }
     fun cancelInput() {
@@ -1971,6 +2196,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(host.backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis()))routeBack()
     }
     private fun routeBack() {
+        if (finishPassthroughDrawing()) return
         if(keyboard.visible) {keyboard.close();return}
         if(panels.dismiss(focused))return
         val window=windows[focused]
@@ -2031,6 +2257,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!visible) {cancelInput();gazeOverlay?.hide()}
         if(closed)return
         active=visible
+        if (!visible) {
+            if (passthroughDrawing?.aperture == null) finishPassthroughDrawing()
+            passthroughApertures.forEach { it.pauseMeasurement() }
+            runCatching(passthroughRoomDepth::stop)
+        }
         focusHardwareKeyboard()
         val now=java.lang.System.nanoTime()
         if(visible) {
@@ -2092,6 +2323,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private fun tickFrame(time: Long) {
         // Tracking can resume before the SDK attaches, and a retired Stage must never drive a new presenter.
         if(closed || !active || content==null || host.workspace.presenter!==this)return
+        if (host.workspace.state.value.switching) finishPassthroughDrawing()
         keyboard.tick(time)
         mouseTitlePress?.let(::presentTitleWheelPosition)
         expireTitleWheelRelease(android.os.SystemClock.uptimeMillis())
@@ -2122,7 +2354,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     gestureWindow?.let {!it.minimized && it.placed && it.root.enabled}==true,
                     shell.desktop.state.value.mode,
                     placementPose(),
-                    modelDragActive && host.workspace.inputSource==WorkspaceInputSource.SPATIAL)
+                    passthroughDrawing != null || modelDragActive && host.workspace.inputSource==WorkspaceInputSource.SPATIAL)
             }
         }
         // Transient pose is used only for proximity, never retained, logged or exported.
@@ -2152,6 +2384,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         panels.tick(time)
         panels.entries.values.forEach {it.resizeController?.tick(time)}
         navigationBar.presentation?.tick(time)
+        backdrop?.updateDrawingFade(passthroughDrawing != null, time)
+        tickPassthroughDrawing()
+        presentPassthroughDebug(time)
         updateDrawOrder(time)
         // Chrome is already mounted at its fixed size. Visibility is an ECS presentation value,
         // not an input to the SpatialView attachment composition/layout transaction.
@@ -2202,6 +2437,28 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             overlay.update(target,raster,origin,point,time,sampledAt)
         }else gazeOverlay?.hide()
         val now=java.lang.System.nanoTime()
+        val closeAperture = (raster?.key as? PassthroughChromeKey)?.aperture
+        val approach = if (entity != null) passthroughAperture(entity) ?: closeAperture
+            else if (pointer && origin != null && point != null)
+                passthroughApertures.asReversed().firstOrNull { it.continuesMouseResize(origin, point) }
+            else null
+        var chromeChanged=false
+        for (aperture in passthroughApertures) {
+            val available = heldPassthroughAperture === aperture ||
+                interactions.capture == null && (approach == null || approach === aperture)
+            aperture.updateCornerVisibility(entity, origin, point, pointer, available, now)
+            val close=hostRasters[aperture.closeChromeKey]
+            val onClose=closeAperture===aperture || pointer && close?.let(uiInput::hovers)==true
+            val ready=aperture.chromeKeys.all {mounted[it]!=null && hostRasters[it]?.contentFrameCommitted==true}
+            if(aperture.updateChrome(entity,onClose,close?.let(uiInput::captures)==true,pointer,available,ready,time)) {
+                chromeChanged=true
+                aperture.chromeKeys.forEach {key ->
+                    setPanelVisibility(key,aperture.chromeProgress>0f)
+                    hostRasters[key]?.syncPose()
+                }
+            }
+        }
+        if(chromeChanged)hitPlanes.tick(head.latestData?.hmdPose?.position)
         fun updateFrame(window: ModelWindow) {
             val hit=target?.takeIf {it.window===window && (held==null || held==window.id)}
             val hand=if(window.placed && !window.minimized && window.root.enabled)
@@ -2270,6 +2527,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val changed=mutableSetOf<Any>()
         val current=windowLayouts.filter {windows[it.window.id]===it.window}
         val visible=current.filter {!it.minimized && it.window.placed}
+        val apertureChrome=passthroughApertures.filterNot {it.preparing}.flatMap {it.chromeKeys}
         val live=panelLayouts.map {it.entry.key}.toSet()+
             current.filter {it.window.hostContent!=null}.map {contentKey(it.window.id)}+
             visible.flatMap {layout ->
@@ -2278,14 +2536,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 (if(region.surfaceVisible(region.menuKey))setOf(region.menuKey)else emptySet())+
                 (if(region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
                 (if(region.surfaceVisible(region.emptyKey))setOf(region.emptyKey)else emptySet())+desktopPresentation.cards.map {it.key}+
-                (if(presentationReady)setOf(ShellNavigationBar.KEY)else emptySet())
-        mounted.keys.filter {it !in live}.toList().forEach {key ->
-            hostRasters[key]?.bind(null)
-            panelVisibility.remove(key)
-            mountedParents.remove(key)
-            panelOcclusion.remove(key)?.lease?.close()
-            mounted.remove(key)?.let {e -> hostPanelOwners.remove(e);e.enabled=false;e.removeFromParent()}
-        }
+                (if(presentationReady)setOf(ShellNavigationBar.KEY)else emptySet())+apertureChrome
+        mounted.keys.filter {it !in live}.toList().forEach(::unmountPanel)
         if(presentationReady)attachments.entity(ShellNavigationBar.KEY)?.let {panel ->
             val key=ShellNavigationBar.KEY
             val navigation=navigationBar.mount(this,navigationSize.width,navigationSize.height)
@@ -2334,6 +2586,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     }
                 }
             }
+        }
+        for(key in apertureChrome) {
+            val anchor=key.aperture.chromeAnchor?:continue
+            val panel=attachments.entity(key)?:continue
+            if(mountPanel(key,panel,anchor,null))changed+=key
+            val width=chromeSize.width*key.part.widthDp/ModelWindowChrome.WIDTH_DP
+            val position=Vector3(key.part.centerM,0f,0f)
+            if(setPanelTransform(panel,position,fittedScale(panel,width,chromeSize.height,key.part.widthM)))changed+=key
+            if(setPanelVisibility(key,key.aperture.chromeProgress>0f))changed+=key
         }
         if(region.active)for(surface in region.surfaces())attachments.entity(surface.key)?.let {panel ->
             val key=surface.key
@@ -2518,6 +2779,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(panel.enabled){panel.enabled=false;changed=true}
         return changed
     }
+    private fun unmountPanel(key: Any) {
+        hostRasters[key]?.bind(null)
+        panelVisibility.remove(key)
+        mountedParents.remove(key)
+        panelOcclusion.remove(key)?.lease?.close()
+        mounted.remove(key)?.let {panel ->hostPanelOwners.remove(panel);panel.enabled=false;panel.removeFromParent()}
+    }
     /** Seed an independent tool from its measured attachment, including its parent's visual scale. */
     internal fun accessorySeed(id: WindowId, semanticKey: String, targetWidthPx: Int): TranslationDetachSeed? {
         if (targetWidthPx <= 0) return null
@@ -2564,16 +2832,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return changed
     }
     fun detachPanels(id: WindowId) {
-        mounted.keys.filter { key -> mounted[key]?.let {hostPanelOwners[it]}==id }.toList().forEach {key ->
-            hostRasters[key]?.bind(null)
-            panelVisibility.remove(key)
-            mountedParents.remove(key)
-            panelOcclusion.remove(key)?.lease?.close()
-            mounted.remove(key)?.let {panel ->hostPanelOwners.remove(panel);panel.enabled=false;panel.removeFromParent()}
-        }
+        mounted.filterValues {hostPanelOwners[it]==id}.keys.forEach(::unmountPanel)
     }
     override fun close() {
         if(closed)return
+        finishPassthroughDrawing()
         closed=true
         hardwareKeyboardView?.releaseInputFocus();hardwareKeyboardView=null
         controlHover.clear();controlHoverActive=false
@@ -2596,6 +2859,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         initialManagement=null
         mounted.clear();mountedParents.clear();hostPanelOwners.clear();panelVisibility.clear()
         panels.entries.values.forEach {it.resizeController?.close();it.resizeController=null}
+        passthroughApertures.toList().forEach(::closePassthroughDebug)
         windows.values.toList().forEach {it.close()};windows.clear();hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
         scheduler.close()
         components.close()

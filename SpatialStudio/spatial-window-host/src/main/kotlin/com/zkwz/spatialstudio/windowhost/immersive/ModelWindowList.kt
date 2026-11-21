@@ -149,7 +149,10 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
             )
             when (activeMode) {
                 ControlPanelPage.GESTURES -> HandGestureControlPanel(scene, Modifier.fillMaxWidth().weight(1f))
-                ControlPanelPage.ENVIRONMENTS -> if (environments != null) ModelEnvironmentPicker(environments)
+                ControlPanelPage.ENVIRONMENTS -> if (environments != null) {
+                    if (scene.host.desktopDebugWindowsAvailable) PassthroughDebugControls(scene)
+                    ModelEnvironmentPicker(environments)
+                }
                 ControlPanelPage.DESKTOP -> ShellDesktopControls(
                     scene = scene,
                     modifier = Modifier.fillMaxWidth().weight(1f),
