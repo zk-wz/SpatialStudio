@@ -30,11 +30,9 @@ internal fun PassthroughDebugControls(scene: ImmersiveScene) {
     val placing = drawing?.aperture != null
     ModelPresentationFrame(apertures.map { it.id to it.preparing }, selected?.id, failed, drawing, placing)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        PassthroughDebugShape.entries.forEach { option ->
-            Button(onClick = { scene.createPassthroughDebug(option) }, colors = workspaceButtonColors(),
-                modifier = Modifier.weight(1f), size = ButtonDefaults.Small) {
-                Text(stringResource(option.labelResource))
-            }
+        Button(onClick = scene::createPassthroughDebug, colors = workspaceButtonColors(),
+            modifier = Modifier.weight(1f), size = ButtonDefaults.Small) {
+            Text(stringResource(R.string.model_environment_passthrough_rectangle))
         }
         Button(onClick = scene::togglePassthroughDrawing, colors = workspaceButtonColors(),
             modifier = Modifier.weight(1f), size = ButtonDefaults.Small) {

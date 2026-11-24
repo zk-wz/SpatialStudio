@@ -293,6 +293,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             head.supportState!=com.pico.spatial.tracking.DataProvider.SupportState.SUPPORTED)return null
         return headSamples?.latest?.hmdPose
     }
+
+    internal fun passthroughView(): PassthroughView? {
+        val head = placementPose() ?: return null
+        val eye = owner.convertPositionFrom(head.position, null)
+        val forward = owner.convertRotationFrom(head.rotation, null).rotateVector(Vector3(0f, 0f, -1f))
+        return PassthroughView(eye, EnvironmentCutoutDirection.fromOffset(forward))
+    }
     private val eyes=com.pico.spatial.tracking.eye.EyeTrackingProvider()
     private class EyeSamples {
         @Volatile var latest: com.pico.spatial.tracking.eye.EyeTrackingData?=null
@@ -698,6 +705,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         key is NavigationCardKey ->
             (navigationBar.presentedCardFaces.indexOfFirst {it.id==key.id}-navigationBar.presentedCardFaces.size).toLong()
         key is PassthroughChromeKey -> if(key.part==PassthroughChromePart.TITLE)ModelWindowChrome.TITLE_ORDER else ModelWindowChrome.ACTION_ORDER
+        key is PassthroughDrawing -> -1L
         key.toString().startsWith("chrome-") -> {
             // The full-width title pane is the managed bar background; action rasters stay above it.
             if(key.toString().startsWith("chrome-title-"))ModelWindowChrome.TITLE_ORDER else ModelWindowChrome.ACTION_ORDER
@@ -827,15 +835,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         startPresentation(window)
         if(host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_GESTURE_DEBUG)gestures.attach(id)
     }
-    internal fun createPassthroughDebug(shape: PassthroughDebugShape) {
+    internal fun createPassthroughDebug() {
         if (!acceptsInput) return
         finishPassthroughDrawing()
         passthroughDebugFailed = false
-        addPassthroughAperture(shape)
+        addPassthroughAperture()
     }
 
-    private fun addPassthroughAperture(shape: PassthroughDebugShape, placement: EnvironmentCutoutOpening? = null): PassthroughDebugAperture {
-        val aperture = PassthroughDebugAperture(this, ++nextPassthroughId, shape, placement)
+    private fun addPassthroughAperture(placement: EnvironmentCutoutOpening? = null): PassthroughDebugAperture {
+        val aperture = PassthroughDebugAperture(this, ++nextPassthroughId, placement)
         passthroughApertures.add(aperture)
         selectedPassthroughAperture = aperture
         return aperture
@@ -860,23 +868,37 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         try {
             if (!keepAperture) drawing.aperture?.let(::closePassthroughDebug)
         } finally {
-            drawing.close()
+            try { unmountPanel(drawing) }
+            finally { drawing.close() }
         }
         return true
     }
 
-    private fun tickPassthroughDrawing() {
+    private fun tickPassthroughDrawing(time: Long) {
         val drawing = passthroughDrawing ?: return
-        if (drawing.aperture != null || backdrop?.environmentHiddenForDrawing != true) return
-        val now = System.nanoTime()
-        val eye = placementPose()?.position?.let { owner.convertPositionFrom(it, null) }
         try {
-            val placement = drawing.tick(handTracking.latest(now), eye, now) ?: return
-            drawing.aperture = addPassthroughAperture(placement.shape, placement)
+            drawing.tickEffects(time, (activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion)
+            if (drawing.aperture != null || backdrop?.environmentHiddenForDrawing != true) return
+            val now = System.nanoTime()
+            val view = passthroughView()
+            val sample = handTracking.latest(now)
+            drawing.tick(sample, view, now)?.let { placement ->
+                drawing.aperture = addPassthroughAperture(placement)
+            }
+            drawing.updateGuide(sample, view?.eye, time)
+            mounted[drawing]?.let { positionDrawingGuide(drawing, it) }
         } catch (failure: Exception) {
             finishPassthroughDrawing()
             reportPassthroughFailure(failure)
         }
+    }
+
+    private fun positionDrawingGuide(drawing: PassthroughDrawing, panel: Entity): Boolean {
+        val pose = drawing.guidePose
+        val visibilityChanged = setPanelVisibility(drawing, pose != null)
+        if (pose == null) return visibilityChanged
+        val scale = checkNotNull(panel.components.get<TransformComponent>()).scaleVector
+        return setPanelTransform(panel, pose.position, scale, pose.rotation) || visibilityChanged
     }
 
     internal fun selectPassthroughDebug(aperture: PassthroughDebugAperture) {
@@ -889,41 +911,56 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun passthroughAperture(entityId: Long): PassthroughDebugAperture? =
         passthroughApertures.firstOrNull { it.ownsControl(entityId) }
 
-    internal fun nextPassthroughDirection(origin: Vector3, aim: EnvironmentCutoutDirection): EnvironmentCutoutDirection {
+    internal fun nextPassthroughDirection(view: PassthroughView): EnvironmentCutoutDirection {
+        val rotation = view.direction.rotation()
+        val inverse = rotation.conjugate()
         val occupied = passthroughApertures.mapNotNull { it.placement }.map {
-            val center = it.origin + it.direction.rotation().rotateVector(Vector3(0f, 0f, -it.distance))
-            EnvironmentCutoutDirection.fromOffset(center - origin) to it
+            EnvironmentCutoutDirection.fromOffset(inverse.rotateVector(it.center - view.eye)) to it
         }
         for (index in 0..24) {
             val step = (index + 1) / 2 * if (index % 2 == 0) -1 else 1
-            val candidate = aim.copy(yaw = aim.yaw + step * .27f)
+            val offset = step * .27f
+            val candidateYaw = kotlin.math.atan(offset)
             val occupiedHere = occupied.any { (direction, opening) ->
-                val yaw = candidate.yaw - direction.yaw
+                val yaw = candidateYaw - direction.yaw
                 kotlin.math.abs(kotlin.math.atan2(kotlin.math.sin(yaw), kotlin.math.cos(yaw))) <
                     (14f + opening.widthDegrees) * (kotlin.math.PI / 360).toFloat() &&
-                    kotlin.math.abs(candidate.elevation - direction.elevation) <
+                    kotlin.math.abs(direction.elevation) <
                     (9f + opening.heightDegrees) * (kotlin.math.PI / 360).toFloat()
             }
-            if (!occupiedHere) return candidate
+            if (!occupiedHere) return EnvironmentCutoutDirection.fromOffset(rotation.rotateVector(Vector3(offset, 0f, -1f)))
         }
-        return aim
+        return view.direction
     }
 
     private fun presentPassthroughDebug(time: Long) {
         val drawn = passthroughDrawing?.aperture
         var drawnReady = false
-        val openings = passthroughApertures.toList().mapNotNull { aperture ->
+        val displayed = passthroughApertures.toList().mapNotNull { aperture ->
             try {
-                aperture.present(time).also { if (aperture === drawn && it != null) drawnReady = true }
+                aperture.present(time)?.let { opening ->
+                    if (aperture === drawn) drawnReady = true
+                    aperture to opening
+                }
             } catch (failure: Exception) {
                 closePassthroughDebug(aperture)
                 reportPassthroughFailure(failure)
                 null
             }
         }
+        val openings = displayed.map { it.second }
         val viewer = sortViewer ?: openings.firstOrNull()?.origin ?: Vector3.ZERO
         try {
             backdrop?.updateOpenings(openings, viewer)
+            val reducedMotion = (activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
+            for ((aperture, opening) in displayed) {
+                try {
+                    aperture.presentRift(opening, time, reducedMotion)
+                } catch (failure: Exception) {
+                    aperture.clearRift()
+                    reportPassthroughFailure(failure)
+                }
+            }
             if (drawnReady) finishPassthroughDrawing(keepAperture = true)
         } catch (failure: Exception) {
             if (drawnReady) finishPassthroughDrawing()
@@ -2144,6 +2181,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             return false
         }
         heldPassthroughAperture = aperture
+        if (kind == InteractionKind.Pointer) aperture.beginPointerClick(System.nanoTime())
         selectedPassthroughAperture = aperture
         apertureSpatialKind = kind.takeUnless { it == InteractionKind.Pointer }
         return true
@@ -2430,7 +2468,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         panels.entries.values.forEach {it.resizeController?.tick(time)}
         navigationBar.presentation?.tick(time)
         backdrop?.updateDrawingFade(passthroughDrawing != null, time)
-        tickPassthroughDrawing()
+        tickPassthroughDrawing(time)
         presentPassthroughDebug(time)
         updateDrawOrder(time)
         // Chrome is already mounted at its fixed size. Visibility is an ECS presentation value,
@@ -2558,10 +2596,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             com.zkwz.spatialstudio.diagnostics.Events.WORKSPACE_PRESENTATION,result=step)
     }
     fun mount(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,
-        navigationSize: androidx.compose.ui.unit.IntSize) =
-        ModelRenderTrace.section("ss.attachments.mount") {mountAttachments(attachments,chromeSize,navigationSize)}
+        navigationSize: androidx.compose.ui.unit.IntSize,guideSize: androidx.compose.ui.unit.IntSize) =
+        ModelRenderTrace.section("ss.attachments.mount") {mountAttachments(attachments,chromeSize,navigationSize,guideSize)}
     private fun mountAttachments(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,
-        navigationSize: androidx.compose.ui.unit.IntSize) {
+        navigationSize: androidx.compose.ui.unit.IntSize,guideSize: androidx.compose.ui.unit.IntSize) {
         val content=content?:return
         // SDK update observes these values without invalidating the attachment declaration/composition.
         // Read every dependency on each update: no cached geometry may hide resize, popup or proxy changes.
@@ -2578,6 +2616,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(navigationBar.hasOverflowCardSurface)add(ShellNavigationBar.OVERFLOW_CARD_KEY)
         }else emptyList()
         val apertureChrome=passthroughApertures.filterNot {it.preparing}.flatMap {it.chromeKeys}
+        val drawing=passthroughDrawing
         val live=panelLayouts.map {it.entry.key}.toSet()+
             current.filter {it.window.hostContent!=null}.map {contentKey(it.window.id)}+
             visible.flatMap {layout ->
@@ -2587,8 +2626,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 (if(region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
                 (if(region.surfaceVisible(region.emptyKey))setOf(region.emptyKey)else emptySet())+desktopPresentation.cards.map {it.key}+
                 (if(presentationReady)setOf(ShellNavigationBar.KEY,ShellNavigationBar.TITLE_KEY)else emptySet())+
-                navigationCards+apertureChrome
+                navigationCards+apertureChrome+listOfNotNull(drawing)
         mounted.keys.filter {it !in live}.toList().forEach(::unmountPanel)
+        if(drawing!=null)attachments.entity(drawing)?.let {panel ->
+            if(mountPanel(drawing,panel,owner,null))changed+=drawing
+            val transform=checkNotNull(panel.components.get<TransformComponent>())
+            val scale=fittedScale(panel,guideSize.width,guideSize.height,PassthroughGuideLayout.widthM)
+            if(setPanelTransform(panel,transform.position,scale))changed+=drawing
+            if(positionDrawingGuide(drawing,panel))changed+=drawing
+        }
         if(presentationReady)attachments.entity(ShellNavigationBar.KEY)?.let {panel ->
             val key=ShellNavigationBar.KEY
             val navigation=navigationBar.mount(this,navigationSize.width,navigationSize.height)

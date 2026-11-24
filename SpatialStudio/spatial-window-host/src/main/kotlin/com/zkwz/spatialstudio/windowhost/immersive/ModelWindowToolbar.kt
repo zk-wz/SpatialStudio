@@ -106,8 +106,7 @@ internal fun PassthroughWindowToolbar(scene: ImmersiveScene,key: PassthroughChro
     ModelRasterScope(raster) {
         ModelChromePlate(Modifier.fillMaxSize().modelOcclusionLayer(visual,raster) {aperture.chromeProgress},
             roundedStart=title,roundedEnd=!title,contentPadding=PaddingValues(horizontal=ModelWindowChrome.ACTION_PADDING_DP.dp)) {
-            if(title) ModelChromeTitleText(stringResource(R.string.model_environment_passthrough_instance,
-                stringResource(aperture.shape.labelResource),aperture.id))
+            if(title) ModelChromeTitleText(stringResource(R.string.model_environment_passthrough_title))
             else ModelChromeClose(enabled=true) {scene.closePassthroughDebug(aperture)}
         }
     }

@@ -3,7 +3,6 @@ package com.zkwz.spatialstudio.windowhost
 import com.pico.spatial.core.ecs.resource.MeshModel
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /** One virtual shell with the union of the openings removed. No pass can paint over another hole. */
@@ -11,8 +10,9 @@ internal object EnvironmentCutoutUnion {
     private const val RIM_COVERAGE = 1.75f
     private const val EPSILON = .00001f
 
-    fun mesh(openings: List<EnvironmentCutoutOpening>, eye: Vector3): MeshModel {
-        if (openings.size == 1) return openings.single().mesh()
+    fun mesh(openings: List<EnvironmentCutoutOpening>, viewer: Vector3): MeshModel {
+        openings.singleOrNull()?.let { return it.mesh() }
+        val eye = viewer
 
         val apertures = openings.map { Aperture(it, eye) }
         var faces = cubeFaces()
@@ -119,7 +119,7 @@ internal object EnvironmentCutoutUnion {
             val local = ray * candidate - aperture.center
             val x = dot(local, aperture.right) / aperture.halfWidth
             val y = dot(local, aperture.up) / aperture.halfHeight
-            val rim = if (aperture.ellipse) hypot(x, y) else maxOf(abs(x), abs(y))
+            val rim = maxOf(abs(x), abs(y))
             if (rim > RIM_COVERAGE + 4f * EPSILON) continue
             if (rim < nearestRim - EPSILON || abs(rim - nearestRim) <= EPSILON && candidate < depth) {
                 nearestRim = rim
@@ -130,26 +130,25 @@ internal object EnvironmentCutoutUnion {
     }
 
     private class Aperture(opening: EnvironmentCutoutOpening, eye: Vector3) {
-        private val rotation = opening.direction.rotation()
-        val forward = rotation.rotateVector(Vector3(0f, 0f, -1f))
-        val right = rotation.rotateVector(Vector3(1f, 0f, 0f))
-        val up = rotation.rotateVector(Vector3(0f, 1f, 0f))
-        val center = opening.origin - eye + forward * opening.distance
+        val forward = opening.forward
+        val right = opening.rotation.rotateVector(Vector3(1f, 0f, 0f))
+        val up = opening.rotation.rotateVector(Vector3(0f, 1f, 0f))
+        val center = opening.center - eye
         val depth = dot(center, forward)
         val halfWidth = opening.halfWidth
         val halfHeight = opening.halfHeight
-        val ellipse = opening.shape == PassthroughDebugShape.ELLIPSE
-        val hole = cone(opening.worldOutline(1f), eye)
-        val rim = cone(opening.worldOutline(RIM_COVERAGE), eye)
+        val hole = cone(opening.worldOutline(), eye)
+        val rim = cone(opening.worldRim(RIM_COVERAGE), eye)
 
         private fun cone(points: List<Vector3>, eye: Vector3): List<Vector3> {
             // A plane containing the eye has no projected area.
             if (abs(depth) < EPSILON) return emptyList()
+            val interior = points.reduce(Vector3::plus) / points.size.toFloat() - eye
             return points.indices.mapNotNull { index ->
                 val normal = cross(points[index] - eye, points[(index + 1) % points.size] - eye)
                 val length = sqrt(dot(normal, normal))
                 if (length < EPSILON * EPSILON) null
-                else normal * (if (dot(normal, center) < 0f) -1f / length else 1f / length)
+                else normal * (if (dot(normal, interior) < 0f) -1f / length else 1f / length)
             }
         }
     }
@@ -171,7 +170,12 @@ internal object EnvironmentCutoutUnion {
             for (point in inside) {
                 val next = dot(point, plane)
                 if (distance > EPSILON && next < -EPSILON || distance < -EPSILON && next > EPSILON) {
-                    val crossing = previous + (point - previous) * (distance / (distance - next))
+                    // Adjacent faces traverse their shared edge in opposite directions.
+                    val crossing = if (distance > 0f) {
+                        previous + (point - previous) * (distance / (distance - next))
+                    } else {
+                        point + (previous - point) * (next / (next - distance))
+                    }
                     front += crossing
                     back += crossing
                 }

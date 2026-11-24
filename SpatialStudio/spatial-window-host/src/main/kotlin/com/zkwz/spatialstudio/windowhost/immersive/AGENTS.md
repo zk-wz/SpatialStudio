@@ -70,7 +70,7 @@
 
 - 环境页继续复用不可关闭/最小化的常驻恢复面板及WorkspaceControls；首项内置透视经clearSelection取消候选/清除保存，渐隐环境但不重建Stage或设系统沉浸度0。当前Full保持Progressive100、原生0～100可调；锁定尝试已按用户要求停止，现要求虚拟回透视把系统当前比例设100%，但公开SDK缺少写入口，I09受限且未实现，当前仍保留此前系统比例。窗口层只消费固定描述和已核验文件，不联网/写偏好，不调用系统内部环境接口；只用环境父节点OpacityController渐变，Portal和应用UI不随应用过渡隐藏，原生0%仍影响全部Stage实体。加载或取消失败恢复保留旧景，保存失败沿来源语义明确提示未记忆；新景渐显完成且ticket匹配后才applied。Portal继续使用已确认的背景排序策略，Stage退出释放Portal、Mesh/Material及所有环境根；原Back/Shared退出事务保持，实验透视与最终层序/IBL待用户手测。
 
-- Debug 环境页的[局部透视窗](../../../../../../../../../../docs/design/FULL-SPACE-PASSTHROUGH-DEBUG.md)每次点按创建独立实例，先测距再提交首帧。多个开口共用 Stage 网格扫描、固定透视球与挖去开口并集的环境遮罩。细柄和四个缩放位保持独立输入，按下命中实际碰撞。椭圆用实际半轴和法线生成弧线，按需显现单角。移动及缩放结束自动测距，后续距离沿 Stage 帧时钟过渡。最后一窗关闭或 Stage 隐藏时停止扫描。
+- Debug 环境页的[局部透视窗](../../../../../../../../../../docs/design/FULL-SPACE-PASSTHROUGH-DEBUG.md)每次创建独立实例，先测距再提交首帧。手绘开口只允许一条完整的凸边界，单窗遮罩沿边界连续成环，多窗共用 Stage 网格扫描、固定透视球与扣除开口并集的环境遮罩。底栏固定显示「透视窗」。细柄和四个缩放位保持独立输入，按下命中实际碰撞。多边形手柄沿四个斜向选取等距外移的边界，绘制与命中同位，按需显现单角。拖动及点按方向按钮时沿以创建眼位为中心的弧面移动，窗面朝向该眼位。移动及缩放结束自动测距，后续距离沿 Stage 帧时钟过渡。最后一窗关闭或 Stage 隐藏时停止扫描。
 
 - 管理Stage中的窗口几何、GPU呈现、输入捕获、底部标题/细柄移动与四角缩放、附属面板及局部遮挡策略；窗口身份和Guest协议仍由既有窗口模型与LinuxSurfaceSink承担。
 - ShellDesktop与类型化WindowMetadataStore属于host级纯数据；ShellSceneController拥有Stage编排，ShellFrameScheduler是Window/Region最终位姿唯一写者。FREEFORM/TILED/FOCUS只有一个活动拓扑，一窗唯一归属；普通activate/hover不导航或重排，无界确认点击仅更新选择，左右旋转/上下移动只能由明确导航命令发起，聚焦成员点击不重排任务。三态互转不调用销毁式Shared/Full切换；ACCESSORY与DESKTOP不同时驱动一窗。当前实现与目标差异见[实施映射](../../../../../../../../../../docs/design/SPATIAL-SHELL-IMPLEMENTATION.md)。

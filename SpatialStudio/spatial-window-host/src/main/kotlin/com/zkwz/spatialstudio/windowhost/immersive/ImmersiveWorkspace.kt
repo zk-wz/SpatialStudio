@@ -144,6 +144,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val navigationCardSize=with(density) {IntSize(NavigationCardGeometry.CardWidth.dp.roundToPx(),
         NavigationCardGeometry.CardHeight.dp.roundToPx())}
     val navigationTitleSize=with(density) {IntSize(ShellNavigationBar.TitleWidth.roundToPx(),ShellNavigationBar.TitleHeight.roundToPx())}
+    val guideSize=with(density) {IntSize(PassthroughGuideLayout.width.roundToPx(),PassthroughGuideLayout.height.roundToPx())}
     val latestManagement by rememberUpdatedState(management)
     val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize) {
         Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(20.dp))) {latestManagement()}
@@ -264,7 +265,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val regionOperationsContent: @Composable ()->Unit=remember(scene) {{ShellRegionOperations(scene,scene.region)}}
     val regionEmptyContent: @Composable ()->Unit=remember(scene) {{ShellEmptyRegion(scene,scene.region)}}
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
-        remember(scene,chromeSize,navigationSize) {{_,attachments ->scene.mount(attachments,chromeSize,navigationSize)}}
+        remember(scene,chromeSize,navigationSize,guideSize) {{_,attachments ->scene.mount(attachments,chromeSize,navigationSize,guideSize)}}
     PicoTheme {
         SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
@@ -319,6 +320,9 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                         val partSize=IntSize(chromeSize.width*key.part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
                         contents.attach(this,key,size=partSize) {PassthroughWindowToolbar(scene,key)}
                     }
+                }
+                scene.passthroughDrawing?.let {drawing ->
+                    contents.attach(this,drawing,size=guideSize) {PassthroughDrawingGuide(scene,drawing)}
                 }
                 if(scene.placementReady && scene.region.active) {
                     contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)

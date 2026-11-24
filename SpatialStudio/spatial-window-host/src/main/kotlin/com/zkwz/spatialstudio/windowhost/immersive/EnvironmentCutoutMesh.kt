@@ -6,13 +6,14 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-/** Yaw and elevation around the eye position captured when the aperture opens. */
+/** Radial direction from the viewer to an upright opening. */
 internal data class EnvironmentCutoutDirection(val yaw: Float, val elevation: Float) {
     fun rotation(): Quat = Quat(Vector3(0f, 1f, 0f), -yaw)
         .times(Quat(Vector3(1f, 0f, 0f), elevation))
@@ -23,33 +24,7 @@ internal data class EnvironmentCutoutDirection(val yaw: Float, val elevation: Fl
     }
 }
 
-/** Open stroke sampled on the exterior parallel curve of the aperture ellipse. */
-internal class EllipseResizeArc(halfWidth: Float, halfHeight: Float, angle: Float) {
-    private fun offsetPoint(halfWidth: Float, halfHeight: Float, angle: Float): Vector3 {
-        val x = cos(angle)
-        val y = sin(angle)
-        val nx = x / halfWidth
-        val ny = y / halfHeight
-        val length = hypot(nx, ny)
-        return Vector3(halfWidth * x + EDGE_GAP_M * nx / length, halfHeight * y + EDGE_GAP_M * ny / length, 0f)
-    }
-
-    val anchor = offsetPoint(halfWidth, halfHeight, angle)
-    val contours: List<List<Pair<Float, Float>>> = run {
-        val speed = hypot(halfWidth * sin(angle), halfHeight * cos(angle))
-        val sweep = HALF_LENGTH_M / speed
-        listOf(List(17) { index ->
-            val point = offsetPoint(halfWidth, halfHeight, angle + sweep * (index / 8f - 1f)) - anchor
-            (.5f + point.x / TILE_M) to (.5f - point.y / TILE_M)
-        })
-    }
-
-    companion object {
-        const val TILE_M = .08f
-        private const val EDGE_GAP_M = .006f
-        private const val HALF_LENGTH_M = .025f
-    }
-}
+internal data class PassthroughView(val eye: Vector3, val direction: EnvironmentCutoutDirection)
 
 internal data class EnvironmentCutoutOpening(
     val origin: Vector3,
@@ -57,34 +32,47 @@ internal data class EnvironmentCutoutOpening(
     val distance: Float,
     val widthDegrees: Float,
     val heightDegrees: Float,
-    val shape: PassthroughDebugShape,
+    val polygon: PassthroughPolygon? = null,
 ) {
+    val rotation = direction.rotation()
+    val forward = rotation.rotateVector(Vector3(0f, 0f, -1f))
+    val center = origin + forward * distance
     val halfWidth get() = tan(widthDegrees * PI / 360).toFloat() * distance
     val halfHeight get() = tan(heightDegrees * PI / 360).toFloat() * distance
+    val shape get() = if (polygon == null) PassthroughDebugShape.RECTANGLE else PassthroughDebugShape.POLYGON
+    val outline get() = polygon?.outline ?: UNIT_RECTANGLE
 
-    fun worldOutline(scale: Float): List<Vector3> {
-        val rotation = direction.rotation()
-        val contour = boundary(halfWidth * scale, halfHeight * scale)
-        val edges = if (shape == PassthroughDebugShape.RECTANGLE)
-            contour.filterIndexed { index, _ -> index % (SEGMENTS / 4) == 0 } else contour
-        return edges.map { origin + rotation.rotateVector(Vector3(it.x, it.y, -distance)) }
+    fun moveAlongOrbit(localOffset: Vector3): EnvironmentCutoutOpening {
+        val aim = rotation.rotateVector(Vector3(localOffset.x, localOffset.y, -distance))
+        return copy(direction = EnvironmentCutoutDirection.fromOffset(aim))
     }
 
+    fun worldRim(scale: Float): List<Vector3> = worldPoints(rectangleCorners(scale, scale))
+
+    fun worldOutline(): List<Vector3> = worldPoints(outline)
+
     fun depthSamples(): List<Vector3> {
-        val rotation = direction.rotation()
-        val outline = boundary(halfWidth, halfHeight)
-        return (listOf(Vector3.ZERO) + outline.filterIndexed { index, _ -> index % (SEGMENTS / 8) == 0 }).map {
-            origin + rotation.rotateVector(Vector3(it.x, it.y, -distance))
+        val outline = polygon?.outline ?: boundary(1f, 1f)
+        val count = minOf(8, outline.size)
+        return worldPoints(listOf(polygon?.center ?: Vector3.ZERO) + List(count) { outline[it * outline.size / count] })
+    }
+
+    private fun worldPoints(points: List<Vector3>): List<Vector3> {
+        val width = halfWidth
+        val height = halfHeight
+        return points.map {
+            center + rotation.rotateVector(Vector3(it.x * width, it.y * height, 0f))
         }
     }
 
     fun mesh(): MeshModel {
-        // Keep the shell inside the fixed Stage-centered VST sphere when centering it on the eye.
-        val radius = PassthroughBackdrop.RADIUS_M - .2f - hypot(hypot(origin.x, origin.y), origin.z)
-        val rotation = direction.rotation()
-        fun world(x: Float, y: Float, z: Float) = origin + rotation.rotateVector(Vector3(x, y, z))
+        val pivot = polygon?.center ?: Vector3.ZERO
+        val shellCenter = origin + rotation.rotateVector(Vector3(pivot.x * halfWidth, pivot.y * halfHeight, 0f))
+        // Keep the shell inside the fixed Stage-centered VST sphere.
+        val radius = PassthroughBackdrop.RADIUS_M - .2f - hypot(hypot(shellCenter.x, shellCenter.y), shellCenter.z)
+        fun world(x: Float, y: Float, z: Float) = shellCenter + rotation.rotateVector(Vector3(x, y, z))
 
-        val outline = boundary(halfWidth, halfHeight)
+        val outline = polygon?.let { polygonBoundary(it, pivot) } ?: boundary(halfWidth, halfHeight)
         val rays = outline.map { point -> point / hypot(point.x, point.y) }
         fun ring(ringRadius: Float, z: Float): List<Vector3> = rays.map { ray ->
             world(ray.x * ringRadius, ray.y * ringRadius, z)
@@ -101,15 +89,10 @@ internal data class EnvironmentCutoutOpening(
         return patch(listOf(rim, junction) + environmentRings, world(0f, 0f, radius))
     }
 
+    private fun rectangleCorners(x: Float, y: Float) = UNIT_RECTANGLE.map { Vector3(it.x * x, it.y * y, 0f) }
+
     private fun boundary(halfWidth: Float, halfHeight: Float): List<Vector3> {
-        if (shape == PassthroughDebugShape.ELLIPSE) return List(SEGMENTS) { index ->
-            val angle = index * (2.0 * PI / SEGMENTS)
-            Vector3(halfWidth * cos(angle).toFloat(), halfHeight * sin(angle).toFloat(), 0f)
-        }
-        val corners = listOf(
-            Vector3(-halfWidth, -halfHeight, 0f), Vector3(halfWidth, -halfHeight, 0f),
-            Vector3(halfWidth, halfHeight, 0f), Vector3(-halfWidth, halfHeight, 0f),
-        )
+        val corners = rectangleCorners(halfWidth, halfHeight)
         return buildList {
             corners.forEachIndexed { index, corner ->
                 val edge = corners[(index + 1) % corners.size] - corner
@@ -118,9 +101,33 @@ internal data class EnvironmentCutoutOpening(
         }
     }
 
+    /** Subdivide wide angular sectors without moving the convex opening's corners. */
+    private fun polygonBoundary(polygon: PassthroughPolygon, center: Vector3): List<Vector3> {
+        val width = halfWidth
+        val height = halfHeight
+        val corners = polygon.outline.map { Vector3((it.x - center.x) * width, (it.y - center.y) * height, 0f) }
+        return buildList {
+            corners.forEachIndexed { index, start ->
+                val end = corners[(index + 1) % corners.size]
+                val edge = end - start
+                val angle = atan2(start.x * end.y - start.y * end.x, start.x * end.x + start.y * end.y)
+                val steps = ceil(angle / (2f * PI.toFloat() / SEGMENTS)).toInt()
+                add(start)
+                for (step in 1 until steps) {
+                    val offset = angle * step / steps
+                    val x = start.x * cos(offset) - start.y * sin(offset)
+                    val y = start.x * sin(offset) + start.y * cos(offset)
+                    val fraction = (start.x * y - start.y * x) / (x * edge.y - y * edge.x)
+                    add(start + edge * fraction)
+                }
+            }
+        }
+    }
+
     /** Join the rings in increasing polar angle, closing the pole opposite the shared seam. */
     private fun patch(rings: List<List<Vector3>>, pole: Vector3): MeshModel {
-        val poleIndex = rings.size * SEGMENTS
+        val segments = rings.first().size
+        val poleIndex = rings.size * segments
         val positions = rings.flatten() + pole
         val triangles = buildList {
             fun triangle(a: Int, b: Int, c: Int) {
@@ -128,15 +135,15 @@ internal data class EnvironmentCutoutOpening(
                 add(b)
                 add(c)
             }
-            for (index in 0 until SEGMENTS) {
-                val next = (index + 1) % SEGMENTS
+            for (index in 0 until segments) {
+                val next = (index + 1) % segments
                 for (ring in 0 until rings.lastIndex) {
-                    val inner = ring * SEGMENTS
-                    val outer = inner + SEGMENTS
+                    val inner = ring * segments
+                    val outer = inner + segments
                     triangle(inner + index, outer + index, outer + next)
                     triangle(inner + index, outer + next, inner + next)
                 }
-                val outer = rings.lastIndex * SEGMENTS
+                val outer = rings.lastIndex * segments
                 triangle(outer + index, poleIndex, outer + next)
             }
         }
@@ -144,6 +151,8 @@ internal data class EnvironmentCutoutOpening(
     }
 
     private companion object {
+        val UNIT_RECTANGLE = listOf(Vector3(-1f, -1f, 0f), Vector3(1f, -1f, 0f),
+            Vector3(1f, 1f, 0f), Vector3(-1f, 1f, 0f))
         const val SEGMENTS = 64
         const val ENVIRONMENT_RINGS = 32
     }
