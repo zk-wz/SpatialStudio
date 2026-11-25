@@ -14,7 +14,7 @@ from pathlib import Path
 from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT, RUNTIME_SERVICE, json_events, kotlin_log
 
 ACTION = f"{PACKAGE}.action.service."
-MEDIA = "linux/home/SpatialStudioTestCases/videos/bbb-resolution-fps/bbb-source-2160p60.mp4"
+MEDIA_FIXTURE = "SpatialStudioTestCases/videos/bbb-resolution-fps/bbb-source-2160p60.mp4"
 SHA = "c2a51c74d405fd9e2dfbdbf1796156b520312b258a40190e1ed37e51a617cad6"
 
 
@@ -66,6 +66,8 @@ def main():
     adb = Adb.connect()
     if "DEBUGGABLE" not in adb.package_dump():
         raise DeviceError("要求已安装Debug APK")
+    _, _, private_home = adb.guest_account()
+    MEDIA = private_home.removeprefix("files/") + "/" + MEDIA_FIXTURE
     identity = adb.shell(f"run-as {PACKAGE} sha256sum files/{MEDIA}").split()[0]
     if identity != SHA:
         raise DeviceError("视频摘要不匹配")

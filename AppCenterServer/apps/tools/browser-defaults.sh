@@ -6,8 +6,8 @@ desktop=${2:-}
 [[ $desktop =~ ^[a-zA-Z0-9._-]+\.desktop$ && $desktop != *..* ]]
 
 if [[ $1 == --install ]]; then
-    IFS=: read -r user _ uid gid _ home _ < <(/usr/bin/getent passwd spatialdesktop)
-    [[ $user == spatialdesktop && $uid == 1000 && $home == /home/spatialdesktop && -d $home ]]
+    IFS=: read -r user _ uid gid _ home _ < <(/usr/bin/getent passwd 1000)
+    [[ -n $user && $uid == 1000 && -d $home ]]
     exec /usr/bin/timeout 30 /usr/bin/runuser -u "$user" -- /usr/bin/env -i HOME="$home" USER="$user" LOGNAME="$user" PATH=/usr/local/bin:/usr/bin:/bin XDG_SESSION_TYPE=wayland /bin/bash "$0" --user "$desktop"
 fi
 

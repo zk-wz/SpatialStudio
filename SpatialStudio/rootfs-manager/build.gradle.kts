@@ -22,6 +22,7 @@ android {
 
 dependencies {
     implementation(project(":runtime-supervisor-api"))
+    implementation("commons-codec:commons-codec:1.11")
     implementation(project(":artifact-download"))
     implementation(project(":diagnostics"))
     implementation(libs.kotlinx.coroutines.core)

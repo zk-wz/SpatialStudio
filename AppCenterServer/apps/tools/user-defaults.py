@@ -169,8 +169,8 @@ def main():
         raise ConfigError('invalid_arguments')
     policy = json.loads(Path(sys.argv[2]).read_text())
     if sys.argv[1] == '--install':
-        user = pwd.getpwnam('spatialdesktop')
-        if user.pw_uid != 1000 or user.pw_dir != '/home/spatialdesktop':
+        user = pwd.getpwuid(1000)
+        if user.pw_uid != 1000 or not Path(user.pw_dir).is_dir():
             raise ConfigError('invalid_user')
         os.execv('/usr/bin/timeout', ['timeout', '30', '/usr/bin/runuser', '-u', user.pw_name, '--',
                  '/usr/bin/env', '-i', 'HOME=' + user.pw_dir, 'USER=' + user.pw_name,

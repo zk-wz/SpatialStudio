@@ -9,7 +9,7 @@ data class MediaFileBrowserEntry(val path: String, val name: String, val selecti
 }
 
 class MediaFileBrowser(private val sources: MediaSourceAccess) {
-    val repository = FileRepository(sources.homeRoot, sources.sharedRoots)
+    val repository = FileRepository(sources.homeRoot, sources.sharedRoots, sources.guestHomePath)
     val homePath get() = repository.homePath
     fun normalizePath(input: String, current: String = homePath) = repository.normalize(input, current)
     fun parent(path: String) = repository.parent(path)

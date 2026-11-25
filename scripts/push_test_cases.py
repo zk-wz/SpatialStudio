@@ -95,7 +95,8 @@ def sync(target: str, mode: str, selection: str, *, root: Path = DATASET,
     if package not in (PACKAGE, PACKAGE + ".initialization") or (target == "local" and package != PACKAGE):
         raise ValueError("只允许正式Debug应用或独立初始化验证应用；本地模拟器不接受package覆盖。")
     paths = entries(root, selection)
-    home = str(local_home) if target == "local" else "files/linux/home"
+    home = str(local_home) if target == "local" else ""
+    guest_home = "~"
     if target == "local":
         if not local_home.is_dir() or not (local_home.parent / "state.json").is_file():
             raise ValueError("本地模拟器未初始化；先运行 ./scripts/local-emulator-linux.sh import-apk。")
@@ -104,16 +105,18 @@ def sync(target: str, mode: str, selection: str, *, root: Path = DATASET,
     elif not dry_run:
         if adb is None:
             adb = Adb.connect()
+        _, guest_home, home = adb.guest_account(package)
         device_script(adb, f"test -d {shlex.quote(home)}", package=package)
-        output = device_script(adb, f"if [ -d {home}/{TREE_NAME} ]; then "
-                               f"cd {home}/{TREE_NAME}; find . -print0; fi", binary=True, package=package)
+        folder = shlex.quote(home + "/" + TREE_NAME)
+        output = device_script(adb, f"if [ -d {folder} ]; then "
+                               f"cd {folder}; find . -print0; fi", binary=True, package=package)
         existing = {os.fsdecode(name).removeprefix("./") for name in output.split(b"\0") if name}
     else:
         existing = set()
     if mode == "diff":
         paths = [path for path in paths if path.relative_to(root).as_posix() not in existing]
     count = sum(path.is_file() for path in paths)
-    print(f"目标：{target}；方式：{mode}；Guest：/home/spatialdesktop/{TREE_NAME}/{selection}")
+    print(f"目标：{target}；方式：{mode}；Guest：{guest_home}/{TREE_NAME}/{selection}")
     print(f"待复制 {count} 个文件。" + ("（设备 dry-run 未读取目标，列出本地候选）" if dry_run and target == "device" else ""))
     if dry_run:
         return count

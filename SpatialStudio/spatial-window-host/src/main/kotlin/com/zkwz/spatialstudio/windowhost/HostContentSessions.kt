@@ -68,7 +68,7 @@ internal class HostContentSessions(context: Context) {
         val existing = owner.viewModelStore["files"] as? FileManagerModel
         if (existing != null) return existing
         val model = ViewModelProvider(owner, ViewModelProvider.AndroidViewModelFactory.getInstance(application))["files", FileManagerModel::class.java]
-        model.directory = directory
+        model.directory = model.repository.normalize(directory)
         return model
     }
     fun media(id: WindowId, path: String?, benchmark: MediaBenchmarkDecode?): HostedMediaSession =

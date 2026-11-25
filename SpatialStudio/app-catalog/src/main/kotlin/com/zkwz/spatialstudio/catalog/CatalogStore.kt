@@ -18,6 +18,7 @@ class CatalogStore(
     private val userConfigFile: () -> File,
     private val curatedJson: () -> String = { readClasspathCurated() },
     private val locale: () -> String = { "zh_CN" },
+    private val guestHome: () -> String = { com.zkwz.spatialstudio.runtime.api.GuestAccount.read(rootfsDir())?.home ?: "/home" },
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
     private val clientDocument by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { JSONObject(curatedJson()) }
@@ -107,21 +108,21 @@ class CatalogStore(
                     val id = entry.desktopId
                     if (!id.endsWith(".desktop") || id.any { it == '/' || it == '\\' || it.isISOControl() }) return@mapNotNull null
                     val candidates = listOf(
-                        File(homeDir(), ".local/share/applications/$id") to "/home/spatialdesktop/.local/share/applications/$id",
+                        File(homeDir(), ".local/share/applications/$id") to "${guestHome()}/.local/share/applications/$id",
                         guestCatalogFile(rootfsDir(), "usr/local/share/spatialstudio/host-apps/applications/$id") to "/usr/local/share/spatialstudio/host-apps/applications/$id",
                         guestCatalogFile(rootfsDir(), "usr/local/share/applications/$id") to "/usr/local/share/applications/$id",
                         guestCatalogFile(rootfsDir(), "usr/share/applications/$id") to "/usr/share/applications/$id",
                     )
                     val selected = candidates.firstOrNull { (file, _) -> file != null && file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) } ?: return@mapNotNull null
                     val file = checkNotNull(selected.first)
-                    if (selected.second.startsWith("/home/") && !file.canonicalFile.toPath().startsWith(homeDir().canonicalFile.toPath())) return@mapNotNull null
+                    if (selected.second.startsWith("${guestHome()}/") && !file.canonicalFile.toPath().startsWith(homeDir().canonicalFile.toPath())) return@mapNotNull null
                     if (file.length() > DesktopEntryParser.MAX_FILE_CHARS) return@mapNotNull null
                     val text = file.readText()
                     val parsed = DesktopEntryParser.parse(id, text, locale()) ?: return@mapNotNull null
                     if (parsed.hidden || parsed.terminal || !DesktopEntryParser.fileHandlerAllowed(text) || !tryExecAvailable(parsed.tryExec)) return@mapNotNull null
                     val group = DesktopEntryParser.firstGroup(text, "Desktop Entry").orEmpty()
                     // User launchers and Exec substitutions that depend on entry identity stay distinct.
-                    val identity = if (selected.second.startsWith("/home/") || group["DBusActivatable"].equals("true", true) || Regex("%[ick]").containsMatchIn(group["Exec"].orEmpty())) listOf(id)
+                    val identity = if (selected.second.startsWith("${guestHome()}/") || group["DBusActivatable"].equals("true", true) || Regex("%[ick]").containsMatchIn(group["Exec"].orEmpty())) listOf(id)
                         else listOf(group["Exec"].orEmpty(), parsed.workingDir.orEmpty(), group["DBusActivatable"].orEmpty(),
                             group["StartupWMClass"].orEmpty(), group["TryExec"].orEmpty(), group["StartupNotify"].orEmpty(),
                             group["PrefersNonDefaultGPU"].orEmpty(), parsed.name, parsed.icon) + entry.argv + entry.env.toSortedMap().map { "${it.key}=${it.value}" }
@@ -155,7 +156,7 @@ class CatalogStore(
 
     private fun refreshWithAccess(): CatalogSnapshot {
         val hostBuiltin = hostBuiltins()
-        val builtin = (listOf(builtinTerminal()) + hostBuiltin).map { it.copy(name = CatalogTranslations.text(it.desktopId, "name", locale(), it.name)) }
+        val builtin = (listOf(builtinTerminal(guestHome())) + hostBuiltin).map { it.copy(name = CatalogTranslations.text(it.desktopId, "name", locale(), it.name)) }
         val curated = loadCurated()
         val discovered = scanDesktops()
         val user = loadUserEntries()
@@ -383,9 +384,9 @@ class CatalogStore(
     }
 
     private fun tryExecAvailable(tryExec: String?): Boolean = runCatching { tryExec.isNullOrBlank() || if (tryExec.startsWith('/')) {
-                    val binary = if (tryExec.startsWith("/home/spatialdesktop/")) {
+                    val binary = if (tryExec.startsWith("${guestHome()}/")) {
                         val home = homeDir().canonicalFile.toPath()
-                        File(homeDir(),tryExec.removePrefix("/home/spatialdesktop/")).canonicalFile
+                        File(homeDir(),tryExec.removePrefix("${guestHome()}/")).canonicalFile
                             .takeIf { it.toPath().startsWith(home) }
                     } else guestCatalogFile(rootfsDir(), tryExec)
                     binary?.let { it.isFile && it.canExecute() } == true
@@ -438,7 +439,7 @@ class CatalogStore(
 
     fun resolveDesktopIcon(item: StoreItemSnapshot): File? = item.iconRefs.asSequence()
         .filter { it.kind == IconKind.LOCAL || it.kind == IconKind.STOCK }
-        .mapNotNull { DesktopIconResolver.resolve(rootfsDir(), homeDir(), it.fileName) }.firstOrNull()
+        .mapNotNull { DesktopIconResolver.resolve(rootfsDir(), homeDir(), it.fileName, guestHome()) }.firstOrNull()
 
     private fun loadCurated(): List<AppEntry> = curatedEntries.map { entry ->
         entry.copy(name = CatalogTranslations.text(entry.desktopId, "name", locale(), entry.name))
@@ -556,7 +557,7 @@ class CatalogStore(
             categories = listOf("AudioVideo", "Player"), noDisplay = false, hidden = false, tryExec = null,
         )
 
-        fun builtinTerminal(): AppEntry = AppEntry(
+        fun builtinTerminal(home: String = "/home"): AppEntry = AppEntry(
             appId = "com.zkwz.spatialstudio.terminal",
             desktopId = "spatialdesktop-terminal.desktop",
             source = AppSource.BUILTIN,
@@ -564,7 +565,7 @@ class CatalogStore(
             comment = "foot Wayland 终端（每次点击新窗口）",
             icon = "utilities-terminal",
             argv = listOf("/usr/bin/foot", "--app-id=com.zkwz.spatialstudio.terminal"),
-            workingDir = "/home/spatialdesktop",
+            workingDir = home,
             env = mapOf(
                 "WAYLAND_DISPLAY" to "wayland-0",
                 "XDG_RUNTIME_DIR" to "/run/spatialdesktop",

@@ -102,7 +102,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
   绑定进 Weston namespace；默认入口不得在 WSLg 环境强制走 XWayland。
   `gui-smoke` 验证 headless，`gui-wayland-smoke`/`gui-x11-smoke` 分别验证宿主后端；
   smoke 不代替人工点击、跨窗与拖拽验收。测试集须先上传到模拟器持久 home，
-  guest 路径为 `/home/spatialdesktop/SpatialStudioTestCases`。
+  guest 路径为 当前 UID 1000 账户的 `$HOME/SpatialStudioTestCases`。
 - `bootstrap-local-emulator-gui-linux.sh`：在项目内Arch host经完整签名Syu安装Weston，不修改Guest镜像；local-emulator-linux.sh与import-apk按所选APK的固定下载清单准备基础镜像及补丁成品，项目程序使用对应构建产物，不从APK抽取rootfs或guest-base负载。
   `import-apk` 是唯一替换 rootfs/home 的入口；
   `gui`/`shell`/`exec`/`root` 只使用已有文件系统，不读取 APK，且必须保留客体修改；
@@ -129,7 +129,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 - `init-test-cases.sh`：删除旧 `SpatialStudioTestCases/`，复制 Git 追踪的 `test-cases/`，
   并逐条下载 `.remote-files` 中固定 URL/大小/SHA-256 的大文件。
 - `push-test-case-linux.sh device|local [all|diff|相对路径]`：上传到 Debug 应用或本地模拟器
-  的 `/home/spatialdesktop/SpatialStudioTestCases/`。`all` 删除旧目标再复制；默认 `diff`
+  的 当前 UID 1000 账户的 `$HOME/SpatialStudioTestCases/`。`all` 删除旧目标再复制；默认 `diff`
   只补充缺少的相对路径名称，保留同名和目标独有文件；指定路径只替换该文件或目录。
   设备使用统一 ADB 公共层，模拟器操作已有持久 home；禁止跟随源或目标父目录符号链接。
 - `launch-guest-app-linux.sh`：Debug 真机应用启动只走显式 `RuntimeProbeService` 的

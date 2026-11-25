@@ -1,0 +1,25 @@
+{
+  "entryCount": 451,
+  "fileName": "environment-patch-261125.tar",
+  "format": "tar",
+  "id": "261125",
+  "installationBytes": 6528153244,
+  "overlayExpandedBytes": 2628317857,
+  "parts": [
+    {
+      "fileName": "environment-patch-261125.tar",
+      "index": 1,
+      "offset": 0,
+      "sha256": "25b51379be564b8d1218821d9a390ed7b79d50a7992302bb074fe7dd25506f56",
+      "size": 1423032320,
+      "urls": [
+        "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-261125/environment-patch-261125.tar"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "sha256": "25b51379be564b8d1218821d9a390ed7b79d50a7992302bb074fe7dd25506f56",
+  "size": 1423032320,
+  "totalBytes": 1422639719,
+  "version": "261125"
+}

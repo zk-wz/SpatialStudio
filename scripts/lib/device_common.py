@@ -137,6 +137,18 @@ class Adb:
         result = self.command(args, check=check, timeout=timeout)
         return ((result.stdout or "") + (result.stderr or "")).strip()
 
+    def guest_account(self, package: str = PACKAGE) -> tuple[str, str, str]:
+        """Account name, Guest HOME and its app-private path, all from UID 1000 passwd."""
+        state = json.loads(self.text(["shell", "run-as", package, "cat", "files/linux/rootfs-state.json"]))
+        root = f"files/linux/{state['rootfsVersion']}/rootfs"
+        rows = [line.split(":") for line in self.text(["shell", "run-as", package, "cat", root + "/etc/passwd"]).splitlines()]
+        accounts = [row for row in rows if len(row) == 7 and row[2] == "1000"]
+        if len(accounts) != 1:
+            raise DeviceError("无法取得唯一 UID 1000 用户")
+        name, _, _, _, _, home, _ = accounts[0]
+        private = "files/linux/home" if home == "/home" else ("files/linux/home/" + home.removeprefix("/home/") if home.startswith("/home/") else root + home)
+        return name, home, private
+
     def shell(self, command: str, *, check: bool = True, timeout: int = 60) -> str:
         return self.text(["shell", command], check=check, timeout=timeout)
 
@@ -347,7 +359,7 @@ def wait_event(
 def ensure_rootfs(adb: Adb, timeout: int = 300) -> str:
     if not re.search(r'"rootfs_state"[^\n]*"state":"READY"', kotlin_log(adb)):
         adb.broadcast(
-            RUNTIME_RECEIVER, "com.zkwz.spatialstudio.action.INSTALL_ROOTFS"
+            RUNTIME_RECEIVER, "com.zkwz.spatialstudio.action.INSTALL_ROOTFS", "--es account Testfixture"
         )
     if not wait_log(adb, r'"rootfs_state"[^\n]*"state":"READY"', timeout):
         raise DeviceError("rootfs 未在时限内进入 READY")

@@ -22,7 +22,7 @@ import errno, json, os, shutil, sys
 from pathlib import Path
 token, phase = sys.argv[1:]
 name = '.spatialstudio-file-gate-' + token
-home = Path('/home/spatialdesktop')
+home = Path.home()
 shared = Path('/mnt/shared')
 document = shared / 'Documents' / name
 download = shared / 'Download' / name
@@ -115,7 +115,8 @@ def main() -> int:
     fixture = directory / 'host.txt'
     fixture.write_bytes(b'synthetic-host')
     remote = '/data/local/tmp/' + name + '.py'
-    private = 'files/linux/home/' + name + '.py'
+    _, guest_home, private_home = adb.guest_account()
+    private = private_home + '/' + name + '.py'
     original = adb.shell(f'appops get --uid {PACKAGE} MANAGE_EXTERNAL_STORAGE')
     match = re.search(r'MANAGE_EXTERNAL_STORAGE:\s*(allow|ignore|deny|default|foreground)', original)
     if not match:
@@ -150,10 +151,10 @@ def main() -> int:
             raise DeviceError('Environment 授权状态与测试 app-op 不一致')
 
     def run(phase: str) -> dict:
-        path = 'files/linux/home/' + name + '-' + phase + '.json'
+        path = private_home + '/' + name + '-' + phase + '.json'
         adb.shell(shlex.join(['run-as', PACKAGE, 'rm', '-f', path]))
         adb.start_service(RUNTIME_SERVICE, f'{PACKAGE}.action.service.LAUNCH_ARGV',
-                          ['--esa', 'argv', f'/usr/bin/python,/home/spatialdesktop/{name}.py,{token},{phase}'])
+                          ['--esa', 'argv', f'/usr/bin/python,{guest_home}/{name}.py,{token},{phase}'])
         body = wait_until(lambda: private_text(path).startswith('{') and private_text(path), 60)
         if not body:
             raise DeviceError('Guest 文件操作回执超时：' + phase)
@@ -203,8 +204,8 @@ def main() -> int:
                 report['finalStateUnconfirmed'] = True
         for folder in created_folders:
             adb.shell(shlex.join(['rm', '-rf', folder]), check=False)
-        own_files = [private, 'files/linux/home/' + name + '.local'] + [
-            'files/linux/home/' + name + '-' + phase + '.json' for phase in ('allowed', 'denied', 'restarted')]
+        own_files = [private, private_home + '/' + name + '.local'] + [
+            private_home + '/' + name + '-' + phase + '.json' for phase in ('allowed', 'denied', 'restarted')]
         adb.shell(shlex.join(['run-as', PACKAGE, 'rm', '-f', *own_files]), check=False)
         adb.shell(shlex.join(['rm', '-f', remote]), check=False)
         source.unlink()

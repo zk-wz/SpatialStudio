@@ -7,7 +7,7 @@ import java.io.File
 internal fun guestMediaSource(path: String, sources: MediaSourceAccess): File {
     require(path.startsWith('/') && path.length <= 4096 && '\u0000' !in path)
     require(File(path).toPath().normalize().toString() == path) { "noncanonical guest media path" }
-    val home = "/home/spatialdesktop/"
+    val home = sources.guestHomePath.trimEnd('/') + "/"
     val androidPrefix = "/mnt/android/"
     val shared = "/mnt/shared/"
     val source = when {

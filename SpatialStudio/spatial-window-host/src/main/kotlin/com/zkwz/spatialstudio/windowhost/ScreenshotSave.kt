@@ -32,7 +32,7 @@ internal class ScreenshotSave(private val activity: ComponentActivity, private v
     var anchor by mutableStateOf<androidx.compose.ui.unit.IntRect?>(null)
     var open by mutableStateOf(false)
         private set
-    var directory by mutableStateOf("/home/spatialdesktop")
+    var directory by mutableStateOf("")
     var filename by mutableStateOf("")
     var canConfirm = false
     private var dismissalKey: Int? = null
@@ -48,6 +48,7 @@ internal class ScreenshotSave(private val activity: ComponentActivity, private v
     fun detach(view: View) { if (root === view) { rootRef = null; buttonBounds.clear() } }
     fun save(prepare: (File) -> Unit,complete: (String) -> Unit = {}): Boolean {
         if (!model.begin(prepare)) return false
+        if (directory.isEmpty()) directory = browser.homePath
         finished = complete; error = false; replacement = null
         filename = "Screenshot-${java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))}.png"
         open = true

@@ -2,9 +2,9 @@
 
 制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
 ## 责任
-rootfs 校验（manifest）、顺序安装/重装/取消、post-extract 供给（locale/hosts/resolv.conf/版本文件/guest-init/passwd+group 持久 HOME 条目）+ **已校验环境补丁负载**（foot/yay/fonts/git/base-devel/pulse等由最终补丁提供，宿主解包或交固定本地安装计划处理；通过注入接口取得已校验文件，不直接实现Android网络访问；按补丁精确清单处理受管包数据库）、中断失败报告、单 `RootfsSnapshot` StateFlow。布局唯一来源：`RootfsPaths`（<version>/rootfs + staging + runtime + home）。`ensureIdentityDefaults(rootfsDir)`：/etc/shadow 默认 root 密码（仅替换出厂 `$y$`/锁定行，用户 `$6$`/`$5$`/`$1$` 不动）、/etc/pam.d/system-auth 密码行加 `sha512`、`/usr/local/bin/su` → `/sbin/guest-init` 符号链接；写入Chromium Wayland/ANGLE Vulkan显示配置（直接使用Turnip/KGSL，避免无DRM环境的GBM空显示初始化失败），不关闭沙箱、不忽略GPU黑名单、`foot.ini`（1280×800初始尺寸、scrollback；新安装及会话启动同步APK默认值，保留用户自有配置及HOME覆盖）、mpv `gpu-next` + Turnip Vulkan 配置（`hwdec=no` 记录 guest 无 VAAPI/v4l2/MediaCodec）；会话启动删除仍带 SpatialStudio-managed 标记的 `/usr/local/bin/mpv` 软件 WSI 包装器，用户自有文件不动；linux-dmabuf LINEAR 客户共用 host L1；把 spatialdesktop 加入 video/render 组（有 SpatialStudio-managed 标记才覆盖项目托管文件，用户自有文件不动）。Chromium flags、GIMP 窗口配置、foot 初始尺寸与 mpv 选项取应用配方的 `guestSetup`。Chromium flags 由 rootfs `/etc` 提供；启动时删除旧的 managed HOME 副本但保留用户自有配置，避免 launcher 重复读取同一 GL selector。与 provision 共用同一哈希常量 `DEFAULT_ROOT_PASSWD_HASH`。
+rootfs 校验（manifest）、顺序安装、取消、post-extract 供给和环境补丁由本模块负责；首次安装依据[统一身份设计](../../docs/design/GUEST-IDENTITY.md)，接收一次性盐化密码哈希，创建唯一 UID 1000 的自定义账户和初始 root 密码，初始化设备组及持久 `/home` 树。会话启动只读取 `/etc/passwd`、不重写用户身份和密码；继续供给 PAM sha512、su 链接、字体、Chromium/GIMP/foot/mpv 等已有应用默认值且保留既有用户覆盖。布局唯一来源为 RootfsPaths。
 ## 顺序安装
-- `ensureIdentityDefaults`在安装与每次会话启动时将`alarm`和`spatialdesktop`的passwd HOME统一为`/home/spatialdesktop`，使UID1000查询、登录shell及PRoot绑定一致；仅改HOME字段并原子发布，保持其它账户字段和文件权限，拒绝链接或畸形目标条目。此步骤失败须中止安装/会话，不按其它可选默认值仅警告；旧`home/alarm`及持久HOME内文件不自动删除或搬移。
+- `ensureIdentityDefaults`仅解析 UID 1000 的唯一账户，使用其实际 HOME，继续保留链接和畸形账户条目的拒绝行为；不覆盖账户数据库。
 - install 单飞（独占凭证 + Mutex）；使用权被占用、并发安装或残留 INSTALLING → 4012 拒绝，不排队为迟到重装。
 - 解包及校验完成后删除待替换target，再移动staging并记录READY；不创建backup或恢复旧版本，失败即停。只有用户明确重新安装时才替换rootfs，持久HOME不在该范围。
 - extractor `problems` 非空 = 安装失败；hardlink 降级为良性 `degradedCopies` 计数。

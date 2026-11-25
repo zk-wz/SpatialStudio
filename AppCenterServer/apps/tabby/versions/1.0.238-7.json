@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.238-7",
+  "mode": "binary",
+  "packageVersion": "1.0.238-7",
+  "package": {
+    "name": "tabby-terminal",
+    "version": "1.0.238-7",
+    "architecture": "aarch64",
+    "filename": "tabby-terminal-1.0.238-7-aarch64.pkg.tar.xz",
+    "license": [
+      "MIT"
+    ]
+  },
+  "patches": [
+    {
+      "file": "patches/desktop-wayland-vulkan-license.json"
+    }
+  ],
+  "source": {
+    "format": "deb",
+    "packageName": "tabby-terminal",
+    "architecture": "arm64",
+    "version": "1.0.238",
+    "filename": "tabby-1.0.238-linux-arm64.deb",
+    "url": "https://github.com/Eugeny/tabby/releases/download/v1.0.238/tabby-1.0.238-linux-arm64.deb",
+    "sha256": "a79e381455b8e1d9f4e253aa342323e2eb4d33ea204e7ec2d51dcd9dc7a137d0"
+  },
+  "build": {
+    "buildDate": 1793404800,
+    "primaryBinary": "opt/Tabby/tabby",
+    "primaryBinarySha256": "1632f6728c74ab8cf81eadee8965e0c1fb806eda7d42ed10bbf1eec2adc08eef",
+    "depends": [
+      "alsa-lib",
+      "at-spi2-core",
+      "cairo",
+      "libcups",
+      "curl",
+      "dbus",
+      "expat",
+      "glib2",
+      "glibc",
+      "gtk3",
+      "libgcc",
+      "libx11",
+      "libxcb",
+      "libxcomposite",
+      "libxdamage",
+      "libxext",
+      "libxfixes",
+      "libxkbcommon",
+      "libxkbfile",
+      "libxrandr",
+      "libglvnd",
+      "mesa",
+      "nspr",
+      "nss",
+      "pango",
+      "systemd-libs",
+      "xdg-utils",
+      "ca-certificates",
+      "fontconfig",
+      "gcc-libs",
+      "libnotify",
+      "libsecret",
+      "gnome-keyring",
+      "python",
+      "python-yaml",
+      "util-linux",
+      "coreutils"
+    ],
+    "commandEntries": [
+      {
+        "path": "usr/bin/tabby",
+        "target": "opt/Tabby/tabby",
+        "arguments": [
+          "--no-sandbox",
+          "--ozone-platform=wayland",
+          "--use-gl=angle",
+          "--use-angle=vulkan",
+          "--disable-features=Vulkan"
+        ]
+      }
+    ]
+  },
+  "dependencies": [
+    {
+      "name": "gcr",
+      "version": "3.41.2-2",
+      "architecture": "aarch64",
+      "filename": "gcr-3.41.2-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/gcr-3.41.2-2-aarch64.pkg.tar.xz",
+      "sha256": "09b5bcb097743f9334c17f30deb7d1f05024285926a09c8c8d9f373cc69d6b90",
+      "signatureSha256": "570c077f878482997f5d6b77a791d01c83a55f14e61e31e5de46eaa25e984e5b",
+      "size": 695708,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "gcr-4",
+      "version": "4.4.1-1",
+      "architecture": "aarch64",
+      "filename": "gcr-4-4.4.1-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/gcr-4-4.4.1-1-aarch64.pkg.tar.xz",
+      "sha256": "aebde4f6c4453859198c2cff95ac72aa9a4ee3546a4e47d4d05f0b871d4559cb",
+      "signatureSha256": "a37637424f517afcc2d58bca5ead2568ec387359ffaaa8615d557a49754472ed",
+      "size": 516828,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "gnome-keyring",
+      "version": "1:51.1-1",
+      "architecture": "aarch64",
+      "filename": "gnome-keyring-1:51.1-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/gnome-keyring-1:51.1-1-aarch64.pkg.tar.xz",
+      "sha256": "b452dbe568dbdf7661f9239ec3cf54a157c0f18b750a0f5e4393c5b8ee3dfc22",
+      "signatureSha256": "b789262e49ab608e3af67a23377a3ecf7c1638696a6fb35df8f262d0b6807b12",
+      "size": 694144,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "python",
+      "version": "3.14.7-1",
+      "architecture": "aarch64",
+      "filename": "python-3.14.7-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/core/python-3.14.7-1-aarch64.pkg.tar.xz",
+      "sha256": "17015e87d76198ffda880a95fb5ce46f340a68247bd2b4148a7078d1d3f1f250",
+      "signatureSha256": "8a1a8b90810148532fc3c353548e0cae07df1b28f0b87e47a6bc225da3e67667",
+      "size": 13514884,
+      "license": [
+        "PSF-2.0"
+      ]
+    },
+    {
+      "name": "libyaml",
+      "version": "0.2.5-3",
+      "architecture": "aarch64",
+      "filename": "libyaml-0.2.5-3-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libyaml-0.2.5-3-aarch64.pkg.tar.xz",
+      "sha256": "f96d25c8898b27d3364034336630363bcf48eb968c90d5d5c240e4b237ae153b",
+      "signatureSha256": "998f7e827e1bbf718b704dbdc8d871b1fb101f2c73d9065410204706bfa94c9c",
+      "size": 53220,
+      "license": [
+        "MIT"
+      ]
+    },
+    {
+      "name": "python-yaml",
+      "version": "6.0.3-2",
+      "architecture": "aarch64",
+      "filename": "python-yaml-6.0.3-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/python-yaml-6.0.3-2-aarch64.pkg.tar.xz",
+      "sha256": "35d1d9aad13879b1e300719a41b74357974e4372c7543694d08b84f46e22f014",
+      "signatureSha256": "230095d985d2edf7fa04c0a59c2f104975c41aa6948241771236e6290be7bce9",
+      "size": 176716,
+      "license": [
+        "MIT"
+      ]
+    }
+  ],
+  "userDefaults": {
+    "schemaVersion": 1,
+    "id": "disable-serial-v1",
+    "path": ".config/tabby/config.yaml",
+    "appendStringLists": {
+      "pluginBlacklist": [
+        "serial"
+      ]
+    }
+  }
+}

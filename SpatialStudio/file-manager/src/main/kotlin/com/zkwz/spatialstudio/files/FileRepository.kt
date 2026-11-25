@@ -12,9 +12,8 @@ data class FileEntry(val path: String, val name: String, val directory: Boolean,
 data class FileListing(val entries: List<FileEntry>, val writable: Boolean, val truncated: Boolean = false)
 
 /** An explicitly authorized namespace, shared by pickers and the standalone file manager. */
-class FileRepository(home: File, sharedStorage: List<File> = emptyList()) {
+class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val homePath: String = "/home") {
     private data class Mount(val path: String, val root: File)
-    val homePath = "/home/spatialdesktop"
     private val mounts = buildList {
         require(!Files.isSymbolicLink(home.toPath()))
         add(Mount(homePath, home.canonicalFile))

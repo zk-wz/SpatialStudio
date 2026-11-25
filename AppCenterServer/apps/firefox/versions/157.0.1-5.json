@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "version": "157.0.1-5",
+  "mode": "source",
+  "packageVersion": "157.0.1-5",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "firefox-157.0-1-aarch64.pkg.tar.xz",
+    "license": [
+      "MPL-2.0"
+    ],
+    "name": "firefox",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/firefox-157.0-1-aarch64.pkg.tar.xz",
+    "version": "157.0-1",
+    "sha256": "3087f45d5bd9dbc5df31c242ce79e03cb7cad7d84177b440a5ca92c107dec126",
+    "size": 71804732,
+    "signatureSha256": "a722ec5eca1a7a3d9592965418aa86ae0f51e9e917c440ca513705e2c1b643bb"
+  },
+  "patches": [
+    {
+      "file": "patches/0001-sealed-memfd-readonly.patch"
+    }
+  ],
+  "source": {
+    "url": "https://archive.mozilla.org/pub/firefox/releases/157.0.1/source/firefox-157.0.1.source.tar.xz",
+    "sha256": "483bedee9059df2479e4531c443b1073c6ebaed3570bda0c164eb562ee241c4c",
+    "filename": "firefox-157.0.1.source.tar.xz"
+  },
+  "build": {
+    "script": "compile.sh",
+    "replace": {},
+    "replaceTree": {
+      "usr/lib/firefox": "build/dist/firefox"
+    },
+    "rustVersion": "1.90.0",
+    "node": {
+      "version": "v22.23.3",
+      "url": "https://nodejs.org/dist/v22.23.3/node-v22.23.3-linux-x64.tar.xz",
+      "sha256": "df450af89261115ef9f9e3830c3eeb2cc9213b63c720b1af623cb5dcbe2e02de",
+      "filename": "node-v22.23.3-linux-x64.tar.xz",
+      "directory": "node-v22.23.3-linux-x64"
+    },
+    "cbindgenVersion": "0.29.4",
+    "hostPackages": [
+      {
+        "name": "unzip",
+        "version": "6.0-23",
+        "filename": "unzip-6.0-23-x86_64.pkg.tar.zst",
+        "sha256": "12afd31b30f4335ed56cda717fc2ea0e817ee8d13e0562177ddbb20bd2dc937a",
+        "url": "https://geo.mirror.pkgbuild.com/extra/os/x86_64/unzip-6.0-23-x86_64.pkg.tar.zst"
+      },
+      {
+        "name": "zip",
+        "version": "3.0-14",
+        "filename": "zip-3.0-14-x86_64.pkg.tar.zst",
+        "sha256": "b1b09aedec942330aae0715be52066455aac418f8f8c39ee3db00d7b3d92cd0b",
+        "url": "https://geo.mirror.pkgbuild.com/extra/os/x86_64/zip-3.0-14-x86_64.pkg.tar.zst"
+      }
+    ]
+  },
+  "browserDefaults": {
+    "schemaVersion": 1
+  },
+  "repackFrom": {
+    "version": "157.0.1-4"
+  },
+  "packageCompressionPreset": 1
+}

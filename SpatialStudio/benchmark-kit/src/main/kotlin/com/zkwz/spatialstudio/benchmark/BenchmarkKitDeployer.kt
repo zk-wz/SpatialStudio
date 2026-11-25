@@ -20,18 +20,18 @@ data class BenchmarkDeployResult(
 )
 
 class BenchmarkKitDeployer(
-    private val homeDirectory: File,
+    private val homeDirectory: () -> File,
     private val listAssets: BenchmarkAssetLister,
     private val openAsset: BenchmarkAssetOpener,
 ) {
     companion object {
         const val ASSET_ROOT = "benchmark-kit"
         const val DIRECTORY_NAME = "spatial-benchmarks"
-        const val INSTALL_COMMAND = "cd /home/spatialdesktop/spatial-benchmarks && su -c './install.sh'"
+        const val INSTALL_COMMAND = "cd \"\$HOME/spatial-benchmarks\" && su -c './install.sh'"
     }
 
     fun deploy(): BenchmarkDeployResult {
-        val destination = File(homeDirectory, DIRECTORY_NAME)
+        val destination = File(homeDirectory(), DIRECTORY_NAME)
         destination.mkdirs()
         val canonicalRoot = destination.canonicalFile
         var written = 0

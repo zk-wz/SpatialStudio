@@ -9735,3 +9735,11 @@ Debug 构建、相关规格源码编译、模块边界和静态检查通过，�
 源码中路径栏把焦点、布局、选区和滚动全部放在 SideEffect 中读取，字段更新不会因此调度负责发布锚点的组合。现在路径栏在组合中读取这些状态，提交后把实际光标矩形交给原 Host 编辑上下文。已有候选面板继续使用当前编辑会话和所属坐标。Compose 组合副作用与坐标转换依据见 [SideEffect](https://developer.android.com/develop/ui/compose/side-effects#sideeffect) 及 [LayoutCoordinates](https://developer.android.com/reference/kotlin/androidx/compose/ui/layout/LayoutCoordinates)。
 
 Debug、窗口规格源码编译、模块边界和静态检查通过，已保留数据仅安装，应用未启动。路径栏的候选出现、跟随横向滚动和鼠标选词待头显复验。
+
+## Guest 用户身份重构
+
+2026-11-26，Debug，目标设备 build 6.3.0、API 36；APK SHA-256 `bf91fe630edf0e56d0a8617d968d40a3e89e8901c820fbbc913003df303a036a`，固定 rootfs 20260815，通用补丁 261125，Wine 261112-3，测试应用目录 guest-identity-261125-r1。用户明确授权本地测试及在修改完成后清除应用数据；先构建并部署 Debug APK 和独立本地资源缓存，再执行一次主应用 pm clear。没有远程上传或 Release。
+
+通过 Debug 首次安装入口使用随机测试密码创建 Tester42，未输出或保存明文凭据。环境 261125 提交成功，初始应用完成标记存在，UID 1000 只对应一个普通账户；实际 HOME /home/Tester42，物理 HOME 存在，wheel/video/render/input/audio 均包含新用户名。普通 Guest 启动实际 id、USER、LOGNAME、HOME、当前目录及 getent passwd 的结果一致，预装 Firefox 默认 HTTP/HTTPS 关联存在。新 Chromium 153.0.8010.36-8、Tabby 1.0.238-7、融合版 4.1-2 实际在 ALPM 记录完成，Tabby 配置标记及 serial 禁用值存在。融合版先从本地完整缓存正常核对并安装 Wine 261112-3；状态等待遇进程重建，合成快捷方式干扰目录判定，删除该测试文件并刷新后针对性重试成功，未运行游戏画面。
+
+标准 usermod -l/-d/-m 与 groupmod 返回 0，passwd 显示 renamed42 及 /home/renamed42，Tabby 配置标记迁移。第一次会话停止请求与命令结束重叠而未实际停止，随后后台启动被 Android ForegroundServiceStartNotAllowedException 拒绝；重新置前台并实际确认新的 RUNNING 会话后，普通 Guest id、USER、LOGNAME、HOME、cwd 和迁移配置均通过。所有自建运行断言文件及合成快捷方式已清理，测试数据及应用留在设备，不进行第二次清除。首次创建弹框的实际输入、交互 su 密码认证、图形应用视觉与 Release 均未验证，Gates 与应用审核状态不变。

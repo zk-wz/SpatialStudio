@@ -14,7 +14,7 @@ data class RootfsPaths(
     val staging: File get() = File(base, "staging")
     /** runtime sockets/output (bound into the guest as /run/spatialdesktop) */
     val runtime: File get() = File(base, "runtime")
-    /** user home, bound into the guest as /home/spatialdesktop */
+    /** persistent home tree, bound into the guest as /home */
     val home: File get() = File(base, "home")
     /** persisted rootfs state (atomic writes) */
     val stateFile: File get() = File(base, "rootfs-state.json")

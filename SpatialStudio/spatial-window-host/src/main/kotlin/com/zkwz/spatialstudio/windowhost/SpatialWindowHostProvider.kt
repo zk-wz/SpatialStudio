@@ -5,6 +5,8 @@ package com.zkwz.spatialstudio.windowhost
  * composition-root graph directly. Implemented by `SpatialApplication`.
  */
 interface SpatialWindowHostProvider {
+    val guestHomePath: String get() = "/home"
+    val guestHomeDirectory: java.io.File? get() = null
     val immersiveEnvironments: WorkspaceEnvironmentSource? get() = null
     val translationPreferences: com.zkwz.spatialstudio.translation.TranslationPreferences get() = com.zkwz.spatialstudio.translation.TranslationPreferences()
     val translationSettings: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.translation.TranslationPreferences>

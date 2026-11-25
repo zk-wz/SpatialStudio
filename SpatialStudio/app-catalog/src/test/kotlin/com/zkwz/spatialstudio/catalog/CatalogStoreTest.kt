@@ -19,7 +19,7 @@ class CatalogStoreTest {
         handler("missing", "TryExec=missing\n")
         handler("other-desktop", "OnlyShowIn=GNOME;\n")
         handler("deleted", "Hidden=true\n")
-        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, curatedJson = { """{"apps":[]}""" })
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[]}""" })
         assertEquals(listOf("viewer.desktop"), store.fileApplications().map { it.desktopId })
         assertTrue(store.snapshot.installed.none { it.desktopId == "viewer.desktop" })
     }
@@ -32,10 +32,10 @@ class CatalogStoreTest {
         desktop("usr/share/applications/hidden.desktop", "Hidden", "NoDisplay=true\n")
         desktop("usr/share/applications/terminal.desktop", "Terminal", "Terminal=true\n")
         val user = File(home, ".local/share/applications/user.desktop").apply { parentFile.mkdirs(); writeText("[Desktop Entry]\nType=Application\nName=User Editor\nExec=/usr/bin/editor %f\n") }
-        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, curatedJson = { """{"apps":[]}""" })
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[]}""" })
         val choices = store.fileApplications()
         assertEquals(listOf("editor.desktop", "user.desktop"), choices.map { it.desktopId })
-        assertEquals("/home/spatialdesktop/.local/share/applications/user.desktop", choices.last().guestDesktopPath)
+        assertEquals("/home/Tester42/.local/share/applications/user.desktop", choices.last().guestDesktopPath)
         assertEquals("/usr/share/applications/editor.desktop", choices.first().guestDesktopPath)
         real.delete(); user.delete()
         assertTrue(store.fileApplications().isEmpty())
@@ -50,8 +50,8 @@ class CatalogStoreTest {
         handler("b", "viewer %U", "image/png")
         handler("other-profile", "viewer --profile private %U", "application/pdf")
         handler("local-file-argument", "viewer %f", "application/pdf")
-        handler("workdir", "viewer %U", "application/pdf", "Path=/home/spatialdesktop/Documents\n")
-        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, curatedJson = { """{"apps":[]}""" })
+        handler("workdir", "viewer %U", "application/pdf", "Path=/home/Tester42/Documents\n")
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[]}""" })
         val raw = store.fileApplications()
         assertEquals(5, raw.size)
         val grouped = raw.fileApplicationChoices("b.desktop")
@@ -72,7 +72,7 @@ class CatalogStoreTest {
         val root = tmp.newFolder("files-root")
         val home = tmp.newFolder("files-home")
         val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
-            curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.files","desktopId":"spatialstudio-files.desktop","packageName":"spatialstudio-files","backend":"host-files","name":"文件管理器"}]}""" })
+            guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.files","desktopId":"spatialstudio-files.desktop","packageName":"spatialstudio-files","backend":"host-files","name":"文件管理器"}]}""" })
         store.refresh()
         val card = store.store.value.installed.single { it.desktopId == "spatialstudio-files.desktop" }
         assertEquals(StoreSource.BUILTIN, card.source)
@@ -86,7 +86,7 @@ class CatalogStoreTest {
         val root = tmp.newFolder("host-root")
         val home = tmp.newFolder("host-home")
         val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
-            curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.player","desktopId":"spatialstudio-player.desktop","packageName":"spatialstudio-player","backend":"host-media","name":"SpatialStudio 播放器"}]}""" })
+            guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.player","desktopId":"spatialstudio-player.desktop","packageName":"spatialstudio-player","backend":"host-media","name":"SpatialStudio 播放器"}]}""" })
         store.refresh()
         val card = store.store.value.installed.single { it.desktopId == "spatialstudio-player.desktop" }
         assertEquals(StoreSource.BUILTIN, card.source)
@@ -103,7 +103,7 @@ class CatalogStoreTest {
         val home = tmp.newFolder("env-launch-home")
         File(root, "usr/bin/env").apply { parentFile.mkdirs(); writeText("env") }
         val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
-            curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Example","execOverride":["/usr/bin/env","EXAMPLE_OPTION=1","/usr/bin/example"]}]}""" })
+            guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Example","execOverride":["/usr/bin/env","EXAMPLE_OPTION=1","/usr/bin/example"]}]}""" })
         store.refresh()
         assertFalse(store.store.value.discover.single().installed)
         assertEquals(StoreAction.INSTALL, store.store.value.discover.single().action)
@@ -147,7 +147,7 @@ class CatalogStoreTest {
         File(db, "desc").writeText("%NAME%\navahi\n\n%VERSION%\n1\n\n%REASON%\n1\n")
         File(db, "files").writeText("%FILES%\nusr/share/applications/bssh.desktop\n")
         val store = CatalogStore({ root }, { home }, { File(tmp.root, "entry-policy-user.json") },
-            curatedJson = { "{\"apps\":[]}" })
+            guestHome = { "/home/Tester42" }, curatedJson = { "{\"apps\":[]}" })
         store.refresh()
         assertTrue(store.store.value.installed.none { it.desktopId == "bssh.desktop" })
         assertEquals("Avahi Browser", store.windowApplications.value.single { it.desktopId == "bssh.desktop" }.name)
@@ -191,7 +191,7 @@ class CatalogStoreTest {
         var allowed = true
         var closed = 0
         val store = CatalogStore({ root }, { home }, { File(tmp.root, "replacement-user.json") },
-            curatedJson = { "{\"apps\":[]}" },
+            guestHome = { "/home/Tester42" }, curatedJson = { "{\"apps\":[]}" },
             acquireRootfsUse = { if (allowed) AutoCloseable { closed++ } else null })
         store.refresh()
         assertTrue(store.store.value.installed.any { it.desktopId == "old.desktop" })
@@ -212,7 +212,7 @@ class CatalogStoreTest {
     @Test fun `catalog read failure releases rootfs ownership`() {
         var closed = 0
         val store = CatalogStore({ tmp.root }, { tmp.root }, { error("unavailable config location") },
-            curatedJson = { "{\"apps\":[]}" }, acquireRootfsUse = { AutoCloseable { closed++ } })
+            guestHome = { "/home/Tester42" }, curatedJson = { "{\"apps\":[]}" }, acquireRootfsUse = { AutoCloseable { closed++ } })
         org.junit.Assert.assertThrows(IllegalStateException::class.java) { store.refresh() }
         assertEquals(1, closed)
     }
@@ -224,7 +224,7 @@ class CatalogStoreTest {
         desktop.parentFile.mkdirs()
         desktop.writeText("[Desktop Entry]\nType=Application\nName=Example\nExec=/usr/bin/example\n")
         val home = tmp.newFolder("resolve-home")
-        val store = CatalogStore({ root }, { home }, { File(tmp.root, "resolve-user.json") }, curatedJson = { "{\"apps\":[]}" })
+        val store = CatalogStore({ root }, { home }, { File(tmp.root, "resolve-user.json") }, guestHome = { "/home/Tester42" }, curatedJson = { "{\"apps\":[]}" })
         store.refresh()
         val card = store.store.value.installed.single { it.desktopId == "example.desktop" }
         assertEquals(listOf("/usr/bin/example"), store.resolveInstalledLauncher(card)?.argv)
@@ -243,7 +243,7 @@ class CatalogStoreTest {
         File(desc.parentFile, "files").writeText("%FILES%\nusr/share/applications/example.desktop\n")
         val home = tmp.newFolder("center-policy-home")
         val store = CatalogStore({ root }, { home }, { File(tmp.root, "center-policy-user.json") },
-            curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Example","execOverride":["/usr/bin/example"]}],"storeOpenPolicies":[{"desktopId":"example.desktop","packageName":"example","openFromCenter":false}]}""" })
+            guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Example","execOverride":["/usr/bin/example"]}],"storeOpenPolicies":[{"desktopId":"example.desktop","packageName":"example","openFromCenter":false}]}""" })
         val catalog = store.refresh()
         val card = store.store.value.installed.single { it.desktopId == "example.desktop" }
         assertFalse(card.openFromCenter)
@@ -252,10 +252,10 @@ class CatalogStoreTest {
         assertEquals(listOf("/usr/bin/example"), catalog.installed.single { it.desktopId == card.desktopId }.argv)
         assertTrue(store.windowApplications.value.any { it.desktopId == card.desktopId })
         val fileHandler = store.fileApplications().single { it.desktopId == card.desktopId }
-        assertEquals(listOf("/usr/bin/example", "/home/spatialdesktop/a b;$%.txt"), fileHandler.commandForFile("/home/spatialdesktop/a b;$%.txt"))
-        assertEquals(listOf("/usr/bin/example", "/home/spatialdesktop/project"), fileHandler.commandForFile("/home/spatialdesktop/project"))
+        assertEquals(listOf("/usr/bin/example", "/home/Tester42/a b;$%.txt"), fileHandler.commandForFile("/home/Tester42/a b;$%.txt"))
+        assertEquals(listOf("/usr/bin/example", "/home/Tester42/project"), fileHandler.commandForFile("/home/Tester42/project"))
         val local = fileHandler.copy(launchEntry = null)
-        assertEquals(listOf("/usr/bin/gio", "launch", "--", local.guestDesktopPath, "/home/spatialdesktop/a b;$%.txt"), local.commandForFile("/home/spatialdesktop/a b;$%.txt"))
+        assertEquals(listOf("/usr/bin/gio", "launch", "--", local.guestDesktopPath, "/home/Tester42/a b;$%.txt"), local.commandForFile("/home/Tester42/a b;$%.txt"))
     }
 
     @Test
@@ -282,7 +282,7 @@ class CatalogStoreTest {
         File(local, "files").writeText("%FILES%\nusr/share/applications/example.desktop\n")
         val home = tmp.newFolder("foreign-owner-home")
         val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
-            curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Official editor","execOverride":["/usr/bin/example"]}]}""" })
+            guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Official editor","execOverride":["/usr/bin/example"]}]}""" })
         val snapshot = store.refresh()
         val card = store.store.value.installed.single { it.desktopId == "example.desktop" }
         assertEquals("User editor", card.name)
@@ -333,7 +333,7 @@ class CatalogStoreTest {
             rootfsDir = { root },
             homeDir = { home },
             userConfigFile = { File(tmp.root, "user2.json") },
-            curatedJson = { """{"schemaVersion":1,"apps":[]}""" },
+            guestHome = { "/home/Tester42" }, curatedJson = { """{"schemaVersion":1,"apps":[]}""" },
         )
         val snap = store.refresh()
         assertEquals("UserImv", snap.installed.first { it.desktopId == "imv.desktop" }.name)
@@ -347,7 +347,7 @@ class CatalogStoreTest {
             rootfsDir = { root },
             homeDir = { home },
             userConfigFile = { File(tmp.root, "user-back.json") },
-            curatedJson = {
+            guestHome = { "/home/Tester42" }, curatedJson = {
                 """{"schemaVersion":2,"apps":[],"inputCapabilities":[
                   {"appId":"files","backBehavior":"history-alt-left"}
                 ]}"""
@@ -377,7 +377,7 @@ class CatalogStoreTest {
             rootfsDir = { root },
             homeDir = { home },
             userConfigFile = { File(tmp.root, "user-back-override.json") },
-            curatedJson = {
+            guestHome = { "/home/Tester42" }, curatedJson = {
                 """{"schemaVersion":2,"apps":[],"inputCapabilities":[
                   {"appId":"browser","backBehavior":"history-alt-left"}
                 ]}"""
@@ -394,7 +394,7 @@ class CatalogStoreTest {
             rootfsDir = { tmp.newFolder("rootfs-back-invalid") },
             homeDir = { tmp.newFolder("home-back-invalid") },
             userConfigFile = { File(tmp.root, "user-back-invalid.json") },
-            curatedJson = {
+            guestHome = { "/home/Tester42" }, curatedJson = {
                 """{"schemaVersion":2,"apps":[],"inputCapabilities":[
                   {"appId":"unknown-contract","backBehavior":"magic"},
                   {"appId":"","backBehavior":"history-alt-left"}

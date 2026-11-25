@@ -27,8 +27,9 @@ def main() -> None:
     )
     adb = None
     suffix = "spatial-syscall-cost-" + uuid.uuid4().hex
-    remote = "files/linux/home/.cache/" + suffix
-    guest = "/home/spatialdesktop/.cache/" + suffix
+    _, guest_home, private_home = adb.guest_account()
+    remote = private_home + "/.cache/" + suffix
+    guest = guest_home + "/.cache/" + suffix
     staging = "/data/local/tmp/" + suffix
     try:
         with (output / "build.log").open("w") as log:

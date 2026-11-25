@@ -23,8 +23,8 @@ import kotlinx.coroutines.flow.update
 
 /** Launch-level guest identity constants (single PRoot session, dual identity). */
 object GuestIdentity {
-    const val USER_UID = 1000
-    const val USER_GID = 1000
+    const val USER_UID = com.zkwz.spatialstudio.runtime.api.GuestAccount.USER_UID
+    const val USER_GID = com.zkwz.spatialstudio.runtime.api.GuestAccount.INITIAL_GID
     const val GPU_VK_ICD = "/opt/spatial-gpu/share/vulkan/icd.d/spatial_freedreno.json"
     const val GPU_EGL_VENDOR = "/opt/spatial-gpu/share/glvnd/egl_vendor.d/50_spatial.json"
 }

@@ -74,6 +74,9 @@ class RuntimeSupervisor internal constructor(
     private val guestInitPath: File,
 ) {
 
+    @Volatile private var sessionAccount: com.zkwz.spatialstudio.runtime.api.GuestAccount? = null
+    fun account() = sessionAccount.takeIf { stateFlow.value == SessionState.RUNNING } ?: rootfs.currentAccount()
+
     companion object {
         const val STATE_FILE_SCHEMA = 1
         const val SOCKET_NAME = "control.sock"
@@ -395,6 +398,8 @@ class RuntimeSupervisor internal constructor(
     private fun spawnSession(rootfsDir: File): Boolean {
         val runtimeDir = paths.runtime.absolutePath
         val homeDir = paths.home.absolutePath
+        val account = checkNotNull(rootfs.currentAccount())
+        sessionAccount = account
 
         // guest-init OWNS the FILESYSTEM control socket inside the guest
         // (PRoot binds the runtime dir, so the path is the same file we see
@@ -408,7 +413,7 @@ class RuntimeSupervisor internal constructor(
             "-0",
             "-r", rootfsDir.absolutePath,
             "-b", "$runtimeDir:/run/spatialdesktop",
-            "-b", "$homeDir:/home/spatialdesktop",
+            "-b", "$homeDir:/home",
             // Separate host filesystem view, including public storage and mounted volumes.
             // This changes path visibility, never the real Android UID/DAC/SELinux rights.
             "-b", AndroidFilesystem.ROOT_BIND,
@@ -432,7 +437,7 @@ class RuntimeSupervisor internal constructor(
             // Keep guest /data limited to this rootfs for link2symlink resolution.
             // The separate /mnt/android host view does not replace guest /data.
             "-b", "${rootfsDir.absolutePath}:${rootfsDir.absolutePath}",
-            "-w", "/home/spatialdesktop",
+            "-w", account.home,
             // Android SELinux neverallows hard links for the app uid.
             // termux/proot --link2symlink intercepts link(2) and rewrites it
             // to symlink + rootfs/.l2s backing files (proot-distro default).
@@ -447,8 +452,9 @@ class RuntimeSupervisor internal constructor(
         )
         val env = mapOf(
             "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            "HOME" to "/home/spatialdesktop",
-            "USER" to "spatialdesktop",
+            "HOME" to "/root",
+            "USER" to "root",
+            "LOGNAME" to "root",
             "LANG" to "C.UTF-8",
             "TERM" to "xterm-256color",
             "XDG_RUNTIME_DIR" to "/run/spatialdesktop",
@@ -856,8 +862,9 @@ class RuntimeSupervisor internal constructor(
         // A partial write is ambiguous too: retain protection until a validated Exit or session exit.
         if (protectStop) maintenance.protectCommand(launchId)
         val msg = SessionCtlMessage.Launch(
-            v = SessionCtlCodec.PROTOCOL_VERSION, id = launchId.raw, argv = argv, env = env,
-            uid = uid, gid = gid, protectOnDisconnect = protectStop,
+            v = SessionCtlCodec.PROTOCOL_VERSION, id = launchId.raw, argv = argv,
+            env = env + if (uid == com.zkwz.spatialstudio.runtime.api.GuestAccount.USER_UID) checkNotNull(sessionAccount).environment else emptyMap(),
+            uid = uid, gid = if (uid == com.zkwz.spatialstudio.runtime.api.GuestAccount.USER_UID) checkNotNull(sessionAccount).gid else gid, protectOnDisconnect = protectStop,
         )
         try {
             writeLineLocked(out, SessionCtlCodec.encode(msg))

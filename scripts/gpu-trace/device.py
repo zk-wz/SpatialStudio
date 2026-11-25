@@ -23,8 +23,9 @@ def stage(adb):
  run='gpu-trace-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d%H%M%S')
  out=ROOT/'tmp/spatial-device-debug'/run
  out.mkdir(parents=True,exist_ok=False)
- guest='/home/spatialdesktop/.cache/'+run
- private='files/linux/home/.cache/'+run
+ _,home,private_home=adb.guest_account()
+ guest=home+'/.cache/'+run
+ private=private_home+'/.cache/'+run
  adb.shell(shlex.join(['run-as',PACKAGE,'mkdir','-m','700','-p',private]))
  layer={'file_format_version':'1.1.2','layer':{'name':'VK_LAYER_SPATIAL_gpu_trace','type':'GLOBAL','library_path':'./libspatial_gpu_trace.so','api_version':'1.4.0','implementation_version':'1','description':'Process scoped GPU metadata diagnostics'}}
  write_json(out/'layer.json',layer)

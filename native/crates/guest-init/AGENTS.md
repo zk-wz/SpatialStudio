@@ -8,7 +8,7 @@ socket（`/run/spatialdesktop/control.sock`），代理 launch/started/exit/shut
 - 单线程 poll：socket + SIGCHLD 自管道 + 每 launch 一条 CLOEXEC exec-fail pipe。
 - **协议 writer 只有父进程**：子进程 fork 后关 socket fd；execve 失败写 pipe 1 字节后 `_exit(127)`，
   父进程转成 `exit(127)`；成功 exec 后 CLOEXEC 自动关写端。
-- `protocol::decode` 单点校验 `v == PROTOCOL_VERSION`（**7**）；默认 HOME=/home/spatialdesktop、USER=spatialdesktop。
+- `protocol::decode` 单点校验 `v == PROTOCOL_VERSION`（**7**）；root 默认 HOME=/root、USER=root，普通进程由宿主传入实际账户环境；附加组按 UID 解析用户名。
 - **launch 含可选 uid/gid（成对）**：子进程 fork 后 `PR_SET_KEEPCAPS→setgroups(video/render/… from /etc/group)→setresgid→setresuid→
   getuid/getgid 自校验`，失败 stderr + 'E' + `_exit(127)`。禁止 `setgroups(0)`：会丢掉 video 组，Turnip 打不开 kgsl。只出现一个 → `err` 4009 + `exit`(pid=0,127)。
 - **argv[0]==su 分派 su 模式**：/etc/shadow root 行 `$6$` 校验（musl crypt，extern 声明）→

@@ -17,9 +17,9 @@ class RegisteredLocalAppsTest {
         val payload = File(home, "games/game.exe").apply { parentFile.mkdirs(); writeText("test fixture"); setExecutable(true) }
         File(home, ".local/share/applications/local-game.desktop").apply {
             parentFile.mkdirs()
-            writeText("[Desktop Entry]\nType=Application\nName=Local\nExec=/usr/bin/python3 /home/spatialdesktop/open.py\nTryExec=/home/spatialdesktop/games/game.exe\nCategories=Game;\n")
+            writeText("[Desktop Entry]\nType=Application\nName=Local\nExec=/usr/bin/python3 /home/Tester42/open.py\nTryExec=/home/Tester42/games/game.exe\nCategories=Game;\n")
         }
-        val store = CatalogStore({ root }, { home }, { File(home, "user.json") }, curatedJson = { document().toString() }, locale = { "en" })
+        val store = CatalogStore({ root }, { home }, { File(home, "user.json") }, guestHome = { "/home/Tester42" }, curatedJson = { document().toString() }, locale = { "en" })
         assertEquals(StoreAction.NONE, store.store.value.discover.single().action)
         store.refresh()
         val card = StoreLibrary.filter(store.store.value, "", StoreCategory.GAMES).single()
@@ -47,7 +47,7 @@ class RegisteredLocalAppsTest {
         val db = File(root, "var/lib/pacman/local/real-game-1").apply { mkdirs() }
         File(db, "desc").writeText("%NAME%\nreal-game\n\n%VERSION%\n1\n")
         File(db, "files").writeText("%FILES%\nusr/share/applications/local-game.desktop\n")
-        val store = CatalogStore({ root }, { home }, { File(home, "user.json") }, curatedJson = { document().toString() })
+        val store = CatalogStore({ root }, { home }, { File(home, "user.json") }, guestHome = { "/home/Tester42" }, curatedJson = { document().toString() })
         store.refresh()
         val packaged = store.store.value.installed.single { it.desktopId == "local-game.desktop" }
         assertEquals(StoreSource.LOCAL, packaged.source)

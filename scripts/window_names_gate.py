@@ -29,7 +29,7 @@ def main():
     original = {w['windowId'] for w in debug_windows(adb)}
     owned = set()
     checks = []
-    home = 'files/linux/home'
+    _, guest_home, home = adb.guest_account()
     desktop = home+'/.local/share/applications/org.spatialstudio.name-test.desktop'
     child_script = home+'/.cache/window-names-gate.sh'
 
@@ -137,7 +137,7 @@ def main():
         close(vim)
         private_write(child_script,'#!/bin/bash\nexec /usr/local/bin/guest-window-probe orient\n')
         created_files.append(child_script)
-        launch(['/usr/bin/foot','--app-id=com.zkwz.spatialstudio.terminal','--title=Parent-terminal','/usr/bin/bash','/home/spatialdesktop/.cache/window-names-gate.sh'])
+        launch(['/usr/bin/foot','--app-id=com.zkwz.spatialstudio.terminal','--title=Parent-terminal','/usr/bin/bash',guest_home+'/.cache/window-names-gate.sh'])
         await_window(lambda w: w['title']=='Parent-terminal' and w['appId']=='com.zkwz.spatialstudio.terminal')
         compiled=await_window(lambda w: w['appId']=='com.zkwz.spatialstudio.testprobe' and w['title']=='probe-win-a')
         check('终端派生独立应用不继承终端名称',compiled['displayLabel']=='probe-win-a' and task_has(compiled['displayLabel']))

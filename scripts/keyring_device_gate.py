@@ -37,8 +37,9 @@ def main():
                     str(REPO_ROOT / 'scripts/tests/keyring-credential.c'), *[str(sysroot / ('usr/lib/lib' + name + '.so')) for name in ('secret-1', 'gio-2.0', 'gobject-2.0', 'glib-2.0')], '-o', str(probe)], check=True)
     fixture = 'spatial-keyring-' + uuid.uuid4().hex
     remote = '/data/local/tmp/' + fixture
-    home = 'files/linux/home/.cache/' + fixture
-    guest = '/home/spatialdesktop/.cache/' + fixture
+    _, guest_home, private_home = adb.guest_account(package)
+    home = private_home + '/.cache/' + fixture
+    guest = guest_home + '/.cache/' + fixture
     service = package + '/com.zkwz.spatialstudio.supervisor.RuntimeProbeService'
     checks = []
 
@@ -75,7 +76,7 @@ def main():
     try:
         start_runtime()
         check('initialized default is automatically unlocked', state() == 'READY')
-        adb.shell(shlex.join(['run-as', package, 'mkdir', '-p', 'files/linux/home/.cache']))
+        adb.shell(shlex.join(['run-as', package, 'mkdir', '-p', private_home + '/.cache']))
         adb.command(['push', str(probe), remote])
         adb.shell(shlex.join(['run-as', package, 'cp', remote, home]))
         adb.shell(shlex.join(['run-as', package, 'chmod', '700', home]))

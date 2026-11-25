@@ -91,6 +91,8 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
         } else if (install.update != null && install.running) started = true
     }
 
+    var createAccount by remember { mutableStateOf(false) }
+
     fun begin() {
         if (started) return
         step = WELCOME
@@ -151,9 +153,14 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     val showingProgress = started && !ready && !failed && install.running && install.phase != RootfsInstallPhase.RESETTING
     val progressInset = if (showingProgress) panelHeight + 48.dp else 72.dp
     PicoTheme {
+        if (createAccount) GuestAccountPrompt(onDismiss = { createAccount = false }, onConfirm = { account ->
+            graph.rootfsManager.prepareNewAccount(account)
+            createAccount = false
+            if (started) retry() else begin()
+        })
         Box(Modifier.fillMaxSize()) {
             when {
-                !started -> WelcomeScreen(onStart = ::begin, cache = graph.resourceCache)
+                !started -> WelcomeScreen(onStart = { if (rootfs.state == RootfsState.READY) begin() else createAccount = true }, cache = graph.resourceCache)
                 step in 1..PAGE_COUNT -> {
                     AnimatedContent(
                         targetState = step,
@@ -173,7 +180,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                 step == FINAL -> FinalScreen(
                     ready = ready,
                     failed = failed,
-                    onRetry = ::retry,
+                    onRetry = { if (rootfs.state != RootfsState.READY) createAccount = true else retry() },
                     onRecovery = if (install.cacheUnavailable) null else ({ graph.tools.environmentRecovery.request(install.request) }),
                     failureMessage = if (install.cacheUnavailable) stringResource(R.string.environment_cache_unavailable) else "",
                     onStartUsing = {
@@ -200,7 +207,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
             }
             if (started && step != FINAL && (ready || failed)) {
                 StatusRow(ready, failed,
-                    onRetry = ::retry,
+                    onRetry = { if (rootfs.state != RootfsState.READY) createAccount = true else retry() },
                     onRecovery = if (install.cacheUnavailable) null else ({ graph.tools.environmentRecovery.request(install.request) }),
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
             }

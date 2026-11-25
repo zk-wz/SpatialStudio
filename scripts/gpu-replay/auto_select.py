@@ -40,7 +40,7 @@ def tick():
         (DIRECTORY / 'load.once').unlink()
         loaded = True
         emit('load_begin')
-        bpy.ops.wm.open_mainfile(filepath='/home/spatialdesktop/SpatialStudioTestCases/models/blender-reference/Avocado.blend',
+        bpy.ops.wm.open_mainfile(filepath=str(Path.home() / 'SpatialStudioTestCases/models/blender-reference/Avocado.blend'),
                                  load_ui=True, use_scripts=False)
         emit('load_end', engine=bpy.context.scene.render.engine)
         return 0.5

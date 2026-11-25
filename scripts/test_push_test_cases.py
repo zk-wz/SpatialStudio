@@ -112,12 +112,16 @@ class CopyTest(unittest.TestCase):
 
     def test_device_shell_transport_all_diff_and_replace(self):
         root = self.base / "android"
-        home = root / "files/linux/home"
+        home = root / "files/linux/home/Tester42"
         home.mkdir(parents=True)
         remote_tmp = root / "data/local/tmp"
         remote_tmp.mkdir(parents=True)
 
         class Transport:
+            def guest_account(_self, package):
+                self.assertEqual(package, cases.PACKAGE)
+                return "Tester42", "/home/Tester42", "files/linux/home/Tester42"
+
             def command(_self, args, **kwargs):
                 if args[0] == "push":
                     shutil.copyfile(args[1], root / args[2].lstrip("/"))

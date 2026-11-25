@@ -257,6 +257,17 @@ private fun HomePage(graph: AppGraph) {
     val recentFiles by graph.recentFiles.recent.collectAsState()
     val rootfs by graph.rootfsManager.snapshot.collectAsState()
     val install by graph.tools.rootfsInstall.snapshot.collectAsState()
+    var accountPrompt by remember { mutableStateOf(false) }
+    if (accountPrompt) com.zkwz.spatialstudio.content.onboarding.GuestAccountPrompt(
+        onDismiss = { accountPrompt = false },
+        onConfirm = { account ->
+            graph.rootfsManager.prepareNewAccount(account)
+            accountPrompt = false
+            val workflow = graph.tools.rootfsInstall
+            workflow.request()
+            workflow.confirm(workflow.snapshot.value.request)
+        },
+    )
     val listState = rememberLazyListState()
     val apps = remember(recentApps, store.installed) {
         recentApps.mapNotNull { entry -> store.installed.firstOrNull { it.desktopId == entry.desktopId } }.take(8)
@@ -298,8 +309,7 @@ private fun HomePage(graph: AppGraph) {
                                 com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.FAILED,
                                 com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.CANCELLED,
                             )) {
-                            workflow.request()
-                            workflow.confirm(workflow.snapshot.value.request)
+                            accountPrompt = true
                         }
                     }) { Text(stringResource(R.string.management_prepare_runtime), fontSize = 13.sp) }
                 }

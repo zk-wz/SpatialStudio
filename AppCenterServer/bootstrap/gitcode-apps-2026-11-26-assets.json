@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "kind": "gitcode-assets",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-11-26",
+  "selection": "AppCenterServer/apps/client-versions/1.0.58.json",
+  "catalogSha256": "9a932473ae980a6ce63d52c860aa217642583e17077b57b80f435120e00b9f0e",
+  "bundles": [
+    {
+      "packageName": "chromium",
+      "version": "153.0.8010.36-8",
+      "filename": "chromium-153.0.8010.36-8-1630d5b8765174c6-aarch64.tar.gz",
+      "size": 696987672,
+      "sha256": "0275ac6ef7a13a7e1bde75dfbee3716d84e55418c9e280fc4f96cd584db776b6",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-26/chromium-153.0.8010.36-8-1630d5b8765174c6-aarch64.tar.gz"
+    },
+    {
+      "packageName": "firefox",
+      "version": "157.0.1-5",
+      "filename": "firefox-157.0.1-5-a9743d1dcf1661d8-aarch64.tar.gz",
+      "size": 647492009,
+      "sha256": "b42048a9c62e246df2e6f5d735455a9a91ee3ecda3b1aa3d9394a9c952bb0d6d",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-26/firefox-157.0.1-5-a9743d1dcf1661d8-aarch64.tar.gz"
+    },
+    {
+      "packageName": "tabby-terminal",
+      "version": "1.0.238-7",
+      "filename": "tabby-1.0.238-7-5428bbc499322f22-aarch64.tar.gz",
+      "size": 655553776,
+      "sha256": "1a87d578a69e261ca8bfa5f4ca727ef4674a73fa29cf5440ae651672d461d1b8",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-26/tabby-1.0.238-7-5428bbc499322f22-aarch64.tar.gz"
+    },
+    {
+      "packageName": "pvz-fusion",
+      "version": "4.1-2",
+      "filename": "pvz-fusion-4.1-2-2f59b9ade38477e3-aarch64.tar.gz",
+      "size": 920870133,
+      "sha256": "95e04a6413a16b169d1a1858fc0b40f83ee5022892570597cfc02897a6d0cb54",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-26/pvz-fusion-4.1-2-2f59b9ade38477e3-aarch64.tar.gz"
+    }
+  ]
+}

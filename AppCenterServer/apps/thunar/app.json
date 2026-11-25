@@ -72,8 +72,7 @@
         "launch": {
           "backend": "native-wayland",
           "execOverride": [
-            "/usr/local/bin/thunar",
-            "/home/spatialdesktop"
+            "/usr/local/bin/thunar"
           ],
           "windowComment": "轻量级 GTK 3 Wayland 文件管理器",
           "guestIcon": "org.xfce.thunar"

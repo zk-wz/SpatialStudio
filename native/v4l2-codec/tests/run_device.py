@@ -18,13 +18,13 @@ def main():
  if a.no_capture and a.mode not in ('gpu','posix-gpu'):raise RuntimeError('no-capture requires GPU mode')
  out.mkdir(parents=True,exist_ok=True)
  adb=Adb.connect();assert 'DEBUGGABLE' in adb.package_dump(),'Debug required'
- adb.wake();adb.start_app();name='v4l2-posix-'+uuid.uuid4().hex[:8];private='files/linux/home/.'+name;guest='/home/spatialdesktop/.'+name
+ adb.wake();adb.start_app();name='v4l2-posix-'+uuid.uuid4().hex[:8];_,home,private_home=adb.guest_account();private=private_home+'/.'+name;guest=home+'/.'+name
  adb.shell(f'run-as {PACKAGE} mkdir {private}')
  files=('consumer-preflight','libspatial-v4l2-posix.so') if a.mode=='preflight' else ('stateful-consumer','libspatial-v4l2-posix.so') if a.mode=='stateful' else ('ffmpeg-exec','libspatial-v4l2-posix.so') if a.mode=='stock' else ('ffmpeg-consumer','libspatial-v4l2-posix.so') if a.mode=='standard' else ('video-consumer','libspatial-v4l2.so.1','libspatial-v4l2-posix.so') if a.mode=='posix-gpu' else ('video-consumer','libspatial-v4l2.so.1')
  for file in files:
   remote='/data/local/tmp/'+name+'-'+file;adb.text(['push',str(build/file),remote]);adb.shell(f'run-as {PACKAGE} cp {remote} {private}/{file}');adb.shell('rm '+remote)
  program=files[0];adb.shell(f'run-as {PACKAGE} chmod 700 {private}/{program}')
- source='/home/spatialdesktop/SpatialStudioTestCases/videos/bbb-resolution-fps/bbb-source-2160p60.mp4'
+ source=home+'/SpatialStudioTestCases/videos/bbb-resolution-fps/bbb-source-2160p60.mp4'
  if a.mode=='preflight':argv=['/usr/bin/env','SPATIAL_V4L2_DIAGNOSTIC=1','LD_PRELOAD='+guest+'/'+files[1],guest+'/'+program,name];marker='PREFLIGHT_RUN id='+name
  elif a.mode=='stateful':argv=['/usr/bin/env','SPATIAL_V4L2_DIAGNOSTIC=1','LD_PRELOAD='+guest+'/'+files[1],guest+'/'+program,source,name,guest+'/frame.pgm'];marker='STATEFUL_RUN id='+name
  elif a.mode=='stock':argv=['/usr/bin/env','SPATIAL_V4L2_DIAGNOSTIC=1','LD_PRELOAD='+guest+'/'+files[1],guest+'/'+program,source,name];marker='STOCK_RUN id='+name

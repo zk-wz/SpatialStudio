@@ -3,9 +3,9 @@ package com.zkwz.spatialstudio.media
 import java.io.File
 
 /** Explicit media roots. A relative transport path alone never authorizes access outside them. */
-class MediaSourceAccess(appFilesRoot: File, sharedStorageRoots: List<File> = emptyList()) {
+class MediaSourceAccess(appFilesRoot: File, sharedStorageRoots: List<File> = emptyList(), home: File = File(appFilesRoot, "linux/home"), val guestHomePath: String = "/home") {
     val filesRoot = appFilesRoot.canonicalFile
-    val homeRoot = File(filesRoot, "linux/home").canonicalFile
+    val homeRoot = home.canonicalFile
     val sharedRoots = sharedStorageRoots.map { it.canonicalFile }.distinct()
     private val roots = (listOf(homeRoot) + sharedRoots).distinct()
     init { require(homeRoot.toPath().startsWith(filesRoot.toPath())) { "redirected Linux home" } }

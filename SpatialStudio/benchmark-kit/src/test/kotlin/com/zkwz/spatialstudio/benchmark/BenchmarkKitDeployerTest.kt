@@ -40,7 +40,7 @@ class BenchmarkKitDeployerTest {
     fun `rejects path traversal from asset listing`() {
         val home = testHome()
         val deployer = BenchmarkKitDeployer(
-            homeDirectory = home,
+            homeDirectory = { home },
             listAssets = BenchmarkAssetLister { listOf("../escape") },
             openAsset = BenchmarkAssetOpener { ByteArrayInputStream(byteArrayOf()) },
         )
@@ -56,7 +56,7 @@ class BenchmarkKitDeployerTest {
 
     private fun deployer(home: java.io.File, files: Map<String, String>): BenchmarkKitDeployer {
         return BenchmarkKitDeployer(
-            homeDirectory = home,
+            homeDirectory = { home },
             listAssets = BenchmarkAssetLister { path ->
                 val prefix = "$path/"
                 files.keys.filter { it.startsWith(prefix) }

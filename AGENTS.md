@@ -169,6 +169,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 - 保持 `app-shell`、`spatial-window-host`、`runtime-supervisor/rootfs-manager`、`app-catalog/package-manager`、`wayland-core/window-model`、`buffer-bridge/host-renderer`、`input-bridge`、`xwayland-bridge`、`diagnostics` 的责任分离。
 - 模块间使用版本化接口和稳定 ID，不用全局单例、裸地址、PICO 临时 container ID 或日志解析代替正式状态/IPC。
 - 单 PRoot session、单 Smithay 承载多个 guest process/toplevel，不为每个空间窗口重复 Linux 会话。
+- 首次安装前创建自定义普通用户（唯一 UID 1000），Guest passwd/group/shadow 为唯一权威源，Host 会话共享身份快照，持久 home 树绑定 `/home`；不保存明文密码或固定默认密码，受管包安装与普通用户交互提权分离。见[Guest 用户身份](docs/design/GUEST-IDENTITY.md)。
 - `xdg_toplevel` 映射空间窗口；popup/subsurface 留在父容器合成，parent/dialog 使用统一 `ToplevelModel`。
 - 跨 Activity、PICO container、Surface generation、Wayland object 和 GPU buffer 的操作处理异步、乱序、重复回调与幂等关闭。
 - 非 launcher 窗口使用中央透明 frame 和内容小圆角，尊重自然尺寸、固定窗口、自由 resize 和媒体比例。

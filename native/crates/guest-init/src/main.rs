@@ -537,7 +537,12 @@ mod unix_main {
     /// `/dev/kgsl-3d0` for uid 1000.
     fn drop_identity(uid: u32, gid: u32) -> bool {
         let group_txt = std::fs::read_to_string("/etc/group").unwrap_or_default();
-        let gids = crate::exec_helpers::supplementary_gids(&group_txt, "spatialdesktop", gid);
+        let name = unsafe {
+            let account = libc::getpwuid(uid);
+            if account.is_null() { return false; }
+            std::ffi::CStr::from_ptr((*account).pw_name).to_string_lossy().into_owned()
+        };
+        let gids = crate::exec_helpers::supplementary_gids(&group_txt, &name, gid);
         unsafe {
             if libc::prctl(libc::PR_SET_KEEPCAPS, 1) != 0 {
                 return false;

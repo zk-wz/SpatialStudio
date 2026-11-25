@@ -13,14 +13,14 @@ class MediaFileBrowserTest {
     @Test fun `home is a starting location and only the namespace root has no parent`() {
         val files = temporary.newFolder("files")
         File(files, "linux/home").mkdirs()
-        val browser = MediaFileBrowser(MediaSourceAccess(files))
+        val browser = MediaFileBrowser(MediaSourceAccess(files, guestHomePath = "/home/Tester42"))
         assertEquals("/home", browser.parent(browser.homePath))
         assertEquals("/", browser.parent("/home"))
         assertNull(browser.parent("/"))
         assertEquals(listOf("home"), browser.list("/").map { it.name })
-        assertEquals(listOf("spatialdesktop"), browser.list("/home").map { it.name })
+        assertEquals(listOf("Tester42"), browser.list("/home").map { it.name })
         assertEquals("/", browser.normalizePath("../../../.."))
-        assertEquals("/home/spatialdesktop/Videos", browser.normalizePath("~/Videos"))
+        assertEquals("/home/Tester42/Videos", browser.normalizePath("~/Videos"))
     }
 
     @Test fun `shared paths and aliases select the same source without the previous browsing root`() {
@@ -28,7 +28,7 @@ class MediaFileBrowserTest {
         val home = File(files, "linux/home").apply { mkdirs() }
         val shared = temporary.newFolder("shared")
         val movie = File(shared, "中文 $; %f.mp4").apply { writeBytes(byteArrayOf(1)) }
-        val sources = MediaSourceAccess(files, listOf(shared))
+        val sources = MediaSourceAccess(files, listOf(shared), guestHomePath = "/home/Tester42")
         val browser = MediaFileBrowser(sources)
         assertEquals(browser.homePath, browser.pathFor(home))
         assertEquals("/mnt/shared/${movie.name}", browser.pathFor(movie))
@@ -52,12 +52,12 @@ class MediaFileBrowserTest {
         val movie = File(outside, "secret.mp4").apply { writeBytes(byteArrayOf(1)) }
         Files.createSymbolicLink(File(home, "redirect").toPath(), outside.toPath())
         Files.createSymbolicLink(File(home, "redirect.mp4").toPath(), movie.toPath())
-        val browser = MediaFileBrowser(MediaSourceAccess(files, listOf(shared)))
+        val browser = MediaFileBrowser(MediaSourceAccess(files, listOf(shared), guestHomePath = "/home/Tester42"))
         assertTrue(browser.list(browser.homePath).isEmpty())
         assertTrue(browser.list("/sdcard").isEmpty())
         assertEquals(".hidden.mp4", browser.list("/sdcard", showHidden = true).single().name)
         assertEquals("sub.srt", browser.list("/sdcard", subtitles = true).single().name)
-        for (path in listOf("/home/spatialdesktop/redirect", "/mnt/shared/../outside", "/unavailable", "/data")) {
+        for (path in listOf("/home/Tester42/redirect", "/mnt/shared/../outside", "/unavailable", "/data")) {
             assertThrows(IllegalArgumentException::class.java) { browser.list(path) }
         }
         assertThrows(IllegalArgumentException::class.java) { browser.normalizePath("\u0000") }

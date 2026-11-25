@@ -4,7 +4,7 @@ import java.io.File
 
 /** Bounded raster lookup for local desktop Icon keys, independent of remote metadata. */
 object DesktopIconResolver {
-    fun resolve(root: File, home: File, icon: String): File? {
+    fun resolve(root: File, home: File, icon: String, guestHome: String = com.zkwz.spatialstudio.runtime.api.GuestAccount.read(root)?.home ?: "/home"): File? {
         if (icon.isBlank() || icon.length > 512 || '\u0000' in icon || ".." in icon.split('/')) return null
         fun homeFile(relative: String): File? {
             return runCatching {
@@ -17,8 +17,8 @@ object DesktopIconResolver {
                 it.extension.lowercase() in setOf("png", "jxl")
         }
         if (icon.startsWith("/")) {
-            val file = if (icon.startsWith("/home/spatialdesktop/")) {
-                homeFile(icon.removePrefix("/home/spatialdesktop/"))
+            val file = if (icon.startsWith("$guestHome/")) {
+                homeFile(icon.removePrefix("$guestHome/"))
             } else guestCatalogFile(root, icon)
             return readable(file)
         }

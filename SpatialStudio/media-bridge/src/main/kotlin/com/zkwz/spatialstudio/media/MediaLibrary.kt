@@ -16,16 +16,15 @@ data class MediaItem(
 
 class MediaLibrary(
     appFilesRoot: File,
-    mediaRoot: File,
+    private val homeDirectory: () -> File,
 ) {
     private val appFilesRoot = appFilesRoot.canonicalFile
-    private val mediaRoot = mediaRoot.canonicalFile
-
-    init {
-        require(isWithin(this.appFilesRoot, this.mediaRoot)) { "media root must be inside app files" }
-    }
+    constructor(appFilesRoot: File, mediaRoot: File) : this(appFilesRoot, { mediaRoot })
+    init { require(isWithin(this.appFilesRoot, homeDirectory().canonicalFile)) { "media root must be inside app files" } }
 
     fun scan(maxDepth: Int = 6, maxEntries: Int = 200): List<MediaItem> {
+        val mediaRoot = homeDirectory().canonicalFile
+        require(isWithin(appFilesRoot, mediaRoot)) { "media root must be inside app files" }
         if (!mediaRoot.isDirectory || maxDepth < 1 || maxEntries < 1) return emptyList()
         val result = ArrayList<MediaItem>()
         Files.walk(mediaRoot.toPath(), maxDepth).use { paths ->

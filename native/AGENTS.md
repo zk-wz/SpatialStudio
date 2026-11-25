@@ -22,5 +22,5 @@
 submodule 工作区，不提交进 submodule。
 ## 关键 crate 语义
 - `rootfs-extract`：入口/hardlink 目标拒绝绝对与 `..`；symlink 祖先禁止写入；symlink 目标是数据；hardlink 降级 copy 记 `degraded_copies`（良性）。
-- `guest-init`：协议单写者 = 父进程；子进程 fork 后关 socket，execve 失败经 CLOEXEC pipe 上报；默认 HOME=/home/spatialdesktop、USER=spatialdesktop。
+- `guest-init`：协议单写者 = 父进程；子进程 fork 后关 socket，execve 失败经 CLOEXEC pipe 上报；root 默认 HOME=/root、USER=root，普通进程由宿主传入实际账户环境；附加组按 UID 解析用户名。
 - **execve 铁律**：argv[0] 必须是程序名本身（曾踩坑，已入单测）。

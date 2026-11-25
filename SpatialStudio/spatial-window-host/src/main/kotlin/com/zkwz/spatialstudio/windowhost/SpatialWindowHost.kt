@@ -917,7 +917,7 @@ class SpatialWindowHost(
         return id
     }
 
-    fun openFileManager(directory: String = "/home/spatialdesktop", title: String = "文件管理器"): WindowId {
+    fun openFileManager(directory: String = "~", title: String = "文件管理器"): WindowId {
         val id = Ids.newWindowId()
         val spec = WindowContainerSpecs.FILE_MANAGER
         val tag = containerTag(sessionId.raw, id.raw)
@@ -1053,7 +1053,7 @@ class SpatialWindowHost(
                 WindowContentSource.HOST_DESKTOP_DEBUG -> presenter.openHost(id,sizing) {
                     contentSessions.Content(id) {ShellDebugWindow(this,id)}
                 }
-                WindowContentSource.HOST_FILES -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedFileManager(id, bundle.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "/home/spatialdesktop")}}
+                WindowContentSource.HOST_FILES -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedFileManager(id, bundle.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "~")}}
                 WindowContentSource.HOST_MEDIA -> presenter.openHost(id, sizing) {contentSessions.Content(id) {
                     HostedMedia(this, id, bundle.getString(BUNDLE_KEY_MEDIA_PATH), bundle.getString(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE)?.let { MediaBenchmarkDecode.valueOf(it) })
                 }}

@@ -77,7 +77,7 @@ class FileManagerActivity : ComponentActivity() {
         val raw = data?.getString(BUNDLE_KEY_WINDOW_ID)
         if (raw.isNullOrBlank()) { finish(); return }
         id = WindowId(raw)
-        model.directory = savedInstanceState?.getString("directory") ?: data.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: model.repository.homePath
+        model.directory = model.repository.normalize(savedInstanceState?.getString("directory") ?: data.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: model.repository.homePath)
         bindWindowLabel(provider.windowHost.registry, checkNotNull(id))
         provider.windowHost.registry.onContainerOpened(checkNotNull(id))
         spatialDelegate.setSpatialContent()

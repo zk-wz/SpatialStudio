@@ -45,7 +45,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-class SpatialApplication : Application(), SpatialWindowHostProvider {
+class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.spatialstudio.media.GuestMediaHomeProvider {
     val resourceCache by lazy { com.zkwz.spatialstudio.resourcecache.ResourceCacheController(this, appScope) }
     override val immersiveEnvironments by lazy { com.zkwz.spatialstudio.content.environments.SpatialEnvironmentController(this, appScope, resourceCache) }
     override val translationService by lazy { com.zkwz.spatialstudio.translation.TranslationService(com.zkwz.spatialstudio.translation.TranslationCredentials(this)) }
@@ -172,6 +172,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    override val guestHomePath: String get() = if (::graph.isInitialized) graph.supervisor.account()?.home ?: "/home" else "/home"
+    override val guestHomeDirectory: File? get() = if (::graph.isInitialized) graph.rootfsManager.homeDirectory(graph.supervisor.account()) else null
     lateinit var graph: AppGraph
         private set
 
@@ -433,7 +435,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     RootfsPaths(File(filesDir, "linux"))
                         .rootfsDir(rootfsManager.installedVersion())
                 },
-                homeDir = { File(filesDir, "linux/home") },
+                homeDir = { rootfsManager.homeDirectory(supervisor.account()) ?: File(filesDir, "linux/home") },
+                guestHome = { supervisor.account()?.home ?: "/home" },
                 locale = {
                     val language = settings.snapshot.value.values.displayLanguage
                         ?: com.zkwz.spatialstudio.settings.DisplayLanguage.forSystem(resources.configuration.locales[0])
@@ -567,7 +570,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 File(filesDir, "recent-apps.json"), appScope,
             )
             val recentFiles = com.zkwz.spatialstudio.content.onboarding.RecentFilesStore(
-                home = File(filesDir, "linux/home"),
+                home = { rootfsManager.homeDirectory(supervisor.account()) ?: File(filesDir, "linux/home") },
+                guestHome = { supervisor.account()?.home ?: "/home" },
                 external = android.os.Environment.getExternalStorageDirectory(),
             )
             val onboarding = com.zkwz.spatialstudio.content.onboarding.OnboardingStore(
@@ -609,11 +613,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 childProcessLimitingEnabled = ::childProcessLimitingEnabled,
             )
             val benchmarkKitDeployer = BenchmarkKitDeployer(
-                homeDirectory = File(filesDir, "linux/home"),
+                homeDirectory = { rootfsManager.homeDirectory(supervisor.account()) ?: File(filesDir, "linux/home") },
                 listAssets = BenchmarkAssetLister { path -> assets.list(path)?.toList().orEmpty() },
                 openAsset = BenchmarkAssetOpener { path -> assets.open(path) },
             )
-            val mediaLibrary = MediaLibrary(appFilesRoot = filesDir, mediaRoot = File(filesDir, "linux/home"))
+            val mediaLibrary = MediaLibrary(appFilesRoot = filesDir, homeDirectory = { rootfsManager.homeDirectory(supervisor.account()) ?: File(filesDir, "linux/home") })
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
                 fileAccess = com.zkwz.spatialstudio.storage.createFileAccess(this),

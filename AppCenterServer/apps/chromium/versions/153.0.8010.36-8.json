@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "version": "153.0.8010.36-8",
+  "mode": "source",
+  "packageVersion": "153.0.8010.36-8",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "chromium-153.0.8010.36-1-aarch64.pkg.tar.xz",
+    "license": [
+      "BSD-3-Clause"
+    ],
+    "name": "chromium",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/chromium-153.0.8010.36-1-aarch64.pkg.tar.xz",
+    "version": "153.0.8010.36-1",
+    "sha256": "9ce0132a90ab76641e79a8fc07207fde472daab51a1a2702e982f96a35dcf228",
+    "size": 125597632,
+    "signatureSha256": "fdf4b91b886d64f8c18870086c091b505d355a2ae7e52a500c44f9cd96d3e844"
+  },
+  "patches": [
+    {
+      "file": "patches/0001-host-backed-cpu-video-decoder.patch"
+    },
+    {
+      "file": "patches/0002-linux-decoder-sandbox-logging-include.patch"
+    }
+  ],
+  "source": {
+    "url": "https://storage.googleapis.com/chromium-browser-official/chromium-153.0.8010.36.tar.xz",
+    "filename": "chromium-153.0.8010.36.tar.xz",
+    "sha256": "93a4424d2bc4f24bd04789c3518a2c07511662bfacb46cb416818712147cd2bc"
+  },
+  "build": {
+    "script": "compile-minimal.sh",
+    "replace": {},
+    "replaceTree": {
+      "usr/lib/chromium": "runtime/chromium",
+      "usr/bin": "runtime/bin"
+    },
+    "inputs": [
+      "check-source.py",
+      "chromium-launcher-minimal",
+      "patches/check-source.py",
+      "patches/check-sandbox-fix.py",
+      "patches/source-lock.json",
+      "patches/sandbox-build-fix-lock.json",
+      "compile-minimal.py",
+      "import-runtime-minimal.py",
+      "args-r12.gn"
+    ],
+    "depotTools": {
+      "url": "https://storage.googleapis.com/chrome-infra/depot_tools.zip",
+      "sha256": "2b600528c789508d22bda0600eb52842b0425f42c44641d947088e36a5d3b6c3"
+    },
+    "sourceChecker": "check-source.py",
+    "importScript": "import-runtime-minimal.py",
+    "argsFile": "args-r12.gn",
+    "validatedImport": {
+      "revision": "r13"
+    }
+  },
+  "browserDefaults": {
+    "schemaVersion": 1
+  },
+  "repackFrom": {
+    "version": "153.0.8010.36-7"
+  },
+  "packageFiles": {
+    "usr/bin/chromium": {
+      "file": "chromium-launcher-default-browser",
+      "sha256": "21ab915ecf83d826d9339046d021602478fdb50908f202ef11f1d34851d5027b"
+    }
+  },
+  "packageCompressionPreset": 1
+}

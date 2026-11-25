@@ -243,6 +243,12 @@ def main() -> int:
         else:
             report.note("签名冲突数据重置：False")
 
+        _, _, private_home = adb.guest_account()
+        relative_home = private_home.removeprefix("files/")
+        control_relative = relative_home + "/" + control_relative.removeprefix("linux/home/")
+        steady_relative = relative_home + "/" + steady_relative.removeprefix("linux/home/")
+        control_id = stable_media_id(control_relative)
+        steady_id = stable_media_id(steady_relative)
         original_timeout = adb.shell("settings get system screen_off_timeout", check=False)
         original_stay_on = adb.shell("settings get global stay_on_while_plugged_in", check=False)
         adb.shell("settings put system screen_off_timeout 1800000")
@@ -251,7 +257,7 @@ def main() -> int:
 
         adb.text(["push", str(source), remote_tmp], timeout=180)
         staged = adb.shell(
-            f"run-as {PACKAGE} sh -c 'mkdir -p files/linux/home/SpatialVideoTests; "
+            f"run-as {PACKAGE} sh -c 'mkdir -p {private_home}/SpatialVideoTests; "
             f"cp {remote_tmp} files/{control_relative}; cp {remote_tmp} files/{steady_relative}; "
             f"stat -c %s files/{control_relative} files/{steady_relative}'"
         )

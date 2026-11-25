@@ -44,13 +44,13 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
 不做 rootfs 安装/校验（归 :rootfs-manager）；不接渲染/窗口/Wayland；不解析 guest stdout 当协议。
 ## 约定
 - 错误码段 4006-4011；`runtime/supervisor-state.json` 原子写。
-- PRoot argv：`-0 -r <rootfs> -b <runtime>:/run/spatialdesktop -b <home>:/home/spatialdesktop
+- PRoot argv：`-0 -r <rootfs> -b <runtime>:/run/spatialdesktop -b <home>:/home
   -b /dev -b /proc -b /sys -b <runtime>/devshm:/dev/shm -b <runtime>/sysfs-selinux:/sys/fs/selinux
-  -b /:/mnt/android -b <rootfs>:<rootfs> -w /home/spatialdesktop --link2symlink --kill-on-exit --sysvipc
+  -b /:/mnt/android -b <rootfs>:<rootfs> -w <passwd HOME> --link2symlink --kill-on-exit --sysvipc
   /sbin/guest-init /run/spatialdesktop/control.sock`（整 /dev 覆盖 pts/ptmx/kgsl-3d0/dma_heap/system
   与 null/zero/urandom/random、/dev/fd→/proc/self/fd；/dev/dri 可见但打开被 SELinux 拒绝；
   /dev/shm 与 /sys/fs/selinux 由 runtime 目录提供——设备事实：host 无 /dev/shm、app uid 读 /sys EACCES）；
-  env 显式重建（HOME/USER=spatialdesktop，`PROOT_L2S_DIR=<rootfs>/.l2s` 宿主路径，会话启动前 mkdir），
+  env 显式重建（root 进程使用 HOME=/root、USER=root，普通进程使用 UID1000 账户快照的 HOME/USER/LOGNAME/SHELL，`PROOT_L2S_DIR=<rootfs>/.l2s` 宿主路径，会话启动前 mkdir），
   LD_*/Termux 变量不得继承。`--link2symlink` 不可省略：Android SELinux 拒绝 `file:{link}`，
   GCC/binutils 等包的 hard link 名会 `Permission denied`。扩展把 hard link 写成指向
   **宿主绝对路径** 的 symlink，因此 guest `/data` 仍只映射该 rootfs 的同路径入口。
@@ -63,7 +63,7 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
 - **launch 级双身份**：`launchCommand(..., uid: Int? = null, gid: Int? = null)`，uid/gid 必须成对；
   launch 默认 root（provision/pacman/GPU 探针）；终端 launch 带 uid/gid=1000（GuestIdentity，Phase 6
   「终端不自动 root」提前落地）；降权保留 caps_active（PR_SET_KEEPCAPS）供 su 提权；PRoot 假身份
-  非 Android 级安全边界（guest 全进程共享同一真实 app uid），root 密码是 su 交互 UX 门。
+  非 Android 级安全边界（guest 全进程共享同一真实 app uid），root 密码是 su 交互 UX 门，首次由用户设置且仅以 shadow 哈希保存。
 - **会话启动责任**：`prepareStartLocked` 调用 `RootfsManager.ensureIdentityDefaults(rootfsDir)`
   （幂等；已装 rootfs 无需重装）。
 - **guest-init 版本一致性**：session 启动前（prepareStartLocked）host 侧幂等重 stage
@@ -119,7 +119,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 - MesaArchiveInstaller 按 mkdir → extract → cleanup 顺序，仅明确零退出且无 signal 才
   进入下一步；mkdir/extract 未确认成功就不发清理请求，任一步失败都不写 GPU marker，
   不推断失败命令无副作用。异常和取消不得转为成功。
-  marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。通用261105仍使用26.2.2/rev18；后续261115独立增量升级到26.3.0/rev19。GPU身份由已激活的负载声明选择，旧初始化阶段不能写新标记，暂缓更新不能提前升级。增量脚本替换实际驱动及独立后置检查后才写新供给标记，通用版本仍由公共ledger提交；运行范围见environment-patches/261115/validation/upgrade.md，旧版证据不转授。
+  marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。历史通用261105使用26.2.2/rev18，261115独立增量升级到26.3.0/rev19；当前完整初始化261125直接携带261115的26.3.0/rev19负载。GPU身份由已激活的负载声明选择，旧初始化阶段不能写新标记，暂缓更新不能提前升级。增量脚本替换实际驱动及独立后置检查后才写新供给标记，通用版本仍由公共ledger提交；运行范围见environment-patches/261115/validation/upgrade.md，旧版证据不转授。
 
 - maintenanceState 是准入状态的类型化实时快照，只含计数和标志，不暴露命令正文/ID。
   inspectMaintenance 只观察 Process.isAlive；确认退出或没有进程才释放远端命令和

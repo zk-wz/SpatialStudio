@@ -23,9 +23,11 @@ data class RecentFile(
  * no file-system walk, watcher, database or background service here.
  */
 class RecentFilesStore(
-    private val home: File,
+    private val home: () -> File,
+    private val guestHome: () -> String,
     private val external: File,
 ) {
+    private val homePrefix get() = guestHome().trimEnd('/') + "/"
     private val state = MutableStateFlow<List<RecentFile>>(emptyList())
     val recent = state.asStateFlow()
 
@@ -34,7 +36,7 @@ class RecentFilesStore(
     }
 
     private fun load(): List<RecentFile> {
-        val xbel = File(home, ".local/share/recently-used.xbel")
+        val xbel = File(home(), ".local/share/recently-used.xbel")
         if (!xbel.isFile || xbel.length() == 0L || xbel.length() > MAX_BYTES) return emptyList()
         return try {
             val parser = XmlPullParserFactory.newInstance().newPullParser()
@@ -80,12 +82,12 @@ class RecentFilesStore(
 
     private fun resolve(guestPath: String): File? {
         val mapped = when {
-            guestPath.startsWith(HOME_PREFIX) -> File(home, guestPath.removePrefix(HOME_PREFIX))
+            guestPath.startsWith(homePrefix) -> File(home(), guestPath.removePrefix(homePrefix))
             guestPath.startsWith(SHARED_PREFIX) -> File(external, guestPath.removePrefix(SHARED_PREFIX))
             else -> return null
         }
         val root = when {
-            guestPath.startsWith(HOME_PREFIX) -> home
+            guestPath.startsWith(homePrefix) -> home()
             else -> external
         }
         return try {
@@ -99,7 +101,7 @@ class RecentFilesStore(
 
     private fun allowed(guestPath: String): Boolean {
         val relative = when {
-            guestPath.startsWith(HOME_PREFIX) -> guestPath.removePrefix(HOME_PREFIX)
+            guestPath.startsWith(homePrefix) -> guestPath.removePrefix(homePrefix)
             guestPath.startsWith(SHARED_PREFIX) -> guestPath.removePrefix(SHARED_PREFIX)
             else -> return false
         }.trimStart('/')
@@ -114,7 +116,7 @@ class RecentFilesStore(
 
     private fun folderLabel(guestPath: String): String {
         val relative = when {
-            guestPath.startsWith(HOME_PREFIX) -> guestPath.removePrefix(HOME_PREFIX)
+            guestPath.startsWith(homePrefix) -> guestPath.removePrefix(homePrefix)
             guestPath.startsWith(SHARED_PREFIX) -> guestPath.removePrefix(SHARED_PREFIX)
             else -> ""
         }.trimStart('/')
@@ -139,8 +141,7 @@ class RecentFilesStore(
     private companion object {
         const val MAX_BYTES = 512L * 1024L
         const val MAX_ENTRIES = 8
-        const val HOME_PREFIX = "/home/spatialdesktop"
-        const val SHARED_PREFIX = "/mnt/shared"
+        const val SHARED_PREFIX = "/mnt/shared/"
         val EXCLUDED_DIRS = setOf(
             "Android", "node_modules", "tmp", "temp", "logs", "log", "cache", "Cache", "Trash",
         )

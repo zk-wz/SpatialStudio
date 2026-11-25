@@ -1,0 +1,19 @@
+# Guest 用户身份重构 Plan
+
+依据[Guest 用户身份](../design/GUEST-IDENTITY.md)，先统一账户解析与密码哈希生成、首次初始化表单及账户文件供给，再纵向迁移启动身份、Host 文件映射、应用配方和安装脚本。重建受影响的软件包及合集和初始环境补丁，保留 GitCode 原始制品，使用本地 Debug 供给。静态检查及构建后，按本轮授权清除测试应用数据并进行一次首次安装、终端账户查询和必要应用事务验证；未完成项保留待验证。
+
+## 2026-11-26 实施结果
+
+- 已完成身份数据唯一来源、首次创建弹框、独立盐的密码哈希、设备组、subuid/subgid、动态 HOME 绑定、应用/终端环境、Host 文件/媒体路径和应用目录改造。首次输入校验采用用户明确指定的英文字母和数字及二次密码一致，账户重名与系统组冲突按创建操作失败处理。保留既有文件、包和路径规则。
+- Firefox 157.0.1-5、Chromium 153.0.8010.36-8、Tabby 1.0.238-7、融合版 4.1-2 已生成完整合集；初始补丁 261125 内置新 Firefox 和 261115 Mesa。26 个本地合集清单均未携带旧受影响包版本。测试目录 guest-identity-261125-r1，客户端 1.0.58，26/26 合集、28/28 入口匹配。历史 GitCode 字节未改且没有上传，新补丁直链为待发布地址。
+- 模块边界及 Debug 构建通过；rootfs-manager、file-manager、app-catalog、benchmark-kit、media-bridge 的相关 JVM 测试通过；浏览器及用户默认值 Python 测试通过（浏览器有 7 项因环境跳过）；设备测试集动态路径传输单项通过。完整测试集脚本中已有下载摘要断言与当前脚本行为不一致，未变更该独立规则。独立宿主 benchmark 模拟器使用其历史测试夹具，不在本次真机账户重构回归范围。
+- 用户授权后仅在最终 APK 安装完成时清除主应用数据一次，使用本地资源缓存和 Debug 测试身份入口创建临时账户。目标设备 Android API 36，build 6.3.0；实际 UID 1000 唯一性、HOME/USER/LOGNAME/cwd、wheel/video/render/input/audio、预装 Firefox 关联和四款新包事务均通过。融合版首次状态等待因进程重建中断，删除本轮合成快捷方式并刷新后重试成功；Wine 旧补丁正常校验复用。标准 usermod/groupmod 返回 0，前台重新启动会话后 renamed42 的身份、HOME 及迁移的 Tabby 配置通过；后台 foreground service 启动拒绝未作为账户失败。详情见[真机证据](../research/device-validation-phase6.md#guest-用户身份重构)。
+- 尚未执行首次弹框的实际头显文本输入与交互 su 密码验证；不将单独的 Debug 后端身份创建和哈希规格测试写成 UI/认证真机验收，不执行 Release。当前设备保留本轮随机密码的测试用户，不是正式用户账户。
+
+## 2026-11-26 制品正式发布与 Debug 链接交付
+
+用户明确授权上传四个新应用合集和完整环境补丁。GitCode [apps-2026-11-26](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-11-26) 四个附件均上传成功并通过匿名Range/长度检查，随直链的SHA-256来自对应完整本地归档；[patches-261125](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/patches-261125) 完成匿名完整下载SHA-256核对，1423032320字节，固定描述符更新。其余22个公开合集不重传，复用其真实原链接与摘要；osu摘要取既有公开制品回执并核对实际缓存。
+
+生成[批次附件回执](../../AppCenterServer/bootstrap/gitcode-apps-2026-11-26-assets.json)、[完整恢复清单](../../AppCenterServer/bootstrap/gitcode-apps-2026-11-26.json)，默认gitcode-app.json切换至该完整清单。由本地已验证公开归档建立独立testing目录 apps-2026-11-26，26/26合集完整摘要校验、28/28入口及全量bootstrap-local --all --offline通过，头显HTTP/HTTPS目录、安装直链及Range检查通过。APK实际ZIP内配置为releaseId apps-2026-11-26、客户端1.0.58、四个新包版本、补丁261125的完整公开描述符。
+
+首次完整构建受同时期Full Space透视代码接口不一致阻断，未改动该代码；工作区更新后重试，Kotlin daemon异常由Gradle自动回退编译，最终Debug及模块边界通过。APK 209442593字节，SHA-256 95e9654747927e1dbc852297f9dd41c4daa516e1e3025e7ae8dddb95e14490e4；保留数据仅安装成功。未启动应用、未清数据、未执行本轮动态业务回归或Android Release。先前已完成的用户身份真机测试不改写为本次新APK运行验收。

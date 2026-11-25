@@ -5,6 +5,7 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.runtime.api.GuestAccount
 import com.zkwz.spatialstudio.runtime.api.GuestApplicationDefaults
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -64,10 +65,6 @@ class RootfsManager internal constructor(
             "97fcaa1cdac0ef83feee4b4b1e8940e5c58a657d7c227c1e72acf056a652ff26"
         private const val GIMP_FACTORY_CONFIG_SHA256 =
             "e199a8c38fa877e6a0bea9e46d61ac8032740c287d7bbfc7cd8ea2bb7d217232"
-
-        /** sha512crypt("root") - ALARM default root password (device-research F17). */
-        const val DEFAULT_ROOT_PASSWD_HASH =
-            "\$6\$8EzC3MLlZB49TRza\$qpobSIITPVQr4JhGVzNeRzi.OZVozlH/u/We3LnFLJ70cqrRWf80K86077hecDzfsSP.C3q4x3tyPPDx0kH1s1"
 
         private val FOOT_INI_BODY =
             "# SpatialStudio-managed\n" +
@@ -182,6 +179,12 @@ class RootfsManager internal constructor(
     }
 
     fun installedVersion(): String = stateJson.optString("rootfsVersion", "")
+
+    @Volatile private var pendingAccount: NewGuestAccount? = null
+    fun prepareNewAccount(account: NewGuestAccount) { pendingAccount = account }
+    fun currentAccount(): GuestAccount? = liveRootfsDir()?.let(GuestAccount::read)
+    fun homeDirectory(root: File): File = checkNotNull(GuestAccount.read(root)) { "Ordinary user missing" }.hostHome(root, paths.home)
+    fun homeDirectory(account: GuestAccount? = currentAccount()): File? = liveRootfsDir()?.let { root -> account?.hostHome(root, paths.home) }
 
     /** Live rootfs tree, or null if none is READY. */
     fun liveRootfsDir(): File? {
@@ -544,16 +547,8 @@ class RootfsManager internal constructor(
         )
         paths.home.mkdirs()
 
-        // Persistent-home user (P1-1): PRoot binds home/, the supervisor sets
-        // HOME/USER to spatialdesktop; the entries must exist inside the guest.
-        val passwd = File(paths.staging, "etc/passwd")
-        if (passwd.isFile && !passwd.readText().contains("spatialdesktop:x:")) {
-            passwd.appendText("spatialdesktop:x:1000:1000::/home/spatialdesktop:/bin/bash\n")
-        }
-        val group = File(paths.staging, "etc/group")
-        if (group.isFile && !group.readText().contains("spatialdesktop:x:")) {
-            group.appendText("spatialdesktop:x:1000:\n")
-        }
+        checkNotNull(pendingAccount) { "Create the ordinary user before installation" }.install(paths.staging, paths.home)
+        pendingAccount = null
 
         if (includeEnvironment) {
             ensureFontEnvironment(paths.staging)
@@ -580,67 +575,19 @@ class RootfsManager internal constructor(
         prepareSharedFonts(rootfsDir)
     }
 
-    /**
-     * Idempotent identity/password file provisioning (host-side, no guest
-     * execution). Runs at provision time and again at every session start so
-     * already-installed rootfs images pick it up without a reinstall.
-     * - /etc/passwd: alarm and spatialdesktop share the bound persistent HOME;
-     *   the upstream alarm entry is also returned by UID-based lookups.
-     * - /etc/shadow: the ALARM factory random yescrypt hash or a locked root
-     *   entry is replaced with the default root password ("root"); a user-set
-     *   $6$/$5$/$1$ hash is never touched.
-     * - /etc/pam.d/system-auth: pins pam_unix password hashing to sha512 so
-     *   `passwd root` keeps writing $6$ (guest-init su only verifies $6$/$5$/$1$).
-     * - /usr/local/bin/su: symlink to /sbin/guest-init (argv[0] su dispatch).
-     * HOME provisioning failures block install/session rather than starting
-     * with inconsistent identity paths. Other defaults log WARN on failure.
-     */
+    /** Account databases are authoritative; never reset user or root passwords on startup. */
     fun ensureIdentityDefaults(rootfsDir: File) {
         if (!managedUpdatesAllowed(rootfsDir)) return
-        ensurePasswdHome(File(rootfsDir, "etc/passwd"))
-        runCatching { ensureShadowRootPassword(File(rootfsDir, "etc/shadow")) }
-            .onFailure { logIdentityWarn("shadow", it) }
+        checkNotNull(GuestAccount.read(rootfsDir)) { "Ordinary user missing" }
         runCatching { ensurePamSha512(File(rootfsDir, "etc/pam.d/system-auth")) }
             .onFailure { logIdentityWarn("pam system-auth", it) }
         runCatching { ensureSuSymlink(File(rootfsDir, "usr/local/bin/su")) }
             .onFailure { logIdentityWarn("su symlink", it) }
-        runCatching { ensureChromiumFlags(rootfsDir) }
-            .onFailure { logIdentityWarn("chromium-flags", it) }
-        runCatching { ensureFootIni(rootfsDir) }
-            .onFailure { logIdentityWarn("foot.ini", it) }
+        runCatching { ensureChromiumFlags(rootfsDir) }.onFailure { logIdentityWarn("chromium-flags", it) }
+        runCatching { ensureFootIni(rootfsDir) }.onFailure { logIdentityWarn("foot.ini", it) }
         ensureApplicationDefaults(rootfsDir)
-        runCatching { ensureMpvConf() }
-            .onFailure { logIdentityWarn("mpv.conf", it) }
-        runCatching { ensureMpvWrapper(rootfsDir) }
-            .onFailure { logIdentityWarn("mpv wrapper", it) }
-        runCatching { ensureUserInDeviceGroups(rootfsDir) }
-            .onFailure { logIdentityWarn("device groups", it) }
-    }
-
-    /** Keep login shells, ~alarm and getpwuid(1000) aligned with the PRoot HOME bind. */
-    private fun ensurePasswdHome(passwd: File) {
-        if (!Files.exists(passwd.toPath(), LinkOption.NOFOLLOW_LINKS)) return
-        check(Files.isRegularFile(passwd.toPath(), LinkOption.NOFOLLOW_LINKS)) { "invalid passwd file" }
-        val original = passwd.readText()
-        val updated = original.split('\n').joinToString("\n") { line ->
-            if (line.substringBefore(':') !in setOf("alarm", "spatialdesktop")) {
-                line
-            } else {
-                val fields = line.split(':').toMutableList()
-                check(fields.size == 7) { "invalid persistent-home passwd entry" }
-                fields[5] = "/home/spatialdesktop"
-                fields.joinToString(":")
-            }
-        }
-        if (updated == original) return
-        val temporary = Files.createTempFile(passwd.parentFile.toPath(), ".spatialstudio-passwd-", ".tmp")
-        try {
-            Files.copy(passwd.toPath(), temporary, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
-            Files.write(temporary, updated.toByteArray(Charsets.UTF_8))
-            Files.move(temporary, passwd.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(temporary)
-        }
+        runCatching { ensureMpvConf(rootfsDir) }.onFailure { logIdentityWarn("mpv.conf", it) }
+        runCatching { ensureMpvWrapper(rootfsDir) }.onFailure { logIdentityWarn("mpv wrapper", it) }
     }
 
     /**
@@ -658,7 +605,7 @@ class RootfsManager internal constructor(
         // managed copy in both places duplicates --use-gl/--use-angle, whose
         // Chromium parsing is not defined. /etc is the single source for all
         // users and for direct terminal launches. Preserve user-owned files.
-        val homeCfg = File(paths.home, ".config")
+        val homeCfg = File(homeDirectory(rootfsDir), ".config")
         removeManaged(File(homeCfg, "chromium-flags.conf"))
         removeManaged(File(homeCfg, "chrome-flags.conf"))
     }
@@ -674,7 +621,7 @@ class RootfsManager internal constructor(
     /** Called with this tree's use lease after installation and before GUI launch. */
     fun ensureApplicationDefaults(rootfsDir: File) {
         if (!managedUpdatesAllowed(rootfsDir)) return
-        TerminalDefaults.ensureInstalled(rootfsDir, paths.home)
+        TerminalDefaults.ensureInstalled(rootfsDir, homeDirectory(rootfsDir))
         prepareDesktopIntegration(rootfsDir)
         runCatching { ensureGimpSessionDefaults(rootfsDir) }
             .onFailure { logIdentityWarn("gimp-session-default", it) }
@@ -726,8 +673,8 @@ class RootfsManager internal constructor(
         }
     }
 
-    private fun ensureMpvConf() {
-        writeManaged(File(paths.home, ".config/mpv/mpv.conf"), MPV_CONF_BODY)
+    private fun ensureMpvConf(rootfsDir: File) {
+        writeManaged(File(homeDirectory(rootfsDir), ".config/mpv/mpv.conf"), MPV_CONF_BODY)
     }
 
     /**
@@ -746,30 +693,6 @@ class RootfsManager internal constructor(
         if (managed) {
             Files.deleteIfExists(wrapper.toPath())
         }
-    }
-
-    /** uid 1000 must be in video/render so Turnip can open kgsl (0660). */
-    private fun ensureUserInDeviceGroups(rootfsDir: File) {
-        val group = File(rootfsDir, "etc/group")
-        if (!group.isFile) return
-        val user = "spatialdesktop"
-        val extra = listOf("video", "render", "input", "audio")
-        val lines = group.readLines().toMutableList()
-        var changed = false
-        for (i in lines.indices) {
-            val line = lines[i]
-            val name = line.substringBefore(':')
-            if (name !in extra) continue
-            val parts = line.split(':')
-            if (parts.size < 3) continue
-            val members = if (parts.size >= 4) parts[3].split(',').filter { it.isNotEmpty() } else emptyList()
-            if (user in members) continue
-            val head = parts.take(3).joinToString(":")
-            val joined = (members + user).joinToString(",")
-            lines[i] = "$head:$joined"
-            changed = true
-        }
-        if (changed) group.writeText(lines.joinToString("\n") + "\n")
     }
 
     private fun writeManaged(file: File, body: String, legacyBody: String? = null) {
@@ -791,25 +714,6 @@ class RootfsManager internal constructor(
         if (firstLine.contains("SpatialStudio-managed")) {
             Files.deleteIfExists(file.toPath())
         }
-    }
-
-    private fun ensureShadowRootPassword(shadow: File) {
-        if (!shadow.isFile) return
-        val replacement = "root:${DEFAULT_ROOT_PASSWD_HASH}::0:99999:7:::"
-        val lines = shadow.readLines()
-        val idx = lines.indexOfFirst { it.startsWith("root:") }
-        val updated: List<String> = if (idx < 0) {
-            lines + replacement
-        } else {
-            val hash = lines[idx].split(":").getOrNull(1).orEmpty()
-            val factoryDefault = hash.contains("\$y\$") || hash.startsWith("!") || hash.startsWith("*")
-            if (factoryDefault) {
-                lines.mapIndexed { i, l -> if (i == idx) replacement else l }
-            } else {
-                lines // user-set $6$/$5$/$1$ or empty: never overwrite
-            }
-        }
-        shadow.writeText(updated.joinToString("\n", postfix = "\n"))
     }
 
     private fun ensurePamSha512(systemAuth: File) {

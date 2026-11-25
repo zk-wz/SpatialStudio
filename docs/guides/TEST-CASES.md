@@ -22,7 +22,7 @@
 
 ## 上传测试集
 
-真机先完成 Debug APK 与 rootfs 安装，本地模拟器先完成 APK 导入。上传目标均为 Linux 中的 `/home/spatialdesktop/SpatialStudioTestCases/`。
+真机先完成 Debug APK 与 rootfs 安装，本地模拟器先完成 APK 导入。真机上传目标为当前 UID 1000 账户的 `$HOME/SpatialStudioTestCases/`；独立本地模拟器仍按其测试夹具路径供给。
 
 ```text
 用法：./scripts/push-test-case-linux.sh {device|local} {all|diff|<file_path>}

@@ -22,7 +22,7 @@ from lib.window_debug import debug_request
 spec = importlib.util.spec_from_file_location('metadata_capture', ROOT / 'scripts/gpu-trace/device.py')
 metadata = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(metadata)
-MODEL = '/home/spatialdesktop/SpatialStudioTestCases/models/blender-reference/Avocado.blend'
+MODEL = 'SpatialStudioTestCases/models/blender-reference/Avocado.blend'
 MODEL_SHA = '2c7bccf65a1980a2d93027789d7694717c0ac57d60ce0bd4a8c281802dba8f91'
 
 
@@ -30,12 +30,13 @@ def save(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
 
 
-def owned_directory(path):
+def owned_directory(path, adb):
     path = path.resolve()
     if path.parent != ROOT / 'tmp/spatial-device-debug' or not re.fullmatch(r'gpu-replay-\d{14}', path.name):
         raise ValueError('Expected generated replay directory')
     meta = json.loads((path / 'manifest.json').read_text())
-    if meta['private'] != 'files/linux/home/.cache/' + path.name or meta['guest'] != '/home/spatialdesktop/.cache/' + path.name:
+    _, home, private_home = adb.guest_account()
+    if meta['private'] != private_home + '/.cache/' + path.name or meta['guest'] != home + '/.cache/' + path.name:
         raise ValueError('Unexpected device path')
     return path, meta
 
@@ -71,7 +72,7 @@ def configuration(guest, scenario='startup'):
                    GFXRECON_CAPTURE_PROCESS_NAME='blender', GFXRECON_LOG_LEVEL='warning',
                    SPATIAL_GPU_REPLAY_SCENARIO=scenario)
     return {
-        'capture': {'argv': ['/usr/lib/blender/blender', '--disable-autoexec', '--gpu-backend', 'opengl', *([MODEL] if scenario == 'startup' else []),
+        'capture': {'argv': ['/usr/lib/blender/blender', '--disable-autoexec', '--gpu-backend', 'opengl', *([guest.rsplit('/.cache/', 1)[0] + '/' + MODEL] if scenario == 'startup' else []),
                              '--python', guest + '/auto_select.py'], 'environment': capture,
                     'prepend': dict(trace, VK_INSTANCE_LAYERS='VK_LAYER_SPATIAL_gpu_trace:VK_LAYER_LUNARG_gfxreconstruct')},
         'replay': {'argv': [guest + '/gfxrecon-replay', '--swapchain', 'offscreen', '--sgfs', '0', guest + '/commands.gfxr'],
@@ -86,8 +87,9 @@ def stage(adb, scenario):
     run = 'gpu-replay-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d%H%M%S')
     out = ROOT / 'tmp/spatial-device-debug' / run
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    guest, device = '/home/spatialdesktop/.cache/' + run, 'files/linux/home/.cache/' + run
-    actual = private(adb, 'sha256sum', 'files/linux/home/SpatialStudioTestCases/models/blender-reference/Avocado.blend').split()[0]
+    _, home, private_home = adb.guest_account()
+    guest, device = home + '/.cache/' + run, private_home + '/.cache/' + run
+    actual = private(adb, 'sha256sum', private_home + '/' + MODEL).split()[0]
     if actual != MODEL_SHA:
         raise RuntimeError('Reference model changed; refusing to capture other content')
     private(adb, 'mkdir', '-m', '700', device)
@@ -293,7 +295,7 @@ def main():
         return
     if args.directory is None:
         parser.error('--directory required')
-    out, meta = owned_directory(args.directory)
+    out, meta = owned_directory(args.directory, adb)
     if args.operation == 'probe':
         probe(adb, out, meta)
     elif args.operation == 'monitor':

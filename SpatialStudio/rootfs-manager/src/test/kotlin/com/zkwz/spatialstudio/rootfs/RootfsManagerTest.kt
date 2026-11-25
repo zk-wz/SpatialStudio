@@ -30,9 +30,18 @@ private class FakeExtractor(
         cancel: () -> Boolean,
     ): ExtractResult {
         lastFd = assetFd
-        return behavior(File(destDir), listener)
+        val dest = File(destDir)
+        val outcome = behavior(dest, listener)
+        if (outcome.ok) fixtureAccountFiles(dest, "alarm")
+        return outcome
     }
 }
+private fun fixtureAccountFiles(root: File, name: String = "Tester42") {
+    val etc = File(root, "etc").apply { mkdirs() }
+    val files = mapOf("passwd" to "root:x:0:0::/root:/bin/bash\n$name:x:1000:1000::/home/$name:/bin/bash\n", "group" to "root:x:0:\n$name:x:1000:\nvideo:x:985:\nrender:x:989:\n", "shadow" to "root:!:0:0:99999:7:::\n$name:!:0:0:99999:7:::\n")
+    for ((path, body) in files) File(etc, path).let { if (!it.exists()) it.writeText(body) }
+}
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RootfsManagerTest {
 
@@ -49,6 +58,7 @@ class RootfsManagerTest {
         tmp = Files.createTempDirectory("rootfs-test").toFile()
         paths = RootfsPaths(File(tmp, "linux"))
         paths.ensureDirs()
+        File(paths.home, "Tester42").mkdirs()
         extractor = FakeExtractor { _, _ ->
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
@@ -67,6 +77,11 @@ class RootfsManagerTest {
     @After
     fun tearDown() {
         tmp.deleteRecursively()
+    }
+
+    private suspend fun install(manager: RootfsManager, manifest: RootfsManifest, force: Boolean = false, progress: InitializationReporter = InitializationReporter.None): InstallOutcome {
+        manager.prepareNewAccount(NewGuestAccount.create("Tester42", "fixture-only"))
+        return manager.install(manifest, force, progress)
     }
 
     private fun manifest(totalBytes: Long = 10, entryCount: Long = 3, version: String = "20260815"): RootfsManifest =
@@ -95,7 +110,7 @@ class RootfsManagerTest {
             listener(RootfsInstallProgress(5, 10, 0.5f, "not-logged"))
             ExtractResult(true, null, false, 10, 3, emptyList())
         }
-        assertTrue(manager.install(manifest(), progress = reporter).ok)
+        assertTrue(install(manager, manifest(), progress = reporter).ok)
         assertEquals(listOf("image:0/10:false", "image:5/10:false", "image:10/10:true",
             "begin:overlay", "done:overlay", "begin:configuration", "done:configuration"), events)
         events.clear()
@@ -103,7 +118,7 @@ class RootfsManagerTest {
             listener(RootfsInstallProgress(10, 10, 1f, "not-logged"))
             ExtractResult(true, null, false, 10, 2, emptyList()) // Invalid entry count.
         }
-        assertFalse(manager.install(manifest(), force = true, progress = reporter).ok)
+        assertFalse(install(manager, manifest(), force = true, progress = reporter).ok)
         assertFalse(events.any { it.endsWith(":true") || it.startsWith("begin:") })
     }
 
@@ -135,7 +150,7 @@ class RootfsManagerTest {
             provisionDirs(dest)
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
-        assertTrue(manager.install(manifest()).ok)
+        assertTrue(install(manager, manifest()).ok)
         assertEquals(1, fontCalls)
         assertEquals("font", File(paths.rootfsDir("20260815"), "shared-font-fixture").readText())
         assertTrue(Files.isSymbolicLink(File(paths.rootfsDir("20260815"), "etc/fonts/conf.d/60-latin.conf").toPath()))
@@ -149,7 +164,7 @@ class RootfsManagerTest {
             File(dest, "usr/share/fontconfig/conf.default/60-latin.conf").delete()
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertFalse(outcome.ok)
         assertFalse(manager.currentState() == RootfsState.READY)
     }
@@ -157,7 +172,7 @@ class RootfsManagerTest {
     @Test fun `active user rejects forced install before any asset or state write`() = runBlocking {
         val lease = manager.tryAcquireUse()!!
         try {
-            val result = manager.install(manifest(), force = true)
+            val result = install(manager, manifest(), force = true)
             assertFalse(result.ok)
             assertEquals(ErrorCode.ROOTFS_INSTALL_IN_PROGRESS, result.errorCode)
             assertEquals(0, openCount)
@@ -167,19 +182,19 @@ class RootfsManagerTest {
             provisionDirs(dest)
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
-        assertTrue(manager.install(manifest()).ok)
+        assertTrue(install(manager, manifest()).ok)
     }
 
     @Test fun `install rejects new users and duplicate install rather than queueing`() = runBlocking {
         extractor.behavior = { dest, _ ->
             assertNull(manager.tryAcquireUse())
-            val duplicate = runBlocking { manager.install(manifest(), force = true) }
+            val duplicate = runBlocking { install(manager, manifest(), force = true) }
             assertFalse(duplicate.ok)
             assertEquals(ErrorCode.ROOTFS_INSTALL_IN_PROGRESS, duplicate.errorCode)
             provisionDirs(dest)
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
-        assertTrue(manager.install(manifest()).ok)
+        assertTrue(install(manager, manifest()).ok)
         assertEquals(1, openCount)
         manager.tryAcquireUse()!!.close()
     }
@@ -230,7 +245,7 @@ class RootfsManagerTest {
             listener(RootfsInstallProgress(5, 10, 0.5f, "etc/hosts"))
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertTrue(outcome.ok)
         assertEquals(RootfsState.READY, manager.currentState())
         assertEquals("20260815", manager.installedVersion())
@@ -244,7 +259,7 @@ class RootfsManagerTest {
         assertEquals("20260815", snap.version)
         assertNull(snap.progress)
 
-        val again = manager.install(manifest())
+        val again = install(manager, manifest())
         assertTrue(again.ok)
         assertEquals(1, openCount) // idempotent: no second extraction
     }
@@ -255,7 +270,7 @@ class RootfsManagerTest {
             provisionDirs(dest)
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 9, entryCount = 3, problems = emptyList())
         }
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertFalse(outcome.ok)
         assertEquals(ErrorCode.ROOTFS_VERIFY_FAILED, outcome.errorCode)
         assertEquals(RootfsState.FAILED, manager.currentState())
@@ -264,7 +279,7 @@ class RootfsManagerTest {
     @Test
     fun `install fails on insufficient space before extraction`() = runBlocking {
         available = 10 + RootfsManager.SPACE_MARGIN_BYTES - 1
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertFalse(outcome.ok)
         assertEquals(ErrorCode.ROOTFS_SPACE_INSUFFICIENT, outcome.errorCode)
         assertEquals(0, openCount)
@@ -277,7 +292,7 @@ class RootfsManagerTest {
             listener(RootfsInstallProgress(1, 10, 0.1f, "x"))
             ExtractResult(ok = false, errorCode = null, canceled = true, wroteBytes = 1, entryCount = 1, problems = emptyList())
         }
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertFalse(outcome.ok)
         assertTrue(outcome.canceled)
         assertEquals(RootfsState.ABSENT, manager.currentState())
@@ -329,7 +344,7 @@ class RootfsManagerTest {
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
         val m = manifest().copy(requiredElfs = listOf("usr/bin/bash"))
-        val outcome = manager.install(m)
+        val outcome = install(manager, m)
         assertFalse(outcome.ok)
         assertEquals(ErrorCode.ROOTFS_VERIFY_FAILED, outcome.errorCode)
     }
@@ -342,7 +357,7 @@ class RootfsManagerTest {
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
         val m = manifest().copy(requiredSymlinks = listOf(RootfsSymlink("bin", "usr/bin")))
-        val outcome = manager.install(m)
+        val outcome = install(manager, m)
         assertFalse(outcome.ok)
         assertEquals(ErrorCode.ROOTFS_VERIFY_FAILED, outcome.errorCode)
     }
@@ -356,7 +371,7 @@ class RootfsManagerTest {
                 wroteBytes = 10, entryCount = 3, problems = listOf("symlink failed"),
             )
         }
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertFalse(outcome.ok)
         assertEquals(ErrorCode.ROOTFS_VERIFY_FAILED, outcome.errorCode)
         assertEquals(RootfsState.FAILED, manager.currentState())
@@ -367,7 +382,7 @@ class RootfsManagerTest {
     fun `stale installing state blocks reinstall`() = runBlocking {
         File(paths.base, "rootfs-state.json")
             .writeText("""{"schemaVersion":1,"state":"INSTALLING","rootfsVersion":"v","installedAt":1}""")
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertFalse(outcome.ok)
         assertEquals(ErrorCode.ROOTFS_INSTALL_IN_PROGRESS, outcome.errorCode)
         assertEquals(0, openCount)
@@ -399,7 +414,7 @@ class RootfsManagerTest {
                 Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
             },
         )
-        val outcome = failing.install(manifest(), force = true)
+        val outcome = install(failing, manifest(), force = true)
         assertFalse(outcome.ok)
         assertEquals(RootfsState.FAILED, failing.currentState())
         assertFalse(File(oldTarget, "old-marker.txt").exists())
@@ -411,7 +426,7 @@ class RootfsManagerTest {
             provisionDirs(dest)
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 9, entryCount = 3, problems = emptyList())
         }
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertFalse(outcome.ok)
         val snap = manager.snapshot.value
         assertEquals(RootfsState.FAILED, snap.state)
@@ -427,15 +442,15 @@ class RootfsManagerTest {
             File(dest, "etc/group").writeText("root:x:0:\nvideo:x:985:\nrender:x:989:\n")
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertTrue(outcome.ok)
         val passwd = File(paths.rootfsDir("20260815"), "etc/passwd").readText()
         val group = File(paths.rootfsDir("20260815"), "etc/group").readText()
-        assertTrue(passwd.contains("spatialdesktop:x:1000:1000::/home/spatialdesktop:/bin/bash"))
-        assertTrue(passwd.contains("alarm:x:1000:1000::/home/spatialdesktop:/bin/bash"))
+        assertTrue(passwd.contains("Tester42:x:1000:1000::/home/Tester42:/bin/bash"))
+        assertFalse(passwd.contains("alarm:"))
         assertFalse(passwd.contains("/home/alarm"))
-        assertTrue(group.contains("spatialdesktop:x:1000:"))
-        assertTrue(group.contains("video:x:985:spatialdesktop"))
+        assertTrue(group.contains("Tester42:x:1000:"))
+        assertTrue(group.contains("video:x:985:Tester42"))
         val flags = File(paths.rootfsDir("20260815"), "etc/chromium-flags.conf").readText()
         assertFalse(flags.contains("--no-sandbox"))
         assertFalse(flags.contains("--disable-gpu-sandbox"))
@@ -444,11 +459,11 @@ class RootfsManagerTest {
         assertTrue(flags.contains("--use-angle=vulkan"))
         assertFalse(flags.contains("--in-process-gpu"))
         assertTrue(flags.contains("SpatialStudio-managed"))
-        assertFalse(File(paths.home, ".config/chromium-flags.conf").exists())
+        assertFalse(File(File(paths.home, "Tester42"), ".config/chromium-flags.conf").exists())
         val footIni = File(paths.rootfsDir("20260815"), "etc/xdg/foot/foot.ini").readText()
         assertTrue(footIni.contains("scrollback"))
         assertTrue(footIni.contains("initial-window-size-pixels=1280x800\n"))
-        val mpvConf = File(paths.home, ".config/mpv/mpv.conf").readText()
+        val mpvConf = File(File(paths.home, "Tester42"), ".config/mpv/mpv.conf").readText()
         assertTrue(mpvConf.contains("gpu-next"))
         assertTrue(mpvConf.contains("gpu-api=vulkan"))
         assertTrue(mpvConf.contains("gpu-context=waylandvk"))
@@ -457,38 +472,18 @@ class RootfsManagerTest {
     }
 
     @Test
-    fun `identity defaults align installed passwd homes without changing other identity fields or data`() {
+    fun `identity defaults preserve renamed account and its home and password`() {
         val root = File(tmp, "installed-home-root").apply { mkdirs() }
-        val passwd = File(root, "etc/passwd").apply {
-            parentFile.mkdirs()
-            writeText(
-                "root:x:0:0::/root:/bin/bash\n" +
-                    "alarm:x:1000:1000:Arch Linux ARM:/home/alarm:/bin/zsh\n" +
-                    "spatialdesktop:x:1000:1000:Desktop:/home/old-desktop:/bin/bash\n" +
-                    "other:x:1001:1001::/home/other:/bin/bash",
-            )
-        }
-        val permissions = Files.getPosixFilePermissions(passwd.toPath())
-        val persistent = File(paths.home, "keep").apply { writeText("persistent") }
-        val legacy = File(root, "home/alarm/keep").apply {
-            parentFile.mkdirs()
-            writeText("legacy")
-        }
-
-        manager.ensureIdentityDefaults(root)
-
-        val expected = "root:x:0:0::/root:/bin/bash\n" +
-            "alarm:x:1000:1000:Arch Linux ARM:/home/spatialdesktop:/bin/zsh\n" +
-            "spatialdesktop:x:1000:1000:Desktop:/home/spatialdesktop:/bin/bash\n" +
-            "other:x:1001:1001::/home/other:/bin/bash"
-        assertEquals(expected, passwd.readText())
-        assertEquals(permissions, Files.getPosixFilePermissions(passwd.toPath()))
-        val fileKey = Files.readAttributes(passwd.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
+        fixtureAccountFiles(root, "Renamed42")
+        File(paths.home, "Renamed42").mkdirs()
+        val passwd = File(root, "etc/passwd")
+        val shadow = File(root, "etc/shadow")
+        val expected = passwd.readText()
+        val originalShadow = shadow.readText()
         manager.ensureIdentityDefaults(root)
         assertEquals(expected, passwd.readText())
-        assertEquals(fileKey, Files.readAttributes(passwd.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java).fileKey())
-        assertEquals("persistent", persistent.readText())
-        assertEquals("legacy", legacy.readText())
+        assertTrue(originalShadow == shadow.readText())
+        assertEquals("/home/Renamed42", com.zkwz.spatialstudio.runtime.api.GuestAccount.read(root)?.home)
     }
 
     @Test
@@ -508,6 +503,7 @@ class RootfsManagerTest {
     @Test
     fun `identity defaults remove managed mpv wrapper`() {
         val root = File(tmp, "managed-wrapper-root").apply { mkdirs() }
+        fixtureAccountFiles(root)
         val mpvWrapper = File(root, "usr/local/bin/mpv").apply {
             requireNotNull(parentFile).mkdirs()
             writeText(
@@ -527,12 +523,13 @@ class RootfsManagerTest {
     fun `identity defaults update installed foot configuration and preserve home overrides`() {
         val legacy = "[main]\nfont=DejaVu Sans Mono:size=14,WenQuanYi Micro Hei:size=14\ndpi-aware=no\n"
         val custom = "[main]\ninitial-window-size-chars=100x30\n"
-        val userConfig = File(paths.home, ".config/foot/foot.ini").apply {
+        val userConfig = File(File(paths.home, "Tester42"), ".config/foot/foot.ini").apply {
             requireNotNull(parentFile).mkdirs()
             writeText(custom)
         }
         for ((index, previous) in listOf(legacy, "# SpatialStudio-managed\n$legacy[scrollback]\nlines=10000\n").withIndex()) {
             val root = File(tmp, "installed-foot-$index").apply { mkdirs() }
+            fixtureAccountFiles(root)
             val ini = File(root, "etc/xdg/foot/foot.ini").apply {
                 requireNotNull(parentFile).mkdirs()
                 writeText(previous)
@@ -550,11 +547,12 @@ class RootfsManagerTest {
     @Test
     fun `identity defaults preserve user application configs`() {
         val root = File(tmp, "custom-root").apply { mkdirs() }
+        fixtureAccountFiles(root)
         val gimp = File(root, "etc/gimp/3.0/sessionrc").apply {
             requireNotNull(parentFile).mkdirs()
             writeText("(session-info \"toplevel\" (factory-entry \"gimp-single-image-window\") (size 800 600))\n")
         }
-        val gimpUser = File(paths.home, ".config/GIMP/3.2/sessionrc").apply {
+        val gimpUser = File(File(paths.home, "Tester42"), ".config/GIMP/3.2/sessionrc").apply {
             requireNotNull(parentFile).mkdirs()
             writeText("(session-info \"toplevel\" (factory-entry \"gimp-single-image-window\") (size 1200 900))\n")
         }
@@ -563,18 +561,18 @@ class RootfsManagerTest {
         val gimpConfig = File(root, "etc/gimp/3.0/gimprc").apply {
             writeText("(dock-window-hint normal)\n")
         }
-        val gimpUserConfig = File(paths.home, ".config/GIMP/3.2/gimprc").apply {
+        val gimpUserConfig = File(File(paths.home, "Tester42"), ".config/GIMP/3.2/gimprc").apply {
             writeText("(dock-window-hint utility)\n")
         }
         val foot = File(root, "etc/xdg/foot/foot.ini").apply {
             requireNotNull(parentFile).mkdirs()
             writeText("[main]\nfont=User Font:size=12\n")
         }
-        val mpv = File(paths.home, ".config/mpv/mpv.conf").apply {
+        val mpv = File(File(paths.home, "Tester42"), ".config/mpv/mpv.conf").apply {
             requireNotNull(parentFile).mkdirs()
             writeText("profile=high-quality\n")
         }
-        val chromium = File(paths.home, ".config/chromium-flags.conf").apply {
+        val chromium = File(File(paths.home, "Tester42"), ".config/chromium-flags.conf").apply {
             requireNotNull(parentFile).mkdirs()
             writeText("--user-data-dir=/tmp/custom\n")
         }
@@ -599,7 +597,8 @@ class RootfsManagerTest {
     @Test
     fun `identity defaults migrate duplicate managed chromium home flags`() {
         val root = File(tmp, "managed-flags-root").apply { mkdirs() }
-        val chromium = File(paths.home, ".config/chromium-flags.conf").apply {
+        fixtureAccountFiles(root)
+        val chromium = File(File(paths.home, "Tester42"), ".config/chromium-flags.conf").apply {
             requireNotNull(parentFile).mkdirs()
             writeText("# SpatialStudio-managed Chromium flags.\n--use-gl=angle\n")
         }
@@ -613,6 +612,7 @@ class RootfsManagerTest {
     @Test
     fun `identity defaults upgrade managed angle backend and preserve custom flags`() {
         val root = File(tmp, "angle-upgrade-root").apply { mkdirs() }
+        fixtureAccountFiles(root)
         val chromium = File(root, "etc/chromium-flags.conf").apply {
             requireNotNull(parentFile).mkdirs()
             writeText("# SpatialStudio-managed Chromium flags.\n--use-angle=gles\n")
@@ -638,7 +638,7 @@ class RootfsManagerTest {
             provisionDirs(dest)
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
-        val outcome = manager.install(manifest())
+        val outcome = install(manager, manifest())
         assertTrue(outcome.ok)
         assertEquals(1, extractCalls)
     }
@@ -666,7 +666,7 @@ class RootfsManagerTest {
             ioDispatcher = UnconfinedTestDispatcher(),
             openOverlayAsset = { 99 },
         )
-        val outcome = overlayed.install(manifest())
+        val outcome = install(overlayed, manifest())
         assertTrue(outcome.ok)
         assertEquals(2, extractCalls)
         assertEquals(99, overlayFdSeen)
@@ -705,7 +705,7 @@ class RootfsManagerTest {
             openOverlayAsset = { 99 },
         )
 
-        val outcome = overlayed.install(manifest())
+        val outcome = install(overlayed, manifest())
 
         assertTrue(outcome.ok)
         val root = paths.rootfsDir("20260815")
@@ -744,7 +744,7 @@ class RootfsManagerTest {
             openOverlayAsset = { 99 },
         )
 
-        val outcome = overlayed.install(manifest())
+        val outcome = install(overlayed, manifest())
 
         assertTrue(outcome.ok)
         val root = paths.rootfsDir("20260815")
@@ -780,7 +780,7 @@ class RootfsManagerTest {
             openOverlayAsset = { 99 },
         )
 
-        val outcome = overlayed.install(manifest())
+        val outcome = install(overlayed, manifest())
 
         assertFalse(outcome.ok)
         assertTrue(outcome.detail.orEmpty().contains("unsafe local database entry"))

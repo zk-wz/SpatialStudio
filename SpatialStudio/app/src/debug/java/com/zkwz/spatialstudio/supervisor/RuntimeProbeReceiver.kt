@@ -64,7 +64,7 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
         val graph = app.graph
         when (intent.action) {
             ACTION_PROOT_VERSION -> scope.launch { probeProotVersion(app) }
-            ACTION_INSTALL_ROOTFS -> scope.launch { installRootfs(graph, force = false) }
+            ACTION_INSTALL_ROOTFS -> scope.launch { installRootfs(graph, force = false, accountName = intent.getStringExtra("account")) }
             ACTION_REINSTALL_ROOTFS -> scope.launch { installRootfs(graph, force = true) }
             ACTION_START_SESSION -> scope.launch {
                 val ok = graph.supervisor.startSession()
@@ -79,9 +79,9 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
                 val user = intent.getStringExtra("user")
                 scope.launch {
                     val argv = listOf("/usr/bin/bash", "-c", cmd)
-                    // `--es user spatialdesktop` drops the launch to uid/gid
+                    // `--es user ordinary` drops the launch to uid/gid
                     // 1000 (smoke identity assertions); default stays root.
-                    val outcome = if (user == "spatialdesktop") {
+                    val outcome = if (user == "ordinary" || user != null && user == graph.supervisor.account()?.name) {
                         graph.supervisor.launchCommand(argv, uid = 1000, gid = 1000)
                     } else {
                         graph.supervisor.launchCommand(argv)
@@ -192,7 +192,7 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
         }
     }
 
-    private suspend fun installRootfs(graph: com.zkwz.spatialstudio.platform.AppGraph, force: Boolean) {
+    private suspend fun installRootfs(graph: com.zkwz.spatialstudio.platform.AppGraph, force: Boolean, accountName: String? = null) {
         val manager = graph.rootfsManager
         if (force || manager.currentState() !in setOf(RootfsState.ABSENT, RootfsState.READY)) {
             StructuredLog.event(LogLevel.WARN, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
@@ -203,6 +203,9 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
         val workflow = graph.tools.rootfsInstall
         if (manager.currentState() == RootfsState.READY) workflow.prepareExisting()
         else {
+            val name = accountName ?: return
+            if (!com.zkwz.spatialstudio.rootfs.NewGuestAccount.validName(name)) return
+            manager.prepareNewAccount(com.zkwz.spatialstudio.rootfs.NewGuestAccount.create(name, java.util.UUID.randomUUID().toString()))
             workflow.request()
             workflow.confirm(workflow.snapshot.value.request)
         }

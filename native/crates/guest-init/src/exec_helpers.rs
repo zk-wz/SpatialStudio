@@ -109,8 +109,9 @@ pub fn to_c(
             "PATH",
             "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         ),
-        ("HOME", "/home/spatialdesktop"),
-        ("USER", "spatialdesktop"),
+        ("HOME", "/root"),
+        ("USER", "root"),
+        ("LOGNAME", "root"),
         ("LANG", "C.UTF-8"),
         ("TERM", "xterm-256color"),
     ];
@@ -235,11 +236,11 @@ mod tests {
             }
         }
         assert!(
-            strings.contains(&"HOME=/home/spatialdesktop".to_string()),
+            strings.contains(&"HOME=/root".to_string()),
             "{strings:?}"
         );
         assert!(
-            strings.contains(&"USER=spatialdesktop".to_string()),
+            strings.contains(&"USER=root".to_string()),
             "{strings:?}"
         );
     }

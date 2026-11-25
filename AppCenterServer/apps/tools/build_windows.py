@@ -93,7 +93,7 @@ def build(app, lock, work, config, directory=None):
     legacy = spec.get('legacyDesktopSha256')
     if legacy:
         helper = stage / 'usr/lib' / app['id'] / 'retire-shortcut.py'; helper.parent.mkdir(parents=True)
-        helper.write_text("import os\nfrom pathlib import Path\np=Path('/home/spatialdesktop/.local/share/applications/" + client['desktopId'] + "')\nif p.is_file() and not p.is_symlink() and '.local/share/spatialstudio-wine-validation/' in p.read_text():\n d=p.parent.parent/'spatialstudio/retired-shortcuts'\n if not any(x.is_symlink() for x in [d,*d.parents]):\n  d.mkdir(parents=True,exist_ok=True)\n  target=d/(p.name+'.pre-package')\n  if not target.exists(): p.rename(target)\n")
+        helper.write_text("import os,pwd\nfrom pathlib import Path\np=Path(pwd.getpwuid(1000).pw_dir)/'.local/share/applications/" + client['desktopId'] + "'\nif p.is_file() and not p.is_symlink() and '.local/share/spatialstudio-wine-validation/' in p.read_text():\n d=p.parent.parent/'spatialstudio/retired-shortcuts'\n if not any(x.is_symlink() for x in [d,*d.parents]):\n  d.mkdir(parents=True,exist_ok=True)\n  target=d/(p.name+'.pre-package')\n  if not target.exists(): p.rename(target)\n")
         (stage / '.INSTALL').write_text('post_install() { /usr/bin/python3 -I /usr/lib/' + app['id'] + '/retire-shortcut.py; }\npost_upgrade() { post_install; }\n')
     notices = stage / 'usr/share/licenses' / app['id']; notices.mkdir(parents=True)
     (notices / 'SOURCE.txt').write_text('User-provided Plants vs. Zombies Fusion 4.1 archive.\nOriginal Windows executable and non-target assets preserved. Only UnityFS storage compression is changed without changing logical bytes.\nGame assets remain the property of their respective rights holders.\n')

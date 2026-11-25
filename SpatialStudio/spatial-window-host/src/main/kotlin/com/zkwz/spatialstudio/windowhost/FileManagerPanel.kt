@@ -83,11 +83,12 @@ data class FileBrowserRequest(val title: String, val mode: FileBrowserMode = Fil
 /** Use the same constructor for every system app. It grants no access outside these explicit roots. */
 fun androidFileRepository(context: Context): FileRepository {
     val files = context.filesDir.canonicalFile
-    val home = File(files, "linux/home")
+    val provider = context.applicationContext as? SpatialWindowHostProvider
+    val home = provider?.guestHomeDirectory ?: File(files, "linux/home")
     require(home.canonicalFile.toPath().startsWith(files.toPath()))
     val shared = listOf(Environment.getExternalStorageDirectory()) +
         context.getSystemService(StorageManager::class.java)?.storageVolumes.orEmpty().mapNotNull { it.directory }
-    return FileRepository(home, shared)
+    return FileRepository(home, shared, provider?.guestHomePath ?: "/home")
 }
 
 /** Parent-owned SDK spatial child window, also safe over small screenshot pins. No Activity launch. */

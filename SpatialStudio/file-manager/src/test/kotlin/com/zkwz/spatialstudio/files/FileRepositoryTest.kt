@@ -10,12 +10,12 @@ import org.junit.rules.TemporaryFolder
 class FileRepositoryTest {
     @get:Rule val temp = TemporaryFolder()
     private fun repository(): Pair<FileRepository, File> {
-        val home = temp.newFolder(); return FileRepository(home) to home
+        val home = temp.newFolder(); return FileRepository(home, homePath = "/home/Tester42") to home
     }
     @Test fun `virtual ancestors and source aliases share one actual namespace`() {
         val home = temp.newFolder(); val shared = temp.newFolder()
         File(shared, "视频 $;%.mp4").writeBytes(byteArrayOf(1))
-        val repo = FileRepository(home, listOf(shared))
+        val repo = FileRepository(home, listOf(shared), "/home/Tester42")
         assertEquals("/home", repo.parent(repo.homePath)); assertNull(repo.parent("/"))
         assertEquals(repo.homePath, repo.normalize("~/Videos/.."))
         assertEquals("/", repo.normalize("../../../../"))

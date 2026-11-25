@@ -52,7 +52,7 @@ python3 scripts/new-environment-patch.py --version 261106 --source 261105 --step
 
 生成器拒绝覆盖已有目录，不构建、不发布、不选择该补丁。完成steps.py内的apply和verify，按实际用途准备全部本地依赖；build.sh将实现复制到payload并调用统一制作工具。未填充的实现明确失败，制作工具拒绝携带模板占位的Python负载。增加步骤时同时维护install-plan.json的operations、patch.json的effects、progress.json及脚本的参数分派，操作顺序必须与进度步骤一一对应，catalog固定为末段并由APK刷新完成。
 
-完整环境包使用[offline-initialization模板](../../environment-patches/templates/offline-initialization/)，通过生成器的--executor offline-initialization、可重复的--source及--initial-manifest参数创建。initialTargets必须与最终payload中的初始应用目标一致，生成器据此派生逐目标install/protect双语步骤；sourceModes明确规定固定基线执行initialize、已有完整版本执行protect-installed。当前选择链为[261105完整初始化](../../environment-patches/261105/README.md)后接[261115驱动增量](../../environment-patches/261115/README.md)；后者只接受前者及更早历史补丁已完成的261105状态，不直接运行于干净基线。
+完整环境包使用[offline-initialization模板](../../environment-patches/templates/offline-initialization/)，通过生成器的--executor offline-initialization、可重复的--source及--initial-manifest参数创建。initialTargets必须与最终payload中的初始应用目标一致，生成器据此派生逐目标install/protect双语步骤；sourceModes明确规定固定基线执行initialize、已有完整版本执行protect-installed。当前选择为[261125完整初始化](../../environment-patches/261125/README.md)，从260815固定基线创建自定义普通账户后初始化，已合并261115最新驱动及新Firefox安装包。261105→261115为历史选择，不作为当前新装链。
 
 两类执行器共用[配方契约校验](../../scripts/initial-software/contract.py)：schema、身份、起点、离线执行、数据保留、作用范围和双语进度都须匹配。offline-initialization从固定基线准备初始环境，每个应用实际安装及版本/desktop检查后立即写入并独立验证标准IgnorePkg，当前目标保护失败则停止后续目标；已有完整环境只补齐实际已安装包的保护，不重铺环境或补装已卸载应用。local-script-v1在已有环境执行各本地操作及后置检查。制作与APK清单装配均调用同一校验，后者不要求本机制作材料。设备执行前按完整校验后的成品重新比对patch.json、install-plan.json和progress.json与APK清单，元数据不一致拒绝执行。
 

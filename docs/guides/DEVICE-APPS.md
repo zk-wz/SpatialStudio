@@ -20,7 +20,7 @@
 
 在应用中心的“全部”或“工具”中打开“文件管理器”。它随APK提供，Linux主目录和已授权的共享存储使用同一浅色界面；文件夹的系统默认打开入口也指向它，已有Thunar安装和用户明确设置的关联保留。
 
-路径栏可直接输入绝对路径、相对路径或`~`，回车或点击“前往”跳转；上箭头返回上一级，“主目录”进入`/home/spatialdesktop`，“共享存储”进入`/mnt/shared`。根目录只展示可访问来源，不能浏览Guest系统目录或其它Android应用私有文件；“显示隐藏文件”开关显示以点开头的项目，长路径未编辑时优先显示末尾。
+路径栏可直接输入绝对路径、相对路径或`~`，回车或点击“前往”跳转；上箭头返回上一级，“主目录”进入当前账户的实际 HOME，“共享存储”进入`/mnt/shared`。根目录只展示可访问来源，不能浏览Guest系统目录或其它Android应用私有文件；“显示隐藏文件”开关显示以点开头的项目，长路径未编辑时优先显示末尾。
 
 单击项目选中，双击文件夹进入目录，双击文件使用默认应用打开；点击列表或窗口空白处取消选择。长按或右键项目弹出当前可用的操作，包括打开、打开方式、复制、剪切、重命名和删除；顶部直接提供多选、新建文件夹、新建文件和刷新；长按或右击空白处也可创建、刷新，并在有待粘贴内容时提供粘贴。长列表到底仍保留一段可操作空白，菜单从实际按下的位置弹出。不会显示当前无法执行的文件操作。常见文件以完整后缀文字作类型标识，覆盖文档、图片、音视频、归档、代码、配置、字体、三维模型和数据等；未知或无后缀文件留空。
 
@@ -103,7 +103,7 @@ test "$(sha256sum "$BLENDER_BUNDLE" | cut -d' ' -f1)" = '864c399b570ad9561ea71b8
 "$ADB" -s "$SERIAL" push "$BLENDER_BUNDLE" /sdcard/Download/
 ```
 
-在SpatialStudio内置终端中安装；`su -`进入的是现有单PRoot会话的root身份，不会创建第二个会话：
+在SpatialStudio内置终端中安装；`su -`使用首次创建账户时设置的管理员密码或后来修改的 root 密码，进入的是现有单PRoot会话的root身份，不会创建第二个会话：
 
 ```bash
 su -
@@ -144,7 +144,7 @@ export ACTION="$PKG.action.service.START_RUNTIME"
 
 ## 应用启动
 
-下列文件路径均指向已上传的测试集。宿主播放器使用应用私有目录内的相对路径，Linux 应用使用 `/home/spatialdesktop/` 下的绝对路径。
+下列文件路径均指向已上传的测试集。宿主播放器使用应用私有目录内的相对路径，Linux 应用使用当前账户 HOME 下的绝对路径。在宿主 Bash 使用下面命令取得 Guest HOME：`GUEST_HOME=$(PYTHONPATH=scripts python3 -c 'from lib.device_common import Adb; print(Adb.connect().guest_account()[1])')`。
 
 ### foot（终端）
 
@@ -165,14 +165,14 @@ export FILE_PATH='linux/home/SpatialStudioTestCases/videos/open-movie/big-buck-b
 ### mpv（视频播放器）
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
+export FILE_PATH="$GUEST_HOME/SpatialStudioTestCases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4"
 ./scripts/launch-guest-app-linux.sh /usr/bin/mpv --player-operation-mode=pseudo-gui -- "$FILE_PATH"
 ```
 
 ### imv（图片查看器）
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/images/real/landscape-gosaikunda-snow.jpg'
+export FILE_PATH="$GUEST_HOME/SpatialStudioTestCases/images/real/landscape-gosaikunda-snow.jpg"
 ./scripts/launch-guest-app-linux.sh /usr/bin/imv "$FILE_PATH"
 ```
 
@@ -187,7 +187,7 @@ export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/images/real/landsc
 打开测试文件：
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/images/real/portrait-mountain-road.jpg'
+export FILE_PATH="$GUEST_HOME/SpatialStudioTestCases/images/real/portrait-mountain-road.jpg"
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/gimp --no-splash "$FILE_PATH"
 ```
 
@@ -218,7 +218,7 @@ export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/images/real/portra
 打开测试文件：
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/text/utf8-sample.txt'
+export FILE_PATH="$GUEST_HOME/SpatialStudioTestCases/text/utf8-sample.txt"
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/mousepad "$FILE_PATH"
 ```
 
@@ -235,7 +235,7 @@ export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/text/utf8-sample.t
 打开测试文件：
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/spreadsheets/calc-sample.ods'
+export FILE_PATH="$GUEST_HOME/SpatialStudioTestCases/spreadsheets/calc-sample.ods"
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/localc "$FILE_PATH"
 ```
 
@@ -250,7 +250,7 @@ export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/spreadsheets/calc-
 打开测试文件：
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/presentations/impress-sample.odp'
+export FILE_PATH="$GUEST_HOME/SpatialStudioTestCases/presentations/impress-sample.odp"
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/loimpress "$FILE_PATH"
 ```
 
@@ -265,7 +265,7 @@ export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/presentations/impr
 打开测试文件：
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/documents/writer-sample.odt'
+export FILE_PATH="$GUEST_HOME/SpatialStudioTestCases/documents/writer-sample.odt"
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/lowriter "$FILE_PATH"
 ```
 

@@ -1,0 +1,8 @@
+<resources>
+    <string name="guest_account_title">Create your Linux account</string>
+    <string name="guest_account_name">Username (English letters and digits)</string>
+    <string name="guest_account_password">Password (also initial administrator password)</string>
+    <string name="guest_account_confirm_password">Confirm password</string>
+    <string name="guest_account_cancel">Cancel</string>
+    <string name="guest_account_create">Create and install</string>
+</resources>

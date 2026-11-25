@@ -30,7 +30,7 @@
     <string name="management_advanced_limit_isolation">Linux 应用共享运行环境，彼此之间不具备独立的安全隔离。</string>
     <string name="management_advanced_root">管理权限</string>
     <string name="management_advanced_root_intro">终端默认使用普通用户。进阶用户可以执行以下命令，按提示输入 root 密码：</string>
-    <string name="management_advanced_root_password">初始密码为 root；如果修改过，请使用自己的密码。</string>
+    <string name="management_advanced_root_password">请输入首次创建用户时设置的管理员密码；如已修改 root 密码，请使用新密码。</string>
     <string name="management_advanced_root_commands">进入后，可以执行 passwd 修改密码，执行 exit 返回普通用户。</string>
     <string name="management_advanced_root_scope">此 root 仅用于管理 Linux Guest，不会获得 Android 系统权限，也不能解除宿主限制。</string>
     <string name="management_advanced_contact">联系我们</string>
