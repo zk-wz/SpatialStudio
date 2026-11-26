@@ -101,6 +101,7 @@ internal data class EnvironmentCard(
     val previewLabel: String? = null,
     val regionOutline: List<Pair<Float, Float>>? = null,
     val loading: Boolean = false,
+    val dangerAction: Boolean = false,
 )
 
 @DrawableRes
@@ -216,21 +217,10 @@ internal fun ImmersiveModelPlacementWindow(
                         add(EnvironmentCard(stringResource(passthroughState.actionLabel),
                             onClick = togglePassthrough, actionIcon = if (passthroughState.drawing) R.drawable.ic_workspace_close else R.drawable.ic_environment_region_draw,
                             selected = passthroughState.drawing))
-                        for (entry in passthroughState.entries) {
-                            add(EnvironmentCard(stringResource(R.string.model_environment_passthrough_title),
-                                selected = passthroughState.selectedId == entry.id,
-                                regionOutline = entry.outline,
-                                onClick = { identifyPassthrough(entry.id) }))
-                        }
+                        addAll(passthroughRegionCards(passthroughState,
+                            stringResource(R.string.model_environment_passthrough_title),
+                            stringResource(R.string.environment_delete_passthrough), identifyPassthrough, deletePassthrough))
                     })
-                    passthroughState.selectedId?.let { selectedId ->
-                        ManagementButton(onClick = { deletePassthrough(selectedId) }, tone = ManagementButtonTone.DANGER,
-                            modifier = Modifier.fillMaxWidth()) {
-                            Icon(painterResource(R.drawable.ic_model_delete), contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.size(8.dp))
-                            Text(stringResource(R.string.environment_delete_passthrough))
-                        }
-                    }
                     PassthroughRegionStatus(passthroughState)
 
                     draftName?.let { name ->
@@ -265,6 +255,19 @@ internal fun deleteModeCard(label: Int, active: Boolean, enabled: Boolean = true
     EnvironmentCard(stringResource(if (active) R.string.model_world_delete_done else label),
         selected = active, enabled = enabled, onClick = onClick,
         actionIcon = if (active) R.drawable.ic_environment_done else inactiveIcon)
+
+/** Selection controls the final action's target, never the order of the region cards. */
+internal fun passthroughRegionCards(state: PassthroughRegionControlState, regionTitle: String, deleteTitle: String,
+    identify: (Long) -> Unit, delete: (Long) -> Unit): List<EnvironmentCard> = buildList {
+    for (entry in state.entries) {
+        add(EnvironmentCard(regionTitle, selected = state.selectedId == entry.id, regionOutline = entry.outline,
+            onClick = { identify(entry.id) }))
+    }
+    state.selectedId?.let { id ->
+        add(EnvironmentCard(deleteTitle, actionIcon = R.drawable.ic_model_delete, dangerAction = true,
+            onClick = { delete(id) }))
+    }
+}
 
 /** Every section uses the same adaptive grid and 16:9 preview geometry. */
 @Composable
@@ -302,7 +305,12 @@ private fun EnvironmentCardTile(card: EnvironmentCard, modifier: Modifier = Modi
                 } }
             }
             ModelPresentationFrame(photo)
-            if (card.actionIcon != null || card.actionText != null) {
+            if (card.dangerAction && card.actionIcon != null) {
+                Box(Modifier.fillMaxSize().background(ManagementDangerSurface), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(card.actionIcon), contentDescription = card.title,
+                        modifier = Modifier.size(36.dp), tint = ManagementDangerInk)
+                }
+            } else if (card.actionIcon != null || card.actionText != null) {
                 val ink = if (card.selected) ManagementInk else ManagementCaption
                 val color = if (!card.enabled) ink.copy(alpha = .45f) else ink
                 Canvas(Modifier.fillMaxSize()) {
@@ -355,8 +363,8 @@ private fun EnvironmentCardTile(card: EnvironmentCard, modifier: Modifier = Modi
                 }
             }
         }
-        Text(card.title, style = ManagementTypography.Body.copy(color = ManagementInk), textAlign = TextAlign.Center,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!card.dangerAction) Text(card.title, style = ManagementTypography.Body.copy(color = ManagementInk),
+            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

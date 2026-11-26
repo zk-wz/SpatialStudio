@@ -69,7 +69,7 @@ class PassthroughOutlineShapeTest {
         val fitted = checkNotNull(fitPassthroughStroke(view, stroke))
         assertEquals(80f, fitted.widthDegrees, .001f)
         assertEquals(60f, fitted.heightDegrees, .001f)
-        assertEquals(PassthroughDebugShape.RECTANGLE, fitted.shape)
+        assertTrue(fitted.polygon == null)
         for (distance in listOf(.45f, .75f)) {
             val outline = fitted.copy(distance = distance).worldOutline()
             assertEquals(x, outline.maxOf { abs(it.x / -it.z) }, .0001f)
@@ -82,7 +82,7 @@ class PassthroughOutlineShapeTest {
         val rays = listOf(Vector3(-.8f, -.5f, -1f), Vector3(.8f, -.5f, -1f), Vector3(.4f, .5f, -1f), Vector3(-.4f, .5f, -1f))
         val fitted = checkNotNull(fitPassthroughStroke(view, rays.map { it * .45f }))
         assertTrue(fitted.widthDegrees > 40f && fitted.heightDegrees > 30f)
-        assertEquals(PassthroughDebugShape.POLYGON, fitted.shape)
+        assertTrue(fitted.polygon != null)
         val opening = fitted.copy(distance = .65f)
         val outline = checkNotNull(opening.polygon).outline.map { vertex ->
             val point = opening.center + opening.rotation.rotateVector(
@@ -138,25 +138,10 @@ class PassthroughOutlineShapeTest {
         }
     }
 
-    @Test fun dragKeepsItsOrbitRadiusAndTurnsTheFaceInBothAxes() {
-        val origin = Vector3(.15f, 1.65f, -.22f)
-        val start = EnvironmentCutoutOpening(origin, EnvironmentCutoutDirection(.21f, -.14f), .63f, 14f, 9f)
-        for ((x, y) in listOf(-.35f to -.22f, .35f to .22f, -.35f to .22f, .35f to -.22f)) {
-            val moved = start.moveAlongOrbit(Vector3(x, y, 0f))
-            assertEquals(start.origin, moved.origin)
-            assertEquals(start.halfWidth, moved.halfWidth, .0001f)
-            assertEquals(start.halfHeight, moved.halfHeight, .0001f)
-            assertFacesEye(moved)
-            val aim = start.rotation.conjugate().rotateVector(moved.center - origin)
-            assertEquals(x / start.distance, aim.x / -aim.z, .0001f)
-            assertEquals(y / start.distance, aim.y / -aim.z, .0001f)
-        }
-    }
-
     @Test fun offsetWindowsKeepTheirRadialOpeningsInTheMask() {
         val start = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .5f, 14f, 9f)
-        val left = start.moveAlongOrbit(Vector3(-.15f, 0f, 0f))
-        val right = start.moveAlongOrbit(Vector3(.15f, 0f, 0f))
+        val left = start.copy(direction = EnvironmentCutoutDirection.fromOffset(Vector3(-.15f, 0f, -.5f)))
+        val right = start.copy(direction = EnvironmentCutoutDirection.fromOffset(Vector3(.15f, 0f, -.5f)))
         for (openings in listOf(listOf(left), listOf(left, right))) {
             val mask = EnvironmentCutoutUnion.mesh(openings)
             assertTrue(hitsMask(mask, Vector3(0f, 0f, -.5f)))
@@ -424,6 +409,44 @@ class PassthroughOutlineShapeTest {
         assertEquals(1f, scales.first(), .00001f)
         assertEquals(0f, scales.last(), .00001f)
         assertTrue(scales.zipWithNext().all { (a, b) -> a >= b })
+    }
+
+    @Test fun appearanceExpandsContinuouslyAndRemovalContinuesFromItsCurrentScale() {
+        val motion = PassthroughOpeningMotion()
+        val duration = 900_000_000L
+        val scales = (0..20).map { motion.advance(duration * it / 20, false) }
+        assertEquals(0f, scales.first(), .00001f)
+        assertEquals(1f, scales.last(), .00001f)
+        assertTrue(scales.zipWithNext().all { (a, b) -> a <= b })
+        val interrupted = PassthroughOpeningMotion()
+        interrupted.advance(0L, false)
+        val halfway = interrupted.advance(duration / 2, false)
+        assertTrue(halfway > 0f && halfway < 1f)
+        interrupted.setVisible(false)
+        assertEquals(halfway, interrupted.advance(duration / 2, false), .00001f)
+        assertEquals(0f, interrupted.advance(duration / 2 + 360_000_000L, false), .00001f)
+        val reduced = PassthroughOpeningMotion()
+        assertEquals(0f, reduced.advance(0L, true), .00001f)
+        assertEquals(1f, reduced.advance(90_000_000L, true), .00001f)
+    }
+
+    @Test fun concealedOpeningsStayClosedUntilExplicitlyRevealedAndReverseContinuously() {
+        val motion = PassthroughOpeningMotion()
+        motion.advance(0L, false)
+        assertEquals(1f, motion.advance(900_000_000L, false), .00001f)
+        motion.setVisible(false)
+        assertEquals(1f, motion.advance(1_000_000_000L, false), .00001f)
+        assertEquals(0f, motion.advance(1_360_000_000L, false), .00001f)
+        assertEquals(0f, motion.advance(8_000_000_000L, false), .00001f)
+        motion.setVisible(true)
+        assertEquals(0f, motion.advance(8_000_000_000L, false), .00001f)
+        val partial = motion.advance(8_450_000_000L, false)
+        motion.setVisible(false)
+        assertEquals(partial, motion.advance(8_450_000_000L, false), .00001f)
+        assertEquals(0f, motion.advance(8_810_000_000L, false), .00001f)
+        motion.setVisible(true)
+        assertEquals(0f, motion.advance(9_000_000_000L, false), .00001f)
+        assertEquals(1f, motion.advance(9_900_000_000L, false), .00001f)
     }
 
     @Test fun identificationUsesOnlyTheSelectedOutlineAndHasNoFill() {

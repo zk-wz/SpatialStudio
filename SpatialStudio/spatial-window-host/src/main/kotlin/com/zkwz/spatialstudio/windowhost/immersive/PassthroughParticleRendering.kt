@@ -17,7 +17,7 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 /** One static color/age/shimmer texture, shared by both ordinary particle meshes. */
-internal class PassthroughRiftTextures : AutoCloseable {
+internal class PassthroughParticleTextures : AutoCloseable {
     private val particleTexture = lazy {
         val width = TRAIL_TEXTURE_WIDTH
         val height = TRAIL_AGE_STEPS
@@ -47,8 +47,6 @@ internal class PassthroughRiftTextures : AutoCloseable {
     val particle get() = particleTexture.value
 
     override fun close() { if (particleTexture.isInitialized()) particle.close() }
-
-
 }
 
 internal fun passthroughParticleMaterial(texture: TextureResource) = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {

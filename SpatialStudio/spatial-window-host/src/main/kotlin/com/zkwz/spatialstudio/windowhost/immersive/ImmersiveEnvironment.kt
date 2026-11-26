@@ -102,19 +102,36 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
     DisposableEffect(lifetime, source) { onDispose { source.deactivate(); lifetime.close() } }
     LaunchedEffect(scene, source) { source.activate() }
     val candidate = state.candidate
+    val replay = scene.worldEnvironmentReplay
     val clearing = state.stage == "Saving" && candidate == null
     val passthrough = state.ready && state.stage == "Idle" && state.selectedId == null &&
         state.activeId == null && state.pendingId == null && candidate == null
     val fallback = state.ready && state.stage == "Idle" && state.pendingId == null && candidate == null && state.error != null
-    LaunchedEffect(scene, state.ready, state.pendingId, candidate?.ticket, clearing, passthrough, fallback) {
+    LaunchedEffect(scene, state.ready, state.pendingId, candidate?.ticket, clearing, passthrough, fallback, replay) {
         if (!state.ready || lifetime.closed) return@LaunchedEffect
         var root: Entity? = null
         var drawOrder: EnvironmentDrawOrder? = null
         var prepared: PreparedEnvironment? = null
         val startedAt = android.os.SystemClock.elapsedRealtime()
         try {
+            if (replay != null && !replay.completed.isCompleted) {
+                val retained = lifetime.current
+                if (state.activeId == replay.id && state.pendingId == null && !clearing &&
+                    retained?.model?.candidate?.choice?.id == replay.id) {
+                    scene.concealPassthroughForEnvironment()
+                    lifetime.fadeEnvironment(scene, listOfNotNull(retained, lifetime.incoming), 0f)
+                    lifetime.discardIncoming()
+                    lifetime.fadeEnvironment(scene, listOf(retained), 1f)
+                    scene.environmentPresented(replay.id)
+                    replay.completed.complete(true)
+                    return@LaunchedEffect
+                }
+                // A newer background selection superseded the retained-scene replay.
+                replay.completed.complete(false)
+            }
             if (clearing || passthrough || state.pendingId != null ||
                 candidate != null && lifetime.current?.model?.candidate?.ticket != candidate.ticket) {
+                scene.concealPassthroughForEnvironment()
                 reportEnvironmentTransition("fade_out", candidate)
                 lifetime.fadeEnvironment(scene, listOfNotNull(lifetime.current, lifetime.incoming), 0f)
                 lifetime.discardIncoming()
@@ -122,6 +139,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 if (passthrough) {
                     lifetime.clear()
                     awaitEntryBackdropFrame(scene)
+                    scene.environmentPresented(null)
                     return@LaunchedEffect
                 }
                 if (clearing || candidate == null) return@LaunchedEffect
@@ -132,10 +150,12 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 lifetime.discardIncoming()
                 lifetime.fadeEnvironment(scene, listOfNotNull(lifetime.current), 1f)
                 if (fallback) awaitEntryBackdropFrame(scene)
+                scene.environmentPresented(lifetime.current?.model?.candidate?.choice?.id)
                 return@LaunchedEffect
             }
             lifetime.current?.takeIf { it.model.candidate.ticket == candidate.ticket }?.let {
                 lifetime.fadeEnvironment(scene, listOf(it), 1f)
+                scene.environmentPresented(it.model.candidate.choice.id)
                 return@LaunchedEffect
             }
             reportEnvironmentTransition("loading", candidate)
@@ -172,6 +192,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             lifetime.incoming = null
             previous?.close()
             scene.markEntryEnvironmentPresented()
+            scene.environmentPresented(candidate.choice.id)
             source.applied(candidate.ticket)
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, Events.SPATIAL_ENVIRONMENT, result = "attached",
                 fields = mapOf("scene_id" to candidate.choice.id, "models" to model.models.toString(), "lights" to model.lights.toString(),
@@ -181,6 +202,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                     "navigation_frame_ready" to scene.presentationReady.toString()))
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (failure: Exception) {
+            replay?.completed?.complete(false)
             candidate?.let { source.failed(it.ticket) }
             StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, Events.SPATIAL_ENVIRONMENT, result = "load_failed",
                 fields = mapOf("scene_id" to candidate?.choice?.id.orEmpty(), "reason" to failure.javaClass.simpleName))
@@ -239,8 +261,8 @@ private fun EnvironmentOperationNotifications(scene: ImmersiveScene, environment
     LaunchedEffect(scene, placement.loadFailed) {
         if (placement.loadFailed) scene.notifications.show(scene.activity.getString(R.string.model_placement_load_failed), durationMillis = 3600L)
     }
-    val apertureFailed = scene.passthroughDebugFailed
+    val apertureFailed = scene.passthroughRegionFailed
     LaunchedEffect(scene, apertureFailed) {
-        if (apertureFailed) scene.notifications.show(scene.activity.getString(R.string.model_environment_passthrough_debug_error), durationMillis = 3600L)
+        if (apertureFailed) scene.notifications.show(scene.activity.getString(R.string.model_environment_passthrough_error), durationMillis = 3600L)
     }
 }

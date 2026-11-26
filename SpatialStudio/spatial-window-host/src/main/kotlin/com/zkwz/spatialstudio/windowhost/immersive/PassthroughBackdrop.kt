@@ -97,7 +97,7 @@ internal class PassthroughBackdrop private constructor(
     }
 
     fun updateOpenings(openings: List<EnvironmentCutoutOpening>): Boolean {
-        // Only the immutable regions or their removal animation change geometry.
+        // Only the immutable regions or their entrance/removal animation change geometry.
         if (openings == renderedOpenings) return true
         if (openings.isEmpty()) {
             activeCutout?.close()

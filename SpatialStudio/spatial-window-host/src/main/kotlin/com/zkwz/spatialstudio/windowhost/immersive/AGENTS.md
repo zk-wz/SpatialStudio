@@ -62,7 +62,7 @@
 
 - WorkspaceController.switchConfirmed在Main.immediate执行整笔窗口/Stage事务；环境预约的take/close及Entity.valid/destroy同属Main，调用方的finally也必须在Main，不因reserve内部曾切Main就认为返回后的线程已改变。文件读取和预载保留IO，取消和失败仍精确释放预约，不吞SDK线程错误。
 
-- Full入口只预检并预约PassthroughBackdrop，保存场景在Stage内透视下异步校验/加载；EnvironmentPreparation只持有一份可被Stage消费的背景预约。PassthroughBackdrop以球形双面Portal和兄弟PortalWorld承接真实背景，Portal表面与目标世界都保持Stage单位变换；环境放入该世界，窗口与输入留在原owner。环境候选完成完整加载、计数、交互剥离、眼高及排序后零alpha挂载，再按显示帧渐显；不等首页GPU帧或以固定延时冒充加载完成。旧景先渐隐到透视并保留到新景成功，部分显示候选取消后也先渐隐再释放；准备Mutex串行清理中的IO，Bundle与未接入对象按Main寿命释放，见[加载与透视过渡](../../../../../../../../../../docs/research/full-stage-environment-loading.md)。
+- Full入口只预检并预约PassthroughBackdrop，保存场景在Stage内透视下异步校验/加载；EnvironmentPreparation只持有一份可被Stage消费的背景预约。PassthroughBackdrop以球形双面Portal和兄弟PortalWorld承接真实背景，Portal表面与目标世界都保持Stage单位变换；环境放入该世界，窗口与输入留在原owner。环境候选完成完整加载、计数、交互剥离、眼高及排序后零alpha挂载，再按显示帧渐显；不等首页GPU帧或以固定延时冒充加载完成。旧景先等待全部透视开口平滑收合并提交空遮罩，再渐隐到透视并保留到新景成功，部分显示候选取消后也先渐隐再释放；准备Mutex串行清理中的IO，Bundle与未接入对象按Main寿命释放，见[加载与透视过渡](../../../../../../../../../../docs/research/full-stage-environment-loading.md)。
 
 - 环境作为工作区背景：全部窗口可见叶关闭depthTest/depthWrite，焦点和尺寸重建不能重新开启。窗口全部实际叶通过ModelWindowLayers共用正投影槽及子层序，不用跨过观察点的公共偏置；环境Model/Particle统一通过公开DrawOrderGroup及零透明参考Entity建立远于最大真实/虚拟窗口排序距离的参考，保留原组内顺序，原可见模型、材质深度和眼高补偿不动。参考节点由环境根销毁，注册随取消/换景/退出释放，安全余量足够时不逐帧写参考Transform；依据和未验边界见[环境层序](../../../../../../../../../../docs/research/full-stage-environment-layering.md)。
 
@@ -70,7 +70,7 @@
 
 - 环境页继续复用不可关闭/最小化的常驻恢复面板及WorkspaceControls；首项内置透视经clearSelection取消候选/清除保存，渐隐环境但不重建Stage或设系统沉浸度0。当前Full保持Progressive100、原生0～100可调；锁定尝试已按用户要求停止，现要求虚拟回透视把系统当前比例设100%，但公开SDK缺少写入口，I09受限且未实现，当前仍保留此前系统比例。窗口层只消费固定描述和已核验文件，不联网/写偏好，不调用系统内部环境接口；只用环境父节点OpacityController渐变，Portal和应用UI不随应用过渡隐藏，原生0%仍影响全部Stage实体。加载或取消失败恢复保留旧景，保存失败沿来源语义明确提示未记忆；新景渐显完成且ticket匹配后才applied。Portal继续使用已确认的背景排序策略，Stage退出释放Portal、Mesh/Material及所有环境根；原Back/Shared退出事务保持，实验透视与最终层序/IBL待用户手测。
 
-- 导航环境页底部和 Debug 工作台共用「添加透视窗口」手势入口及 Stage 内稳定 ID 的管理列表，[局部透视窗](../../../../../../../../../../docs/design/FULL-SPACE-PASSTHROUGH-DEBUG.md)每次创建固定独立区域，首次测距后提交完整开口并沿环境渐显；无空间窗口控件、输入或碰撞。点列表条目短暂高亮其真实轮廓，选中后可独立删除；删除按帧时钟收合目标开口并释放资源，其他区域仍正常显示。手绘开口只允许一条完整的凸边界，单窗遮罩沿边界连续成环，多窗共用固定透视球与扣除开口并集的环境遮罩。完成或取消首次测距后停止网格扫描。环境存档记录已呈现且未删除开口的原点、方向、深度、角宽高与规范化多边形轮廓，导入与模型整体替换并使用原始深度，未完成笔迹不保存，旧存档无开口字段按空列表恢复。
+- 仅导航环境页底部提供「添加透视窗口」手势入口及 Stage 内稳定 ID 的管理列表，[局部透视窗](../../../../../../../../../../docs/design/FULL-SPACE-PASSTHROUGH-DEBUG.md)每次创建固定独立区域，首次测距确定完整开口后沿环境渐显从内部中心等比放大；无空间窗口控件、输入或碰撞。点列表条目短暂高亮其真实轮廓，选中后在全部透视窗口条目之后显示删除卡片，可独立删除；入场与删除共用按帧时钟的真实轮廓比例，删除从当前比例收合目标开口并释放资源，其他区域仍正常显示。手绘开口只允许一条完整的凸边界，单窗遮罩沿边界连续成环，多窗共用固定透视球与扣除开口并集的环境遮罩。完成或取消首次测距后停止网格扫描。环境存档记录已呈现且未删除开口的原点、方向、深度、角宽高与规范化多边形轮廓，背景切换期间临时收合不删除逻辑区域，新背景完全渐显后重新展开；导入期间另持有暂隐至模型及目标区域整体替换，使用原始深度及同一放大动画，同背景导入复用原加载实例播放背景过渡，未完成笔迹不保存，旧存档无开口字段按空列表恢复。
 
 - 管理Stage中的窗口几何、GPU呈现、输入捕获、底部标题/细柄移动与四角缩放、附属面板及局部遮挡策略；窗口身份和Guest协议仍由既有窗口模型与LinuxSurfaceSink承担。
 - ShellDesktop与类型化WindowMetadataStore属于host级纯数据；ShellSceneController拥有Stage编排，ShellFrameScheduler是Window/Region最终位姿唯一写者。FREEFORM/TILED/FOCUS只有一个活动拓扑，一窗唯一归属；普通activate/hover不导航或重排，无界确认点击仅更新选择，左右旋转/上下移动只能由明确导航命令发起，聚焦成员点击不重排任务。三态互转不调用销毁式Shared/Full切换；ACCESSORY与DESKTOP不同时驱动一窗。当前实现与目标差异见[实施映射](../../../../../../../../../../docs/design/SPATIAL-SHELL-IMPLEMENTATION.md)。

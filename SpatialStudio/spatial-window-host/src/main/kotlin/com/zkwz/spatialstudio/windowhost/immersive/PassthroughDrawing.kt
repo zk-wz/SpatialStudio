@@ -99,7 +99,7 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
     private enum class Hand { LEFT, RIGHT }
     private data class HandSample(val contact: Vector3, val pinch: PassthroughPinch?)
 
-    var aperture by mutableStateOf<PassthroughDebugAperture?>(null)
+    var aperture by mutableStateOf<PassthroughAperture?>(null)
         private set
     private var creationNotice: AutoCloseable? = null
     private val brush = PassthroughBrush(scene, this)
@@ -116,7 +116,7 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
     var guidePose: ShellPose? = null
         private set
 
-    fun beginPlacement(aperture: PassthroughDebugAperture) {
+    fun beginPlacement(aperture: PassthroughAperture) {
         this.aperture = aperture
         // A real placement transaction owns the notice until its mask is ready or cancelled.
         creationNotice = scene.notifications.show(
@@ -327,9 +327,9 @@ internal fun fitPassthroughStroke(view: PassthroughView, points: List<Vector3>):
     }) ?: return null
     val widthDegrees = Math.toDegrees((2f * atan(halfWidth)).toDouble()).toFloat()
     val heightDegrees = Math.toDegrees((2f * atan(halfHeight)).toDouble()).toFloat()
-    return EnvironmentCutoutOpening(view.eye, direction, PassthroughDebugAperture.INITIAL_DISTANCE_M,
-        widthDegrees.coerceAtLeast(PassthroughDebugAperture.MIN_ANGLE_DEGREES),
-        heightDegrees.coerceAtLeast(PassthroughDebugAperture.MIN_ANGLE_DEGREES),
+    return EnvironmentCutoutOpening(view.eye, direction, PassthroughAperture.INITIAL_DISTANCE_M,
+        widthDegrees.coerceAtLeast(PassthroughAperture.MIN_ANGLE_DEGREES),
+        heightDegrees.coerceAtLeast(PassthroughAperture.MIN_ANGLE_DEGREES),
         polygon.takeUnless { it.resemblesRectangle(halfWidth, halfHeight) }, stereoView = view.stereo)
 }
 

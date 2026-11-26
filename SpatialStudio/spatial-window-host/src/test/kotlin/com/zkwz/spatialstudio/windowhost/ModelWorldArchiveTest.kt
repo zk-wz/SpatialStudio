@@ -72,7 +72,7 @@ class ModelWorldArchiveTest {
         ))).single().passthroughRegions
         assertEquals(2, restored.size)
         for ((expected, actual) in saved.zip(restored)) {
-            assertEquals(expected.shape, actual.shape)
+            assertEquals(expected.polygon == null, actual.polygon == null)
             assertEquals(expected.origin, actual.origin)
             assertEquals(expected.direction, actual.direction)
             assertEquals(expected.distance, actual.distance, 0f)

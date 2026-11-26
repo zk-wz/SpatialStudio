@@ -25,6 +25,10 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.sqrt
@@ -32,6 +36,12 @@ import kotlin.math.sqrt
 internal data class ModelWindowLayout(val window: ModelWindow,val geometry: ModelGeometry,val minimized: Boolean,
     val contentGeometry: ModelGeometry,val resizePhase: ModelResizeMotion.Phase)
 internal data class ModelPanelLayout(val entry: ModelPanelEntry,val size: androidx.compose.ui.unit.IntSize,val alpha: Float,val ownerAlpha: Float,val popupAnchor: androidx.compose.ui.unit.IntRect,val popupViewport: androidx.compose.ui.unit.IntSize,val visualProgress: Float)
+
+/** The visual background commit is distinct from the catalog's durable selection. */
+private data class EnvironmentPresentation(val id: String? = null, val switching: Boolean = false)
+internal class WorldEnvironmentReplay(val id: String) {
+    val completed = CompletableDeferred<Boolean>()
+}
 
 internal class ImmersiveScene(val host: SpatialWindowHost, val activity: ComponentActivity,
     private val managementSize: androidx.compose.ui.unit.IntSize, private val dockSize: androidx.compose.ui.unit.IntSize,
@@ -44,13 +54,61 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun updateEnvironmentVisibility(visible: Boolean, photoSurface: Entity? = null) {
         backdrop?.updateEnvironmentVisibility(visible, photoSurface)
     }
-    internal val passthroughApertures = mutableStateListOf<PassthroughDebugAperture>()
+    private val environmentPresentation = MutableStateFlow(EnvironmentPresentation())
+    private val passthroughMaskHidden = MutableStateFlow(true)
+    private var worldImportConcealsPassthrough = false
+    private val passthroughConcealed get() = environmentPresentation.value.switching || worldImportConcealsPassthrough
+    internal var worldEnvironmentReplay by mutableStateOf<WorldEnvironmentReplay?>(null)
+        private set
+
+    private suspend fun awaitConcealedPassthrough() {
+        finishPassthroughDrawing()
+        passthroughApertures.forEach { it.clearHighlight() }
+        // Wait for the actual empty mask submission, not a fixed animation delay.
+        passthroughMaskHidden.first { it }
+    }
+
+    internal suspend fun concealPassthroughForEnvironment() {
+        environmentPresentation.value = environmentPresentation.value.copy(switching = true)
+        awaitConcealedPassthrough()
+    }
+
+    internal fun environmentPresented(id: String?) {
+        environmentPresentation.value = EnvironmentPresentation(id)
+    }
+
+    internal suspend fun concealPassthroughForWorldImport() {
+        worldImportConcealsPassthrough = true
+        awaitConcealedPassthrough()
+    }
+
+    internal fun finishWorldImportPassthrough() { worldImportConcealsPassthrough = false }
+
+    /** Clear-selection can persist before its scenery fade ends; wait for the actual visual commit. */
+    internal suspend fun awaitEnvironmentPresentation(id: String?, source: WorkspaceEnvironmentSource): Boolean =
+        combine(environmentPresentation, source.state) { presentation, selection ->
+            when {
+                selection.activeId != id || selection.pendingId != null -> false
+                !presentation.switching && presentation.id == id -> true
+                else -> null
+            }
+        }.first { it != null } == true
+
+    /** Same-background world imports reuse the existing loaded hierarchy but replay its fade. */
+    internal suspend fun replayWorldEnvironment(id: String): Boolean {
+        val request = WorldEnvironmentReplay(id)
+        worldEnvironmentReplay = request
+        return try { request.completed.await() }
+        finally { if (worldEnvironmentReplay === request) worldEnvironmentReplay = null }
+    }
+
+    internal val passthroughApertures = mutableStateListOf<PassthroughAperture>()
     internal var passthroughDrawing by mutableStateOf<PassthroughDrawing?>(null)
         private set
     internal val passthroughRoomDepth = PassthroughRoomDepth()
     private var nextPassthroughRegionId = 1L
     private var selectedPassthroughRegionId by mutableStateOf<Long?>(null)
-    internal var passthroughDebugFailed by mutableStateOf(false)
+    internal var passthroughRegionFailed by mutableStateOf(false)
         private set
     val sink=checkNotNull(host.surfaceSink())
     val owner=Entity()
@@ -861,7 +919,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     override val passthroughRegionUpdates: kotlinx.coroutines.flow.StateFlow<PassthroughRegionControlState> = mutablePassthroughRegions
     private fun publishPassthroughRegions() {
         mutablePassthroughRegions.value = PassthroughRegionControlState(passthroughDrawing != null,
-            passthroughDrawing?.aperture != null, passthroughDebugFailed,
+            passthroughDrawing?.aperture != null, passthroughRegionFailed,
             passthroughApertures.filterNot { it.preparing || it.retiring || it === passthroughDrawing?.aperture }.mapNotNull { aperture -> aperture.savedPlacement?.let { opening ->
                 val span = maxOf(opening.halfWidth, opening.halfHeight)
                 PassthroughRegionEntry(aperture.id, opening.outline.map { point ->
@@ -885,8 +943,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         publishPassthroughRegions()
     }
 
-    private fun addPassthroughAperture(placement: EnvironmentCutoutOpening, restored: Boolean = false): PassthroughDebugAperture {
-        val aperture = PassthroughDebugAperture(this, nextPassthroughRegionId++, placement, restored)
+    private fun addPassthroughAperture(placement: EnvironmentCutoutOpening, restored: Boolean = false): PassthroughAperture {
+        val aperture = PassthroughAperture(this, nextPassthroughRegionId++, placement, restored)
         passthroughApertures.add(aperture)
         return aperture
     }
@@ -896,14 +954,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
 
     internal fun restorePassthroughRegions(regions: List<EnvironmentCutoutOpening>) {
         finishPassthroughDrawing()
-        passthroughApertures.toList().forEach(::closePassthroughDebug)
+        passthroughApertures.toList().forEach(::closePassthroughRegion)
         regions.forEach { addPassthroughAperture(it, restored = true) }
     }
 
     override fun togglePassthroughDrawing() {
         if (finishPassthroughDrawing() || !acceptsInput) return
         if (backdrop == null) return
-        passthroughDebugFailed = false
+        passthroughRegionFailed = false
         releasePointerOperations()
         try {
             passthroughDrawing = PassthroughDrawing(this)
@@ -918,7 +976,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val drawing = passthroughDrawing ?: return false
         passthroughDrawing = null
         try {
-            if (!keepAperture) drawing.aperture?.let(::closePassthroughDebug)
+            if (!keepAperture) drawing.aperture?.let(::closePassthroughRegion)
         } finally {
             try { unmountPanel(drawing) }
             finally { drawing.close() }
@@ -954,18 +1012,18 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return setPanelTransform(panel, pose.position, scale, pose.rotation) || visibilityChanged
     }
 
-    private fun presentPassthroughDebug(time: Long) {
+    private fun presentPassthroughRegions(time: Long) {
         val drawn = passthroughDrawing?.aperture
         var drawnReady = false
         val reducedMotion = (activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
         val displayed = passthroughApertures.toList().mapNotNull { aperture ->
             try {
-                aperture.present(time, reducedMotion)?.let { opening ->
+                aperture.present(time, reducedMotion, passthroughConcealed)?.let { opening ->
                     if (aperture === drawn) drawnReady = true
                     opening
                 }
             } catch (failure: Exception) {
-                closePassthroughDebug(aperture)
+                closePassthroughRegion(aperture)
                 reportPassthroughFailure(failure)
                 null
             }
@@ -973,8 +1031,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val openings = displayed
         try {
             val ready = backdrop?.updateOpenings(openings) != false
+            if (ready) passthroughMaskHidden.value = openings.isEmpty()
             modelPlacement.syncPassthroughVisuals(backdrop?.passthroughModelOwners.orEmpty())
-            passthroughApertures.filter { it.retired }.forEach(::closePassthroughDebug)
+            passthroughApertures.filter { it.retired }.forEach(::closePassthroughRegion)
             if (drawnReady && ready) {
                 finishPassthroughDrawing(keepAperture = true)
                 runCatching(passthroughRoomDepth::stop)
@@ -988,13 +1047,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
 
     private fun reportPassthroughFailure(failure: Exception) {
-        if (passthroughDebugFailed) return
-        passthroughDebugFailed = true
-        StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "debug_passthrough_window",
+        if (passthroughRegionFailed) return
+        passthroughRegionFailed = true
+        StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "passthrough_window",
             result = "error", fields = mapOf("reason" to failure.javaClass.simpleName))
     }
 
-    internal fun closePassthroughDebug(aperture: PassthroughDebugAperture) {
+    internal fun closePassthroughRegion(aperture: PassthroughAperture) {
         if (!passthroughApertures.remove(aperture)) return
         if (passthroughDrawing?.aperture === aperture) finishPassthroughDrawing(keepAperture = true)
         if (selectedPassthroughRegionId == aperture.id) selectedPassthroughRegionId = null
@@ -2434,7 +2493,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         navigationBar.presentation?.tick(time)
         backdrop?.updateDrawingFade(passthroughDrawing != null, time)
         tickPassthroughDrawing(time)
-        presentPassthroughDebug(time)
+        presentPassthroughRegions(time)
         updateDrawOrder(time)
         // Chrome is already mounted at its fixed size. Visibility is an ECS presentation value,
         // not an input to the SpatialView attachment composition/layout transaction.
@@ -2977,7 +3036,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         panelOcclusion.values.forEach {it.lease.close()};panelOcclusion.clear()
         mounted.clear();mountedParents.clear();hostPanelOwners.clear();panelVisibility.clear()
         panels.entries.values.forEach {it.resizeController?.close();it.resizeController=null}
-        passthroughApertures.toList().forEach(::closePassthroughDebug)
+        passthroughApertures.toList().forEach(::closePassthroughRegion)
         windows.values.toList().forEach {it.close()};windows.clear();hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
         scheduler.close()
         components.close()

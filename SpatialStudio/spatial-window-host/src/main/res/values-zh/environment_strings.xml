@@ -1,7 +1,7 @@
 <resources>
     <string name="model_environments">沉浸场景</string>
     <string name="model_environment_passthrough">透视</string>
-    <string name="model_environment_passthrough_debug_error">无法显示局部透视调试窗。</string>
+    <string name="model_environment_passthrough_error">无法显示透视窗口。</string>
     <string name="model_environment_passthrough_draw">添加透视窗口</string>
     <string name="model_environment_passthrough_draw_cancel">取消框选</string>
     <string name="model_environment_passthrough_draw_hint">在现实空间中捏合手指画框，松手后创建透视窗口。</string>

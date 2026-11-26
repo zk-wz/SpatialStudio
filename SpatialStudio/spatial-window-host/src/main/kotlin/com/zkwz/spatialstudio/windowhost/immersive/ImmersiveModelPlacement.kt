@@ -169,16 +169,30 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                                 Pose(saved.position, saved.rotation, saved.scale)
                             }
                         }
-                        val applied = environmentSource?.restoreSelection(world.environmentId) ?: (world.environmentId == null)
-                        if (applied) {
-                            clearInstances()
-                            prepared.forEach { instance ->
-                                activateInstance(instance)
+                        try {
+                            scene.concealPassthroughForWorldImport()
+                            val source = environmentSource
+                            val sameBackground = source?.state?.value?.let {
+                                it.activeId == world.environmentId && it.pendingId == null
+                            } == true
+                            val applied = source?.restoreSelection(world.environmentId) ?: (world.environmentId == null)
+                            val presented = applied && when {
+                                source == null -> true
+                                sameBackground && world.environmentId != null -> scene.replayWorldEnvironment(world.environmentId)
+                                else -> scene.awaitEnvironmentPresentation(world.environmentId, source)
                             }
-                            prepared.clear()
-                            scene.restorePassthroughRegions(world.passthroughRegions)
-                            state = state.copy(worldResult = ModelWorldResult.IMPORTED)
-                        } else state = state.copy(worldResult = ModelWorldResult.FAILED)
+                            if (presented) {
+                                clearInstances()
+                                prepared.forEach { instance ->
+                                    activateInstance(instance)
+                                }
+                                prepared.clear()
+                                scene.restorePassthroughRegions(world.passthroughRegions)
+                                state = state.copy(worldResult = ModelWorldResult.IMPORTED)
+                            } else state = state.copy(worldResult = ModelWorldResult.FAILED)
+                        } finally {
+                            scene.finishWorldImportPassthrough()
+                        }
                     } finally {
                         prepared.forEach(Instance::close)
                         prepared.clear()

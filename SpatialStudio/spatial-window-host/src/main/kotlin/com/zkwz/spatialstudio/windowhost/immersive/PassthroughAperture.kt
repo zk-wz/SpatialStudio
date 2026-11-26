@@ -19,10 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-internal enum class PassthroughDebugShape { RECTANGLE, POLYGON }
-
 /** A fixed environment opening. It owns no window chrome, input target or drag lease. */
-internal class PassthroughDebugAperture(
+internal class PassthroughAperture(
     private val scene: ImmersiveScene,
     val id: Long,
     initialPlacement: EnvironmentCutoutOpening,
@@ -37,7 +35,7 @@ internal class PassthroughDebugAperture(
     private var measurementPending = !restored
     private var draft = if (restored) null else initialPlacement
     private var opening: EnvironmentCutoutOpening? = if (restored) initialPlacement else null
-    private var removalStart: Long? = null
+    private val motion = PassthroughOpeningMotion()
     var retired = false
         private set
     val savedPlacement get() = opening?.takeUnless { preparing || retiring }
@@ -91,27 +89,27 @@ internal class PassthroughDebugAperture(
     fun beginRemoval() {
         if (retiring) return
         retiring = true
+        motion.setVisible(false)
         clearHighlight()
     }
 
-    fun present(time: Long, reducedMotion: Boolean): EnvironmentCutoutOpening? {
+    fun present(time: Long, reducedMotion: Boolean, concealed: Boolean): EnvironmentCutoutOpening? {
         val current = opening
         if (current == null) {
             val pending = draft ?: return null
             if (measurementPending) measureDistance(pending)
             return null
         }
-        preparing = false
-        if (highlight.isInitialized()) highlight.value.tick(time)
-        if (!retiring) return current
-        val start = removalStart ?: time.also { removalStart = it }
-        val duration = if (reducedMotion) 90_000_000L else 360_000_000L
-        val scale = passthroughRemovalScale(time - start, duration)
+        motion.setVisible(!retiring && !concealed)
+        val scale = motion.advance(time, reducedMotion)
         if (scale <= .001f) {
-            retired = true
+            if (retiring) retired = true
+            clearHighlight()
             return null
         }
-        return current.copy(presentationScale = scale)
+        preparing = false
+        if (highlight.isInitialized()) highlight.value.tick(time)
+        return if (scale == 1f) current else current.copy(presentationScale = scale)
     }
 
     override fun close() {
@@ -127,11 +125,36 @@ internal class PassthroughDebugAperture(
     }
 }
 
+/** Both directions use the same fixed-plane outline scale, never changing its saved geometry. */
+internal class PassthroughOpeningMotion {
+    private var start: Long? = null
+    private var from = 0f
+    private var target = 1f
+    private var scale = 0f
+
+    fun setVisible(visible: Boolean) {
+        val next = if (visible) 1f else 0f
+        if (target == next) return
+        from = scale
+        target = next
+        start = null
+    }
+
+    fun advance(time: Long, reducedMotion: Boolean): Float {
+        if (scale == target) return target
+        val elapsed = time - (start ?: time.also { start = it })
+        // Let growth remain visible as the existing 650ms scenery fade completes.
+        val duration = if (reducedMotion) 90_000_000L else if (target == 0f) 360_000_000L else 900_000_000L
+        scale = target + (from - target) * passthroughRemovalScale(elapsed, duration)
+        return scale
+    }
+}
+
 internal fun passthroughRemovalScale(elapsed: Long, duration: Long): Float =
     1f - FastOutSlowInEasing.transform((elapsed.toFloat() / duration).coerceIn(0f, 1f))
 
 /** Selection feedback only: a small, input-free outline fades away after identification. */
-private class PassthroughRegionHighlight(scene: ImmersiveScene, family: PassthroughDebugAperture) : AutoCloseable {
+private class PassthroughRegionHighlight(scene: ImmersiveScene, family: PassthroughAperture) : AutoCloseable {
     private val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
         setBaseColor(Color4(.16f, .85f, 1f, 1f))
         setApplyToneMapping(false)

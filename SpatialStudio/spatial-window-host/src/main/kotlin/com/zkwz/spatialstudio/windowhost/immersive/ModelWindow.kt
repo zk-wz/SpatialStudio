@@ -24,7 +24,7 @@ internal val resizePreviewTint = Color(.48f,.50f,.53f,.58f)
 
 /** One scene-owned resource pool; instance transforms and hit shapes remain independent. */
 internal class ModelResources : AutoCloseable {
-    val passthroughRiftTextures = PassthroughRiftTextures()
+    val passthroughParticleTextures = PassthroughParticleTextures()
     private val orbResources = lazy(::ShellOrbResources)
     val orb get() = orbResources.value
     val surfaceMesh=ModelRenderTrace.section("ss.surface.mesh_create") {MeshResource.createPlane(1f,1f).also {it.toGlobal()}}
@@ -68,7 +68,7 @@ internal class ModelResources : AutoCloseable {
     }
     override fun close() {
         if (orbResources.isInitialized()) orb.close()
-        spareControls.forEach {it.close()};spareControls.clear();squareMeshes.values.forEach {it.close()};squareMeshes.clear();surfaceMesh.close();previewMesh.close();previewMaterial.close();controlCornerMesh.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close();passthroughRiftTextures.close()
+        spareControls.forEach {it.close()};spareControls.clear();squareMeshes.values.forEach {it.close()};squareMeshes.clear();surfaceMesh.close();previewMesh.close();previewMaterial.close();controlCornerMesh.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close();passthroughParticleTextures.close()
     }
 }
 

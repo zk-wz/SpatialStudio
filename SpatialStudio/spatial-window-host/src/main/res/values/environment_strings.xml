@@ -1,7 +1,7 @@
 <resources>
     <string name="model_environments">Scenes</string>
     <string name="model_environment_passthrough">Passthrough</string>
-    <string name="model_environment_passthrough_debug_error">Could not display the passthrough debug window.</string>
+    <string name="model_environment_passthrough_error">Could not display the passthrough window.</string>
     <string name="model_environment_passthrough_draw">Add passthrough window</string>
     <string name="model_environment_passthrough_draw_cancel">Cancel drawing</string>
     <string name="model_environment_passthrough_draw_hint">Pinch and draw a frame in the real world. Release to create a passthrough window.</string>

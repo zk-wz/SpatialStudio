@@ -50,7 +50,6 @@ internal data class EnvironmentCutoutOpening(
     val center = origin + forward * distance
     val halfWidth get() = tan(widthDegrees * PI / 360).toFloat() * distance
     val halfHeight get() = tan(heightDegrees * PI / 360).toFloat() * distance
-    val shape get() = if (polygon == null) PassthroughDebugShape.RECTANGLE else PassthroughDebugShape.POLYGON
     private val controlOutline get() = polygon?.outline ?: UNIT_RECTANGLE
     private val pivot get() = (polygon?.center ?: Vector3.ZERO).let(::localPoint)
     private val roundedOutline by lazy {
@@ -62,11 +61,6 @@ internal data class EnvironmentCutoutOpening(
         roundedOutline.map { center + (it - center) * presentationScale }
     }
     val outline get() = localOutline.map { Vector3(it.x / halfWidth, it.y / halfHeight, 0f) }
-
-    fun moveAlongOrbit(localOffset: Vector3): EnvironmentCutoutOpening {
-        val aim = rotation.rotateVector(Vector3(localOffset.x, localOffset.y, -distance))
-        return copy(direction = EnvironmentCutoutDirection.fromOffset(aim))
-    }
 
     fun worldRim(margin: Float): List<Vector3> =
         offsetBoundary(localOutline, margin * presentationScale).map(::worldPoint)

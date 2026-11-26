@@ -5,7 +5,7 @@ import com.pico.spatial.core.math.Vector3
 /** Two ordinary mesh batches: settled particles do not need animated mesh updates. */
 internal class PassthroughParticleTrail(private val scene: ImmersiveScene, private val family: PassthroughDrawing) : AutoCloseable {
     private val sampler = PassthroughTrailSampler()
-    private val texture = scene.resources.passthroughRiftTextures.particle
+    private val texture = scene.resources.passthroughParticleTextures.particle
     private val settled = lazy { surface("passthrough-particles-settled", 0L) }
     private val recent = lazy { surface("passthrough-particles-recent", 1L) }
     private var settledParticles = emptyList<PassthroughTrailParticle>()
