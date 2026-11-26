@@ -1,5 +1,11 @@
 # Full Space 全局导航栏 Plan
 
+## 设置按空间展示
+
+2026-11-26 按[入口与作用域设计](../design/SPATIAL-DESKTOP.md#entry-points)，共用设置正文根据现有工作区模式状态，仅在 Full 展示「空间交互」和「空间桌面」。复用原设置组件及存储，不改变其它条目、保存校验或窗口结构。静态检查、Debug 构建及仅安装后交用户手测两个空间的功能分类。
+
+定向样式检查、差异检查、模块边界与 Debug 构建通过，保留数据仅安装成功；两个空间的实际显示待用户手测。
+
 ## 上缘停指的窗口事件交接
 
 2026-11-22 用户在头显复验，扇形上部分仍反复抬升。静态确认上一版仍用 Window 退出包重新选牌，且抬升时缺空间坐标的退出会直接清除预览。按[导航交互](../design/SPATIAL-DESKTOP.md#full-space-全局导航栏)和[外壳组件](../design/SPATIAL-SHELL.md#components)，先处理窗口边界事件的物理移动证据，再用已提交圆角面确认离开；退出不取得新牌，正常移动仍直接使用当前射线。沿现有 Debug 仅安装流程交付，复验上缘停指、轻微越边以及扫到下一张牌。[Android MotionEvent](https://developer.android.com/reference/android/view/MotionEvent#ACTION_HOVER_EXIT) · [PICO Spatial SDK 6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-interactable-component/index.html)

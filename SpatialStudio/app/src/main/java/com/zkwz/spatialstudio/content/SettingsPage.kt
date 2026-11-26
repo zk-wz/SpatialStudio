@@ -50,6 +50,7 @@ import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
 import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
+import com.zkwz.spatialstudio.windowhost.WorkspaceMode
 
 enum class SettingsSection(val iconResource: Int, val labelResource: Int) {
     GENERAL(R.drawable.ic_settings_language, R.string.management_general),
@@ -71,6 +72,7 @@ fun SettingsNavigationPanel(selected: SettingsSection, onSelect: (SettingsSectio
 @Composable
 fun SettingsPage(graph: AppGraph, selected: SettingsSection) {
     val preferences by graph.settings.snapshot.collectAsState()
+    val workspace by graph.windowHost.workspace.state.collectAsState()
     AnimatedContent(targetState = selected, modifier = Modifier.fillMaxSize(), label = "settings-section",
         transitionSpec = {
             (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 20 }) togetherWith
@@ -83,8 +85,10 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection) {
                     SettingsSection.GENERAL -> GeneralSetting(graph)
                     SettingsSection.ONBOARDING -> OnboardingSetting(graph)
                     SettingsSection.FEATURES -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                        GazeCursorSetting(graph)
-                        DesktopSetting(graph)
+                        if (workspace.mode == WorkspaceMode.IMMERSIVE) {
+                            GazeCursorSetting(graph)
+                            DesktopSetting(graph)
+                        }
                         DragScrollSetting(graph)
                         ScreenshotSetting(graph)
                         TranslationSetting(graph)
