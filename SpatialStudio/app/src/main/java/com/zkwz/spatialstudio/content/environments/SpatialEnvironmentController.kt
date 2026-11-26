@@ -13,6 +13,9 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentCandidate
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentChoice
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentState
+import com.zkwz.spatialstudio.windowhost.WorkspacePhotoImage
+import com.zkwz.spatialstudio.windowhost.WorkspacePhotoKind
+import com.zkwz.spatialstudio.windowhost.WorkspacePendingPhoto
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -26,6 +29,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -41,6 +45,10 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     override val state = mutable.asStateFlow()
     private val initialized = CompletableDeferred<Unit>()
     private val artifacts = mutableMapOf<String, Artifact>()
+    private val photoRoot = File(context.filesDir, "photo-environments")
+    private val photos = mutableMapOf<String, WorkspaceEnvironmentChoice>()
+    private val photoGenerator = PhotoEnvironmentGenerator(context)
+    private val photoLibraries = WorkspacePhotoKind.entries.associateWith { PhotoImageLibrary(context, it) }
     private val cache = File(context.filesDir, "spatial-environments")
     private val downloader = ArtifactDownloader(cache, allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
         sharedCache = resourceCache, diagnostics = {
@@ -73,13 +81,33 @@ class SpatialEnvironmentController(private val context: Context, private val sco
                         require(it.modelName.isNotBlank() && it.modelCount > 0 && it.lightCount == 1)
                     }
                 }
-                val saved = preferences.getString("selected-scene", null)?.takeIf { it in artifacts }
-                withContext(Dispatchers.Main.immediate) { mutable.value = WorkspaceEnvironmentState(choices, ready = true, selectedId = saved) }
+                val local = photoRoot.listFiles().orEmpty().mapNotNull { directory ->
+                    readPhotoChoice(directory)
+                }
+                val saved = preferences.getString("selected-scene", null)?.takeIf { id -> id in artifacts || local.any { it.id == id } }
+                withContext(Dispatchers.Main.immediate) {
+                    local.forEach { photos[it.id] = it }
+                    mutable.update { it.copy(choices = choices + local.filter { !File(it.photoDirectory, "deleted").exists() }, ready = true, selectedId = saved, photoDirectories = local.associate { choice -> choice.id to checkNotNull(choice.photoDirectory) }) }
+                }
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (failure: Exception) {
                 withContext(Dispatchers.Main.immediate) { mutable.value = mutable.value.copy(ready = true, error = "catalog") }
                 report("catalog_failed", reason = failure.javaClass.simpleName)
             } finally { initialized.complete(Unit) }
+        }
+        // Library extraction is independent of Stage entry and the built-in environment catalog.
+        scope.launch(Dispatchers.IO) {
+            for (library in photoLibraries.values) {
+                try {
+                    val images = library.read()
+                    withContext(Dispatchers.Main.immediate) { mutable.update { it.copy(photoImages = it.photoImages + images) } }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    withContext(Dispatchers.Main.immediate) { mutable.update { it.copy(error = "prepare") } }
+                    report("photo_library_failed", reason = failure.javaClass.simpleName)
+                }
+            }
+            withContext(Dispatchers.Main.immediate) { mutable.update { it.copy(photoLibraryReady = true) } }
         }
     }
 
@@ -98,6 +126,20 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         if (mutable.value.stage != "Saving" && (id != mutable.value.activeId || mutable.value.error != null)) begin(id)
     } }
 
+    override suspend fun restoreSelection(id: String?): Boolean = withContext(Dispatchers.Main.immediate) {
+        initialized.await()
+        state.first { it.stage != "Saving" }
+        val current = mutable.value
+        if (current.activeId == id && current.pendingId == null &&
+            (id != null || current.selectedId == null)) return@withContext true
+        val previous = generation.get()
+        if (id == null) clearSelection() else begin(id)
+        val ticket = generation.get()
+        if (ticket == previous) return@withContext false
+        val result = state.first { generation.get() != ticket || it.stage == "Idle" && it.pendingId == null }
+        generation.get() == ticket && result.activeId == id
+    }
+
     override fun clearSelection() { scope.launch(Dispatchers.Main.immediate) {
         initialized.await()
         if (mutable.value.stage == "Saving") return@launch
@@ -105,7 +147,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         latestApplied.set(ticket)
         transfer?.cancel()
         // Keep the displayed scene until the preference removal really succeeds.
-        mutable.value = mutable.value.copy(pendingId = null, candidate = null, stage = "Saving", error = null)
+        mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Saving", error = null)
         scope.launch(Dispatchers.IO) { saveMutex.withLock {
             if (latestApplied.get() != ticket) return@withLock
             val saved = preferences.edit().remove("selected-scene").commit()
@@ -151,16 +193,142 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         }
         generation.incrementAndGet()
         transfer?.cancel()
-        mutable.value = mutable.value.copy(activeId = null, pendingId = null, candidate = null, stage = "Idle", error = null)
+        mutable.value = mutable.value.copy(activeId = null, pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = null)
         resourceCache.requestAutomaticMaintenance()
     } }
 
+    private fun readPhotoChoice(directory: File): WorkspaceEnvironmentChoice? {
+        val manifest = File(directory, "scene.json")
+        if (!manifest.isFile) return null
+        val name = JSONObject(manifest.readText()).getString("name")
+        return WorkspaceEnvironmentChoice(directory.name, name, name, 0L, "photo", "", 1, 0, directory)
+    }
+
+    override fun importPhotoImage(input: File, kind: WorkspacePhotoKind) { scope.launch(Dispatchers.Main.immediate) {
+        try {
+            val image = withContext(Dispatchers.IO) { photoLibraries.getValue(kind).import(input) }
+            mutable.update { it.copy(photoImages = it.photoImages + image) }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            mutable.update { it.copy(error = "prepare") }
+            report("photo_import_failed", reason = failure.javaClass.simpleName)
+        }
+    } }
+
+    override fun deletePhotoImage(id: String) { scope.launch(Dispatchers.Main.immediate) {
+        val image = mutable.value.photoImages.firstOrNull { it.id == id && it.builtInIndex == null } ?: return@launch
+        try {
+            withContext(Dispatchers.IO) { photoLibraries.getValue(image.kind).delete(image) }
+            mutable.update { it.copy(photoImages = it.photoImages.filterNot { image -> image.id == id }) }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            mutable.update { it.copy(error = "save") }
+            report("photo_library_delete_failed", reason = failure.javaClass.simpleName)
+        }
+    } }
+
+    override fun generatePhoto(image: WorkspacePhotoImage, longEdge: Int) { scope.launch(Dispatchers.Main.immediate) {
+        initialized.await()
+        state.first { it.stage != "Saving" }
+        val isPanorama = image.kind == WorkspacePhotoKind.PANORAMA
+        val id = (if (isPanorama) "Panorama-" else "Photo-") + java.util.UUID.randomUUID().toString()
+        val ticket = generation.incrementAndGet()
+        val existing = mutable.value.choices.mapNotNull { it.photoDirectory }
+        transfer?.cancel()
+        mutable.value = mutable.value.copy(pendingId = id, pendingPhoto = WorkspacePendingPhoto(id, image.name, image.file, image.kind),
+            candidate = null, stage = if (isPanorama) "Loading" else "Generating", bytes = 0, total = 0, error = null)
+        transfer = scope.launch(Dispatchers.IO) {
+            val directory = File(photoRoot, id)
+            var published = false
+            try {
+                val sha = photoSourceSha256(image.file)
+                val key = PhotoConversionKey(sha, longEdge)
+                val reused = if (isPanorama) photoGenerator.findImportedPanorama(sha, existing)
+                    else photoGenerator.findCached(image.file, key, existing)
+                if (reused != null) {
+                    currentCoroutineContext().ensureActive()
+                    val choice = checkNotNull(readPhotoChoice(reused))
+                    withContext(Dispatchers.Main.immediate) {
+                        if (generation.get() == ticket) {
+                            photos[choice.id] = choice
+                            mutable.update { current -> current.copy(choices = if (current.choices.any { it.id == choice.id }) current.choices else current.choices + choice,
+                                pendingPhoto = null) }
+                            transfer = null
+                            begin(choice.id)
+                        }
+                    }
+                    report("photo_reused", choice.id)
+                    return@launch
+                }
+                if (isPanorama) photoGenerator.importPanorama(image.file, directory, image.name, sha)
+                else photoGenerator.generate(image.file, directory, image.name, key)
+                currentCoroutineContext().ensureActive()
+                val choice = checkNotNull(readPhotoChoice(directory))
+                withContext(Dispatchers.Main.immediate) {
+                    if (generation.get() == ticket) {
+                        photos[id] = choice
+                        mutable.value = mutable.value.copy(choices = mutable.value.choices + choice, photoDirectories = mutable.value.photoDirectories + (id to directory), stage = "Loading",
+                            pendingPhoto = null, candidate = WorkspaceEnvironmentCandidate(ticket, choice, directory))
+                        published = true
+                    }
+                }
+                report("photo_generated", id)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = "prepare")
+                }
+                report("photo_generation_failed", id, failure.javaClass.simpleName)
+            } finally { if (!published) directory.deleteRecursively() }
+        }
+    } }
+
+    override fun deletePhoto(id: String) { scope.launch(Dispatchers.Main.immediate) {
+        val choice = photos[id] ?: return@launch
+        state.first { it.stage != "Saving" }
+        // Archive identities remain restorable after a catalog item is removed.
+        try {
+            withContext(Dispatchers.IO) { File(choice.photoDirectory, "deleted").writeText("") }
+            mutable.value = mutable.value.copy(choices = mutable.value.choices.filterNot { it.id == id })
+            if (mutable.value.activeId == id || mutable.value.pendingId == id) clearSelection()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            mutable.value = mutable.value.copy(error = "save")
+            report("photo_delete_failed", id, failure.javaClass.simpleName)
+        }
+    } }
+
     private fun begin(id: String) {
-        val choice = mutable.value.choices.firstOrNull { it.id == id } ?: return
+        val choice = mutable.value.choices.firstOrNull { it.id == id } ?: photos[id] ?: return
+        val local = choice.photoDirectory
+        if (local != null) {
+            transfer?.cancel()
+            val ticket = generation.incrementAndGet()
+            mutable.value = mutable.value.copy(pendingId = id, pendingPhoto = null, candidate = null,
+                stage = "Loading", bytes = 0, total = 0, error = null)
+            transfer = scope.launch(Dispatchers.IO) {
+                try {
+                    photoGenerator.preparePanorama(local)
+                    currentCoroutineContext().ensureActive()
+                    withContext(Dispatchers.Main.immediate) {
+                        if (generation.get() == ticket) mutable.value = mutable.value.copy(
+                            candidate = WorkspaceEnvironmentCandidate(ticket, choice, local))
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    withContext(Dispatchers.Main.immediate) {
+                        if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null,
+                            stage = "Idle", error = "prepare")
+                    }
+                    report("photo_panorama_failed", id, failure.javaClass.simpleName)
+                }
+            }
+            return
+        }
         val artifact = artifacts.getValue(id)
         transfer?.cancel()
         val ticket = generation.incrementAndGet()
-        mutable.value = mutable.value.copy(pendingId = id, candidate = null, stage = "Verifying", bytes = 0, total = artifact.size, error = null)
+        mutable.value = mutable.value.copy(pendingId = id, pendingPhoto = null, candidate = null, stage = "Verifying", bytes = 0, total = artifact.size, error = null)
         transfer = scope.launch(Dispatchers.IO) {
             var acquired = false
             try {
@@ -198,7 +366,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (failure: Exception) {
                 withContext(Dispatchers.Main.immediate) {
-                    if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, candidate = null,
+                    if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null,
                         stage = "Idle", error = if (failure is ArtifactLocalUnavailable) "cache" else "prepare")
                 }
                 report("prepare_failed", id, failure.javaClass.simpleName)
@@ -210,14 +378,14 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         if (mutable.value.stage == "Saving") return@launch
         generation.incrementAndGet()
         transfer?.cancel()
-        mutable.value = mutable.value.copy(pendingId = null, candidate = null, stage = "Idle", error = null)
+        mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = null)
         resourceCache.requestAutomaticMaintenance()
     } }
 
     override fun applied(ticket: Long) {
         val candidate = mutable.value.candidate?.takeIf { it.ticket == ticket && generation.get() == ticket } ?: return
         latestApplied.set(ticket)
-        mutable.value = mutable.value.copy(activeId = candidate.choice.id, pendingId = null, stage = "Saving", error = null)
+        mutable.value = mutable.value.copy(activeId = candidate.choice.id, pendingId = null, pendingPhoto = null, stage = "Saving", error = null)
         scope.launch(Dispatchers.IO) { saveMutex.withLock {
             if (latestApplied.get() != ticket) return@withLock
             val saved = preferences.edit().putString("selected-scene", candidate.choice.id).commit()
@@ -234,7 +402,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     }
 
     override fun failed(ticket: Long) {
-        if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, candidate = null, stage = "Idle", error = "load")
+        if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = "load")
         resourceCache.requestAutomaticMaintenance()
     }
 

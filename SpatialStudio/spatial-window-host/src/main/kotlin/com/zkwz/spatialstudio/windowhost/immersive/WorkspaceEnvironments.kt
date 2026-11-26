@@ -7,20 +7,42 @@ import kotlinx.coroutines.flow.StateFlow
 data class WorkspaceEnvironmentChoice(
     val id: String, val nameZh: String, val nameEn: String, val bytes: Long,
     val modelName: String, val sha256: String, val modelCount: Int, val lightCount: Int,
+    val photoDirectory: File? = null,
 )
 data class WorkspaceEnvironmentCandidate(val ticket: Long, val choice: WorkspaceEnvironmentChoice, val file: File)
+enum class WorkspacePhotoKind { PHOTO, PANORAMA }
+data class WorkspacePhotoImage(val id: String, val name: String, val file: File, val builtInIndex: Int? = null,
+    val kind: WorkspacePhotoKind = WorkspacePhotoKind.PHOTO)
+data class WorkspacePendingPhoto(val id: String, val name: String, val preview: File,
+    val kind: WorkspacePhotoKind = WorkspacePhotoKind.PHOTO)
+
 data class WorkspaceEnvironmentState(
     val choices: List<WorkspaceEnvironmentChoice> = emptyList(),
     val ready: Boolean = false, val selectedId: String? = null, val activeId: String? = null,
     val pendingId: String? = null, val candidate: WorkspaceEnvironmentCandidate? = null,
     val stage: String = "Idle", val bytes: Long = 0, val total: Long = 0, val error: String? = null,
-)
+    val photoDirectories: Map<String, File> = emptyMap(),
+    val photoImages: List<WorkspacePhotoImage> = emptyList(),
+    val photoLibraryReady: Boolean = false,
+    val pendingPhoto: WorkspacePendingPhoto? = null,
+) {
+    val selectionEnabled get() = ready && stage != "Saving"
+    val passthroughCurrent get() = ready && selectedId == null && activeId == null && pendingId == null && stage == "Idle"
+    fun canSelect(id: String?) = selectionEnabled && if (id == null) !passthroughCurrent || error != null
+        else (id != activeId || error != null) && id != pendingId
+}
 interface WorkspaceEnvironmentSource {
     val state: StateFlow<WorkspaceEnvironmentState>
     fun activate()
     fun deactivate() {}
+    fun generatePhoto(image: WorkspacePhotoImage, longEdge: Int) {}
+    fun importPhotoImage(input: File, kind: WorkspacePhotoKind = WorkspacePhotoKind.PHOTO) {}
+    fun deletePhotoImage(id: String) {}
+    fun deletePhoto(id: String) {}
     fun select(id: String)
     fun clearSelection()
+    /** Restore a world using the same environment transaction and await its outcome. */
+    suspend fun restoreSelection(id: String?): Boolean
     /** Prepare the saved candidate while the current view is still visible; no selection is committed here. */
     suspend fun prepareStageEntry(): WorkspaceEnvironmentCandidate?
     /** Main-thread lease keeping the candidate pinned during entry preparation or Stage recreation. */

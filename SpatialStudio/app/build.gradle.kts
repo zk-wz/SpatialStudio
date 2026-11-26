@@ -16,6 +16,13 @@ val prepareSpatialEnvironments by tasks.registering(Sync::class) {
     into(spatialEnvironmentAssets)
 }
 tasks.named("preBuild") { dependsOn(prepareSpatialEnvironments) }
+val preparePhotoDepthModel = tasks.register<Exec>("preparePhotoDepthModel") {
+    workingDir = rootProject.file("..")
+    commandLine("bash", "scripts/prepare-photo-depth-model.sh")
+    outputs.files(rootProject.file("../downloads/da3-small/model.onnx"), rootProject.file("../downloads/da3-small/model.onnx_data"))
+}
+tasks.named("preBuild") { dependsOn(preparePhotoDepthModel) }
+
 
 // Cursor/CI may inject CARGO_TARGET_DIR outside the repository. Every copy
 // task below reads native/target, so pin the producer and consumer to the same
@@ -498,6 +505,7 @@ android {
     // populates it before resource merging.
     sourceSets["main"].assets.srcDir(file("environment-patch-asset"))
     sourceSets["main"].assets.srcDir(spatialEnvironmentAssets)
+    sourceSets["main"].assets.srcDir(rootProject.file("../downloads/da3-small"))
     // xkb data + guest test client are generated assets (gitignored); both are
     // guaranteed present by preBuild (fetch/build tasks + gates above).
     sourceSets["main"].assets.srcDir(file("guest-bin-asset"))
@@ -528,6 +536,7 @@ tasks.matching { it.name == "mergeDebugNativeLibs" }.configureEach {
 }
 
 dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation(libs.androidx.core.ktx)
     implementation(platform(libs.spatial.bom))
     implementation(libs.core)

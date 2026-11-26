@@ -15,19 +15,21 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Owns the disabled instance and its bundle cache until attached, retired, or cancelled. */
-internal class PreparedEnvironment(val candidate: WorkspaceEnvironmentCandidate, val bundle: AssetBundle,
-    val root: Entity, val initiallyEnabled: Boolean, val renderables: List<Entity>, val models: Int, val lights: Int) : AutoCloseable {
+internal class PreparedEnvironment(val candidate: WorkspaceEnvironmentCandidate,
+    val root: Entity, val initiallyEnabled: Boolean, val renderables: List<Entity>, val models: Int, val lights: Int,
+    val photoSurface: Entity? = null, private val release: () -> Unit) : AutoCloseable {
     private var closed = false
     override fun close() {
         if (closed) return
         closed = true
         try { if (root.valid) root.destroy() }
-        finally { try { bundle.releaseModel(candidate.choice.modelName) } finally { bundle.close() } }
+        finally { release() }
     }
 }
 
 /** Preloading is resource work; entity creation and inspection remain on the SDK's Main dispatcher. */
 internal suspend fun prepareEnvironment(candidate: WorkspaceEnvironmentCandidate): PreparedEnvironment {
+    if (candidate.choice.photoDirectory != null) return preparePhotoEnvironment(candidate)
     var bundle: AssetBundle? = null
     var root: Entity? = null
     try {
@@ -60,7 +62,9 @@ internal suspend fun prepareEnvironment(candidate: WorkspaceEnvironmentCandidate
         }
         check(models == candidate.choice.modelCount && lights == candidate.choice.lightCount)
         currentCoroutineContext().ensureActive()
-        return PreparedEnvironment(candidate, loadedBundle, loaded, initiallyEnabled, renderables, models, lights).also {
+        return PreparedEnvironment(candidate, loaded, initiallyEnabled, renderables, models, lights) {
+            try { loadedBundle.releaseModel(candidate.choice.modelName) } finally { loadedBundle.close() }
+        }.also {
             root = null; bundle = null
         }
     } finally {

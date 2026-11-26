@@ -1,0 +1,11 @@
+Poly Haven CC0 panorama samples (https://polyhaven.com/license). Original 8192 × 4096 tonemapped JPEG equirectangular captures by Greg Zaal. Cropped to 4096 × 4096 (180° × 180°) without JPEG re-encoding using jpegtran -copy none -crop 4096x4096+X+0 -perfect.
+
+sample_01.jpg: Qwantani, X=3072, https://polyhaven.com/a/qwantani
+Original: https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/qwantani.jpg
+Original SHA-256 64cf382a957c5fa33445cb58c5c073fbb4793db180e89c61fcf65531f477c0b3
+sample_02.jpg: Cliffside, X=3072, https://polyhaven.com/a/cliffside
+Original: https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/cliffside.jpg
+Original SHA-256 9b2927414d8c2edbda6e4f836d125a44f82b53b1feb3a2f57b27db6e593f8cd6
+sample_03.jpg: Mossy Forest, X=2048, https://polyhaven.com/a/mossy_forest
+Original: https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/mossy_forest.jpg
+Original SHA-256 6c932e0ac44aba2e5374afbc00ee8a1aa780d32ac1e0bfefd710edb1f7258445
