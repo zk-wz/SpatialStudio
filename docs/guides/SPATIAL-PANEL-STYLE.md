@@ -2,11 +2,12 @@
 
 ## 选择组件
 
-Full中的管理主面板、导航、侧栏、确认框、默认浮层、恢复面板和标题条共用窗口模块的WorkspacePanelStyle。Shared复现优先调用下表的通用组件；组件在Shared使用SDK原生窗口，在Full自动使用同一套轻量面板背景。
+Full 中的管理主面板、设置窗、导航、侧栏、确认框、默认浮层、恢复面板和标题条共用窗口模块的 WorkspacePanelStyle 着色器。组件在 Shared 使用 SDK 原生窗口，在 Full 使用轻量磨砂背景。Full 控制面板、首页、设置正文及相关管理导航使用同一柔和灰色。设置分类悬浮在正文窗外左侧。
 
 | 用途 | 调用入口 |
 |---|---|
-| 附属面板、分类或设置侧栏 | WorkspaceAugment，保留enableMaterialBackground=true |
+| 首页应用分类、设置分类 | ManagementNavigationAugment，经 WorkspaceAugment 按空间使用对应材质 |
+| 通用附属面板 | WorkspaceAugment，保留enableMaterialBackground=true |
 | 短确认对话框 | WorkspaceAlertDialog |
 | 按锚点定位的弹层 | WorkspaceSpatialPopup，保留disableMaterialBackground=false |
 | 顶部导航 | WorkspaceTabBar |
@@ -45,6 +46,6 @@ Canvas(modifier) {
 
 ## 调整统一外观
 
-颜色与着色程序只在SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/WorkspacePanelStyle.kt维护。当前背景约90.2%不透明，使用冷灰三段渐变和固定像素颗粒，文字与控件不随背景一起降低透明度。
+颜色与着色程序在 SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/WorkspacePanelStyle.kt 维护。通用冷灰色约 90.2% 不透明。Full 控制面板、首页、设置正文和相关管理导航约 88.6% 不透明，使用明度较低的灰色三段渐变。两套配色共用固定像素颗粒，文字与控件保持各自的透明度。
 
 颗粒没有时间输入，不单独驱动刷新；没有场景采样、纹理输入或背景模糊。它是用户接受的磨砂观感近似，不代表PICO系统玻璃或Vibrant等价实现。调整后对照主面板、侧栏/对话框、导航和标题条，重点检查色调一致、文字可读性、圆角及现有羽化；构建或安装不能代替实际观感确认。

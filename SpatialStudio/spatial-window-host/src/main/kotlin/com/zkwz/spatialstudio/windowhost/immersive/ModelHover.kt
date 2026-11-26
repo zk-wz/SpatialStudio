@@ -11,6 +11,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
@@ -21,10 +24,11 @@ import com.pico.spatial.ui.foundation.hover.spring as hoverSpring
 internal val LocalModelHoverRaster=staticCompositionLocalOf<ModelHostRaster?> {null}
 internal class ModelHoverRegion(private val raster: ModelHostRaster?) {
     private var bounds by mutableStateOf(Rect.Zero)
-    val hovered: Boolean by derivedStateOf {raster?.let {target ->
+    val localPosition get()=raster?.let {target ->
         val point=if(target.scene.host.workspace.inputSource==WorkspaceInputSource.POINTER)target.hoverPosition else target.gazePosition
-        point?.let(bounds::contains)==true
-    }==true}
+        point?.takeIf(bounds::contains)?.minus(bounds.topLeft)
+    }
+    val hovered: Boolean by derivedStateOf {localPosition!=null}
     fun update(coordinates: LayoutCoordinates) {bounds=Rect(coordinates.positionInRoot(),androidx.compose.ui.geometry.Size(coordinates.size.width.toFloat(),coordinates.size.height.toFloat()))}
 }
 @Composable
@@ -68,6 +72,29 @@ fun Modifier.workspaceNavigationHover(enabled: Boolean=true,nativeEffect: Boolea
             // the pixels independently of the original layout and native hit geometry.
             drawContent()
             drawRect(highlight.copy(alpha=highlight.alpha*maxOf(amount,press)))
+        }
+    }
+}
+
+/** Pure drawing feedback on a preview; the caller's clickable is the sole input owner. */
+@Composable
+fun Modifier.workspaceCardFeedback(interactions: InteractionSource, scaleContent: Boolean = true): Modifier {
+    val region=rememberModelHoverRegion()
+    val hovered by interactions.collectIsHoveredAsState()
+    val pressed by interactions.collectIsPressedAsState()
+    val hover by animateFloatAsState(if(hovered || region.hovered)1f else 0f,
+        spring(dampingRatio=.75f,stiffness=420f),label="environment-preview-hover")
+    val press by animateFloatAsState(if(pressed)1f else 0f,tween(if(pressed)65 else 120),
+        label="environment-preview-press")
+    ModelPresentationFrame(hover,press)
+    val highlight=if(scaleContent) null else workspaceComponentColors().lightenHover
+    return onGloballyPositioned(region::update).drawWithContent {
+        if(scaleContent) {
+            val factor=1f+.04f*hover.coerceIn(0f,1f)-.07f*press
+            withTransform({scale(factor,factor)}) {this@drawWithContent.drawContent()}
+        } else {
+            drawContent()
+            highlight?.let { drawRect(it.copy(alpha=it.alpha*maxOf(hover.coerceIn(0f,1f),press))) }
         }
     }
 }

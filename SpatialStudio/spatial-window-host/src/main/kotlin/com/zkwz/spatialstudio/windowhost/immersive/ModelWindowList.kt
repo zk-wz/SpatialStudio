@@ -96,7 +96,7 @@ private fun ControlPanelPage.labelRes(): Int = when (this) {
  * presentation currently exists. Window and desktop pages share one selection owner.
  */
 @Composable
-internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Unit) {
+internal fun ModelWindowList(scene: ImmersiveScene) {
     val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
     val environments = provider.immersiveEnvironments
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
@@ -130,8 +130,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
         ShellDesktopMode.TILED -> desktop.rows.size
         ShellDesktopMode.FOCUS -> desktop.tasks.size
     }
-    // design-style: opaque-root Existing Stage attachment, shared by all control pages.
-    Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(ShellDockAppearance.RootCorner))) {
+    Box(Modifier.fillMaxSize().workspaceManagementPanelBackground(RoundedCornerShape(ShellDockAppearance.RootCorner))) {
         if (personalPrompt != null) HandGestureRecordingOverlay(scene.gestures, personalPrompt,
             Modifier.matchParentSize().clip(RoundedCornerShape(ShellDockAppearance.RootCorner)))
         else Column(Modifier.fillMaxSize().padding(ShellDockAppearance.RootPadding),
@@ -150,7 +149,6 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
             when (activeMode) {
                 ControlPanelPage.GESTURES -> HandGestureControlPanel(scene, Modifier.fillMaxWidth().weight(1f))
                 ControlPanelPage.ENVIRONMENTS -> if (environments != null) {
-                    if (scene.host.desktopDebugWindowsAvailable) PassthroughDebugControls(scene)
                     ModelEnvironmentPicker(environments)
                 }
                 ControlPanelPage.DESKTOP -> ShellDesktopControls(
@@ -171,10 +169,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
                 gazeCursor = gazeCursor,
                 freeChromeAlways = freeChromeAlways,
                 onOpenManagement = { scene.restore(ImmersiveScene.MANAGEMENT_ID) },
-                onOpenApplications = {
-                    scene.restore(ImmersiveScene.MANAGEMENT_ID)
-                    onOpenApplications()
-                },
+                onOpenApplications = scene.host::openImmersiveAppCenter,
                 onToggleGazeCursor = { provider.setImmersiveGazeCursorEnabled(!gazeCursor) },
                 onToggleFreeChrome = { provider.setImmersiveFreeChromeAlwaysVisible(!freeChromeAlways) },
             )

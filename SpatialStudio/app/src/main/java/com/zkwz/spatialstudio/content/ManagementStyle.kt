@@ -7,8 +7,12 @@ import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 import com.zkwz.spatialstudio.windowhost.workspaceButtonColors
 import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
 import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
+import com.zkwz.spatialstudio.windowhost.workspaceManagementPanelBackground
+import com.zkwz.spatialstudio.windowhost.WorkspaceAugment
 import com.pico.spatial.ui.design.SideNavigationItemDefaults
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
 import com.pico.spatial.ui.design.SideNavigation
 import com.pico.spatial.ui.design.SideNavigationItem
 import androidx.compose.foundation.clickable
@@ -22,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +43,9 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.ProvideTextStyle
 import com.pico.spatial.ui.design.LocalTextStyle
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.geometry.DpOffset3D
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import com.zkwz.spatialstudio.R
 
 /** One palette for the management window; PICO retains interaction and disabled-state handling. */
@@ -45,6 +54,8 @@ val ManagementCaption = Color(0xFF536171) // design-style: fixed-figma-color man
 val ManagementSurface = Color(0x203E4E60) // design-style: fixed-figma-color management-surface
 val ManagementOutline = Color(0x243E4E60) // design-style: fixed-figma-color management-outline
 val ManagementSelected = Color(0xBFD5E2EF) // design-style: fixed-figma-color management-selected
+val ManagementDangerSurface = Color(0x24AD514C) // design-style: fixed-figma-color danger-surface
+val ManagementDangerInk = Color(0xFF813A35) // design-style: fixed-figma-color danger-ink
 
 object ManagementTypography {
     val PageHeading = TextStyle(color = Color.Black, fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold)
@@ -54,7 +65,12 @@ object ManagementTypography {
 }
 
 @Composable
-fun ManagementTextStyle(content: @Composable () -> Unit) = ProvideTextStyle(ManagementTypography.Body, content)
+private fun managementBodyStyle(): TextStyle = if (workspaceUsesRaster()) {
+    ManagementTypography.Body.copy(color = ManagementInk)
+} else ManagementTypography.Body
+
+@Composable
+fun ManagementTextStyle(content: @Composable () -> Unit) = ProvideTextStyle(managementBodyStyle(), content)
 
 @Composable
 fun ManagementControlText(text: String, maxLines: Int = Int.MAX_VALUE) {
@@ -64,7 +80,7 @@ fun ManagementControlText(text: String, maxLines: Int = Int.MAX_VALUE) {
 @Composable
 fun ManagementBody(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip, fontFamily: FontFamily? = null) {
-    Text(text, modifier = modifier, style = ManagementTypography.Body, maxLines = maxLines,
+    Text(text, modifier = modifier, style = managementBodyStyle(), maxLines = maxLines,
         overflow = overflow, fontFamily = fontFamily)
 }
 
@@ -76,16 +92,38 @@ fun ManagementSubheading(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun Modifier.managementNavigationHover(): Modifier = this.workspaceControlFeedback()
 
+@Composable
+internal fun ManagementNavigationAugment(content: @Composable () -> Unit) {
+    val modelHosted = workspaceUsesRaster()
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    WorkspaceAugment(
+        anchor = NormalizedPoint3D.Left,
+        alignment = AugmentContentAlignment.CenterRight,
+        offset = DpOffset3D(x = (-16).dp, y = 0.dp, z = 0.dp),
+        cornerRadius = 20.dp,
+        enableMaterialBackground = !modelHosted,
+    ) {
+        if (modelHosted) {
+            CompositionLocalProvider(LocalContext provides context, LocalConfiguration provides configuration) {
+                Box(Modifier.workspaceManagementPanelBackground()) { content() }
+            }
+        } else content()
+    }
+}
+
 /** Shared compact navigation for App Center and Settings. */
 @Composable
 fun <T> ManagementNavigationPanel(entries: List<T>, selected: T, onSelect: (T) -> Unit,
-    icon: (T) -> Int, label: @Composable (T) -> String) {
+    icon: (T) -> Int, label: @Composable (T) -> String,
+    scrollState: ScrollState = rememberScrollState()) {
     val palette=workspaceComponentColors()
     val colors=if(workspaceUsesRaster())SideNavigationItemDefaults.colors(unselectedContentColor=palette.labelPrimary,
         unselectedContainerColor=Color.Transparent,selectedContentColor=palette.labelPrimary,
         selectedContainerColor=palette.fillSecondary)else SideNavigationItemDefaults.colors()
     Column(Modifier.width(130.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SideNavigation(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 6.dp, bottom = 8.dp)) {
+        SideNavigation(Modifier.fillMaxWidth(), scrollState = scrollState,
+            contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 6.dp, bottom = 8.dp)) {
             for (item in entries) {
                 SideNavigationItem(selected = selected == item,
                     colors = colors,
@@ -111,9 +149,9 @@ fun ManagementButton(
     val fill = when (tone) {
         ManagementButtonTone.PRIMARY -> ManagementSelected
         ManagementButtonTone.SECONDARY -> ManagementSurface
-        ManagementButtonTone.DANGER -> Color(0x24AD514C) // design-style: fixed-figma-color danger-surface
+        ManagementButtonTone.DANGER -> ManagementDangerSurface
     }
-    val ink = if (tone == ManagementButtonTone.DANGER) Color(0xFF813A35) else ManagementInk // design-style: fixed-figma-color danger-ink
+    val ink = if (tone == ManagementButtonTone.DANGER) ManagementDangerInk else ManagementInk
     val colors = when (tone) {
         ManagementButtonTone.PRIMARY -> if(workspaceUsesRaster())workspaceButtonColors() else ButtonDefaults.buttonColors()
         ManagementButtonTone.SECONDARY -> ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink)

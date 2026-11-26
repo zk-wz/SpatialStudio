@@ -45,3 +45,17 @@ Stage退出时分别关闭已显示/在途环境、排序租约、Portal根、Me
 ## 验收边界
 
 本轮交付见[常驻Stage静态交付](device-validation-phase6.md#full常驻stage透视与场景渐变静态交付)。静态核对单Stage选择路径、公开接口、实验声明、资源所有权及原退出事务；Debug构建、模块和仅安装分别记录。Agent不启动、复现、截图、注入、操作Guest或运行主机/设备测试。手动确认初始与保存场景加载时透视可见、两个方向及换景无Shared背景闪现、渐隐渐显、快速改选/取消/失败恢复、窗口与输入保留、跨退出记忆，以及系统部分沉浸与既有全部实体受影响的边界；I04黑屏、I02高度和性能Gate保持各自待验。
+
+## 自定义照片场景的一次性100%要求
+
+用户要求切至180°全景或2D照片场景一次性将系统沉浸度设为100%，随后仍可自由调节。复核固定6.1.9 `StageImmersionManager` 的公开类签名，仍仅有IntState读取、min/max及监听，无当前比例setter；已有默认声明100仅初始有效。原自动写值能力受限结论不变。通过公开`LocalStageImmersionManager`读取实际比例，切至照片场景完成时若低于100%则显示一次系统通知，不阻止加载、不锁定、不改应用内状态冒充系统设置。
+
+## 自定义照片锁定100%的运行时边界
+
+用户进一步要求照片场景锁定100%、其它场景允许调节，并明确移除提醒。复核6.1.9及6.2.8官方StageImmersionManager/StageParamsUpdater/SpatialNavigator公开文档及固定6.1.9类签名：Full/Progressive为openStage时的style，Full定义为关闭系统视频透视；Progressive的上下限/默认值为Stage声明参数。StageParamsUpdater无公开样式/范围更新方法，StageImmersionManager仍只读，因此不能在同一已打开Stage按场景实时锁定/解锁。不能恢复曾被停止的Stage重建作为无缝切换，不能伪造系统状态或隐藏调节按钮冒充锁定。删除自定义照片的额外提醒，保留现行Progressive。
+
+2026-11-27 用户最终改为切到自定义场景时仅检测并提示。沿公开StageImmersionManager实际current/max读值，场景成功切换后一次比较，低于最大显示指定系统通知，不循环提醒、锁定或设置比例。
+
+2026-11-27 用户反馈没有看到一次性提醒，明确要求每分钟再次提示。有效自定义场景由已实际生效的activeId且场景事务Idle确定；订阅公开SDK当前值，初次不满或从满值下降立即显示，持续不满每60秒再显示，满值或离场取消，不使用自定义比例、禁止锁定。记录SDK真实读值和通知发起事件用于下次定位，不宣称发起即光学可见。
+
+2026-11-27 用户再次未观察到提示。只读取得其既有日志，两次自定义场景生效均为observed current=100/max=100，无requested；固定6.1.9 platform AAR的公开StageImmersionManager实现字节码显示onStageImmersionChanged在listeners为空时直接返回，之后才更新MutableIntState与派发回调，因此仅订阅IntState不能启动其读值更新。通过公开add/removeImmersionListener在Stage组合生命周期内注册监听（含其它场景，以便切换前保留真实值），记录回调数值，保持原通知条件和每60秒节奏。此为静态根因证据，未证明新APK实际收到旋钮回调。

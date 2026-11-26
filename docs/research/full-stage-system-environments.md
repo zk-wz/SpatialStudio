@@ -1,5 +1,23 @@
 # Full Stage 复用固件系统环境
 
+## 2026-11-25 环境页固件预览资源
+
+用户要求导航环境页使用官方场景缩略图。指定的6.3.0分析目录包含系统UI、Launcher等独立APK，但未包含完整SpatialSystemEnv.apk。复用项目此前从同一6.3.0-202611131156固件的system分区提取的SpatialSystemEnv.apk，其来源摘要与versions/spatial-environments.json记录一致（1cdd0d9e5143544b0b4d7983cb028e735457786d9b1306dbd2b321a86f3e738a）。本次仅从下列原始PNG成员读取并保持构图，缩小至最大640×360、WebP质量91，作为APK小型drawable-nodpi资源；不更改环境Bundle、直链、缓存或运行准入规则。来源及版权归PICO和原权利人。
+
+| 场景ID | 原始APK成员 |
+|---|---|
+| ArtGallery | assets/scene/ArtGallery/ArtGallery.png |
+| BeachfrontCinema | assets/scene/BeachfrontCinema/image.png |
+| CoastalRetreat | assets/scene/CoastalRetreat/CoastalRetreat.png |
+| HeiduMountain | assets/scene/HeiduMountain/HeiduMountain.png |
+| MadagascarIsland | assets/scene/MadagascarIsland/madajiasijia.png |
+| MinimalistBlack | assets/scene/MinimalistBlack/MinimalistBlack.png |
+| Seychelles | assets/scene/Seychelles/saisheer.png |
+| XiataAncientPath | assets/scene/XiataAncientPath/xiata.png |
+| YangShuo | assets/scene/YangShuo/img.png |
+
+透视是实时真实背景，未在上述场景APK或指定目录的相关系统APK中找到固定对应场景PNG，使用项目自绘现实空间示意矢量，不将其冒称为固件预览。长方体缩略图从现有GLB的顶点、三角索引、节点变换和材质色计算正交视图，不使用其他物体的图片。静态核对全部九个目录ID与预览资源映射及APK内11份预览资源，实际头显呈现待用户手测。
+
 ## 2026-11-15 更新6.3.0固件场景
 
 本次用户指定6.3.0-202611131156-RELEASE-user-swan-b18279-b4caf40c9e固件，按此前记录复用ZIP→CrAU v2 payload→EROFS system分区→SpatialSystemEnv.apk→完整Bundle流程；未修改原固件、未运行固件程序。仅还原system分区10082988032字节、4808个REPLACE/REPLACE_BZ/REPLACE_XZ操作，检查操作边界、输出长度及目标范围完整覆盖，不以分区或制品摘要作为提取准入。操作字段核对[AOSP update_metadata.proto](https://android.googlesource.com/platform/system/update_engine/+/refs/heads/main/update_metadata.proto)，EROFS复用此前固定e625150a387e8a5eb2faae649d6454fbe597d404工具。镜像、新APK、九套原始Bundle、缩略图和inventory保存在Git忽略的downloads/pico-firmware-environments/261113/，旧提取目录保留。

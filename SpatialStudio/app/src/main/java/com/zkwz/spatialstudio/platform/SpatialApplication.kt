@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.StatFs
 import android.os.SystemClock
+import androidx.compose.runtime.Composable
 import com.pico.spatial.ui.foundation.dsl.launch
 import com.zkwz.spatialstudio.BuildConfig
 import com.zkwz.spatialstudio.benchmark.BenchmarkAssetLister
@@ -26,6 +27,7 @@ import com.zkwz.spatialstudio.rootfs.RootfsManager
 import com.zkwz.spatialstudio.rootfs.RootfsPaths
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import com.zkwz.spatialstudio.runtime.api.Ids
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider
@@ -34,6 +36,13 @@ import com.zkwz.spatialstudio.windowhost.WindowContainerRegistry
 import com.zkwz.spatialstudio.media.MediaLibrary
 import com.zkwz.spatialstudio.content.store.StoreController
 import com.zkwz.spatialstudio.content.store.StoreIconDecoder
+import com.zkwz.spatialstudio.content.ImmersiveAppCenterWindow
+import com.zkwz.spatialstudio.content.ImmersiveSettingsWindow
+import com.zkwz.spatialstudio.content.ImmersiveModelPlacementWindow
+import com.zkwz.spatialstudio.windowhost.PassthroughRegionControlState
+import com.zkwz.spatialstudio.windowhost.ModelPlacementState
+import com.zkwz.spatialstudio.windowhost.PlacementModel
+import com.zkwz.spatialstudio.windowhost.PlacementFileFormat
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +57,25 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.spatialstudio.media.GuestMediaHomeProvider {
     val resourceCache by lazy { com.zkwz.spatialstudio.resourcecache.ResourceCacheController(this, appScope) }
     override val immersiveEnvironments by lazy { com.zkwz.spatialstudio.content.environments.SpatialEnvironmentController(this, appScope, resourceCache) }
+
+    @Composable
+    override fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit) {
+        ImmersiveAppCenterWindow(graph, windowId, openAdvanced)
+    }
+
+    @Composable
+    override fun ImmersiveSettingsContent(windowId: WindowId) {
+        ImmersiveSettingsWindow(graph, windowId)
+    }
+
+    @Composable
+    override fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,
+        place: (PlacementModel) -> Unit, importModel: (java.io.File, PlacementFileFormat) -> Unit,
+        deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit, passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
+        identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit) {
+        ImmersiveModelPlacementWindow(graph, windowId, state, immersiveEnvironments, place, importModel, deleteModel, saveWorld, importWorld, toggleWorldDeleteMode, deleteWorld, passthroughState, togglePassthrough, identifyPassthrough, deletePassthrough)
+    }
+
     override val translationService by lazy { com.zkwz.spatialstudio.translation.TranslationService(com.zkwz.spatialstudio.translation.TranslationCredentials(this)) }
     override val translationPreferences get() = graph.settings.snapshot.value.values.translation
     override val translationSettings get() = graph.settings.snapshot.filter { it.ready }.map { it.values.translation }.distinctUntilChanged()

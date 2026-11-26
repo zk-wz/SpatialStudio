@@ -5,6 +5,9 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 
 import com.zkwz.spatialstudio.content.statusText
 import android.graphics.Bitmap
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
+import com.zkwz.spatialstudio.windowhost.workspaceCardFeedback
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -32,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
@@ -156,8 +158,13 @@ internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, reques
     if (item != null) {
         StoreAppIcon(item, graph.storeController, sizeDp = 32, requestFrame = requestFrame)
     } else {
-        val icon = if (record == null) R.mipmap.ic_spatial_launcher
-        else id?.let { bundledStoreIcon("$it.desktop") } ?: R.drawable.store_generic
+        val icon = when {
+            record == null -> R.mipmap.ic_spatial_launcher
+            record.contentSource == WindowContentSource.HOST_APP_CENTER -> R.drawable.ic_tab_apps
+            record.contentSource == WindowContentSource.HOST_SETTINGS -> R.drawable.ic_tab_settings
+            record.contentSource == WindowContentSource.HOST_MODEL_PLACEMENT -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_environment
+            else -> id?.let { bundledStoreIcon("$it.desktop") } ?: R.drawable.store_generic
+        }
         LaunchedEffect(icon, requestFrame) { requestFrame() }
         Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(26.dp))
     }
@@ -211,28 +218,36 @@ fun StoreAppCard(
     controller: StoreController,
     onOpenDetail: () -> Unit,
     runningCount: Int = 0,
+    starting: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val startingApps by controller.startingApps.collectAsState()
-    val starting = item.action == StoreAction.OPEN && item.desktopId in startingApps
     val enabled = item.action != StoreAction.NONE && item.disabledReason == null && !starting
-    val hoverGroup = remember(item.id) { SpatialHoverEffectGroup.obtain() }
-    Column(
-        modifier
-            .spatialHoverEffectGroup(hoverGroup)
+    val modelHosted = workspaceUsesRaster()
+    val cardInteraction = remember { MutableInteractionSource() }
+    // Stage pixels have their own hit/feedback route. Do not create native spatial
+    // hover groups or an independent pointerInput press listener for each lazy cell.
+    val hover = if (modelHosted) Modifier else {
+        val hoverGroup = remember(item.id) { SpatialHoverEffectGroup.obtain() }
+        Modifier.spatialHoverEffectGroup(hoverGroup)
             .spatialHoverEffect { context ->
                 animation(spring(dampingRatio = 0.65f, stiffness = 400f)) {
                     scale(if (context.isActive) 1.015f else 1f)
                     offset(x = 0.dp, y = if (context.isActive) (-2).dp else 0.dp)
                 }
             }
+    }
+    val feedback = if (modelHosted) Modifier.workspaceCardFeedback(cardInteraction, scaleContent = false)
+        .clickable(interactionSource = cardInteraction, indication = null, onClick = onOpenDetail)
+    else Modifier.clickable(onClick = onOpenDetail)
+    Column(
+        modifier.then(hover)
             .clip(CardShape)
             .background(StoreCardFill)
-            .workspaceControlFeedback().clickable(onClick = onOpenDetail)
+            .then(feedback)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            StoreAppIcon(item, controller, modifier = Modifier.spatialHoverEffect { context ->
+            StoreAppIcon(item, controller, modifier = if (modelHosted) Modifier else Modifier.spatialHoverEffect { context ->
                 // The inherited card group lifts the icon even when hovering text or actions.
                 animation(spring(dampingRatio = 0.6f, stiffness = 400f)) {
                     scale(if (context.isActive) 1.06f else 1f)
@@ -298,6 +313,8 @@ fun StoreAppGrid(
     onOpenDetail: (StoreItemSnapshot) -> Unit,
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
 ) {
+    val startingApps by controller.startingApps.collectAsStateWithLifecycle()
+    ModelPresentationFrame(startingApps)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxCardWidth = 360.dp
         val spacing = 16.dp
@@ -318,6 +335,7 @@ fun StoreAppGrid(
                     controller = controller,
                     onOpenDetail = { onOpenDetail(item) },
                     runningCount = runningCounts[item.appId] ?: 0,
+                    starting = item.action == StoreAction.OPEN && item.desktopId in startingApps,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

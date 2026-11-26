@@ -15,11 +15,14 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 
-/** One palette and program for every app-owned frosted panel; never samples the scene. */
+/** A common program for app-owned frosted panels; never samples the scene. */
 internal object WorkspacePanelMaterial {
     val topTint = Color(0xE6D9E0E6) // design-style: fixed-figma-color user-requested enhanced frosted panel, upper sheen
     val middleTint = Color(0xE6CAD2DA) // design-style: fixed-figma-color user-requested enhanced frosted panel, diffuse body
     val bottomTint = Color(0xE6BFC9D2) // design-style: fixed-figma-color user-requested enhanced frosted panel, lower tint
+    val managementTopTint = Color(0xE2C7CBD0) // design-style: fixed-figma-color Full Space management upper tint
+    val managementMiddleTint = Color(0xE2BDC2C8) // design-style: fixed-figma-color Full Space management middle tint
+    val managementBottomTint = Color(0xE2B5BBC2) // design-style: fixed-figma-color Full Space management lower tint
     val shaderSource = """
         uniform float2 resolution;
         layout(color) uniform half4 topTint;
@@ -37,11 +40,11 @@ internal object WorkspacePanelMaterial {
         }
     """.trimIndent()
 
-    fun createBrush(): Brush = object : ShaderBrush() {
+    fun createBrush(top: Color = topTint, middle: Color = middleTint, bottom: Color = bottomTint): Brush = object : ShaderBrush() {
         private val program = RuntimeShader(shaderSource).apply {
-            setColorUniform("topTint", topTint.toArgb())
-            setColorUniform("middleTint", middleTint.toArgb())
-            setColorUniform("bottomTint", bottomTint.toArgb())
+            setColorUniform("topTint", top.toArgb())
+            setColorUniform("middleTint", middle.toArgb())
+            setColorUniform("bottomTint", bottom.toArgb())
         }
 
         override fun createShader(size: Size): Shader {
@@ -66,3 +69,12 @@ fun rememberWorkspacePanelBrush(): Brush = remember { WorkspacePanelMaterial.cre
 @Composable
 fun Modifier.workspacePanelBackground(shape: Shape = RoundedCornerShape(20.dp)): Modifier =
     background(rememberWorkspacePanelBrush(), shape)
+
+@Composable
+internal fun rememberWorkspaceManagementPanelBrush(): Brush = remember {
+    with(WorkspacePanelMaterial) { createBrush(managementTopTint, managementMiddleTint, managementBottomTint) }
+}
+
+@Composable
+fun Modifier.workspaceManagementPanelBackground(shape: Shape = RoundedCornerShape(20.dp)): Modifier =
+    background(rememberWorkspaceManagementPanelBrush(), shape)

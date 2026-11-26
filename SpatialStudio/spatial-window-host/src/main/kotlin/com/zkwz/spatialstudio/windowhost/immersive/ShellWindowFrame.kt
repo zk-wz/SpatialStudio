@@ -61,6 +61,7 @@ internal data class ShellFrameMetrics(
  * footprints. Visual outsets and real discovery hits share the same window-local reference.
  */
 internal object ShellFrameLayout {
+    const val CLICKED_CORNER_ALPHA=.35f
     /** Slim visible pill; the grab rect below is deliberately larger than the drawn capsule. */
     const val HANDLE_VISUAL_WIDTH=.084f
     const val HANDLE_VISUAL_HEIGHT=.004f

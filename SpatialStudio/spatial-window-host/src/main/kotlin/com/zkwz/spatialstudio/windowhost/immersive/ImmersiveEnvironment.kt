@@ -18,6 +18,8 @@ import kotlinx.coroutines.sync.withLock
 private class EnvironmentInstance(val root: Entity, val drawOrder: EnvironmentDrawOrder,
     val model: PreparedEnvironment, val opacity: OpacityControllerComponent) : AutoCloseable {
     var alpha = 0f; private set
+    val providesLighting get() = model.lights > 0 && model.initiallyEnabled
+    val lightingActive get() = providesLighting && root.valid && root.enabled
     fun show(value: Float) {
         if (!root.valid) return
         alpha = value.coerceIn(0f, 1f)
@@ -36,6 +38,9 @@ private class EnvironmentLifetime {
     var current: EnvironmentInstance? = null
     var incoming: EnvironmentInstance? = null
     var closed = false
+    fun syncLighting(scene: ImmersiveScene) {
+        scene.useDefaultEnvironmentLighting(!listOfNotNull(current, incoming).any { it.lightingActive })
+    }
     fun discardIncoming() { val previous = incoming; incoming = null; previous?.close() }
     fun clear() {
         try { discardIncoming() }
@@ -48,10 +53,19 @@ private class EnvironmentLifetime {
 private suspend fun EnvironmentLifetime.fadeEnvironment(scene: ImmersiveScene, instances: List<EnvironmentInstance>, target: Float) {
     val changes = instances.map { it to it.alpha }.filter { (_, alpha) -> alpha != target }
     fun updateBackdrop() {
-        scene.updateEnvironmentVisibility((current?.alpha ?: 0f) > 0f || (incoming?.alpha ?: 0f) > 0f)
+        val visible = listOfNotNull(current, incoming).filter { it.alpha > 0f }
+        scene.updateEnvironmentVisibility(visible.isNotEmpty(), visible.lastOrNull()?.model?.photoSurface)
+        syncLighting(scene)
     }
     updateBackdrop()
-    if (changes.isEmpty()) return
+    if (changes.isEmpty()) {
+        if (target == 0f) instances.forEach(EnvironmentInstance::hide)
+        syncLighting(scene)
+        return
+    }
+    // A retained built-in scene can be re-enabled on failure/cancellation. Disable the
+    // fallback before the first enabled frame rather than blending two Stage light sources.
+    if (target > 0f && changes.any { it.first.providesLighting }) scene.useDefaultEnvironmentLighting(false)
     val fade = EnvironmentFade()
     var progress = withFrameNanos(fade::advance)
     while (progress < 1f) {
@@ -60,6 +74,7 @@ private suspend fun EnvironmentLifetime.fadeEnvironment(scene: ImmersiveScene, i
         updateBackdrop()
     }
     changes.forEach { (instance, _) -> if (target == 0f) instance.hide() }
+    syncLighting(scene)
     // Yield the final alpha update to a display frame before retiring the hidden hierarchy.
     withFrameNanos { }
 }
@@ -82,6 +97,7 @@ internal suspend fun awaitEntryBackdropFrame(scene: ImmersiveScene) {
 @Composable
 internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnvironmentSource) {
     val state by source.state.collectAsState()
+    EnvironmentOperationNotifications(scene, state)
     val lifetime = remember(scene) { EnvironmentLifetime() }
     DisposableEffect(lifetime, source) { onDispose { source.deactivate(); lifetime.close() } }
     LaunchedEffect(scene, source) { source.activate() }
@@ -132,7 +148,8 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             placed.addChild(model.root)
             checkNotNull(placed.components[TransformComponent::class.java]).position = Vector3(0f, entryEyeHeight, 0f)
             placed.components.set(OpacityControllerComponent(0f))
-            scene.environmentOwner.addChild(placed)
+            if (model.lights > 0 && model.initiallyEnabled) scene.useDefaultEnvironmentLighting(false)
+            scene.environmentOwner(photo = model.photoSurface != null).addChild(placed)
             val order = EnvironmentDrawOrder(scene, placed, model.renderables).also { drawOrder = it }
             val incoming = EnvironmentInstance(placed, order, model,
                 checkNotNull(placed.components[OpacityControllerComponent::class.java]))
@@ -140,6 +157,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             // Lifetime owns partially faded candidates too. Cancellation fades them out in the next
             // request instead of abruptly destroying visible pixels in this coroutine's finally.
             lifetime.incoming = incoming
+            lifetime.syncLighting(scene)
             root = null; drawOrder = null; prepared = null
             withFrameNanos { }
             withFrameNanos { }
@@ -160,7 +178,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                     "origin_alignment" to "stage-entry-eye-height", "layer_policy" to "background-draw-order-anchor-v2",
                     "load_policy" to "persistent-stage-passthrough-fade-v1",
                     "attach_elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - startedAt).toString(),
-                    "home_frame_ready" to scene.presentationReady.toString()))
+                    "navigation_frame_ready" to scene.presentationReady.toString()))
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (failure: Exception) {
             candidate?.let { source.failed(it.ticket) }
@@ -168,7 +186,61 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 fields = mapOf("scene_id" to candidate?.choice?.id.orEmpty(), "reason" to failure.javaClass.simpleName))
         } finally {
             try { drawOrder?.close(); root?.takeIf { it.valid }?.destroy() }
-            finally { prepared?.close() }
+            finally {
+                prepared?.close()
+                if (!lifetime.closed) lifetime.syncLighting(scene)
+            }
         }
+    }
+}
+
+
+/** One Stage notification projection, independent of whether the catalog window is open. */
+@Composable
+private fun EnvironmentOperationNotifications(scene: ImmersiveScene, environment: WorkspaceEnvironmentState) {
+    val placement = scene.modelPlacement.state
+    val waiting = when {
+        environment.stage == "Generating" -> R.string.photo_environment_generating
+        environment.pendingId != null -> R.string.system_scene_loading
+        placement.worldOperation == ModelWorldOperation.SAVING -> R.string.model_world_saving
+        placement.worldOperation == ModelWorldOperation.IMPORTING -> R.string.model_world_importing
+        placement.worldOperation == ModelWorldOperation.DELETING -> R.string.model_world_deleting
+        placement.loading -> R.string.model_placement_loading
+        else -> null
+    }
+    DisposableEffect(scene, waiting) {
+        val notification = waiting?.let { scene.notifications.show(scene.activity.getString(it),
+            if (it == R.string.system_scene_loading) scene.activity.getString(R.string.system_scene_wait) else null) }
+        onDispose { notification?.close() }
+    }
+    LaunchedEffect(scene, environment.error) {
+        environment.error?.let { error ->
+            val label = when (error) {
+                "cache" -> R.string.model_environment_cache_error
+                "catalog" -> R.string.model_environment_catalog_error
+                "save" -> R.string.model_environment_save_error
+                "load" -> R.string.model_environment_load_error
+                "stage" -> R.string.model_environment_stage_error
+                else -> R.string.model_environment_prepare_error
+            }
+            scene.notifications.show(scene.activity.getString(label), durationMillis = 3600L)
+        }
+    }
+    LaunchedEffect(scene, placement.worldResult) {
+        val label = when (placement.worldResult) {
+            ModelWorldResult.SAVED -> R.string.model_world_saved
+            ModelWorldResult.IMPORTED -> R.string.model_world_imported
+            ModelWorldResult.DELETED -> R.string.model_world_deleted
+            ModelWorldResult.FAILED -> R.string.model_world_failed
+            null -> null
+        }
+        label?.let { scene.notifications.show(scene.activity.getString(it), durationMillis = 2400L) }
+    }
+    LaunchedEffect(scene, placement.loadFailed) {
+        if (placement.loadFailed) scene.notifications.show(scene.activity.getString(R.string.model_placement_load_failed), durationMillis = 3600L)
+    }
+    val apertureFailed = scene.passthroughDebugFailed
+    LaunchedEffect(scene, apertureFailed) {
+        if (apertureFailed) scene.notifications.show(scene.activity.getString(R.string.model_environment_passthrough_debug_error), durationMillis = 3600L)
     }
 }

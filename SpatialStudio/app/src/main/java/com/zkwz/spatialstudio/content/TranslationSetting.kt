@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.AnnotatedString
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
+import com.pico.spatial.ui.design.TextFieldDefaults
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.translation.*
@@ -113,6 +114,16 @@ internal fun TranslationSetting(graph: AppGraph) {
     var draft by remember { mutableStateOf<String?>(null) }
     var field by remember { mutableStateOf(TextFieldValue()) }
     var focused by remember { mutableStateOf(false) }
+    val colors = if (workspaceUsesRaster()) {
+        val palette = workspaceComponentColors()
+        TextFieldDefaults.textFieldColors(
+            textColor = palette.labelPrimary,
+            backgroundColor = palette.fillTertiary,
+            focusedColor = palette.fillSecondary,
+            placeholderColor = palette.labelQuaternary,
+            errorColor = palette.error,
+        )
+    } else TextFieldDefaults.textFieldColors()
     val mask = remember {
         VisualTransformation { text ->
             val obscured = if (text.length <= 8) "*".repeat(text.length)
@@ -152,6 +163,7 @@ internal fun TranslationSetting(graph: AppGraph) {
                 enabled = editable, isError = state.failure != null,
                 visualTransformation = if (draft == null) VisualTransformation.None else mask,
                 textStyle = ManagementTypography.Body,
+                colors = colors,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
         }
         if (state.failure != null) ManagementBody(stringResource(R.string.translation_settings_key_error))

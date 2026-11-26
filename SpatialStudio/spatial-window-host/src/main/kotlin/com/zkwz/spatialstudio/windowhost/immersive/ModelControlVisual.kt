@@ -10,6 +10,8 @@ import kotlin.math.*
 internal object ModelControlDimensions {
     const val CORNER_SIZE_M=.064f
     const val VISUAL_PLANE_Z_M=.004f
+    // Quiet neutral affordances; intensity follows the actual interaction state.
+    val CORNER_COLOR=Color.rgb(206,216,230)
 }
 
 internal object WindowDragHandleVisual {

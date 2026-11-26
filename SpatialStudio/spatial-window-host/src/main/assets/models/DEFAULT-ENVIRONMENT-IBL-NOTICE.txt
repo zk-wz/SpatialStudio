@@ -1,0 +1,5 @@
+PICO Welcome Space — ibl.ktx, unchanged (renamed default-environment-ibl.ktx)
+Copyright 2026 PICO. Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+Source: https://github.com/Pico-Developer/PICO-Spatial-SDK-Sample-WelcomeSpace/blob/28e389f5b3a1a5022f5bfda873728f37899327a5/app/src/main/assets/ibl.ktx
+Asset license declaration: https://github.com/Pico-Developer/PICO-Spatial-SDK-Sample-WelcomeSpace/blob/28e389f5b3a1a5022f5bfda873728f37899327a5/README.md#license
+Source SHA-256: 1eda10a9fa2221758cf10798d359ce6190cf137f1141b2a0d72f683bb60b9559

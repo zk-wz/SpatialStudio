@@ -2,7 +2,6 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
@@ -17,7 +16,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -266,7 +264,7 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
 }
 
 @Composable
-internal fun ShellNavigationSurface(scene: ImmersiveScene, onOpenSettings: () -> Unit) {
+internal fun ShellNavigationSurface(scene: ImmersiveScene) {
     val bar = scene.navigationBar
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.KEY, null)
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
@@ -337,6 +335,8 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene, onOpenSettings: () ->
     }
     val progress = bar.revealProgress
     val enabled = expanded && bar.controlsReady
+    val settingsTitle = stringResource(R.string.full_navigation_settings)
+    val modelPlacementTitle = stringResource(R.string.full_navigation_library)
 
     ModelRasterScope(raster) {
         ModelPresentationFrame(progress, pressed, alwaysVisible)
@@ -348,9 +348,12 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene, onOpenSettings: () ->
                 val addDebugWindow = if (bar.showDebugWindowButton) scene.shell::addMinimizedDebugWindow else null
                 NavigationUtilities(Modifier.absoluteOffset(UtilityLeft.dp, utilityTop.dp)
                     .graphicsLayer { alpha = opacity }, enabled, alwaysVisible, bar::toggleAlwaysVisible,
-                    onAddDebug = addDebugWindow) {
-                    if (scene.revealNavigationHome()) onOpenSettings()
-                }
+                    onAddDebug = addDebugWindow,
+                    onHome = { scene.revealNavigationHome() },
+                    onControl = scene::toggleControlWindow,
+                    onApps = { if (scene.acceptsInput) scene.host.openImmersiveAppCenter() },
+                    onLibrary = { if (scene.acceptsInput) scene.host.openImmersiveModelPlacement(modelPlacementTitle) },
+                    onSettings = { if (scene.acceptsInput) scene.host.openImmersiveSettings(settingsTitle) })
                 ShellNavigationFan(visibleOrder, records, bar, progress, reducedMotion,
                     enabled, extracting, extraction.value, overflowInsertions)
             }
@@ -375,33 +378,38 @@ internal fun ShellNavigationTitle(scene: ImmersiveScene) {
 }
 
 private const val UtilityLeft = 14f
-private const val UtilityTop = 199f
+private const val UtilityTop = 54f
 private const val UtilitySize = 45f
 private const val UtilitySpacing = 8f
-private const val DebugUtilityTop = UtilityTop - UtilitySize - UtilitySpacing
+private const val DebugUtilityTop = UtilityTop - (UtilitySize + UtilitySpacing)
 
-private fun utilityOutline(top: Float) =
-    Rect(UtilityLeft, top, UtilityLeft + UtilitySize, top + UtilitySize).navigationOutline()
+private fun utilityOutline(top: Float, left: Float = UtilityLeft) =
+    Rect(left, top, left + UtilitySize, top + UtilitySize).navigationOutline()
 
-private val UtilityOutlines = List(3) { index -> utilityOutline(UtilityTop + index * (UtilitySize + UtilitySpacing)) }
+private val UtilityOutlines = List(6) { index -> utilityOutline(UtilityTop + index * (UtilitySize + UtilitySpacing)) }
 private val DebugUtilityOutlines = listOf(utilityOutline(DebugUtilityTop)) + UtilityOutlines
 
 @Composable
 private fun NavigationUtilities(modifier: Modifier, enabled: Boolean, alwaysVisible: Boolean, onToggle: () -> Unit,
-    onAddDebug: (() -> Unit)?, onSettings: () -> Unit) {
+    onAddDebug: (() -> Unit)?,
+    onHome: () -> Unit, onControl: () -> Unit, onApps: () -> Unit, onLibrary: () -> Unit, onSettings: () -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(UtilitySpacing.dp)) {
         if (onAddDebug != null) {
             NavigationButton(stringResource(R.string.full_navigation_add_minimized_debug), enabled, onAddDebug) {
                 Icon(painterResource(R.drawable.ic_file_create), contentDescription = null)
             }
         }
-        val label = stringResource(R.string.full_navigation_library)
-        Box(Modifier.size(UtilitySize.dp).background(navigationLibrarySurface, CircleShape)
-            .clearAndSetSemantics {
-                contentDescription = label
-                disabled()
-            }, contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_navigation_library), contentDescription = null, tint = navigationGrip)
+        NavigationButton(stringResource(R.string.full_navigation_home), enabled, onHome) {
+            Icon(painterResource(R.drawable.ic_navigation_home), contentDescription = null)
+        }
+        NavigationButton(stringResource(R.string.desktop_dock_title), enabled, onControl) {
+            Icon(painterResource(R.drawable.ic_workspace_arrange), contentDescription = null)
+        }
+        NavigationButton(stringResource(R.string.full_navigation_apps), enabled, onApps) {
+            Icon(painterResource(R.drawable.ic_navigation_apps), contentDescription = null)
+        }
+        NavigationButton(stringResource(R.string.full_navigation_library), enabled, onLibrary) {
+            Icon(painterResource(R.drawable.ic_navigation_environment), contentDescription = null)
         }
         NavigationButton(stringResource(R.string.full_navigation_settings), enabled, onSettings) {
             Icon(painterResource(R.drawable.ic_navigation_settings), contentDescription = null)
@@ -430,5 +438,3 @@ private fun NavigationButton(label: String, enabled: Boolean, onClick: () -> Uni
 
 private val navigationButtonSurface = Color(0xF2EFF3F5) // design-style: fixed-figma-color light icon disc
 private val navigationInk = Color(0xFF27313A) // design-style: fixed-figma-color navigation glyph
-private val navigationLibrarySurface = Color(0xC4343C42) // design-style: fixed-figma-color library placeholder
-private val navigationGrip = Color(0xFFE8EEF0) // design-style: fixed-figma-color drag grip and library ink

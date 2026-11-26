@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +67,7 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     internal fun requestExit() { exitMutable.value = exitMutable.value + 1L }
     fun consumeExitRequest() { exitMutable.value = 0L }
     internal fun forget(id: WindowId) { metadata.removeWindow(id); desktop.remove(id) }
-    /** True only after the current producer has presented its visible home frame. */
+    /** True only after the current producer has presented its visible navigation frame. */
     fun isReady() = presenter!=null && ready.value
 
     internal fun bind(value: ImmersiveWindowPresenter): AutoCloseable {
@@ -126,6 +127,9 @@ class WorkspaceController(private val host: SpatialWindowHost) {
                 check(withTimeoutOrNull(8_000) { ready.first { it }; true } == true)
             }
             mutable.value = WorkspaceSnapshot(mode = target)
+            if (target == WorkspaceMode.IMMERSIVE) {
+                host.openImmersiveModelPlacement(initialStageOffset = ModelWindowPlacement.ENVIRONMENT_ENTRY_OFFSET)
+            }
             report(target, "completed")
             true
         } catch (cancelled: CancellationException) {
@@ -198,8 +202,16 @@ class WorkspaceController(private val host: SpatialWindowHost) {
 
 /** Presentation endpoints are replaceable; these methods never create or launch a Guest process. */
 internal interface ImmersiveWindowPresenter : AutoCloseable {
+    val modelPlacement: ImmersiveModelPlacement
+    val passthroughRegionUpdates: StateFlow<PassthroughRegionControlState>
+    fun openHomeAdvanced()
+    fun togglePassthroughDrawing()
+    fun identifyPassthroughRegion(id: Long)
+    fun deletePassthroughRegion(id: Long)
+    fun showSystemNotification(title: String, message: String?, durationMillis: Long?): AutoCloseable
     fun open(id: WindowId, sizing: LinuxWindowSizing)
-    fun openHost(id: WindowId, sizing: LinuxWindowSizing, content: @androidx.compose.runtime.Composable () -> Unit)
+    fun openHost(id: WindowId, sizing: LinuxWindowSizing, initialStageOffset: Vector3? = null,
+        content: @androidx.compose.runtime.Composable () -> Unit)
     fun resize(id: WindowId, sizing: LinuxWindowSizing): Boolean
     fun constraintsChanged(id: WindowId, sizing: LinuxWindowSizing)
     fun presentationPose(id: WindowId): ShellPose?

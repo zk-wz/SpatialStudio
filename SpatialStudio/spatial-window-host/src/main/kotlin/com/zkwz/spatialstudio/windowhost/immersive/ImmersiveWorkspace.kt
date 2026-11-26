@@ -6,7 +6,6 @@ import android.view.MotionEvent
 import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
@@ -130,8 +129,8 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
 }
 
 @Composable
-fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit = {},
-    onOpenSettings: () -> Unit, navigationIcon: @Composable (WindowRecord?, () -> Unit) -> Unit,
+fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
+    navigationIcon: @Composable (WindowRecord?, () -> Unit) -> Unit,
     management: @Composable () -> Unit) {
     val activity=LocalContext.current as ComponentActivity
     val provider=activity.applicationContext as SpatialWindowHostProvider
@@ -145,9 +144,11 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
         NavigationCardGeometry.CardHeight.dp.roundToPx())}
     val navigationTitleSize=with(density) {IntSize(ShellNavigationBar.TitleWidth.roundToPx(),ShellNavigationBar.TitleHeight.roundToPx())}
     val guideSize=with(density) {IntSize(PassthroughGuideLayout.width.roundToPx(),PassthroughGuideLayout.height.roundToPx())}
+    val modelToolbarSize=with(density) {IntSize(ModelPlacementToolbarLayout.width.roundToPx(),ModelPlacementToolbarLayout.height.roundToPx())}
+    val notificationSize=with(density) {IntSize(ShellNotificationLayout.width.roundToPx(),ShellNotificationLayout.height.roundToPx())}
     val latestManagement by rememberUpdatedState(management)
     val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize) {
-        Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(20.dp))) {latestManagement()}
+        Box(Modifier.fillMaxSize().workspaceManagementPanelBackground()) {latestManagement()}
     }}
     val workspace by host.workspace.state.collectAsStateWithLifecycle()
     LaunchedEffect(scene,scene.presentationReady,workspace.mode,workspace.switching) {
@@ -243,13 +244,13 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     }}
     val contents=remember(scene) {ModelAttachmentContents(scene)}
     SideEffect {contents.retain()}
-    val latestOpenApplications=rememberUpdatedState(onOpenApplications)
-    val latestOpenSettings=rememberUpdatedState(onOpenSettings)
+    val latestOpenAdvanced=rememberUpdatedState(onOpenAdvanced)
     val latestNavigationIcon=rememberUpdatedState(navigationIcon)
-    SideEffect {scene.workbenchContent={ModelWindowList(scene) {latestOpenApplications.value()}}}
-    val navigationContent: @Composable ()->Unit=remember(scene) {{
-        ShellNavigationSurface(scene) {latestOpenSettings.value()}
-    }}
+    SideEffect {
+        scene.workbenchContent={ModelWindowList(scene)}
+        scene.selectHomeAdvanced={latestOpenAdvanced.value()}
+    }
+    val navigationContent: @Composable ()->Unit=remember(scene) {{ShellNavigationSurface(scene)}}
     val navigationCard: @Composable (NavigationCardKey)->Unit=remember(scene) {{ key ->
         ShellNavigationCardSurface(scene,key) { record, requestFrame ->
             latestNavigationIcon.value(record,requestFrame)
@@ -265,7 +266,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val regionOperationsContent: @Composable ()->Unit=remember(scene) {{ShellRegionOperations(scene,scene.region)}}
     val regionEmptyContent: @Composable ()->Unit=remember(scene) {{ShellEmptyRegion(scene,scene.region)}}
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
-        remember(scene,chromeSize,navigationSize,guideSize) {{_,attachments ->scene.mount(attachments,chromeSize,navigationSize,guideSize)}}
+        remember(scene,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize) {{_,attachments ->
+            scene.mount(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize)}}
     PicoTheme {
         SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
@@ -294,7 +296,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 },
             attachments={
                 contents.begin()
-                if(scene.presentationReady) {
+                if(scene.placementReady) {
                     contents.attach(this,ShellNavigationBar.KEY,size=navigationSize,content=navigationContent)
                     scene.navigationBar.cardRecords.keys.forEach {id ->
                         val key=NavigationCardKey(id)
@@ -315,14 +317,14 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                         contents.attach(this,scene.chromeKey(window.id,part),size=partSize,content=contents.chrome(window,part))
                     }
                 }
-                scene.passthroughApertures.filterNot {it.preparing}.forEach {aperture ->
-                    aperture.chromeKeys.forEach {key ->
-                        val partSize=IntSize(chromeSize.width*key.part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
-                        contents.attach(this,key,size=partSize) {PassthroughWindowToolbar(scene,key)}
-                    }
-                }
                 scene.passthroughDrawing?.let {drawing ->
                     contents.attach(this,drawing,size=guideSize) {PassthroughDrawingGuide(scene,drawing)}
+                }
+                scene.notifications.entries.filter {it.pose!=null}.forEach {notification ->
+                    contents.attach(this,notification.key,size=notificationSize) {ShellNotificationSurface(scene,notification)}
+                }
+                scene.modelPlacement.toolbarKey?.let {key ->
+                    contents.attach(this,key,size=modelToolbarSize) {ModelPlacementToolbar(scene,key)}
                 }
                 if(scene.placementReady && scene.region.active) {
                     contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)

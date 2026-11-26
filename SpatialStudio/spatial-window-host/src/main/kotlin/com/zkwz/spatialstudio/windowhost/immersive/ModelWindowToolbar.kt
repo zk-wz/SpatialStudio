@@ -97,21 +97,6 @@ private fun ModelChromePlate(modifier: Modifier,roundedStart: Boolean,roundedEnd
         verticalAlignment=Alignment.CenterVertically,content=content)
 }
 
-@Composable
-internal fun PassthroughWindowToolbar(scene: ImmersiveScene,key: PassthroughChromeKey) {
-    val aperture=key.aperture
-    val title=key.part==PassthroughChromePart.TITLE
-    val raster=rememberModelHostRaster(scene,key,null,inputEnabled=!title)
-    val visual=remember {ModelOcclusionVisual()}
-    ModelRasterScope(raster) {
-        ModelChromePlate(Modifier.fillMaxSize().modelOcclusionLayer(visual,raster) {aperture.chromeProgress},
-            roundedStart=title,roundedEnd=!title,contentPadding=PaddingValues(horizontal=ModelWindowChrome.ACTION_PADDING_DP.dp)) {
-            if(title) ModelChromeTitleText(stringResource(R.string.model_environment_passthrough_title))
-            else ModelChromeClose(enabled=true) {scene.closePassthroughDebug(aperture)}
-        }
-    }
-}
-
 /** Metadata changes only wake this window's text, not every window and both button groups. */
 @Composable
 private fun ModelWindowTitle(scene: ImmersiveScene,window: ModelWindow) {
@@ -144,8 +129,9 @@ private fun ModelChromeClose(enabled: Boolean,onClick: ()->Unit) {
 }
 
 @Composable
-private fun ChromeButton(@DrawableRes icon: Int,description: String,enabled: Boolean,selected: Boolean=false,onClick: ()->Unit) {
-    WorkspaceIconButton(onClick=onClick,enabled=enabled,modifier=Modifier.size(ModelWindowChrome.ACTION_SIZE_DP.dp).semantics {this.selected=selected},
+internal fun ChromeButton(@DrawableRes icon: Int,description: String,enabled: Boolean,selected: Boolean=false,
+    modifier: Modifier=Modifier,onClick: ()->Unit) {
+    WorkspaceIconButton(onClick=onClick,enabled=enabled,modifier=modifier.size(ModelWindowChrome.ACTION_SIZE_DP.dp).semantics {this.selected=selected},
         size=IconButtonDefaults.Small,shape=RoundedCornerShape(18.dp),
         colors=IconButtonDefaults.iconButtonColors(containerColor=if(selected)FileManagerColors.Selected else Color.Transparent,
             contentColor=FileManagerColors.Ink)) {

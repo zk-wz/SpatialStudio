@@ -71,6 +71,16 @@ internal class HostContentSessions(context: Context) {
         model.directory = model.repository.normalize(directory)
         return model
     }
+    private val backHandlers = mutableMapOf<WindowId, () -> Boolean>()
+    fun bindBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable {
+        backHandlers[id] = handler
+        return AutoCloseable { if (backHandlers[id] === handler) backHandlers.remove(id) }
+    }
+
+    fun handleBack(id: WindowId): Boolean =
+        backHandlers[id]?.invoke() == true ||
+            (files[id]?.viewModelStore?.get("files") as? FileManagerModel)?.handleBack() == true
+
     fun media(id: WindowId, path: String?, benchmark: MediaBenchmarkDecode?): HostedMediaSession =
         media.getOrPut(id) { HostedMediaSession(application, path, benchmark) }
     fun playing(id: WindowId): Boolean = media[id]?.snapshot?.state == MediaPlaybackState.PLAYING
@@ -80,7 +90,7 @@ internal class HostContentSessions(context: Context) {
         session.command(command)
         return session.snapshot
     }
-    fun close(id: WindowId) { files.remove(id)?.viewModelStore?.clear(); media.remove(id)?.close(); ui.remove(id) }
+    fun close(id: WindowId) { backHandlers.remove(id); files.remove(id)?.viewModelStore?.clear(); media.remove(id)?.close(); ui.remove(id) }
 
     @Composable
     fun Content(id: WindowId, content: @Composable () -> Unit) {

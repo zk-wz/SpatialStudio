@@ -2,15 +2,12 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.sin
 
 private const val POLYGON_EPSILON = .00001f
 private const val MAX_OUTLINE_VERTICES = 32
 
-/** One convex boundary drives the opening, depth queries, and the four boundary handles. */
+/** One convex boundary drives the opening, depth queries and identification outline. */
 internal class PassthroughPolygon private constructor(val outline: List<Vector3>, val area: Double) {
     private val edges = outline.indices.map { Edge(outline[it], outline[(it + 1) % outline.size]) }
     val center: Vector3 by lazy {
@@ -39,40 +36,7 @@ internal class PassthroughPolygon private constructor(val outline: List<Vector3>
         return area * halfWidth * halfHeight >= box * .86
     }
 
-    fun resizeOutline(halfWidth: Float, halfHeight: Float, gap: Float): PolygonResizeOutline {
-        val normals = edges.map { edge ->
-            val x = edge.delta.x * halfWidth
-            val y = edge.delta.y * halfHeight
-            Vector3(y, -x, 0f) / hypot(x, y)
-        }
-        val points = buildList {
-            for (index in outline.indices) {
-                val vertex = Vector3(outline[index].x * halfWidth, outline[index].y * halfHeight, 0f)
-                val previous = normals[(index + normals.lastIndex) % normals.size]
-                val next = normals[index]
-                val halfTurn = atan2(abs(cross(previous, next)), previous.x * next.x + previous.y * next.y) / 2f
-                val cosine = cos(halfTurn)
-                val sine = sin(halfTurn)
-                val bisector = Vector3(previous.x * cosine - previous.y * sine,
-                    previous.x * sine + previous.y * cosine, 0f)
-                if (cosine >= .5f) {
-                    add(vertex + bisector * (gap / cosine))
-                } else {
-                    // Clip acute miters while keeping both legs on their parallel offset lines.
-                    val tip = vertex + bisector * (2f * gap)
-                    val tangent = Vector3(-bisector.y, bisector.x, 0f)
-                    val halfSpan = (gap - 2f * gap * cosine) / sine
-                    add(tip - tangent * halfSpan)
-                    add(tip + tangent * halfSpan)
-                }
-            }
-        }
-        return PolygonResizeOutline(points, Vector3(center.x * halfWidth, center.y * halfHeight, 0f), halfWidth, halfHeight)
-    }
-
-    private data class Edge(val a: Vector3, val b: Vector3) {
-        val delta = b - a
-    }
+    private data class Edge(val a: Vector3, val b: Vector3)
 
     companion object {
         fun fromOutline(points: List<Vector3>): PassthroughPolygon? {
@@ -84,69 +48,6 @@ internal class PassthroughPolygon private constructor(val outline: List<Vector3>
     }
 }
 
-internal class PolygonResizeOutline(private val points: List<Vector3>, private val center: Vector3,
-    private val halfWidth: Float, private val halfHeight: Float) {
-    fun mark(sx: Float, sy: Float): PolygonResizeMark {
-        val direction = Vector3(sx * halfWidth, sy * halfHeight, 0f)
-        var edgeIndex = points.indices.maxBy { points[it].x * sx + points[it].y * sy }
-        var fraction = 0f
-        var farthest = 0f
-        for (index in points.indices) {
-            val start = points[index]
-            val edge = points[(index + 1) % points.size] - start
-            val denominator = cross(direction, edge)
-            if (abs(denominator) < POLYGON_EPSILON) continue
-            val offset = start - center
-            val rayDistance = cross(offset, edge) / denominator
-            val edgeFraction = cross(offset, direction) / denominator
-            if (rayDistance > farthest && edgeFraction in -POLYGON_EPSILON..(1f + POLYGON_EPSILON)) {
-                edgeIndex = index
-                fraction = edgeFraction.coerceIn(0f, 1f)
-                farthest = rayDistance
-            }
-        }
-        return PolygonResizeMark(points, edgeIndex, fraction)
-    }
-}
-
-/** The marker follows the perimeter on both sides of the diagonal intersection. */
-internal class PolygonResizeMark(points: List<Vector3>, edge: Int, fraction: Float) {
-    private val distances = FloatArray(points.size + 1)
-    init {
-        for (index in points.indices) {
-            val delta = points[(index + 1) % points.size] - points[index]
-            distances[index + 1] = distances[index] + hypot(delta.x, delta.y)
-        }
-    }
-
-    private val perimeter = distances.last()
-    private val middle = distances[edge] + (distances[edge + 1] - distances[edge]) * fraction
-    val anchor = points[edge] + (points[(edge + 1) % points.size] - points[edge]) * fraction
-    val contours: List<List<Pair<Float, Float>>> = run {
-        val halfSpan = minOf(.025f, perimeter / 16f)
-        val start = middle - halfSpan
-        val end = middle + halfSpan
-        fun onEdge(distance: Float): Vector3 {
-            val along = ((distance % perimeter) + perimeter) % perimeter
-            val index = (0 until points.size).first { distances[it + 1] > along }
-            val fraction = (along - distances[index]) / (distances[index + 1] - distances[index])
-            return points[index] + (points[(index + 1) % points.size] - points[index]) * fraction
-        }
-        val vertices = points.indices.map { index ->
-            val offset = distances[index] - middle
-            if (offset < -perimeter / 2f) distances[index] + perimeter
-            else if (offset > perimeter / 2f) distances[index] - perimeter else distances[index]
-        }.filter { it > start && it < end }
-        listOf((vertices + start + end).sorted().map { distance ->
-            val point = onEdge(distance) - anchor
-            (.5f + point.x / TILE_M) to (.5f - point.y / TILE_M)
-        })
-    }
-
-    companion object { const val TILE_M = .08f }
-}
-
-/** Clean in projection space before the points are allowed to determine the window bounds. */
 internal fun simplifyPassthroughStroke(points: List<Vector3>): List<Vector3> {
     val shortSide = minOf(points.maxOf { it.x } - points.minOf { it.x },
         points.maxOf { it.y } - points.minOf { it.y })

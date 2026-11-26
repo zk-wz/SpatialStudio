@@ -1,5 +1,8 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.runtime.Composable
+import com.zkwz.spatialstudio.runtime.api.WindowId
+
 /**
  * App-level accessor for Activities/receivers that cannot receive the
  * composition-root graph directly. Implemented by `SpatialApplication`.
@@ -8,6 +11,20 @@ interface SpatialWindowHostProvider {
     val guestHomePath: String get() = "/home"
     val guestHomeDirectory: java.io.File? get() = null
     val immersiveEnvironments: WorkspaceEnvironmentSource? get() = null
+
+    @Composable
+    fun ImmersiveSettingsContent(windowId: WindowId)
+
+    @androidx.compose.runtime.Composable
+    fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit)
+
+    @Composable
+    fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,
+        place: (PlacementModel) -> Unit, importModel: (java.io.File, PlacementFileFormat) -> Unit,
+        deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
+        passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
+        identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit)
+
     val translationPreferences: com.zkwz.spatialstudio.translation.TranslationPreferences get() = com.zkwz.spatialstudio.translation.TranslationPreferences()
     val translationSettings: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.translation.TranslationPreferences>
         get() = kotlinx.coroutines.flow.flowOf(translationPreferences)

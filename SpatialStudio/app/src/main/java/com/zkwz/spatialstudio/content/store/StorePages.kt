@@ -24,7 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +71,6 @@ fun AppCenter(
     snapshot: StoreCatalogSnapshot,
     controller: StoreController,
     category: StoreCategory,
-    onCategoryChange: (StoreCategory) -> Unit,
     query: String,
     onOpenDetail: (StoreItemSnapshot) -> Unit,
     gridState: LazyStaggeredGridState,
@@ -136,10 +135,11 @@ private fun categoryIcon(category: StoreCategory): Int = when (category) {
 fun StoreDetailPage(
     item: StoreItemSnapshot,
     controller: StoreController,
-    tx: StoreTxState,
 ) {
-    val startingApps by controller.startingApps.collectAsState()
+    val tx by controller.tx.collectAsStateWithLifecycle()
+    val startingApps by controller.startingApps.collectAsStateWithLifecycle()
     val starting = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.desktopId in startingApps
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(starting, tx.inFlight)
     val protectedPkg = item.source in setOf(com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN, com.zkwz.spatialstudio.catalog.StoreSource.REGISTERED_LOCAL) || item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
     val detailScroll = rememberScrollState()
     Column(Modifier.fillMaxSize().workspaceScrollMotion(detailScroll).managementScrollbar(detailScroll).verticalScroll(detailScroll).padding(end = 12.dp),

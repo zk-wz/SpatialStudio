@@ -53,3 +53,13 @@ interface WorkspaceEnvironmentSource {
     /** Report a failed mode transition only if it still belongs to the same candidate. */
     fun stageChangeFailed(ticket: Long?) {}
 }
+
+
+/** Transient projection of the existing Stage drawing operation, not another drawing owner. */
+data class PassthroughRegionEntry(val id: Long, val outline: List<Pair<Float, Float>>)
+
+data class PassthroughRegionControlState(val drawing: Boolean, val placing: Boolean, val failed: Boolean,
+    val entries: List<PassthroughRegionEntry> = emptyList(), val selectedId: Long? = null) {
+    val actionLabel get() = if (drawing) R.string.model_environment_passthrough_draw_cancel
+        else R.string.model_environment_passthrough_draw
+}

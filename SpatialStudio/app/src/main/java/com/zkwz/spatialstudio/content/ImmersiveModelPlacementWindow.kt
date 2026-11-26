@@ -1,0 +1,419 @@
+package com.zkwz.spatialstudio.content
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import com.pico.spatial.ui.design.Icon
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.CircularProgressIndicator
+import com.pico.spatial.ui.design.TextField
+import com.pico.spatial.ui.design.TextFieldDefaults
+import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.zkwz.spatialstudio.windowhost.ModelPlacementState
+import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
+import com.zkwz.spatialstudio.windowhost.PlacementModel
+import com.zkwz.spatialstudio.windowhost.PlacementFileFormat
+import com.zkwz.spatialstudio.windowhost.FileBrowserRequest
+import com.zkwz.spatialstudio.windowhost.FileManagerPanel
+import com.zkwz.spatialstudio.windowhost.FileManagerSubwindow
+import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState
+import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration
+import com.zkwz.spatialstudio.windowhost.androidFileRepository
+import kotlinx.coroutines.launch
+import com.zkwz.spatialstudio.windowhost.PassthroughRegionControlState
+import com.zkwz.spatialstudio.windowhost.PassthroughRegionStatus
+import com.zkwz.spatialstudio.windowhost.R
+import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
+import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
+import com.zkwz.spatialstudio.windowhost.WorkspacePhotoKind
+import com.zkwz.spatialstudio.windowhost.nextModelWorldName
+import com.zkwz.spatialstudio.windowhost.workspaceCardFeedback
+import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
+import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
+import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
+
+internal data class EnvironmentCard(
+    val title: String,
+    @DrawableRes val preview: Int? = null,
+    val selected: Boolean = false,
+    val deletion: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: (() -> Unit)? = null,
+    @DrawableRes val actionIcon: Int? = null,
+    val actionText: String? = null,
+    val nonDeletable: Boolean = false,
+    val previewFile: File? = null,
+    val previewLabel: String? = null,
+    val regionOutline: List<Pair<Float, Float>>? = null,
+    val loading: Boolean = false,
+)
+
+@DrawableRes
+private fun environmentThumbnail(id: String?): Int = when (id) {
+    "ArtGallery" -> R.drawable.env_preview_art_gallery
+    "BeachfrontCinema" -> R.drawable.env_preview_beachfront_cinema
+    "CoastalRetreat" -> R.drawable.env_preview_coastal_retreat
+    "HeiduMountain" -> R.drawable.env_preview_heidu_mountain
+    "MadagascarIsland" -> R.drawable.env_preview_madagascar_island
+    "MinimalistBlack" -> R.drawable.env_preview_minimalist_black
+    "Seychelles" -> R.drawable.env_preview_seychelles
+    "XiataAncientPath" -> R.drawable.env_preview_xiata_ancient_path
+    "YangShuo" -> R.drawable.env_preview_yang_shuo
+    else -> R.drawable.env_preview_passthrough
+}
+
+@Composable
+internal fun ImmersiveModelPlacementWindow(
+    graph: AppGraph, id: WindowId, state: ModelPlacementState, environments: WorkspaceEnvironmentSource,
+    place: (PlacementModel) -> Unit, importModel: (File, PlacementFileFormat) -> Unit,
+    deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit,
+    toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
+    passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
+    identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit,
+) {
+    ImmersiveManagementWindow(graph, id, R.string.full_navigation_library, showHeading = false) {
+        val scroll = rememberScrollState()
+        val environment by environments.state.collectAsStateWithLifecycle()
+        val chinese = LocalConfiguration.current.locales[0].language == "zh"
+        var sceneDeleteMode by remember { mutableStateOf(false) }
+        var objectDeleteMode by remember { mutableStateOf(false) }
+        var modelBrowse by remember { mutableStateOf(false) }
+        var modelDirectory by remember { mutableStateOf("/mnt/shared") }
+        val context = LocalContext.current
+        val repository = remember(context) { androidFileRepository(context) }
+        val snackbar = LocalWorkspaceSnackbarHostState.current
+        val scope = rememberCoroutineScope()
+        val modelHint = stringResource(R.string.model_import_hint)
+        var draftName by remember { mutableStateOf<TextFieldValue?>(null) }
+        var photoPage by remember { mutableStateOf<WorkspacePhotoKind?>(null) }
+        var photoQuality by remember { mutableStateOf(PhotoQualityPreset.FINE.longEdge) }
+        val prefix = stringResource(R.string.model_world_prefix)
+        val available = state.worldOperation == null
+        ModelPresentationFrame(environment, sceneDeleteMode, objectDeleteMode, state, passthroughState, photoPage, photoQuality, modelBrowse, modelDirectory)
+
+        val backgrounds = buildList {
+            add(EnvironmentCard(stringResource(R.string.model_environment_passthrough),
+                environmentThumbnail(null), selected = environment.passthroughCurrent,
+                enabled = environment.canSelect(null) && !sceneDeleteMode, nonDeletable = sceneDeleteMode, onClick = environments::clearSelection))
+            for (choice in environment.choices) {
+                add(EnvironmentCard(if (chinese) choice.nameZh else choice.nameEn,
+                    environmentThumbnail(choice.id).takeIf { choice.photoDirectory == null }, selected = choice.id == environment.activeId,
+                    enabled = if (sceneDeleteMode) choice.photoDirectory != null else environment.canSelect(choice.id),
+                    nonDeletable = sceneDeleteMode && choice.photoDirectory == null, deletion = sceneDeleteMode && choice.photoDirectory != null,
+                    previewFile = choice.photoDirectory?.let { File(it, "thumb.jpg") },
+                    onClick = { if (sceneDeleteMode) environments.deletePhoto(choice.id) else environments.select(choice.id) }))
+            }
+            environment.pendingPhoto?.let { pending ->
+                add(EnvironmentCard(stringResource(if (pending.kind == WorkspacePhotoKind.PANORAMA) R.string.panorama_environment_pending else R.string.photo_environment_pending), previewFile = pending.preview,
+                    loading = true, onClick = environments::cancel))
+            }
+            add(EnvironmentCard(stringResource(R.string.environment_add_panorama),
+                actionText = "180", enabled = !sceneDeleteMode, onClick = { photoPage = WorkspacePhotoKind.PANORAMA }))
+            add(EnvironmentCard(stringResource(R.string.environment_generate_panorama), actionText = "2D",
+                enabled = !sceneDeleteMode, onClick = { photoPage = WorkspacePhotoKind.PHOTO }))
+            if (environment.pendingId != null && environment.pendingPhoto == null) add(EnvironmentCard(stringResource(R.string.model_environment_cancel_loading),
+                actionIcon = R.drawable.ic_workspace_close, onClick = environments::cancel))
+            add(deleteModeCard(R.string.environment_delete_scene, sceneDeleteMode) {
+                sceneDeleteMode = !sceneDeleteMode
+            })
+        }
+        val objects = buildList {
+            add(EnvironmentCard(stringResource(R.string.model_placement_cuboid), R.drawable.model_preview_cuboid,
+                enabled = !objectDeleteMode, nonDeletable = objectDeleteMode, onClick = { place(PlacementModel.CUBOID) }))
+            for (model in state.importedModels) {
+                add(EnvironmentCard(model.title, previewLabel = model.format.name, deletion = objectDeleteMode,
+                    onClick = { if (objectDeleteMode) deleteModel(model) else place(model) }))
+            }
+            add(EnvironmentCard(stringResource(R.string.environment_add_object), actionIcon = R.drawable.ic_environment_plus,
+                enabled = !objectDeleteMode, onClick = {
+                    scope.launch { snackbar.show(modelHint, duration = WorkspaceSnackbarDuration.custom(7000)) }
+                    modelBrowse = true
+                }))
+            add(deleteModeCard(R.string.environment_delete_object, objectDeleteMode) { objectDeleteMode = !objectDeleteMode })
+        }
+        val saved = state.worlds.map { world ->
+            EnvironmentCard(world.name, environmentThumbnail(world.environmentId).takeIf { world.environmentId !in environment.photoDirectories },
+                previewFile = environment.photoDirectories[world.environmentId]?.let { File(it, "thumb.jpg") },
+                deletion = state.worldDeleteMode, enabled = available,
+                onClick = { if (state.worldDeleteMode) deleteWorld(world.id) else importWorld(world.id) })
+        } + EnvironmentCard(stringResource(R.string.model_world_save), actionIcon = R.drawable.ic_environment_plus, enabled = available, onClick = {
+            val name = nextModelWorldName(prefix, state.worlds.map { it.name })
+            draftName = TextFieldValue(name, TextRange(0, name.length))
+        }) + deleteModeCard(R.string.model_world_delete, state.worldDeleteMode, available, R.drawable.ic_environment_minus, toggleWorldDeleteMode)
+
+        ManagementPageTransition(photoPage, label = "environment-photo-page") { inPhotos ->
+            if (inPhotos != null) {
+                PhotoImageLibraryPage(environments, environment, inPhotos, photoQuality, { photoQuality = it }, onBack = { photoPage = null })
+            } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ManagementPageHeading(stringResource(R.string.full_navigation_library))
+                Column(Modifier.weight(1f).fillMaxWidth().workspaceScrollMotion(scroll).verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    ManagementSectionHeading(stringResource(R.string.model_world_title))
+                    EnvironmentCardGrid(saved)
+                    ManagementSectionHeading(stringResource(R.string.environment_scene_selection))
+                    EnvironmentCardGrid(backgrounds)
+
+                    ManagementSectionHeading(stringResource(R.string.environment_scene_objects))
+                    EnvironmentCardGrid(objects)
+
+                    ManagementSectionHeading(stringResource(R.string.environment_passthrough_regions))
+                    EnvironmentCardGrid(buildList {
+                        add(EnvironmentCard(stringResource(passthroughState.actionLabel),
+                            onClick = togglePassthrough, actionIcon = if (passthroughState.drawing) R.drawable.ic_workspace_close else R.drawable.ic_environment_region_draw,
+                            selected = passthroughState.drawing))
+                        for (entry in passthroughState.entries) {
+                            add(EnvironmentCard(stringResource(R.string.model_environment_passthrough_title),
+                                selected = passthroughState.selectedId == entry.id,
+                                regionOutline = entry.outline,
+                                onClick = { identifyPassthrough(entry.id) }))
+                        }
+                    })
+                    passthroughState.selectedId?.let { selectedId ->
+                        ManagementButton(onClick = { deletePassthrough(selectedId) }, tone = ManagementButtonTone.DANGER,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Icon(painterResource(R.drawable.ic_model_delete), contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.size(8.dp))
+                            Text(stringResource(R.string.environment_delete_passthrough))
+                        }
+                    }
+                    PassthroughRegionStatus(passthroughState)
+
+                    draftName?.let { name ->
+                        SaveModelWorldDialog(name, onChange = { draftName = it },
+                            onDismiss = { draftName = null }, onSave = {
+                                val savedName = name.text.ifBlank { nextModelWorldName(prefix, state.worlds.map { it.name }) }
+                                draftName = null
+                                saveWorld(savedName)
+                            })
+                    }
+                }
+            }
+        }
+        FileManagerSubwindow(visible = modelBrowse, onDismiss = { modelBrowse = false }, size = DpSize(460.dp, 480.dp)) {
+            FileManagerPanel(repository, FileBrowserRequest(stringResource(R.string.model_import_choose), extensions = PlacementFileFormat.extensions),
+                directory = modelDirectory, navigate = { modelDirectory = it }, choose = { entry ->
+                    val file = repository.resolve(entry.path)
+                    val format = PlacementFileFormat.fromName(file.name)
+                    if (format != null) {
+                        modelBrowse = false
+                        importModel(file, format)
+                    } else scope.launch { snackbar.show(modelHint, duration = WorkspaceSnackbarDuration.custom(7000)) }
+                }, close = { modelBrowse = false })
+        }
+
+    }
+}
+
+@Composable
+internal fun deleteModeCard(label: Int, active: Boolean, enabled: Boolean = true,
+    @DrawableRes inactiveIcon: Int = R.drawable.ic_model_delete, onClick: () -> Unit) =
+    EnvironmentCard(stringResource(if (active) R.string.model_world_delete_done else label),
+        selected = active, enabled = enabled, onClick = onClick,
+        actionIcon = if (active) R.drawable.ic_environment_done else inactiveIcon)
+
+/** Every section uses the same adaptive grid and 16:9 preview geometry. */
+@Composable
+internal fun EnvironmentCardGrid(cards: List<EnvironmentCard>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = (maxWidth / 174.dp).toInt().coerceIn(2, 4)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (row in cards.chunked(columns)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (card in row) EnvironmentCardTile(card, Modifier.weight(1f))
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnvironmentCardTile(card: EnvironmentCard, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(12.dp)
+    val click = card.onClick
+    val interactions = remember { MutableInteractionSource() }
+    val interactive = if (click != null) Modifier.clickable(interactionSource = interactions,
+        indication = null, enabled = card.enabled, role = Role.Button, onClick = click) else Modifier
+    Column(modifier.then(interactive).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).workspaceCardFeedback(interactions).clip(shape)) {
+            val preview = card.preview
+            val photo by produceState<ImageBitmap?>(null, card.previewFile) {
+                value = card.previewFile?.let { file -> withContext(Dispatchers.IO) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    val sample = Integer.highestOneBit((maxOf(bounds.outWidth, bounds.outHeight) / 320).coerceAtLeast(1))
+                    BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+                } }
+            }
+            ModelPresentationFrame(photo)
+            if (card.actionIcon != null || card.actionText != null) {
+                val ink = if (card.selected) ManagementInk else ManagementCaption
+                val color = if (!card.enabled) ink.copy(alpha = .45f) else ink
+                Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 1.5.dp.toPx()
+                    drawRoundRect(color, topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = CornerRadius(12.dp.toPx()),
+                        style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))))
+                }
+                if (card.actionText != null) {
+                    Text(card.actionText, modifier = Modifier.align(Alignment.Center),
+                        style = ManagementTypography.PageHeading.copy(color = color))
+                } else if (card.actionIcon != null) {
+                    Icon(painterResource(card.actionIcon), contentDescription = null,
+                        modifier = Modifier.align(Alignment.Center).size(36.dp), tint = color)
+                }
+            } else {
+                val outline = card.regionOutline
+                if (outline != null) {
+                    PassthroughRegionPreview(outline, card.selected)
+                } else if (photo != null) Image(photo!!, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else if (preview != null) Image(painterResource(preview), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else if (card.previewLabel != null) {
+                    Box(Modifier.fillMaxSize().background(ManagementSurface), contentAlignment = Alignment.Center) {
+                        Text(card.previewLabel, style = ManagementTypography.PageHeading.copy(color = ManagementCaption))
+                    }
+                }
+                if (card.selected && !card.nonDeletable) {
+                    Text(stringResource(if (card.regionOutline != null) R.string.environment_passthrough_selected else R.string.model_environment_current),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                            .clip(RoundedCornerShape(8.dp)).background(ManagementSelected).padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = ManagementTypography.Body.copy(color = ManagementInk))
+                }
+                if (card.loading) {
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                    }
+                } else if (card.nonDeletable) {
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)),
+                        contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.environment_cannot_delete),
+                            style = ManagementTypography.Body.copy(color = Color.White), textAlign = TextAlign.Center)
+                    }
+                } else if (card.deletion) {
+                    Canvas(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f))) {
+                        val arm = 13.dp.toPx()
+                        drawLine(Color.White, center - Offset(arm, arm), center + Offset(arm, arm), 3.dp.toPx(), StrokeCap.Round)
+                        drawLine(Color.White, center + Offset(arm, -arm), center + Offset(-arm, arm), 3.dp.toPx(), StrokeCap.Round)
+                    }
+                }
+            }
+        }
+        Text(card.title, style = ManagementTypography.Body.copy(color = ManagementInk), textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The preview uses the real aperture silhouette, in its own aspect ratio, not a stock scene image. */
+@Composable
+private fun PassthroughRegionPreview(outline: List<Pair<Float, Float>>, selected: Boolean) {
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(ManagementSurface)
+        val width = outline.maxOf { kotlin.math.abs(it.first) }
+        val height = outline.maxOf { kotlin.math.abs(it.second) }
+        val scale = minOf(size.width * .36f / width, size.height * .34f / height)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            outline.forEachIndexed { index, (x, y) ->
+                if (index == 0) moveTo(center.x + x * scale, center.y - y * scale)
+                else lineTo(center.x + x * scale, center.y - y * scale)
+            }
+            close()
+        }
+        drawPath(path, ManagementSelected)
+        // A light checker pattern represents the see-through opening without pretending to show camera pixels.
+        clipPath(path) {
+            val cell = 10.dp.toPx()
+            for (row in 0..(size.height / cell).toInt()) {
+                for (column in 0..(size.width / cell).toInt()) {
+                    if ((row + column) % 2 == 0) drawRect(ManagementCaption.copy(alpha = .12f),
+                        topLeft = Offset(column * cell, row * cell), size = Size(cell, cell))
+                }
+            }
+        }
+        drawPath(path, if (selected) ManagementInk else ManagementCaption,
+            style = Stroke((if (selected) 2.5 else 1.5).dp.toPx()))
+    }
+}
+
+@Composable
+private fun SaveModelWorldDialog(name: TextFieldValue, onChange: (TextFieldValue) -> Unit,
+    onDismiss: () -> Unit, onSave: () -> Unit) {
+    val colors = if (workspaceUsesRaster()) {
+        val palette = workspaceComponentColors()
+        TextFieldDefaults.textFieldColors(textColor = palette.labelPrimary,
+            backgroundColor = palette.fillTertiary, focusedColor = palette.fillSecondary,
+            placeholderColor = palette.labelQuaternary, errorColor = palette.error)
+    } else TextFieldDefaults.textFieldColors()
+    WorkspaceAlertDialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            ManagementSubheading(stringResource(R.string.model_world_save))
+            ManagementBody(stringResource(R.string.model_world_name))
+            TextField(value = name, onValueChange = onChange, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, clearable = false, textStyle = ManagementTypography.Body, colors = colors)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                ManagementButton(onClick = onDismiss, modifier = Modifier.padding(end = 12.dp)) {
+                    ManagementControlText(stringResource(R.string.model_world_cancel))
+                }
+                ManagementButton(onClick = onSave, tone = ManagementButtonTone.PRIMARY) {
+                    ManagementControlText(stringResource(R.string.model_world_confirm))
+                }
+            }
+        }
+    }
+}

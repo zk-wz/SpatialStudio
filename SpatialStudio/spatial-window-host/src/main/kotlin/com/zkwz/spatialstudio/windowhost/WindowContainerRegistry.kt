@@ -8,7 +8,8 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
 enum class WindowContentSource(internal val hasSideControls: Boolean = false) {
-    LINUX(true), HOST_MEDIA(true), HOST_IMAGE, HOST_FILES(true), HOST_TRANSLATION, HOST_GESTURE_DEBUG, HOST_DESKTOP_DEBUG
+    LINUX(true), HOST_MEDIA(true), HOST_IMAGE, HOST_FILES(true), HOST_TRANSLATION, HOST_GESTURE_DEBUG, HOST_DESKTOP_DEBUG,
+    HOST_SETTINGS, HOST_MODEL_PLACEMENT, HOST_APP_CENTER,
 }
 
 enum class WindowState { OPENING, OPEN, CLOSING, CLOSED }

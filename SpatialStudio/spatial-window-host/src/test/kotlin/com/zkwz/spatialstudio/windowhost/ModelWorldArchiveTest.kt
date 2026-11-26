@@ -1,0 +1,93 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.pico.spatial.core.math.EulerAngles
+import com.pico.spatial.core.math.Vector3
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ModelWorldArchiveTest {
+    @Test fun defaultNamesStartAtOneAndSkipExistingNames() {
+        assertEquals("世界-1", nextModelWorldName("世界", emptyList()))
+        assertEquals("世界-2", nextModelWorldName("世界", listOf("世界-1", "自定义")))
+        assertEquals("世界-4", nextModelWorldName("世界", listOf("世界-3", "世界-1", "世界-2")))
+        assertEquals("世界-2", nextModelWorldName("世界", listOf("世界-1", "世界-3")))
+    }
+
+    @Test fun importedModelReferenceRoundTripsIndependentlyOfCatalog() {
+        val asset = PlacementModel.Imported("asset-identity", "My model", PlacementFileFormat.GLB)
+        val objectRecord = ModelWorldObject(asset, Vector3(1f, 2f, -3f), EulerAngles(yaw = 20f).toQuat(), .5f)
+        val record = ModelWorldRecord("saved", "环境-1", null, listOf(objectRecord))
+        val restored = ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(record))).single()
+        assertEquals(asset, restored.objects.single().model)
+        assertEquals(.5f, restored.objects.single().scale, 0f)
+    }
+
+    @Test fun pickerUsesOnlySupportedSingleFileSuffixes() {
+        assertEquals(PlacementFileFormat.GLB, PlacementFileFormat.fromName("example.GLB"))
+        assertEquals(PlacementFileFormat.USDZ, PlacementFileFormat.fromName("example.usdz"))
+        assertEquals(PlacementFileFormat.STL, PlacementFileFormat.fromName("example.stl"))
+        assertNull(PlacementFileFormat.fromName("example.fbx"))
+        assertNull(PlacementFileFormat.fromName("example.glb.txt"))
+    }
+
+    @Test fun archiveRetainsAllTransformsAndBothEnvironmentKinds() {
+        val first = ModelWorldObject(PlacementModel.CUBOID, Vector3(1.25f, .7f, -3.5f),
+            EulerAngles(yaw = 38f).toQuat(), .15f)
+        val second = ModelWorldObject(PlacementModel.CUBOID, Vector3(-1.6f, 2.4f, -4f),
+            EulerAngles(yaw = -73f).toQuat(), .37f)
+        val records = listOf(
+            ModelWorldRecord("a", "世界-1", "virtual-environment", listOf(first, second)),
+            ModelWorldRecord("b", "世界-2", null, emptyList()),
+        )
+        val restored = ModelWorldCodec.decode(ModelWorldCodec.encode(records))
+        assertEquals(records.map { it.summary }, restored.map { it.summary })
+        assertEquals("virtual-environment", restored[0].environmentId)
+        assertNull(restored[1].environmentId)
+        assertEquals(0, restored[1].objects.size)
+        for ((expected, actual) in records[0].objects.zip(restored[0].objects)) {
+            assertEquals(expected.model, actual.model)
+            assertEquals(expected.position.x, actual.position.x, 0f)
+            assertEquals(expected.position.y, actual.position.y, 0f)
+            assertEquals(expected.position.z, actual.position.z, 0f)
+            assertEquals(expected.rotation.x, actual.rotation.x, 0f)
+            assertEquals(expected.rotation.y, actual.rotation.y, 0f)
+            assertEquals(expected.rotation.z, actual.rotation.z, 0f)
+            assertEquals(expected.rotation.w, actual.rotation.w, 0f)
+            assertEquals(expected.scale, actual.scale, 0f)
+        }
+    }
+
+    @Test fun archiveRestoresRectangleAndPolygonAtTheirSavedDepths() {
+        val rectangle = EnvironmentCutoutOpening(Vector3(.3f, 1.6f, -.2f),
+            EnvironmentCutoutDirection(.18f, -.12f), .61f, 19f, 12f)
+        val polygon = checkNotNull(PassthroughPolygon.fromOutline(listOf(
+            Vector3(-1f, -1f, 0f), Vector3(1f, -.5f, 0f), Vector3(.45f, 1f, 0f), Vector3(-.7f, .75f, 0f))))
+        val drawn = EnvironmentCutoutOpening(Vector3(-.4f, 1.4f, .2f),
+            EnvironmentCutoutDirection(-.4f, .21f), .73f, 24f, 17f, polygon,
+            stereoView = PassthroughStereoView(Vector3(-.35f, 1.42f, .18f), Vector3(.06f, .01f, .02f)))
+        val saved = listOf(rectangle, drawn)
+        val restored = ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(
+            ModelWorldRecord("regions", "环境-1", "ArtGallery", emptyList(), saved)
+        ))).single().passthroughRegions
+        assertEquals(2, restored.size)
+        for ((expected, actual) in saved.zip(restored)) {
+            assertEquals(expected.shape, actual.shape)
+            assertEquals(expected.origin, actual.origin)
+            assertEquals(expected.direction, actual.direction)
+            assertEquals(expected.distance, actual.distance, 0f)
+            assertEquals(expected.widthDegrees, actual.widthDegrees, 0f)
+            assertEquals(expected.heightDegrees, actual.heightDegrees, 0f)
+            assertEquals(expected.outline, actual.outline)
+            assertEquals(expected.creationStereoView, actual.creationStereoView)
+        }
+    }
+
+    @Test fun versionOneArchiveWithoutRegionsRestoresAnEmptyList() {
+        val encoded = """{"schemaVersion":1,"worlds":[{"id":"legacy","name":"世界-1","environmentId":null,"models":[]}]}"""
+        val world = ModelWorldCodec.decode(encoded).single()
+        assertEquals("世界-1", world.name)
+        assertEquals(emptyList<EnvironmentCutoutOpening>(), world.passthroughRegions)
+    }
+
+}

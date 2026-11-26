@@ -53,8 +53,6 @@ internal data class ModelPointerHoverTarget(val entity: Long,val window: WindowI
 /** Transport from the ACTUAL Stage hit entity to its own UI; no priority picking or B-to-A retargeting. */
 internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private data class PointerOwner(val device: Int,val pointer: Int)
-    private data class ApertureMouse(val owner: PointerOwner, val downTime: Long, val global: Boolean)
-    private var apertureMouse: ApertureMouse? = null
     private class Capture(val device: Int,val source: Int,val target: ModelHostRaster,val spatial: Boolean,
         val pointer: Long,val downTime: Long,val contact: Long,var point: Offset=Offset.Zero,val focusOnly: Boolean=false,
         val navigationMiddle: Boolean=false,var middleAim: Vector3?=null)
@@ -102,12 +100,6 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         ignoresSourceSample=false
         val native=event.motionEvent
         val pointer=event.isWorkspacePointerInput()
-        if (native != null && dispatchApertureMouse(native, ViewCoordinateSpace.Local) {
-                event.changes.firstOrNull { it.extra != null && (it.type == PointerType.Mouse || pointer) }?.position3d()
-            }) {
-            ignoresSourceSample=true
-            return true
-        }
         native?.let(scene::observeTitleContactCancel)
         if(scene.titleWheel(event)) {
             ignoresSourceSample=true
@@ -129,7 +121,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         }
         val selection=event.changes.any {it.pressed && !it.previousPressed}
         // A new explicit hand/mouse selection can replace an abandoned operation; hover cannot.
-        if(selection || capture==null && !scene.modelDragActive && !scene.guestPointerCaptured)
+        if(selection || capture==null && !scene.modelDragActive && !scene.modelPlacement.hasGrab && !scene.guestPointerCaptured)
             event.workspaceInputSource()?.let(::selectInputSource)
         if(pointer && native!=null) {
             fun point()=event.changes.firstOrNull()?.position3d()
@@ -169,60 +161,12 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             override fun screenToLocal(positionOnScreen: Offset)=positionOnScreen-windowOffset
             override fun localToScreen(localPosition: Offset)=localPosition+windowOffset
         })
-    private fun dispatchApertureMouse(native: MotionEvent, coordinates: ViewCoordinateSpace,
-        position: () -> Offset3D?): Boolean {
-        if (scene.passthroughApertures.isEmpty()) return false
-        val global = coordinates == ViewCoordinateSpace.Global
-        val action = native.actionMasked
-        val held = apertureMouse
-        if (held != null && scene.interactions.owns(ShellInputOwner.ENVIRONMENT_APERTURE)) {
-            if (native.deviceId != held.owner.device || native.downTime != held.downTime ||
-                native.pointerCount > 0 && native.getPointerId(0) != held.owner.pointer) return false
-            // The Window stream owns its real terminal; an SDK-local hit path can cancel when
-            // the cursor crosses a collider without ending the physical mouse contact.
-            if (action == MotionEvent.ACTION_CANCEL && (global || !held.global)) {
-                scene.endPassthroughMouse(held.owner.pointer.toLong())
-                apertureMouse = null
-            } else if (action == MotionEvent.ACTION_UP ||
-                action == MotionEvent.ACTION_BUTTON_RELEASE && native.actionButton == MotionEvent.BUTTON_PRIMARY) {
-                scene.movePassthroughMouse(held.owner.pointer.toLong(), scene.frameCursorRay(coordinates, position))
-                scene.endPassthroughMouse(held.owner.pointer.toLong())
-                apertureMouse = null
-            } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE &&
-                native.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) {
-                scene.movePassthroughMouse(held.owner.pointer.toLong(), scene.frameCursorRay(coordinates, position))
-            }
-            return true
-        }
-        apertureMouse = null
-        if (native.pointerCount == 0 || HandInputPolicy.isHand(native) ||
-            (!native.isFromSource(InputDevice.SOURCE_MOUSE) && native.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE))
-            return false
-        val primaryDown = action == MotionEvent.ACTION_DOWN && native.isButtonPressed(MotionEvent.BUTTON_PRIMARY) ||
-            action == MotionEvent.ACTION_BUTTON_PRESS && native.actionButton == MotionEvent.BUTTON_PRIMARY
-        if (!primaryDown) return false
-        val pointer = owner(native)
-        val cursor = scene.frameCursorRay(coordinates, position) ?: run {
-            // The button report can omit the hit position while the same mouse is stationary.
-            val sample = pointerSample?.takeIf { it.owner == pointer && it.windowPoint == Offset(native.rawX, native.rawY) }
-                ?: return false
-            if (sample.target?.entity?.let(scene::passthroughAperture) == null) return false
-            val eye = scene.placementPose()?.position ?: return false
-            ModelTitleCursorRay(scene.owner.convertPositionFrom(eye, null), sample.point)
-        }
-        if (!scene.beginPassthroughMouse(pointer.pointer.toLong(), cursor)) return false
-        apertureMouse = ApertureMouse(pointer, native.downTime, global)
-        return true
-    }
     /** Mouse hover must reach its own raster before Compose's spatial layer hit-path filter.
      * The disabled AttachmentPanel proxy cannot supply that path for the replacement Stage entity.
      * Use the pinned SDK adapter for metadata only; never synthesize or choose a different hit UUID.
      */
     fun dispatchWindowPointer(native: MotionEvent): Boolean {
         val input by lazy(LazyThreadSafetyMode.NONE) { windowPointerInput(native) }
-        if (dispatchApertureMouse(native, ViewCoordinateSpace.Global) {
-                input?.pointers?.firstOrNull()?.extra?.positionOnScreen3d
-            }) return true
         scene.observeTitleContactCancel(native)
         if(dispatchNavigationMiddle(native) {
             input?.pointers?.firstOrNull()?.extra?.position3d?.let {point ->
@@ -248,7 +192,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             return false
         }
         // Other held model/Guest gestures keep their original Stage input path.
-        if(!scene.acceptsContentInput || scene.modelDragActive || scene.guestPointerCaptured)return false
+        if(!scene.acceptsContentInput || scene.modelDragActive || scene.modelPlacement.hasGrab || scene.guestPointerCaptured)return false
         if(HandInputPolicy.isHand(native))return false
         if(native.pointerCount==0)return false
         val touchpad=native.hasTouchpadScroll() || touchpadCapture?.let {it.owner==owner(native) && it.downTime==native.downTime}==true
@@ -578,7 +522,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             scene.cancelInput()
             selectInputSource(WorkspaceInputSource.POINTER)
         }
-        if(scene.modelDragActive || scene.guestPointerCaptured)return false
+        if(scene.modelDragActive || scene.modelPlacement.hasGrab || scene.guestPointerCaptured)return false
         var held=capture
         if(held!=null && (held.device!=native.deviceId || held.source!=native.source)) {
             // This operation is held by another device. A new explicit Down is unambiguous:
@@ -625,11 +569,11 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val targetWindow=nativeTarget?.inputOwner?:frameHit?.window?.id?:support?.window
         val chrome=nativeTarget?.inputOwner?.takeIf {scene.isChromeKey(nativeTarget.key,it)}
             ?:frameHit?.takeIf {it.control==ModelControl.DRAG}?.window?.id
-        val apertureResize = rayHit != null && scene.passthroughAperture(rayHit)?.ownsResize(rayHit) == true
+            ?: targetWindow
         val hoverTarget=rayHit?.let {
             val control=scene.isControl(it)
             ModelPointerHoverTarget(it.getUUID(),targetWindow,chrome!=null,control,support?.kind,
-                resize=control && (frameHit?.control?.isResize==true || apertureResize))
+                resize=control && frameHit?.control?.isResize==true)
         }
         if(!scrolling && native.actionMasked!=MotionEvent.ACTION_HOVER_EXIT)
             pointerSample=PointerSample(pointerOwner,samplePoint,hoverTarget,windowPoint)
@@ -649,28 +593,18 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             // Native controls have no UI raster. Preserve only an existing pointer's
             // actual control/chrome continuity; an Exit cannot invent a new UI hover.
             val previous=pointerSample?.takeIf {it.owner==pointerOwner}
-            if(previous!=null && hoverTarget!=null && (hoverTarget.continues(previous.target) || apertureResize && hoverTarget.control)) {
+            if(previous!=null && hoverTarget?.continues(previous.target)==true) {
                 // Open chrome can cover the previous grid hit, replace a carved collider,
                 // or hand over between title and buttons within the same semantic window.
                 // Keep real geometric approach; Exit still cannot enter a different 2D UI.
-                if(hoverTarget.resize)pointerSample=PointerSample(pointerOwner,samplePoint,hoverTarget,
-                    windowPoint=windowPoint.takeIf { apertureResize })
+                if(hoverTarget.resize)pointerSample=PointerSample(pointerOwner,samplePoint,hoverTarget)
                 if(hovering!==nativeTarget)leave()
                 scene.observeMouseApproach(samplePoint)
                 preservedHover=true;return hovering!=null
             }
-            val previousAperture = previous?.target?.entity?.let(scene::passthroughAperture)
-            if (rayHit == null && previous != null && previousAperture?.continuesMouseResize(eye, samplePoint) == true) {
-                pointerSample = previous.copy(point = samplePoint, windowPoint = windowPoint)
-                scene.observeMouseApproach(samplePoint)
-                leave()
-                preservedHover = true
-                return false
-            }
             val previousWindow=previous?.target?.takeUnless {it.support==ModelPointerSupport.TITLE_GAP}?.window
             if(rayHit==null && previousWindow!=null && scene.continueMouseResizeApproach(samplePoint,previousWindow)) {
-                // The corner may not have a hit surface until this approach selects it.
-                // Preserve only the existing window's approach. A press still needs a real hit.
+                // The prior frame can still own the approach as a native leaf is entered or retired.
                 leave()
                 preservedHover=true;return false
             }
@@ -941,7 +875,6 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             scene.navigationBar.observeGazeCard((target?.key as? NavigationCardKey)?.id)
     }
     fun cancel() {
-        apertureMouse=null
         val held=capture
         if(held?.navigationMiddle==true)
             finishedNavigationMiddle=ModelWindowPointerSample(held.device,held.pointer.toInt(),held.source,held.downTime)

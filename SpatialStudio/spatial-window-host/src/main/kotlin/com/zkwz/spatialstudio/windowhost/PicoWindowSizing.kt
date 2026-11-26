@@ -197,9 +197,9 @@ internal fun retrievePicoContainerId(activity: Activity): Int {
         .invoke(container) as Int
 }
 
-internal fun bundleWindowSizing(bundle: Bundle?): LinuxWindowSizing = LinuxWindowSizing(
-    width = bundle?.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1920) ?: 1920,
-    height = bundle?.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 1080) ?: 1080,
+internal fun bundleWindowSizing(bundle: Bundle?, defaultWidth: Int = 1920, defaultHeight: Int = 1080): LinuxWindowSizing = LinuxWindowSizing(
+    width = bundle?.getInt(BUNDLE_KEY_WINDOW_WIDTH, defaultWidth) ?: defaultWidth,
+    height = bundle?.getInt(BUNDLE_KEY_WINDOW_HEIGHT, defaultHeight) ?: defaultHeight,
     minWidth = bundle?.getInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, 0) ?: 0,
     minHeight = bundle?.getInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, 0) ?: 0,
     maxWidth = bundle?.getInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, 0) ?: 0,

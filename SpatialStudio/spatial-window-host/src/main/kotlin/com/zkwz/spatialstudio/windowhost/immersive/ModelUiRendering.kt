@@ -34,7 +34,7 @@ internal fun ModelRasterScope(raster: ModelHostRaster,content: @Composable () ->
 
 /** A changed descendant display-list does not itself submit our independent HardwareRenderer. */
 @Composable
-internal fun ModelPresentationFrame(vararg values: Any?) {
+fun ModelPresentationFrame(vararg values: Any?) {
     val request=LocalModelHostFrameRequest.current
     LaunchedEffect(request,*values) {request()}
 }

@@ -49,8 +49,7 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
         val managementNavigator = rememberManagementNavigator()
         ImmersiveWorkspace(
             graph.windowHost,
-            onOpenApplications = { managementNavigator.select(ManagementTab.APPS) },
-            onOpenSettings = { managementNavigator.select(ManagementTab.SETTINGS) },
+            onOpenAdvanced = { managementNavigator.select(ManagementTab.ADVANCED) },
             navigationIcon = { record, requestFrame -> NavigationWindowIcon(graph, record, requestFrame) },
         ) {
             PicoTheme { ManagementPage(graph, navigator = managementNavigator, modelHosted = true) }

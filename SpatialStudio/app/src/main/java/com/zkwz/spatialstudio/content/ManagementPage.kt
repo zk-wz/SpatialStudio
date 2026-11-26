@@ -2,7 +2,6 @@ package com.zkwz.spatialstudio.content
 
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
-import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
 
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton as IconButton
 
@@ -28,10 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,27 +45,33 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceAugment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import com.pico.spatial.ui.platform.ViewPoint
 import com.zkwz.spatialstudio.catalog.StoreCategory
-import com.zkwz.spatialstudio.catalog.StoreLibrary
 import com.zkwz.spatialstudio.content.store.*
 import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.settings.DisplayLanguage
+import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarHost
+import java.util.Locale
 
 /** SpatialStudio management window; App Center owns only application browsing and actions. */
 @Composable
 fun ManagementPage(graph: AppGraph, navigator: ManagementNavigator = rememberManagementNavigator(), modelHosted: Boolean = false) {
     BindManagementDebugNavigation(navigator)
+    ManagementUi(graph) { ManagementContent(graph, navigator, modelHosted) }
+}
+
+@Composable
+internal fun ManagementUi(graph: AppGraph, content: @Composable () -> Unit) {
     val preferences by graph.settings.snapshot.collectAsState()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val system = androidx.compose.ui.platform.LocalConfiguration.current
-    val language = preferences.values.displayLanguage
-        ?: com.zkwz.spatialstudio.settings.DisplayLanguage.forSystem(system.locales[0])
+    val context = LocalContext.current
+    val system = LocalConfiguration.current
+    val language = preferences.values.displayLanguage ?: DisplayLanguage.forSystem(system.locales[0])
     val configuration = remember(system, language) {
-        android.content.res.Configuration(system).apply { setLocale(java.util.Locale.forLanguageTag(language.tag)) }
+        android.content.res.Configuration(system).apply { setLocale(Locale.forLanguageTag(language.tag)) }
     }
     val localized = remember(context, configuration) { context.createConfigurationContext(configuration) }
     CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalContext provides localized,
-        androidx.compose.ui.platform.LocalConfiguration provides configuration,
-    ) { ManagementTextStyle { com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarHost {ManagementContent(graph, navigator, modelHosted)} } }
+        LocalContext provides localized,
+        LocalConfiguration provides configuration,
+    ) { ManagementTextStyle { WorkspaceSnackbarHost(content) } }
 }
 
 private val ManagementTab.tabLabelResource: Int
@@ -94,27 +98,20 @@ private val ManagementTab.iconResource: Int
 private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, modelHosted: Boolean) {
     val preferences by graph.settings.snapshot.collectAsState()
     val store by graph.catalog.store.collectAsState()
-    val tx by graph.storeController.tx.collectAsState()
-    val feedback by graph.storeController.launchFeedback.collectAsState()
     val windows by graph.windowHost.registry.windows.collectAsState()
-    val rootfs by graph.rootfsManager.snapshot.collectAsState()
     val controller = graph.storeController
     val installedOnly by controller.installedOnly.collectAsState()
     var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.GENERAL) }
-    BindManagementDebugSettings { settingsSection = it }
+    if (!modelHosted) BindManagementDebugSettings { settingsSection = it }
     val grid = rememberLazyStaggeredGridState()
-    val route = navigator.route
-    val library = remember(store) { StoreLibrary.items(store) }
+    val route = navigator.route.let { if (modelHosted && it.tab in setOf(ManagementTab.SETTINGS, ManagementTab.APPS)) ManagementRoute() else it }
     val listVisible = route.tab == ManagementTab.APPS && route.detailDesktopId == null
-    var refreshTick by remember { mutableIntStateOf(0) }
-    val refreshRotation by animateFloatAsState(
-        targetValue = refreshTick * 360f,
-        animationSpec = tween(durationMillis = 600),
-        label = "refresh-rotation",
-    )
-    LaunchedEffect(rootfs.state, rootfs.version, preferences.ready, preferences.values.displayLanguage, androidx.compose.ui.platform.LocalConfiguration.current.locales[0]) { controller.refreshCatalog() }
+    val ownsStoreFeedback = !modelHosted || windows.values.none {
+        it.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.HOST_APP_CENTER
+    }
+    if (ownsStoreFeedback) StoreCatalogRefresh(graph)
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
@@ -122,31 +119,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
                 Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                     ManagementPageHeading(stringResource(route.tab.labelResource))
                     if (listVisible) {
-                        Spacer(Modifier.weight(1f))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ManagementBody(stringResource(R.string.management_installed))
-                            Switch(checked = installedOnly, onCheckedChange = controller::setInstalledOnly)
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        StoreSearchField(query, { query = it.take(80) }, stringResource(R.string.management_search_apps), Modifier.width(240.dp))
-                        Spacer(Modifier.width(8.dp))
-                        IconButton(
-                            onClick = {
-                                refreshTick += 1
-                                controller.refreshCatalog()
-                            },
-                            modifier = Modifier.size(44.dp),
-                            colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().fillTertiary,
-                                contentColor = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary,
-                            ),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_refresh),
-                                contentDescription = stringResource(R.string.management_refresh),
-                                modifier = Modifier.size(20.dp).rotate(refreshRotation),
-                            )
-                        }
+                        StoreListControls(controller, installedOnly, query) { query = it }
                     }
                     if(route.tab == ManagementTab.HOME)Spacer(Modifier.weight(1f))
                     // Keep platform exit handling composed on every page; only Home owns the entry.
@@ -157,22 +130,8 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (route.tab) {
                     ManagementTab.HOME -> HomePage(graph)
-                    ManagementTab.APPS -> {
-                        var retainedDetail by remember(route.detailDesktopId) { mutableStateOf<com.zkwz.spatialstudio.catalog.StoreItemSnapshot?>(null) }
-                        val detailLibrary = library.filter {
-                            if (category == StoreCategory.OTHER) it.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL
-                            else it.source != com.zkwz.spatialstudio.catalog.StoreSource.LOCAL
-                        }
-                        val detail = resolveManagementDetail(route.detailDesktopId, detailLibrary, retainedDetail)
-                        LaunchedEffect(detail) { if (detail != null) retainedDetail = detail }
-                        if (route.detailDesktopId != null && detail == null) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                ManagementBody(stringResource(R.string.management_app_changed))
-                                ManagementButton(onClick = navigator::back) { Text(stringResource(R.string.management_back_apps)) }
-                            }
-                        } else if (detail != null) StoreDetailPage(detail, controller, tx)
-                        else AppCenter(store, controller, category, { category = it }, query, { navigator.showDetail(it.desktopId) }, grid, installedOnly)
-                    }
+                    ManagementTab.APPS -> StoreManagementPage(store, controller, category, query, installedOnly,
+                        grid, route.detailDesktopId, navigator::showDetail, navigator::back)
                     ManagementTab.WINDOWS -> RunningPage(graph, windows.values, store.installed)
                     ManagementTab.UPDATES -> {
                         val scroll = rememberScrollState()
@@ -185,26 +144,11 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
                 }
             }
         }
-        // Transient store feedback stays in the main window, above the ornament toolbar.
-        StoreSnackbar(tx, feedback, controller)
-        com.zkwz.spatialstudio.content.store.AdditionalCapabilityPrompt(controller)
-        ChildProcessLimitPrompt(controller) { navigator.select(ManagementTab.ADVANCED) }
-        FontSizeNotice(graph)
-        com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt(graph, dialog = { dismiss, content ->
-            com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog(dismiss, content)
-        })
-        com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph, dialog = { dismiss, content ->
-            com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog(dismiss, content)
-        })
-        ManagementTabBar(route.tab) { navigator.select(it) }
+        if (ownsStoreFeedback) StoreManagementFeedback(graph) { navigator.select(ManagementTab.ADVANCED) }
+        if (!modelHosted) FontSizeNotice(graph)
+        ManagementTabBar(route.tab, modelHosted = modelHosted) { navigator.select(it) }
         if (listVisible || (route.tab == ManagementTab.SETTINGS && preferences.ready)) {
-            WorkspaceAugment(
-                anchor = NormalizedPoint3D.Left,
-                alignment = AugmentContentAlignment.CenterRight,
-                offset = DpOffset3D(x = (-16).dp, y = 0.dp, z = 0.dp),
-                cornerRadius = 20.dp,
-                enableMaterialBackground = true,
-            ) {
+            ManagementNavigationAugment {
                 if (listVisible) StoreCategoryPanel(category) { category = it }
                 else SettingsNavigationPanel(settingsSection) { settingsSection = it }
             }
@@ -236,9 +180,10 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
 
 /** Global module navigation lives outside the main window as a TabBar ornament. */
 @Composable
-private fun ManagementTabBar(selected: ManagementTab, onSelect: (ManagementTab) -> Unit) {
+private fun ManagementTabBar(selected: ManagementTab, modelHosted: Boolean, onSelect: (ManagementTab) -> Unit) {
     TabBar(followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left)) {
         for (tab in ManagementTab.entries) {
+            if (modelHosted && tab in setOf(ManagementTab.SETTINGS, ManagementTab.APPS)) continue
             item(
                 selected = tab == selected,
                 onClick = { onSelect(tab) },
@@ -392,7 +337,7 @@ private fun RecentFileRow(file: com.zkwz.spatialstudio.content.onboarding.Recent
 }
 
 @Composable
-private fun FontSizeNotice(graph: AppGraph) {
+internal fun FontSizeNotice(graph: AppGraph) {
     val host = com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState.current
     LaunchedEffect(graph.settings) {
         graph.settings.fontSizeChanges.collect {

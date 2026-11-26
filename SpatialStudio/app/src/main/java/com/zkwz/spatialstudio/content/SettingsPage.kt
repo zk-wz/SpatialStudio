@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,12 +64,13 @@ enum class SettingsSection(val iconResource: Int, val labelResource: Int) {
 
 /** Settings uses exactly the same compact panel as App Center. */
 @Composable
-fun SettingsNavigationPanel(selected: SettingsSection, onSelect: (SettingsSection) -> Unit) {
+fun SettingsNavigationPanel(selected: SettingsSection,
+    scrollState: ScrollState = rememberScrollState(), onSelect: (SettingsSection) -> Unit) {
     ManagementNavigationPanel(SettingsSection.entries, selected, onSelect,
-        icon = { it.iconResource }, label = { stringResource(it.labelResource) })
+        icon = { it.iconResource }, label = { stringResource(it.labelResource) }, scrollState = scrollState)
 }
 
-/** The page contains only the selected preference; the external navigation never consumes its width. */
+/** Settings content shared by the Shared Space tab and the Full Space window. */
 @Composable
 fun SettingsPage(graph: AppGraph, selected: SettingsSection) {
     val preferences by graph.settings.snapshot.collectAsState()

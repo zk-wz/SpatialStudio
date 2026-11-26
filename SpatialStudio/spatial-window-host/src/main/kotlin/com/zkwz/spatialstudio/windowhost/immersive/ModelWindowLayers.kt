@@ -12,7 +12,8 @@ import com.pico.spatial.core.math.Vector3
  * until the incoming foreground is fully drawn; ordinary windows cannot leak through a pin fade.
  */
 internal class ModelWindowLayers {
-    private class Leaf(val entity: Entity,val family: Any?,val geometry: ()->ModelGeometry?,val order: ()->Long) {
+    private class Leaf(val entity: Entity,val family: Any?,val geometry: ()->ModelGeometry?,
+        val alwaysOnTop: Boolean,val order: ()->Long) {
         val sorting=SortAsUIElementComponent(0f).also {entity.components.set(it)}
         var overlay: Entity?=null
         var overlaySorting: SortAsUIElementComponent?=null
@@ -22,9 +23,11 @@ internal class ModelWindowLayers {
     private val leaves=linkedMapOf<Entity,Leaf>()
     private var extent=1f
     private var childSpan=0f
-    val maximumSortDistance get()=depth(stack.base.size,0f,extent,childSpan)
-    fun register(entity: Entity,family: Any?,geometry: ()->ModelGeometry? = {null},order: ()->Long): AutoCloseable {
-        val leaf=Leaf(entity,family,geometry,order)
+    private val reservedTopSlot get()=if(leaves.values.any {it.alwaysOnTop && it.entity.enabled})1 else 0
+    val maximumSortDistance get()=depth(stack.base.size+reservedTopSlot,0f,extent,childSpan)
+    fun register(entity: Entity,family: Any?,geometry: ()->ModelGeometry? = {null},
+        alwaysOnTop: Boolean = false,order: ()->Long): AutoCloseable {
+        val leaf=Leaf(entity,family,geometry,alwaysOnTop,order)
         check(leaves.put(entity,leaf)==null)
         return AutoCloseable {
             if(leaves.remove(entity)===leaf) {
@@ -67,7 +70,8 @@ internal class ModelWindowLayers {
         }.toMap()
         extent=maxOf(1f,points.values.maxOfOrNull {kotlin.math.sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}?:1f)
         val ranks=stack.base.withIndex().associate {it.value to it.index.toFloat()}
-        val count=stack.base.size
+        val baseCount=stack.base.size
+        val count=baseCount+reservedTopSlot
         val incoming=stack.incomingFamilies
         val childOffsets=mutableMapOf<Entity,Float>()
         childSpan=0f
@@ -84,11 +88,16 @@ internal class ModelWindowLayers {
             childSpan=maxOf(childSpan,offset)
         }
         for(leaf in leaves.values) {
-            val rank=ranks[leaf.family]?:count.toFloat()
+            val rank=ranks[leaf.family]?:baseCount.toFloat()
             val point=points[leaf]?:continue
             val offset=childOffsets[leaf.entity]?:0f
-            leaf.sorting.distanceBias=bias(point,forward,depth(count,rank,extent,childSpan)-offset)
-            val active=leaf.family in incoming && stack.blend>0f
+            // System notices draw above the ordinary family stack.
+            val target=when {
+                leaf.alwaysOnTop -> depth(count,count.toFloat(),extent,childSpan)
+                else -> depth(count,rank,extent,childSpan)-offset
+            }
+            leaf.sorting.distanceBias=bias(point,forward,target)
+            val active=!leaf.alwaysOnTop && leaf.family in incoming && stack.blend>0f
             if(active && leaf.overlay==null && (leaf.entity.components.get<VideoComponent>()!=null || leaf.entity.components.get<ModelComponent>()!=null)) {
                 val overlay=Entity().also {it.enabled=false}
                 leaf.entity.addChild(overlay)

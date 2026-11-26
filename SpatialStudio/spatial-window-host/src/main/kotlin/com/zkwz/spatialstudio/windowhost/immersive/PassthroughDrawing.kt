@@ -3,6 +3,9 @@ package com.zkwz.spatialstudio.windowhost
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.hand.HandJoint
 import com.pico.spatial.tracking.hand.HandPinch
@@ -12,16 +15,97 @@ import kotlin.math.atan
 import kotlin.math.exp
 import kotlin.math.hypot
 
+internal enum class PassthroughPinch { OPEN, BETWEEN, CLOSED }
+
+/** Confirm a continuous gesture transition rather than consuming a single noisy tracking sample. */
+internal class PassthroughPinchLatch {
+    private var candidate: PassthroughPinch? = null
+    private var since = 0L
+    private var armed = false
+    private var drawing = false
+
+    fun update(pinch: PassthroughPinch?, time: Long): Boolean {
+        if (pinch != candidate) {
+            candidate = pinch
+            since = time
+        }
+        val elapsed = time - since
+        if (drawing) {
+            if (pinch == PassthroughPinch.OPEN && elapsed >= 80_000_000L) {
+                drawing = false
+                armed = true
+            }
+        } else if (pinch == PassthroughPinch.OPEN && elapsed >= 120_000_000L) {
+            armed = true
+        } else if (armed && pinch == PassthroughPinch.CLOSED && elapsed >= 80_000_000L) {
+            drawing = true
+            armed = false
+        }
+        return drawing
+    }
+
+    fun reset() {
+        candidate = null
+        armed = false
+        drawing = false
+    }
+}
+
+/** The visible brush and emitted stroke share the same physical pinch midpoint. */
+internal fun passthroughPinchContact(index: Vector3?, thumb: Vector3?, sdkPoint: Vector3?): Vector3? =
+    if (index != null && thumb != null) (index + thumb) * .5f else sdkPoint ?: index
+
+/** Measure actual hand travel independently of the retained contour's point budget. */
+internal class PassthroughStrokeTravel {
+    companion object {
+        const val MIN_LENGTH_M = .15f
+        const val MIN_EXCURSION_M = .05f
+        const val MIN_SAMPLE_SPACING_M = .003f
+    }
+    private var first = Vector3.ZERO
+    private var previous: Vector3? = null
+    var meters = 0f
+        private set
+    var maxExcursion = 0f
+        private set
+    val canRecognize get() = meters >= MIN_LENGTH_M && maxExcursion >= MIN_EXCURSION_M
+
+    fun record(point: Vector3) {
+        val last = previous
+        if (last == null) {
+            first = point
+            previous = point
+        } else {
+            val step = length(point - last)
+            // Keep the original small sample spacing, independent of adaptive contour decimation.
+            if (step >= MIN_SAMPLE_SPACING_M) {
+                meters += step
+                previous = point
+                maxExcursion = maxOf(maxExcursion, length(point - first))
+            }
+        }
+    }
+
+    fun reset() {
+        first = Vector3.ZERO
+        previous = null
+        meters = 0f
+        maxExcursion = 0f
+    }
+}
+
 /** Owns one explicitly armed stroke and its preview until the matching aperture is presented. */
 internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoCloseable {
     private enum class Hand { LEFT, RIGHT }
-    private enum class Pinch { OPEN, BETWEEN, CLOSED }
-    private data class HandSample(val tip: Vector3, val contact: Vector3, val pinch: Pinch?)
+    private data class HandSample(val contact: Vector3, val pinch: PassthroughPinch?)
 
     var aperture by mutableStateOf<PassthroughDebugAperture?>(null)
+        private set
+    private var creationNotice: AutoCloseable? = null
     private val brush = PassthroughBrush(scene, this)
     private val points = ArrayList<Vector3>()
-    private val released = BooleanArray(Hand.entries.size)
+    private val strokeTravel = PassthroughStrokeTravel()
+    private val pinches = Array(Hand.entries.size) { PassthroughPinchLatch() }
     private var drawingHand: Hand? = null
     private lateinit var strokeView: PassthroughView
     private var spacing = MIN_SPACING_M
@@ -31,6 +115,15 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
     private var guideFrame: Long = 0L
     var guidePose: ShellPose? = null
         private set
+
+    fun beginPlacement(aperture: PassthroughDebugAperture) {
+        this.aperture = aperture
+        // A real placement transaction owns the notice until its mask is ready or cancelled.
+        creationNotice = scene.notifications.show(
+            scene.activity.getString(R.string.model_environment_passthrough_creating),
+            scene.activity.getString(R.string.system_scene_wait)
+        )
+    }
 
     fun tickEffects(time: Long, reducedMotion: Boolean) = brush.tick(time, reducedMotion)
 
@@ -56,6 +149,9 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
     fun tick(sample: ShellHandTracking.Sample?, view: PassthroughView?, now: Long): EnvironmentCutoutOpening? {
         if (sample == null) {
             brush.moveTip(null)
+            val held = drawingHand
+            if (held == null) pinches.forEach { it.reset() }
+            else pinches[held.ordinal].update(null, now)
             discardLostHand(now)
             return null
         }
@@ -67,31 +163,40 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
         val eye = view?.eye
         val held = drawingHand
         if (held == null) {
-            brush.moveTip((right?.tip ?: left?.tip)?.let(::stagePoint), eye)
+            brush.moveTip((right?.contact ?: left?.contact)?.let(::stagePoint), eye)
             if (view == null) return null
-            if (begin(Hand.RIGHT, right, view) || begin(Hand.LEFT, left, view)) lastHandAt = now
+            if (begin(Hand.RIGHT, right, view, sample.receivedAt) || begin(Hand.LEFT, left, view, sample.receivedAt)) lastHandAt = now
             return null
         }
         val reading = if (held == Hand.RIGHT) right else left
         if (reading?.pinch == null) {
+            pinches[held.ordinal].update(null, sample.receivedAt)
             brush.moveTip(reading?.contact?.let(::stagePoint), eye, pressed = true)
             discardLostHand(now)
             return null
         }
         lastHandAt = now
-        if (reading.pinch != Pinch.OPEN) {
+        if (pinches[held.ordinal].update(reading.pinch, sample.receivedAt)) {
             val point = stagePoint(reading.contact)
             brush.moveTip(point, eye, pressed = true)
-            append(point)
+            if (reading.pinch != PassthroughPinch.OPEN) append(point, sample.receivedAt)
             return null
         }
 
         drawingHand = null
-        released[held.ordinal] = true
-        val opening = fitPassthroughStroke(strokeView, points)
+        return completeStroke(stagePoint(reading.contact), eye)
+    }
+
+    private fun completeStroke(point: Vector3?, eye: Vector3?): EnvironmentCutoutOpening? {
+        val tooShort = !strokeTravel.canRecognize
+        val opening = if (tooShort) null else fitPassthroughStroke(strokeView, points)
+        StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "passthrough_draw_stroke",
+            result = if (tooShort) "rejected_short_stroke" else if (opening == null) "retry" else "completed",
+            fields = mapOf("samples" to points.size.toString()))
+        strokeTravel.reset()
         points.clear()
         if (opening == null) brush.hideTrail()
-        brush.moveTip(if (opening == null) stagePoint(reading.tip) else null, eye)
+        brush.moveTip(if (opening == null) point else null, eye)
         return opening
     }
 
@@ -100,56 +205,64 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
         val sdkPoint = ready?.pinchPose?.position?.takeIf { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() }
         val fingers = HandPinchGeometry.from(pose)
         val index = fingers.indexTip?.let { Vector3(it.x, it.y, it.z) }
-        val tip = index ?: sdkPoint ?: return null
+        val thumb = fingers.thumbTip?.let { Vector3(it.x, it.y, it.z) }
+        val contact = passthroughPinchContact(index, thumb, sdkPoint) ?: return null
         val ratio = fingers.separationRatio
         val strength = ready?.pinchValue?.takeIf { it.isFinite() }
         val state = when {
             ratio != null -> when {
-                ratio <= CLOSE_RATIO -> Pinch.CLOSED
-                ratio >= OPEN_RATIO -> Pinch.OPEN
-                else -> Pinch.BETWEEN
+                ratio <= CLOSE_RATIO -> PassthroughPinch.CLOSED
+                ratio >= OPEN_RATIO -> PassthroughPinch.OPEN
+                else -> PassthroughPinch.BETWEEN
             }
             strength != null -> when {
-                strength >= CLOSE_STRENGTH -> Pinch.CLOSED
-                strength <= OPEN_STRENGTH -> Pinch.OPEN
-                else -> Pinch.BETWEEN
+                strength >= CLOSE_STRENGTH -> PassthroughPinch.CLOSED
+                strength <= OPEN_STRENGTH -> PassthroughPinch.OPEN
+                else -> PassthroughPinch.BETWEEN
             }
             else -> null
         }
-        val thumb = fingers.thumbTip
-        val contact = if (ratio != null && index != null && thumb != null) {
-            (index + Vector3(thumb.x, thumb.y, thumb.z)) * .5f
-        } else sdkPoint ?: tip
-        return HandSample(tip, contact, state)
+        return HandSample(contact, state)
     }
 
     private fun stagePoint(point: Vector3) = scene.owner.convertPositionFrom(point, null)
 
-    private fun begin(hand: Hand, sample: HandSample?, view: PassthroughView): Boolean {
-        if (sample == null) return false
-        if (sample.pinch == Pinch.OPEN) released[hand.ordinal] = true
-        if (!released[hand.ordinal] || sample.pinch != Pinch.CLOSED) return false
+    private fun begin(hand: Hand, sample: HandSample?, view: PassthroughView, time: Long): Boolean {
+        if (sample?.pinch == null) {
+            pinches[hand.ordinal].reset()
+            return false
+        }
+        if (!pinches[hand.ordinal].update(sample.pinch, time)) return false
         drawingHand = hand
-        strokeView = view
-        spacing = MIN_SPACING_M
-        val point = stagePoint(sample.contact)
-        brush.moveTip(point, view.eye, pressed = true)
-        append(point)
+        pinches[if (hand == Hand.RIGHT) Hand.LEFT.ordinal else Hand.RIGHT.ordinal].reset()
+        startStroke(view, stagePoint(sample.contact), time)
         return true
+    }
+
+    private fun startStroke(view: PassthroughView, point: Vector3, time: Long) {
+        StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "passthrough_draw_stroke", result = "started")
+        strokeView = view
+        strokeTravel.reset()
+        spacing = MIN_SPACING_M
+        brush.moveTip(point, view.eye, pressed = true)
+        append(point, time)
     }
 
     private fun discardLostHand(now: Long) {
         val held = drawingHand ?: return
         if (now - lastHandAt <= ShellHandTracking.SAMPLE_TIMEOUT_NS) return
         points.clear()
+        strokeTravel.reset()
         brush.hideTrail()
         brush.moveTip(null)
         drawingHand = null
-        released[held.ordinal] = false
+        pinches[held.ordinal].reset()
     }
 
-    private fun append(point: Vector3) {
-        if (points.lastOrNull()?.let { length(point - it) < spacing } == true) return
+    private fun append(point: Vector3, time: Long) {
+        strokeTravel.record(point)
+        val last = points.lastOrNull()
+        if (last != null && length(point - last) < spacing) return
         if (points.size == MAX_POINTS) {
             // Keep the whole contour in the same mesh budget even for a slow, long stroke.
             val retained = points.filterIndexed { index, _ -> index % 2 == 0 }
@@ -158,12 +271,18 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
             spacing *= 2f
         }
         points.add(point)
-        brush.updateTrail(points, strokeView.eye)
+        brush.appendTrail(point, time)
     }
 
     override fun close() {
-        points.clear()
-        brush.close()
+        try {
+            creationNotice?.close()
+        } finally {
+            creationNotice = null
+            points.clear()
+            strokeTravel.reset()
+            brush.close()
+        }
     }
 
     private companion object {
@@ -171,7 +290,7 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
         const val OPEN_RATIO = .43f
         const val CLOSE_STRENGTH = .70f
         const val OPEN_STRENGTH = .35f
-        const val MIN_SPACING_M = .003f
+        const val MIN_SPACING_M = PassthroughStrokeTravel.MIN_SAMPLE_SPACING_M
         const val MAX_POINTS = 320
     }
 }
@@ -209,9 +328,9 @@ internal fun fitPassthroughStroke(view: PassthroughView, points: List<Vector3>):
     val widthDegrees = Math.toDegrees((2f * atan(halfWidth)).toDouble()).toFloat()
     val heightDegrees = Math.toDegrees((2f * atan(halfHeight)).toDouble()).toFloat()
     return EnvironmentCutoutOpening(view.eye, direction, PassthroughDebugAperture.INITIAL_DISTANCE_M,
-        widthDegrees.coerceIn(PassthroughDebugAperture.WIDTH_DEGREES),
-        heightDegrees.coerceIn(PassthroughDebugAperture.HEIGHT_DEGREES),
-        polygon.takeUnless { it.resemblesRectangle(halfWidth, halfHeight) })
+        widthDegrees.coerceAtLeast(PassthroughDebugAperture.MIN_ANGLE_DEGREES),
+        heightDegrees.coerceAtLeast(PassthroughDebugAperture.MIN_ANGLE_DEGREES),
+        polygon.takeUnless { it.resemblesRectangle(halfWidth, halfHeight) }, stereoView = view.stereo)
 }
 
 private fun length(value: Vector3) = hypot(hypot(value.x, value.y), value.z)

@@ -82,6 +82,7 @@ internal class ModelWindow(
     initialWidthM: Float? = null,
     initialDesktopAlpha: Float = 1f,
     val recallInFullSpace: Boolean = slot >= 0 && !persistent && scene.host.registry.windows.value[id]?.recallInFullSpace != false,
+    private val initialStageOffset: Vector3? = null,
 ) : AutoCloseable {
     val root = Entity()
     internal val poseTarget = ShellTargetId.Window(id)
@@ -106,11 +107,16 @@ internal class ModelWindow(
     internal val dragHandleEntity get()=frame.dragHandleEntity
     private val sink get() = scene.sink
     private val savedPlacement=scene.host.workspace.presentation(id,persistent)?.takeIf {slot>=0 || persistent || scene.host.workspace.isEnvironmentRecreating}
-    private val fixedInitialPlacement=isNavigationBar || id==ImmersiveScene.MANAGEMENT_ID || id==ImmersiveScene.DOCK_ID
+    private val fixedInitialOffset = when (id) {
+        ShellNavigationBar.Window -> Vector3(0f, -.56f, -ModelWindowPlacement.ENTRY_DEPTH_M)
+        ImmersiveScene.DOCK_ID -> Vector3(-2.1f, 0f, -ModelWindowPlacement.ENTRY_DEPTH_M)
+        ImmersiveScene.MANAGEMENT_ID -> Vector3(2.75f, 0f, -ModelWindowPlacement.ENTRY_DEPTH_M)
+        else -> null
+    }
     /** User intent is a single source in metadata; Stage retirement never rewrites it. */
     private val savedOptions=if(persistent)null else scene.host.workspace.metadata.get(id,ShellMetadata.windowOptions)
     internal val resizePolicy get() = scene.host.windowResizePolicy(id)
-    private val resolvedPlacement=savedPlacement?.takeUnless {fixedInitialPlacement}?.let {memory ->
+    private val resolvedPlacement=savedPlacement?.takeUnless {fixedInitialOffset != null}?.let {memory ->
         val owner=stageReference()
         memory.resolve(owner.position,owner.rotation,owner.scale)
     }
@@ -844,7 +850,7 @@ internal class ModelWindow(
     }
 
     fun minimize(value: Boolean) {
-        if(persistent)return
+        if(persistent && id!=ImmersiveScene.DOCK_ID)return
         if(minimized==value)return
         minimized=value
         if(value) {
@@ -1248,14 +1254,9 @@ internal class ModelWindow(
         if(resizeMotion.busy || managed)visualScale else distanceScale.factor(distance)
     /** Entry panels use the scenery axes; ordinary new windows still use the current viewer. */
     fun placeInitially(): Boolean {
-        if(!fixedInitialPlacement)return placeInFrontOfViewer()
+        val offset = initialStageOffset ?: fixedInitialOffset ?: return placeInFrontOfViewer()
         val eye=Vector3(0f,scene.environmentEyeHeight?:return false,0f)
         val forward=Vector3(0f,0f,-1f)
-        val offset=when {
-            isNavigationBar -> Vector3(0f,-.56f,-2.25f)
-            persistent -> Vector3(-1.2f,0f,-2.25f)
-            else -> Vector3(.35f,0f,-2.25f)
-        }
         return placeAt(eye+offset,eye,forward,Vector3(0f,1f,0f))
     }
     /** An explicit summon remains relative to the current viewer, including for the control panel. */

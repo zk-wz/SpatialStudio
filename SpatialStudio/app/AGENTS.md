@@ -8,7 +8,7 @@
 
 - SpatialEnvironmentController在Application作用域内持有APK固定场景目录、大小/摘要校验、共享缓存及固定HTTPS下载、私有缓存和成功选择记忆；通过SpatialWindowHostProvider的稳定场景接口交付文件，不在主线程读盘或执行Entity加载。资源写回及释放统一由resourcecache管理，不改写已安装资源APK或引入第二Guest；Stage退出通知来源解除当前场景缓存保护。
 主窗口 Compose UI（SpatialStudio 管理页：首页、应用中心、窗口管理、下载更新、高级、设置；
-应用中心只是管理页中的一个模块；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
+Shared Space 应用中心为管理页模块，Full Space 独立应用中心与环境、设置同级；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
 既有 Linux 运行时服务仍由内部服务调用；商店事务与启动走 `StoreController` + `appScope`，
 目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
 `DefaultWindowContainer`入口由`mainApp`呈现ManagementPage；组合根AppGraph由
@@ -93,7 +93,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   和版本信息。文字大小默认为“中”，文件访问状态来自 `FileAccessController`，不能以本地
   保存的授权布尔值代替系统状态。Linux 环境、诊断、基准和恢复仍由内部服务维护，不作为
   管理页设置入口。
-- 设置与应用中心共用同一个ManagementNavigationPanel及左侧Augment：130dp宽、内容自然高度、相同内边距/选中样式/悬停反馈，不使用等高Subwindow。设置导航仅通用、引导、输入、文件、关于五项；通用合并语言和文字大小，正文保留分组并使用短距淡入/滑动，离页收起、返回保留选择。文字大小三档各占一行，重启按钮置于下方。固定中文页面、分组、导航及弹窗标题最多四字，应用名称保留完整身份。
+- 设置与应用中心共用 ManagementNavigationPanel 和窗外左侧 Augment，导航宽 130dp、按内容取高度。Full 设置及应用中心是普通 Host 窗口，使用环境窗共用材质，左侧附件沿同一锚点定位并绑定其生命周期。应用中心复用 Shared 的列表、详情和事务反馈；Full 详情与环境子页共用横向翻页，所属窗口返回先回列表，首页不保留应用中心标签。左附件测量使用有限视口，滚动由 SideNavigation 持有。设置复用通用、引导、功能、输入、文件、关于六类和同一 SettingsRepository。Full 首页标签栏提供尚未迁移的栏目。通用合并语言和文字大小，正文保留分组和短距淡入、滑动。文字大小三档各占一行，重启按钮置于下方。固定中文页面、分组、导航及弹窗标题最多四字，应用名称保留完整身份。
 
 - Linux界面大小在既有设置提供大150%/中125%/小100%，linux.fontSize存储键和旧值兼容保留；公共launcher消费快照及子进程继承。Debug font_settings操作同一Repository，非Release IPC。统一Wayland呈现整体缩放并按应用管理中心默认主窗口参考首窗限幅；头显/工具包验收以实际证据为准，不用设置值冒称像素已通过。
 

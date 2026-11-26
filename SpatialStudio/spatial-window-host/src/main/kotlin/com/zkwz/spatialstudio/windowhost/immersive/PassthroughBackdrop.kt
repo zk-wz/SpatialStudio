@@ -12,7 +12,6 @@ import com.pico.spatial.core.ecs.resource.MeshModel
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PortalMaterial
 import com.pico.spatial.core.math.Color3
-import com.pico.spatial.core.math.Vector3
 
 /** One scene-owned portal world. Windows remain outside it and keep their existing input/ordering. */
 @OptIn(ExperimentalSpatialApi::class)
@@ -25,16 +24,25 @@ internal class PassthroughBackdrop private constructor(
 ) : AutoCloseable {
     private var order: EnvironmentDrawOrder? = null
     private var environmentVisible = false
+    private var photoSurface: Entity? = null
     private val sceneryOpacity = OpacityControllerComponent(1f)
     val scenery = Entity().also { world.addChild(it); it.components.set(sceneryOpacity) }
+    private val photoSceneryOpacity = OpacityControllerComponent(1f)
+    val photoScenery = Entity().also { root.addChild(it); it.components.set(photoSceneryOpacity) }
     private var drawingOpacity = 1f
     private var drawingFade: EnvironmentFade? = null
     val environmentHiddenForDrawing get() = drawingOpacity == 0f
     private var emptyWorld: Entity? = null
     private var activeCutout: EnvironmentCutout? = null
+    /** Include models in both sides of the portal seam, independent of the scenery fade. */
+    val passthroughModelOwners: List<Entity>
+        get() = if (activeCutout != null && environmentVisible && !environmentHiddenForDrawing) {
+            // Direct photographs already share the main Stage with the original
+            // models; only the real-world local Portal needs a visual copy.
+            listOfNotNull(emptyWorld, world.takeIf { photoSurface == null })
+        } else emptyList()
     private val backgroundPortal = checkNotNull(surface.components.get<PortalComponent>())
     private var renderedOpenings = emptyList<EnvironmentCutoutOpening>()
-    private var renderedEye: Vector3? = null
     private var closed = false
 
     fun attach(scene: ImmersiveScene) {
@@ -43,10 +51,15 @@ internal class PassthroughBackdrop private constructor(
         order = EnvironmentDrawOrder(scene, root, listOf(surface))
     }
 
-    fun updateEnvironmentVisibility(visible: Boolean) {
-        if (environmentVisible == visible) return
+    fun updateEnvironmentVisibility(visible: Boolean, photo: Entity? = null) {
+        if (environmentVisible == visible && photoSurface === photo) return
+        if (photoSurface !== photo) {
+            activeCutout?.close()
+            photoSurface = photo
+            renderedOpenings = emptyList()
+        }
         environmentVisible = visible
-        syncCutoutVisibility()
+        syncEnvironmentSurface()
     }
 
     fun updateDrawingFade(drawing: Boolean, time: Long) {
@@ -60,18 +73,22 @@ internal class PassthroughBackdrop private constructor(
         if (alpha == drawingOpacity) return
         drawingOpacity = alpha
         sceneryOpacity.opacity = alpha
+        photoSceneryOpacity.opacity = alpha
         syncEnvironmentSurface()
     }
 
+    private fun realWorld(): Entity = emptyWorld ?: Entity().also { empty ->
+        root.addChild(empty)
+        empty.components.set(PortalWorldComponent())
+        emptyWorld = empty
+    }
+
     private fun syncEnvironmentSurface() {
-        val target = if (environmentHiddenForDrawing || activeCutout != null) {
-            emptyWorld ?: Entity().also { empty ->
-                root.addChild(empty)
-                empty.components.set(PortalWorldComponent())
-                emptyWorld = empty
-            }
-        } else world
+        val target = if (environmentHiddenForDrawing || activeCutout != null) realWorld() else world
         if (backgroundPortal.targetEntity != target) backgroundPortal.targetEntity = target
+        // Keep the normal photo on the main Stage. A full VST sphere is used only
+        // when it is hidden; local apertures provide their own real-world Portal.
+        surface.enabled = !(environmentVisible && photoSurface != null && !environmentHiddenForDrawing)
         syncCutoutVisibility()
     }
 
@@ -79,25 +96,25 @@ internal class PassthroughBackdrop private constructor(
         activeCutout?.present(environmentVisible && !environmentHiddenForDrawing, drawingOpacity < 1f)
     }
 
-    fun updateOpenings(openings: List<EnvironmentCutoutOpening>, eye: Vector3) {
-        val previous = renderedEye
-        val shift = previous?.let { eye - it }
-        val eyeMoved = shift == null || shift.x * shift.x + shift.y * shift.y + shift.z * shift.z >= .0004f
-        if (openings == renderedOpenings && (openings.size <= 1 || !eyeMoved)) return
+    fun updateOpenings(openings: List<EnvironmentCutoutOpening>): Boolean {
+        // Only the immutable regions or their removal animation change geometry.
+        if (openings == renderedOpenings) return true
         if (openings.isEmpty()) {
             activeCutout?.close()
         } else {
-            val model = EnvironmentCutoutUnion.mesh(openings, eye)
+            val photo = photoSurface
+            val model = if (photo != null) EnvironmentCutoutUnion.openingMesh(openings)
+                else EnvironmentCutoutUnion.mesh(openings)
             val cutout = activeCutout
-            if (cutout == null) openEnvironmentCutout(model) else cutout.update(model)
+            if (cutout == null) openEnvironmentCutout(model, photo) else cutout.update(model)
         }
         syncEnvironmentSurface()
         renderedOpenings = openings
-        renderedEye = eye
+        return true
     }
 
-    private fun openEnvironmentCutout(model: MeshModel) {
-        val cutout = EnvironmentCutout()
+    private fun openEnvironmentCutout(model: MeshModel, photo: Entity?) {
+        val cutout = EnvironmentCutout(photo)
         try {
             cutout.attach(model)
             activeCutout = cutout
@@ -107,8 +124,8 @@ internal class PassthroughBackdrop private constructor(
         }
     }
 
-    /** Keep the original full-sphere VST pass; only the virtual environment changes its mesh. */
-    private inner class EnvironmentCutout : AutoCloseable {
+    /** Built-in scenes cut the outer shell; direct photos receive only local VST. */
+    private inner class EnvironmentCutout(private val photo: Entity?) : AutoCloseable {
         private val virtualSurface = Entity()
         private var environmentMesh: MeshResource? = null
 
@@ -116,9 +133,12 @@ internal class PassthroughBackdrop private constructor(
             root.addChild(virtualSurface)
             virtualSurface.enabled = false
             update(model)
-            virtualSurface.components.set(PortalComponent(world, doubleSide = true, allowClipping = false,
-                allowEntityCrossing = false, backgroundMode = PortalBackgroundMode.SOLID_COLOR))
-            val background = checkNotNull(surface.components.get<DrawOrderGroupComponent>())
+            virtualSurface.components.set(PortalComponent(if (photo != null) realWorld() else world,
+                doubleSide = true, allowClipping = false, allowEntityCrossing = false,
+                backgroundMode = if (photo != null) PortalBackgroundMode.PASSTHROUGH else PortalBackgroundMode.SOLID_COLOR))
+            // A local VST aperture sorts just after the ordinary photo Model, and
+            // the entire background group remains behind the workspace windows.
+            val background = checkNotNull((photo ?: surface).components.get<DrawOrderGroupComponent>())
             virtualSurface.components.set(DrawOrderGroupComponent(background.drawOrderGroup, background.order + 1))
         }
 
@@ -129,7 +149,7 @@ internal class PassthroughBackdrop private constructor(
             }
             val portal = checkNotNull(virtualSurface.components.get<PortalComponent>())
             // The scenery fades inside this portal. Its backing pixels need real video during the fade.
-            val mode = if (fading) PortalBackgroundMode.PASSTHROUGH else PortalBackgroundMode.SOLID_COLOR
+            val mode = if (photo != null || fading) PortalBackgroundMode.PASSTHROUGH else PortalBackgroundMode.SOLID_COLOR
             if (portal.backgroundMode != mode) portal.backgroundMode = mode
             if (!virtualSurface.enabled) virtualSurface.enabled = true
         }
@@ -141,7 +161,7 @@ internal class PassthroughBackdrop private constructor(
                 checkNotNull(component).mesh = current
                 return
             }
-            val replacement = MeshResource.createWithMeshModel(model, name = "environment-shell")
+            val replacement = MeshResource.createWithMeshModel(model, name = if (photo != null) "photo-real-opening" else "environment-shell")
             try {
                 replacement.toGlobal()
                 if (component == null) virtualSurface.components.set(ModelComponent(replacement, material))

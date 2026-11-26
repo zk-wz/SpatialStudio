@@ -10,13 +10,19 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import com.zkwz.spatialstudio.media.MediaBenchmarkDecode
 import com.zkwz.spatialstudio.media.MediaCommand
 import com.zkwz.spatialstudio.media.MediaPlaybackSnapshot
 import com.pico.spatial.core.container.SpatialContainerManager
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.ui.design.PicoTheme
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
@@ -67,6 +73,12 @@ class SpatialWindowHost(
 ) {
     val workspace = WorkspaceController(this)
     internal val environmentPreparation = EnvironmentPreparation()
+    internal val modelWorldArchive = ModelWorldArchive(java.io.File(context.filesDir, "model-worlds.json"))
+
+    /** Main-thread Stage notification. Close the returned lease to dismiss a persistent notice. */
+    @androidx.annotation.MainThread
+    fun showSystemNotification(title: String, message: String? = null, durationMillis: Long? = null): AutoCloseable? =
+        workspace.presenter?.showSystemNotification(title, message, durationMillis)
     /** Validate the passthrough portal before entering Full; scene files load over that backdrop. */
     suspend fun prepareEnvironmentStageEntry(): AutoCloseable = environmentPreparation.reserve()
     internal fun surfaceSink(): LinuxSurfaceSink? = (context.applicationContext as? SpatialWindowHostProvider)?.surfaceSink
@@ -196,7 +208,7 @@ class SpatialWindowHost(
         val state=linuxSizing[id]
         val base=state?.effective ?: windowBundles[id]?.let {bundle ->
             if(!bundle.containsKey(BUNDLE_KEY_WINDOW_WIDTH) || !bundle.containsKey(BUNDLE_KEY_WINDOW_HEIGHT))null
-            else LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH),bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT))
+            else bundleWindowSizing(bundle)
         } ?: return null
         return if(record.contentSource==WindowContentSource.LINUX) {
             val display=state?.committedDisplaySize
@@ -897,23 +909,73 @@ class SpatialWindowHost(
     }
 
     /** The gesture control page reuses this registered Full Space Host window. */
-    internal fun openHandGestureDebug(): WindowId {
+    internal fun openHandGestureDebug(): WindowId = openImmersiveSingletonHost(
+        WindowContentSource.HOST_GESTURE_DEBUG, WindowContainerSpecs.HAND_GESTURE_DEBUG,
+        context.getString(R.string.hand_gesture_debug_title),
+    )
+
+    internal fun openImmersiveSettings(
+        title: String = context.getString(R.string.full_navigation_settings),
+        initialStageOffset: Vector3? = null,
+    ) = openImmersiveManagementPanel(WindowContentSource.HOST_SETTINGS, WindowContainerSpecs.IMMERSIVE_SETTINGS,
+        title, initialStageOffset)
+
+    internal fun openImmersiveModelPlacement(
+        title: String = context.getString(R.string.full_navigation_library),
+        initialStageOffset: Vector3? = null,
+    ) = openImmersiveManagementPanel(WindowContentSource.HOST_MODEL_PLACEMENT,
+        WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT, title, initialStageOffset)
+
+    internal fun openImmersiveAppCenter() =
+        openImmersiveManagementPanel(WindowContentSource.HOST_APP_CENTER, WindowContainerSpecs.IMMERSIVE_APP_CENTER,
+            context.getString(R.string.full_navigation_apps),
+            minimum = expectedPx(WindowContainerSpecs.LAUNCHER_MIN_WIDTH_DP, WindowContainerSpecs.LAUNCHER_MIN_HEIGHT_DP, spatialDensity))
+
+    fun bindHostBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable =
+        contentSessions.bindBackHandler(id, handler)
+
+    private fun openImmersiveManagementPanel(source: WindowContentSource, spec: WindowContainerSpec,
+        title: String, initialStageOffset: Vector3? = null, minimum: IntSize = expectedPx(720, 400, spatialDensity)) {
+        try {
+            openImmersiveSingletonHost(source, spec, title, minimum, initialStageOffset)
+        } catch (failure: Exception) {
+            StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_OPEN_REQUEST,
+                result = "error", errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
+                fields = mapOf("container" to spec.containerName, "reason" to failure.javaClass.simpleName))
+        }
+    }
+
+    private fun openImmersiveSingletonHost(
+        source: WindowContentSource,
+        spec: WindowContainerSpec,
+        title: String,
+        minimum: IntSize? = null,
+        initialStageOffset: Vector3? = null,
+    ): WindowId {
         registry.windows.value.values.firstOrNull {
-            it.contentSource == WindowContentSource.HOST_GESTURE_DEBUG &&
-                it.state !in setOf(WindowState.CLOSED, WindowState.CLOSING)
+            it.contentSource == source && it.state != WindowState.CLOSED && it.state != WindowState.CLOSING
         }?.let { restoreWindow(it.windowId); return it.windowId }
-        val spec = WindowContainerSpecs.HAND_GESTURE_DEBUG
         val id = Ids.newWindowId()
         val tag = containerTag(sessionId.raw, id.raw)
-        registry.onOpenRequested(id, WindowContentSource.HOST_GESTURE_DEBUG, spec.containerName, tag,
-            PARENT_ID_MAIN, title = context.getString(R.string.hand_gesture_debug_title))
+        registry.onOpenRequested(id, source, spec.containerName, tag, PARENT_ID_MAIN, title = title)
         val pixels = expectedPx(spec.widthDp, spec.heightDp, spatialDensity)
         val bundle = Bundle().apply {
-            putString(BUNDLE_KEY_WINDOW_ID, id.raw); putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
-            putInt(BUNDLE_KEY_WINDOW_WIDTH, pixels.width); putInt(BUNDLE_KEY_WINDOW_HEIGHT, pixels.height)
+            putString(BUNDLE_KEY_WINDOW_ID, id.raw)
+            putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
+            putInt(BUNDLE_KEY_WINDOW_WIDTH, pixels.width)
+            putInt(BUNDLE_KEY_WINDOW_HEIGHT, pixels.height)
+            minimum?.let {
+                putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, it.width)
+                putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, it.height)
+            }
         }
-        try { openTaggedContainer(id, spec.containerName, tag, bundle); registry.onContainerOpened(id) }
-        catch (error: Throwable) { onHostWindowDestroyed(id); throw error }
+        try {
+            openTaggedContainer(id, spec.containerName, tag, bundle, initialStageOffset)
+            registry.onContainerOpened(id)
+        } catch (error: Throwable) {
+            onHostWindowDestroyed(id)
+            throw error
+        }
         return id
     }
 
@@ -1035,15 +1097,38 @@ class SpatialWindowHost(
     fun resizeMediaPlayer(windowId: WindowId, width: Int, height: Int): Boolean =
         mediaControls[windowId]?.resizeWindow(width, height) ?: false
 
-    private fun openTaggedContainer(id: WindowId, name: String, tag: String, bundle: Bundle) {
+    private fun openTaggedContainer(id: WindowId, name: String, tag: String, bundle: Bundle, initialStageOffset: Vector3? = null) {
         require(tag.isNotBlank()) { "display requires an existing non-empty tag" }
         check(!workspace.state.value.switching) { "workspace switch in progress" }
         windowBundles[id] = Bundle(bundle)
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             val presenter = checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }
-            val sizing = LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1200), bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 800))
-                .let { windowResizePolicy(id).constrain(it.normalized()) }
-            when (registry.windows.value[id]?.contentSource) {
+            val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = 1200, defaultHeight = 800))
+            when (val source = registry.windows.value[id]?.contentSource) {
+                WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT, WindowContentSource.HOST_APP_CENTER -> {
+                    val provider = context.applicationContext as SpatialWindowHostProvider
+                    presenter.openHost(id, sizing, initialStageOffset) {
+                        contentSessions.Content(id) {
+                            PicoTheme {
+                                Box(Modifier.fillMaxSize().workspaceManagementPanelBackground()) {
+                                    if (source == WindowContentSource.HOST_SETTINGS) {
+                                        provider.ImmersiveSettingsContent(id)
+                                    } else if (source == WindowContentSource.HOST_APP_CENTER) {
+                                        provider.ImmersiveAppCenterContent(id, presenter::openHomeAdvanced)
+                                    } else {
+                                        val placement = presenter.modelPlacement
+                                        val passthrough = presenter.passthroughRegionUpdates.collectAsState().value
+                                        ModelPresentationFrame(placement.state, passthrough)
+                                        provider.ImmersiveModelPlacementContent(id, placement.state,
+                                            { placement.place(id, it) }, placement::importModel, placement::deleteImportedModel, placement::saveWorld, placement::importWorld, placement::toggleWorldDeleteMode, placement::deleteWorld,
+                                            passthrough, presenter::togglePassthroughDrawing,
+                                            presenter::identifyPassthroughRegion, presenter::deletePassthroughRegion)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 WindowContentSource.HOST_GESTURE_DEBUG -> {
                     val minimum = expectedPx(440, 300, spatialDensity)
                     presenter.openHost(id, sizing.copy(minWidth = minimum.width, minHeight = minimum.height).normalized()) {

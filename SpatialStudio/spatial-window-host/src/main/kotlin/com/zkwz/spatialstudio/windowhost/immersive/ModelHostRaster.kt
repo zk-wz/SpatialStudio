@@ -31,8 +31,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     internal val semanticOwner=scene.componentOwner(key,owner)
     internal val inputOwner=owner?.takeUnless {semanticOwner is ShellTargetId.Region}
     private val family=when(key) {
-        is PassthroughChromeKey -> key.aperture
-        is PassthroughDrawing -> key
+        is PassthroughDrawing, is ShellNotificationKey -> key
         else -> when(val target=semanticOwner) {
             is ShellTargetId.Window ->target.id
             is ShellTargetId.Region -> if (target == scene.region.target) scene.region.surfaceFamily(key) else target.id
@@ -64,7 +63,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private val redraw=mutableLongStateOf(0L)
     fun requestFrame() {if(!closed)redraw.longValue++}
     private fun registerDraw()=scene.drawLayers.register(visual,family,
-        {active?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}}) {scene.inputChildOrder(key)}
+        {active?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}},
+        alwaysOnTop = key is ShellNotificationKey) {scene.inputChildOrder(key)}
     private var drawLease: AutoCloseable?=null
     private val retired=mutableListOf<Pair<Target,Long>>()
     val hitEntity get()=drawable

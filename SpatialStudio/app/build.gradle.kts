@@ -498,7 +498,7 @@ android {
     sourceSets["debug"].assets.srcDir(mediaNoticesDir)
 
     androidResources {
-        noCompress += listOf(".bundle", ".zst")
+        noCompress += listOf(".bundle", ".zst", ".ktx")
         if (fullStageEnvironmentDemo) noCompress += listOf(".glb", ".ktx")
     }
     // The generated directory may be empty during configuration; fetchRootfs

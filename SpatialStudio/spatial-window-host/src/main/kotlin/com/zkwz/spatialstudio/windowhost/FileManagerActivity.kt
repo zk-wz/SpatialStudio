@@ -89,13 +89,7 @@ class FileManagerActivity : ComponentActivity() {
         })
     }
     private fun back() {
-        if (model.busy) return
-        when {
-            model.dialog != null -> model.dialog = null
-            model.multiSelecting -> { model.multiSelecting = false; model.clearSelection() }
-            model.directory != model.repository.homePath -> model.navigate(model.repository.parent(model.directory) ?: model.repository.homePath)
-            else -> id?.let(provider.windowHost::closeWindow)
-        }
+        if (!model.handleBack()) id?.let(provider.windowHost::closeWindow)
     }
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (provider.windowHost.desktopShortcutPresses.consumeExisting(event.keyCode, event.downTime,
@@ -214,6 +208,19 @@ class FileManagerModel(application: android.app.Application) : AndroidViewModel(
         if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !busy && dialog == null) {
             if (event.keyCode == android.view.KeyEvent.KEYCODE_V) { if (canPaste) paste() }
             else setClipboard(if (selection.isNotEmpty()) selection.values.toList() else listOfNotNull(selected), event.keyCode == android.view.KeyEvent.KEYCODE_X)
+        }
+        return true
+    }
+    internal fun handleBack(): Boolean {
+        if (busy) return true
+        when {
+            dialog != null -> dialog = null
+            multiSelecting -> {
+                multiSelecting = false
+                clearSelection()
+            }
+            directory != repository.homePath -> navigate(repository.parent(directory) ?: repository.homePath)
+            else -> return false
         }
         return true
     }

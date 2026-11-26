@@ -55,6 +55,14 @@ object WindowContainerSpecs {
         materialBackground = false, captionBarAutoHide = true,
         resizeType = ContainerResizeType.ContentMinSize,
     )
+    internal val IMMERSIVE_SETTINGS = WindowContainerSpec(
+        containerName = "immersive-settings", widthDp = 840, heightDp = 560,
+        materialBackground = false, captionBarAutoHide = true,
+        resizeType = ContainerResizeType.ContentMinSize,
+    )
+    internal val IMMERSIVE_MODEL_PLACEMENT = IMMERSIVE_SETTINGS.copy(containerName = "immersive-model-placement")
+    internal val IMMERSIVE_APP_CENTER = IMMERSIVE_SETTINGS.copy(containerName = "immersive-app-center",
+        widthDp = LAUNCHER.widthDp, heightDp = LAUNCHER.heightDp)
 
     /** Placeholder Linux content window: no guest process in Phase 1. */
     val LINUX_WINDOW = WindowContainerSpec(

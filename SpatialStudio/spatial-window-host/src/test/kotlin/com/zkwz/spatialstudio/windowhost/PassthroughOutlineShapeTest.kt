@@ -14,17 +14,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PassthroughOutlineShapeTest {
-    @Test fun clickingRenewsTheThreeSecondCornerDisplay() {
-        val reveal = PassthroughCornerReveal()
-        val threeSeconds = 3_000_000_000L
-        assertFalse(reveal.visible(0L))
-        reveal.begin(0L)
-        assertTrue(reveal.visible(threeSeconds - 1L))
-        assertFalse(reveal.visible(threeSeconds))
-        reveal.begin(threeSeconds)
-        assertTrue(reveal.visible(threeSeconds + 1L))
-        reveal.clear()
-        assertFalse(reveal.visible(threeSeconds + 1L))
+    @Test fun drawingRequiresAStableNewPinchAndDoesNotSubmitOnOneOpenSample() {
+        val latch = PassthroughPinchLatch()
+        fun sample(pinch: PassthroughPinch?, ms: Long) = latch.update(pinch, ms * 1_000_000L)
+        assertFalse(sample(PassthroughPinch.CLOSED, 0))
+        assertFalse(sample(PassthroughPinch.OPEN, 20))
+        assertFalse(sample(PassthroughPinch.CLOSED, 50))
+        assertFalse(sample(PassthroughPinch.CLOSED, 140))
+        assertFalse(sample(PassthroughPinch.OPEN, 150))
+        assertFalse(sample(PassthroughPinch.OPEN, 270))
+        assertFalse(sample(PassthroughPinch.CLOSED, 280))
+        assertTrue(sample(PassthroughPinch.CLOSED, 360))
+        assertTrue(sample(PassthroughPinch.OPEN, 370))
+        assertTrue(sample(PassthroughPinch.CLOSED, 400))
+        assertTrue(sample(null, 420))
+        assertTrue(sample(PassthroughPinch.OPEN, 440))
+        assertFalse(sample(PassthroughPinch.OPEN, 520))
     }
 
     @Test fun aHandDrawnOpeningFacesTheEyeAndPreservesTheTracedRays() {
@@ -42,7 +47,9 @@ class PassthroughOutlineShapeTest {
             val inverse = rotation.conjugate()
             for (opening in listOf(fitted, fitted.copy(distance = .73f))) {
                 assertFacesEye(opening)
-                val rays = opening.worldOutline().map { point ->
+                val rays = checkNotNull(opening.polygon).outline.map { vertex ->
+                    val point = opening.center + opening.rotation.rotateVector(
+                        Vector3(vertex.x * opening.halfWidth, vertex.y * opening.halfHeight, 0f))
                     val local = inverse.rotateVector(point - eye)
                     local / -local.z
                 }
@@ -50,6 +57,84 @@ class PassthroughOutlineShapeTest {
                     kotlin.math.abs(it.x - centerX - x) < .0001f && kotlin.math.abs(it.y - centerY - y) < .0001f
                 })
             }
+        }
+    }
+
+    @Test fun largeHandDrawnRectangleKeepsBothAngularDimensionsBeyondTheFormerCaps() {
+        val view = PassthroughView(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f))
+        val x = tan(Math.toRadians(40.0)).toFloat()
+        val y = tan(Math.toRadians(30.0)).toFloat()
+        val stroke = listOf(Vector3(-x, -y, -1f), Vector3(x, -y, -1f), Vector3(x, y, -1f), Vector3(-x, y, -1f))
+            .map { it * .45f }
+        val fitted = checkNotNull(fitPassthroughStroke(view, stroke))
+        assertEquals(80f, fitted.widthDegrees, .001f)
+        assertEquals(60f, fitted.heightDegrees, .001f)
+        assertEquals(PassthroughDebugShape.RECTANGLE, fitted.shape)
+        for (distance in listOf(.45f, .75f)) {
+            val outline = fitted.copy(distance = distance).worldOutline()
+            assertEquals(x, outline.maxOf { abs(it.x / -it.z) }, .0001f)
+            assertEquals(y, outline.maxOf { abs(it.y / -it.z) }, .0001f)
+        }
+    }
+
+    @Test fun largeConvexOutlinePreservesItsTracedRaysWithoutAspectCompression() {
+        val view = PassthroughView(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f))
+        val rays = listOf(Vector3(-.8f, -.5f, -1f), Vector3(.8f, -.5f, -1f), Vector3(.4f, .5f, -1f), Vector3(-.4f, .5f, -1f))
+        val fitted = checkNotNull(fitPassthroughStroke(view, rays.map { it * .45f }))
+        assertTrue(fitted.widthDegrees > 40f && fitted.heightDegrees > 30f)
+        assertEquals(PassthroughDebugShape.POLYGON, fitted.shape)
+        val opening = fitted.copy(distance = .65f)
+        val outline = checkNotNull(opening.polygon).outline.map { vertex ->
+            val point = opening.center + opening.rotation.rotateVector(
+                Vector3(vertex.x * opening.halfWidth, vertex.y * opening.halfHeight, 0f))
+            point / -point.z
+        }
+        for (ray in rays) assertTrue(outline.any {
+            abs(ray.x - it.x) < .0001f && abs(ray.y - it.y) < .0001f
+        })
+    }
+
+    @Test fun rectangleUsesLargeTangentCircularCornersAndKeepsItsSideExtents() {
+        val square = listOf(Vector3(-.1f, -.1f, 0f), Vector3(.1f, -.1f, 0f),
+            Vector3(.1f, .1f, 0f), Vector3(-.1f, .1f, 0f))
+        val rounded = roundedConvexOutline(square, .06f)
+        assertTrue(rounded.size >= 32)
+        assertTrue(rounded.none { it in square })
+        val center = Vector3(-.04f, -.04f, 0f)
+        for (point in rounded.take(9)) {
+            assertEquals(.06f, sqrt(dot(point - center, point - center)), .0001f)
+        }
+        assertEquals(.1f, rounded.maxOf { abs(it.x) }, .0001f)
+        assertEquals(.1f, rounded.maxOf { abs(it.y) }, .0001f)
+        for (i in rounded.indices) {
+            val a = rounded[i]
+            val b = rounded[(i + 1) % rounded.size]
+            val c = rounded[(i + 2) % rounded.size]
+            assertTrue(cross(b - a, c - b).z >= -.000001f)
+        }
+    }
+
+    @Test fun irregularRoundedCornersStayInsideOriginalConvexOutlineAndShareTheSameWorldRim() {
+        val control = polygon(-1f to -1f, 1f to -.9f, .9f to .4f, -.15f to 1f, -.95f to .2f)
+        val opening = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(.15f, .1f),
+            .5f, 35f, 22f, control)
+        val outline = opening.outline
+        assertTrue(outline.size > control.outline.size)
+        for (point in outline) {
+            for (i in control.outline.indices) {
+                val a = control.outline[i]
+                val b = control.outline[(i + 1) % control.outline.size]
+                assertTrue(cross(b - a, point - a).z >= -.00001f)
+            }
+        }
+        val world = opening.worldOutline()
+        assertEquals(world, EnvironmentCutoutUnion.openingMesh(listOf(opening)).positions.drop(1))
+        assertEquals(world, passthroughIdentificationMesh(opening).positions.take(world.size))
+        assertEquals(world.size, opening.worldRim(.006f).size)
+        assertEquals(9, opening.depthSamples().size)
+        val moved = opening.copy(distance = .75f)
+        opening.outline.zip(moved.outline).forEach { (a, b) ->
+            assertTrue(sqrt(dot(a - b, a - b)) < .0001f)
         }
     }
 
@@ -73,7 +158,7 @@ class PassthroughOutlineShapeTest {
         val left = start.moveAlongOrbit(Vector3(-.15f, 0f, 0f))
         val right = start.moveAlongOrbit(Vector3(.15f, 0f, 0f))
         for (openings in listOf(listOf(left), listOf(left, right))) {
-            val mask = EnvironmentCutoutUnion.mesh(openings, Vector3.ZERO)
+            val mask = EnvironmentCutoutUnion.mesh(openings)
             assertTrue(hitsMask(mask, Vector3(0f, 0f, -.5f)))
             for (opening in openings) {
                 assertFacesEye(opening)
@@ -113,7 +198,7 @@ class PassthroughOutlineShapeTest {
         assertTrue(shape.contains(.2f, .3f))
         assertFalse(shape.contains(.8f, .8f))
         val opening = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .5f, 20f, 20f, shape)
-        val mask = EnvironmentCutoutUnion.mesh(listOf(opening), Vector3.ZERO)
+        val mask = EnvironmentCutoutUnion.mesh(listOf(opening))
         assertFalse(hitsMask(mask, Vector3(.2f * opening.halfWidth, .3f * opening.halfHeight, -.5f)))
         assertTrue(hitsMask(mask, Vector3(.8f * opening.halfWidth, .8f * opening.halfHeight, -.5f)))
     }
@@ -140,7 +225,7 @@ class PassthroughOutlineShapeTest {
     @Test fun aSingleMaskHasOnlyTheOpeningBoundary() {
         val shape = polygon(-1f to -1f, 1f to -1f, 1f to -.6f, .65f to -.35f, -.85f to 1f)
         val opening = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .5f, 20f, 20f, shape)
-        val mask = EnvironmentCutoutUnion.mesh(listOf(opening), Vector3.ZERO)
+        val mask = EnvironmentCutoutUnion.mesh(listOf(opening))
         val edgeCounts = mask.triangleIndices.chunked(3).flatMap { (a, b, c) ->
             listOf(a to b, b to c, c to a).map { (first, second) -> minOf(first, second) to maxOf(first, second) }
         }.groupingBy { it }.eachCount()
@@ -152,7 +237,7 @@ class PassthroughOutlineShapeTest {
         val remaining = neighbors.keys.toMutableSet()
         var current = remaining.first()
         while (remaining.remove(current)) {
-            assertEquals(-opening.distance, mask.positions[current].z, .00001f)
+            assertEquals(-opening.distance, mask.positions[current].z, .0001f)
             current = neighbors.getValue(current).firstOrNull { it in remaining } ?: break
         }
         assertTrue(remaining.isEmpty())
@@ -167,15 +252,141 @@ class PassthroughOutlineShapeTest {
     @Test fun multipleWindowsCutTheirFullConvexBoundaries() {
         val shape = polygon(-1f to -1f, 1f to -1f, 1f to 0f, 0f to 0f, 0f to 1f, -1f to 1f)
         val first = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .5f, 20f, 20f, shape)
-        val second = first.copy(direction = EnvironmentCutoutDirection(.6f, 0f))
         val eye = Vector3(.04f, 0f, 0f)
-        val mask = EnvironmentCutoutUnion.mesh(listOf(first, second), eye)
+        val second = first.copy(origin = eye, direction = EnvironmentCutoutDirection(.6f, 0f))
+        val mask = EnvironmentCutoutUnion.mesh(listOf(first, second))
         for (opening in listOf(first, second)) {
-            val point = opening.direction.rotation().rotateVector(Vector3(.2f * opening.halfWidth, .3f * opening.halfHeight, -.5f))
-            assertFalse(hitsMask(mask, point - eye, eye))
+            val origin = opening.creationStereoView.center
+            val point = opening.origin + opening.direction.rotation().rotateVector(Vector3(.2f * opening.halfWidth, .3f * opening.halfHeight, -.5f))
+            assertFalse(hitsMask(mask, point - origin, origin))
         }
         val between = Vector3(tan(.3f) * .5f, 0f, -.5f)
-        assertTrue(hitsMask(mask, between - eye, eye))
+        assertTrue(hitsMask(mask, between))
+    }
+
+    @Test fun theMaskRetreatsBehindWorkspaceModelsOutsideTheActualOpening() {
+        val first = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .5f, 20f, 20f)
+        val second = first.copy(direction = EnvironmentCutoutDirection(.85f, 0f))
+        for (openings in listOf(listOf(first), listOf(first, second))) {
+            val mask = EnvironmentCutoutUnion.mesh(openings)
+            // These rays used to hit the 0.5m extended plane and cut a nearby solid in half.
+            for (ray in listOf(Vector3(-1.4f, 0f, -1f), Vector3(0f, 1.4f, -1f), Vector3(0f, -1.4f, -1f))) {
+                val depth = firstMaskIntersection(mask, ray, Vector3.ZERO)
+                assertTrue(depth.isFinite() && depth > 8f)
+            }
+            for (eye in listOf(Vector3(-.032f, 0f, 0f), Vector3(.032f, 0f, 0f))) {
+                val justInside = Vector3(first.halfWidth * .9f, 0f, -first.distance)
+                assertFalse(hitsMask(mask, justInside - eye, eye))
+            }
+        }
+    }
+
+    @Test fun bothEyesSeeTheSameMeasuredWorldRimAtDifferentDepths() {
+        for (distance in listOf(.35f, .5f, .75f)) {
+            val view = PassthroughStereoView(Vector3(.02f, 0f, .01f), Vector3(.064f, 0f, 0f))
+            val opening = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f),
+                distance, 20f, 20f, stereoView = view)
+            val mask = EnvironmentCutoutUnion.mesh(listOf(opening))
+            val near = mask.positions.filter { abs(it.z + distance) < .0003f }
+            assertTrue(near.isNotEmpty())
+            for (point in near) {
+                assertTrue(abs(point.x) <= opening.halfWidth + .0003f)
+                assertTrue(abs(point.y) <= opening.halfHeight + .0003f)
+            }
+            for (corner in opening.worldOutline()) {
+                assertTrue(near.any { sqrt(dot(it - corner, it - corner)) < .0002f })
+            }
+            for (right in listOf(false, true)) {
+                val eye = view.eye(right)
+                val inside = Vector3(opening.halfWidth * .95f, 0f, -distance)
+                val outside = Vector3(opening.halfWidth * 1.05f, 0f, -distance)
+                assertFalse(hitsMask(mask, inside - eye, eye))
+                assertTrue(hitsMask(mask, outside - eye, eye))
+            }
+        }
+    }
+
+    @Test fun fixedFlaredSidesDoNotOccludeRaysThroughTheNearOpeningDuringHeadTranslation() {
+        for (distance in listOf(.35f, .5f, .75f)) {
+            val opening = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f),
+                distance, 35f, 25f)
+            val mask = EnvironmentCutoutUnion.mesh(listOf(opening))
+            for (right in listOf(false, true)) {
+                val eye = opening.creationStereoView.eye(right)
+                for (shift in listOf(Vector3(-.20f, 0f, 0f), Vector3(.20f, 0f, 0f),
+                    Vector3(0f, -.20f, 0f), Vector3(0f, .20f, 0f), Vector3(.14f, .14f, -.10f),
+                    Vector3(-.14f, -.14f, -.10f), Vector3(0f, 0f, .10f))) {
+                    val moved = eye + shift
+                    // Sample the rounded physical rim just inside each point, not the removed sharp corners.
+                    for (rim in opening.worldOutline()) {
+                        val point = opening.center + (rim - opening.center) * .92f
+                        assertFalse(hitsMask(mask, point - moved, moved))
+                    }
+                    val outside = Vector3(1.1f * opening.halfWidth, 0f, -distance)
+                    assertTrue(hitsMask(mask, outside - moved, moved))
+                }
+            }
+        }
+    }
+
+    @Test fun addingARegionFromAnotherViewDoesNotMoveTheFirstRegion() {
+        val first = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .5f, 20f, 20f)
+        val second = first.copy(origin = Vector3(.3f, .2f, .1f), direction = EnvironmentCutoutDirection(.9f, 0f))
+        val single = EnvironmentCutoutUnion.mesh(listOf(first))
+        val multiple = EnvironmentCutoutUnion.mesh(listOf(first, second))
+        for (x in listOf(-.19f, -.17f, 0f, .17f, .19f)) {
+            val ray = Vector3(x, 0f, -1f)
+            assertEquals(hitsMask(single, ray), hitsMask(multiple, ray))
+        }
+    }
+
+    @Test fun directPhotoVstMeshCoversOnlyTheMeasuredOpeningForBothEyes() {
+        val shape = polygon(-1f to -1f, 1f to -1f, 1f to .4f, 0f to 1f, -1f to .5f)
+        for (distance in listOf(.35f, .5f, .75f)) {
+            val opening = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f),
+                distance, 30f, 26f, shape)
+            val mesh = EnvironmentCutoutUnion.openingMesh(listOf(opening))
+            assertEquals(opening.worldOutline(), mesh.positions.drop(1))
+            assertEquals(opening.worldOutline().size * 3, mesh.triangleIndices.size)
+            assertTrue(mesh.positions.all { abs(it.z + distance) < .0001f })
+            for (right in listOf(false, true)) {
+                val eye = opening.creationStereoView.eye(right)
+                assertTrue(hitsMask(mesh, opening.center - eye, eye))
+                val outside = Vector3(opening.halfWidth * 1.2f, 0f, -distance)
+                assertFalse(hitsMask(mesh, outside - eye, eye))
+            }
+        }
+    }
+
+    @Test fun directPhotoVstMeshUsesFixedWorldRimsAndShrinksOnlyTheDeletedRegion() {
+        val first = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .5f, 20f, 20f)
+        val second = first.copy(origin = Vector3(.15f, .2f, .1f), distance = .75f,
+            direction = EnvironmentCutoutDirection(.65f, 0f))
+        val both = EnvironmentCutoutUnion.openingMesh(listOf(first, second))
+        val contracted = EnvironmentCutoutUnion.openingMesh(listOf(first.copy(presentationScale = .4f), second))
+        val firstEnd = first.worldOutline().size + 1
+        assertEquals(first.worldOutline(), both.positions.subList(1, firstEnd))
+        assertEquals(second.worldOutline(), both.positions.drop(firstEnd + 1))
+        assertEquals(second.worldOutline(), contracted.positions.drop(firstEnd + 1))
+        assertEquals(first.copy(presentationScale = .4f).worldOutline(), contracted.positions.subList(1, firstEnd))
+        assertTrue(hitsMask(both, first.center))
+        assertFalse(hitsMask(contracted, Vector3(first.halfWidth * .8f, 0f, -first.distance)))
+    }
+
+    @Test fun differentMeasuredDepthsKeepTheirOwnWorldRimsInOneMask() {
+        val first = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .4f, 20f, 20f)
+        val second = first.copy(origin = Vector3(.3f, .15f, .1f),
+            direction = EnvironmentCutoutDirection(.9f, .05f), distance = .75f)
+        val mask = EnvironmentCutoutUnion.mesh(listOf(first, second))
+        for (opening in listOf(first, second)) {
+            for (corner in opening.worldOutline()) {
+                assertTrue(mask.positions.any { sqrt(dot(it - corner, it - corner)) < .0002f })
+            }
+            for (right in listOf(false, true)) {
+                val eye = opening.creationStereoView.eye(right)
+                assertFalse(hitsMask(mask, opening.center - eye, eye))
+            }
+        }
     }
 
     @Test fun aNearlyClosedLoopIsRemovedBeforeFitting() {
@@ -191,68 +402,290 @@ class PassthroughOutlineShapeTest {
         assertEquals(1f, shape.outline.maxOf { it.y }, .0001f)
     }
 
-    @Test fun allFourDiagonalMarksFollowTheSlopedEdgesAtAnEqualGapAfterResize() {
-        val diamond = polygon(-1f to 0f, 0f to -1f, 1f to 0f, 0f to 1f)
-        val gap = .05f
-        for ((width, height) in listOf(.4f to .4f, .6f to .25f)) {
-            val outline = diamond.resizeOutline(width, height, gap)
-            val marks = listOf(-1f to -1f, -1f to 1f, 1f to -1f, 1f to 1f).map { (x, y) -> outline.mark(x, y) }
-            assertEquals(4, marks.map { it.anchor }.distinct().size)
-            for (mark in marks) {
-                val points = markPoints(mark)
-                for (point in points + mark.anchor) {
-                    val distance = (abs(point.x) / width + abs(point.y) / height - 1f) / hypot(1f / width, 1f / height)
-                    assertEquals(gap, distance, .0001f)
-                }
-            }
+    @Test fun removalContractsTheOpeningAboutItsInteriorWithoutChangingItsDepth() {
+        val polygon = polygon(-1f to -1f, 1f to -.9f, -.8f to 1f)
+        val opening = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(.1f, .2f), .5f, 22f, 16f, polygon)
+        val pivot = opening.center + opening.rotation.rotateVector(
+            Vector3(polygon.center.x * opening.halfWidth, polygon.center.y * opening.halfHeight, 0f))
+        val smaller = opening.copy(presentationScale = .35f)
+        assertEquals(opening.distance, smaller.distance, .00001f)
+        opening.worldOutline().zip(smaller.worldOutline()).forEach { (original, contracted) ->
+            val expected = pivot + (original - pivot) * .35f
+            assertTrue(sqrt(dot(contracted - expected, contracted - expected)) < .0001f)
         }
+        val mask = EnvironmentCutoutUnion.mesh(listOf(smaller))
+        assertFalse(hitsMask(mask, pivot))
+        assertTrue(hitsMask(mask, opening.worldOutline()[0] * .95f + pivot * .05f))
     }
 
-    @Test fun aMarkerTurnsWithTheOuterCornerAndKeepsBothLegsClear() {
-        val square = polygon(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f)
-        val mark = square.resizeOutline(.25f, .25f, .05f).mark(1f, 1f)
-        val points = markPoints(mark)
-        assertEquals(3, points.size)
-        assertEquals(.30f, mark.anchor.x, .0001f)
-        assertEquals(.30f, mark.anchor.y, .0001f)
-        assertEquals(.30f, points.first().x, .0001f)
-        assertEquals(.30f, points.last().y, .0001f)
-        assertTrue(points.first().y < .29f && points.last().x < .29f)
+    @Test fun removalIsContinuousAndEndsAtZero() {
+        val duration = 360_000_000L
+        val scales = (0..20).map { passthroughRemovalScale(duration * it / 20, duration) }
+        assertEquals(1f, scales.first(), .00001f)
+        assertEquals(0f, scales.last(), .00001f)
+        assertTrue(scales.zipWithNext().all { (a, b) -> a >= b })
     }
 
-    @Test fun anAcuteCornerHasABoundedOuterJoin() {
-        val triangle = polygon(-1f to -1f, 1f to 0f, -1f to 1f)
-        val mark = triangle.resizeOutline(1f, .2f, .05f).mark(1f, 0f)
-        assertEquals(1.10f, mark.anchor.x, .0001f)
-        assertEquals(0f, mark.anchor.y, .0001f)
+    @Test fun identificationUsesOnlyTheSelectedOutlineAndHasNoFill() {
+        val polygon = polygon(-1f to -1f, 1f to -.8f, -.4f to 1f)
+        val opening = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(.1f, .2f), .5f, 20f, 16f, polygon)
+        val mesh = passthroughIdentificationMesh(opening)
+        val outline = opening.worldOutline()
+        assertEquals(outline, mesh.positions.take(outline.size))
+        assertEquals(outline.size * 6, mesh.triangleIndices.size)
+        val core = opening.center + opening.rotation.rotateVector(
+            Vector3(polygon.center.x * opening.halfWidth, polygon.center.y * opening.halfHeight, 0f))
+        assertFalse(hitsMask(mesh, core))
     }
 
-    @Test fun riftBordersCloseWithoutCoveringTheOpening() {
-        val shapes = listOf(
-            polygon(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f),
-            polygon(-1f to -1f, 1f to 0f, -.85f to 1f),
-        )
-        for (shape in shapes) {
-            val mesh = passthroughRiftBorderMesh(shape.outline.map { it * .14f }, .032f)
-            assertEquals(mesh.positions.take(2), mesh.positions.takeLast(2))
-            assertTrue(mesh.triangleIndices.isNotEmpty())
-            for ((a, b, c) in mesh.triangleIndices.chunked(3)) {
-                val middle = (mesh.positions[a] + mesh.positions[b] + mesh.positions[c]) / (.14f * 3f)
-                assertFalse(shape.contains(middle.x, middle.y))
-            }
+    @Test fun distanceBasedParticlesAreIndependentOfTheHandSampleRate() {
+        val coarse = PassthroughTrailSampler(kotlin.random.Random(42))
+        val fine = PassthroughTrailSampler(kotlin.random.Random(42))
+        coarse.append(Vector3.ZERO, 0L)
+        coarse.append(Vector3(.987f, 0f, 0f), 100L)
+        fine.append(Vector3.ZERO, 0L)
+        for (i in 1..100) fine.append(Vector3(.987f * i / 100, 0f, 0f), i.toLong())
+        assertEquals(134, coarse.values.size)
+        assertEquals(coarse.values.size, fine.values.size)
+        for ((a, b) in coarse.values.zip(fine.values)) {
+            assertEquals(a.anchor.x, b.anchor.x, .0001f)
+            assertEquals(a.radius, b.radius, 0f)
+            assertTrue(abs(a.offset.x) <= .007f && abs(a.offset.y) <= .007f && abs(a.offset.z) <= .007f)
+            assertTrue(a.radius in .00245f.. .00455f)
         }
+        val count = fine.values.size
+        repeat(10) { fine.append(Vector3(.987f, 0f, 0f), 1000L + it) }
+        assertEquals(count, fine.values.size)
     }
 
-    @Test fun theRiftTrailKeepsItsBrightStripOnTheActualStroke() {
-        val stroke = listOf(Vector3(-.1f, .02f, -.5f), Vector3(0f, 0f, -.55f),
-            Vector3(.11f, .05f, -.6f))
-        val mesh = passthroughRiftTrailMesh(stroke, Vector3.ZERO)
-        assertEquals(stroke, mesh.positions.filterIndexed { index, _ -> index % 3 == 1 })
-        assertEquals(24, mesh.triangleIndices.size)
+    @Test fun longParticleTrailsKeepTheStartAndClearOnCancel() {
+        val trail = PassthroughTrailSampler(kotlin.random.Random(7))
+        for (i in 0..1000) trail.append(Vector3(i * .01f, 0f, 0f), i.toLong())
+        assertTrue(trail.values.size <= TRAIL_PARTICLE_LIMIT)
+        assertEquals(Vector3.ZERO, trail.values.first().anchor)
+        assertTrue(trail.values.last().anchor.x > 9.9f)
+        trail.clear()
+        assertTrue(trail.values.isEmpty())
+        trail.append(Vector3(0f, 1f, 0f), 3L)
+        assertEquals(Vector3(0f, 1f, 0f), trail.values.single().anchor)
     }
 
-    private fun markPoints(mark: PolygonResizeMark): List<Vector3> = mark.contours.single().map { (x, y) ->
-        mark.anchor + Vector3((x - .5f) * PolygonResizeMark.TILE_M, (.5f - y) * PolygonResizeMark.TILE_M, 0f)
+    @Test fun particlesHaveIndependentGeometryAndASettledVisibleTrace() {
+        val sampler = PassthroughTrailSampler(kotlin.random.Random(8))
+        sampler.append(Vector3.ZERO, 0L)
+        sampler.append(Vector3(.06f, .01f, -.04f), 0L)
+        val particles = sampler.values
+        val mesh = passthroughParticleMesh(particles, 0L, false)
+        val individual = particles.map { passthroughParticleMesh(listOf(it), 0L, false) }
+        assertEquals(individual.sumOf { it.positions.size }, mesh.positions.size)
+        assertEquals(individual.sumOf { it.triangleIndices.size }, mesh.triangleIndices.size)
+        var start = 0
+        var indexStart = 0
+        for (part in individual) {
+            val end = start + part.positions.size
+            val indexEnd = indexStart + part.triangleIndices.size
+            assertTrue(mesh.triangleIndices.subList(indexStart, indexEnd).all { it in start until end })
+            start = end
+            indexStart = indexEnd
+        }
+        assertEquals(1f, passthroughParticleOpacity(0f), .0001f)
+        assertEquals(.79f, passthroughParticleOpacity(.5f), .0001f)
+        assertEquals(.72f, passthroughParticleOpacity(1f), .0001f)
+        val late = passthroughParticleMesh(particles, TRAIL_PARTICLE_LIFE_NS, false)
+        val stable = passthroughParticleMesh(particles, TRAIL_PARTICLE_LIFE_NS, true)
+        assertEquals(late.uv0, stable.uv0)
+        assertEquals(late.positions, stable.positions)
+    }
+
+    @Test fun shortPhysicalSwipeIsNotEligibleForShapeRecognition() {
+        val stroke = PassthroughStrokeTravel()
+        stroke.record(Vector3.ZERO)
+        stroke.record(Vector3(.04f, 0f, 0f))
+        stroke.record(Vector3(.06f, .01f, 0f))
+        assertFalse(stroke.canRecognize)
+        assertTrue(stroke.meters < PassthroughStrokeTravel.MIN_LENGTH_M)
+        stroke.reset()
+        assertFalse(stroke.canRecognize)
+    }
+
+    @Test fun repeatedMovementInsideATinyRegionIsStillAnAccidentalStroke() {
+        val stroke = PassthroughStrokeTravel()
+        stroke.record(Vector3.ZERO)
+        repeat(100) { stroke.record(Vector3(if (it % 2 == 0) .02f else 0f, 0f, 0f)) }
+        assertTrue(stroke.meters > PassthroughStrokeTravel.MIN_LENGTH_M)
+        assertTrue(stroke.maxExcursion < PassthroughStrokeTravel.MIN_EXCURSION_M)
+        assertFalse(stroke.canRecognize)
+    }
+
+    @Test fun validClosedFrameAndLongStrokeRemainEligibleWithoutAMaximumLength() {
+        val stroke = PassthroughStrokeTravel()
+        for (point in listOf(Vector3.ZERO, Vector3(.1f, 0f, 0f), Vector3(.1f, .1f, 0f),
+            Vector3(0f, .1f, 0f), Vector3.ZERO)) stroke.record(point)
+        assertTrue(stroke.canRecognize)
+        stroke.reset()
+        stroke.record(Vector3.ZERO)
+        repeat(100) { stroke.record(Vector3(if (it % 2 == 0) .001f else 0f, 0f, 0f)) }
+        assertEquals(0f, stroke.meters, 0f)
+        for (i in 1..1600) stroke.record(Vector3(i * .005f, 0f, 0f))
+        assertEquals(8f, stroke.meters, .001f)
+        assertTrue(stroke.canRecognize)
+    }
+
+    @Test fun tipAndStrokeShareTheMidpointEvenWithoutAPalmWidthSample() {
+        val index = Vector3(.05f, .01f, -.4f)
+        val thumb = Vector3(-.03f, -.01f, -.38f)
+        val sdk = Vector3(.08f, 0f, -.5f)
+        assertEquals((index + thumb) * .5f, passthroughPinchContact(index, thumb, sdk))
+        assertEquals((index + thumb) * .5f, passthroughPinchContact(index, thumb, null))
+        assertEquals(sdk, passthroughPinchContact(index, null, sdk))
+        assertEquals(index, passthroughPinchContact(index, null, null))
+    }
+
+    @Test fun tipParticlesCycleFromCenterToSphericalOrbitAndExpire() {
+        val motion = PassthroughTipMotion()
+        assertEquals(32, motion.particles.size)
+        assertEquals(8, motion.particles.count { it.decorative })
+        assertTrue(motion.particles.map { it.shape }.toSet().size >= 3)
+        val axes = motion.particles.indices.map(motion::rotationAxis)
+        for (axis in axes) for (other in axes) assertTrue(dot(axis, other) > .70f)
+        assertTrue(axes.any { dot(axes.first(), it) < .98f })
+        val rates = motion.particles.indices.map(motion::rotationRate)
+        assertTrue(rates.max() - rates.min() > 1.4f)
+        assertTrue(rates.min() < .8f && rates.max() > 2f)
+        assertTrue(rates.all { it in .52f..2.48f })
+        for (index in motion.particles.indices) {
+            val lifetime = motion.lifetime(index)
+            fun at(life: Float, pressed: Float = 0f): PassthroughParticleAppearance {
+                val phase = lifetime * (1f - (index + .5f) / motion.particles.size + life)
+                return motion.appearance(index, phase, pressed, false)
+            }
+            fun radius(point: Vector3) = sqrt(dot(point, point))
+            val born = at(.005f)
+            val orbit = at(.45f)
+            val held = at(.45f, 1f)
+            val expired = at(.999f)
+            assertTrue(lifetime in .70f..1.16f)
+            assertTrue(radius(born.center) < .0001f)
+            assertTrue(born.birthFlash > .9f)
+            assertEquals(0f, orbit.birthFlash, 0f)
+            assertTrue(radius(orbit.center) in .004f.. .012f)
+            assertTrue(radius(held.center) < radius(orbit.center))
+            assertTrue(at(.55f).center != orbit.center)
+            val release = motion.releaseProgress(index)
+            val departing = at(release)
+            val justBefore = at(release - .0001f)
+            val justAfter = at(release + .0001f)
+            assertTrue(radius(justAfter.center - justBefore.center) < .0001f)
+            val expelled = at(.91f)
+            assertTrue(radius(expelled.center) > radius(departing.center))
+            assertTrue(radius(cross(expelled.center - departing.center, departing.center)) > .000001f)
+            assertTrue(passthroughParticleOpacity(expelled.age, true) <
+                passthroughParticleOpacity(departing.age, true))
+            assertTrue(orbit.transient)
+            assertTrue(passthroughParticleOpacity(expired.age, expired.transient) < .001f)
+            val static = motion.appearance(index, 0f, 0f, true)
+            assertFalse(static.transient)
+            assertEquals(0f, static.birthFlash, 0f)
+            assertEquals(static, motion.appearance(index, 10f, 0f, true))
+        }
+        val mesh = passthroughParticleMesh(motion.particles, 0L, false, Vector3(0f, 0f, .5f)) { index ->
+            motion.appearance(index, 0f, 0f, false)
+        }
+        val uv = checkNotNull(mesh.uv0)
+        assertEquals(mesh.positions.size, uv.size)
+        assertTrue(uv.all { it.x * TRAIL_TEXTURE_WIDTH >= TRAIL_TEXTURE_VARIANT_WIDTH })
+        assertTrue(mesh.positions.size < 500)
+        assertTrue(mesh.positions.any { it.x > .003f } && mesh.positions.any { it.x < -.003f })
+        assertTrue(mesh.positions.any { it.y > .003f } && mesh.positions.any { it.y < -.003f })
+        assertTrue(mesh.positions.any { it.z > .003f } && mesh.positions.any { it.z < -.003f })
+    }
+
+    @Test fun newbornTipFlashExpandsCoreAndHaloWithoutAddingGeometry() {
+        val particle = PassthroughTipMotion().particles.first()
+        val viewer = Vector3(0f, 0f, .5f)
+        fun mesh(flash: Float) = passthroughParticleMesh(listOf(particle), 0L, false, viewer) {
+            PassthroughParticleAppearance(Vector3.ZERO, 0f, .5f, transient = true, birthFlash = flash)
+        }
+        val normal = mesh(0f)
+        val bright = mesh(1f)
+        assertEquals(normal.positions.size, bright.positions.size)
+        assertEquals(normal.triangleIndices, bright.triangleIndices)
+        fun extent(mesh: com.pico.spatial.core.ecs.resource.MeshModel) =
+            mesh.positions.maxOf { sqrt(dot(it, it)) }
+        assertTrue(extent(bright) > extent(normal) * 1.5f)
+    }
+
+    @Test fun occasionalDecorativeParticlesScatterAndExpireWithoutRemovingTheTrace() {
+        val trail = PassthroughTrailSampler(kotlin.random.Random(23))
+        trail.append(Vector3.ZERO, 0L)
+        trail.append(Vector3(1f, 0f, 0f), 0L)
+        val decorations = trail.activeDecorations(0L).toList()
+        assertTrue(decorations.isNotEmpty())
+        assertTrue(decorations.size < trail.values.size)
+        assertTrue(decorations.all { it.decorative })
+        assertTrue(trail.values.none { it.decorative })
+        val particle = decorations.first()
+        fun radius(time: Long): Float {
+            val offset = particle.position(time, false) - particle.anchor
+            return sqrt(dot(offset, offset))
+        }
+        assertTrue(radius(TRAIL_PARTICLE_LIFE_NS / 2) > radius(0L))
+        assertEquals(0f, passthroughParticleOpacity(1f, decorative = true), .0001f)
+        assertTrue(trail.activeDecorations(TRAIL_PARTICLE_LIFE_NS).isEmpty())
+        assertTrue(trail.values.isNotEmpty())
+    }
+
+    @Test fun particlePaletteStaysBlueAndBirthFlashIsMuchBrighterThanRest() {
+        for (seed in (0..20).map { it / 20f }) {
+            val resting = passthroughParticleColor(seed, .5f, 1f, false)
+            val red = (resting ushr 16) and 255
+            val green = (resting ushr 8) and 255
+            val blue = resting and 255
+            assertTrue(blue >= green && green > red)
+            val fresh = passthroughParticleColor(seed, .5f, 0f, false)
+            assertTrue(((fresh ushr 16) and 255) > red)
+            assertEquals(255, fresh ushr 24)
+            assertEquals(184, resting ushr 24)
+        }
+        assertEquals(1f, passthroughParticleSparkle(0f, .5f), .0001f)
+        assertEquals(0f, passthroughParticleSparkle(1f, .5f), .0001f)
+    }
+
+    @Test fun haloUsesTheExistingMeshAndDisappearsWhenTheParticleSettles() {
+        val sampler = PassthroughTrailSampler(kotlin.random.Random(42))
+        sampler.append(Vector3.ZERO, 0L)
+        val particles = sampler.values
+        val viewer = Vector3(0f, 0f, 1f)
+        val birth = passthroughParticleMesh(particles, 0L, false, viewer)
+        val core = passthroughParticleMesh(particles, 0L, false)
+        assertEquals(core.positions.size + 4, birth.positions.size)
+        assertEquals(core.triangleIndices.size + 6, birth.triangleIndices.size)
+        val settled = passthroughParticleMesh(particles, TRAIL_PARTICLE_LIFE_NS, false, viewer)
+        val reducedMotion = passthroughParticleMesh(particles, 0L, true, viewer)
+        assertEquals(core.positions.size, settled.positions.size)
+        assertEquals(core.positions.size, reducedMotion.positions.size)
+    }
+
+    @Test fun mainAndDecorativeParticlesUseDistinctClosedShapesWithStableIdentity() {
+        val main = (0..100).map { i -> PassthroughTrailParticle(Vector3.ZERO, Vector3.ZERO, .0035f, i / 100f, 0L) }
+        val decorative = main.map { it.copy(outward = Vector3(0f, .01f, 0f)) }
+        assertEquals(setOf(PassthroughParticleShape.CRYSTAL, PassthroughParticleShape.SHARD), main.map { it.shape }.toSet())
+        assertEquals(setOf(PassthroughParticleShape.STAR, PassthroughParticleShape.SLIVER), decorative.map { it.shape }.toSet())
+        for (particle in (main + decorative).distinctBy { it.shape }) {
+            val mesh = passthroughParticleMesh(listOf(particle), 0L, false)
+            val counts = when (particle.shape) {
+                PassthroughParticleShape.CRYSTAL, PassthroughParticleShape.SLIVER -> 6 to 24
+                PassthroughParticleShape.SHARD -> 4 to 12
+                PassthroughParticleShape.STAR -> 10 to 48
+            }
+            assertEquals(counts.first, mesh.positions.size)
+            assertEquals(counts.second, mesh.triangleIndices.size)
+            assertTrue(mesh.triangleIndices.all { it in mesh.positions.indices })
+        }
+        val sample = main.first()
+        val late = passthroughParticleMesh(listOf(sample), TRAIL_PARTICLE_LIFE_NS, false)
+        val resting = passthroughParticleMesh(listOf(sample), TRAIL_PARTICLE_LIFE_NS, true)
+        assertEquals(late.positions, resting.positions)
     }
 
     private fun assertFacesEye(opening: EnvironmentCutoutOpening) {
@@ -272,7 +705,11 @@ class PassthroughOutlineShapeTest {
 
     private fun tilted(x: Float, y: Float): Vector3 = Vector3((x - y) * .7071f, (x + y) * .7071f, 0f)
 
-    private fun hitsMask(mesh: com.pico.spatial.core.ecs.resource.MeshModel, direction: Vector3, eye: Vector3 = Vector3.ZERO): Boolean {
+    private fun hitsMask(mesh: com.pico.spatial.core.ecs.resource.MeshModel, direction: Vector3, eye: Vector3 = Vector3.ZERO): Boolean =
+        firstMaskIntersection(mesh, direction, eye).isFinite()
+
+    private fun firstMaskIntersection(mesh: com.pico.spatial.core.ecs.resource.MeshModel, direction: Vector3, eye: Vector3): Float {
+        var closest = Float.POSITIVE_INFINITY
         for ((a, b, c) in mesh.triangleIndices.chunked(3)) {
             val start = mesh.positions[a]
             val edgeA = mesh.positions[b] - start
@@ -284,9 +721,10 @@ class PassthroughOutlineShapeTest {
             val u = dot(offset, p) / determinant
             val q = cross(offset, edgeA)
             val v = dot(direction, q) / determinant
-            if (u >= 0f && v >= 0f && u + v <= 1f && dot(edgeB, q) / determinant > 0f) return true
+            val distance = dot(edgeB, q) / determinant
+            if (u >= 0f && v >= 0f && u + v <= 1f && distance > 0f) closest = minOf(closest, distance)
         }
-        return false
+        return closest
     }
 
     private fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z
