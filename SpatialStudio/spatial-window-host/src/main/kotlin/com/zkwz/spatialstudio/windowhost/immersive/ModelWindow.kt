@@ -154,9 +154,8 @@ internal class ModelWindow(
         private set
     var hostDensityScale by androidx.compose.runtime.mutableFloatStateOf(1f)
         private set
-    var resizePhase by androidx.compose.runtime.mutableStateOf(ModelResizeMotion.Phase.IDLE)
-        private set
     val resizeMotion = ModelResizeMotion()
+    val resizePhase get() = resizeMotion.phase
     /** A managed size draft owns only the presented geometry and the grey stand-in. */
     private var draftSpan=false
     internal val managedSpanDrafting get()=draftSpan
@@ -594,6 +593,7 @@ internal class ModelWindow(
         (MAX_HOST_PANEL_DP * scene.activity.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
     private fun hostGeometry(value: ModelGeometry): ModelGeometry {
+        val uiScale=scene.host.immersiveContentScale(id)
         val root=scene.activity.window.decorView
         val metrics=scene.activity.resources.displayMetrics
         val maxWidth=(root.width.takeIf {it>0}?:metrics.widthPixels).coerceAtLeast(1)
@@ -602,11 +602,11 @@ internal class ModelWindow(
         if(fixed!=null) {
             val maximum=hostAttachmentMaximumPx()
             val pixels=fixed.pixels.fitInside(minOf(maxWidth,maximum),minOf(maxHeight,maximum))
-            hostDensityScale=pixels.width.toFloat()/fixed.pixels.width
+            hostDensityScale=pixels.width.toFloat()/fixed.pixels.width * uiScale
             return ModelGeometry(pixels.width,pixels.height,value.revision,value.widthM,value.heightM)
         }
         val scale=minOf(1f,maxWidth.toFloat()/value.widthPx,maxHeight.toFloat()/value.heightPx)
-        hostDensityScale=scale
+        hostDensityScale=scale * uiScale
         return ModelGeometry((value.widthPx*scale).toInt().coerceAtLeast(1),(value.heightPx*scale).toInt().coerceAtLeast(1),
             value.revision,value.widthM,value.heightM)
     }
@@ -737,30 +737,37 @@ internal class ModelWindow(
         // promote a frame. Existing instance/revision/ticket/size checks stay exactly as they are.
         if(closed || scene.windows[id]!==this || scene.host.workspace.presenter!==scene ||
             ticket!=pendingTicket || revision!=contentGeometry.revision || width!=contentGeometry.widthPx || height!=contentGeometry.heightPx)return
+        // Scrolling changes pixels, not the window's committed logical size. Publish the
+        // expensive geometry and cold-restore transaction only when the real target changes.
+        val geometryChanged = hostConfirmedRevision!=revision || committedContentGeometry!=contentGeometry ||
+            committedContent!=contentTarget || requestedGeometry!=null || draftSpan || spanGeometry!=null
         hostConfirmedRevision=revision
         hostFrames++
         refreshBodyVisible()
-        // The committed logical request, never the downscaled raster pixels or the bare accepted request.
-        contentTarget?.let {target ->
-            committedContent=target
-            committedViewport=null
-            committedViewportValue=null
-            geometry=ModelGeometry(target.width,target.height,revision,contentGeometry.widthM,contentGeometry.heightM)
-            committedGeometry=geometry
-            committedContentGeometry=contentGeometry
-            requestedGeometry=null
-            draftSpan=false
-            spanGeometry=null
-            if (snapEdge != null) scene.shell.geometryChanged(id)
+        if(geometryChanged) {
+            // The committed logical request, never the downscaled raster pixels or the bare accepted request.
+            contentTarget?.let {target ->
+                committedContent=target
+                committedViewport=null
+                committedViewportValue=null
+                geometry=ModelGeometry(target.width,target.height,revision,contentGeometry.widthM,contentGeometry.heightM)
+                committedGeometry=geometry
+                committedContentGeometry=contentGeometry
+                requestedGeometry=null
+                draftSpan=false
+                spanGeometry=null
+                if (snapEdge != null) scene.shell.geometryChanged(id)
+            }
+            // Cold restore reopens the attachment at the last really committed logical geometry.
+            if(!persistent)scene.host.rememberHostSize(id,geometry.widthPx,geometry.heightPx)
         }
         commitFreeLayoutIfResized()
-        // Cold restore reopens the attachment at the last really committed logical geometry.
-        if(!persistent)scene.host.rememberHostSize(id,geometry.widthPx,geometry.heightPx)
         scene.host.registry.windows.value[id]?.let {record ->
-            scene.host.registry.setContentReady(id,record.generation,record.presentationRevision,true)
+            if(!record.contentReady)scene.host.registry.setContentReady(id,record.generation,record.presentationRevision,true)
         }
+        // Actual frame completion can still finish a pending resize even when its dimensions match.
         revealFrame()
-        scene.shell.contentCommitted(id)
+        if(geometryChanged)scene.shell.contentCommitted(id)
     }
     /** Linux targets carry logical pixels directly; only a framed target defines the committed boundary. */
     private fun promoteCommitted(target: Target) {
@@ -819,7 +826,16 @@ internal class ModelWindow(
     }
     private fun revealFrame() {
         if(minimized)frameWhilePaused=true
-        else resizeMotion.frame(pendingTicket,java.lang.System.nanoTime())
+        else if(resizeMotion.frame(pendingTicket,java.lang.System.nanoTime()) && !resizeMotion.busy) {
+            // A desktop size commit can complete outside tick(); the next idle tick skips
+            // resize work entirely. Retire its preview and pose state at this real completion.
+            resizeSnapEdge=null
+            contentAlpha=resizeMotion.alpha
+            plane.enabled=bodyVisible && contentAlpha>0f && (hostContent!=null || firstContentFrame)
+            updatePreview()
+            layout();scene.invalidateMasks()
+            if(!dragging && spatialDrag==null && titleDepthMotion==null)releasePoseLease()
+        }
     }
     private fun updatePreview() {
         val loading=hostContent==null && !firstContentFrame
@@ -876,6 +892,7 @@ internal class ModelWindow(
         if((mouse || control.isMove) && (pointerStart==null || viewer==null))return false
         poseLease?.close()
         poseLease=scene.scheduler.acquire(poseTarget,if(control.isResize)ShellPoseDriver.RESIZE else ShellPoseDriver.DIRECT)?:return false
+        minimizeRestPose=null
         if(control.isResize && resizeMotion.phase==ModelResizeMotion.Phase.FAILED)retireFailedTarget()
         // A gesture takes the curve from here: the displayed value becomes the baseline once and a
         // deferred free handoff can no longer rebase underneath the user.
@@ -916,7 +933,6 @@ internal class ModelWindow(
         updateCursor()
         if(control.isResize) {
             resizeMotion.begin(java.lang.System.nanoTime())
-            resizePhase=resizeMotion.phase
             if(hostContent==null)sink.onFeatherMask(id,contentGeometry.widthPx,contentGeometry.heightPx,null)
         }
         return true
@@ -1043,13 +1059,10 @@ internal class ModelWindow(
     /** Starts the visual draft rhythm without arming a real size request. */
     internal fun beginManagedSpanPreview(): Boolean {
         if(closed || !placed)return false
-        val started=resizeMotion.begin(java.lang.System.nanoTime(),commitOnRelease=false)
-        if(started)resizePhase=resizeMotion.phase
-        return started
+        return resizeMotion.begin(java.lang.System.nanoTime(),commitOnRelease=false)
     }
     internal fun endManagedSpanPreview() {
         resizeMotion.endPreview(java.lang.System.nanoTime())
-        resizePhase=resizeMotion.phase
     }
     private fun previewLatest() {
         val size=proposed?:return
@@ -1166,7 +1179,6 @@ internal class ModelWindow(
             else scene.host.resizeWindow(id,requested.widthPx,requested.heightPx)
             finalRequested=false
         }
-        resizePhase=resizeMotion.phase
         contentAlpha=resizeMotion.alpha
         plane.components.get<TransformComponent>()!!.position=contentOffset
         plane.enabled=bodyVisible && contentAlpha>0f && (hostContent!=null || firstContentFrame)
@@ -1282,6 +1294,9 @@ internal class ModelWindow(
         placed=true;root.enabled=!minimized;scene.invalidateMasks()
         return true
     }
+    /** The ordinary resting pose survives a temporary minimize/restore trajectory. */
+    internal var minimizeRestPose: ShellPose? = null
+    internal fun restingPose(): ShellPose = minimizeRestPose ?: shellPose()
     /** Current root pose plus the actual distance-driven visual scale. */
     fun shellPose(): ShellPose {
         val transform=root.components.get<TransformComponent>()!!
@@ -1342,7 +1357,6 @@ internal class ModelWindow(
         // the really committed frame until the resize transaction commits a new one.
         requestedGeometry=ModelGeometry(target.width,target.height,geometry.revision+1,target.width/pixelsPerMeter)
         if(!resizeMotion.beginDesktop(java.lang.System.nanoTime())) {requestedGeometry=null;return false}
-        resizePhase=resizeMotion.phase
         resizeMotion.release()
         return true
     }
@@ -1378,10 +1392,10 @@ internal class ModelWindow(
     /** Stores a resource-free Stage-local snapshot plus the owner frame that makes it reproducible. */
     internal fun rememberPresentation() {
         if(isNavigationBar)return
-        val transform=root.components.get<TransformComponent>()!!
+        val pose=restingPose()
         scene.host.workspace.rememberPresentation(id,ShellPresentationMemory(
-            transform.position,transform.eulerAngles,pixelsPerMeter,stageReference(),
-            distanceScale.referenceDistance,visualScale,distanceScale.baseScale),persistent)
+            pose.position,pose.rotation.toEulerAngles(),pixelsPerMeter,stageReference(),
+            distanceScale.referenceDistance,pose.scale,distanceScale.baseScale),persistent)
     }
 
     /** The scheduler alone calls this final exit; distance baselines change only at explicit handoffs. */

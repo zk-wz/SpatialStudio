@@ -67,7 +67,7 @@ import com.zkwz.spatialstudio.windowhost.WindowRecord
 import kotlinx.coroutines.delay
 
 @Composable
-fun AppCenter(
+internal fun AppCenter(
     snapshot: StoreCatalogSnapshot,
     controller: StoreController,
     category: StoreCategory,

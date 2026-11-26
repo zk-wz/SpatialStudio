@@ -2,6 +2,8 @@ package com.zkwz.spatialstudio.content.store
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.content.res.Resources
+import kotlinx.coroutines.Dispatchers
 import android.util.LruCache
 import com.awxkee.jxlcoder.JxlCoder
 import java.io.File
@@ -18,11 +20,15 @@ class StoreIconDecoder(
     private val memory = object : LruCache<String, Bitmap>(maxMemoryBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
+    // Visible lazy cells share the same bounded decode pool; no burst of full-source PNG
+    // decoding on the Compose thread when a new group enters the viewport.
+    internal val dispatcher = Dispatchers.IO.limitedParallelism(2)
     private val hits = AtomicInteger(0)
     private val misses = AtomicInteger(0)
 
     fun decodeFile(file: File, cacheKey: String, maxPx: Int = MAX_DECODE_PX): Bitmap? {
-        memory.get(cacheKey)?.let {
+        val key = "$cacheKey@$maxPx"
+        memory.get(key)?.let {
             hits.incrementAndGet()
             return it
         }
@@ -32,8 +38,27 @@ class StoreIconDecoder(
         if (size <= 0L || size > MAX_FILE_BYTES) return null
         val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
         val bitmap = decodeBytes(bytes, maxPx) ?: return null
-        memory.put(cacheKey, bitmap)
+        memory.put(key, bitmap)
         return bitmap
+    }
+
+    private fun resourceKey(resourceId: Int, targetPx: Int) = "apk:$resourceId@$targetPx"
+
+    // An already-decoded APK icon can be displayed on the first composition without I/O.
+    internal fun cachedResource(resourceId: Int, targetPx: Int): Bitmap? =
+        memory.get(resourceKey(resourceId, targetPx))
+
+    internal fun decodeResource(resources: Resources, resourceId: Int, targetPx: Int): Bitmap? {
+        val key = resourceKey(resourceId, targetPx)
+        memory.get(key)?.let { return it }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
+        BitmapFactory.decodeResource(resources, resourceId, bounds)
+        val options = BitmapFactory.Options().apply {
+            inScaled = false
+            inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, targetPx)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeResource(resources, resourceId, options)?.also { memory.put(key, it) }
     }
 
     fun decodeBytes(bytes: ByteArray, maxPx: Int = MAX_DECODE_PX): Bitmap? {
@@ -66,6 +91,12 @@ class StoreIconDecoder(
             0x0D, 0x0A, 0x87.toByte(), 0x0A,
         )
 
+        /** Stable power-of-two sizes absorb tiny density changes without redecoding an icon. */
+        internal fun displaySizeBucket(displayPx: Int): Int {
+            val requested = displayPx.coerceAtLeast(16)
+            return Integer.highestOneBit(requested - 1) * 2
+        }
+
         fun isPng(bytes: ByteArray): Boolean =
             bytes.size >= PNG_SIG.size && PNG_SIG.indices.all { bytes[it] == PNG_SIG[it] }
 
@@ -97,7 +128,7 @@ class StoreIconDecoder(
             JxlCoder.decodeSampled(bytes, maxPx, maxPx)
         }.getOrNull()
 
-        private fun sampleSize(width: Int, height: Int, maxPx: Int): Int {
+        internal fun sampleSize(width: Int, height: Int, maxPx: Int): Int {
             var sample = 1
             var w = width
             var h = height

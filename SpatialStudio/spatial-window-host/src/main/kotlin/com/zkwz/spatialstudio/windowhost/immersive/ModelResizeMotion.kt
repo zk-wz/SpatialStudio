@@ -1,9 +1,15 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /** Clock-driven presentation; a deadline can report failure but can never certify a content frame. */
 internal class ModelResizeMotion {
     enum class Phase { IDLE, FADING_OUT, PREVIEW, WAITING_FRAME, FADING_IN, FAILED }
-    var phase = Phase.IDLE; private set
+    // Real first-frame callbacks may complete between display ticks. UI and input read this same
+    // observable phase, so a desktop commit that goes straight to IDLE cannot leave a stale gate.
+    var phase by mutableStateOf(Phase.IDLE); private set
     var alpha = 1f; private set
     var released = false; private set
     var ticket = 0L; private set

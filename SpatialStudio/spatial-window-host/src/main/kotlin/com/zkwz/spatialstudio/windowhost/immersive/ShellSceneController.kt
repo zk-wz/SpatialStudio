@@ -412,7 +412,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         if (record.state == WindowState.CLOSING || record.state == WindowState.CLOSED) return null
         val window = scene.windows[id]
         val memory = metadata.get(id, ShellMetadata.presentation)
-        val pose=window?.takeIf {it.placed}?.shellPose()?:memory?.let {
+        val pose=window?.takeIf {it.placed}?.restingPose()?:memory?.let {
             if(reference==null)resolvePresentation(it)else it.resolve(reference.position,reference.rotation,reference.scale)
         }?:return null
         val sizing = window?.let { w ->
@@ -608,13 +608,20 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             }
             if(id!=null) {
                 outgoing.remove(id)
-                scene.windows[id]?.minimize(true)
+                scene.windows[id]?.let { window ->
+                    window.minimize(true)
+                    // Only reset the pose after the root is hidden. A cold retirement must
+                    // remember the real window placement, never the backward animation angle.
+                    window.minimizeRestPose?.let { if(window.presentImmediate(it))window.minimizeRestPose=null }
+                }
                 cleanupBudget--
             }
         }
         var changes: MutableList<Pair<WindowId,Boolean>>?=null
         for((id,window) in scene.windows) {
             if(window.persistent || id==ImmersiveScene.MANAGEMENT_ID)continue
+            if(id !in outgoing && !window.minimized && !scene.scheduler.moving(window.poseTarget))
+                window.minimizeRestPose=null
             val shown=window.placed && !window.minimized && window.desktopAlpha>.001f && window.committedPresentationSize!=null
             if(presented[id]!=shown) {
                 presented[id]=shown
@@ -743,6 +750,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val reduced=provider.desktopPreferences.reducedMotion
         val targets = ArrayList<ShellTransitionTarget>()
         val reveal = ArrayList<ShellTransitionTarget>()
+        // Ordinary layout navigation has its own motion. Only a committed change to the
+        // user-minimized option selects the backward hinge, not a hidden background row.
+        val minimizeChanges = plan.metadata.filterIsInstance<WindowMetadataMutation.Put<*>>()
+            .filter { it.key == ShellMetadata.windowOptions }
+            .associate { it.id to (it.value as ShellWindowOptions).minimized }
         val targetBand = trackState(plan)
         val bandChanged = !reduced && previous != null && targetBand != null &&
             previous.reference == plan.reference &&
@@ -750,7 +762,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 shellTiledRowSwitch(previous,plan)) &&
             previous.tiledGeometry?.tracks != plan.tiledGeometry?.tracks
         val bandStart = if (bandChanged) shellTrackStartState(previous!!,plan,scene.scheduler.trackProfiles()) else null
-        val trackMembers = if (bandStart != null) trackMembers(plan, stagedIds, bandStart) else emptyList()
+        val trackMembers = if (bandStart != null) trackMembers(plan, stagedIds, bandStart).filter { it.id !in minimizeChanges } else emptyList()
         val animateBand = bandChanged && bandStart != null && bandStart != targetBand && trackMembers.isNotEmpty()
         val bandMembers = if (animateBand) trackMembers.associateBy { it.id } else emptyMap()
         val startBands = bandStart?.tracks(List(plan.topology.rows.size) { ShellTrackLayout.HEIGHT_M }).orEmpty()
@@ -761,7 +773,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             if (from == change.to) null else {
                 val targets = plan.affected.mapNotNull { id ->
                     val target = plan.windows[id] ?: return@mapNotNull null
-                    if (!target.interactive || target.pose == null || id in stagedIds ||
+                    if (!target.interactive || target.pose == null || id in stagedIds || id in minimizeChanges ||
                         scene.frozenFrames.blocked(id)) return@mapNotNull null
                     val owner = plan.topology.membership[id] as? ShellMembership.Tiled
                         ?: return@mapNotNull null
@@ -833,8 +845,16 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 if(!window.minimized && window.desktopAlpha>0f && !reduced) {
                     outgoing+=id
                     val actual=window.shellPose()
-                    val offset=plan.reference.rotation.rotateVector(Vector3(-.16f,-.04f,-.05f))
-                    targets+=ShellTransitionTarget(window.poseTarget,actual.copy(position=actual.position+offset),0f)
+                    val pose = if (minimizeChanges[id]==true ||
+                        window.minimizeRestPose!=null && metadata.get(id,ShellMetadata.windowOptions)?.minimized==true) {
+                        val rest=window.restingPose()
+                        window.minimizeRestPose=rest
+                        rest.minimizedBackward(window.geometry.heightM)
+                    } else {
+                        val offset=plan.reference.rotation.rotateVector(Vector3(-.16f,-.04f,-.05f))
+                        actual.copy(position=actual.position+offset)
+                    }
+                    targets+=ShellTransitionTarget(window.poseTarget,pose,0f)
                 } else if(!window.minimized) {
                     scene.scheduler.setAlpha(window.poseTarget,0f)
                     outgoing+=id
@@ -843,8 +863,13 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 outgoing.remove(id)
                 val hidden = window.minimized || id in preparedHidden
                 val recalled = id == plan.recalledWindow
-                if(hidden || recalled) {
-                    val pose=target.pose
+                val restoringMinimized = minimizeChanges[id]==false
+                val reversingMinimize = restoringMinimized && !hidden && window.minimizeRestPose!=null
+                if((restoringMinimized && !reduced) || window.minimizeRestPose!=null)
+                    window.minimizeRestPose=target.pose
+                if(hidden || recalled && !reversingMinimize) {
+                    val pose=if(hidden && restoringMinimized && !reduced)
+                        target.pose.minimizedBackward(window.geometry.heightM) else target.pose
                     val lease=checkNotNull(scene.scheduler.acquire(window.poseTarget,ShellPoseDriver.DESKTOP))
                     scene.scheduler.presentDirect(lease,pose.position,pose.rotation,pose.scale,if(hidden)0f else null)
                     lease.close()

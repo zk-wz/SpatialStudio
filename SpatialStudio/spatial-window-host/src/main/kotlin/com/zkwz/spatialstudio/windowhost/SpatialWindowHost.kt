@@ -225,6 +225,9 @@ class SpatialWindowHost(
         return policy.constrain(normalized.copy(width=normalized.width.coerceIn(normalized.minWidth,maxWidth),
             height=normalized.height.coerceIn(normalized.minHeight,maxHeight),maxWidth=maxWidth,maxHeight=maxHeight))
     }
+    internal fun immersiveContentScale(id: WindowId): Float =
+        WindowContainerSpecs.immersiveContentScale(registry.windows.value[id]?.containerName)
+
     internal fun windowResizePolicy(id: WindowId): WindowResizePolicy =
         workspace.metadata.get(id, ShellMetadata.resizePolicy) ?: WindowResizePolicy.Default
 
@@ -929,7 +932,7 @@ class SpatialWindowHost(
     internal fun openImmersiveAppCenter() =
         openImmersiveManagementPanel(WindowContentSource.HOST_APP_CENTER, WindowContainerSpecs.IMMERSIVE_APP_CENTER,
             context.getString(R.string.full_navigation_apps),
-            minimum = expectedPx(WindowContainerSpecs.LAUNCHER_MIN_WIDTH_DP, WindowContainerSpecs.LAUNCHER_MIN_HEIGHT_DP, spatialDensity))
+            minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity))
 
     fun bindHostBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable =
         contentSessions.bindBackHandler(id, handler)

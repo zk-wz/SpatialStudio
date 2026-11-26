@@ -44,6 +44,24 @@ class ShellPoseTest {
         assertEquals(parent.relative(parent.compose(local)), ShellPose.relative(parent, parent.compose(local)))
     }
 
+    @Test fun minimizedBackwardKeepsBothBottomCornersAndTiltsTopAwayForAnyWindowPose() {
+        val original = ShellPose(Vector3(.4f, 1.2f, -3f),
+            Quat(Vector3(.2f, 1f, -.1f).normalize(), .8f), 1.4f)
+        val h = .7f
+        val w = .9f
+        val tilted = original.minimizedBackward(h)
+        fun point(pose: ShellPose, x: Float, y: Float) =
+            pose.compose(ShellPose(Vector3(x, y, 0f))).position
+        for (x in listOf(-w / 2, w / 2)) {
+            assertVector(point(original, x, -h / 2), point(tilted, x, -h / 2))
+            val top = original.relative(ShellPose(point(tilted, x, h / 2))).position
+            assertEquals(x, top.x, .0001f)
+            assertTrue(top.z < 0f)
+        }
+        assertEquals(original.scale, tilted.scale, .0001f)
+        assertEquals(0f, original.relative(tilted).position.x, .0001f)
+    }
+
     private fun assertVector(expected: Vector3, actual: Vector3, epsilon: Float = .0001f) {
         assertEquals("x", expected.x, actual.x, epsilon)
         assertEquals("y", expected.y, actual.y, epsilon)

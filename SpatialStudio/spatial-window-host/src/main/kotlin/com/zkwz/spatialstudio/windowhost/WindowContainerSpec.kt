@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.ui.platform.resize.ContainerResizeType
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /**
  * Window container configuration, centralized in one place.
@@ -16,6 +17,8 @@ data class WindowContainerSpec(
     val materialBackground: Boolean,
     val captionBarAutoHide: Boolean,
     val resizeType: ContainerResizeType,
+    /** Uniform logical UI density for a compact Full Space host window. */
+    val contentScale: Float = 1f,
 )
 
 object WindowContainerSpecs {
@@ -61,8 +64,22 @@ object WindowContainerSpecs {
         resizeType = ContainerResizeType.ContentMinSize,
     )
     internal val IMMERSIVE_MODEL_PLACEMENT = IMMERSIVE_SETTINGS.copy(containerName = "immersive-model-placement")
+    // At the ordinary 1.75m placement, two thirds of the original 880dp width
+    // has the same apparent width as the default 840dp environment at 2.5m.
+    internal const val APP_CENTER_CONTENT_SCALE = 2f / 3f
     internal val IMMERSIVE_APP_CENTER = IMMERSIVE_SETTINGS.copy(containerName = "immersive-app-center",
-        widthDp = LAUNCHER.widthDp, heightDp = LAUNCHER.heightDp)
+        widthDp = (LAUNCHER.widthDp * APP_CENTER_CONTENT_SCALE).roundToInt(),
+        heightDp = (LAUNCHER.heightDp * APP_CENTER_CONTENT_SCALE).roundToInt(),
+        contentScale = APP_CENTER_CONTENT_SCALE)
+    internal val IMMERSIVE_APP_CENTER_MIN_WIDTH_DP = (LAUNCHER_MIN_WIDTH_DP * APP_CENTER_CONTENT_SCALE).roundToInt()
+    internal val IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP = (LAUNCHER_MIN_HEIGHT_DP * APP_CENTER_CONTENT_SCALE).roundToInt()
+
+    internal fun immersiveContentScale(containerName: String?): Float = when (containerName) {
+        IMMERSIVE_APP_CENTER.containerName -> IMMERSIVE_APP_CENTER.contentScale
+        IMMERSIVE_MODEL_PLACEMENT.containerName -> IMMERSIVE_MODEL_PLACEMENT.contentScale
+        IMMERSIVE_SETTINGS.containerName -> IMMERSIVE_SETTINGS.contentScale
+        else -> 1f
+    }
 
     /** Placeholder Linux content window: no guest process in Phase 1. */
     val LINUX_WINDOW = WindowContainerSpec(

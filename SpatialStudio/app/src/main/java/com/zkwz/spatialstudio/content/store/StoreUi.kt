@@ -6,6 +6,8 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 import com.zkwz.spatialstudio.content.statusText
 import android.graphics.Bitmap
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
 import com.zkwz.spatialstudio.windowhost.workspaceCardFeedback
 import androidx.compose.foundation.Image
@@ -73,9 +75,7 @@ import com.zkwz.spatialstudio.content.ManagementInk
 import com.zkwz.spatialstudio.content.ManagementSurface
 import com.zkwz.spatialstudio.content.ManagementOutline
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
 import com.pico.spatial.ui.foundation.hover.spring
 import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState as LocalSnackbarHostState
 import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration as SnackbarDuration
@@ -83,7 +83,6 @@ import com.zkwz.spatialstudio.catalog.StoreAction
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
@@ -175,34 +174,43 @@ fun StoreAppIcon(
     item: StoreItemSnapshot,
     controller: StoreController,
     sizeDp: Int = 64,
-    modifier: Modifier = Modifier,
     requestFrame: (() -> Unit)? = null,
 ) {
     val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null
         else bundledStoreIcon(item.desktopId)
-    val bitmap by produceState<Bitmap?>(initialValue = null, item.id, item.generation) {
-        value = if (bundled != null) null else withContext(Dispatchers.IO) {
-            val file = controller.resolveIconFile(item) ?: return@withContext null
-            controller.iconDecoder.decodeFile(file, controller.iconCacheKey(item, file))
+    val decoder = controller.iconDecoder
+    val resources = LocalContext.current.resources
+    val targetPx = StoreIconDecoder.displaySizeBucket(with(LocalDensity.current) { sizeDp.dp.roundToPx() })
+    val cached = remember(bundled, targetPx, decoder) { bundled?.let { decoder.cachedResource(it, targetPx) } }
+    val bitmap by produceState<Bitmap?>(initialValue = cached, bundled, item.id,
+        item.generation.takeIf { bundled == null }, targetPx, resources) {
+        if (bundled != null) {
+            value = decoder.cachedResource(bundled, targetPx) ?: withContext(decoder.dispatcher) {
+                decoder.decodeResource(resources, bundled, targetPx)
+            }
+        } else {
+            value = withContext(decoder.dispatcher) {
+                val file = controller.resolveIconFile(item) ?: return@withContext null
+                decoder.decodeFile(file, controller.iconCacheKey(item, file),
+                    targetPx.coerceAtMost(StoreIconDecoder.MAX_DECODE_PX))
+            }
         }
     }
-    LaunchedEffect(bundled, bitmap, requestFrame) { requestFrame?.invoke() }
+    val image = remember(bitmap) { bitmap?.asImageBitmap() }
+    if (requestFrame == null) ModelPresentationFrame(image)
+    LaunchedEffect(bundled, image, requestFrame) { requestFrame?.invoke() }
     Box(
-        modifier = modifier
+        modifier = Modifier
             .size(sizeDp.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color.Transparent),
         contentAlignment = Alignment.Center,
     ) {
-        val current = bitmap
-        if (bundled != null) {
-            Image(painterResource(bundled), contentDescription = item.name,
-                modifier = Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
-        } else if (current != null) {
+        if (image != null) {
             Image(
-                bitmap = current.asImageBitmap(),
+                bitmap = image,
                 contentDescription = item.name,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(if (bundled != null) Modifier.padding(4.dp) else Modifier),
                 contentScale = ContentScale.Fit,
             )
         } else {
@@ -213,7 +221,7 @@ fun StoreAppIcon(
 }
 
 @Composable
-fun StoreAppCard(
+internal fun StoreAppCard(
     item: StoreItemSnapshot,
     controller: StoreController,
     onOpenDetail: () -> Unit,
@@ -223,22 +231,21 @@ fun StoreAppCard(
 ) {
     val enabled = item.action != StoreAction.NONE && item.disabledReason == null && !starting
     val modelHosted = workspaceUsesRaster()
-    val cardInteraction = remember { MutableInteractionSource() }
     // Stage pixels have their own hit/feedback route. Do not create native spatial
     // hover groups or an independent pointerInput press listener for each lazy cell.
-    val hover = if (modelHosted) Modifier else {
-        val hoverGroup = remember(item.id) { SpatialHoverEffectGroup.obtain() }
-        Modifier.spatialHoverEffectGroup(hoverGroup)
-            .spatialHoverEffect { context ->
-                animation(spring(dampingRatio = 0.65f, stiffness = 400f)) {
-                    scale(if (context.isActive) 1.015f else 1f)
-                    offset(x = 0.dp, y = if (context.isActive) (-2).dp else 0.dp)
-                }
-            }
+    // Shared uses a single native card animation; Full uses one raster-drawn feedback.
+    // The icon is part of the card and no longer creates a second native hover group.
+    val hover = if (modelHosted) Modifier else Modifier.spatialHoverEffect { context ->
+        animation(spring(dampingRatio = 0.65f, stiffness = 400f)) {
+            scale(if (context.isActive) 1.015f else 1f)
+            offset(x = 0.dp, y = if (context.isActive) (-2).dp else 0.dp)
+        }
     }
-    val feedback = if (modelHosted) Modifier.workspaceCardFeedback(cardInteraction, scaleContent = false)
-        .clickable(interactionSource = cardInteraction, indication = null, onClick = onOpenDetail)
-    else Modifier.clickable(onClick = onOpenDetail)
+    val feedback = if (modelHosted) {
+        val cardInteraction = remember { MutableInteractionSource() }
+        Modifier.workspaceCardFeedback(cardInteraction, scaleContent = false)
+            .clickable(interactionSource = cardInteraction, indication = null, onClick = onOpenDetail)
+    } else Modifier.clickable(onClick = onOpenDetail)
     Column(
         modifier.then(hover)
             .clip(CardShape)
@@ -247,13 +254,7 @@ fun StoreAppCard(
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            StoreAppIcon(item, controller, modifier = if (modelHosted) Modifier else Modifier.spatialHoverEffect { context ->
-                // The inherited card group lifts the icon even when hovering text or actions.
-                animation(spring(dampingRatio = 0.6f, stiffness = 400f)) {
-                    scale(if (context.isActive) 1.06f else 1f)
-                    offset(x = 0.dp, y = if (context.isActive) (-4).dp else 0.dp)
-                }
-            })
+            StoreAppIcon(item, controller)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(item.name, style = ManagementTypography.Subheading, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -269,11 +270,12 @@ fun StoreAppCard(
                 }
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ManagementBody(categoryLabel(item.storeCategory))
+                    ManagementBody(categoryLabel(item.storeCategory), maxLines = 1)
                     val version = item.softwareVersion ?: item.version
                     if (!version.isNullOrBlank()) {
                         ManagementBody("·")
-                        ManagementBody(version)
+                        ManagementBody(version, modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -306,7 +308,7 @@ fun StoreAppCard(
 }
 
 @Composable
-fun StoreAppGrid(
+internal fun StoreAppGrid(
     items: List<StoreItemSnapshot>,
     controller: StoreController,
     runningCounts: Map<String, Int> = emptyMap(),

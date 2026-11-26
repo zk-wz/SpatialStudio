@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -74,6 +76,33 @@ class ModelResizeMotionTest {
         assertEquals(ModelResizeMotion.Phase.IDLE,m.phase)
         assertEquals(1f,m.alpha,0f)
     }
+    @Test fun restoredDesktopFramePublishesIdleToUiWithoutAnotherTick() {
+        val m=ModelResizeMotion()
+        assertTrue(m.beginDesktop(0));m.release()
+        val ticket=m.commit(0)
+        val observer=SnapshotStateObserver { it() }
+        val scope=Any()
+        var invalidated=false
+        observer.start()
+        try {
+            Snapshot.sendApplyNotifications()
+            observer.observeReads(scope, { invalidated=true }) {
+                assertEquals(ModelResizeMotion.Phase.WAITING_FRAME,m.phase)
+                assertTrue(m.busy)
+            }
+            // A minimized window may suspend its motion clock; the accepted frame on restore
+            // must itself publish IDLE even if the next idle display tick does no resize work.
+            Snapshot.withMutableSnapshot { assertTrue(m.frame(ticket,100_000_000)) }
+            Snapshot.sendApplyNotifications()
+            assertTrue(invalidated)
+            assertEquals(ModelResizeMotion.Phase.IDLE,m.phase)
+            assertFalse(m.busy)
+        } finally {
+            observer.stop()
+            observer.clear()
+        }
+    }
+
     @Test fun desktopSizeTimeoutStillRestoresTheCommittedContent() {
         val m=ModelResizeMotion();m.beginDesktop(0);m.release();m.advance(120_000_000)
         m.commit(120_000_000);m.advance(8_120_000_000)

@@ -47,7 +47,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - imv与普通图形应用一致，已安装且入口有效时允许中心“打开”，未安装时提供安装操作；卡片和详情一致，文件关联启动独立，不把文件选择对话框列为独立文件管理器。
 - 管理页的标签、应用分类、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
   上下文静默重置，事务状态仍以 Application 级 `StoreController.tx` 为唯一来源。
-- 管理主面板默认880×600dp，最小780×480dp、最大1920×1080dp，默认容器使用ContentSize并在其内容根节点声明windowConstraints；应用中心两列至五列，标题右侧“已安装”、固定240dp搜索框及刷新整体靠右，剩余空白放在标题后，不拉伸搜索框。
+- 管理主面板默认880×600dp，最小780×480dp、最大1920×1080dp，默认容器使用ContentSize并在其内容根节点声明windowConstraints；Full 独立应用中心在相同逻辑布局上用缩小后的物理尺寸与正文密度（默认2/3）；应用中心两列至五列，标题右侧“已安装”、固定240dp搜索框及刷新整体靠右，剩余空白放在标题后，不拉伸搜索框。
 - 应用中心搜索框左侧“已安装”使用标准Switch，与当前分类/搜索叠加并按真实installed字段过滤；状态由Application级StoreController仅在内存保存，切页与Activity重建保留，新Application默认关闭，不写偏好或SavedState。输入设置“默认上锁”与“防误触模式”使用相同文字加Switch行，保存继续经过SettingsRepository。
 - `StoreTransactions` 持有异步事务状态并按本次 requestToken 忽略迟到回调；安装与卸载成功
   准备后直接提交，不提供二次确认；包/窗口保护与服务事务所有权不得绕过。提交前取消必须
@@ -141,7 +141,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   名称/summary/分类标签、右端主操作；正文顺序为简介、非空说明、含版本的详细信息、卸载。
   卡片仅显示简短功能简介与操作状态，不拼验证提醒；usageInstructions空白时标题和正文均隐藏。文本由AppCenterServer各款app.json的display生成，管理员手工文案随APK更新。
 
-- 应用中心按配方生成的 desktopId 和 drawable 绑定加载 APK 图标；SVG 来源、校验与许可随 assets/store-icons 分发，Fit 保持比例，未知应用用通用图形。Debug open_twice 仅核验实际启动占用/重复拒绝/终态释放，不代表窗口出图。
+- 应用中心按配方生成的 desktopId 和 drawable 绑定加载 APK 图标；网格按视口懒组合，图标按显示像素分档后台解码并共用缓存，Full卡片只用真实点击及自绘反馈；SVG 来源、校验与许可随 assets/store-icons 分发，Fit 保持比例，未知应用用通用图形。Debug open_twice 仅核验实际启动占用/重复拒绝/终态释放，不代表窗口出图。
 
 - 下载应用安装目标由 APK 固定注册表给出主包与共享入口包；共享入口包受卸载保护，应用删除不删除全局 NoDisplay 规则。
 

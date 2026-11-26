@@ -37,6 +37,25 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun compactAppCenterKeepsLogicalLayoutAndMatchesDefaultEnvironmentApparentWidth() {
+        val app = WindowContainerSpecs.IMMERSIVE_APP_CENTER
+        val env = WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
+        val launcher = WindowContainerSpecs.LAUNCHER
+        val scale = app.contentScale
+        assertEquals(587, app.widthDp)
+        assertEquals(400, app.heightDp)
+        assertEquals(launcher.widthDp.toFloat(), app.widthDp / scale, 1f)
+        assertEquals(launcher.heightDp.toFloat(), app.heightDp / scale, 1f)
+        assertEquals(WindowContainerSpecs.LAUNCHER_MIN_WIDTH_DP.toFloat(),
+            WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP / scale, 1f)
+        assertEquals(WindowContainerSpecs.LAUNCHER_MIN_HEIGHT_DP.toFloat(),
+            WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP / scale, 1f)
+        assertEquals(env.widthDp / 2.5f, app.widthDp / ModelWindowPlacement.DISTANCE_M, 1f)
+        assertEquals(1f, WindowContainerSpecs.immersiveContentScale(env.containerName), 0f)
+        assertEquals(scale, WindowContainerSpecs.immersiveContentScale(app.containerName), 0f)
+    }
+
+    @Test
     fun expectedPxUsesSpatialDensity() {
         // Device spatial density 2.0 -> 960x540dp == 1920x1080px (G1 fact)
         val px = expectedPx(960, 540, 2.0f)
