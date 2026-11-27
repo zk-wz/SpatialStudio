@@ -220,7 +220,7 @@ private fun ShellWindowSelectionActions(
     onClear: () -> Unit,
 ) {
     val visible = selection.isNotEmpty()
-    val canJoin = visible && selection.all(scene.windowSnap::canJoinEnvironment)
+    val canJoin = visible && selection.all(scene::canJoinEnvironment)
     Layout(
         modifier = Modifier.fillMaxWidth(),
         content = {

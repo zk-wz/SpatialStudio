@@ -18,6 +18,14 @@ internal fun modelHitRayDistance(origin: Vector3,reachM: Float): Float =
 
 internal enum class ModelPointerSupport { BODY_MARGIN, TITLE_GAP }
 
+/** The chosen mouse corner takes precedence over body hits only. Other pairs use the window stack. */
+internal fun pointerResizeHitPriority(sourceCorner: Boolean, sourceBody: Boolean,
+    receiverCorner: Boolean, receiverBody: Boolean): Boolean? = when {
+    sourceCorner && receiverBody -> true
+    receiverCorner && sourceBody -> false
+    else -> null
+}
+
 /**
  * Interactive part of a window in normalized plane coordinates (0..1, y up). Presentation fades
  * and edge bands clip input; whole-window occlusion translucency does not remove the window.
@@ -59,13 +67,15 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     private class Member(val key: Any,val family: Any,val entity: Entity,val geometry: ()->ModelGeometry?,
         val visible: ()->Boolean,val order: ()->Long,val center: Vector3,val fullShape: ((ModelGeometry)->List<ShapeResource>)?,
         val depthM: Float,val hitMask: (() -> ModelHitMask?)?,val pointerSupport: ModelPointerSupport?,
-        val hitPolygons: (() -> List<List<Offset>>)?) {
+        val hitPolygons: (() -> List<List<Offset>>)?,val windowBody: Boolean,val foregroundResize: ()->Boolean) {
         var signature: List<Int>?=null
         var resource: Resource?=null
         val leaves=mutableListOf<Entity>()
     }
     private class Plane(val member: Member,val geometry: ModelGeometry,val origin: Vector3,val u: Vector3,val v: Vector3,
         val mask: ModelHitMask,val outlines: List<List<Offset>>?) {
+        val foregroundResize=member.foregroundResize() && !mask.empty
+        val windowBody=member.windowBody || member.pointerSupport==ModelPointerSupport.BODY_MARGIN
         private fun dot(a: Vector3,b: Vector3)=a.x*b.x+a.y*b.y+a.z*b.z
         private val cross=Vector3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x)
         private val denominator=dot(u,u)*dot(v,v)-dot(u,v)*dot(u,v)
@@ -74,6 +84,17 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         private val inverseV=if(valid)(v*dot(u,u)-u*dot(u,v))*(1f/denominator)else Vector3.ZERO
         private val normal=if(valid)cross*(1f/sqrt(dot(cross,cross)))else Vector3.ZERO
         fun local(p: Vector3): Vector3 {val q=p-origin;return Vector3(dot(q,inverseU)-.5f,dot(q,inverseV)-.5f,dot(q,normal))}
+
+        fun overlapInFront(receiver: Plane,viewer: Vector3): ModelOverlapRegion {
+            val a=local(receiver.origin)
+            val u=local(receiver.origin+receiver.u)-a
+            val v=local(receiver.origin+receiver.v)-a
+            val eye=local(viewer)
+            if(mask.full)return ModelOcclusionProjection(eye,a,u,v,.5f,.5f).region(true)
+            val center=Vector3((mask.left+mask.right-1f)/2f,(mask.bottom+mask.top-1f)/2f,0f)
+            return ModelOcclusionProjection(eye-center,a-center,u,v,
+                (mask.right-mask.left)/2f,(mask.top-mask.bottom)/2f).region(true)
+        }
     }
     private val members=linkedMapOf<Any,Member>()
     data class PointerSurface(val window: WindowId,val kind: ModelPointerSupport)
@@ -120,8 +141,10 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     fun register(key: Any,family: Any,entity: Entity,geometry: ()->ModelGeometry?,visible: ()->Boolean,order: ()->Long = {0},
         center: Vector3=Vector3.ZERO,fullShape: ((ModelGeometry)->List<ShapeResource>)?=null,depthM: Float=.001f,
         hitMask: (() -> ModelHitMask?)? = null,pointerSupport: PointerSurface? = null,
-        hitPolygons: (() -> List<List<Offset>>)? = null): AutoCloseable {
-        val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM,hitMask,pointerSupport?.kind,hitPolygons)
+        hitPolygons: (() -> List<List<Offset>>)? = null,windowBody: Boolean=false,
+        foregroundResize: ()->Boolean = {false}): AutoCloseable {
+        val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM,hitMask,pointerSupport?.kind,hitPolygons,
+            windowBody,foregroundResize)
         members.put(key,value)?.let {pointerSupports.remove(it.entity);remove(it)}
         if(pointerSupport!=null)pointerSupports[entity]=pointerSupport
         previous=null
@@ -172,6 +195,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 add(java.lang.System.identityHashCode(p.member));add(p.member.order().hashCode())
                 add(p.geometry.widthM.toBits());add(p.geometry.heightM.toBits())
                 add(p.mask.left.toBits());add(p.mask.bottom.toBits());add(p.mask.right.toBits());add(p.mask.top.toBits())
+                add(if(p.foregroundResize)1 else 0)
                 add(p.outlines?.size?:-1)
                 p.outlines?.forEach {outline ->
                     add(outline.size)
@@ -182,7 +206,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         }
         if(previous==state)return
         // Pointer support and sparse outlines receive clipping without occluding by their bounding box.
-        val occluders=planes.filter {it.member.pointerSupport==null && it.mask.full && it.outlines==null}
+        val occluders=planes.filter {it.member.pointerSupport==null && (it.mask.full || it.foregroundResize) && it.outlines==null}
         // Geometry is already being sampled for the real collision leaves. Cache only its reach;
         // pointer packets do not enumerate windows or rebuild the clipping/collision resources.
         rayReachM=planes.maxOfOrNull {plane ->
@@ -203,19 +227,18 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 // Card overlap uses the visible deck order. Carving siblings here changes the
                 // native hover identity as the preview rises and exposes another card's corner.
                 if(receiver.member.key is NavigationCardKey && source.member.key is NavigationCardKey)continue
+                val cornerPriority=pointerResizeHitPriority(source.foregroundResize,source.windowBody,
+                    receiver.foregroundResize,receiver.windowBody)
+                if(!source.mask.full && cornerPriority!=true)continue
                 val sourceFamily=source.member.family;val receiverFamily=receiver.member.family
                 val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
-                val high = containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
+                val high = cornerPriority ?: containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
                     sourceFamily == receiverFamily -> source.member.order() > receiver.member.order()
                     pinCrossing || containerPolicy?.sameGroup(sourceFamily, receiverFamily) == true -> (priorities[sourceFamily] ?: -1) > (priorities[receiverFamily] ?: -1)
                     else -> (ordinaryPriorities[sourceFamily] ?: -1) > (ordinaryPriorities[receiverFamily] ?: -1)
                 }
                 if(!high)continue
-                val a=source.local(receiver.origin)
-                val u=source.local(receiver.origin+receiver.u)-a
-                val v=source.local(receiver.origin+receiver.v)-a
-                val eye=source.local(viewer)
-                val region=ModelOcclusionProjection(eye,a,u,v,.5f,.5f).region(true)
+                val region=source.overlapInFront(receiver,viewer)
                 if(region.area<=.000001f)continue
                 val cut=region.vertices.toList().chunked(2).map {Point(it[0],it[1])}
                 pieces=pieces.flatMap {subtract(it,cut)}

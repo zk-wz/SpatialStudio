@@ -90,7 +90,6 @@ object DesktopEntryParser {
             noDisplay = noDisplay,
             hidden = hidden,
             tryExec = group["TryExec"],
-            backBehavior = BackBehavior.fromOptionalWireValue(group["X-SpatialDesktop-BackBehavior"]),
         )
     }
 

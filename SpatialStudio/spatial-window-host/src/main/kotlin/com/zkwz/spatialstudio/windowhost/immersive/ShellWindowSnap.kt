@@ -82,6 +82,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         private set
 
     fun enabled(id: WindowId) = id in enabled
+    fun contains(id: WindowId) = enabled(id) || owner(id) != null
     fun owner(id: WindowId) = attachments[id]?.slot?.main
     private fun hasMembers(id: WindowId) = attachments.values.any { it.slot.main == id }
     fun canJoinEnvironment(id: WindowId) = owner(id) == null && !hasMembers(id)
@@ -203,8 +204,8 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     }
 
     /** Snap feedback shares the real title capture. Position is unprojected during a desktop drag. */
-    fun updatePreview(window: ModelWindow, pose: ShellPose): Boolean {
-        val target = destination(window, pose)
+    fun updatePreview(window: ModelWindow, pose: ShellPose, shelfOwnsDrop: Boolean = false): Boolean {
+        val target = if (shelfOwnsDrop) null else destination(window, pose)
         if (target == null) {
             clearPreview()
             return false
@@ -231,6 +232,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     fun attach(window: ModelWindow, placement: Placement) {
         val main = scene.windows[placement.slot.main] ?: return
         if (!available(placement.slot, window.id) || window.managed || !shown(main)) return
+        scene.windowFocus.environmentJoined(setOf(window.id))
         window.interruptMotion()
         if (revealedTitle == window.id) revealedTitle = null
         attachments[window.id] = placement
@@ -259,10 +261,9 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
 
     private fun destination(window: ModelWindow, pose: ShellPose): Pair<Placement, ShellPose>? {
         if (enabled.isEmpty() || window.adjustingTitleDepth || window.finishingTitleDepth ||
-            hasMembers(window.id) || !shown(window) ||
-            scene.host.registry.windows.value[window.id]?.parentId != PARENT_ID_MAIN ||
-            scene.host.workspace.accessories.binding(window.id)?.policy?.driven == true) return null
-        val eye = scene.placementPose()?.position?.let { scene.owner.convertPositionFrom(it, null) } ?: return null
+            hasMembers(window.id) || !shown(window) || !scene.windowFocus.canJoinEnvironment(window.id) ||
+            !scene.smallContainerDragSource(window)) return null
+        val eye = scene.smallContainerViewer() ?: return null
         val relation = attachments[window.id]
         val geometry = window.geometry
         val body = pose.compose(ShellPose(window.contentOffset)).position
@@ -323,6 +324,11 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
             }
         }
         for ((id, relation) in attachments) {
+            // The exit or desktop minimize owns the child pose until it is hidden.
+            if (scene.windowExit.running(id) || scene.windowExit.closing(relation.slot.main)) {
+                leases.remove(id)?.close()
+                continue
+            }
             val main = scene.windows[relation.slot.main]?.takeIf(::shown)
             if (main == null) {
                 if (hiddenWithOwner.add(id)) scene.shell.setDerivedHidden(id, true)
@@ -337,7 +343,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
                 scene.shell.setDerivedHidden(id, false)
                 if (!userMinimized(id)) scene.shell.restoreFollower(id)
             }
-            scene.windows[id]?.let { follow(it, main, relation) }
+            if (!userMinimized(id)) scene.windows[id]?.let { follow(it, main, relation) }
         }
     }
 
@@ -354,15 +360,19 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
 /** Intersect the viewing ray with the folded panel. The same ray can pass through any window depth. */
 internal fun shellWindowSnapScore(eye: Vector3, body: Vector3, landing: ShellPose,
     width: Float, height: Float): Float? {
-    val origin = landing.relative(ShellPose(eye)).position
-    val direction = landing.relative(ShellPose(body)).position - origin
-    val t = -origin.z / direction.z
-    if (!t.isFinite() || t <= 0f) return null
-    val hit = origin + direction * t
+    val hit = shellWindowSnapProjection(eye, body, landing) ?: return null
     val u = hit.x / width
     val v = hit.y / height
     if (u !in -0.5f..0.5f || v !in -0.5f..0.5f) return null
     return u * u + v * v
+}
+
+internal fun shellWindowSnapProjection(eye: Vector3, point: Vector3, landing: ShellPose): Vector3? {
+    val origin = landing.relative(ShellPose(eye)).position
+    val direction = landing.relative(ShellPose(point)).position - origin
+    val t = -origin.z / direction.z
+    if (!t.isFinite() || t <= 0f) return null
+    return origin + direction * t
 }
 
 internal fun shellSnapSlotAvailable(window: WindowId, occupant: WindowId?): Boolean =

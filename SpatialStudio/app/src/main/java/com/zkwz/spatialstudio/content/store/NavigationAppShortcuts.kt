@@ -1,0 +1,241 @@
+package com.zkwz.spatialstudio.content.store
+
+import android.content.SharedPreferences
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.Text
+import com.zkwz.spatialstudio.catalog.*
+import com.zkwz.spatialstudio.content.StoreCatalogRefresh
+import com.zkwz.spatialstudio.content.tools.CapabilityInstallPhase
+import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
+import com.zkwz.spatialstudio.windowhost.rememberWorkspaceCardMotion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import kotlin.math.roundToInt
+
+/** Exact application-center identities; never include builtins or unrelated local launchers. */
+internal fun navigationShortcutItems(snapshot: StoreCatalogSnapshot): List<StoreItemSnapshot> =
+    StoreLibrary.items(snapshot).filter { it.source == StoreSource.DOWNLOAD && it.installed }
+
+internal fun reconcileShortcutOrder(order: List<String>, installed: List<String>): List<String> {
+    val present = installed.toSet()
+    return order.filter { it in present }.distinct() + installed.filterNot { it in order }.distinct()
+}
+
+/** Application-owned ordering, independent of the Stage or application-center page lifetime. */
+internal class NavigationShortcutOrder(private val preferences: SharedPreferences, graph: AppGraph) {
+    private val state = MutableStateFlow(read())
+    val order = state.asStateFlow()
+    private var installed = emptyList<String>()
+
+    init {
+        graph.appScope.launch(Dispatchers.Main.immediate) {
+            graph.catalog.store.collect { snapshot ->
+                // The initial compiled catalog is not an installed-app scan.
+                if (snapshot.generation != CatalogGeneration.EMPTY && snapshot.catalogError == null) {
+                    installed = navigationShortcutItems(snapshot).map { it.desktopId }
+                    save(reconcileShortcutOrder(state.value, installed))
+                }
+            }
+        }
+    }
+
+    fun reorder(order: List<String>) = save(reconcileShortcutOrder(order, installed))
+
+    private fun save(value: List<String>) {
+        if (state.value == value) return
+        state.value = value
+        preferences.edit().putString("order", JSONArray(value).toString()).apply()
+    }
+
+    private fun read(): List<String> = runCatching {
+        val array = JSONArray(preferences.getString("order", "[]") ?: "[]")
+        List(array.length()) { array.getString(it) }
+    }.getOrDefault(emptyList())
+}
+
+private data class ShortcutDrag(val id: String, val grabOffset: Offset, val position: Offset)
+
+@Composable
+internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShortcutOrder,
+    enabled: Boolean, openAppCenter: () -> Unit) {
+    StoreCatalogRefresh(graph)
+    val snapshot by graph.catalog.store.collectAsStateWithLifecycle()
+    val persisted by orderStore.order.collectAsStateWithLifecycle()
+    val starting by graph.storeController.startingApps.collectAsStateWithLifecycle()
+    val settings by graph.settings.snapshot.collectAsStateWithLifecycle()
+    val reducedMotion = settings.values.desktop.reducedMotion
+    val entries = remember(snapshot) { navigationShortcutItems(snapshot).associateBy { it.desktopId } }
+    val normalOrder = remember(entries, persisted) { reconcileShortcutOrder(persisted, entries.keys.toList()) }
+    var draft by remember { mutableStateOf<List<String>?>(null) }
+    var drag by remember { mutableStateOf<ShortcutDrag?>(null) }
+    val order = reconcileShortcutOrder(draft ?: normalOrder, entries.keys.toList())
+    val grid = rememberLazyGridState()
+    val density = LocalDensity.current
+    val latestOrder by rememberUpdatedState(order)
+    val latestEntries by rememberUpdatedState(entries)
+    val edge = with(density) { 30.dp.toPx() }
+
+    fun moveToPointer() {
+        val current = drag ?: return
+        val point = current.position
+        val target = grid.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+            point.x >= item.offset.x && point.x < item.offset.x + item.size.width &&
+                point.y >= item.offset.y && point.y < item.offset.y + item.size.height
+        } ?: return
+        val id = target.key as String
+        val currentOrder = draft ?: latestOrder
+        val source = currentOrder.indexOf(current.id)
+        val destination = currentOrder.indexOf(id)
+        if (source >= 0 && destination >= 0 && source != destination) {
+            draft = currentOrder.toMutableList().apply { add(destination, removeAt(source)) }
+        }
+    }
+
+    fun finish(commit: Boolean) {
+        if (commit && drag != null) orderStore.reorder(draft ?: latestOrder)
+        drag = null
+        draft = null
+    }
+
+    LaunchedEffect(drag?.id) {
+        if (drag == null) return@LaunchedEffect
+        while (drag != null) {
+            withFrameNanos { }
+            val point = drag?.position ?: break
+            val bottom = grid.layoutInfo.viewportEndOffset.toFloat()
+            val speed = when {
+                point.y < edge -> -((edge - point.y) / edge).coerceIn(0f, 1f)
+                point.y > bottom - edge -> ((point.y - bottom + edge) / edge).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            if (speed != 0f) {
+                grid.scrollBy(speed * edge / 3f)
+                moveToPointer()
+            }
+        }
+    }
+    LaunchedEffect(enabled) { if (!enabled) finish(false) }
+    ModelPresentationFrame(order, entries, drag, starting, grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+
+    Box(Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(8.dp))
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            detectDragGesturesAfterLongPress(
+                onDragStart = { point ->
+                    val item = grid.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                        point.x >= info.offset.x && point.x < info.offset.x + info.size.width &&
+                            point.y >= info.offset.y && point.y < info.offset.y + info.size.height
+                    }
+                    if (item != null) {
+                        draft = latestOrder
+                        drag = ShortcutDrag(item.key as String,
+                            point - Offset(item.offset.x.toFloat(), item.offset.y.toFloat()), point)
+                    }
+                },
+                onDrag = { change, _ ->
+                    drag = drag?.copy(position = change.position)
+                    moveToPointer()
+                },
+                onDragEnd = { finish(true) },
+                onDragCancel = { finish(false) },
+            )
+        }) {
+        LazyVerticalGrid(GridCells.Fixed(3), state = grid, modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = enabled && drag == null,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(order, key = { it }) { id ->
+                val item = entries.getValue(id)
+                val launchable = item.action == StoreAction.OPEN && item.disabledReason == null && id !in starting
+                val interaction = remember { MutableInteractionSource() }
+                val motion = rememberWorkspaceCardMotion(interaction, enabled = enabled && launchable && drag == null)
+                val iconFeedback = motion.transform(hoverScale = if (reducedMotion) .04f else .18f,
+                    hoverLift = if (reducedMotion) 0.dp else 5.dp, pressScale = .10f)
+                val nameFeedback = motion.transform(hoverScale = if (reducedMotion) .025f else .08f,
+                    hoverLift = if (reducedMotion) 0.dp else 2.dp, pressScale = .05f)
+                ShortcutTile(item, graph.storeController,
+                    Modifier.animateItem().graphicsLayer { alpha = if (drag?.id == id) 0f else 1f }
+                        .then(motion.hitRegion)
+                        .clickable(enabled = enabled && launchable, interactionSource = interaction, indication = null) {
+                            launchNavigationShortcut(graph, item, openAppCenter)
+                        }, launchable, iconFeedback, nameFeedback)
+            }
+        }
+        val held = drag
+        val item = held?.let { latestEntries[it.id] }
+        if (held != null && item != null) {
+            ShortcutTile(item, graph.storeController,
+                Modifier.offset { IntOffset((held.position.x - held.grabOffset.x).roundToInt(),
+                    (held.position.y - held.grabOffset.y).roundToInt()) }
+                    .width(70.dp).graphicsLayer { scaleX = 1.08f; scaleY = 1.08f }, true)
+        }
+    }
+}
+
+@Composable
+private fun ShortcutTile(item: StoreItemSnapshot, controller: StoreController, modifier: Modifier, launchable: Boolean,
+    iconFeedback: Modifier = Modifier, nameFeedback: Modifier = Modifier) {
+    Column(modifier.height(82.dp).padding(horizontal = 3.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Box(iconFeedback.graphicsLayer { alpha = if (launchable) 1f else .5f }) {
+            StoreAppIcon(item, controller, sizeDp = 32)
+        }
+        Text(item.name, modifier = nameFeedback, color = Color.White.copy(alpha = if (launchable) 1f else .65f),
+            style = PicoTheme.typography.bodySmall.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)),
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center)
+    }
+}
+
+/** Reuse the store launch transaction; existing capability/limits UI remains in the app center. */
+private fun launchNavigationShortcut(graph: AppGraph, item: StoreItemSnapshot, openAppCenter: () -> Unit) {
+    val controller = graph.storeController
+    val launch = controller.open(item)
+    val initial = controller.launchFeedback.value
+    graph.appScope.launch(Dispatchers.Main.immediate) {
+        val notice = initial?.let { graph.windowHost.showSystemNotification(item.name, it.message) }
+        try {
+            val result = launch.await()
+            val capability = controller.additionalCapabilities?.snapshot?.value
+            if (result == StoreLaunchResult.Rejected(StoreLaunchResult.Reason.CAPABILITY) &&
+                capability?.appId == item.appId && capability.phase != CapabilityInstallPhase.IDLE) {
+                openAppCenter()
+            }
+            val feedback = controller.launchFeedback.value
+            if (feedback != null && feedback.request == initial?.request) {
+                graph.windowHost.showSystemNotification(item.name, feedback.message, 3500)
+                controller.dismissLaunchFeedback(feedback.request)
+            }
+            if (controller.childProcessLimitReminders.value.any { it.desktopId == item.desktopId }) openAppCenter()
+        } finally { notice?.close() }
+    }
+}

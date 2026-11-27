@@ -12,7 +12,6 @@ import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.LinuxImeTarget
-import com.zkwz.spatialstudio.windowhost.LinuxBackPolicy
 import com.zkwz.spatialstudio.windowhost.LinuxSurfaceSink
 import com.zkwz.spatialstudio.windowhost.LinuxWindowSizing
 import com.zkwz.spatialstudio.windowhost.PARENT_ID_MAIN
@@ -60,7 +59,6 @@ class CompositorHost(
     /** Wayland → Android clipboard (text only). Caller must set origin extras. */
     private val applyClipboard: (String) -> Unit = {},
     /** Explicit app capability; unknown app_ids retain the PICO system fallback. */
-    private val backPolicyLookup: (String) -> LinuxBackPolicy = { LinuxBackPolicy.PICO_SYSTEM },
     private val fixedWindowResizeLookup: (String) -> Boolean = { false },
 ) : LinuxSurfaceSink {
 
@@ -397,6 +395,7 @@ class CompositorHost(
             val fixedResize = !request.preparing && fixedWindowResizeLookup(request.appId)
             val current = windowHost.registry.windows.value[id]
             if (current != null && current.presentationRevision == request.revision) {
+                windowHost.registry.updateMetadata(id, request.appId, request.title)
                 if (!request.preparing) {
                     windowHost.updateLinuxWindowSizing(id, sizing, request.revision, fixedResize)
                     val resize = ClientResizeRequest(sizing.width, sizing.height, false)
@@ -405,10 +404,10 @@ class CompositorHost(
                     dispatchPendingClientResize(request.id)
                 }
             } else {
-                windowHost.openLinuxWindow(id, parent, sizing, request.appId, backPolicyLookup(request.appId),
+                windowHost.openLinuxWindow(id, parent, sizing, request.appId,
                     peerPid = request.pid, presentationRevision = request.revision, fixedResize = fixedResize)
+                request.title?.let { windowHost.registry.updateTitle(id, it) }
             }
-            request.title?.let { windowHost.registry.updateMetadata(id, request.appId, it) }
             launchLookup(request.pid)?.let { CompositorNative.nativeSetLaunchId(request.id, it) }
             StructuredLog.event(
                 LogLevel.INFO, Component.NATIVE_BRIDGE, Events.CONTAINER_OPEN_REQUEST,

@@ -92,12 +92,4 @@ class DragScrollGestureTest {
         assertTrue(isDragScrollSource(null, false, false, mouse = true))
         assertFalse(isDragScrollSource("NONE", false, false, mouse = false))
     }
-
-    @Test fun sideControlsRemainCenteredForAllVisibleCombinations() {
-        assertEquals(emptyList<Float>(), sideControlOffsets(emptyList()))
-        assertEquals(listOf(0f), sideControlOffsets(listOf(48f)))
-        assertEquals(listOf(-30f, 30f), sideControlOffsets(listOf(48f, 48f)))
-        assertEquals(listOf(-60f, 0f, 60f), sideControlOffsets(listOf(48f, 48f, 48f)))
-        assertEquals(listOf(-41f, 19f, 60f), sideControlOffsets(listOf(48f, 48f, 10f)))
-    }
 }

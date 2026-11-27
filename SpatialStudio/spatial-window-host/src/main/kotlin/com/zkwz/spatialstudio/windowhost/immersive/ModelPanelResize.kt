@@ -74,6 +74,8 @@ internal class ModelPanelResize(val scene: ImmersiveScene,val window: ModelWindo
     }
 
     fun targeted(control: ModelControl?,point: Vector3?) {frame.targeted(control,point)}
+    fun controlSample(point: Vector3,source: Vector3)=
+        if(scene.panels.modal(window.id))null else frame.controlSample(point,source)
 
     fun begin(control: ModelControl,point: Vector3,mouse: Boolean,viewer: Vector3?): Boolean {
         if(!canResize || !control.isResize)return false

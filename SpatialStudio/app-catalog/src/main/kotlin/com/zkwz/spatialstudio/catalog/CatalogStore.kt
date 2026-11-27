@@ -52,9 +52,6 @@ class CatalogStore(
                 }.orEmpty())
         }.also { check(it.map(StorePresentation::desktopId).distinct().size == it.size) }
     }
-    private val inputCapabilities: Map<String, BackBehavior> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        parseInputCapabilities()
-    }
     private val storeOpenPolicies: List<StoreOpenPolicy> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val rows = clientDocument.optJSONArray("storeOpenPolicies") ?: JSONArray()
         (0 until rows.length()).map { index ->
@@ -295,29 +292,11 @@ class CatalogStore(
             .put("argv", JSONArray(entry.argv))
             .put("terminal", entry.terminal)
             .put("backend", entry.backend.name)
-        entry.backBehavior?.let { obj.put("backBehavior", it.wireValue) }
         arr.put(obj)
         val tmp = File(file.absolutePath + ".tmp")
         tmp.writeText(arr.toString(2))
         tmp.renameTo(file)
         return refresh().installed.first { it.appId == entry.appId }
-    }
-
-    /**
-     * Resolve a Wayland app_id to its explicit Back contract. Desktop/user and
-     * curated declarations override the compiled recipe input defaults. The
-     * defaults are available before App Center refresh, including for local installs.
-     */
-    fun backBehaviorForAppId(appId: String): BackBehavior {
-        val active = snapshot.installed.asSequence() + snapshot.discover.asSequence()
-        return active.firstNotNullOfOrNull { entry ->
-            entry.backBehavior.takeIf { entry.appId == appId }
-        }
-            ?: curatedEntries.firstNotNullOfOrNull { entry ->
-                entry.backBehavior.takeIf { entry.appId == appId }
-            }
-            ?: inputCapabilities[appId]
-            ?: BackBehavior.PICO_SYSTEM
     }
 
     private fun desktopExists(entry: AppEntry): Boolean {
@@ -483,7 +462,6 @@ class CatalogStore(
                 noDisplay = false,
                 hidden = false,
                 tryExec = argv.firstOrNull(),
-                backBehavior = BackBehavior.fromOptionalWireValue(o.optString("backBehavior")),
             )
         }
         return out
@@ -520,20 +498,7 @@ class CatalogStore(
                 noDisplay = o.optBoolean("hidden"),
                 hidden = false,
                 tryExec = argv.firstOrNull(),
-                backBehavior = BackBehavior.fromOptionalWireValue(o.optString("backBehavior")),
             )
-        }
-        return out
-    }
-
-    private fun parseInputCapabilities(): Map<String, BackBehavior> {
-        val apps = clientDocument.optJSONArray("inputCapabilities") ?: return emptyMap()
-        val out = LinkedHashMap<String, BackBehavior>()
-        for (i in 0 until apps.length()) {
-            val entry = apps.optJSONObject(i) ?: continue
-            val appId = entry.optString("appId").takeIf { it.isNotBlank() } ?: continue
-            val behavior = BackBehavior.fromOptionalWireValue(entry.optString("backBehavior")) ?: continue
-            out[appId] = behavior
         }
         return out
     }

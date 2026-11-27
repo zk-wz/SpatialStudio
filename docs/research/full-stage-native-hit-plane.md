@@ -22,6 +22,8 @@ ModelHitPlanes 为窗口主体、移动柄、缩放角、左右面板、菜单�
 
 无覆盖时保留简单碰撞体，完整覆盖时移除该接收面的 CollisionComponent，部分覆盖才生成网格。移动柄的无遮挡命中保留原球体，并附加同尺寸 1mm 薄局部平面，使矩形投影热区有实际承接面；缩放角保留原局部薄平面及固定热区。部分覆盖的控制叶使用平面剩余区域，直接手势触碰手感仍需用户确认。
 
+鼠标已选中或捕获的缩放角按自身可命中的热区参与同一差集。普通正文、正文鼠标余量与可缩放附属面板的正文按角标投影让位。角标的位置、薄碰撞厚度和按下入口保持，眼手模式沿原顺序。2026-11-22 核对官方中文 6.2 文档，仍用工程锁定的 SDK BOM 6.1.9 和现有 Stage 射线接口。[官方射线文档](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_物理_基于射线的物体命中检测.md)
+
 ## Host 原代理与输入归属
 
 旧 AttachmentPanel 代理实体停用，其 ComposeView、测量、ViewModel、TextureView 与原业务组合保留。显示、羽化注册和生命周期使用独立 panelVisibility，独立 Stage VideoMaterial 的可见性不再读取故意停用的代理 enabled。原生内容链接已有父 enabled 向子 LinkPlaceholder 传播的静态证据；Java 适配层没有移除 View 或设置 GONE。最终 ViewRegion 命中缓存清除与持续 GPU 记录尚未运行验证，不能标作真机已通过。

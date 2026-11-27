@@ -187,16 +187,8 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标题、工具包或画面变化猜测应用处理结果；历史为空时没有可见变化，也不能据此关闭窗口。
 
-共享能力由应用配方的 `display.attributes.backBehavior` 编译为 APK 内的输入能力清单，与精选收录无关。catalog 使用 `backBehavior`，desktop entry 使用 `X-SpatialDesktop-BackBehavior`；desktop/用户声明优先。
-
-| 能力值 | 手柄 B / Android Back 行为 |
-|---|---|
-| `history-alt-left` | 发送一次 `Alt+Left` |
-| `history-browser-back` | 发送标准 Browser Back 键 |
-| 未声明或无效 | 使用 `pico-system`，由 Android/PICO 执行窗口级返回 |
-
-- Swan 的同一实体输入可能先产生 KEYCODE_BACK，再产生 Android 平台 Back。Host 在整个进程范围关联并去重；Activity 关闭后的迟到回调也不能关闭后面的窗口。
-- 鼠标 Back 在应用声明返回能力时作为 Linux BTN_SIDE 投递，未声明时走同一 PICO 回退；Forward 始终为 BTN_EXTRA，未知按钮不能伪装成左键。
+- Shared Space 与 Full Space 对 Linux 窗口使用相同输入。鼠标后退和前进按标准 evdev `BTN_SIDE` 与 `BTN_EXTRA` 原样投递给指针目标，手柄 B、Android 平台返回和 Full Space 的窗口底栏返回发送一次标准 Linux Browser Back 键。应用自行决定事件含义，独立关闭按钮执行窗口关闭。
+- Swan 同一次输入产生的 KEYCODE_BACK 和 Android 平台 Back 在整个进程去重。实体鼠标以指针按键事件为准，Android 从鼠标侧键合成的系统返回副本由 Host 消费。未知鼠标按钮不能伪装成左键。
 
 ### 5.4 应用中心
 

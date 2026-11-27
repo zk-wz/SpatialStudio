@@ -46,9 +46,10 @@ internal data class NavigationCursorPosition(val screen: Offset, val aim: Offset
 
 /** Actual hit identity, independent of the SDK proxy path that produced a hover Exit. */
 internal data class ModelPointerHoverTarget(val entity: Long,val window: WindowId?,val chrome: Boolean,val control: Boolean,
-    val support: ModelPointerSupport?=null,val resize: Boolean=false) {
+    val support: ModelPointerSupport?=null,val resize: Boolean=false,val resizeOwner: Any?=window) {
     fun continues(previous: ModelPointerHoverTarget?)=previous!=null &&
-        (entity==previous.entity && control || (chrome || support!=null || resize) && window!=null && window==previous.window)
+        (entity==previous.entity && control || (chrome || support!=null) && window!=null && window==previous.window ||
+            resize && resizeOwner!=null && resizeOwner==previous.resizeOwner)
 }
 /** Transport from the ACTUAL Stage hit entity to its own UI; no priority picking or B-to-A retargeting. */
 internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
@@ -62,9 +63,8 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private var navigationPointerSample: NavigationPointerSample?=null
     private var capture by mutableStateOf<Capture?>(null)
     fun captures(raster: ModelHostRaster)=capture?.target===raster
-    fun hovers(raster: ModelHostRaster)=hovering===raster && raster.visible && scene.rasterInputEnabled(raster)
     fun capturesNavigation()=isNavigationKey(capture?.target?.key)
-    private fun isNavigationKey(key: Any?)=key==ShellNavigationBar.KEY || key is NavigationCardKey
+    private fun isNavigationKey(key: Any?)=key==ShellNavigationBar.KEY || key==ShellNavigationBar.SHORTCUTS_KEY || key is NavigationCardKey
     val hasCapture get()=capture!=null || touchpadCapture!=null
     fun capturesChrome(id: WindowId)=capture?.target?.let {it.inputOwner==id && scene.isChromeKey(it.key,id)}==true
     /** A stationary pointer keeps its actual action leaf open without taking a press capture. */
@@ -436,7 +436,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
 
     /** Select the actual hit owner while retaining the whole contact outside its business View. */
     private fun focusOnlyContact(target: ModelHostRaster,device: Int,source: Int,spatial: Boolean,
-        pointer: Long,downTime: Long,time: Long,action: Int): Boolean {
+        pointer: Long,downTime: Long,time: Long,action: Int,primaryMouse: Boolean=false): Boolean {
         val held=capture
         if(held?.focusOnly!=true && (held!=null || !scene.rasterFocusOnly(target)))return false
         val owner=target.inputOwner
@@ -445,12 +445,19 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             if(!scene.interactions.begin(ShellInputOwner.CONTENT_HOST,owner,pointer))return true
             leave()
             capture=Capture(device,source,target,spatial,pointer,downTime,nextContactId(),focusOnly=true)
+            if(primaryMouse)recordResizeClick(target)
             owner?.let {scene.activate(it);scene.panels.dismissOutside(it,null)}
         }
         if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL)
             finishHostContact(action==MotionEvent.ACTION_CANCEL,time,null)
         else capture?.let {scene.interactions.refresh(ShellInputOwner.CONTENT_HOST,it.target.inputOwner,it.pointer)}
         return true
+    }
+
+    private fun recordResizeClick(target: ModelHostRaster) {
+        val owner=target.inputOwner?:return
+        val panel=scene.panels.entries[target.key]
+        scene.pointerResizeFrameClick(if(panel?.resizeSpec!=null)panel.key else owner)
     }
 
     /** One host terminal: selection contacts never deliver a View event or confirm a body click. */
@@ -569,11 +576,13 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val targetWindow=nativeTarget?.inputOwner?:frameHit?.window?.id?:support?.window
         val chrome=nativeTarget?.inputOwner?.takeIf {scene.isChromeKey(nativeTarget.key,it)}
             ?:frameHit?.takeIf {it.control==ModelControl.DRAG}?.window?.id
+        val resizeOwner = frameHit?.panel?.entry?.key
+            ?: nativeTarget?.key?.takeIf { scene.panels.entries[it]?.resizeController != null }
             ?: targetWindow
         val hoverTarget=rayHit?.let {
             val control=scene.isControl(it)
             ModelPointerHoverTarget(it.getUUID(),targetWindow,chrome!=null,control,support?.kind,
-                resize=control && frameHit?.control?.isResize==true)
+                resize=control && frameHit?.control?.isResize==true,resizeOwner=resizeOwner)
         }
         if(!scrolling && native.actionMasked!=MotionEvent.ACTION_HOVER_EXIT)
             pointerSample=PointerSample(pointerOwner,samplePoint,hoverTarget,windowPoint)
@@ -602,8 +611,8 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
                 scene.observeMouseApproach(samplePoint)
                 preservedHover=true;return hovering!=null
             }
-            val previousWindow=previous?.target?.takeUnless {it.support==ModelPointerSupport.TITLE_GAP}?.window
-            if(rayHit==null && previousWindow!=null && scene.continueMouseResizeApproach(samplePoint,previousWindow)) {
+            val previousFrame=previous?.target?.takeUnless {it.support==ModelPointerSupport.TITLE_GAP}?.resizeOwner
+            if(scene.continueMouseResizeApproach(samplePoint,previousFrame)) {
                 // The prior frame can still own the approach as a native leaf is entered or retired.
                 leave()
                 preservedHover=true;return false
@@ -631,8 +640,10 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             terminal -> if(masked==MotionEvent.ACTION_CANCEL)MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
             else -> masked
         }
+        val primaryMouse=native.isButtonPressed(MotionEvent.BUTTON_PRIMARY) ||
+            masked==MotionEvent.ACTION_BUTTON_PRESS && native.actionButton==MotionEvent.BUTTON_PRIMARY
         if(focusOnlyContact(picked,native.deviceId,native.source,false,native.getPointerId(0).toLong(),
-                native.downTime,native.eventTime,contactAction))return true
+                native.downTime,native.eventTime,contactAction,primaryMouse))return true
         if(held==null && !scene.rasterInputEnabled(picked)) {
             scene.inputRejected("host_raster_not_interactive",owner)
             leave()
@@ -658,6 +669,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             }
             val contact=nextContactId()
             capture=Capture(native.deviceId,native.source,picked,false,native.getPointerId(0).toLong(),native.downTime,contact)
+            if(primaryMouse)recordResizeClick(picked)
             scene.keyboard.focus(picked.key)
             if (owner == null) scene.focusExpandedMenu(picked.key) else scene.activate(owner)
             if(capture?.target!==picked) { // Activation may synchronously retire/cancel this endpoint.

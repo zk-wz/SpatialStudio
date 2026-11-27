@@ -60,6 +60,7 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
         scene.shell.desktop.state.map { window.id in it.membership }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = window.managed)
     val snapEnabled = scene.windowSnap.enabled(window.id)
+    val focusEnabled = scene.windowFocus.mainGroup(window.id) != null
     ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,semanticKey=WINDOW_SIDE_CONTROLS_KEY,
         motion=WorkspacePanelMotion(0,0,1f,0f)) {
         FullSideControlsPanel(scene, window, translation) { activated ->
@@ -75,10 +76,18 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
                 translationOpen = translation?.retiring == false,
                 onTranslation = if (translationSettings.enabled) ({ scene.toggleTranslation(window.id) }) else null,
                 onActivated = activated)
-            if (managed) controls else controls + NativeSideControl("window-snap", snapEnabled, R.drawable.ic_window_snap,
-                if(snapEnabled) R.string.window_snap_disable else R.string.window_snap_enable) {
-                scene.windowSnap.toggle(window.id)
-                activated()
+            if (managed) controls else buildList {
+                addAll(controls)
+                if (!focusEnabled) add(NativeSideControl("window-snap", snapEnabled, R.drawable.ic_window_snap,
+                    if(snapEnabled) R.string.window_snap_disable else R.string.window_snap_enable) {
+                    scene.windowSnap.toggle(window.id)
+                    activated()
+                })
+                if (!snapEnabled) add(NativeSideControl("window-focus", focusEnabled, R.drawable.ic_window_focus,
+                    if(focusEnabled) R.string.window_focus_disable else R.string.window_focus_enable) {
+                    scene.windowFocus.toggle(window)
+                    activated()
+                })
             }
         }
     }

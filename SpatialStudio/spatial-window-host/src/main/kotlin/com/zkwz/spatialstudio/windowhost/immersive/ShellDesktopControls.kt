@@ -41,24 +41,8 @@ internal fun ShellPlanRejection.labelRes(): Int = when (this) {
     ShellPlanRejection.SNAP_GROUP -> R.string.desktop_reject_snap_group
 }
 
-@StringRes
-internal fun ShellTransitionPhase.labelRes(): Int = when (this) {
-    ShellTransitionPhase.IDLE -> R.string.desktop_phase_idle
-    ShellTransitionPhase.PRECHECK -> R.string.desktop_phase_precheck
-    ShellTransitionPhase.PREPARING_CONTENT -> R.string.desktop_phase_preparing
-    ShellTransitionPhase.COMMITTING -> R.string.desktop_phase_committing
-    ShellTransitionPhase.MOVING -> R.string.desktop_phase_moving
-    ShellTransitionPhase.FAILED -> R.string.desktop_phase_failed
-}
-
 internal fun shellWindowTitle(scene: ImmersiveScene, id: WindowId, fallback: String): String =
     modelWindowTitle(scene.host.registry.windows.value, id, fallback)
-
-/** Real currently-accepted constraints versus the planned content size, for the visible preview. */
-internal fun shellPreviewResizeCount(scene: ImmersiveScene, plan: ShellDesktopPlan): Int =
-    plan.windows.count { (id, planned) ->
-        scene.shell.facts(id)?.let { it.sizing.width != planned.size.width || it.sizing.height != planned.size.height } == true
-    }
 
 @Composable
 internal fun DesktopButton(
@@ -136,55 +120,6 @@ internal fun ShellWindowSelectionSummary(count: Int, actions: @Composable RowSco
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
-}
-
-/** One press of a focus size button: real content pixels, never tile cells. */
-
-/** One press of a focus position button, in focus-frame meters. */
-/** Preview counts, queued acceptance and the real rejection reason stay visible above the list. */
-@Composable
-internal fun DesktopStatus(
-    scene: ImmersiveScene,
-    phase: ShellTransitionPhase,
-    result: ShellCommandResult,
-    preview: Pair<Long, ShellDesktopPlan>?,
-    focusWindow: WindowId? = null,
-    onApplied: (() -> Unit)? = null,
-) {
-    val colors = workspaceComponentColors()
-    if (preview != null) {
-        Text(stringResource(R.string.desktop_preview_detail, preview.second.affected.size, shellPreviewResizeCount(scene, preview.second)),
-            style = PicoTheme.typography.bodySmall, color = colors.labelPrimary, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        // The pending plan's real pixels stay visibly separate from the currently accepted ones.
-        val planned = focusWindow?.let(preview.second.windows::get)
-        val actual = focusWindow?.let { scene.shell.facts(it)?.sizing }
-        if (planned != null && actual != null &&
-            (planned.size.width != actual.width || planned.size.height != actual.height))
-            Text(stringResource(R.string.desktop_focus_planned_size, planned.size.width, planned.size.height) + " · " +
-                stringResource(R.string.desktop_focus_size, actual.width, actual.height),
-                style = PicoTheme.typography.bodySmall, color = colors.labelSecondary, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
-            DesktopButton(R.string.desktop_apply, {
-                val applied = scene.shell.applyPreview()
-                if (applied is ShellCommandResult.Accepted) onApplied?.invoke()
-            }, Modifier.weight(1f), primary = true)
-            DesktopButton(R.string.desktop_cancel, { scene.shell.cancelPreview() }, Modifier.weight(1f))
-        }
-    }
-    when (result) {
-        is ShellCommandResult.Rejected -> Text(
-            if (result.windows.isEmpty()) stringResource(result.reason.labelRes())
-            else stringResource(result.reason.labelRes()) + " · " + stringResource(R.string.desktop_affected, result.windows.size),
-            style = PicoTheme.typography.bodySmall, color = colors.labelSecondary, maxLines = 2,
-            overflow = TextOverflow.Ellipsis)
-        else -> Unit
-    }
-    if (phase != ShellTransitionPhase.IDLE) Text(
-        stringResource(R.string.desktop_phase, stringResource(phase.labelRes())),
-        style = PicoTheme.typography.bodySmall, color = colors.labelSecondary, maxLines = 1,
-        overflow = TextOverflow.Ellipsis)
 }
 
 /** Every affected window of the pending plan, not a truncated sample. */

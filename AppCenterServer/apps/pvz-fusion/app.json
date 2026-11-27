@@ -90,9 +90,6 @@
           "windowComment": "融合植物搭配与僵尸防守的策略塔防游戏。",
           "guestIcon": "pvz-fusion"
         },
-        "backBehavior": {
-          "enabled": false
-        },
         "openFromCenter": true,
         "communityClient": false,
         "defaultFileHandler": {

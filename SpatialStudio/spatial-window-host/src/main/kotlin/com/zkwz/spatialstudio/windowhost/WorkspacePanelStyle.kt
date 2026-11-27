@@ -6,6 +6,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -13,6 +16,9 @@ import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** A common program for app-owned frosted panels; never samples the scene. */
@@ -23,11 +29,21 @@ internal object WorkspacePanelMaterial {
     val managementTopTint = Color(0xE2C7CBD0) // design-style: fixed-figma-color Full Space management upper tint
     val managementMiddleTint = Color(0xE2BDC2C8) // design-style: fixed-figma-color Full Space management middle tint
     val managementBottomTint = Color(0xE2B5BBC2) // design-style: fixed-figma-color Full Space management lower tint
+    // The shortcut glass needs discernible frosted transmission and a light-catching edge.
+    val clearGlassTopTint = Color(0x42F6FBFF) // design-style: fixed-figma-color shortcut glass, upper sheen
+    val clearGlassMiddleTint = Color(0x30E6EEF3) // design-style: fixed-figma-color shortcut glass, translucent center
+    val clearGlassBottomTint = Color(0x38CFDFEA) // design-style: fixed-figma-color shortcut glass, lower sheen
+    val clearGlassRimOuter = Color(0x88485C70) // design-style: fixed-figma-color shortcut glass, contrasting bevel edge
+    val clearGlassRimLight = Color(0xF2FFFFFF) // design-style: fixed-figma-color shortcut glass, bright edge
+    val clearGlassRimMiddle = Color(0xB7E4F4FF) // design-style: fixed-figma-color shortcut glass, mid edge
+    val clearGlassRimShade = Color(0xC2647A90) // design-style: fixed-figma-color shortcut glass, shaded edge
     val shaderSource = """
         uniform float2 resolution;
         layout(color) uniform half4 topTint;
         layout(color) uniform half4 middleTint;
         layout(color) uniform half4 bottomTint;
+        uniform float glassRoughness;
+        uniform float glassReflection;
         half4 main(float2 pixel) {
             float y = clamp(pixel.y / resolution.y, 0.0, 1.0);
             half4 tint = y < 0.45
@@ -36,15 +52,27 @@ internal object WorkspacePanelMaterial {
             // Fixed local-pixel dither: no time input, textures, loops or expensive trigonometry.
             float noise = fract(52.9829189 * fract(dot(floor(pixel), float2(0.06711056, 0.00583715))));
             half3 rgb = clamp(tint.rgb + (noise - 0.5) * (1.5 / 255.0), 0.0, 1.0);
+            // Only the shortcut glass opts into larger fixed grains and a soft diagonal reflection.
+            if (glassRoughness > 0.0 || glassReflection > 0.0) {
+                float grain = fract(52.9829189 * fract(dot(floor(pixel / 2.0), float2(0.06711056, 0.00583715)))) - 0.5;
+                float diagonal = pixel.x / resolution.x + 0.65 * y;
+                float sheen = 1.0 - smoothstep(0.06, 0.32, abs(diagonal - 0.48));
+                half alpha = clamp(tint.a + grain * glassRoughness + sheen * glassReflection, 0.0, 1.0);
+                rgb = mix(clamp(rgb + grain * glassRoughness, 0.0, 1.0), half3(1.0), sheen * glassReflection);
+                return half4(rgb * alpha, alpha);
+            }
             return half4(rgb * tint.a, tint.a);
         }
     """.trimIndent()
 
-    fun createBrush(top: Color = topTint, middle: Color = middleTint, bottom: Color = bottomTint): Brush = object : ShaderBrush() {
+    fun createBrush(top: Color = topTint, middle: Color = middleTint, bottom: Color = bottomTint,
+        roughness: Float = 0f, reflection: Float = 0f): Brush = object : ShaderBrush() {
         private val program = RuntimeShader(shaderSource).apply {
             setColorUniform("topTint", top.toArgb())
             setColorUniform("middleTint", middle.toArgb())
             setColorUniform("bottomTint", bottom.toArgb())
+            setFloatUniform("glassRoughness", roughness)
+            setFloatUniform("glassReflection", reflection)
         }
 
         override fun createShader(size: Size): Shader {
@@ -78,3 +106,36 @@ internal fun rememberWorkspaceManagementPanelBrush(): Brush = remember {
 @Composable
 fun Modifier.workspaceManagementPanelBackground(shape: Shape = RoundedCornerShape(20.dp)): Modifier =
     background(rememberWorkspaceManagementPanelBrush(), shape)
+
+/** Translucent frosted glass with a reflective bevel, reserved for the shortcut backplate. */
+@Composable
+internal fun Modifier.workspaceClearGlassBackground(cornerRadius: Dp, pressed: Boolean = false): Modifier {
+    val brush = remember {
+        with(WorkspacePanelMaterial) {
+            createBrush(clearGlassTopTint, clearGlassMiddleTint, clearGlassBottomTint,
+                roughness = .045f, reflection = .10f)
+        }
+    }
+    return background(brush, RoundedCornerShape(cornerRadius)).drawWithCache {
+        val outerStroke = 1.dp.toPx()
+        val stroke = 1.4.dp.toPx()
+        val inset = outerStroke + stroke / 2f
+        val rim = with(WorkspacePanelMaterial) {
+            val middle = if (pressed) lerp(clearGlassRimMiddle, Color.White, .35f) else clearGlassRimMiddle
+            val shade = if (pressed) lerp(clearGlassRimShade, Color.White, .35f) else clearGlassRimShade
+            Brush.linearGradient(0f to clearGlassRimLight, .48f to middle, 1f to shade,
+                start = Offset.Zero, end = Offset(size.width, size.height))
+        }
+        onDrawWithContent {
+            drawContent()
+            // Dark outer edge and luminous inner rim remain distinguishable on both light and dark scenery.
+            drawRoundRect(color = WorkspacePanelMaterial.clearGlassRimOuter,
+                topLeft = Offset(outerStroke / 2f, outerStroke / 2f),
+                size = Size(size.width - outerStroke, size.height - outerStroke),
+                cornerRadius = CornerRadius(cornerRadius.toPx() - outerStroke / 2f), style = Stroke(outerStroke))
+            drawRoundRect(brush = rim, topLeft = Offset(inset, inset),
+                size = Size(size.width - 2f * inset, size.height - 2f * inset),
+                cornerRadius = CornerRadius(cornerRadius.toPx() - inset), style = Stroke(stroke))
+        }
+    }
+}

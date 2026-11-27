@@ -105,6 +105,11 @@ interface LinuxSurfaceSink {
     fun clipboardSetImage(png: ByteArray) {}
 }
 
+internal fun LinuxSurfaceSink.sendBrowserBack(windowId: WindowId, timeMs: Long) {
+    onKey(windowId, LinuxEvdev.KEY_BROWSER_BACK, true, timeMs)
+    onKey(windowId, LinuxEvdev.KEY_BROWSER_BACK, false, timeMs)
+}
+
 /** Wayland text-input enable/disable, without surrounding text. */
 interface LinuxImeTarget {
     fun onImeEnable(purpose: Int, hint: Int)

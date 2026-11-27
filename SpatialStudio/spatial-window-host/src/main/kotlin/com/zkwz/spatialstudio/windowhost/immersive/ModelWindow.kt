@@ -20,6 +20,10 @@ import kotlin.math.*
 
 internal data class ModelHit(val window: ModelWindow, val control: ModelControl, val panel: ModelPanelResize? = null)
 
+internal fun hostFrameMatchesLogicalSize(requested: ShellContentSize, committed: ShellContentSize?,
+    logicalRevision: Long, rasterRevision: Long, confirmedRevision: Long): Boolean =
+    committed == requested && confirmedRevision == logicalRevision && confirmedRevision == rasterRevision
+
 internal val resizePreviewTint = Color(.48f,.50f,.53f,.58f)
 
 /** One scene-owned resource pool; instance transforms and hit shapes remain independent. */
@@ -106,7 +110,7 @@ internal class ModelWindow(
     val effectiveSideScrollEnabled get() = sideControlsOwner.sideScrollEnabled
     internal val dragHandleEntity get()=frame.dragHandleEntity
     private val sink get() = scene.sink
-    private val savedPlacement=scene.host.workspace.presentation(id,persistent)?.takeIf {slot>=0 || persistent || scene.host.workspace.isEnvironmentRecreating}
+    private val savedPlacement=scene.host.workspace.presentation(id,persistent)?.takeIf {slot>=0 || persistent}
     private val fixedInitialOffset = when (id) {
         ShellNavigationBar.Window -> Vector3(0f, -.56f, -ModelWindowPlacement.ENTRY_DEPTH_M)
         ImmersiveScene.DOCK_ID -> Vector3(-2.1f, 0f, -ModelWindowPlacement.ENTRY_DEPTH_M)
@@ -278,11 +282,7 @@ internal class ModelWindow(
     private var mouseDragging=false
     private var draggingCollapsedHandle=false
     fun isCollapsedHandle(entity: Entity?)=!isNavigationBar && entity===dragHandleEntity && chromeProgress==0f
-    private var mouseSample: Vector3?=null
-    private var mouseSamplePending=false
-    private var mouseSampleMillis=0L
-    private var mouseVelocity: ModelMouseDragVelocity?=null
-    private var mouseReleaseMillis: Long?=null
+    private var mouseDragInput: ModelMouseDragInput?=null
     private var spatialDrag: ModelSpatialDrag?=null
     private var titleDepthMotion: ModelTitleDepthMotion?=null
     private var titleDepthSubmitted=false
@@ -314,7 +314,6 @@ internal class ModelWindow(
      */
     private var userResizeIntent: ShellContentSize? = null
     private var resizeCancelled = false
-    fun isControlHovered(control: ModelControl)=frame.hovered()==control
     /** BODY exposure owns these draw leases together: NONE retires them, the next visible exposure recreates them. */
     private val bodyDrawLeases=mutableListOf<AutoCloseable>()
     var dragging = false
@@ -459,11 +458,12 @@ internal class ModelWindow(
         registerBodyDrawLeases()
         if(closed)return
         if(occlusionLease==null)occlusionLease=scene.occlusion.register(id,id,null,root,{geometry},
-            {!closed && !minimized && !resizeMotion.busy && root.enabled && bodyOccluding && (hostContent!=null || firstContentFrame)},
+            {!closed && !minimized && !resizeMotion.busy && root.enabled && bodyOccluding &&
+                (hostContent!=null || firstContentFrame)},
             occlusion,nativeMask=hostContent==null)
         if(contentHitLease==null)contentHitLease=scene.hitPlanes.register(id,id,root,{geometry},
             ::bodyHitVisible,
-            hitMask={hitMask(null)})
+            hitMask={hitMask(null)},windowBody=true)
         if(pointerSurfaces.isEmpty()) {
             for(kind in ModelPointerSupport.entries) {
                 val surface=PointerSurface()
@@ -483,20 +483,6 @@ internal class ModelWindow(
             owner.convertScaleTo(Vector3(1f,1f,1f),null).x)
     }
 
-    /** Project actual approach data to the frame without making it an input target. */
-    fun controlSample(point: Vector3,source: Vector3): ModelControlHover.Sample? {
-        if(closed || minimized || !placed || !root.enabled)return null
-        val origin=root.convertPositionFrom(source,null)
-        val ray=root.convertPositionFrom(point,scene.owner)-origin
-        if(!ray.x.isFinite() || !ray.y.isFinite() || !ray.z.isFinite() || abs(ray.z)<.00001f)return null
-        val t=-origin.z/ray.z
-        if(!t.isFinite() || t<=0f)return null
-        val local=origin+ray*t
-        val distance=(local-origin).let {sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}
-        if(!distance.isFinite() || distance<.00001f)return null
-        val chromePoint=if(chromeVisible)origin+ray*((ModelWindowChrome.PLANE_Z_M-origin.z)/ray.z)else local
-        return frame.sample(local,distance,chromePoint)
-    }
     fun hoverControl(control: ModelControl?,gaze: Boolean,chrome: Boolean=false) {
         chromeNear=chrome || control==ModelControl.DRAG
         chromeGazeNear=chromeNear && gaze
@@ -915,13 +901,12 @@ internal class ModelWindow(
         mouseDragging=mouse && control.isMove
         mouseTitlePivot=if(mouseDragging && canAdjustDepth && pointerStart!=null && viewer!=null)
             pressedTitlePivot?:titlePivot(pointerStart,viewer,collapsedHandle) else null
-        mouseSample=if(mouseDragging)pointerStart else null
-        mouseSamplePending=false
-        mouseSampleMillis=inputTimeMillis
-        mouseReleaseMillis=null
-        spatialDrag=if(control.isMove && pointerStart!=null)
-            ModelSpatialDrag(transform.position,pointerStart,visualScale,if(mouse)null else depthSample(hand))else null
-        mouseVelocity=spatialDrag?.takeIf {mouseDragging}?.let {ModelMouseDragVelocity(it,inputTimeMillis)}
+        mouseDragInput=null
+        spatialDrag=if(control.isMove && pointerStart!=null) {
+            ModelSpatialDrag(transform.position,pointerStart,visualScale,if(mouse)null else scene.dragDepthSample(hand)).also {
+                if(mouseDragging)mouseDragInput=ModelMouseDragInput(it,pointerStart,inputTimeMillis)
+            }
+        } else null
         if(mouseDragging) {
             ModelRenderTrace.counter("ss.drag.mouse.cancel",0L)
             ModelRenderTrace.counter("ss.drag.mouse.follow_settled",0L)
@@ -941,13 +926,12 @@ internal class ModelWindow(
         if(!dragging)return
         // raw() owns mouse samples; this SDK callback must not repeat conversion or mask invalidation.
         if(control.isMove && mouseDragging)return
-        val content=checkNotNull(scene.content)
-        var parentDelta=content.convertPosition(delta,ViewCoordinateSpace.Local,scene.owner)-content.convertPosition(Vector3.ZERO,ViewCoordinateSpace.Local,scene.owner)
+        var parentDelta=scene.dragDisplacement(delta)
         gesturePlane?.let {plane ->viewerPosition()?.let {viewer ->parentDelta=plane.move(parentDelta,viewer)}}
         if(control.isMove) {
             // Mouse absolute samples are submitted by raw(); never add the SDK's same-packet delta.
             if(!mouseDragging)spatialDrag?.let {motion ->viewerPosition()?.let {
-                motion.move(parentDelta,it,visualScale,presentationDelta,depthSample(hand))
+                motion.move(parentDelta,it,visualScale,presentationDelta,scene.dragDepthSample(hand))
                 presentSpatialDrag(motion,it)
             }}
         } else {
@@ -962,26 +946,15 @@ internal class ModelWindow(
     }
     fun mousePoint(value: Vector3,timeMillis: Long,released: Boolean=false) {
         if(!dragging || !mouseDragging || titleDepthMotion!=null)return
-        if(!value.x.isFinite() || !value.y.isFinite() || !value.z.isFinite())return
-        if(timeMillis<mouseSampleMillis)return
-        if(released) {mouseReleaseMillis=timeMillis;return}
-        mouseSampleMillis=timeMillis
-        val viewer=viewerPosition()?:return
-        mouseVelocity?.sample(value,viewer,visualScale,timeMillis,presentationDelta)
-        mouseSamplePending=true
-        mouseSample=value
-        ModelRenderTrace.counter("ss.drag.mouse.follow_settled",0L)
+        if(mouseDragInput?.record(value,timeMillis,released,visualScale,presentationDelta,::viewerPosition)==true)
+            ModelRenderTrace.counter("ss.drag.mouse.follow_settled",0L)
     }
     private fun presentMouseSample(followWeight: Float=.3f) {
         val motion=spatialDrag?:return
         val viewer=viewerPosition()?:return
-        val sample=mouseSample?:return
-        motion.point(sample,viewer,visualScale,presentationDelta,followWeight)
-        mouseSamplePending=false
-        if(motion.followSettled) {
-            mouseVelocity?.reset(mouseSampleMillis)
-            ModelRenderTrace.counter("ss.drag.mouse.follow_settled",1L)
-        }
+        val input=mouseDragInput?:return
+        input.present(viewer,visualScale,presentationDelta,followWeight)
+        if(motion.followSettled)ModelRenderTrace.counter("ss.drag.mouse.follow_settled",1L)
         presentSpatialDrag(motion,viewer)
     }
     /** Null means the depth gesture could not start. False means the distance is already at its limit. */
@@ -1001,8 +974,7 @@ internal class ModelWindow(
                 titleDepthMotion=it
                 titleDepthSubmitted=false
                 spatialDrag=null
-                mouseSamplePending=false
-                mouseVelocity=null
+                mouseDragInput=null
             }?:return null
         }
         return motion.queue(wheelUnits)
@@ -1194,13 +1166,14 @@ internal class ModelWindow(
         if(!dragging)return
         if(resizeStart==null) {
             if(mouseDragging && titleDepthMotion==null) {
-                val releasedAt=mouseReleaseMillis?:android.os.SystemClock.uptimeMillis()
+                val input=mouseDragInput
+                val releasedAt=input?.releaseMillis?:android.os.SystemClock.uptimeMillis()
                 // Commit a deferred real MOVE once. The terminal packet itself never advances onDragging.
-                if(mouseSamplePending)presentMouseSample()
-                val measured=mouseVelocity?.releaseVelocity()?:Vector3.ZERO
+                if(input?.pending==true)presentMouseSample()
+                val measured=input?.releaseVelocity()?:Vector3.ZERO
                 val rawSpeed=sqrt(measured.x*measured.x+measured.y*measured.y+measured.z*measured.z)
                 ModelRenderTrace.counter("ss.drag.mouse.release.raw_mm_s",(rawSpeed*1000f).toLong())
-                ModelRenderTrace.counter("ss.drag.mouse.release.age_ms",mouseVelocity?.sampleAgeMillis(releasedAt)?:0L)
+                ModelRenderTrace.counter("ss.drag.mouse.release.age_ms",input?.sampleAgeMillis(releasedAt)?:0L)
                 spatialDrag?.release(measured)
                 ModelRenderTrace.counter("ss.drag.mouse.release.used_mm_s",((spatialDrag?.speedMetersPerSecond?:0f)*1000f).toLong())
                 ModelRenderTrace.counter("ss.drag.inertia.stop",spatialDrag?.stopReason?.ordinal?.toLong()?:0L)
@@ -1224,14 +1197,14 @@ internal class ModelWindow(
         activeControl=null
         mouseTitlePivot=null
         if(titleDepthMotion==null)draggingCollapsedHandle=false
-        gesturePlane=null;mouseDragging=false;mouseSample=null;mouseSamplePending=false;mouseVelocity=null;mouseReleaseMillis=null;cursor.enabled=false
+        gesturePlane=null;mouseDragging=false;mouseDragInput=null;cursor.enabled=false
         // The last pointer target is applied before releasing; rendering is still committed by tick.
     }
     fun cancel() {
         if(!dragging)return
         if(mouseDragging)ModelRenderTrace.counter("ss.drag.mouse.cancel",1L)
         resizeCancelled=true
-        mouseSamplePending=false
+        mouseDragInput?.discardPending()
         if(titleDepthMotion!=null) {
             titleDepthMotion=null;spatialDrag=null;releasePoseLease()
         } else spatialDrag?.cancel()
@@ -1247,15 +1220,7 @@ internal class ModelWindow(
         frame.targeted(null,null)
         scene.invalidateMasks()
     }
-    fun pauseMotion() {releasePoseLease();chromeMotion.reset();spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;draggingCollapsedHandle=false;mouseSample=null;mouseSamplePending=false;mouseVelocity=null;mouseReleaseMillis=null;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L;chromeProgress=0f}
-    private fun depthSample(hand: Vector3?): ModelSpatialDepth.Sample? {
-        if(hand==null)return null
-        val pose=scene.placementPose()?:return null
-        // Firmware math::ForwardVector is +Z (SDK visual forward is -Z).
-        val pivot=scene.owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(Vector3(0f,-.02f,.08f)),null)
-        if(!pivot.x.isFinite() || !pivot.y.isFinite() || !pivot.z.isFinite())return null
-        return ModelSpatialDepth.Sample(hand,pivot)
-    }
+    fun pauseMotion() {releasePoseLease();chromeMotion.reset();spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;draggingCollapsedHandle=false;mouseDragInput=null;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L;chromeProgress=0f}
     private fun distance(a: Vector3,b: Vector3): Float {
         val d=a-b
         return sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
@@ -1308,24 +1273,18 @@ internal class ModelWindow(
      * downscaled into [contentGeometry], so the logical target geometry and its committed revision are
      * compared; provider acceptance, elapsed time and the previous instance never certify readiness.
      */
-    internal fun contentPrepared(size: ShellContentSize): Boolean = contentPrepared(size.width, size.height)
+    internal fun contentPrepared(size: ShellContentSize): Boolean {
+        if(closed || scene.windows[id]!==this || !placed)return false
+        // hostFrameReady checks the actual raster size on commit. Desktop callers ask for logical pixels.
+        if(hostContent!=null)return hostFrameMatchesLogicalSize(size,committedContent,geometry.revision,
+            contentGeometry.revision,hostConfirmedRevision)
+        // Native Surface identity is checked before frameReady; preview-only revisions do not replace its pixels.
+        return firstContentFrame && pendingTarget==null && attachedTarget===activeTarget && committedContent==size
+    }
 
     /** Per-frame central policy asks for the committed target; this must not allocate a DTO. */
     internal val currentContentPrepared: Boolean
-        get() = committedContent?.let {contentPrepared(it.width,it.height)} ?: false
-
-    private fun contentPrepared(width: Int, height: Int): Boolean {
-        if(closed || scene.windows[id]!==this || !placed)return false
-        if(hostContent!=null && resizePolicy.resolution is WindowRenderResolution.Fixed)
-            return hostConfirmedRevision==geometry.revision &&
-                committedContent?.let {it.width==width && it.height==height}==true
-        if(hostContent!=null)
-            return contentGeometry.widthPx==width && contentGeometry.heightPx==height &&
-                hostConfirmedRevision==geometry.revision
-        // Native Surface identity is checked before frameReady; preview-only revisions do not replace its pixels.
-        return firstContentFrame && pendingTarget==null && attachedTarget===activeTarget &&
-            committedContent?.let {it.width==width && it.height==height}==true
-    }
+        get() = committedContent?.let {contentPrepared(it)} ?: false
     /** Failure-only metadata: no frame-loop allocation, pixel readback, contents or raw handles. */
     internal fun preparationDiagnostics(): Map<String,String> = mapOf(
         "content_source" to if(hostContent==null)"linux" else "host",
@@ -1479,7 +1438,7 @@ internal class ModelWindow(
      * transaction is released at the last preview and the root keeps its current pose.
      */
     fun interruptMotion() {
-        spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;mouseSample=null;mouseSamplePending=false;presentationTime=null;presentationDelta=0f
+        spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;mouseDragInput=null;presentationTime=null;presentationDelta=0f
         draggingCollapsedHandle=false
         if(dragging) {
             if(resizeStart!=null) {previewLatest();resizeMotion.release()}

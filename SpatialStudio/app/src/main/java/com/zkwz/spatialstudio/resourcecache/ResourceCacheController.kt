@@ -231,7 +231,7 @@ class ResourceCacheController(private val context: Context, private val scope: C
     }
 
     /** No network. Only a verified shared copy permits removal of an idle private file. */
-    private fun migrate(includePreload: Boolean, active: () -> Unit) {
+    private fun migrate(active: () -> Unit) {
         loadDescriptions()
         if (startupCheckRequired.get()) exclusive {
             sharingActive(active)
@@ -249,13 +249,13 @@ class ResourceCacheController(private val context: Context, private val scope: C
                 val local = localFiles()
                 val candidates = local.filter { it.digest == artifact.sha256 && it.file.extension in setOf("artifact", "bundle") }
                 val rebuild = artifact.sha256 in repairRequired
-                if (candidates.isEmpty() && !includePreload && !rebuild) return@exclusive
+                if (candidates.isEmpty() && !rebuild) return@exclusive
                 val existing = candidates.firstOrNull { it.size == artifact.size }?.file
                 var imported: File? = null
                 try {
                     var shared = store.open(artifact) { sharingActive(active) }?.use { true } == true
                     if (!shared) {
-                        val source = existing ?: if (!includePreload && !rebuild) null else try {
+                        val source = existing ?: if (!rebuild) null else try {
                             ArtifactDownloader(roots.last(), allowNetwork = false) {
                                 (if (legacy.configured()) runCatching { legacy.open(it, active) }.getOrNull() else null)
                                     ?: SharedEnvironmentArtifacts.open(context, it)
@@ -288,13 +288,6 @@ class ResourceCacheController(private val context: Context, private val scope: C
         }
     }
 
-    fun shareExisting() = runOperation {
-        mutable.update { it.copy(sharing = true) }
-        val coroutine = currentCoroutineContext()
-        try { migrate(includePreload = true) { coroutine.ensureActive() }; refreshNow("moved")
-        } finally { mutable.update { it.copy(sharing = false) } }
-    }
-
     fun requestAutomaticMaintenance() {
         autoRequested.set(true)
         if (!autoScheduled.compareAndSet(false, true)) return
@@ -305,7 +298,7 @@ class ResourceCacheController(private val context: Context, private val scope: C
                     mutable.update { it.copy(sharing = true) }
                     try {
                         val coroutine = currentCoroutineContext()
-                        migrate(includePreload = false) { coroutine.ensureActive() }
+                        migrate { coroutine.ensureActive() }
                         refreshNow()
                     } catch (_: ArtifactCacheBusy) { /* Retry on the owning operation's idle notification. */
                     } catch (_: SharingStopped) { /* Keep all remaining private files. */

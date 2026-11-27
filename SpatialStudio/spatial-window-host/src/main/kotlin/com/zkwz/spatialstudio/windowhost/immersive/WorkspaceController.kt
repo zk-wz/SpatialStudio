@@ -15,8 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 
 enum class WorkspaceMode { SHARED, IMMERSIVE }
-class WorkspaceStageTransitionFailure(val phase: String, val outcome: String, val sdkCode: Int? = null,
-    cause: Throwable? = null) : IllegalStateException("$phase:$outcome", cause)
 data class WorkspaceSnapshot(
     val mode: WorkspaceMode = WorkspaceMode.SHARED,
     val switching: Boolean = false,
@@ -46,8 +44,6 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     internal val accessories = ShellAccessories()
     private val ready = MutableStateFlow(false)
     val presentationReady: StateFlow<Boolean> = ready.asStateFlow()
-    private val bound = MutableStateFlow(false)
-    internal var isEnvironmentRecreating = false; private set
     internal val metadata = WindowMetadataStore { id ->
         host.registry.windows.value[id]?.state.let { it == WindowState.OPEN || it == WindowState.OPENING }
     }.also(ShellMetadata::register)
@@ -75,15 +71,13 @@ class WorkspaceController(private val host: SpatialWindowHost) {
             // Retire the previous producer synchronously before admitting any replacement Surfaces.
             val previous = presenter
             presenter = null
-            bound.value = false
             ready.value = false
             previous?.close()
         }
         presenter = value
-        bound.value = true
         ready.value = false
         return AutoCloseable {
-            if (presenter === value) { ready.value = false; presenter = null; bound.value = false }
+            if (presenter === value) { ready.value = false; presenter = null }
         }
     }
 
@@ -95,7 +89,6 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     }
 
     suspend fun awaitPresenter(): Boolean = withTimeoutOrNull(8_000) { ready.first { it }; true } == true
-    suspend fun awaitPresenterDetached(): Boolean = withTimeoutOrNull(5_000) { bound.first { !it }; true } == true
 
     /** Restoration has no authority to discard retained application windows. Keep the launcher usable. */
     fun reportRestoreFailure(): Boolean {
@@ -141,54 +134,6 @@ class WorkspaceController(private val host: SpatialWindowHost) {
             false
         }
     }
-    /** Change the environment style, retaining the registry and all Guest processes. */
-    suspend fun recreateEnvironmentStage(prepare: suspend () -> Unit = {}, recreate: suspend () -> Boolean, recover: suspend () -> Unit): Boolean =
-        withContext(Dispatchers.Main.immediate) {
-            val previous = mutable.value
-            if (previous.mode != WorkspaceMode.IMMERSIVE || previous.switching || presenter == null) return@withContext false
-            mutable.value = previous.copy(switching = true, target = WorkspaceMode.IMMERSIVE, error = false)
-            var retiring = false
-            try {
-                // Keep the current Stage and its input until all replacement resources are ready.
-                prepare()
-                retiring = true
-                isEnvironmentRecreating = true
-                ready.value = false
-                check(withTimeoutOrNull(15_000) {
-                    if (!recreate()) throw WorkspaceStageTransitionFailure("open_stage", "rejected")
-                    if (!awaitPresenter()) throw WorkspaceStageTransitionFailure("new_presentation", "timeout")
-                    true
-                } == true) { "environment_transition_timeout" }
-                mutable.value = previous.copy(switching = false, target = null, error = false)
-                host.recreateImmersiveEndpoints()
-                reportEnvironmentStage("recreated")
-                true
-            } catch (cancelled: CancellationException) {
-                mutable.value = previous.copy(switching = false, target = null, error = true)
-                throw cancelled
-            } catch (failure: Exception) {
-                // Retain application records and data; do not replay the destructive workspace switch.
-                mutable.value = if (retiring) WorkspaceSnapshot(mode = WorkspaceMode.SHARED, error = true) else previous.copy(error = true)
-                if (retiring) {
-                    try { withTimeoutOrNull(5_000) { recover() } }
-                    catch (recovery: Exception) { reportEnvironmentStage("recovery_failed", recovery.javaClass.simpleName) }
-                }
-                val detail = failure as? WorkspaceStageTransitionFailure
-                reportEnvironmentStage("recreate_failed", failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName,
-                    detail?.phase ?: "transition", detail?.outcome ?: "exception", detail?.sdkCode)
-                false
-            } finally { isEnvironmentRecreating = false }
-        }
-
-    private fun reportEnvironmentStage(result: String, reason: String = "", phase: String = "", outcome: String = "", sdkCode: Int? = null) {
-        com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
-            com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,
-            com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
-            com.zkwz.spatialstudio.diagnostics.Events.SPATIAL_ENVIRONMENT,
-            result = result, fields = mapOf("reason" to reason, "phase" to phase, "outcome" to outcome,
-                "sdk_code" to (sdkCode?.toString() ?: "")))
-    }
-
     private fun report(target: WorkspaceMode, result: String, reason: String = "") {
         com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
             com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,
@@ -217,6 +162,7 @@ internal interface ImmersiveWindowPresenter : AutoCloseable {
     fun presentationPose(id: WindowId): ShellPose?
     fun screenshotPlacement(source: WindowId, widthPx: Int, gapPx: Float): ShellPresentationMemory?
     fun remove(id: WindowId)
+    fun closePresentation(id: WindowId, complete: () -> Unit) { remove(id); complete() }
     fun minimize(id: WindowId): Boolean
     fun restore(id: WindowId): Boolean
     fun frameReady(id: WindowId, contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int): ShellContentSize?

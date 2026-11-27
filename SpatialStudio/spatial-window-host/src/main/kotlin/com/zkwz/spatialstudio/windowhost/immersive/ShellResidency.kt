@@ -3,7 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
 internal enum class ShellResidencyState { VISIBLE, WARM, PARKED }
-internal enum class ShellResidencyProtection { CAPTURE, MODAL_IME, GUEST_DRAG, CONTENT_PREPARATION, MOTION, SCREENSHOT, MEDIA_PLAYBACK }
+internal enum class ShellResidencyProtection { CAPTURE, MODAL_IME, GUEST_DRAG, CONTENT_PREPARATION, MOTION, SCREENSHOT, MEDIA_PLAYBACK, FOCUS_SHELF }
 internal interface ShellResidencyPort {
     fun hidden(id: WindowId): Boolean
     fun protections(id: WindowId): Int

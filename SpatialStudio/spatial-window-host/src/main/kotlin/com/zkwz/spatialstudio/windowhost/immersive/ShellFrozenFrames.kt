@@ -151,29 +151,12 @@ internal class ShellFrozenFrames(private val scene: ImmersiveScene) : AutoClosea
                             prepared[id]=Prepared(running.key,running.image.retain(),cached.retain())
                             continue
                         }
-                        val fit = min(1f, 384f / maxOf(key.width, key.height))
-                        val small = reserve((key.width * fit).roundToInt().coerceAtLeast(1), (key.height * fit).roundToInt().coerceAtLeast(1))
-                        var full: ShellFrozenImage? = null
-                        var retained = false
-                        try {
-                            val output = reserve(key.width, key.height)
-                            full = output
-                            if (window.hostContent != null) {
-                                val scratch = ((key.width.toLong() * 4 + 255) / 256) * 256 * key.height
-                                check(reservedBytes + scratch <= MAX_BYTES) { "Frozen producer budget exhausted" }
-                                reservedBytes += scratch
-                                try {
-                                    withContext(NonCancellable) { checkNotNull(scene.bodyRaster(id)).freezeFrame(output, small) }
-                                } finally { reservedBytes -= scratch }
-                            } else check(withContext(NonCancellable) {
-                                scene.sink.freezeFrame(id, key.revision, key.width, key.height,
-                                    output.surface, small.surface, small.width, small.height)
-                            }) { "Guest frozen copy failed" }
-                            check(!closed && epoch == token && scene.windows[id] === key.presenter &&
-                                scene.host.registry.windows.value[id]?.let { it.generation == key.generation && it.presentationRevision == key.revision } == true &&
-                                window.contentGeometry.revision == key.geometryRevision) { "Frozen source changed" }
-                            prepared[id] = Prepared(key,output,small); retained = true
-                        } finally { if (!retained) { full?.close(); small.close() } }
+                        val images = capture(window, key)
+                        if (closed || epoch != token || !current(key)) {
+                            images.close()
+                            error("Frozen source changed")
+                        }
+                        prepared[id] = images
                     }
                 } catch (error: CancellationException) { throw error }
                 catch (error: Exception) {
@@ -187,6 +170,39 @@ internal class ShellFrozenFrames(private val scene: ImmersiveScene) : AutoClosea
         }
         if (pending?.isActive == true) return null
         return !failure
+    }
+
+    private fun current(key: ShellFrozenKey): Boolean =
+        scene.windows[key.id] === key.presenter && key.presenter.contentGeometry.revision == key.geometryRevision &&
+            scene.host.registry.windows.value[key.id]?.let {
+                it.generation == key.generation && it.presentationRevision == key.revision
+            } == true
+
+    private suspend fun capture(window: ModelWindow, key: ShellFrozenKey): Prepared {
+        val fit = min(1f, 384f / maxOf(key.width, key.height))
+        val small = reserve((key.width * fit).roundToInt().coerceAtLeast(1),
+            (key.height * fit).roundToInt().coerceAtLeast(1))
+        var full: ShellFrozenImage? = null
+        var retained = false
+        try {
+            val output = reserve(key.width, key.height)
+            full = output
+            if (window.hostContent != null) {
+                val scratch = ((key.width.toLong() * 4 + 255) / 256) * 256 * key.height
+                check(reservedBytes + scratch <= MAX_BYTES) { "Frozen producer budget exhausted" }
+                reservedBytes += scratch
+                try {
+                    withContext(NonCancellable) { checkNotNull(scene.bodyRaster(key.id)).freezeFrame(output, small) }
+                } finally { reservedBytes -= scratch }
+            } else check(withContext(NonCancellable) {
+                scene.sink.freezeFrame(key.id, key.revision, key.width, key.height, output.surface,
+                    small.surface, small.width, small.height)
+            }) { "Guest frozen copy failed" }
+            currentCoroutineContext().ensureActive()
+            return Prepared(key, output, small).also { retained = true }
+        } finally {
+            if (!retained) { full?.close(); small.close() }
+        }
     }
 
     /** Publish is after logical commit and certified target frames; the visual lease is not a body endpoint. */

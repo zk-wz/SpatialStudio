@@ -1049,11 +1049,6 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun formatTime(ms: Long): String {
-        val seconds = (ms.coerceAtLeast(0L) / 1_000L)
-        return "%d:%02d".format(Locale.US, seconds / 60, seconds % 60)
-    }
-
     private data class SurfaceRecreateRequest(
         val requestId: String,
         val beforeGeneration: Int,

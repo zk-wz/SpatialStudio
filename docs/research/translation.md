@@ -1,5 +1,9 @@
 # 内置翻译的实现与验证边界
 
+## Full Space 设置的 DeepSeek 输入框配色
+
+2026-11-24 用户报告设置「功能」中的 DeepSeek API Key 输入框为黑色。锁定版 SpatialUI 的 TextField 默认底色和聚焦底色分别使用 `fillTertiary` 和 `fillSecondary`，在 Full Space 的离屏渲染中需要普通 RGBA 角色。输入框沿用现有 `workspaceComponentColors` 路径传入默认、聚焦、文字及错误颜色，Shared 使用 SDK 默认配置。输入、脱敏和保存保持原有流程。[TextField 6.1.9](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/design/com.pico.spatial.ui.design/-text-field.html) · [Full 离屏颜色依据](full-stage-raster-colors-animation.md)
+
 ## 功能与设计依据
 
 翻译是APK内置能力，不安装Pot桌面程序、不创建Linux会话。用户给出的页面和状态规格为设计依据：右侧贴边附属面板，初始宽320dp、最大宽450dp、高为源窗80%，垂直中心与源窗对齐，绕左边缘向使用者折入20°，右下角直接在主体绘制缩放线标调整宽高；正文与控件指标整体为原80%，三服务首次均折叠，实际提交后展开结果；上方输入文字/框选图片，中间源语言默认“自动检测”、目标默认“自动选择”，中文译英文、英文及其它语言译中文；下方按DeepSeek、Bing、Google显示带品牌图标的独立圆角卡片，可折叠为单行；输入和结果左下角提供朗读、复制图标。按用户提供的Pot参考图使用白色背景、浅灰卡片与深一档灰色标题栏，复用文件/截图的原生控件，PicoTheme原生颜色角色不变。面板没有键盘入口或翻译按钮，输入框Enter提交，Ctrl+Enter在当前选区换行；软键盘发送动作也提交。

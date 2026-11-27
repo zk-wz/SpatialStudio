@@ -40,4 +40,143 @@ class ModelControlHoverTest {
             assertEquals(corner, hover.selected)
         }
     }
+
+    @Test fun approachingOwnCornerSuppressesANeighbourBeforeTheDiscoveryRegionsOverlap() {
+        val hover = ModelControlHover()
+        val a = WindowId("a")
+        val b = WindowId("b")
+        val cornerA = ModelControlHover.Candidate(a, ModelControl.RESIZE_TOP_RIGHT, .001f)
+        val cornerB = ModelControlHover.Candidate(b, ModelControl.RESIZE_TOP_LEFT, .002f)
+        val bodyB = ModelControlHover.Sample(b, 0f, true, emptyList())
+        val nearA = ModelControlHover.Sample(a, .008f, true, listOf(cornerA), nearResize = true)
+        val nearB = bodyB.copy(nearResize = true)
+        val input = WorkspaceInputSource.POINTER
+
+        hover.update(input, listOf(bodyB))
+        assertNull(hover.update(input, listOf(nearA, nearB)))
+        assertEquals(b, hover.resizeApproach)
+        assertNull(hover.update(input, listOf(nearA, nearB.copy(bodyDistance = .001f))))
+        assertEquals(cornerB, hover.update(input, listOf(nearB.copy(controls = listOf(cornerB)))))
+
+        // Leave B's approach and enter from A's side, taking the same neighbouring corner.
+        hover.update(input, listOf(ModelControlHover.Sample(a, 0f, true, emptyList())))
+        assertEquals(cornerA, hover.update(input, listOf(nearB, nearA)))
+        assertEquals(a, hover.resizeApproach)
+    }
+
+    @Test fun anAttachmentAndItsWindowKeepSeparateApproachOwnership() {
+        val hover = ModelControlHover()
+        val window = WindowId("source")
+        val attachment = "translation"
+        val corner = ModelControlHover.Candidate(window, ModelControl.RESIZE_TOP_RIGHT, .001f)
+        val attachmentCorner = corner.copy(owner = attachment)
+        val body = ModelControlHover.Sample(attachment, 0f, true, emptyList())
+        val neighbour = ModelControlHover.Sample(window, .001f, true, listOf(corner), nearResize = true)
+        val input = WorkspaceInputSource.POINTER
+
+        hover.update(input, listOf(body))
+        assertNull(hover.update(input, listOf(neighbour, body.copy(nearResize = true))))
+        assertEquals(attachment, hover.resizeApproach)
+        assertEquals(attachmentCorner, hover.update(input,
+            listOf(neighbour, body.copy(controls = listOf(attachmentCorner), nearResize = true))))
+        assertEquals(corner, hover.update(WorkspaceInputSource.SPATIAL, listOf(neighbour)))
+    }
+
+    @Test fun enteringAnotherWindowsBodyKeepsTheOriginalCornerAndMakesItsHitPrecedeTheBody() {
+        val hover = ModelControlHover()
+        val a = WindowId("window-a")
+        val b = WindowId("window-b")
+        val cornerA = ModelControlHover.Candidate(a, ModelControl.RESIZE_TOP_RIGHT, .002f)
+        val cornerB = ModelControlHover.Candidate(b, ModelControl.RESIZE_TOP_LEFT, .001f)
+        val bodyA = ModelControlHover.Sample(a, 0f, true, emptyList())
+        val bodyB = ModelControlHover.Sample(b, 0f, true, listOf(cornerB), nearResize = true)
+        val approachA = bodyA.copy(bodyDistance = .004f, nearResize = true)
+        val input = WorkspaceInputSource.POINTER
+
+        hover.update(input, listOf(bodyA))
+        assertNull(hover.update(input, listOf(bodyB, approachA)))
+        assertEquals(a, hover.resizeApproach)
+        assertEquals(cornerA, hover.update(input, listOf(bodyB, approachA.copy(controls = listOf(cornerA)))))
+
+        val selectedA = hover.selected == cornerA
+        assertEquals(true, pointerResizeHitPriority(selectedA, false, false, true))
+        assertEquals(false, pointerResizeHitPriority(false, true, selectedA, false))
+        assertNull(pointerResizeHitPriority(selectedA, false, false, false))
+
+        assertEquals(cornerB, hover.update(input, listOf(bodyB, approachA.copy(nearResize = false))))
+        assertNull(pointerResizeHitPriority(hover.selected == cornerA, false, false, true))
+    }
+
+    @Test fun diagonalApproachToOwnBottomCornerKeepsPriorityAcrossASeparatedNeighbour() {
+        val hover = ModelControlHover()
+        val first = WindowId("first")
+        val second = WindowId("second")
+        val ownControl = ModelControl.RESIZE_RIGHT
+        val firstCorner = ModelControlHover.Candidate(first, ownControl, .002f)
+        val secondCorner = ModelControlHover.Candidate(second, ModelControl.RESIZE_LEFT, 0f)
+        val rect = ShellFrameLayout.metrics(1.2f, .8f, fixed = false).corners.getValue(ownControl)
+        val firstBody = ModelControlHover.Sample(first, 0f, true, emptyList())
+        val secondDiscovery = ModelControlHover.Sample(second, .002f, true, listOf(secondCorner), nearResize = true)
+        val input = WorkspaceInputSource.POINTER
+
+        fun nearCornerFromInsideBody(offset: Float): Boolean =
+            ShellFrameLayout.isNearPointerCorner(rect.distanceSquared(rect.left - offset, rect.top + offset))
+
+        hover.update(input, listOf(firstBody))
+        val firstApproach = firstBody.copy(nearResize = nearCornerFromInsideBody(.14f))
+        assertTrue(firstApproach.nearResize)
+        assertNull(hover.update(input, listOf(secondDiscovery, firstApproach)))
+        assertEquals(first, hover.resizeApproach)
+        assertEquals(firstCorner, hover.update(input, listOf(firstApproach.copy(controls = listOf(firstCorner)))))
+
+        val outsideApproach = firstBody.copy(nearResize = nearCornerFromInsideBody(.19f))
+        assertFalse(outsideApproach.nearResize)
+        assertEquals(secondCorner, hover.update(input, listOf(secondDiscovery, outsideApproach)))
+    }
+
+    @Test fun clickingAWindowBlocksNeighbouringCornersUntilLeavingItsBodyAndCornerMargin() {
+        val hover = ModelControlHover()
+        val a = WindowId("click-a")
+        val b = WindowId("click-b")
+        val aCorner = ModelControlHover.Candidate(a, ModelControl.RESIZE_RIGHT, .002f)
+        val bCorner = ModelControlHover.Candidate(b, ModelControl.RESIZE_LEFT, 0f)
+        val aBody = ModelControlHover.Sample(a, 0f, true, emptyList(), nearClickedBody = true)
+        val bBody = ModelControlHover.Sample(b, 0f, true, listOf(bCorner), nearClickedBody = true)
+        val input = WorkspaceInputSource.POINTER
+
+        hover.pointerClicked(a)
+        hover.suspendHover() // Content capture or a native hover exit without a position.
+        assertEquals(a, hover.clickedOwner)
+        assertNull(hover.update(input, listOf(bBody, aBody)))
+        assertEquals(aCorner, hover.update(input, listOf(bBody, aBody.copy(controls = listOf(aCorner)))))
+
+        val justOutside = aBody.copy(bodyDistance = .001f)
+        assertNull(hover.update(input, listOf(bBody, justOutside)))
+        assertNull(hover.update(input, listOf(bBody, justOutside.copy(nearClickedBody = false, nearResize = true))))
+        assertEquals(a, hover.clickedOwner)
+        assertEquals(bCorner, hover.update(input, listOf(bBody, justOutside.copy(nearClickedBody = false))))
+        assertNull(hover.clickedOwner)
+    }
+
+    @Test fun clickingAnotherWindowTransfersCornerPriorityAndKeepsRealTitlesUsable() {
+        val hover = ModelControlHover()
+        val a = WindowId("prior")
+        val b = WindowId("clicked")
+        val aCorner = ModelControlHover.Candidate(a, ModelControl.RESIZE_RIGHT, 0f)
+        val bCorner = ModelControlHover.Candidate(b, ModelControl.RESIZE_LEFT, .002f)
+        val title = ModelControlHover.Candidate(a, ModelControl.DRAG, 0f)
+        val aBody = ModelControlHover.Sample(a, 0f, true, listOf(aCorner), nearClickedBody = true)
+        val bBody = ModelControlHover.Sample(b, 0f, true, listOf(bCorner), nearClickedBody = true)
+        val input = WorkspaceInputSource.POINTER
+
+        hover.pointerClicked(a)
+        assertEquals(aCorner, hover.update(input, listOf(aBody, bBody)))
+        hover.pointerClicked(b)
+        assertEquals(bCorner, hover.update(input, listOf(aBody, bBody)))
+        assertEquals(title, hover.update(input, listOf(aBody.copy(controls = listOf(title)), bBody)))
+        assertEquals(b, hover.clickedOwner)
+        assertEquals(aCorner, hover.update(WorkspaceInputSource.SPATIAL, listOf(aBody, bBody)))
+        assertNull(hover.clickedOwner)
+    }
+
 }

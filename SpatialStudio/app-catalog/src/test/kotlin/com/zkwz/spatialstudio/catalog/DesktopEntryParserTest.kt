@@ -109,28 +109,18 @@ class DesktopEntryParserTest {
     }
 
     @Test
-    fun `back behavior preserves whether the desktop declared a contract`() {
-        val history = DesktopEntryParser.parse(
-            "files.desktop",
-            """
+    fun `legacy back declarations do not affect desktop entries`() {
+        val entry = """
             [Desktop Entry]
             Type=Application
             Name=Files
             Exec=/usr/bin/files
-            X-SpatialDesktop-BackBehavior=history-alt-left
-            """.trimIndent(),
-        )!!
-        val plain = DesktopEntryParser.parse(
-            "plain.desktop",
-            """
-            [Desktop Entry]
-            Type=Application
-            Name=Plain
-            Exec=/usr/bin/plain
-            """.trimIndent(),
+        """.trimIndent()
+        val plain = DesktopEntryParser.parse("files.desktop", entry)!!
+        val declared = DesktopEntryParser.parse(
+            "files.desktop", entry + "\nX-SpatialDesktop-BackBehavior=history-alt-left",
         )!!
 
-        assertEquals(BackBehavior.HISTORY_ALT_LEFT, history.backBehavior)
-        assertEquals(null, plain.backBehavior)
+        assertEquals(plain, declared)
     }
 }

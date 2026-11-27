@@ -9,5 +9,7 @@
     <string name="side_control_keyboard_close_hint">Close full keyboard</string>
     <string name="window_snap_enable">Enable window snapping</string>
     <string name="window_snap_disable">Disable window snapping</string>
+    <string name="window_focus_enable">Enable Focus Window</string>
+    <string name="window_focus_disable">Disable Focus Window</string>
     <string name="window_snap_detach">Detach from window group</string>
 </resources>

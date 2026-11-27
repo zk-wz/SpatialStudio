@@ -70,9 +70,6 @@
           "windowComment": "3D建模、动画与渲染",
           "guestIcon": "blender"
         },
-        "backBehavior": {
-          "enabled": false
-        },
         "openFromCenter": true,
         "communityClient": false,
         "installationRequirements": {

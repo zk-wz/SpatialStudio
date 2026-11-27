@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import android.view.InputDevice
 import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +10,21 @@ import org.junit.Test
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
 class WindowHostPureTest {
+
+    @Test
+    fun lateWindowIdentityDoesNotDropTitle() {
+        val registry = WindowContainerRegistry()
+        val id = WindowId("win-late-app-id")
+        registry.onOpenRequested(id, WindowContentSource.LINUX, "linux-window", "window", "main",
+            title = "Browser", presentationRevision = 4)
+
+        registry.updateMetadata(id, "chromium-browser", null)
+
+        val mapped = registry.windows.value.getValue(id)
+        assertEquals("chromium-browser", mapped.appId)
+        assertEquals("Browser", mapped.title)
+        assertEquals(4, mapped.presentationRevision)
+    }
 
     @Test
     fun presentationRetirementDoesNotCloseGuestOrRetireNewEndpoint() {
@@ -172,7 +188,6 @@ class WindowHostPureTest {
         assertEquals("media_title", BUNDLE_KEY_MEDIA_TITLE)
         assertEquals("transparent_edge_px", BUNDLE_KEY_TRANSPARENT_EDGE_PX)
         assertEquals("content_corner_radius_px", BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX)
-        assertEquals("back_policy", BUNDLE_KEY_BACK_POLICY)
         assertEquals("pico_os_extra_data_bundle", EXTRA_DATA_BUNDLE_KEY)
     }
 
@@ -300,21 +315,14 @@ class WindowHostPureTest {
     }
 
     @Test
-    fun unknownBackPolicyFallsBackToPicoSystem() {
-        assertEquals(
-            LinuxBackPolicy.HISTORY_ALT_LEFT,
-            LinuxBackPolicy.fromWireValue("history-alt-left"),
-        )
-        assertEquals(
-            LinuxBackPolicy.HISTORY_BROWSER_BACK,
-            LinuxBackPolicy.fromWireValue("history-browser-back"),
-        )
-        assertTrue(LinuxBackPolicy.HISTORY_ALT_LEFT.isGuestHistory)
-        assertTrue(LinuxBackPolicy.HISTORY_BROWSER_BACK.isGuestHistory)
-        assertFalse(LinuxBackPolicy.PICO_SYSTEM.isGuestHistory)
+    fun onlySynthesizedPointerBackKeyIsAnAlias() {
+        assertTrue(isPointerBackKeyAlias(InputDevice.SOURCE_MOUSE, 0))
+        assertTrue(isPointerBackKeyAlias(InputDevice.SOURCE_MOUSE_RELATIVE, 0))
+        assertTrue(isPointerBackKeyAlias(InputDevice.SOURCE_TOUCHPAD, 0))
+        assertFalse(isPointerBackKeyAlias(InputDevice.SOURCE_KEYBOARD, 0))
+        assertFalse(isPointerBackKeyAlias(InputDevice.SOURCE_GAMEPAD, 0))
+        assertFalse(isPointerBackKeyAlias(InputDevice.SOURCE_MOUSE, LinuxEvdev.KEY_BROWSER_BACK))
         assertEquals(158, LinuxEvdev.KEY_BROWSER_BACK)
-        assertEquals(LinuxBackPolicy.PICO_SYSTEM, LinuxBackPolicy.fromWireValue("unknown"))
-        assertEquals(LinuxBackPolicy.PICO_SYSTEM, LinuxBackPolicy.fromWireValue(null))
     }
 
     @Test

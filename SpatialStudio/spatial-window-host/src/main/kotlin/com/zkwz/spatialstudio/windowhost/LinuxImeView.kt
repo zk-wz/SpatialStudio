@@ -43,8 +43,6 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
     private var connection: LinuxInputConnection? = null
     private var needsRestart = false
     private var cursor by mutableStateOf<ImeCursorGeometry?>(null)
-    internal fun candidateCursorIn(width: Int,height: Int): RectF? =
-        if(active)cursor?.inView(width,height)?.let {RectF(it[0],it[1],it[2],it[3])} else null
     internal var candidateCursor by mutableStateOf<RectF?>(null)
         private set
     private fun updateCandidateCursor() {
@@ -296,7 +294,6 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
         }
     }
 
-    internal fun syncKeyboardVisibility() {rootWindowInsets?.let {updateKeyboardVisibility(it.isVisible(WindowInsets.Type.ime()))}}
 
     private fun updateKeyboardVisibility(visible: Boolean) {
         if (visible != keyboardVisible) {

@@ -2,6 +2,10 @@
 
 2026-11-26 自定义 Guest 用户身份 Debug 全新初始化、四款新包事务、标准更名及 HOME 迁移后会话重启通过；首次弹框交互和 su 密码输入未验。[真机证据](device-validation-phase6.md#guest-用户身份重构)
 
+2026-11-25 用户报告 Full Space 无法进入，现有头显日志定位为入场头部追踪样本等待超时，未发现本次进程崩溃，最新安装的入口待复验。[只读证据](device-validation-phase6.md#full-space-入场头部追踪超时)
+
+2026-11-24 从现有日志定位 Full Space 设置入场闪退为左栏嵌套滚动。修订版 Debug 已保留数据仅安装，原故障待复验。[现场及交付记录](device-validation-phase6.md#full-space-设置入场闪退)
+
 2026-11-18 Full Space 融合版 Fatal Error 现场确认切换期间首窗请求丢失，只见后续实例的错误窗。已修订窗口请求交接，Debug 编译与静态通过，运行待复验。[现场证据](wine-capability-delivery.md#full-切换期间融合版首窗丢失)。
 
 2026-11-18 修订文件管理器路径栏候选显示，已生成 Debug 并保留数据仅安装。头显待复验。见[交付记录](device-validation-phase6.md#文件管理器路径栏候选未显示)。

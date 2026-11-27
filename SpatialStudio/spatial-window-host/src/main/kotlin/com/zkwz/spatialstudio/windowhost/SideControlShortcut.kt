@@ -42,12 +42,6 @@ internal open class SideControlShortcut(context: Context, controlTag: String) : 
     }
 }
 
-internal class WindowLockShortcut(context: Context) : SideControlShortcut(context, "window-hand-lock") {
-    init { setLocked(false) }
-    fun setLocked(locked: Boolean) = setControlState(locked,
-        if (locked) R.drawable.ic_window_locked else R.drawable.ic_window_unlocked, R.string.side_control_lock_hint)
-}
-
 internal class SidePanelHandle(context: Context, val windowKey: String) : android.widget.ImageView(context) {
     var nativeControls: List<NativeSideControl> = emptyList()
     var panelOpen: Boolean = false

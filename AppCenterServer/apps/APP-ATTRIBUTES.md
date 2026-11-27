@@ -15,7 +15,6 @@
     "categories": ["Utility"],
     "launch": {"backend": "native-wayland", "execOverride": ["/usr/bin/example"]},
     "windowResize": {"enabled": false},
-    "backBehavior": {"enabled": false},
     "launchNotice": {"enabled": false},
     "resourceIntensive": false,
     "openFromCenter": true,
@@ -34,7 +33,6 @@
 | `categories` | 使用标准类别。套件各入口可以不同。 |
 | `launch` | Linux 入口填写 `backend` 和结构化 `execOverride` 数组。已注册宿主入口填写对应宿主后端。按需填写 `windowName`、`windowComment` 和 `guestIcon`，窗口名缺省取 `name`。平台终端使用宿主注册的固定启动入口。 |
 | `windowResize.enabled` | 开启后以正文实际尺寸为基准等比缩放，维持客体渲染像素。填写准确的 `waylandAppId`。关闭时由应用协商尺寸。 |
-| `backBehavior.enabled` | 开启后填写精确 `waylandAppIds` 和 `mode`，可用 `history-alt-left` 或 `history-browser-back`。客体 desktop 和用户声明优先。未声明时由 PICO 处理。 |
 | `launchNotice.enabled` | 开启后填写 `text`。SpatialStudio 请求启动此入口时显示等待文案。关闭时各语言均隐藏。 |
 | `resourceIntensive` | 体量或进程开销经确认的应用使用。每次 SpatialStudio 运行期间首次启动此入口时，后台确认系统仍限制子进程才提示。读取失败或超过 250 毫秒时跳过。 |
 | `openFromCenter` | 控制已安装应用的商店「打开」操作，普通应用填 `true`。文件关联按文件处理器配置执行。 |
@@ -52,4 +50,4 @@
 
 默认选择由 `apps/defaults.json` 指定，APK 与命令行生成器共用。客户端版本清单选择收录、安装包版本、预装、推荐顺序及审核状态。包来源、依赖及构建材料由配方事务记录和版本锁指定。实际窗口尺寸、位置、焦点、布局和置顶状态由运行时及用户控制。
 
-生成后按精确 desktopId 和包身份核对名称、图标、语言、参数、窗口和返回行为、关联优先级以及提示开关。只涉及客户端展示、启动反馈或宿主管理策略时构建 APK。实际包内容变化时按版本锁和完整合集流程发布。新增属性时同步本表、配方、生成器、客户端消费和验收说明。[应用配方协作约定](AGENTS.md) · [图标规范](../../SpatialStudio/app/src/main/assets/store-icons/AGENTS.md) · [配方说明](README.md)
+生成后按精确 desktopId 和包身份核对名称、图标、语言、参数、窗口行为、关联优先级以及提示开关。只涉及客户端展示、启动反馈或宿主管理策略时构建 APK。实际包内容变化时按版本锁和完整合集流程发布。新增属性时同步本表、配方、生成器、客户端消费和验收说明。[应用配方协作约定](AGENTS.md) · [图标规范](../../SpatialStudio/app/src/main/assets/store-icons/AGENTS.md) · [配方说明](README.md)

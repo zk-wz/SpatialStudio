@@ -25,7 +25,6 @@ data class WindowRecord(
     val appId: String? = null,
     val title: String? = null,
     val visibility: Int = 1,
-    val backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
     val peerPid: Int = 0,
     val applicationName: String? = null,
     val nameSource: String = "fallback",
@@ -58,7 +57,6 @@ class WindowContainerRegistry {
         parentId: String,
         expectedPx: IntSize? = null,
         title: String? = null,
-        backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
         presentationRevision: Int = 0,
         recallInFullSpace: Boolean = true,
     ) {
@@ -72,7 +70,6 @@ class WindowContainerRegistry {
                 WindowState.OPENING,
                 expectedPx,
                 title = title,
-                backPolicy = backPolicy,
                 presentationRevision = presentationRevision,
                 recallInFullSpace = recallInFullSpace,
             ))
@@ -183,13 +180,18 @@ class WindowContainerRegistry {
         }
     }
 
-    fun updateMetadata(windowId: WindowId, appId: String, title: String) {
+    fun updateMetadata(windowId: WindowId, appId: String, title: String?) {
         _windows.update { m ->
             val r = m[windowId] ?: return@update m
-            if (r.appId == appId && r.title == title) m
-            else m + (windowId to r.copy(appId = appId, title = title,
-                applicationName = r.applicationName.takeIf { r.appId == appId },
-                nameSource = if (r.appId == appId) r.nameSource else "fallback"))
+            val sameApp = r.appId == appId
+            val updatedTitle = title ?: r.title
+            if (sameApp && r.title == updatedTitle) m
+            else m + (windowId to r.copy(
+                appId = appId,
+                title = updatedTitle,
+                applicationName = r.applicationName.takeIf { sameApp },
+                nameSource = if (sameApp) r.nameSource else "fallback",
+            ))
         }
     }
 

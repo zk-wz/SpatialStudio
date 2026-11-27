@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import android.graphics.HardwareRenderer
 import android.graphics.RenderNode
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.BlendMode
 import android.graphics.Color
 import android.os.Handler
@@ -23,20 +24,24 @@ import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
 internal data class ModelHostEffect(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float,val alpha: Float,
-    val edge: ModelEdgeFade? = null)
+    val edge: ModelEdgeFade? = null,
+    val hardOcclusion: List<List<androidx.compose.ui.geometry.Offset>> = emptyList())
 
 /** GPU-only presentation of the actual recorded UI. AttachmentPanel retains all layout/input ownership. */
-internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner: WindowId?,
+internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private val initialOwner: WindowId?,
     private val inputEnabled: Boolean = true) : AutoCloseable {
-    internal val semanticOwner=scene.componentOwner(key,owner)
-    internal val inputOwner=owner?.takeUnless {semanticOwner is ShellTargetId.Region}
-    private val family=when(key) {
+    val owner: WindowId? get()=(key as? ModelPanelOwnerKey)?.windowOwner?:initialOwner
+    private val initialTarget=scene.componentOwner(key,initialOwner)
+    internal val semanticOwner get()=(key as? ModelPanelOwnerKey)?.let {ShellTargetId.Window(it.windowOwner)}?:initialTarget
+    internal val inputOwner get()=owner?.takeUnless {semanticOwner is ShellTargetId.Region}
+    private val family get()=when(key) {
         is PassthroughDrawing, is ShellNotificationKey -> key
         else -> when(val target=semanticOwner) {
             is ShellTargetId.Window ->target.id
             is ShellTargetId.Region -> if (target == scene.region.target) scene.region.surfaceFamily(key) else target.id
         }
     }
+    private var registeredOwner=owner
     private var componentExposure=ShellComponentExposure.NONE
     private var componentLease: ShellComponentLease?=null
     private val drawable=Entity()
@@ -129,7 +134,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     }
     private val body=key=="content-${owner?.raw}" || key==ImmersiveScene.DOCK_KEY
     private val usesBodyHit=body || scene.panels.entries[key]?.replacesBodyInput==true
-    val nativeDrag=owner!=null && key==scene.chromeKey(owner,ModelChromePart.TITLE)
+    val nativeDrag=initialOwner!=null && key==scene.chromeKey(initialOwner,ModelChromePart.TITLE)
     private var hitLease: AutoCloseable?=null
     private class Target(private val handler: Handler,val width: Int,val height: Int,val widthM: Float,val heightM: Float,val requestDraw: ()->Unit) {
         val geometry=ModelGeometry(width,height,1,widthM,heightM)
@@ -223,13 +228,19 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
                 hitLease=scene.hitPlanes.register(key,family,drawable,
                     {active?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},
                     {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY) &&
-                        (key !is NavigationCardKey || scene.navigationBar.cardInputEnabled(key.id))},{scene.inputChildOrder(key)},
+                        (key !is NavigationCardKey || scene.navigationBar.cardInputEnabled(key.id)) &&
+                        (key!=ShellNavigationBar.SHORTCUTS_KEY || scene.navigationBar.expanded && scene.navigationBar.controlsReady)},{scene.inputChildOrder(key)},
                     hitMask={
                         if(scene.keyboard.owns(key) && (scene.panels.entries[key]?.occlusion?.alpha?:1f)<ModelHitMask.OPAQUE_ALPHA)
                             ModelHitMask.EMPTY
                         else if(scene.isSideControls(key))scene.panels.entries[key]?.sideControlsHitMask
                         else owner?.let {scene.windows[it]?.hitMask(null)} ?: ModelHitMask.FULL
-                    }, hitPolygons=if(key==ShellNavigationBar.KEY) ({scene.navigationBar.hitPolygons}) else null)
+                    }, hitPolygons=when(key) {
+                        ShellNavigationBar.KEY -> ({scene.navigationBar.hitPolygons})
+                        ShellNavigationBar.SHORTCUTS_KEY -> ({ShellNavigationBar.ShortcutHitPolygons})
+                        else -> null
+                    },
+                    windowBody=scene.panels.entries[key]?.resizeSpec!=null)
             requestFrame()
         }
     }
@@ -244,6 +255,14 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     }}
     fun syncPose() {
         if(closed)return
+        val liveOwner=owner
+        if(registeredOwner!=liveOwner) {
+            registeredOwner=liveOwner
+            hitLease?.close();hitLease=null
+            drawLease?.close();drawLease=null
+            // Change only the real hit/draw family. The existing raster retains its committed frame.
+            scene.components.reassignOwner(key,semanticOwner)
+        }
         retired.filter {it.second<=scene.presentationFrame}.toList().forEach {it.first.close();retired.remove(it)}
         val source=parent
         val window=owner?.let {scene.windows[it]}
@@ -383,7 +402,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         applyOpacity(effect.alpha)
         val captured=source?:return
         val previous=appliedEffect
-        if(previous!=null && previous.mask===effect.mask && previous.previous===effect.previous && previous.blend==effect.blend && previous.edge==effect.edge)return
+        if(previous!=null && previous.mask===effect.mask && previous.previous===effect.previous && previous.blend==effect.blend && previous.edge==effect.edge && previous.hardOcclusion==effect.hardOcclusion)return
         present(captured,effect)
     }
     /** Uses the real live source and existing visible target, entirely on Main. No content-ready event. */
@@ -398,9 +417,9 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(maskShader.prepareStep())return true
         val stage=output.preparationStage++
         val neutral=when(stage) {
-            0 -> ModelHostEffect(mask,null,1f,effect.alpha,effect.edge)
-            1 -> ModelHostEffect(null,mask,0f,effect.alpha,effect.edge)
-            else -> ModelHostEffect(mask,mask,.5f,effect.alpha,effect.edge)
+            0 -> effect.copy(mask=mask,previous=null,blend=1f)
+            1 -> effect.copy(mask=null,previous=mask,blend=0f)
+            else -> effect.copy(mask=mask,previous=mask,blend=.5f)
         }
         output.preparationPending=true
         try {render(captured,neutral) {output.preparationPending=false}}
@@ -408,7 +427,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         return true
     }
     private fun applyOpacity(alpha: Float) {
-        val inherited=if(nativeDrag || semanticOwner is ShellTargetId.Region)1f else owner?.let {scene.windows[it]?.desktopAlpha}?:1f
+        val inherited=if(nativeDrag || key is ShellWindowFocus.Group || semanticOwner is ShellTargetId.Region)1f
+            else owner?.let {scene.windows[it]?.desktopAlpha}?:1f
         val value=(alpha*inherited).coerceIn(0f,1f)
         if(value!=appliedAlpha){opacity.opacity=value;appliedAlpha=value}
     }
@@ -436,7 +456,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         // synchronized by HardwareRenderer on every draw; content changes need no new wrapper.
         // Masked roots still record/rebind all uniforms, including after candidate-size changes
         // and neutral preparation, because the mask shader is shared by this raster's targets.
-        val unmasked=effect.mask==null && effect.previous==null && effect.edge==null
+        val unmasked=effect.mask==null && effect.previous==null && effect.edge==null && effect.hardOcclusion.isEmpty()
         val reused=if(unmasked)output.reusableRoot(source)else null
         ModelRenderTrace.counter("ss.host.root_reused",if(reused!=null)1L else 0L)
         val node=reused?:record(source,effect)
@@ -450,13 +470,32 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         val node=RenderNode("host-ui-recording").apply {setPosition(0,0,width,height)}
         val canvas=node.beginRecording(width,height)
         canvas.drawColor(Color.TRANSPARENT,BlendMode.CLEAR)
-        val masked=mask!=null || previousMask!=null || edge!=null
+        val feathered=mask!=null || previousMask!=null || edge!=null
+        val masked=feathered || effect.hardOcclusion.isNotEmpty()
         val checkpoint=if(masked)canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)else canvas.save()
         // Recording a hardware layer into another hardware canvas does not read pixels back.
         CanvasDrawScope().draw(source.density,source.direction,Canvas(canvas),Size(width.toFloat(),height.toFloat())) {drawLayer(source.layer)}
-        if(masked)canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),Paint().apply {
+        if(feathered)canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),Paint().apply {
             shader=maskShader.shader(mask,width.toFloat(),height.toFloat(),previous=previousMask,blend=maskBlend,edge=edge);blendMode=BlendMode.DST_OUT
         })
+        if(effect.hardOcclusion.isNotEmpty()) {
+            val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color=Color.BLACK
+                blendMode=BlendMode.DST_OUT
+                style=Paint.Style.FILL_AND_STROKE
+                strokeWidth=minOf(width,height)*.022f
+                strokeJoin=Paint.Join.ROUND
+            }
+            for(polygon in effect.hardOcclusion) {
+                val path=Path()
+                polygon.forEachIndexed {index,point ->
+                    if(index==0)path.moveTo(point.x*width,point.y*height)
+                    else path.lineTo(point.x*width,point.y*height)
+                }
+                path.close()
+                canvas.drawPath(path,paint)
+            }
+        }
         canvas.restoreToCount(checkpoint)
         node.endRecording()
         return node

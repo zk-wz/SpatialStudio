@@ -29,3 +29,41 @@ internal class ModelMouseDragVelocity(private val displayed: ModelSpatialDrag,st
         intervalSeconds=0f;measured=Vector3.ZERO;samplePoint=null
     }
 }
+
+/** Hold the latest pointer sample for the display clock and keep release velocity tied to input. */
+internal class ModelMouseDragInput(
+    private val motion: ModelSpatialDrag, grab: Vector3, startMillis: Long,
+) {
+    private val velocity = ModelMouseDragVelocity(motion, startMillis)
+    private var point = grab
+    private var sampleMillis = startMillis
+    var pending = false
+        private set
+    var releaseMillis: Long? = null
+        private set
+
+    fun record(value: Vector3, timeMillis: Long, released: Boolean, scale: Float,
+        frameSeconds: Float, viewer: () -> Vector3?): Boolean {
+        if (!value.x.isFinite() || !value.y.isFinite() || !value.z.isFinite() || timeMillis < sampleMillis) return false
+        if (released) {
+            releaseMillis = timeMillis
+            return false
+        }
+        sampleMillis = timeMillis
+        val eye = viewer() ?: return false
+        velocity.sample(value, eye, scale, timeMillis, frameSeconds)
+        point = value
+        pending = true
+        return true
+    }
+
+    fun present(viewer: Vector3, scale: Float, frameSeconds: Float, followWeight: Float = .3f) {
+        motion.point(point, viewer, scale, frameSeconds, followWeight)
+        pending = false
+        if (motion.followSettled) velocity.reset(sampleMillis)
+    }
+
+    fun releaseVelocity() = velocity.releaseVelocity()
+    fun sampleAgeMillis(timeMillis: Long) = velocity.sampleAgeMillis(timeMillis)
+    fun discardPending() { pending = false }
+}

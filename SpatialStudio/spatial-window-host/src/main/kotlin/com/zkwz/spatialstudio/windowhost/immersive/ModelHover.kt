@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.hover.spring as hoverSpring
@@ -76,25 +77,40 @@ fun Modifier.workspaceNavigationHover(enabled: Boolean=true,nativeEffect: Boolea
     }
 }
 
-/** Pure drawing feedback on a preview; the caller's clickable is the sole input owner. */
+/** One stable hit region and one timeline can drive multiple visual parts of a control. */
+class WorkspaceCardMotion internal constructor(val hitRegion: Modifier, private val hover: Float, private val press: Float) {
+    val hoverProgress get() = hover.coerceIn(0f, 1f)
+    fun transform(hoverScale: Float = .04f, hoverLift: Dp = 0.dp, pressScale: Float = .07f): Modifier =
+        Modifier.drawWithContent {
+            val amount=hover.coerceIn(0f,1f)
+            val factor=1f+hoverScale*amount-pressScale*press
+            val lift=hoverLift.toPx()*amount
+            withTransform({translate(top=-lift);scale(factor,factor)}) {this@drawWithContent.drawContent()}
+        }
+
+    internal fun highlight(color: androidx.compose.ui.graphics.Color): Modifier = Modifier.drawWithContent {
+        drawContent()
+        drawRect(color.copy(alpha=color.alpha*maxOf(hover.coerceIn(0f,1f),press)))
+    }
+}
+
 @Composable
-fun Modifier.workspaceCardFeedback(interactions: InteractionSource, scaleContent: Boolean = true): Modifier {
+fun rememberWorkspaceCardMotion(interactions: InteractionSource, enabled: Boolean = true): WorkspaceCardMotion {
     val region=rememberModelHoverRegion()
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
-    val hover by animateFloatAsState(if(hovered || region.hovered)1f else 0f,
-        spring(dampingRatio=.75f,stiffness=420f),label="environment-preview-hover")
-    val press by animateFloatAsState(if(pressed)1f else 0f,tween(if(pressed)65 else 120),
-        label="environment-preview-press")
+    val hover by animateFloatAsState(if(enabled && (hovered || region.hovered))1f else 0f,
+        spring(dampingRatio=.75f,stiffness=420f),label="workspace-card-hover")
+    val press by animateFloatAsState(if(enabled && pressed)1f else 0f,tween(if(pressed)65 else 120),
+        label="workspace-card-press")
     ModelPresentationFrame(hover,press)
-    val highlight=if(scaleContent) null else workspaceComponentColors().lightenHover
-    return onGloballyPositioned(region::update).drawWithContent {
-        if(scaleContent) {
-            val factor=1f+.04f*hover.coerceIn(0f,1f)-.07f*press
-            withTransform({scale(factor,factor)}) {this@drawWithContent.drawContent()}
-        } else {
-            drawContent()
-            highlight?.let { drawRect(it.copy(alpha=it.alpha*maxOf(hover.coerceIn(0f,1f),press))) }
-        }
-    }
+    return WorkspaceCardMotion(Modifier.onGloballyPositioned(region::update),hover,press)
+}
+
+/** Pure drawing feedback on a preview; the caller's clickable is the sole input owner. */
+@Composable
+fun Modifier.workspaceCardFeedback(interactions: InteractionSource, scaleContent: Boolean = true): Modifier {
+    val motion=rememberWorkspaceCardMotion(interactions)
+    val effect=if(scaleContent)motion.transform() else motion.highlight(workspaceComponentColors().lightenHover)
+    return this.then(motion.hitRegion).then(effect)
 }

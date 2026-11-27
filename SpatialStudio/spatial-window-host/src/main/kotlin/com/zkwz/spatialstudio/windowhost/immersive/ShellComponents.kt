@@ -33,7 +33,7 @@ internal class ShellComponentLease internal constructor(private val retire: () -
  * creating a component never grants resources before the policy allows them.
  */
 internal class ShellComponents : AutoCloseable {
-    private class Entry(val spec: ShellComponentSpec) {
+    private class Entry(var spec: ShellComponentSpec) {
         var exposure: ShellComponentExposure? = null
     }
     private val entries = LinkedHashMap<Any, Entry>()
@@ -52,6 +52,13 @@ internal class ShellComponents : AutoCloseable {
     }
     fun tick() { for (entry in entries.values) update(entry) }
     fun exposure(key: Any): ShellComponentExposure = entries[key]?.exposure ?: ShellComponentExposure.NONE
+    fun reassignOwner(key: Any, owner: ShellTargetId) {
+        entries[key]?.let {
+            it.spec = it.spec.copy(owner = owner)
+            it.exposure = null
+            update(it)
+        }
+    }
     fun snapshot(): List<Triple<ShellTargetId, ShellComponentKind, ShellComponentExposure>> =
         entries.values.map { Triple(it.spec.owner, it.spec.kind, it.exposure ?: ShellComponentExposure.NONE) }
     fun count(kind: ShellComponentKind) = entries.values.count { it.spec.kind == kind }

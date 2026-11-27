@@ -8,5 +8,7 @@
     <string name="side_control_keyboard_close_hint">关闭全功能键盘</string>
     <string name="window_snap_enable">开启窗口吸附</string>
     <string name="window_snap_disable">关闭窗口吸附</string>
+    <string name="window_focus_enable">开启聚焦窗口</string>
+    <string name="window_focus_disable">关闭聚焦窗口</string>
     <string name="window_snap_detach">拖出</string>
 </resources>

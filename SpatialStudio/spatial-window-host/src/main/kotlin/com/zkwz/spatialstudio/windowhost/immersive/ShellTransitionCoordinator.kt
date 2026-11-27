@@ -8,6 +8,7 @@ import kotlin.math.abs
 
 /** Legal Wayland configure rounding that must not turn a committed frame into a failed transition. */
 internal const val CONTENT_SIZE_TOLERANCE_PX = 2
+internal const val CONTENT_TIMEOUT_NANOS = 8_000_000_000L
 
 internal enum class ShellTransitionPhase { IDLE, PRECHECK, PREPARING_CONTENT, COMMITTING, MOVING, FAILED }
 internal interface ShellTransitionPort {
@@ -288,9 +289,5 @@ internal class ShellTransitionCoordinator(
         pending?.let(::retainSourceFreeLayout)
         closed = true; pending = null; preparingWindows = emptyList(); preparingIds = emptySet()
         baselines.clear();lateSource=null;lateBaselines=emptyMap();setPhase(ShellTransitionPhase.IDLE)
-    }
-
-    private companion object {
-        const val CONTENT_TIMEOUT_NANOS = 8_000_000_000L
     }
 }

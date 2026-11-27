@@ -1,5 +1,27 @@
 # Full Space窗口外框与标题操作实施 Plan
 
+## 相邻缩放角的鼠标归属
+
+2026-11-22 用户反馈邻窗角标伸入当前正文时，即使两角没有重叠，前往当前窗口角落的鼠标也会先点亮邻窗角。按[外壳组件设计](../design/SPATIAL-SHELL.md#components)，先在公共仲裁区分正文、角标近邻与角标发现，再将普通外框、附属面板和透视调试窗接入同一结果。角标近邻复用现有外框发现距离作为初始值，真实命中、捕获与角标发现范围继续走现有路径。规格源码覆盖相隔两角、进入方向、离开后重新取得归属和相同父窗下的不同外框。编译及仅安装 Debug 后，由用户从两个方向分别移向角标并拖动，检查自由窗、吸附组与环境成员，另核对附属翻译和透视调试窗。
+
+2026-11-22 已完成共用仲裁及局部悬停退出交接。角标归属邻域复用外框原有的 9.5 厘米距离，按各自局部平面的真实角标几何计算。官方射线说明确认真实命中取自场景碰撞体，工程沿用 Spatial BOM 6.1.9 和原捕获入口。[官方射线命中说明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_物理_基于射线的物体命中检测.md)
+
+Debug 打包、回归规格源码编译、模块边界及静态检查通过，已保留数据仅安装。单元测试与头显交互未运行。[交付记录](../research/device-validation-phase6.md#full-stage相邻缩放角静态交付)
+
+用户随后发现从 A 正文移向嵌在 B 正文里的 A 角时，B 仍能接管高亮及点击。按[外壳组件设计](../design/SPATIAL-SHELL.md#components)，先让原角按共用归属跨过局部悬停退出，再让已选中或已抓住的鼠标角标在既有 Stage 绘制与碰撞计算中优先于正文。正文仅按角标可点击的实际投影让位，主窗层级和按下入口保持。回归规格覆盖正文归属交接和碰撞优先级，手测从 A 进入 A 角、从 B 进入 B 角及离开后恢复正文点击。
+
+2026-11-22 补充修订通过 Debug 打包、受影响回归规格源码编译、模块边界和静态检查，已保留数据仅安装。实际点击与拖拽待用户手测。[命中几何](../research/full-stage-native-hit-plane.md#实际命中几何)
+
+用户保留了终端左下角靠近 Mousepad 右下角的现场，并报告从 Mousepad 正文斜向右下角时仍会被终端角抢先。按[外壳组件设计](../design/SPATIAL-SHELL.md#components)，将公共鼠标归属距离从热区外缘的 9.5 厘米扩大到 24 厘米，保留原高亮范围与碰撞，普通外框、附属面板和透视调试窗共用同一判断。规格以两段对角线距离覆盖扩大区间和离开后的交接，头显待核对从两边正文分别移向各自底角。
+
+扩大范围的版本已通过 Debug 打包、回归规格源码编译、模块边界及静态检查。为保留现有头显布局，当前停在构建交付，等待用户决定安装时机。
+
+## 点击窗口后的缩放角归属
+
+用户要求点击窗口后显示该窗所有可用角标，鼠标离开窗口足够远后才恢复邻窗角标。按[外壳组件设计](../design/SPATIAL-SHELL.md#components)，让公共仲裁消费真实鼠标主键归属，使用正文外 24 厘米缓冲区及角标邻域释放归属，暂时无位置及按下捕获期间保留。所有可用角标维持低亮，指针到达原发现区时加亮，命中继续复用真实碰撞。静态规格覆盖窗口切换、跨窗和捕获间歇，头显交互待手测。
+
+2026-11-22 查看用户保留现场时，当前视野未露出相关窗口，设备也无 SpatialStudio 进程。点击归属版 Debug 打包、回归规格源码编译、模块边界和静态检查通过，随后保留数据仅安装。新交互待用户手测。
+
 ## 正文到缩放角的鼠标交接
 
 用户报告文件管理器移到头显正下方时，鼠标能到标题栏，缩放角不出现。源码确认局部悬停退出会在离开正文时清除鼠标接近，已有交接仅识别同一控件或同窗标题和支撑面。按[外壳组件设计](../design/SPATIAL-SHELL.md#components)，识别同窗真实角标，并在暂时无真实命中时沿原投影和控件归属延续同窗角标接近。沿用真实角标的按压命中。编译同窗与跨窗交接规格，打包并仅安装 Debug，由用户复验低处文件管理器四角的显现、拖动及离开后收起。
@@ -67,6 +89,32 @@ SDK锁定6.1.9。官方中文索引当前为6.2，项目无知识版本选择器
 Debug、窗口规格源码编译、模块边界及保留数据仅安装已完成，滚轮调距运行待验。[交付记录](../research/device-validation-phase6.md#full-标题滚轮调距静态交付)
 
 2026-11-19 用户手测反馈按住标题滚动后的窗口位移不明显，待区分滚轮送达、调距捕获与实际移动。当前步长为每轴单位12厘米且立即提交。按压捕获改由同一原始鼠标流上的真实标题命中建立，滚轮按同一设备的当前左键按压路由，真实UP/按钮释放/CANCEL结束。使用已有正式碰撞和拖动位姿驱动，保留距离边界与步长。Debug仅在一次标题按压结束时记录是否收到滚轮、设备是否匹配、是否识别出竖轴，以及调距接收和实际位移次数。修订版已构建并保留数据仅安装，实际交互待复验。[修订交付](../research/device-validation-phase6.md#full-标题滚轮调距静态交付)
+
+## 窗口返回分派
+
+2026-11-24 用户报告 Full Space 自由窗按返回直接消失。按[窗口返回分派设计](../design/SPATIAL-SHELL.md#窗口返回分派)处理两条已定位路径。Chromium 现有返回声明漏配真机记录中的 `chromium-browser`，Linux 窗口策略也只在准备开窗时计算。内置文件管理器 Full Space 返回直接进入关闭。先补全编译入 APK 的实际窗口标识，再让合成器在映射和元数据变化时同步窗口记录，Shared 与 Full 使用同一策略。将已有文件管理器返回行为归到业务模型，两个空间的窗口入口复用该行为。
+
+依据为 [Chromium 实际窗口标识](../research/device-validation-phase6.md#linux窗口旋转占位与首帧切换)及 [Wayland xdg-shell 的 set_app_id 协议](https://wayland.app/protocols/xdg-shell#xdg_toplevel:request:set_app_id)。PICO SDK 沿用锁定的 6.1.9 和已有 Stage/WindowContainer 返回入口。
+
+静态检查晚到的窗口标识和策略、编译入 APK 的应用声明，以及文件管理器在两个空间的模型调用。Debug 打包并仅安装。头显验收使用访问过两个页面的 Chromium 自由窗和进入子目录的内置文件管理器，分别确认标题栏或手柄返回只回到上一页或上一级。无历史的已声明浏览器返回保持窗口打开，缺省策略的普通窗口按窗口级返回处理。
+
+Debug、回归规格源码编译、模块边界、差异和 244 项 TODO 检查通过。已核对实际交付 APK 的 Chromium 两个标识及 Thunar 返回策略，保留数据仅安装。网页与目录返回待头显手测。[交付记录](../research/device-validation-phase6.md#full-space自由窗返回分派)
+
+### Firefox 网页返回
+
+2026-11-24 用户报告 Firefox 在 Full Space 按返回仍关闭窗口。按[窗口返回分派设计](../design/SPATIAL-SHELL.md#窗口返回分派)，将 Firefox 配方接入已有的 Browser Back 策略。项目现有 Firefox 157.0.1 包的 `RemotingName` 为 `firefox`，上游把该名称交给 GTK，GTK Wayland 用程序名作为默认 app ID。对应版本的 GTK 按键处理将浏览器返回键转为网页历史返回。[Firefox 应用标识](https://github.com/mozilla-firefox/firefox/blob/FIREFOX_157_0_1_RELEASE/toolkit/xre/nsAppRunner.cpp#L5254) · [GTK Wayland 应用标识](https://github.com/GNOME/gtk/blob/gtk-3-24/gdk/wayland/gdkwindow-wayland.c#L2293) · [Firefox GTK 按键](https://github.com/mozilla-firefox/firefox/blob/FIREFOX_157_0_1_RELEASE/widget/gtk/nsGtkKeyUtils.cpp#L1681)
+
+实施只修改编译入 APK 的输入能力。核对 APK 内的 Firefox 声明及既有 Linux 返回配置，Debug 仅安装。头显复验在同一个 Firefox 标签页连续打开两个页面，分别用底栏或手柄执行返回，确认只退一页。历史走到开头后继续按返回，确认窗口保持打开。
+
+Debug 打包、模块边界、差异及 244 项 TODO 检查通过。实际交付 APK 的 Firefox、Chromium 和 Thunar 返回配置已核对，保留数据仅安装完成。[交付记录](../research/device-validation-phase6.md#full-space-firefox-网页返回)
+
+### Linux 返回输入统一投递
+
+2026-11-24 用户明确要求 Linux 返回直接投递标准事件，由应用定义行为。按[窗口返回分派设计](../design/SPATIAL-SHELL.md#窗口返回分派)完成 Shared 与 Full 的纵向迁移。实体鼠标使用共用指针按钮映射，保留实际按下、抬起与 Wayland 单 seat 归属。Android 同一鼠标按键还会先合成 KEYCODE_BACK，按来源和合成扫描码消费这一份，并沿现有进程级关联消费迟到的平台回调。手柄、Android 平台返回和 Full 底栏复用同一标准 Browser Back 投递。移除窗口记录、应用目录、配方及生成产物中的逐应用返回策略，旧桌面入口即使仍带原字段也可照常打开。[Wayland 指针按钮](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_pointer) · [Android 鼠标输入](https://android.googlesource.com/platform/frameworks/native/+/e28d8aba519a41f9d1d2b04ff0fa8471a0cbee03/services/inputflinger/reader/mapper/CursorInputMapper.cpp#368)
+
+静态覆盖标准鼠标映射、合成键识别和进程级去重，编译受影响规格和 Debug 后仅安装。头显复验以有多步历史的浏览器和普通应用为样本，分别在 Shared 和 Full 点一次鼠标后退，确认浏览器只走一步、未处理事件的窗口保持打开。另核对 Full 底栏及手柄各投递一次、显式关闭可用。
+
+Debug 打包、窗口和应用目录回归规格源码、模块边界、差异与 244 项 TODO 检查通过。交付 APK 的应用条目和统一输入配置已核对，Debug 保留数据仅安装。[交付记录](../research/device-validation-phase6.md#linux-返回输入统一投递)
 
 ## 正文边缘和标题栏之间的鼠标过渡
 

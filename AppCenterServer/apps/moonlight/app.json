@@ -77,9 +77,6 @@
         "windowResize": {
           "enabled": false
         },
-        "backBehavior": {
-          "enabled": false
-        },
         "launchNotice": {
           "enabled": false
         },

@@ -23,7 +23,6 @@ import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.cos
@@ -45,6 +44,11 @@ internal class ModelPopupPlacement(val provider: androidx.compose.ui.window.Popu
     var viewport by mutableStateOf(IntSize.Zero)
 }
 internal enum class ModelPanelAnchor { LEFT, RIGHT, TOP, BOTTOM, CENTER }
+/** A stable attachment can share the currently displayed window's input and layer ownership. */
+internal interface ModelPanelOwnerKey {
+    val windowOwner: WindowId
+}
+
 internal data class ModelPanelPresentation(
     val anchor: ModelPanelAnchor, val modal: Boolean, val widthM: Float?, val onDismiss: (() -> Unit)?,
     val placement: ModelPanelPlacement?, val motion: WorkspacePanelMotion, val popup: ModelPopupPlacement?,
@@ -86,7 +90,7 @@ internal class ModelPanelEnvelope {
 
 internal class ModelPanelEntry(
     val key: Any,
-    val owner: WindowId?,
+    private val initialOwner: WindowId?,
     anchor: ModelPanelAnchor,
     modal: Boolean,
     widthM: Float?,
@@ -104,6 +108,7 @@ internal class ModelPanelEntry(
     /** This panel is the owner's current body editor; the existing body owns its hit plane. */
     val replacesBodyInput: Boolean = false,
 ) {
+    val owner: WindowId? get()=(key as? ModelPanelOwnerKey)?.windowOwner?:initialOwner
     var presentation by mutableStateOf(ModelPanelPresentation(anchor,modal,widthM,onDismiss,placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,
         receivesKeyboardInput=receivesKeyboardInput))
         internal set
@@ -233,10 +238,11 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     popup: ModelPopupPlacement? = null,dismissOnBack: Boolean = true,dismissOnOutside: Boolean = false,
     semanticKey: String? = null, bottomGapM: Float = .12f, pose: ShellPose? = null,
     receivesKeyboardInput: Boolean = false, resize: ModelPanelResizeSpec? = null,
-    replacesBodyInput: Boolean = false, presentationGeneration: Int = 0, content: @Composable () -> Unit) {
+    replacesBodyInput: Boolean = false, presentationGeneration: Int = 0,
+    ownerKey: ModelPanelOwnerKey? = null, content: @Composable () -> Unit) {
     val context = checkNotNull(LocalModelPanelContext.current)
     val callSite=currentCompositeKeyHash
-    val key = remember(context.owner,context.panelKey,semanticKey,callSite) {"model-panel-${context.owner?.raw}-${semanticKey ?: context.panelKey}-$callSite"}
+    val key = ownerKey ?: remember(context.owner,context.panelKey,semanticKey,callSite) {"model-panel-${context.owner?.raw}-${semanticKey ?: context.panelKey}-$callSite"}
     val latest by rememberUpdatedState(content)
     val dismiss by rememberUpdatedState(onDismiss)
     val dismissAction=remember(key) {{dismiss?.invoke();Unit}}
@@ -296,18 +302,6 @@ fun WorkspaceAlertDialog(onDismissRequest: () -> Unit, content: @Composable () -
     if (LocalModelPanelContext.current == null) BasicAlertDialog(onDismissRequest = onDismissRequest, dialogContent = content)
     else ModelPanel(ModelPanelAnchor.CENTER, modal = true, widthM = .56f, onDismiss = onDismissRequest,receivesKeyboardInput=true) {
         Column(Modifier.width(480.dp).workspacePanelBackground(RoundedCornerShape(20.dp))) { content() }
-    }
-}
-
-/** Nonmodal contextual popup and transient message building blocks for model-owned business UI. */
-@Composable
-fun ModelPopup(content: @Composable () -> Unit) = ModelPanel(ModelPanelAnchor.RIGHT, content = content)
-
-@Composable
-fun ModelToast(message: String, onFinished: () -> Unit) {
-    LaunchedEffect(message) { delay(3500); onFinished() }
-    ModelPanel(ModelPanelAnchor.BOTTOM, widthM = .5f) {
-        com.pico.spatial.ui.design.Text(message, modifier = Modifier.workspacePanelBackground(RoundedCornerShape(12.dp)).padding(12.dp))
     }
 }
 

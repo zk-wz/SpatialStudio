@@ -254,20 +254,6 @@ class SpatialWindowHost(
             linuxSizing[id]?.onPresentationCommitted(size.width, size.height)
     }
 
-    /** Called by the content owner for a new natural size, never by external window gestures. */
-    internal fun updateHostContentSize(id: WindowId, size: IntSize): Boolean {
-        val metadata = workspace.metadata
-        val policy = windowResizePolicy(id)
-        if (policy.aspect == null) return false
-        if (!metadata.commit(metadata.revision, listOf(
-                WindowMetadataMutation.Put(id, ShellMetadata.resizePolicy, policy.copy(aspect = size))))) return false
-        // A live Full endpoint commits its display size with its next frame. Shared observes the
-        // owner property. A cold endpoint seeds its next presentation from this request.
-        if (workspace.state.value.mode != WorkspaceMode.IMMERSIVE ||
-            workspace.presenter?.resize(id, LinuxWindowSizing(size.width, size.height)) != true)
-            rememberHostSize(id, size.width, size.height)
-        return true
-    }
     internal fun recreateImmersiveEndpoint(id: WindowId): Boolean {
         val record=registry.windows.value[id]?:return false
         if(record.state!=WindowState.OPEN && record.state!=WindowState.OPENING)return false
@@ -325,7 +311,6 @@ class SpatialWindowHost(
         parentId: String = PARENT_ID_MAIN,
         sizing: LinuxWindowSizing = DEFAULT_LINUX_WINDOW_SIZING,
         appId: String = "",
-        backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
         peerPid: Int = 0,
         presentationRevision: Int = 0,
         fixedResize: Boolean = false,
@@ -344,7 +329,6 @@ class SpatialWindowHost(
             spec.containerName,
             tag,
             parentId,
-            backPolicy = backPolicy,
             presentationRevision = presentationRevision,
         )
         if (appId.isNotEmpty()) registry.updateAppId(windowId, appId)
@@ -367,7 +351,7 @@ class SpatialWindowHost(
             errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
         ) {
             try {
-                val bundle = linuxBundle(windowId, parentId, sizing, backPolicy, 0)
+                val bundle = linuxBundle(windowId, parentId, sizing, 0)
                 openTaggedContainer(windowId, spec.containerName, tag, bundle)
                 registry.onContainerOpened(windowId)
                 StructuredLog.event(
@@ -384,7 +368,6 @@ class SpatialWindowHost(
                         "transparentEdgePx" to framedSizing.edgePx.toString(),
                         "contentCornerRadiusPx" to contentCornerRadiusPx.toString(),
                         "appId" to appId,
-                        "backPolicy" to backPolicy.wireValue,
                     ),
                 )
             } catch (e: IllegalStateException) {
@@ -405,8 +388,7 @@ class SpatialWindowHost(
         }
     }
 
-    private fun linuxBundle(id: WindowId, parent: String, sizing: LinuxWindowSizing,
-        back: LinuxBackPolicy, generation: Int): Bundle {
+    private fun linuxBundle(id: WindowId, parent: String, sizing: LinuxWindowSizing, generation: Int): Bundle {
         val framed = sizing.withTransparentEdge(childWindowFrameConfig.edgePx(spatialDensity))
         val content = framed.content
         return Bundle().apply {
@@ -422,7 +404,6 @@ class SpatialWindowHost(
             putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, content.maxHeight)
             putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, framed.edgePx)
             putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, childWindowFrameConfig.contentCornerRadiusPx(spatialDensity))
-            putString(BUNDLE_KEY_BACK_POLICY, back.wireValue)
         }
     }
 
@@ -511,7 +492,7 @@ class SpatialWindowHost(
             val sizing = linuxSizing[id]?.effective ?: error("missing Linux sizing")
             recoveryNotLaunched.remove(id)
             openTaggedContainer(id, record.containerName, record.tag,
-                linuxBundle(id, record.parentId, sizing, record.backPolicy, record.generation))
+                linuxBundle(id, record.parentId, sizing, record.generation))
             mainHandler.postDelayed({
                 val pending = registry.windows.value[id]
                 if (pending?.generation == record.generation && pending.presentationRevision == record.presentationRevision && pending.recovering) {
@@ -888,7 +869,8 @@ class SpatialWindowHost(
     internal val desktopDebugWindowsAvailable get() = BuildConfig.DEBUG
 
     /** Debug menu shortcut uses the same Host endpoint and lifecycle as other Full windows. */
-    internal fun openDesktopDebugWindow(widthPx: Int,heightPx: Int,minimized: Boolean=false): WindowId {
+    internal fun openDesktopDebugWindow(widthPx: Int,heightPx: Int,minimized: Boolean=false,
+        onRequested: ((WindowId) -> Unit)? = null): WindowId {
         val id=Ids.newWindowId()
         val tag=containerTag(sessionId.raw,id.raw)
         val name="desktop-debug"
@@ -899,6 +881,7 @@ class SpatialWindowHost(
             putInt(BUNDLE_KEY_WINDOW_WIDTH,widthPx);putInt(BUNDLE_KEY_WINDOW_HEIGHT,heightPx)
         }
         try {
+            onRequested?.invoke(id)
             if(minimized) {
                 val metadata=workspace.metadata
                 check(metadata.commit(metadata.revision,listOf(
@@ -1193,7 +1176,7 @@ class SpatialWindowHost(
         return try {
             val bundle = if (record.contentSource == WindowContentSource.LINUX) {
                 linuxBundle(windowId, record.parentId, linuxSizing[windowId]?.effective ?: error("missing Linux sizing"),
-                    record.backPolicy, record.generation)
+                    record.generation)
             } else Bundle(windowBundles[windowId] ?: error("missing media window data"))
             openTaggedContainer(windowId, record.containerName, record.tag, bundle)
             StructuredLog.event(
@@ -1259,8 +1242,9 @@ class SpatialWindowHost(
         }
         registry.onCloseRequested(windowId)
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
-            workspace.presenter?.remove(windowId)
-            registry.onContainerClosed(windowId)
+            val presenter = workspace.presenter
+            if (presenter != null) presenter.closePresentation(windowId) { registry.onContainerClosed(windowId) }
+            else registry.onContainerClosed(windowId)
             return
         }
         if (recoveryNotLaunched.remove(windowId)) {

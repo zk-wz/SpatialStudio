@@ -14,10 +14,10 @@ internal data class ShellPose(val position: Vector3, val rotation: Quat = Quat()
             inverse.times(world.rotation).normalize(), world.scale / scale)
     }
     /** Tilt the top away around the window-local bottom edge; no lateral translation or roll. */
-    fun minimizedBackward(heightM: Float): ShellPose {
+    fun minimizedBackward(heightM: Float, progress: Float = 1f): ShellPose {
         val halfHeight = heightM * scale / 2f
         val hinge = position + rotation.rotateVector(Vector3(0f, -halfHeight, 0f))
-        val tilted = rotation.times(Quat(Vector3(1f, 0f, 0f), -kotlin.math.PI.toFloat() / 5f)).normalize()
+        val tilted = rotation.times(Quat(Vector3(1f, 0f, 0f), -kotlin.math.PI.toFloat() / 5f * progress)).normalize()
         return copy(position = hinge + tilted.rotateVector(Vector3(0f, halfHeight, 0f)), rotation = tilted)
     }
     companion object {

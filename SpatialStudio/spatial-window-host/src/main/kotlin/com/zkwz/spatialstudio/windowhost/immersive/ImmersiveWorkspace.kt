@@ -142,6 +142,9 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
     val navigationSize=with(density) {IntSize(ShellNavigationBar.Width.roundToPx(),ShellNavigationBar.Height.roundToPx())}
     val navigationCardSize=with(density) {IntSize(NavigationCardGeometry.CardWidth.dp.roundToPx(),
         NavigationCardGeometry.CardHeight.dp.roundToPx())}
+    val navigationUtilityGlassSize=with(density) {IntSize(ShellNavigationBar.UtilityGlassWidth.roundToPx(),ShellNavigationBar.UtilityGlassHeight.roundToPx())}
+    val navigationUtilityTooltipSize=with(density) {IntSize(ShellNavigationBar.UtilityTooltipWidth.roundToPx(),ShellNavigationBar.UtilityTooltipHeight.roundToPx())}
+    val navigationShortcutSize=with(density) {IntSize(ShellNavigationBar.ShortcutWidth.roundToPx(),ShellNavigationBar.ShortcutHeight.roundToPx())}
     val navigationTitleSize=with(density) {IntSize(ShellNavigationBar.TitleWidth.roundToPx(),ShellNavigationBar.TitleHeight.roundToPx())}
     val guideSize=with(density) {IntSize(PassthroughGuideLayout.width.roundToPx(),PassthroughGuideLayout.height.roundToPx())}
     val modelToolbarSize=with(density) {IntSize(ModelPlacementToolbarLayout.width.roundToPx(),ModelPlacementToolbarLayout.height.roundToPx())}
@@ -230,7 +233,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
     }
     ModelHardwareKeyboard(scene)
     ModelKeyboardPanel(scene)
-    ModelWindowActionPanels(scene)
+    ModelWindowActionPanels(scene, navigationIcon)
     SideEffect {scene.recordComposition()}
     val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val windowAttachments by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
@@ -256,6 +259,10 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
             latestNavigationIcon.value(record,requestFrame)
         }
     }}
+    val navigationUtilityGlass: @Composable ()->Unit=remember(scene) {{ShellNavigationUtilityGlass(scene)}}
+    val navigationUtilityTooltip: @Composable ()->Unit=remember(scene) {{ShellNavigationUtilityTooltip(scene)}}
+    val navigationShortcutsGlass: @Composable ()->Unit=remember(scene) {{ShellNavigationShortcutsGlass(scene)}}
+    val navigationShortcuts: @Composable ()->Unit=remember(scene) {{ShellNavigationShortcuts(scene)}}
     val navigationTitle: @Composable ()->Unit=remember(scene) {{ShellNavigationTitle(scene)}}
     val navigationOverflowCard: @Composable ()->Unit=remember(scene) {{ShellNavigationOverflowCardSurface(scene)}}
     val regionBarContent: @Composable ()->Unit=remember(scene) {{ShellRegionBar(scene,scene.region)}}
@@ -304,6 +311,10 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
                     }
                     if(scene.navigationBar.hasOverflowCardSurface)contents.attach(this,ShellNavigationBar.OVERFLOW_CARD_KEY,
                         size=navigationCardSize,content=navigationOverflowCard)
+                    contents.attach(this,ShellNavigationBar.UTILITY_GLASS_KEY,size=navigationUtilityGlassSize,content=navigationUtilityGlass)
+                    contents.attach(this,ShellNavigationBar.UTILITY_TOOLTIP_KEY,size=navigationUtilityTooltipSize,content=navigationUtilityTooltip)
+                    contents.attach(this,ShellNavigationBar.SHORTCUTS_GLASS_KEY,size=navigationShortcutSize,content=navigationShortcutsGlass)
+                    contents.attach(this,ShellNavigationBar.SHORTCUTS_KEY,size=navigationShortcutSize,content=navigationShortcuts)
                     contents.attach(this,ShellNavigationBar.TITLE_KEY,size=navigationTitleSize,content=navigationTitle)
                 }
                 windowAttachments.filter {it.body}.forEach {item ->
@@ -347,11 +358,19 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
 }
 
 @Composable
-private fun ModelWindowActionPanels(scene: ImmersiveScene) {
+private fun ModelWindowActionPanels(scene: ImmersiveScene, appIcon: @Composable (WindowRecord?, () -> Unit) -> Unit) {
     scene.windows.values.filter {it.id!=ImmersiveScene.MANAGEMENT_ID && !it.persistent && !it.minimized}.forEach {window ->
         key(window.id.raw) {
             CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
                 WindowModelActions(scene,window)
+            }
+        }
+    }
+    for(group in scene.windowFocus.shelfGroups) {
+        if(scene.windows[group.main]?.minimized!=false)continue
+        key(group) {
+            CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,group.main)) {
+                WindowFocusShelf(scene, group, appIcon)
             }
         }
     }

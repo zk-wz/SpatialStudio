@@ -117,8 +117,6 @@ class LinuxContainerActivity : ComponentActivity() {
     private var committedSurfaceViewport by mutableStateOf<IntRect?>(null)
     private var sharedSurfaceProjection: SharedLinuxSurfaceProjection? = null
     private var frameEdgePx = 0
-    private var backPolicy = LinuxBackPolicy.PICO_SYSTEM
-    private var claimedBackDownTime: Long? = null
     private lateinit var platformBackCallback: OnBackPressedCallback
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -147,14 +145,12 @@ class LinuxContainerActivity : ComponentActivity() {
         frameEdgePx = transparentEdgePx
         val contentCornerRadiusPx = bundle?.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0)
             ?.coerceAtLeast(0) ?: 0
-        backPolicy = LinuxBackPolicy.fromWireValue(bundle?.getString(BUNDLE_KEY_BACK_POLICY))
         windowId = id
         dragScrollEnabled = savedInstanceState?.getString("scrollWindowId") == id.raw &&
             savedInstanceState.getBoolean("dragScrollEnabled", false)
         dragScrollRestored = savedInstanceState?.getString("scrollWindowId") == id.raw
         platformBackCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (screenshot?.platformBack() == true) return
                 dispatchPlatformBack()
             }
         }
@@ -791,21 +787,6 @@ class LinuxContainerActivity : ComponentActivity() {
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         if (screenshot?.motion(ev) == true) return true
-        if (
-            ev.actionButton == MotionEvent.BUTTON_BACK &&
-            backPolicy == LinuxBackPolicy.PICO_SYSTEM &&
-            (ev.actionMasked == MotionEvent.ACTION_BUTTON_PRESS ||
-                ev.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE)
-        ) {
-            // Wayland cannot acknowledge whether a pointer button was handled.
-            // For an undeclared guest contract, execute exactly one PICO/Android
-            // fallback on release instead of first misrouting button 8 as left.
-            if (ev.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) {
-                logBackNavigation("pointer", "pico-system")
-                onBackPressedDispatcher.onBackPressed()
-            }
-            return true
-        }
         val id = windowId ?: return super.dispatchGenericMotionEvent(ev)
         val sink = sink() ?: return super.dispatchGenericMotionEvent(ev)
         val t = ev.eventTime
@@ -826,6 +807,9 @@ class LinuxContainerActivity : ComponentActivity() {
             MotionEvent.ACTION_BUTTON_PRESS -> {
                 val button = linuxPointerButton(ev.actionButton)
                     ?: return super.dispatchGenericMotionEvent(ev)
+                if (button == LinuxEvdev.BTN_SIDE) {
+                    backInputCoordinator.claimKeyDelivery(t, android.os.SystemClock.uptimeMillis())
+                }
                 dispatchPointerButtonAt(
                     motion = { sink.onPointerMotion(id, x, y, t) },
                     button = {
@@ -833,20 +817,14 @@ class LinuxContainerActivity : ComponentActivity() {
                     },
                     frame = { sink.onPointerFrame(id, t) },
                 )
-                if (
-                    ev.actionButton == MotionEvent.BUTTON_BACK &&
-                    backPolicy.isGuestHistory
-                ) {
-                    backInputCoordinator.claimKeyDelivery(
-                        eventTimeMs = t,
-                        observedAtMs = android.os.SystemClock.uptimeMillis(),
-                    )
-                }
                 true
             }
             MotionEvent.ACTION_BUTTON_RELEASE -> {
                 val button = linuxPointerButton(ev.actionButton)
                     ?: return super.dispatchGenericMotionEvent(ev)
+                if (button == LinuxEvdev.BTN_SIDE) {
+                    backInputCoordinator.claimKeyDelivery(t, android.os.SystemClock.uptimeMillis())
+                }
                 // Android dispatches ACTION_BUTTON_RELEASE before ACTION_UP.
                 // PICO may coalesce nearly every MOVE during a spatial drag,
                 // so the release event can be the first event carrying the
@@ -1074,27 +1052,13 @@ class LinuxContainerActivity : ComponentActivity() {
         // A desktop chord claimed in Full keeps its Up out of the guest keyboard/history path.
         if (windowHost(this).desktopShortcutPresses.consumeExisting(ev.keyCode, ev.downTime,
                 ev.action == KeyEvent.ACTION_UP, ev.repeatCount > 0)) return true
+        if (backInputCoordinator.consumePointerBackKey(ev)) return true
         if (screenshot?.key(ev) == true) return true
         if (ev.keyCode == LinuxKeycodes.KEYCODE_BACK) {
             if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
-                val now = android.os.SystemClock.uptimeMillis()
-                if (!backInputCoordinator.claimKeyDelivery(ev.eventTime, now)) {
-                    logBackNavigation("key-duplicate", backPolicy.wireValue)
-                    return true
-                }
-                claimedBackDownTime = ev.downTime
-                if (backPolicy.isGuestHistory) {
-                    val id = windowId ?: return true
-                    val sink = sink() ?: return true
-                    injectGuestHistoryBack(sink, id, ev.eventTime)
-                    logBackNavigation("key", backPolicy.wireValue)
-                }
-            } else if (ev.action == KeyEvent.ACTION_UP && claimedBackDownTime == ev.downTime) {
-                claimedBackDownTime = null
-                if (backPolicy == LinuxBackPolicy.PICO_SYSTEM) {
-                    logBackNavigation("key", "pico-system")
-                    windowId?.let { sink()?.requestApplicationClose(it) }
-                }
+                if (backInputCoordinator.claimKeyDelivery(ev.eventTime, android.os.SystemClock.uptimeMillis())) {
+                    sendBrowserBack("key", ev.eventTime)
+                } else logBackNavigation("key-duplicate")
             }
             // Consume down, repeat and up: one physical Back must never also
             // fall through to Android and close the WindowContainer.
@@ -1156,24 +1120,20 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     private fun dispatchPlatformBack() {
+        if (screenshot?.platformBack() == true) return
         val now = android.os.SystemClock.uptimeMillis()
-        if (!backInputCoordinator.claimPlatformDelivery(now)) {
-            logBackNavigation("platform-duplicate", backPolicy.wireValue)
-            return
-        }
-        if (backPolicy.isGuestHistory) {
-            val id = windowId ?: return
-            val sink = sink() ?: return
-            injectGuestHistoryBack(sink, id, now)
-            logBackNavigation("platform", backPolicy.wireValue)
-            return
-        }
-
-        logBackNavigation("platform", "pico-system")
-        windowId?.let { sink()?.requestApplicationClose(it) }
+        if (backInputCoordinator.claimPlatformDelivery(now)) sendBrowserBack("platform", now)
+        else logBackNavigation("platform-duplicate")
     }
 
-    private fun logBackNavigation(source: String, route: String) {
+    private fun sendBrowserBack(source: String, time: Long) {
+        val id = windowId ?: return
+        val sink = sink() ?: return
+        sink.sendBrowserBack(id, time)
+        logBackNavigation(source)
+    }
+
+    private fun logBackNavigation(source: String) {
         StructuredLog.event(
             LogLevel.INFO,
             Component.WINDOW_HOST,
@@ -1182,8 +1142,7 @@ class LinuxContainerActivity : ComponentActivity() {
             result = "ok",
             fields = mapOf(
                 "source" to source,
-                "route" to route,
-                "policy" to backPolicy.wireValue,
+                "route" to "browser-back",
             ),
         )
     }
@@ -1249,27 +1208,6 @@ class LinuxContainerActivity : ComponentActivity() {
         if (!modifierWasPressed) forwardKey(sink, id, modifier, false, t)
     }
 
-    private fun injectGuestHistoryBack(
-        sink: LinuxSurfaceSink,
-        id: WindowId,
-        t: Long,
-    ) {
-        when (backPolicy) {
-            LinuxBackPolicy.HISTORY_ALT_LEFT -> injectChord(
-                sink,
-                id,
-                t,
-                LinuxEvdev.KEY_LEFTALT,
-                LinuxEvdev.KEY_LEFT,
-            )
-            LinuxBackPolicy.HISTORY_BROWSER_BACK -> {
-                forwardKey(sink, id, LinuxEvdev.KEY_BROWSER_BACK, true, t)
-                forwardKey(sink, id, LinuxEvdev.KEY_BROWSER_BACK, false, t)
-            }
-            LinuxBackPolicy.PICO_SYSTEM -> Unit
-        }
-    }
-
     private fun releasePressedInput(id: WindowId) {
         cancelDragScroll()
         imeView?.releasePcKeys()
@@ -1326,7 +1264,6 @@ class LinuxContainerActivity : ComponentActivity() {
         containerStateObserver = null
         picoWindowSizing?.release()
         picoWindowSizing = null
-        claimedBackDownTime = null
         windowId = null
         super.onDestroy()
     }

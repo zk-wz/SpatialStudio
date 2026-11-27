@@ -13,7 +13,7 @@ import com.pico.spatial.core.math.Vector3
  */
 internal class ModelWindowLayers {
     private class Leaf(val entity: Entity,val family: Any?,val geometry: ()->ModelGeometry?,
-        val alwaysOnTop: Boolean,val order: ()->Long) {
+        val foregroundResize: ()->Boolean,val alwaysOnTop: Boolean,val order: ()->Long) {
         val sorting=SortAsUIElementComponent(0f).also {entity.components.set(it)}
         var overlay: Entity?=null
         var overlaySorting: SortAsUIElementComponent?=null
@@ -26,8 +26,8 @@ internal class ModelWindowLayers {
     private val reservedTopSlot get()=if(leaves.values.any {it.alwaysOnTop && it.entity.enabled})1 else 0
     val maximumSortDistance get()=depth(stack.base.size+reservedTopSlot,0f,extent,childSpan)
     fun register(entity: Entity,family: Any?,geometry: ()->ModelGeometry? = {null},
-        alwaysOnTop: Boolean = false,order: ()->Long): AutoCloseable {
-        val leaf=Leaf(entity,family,geometry,alwaysOnTop,order)
+        foregroundResize: ()->Boolean = {false},alwaysOnTop: Boolean = false,order: ()->Long): AutoCloseable {
+        val leaf=Leaf(entity,family,geometry,foregroundResize,alwaysOnTop,order)
         check(leaves.put(entity,leaf)==null)
         return AutoCloseable {
             if(leaves.remove(entity)===leaf) {
@@ -88,16 +88,18 @@ internal class ModelWindowLayers {
             childSpan=maxOf(childSpan,offset)
         }
         for(leaf in leaves.values) {
+            val foregroundResize=leaf.foregroundResize()
             val rank=ranks[leaf.family]?:baseCount.toFloat()
             val point=points[leaf]?:continue
             val offset=childOffsets[leaf.entity]?:0f
-            // System notices draw above the ordinary family stack.
+            // Only the selected corner draws above the family stack, including during a stack blend.
             val target=when {
                 leaf.alwaysOnTop -> depth(count,count.toFloat(),extent,childSpan)
+                foregroundResize -> depth(count,baseCount.toFloat(),extent,childSpan)
                 else -> depth(count,rank,extent,childSpan)-offset
             }
             leaf.sorting.distanceBias=bias(point,forward,target)
-            val active=!leaf.alwaysOnTop && leaf.family in incoming && stack.blend>0f
+            val active=!leaf.alwaysOnTop && !foregroundResize && leaf.family in incoming && stack.blend>0f
             if(active && leaf.overlay==null && (leaf.entity.components.get<VideoComponent>()!=null || leaf.entity.components.get<ModelComponent>()!=null)) {
                 val overlay=Entity().also {it.enabled=false}
                 leaf.entity.addChild(overlay)

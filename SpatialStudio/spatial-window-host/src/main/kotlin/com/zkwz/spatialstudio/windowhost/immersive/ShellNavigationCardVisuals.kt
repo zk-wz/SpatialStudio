@@ -1,7 +1,5 @@
 package com.zkwz.spatialstudio.windowhost
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -11,10 +9,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -32,21 +30,23 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
+internal fun navigationRoundedOutline(width: Float, height: Float, radius: Float): List<Offset> = buildList {
+    val x = width / 2f - radius
+    val y = height / 2f - radius
+    listOf(Offset(x, y), Offset(-x, y), Offset(-x, -y), Offset(x, -y)).forEachIndexed { corner, center ->
+        for (step in 0..4) {
+            val angle = (corner + step / 4.0) * Math.PI / 2.0
+            add(center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * radius)
+        }
+    }
+}
+
 internal object NavigationCardGeometry {
     const val CardWidth = 74f
     const val CardHeight = 102f
     const val Corner = 11f
     val outline = Rect(-CardWidth / 2f, -CardHeight / 2f, CardWidth / 2f, CardHeight / 2f).navigationOutline()
-    val collisionOutline = buildList {
-        val x = CardWidth / 2f - Corner
-        val y = CardHeight / 2f - Corner
-        listOf(Offset(x, y), Offset(-x, y), Offset(-x, -y), Offset(x, -y)).forEachIndexed { corner, center ->
-            for (step in 0..4) {
-                val angle = (corner + step / 4.0) * Math.PI / 2.0
-                add(center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * Corner)
-            }
-        }
-    }
+    val collisionOutline = navigationRoundedOutline(CardWidth, CardHeight, Corner)
     private val metresPerDp get() = ShellNavigationBar.WidthMeters / ShellNavigationBar.Width.value
 
     fun local(point: Offset, depth: Float = 0f) = Vector3(
@@ -110,13 +110,15 @@ internal data class NavigationCardPose(val center: Offset, val yaw: Float, val r
     val rotation = EulerAngles(0f, 0f, -roll).toQuat().times(EulerAngles(0f, yaw, 0f).toQuat())
     private val inverse = Quat(-rotation.x, -rotation.y, -rotation.z, rotation.w)
 
-    private fun world(point: Offset) = position + rotation.rotateVector(NavigationCardGeometry.relative(point))
+    fun world(point: Offset) = position + rotation.rotateVector(NavigationCardGeometry.relative(point))
 
     fun project(point: Offset, eye: Vector3): Offset = NavigationCardGeometry.project(world(point), eye)
 
-    fun pointOnCard(eye: Vector3, aim: Offset): Offset? {
+    fun pointOnCard(eye: Vector3, aim: Offset): Offset? = pointOnRay(eye, NavigationCardGeometry.local(aim))
+
+    fun pointOnRay(eye: Vector3, target: Vector3): Offset? {
         val origin = inverse.rotateVector(eye - position)
-        val direction = inverse.rotateVector(NavigationCardGeometry.local(aim) - eye)
+        val direction = inverse.rotateVector(target - eye)
         if (abs(direction.z) < .00001f) return null
         val distance = -origin.z / direction.z
         if (distance <= 0f) return null
@@ -153,14 +155,11 @@ internal data class NavigationCardFace(
 )
 internal data class NavigationOverflowCard(val pose: NavigationCardPose, val alpha: Float)
 
-private val navigationCardTint = resizePreviewTint.copy(alpha = .96f)
-private val navigationCardBorder = Color(0xFF60676F) // design-style: fixed-figma-color solid card border
-private val navigationCardPressedBorder = lerp(navigationCardBorder, Color.White, .2f)
 private val navigationCardShape = RoundedCornerShape(NavigationCardGeometry.Corner.dp)
 
+@Composable
 private fun Modifier.navigationCardSurface(pressed: Boolean = false) =
-    background(navigationCardTint, navigationCardShape)
-        .border(1.dp, if (pressed) navigationCardPressedBorder else navigationCardBorder, navigationCardShape)
+    clip(navigationCardShape).workspaceClearGlassBackground(NavigationCardGeometry.Corner.dp, pressed)
 
 @Composable
 internal fun ShellNavigationOverflowCardSurface(scene: ImmersiveScene) {
@@ -168,7 +167,7 @@ internal fun ShellNavigationOverflowCardSurface(scene: ImmersiveScene) {
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.OVERFLOW_CARD_KEY, null, inputEnabled = false)
     ModelRasterScope(raster) {
         Box(Modifier.fillMaxSize()
-            .modelOcclusionLayer(bar.visual, raster) { bar.overflowCard?.alpha ?: 0f }
+            .modelOcclusionLayer(bar.visual, raster, hardOcclusion = { bar.cardOcclusion[ShellNavigationBar.OVERFLOW_CARD_KEY].orEmpty() }) { bar.overflowCard?.alpha ?: 0f }
             .navigationCardSurface())
     }
 }
@@ -189,7 +188,7 @@ internal fun ShellNavigationCardSurface(scene: ImmersiveScene, key: NavigationCa
     ModelRasterScope(raster) {
         ModelPresentationFrame(record, showClose, enabled, pressed)
         Box(Modifier.fillMaxSize()
-            .modelOcclusionLayer(bar.visual, raster) { bar.presentedCardFaces.firstOrNull { it.id == key.id }?.alpha ?: 0f }
+            .modelOcclusionLayer(bar.visual, raster, hardOcclusion = { bar.cardOcclusion[key].orEmpty() }) { bar.presentedCardFaces.firstOrNull { it.id == key.id }?.alpha ?: 0f }
             .navigationCardSurface(pressed)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button) {
                 bar.selectCard(key.id)

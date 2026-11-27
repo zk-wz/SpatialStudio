@@ -58,6 +58,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     val resourceCache by lazy { com.zkwz.spatialstudio.resourcecache.ResourceCacheController(this, appScope) }
     override val immersiveEnvironments by lazy { com.zkwz.spatialstudio.content.environments.SpatialEnvironmentController(this, appScope, resourceCache) }
 
+    private lateinit var navigationShortcutOrder: com.zkwz.spatialstudio.content.store.NavigationShortcutOrder
+
+    @Composable
+    override fun NavigationAppShortcuts(enabled: Boolean, openAppCenter: () -> Unit) {
+        com.zkwz.spatialstudio.content.store.NavigationAppShortcuts(graph, navigationShortcutOrder, enabled, openAppCenter)
+    }
+
     @Composable
     override fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit) {
         ImmersiveAppCenterWindow(graph, windowId, openAdvanced)
@@ -499,16 +506,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 },
                 applyClipboard = { text -> applyLinuxClipboard(text) },
                 fixedWindowResizeLookup = catalog::usesFixedWindowResize,
-                backPolicyLookup = { appId ->
-                    when (catalog.backBehaviorForAppId(appId)) {
-                        com.zkwz.spatialstudio.catalog.BackBehavior.PICO_SYSTEM ->
-                            com.zkwz.spatialstudio.windowhost.LinuxBackPolicy.PICO_SYSTEM
-                        com.zkwz.spatialstudio.catalog.BackBehavior.HISTORY_ALT_LEFT ->
-                            com.zkwz.spatialstudio.windowhost.LinuxBackPolicy.HISTORY_ALT_LEFT
-                        com.zkwz.spatialstudio.catalog.BackBehavior.HISTORY_BROWSER_BACK ->
-                            com.zkwz.spatialstudio.windowhost.LinuxBackPolicy.HISTORY_BROWSER_BACK
-                    }
-                },
             )
             val packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
                 File(filesDir, "linux/runtime/package.sock")
@@ -724,6 +721,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             )
 
 
+            navigationShortcutOrder = com.zkwz.spatialstudio.content.store.NavigationShortcutOrder(
+                getSharedPreferences("navigation-app-shortcuts", MODE_PRIVATE), graph)
             resourceCache.bind(graph.fileAccess, settings)
             appScope.launch {
                 graph.tools.rootfsInstall.snapshot.map { it.running }.distinctUntilChanged().collect { running ->

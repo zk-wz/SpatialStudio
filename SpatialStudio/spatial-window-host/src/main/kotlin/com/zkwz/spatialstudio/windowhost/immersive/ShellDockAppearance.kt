@@ -61,13 +61,3 @@ internal fun shellDockPrimaryButtonColors(): ButtonColors {
         contentColor = colors.labelPrimaryLight,
     )
 }
-
-/** Compact chrome glyphs stay readable without a persistent danger fill. */
-@Composable
-internal fun shellDockChromeIconColors(): ButtonColors {
-    val colors = workspaceComponentColors()
-    return ButtonDefaults.buttonColors(
-        containerColor = Color.Transparent,
-        contentColor = colors.labelPrimary,
-    )
-}

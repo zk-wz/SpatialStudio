@@ -58,13 +58,6 @@
         "4.20.10-1": "4.20.10"
       },
       "attributes": {
-        "backBehavior": {
-          "enabled": true,
-          "mode": "history-alt-left",
-          "waylandAppIds": [
-            "thunar"
-          ]
-        },
         "categories": [
           "System",
           "FileManager"

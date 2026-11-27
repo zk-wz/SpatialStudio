@@ -86,10 +86,3 @@ internal fun isDragScrollSource(kind: String?, touchFinger: Boolean, controller:
     }
     return touchFinger || controller
 }
-
-/** Centers visible side controls while preserving their independent circular hit areas. */
-internal fun sideControlOffsets(sizes: List<Float>, gap: Float = 12f): List<Float> {
-    if (sizes.isEmpty()) return emptyList()
-    var y = -(sizes.sum() + gap * (sizes.size - 1)) / 2
-    return sizes.map { size -> (y + size / 2).also { y += size + gap } }
-}

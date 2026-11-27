@@ -53,7 +53,7 @@ SpatialView
 
 真实鼠标元数据按 pointerId/事件时间关联，保留按钮、侧键、滚轮与双指流。ShellInteraction 统一正文、滚动、窗口/组操控所有权；按下后目标固定，出界仍处理释放，悬停不抢焦点。显式新源选择、SDK Cancel、失焦、暂停、移除与切换清理按钮/键/捕获；30 秒无所属输入租期只作为丢失终态的保险，不冒充实时手部跟踪检测。
 
-Linux 输入直接进入 CompositorHost，IME 复用无 Stage 命中面的 1 像素 LinuxImeView。实体 Back 与平台 Back 继续进程级去重，历史返回使用已冻结 backPolicy；鼠标 Forward 保持 BTN_EXTRA，未知按钮不伪装左键。Host、Guest 和 modal 仍由原所属端点处理，不按标题或工具包猜测。
+Linux 输入直接进入 CompositorHost，IME 复用无 Stage 命中面的 1 像素 LinuxImeView。鼠标后退和前进侧键按 `BTN_SIDE` 和 `BTN_EXTRA` 投递给指针目标。底栏和手柄返回向目标 Linux 窗口发送标准 Browser Back 键，Android 同次输入的重复回调继续进程级去重。Host、Guest 和模态窗口按各自端点分派，详见[返回分派设计](../design/SPATIAL-SHELL.md#窗口返回分派)。
 
 眼动必须是当前 Full 会话、权限允许、provider STARTED/SUPPORTED 后的真实回调；默认零姿态不作为采样，250ms 没有新样本便隐藏视觉点，停用时解除监听。视觉注视不注入点击和焦点，拒绝权限不阻塞其他输入；物理近远手、眼手、IME 候选及追踪中断体验只能由对应目标设备证据证明。
 

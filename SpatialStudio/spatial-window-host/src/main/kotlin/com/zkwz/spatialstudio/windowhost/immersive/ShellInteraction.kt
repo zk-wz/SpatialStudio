@@ -7,7 +7,7 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
  * arbitration with clicks but can never be mistaken for the pressed pointer that produced a
  * click on the same target.
  */
-internal enum class ShellInputOwner { CONTENT_LINUX, CONTENT_HOST, CONTENT_SCROLL, WINDOW_FRAME, REGION_FRAME, MODEL_PLACEMENT }
+internal enum class ShellInputOwner { CONTENT_LINUX, CONTENT_HOST, CONTENT_SCROLL, WINDOW_FRAME, MODEL_PLACEMENT }
 
 /**
  * One physical operation has one owner, independently of which transport delivers later packets.

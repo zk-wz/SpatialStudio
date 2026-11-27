@@ -32,9 +32,6 @@ private val frontHalo = Color(0xFF19CDE9) // design-style: fixed-figma-color nav
 private val frontCore = Color(0xFFD2FFF5) // design-style: fixed-figma-color navigation orb pale cyan core
 private val rearHalo = Color(0xFF7852FF) // design-style: fixed-figma-color navigation orb indigo halo
 private val rearCore = Color(0xFFF4A7FF) // design-style: fixed-figma-color navigation orb orchid core
-private val tipGlass = Color(0xFF075966)
-private val tipMint = Color(0xFF29E8B7)
-private val tipWhite = Color(0xFFDEFFF1)
 
 /** Builds the navigation orb's layers and aligns its halo to the viewer. */
 private class ShellNavigationOrbLayers(scene: ImmersiveScene, root: Entity, center: Vector3, diameter: Float) : AutoCloseable {
@@ -176,8 +173,6 @@ internal class ShellOrbResources : AutoCloseable {
             halo = material(MaterialCullingMode.NONE, ::haloColor),
         )
     }
-    val drawingTipShell by lazy { material(MaterialCullingMode.BACK, ::tipShellColor) }
-    val drawingTipLight by lazy { material(MaterialCullingMode.NONE, ::tipLightColor) }
 
     fun mesh(radius: Float): MeshResource = meshes.getOrPut(radius) { createMesh(radius).also { it.toGlobal() } }
 
@@ -282,22 +277,6 @@ internal class ShellOrbResources : AutoCloseable {
         val tint = lerp(frontHalo, rearCore, (.52f * y + .26f * x + .5f).coerceIn(0f, 1f))
         val color = lerp(tint, shellHighlight, (.82f * rim + .91f * center).coerceAtMost(1f))
         return color.copy(alpha = .38f * softEdge + .62f * rim + .46f * center)
-    }
-
-    private fun tipShellColor(u: Float, v: Float): Color {
-        val polar = PI * v
-        val y = cos(polar).toFloat()
-        val z = (sin(polar) * sin(2 * PI * u)).toFloat()
-        val rim = (1f - abs(z)).coerceAtLeast(0f).pow(3.5f)
-        val light = (.67f * y + .74f * abs(z)).coerceIn(0f, 1f).pow(7f)
-        return lerp(tipGlass, tipMint, .35f * rim + .48f * light).copy(alpha = .16f + .42f * rim + .19f * light)
-    }
-
-    private fun tipLightColor(u: Float, v: Float): Color {
-        val radius = hypot(2f * u - 1f, 2f * v - 1f)
-        val glow = (1f - radius).coerceAtLeast(0f).pow(2f)
-        val core = (1f - radius / .42f).coerceAtLeast(0f).pow(1.2f)
-        return lerp(tipMint, tipWhite, core).copy(alpha = .48f * glow + .52f * core)
     }
 
     private fun arcColor(

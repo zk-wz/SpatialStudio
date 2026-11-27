@@ -388,10 +388,6 @@ class StoreController(
         }
     }
 
-    fun openTerminal(): Deferred<StoreLaunchResult> = submitLaunch("spatialdesktop-terminal.desktop") {
-        prepareAndLaunch(true, launcher::launchTerminalResult)
-    }
-
     private suspend fun openSuspend(item: StoreItemSnapshot): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)

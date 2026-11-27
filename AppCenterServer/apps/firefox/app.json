@@ -84,9 +84,6 @@
           "windowComment": "网页浏览、书签与下载管理",
           "guestIcon": "firefox"
         },
-        "backBehavior": {
-          "enabled": false
-        },
         "openFromCenter": true,
         "communityClient": false,
         "installationRequirements": {

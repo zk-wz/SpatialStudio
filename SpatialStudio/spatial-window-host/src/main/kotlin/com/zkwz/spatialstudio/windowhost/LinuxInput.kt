@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
+import android.view.InputDevice
+import android.view.KeyEvent
 import kotlin.math.abs
 import kotlin.math.sign
 import java.nio.charset.StandardCharsets
@@ -68,26 +70,26 @@ fun linuxPointerButton(actionButton: Int): Int? = when (actionButton) {
     else -> null
 }
 
-/** Host policy selected before opening a Linux WindowContainer. */
-enum class LinuxBackPolicy(val wireValue: String) {
-    PICO_SYSTEM("pico-system"),
-    HISTORY_ALT_LEFT("history-alt-left"),
-    HISTORY_BROWSER_BACK("history-browser-back");
+/** Android's pointer mapper synthesizes KEYCODE_BACK with scan code 0 before the mouse event. */
+internal fun isPointerBackKeyAlias(source: Int, scanCode: Int): Boolean =
+    scanCode == 0 && (
+        source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE ||
+        source and InputDevice.SOURCE_MOUSE_RELATIVE == InputDevice.SOURCE_MOUSE_RELATIVE ||
+        source and InputDevice.SOURCE_TOUCHPAD == InputDevice.SOURCE_TOUCHPAD
+    )
 
-    val isGuestHistory: Boolean
-        get() = this != PICO_SYSTEM
-
-    companion object {
-        fun fromWireValue(value: String?): LinuxBackPolicy =
-            entries.firstOrNull { it.wireValue == value } ?: PICO_SYSTEM
+internal fun BackInputCoordinator.consumePointerBackKey(event: KeyEvent): Boolean {
+    if (event.keyCode != LinuxKeycodes.KEYCODE_BACK || !isPointerBackKeyAlias(event.source, event.scanCode)) return false
+    if (event.action == KeyEvent.ACTION_UP || (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)) {
+        claimKeyDelivery(event.eventTime, android.os.SystemClock.uptimeMillis())
     }
+    return true
 }
 
 /**
- * Correlates every delivery produced by one PICO Back input across Linux
- * container Activities. A pico-system fallback can destroy the focused
- * Activity before Swan emits its delayed key/platform duplicate, so this state
- * must outlive any one Activity and use KeyEvent.eventTime as the stable token.
+ * Correlates deliveries from one Back input across Activities, including a
+ * delayed platform callback after focus moved. Uses KeyEvent.eventTime as
+ * the stable token.
  *
  * Event times and SystemClock.uptimeMillis() share Android's uptime clock.
  */

@@ -414,18 +414,6 @@ def client_presentation(display, package_name, version):
                 usageInstructions=display['usageInstructions'], packageName=package_name, version=version)
 
 
-def client_input_capabilities(apps_root):
-    # Local installations of known applications use the same input contract.
-    capabilities = {}
-    for file in sorted(apps_root.glob('*/app.json')):
-        for display in read(file)['display']:
-            back = display.get('attributes', {}).get('backBehavior', {})
-            if back.get('enabled') is True:
-                for app_id in back.get('waylandAppIds', []):
-                    capabilities[app_id] = back.get('mode', 'pico-system')
-    return [dict(appId=app_id, backBehavior=mode) for app_id, mode in capabilities.items()]
-
-
 def application_resources(apps_root):
     translations = {}
     guest_setup = {}
@@ -600,7 +588,7 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
     return dict(schemaVersion=1, apps=clients, entryPolicy=policy, desktopIntegration=integration), dict(
         schemaVersion=2, clientVersion=body['clientVersion'], apps=launches, builtinApps=compiled_builtins, presentations=presentations,
         recommendationOrder=order, storeOpenPolicies=copy.deepcopy(list(policies_by_desktop.values())),
-        localLaunchers=copy.deepcopy(local_launchers), inputCapabilities=client_input_capabilities(apps_root))
+        localLaunchers=copy.deepcopy(local_launchers))
 
 
 

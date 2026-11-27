@@ -13,6 +13,16 @@ class ShellTransitionCoordinatorTest {
     private val a = WindowId("win-a")
     private val b = WindowId("win-b")
 
+    @Test fun hostReadinessMatchesTheCommittedLogicalSizeAndBothRevisions() {
+        val logical = ShellContentSize(1600, 1120)
+        val fittedRaster = ShellContentSize(1280, 896)
+        assertTrue(hostFrameMatchesLogicalSize(logical, logical, 7L, 7L, 7L))
+        assertFalse(hostFrameMatchesLogicalSize(fittedRaster, logical, 7L, 7L, 7L))
+        assertFalse(hostFrameMatchesLogicalSize(logical, null, 7L, 7L, 7L))
+        assertFalse(hostFrameMatchesLogicalSize(logical, logical, 7L, 7L, 6L))
+        assertFalse(hostFrameMatchesLogicalSize(logical, logical, 7L, 8L, 7L))
+    }
+
     /**
      * Real commit state is separate from request acceptance: only [commit] moves the committed
      * boundary, exactly like a presentation that framed at its target geometry.

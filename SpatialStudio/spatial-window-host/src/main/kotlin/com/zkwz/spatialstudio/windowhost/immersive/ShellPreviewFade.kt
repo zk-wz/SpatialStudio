@@ -3,7 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import kotlin.math.abs
 
 /** Bounded visual fade on the scene clock; no gesture, topology or content ownership. */
-internal class ShellPreviewFade {
+internal class ShellPreviewFade(private val showNanos: Long = SHOW_NS) {
     var value=0f;private set
     private var from=0f
     private var goal=0f
@@ -16,7 +16,7 @@ internal class ShellPreviewFade {
         if(reduced) {value=next;from=next;goal=next;duration=0;return}
         if(next==goal)return
         from=value;goal=next;started=now
-        duration=((if(shown)SHOW_NS else HIDE_NS)*abs(goal-from)).toLong().coerceAtLeast(1)
+        duration=((if(shown)showNanos else HIDE_NS)*abs(goal-from)).toLong().coerceAtLeast(1)
     }
     fun sample(now: Long): Float {
         if(duration==0L)return value

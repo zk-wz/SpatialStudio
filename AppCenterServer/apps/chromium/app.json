@@ -56,13 +56,6 @@
           "enabled": false
         },
         "resourceIntensive": true,
-        "backBehavior": {
-          "enabled": true,
-          "mode": "history-browser-back",
-          "waylandAppIds": [
-            "chromium"
-          ]
-        },
         "categories": [
           "Network",
           "WebBrowser"

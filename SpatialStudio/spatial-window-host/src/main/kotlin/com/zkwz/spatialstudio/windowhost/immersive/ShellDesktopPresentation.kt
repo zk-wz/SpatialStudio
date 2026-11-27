@@ -66,7 +66,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val frozenVersion = scene.frozenFrames.version
         val ghosts = scene.shell.previewGhosts
         val resizeGrid = scene.shell.resizeGrid
-        val smallSnap = scene.windowSnap.landing
+        val smallSnap = scene.windowFocus.landing ?: scene.windowSnap.landing
         val freeSnap = if (smallSnap == null) scene.shell.freeLandingTarget else null
         val landing = smallSnap ?: freeSnap ?: scene.shell.managedLandingTarget
         val outline = if (smallSnap == null) scene.shell.canopyLandingTarget else null

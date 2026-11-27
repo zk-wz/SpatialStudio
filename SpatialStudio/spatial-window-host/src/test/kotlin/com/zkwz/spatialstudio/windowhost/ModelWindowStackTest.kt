@@ -182,4 +182,19 @@ class ModelWindowStackTest {
         assertTrue(actual(popup,slot-minimum)>actual(body,slot))
         assertTrue(actual(popup,slot-gap)<actual(body,slot))
     }
+
+    @Test fun systemNotificationHasAPositiveSortSlotAheadOfTheWholeWindowStack() {
+        for (baseCount in listOf(0, 1, 6)) {
+            val count = baseCount + 1
+            val radius = 4f
+            val span = 3f
+            val notification = ModelWindowLayers.depth(count, count.toFloat(), radius, span)
+            val foregroundResize = ModelWindowLayers.depth(count, baseCount.toFloat(), radius, span)
+            val lastTransition = ModelWindowLayers.depth(count, baseCount - .5f, radius, span) - span
+            assertTrue(notification > 0f)
+            assertTrue(notification < foregroundResize)
+            assertTrue(notification < lastTransition)
+        }
+    }
+
 }

@@ -47,7 +47,7 @@ internal fun ModelTabBarContent(tabs: List<WorkspaceTab>) {
     val extraAlpha by animateFloatAsState(if(region.hovered)1f else 0f,
         tween(TabExpansionMillis,if(region.hovered)TabBarDefaults.ExpandedAlphaShowDelayMillis else TabBarDefaults.ExpandedAlphaHideDelayMillis,TabExpansionCurve),label="model-tab-extra")
     ModelPresentationFrame(expansion,extraAlpha)
-    val background=rememberWorkspacePanelBrush()
+    val background=rememberWorkspaceManagementPanelBrush()
     val extra=tabs.firstOrNull {it.selected}?.extra
     Column(Modifier.height(mainHeight+extraHeight).onGloballyPositioned(region::update).spatialHoverEffect()
         .drawWithContent {

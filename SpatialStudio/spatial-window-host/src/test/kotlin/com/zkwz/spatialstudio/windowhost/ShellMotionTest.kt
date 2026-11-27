@@ -111,7 +111,7 @@ class ShellMotionTest {
         assertTrue(navigation.mouseInside)
         navigation.observeMouse(overOrb = false, Offset(252f, 165f))
         assertTrue(navigation.mouseInside)
-        navigation.observeMouse(overOrb = false, Offset(490f, 280f))
+        navigation.observeMouse(overOrb = false, Offset(740f, 280f))
         assertFalse(navigation.mouseInside)
         assertTrue(navigation.pointerCloseArmed)
     }
@@ -138,7 +138,7 @@ class ShellMotionTest {
 
         assertNull(navigation.hoveredCard)
         assertTrue(navigation.mouseInside)
-        navigation.observeMouse(overOrb = false, Offset(480f, 280f))
+        navigation.observeMouse(overOrb = false, Offset(740f, 280f))
         assertFalse(navigation.mouseInside)
         assertTrue(navigation.pointerCloseArmed)
         navigation.observeMouse(overOrb = false, Offset(255f, 280f))
@@ -200,6 +200,52 @@ class ShellMotionTest {
         assertTrue(NavigationCardGeometry.containsSurface(Offset(20f, 14f), size))
         assertFalse(NavigationCardGeometry.containsSurface(Offset(1f, 1f), size))
         assertFalse(NavigationCardGeometry.containsSurface(Offset(149f, 100f), size))
+    }
+
+    @Test fun navigationGlassCardsAreOnlyCutByLaterDrawnOverlappingFaces() {
+        val eye = Vector3(0f, .35f, 1.6f)
+        val back = NavigationOcclusionFace("back", NavigationCardPose(Offset(252f, 220f), 0f, 0f))
+        val front = NavigationOcclusionFace("front", NavigationCardPose(Offset(272f, 220f), 0f, 0f, .12f))
+        val distant = NavigationOcclusionFace("distant", NavigationCardPose(Offset(550f, 220f), 0f, 0f))
+        val masks = navigationCardOcclusions(listOf(back, front, distant), listOf(eye))
+        assertEquals(1, masks.getValue(back.key).size)
+        assertFalse(masks.containsKey(front.key))
+        assertFalse(masks.containsKey(distant.key))
+        assertTrue(navigationCardOcclusions(listOf(back), listOf(eye)).isEmpty())
+    }
+
+    @Test fun navigationGlassMaskCoversTheConservativeEyeRange() {
+        val eye = Vector3(0f, .35f, 1.6f)
+        val back = NavigationOcclusionFace("back", NavigationCardPose(Offset(252f, 220f), 0f, 0f))
+        val front = NavigationOcclusionFace("front", NavigationCardPose(Offset(272f, 220f), 0f, 0f, .12f))
+        val faces = listOf(back, front)
+        val middle = navigationCardOcclusions(faces, listOf(eye)).getValue(back.key).single()
+        val binocular = navigationCardOcclusions(faces, listOf(eye - Vector3(.04f, 0f, 0f),
+            eye, eye + Vector3(.04f, 0f, 0f))).getValue(back.key).single()
+        assertTrue(binocular.minOf { it.x } <= middle.minOf { it.x })
+        assertTrue(binocular.maxOf { it.x } >= middle.maxOf { it.x })
+    }
+
+    @Test fun navigationUtilityRailAlignsWithShortcutsAndKeepsOnlySlotsInteractive() {
+        val rail = NavigationUtilityLayout
+        assertEquals(ShellNavigationBar.ShortcutBounds.top, rail.bounds.top, .0001f)
+        assertEquals(ShellNavigationBar.ShortcutBounds.bottom, rail.bounds.bottom, .0001f)
+        assertEquals(6, rail.slots.size)
+        rail.slots.forEachIndexed { index, slot -> assertEquals(index, rail.slotAt(slot.center)) }
+        rail.dividers.forEach { y -> assertNull(rail.slotAt(Offset(rail.bounds.center.x, y))) }
+        val navigation = ShellNavigationBar()
+        navigation.observeUtilityHover(3)
+        assertEquals(NavigationCardGeometry.local(rail.slots[3].center).y, navigation.utilityTooltipPosition.y, .0001f)
+        assertTrue(navigation.utilityTooltipPosition.x < navigation.utilityGlassPosition.x)
+        assertEquals(-.025f, navigation.utilityGlassPosition.z, .0001f)
+    }
+
+    @Test fun navigationShortcutGlassIsBehindTheUnchangedInputPlane() {
+        val icons = ShellNavigationBar.ShortcutPosition
+        val glass = ShellNavigationBar.ShortcutGlassPosition
+        assertEquals(icons.x, glass.x, .00001f)
+        assertEquals(icons.y, glass.y, .00001f)
+        assertEquals(.025f, icons.z - glass.z, .00001f)
     }
 
     @Test fun navigationCardColliderHasAConvexRoundedOutline() {

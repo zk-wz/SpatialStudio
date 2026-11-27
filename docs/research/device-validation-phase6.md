@@ -1,5 +1,17 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## Full Space 入场头部追踪超时
+
+2026-11-25 用户报告 Full Space 无法进入。只读头显现有 Debug 日志和 Android 退出记录。17:29 的入口完成，17:36:36 与17:36:49 两次入口均记录 `attached`、`hmd_sample`，随后约8秒记录 `workspace_switch failed/IllegalStateException`。首帧追踪状态分别为 PENDING/SUPPORTED 和 STARTED/SUPPORTED，均无当前会话回调。超时后的回退状态为 NOT_IN_FULL_SPACE，Stage 分别已运行680、704帧。崩溃缓冲区没有本次异常，17:37:05 进程退出原因为 PACKAGE UPDATED，当前安装后尚无新入口记录。目标设备当前显示版本为6.3.0。
+
+源码确认失败停在首页定位前的真实头部样本等待，未进入首页首帧及就绪流程。模型选中角标及长按旋转依赖实际选中实例，入场时尚未创建或驱动这些视觉资源，追踪注册和入场门槛在本轮模型变更中未被修改。此前也记录过相同 HMD 无样本超时及后续成功入口，现有证据不能确定此次追踪缺失由哪次改动或设备状态导致。保留真实回调及首帧要求，未以占位位姿、延长超时或回退模型功能替代定位。当前最新安装待用户重新进入确认；本轮未启动或执行设备测试。[原入场就绪合同](immersive-workspace.md#进入就绪与空白边界) · [SDK 6.1.9 DataProvider.start](https://developer.picoxr.com/spatial-api/6.1.9/trackingpack/tracking/com.pico.spatial.tracking/-data-provider/start.html)
+
+## Full Space 设置入场闪退
+
+2026-11-24 用户报告进入 Full Space 即闪退。只读既有 `logcat` 崩溃缓冲区，确认 SpatialStudio 主线程报告 `Vertically scrollable component was measured with an infinity maximum height constraints`，调用链有两层竖向 `ScrollNode`。核对 SpatialUI 6.1.9 本地制品，`SideNavigation` 内部以传入的 `ScrollState` 调用 `verticalScroll`。新设置窗的左栏外层重复安装了纵向滚动，给内层传入无限最大高度。复验状态为待验证。[实施 Plan](../progress/FULL-SPACE-NAVIGATION-PLAN.md#设置居中入场)
+
+设置左栏已去掉外层滚动，原 SDK 组件在左栏视口内滚动，滚轮缓动接同一状态。定向样式、模块边界、差异、TODO 和 Debug 构建通过，已保留数据仅安装到头显。原故障复验待用户手动执行。
+
 ## Full 标题滚轮调距静态交付
 
 2026-11-19，已将鼠标左键按住标题或细柄后的竖向滚轮接入普通自由窗共用的拖动事务。首格可从静止按压开始，向上拉近、向下推远。按用户要求，窗口中心到观察点最短为1米，该次抓取的后续移动与惯性沿用此边界。松手使用普通窗的位姿记忆。[产品设计](../design/SPATIAL-DESKTOP.md#chrome) · [实施 Plan](../progress/FULL-SPACE-WINDOW-FRAME-PLAN.md#按住标题滚轮调距)
@@ -546,6 +558,88 @@ Spatial SDK保持BOM6.1.9，无新增SDK接口或依赖；官方中文llms.txt�
 加载scripts/lib/linux-common.sh及Java代理后，bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain通过；git diff --check及python3 scripts/check_todos.py通过。最终Debug APK为SpatialStudio/app/build/outputs/apk/debug/app-debug.apk，SHA-256为563b42b47579bf3330c32c917bbab75a89991d2c2bd941b367e45d4637e931ee，经./scripts/install-linux.sh --configuration Debug --no-launch保留数据安装成功，未授权清数据或Release。有效供给仍为既有Debug本地testing及固定环境成品清单，本轮不改供给、Guest环境或软件包。
 
 待用户手动启动：分别从A、B窗口内部移入同一重叠角标区，确认仅所进入窗口角标亮且操作一致；进入拖动条范围立即关闭全部角标高亮；移出再从另一窗口进入能重选，静止不跳选；缩放按下后越过其它窗口仍操作原窗；鼠标/眼手切换、最小化和关闭目标无残留，单窗左右角、原拖动及缩放后正文恢复保持。运行行为与性能未验证，原置顶层序及距离例外仍按既有待验范围交接，Android Release及G0～G6状态不变。
+
+## Full Stage相邻缩放角静态交付
+
+2026-11-22 用户反馈两个缩放角靠近但未重叠时，邻窗角伸入当前窗正文并在鼠标前往本窗角的途中抢高亮。已在公共仲裁加入角标近邻归属，覆盖普通和管理成员外框、附属翻译及透视调试窗。Debug 打包、回归规格源码编译及模块边界共 317 项 Gradle 任务通过，差异和 244 项 TODO 静态检查通过。Debug 主 APK 已保留数据仅安装，沿用本地 testing 供给和已固定环境清单。未运行单元测试或启动头显应用，Release 不在本轮范围。[实施 Plan](../progress/FULL-SPACE-WINDOW-FRAME-PLAN.md#相邻缩放角的鼠标归属)
+
+待手测时布置两个实际热区未重叠的相邻缩放角，使 A 的角位于 B 正文内。从 B 正文越过 A 角并拖动 B，再从 A 侧进入验证 A 仍可拖动。用同样的路径复验自由窗、吸附组、环境成员与附属面板，核对离开邻域、原有重叠角标及捕获后的归属切换。
+
+用户随后报告后一个方向仍失败。静态核对定位到局部退出采用邻窗正文归属，以及正文投影会裁掉已选中的角标碰撞。补充修订后，最终 Debug APK 已保留数据仅安装。回归规格源码、模块边界及静态检查通过，运行和上述双向手势待验证，Release 不在本轮范围。
+
+2026-11-22 用户要求改由点击窗保持缩放角优先。依据其现场查看请求，只读采集一次当前空间视野，未见终端与 Mousepad，进程枚举无 SpatialStudio，临时画面已清理。随后 Debug、回归规格源码和模块边界共 317 项 Gradle 任务通过，差异和 244 项 TODO 静态检查通过，已保留数据仅安装。安装后未启动或注入鼠标，头显待核对点击 Mousepad、拖其右下角、直接点击终端切换，以及移出后恢复邻窗角。Release 不在本轮范围。[实施 Plan](../progress/FULL-SPACE-WINDOW-FRAME-PLAN.md#点击窗口后的缩放角归属)
+
+## Full Space聚焦窗口小容器静态交付
+
+2026-11-22 Debug 打包、窗口规格源码编译及模块边界共 317 项 Gradle 任务通过。定向样式检查 0 错误 0 警告，差异及 244 项 TODO 检查通过。Debug 主 APK 已保留数据仅安装，供给沿用本地 testing 和固定环境清单，安装后未启动或运行交互测试。Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md)
+
+头显待核对右侧入口、不同位置的拖入灰面、图标依次向上插入、悬停放大及冻结画面、点击主位交换、鼠标长按拖动排序和关闭后的恢复。
+
+## Full Space侧栏按钮数量开窗回归
+
+2026-11-22 用户提供 Mousepad 和内置终端单独开窗时的同类 Android 主线程异常，内置终端报告时间 14:32:15。按照源码将侧栏展开高度改为按实际非空按钮列表计算。Debug、回归规格源码及模块边界共 317 项 Gradle 任务通过，差异和 244 项 TODO 静态检查通过。已保留数据仅安装，沿用本地 testing 供给。安装后未启动应用，待用户分别单开内置终端和 Mousepad 并展开工具组。Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#full-space-侧栏开窗回归)
+
+## Full Space固定收纳条与共用主面板静态交付
+
+2026-11-22 聚焦窗口固定收纳条与组内最大主面板的 Debug、回归规格源码及模块边界共 317 项 Gradle 任务通过，定向样式 0 错误 0 警告，差异及 244 项 TODO 静态检查通过。已保留数据仅安装，沿用本地 testing 供给。待用户检查固定高度、常态透明与两种拖动高亮，使用宽矮与窄高窗口来回切换并观察位置及透明留白。未执行应用启动或头显交互测试，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#固定收纳条与共用主面板)
+
+## Full Space聚焦图标跟手及主位过渡静态交付
+
+2026-11-22 用户要求图标常态采用前一版悬停尺寸，单枚悬停继续放大，拖动跟手和插位预览，以及主位及槽位切换过渡。Debug、窗口回归规格源码编译及模块边界共 317 项 Gradle 任务通过，定向样式 0 错误 0 警告，差异与 244 项 TODO 静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。头显待核对鼠标长按上下换位、取消、滚动边缘、连续换窗及减少动态效果。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#图标跟手重排与主位过渡)
+
+## Full Space聚焦主位点击抽换静态交付
+
+2026-11-22 用户要求收纳图标悬停时主窗原样保留，点击时旧窗向上渐隐、新窗从下方上移渐显。Debug、过渡规格源码编译和模块边界共 317 项 Gradle 任务通过，定向样式 0 错误 0 警告，差异与 244 项 TODO 静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。待头显手测停指时的原窗画面及点击动画与真实正文的交接。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#悬停图标与点击抽换)
+
+## Full Space聚焦主位可见抽换行程
+
+2026-11-23 用户反馈上一版在头显上只能看到渐隐渐显。修订版用 Stage 直接移动两张画面，行程由主面板边缘与各画面半高确定，缓动中点的两张画面各为 75% 不透明度。Debug、回归规格源码编译及模块边界共 317 项 Gradle 任务通过，差异和 244 项 TODO 静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。待用户复验点击后旧窗下沿上移、新窗上沿从下方抬升以及停稳后真实正文交接。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#主位抽换的可见行程)
+
+## Full Space聚焦主位真实窗口抽换
+
+2026-11-23 用户复验仅见渐隐，拉长冻结画面位移未达到效果。修订版撤掉聚焦容器的冻结过渡叶，正文就绪后按真实窗口位姿租约提交位移与透明度，结束时收起旧窗并完成槽位交接。Debug、规格源码编译及模块边界共 317 项 Gradle 任务通过，差异及 244 项 TODO 静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。头显待确认旧窗与其标题是否实际升起、新窗是否从面板下方滑入及收纳条是否稳定。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#真实窗口沿共用位姿路径抽换)
+
+## Full Space聚焦收纳条和调试入口静态交付
+
+2026-11-24 Debug、几何规格源码编译及模块边界共 317 项 Gradle 任务通过，定向样式 0 错误 0 警告，差异及 244 项 TODO 静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。待手测正常与高亮背景的可辨认程度、正文或仅用拖动条命中时预览与松手的一致性、主位箭头切换、滚动时列首固定，以及 Debug 按钮是否把新窗放入目标容器。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#收纳条可见度标题落位与调试入口)
+
+## Full Space聚焦收纳图标顺序静态交付
+
+2026-11-24 用户反馈固定主位图标会在换窗时改变图标顺序，同时常态收纳条过深。修订版以 WindowId 保持全体图标的行身份，主位切换只更新箭头，长按拖动可重排主窗和收纳窗，常态底板调为 18% 不透明度。Debug、回归规格源码编译及模块边界共 317 项 Gradle 任务通过，定向样式 0 错误 0 警告，差异及 244 项 TODO 静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。待头显复验连续切换、滚动后换窗、长按主窗图标重排以及常态底板亮度。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#主位箭头与稳定图标顺序)
+
+## Full Space聚焦调试窗口首帧静态修复
+
+2026-11-24 用户报告 Debug 导航收纳调试窗后，点开该图标时容器卡住。静态确认宿主自适应栅格与逻辑尺寸使用不同边界，旧判定会拒绝已提交的缩小栅格，且等待分支缺乏失败回退。修订版按真实提交代际和逻辑边界判定，并等当前宿主栅格首帧；等待期间原窗继续可用，准备失败或超过桌面共用时限时回退。Debug、规格源码编译和模块边界共 317 项 Gradle 任务通过，244 项 TODO 和差异静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。调试窗首次展开、再次换窗及实际回退待用户复验。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#调试窗口的首帧与切换回退)
+
+## Full Space聚焦调试窗首帧后收纳
+
+2026-11-24 用户复验调试窗仍打不开。源码确认旧入口在宿主正文首次提交前立即最小化。修订版等到实际宿主帧就绪后加入收纳条，点击后先在主位透明准备，再进入真实窗动画。Debug、规格源码编译及模块边界共 317 项 Gradle 任务通过，244 项 TODO 和差异静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。现场失败原因和新版添加、打开、切回仍待头显证据。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#调试窗先出首帧再收纳)
+
+## Full Space聚焦首次长按与俯仰抽换
+
+2026-11-24 用户反馈新建聚焦组并加入调试窗后首次长按应用图标会抓到上一行。修订版由按下的实际图标行持有稳定 WindowId，保留滚动与跟手动画。真实窗口抽换补充局部进深和后仰转正。Debug、几何规格源码编译及模块边界共 317 项 Gradle 任务通过，定向样式 0 错误 0 警告，244 项 TODO 和差异静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。待头显用新建组验证首次长按应用图标，另核对旧窗上抽后仰及新窗从后下方转至正面。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#首次长按命中与抽换俯仰)
+
+## Full Space聚焦单窗操作与导航恢复
+
+2026-11-24 用户报告主窗返回触发聚焦组散开。修订版将返回和关闭绑定到目标窗口，主窗关闭或最小化时选邻窗接位，导航球恢复保留组内原序并切为主位。Debug、回归规格源码编译及模块边界共 317 项 Gradle 任务通过，定向样式 0 错误 0 警告，244 项 TODO 和差异静态检查通过。Debug 已保留数据仅安装，沿用本地 testing 供给。待手测有历史和默认关闭型返回、手动关闭、最小化单窗及全部成员、从导航球恢复旧窗及容器结束后自由恢复。安装后未启动应用，Release 不在本轮范围。[聚焦窗口 Plan](../progress/FULL-WINDOW-FOCUS-PLAN.md#返回关闭最小化与导航恢复)
+
+## Full Space自由窗返回分派
+
+2026-11-24 用户报告自由窗按返回直接消失。源码定位 Chromium 的 `chromium-browser` 未匹配已声明策略，以及 Full 内置文件管理器直接执行关窗。既有真机只确认过 Chromium 的实际窗口标识。此次补充精确标识，按开窗映射与元数据更新策略，内置文件管理器复用 Shared 的目录行为。[既有窗口证据](#linux窗口旋转占位与首帧切换) · [实施 Plan](../progress/FULL-SPACE-WINDOW-FRAME-PLAN.md#窗口返回分派)
+
+Debug 构建、回归规格源码编译、模块边界共 317 项 Gradle 任务通过，244 项 TODO 和差异检查通过。交付 APK 内 `chromium-browser` 与 `chromium` 对应 Browser Back，`thunar` 对应 Alt+左。保留数据仅安装成功，沿用 testing 供给。头显未启动，待用户在 Chromium 有历史的页面和文件管理器子目录手测自由窗返回，Release 不在本轮范围。
+
+## Full Space Firefox 网页返回
+
+2026-11-24 用户报告 Firefox 自由窗按返回依旧关闭。源码确认 Firefox 配方未启用应用内返回。已有 Firefox 157.0.1 包的 `RemotingName` 与上游 GTK Wayland 的标识选择一致，固定版本源码将 GTK Browser Back 分派到 Firefox 的网页历史命令。已将精确标识 `firefox` 写入共用返回能力配置。[实施 Plan 和上游依据](../progress/FULL-SPACE-WINDOW-FRAME-PLAN.md#firefox-网页返回)
+
+Debug 构建和模块边界通过，244 项 TODO 与差异检查通过，交付 APK 已核对 Firefox、Chromium 和 Thunar 返回映射。Debug 保留数据仅安装成功，沿用既有 testing 供给。未启动应用，待头显复验 Firefox 底栏返回、手柄返回及历史走完后窗口保持打开。
+
+## Linux 返回输入统一投递
+
+2026-11-24 用户要求按普通 Linux 输入行为统一透传。Shared 与 Full 均使用 evdev `BTN_SIDE` 和 `BTN_EXTRA` 投递实体鼠标侧键，窗口底栏与手柄发送标准 Browser Back。保留单 seat 按键所有权与 Android 回调去重，移除 Linux 按应用选快捷键或自动关窗的配置。[实施 Plan](../progress/FULL-SPACE-WINDOW-FRAME-PLAN.md#linux-返回输入统一投递)
+
+Debug 构建、窗口和目录回归规格源码编译及模块边界共 318 项 Gradle 任务通过，244 项 TODO 和差异检查通过。交付 APK 已核对旧输入能力字段退出以及 Firefox、Chromium、Thunar 应用条目保留。保留数据仅安装成功，沿用 testing 供给。未执行动态验证，待头显复验实体鼠标只触发一次、底栏与手柄返回、普通应用保持打开以及独立关闭按钮。
 
 ## Full Stage鼠标边界惯性与松手长帧动态修复
 
@@ -9735,6 +9829,7 @@ Debug 构建、相关规格源码编译、模块边界和静态检查通过，�
 源码中路径栏把焦点、布局、选区和滚动全部放在 SideEffect 中读取，字段更新不会因此调度负责发布锚点的组合。现在路径栏在组合中读取这些状态，提交后把实际光标矩形交给原 Host 编辑上下文。已有候选面板继续使用当前编辑会话和所属坐标。Compose 组合副作用与坐标转换依据见 [SideEffect](https://developer.android.com/develop/ui/compose/side-effects#sideeffect) 及 [LayoutCoordinates](https://developer.android.com/reference/kotlin/androidx/compose/ui/layout/LayoutCoordinates)。
 
 Debug、窗口规格源码编译、模块边界和静态检查通过，已保留数据仅安装，应用未启动。路径栏的候选出现、跟随横向滚动和鼠标选词待头显复验。
+
 
 ## Guest 用户身份重构
 

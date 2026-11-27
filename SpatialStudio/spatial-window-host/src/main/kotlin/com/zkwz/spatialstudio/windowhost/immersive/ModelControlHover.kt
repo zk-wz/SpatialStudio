@@ -1,31 +1,89 @@
 package com.zkwz.spatialstudio.windowhost
 
-import com.zkwz.spatialstudio.runtime.api.WindowId
-
 /** Scene-local approach ownership. Retains IDs only, never a history of eye/pointer positions. */
 internal class ModelControlHover {
     // A null control is an opened toolbar action zone: keep chrome, without making it draggable.
-    data class Candidate(val window: WindowId,val control: ModelControl?,val distance: Float)
-    data class Sample(val window: WindowId,val bodyDistance: Float,val nearBody: Boolean,val controls: List<Candidate>)
-    private var source: WorkspaceInputSource?=null
-    private var approach: WindowId?=null
-    var selected: Candidate?=null;private set
+    data class Candidate(val owner: Any, val control: ModelControl?, val distance: Float)
+    data class Sample(
+        val owner: Any,
+        val bodyDistance: Float,
+        val nearBody: Boolean,
+        val controls: List<Candidate>,
+        val nearResize: Boolean = false,
+        val nearClickedBody: Boolean = false,
+    )
+    private var source: WorkspaceInputSource? = null
+    private var approach: Any? = null
+    var selected: Candidate? = null
+        private set
+    var resizeApproach: Any? = null
+        private set
+    var clickedOwner: Any? = null
+        private set
+
+    fun pointerClicked(owner: Any) {
+        if (source != WorkspaceInputSource.POINTER) clear()
+        source = WorkspaceInputSource.POINTER
+        clickedOwner = owner
+        approach = owner
+        selected = null
+        resizeApproach = null
+    }
 
     // Samples arrive in front-to-back order, used only to break equal-distance ties.
-    fun update(input: WorkspaceInputSource,samples: List<Sample>): Candidate? {
-        if(source!=input) {clear();source=input}
-        if(samples.isEmpty()) {clear();return null}
-        val controls=samples.flatMap {it.controls}
-        val handles=controls.filter {it.control==ModelControl.DRAG || it.control==null}
-        val eligible=handles.ifEmpty {controls}
-        val previous=selected
-        val next=previous?.let {old ->eligible.firstOrNull {it.window==old.window && it.control==old.control}}
-            ?:eligible.filter {it.window==approach}.minByOrNull {it.distance}
-            ?:eligible.minByOrNull {it.distance}
-        selected=next
-        if(next!=null)approach=next.window
-        else approach=samples.filter {it.nearBody}.minByOrNull {it.bodyDistance}?.window
+    fun update(input: WorkspaceInputSource, samples: List<Sample>, pointerTitle: Candidate? = null): Candidate? {
+        if (source != input) {
+            clear()
+            source = input
+        }
+        val preferred = samples.firstOrNull { it.owner == approach }
+        val controls = samples.flatMap { it.controls }
+        val titles = controls.filter { it.control == ModelControl.DRAG || it.control == null }
+        val pointer = input == WorkspaceInputSource.POINTER
+        val clicked = samples.firstOrNull { it.owner == clickedOwner && (it.nearClickedBody || it.nearResize) }
+        clickedOwner = clicked?.owner
+        val reservation = preferred?.takeIf { pointer && it.nearResize }
+        val next = when {
+            pointerTitle != null -> pointerTitle
+            titles.isNotEmpty() -> choose(titles)
+            clicked != null -> choose(clicked.controls)
+            // The neighbour may be discoverable before this frame's own corner lights up.
+            reservation != null -> choose(reservation.controls)
+            else -> choose(controls)
+        }
+        approach = when {
+            clicked != null -> clicked.owner
+            pointerTitle != null || titles.isNotEmpty() -> next?.owner
+            reservation != null -> reservation.owner
+            pointer && preferred?.bodyDistance == 0f -> preferred.owner
+            next != null -> next.owner
+            else -> samples.filter { it.nearBody }.minByOrNull { it.bodyDistance }?.owner
+        }
+        selected = next
+        resizeApproach = when {
+            next?.control?.isResize == true -> next.owner
+            next == null -> reservation?.owner
+            else -> null
+        }
         return next
     }
-    fun clear() {source=null;approach=null;selected=null}
+
+    private fun choose(controls: List<Candidate>): Candidate? {
+        val previous = selected
+        return previous?.let { old -> controls.firstOrNull { it.owner == old.owner && it.control == old.control } }
+            ?: controls.filter { it.owner == approach }.minByOrNull { it.distance }
+            ?: controls.minByOrNull { it.distance }
+    }
+
+    fun suspendHover() {
+        approach = null
+        selected = null
+        resizeApproach = null
+    }
+
+    fun clear() {
+        source = null
+        clickedOwner = null
+        suspendHover()
+    }
 }
