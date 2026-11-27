@@ -107,8 +107,8 @@ internal fun roundedConvexOutline(points: List<Vector3>, radius: Float): List<Ve
         val center = start + Vector3(-incoming.y, incoming.x, 0f) * actualRadius
         val radial = start - center
         val end = corner + outgoing * trim
-        // The existing union vertex weld is ~0.2mm in world space. Avoid
-        // creating near-duplicate vertices for minute, acute fillets.
+        // Keep minute, acute fillets from generating extra near-duplicate
+        // vertices before the shell triangulation.
         if (length(end - start) < .0004f) {
             add((start + end) * .5f)
             continue

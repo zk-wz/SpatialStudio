@@ -9838,3 +9838,7 @@ Debug、窗口规格源码编译、模块边界和静态检查通过，已保留
 通过 Debug 首次安装入口使用随机测试密码创建 Tester42，未输出或保存明文凭据。环境 261125 提交成功，初始应用完成标记存在，UID 1000 只对应一个普通账户；实际 HOME /home/Tester42，物理 HOME 存在，wheel/video/render/input/audio 均包含新用户名。普通 Guest 启动实际 id、USER、LOGNAME、HOME、当前目录及 getent passwd 的结果一致，预装 Firefox 默认 HTTP/HTTPS 关联存在。新 Chromium 153.0.8010.36-8、Tabby 1.0.238-7、融合版 4.1-2 实际在 ALPM 记录完成，Tabby 配置标记及 serial 禁用值存在。融合版先从本地完整缓存正常核对并安装 Wine 261112-3；状态等待遇进程重建，合成快捷方式干扰目录判定，删除该测试文件并刷新后针对性重试成功，未运行游戏画面。
 
 标准 usermod -l/-d/-m 与 groupmod 返回 0，passwd 显示 renamed42 及 /home/renamed42，Tabby 配置标记迁移。第一次会话停止请求与命令结束重叠而未实际停止，随后后台启动被 Android ForegroundServiceStartNotAllowedException 拒绝；重新置前台并实际确认新的 RUNNING 会话后，普通 Guest id、USER、LOGNAME、HOME、cwd 和迁移配置均通过。所有自建运行断言文件及合成快捷方式已清理，测试数据及应用留在设备，不进行第二次清除。首次创建弹框的实际输入、交互 su 密码认证、图形应用视觉与 Release 均未验证，Gates 与应用审核状态不变。
+
+## 内置环境圆角透视窗口裂缝复验
+
+2026-11-27 用户报告手绘圆角透视窗口在内置系统环境中出现角部分支及虚拟画面割裂，自定义180°全景照片无此问题。修订内置远壳体和外张侧面的裁剪、共边拼接及几何精度后，Debug构建及仅安装完成，用户手动复验确认原问题已解决。Agent未启动、运行测试或采集额外头显证据；本次只记录用户可见裂缝的复验结果，不据此认定多开口、性能或Release验收通过。实现见[透视窗口Plan](../progress/FULL-SPACE-PASSTHROUGH-DEBUG-PLAN.md#84-内置环境圆角开口裂缝修正)。

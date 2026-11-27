@@ -234,6 +234,58 @@ class PassthroughOutlineShapeTest {
         }
     }
 
+    @Test fun roundedSystemEnvironmentRimDoesNotGrowBranchesAcrossTheShell() {
+        val control = polygon(-1f to -.9f, -.85f to -1f, .6f to -.92f, 1f to -.22f,
+            .92f to .65f, .25f to 1f, -.83f to .80f)
+        val rectangle = EnvironmentCutoutOpening(Vector3(.30f, 1.6f, -.15f),
+            EnvironmentCutoutDirection(.78f, .23f), .5f, 66f, 45f)
+        val polygon = rectangle.copy(direction = EnvironmentCutoutDirection(-.55f, -.36f),
+            distance = .75f, widthDegrees = 42f, heightDegrees = 28f, polygon = control)
+        for (base in listOf(rectangle, polygon)) {
+            for (scale in listOf(.15f, .55f, 1f)) {
+                val opening = base.copy(presentationScale = scale)
+                val mask = EnvironmentCutoutUnion.mesh(listOf(opening))
+                val counts = mask.triangleIndices.chunked(3).flatMap { (a, b, c) ->
+                    listOf(a to b, b to c, c to a).map { (i, j) -> minOf(i, j) to maxOf(i, j) }
+                }.groupingBy { it }.eachCount()
+                assertTrue(counts.values.all { it in 1..2 })
+                val rim = counts.filterValues { it == 1 }.keys
+                assertTrue(rim.isNotEmpty())
+                val neighbors = (rim + rim.map { (a, b) -> b to a }).groupBy({ it.first }, { it.second })
+                assertTrue(neighbors.values.all { it.size == 2 })
+                val remaining = neighbors.keys.toMutableSet()
+                var current = remaining.first()
+                while (remaining.remove(current)) {
+                    val depth = dot(mask.positions[current] - opening.center, opening.forward)
+                    assertEquals(0f, depth, .0001f)
+                    current = neighbors.getValue(current).firstOrNull { it in remaining } ?: break
+                }
+                assertTrue(remaining.isEmpty())
+                val outline = opening.worldOutline()
+                for (corner in outline) assertTrue(neighbors.keys.any {
+                    val delta = mask.positions[it] - corner
+                    sqrt(dot(delta, delta)) < .0001f
+                })
+                if (scale == 1f) {
+                    // Test a real ray on each side of the rounded boundary, for both eyes.
+                    val interior = outline.reduce(Vector3::plus) / outline.size.toFloat()
+                    for (i in outline.indices) {
+                        val start = outline[i]
+                        val end = outline[(i + 1) % outline.size]
+                        val midpoint = (start + end) * .5f
+                        val inward = interior - midpoint
+                        val margin = inward * (.002f / sqrt(dot(inward, inward)))
+                        for (right in listOf(false, true)) {
+                            val eye = opening.creationStereoView.eye(right)
+                            assertFalse(hitsMask(mask, midpoint + margin - eye, eye))
+                            assertTrue(hitsMask(mask, midpoint - margin - eye, eye))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun multipleWindowsCutTheirFullConvexBoundaries() {
         val shape = polygon(-1f to -1f, 1f to -1f, 1f to 0f, 0f to 0f, 0f to 1f, -1f to 1f)
         val first = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .5f, 20f, 20f, shape)
