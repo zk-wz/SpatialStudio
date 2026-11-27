@@ -13,10 +13,12 @@ internal object ModelWindowPlacement {
     fun position(eye: Vector3,forward: Vector3): Vector3 = eye+forward*DISTANCE_M
 
     /** Raster density is not physical UI size. A Host dp and a 100%-scale Linux unit share
-     * the same layout metre; the free pose may retain the original apparent body size. */
+     * the same layout metre, independently of the window's distance-driven pose. */
     fun layoutPixelsPerMeter(reference: Float, logicalDensity: Float?): Float =
         reference * (logicalDensity ?: 1f)
-    fun initialFreeScale(logicalDensity: Float?): Float = logicalDensity ?: 1f
+    /** The complete ordinary window, including its chrome, has one distance-only pose scale. */
+    fun poseScale(distanceM: Float): Float =
+        ModelDistanceScale.normalizedFactor(distanceM,DISTANCE_M)
 
     /** Stage supplies its current pixel-to-meter mapping; do not assume dp is a millimeter. */
     fun pixelsPerMeter(pixelSpanInMeters: Vector3,pixels: Float): Float {

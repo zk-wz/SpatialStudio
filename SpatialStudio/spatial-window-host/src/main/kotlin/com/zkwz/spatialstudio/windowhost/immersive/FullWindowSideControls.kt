@@ -39,11 +39,7 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
     val defaultLocked by provider.windowHandProtectionDefaultLocked.collectAsStateWithLifecycle(initialValue = null)
     val scrollPreferences by provider.dragScrollPreferences.collectAsStateWithLifecycle(initialValue = null)
     val translationSettings by provider.translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
-    val scrollAppId = when (source) {
-        WindowContentSource.HOST_FILES -> "com.zkwz.spatialstudio.files"
-        WindowContentSource.HOST_MEDIA -> "com.zkwz.spatialstudio.player"
-        else -> appId
-    }
+    val scrollAppId = source.sideControlsAppId ?: appId
     val keyboardOpen = scene.keyboard.visible
     val translation = scene.panels.attachedTranslation(window.id)
     SideEffect {

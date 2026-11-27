@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.exp
 
-/** Shared wheel easing; touch dragging/flinging and accessibility remain owned by Compose. */
+/** Shared wheel easing and the window's optional primary-drag mode; native scroll stays Compose-owned. */
 @Composable
 fun Modifier.workspaceScrollMotion(state: ScrollableState, horizontal: Boolean = false): Modifier {
     val configuration = ViewConfiguration.get(LocalContext.current)
@@ -37,7 +37,7 @@ fun Modifier.workspaceScrollMotion(state: ScrollableState, horizontal: Boolean =
             if (scrolling) while (true) withFrameNanos { requestFrame() }
         }
     }
-    return pointerInput(state, horizontal, factor, requestFrame) {
+    val wheel = pointerInput(state, horizontal, factor, requestFrame) {
         coroutineScope {
             val scope = this
             var animation: Job? = null
@@ -83,4 +83,5 @@ fun Modifier.workspaceScrollMotion(state: ScrollableState, horizontal: Boolean =
             }
         }
     }
+    return if(horizontal) wheel else wheel.hostDragScroll(state)
 }

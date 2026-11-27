@@ -32,6 +32,28 @@ class ModelTitleDepthMotionTest {
         }
     }
 
+    @Test fun keyboardUsesTheSameQueuedFollowAndKeepsItsOwnDistanceBounds() {
+        val initial = ShellPose(Vector3(0f, -.2f, -.8f), scale=.56f)
+        val localHandle = Vector3(0f, -.18f, 0f)
+        val ray = initial.compose(ShellPose(localHandle)).position
+        val motion = checkNotNull(ModelTitleDepthMotion.begin(initial, Vector3.ZERO, localHandle,
+            minimumDistance=ModelKeyboard.MIN_DISTANCE, maximumDistance=ModelKeyboard.MAX_DISTANCE))
+        repeat(20) { motion.queue(4f) }
+        assertEquals(initial, motion.advance(0f))
+        val first = motion.advance(1f / 90f)
+        assertTrue(length(first.position) > length(initial.position))
+        assertTrue(length(first.position) < ModelKeyboard.MAX_DISTANCE)
+        val far = settle(motion)
+        assertEquals(ModelKeyboard.MAX_DISTANCE, length(far.position), .0001f)
+        assertEquals(ModelDistanceScale(length(initial.position), initial.scale).factor(length(far.position)), far.scale, .0001f)
+        val grab = far.compose(ShellPose(localHandle)).position
+        assertEquals(ray.y / ray.z, grab.y / grab.z, .0001f)
+        assertTrue(motion.queue(-1f))
+        repeat(40) { motion.queue(-4f) }
+        assertEquals(ModelKeyboard.MIN_DISTANCE, length(settle(motion).position), .0001f)
+        assertTrue(motion.queue(1f))
+    }
+
     @Test fun wheelKeepsTheTitlePivotOnItsRayAtEveryDisplayedFrame() {
         val motion = checkNotNull(ModelTitleDepthMotion.begin(start, eye, pivot))
         val initialRay = grabbed - eye

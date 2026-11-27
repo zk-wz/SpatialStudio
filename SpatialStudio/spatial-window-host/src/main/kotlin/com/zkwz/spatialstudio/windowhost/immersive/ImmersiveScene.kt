@@ -579,13 +579,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private var drag: ModelHit?=null
     private var managedFreeResize=false
     private var controlPress: Pair<Long,ModelHit>?=null
-    private data class TitleGrab(val target: Entity,val hit: ModelHit,val start: Vector3,val localPivot: Vector3?)
+    private data class TitleGrab(val target: Entity,val hit: ModelHit?,val depthTarget: ModelTitleDepthTarget,val start: Vector3,val localPivot: Vector3?)
     private data class TitleWheelResume(val device: Int,val grab: TitleGrab)
     private data class TitleWheelPosition(val timeNanos: Long,val ray: ModelTitleCursorRay)
     private class MouseTitlePress(val device: Int,val pointer: Int,downTime: Long) {
         val contact=ModelTitleMouseContact(downTime)
         var pendingGrab: TitleGrab?=null
-        var wheelDrag: ModelHit?=null
+        var wheelDrag: ModelTitleDepthTarget?=null
         var continuedDrag=false
         var wheelPosition: TitleWheelPosition?=null
         val wheelOwnsDrag get()=wheelDrag!=null
@@ -1428,18 +1428,34 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val sample=position()?:return
         val point=view.convertPosition(Vector3(sample.x,sample.y,sample.z),coordinates,owner)
         val target=entityOnRay(viewer,point)?:return
-        val hit=targets[target]?:return
-        if(hit.panel!=null || !hit.control.isMove || !hit.window.canAdjustDepth || !isControl(target))return
+        val hit=targets[target]
+        val raster=rasterByRayHit(target,viewer,point)
+        val grab=if(raster!=null && keyboard.isHandle(raster.key))
+            TitleGrab(target,null,keyboard,point,keyboard.localPivot(point,viewer))
+        else {
+            if(hit==null || hit.panel!=null || !hit.control.isMove || !hit.window.canAdjustDepth || !isControl(target))return
+            TitleGrab(target,hit,hit.window,point,hit.window.titlePivot(point,viewer,hit.window.isCollapsedHandle(target)))
+        }
         uiInput.selectInputSource(WorkspaceInputSource.POINTER)
-        press.pendingGrab=TitleGrab(target,hit,point,hit.window.titlePivot(point,viewer,hit.window.isCollapsedHandle(target)))
+        press.pendingGrab=grab
         mouseTitlePress=press
+    }
+    /** The host raster down is the same physical press if Window/Stage did not supply a hit. */
+    internal fun observeKeyboardTitlePress(event: MotionEvent,raster: ModelHostRaster,point: Vector3) {
+        if(!keyboard.isHandle(raster.key) || !event.isButtonPressed(MotionEvent.BUTTON_PRIMARY) &&
+            event.actionButton!=MotionEvent.BUTTON_PRIMARY)return
+        val viewer=placementPose()?.position?.let {owner.convertPositionFrom(it,null)}?:return
+        val press=mouseTitlePress?:MouseTitlePress(event.deviceId,event.getPointerId(0),event.downTime).also {mouseTitlePress=it}
+        if(press.device==event.deviceId && press.pendingGrab==null)
+            press.pendingGrab=TitleGrab(raster.hitEntity,null,keyboard,point,keyboard.localPivot(point,viewer))
     }
     private fun activeMouseTitleDrag()=drag?.takeIf {mouseControl && it.panel==null && it.control.isMove && it.window.canAdjustDepth}
 
     private fun MouseTitlePress.ownsActiveTitle(): Boolean {
+        if(pendingGrab?.depthTarget===keyboard)return keyboard.dragging
         val active=activeMouseTitleDrag()?:return false
-        val captured=wheelDrag?:pendingGrab?.hit
-        return captured==null || captured==active
+        return if(wheelDrag!=null)wheelDrag===active.window
+            else pendingGrab?.hit?.let {it==active}?:true
     }
 
     /** Mark transport cancellation before SDK callbacks can end the frame gesture. */
@@ -1452,7 +1468,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         val firstCancel=!press.contact.cancelled
         press.contact.cancel(event.eventTime)
-        press.wheelDrag?.window?.takeIf {firstCancel}?.clearProjectedTitlePointer()
+        press.wheelDrag?.takeIf {firstCancel}?.clearProjectedTitlePointer()
     }
 
     private fun holdsMouseTitleThroughSdkGesture(): Boolean {
@@ -1470,6 +1486,39 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return ModelTitleCursorRay(viewer,point)
     }
 
+    internal fun beginTitleDepthMotion(pose: ShellPose,pivot: Vector3,
+        minimumDistance: Float=ModelWindowLimits.MIN_DISTANCE_M,
+        maximumDistance: Float=ModelWindowLimits.MAX_DISTANCE_M): ModelTitleDepthMotion? {
+        val head=placementPose()?:return null
+        val viewer=owner.convertPositionFrom(head.position,null)
+        val viewRotation=owner.convertRotationFrom(head.rotation,null)
+        val view=checkNotNull(content)
+        val origin=view.convertPosition(Vector3.ZERO,ViewCoordinateSpace.Global,owner)
+        fun metresPerPixel(span: Vector3)=(view.convertPosition(span,ViewCoordinateSpace.Global,owner)-origin)/1024f
+        return ModelTitleDepthMotion.begin(pose,viewer,pivot,viewRotation,
+            metresPerPixel(Vector3(1024f,0f,0f)),metresPerPixel(Vector3(0f,-1024f,0f)),minimumDistance,maximumDistance)
+    }
+
+    private fun beginKeyboardTitle(press: MouseTitlePress,grab: TitleGrab,time: Long): Boolean {
+        if(!keyboard.visible || !interactions.begin(ShellInputOwner.CONTENT_HOST,null,press.pointer.toLong()))return false
+        keyboard.beginMouseDrag(grab.start,grab.localPivot,time)
+        return keyboard.dragging
+    }
+
+    internal fun ownsKeyboardTitlePacket(event: MotionEvent): Boolean {
+        val press=mouseTitlePress?:return false
+        return press.device==event.deviceId && press.pendingGrab?.depthTarget===keyboard &&
+            (press.wheelOwnsDrag || press.continuedDrag) &&
+            event.actionMasked !in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_BUTTON_PRESS)
+    }
+
+    internal fun retireKeyboardTitle() {
+        if(titleWheelResume?.grab?.depthTarget===keyboard)titleWheelResume=null
+        val press=mouseTitlePress?.takeIf {it.pendingGrab?.depthTarget===keyboard}?:return
+        clearMouseTitlePress("keyboard_retired")
+        if(press.wheelOwnsDrag || press.continuedDrag)uiInput.finishKeyboardTitleCapture(cancelled=true)
+    }
+
     /** Observe physical mouse movement while leaving normal Android and SDK dispatch in place. */
     internal fun observeTitleMove(event: MotionEvent,coordinates: ViewCoordinateSpace,position: () -> Offset3D?) {
         val action=event.actionMasked
@@ -1481,9 +1530,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             val ray=cursor()?:return
             val resumed=resumeTitlePress(event)?:return
             val grab=checkNotNull(resumed.pendingGrab)
-            beginFrameDrag(grab.start,InteractionKind.Pointer,grab.target,preservePose=true)
-            resumed.continuedDrag=activeMouseTitleDrag()==grab.hit
-            if(resumed.continuedDrag)grab.hit.window.mousePoint(ray.point,event.eventTime)
+            if(grab.depthTarget===keyboard) {
+                resumed.continuedDrag=beginKeyboardTitle(resumed,grab,event.eventTime)
+                if(resumed.continuedDrag)keyboard.mousePoint(ray.point,event.eventTime)
+            } else {
+                beginFrameDrag(grab.start,InteractionKind.Pointer,grab.target,preservePose=true)
+                resumed.continuedDrag=activeMouseTitleDrag()==grab.hit
+                if(resumed.continuedDrag)grab.hit?.window?.mousePoint(ray.point,event.eventTime)
+            }
             return
         }
         if(event.deviceId!=press.device)return
@@ -1491,7 +1545,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(hit!=null)applyTitleMotion(press,hit,event,cursor=::cursor)
         else if(press.continuedDrag && event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) {
             val current=cursor()?:return
-            activeMouseTitleDrag()?.window?.mousePoint(current.point,event.eventTime)
+            if(press.pendingGrab?.depthTarget===keyboard) {
+                keyboard.mousePoint(current.point,event.eventTime)
+                refreshTitleWheel(keyboard)
+            } else activeMouseTitleDrag()?.window?.mousePoint(current.point,event.eventTime)
         }
     }
 
@@ -1507,7 +1564,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
 
-    private fun applyTitleMotion(press: MouseTitlePress,hit: ModelHit,event: MotionEvent,
+    private fun applyTitleMotion(press: MouseTitlePress,hit: ModelTitleDepthTarget,event: MotionEvent,
         wheelReport: Boolean=false,cursor: () -> ModelTitleCursorRay? = {null}) {
         if(event.pointerCount==0)return
         val previous=press.contact.motionTimeNanos
@@ -1531,7 +1588,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             press.declinedRelativePackets++
         } else if(relative==null) {
             moveTitleWithPosition(press,hit,checkNotNull(ray))
-        } else if(relative!=Offset.Zero && hit.window.moveTitleDepth(relative) {ray}) {
+        } else if(relative!=Offset.Zero && hit.moveTitleDepth(relative) {ray}) {
             press.dragPackets++
             press.relativeDragPackets++
             if(ray!=null)press.cursorFollowPackets++
@@ -1541,9 +1598,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
 
-    private fun moveTitleWithPosition(press: MouseTitlePress,hit: ModelHit,ray: ModelTitleCursorRay) {
+    private fun moveTitleWithPosition(press: MouseTitlePress,hit: ModelTitleDepthTarget,ray: ModelTitleCursorRay) {
         press.positionPackets++
-        if(hit.window.moveTitleDepth(Offset.Zero) {ray}) {
+        if(hit.moveTitleDepth(Offset.Zero) {ray}) {
             press.positionDragPackets++
             press.dragPackets++
         }
@@ -1564,7 +1621,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         press.wheelPosition=null
         val hit=press.wheelDrag?:return
         // Wait for independent MOVE/HOVER from the same report before taking its wheel position.
-        if(press.contact.takeWheelPosition(sample.timeNanos) {hit.window.moveTitleDepthFromWheel(sample.ray)}) {
+        if(press.contact.takeWheelPosition(sample.timeNanos) {hit.moveTitleDepthFromWheel(sample.ray)}) {
             press.wheelPositionDragPackets++
             press.dragPackets++
         }
@@ -1605,7 +1662,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         expireTitleWheelRelease(mouse?.uptimeMillis?:return false)
         val press=mouseTitlePress?:return false
-        if(!capturedSample || !acceptsInput)return false
+        if((!capturedSample && press.pendingGrab?.depthTarget!==keyboard) || !acceptsInput)return false
         if(!queueTitleWheel(press,mouse.scrollDelta.y,mouse.uptimeMillis,event.buttons.isPrimaryPressed))return false
         queueTitleWheelPosition(press,mouse.uptimeMillis*1_000_000L) {
             frameCursorRay(ViewCoordinateSpace.Local) {mouse.position3d()}
@@ -1642,40 +1699,52 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         titleWheelResume=null
         val grab=resume.grab
         return MouseTitlePress(event.deviceId,event.getPointerId(0),event.downTime).also {press ->
-            val point=grab.localPivot?.let {grab.hit.window.shellPose().compose(ShellPose(it)).position}?:grab.start
+            val pose=if(grab.depthTarget===keyboard)keyboard.pose else grab.hit?.window?.shellPose()
+            val point=grab.localPivot?.let {pose?.compose(ShellPose(it))?.position}?:grab.start
             press.pendingGrab=grab.copy(start=point)
             mouseTitlePress=press
         }
     }
     private fun queueTitleWheel(title: MouseTitlePress,units: Float,time: Long,primaryHeld: Boolean): Boolean {
-        val startsDrag=drag==null
-        // Normalize the user-visible direction once for the Window and Stage inputs.
         val depthUnits=-units.coerceIn(-4f,4f)
-        if(startsDrag) {
-            val grab=title.pendingGrab?:return false
-            if(!grab.hit.window.canAdjustDepth || controlPress?.second?.let {it!=grab.hit}==true)return false
-            beginFrameDrag(grab.start,InteractionKind.Pointer,grab.target,preservePose=true)
+        val grab=title.pendingGrab
+        val keyboardGrab=grab?.takeIf {it.depthTarget===keyboard}
+        val startsDrag=drag==null
+        val target=if(keyboardGrab!=null) {
+            if(!beginKeyboardTitle(title,keyboardGrab,time))return false
+            keyboard
+        } else {
+            if(startsDrag) {
+                val frameGrab=grab?:return false
+                val hit=frameGrab.hit?:return false
+                if(!hit.window.canAdjustDepth || controlPress?.second?.let {it!=hit}==true)return false
+                beginFrameDrag(frameGrab.start,InteractionKind.Pointer,frameGrab.target,preservePose=true)
+            }
+            activeMouseTitleDrag()?.window?:return false
         }
-        val hit=activeMouseTitleDrag()?:return false
-        val queued=hit.window.adjustDepth(depthUnits)
+        val queued=target.adjustDepth(depthUnits)
         if(queued==null) {
             title.motionUnavailable=true
-            if(startsDrag)cancelDrag()
+            if(keyboardGrab!=null) {keyboard.cancelDrag();uiInput.finishKeyboardTitleCapture(cancelled=true)}
+            else if(startsDrag)cancelDrag()
             return false
         }
-        title.wheelDrag=hit
-        if(title.pendingGrab==null)hit.window.mouseTitlePivot?.let {pivot ->
-            val point=hit.window.shellPose().compose(ShellPose(pivot)).position
-            title.pendingGrab=TitleGrab(hit.window.dragHandleEntity,hit,point,pivot)
+        title.wheelDrag=target
+        if(title.pendingGrab==null && target is ModelWindow)target.mouseTitlePivot?.let {pivot ->
+            val point=target.shellPose().compose(ShellPose(pivot)).position
+            title.pendingGrab=TitleGrab(target.dragHandleEntity,checkNotNull(activeMouseTitleDrag()),target,point,pivot)
         }
         title.contact.wheelAccepted(time,primaryHeld)
-        refreshTitleWheel(hit)
+        refreshTitleWheel(target)
         title.acceptedPackets++
         if(queued)title.queuedPackets++
         return true
     }
-    private fun refreshTitleWheel(hit: ModelHit) {
-        interactions.capture?.let {interactions.refresh(ShellInputOwner.WINDOW_FRAME,hit.window.id,it.pointer)}
+    private fun refreshTitleWheel(target: ModelTitleDepthTarget) {
+        interactions.capture?.let {
+            if(target===keyboard)interactions.refresh(ShellInputOwner.CONTENT_HOST,null,it.pointer)
+            else if(target is ModelWindow)interactions.refresh(ShellInputOwner.WINDOW_FRAME,target.id,it.pointer)
+        }
     }
     internal fun finishTitleWheel(event: MotionEvent) {
         val title=mouseTitlePress?:return
@@ -1699,14 +1768,20 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     private fun finishMouseTitlePress(title: MouseTitlePress,reason: String) {
         presentTitleWheelPosition(title)
-        if(title.wheelOwnsDrag || title.continuedDrag || title.contact.cancelled && title.ownsActiveTitle())finishDrag(false,reason)
+        if(title.pendingGrab?.depthTarget===keyboard) {
+            clearMouseTitlePress(reason)
+            if(title.wheelOwnsDrag || title.continuedDrag) {
+                keyboard.endDrag()
+                uiInput.finishKeyboardTitleCapture()
+            }
+        } else if(title.wheelOwnsDrag || title.continuedDrag || title.contact.cancelled && title.ownsActiveTitle())finishDrag(false,reason)
         else clearMouseTitlePress(reason)
     }
     private fun clearMouseTitlePress(reason: String="input_cleared") {
         val title=mouseTitlePress?:return
         mouseTitlePress=null
-        val hit=title.wheelDrag?:title.pendingGrab?.hit?:return
-        StructuredLog.event(LogLevel.DEBUG,Component.WINDOW_HOST,"title_wheel_summary",windowId=hit.window.id.raw,
+        val hit=title.wheelDrag?:title.pendingGrab?.depthTarget?:return
+        StructuredLog.event(LogLevel.DEBUG,Component.WINDOW_HOST,"title_wheel_summary",windowId=(hit as? ModelWindow)?.id?.raw,
             fields=mapOf("scroll" to title.sawScroll.toString(),"same_device" to title.sawDeviceScroll.toString(),
                 "vertical" to title.sawVerticalScroll.toString(),"motion_unavailable" to title.motionUnavailable.toString(),
                 "contact_cancelled" to title.contact.cancelled.toString(),"terminal" to reason,
@@ -1716,7 +1791,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 "accepted" to title.acceptedPackets.toString(),"queued" to title.queuedPackets.toString(),
                 "dragged" to title.dragPackets.toString(),"relative_dragged" to title.relativeDragPackets.toString(),
                 "cursor_follow" to title.cursorFollowPackets.toString(),
-                "cursor_correction_limited" to hit.window.titleLimitedCursorCorrections.toString(),
+                "cursor_correction_limited" to hit.titleLimitedCursorCorrections.toString(),
                 "relative_hover" to title.relativeHoverPackets.toString(),"relative_scroll" to title.relativeScrollPackets.toString(),
                 "relative_declined" to title.declinedRelativePackets.toString(),
                 "position_samples" to title.positionPackets.toString(),"position_dragged" to title.positionDragPackets.toString(),
@@ -2209,7 +2284,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         finishDrag(true)
     }
     private fun finishDrag(cancelled: Boolean,titleTerminal: String=if(cancelled)"gesture_cancel" else "gesture_end") {
+        val keyboardTitle=mouseTitlePress?.takeIf {it.pendingGrab?.depthTarget===keyboard}
         clearMouseTitlePress(titleTerminal)
+        if(keyboardTitle?.let {it.wheelOwnsDrag || it.continuedDrag}==true) {
+            if(cancelled)keyboard.cancelDrag() else keyboard.endDrag()
+            uiInput.finishKeyboardTitleCapture(cancelled)
+        }
         titleWheelResume=null
         directPinchPointer=null;directPinchPoint=Offset3D.Zero;pendingOrbPinch=null
         val framePointer=controlPress?.first
@@ -2405,7 +2485,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         // End the real operation so guest buttons and host views receive their terminal packet;
         // clearing the owner alone would leave them pressed.
         if(interactions.expired()) {
-            if(mouseTitlePress?.wheelOwnsDrag==true)finishDrag(false,"input_timeout")
+            if(mouseTitlePress?.wheelOwnsDrag==true)mouseTitlePress?.let {finishMouseTitlePress(it,"input_timeout")}
             cancelInput()
         }
         presentationFrame++
@@ -2762,6 +2842,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         // Resolve the translation attachment before locating its side controls on the real folded edge.
         val sidePanels=panelLayouts.partition {it.entry.semanticKey==WINDOW_SIDE_CONTROLS_KEY}
+        val sideControlsPixelsPerMeter by lazy(::defaultPixelsPerMeter)
         for(layout in sidePanels.second+sidePanels.first) {
             val entry=layout.entry
             if(panels.entries[entry.key]!==entry)continue
@@ -2777,7 +2858,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 if(setPanelVisibility(entry.key,false))changed+=entry.key
                 continue
             }
-            val meterPerPixel=window?.let {it.contentGeometry.widthM/it.contentGeometry.widthPx}?:.0005f
+            // Window chrome is a Stage control, not a child of the body's raster density.
+            val meterPerPixel=if(entry.semanticKey==WINDOW_SIDE_CONTROLS_KEY) 1f/sideControlsPixelsPerMeter
+                else window?.let {it.contentGeometry.widthM/it.contentGeometry.widthPx}?:.0005f
             val width=entry.widthM?: (layout.size.width*meterPerPixel)
             var baseScale=fittedScale(panel,layout.size.width,layout.size.height,width)
             var visible=window?.minimized!=true && window?.placed!=false && layout.alpha*layout.ownerAlpha>0f

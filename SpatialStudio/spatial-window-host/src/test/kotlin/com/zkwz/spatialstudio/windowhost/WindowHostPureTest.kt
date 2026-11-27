@@ -53,7 +53,7 @@ class WindowHostPureTest {
     }
 
     @Test
-    fun compactAppCenterKeepsLogicalLayoutAndMatchesDefaultEnvironmentApparentWidth() {
+    fun compactAppCenterKeepsLogicalLayoutAndComparableCanonicalReadingWidth() {
         val app = WindowContainerSpecs.IMMERSIVE_APP_CENTER
         val env = WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
         val launcher = WindowContainerSpecs.LAUNCHER
@@ -66,7 +66,11 @@ class WindowHostPureTest {
             WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP / scale, 1f)
         assertEquals(WindowContainerSpecs.LAUNCHER_MIN_HEIGHT_DP.toFloat(),
             WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP / scale, 1f)
-        assertEquals(env.widthDp / 2.5f, app.widthDp / ModelWindowPlacement.DISTANCE_M, 1f)
+        val appAngularWidth = app.widthDp / scale * ModelWindowPlacement.poseScale(ModelWindowPlacement.DISTANCE_M) /
+            ModelWindowPlacement.DISTANCE_M
+        val envAngularWidth = env.widthDp * ModelWindowPlacement.poseScale(2.5f) / 2.5f
+        // The two logical layouts are deliberately different widths, but use one distance curve.
+        assertEquals(1f, appAngularWidth / envAngularWidth, .08f)
         assertEquals(1f, WindowContainerSpecs.immersiveContentScale(env.containerName), 0f)
         assertEquals(scale, WindowContainerSpecs.immersiveContentScale(app.containerName), 0f)
     }
@@ -82,9 +86,12 @@ class WindowHostPureTest {
             val density = 2f * spec.contentScale
             val hostPpm = ModelWindowPlacement.layoutPixelsPerMeter(ppm,density)
             assertEquals(480f/ppm, (480f*density)/hostPpm, .00001f)
-            // Preserve old free body size, but the managed pose uses the common layout scale.
-            val actual = expectedPx(spec.widthDp,spec.heightDp,2f)
-            assertEquals(actual.width/ppm, actual.width/hostPpm * ModelWindowPlacement.initialFreeScale(density), .00001f)
+            // Free and managed use the same physical size for equal logical content.
+            val actual = WindowContainerSpecs.fullHostInitialPixels(spec,2f)
+            assertEquals(actual.width/density/ppm, actual.width/hostPpm, .00001f)
+            val scale = ModelWindowPlacement.poseScale(ModelWindowPlacement.DISTANCE_M)
+            assertEquals(1f,scale,0f)
+            assertEquals(ModelWindowChrome.WIDTH_M,ModelWindowChrome.WIDTH_M*scale,0f)
             val minimum = if(spec == app) expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP,
                 WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP,2f) else expectedPx(720,400,2f)
             val fact = desktopFact(WindowId(spec.containerName), actual.width, actual.height,
@@ -95,10 +102,108 @@ class WindowHostPureTest {
             assertEquals(kotlin.math.ceil((actual.width.toDouble()/hostPpm)/ShellDesktopDefaults.SNAP_STEP_M),canopy.width,0.0)
         }
         assertEquals(ppm,ModelWindowPlacement.layoutPixelsPerMeter(ppm,null),0f)
-        assertEquals(1f,ModelWindowPlacement.initialFreeScale(null),0f)
         assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
         assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)
         assertFalse(WindowContentSource.HOST_DESKTOP_DEBUG.dpLayout)
+    }
+
+    @Test
+    fun fullNativeInitialResolutionIncreasesWithoutChangingSharedOrMinimumSpecs() {
+        val app = WindowContainerSpecs.IMMERSIVE_APP_CENTER
+        val env = WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
+        val settings = WindowContainerSpecs.IMMERSIVE_SETTINGS
+        assertEquals(IntSize(2520,1680),WindowContainerSpecs.fullHostInitialPixels(env,2f))
+        assertEquals(IntSize(2520,1680),WindowContainerSpecs.fullHostInitialPixels(settings,2f))
+        assertEquals(IntSize(1761,1200),WindowContainerSpecs.fullHostInitialPixels(app,2f))
+        assertEquals(IntSize(1800,1200),WindowContainerSpecs.fullFileManagerInitialPixels(2f))
+        assertEquals(IntSize(2880,1620),WindowContainerSpecs.fullHostInitialPixels(WindowContainerSpecs.MEDIA_PLAYER,2f))
+        assertEquals(IntSize(1920,1080),expectedPx(WindowContainerSpecs.MEDIA_PLAYER.widthDp,
+            WindowContainerSpecs.MEDIA_PLAYER.heightDp,2f))
+        assertEquals(520,WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP)
+        assertEquals(320,WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP)
+        assertEquals(1f,ModelWindowPlacement.poseScale(ModelWindowPlacement.DISTANCE_M),0f)
+    }
+
+    @Test
+    fun enlargedNativeRasterPreservesTheOriginalLogicalViewportAndMagnifiesEveryDp() {
+        val app=WindowContainerSpecs.IMMERSIVE_APP_CENTER
+        val settings=WindowContainerSpecs.IMMERSIVE_SETTINGS
+        val env=WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
+        val player=WindowContainerSpecs.MEDIA_PLAYER
+        val file=WindowContainerSpecs.FILE_MANAGER.copy(heightDp=400)
+        val ppm=700f
+        for(spec in listOf(app,settings,env,player,file)) {
+            val oldPixels=expectedPx(spec.widthDp,spec.heightDp,2f)
+            val newPixels=WindowContainerSpecs.fullHostInitialPixels(spec,2f)
+            val minimum=when(spec) {
+                app -> expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP,
+                    WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP,2f)
+                settings,env -> expectedPx(720,400,2f)
+                else -> expectedPx(120,120,2f)
+            }
+            val zoom=WindowContainerSpecs.fullHostBodyZoom(WindowContainerSpecs.FULL_HOST_BODY_SCALE,
+                LinuxWindowSizing(newPixels.width,newPixels.height,minimum.width,minimum.height))
+            assertEquals(1.5f,zoom,0f)
+            val baseDensity=2f*spec.contentScale
+            val oldLogicalWidth=oldPixels.width/baseDensity
+            val oldLogicalHeight=oldPixels.height/baseDensity
+            // Rendering can be fitted to the available real raster; its dp layout still cannot reflow
+            // merely because first-opening pixels were increased.
+            for(fit in listOf(1f,.75f,.5f)) {
+                val renderDensity=baseDensity*zoom*fit
+                assertEquals(oldLogicalWidth,newPixels.width*fit/renderDensity,.001f)
+                assertEquals(oldLogicalHeight,newPixels.height*fit/renderDensity,.001f)
+                val geometry=ModelGeometry((newPixels.width*fit).toInt(),(newPixels.height*fit).toInt(),
+                    2,newPixels.width/(ppm*baseDensity),newPixels.height/(ppm*baseDensity),
+                    hostRenderScale=fit*spec.contentScale*zoom)
+                assertEquals(zoom/ppm,geometry.widthM*renderDensity/(newPixels.width*fit),.00001f)
+                assertEquals(fit*spec.contentScale*zoom,geometry.hostRenderScale,0f)
+            }
+        }
+    }
+
+    @Test
+    fun smallerContainerViewportFitsUsingOneBodyZoomAndTheOriginalMinimum() {
+        val sizing=LinuxWindowSizing(1200,800,1040,640)
+        val zoom=WindowContainerSpecs.fullHostBodyZoom(WindowContainerSpecs.FULL_HOST_BODY_SCALE,sizing)
+        assertEquals(1200f/1040f,zoom,.00001f)
+        assertTrue(sizing.width/zoom>=sizing.minWidth-.001f)
+        assertTrue(sizing.height/zoom>=sizing.minHeight-.001f)
+        assertEquals(1f,WindowContainerSpecs.fullHostBodyZoom(1f,sizing),0f)
+        assertFalse(WindowContentSource.HOST_GESTURE_DEBUG.ordinaryHostUi)
+        assertFalse(WindowContentSource.HOST_IMAGE.ordinaryHostUi)
+        assertFalse(WindowContentSource.HOST_TRANSLATION.ordinaryHostUi)
+    }
+
+    @Test
+    fun nativeManagementWindowsShareOrdinarySideControlsAndIndependentScrollIdentity() {
+        val native=listOf(WindowContentSource.HOST_SETTINGS,WindowContentSource.HOST_MODEL_PLACEMENT,
+            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
+        assertTrue(WindowContentSource.LINUX.hasSideControls)
+        assertTrue(native.all { it.hasSideControls && DragScrollPreferences.validAppId(it.sideControlsAppId) })
+        assertEquals(native.size,native.map { it.sideControlsAppId }.distinct().size)
+        val preferences=DragScrollPreferences(rememberApplications=true,
+            applicationModes=mapOf(checkNotNull(WindowContentSource.HOST_APP_CENTER.sideControlsAppId) to true))
+        assertTrue(preferences.initialMode(WindowContentSource.HOST_APP_CENTER.sideControlsAppId))
+        assertFalse(preferences.initialMode(WindowContentSource.HOST_SETTINGS.sideControlsAppId))
+        assertFalse(WindowContentSource.HOST_TRANSLATION.hasSideControls)
+        assertFalse(WindowContentSource.HOST_IMAGE.hasSideControls)
+    }
+
+    @Test
+    fun ordinaryChromeUsesDistanceOnlyAcrossFreeAndManagedPlacement() {
+        for (distance in listOf(1.75f,2.5f,9f)) {
+            val scale=ModelWindowPlacement.poseScale(distance)
+            assertEquals(DesktopPreferences(distanceM=distance).presentationScale,scale,0f)
+            // Reaching the same reading distance by dragging from any ordinary initial depth
+            // must not preserve a density-dependent or initial-depth-dependent toolbar scale.
+            for (start in listOf(1.75f,2.5f,9f)) {
+                val motion=ModelDistanceScale(start,ModelWindowPlacement.poseScale(start))
+                assertEquals(scale,motion.factor(distance),.00001f)
+                assertEquals(ModelWindowChrome.WIDTH_M*scale,
+                    ModelWindowChrome.WIDTH_M*motion.factor(distance),.00001f)
+            }
+        }
     }
 
     @Test

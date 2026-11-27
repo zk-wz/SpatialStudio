@@ -87,7 +87,7 @@ internal class ModelWindow(
     initialDesktopAlpha: Float = 1f,
     val recallInFullSpace: Boolean = slot >= 0 && !persistent && scene.host.registry.windows.value[id]?.recallInFullSpace != false,
     private val initialStageOffset: Vector3? = null,
-) : AutoCloseable {
+) : AutoCloseable, ModelTitleDepthTarget {
     val root = Entity()
     internal val poseTarget = ShellTargetId.Window(id)
     private var poseBinding: AutoCloseable? = null
@@ -123,7 +123,6 @@ internal class ModelWindow(
         memory.resolve(owner.position,owner.rotation,owner.scale)
     }
     private val logicalDensity=scene.host.immersiveLogicalDensity(id)
-    private val initialFreeScale=ModelWindowPlacement.initialFreeScale(logicalDensity)
     internal val pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}
         ?:ModelWindowPlacement.layoutPixelsPerMeter(scene.defaultPixelsPerMeter(),logicalDensity)
     internal val freeReferenceDistance get()=distanceScale.referenceDistance
@@ -159,8 +158,8 @@ internal class ModelWindow(
     internal val presentedGeometry: ModelGeometry get() = spanGeometry ?: geometry
     var contentAlpha by androidx.compose.runtime.mutableFloatStateOf(1f)
         private set
-    var hostDensityScale by androidx.compose.runtime.mutableFloatStateOf(1f)
-        private set
+    // Keep UI density with the actual raster generation, including failed resize restoration.
+    val hostDensityScale get()=contentGeometry.hostRenderScale
     internal fun hostRenderDensity(baseDensity: Float): Float =
         logicalDensity?.let {it * hostDensityScale / scene.host.immersiveContentScale(id)} ?: baseDensity * hostDensityScale
     val resizeMotion = ModelResizeMotion()
@@ -584,7 +583,9 @@ internal class ModelWindow(
         (MAX_HOST_PANEL_DP * scene.activity.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
     private fun hostGeometry(value: ModelGeometry): ModelGeometry {
-        val uiScale=scene.host.immersiveContentScale(id)
+        val bodyZoom=WindowContainerSpecs.fullHostBodyZoom(scene.host.immersiveBodyZoom(id),
+            sizing.copy(width=value.widthPx,height=value.heightPx))
+        val uiScale=scene.host.immersiveContentScale(id)*bodyZoom
         val root=scene.activity.window.decorView
         val metrics=scene.activity.resources.displayMetrics
         val maxWidth=(root.width.takeIf {it>0}?:metrics.widthPixels).coerceAtLeast(1)
@@ -593,13 +594,12 @@ internal class ModelWindow(
         if(fixed!=null) {
             val maximum=hostAttachmentMaximumPx()
             val pixels=fixed.pixels.fitInside(minOf(maxWidth,maximum),minOf(maxHeight,maximum))
-            hostDensityScale=pixels.width.toFloat()/fixed.pixels.width * uiScale
-            return ModelGeometry(pixels.width,pixels.height,value.revision,value.widthM,value.heightM)
+            return ModelGeometry(pixels.width,pixels.height,value.revision,value.widthM,value.heightM,
+                hostRenderScale=pixels.width.toFloat()/fixed.pixels.width * uiScale)
         }
         val scale=minOf(1f,maxWidth.toFloat()/value.widthPx,maxHeight.toFloat()/value.heightPx)
-        hostDensityScale=scale * uiScale
         return ModelGeometry((value.widthPx*scale).toInt().coerceAtLeast(1),(value.heightPx*scale).toInt().coerceAtLeast(1),
-            value.revision,value.widthM,value.heightM)
+            value.revision,value.widthM,value.heightM,hostRenderScale=scale * uiScale)
     }
     private fun createTarget(value: ModelGeometry): Target {
         targetsCreated++
@@ -964,19 +964,11 @@ internal class ModelWindow(
         presentSpatialDrag(motion,viewer)
     }
     /** Null means the depth gesture could not start. False means the distance is already at its limit. */
-    fun adjustDepth(wheelUnits: Float): Boolean? {
+    override fun adjustDepth(wheelUnits: Float): Boolean? {
         if(!canAdjustDepth || !dragging || !mouseDragging || resizeStart!=null || !wheelUnits.isFinite())return null
         val motion=titleDepthMotion?:run {
             val pivot=mouseTitlePivot?:return null
-            val head=scene.placementPose()?:return null
-            val viewer=scene.owner.convertPositionFrom(head.position,null)
-            val viewRotation=scene.owner.convertRotationFrom(head.rotation,null)
-            val view=checkNotNull(scene.content)
-            val origin=view.convertPosition(Vector3.ZERO,ViewCoordinateSpace.Global,scene.owner)
-            fun metresPerPixel(span: Vector3)=(view.convertPosition(span,ViewCoordinateSpace.Global,scene.owner)-origin)/1024f
-            val right=metresPerPixel(Vector3(1024f,0f,0f))
-            val up=metresPerPixel(Vector3(0f,-1024f,0f))
-            ModelTitleDepthMotion.begin(shellPose(),viewer,pivot,viewRotation,right,up)?.also {
+            scene.beginTitleDepthMotion(shellPose(),pivot)?.also {
                 titleDepthMotion=it
                 titleDepthSubmitted=false
                 spatialDrag=null
@@ -985,12 +977,12 @@ internal class ModelWindow(
         }
         return motion.queue(wheelUnits)
     }
-    internal fun moveTitleDepth(relative: Offset, cursorRay: () -> ModelTitleCursorRay?): Boolean =
+    override fun moveTitleDepth(relative: Offset, cursorRay: () -> ModelTitleCursorRay?): Boolean =
         titleDepthMotion?.pointerMove(relative,cursorRay)==true
-    internal fun moveTitleDepthFromWheel(cursor: ModelTitleCursorRay): Boolean =
+    override fun moveTitleDepthFromWheel(cursor: ModelTitleCursorRay): Boolean =
         titleDepthMotion?.continuedWheelPosition(cursor)==true
-    internal val titleLimitedCursorCorrections get() = titleDepthMotion?.limitedCursorCorrections?:0
-    internal fun clearProjectedTitlePointer() {
+    override val titleLimitedCursorCorrections get() = titleDepthMotion?.limitedCursorCorrections?:0
+    override fun clearProjectedTitlePointer() {
         titleDepthMotion?.clearProjectedPointer()
     }
     private fun presentTitleDepth(motion: ModelTitleDepthMotion) {
@@ -1258,9 +1250,13 @@ internal class ModelWindow(
     }
     /** All arguments are in the Stage owner's space, shared with the window's root transform. */
     private fun placeAt(position: Vector3,viewer: Vector3,headForward: Vector3,headUp: Vector3): Boolean {
-        visualScale=initialFreeScale;distanceScale.adopt(distance(position,viewer),initialFreeScale)
+        val referenceDistance=distance(position,viewer)
+        // The standalone navigation presentation has its own fixed physical size. Ordinary
+        // windows share the same distance-only scale; raster density belongs to body geometry.
+        val scale=if(persistent)1f else ModelWindowPlacement.poseScale(referenceDistance)
+        visualScale=scale;distanceScale.adopt(referenceDistance,scale)
         val rotation=ModelSpatialDrag.facing(position,viewer,headForward,headUp)?:facingViewer(position)?:shellPose().rotation
-        presentImmediate(ShellPose(position,rotation,initialFreeScale))
+        presentImmediate(ShellPose(position,rotation,scale))
         placed=true;root.enabled=!minimized;scene.invalidateMasks()
         return true
     }

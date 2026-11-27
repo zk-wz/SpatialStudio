@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
@@ -10,7 +11,7 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.*
 
 /** One Stage-owned device: its input target is a business editor, never its own panel. */
-internal class ModelKeyboard(private val scene: ImmersiveScene) {
+internal class ModelKeyboard(private val scene: ImmersiveScene) : ModelTitleDepthTarget {
     var visible by mutableStateOf(false);private set
     private val transform=TransformComponent()
     val root=Entity().also {it.enabled=false;it.components.set(transform);scene.owner.addChild(it)}
@@ -31,9 +32,9 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
     private var motion: ModelSpatialDrag?=null
     private var samplePoint=Vector3.ZERO
     private var mouse=false
-    private var mousePending=false
-    private var mouseSampleMillis=0L
-    private var mouseVelocity: ModelMouseDragVelocity?=null
+    private var mouseInput: ModelMouseDragInput?=null
+    private var titlePivot: Vector3?=null
+    private var titleDepthMotion: ModelTitleDepthMotion?=null
     private var lastFrame=0L
     private var frameSeconds=1f/90f
     private val recall = ModelWindowRecall.BELOW
@@ -48,7 +49,7 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
     fun focus(key: Any) {if(owns(key))scene.focusKeyboard()}
     fun open() {target=scene.focused?:return;placementRequest=target;visible=true;root.enabled=true;initializePose();scene.focusKeyboard()}
     fun close() {
-        visible=false;root.enabled=false;motion?.cancel();motion=null;dragging=false;mouse=false;mousePending=false;mouseVelocity=null
+        visible=false;root.enabled=false;scene.retireKeyboardTitle();cancelDrag()
         placementRequest=null;input.reset();scene.releaseKeyboardFocus()
     }
     fun physicalTyping(window: WindowId) {
@@ -60,7 +61,29 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
         if(visible && target==window && scene.focused==window)placementRequest=window
     }
     private fun viewer()=scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}
-    fun cancelDrag() {dragging=false;motion?.cancel();motion=null;mouseVelocity=null;mousePending=false}
+    fun cancelDrag() {dragging=false;motion?.cancel();motion=null;mouseInput=null;titleDepthMotion=null;titlePivot=null;mouse=false}
+    fun isHandle(key: Any)=scene.panels.entries[key]?.semanticKey==HANDLE
+    fun localPivot(point: Vector3,eye: Vector3)=pose?.let {ModelTitleDepthMotion.localPivot(it,eye,point,0f)}
+    fun beginMouseDrag(point: Vector3,pivot: Vector3?,timeMillis: Long) {
+        if(dragging && mouse)return
+        val current=pose?:return
+        titleDepthMotion=null
+        motion=ModelSpatialDrag(current.position,point,current.scale,null,minimumDistance=MIN_DISTANCE,maximumDistance=MAX_DISTANCE)
+        mouseInput=motion?.let {ModelMouseDragInput(it,point,timeMillis)}
+        mouse=true;titlePivot=pivot;dragging=true;samplePoint=point
+    }
+    fun mousePoint(point: Vector3,timeMillis: Long) {
+        if(!dragging || !mouse || titleDepthMotion!=null)return
+        mouseInput?.record(point,timeMillis,false,pose?.scale?:1f,frameSeconds,::viewer)
+    }
+    fun endDrag() {
+        if(!dragging)return
+        if(titleDepthMotion==null) {
+            viewer()?.let {if(mouse && mouseInput?.pending==true)presentMouse(it)}
+            motion?.release(if(mouse)mouseInput?.releaseVelocity()?:Vector3.ZERO else null)
+        }
+        dragging=false;mouseInput=null;titlePivot=null
+    }
     private fun initializePose() {
         if(pose!=null)return
         val head=scene.placementPose()?:return
@@ -84,33 +107,28 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
     /** Same absolute mouse samples / event-driven hand deltas as a free window. */
     fun handle(key: Any,action: Int,point: Vector3,depth: ModelSpatialDepth.Sample?=null,
         pointer: Boolean=false,timeMillis: Long=SystemClock.uptimeMillis()): Boolean {
-        if(scene.panels.entries[key]?.semanticKey!=HANDLE)return false
+        if(!isHandle(key))return false
         if(action==MotionEvent.ACTION_CANCEL) {cancelDrag();return true}
         if(action==MotionEvent.ACTION_UP) {
-            if(dragging) {
-                viewer()?.let {if(mouse && mousePending)presentMouse(it)}
-                motion?.release(if(mouse)mouseVelocity?.releaseVelocity()?:Vector3.ZERO else null)
-                dragging=false;mouseVelocity=null
-            }
+            endDrag()
             return true
         }
         val current=pose?:return true
         val eye=viewer()?:return true
         when(action) {
             MotionEvent.ACTION_DOWN -> if(!dragging) {
-                motion=ModelSpatialDrag(current.position,point,current.scale,if(pointer)null else depth,
-                    minimumDistance=.3f,maximumDistance=MAX_DISTANCE)
-                mouse=pointer;samplePoint=point;mousePending=false;mouseSampleMillis=timeMillis
-                mouseVelocity=motion?.takeIf {mouse}?.let {ModelMouseDragVelocity(it,timeMillis)}
-                dragging=true
+                if(pointer)beginMouseDrag(point,localPivot(point,eye),timeMillis)
+                else {
+                    titleDepthMotion=null
+                    motion=ModelSpatialDrag(current.position,point,current.scale,depth,
+                        minimumDistance=MIN_DISTANCE,maximumDistance=MAX_DISTANCE)
+                    mouse=false;mouseInput=null;samplePoint=point;dragging=true
+                }
             }
             MotionEvent.ACTION_MOVE -> if(dragging) {
                 val movement=motion?:return true
                 if(mouse) {
-                    if(timeMillis<mouseSampleMillis)return true
-                    mouseSampleMillis=timeMillis
-                    mouseVelocity?.sample(point,eye,current.scale,timeMillis,frameSeconds)
-                    samplePoint=point;mousePending=true
+                    mousePoint(point,timeMillis)
                 } else {
                     movement.move(point-samplePoint,eye,current.scale,frameSeconds,depth)
                     samplePoint=point;present(movement,eye)
@@ -122,19 +140,26 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
     }
     private fun presentMouse(eye: Vector3) {
         val movement=motion?:return
-        movement.point(samplePoint,eye,pose?.scale?:1f,frameSeconds)
-        mousePending=false
-        if(movement.followSettled)mouseVelocity?.reset(mouseSampleMillis)
+        mouseInput?.present(eye,pose?.scale?:1f,frameSeconds)?:return
         present(movement,eye)
     }
-    fun dragDepth(key: Any,delta: Float): Boolean {
-        if(scene.panels.entries[key]?.semanticKey!=HANDLE || !dragging || !mouse)return false
-        val eye=viewer()?:return true
-        if(mousePending)presentMouse(eye)
-        motion?.let {it.depth(delta,eye);present(it,eye)}
-        mouseVelocity?.reset(SystemClock.uptimeMillis())
-        return true
+    override fun adjustDepth(wheelUnits: Float): Boolean? {
+        if(!dragging || !mouse || !wheelUnits.isFinite())return null
+        val depth=titleDepthMotion?:run {
+            val pivot=titlePivot?:return null
+            val current=pose?:return null
+            scene.beginTitleDepthMotion(current,pivot,MIN_DISTANCE,MAX_DISTANCE)?.also {
+                titleDepthMotion=it;motion=null;mouseInput=null
+            }?:return null
+        }
+        return depth.queue(wheelUnits)
     }
+    override fun moveTitleDepth(relative: Offset,cursorRay: () -> ModelTitleCursorRay?) =
+        titleDepthMotion?.pointerMove(relative,cursorRay)==true
+    override fun moveTitleDepthFromWheel(cursor: ModelTitleCursorRay) =
+        titleDepthMotion?.continuedWheelPosition(cursor)==true
+    override val titleLimitedCursorCorrections get()=titleDepthMotion?.limitedCursorCorrections?:0
+    override fun clearProjectedTitlePointer() {titleDepthMotion?.clearProjectedPointer()}
     private fun present(movement: ModelSpatialDrag,eye: Vector3) {
         val position=movement.position
         presentPose(ShellPose(position,scene.spatialFacing(position,eye)?:pose?.rotation?:com.pico.spatial.core.math.Quat(),
@@ -152,7 +177,12 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
         if(!visible)return
         if(target!=scene.focused || scene.windows[target]==null)retarget(scene.focused)
         initializePose()
-        if(!dragging && placementRequest==target && placementRequest!=null && checkPlacement())placementRequest=null
+        if(!dragging && titleDepthMotion==null && placementRequest==target && placementRequest!=null && checkPlacement())placementRequest=null
+        titleDepthMotion?.let {depth ->
+            if(dt>0f && !depth.settled)presentPose(depth.advance(dt))
+            if(!dragging && depth.settled)titleDepthMotion=null
+            return
+        }
         val eye=viewer()?:return
         val movement=motion?:return
         if(dragging && mouse && dt>0f)presentMouse(eye)
@@ -163,6 +193,7 @@ internal class ModelKeyboard(private val scene: ImmersiveScene) {
         const val HANDLE="spatial-keyboard-handle"
         const val WIDTH=.5f
         const val BASE_SCALE=.56f
+        const val MIN_DISTANCE=.3f
         const val MAX_DISTANCE=ModelWindowPlacement.DISTANCE_M-.5f
         private const val REFERENCE_DISTANCE = .45f
         private const val INITIAL_DISTANCE = .9f

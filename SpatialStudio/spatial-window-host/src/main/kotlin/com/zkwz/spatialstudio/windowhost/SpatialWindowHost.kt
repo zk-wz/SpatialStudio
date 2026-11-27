@@ -236,6 +236,11 @@ class SpatialWindowHost(
         }
     }
 
+    internal fun immersiveBodyZoom(id: WindowId): Float =
+        if (registry.windows.value[id]?.contentSource?.ordinaryHostUi == true &&
+            windowBundles[id]?.containsKey(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE) != true)
+            WindowContainerSpecs.FULL_HOST_BODY_SCALE else 1f
+
     internal fun windowResizePolicy(id: WindowId): WindowResizePolicy =
         workspace.metadata.get(id, ShellMetadata.resizePolicy) ?: WindowResizePolicy.Default
 
@@ -943,7 +948,8 @@ class SpatialWindowHost(
     private fun openImmersiveManagementPanel(source: WindowContentSource, spec: WindowContainerSpec,
         title: String, initialStageOffset: Vector3? = null, minimum: IntSize = expectedPx(720, 400, spatialDensity)): WindowId? =
         try {
-            openImmersiveSingletonHost(source, spec, title, minimum, initialStageOffset)
+            openImmersiveSingletonHost(source, spec, title, minimum, initialStageOffset,
+                WindowContainerSpecs.fullHostInitialPixels(spec, spatialDensity))
         } catch (failure: Exception) {
             StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_OPEN_REQUEST,
                 result = "error", errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
@@ -957,6 +963,7 @@ class SpatialWindowHost(
         title: String,
         minimum: IntSize? = null,
         initialStageOffset: Vector3? = null,
+        initialPixels: IntSize = expectedPx(spec.widthDp, spec.heightDp, spatialDensity),
     ): WindowId {
         registry.windows.value.values.firstOrNull {
             it.contentSource == source && it.state != WindowState.CLOSED && it.state != WindowState.CLOSING
@@ -964,12 +971,11 @@ class SpatialWindowHost(
         val id = Ids.newWindowId()
         val tag = containerTag(sessionId.raw, id.raw)
         registry.onOpenRequested(id, source, spec.containerName, tag, PARENT_ID_MAIN, title = title)
-        val pixels = expectedPx(spec.widthDp, spec.heightDp, spatialDensity)
         val bundle = Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, id.raw)
             putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
-            putInt(BUNDLE_KEY_WINDOW_WIDTH, pixels.width)
-            putInt(BUNDLE_KEY_WINDOW_HEIGHT, pixels.height)
+            putInt(BUNDLE_KEY_WINDOW_WIDTH, initialPixels.width)
+            putInt(BUNDLE_KEY_WINDOW_HEIGHT, initialPixels.height)
             minimum?.let {
                 putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, it.width)
                 putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, it.height)
@@ -994,6 +1000,11 @@ class SpatialWindowHost(
             putString(BUNDLE_KEY_WINDOW_ID, id.raw)
             putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
             putString(BUNDLE_KEY_FILE_DIRECTORY, directory)
+            if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+                val initial = WindowContainerSpecs.fullFileManagerInitialPixels(spatialDensity)
+                putInt(BUNDLE_KEY_WINDOW_WIDTH, initial.width)
+                putInt(BUNDLE_KEY_WINDOW_HEIGHT, initial.height)
+            }
             putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, childWindowFrameConfig.edgePx(spatialDensity))
             putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, childWindowFrameConfig.contentCornerRadiusPx(spatialDensity))
         }
@@ -1020,7 +1031,9 @@ class SpatialWindowHost(
         val tag = containerTag(sessionId.raw, windowId.raw)
         val edgePx = childWindowFrameConfig.edgePx(spatialDensity)
         val contentCornerRadiusPx = childWindowFrameConfig.contentCornerRadiusPx(spatialDensity)
-        val contentSize = expectedPx(spec.widthDp, spec.heightDp, spatialDensity)
+        val contentSize = if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE && benchmarkDecode == null)
+            WindowContainerSpecs.fullHostInitialPixels(spec, spatialDensity)
+        else expectedPx(spec.widthDp, spec.heightDp, spatialDensity)
         registry.onOpenRequested(
             windowId, WindowContentSource.HOST_MEDIA, spec.containerName, tag, PARENT_ID_MAIN,
             title = title.take(160),
@@ -1109,8 +1122,11 @@ class SpatialWindowHost(
         windowBundles[id] = Bundle(bundle)
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             val presenter = checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }
-            val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = 1200, defaultHeight = 800))
-            when (val source = registry.windows.value[id]?.contentSource) {
+            val source = registry.windows.value[id]?.contentSource
+            val fallback = if (source == WindowContentSource.HOST_FILES)
+                WindowContainerSpecs.fullFileManagerInitialPixels(spatialDensity) else IntSize(1200, 800)
+            val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = fallback.width, defaultHeight = fallback.height))
+            when (source) {
                 WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT, WindowContentSource.HOST_APP_CENTER -> {
                     val provider = context.applicationContext as SpatialWindowHostProvider
                     presenter.openHost(id, sizing, initialStageOffset) {

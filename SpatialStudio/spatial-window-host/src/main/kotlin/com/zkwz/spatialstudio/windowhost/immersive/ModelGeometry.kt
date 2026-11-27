@@ -5,7 +5,9 @@ import kotlin.math.abs
 
 /** Immutable per-target geometry. Mesh, collision, pixels and input consume the same revision. */
 internal data class ModelGeometry(val widthPx: Int, val heightPx: Int, val revision: Long, val widthM: Float = 1.2f,
-    private val physicalHeightM: Float? = null) {
+    private val physicalHeightM: Float? = null,
+    /** The Host raster's effective UI density relative to the ordinary Spatial density. */
+    val hostRenderScale: Float = 1f) {
     init { require(widthPx > 0 && heightPx > 0 && widthM > 0f) }
     val heightM get() = physicalHeightM ?: (widthM * heightPx / widthPx)
     fun pixels(p: Vector3) = Pair((p.x / widthM + .5f) * widthPx, (.5f - p.y / heightM) * heightPx)
