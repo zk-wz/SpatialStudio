@@ -53,13 +53,13 @@ import java.util.Locale
 
 /** SpatialStudio management window; App Center owns only application browsing and actions. */
 @Composable
-fun ManagementPage(graph: AppGraph, navigator: ManagementNavigator = rememberManagementNavigator(), modelHosted: Boolean = false) {
+fun ManagementPage(graph: AppGraph, navigator: ManagementNavigator = rememberManagementNavigator()) {
     BindManagementDebugNavigation(navigator)
-    ManagementUi(graph) { ManagementContent(graph, navigator, modelHosted) }
+    ManagementUi(graph) { ManagementContent(graph, navigator) }
 }
 
 @Composable
-internal fun ManagementUi(graph: AppGraph, content: @Composable () -> Unit) {
+internal fun managementLocalizedContext(graph: AppGraph): android.content.Context {
     val preferences by graph.settings.snapshot.collectAsState()
     val context = LocalContext.current
     val system = LocalConfiguration.current
@@ -67,10 +67,15 @@ internal fun ManagementUi(graph: AppGraph, content: @Composable () -> Unit) {
     val configuration = remember(system, language) {
         android.content.res.Configuration(system).apply { setLocale(Locale.forLanguageTag(language.tag)) }
     }
-    val localized = remember(context, configuration) { context.createConfigurationContext(configuration) }
+    return remember(context, configuration) { context.createConfigurationContext(configuration) }
+}
+
+@Composable
+internal fun ManagementUi(graph: AppGraph, content: @Composable () -> Unit) {
+    val localized = managementLocalizedContext(graph)
     CompositionLocalProvider(
         LocalContext provides localized,
-        LocalConfiguration provides configuration,
+        LocalConfiguration provides localized.resources.configuration,
     ) { ManagementTextStyle { WorkspaceSnackbarHost(content) } }
 }
 
@@ -80,7 +85,6 @@ private val ManagementTab.tabLabelResource: Int
         ManagementTab.APPS -> R.string.management_tab_apps
         ManagementTab.WINDOWS -> R.string.management_tab_windows
         ManagementTab.UPDATES -> R.string.management_tab_updates
-        ManagementTab.ADVANCED -> R.string.management_tab_advanced
         ManagementTab.SETTINGS -> R.string.management_tab_settings
     }
 
@@ -90,12 +94,11 @@ private val ManagementTab.iconResource: Int
         ManagementTab.APPS -> R.drawable.ic_tab_apps
         ManagementTab.WINDOWS -> R.drawable.ic_tab_windows
         ManagementTab.UPDATES -> R.drawable.ic_tab_updates
-        ManagementTab.ADVANCED -> R.drawable.ic_tab_advanced
         ManagementTab.SETTINGS -> R.drawable.ic_tab_settings
     }
 
 @Composable
-private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, modelHosted: Boolean) {
+private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
     val preferences by graph.settings.snapshot.collectAsState()
     val store by graph.catalog.store.collectAsState()
     val windows by graph.windowHost.registry.windows.collectAsState()
@@ -103,27 +106,26 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
     val installedOnly by controller.installedOnly.collectAsState()
     var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
-    var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.GENERAL) }
-    if (!modelHosted) BindManagementDebugSettings { settingsSection = it }
+    val settingsNavigator = rememberSettingsNavigator()
+    BindManagementDebugSettings(settingsNavigator::select)
     val grid = rememberLazyStaggeredGridState()
-    val route = navigator.route.let { if (modelHosted && it.tab in setOf(ManagementTab.SETTINGS, ManagementTab.APPS)) ManagementRoute() else it }
+    val route = navigator.route
     val listVisible = route.tab == ManagementTab.APPS && route.detailDesktopId == null
-    val ownsStoreFeedback = !modelHosted || windows.values.none {
-        it.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.HOST_APP_CENTER
-    }
-    if (ownsStoreFeedback) StoreCatalogRefresh(graph)
+    StoreCatalogRefresh(graph)
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
             run {
                 Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ManagementPageHeading(stringResource(route.tab.labelResource))
+                    if (route.tab == ManagementTab.SETTINGS) SettingsPageHeading(settingsNavigator)
+                    else ManagementPageHeading(stringResource(route.tab.labelResource))
                     if (listVisible) {
                         StoreListControls(controller, installedOnly, query) { query = it }
                     }
-                    if(route.tab == ManagementTab.HOME)Spacer(Modifier.weight(1f))
-                    // Keep platform exit handling composed on every page; only Home owns the entry.
-                    WorkspaceModeButton(graph, showEntry = route.tab == ManagementTab.HOME)
+                    if (route.tab == ManagementTab.HOME) {
+                        Spacer(Modifier.weight(1f))
+                        WorkspaceModeButton(graph)
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -139,18 +141,23 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
                             ManagementBody(stringResource(R.string.management_locked))
                         }
                     }
-                    ManagementTab.SETTINGS -> if (preferences.ready) SettingsPage(graph, settingsSection) else Text(stringResource(R.string.management_loading_settings))
-                    ManagementTab.ADVANCED -> AdvancedPage()
+                    ManagementTab.SETTINGS -> if (preferences.ready || settingsNavigator.route.advanced) SettingsPage(graph, settingsNavigator) else Text(stringResource(R.string.management_loading_settings))
                 }
             }
         }
-        if (ownsStoreFeedback) StoreManagementFeedback(graph) { navigator.select(ManagementTab.ADVANCED) }
-        if (!modelHosted) FontSizeNotice(graph)
-        ManagementTabBar(route.tab, modelHosted = modelHosted) { navigator.select(it) }
-        if (listVisible || (route.tab == ManagementTab.SETTINGS && preferences.ready)) {
+        StoreManagementFeedback(graph) {
+            navigator.select(ManagementTab.SETTINGS)
+            settingsNavigator.openAdvanced()
+        }
+        FontSizeNotice(graph)
+        ManagementTabBar(route.tab) {
+            settingsNavigator.back()
+            navigator.select(it)
+        }
+        if (listVisible || (route.tab == ManagementTab.SETTINGS && preferences.ready && !settingsNavigator.route.advanced)) {
             ManagementNavigationAugment {
                 if (listVisible) StoreCategoryPanel(category) { category = it }
-                else SettingsNavigationPanel(settingsSection) { settingsSection = it }
+                else SettingsNavigationPanel(settingsNavigator.route.section, onSelect = settingsNavigator::select)
             }
         }
         if (route.detailDesktopId != null) {
@@ -180,10 +187,9 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
 
 /** Global module navigation lives outside the main window as a TabBar ornament. */
 @Composable
-private fun ManagementTabBar(selected: ManagementTab, modelHosted: Boolean, onSelect: (ManagementTab) -> Unit) {
+private fun ManagementTabBar(selected: ManagementTab, onSelect: (ManagementTab) -> Unit) {
     TabBar(followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left)) {
         for (tab in ManagementTab.entries) {
-            if (modelHosted && tab in setOf(ManagementTab.SETTINGS, ManagementTab.APPS)) continue
             item(
                 selected = tab == selected,
                 onClick = { onSelect(tab) },

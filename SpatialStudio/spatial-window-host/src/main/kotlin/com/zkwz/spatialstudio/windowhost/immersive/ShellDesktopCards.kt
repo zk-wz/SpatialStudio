@@ -296,7 +296,7 @@ private fun RackCardBody(scene: ImmersiveScene, card: ShellDesktopCard, raster: 
         }
         val ready = task.members.any { scene.frozenFrames.thumbnail(it.id) != null }
         WorkspaceButton(onClick = { task.members.firstOrNull()?.let { scene.shell.request(ShellDesktopCommand.Select(it.id)) } },
-            modifier=Modifier.weight(1f).fillMaxWidth(), colors=shellDockQuietButtonColors(),
+            modifier=Modifier.weight(1f).fillMaxWidth(), colors=shellControlQuietButtonColors(),
             contentPadding=PaddingValues(0.dp)) {
             if (!ready) Text(stringResource(R.string.desktop_preview_not_ready),
                 style = PicoTheme.typography.bodySmall)
@@ -306,7 +306,7 @@ private fun RackCardBody(scene: ImmersiveScene, card: ShellDesktopCard, raster: 
             shellWindowTitle(scene, it.id, fallback)
         }
         WorkspaceButton(onClick = { task.members.firstOrNull()?.let { scene.shell.request(ShellDesktopCommand.Select(it.id)) } },
-            modifier = Modifier.fillMaxWidth(), colors = shellDockQuietButtonColors(), size = ButtonDefaults.Small,
+            modifier = Modifier.fillMaxWidth(), colors = shellControlQuietButtonColors(), size = ButtonDefaults.Small,
             contentPadding = PaddingValues(horizontal = 4.dp)) {
             Text(title, Modifier.weight(1f), style = PicoTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(stringResource(R.string.desktop_rack_members, task.members.size), style = PicoTheme.typography.bodySmall)

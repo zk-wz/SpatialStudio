@@ -519,7 +519,7 @@ internal class ShellDesktopController(
             val presentation = metadata.get(id, ShellMetadata.presentation)
             mutations += WindowMetadataMutation.Put(id, ShellMetadata.freeLayout,
                 ShellFreeLayoutMemory(fact.sizing.width, fact.sizing.height, fact.pixelsPerMeter,
-                    presentation?.referenceDistance, presentation?.distanceScaleBase ?: 1f))
+                    fact.freeReferenceDistance ?: presentation?.referenceDistance, fact.freeDistanceScaleBase ?: presentation?.distanceScaleBase ?: 1f))
         }
         if (freeResult != null) {
             for (id in freeVisible) {
@@ -529,7 +529,7 @@ internal class ShellDesktopController(
                     val presentation = metadata.get(id, ShellMetadata.presentation)
                     mutations += WindowMetadataMutation.Put(id, ShellMetadata.freeLayout,
                         ShellFreeLayoutMemory(size.width, size.height, fact.pixelsPerMeter,
-                            presentation?.referenceDistance, presentation?.distanceScaleBase ?: 1f))
+                            fact.freeReferenceDistance ?: presentation?.referenceDistance, fact.freeDistanceScaleBase ?: presentation?.distanceScaleBase ?: 1f))
                 }
                 val options = metadata.get(id, ShellMetadata.windowOptions) ?: ShellWindowOptions()
                 if (options.minimized) mutations += WindowMetadataMutation.Put(id, ShellMetadata.windowOptions, options.copy(minimized = false))

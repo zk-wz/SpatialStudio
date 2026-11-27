@@ -30,8 +30,7 @@ import com.pico.spatial.ui.platform.SpatialAudioEffectPlayer
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.zkwz.spatialstudio.content.ManagementPage
 import com.zkwz.spatialstudio.content.environments.prepareWorkspaceStageEntry
-import com.zkwz.spatialstudio.content.ManagementTab
-import com.zkwz.spatialstudio.content.rememberManagementNavigator
+import com.zkwz.spatialstudio.content.workspaceExitPrompt
 import com.zkwz.spatialstudio.content.store.NavigationWindowIcon
 import com.zkwz.spatialstudio.content.onboarding.OnboardingPage
 import com.zkwz.spatialstudio.content.onboarding.OnboardingStore
@@ -46,14 +45,11 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     // One Progressive Stage: the portal supplies passthrough while scenery loads or is cleared.
     Stage(id = IMMERSIVE_WORKSPACE_ID, targetActivity = ImmersiveWorkspaceActivity::class.java,
         immersion = Immersion(default = 100, min = 0, max = 100)) {
-        val managementNavigator = rememberManagementNavigator()
         ImmersiveWorkspace(
             graph.windowHost,
-            onOpenAdvanced = { managementNavigator.select(ManagementTab.ADVANCED) },
             navigationIcon = { record, requestFrame -> NavigationWindowIcon(graph, record, requestFrame) },
-        ) {
-            PicoTheme { ManagementPage(graph, navigator = managementNavigator, modelHosted = true) }
-        }
+            exitPrompt = workspaceExitPrompt(graph),
+        )
     }
 
     // density is only valid here: SpatialApp.initialize() has run (launch is synchronous).

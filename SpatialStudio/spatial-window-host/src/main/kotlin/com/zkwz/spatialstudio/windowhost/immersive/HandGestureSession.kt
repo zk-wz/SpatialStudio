@@ -47,6 +47,7 @@ internal class HandGestureSession(private val tracking: ShellHandTracking, val t
         indicatorDeadlines.clear()
         profiles.begin(owner, direction)
     }
+    fun cancelPersonal() { profiles.cancelRecording(owner) }
     fun clearPersonal(direction: GestureDirection) { profiles.clear(direction) }
     fun setEnabled(enabled: Boolean) { profiles.setEnabled(enabled) }
     fun personalCueComposed(id: String) { profiles.cueComposed(id) }

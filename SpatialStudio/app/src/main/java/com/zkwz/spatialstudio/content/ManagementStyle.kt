@@ -165,6 +165,18 @@ fun ManagementButton(
     }
 }
 
+/** Window-host transactions use the exact same controls as the other management pages. */
+@Composable
+internal fun WorkspaceManagementAction(label: String, modifier: Modifier, enabled: Boolean,
+    tone: com.zkwz.spatialstudio.windowhost.WorkspaceManagementButtonTone, onClick: () -> Unit) {
+    val style = when (tone) {
+        com.zkwz.spatialstudio.windowhost.WorkspaceManagementButtonTone.PRIMARY -> ManagementButtonTone.PRIMARY
+        com.zkwz.spatialstudio.windowhost.WorkspaceManagementButtonTone.SECONDARY -> ManagementButtonTone.SECONDARY
+        com.zkwz.spatialstudio.windowhost.WorkspaceManagementButtonTone.DANGER -> ManagementButtonTone.DANGER
+    }
+    ManagementButton(onClick, modifier, enabled, style) { ManagementControlText(label) }
+}
+
 @Composable
 fun ManagementPageHeading(title: String) {
     Text(title, style = ManagementTypography.PageHeading, maxLines = 1)

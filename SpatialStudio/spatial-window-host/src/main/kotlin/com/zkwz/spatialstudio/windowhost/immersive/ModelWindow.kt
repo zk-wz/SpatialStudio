@@ -110,11 +110,9 @@ internal class ModelWindow(
     val effectiveSideScrollEnabled get() = sideControlsOwner.sideScrollEnabled
     internal val dragHandleEntity get()=frame.dragHandleEntity
     private val sink get() = scene.sink
-    private val savedPlacement=scene.host.workspace.presentation(id,persistent)?.takeIf {slot>=0 || persistent}
+    private val savedPlacement=scene.host.workspace.presentation(id)?.takeIf {slot>=0 || persistent}
     private val fixedInitialOffset = when (id) {
         ShellNavigationBar.Window -> Vector3(0f, -.56f, -ModelWindowPlacement.ENTRY_DEPTH_M)
-        ImmersiveScene.DOCK_ID -> Vector3(-2.1f, 0f, -ModelWindowPlacement.ENTRY_DEPTH_M)
-        ImmersiveScene.MANAGEMENT_ID -> Vector3(2.75f, 0f, -ModelWindowPlacement.ENTRY_DEPTH_M)
         else -> null
     }
     /** User intent is a single source in metadata; Stage retirement never rewrites it. */
@@ -124,7 +122,12 @@ internal class ModelWindow(
         val owner=stageReference()
         memory.resolve(owner.position,owner.rotation,owner.scale)
     }
-    internal val pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}?:scene.defaultPixelsPerMeter()
+    private val logicalDensity=scene.host.immersiveLogicalDensity(id)
+    private val initialFreeScale=ModelWindowPlacement.initialFreeScale(logicalDensity)
+    internal val pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}
+        ?:ModelWindowPlacement.layoutPixelsPerMeter(scene.defaultPixelsPerMeter(),logicalDensity)
+    internal val freeReferenceDistance get()=distanceScale.referenceDistance
+    internal val freeDistanceScaleBase get()=distanceScale.baseScale
     private val distanceScale=ModelDistanceScale(savedPlacement?.referenceDistance,savedPlacement?.distanceScaleBase?:1f)
     private var visualScale=resolvedPlacement?.scale?:1f
     private var initialDistanceChecked=false
@@ -158,6 +161,8 @@ internal class ModelWindow(
         private set
     var hostDensityScale by androidx.compose.runtime.mutableFloatStateOf(1f)
         private set
+    internal fun hostRenderDensity(baseDensity: Float): Float =
+        logicalDensity?.let {it * hostDensityScale / scene.host.immersiveContentScale(id)} ?: baseDensity * hostDensityScale
     val resizeMotion = ModelResizeMotion()
     val resizePhase get() = resizeMotion.phase
     /** A managed size draft owns only the presented geometry and the grey stand-in. */
@@ -726,7 +731,8 @@ internal class ModelWindow(
         // Scrolling changes pixels, not the window's committed logical size. Publish the
         // expensive geometry and cold-restore transaction only when the real target changes.
         val geometryChanged = hostConfirmedRevision!=revision || committedContentGeometry!=contentGeometry ||
-            committedContent!=contentTarget || requestedGeometry!=null || draftSpan || spanGeometry!=null
+            committedContent!=contentTarget || requestedGeometry!=null
+        // A frame from the unchanged raster cannot own or retire a managed size draft.
         hostConfirmedRevision=revision
         hostFrames++
         refreshBodyVisible()
@@ -852,7 +858,7 @@ internal class ModelWindow(
     }
 
     fun minimize(value: Boolean) {
-        if(persistent && id!=ImmersiveScene.DOCK_ID)return
+        if(persistent)return
         if(minimized==value)return
         minimized=value
         if(value) {
@@ -1236,7 +1242,7 @@ internal class ModelWindow(
         val forward=Vector3(0f,0f,-1f)
         return placeAt(eye+offset,eye,forward,Vector3(0f,1f,0f))
     }
-    /** An explicit summon remains relative to the current viewer, including for the control panel. */
+    /** An explicit summon remains relative to the current viewer,. */
     fun placeInFrontOfViewer(): Boolean {
         val pose=scene.placementPose()?:return false
         // Wait for a real sample, not the SDK's initial identity. A Stage origin may be at eye height.
@@ -1244,8 +1250,7 @@ internal class ModelWindow(
         if(!eye.x.isFinite() || !eye.y.isFinite() || !eye.z.isFinite() || !pose.rotation.isFinite())return false
         val forward=pose.rotation.rotateVector(Vector3(0f,0f,-1f))
         val up=pose.rotation.rotateVector(Vector3(0f,1f,0f))
-        val side=if(persistent)pose.rotation.rotateVector(Vector3(-.9f,0f,0f))else Vector3.ZERO
-        val position=scene.owner.convertPositionFrom(ModelWindowPlacement.position(eye,forward)+side,null)
+        val position=scene.owner.convertPositionFrom(ModelWindowPlacement.position(eye,forward),null)
         val viewer=scene.owner.convertPositionFrom(eye,null)
         val headForward=scene.owner.convertPositionFrom(eye+forward,null)-viewer
         val headUp=scene.owner.convertPositionFrom(eye+up,null)-viewer
@@ -1253,9 +1258,9 @@ internal class ModelWindow(
     }
     /** All arguments are in the Stage owner's space, shared with the window's root transform. */
     private fun placeAt(position: Vector3,viewer: Vector3,headForward: Vector3,headUp: Vector3): Boolean {
-        visualScale=1f;distanceScale.reset(distance(position,viewer))
+        visualScale=initialFreeScale;distanceScale.adopt(distance(position,viewer),initialFreeScale)
         val rotation=ModelSpatialDrag.facing(position,viewer,headForward,headUp)?:facingViewer(position)?:shellPose().rotation
-        presentImmediate(ShellPose(position,rotation,1f))
+        presentImmediate(ShellPose(position,rotation,initialFreeScale))
         placed=true;root.enabled=!minimized;scene.invalidateMasks()
         return true
     }
@@ -1354,7 +1359,7 @@ internal class ModelWindow(
         val pose=restingPose()
         scene.host.workspace.rememberPresentation(id,ShellPresentationMemory(
             pose.position,pose.rotation.toEulerAngles(),pixelsPerMeter,stageReference(),
-            distanceScale.referenceDistance,pose.scale,distanceScale.baseScale),persistent)
+            distanceScale.referenceDistance,pose.scale,distanceScale.baseScale))
     }
 
     /** The scheduler alone calls this final exit; distance baselines change only at explicit handoffs. */

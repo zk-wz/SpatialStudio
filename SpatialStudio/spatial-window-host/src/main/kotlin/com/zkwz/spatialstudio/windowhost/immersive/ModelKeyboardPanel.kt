@@ -92,7 +92,7 @@ internal fun SpatialKeyboardBody(keyboard: SpatialKeyboardInput) {
     CompositionLocalProvider(LocalKeyboardSounds provides keyboard.sounds) {
         // design-style: opaque-root Same flat key face; Stage has no glass and Shared Augment explicitly disables it.
         Column(Modifier.width(width.dp).height(height.dp)
-            .clip(RoundedCornerShape(ShellDockAppearance.RootCorner)).drawBehind {
+            .clip(RoundedCornerShape(ShellControlAppearance.RootCorner)).drawBehind {
                 drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(KeyboardPalette.boardTop,KeyboardPalette.board)))
             }) {
             Row(Modifier.fillMaxWidth().height((if(keyboard.full)56 else 72).dp).drawBehind {drawRect(KeyboardPalette.header)}.padding(horizontal=24.dp),

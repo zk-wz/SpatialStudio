@@ -86,9 +86,8 @@ private fun NavigationCardPose.outline(eye: Vector3) = NavigationCardGeometry.ou
 
 internal fun Rect.navigationOutline() = listOf(topLeft, bottomLeft, bottomRight, topRight)
 
-internal fun navigationTitle(record: WindowRecord?, id: WindowId, fallback: String): String =
-    if (id == ImmersiveScene.MANAGEMENT_ID) "SpatialStudio"
-    else record?.title?.takeIf {it.isNotBlank()} ?: record?.applicationName?.takeIf {it.isNotBlank()} ?: fallback
+internal fun navigationTitle(record: WindowRecord?, fallback: String): String =
+    record?.title?.takeIf {it.isNotBlank()} ?: record?.applicationName?.takeIf {it.isNotBlank()} ?: fallback
 
 @Composable
 internal fun ShellNavigationFan(
@@ -112,8 +111,8 @@ internal fun ShellNavigationFan(
             if (reducedMotion) outline else outline + card.pose(1f).outline(eye)
         }
     }
-    LaunchedEffect(footprints, layout.leftEdge, enabled) {
-        if (bar.expanded) bar.setFootprints(footprints, interactive = enabled, deckLeft = layout.leftEdge)
+    LaunchedEffect(footprints, layout.leftEdge, enabled, bar.operationOpen, bar.quickActions) {
+        if (bar.expanded) bar.setFootprints(footprints, deckLeft = layout.leftEdge)
     }
     val opacity = ((reveal - .17f) / .83f).coerceIn(0f, 1f)
     val overflowInsertion = remember(overflowInsertions, reducedMotion) { Animatable(1f) }
@@ -130,7 +129,7 @@ internal fun ShellNavigationFan(
         val tail = resting.last().rest
         val distance = if (reducedMotion) 0f else 1f - FastOutSlowInEasing.transform(overflowProgress)
         val alpha = minOf(overflowProgress / .24f, (1f - overflowProgress) / .62f, 1f)
-        NavigationOverflowCard(tail.copy(center = tail.center + OverflowInsertionOffset * distance, depth = .016f), opacity * alpha)
+        NavigationOverflowCard(bar.backgroundPose(tail.copy(center = tail.center + OverflowInsertionOffset * distance, depth = .016f)), opacity * alpha * bar.backgroundAlpha)
     } else null
     val outgoing = 1f - ((extraction - .56f) / .39f).coerceIn(0f, 1f)
     val animation = when {
@@ -182,11 +181,12 @@ internal fun ShellNavigationFan(
             val arrival = entry.value
             val pose = if (reducedMotion || arrival == 1f) pinned
                 else pinned.copy(center = pinned.center + InsertionOffset * (1f - arrival))
-            NavigationCardFace(card.id, pose, opacity * arrival * if (departing) outgoing else 1f,
+            NavigationCardFace(card.id, bar.backgroundPose(pose),
+                opacity * arrival * bar.backgroundAlpha * if (departing) outgoing else 1f,
                 entering = arrival < 1f, previewSettled = reducedMotion || target == 1f && lift == target)
         }
     }.sortedBy {it.pose.depth}
-    val label = hovered?.let {navigationTitle(records[it], it, fallback)}
+    val label = hovered?.let {navigationTitle(records[it], fallback)}
     SideEffect {
         fanPresented = true
         bar.cardRecords = cardRecords

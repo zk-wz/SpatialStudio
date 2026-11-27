@@ -12,6 +12,12 @@ internal object ModelWindowPlacement {
 
     fun position(eye: Vector3,forward: Vector3): Vector3 = eye+forward*DISTANCE_M
 
+    /** Raster density is not physical UI size. A Host dp and a 100%-scale Linux unit share
+     * the same layout metre; the free pose may retain the original apparent body size. */
+    fun layoutPixelsPerMeter(reference: Float, logicalDensity: Float?): Float =
+        reference * (logicalDensity ?: 1f)
+    fun initialFreeScale(logicalDensity: Float?): Float = logicalDensity ?: 1f
+
     /** Stage supplies its current pixel-to-meter mapping; do not assume dp is a millimeter. */
     fun pixelsPerMeter(pixelSpanInMeters: Vector3,pixels: Float): Float {
         val baseMetersPerPixel=sqrt(pixelSpanInMeters.x*pixelSpanInMeters.x+

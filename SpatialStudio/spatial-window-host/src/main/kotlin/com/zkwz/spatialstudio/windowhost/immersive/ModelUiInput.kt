@@ -64,7 +64,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private var capture by mutableStateOf<Capture?>(null)
     fun captures(raster: ModelHostRaster)=capture?.target===raster
     fun capturesNavigation()=isNavigationKey(capture?.target?.key)
-    private fun isNavigationKey(key: Any?)=key==ShellNavigationBar.KEY || key==ShellNavigationBar.SHORTCUTS_KEY || key is NavigationCardKey
+    private fun isNavigationKey(key: Any?)=key==ShellNavigationBar.KEY || key==ShellNavigationBar.SHORTCUTS_KEY || key==ShellNavigationBar.OPERATION_KEY || key==ShellNavigationBar.UTILITY_RAIL_KEY || key is NavigationCardKey
     val hasCapture get()=capture!=null || touchpadCapture!=null
     fun capturesChrome(id: WindowId)=capture?.target?.let {it.inputOwner==id && scene.isChromeKey(it.key,id)}==true
     /** A stationary pointer keeps its actual action leaf open without taking a press capture. */
@@ -180,9 +180,9 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         scene.observeTitlePress(native,ViewCoordinateSpace.Global,::point)
         if(scene.titleWheel(native,position=::point))return true
         scene.observeTitleMove(native,ViewCoordinateSpace.Global,::point)
-        // An owned managed title drag needs the actual global pointer even after the SDK's local
-        // title hit path is left. Only transport its position; SDK capture/Up/Cancel stay the owner.
-        if(scene.mouseControl && scene.shell.managedTitleDragActive && !dispatching && native.pointerCount>0 &&
+        // Owned managed title and corner drags need the actual global pointer after leaving their
+        // original hit path. Transport position only; SDK capture/Up/Cancel stay the owner.
+        if(scene.mouseControl && (scene.shell.managedTitleDragActive || scene.shell.spanEditActive) && !dispatching && native.pointerCount>0 &&
             !HandInputPolicy.isHand(native) && native.actionMasked in listOf(MotionEvent.ACTION_MOVE,
                 MotionEvent.ACTION_UP,MotionEvent.ACTION_BUTTON_RELEASE)) {
             input?.pointers?.firstOrNull()?.extra?.position3d?.let {point ->

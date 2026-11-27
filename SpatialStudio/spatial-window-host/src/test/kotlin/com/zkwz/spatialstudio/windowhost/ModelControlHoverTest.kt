@@ -6,6 +6,29 @@ import org.junit.Test
 
 /** Pointer ownership regressions; compile these specifications without executing device input. */
 class ModelControlHoverTest {
+    @Test fun mouseAndGazeCanDiscoverTheSameCornerBeforeAnActualHit() {
+        val id=WindowId("member")
+        val corner=ModelControl.RESIZE_TOP_RIGHT
+        val rect=ShellFrameLayout.metrics(1.2f,.8f,false).corners.getValue(corner)
+        fun approach(distance: Float): ModelControlHover.Sample {
+            val x=rect.right+distance
+            val y=rect.centerY
+            assertFalse(rect.contains(x,y))
+            val squared=rect.distanceSquared(x,y)
+            val candidates=if(ShellFrameLayout.isCornerDiscovered(squared))
+                listOf(ModelControlHover.Candidate(id,corner,squared)) else emptyList()
+            return ModelControlHover.Sample(id,squared,true,candidates,
+                nearResize=ShellFrameLayout.isNearPointerCorner(squared))
+        }
+        for(input in listOf(WorkspaceInputSource.POINTER,WorkspaceInputSource.SPATIAL)) {
+            val hover=ModelControlHover()
+            assertNull(hover.update(input,listOf(approach(.11f))))
+            assertEquals(corner,hover.update(input,listOf(approach(.07f)))?.control)
+            assertEquals(corner,hover.update(input,listOf(approach(.04f)))?.control)
+            assertNull(hover.update(input,listOf(approach(.11f))))
+        }
+    }
+
     @Test fun movingFromCornerAcrossTitleAndButtonsKeepsChromeUntilThePointerLeaves() {
         val hover=ModelControlHover()
         val id=WindowId("chrome-corner")

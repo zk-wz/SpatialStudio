@@ -132,7 +132,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
             complete(android.view.PixelCopy.ERROR_SOURCE_INVALID)
         }
     }
-    private val body=key=="content-${owner?.raw}" || key==ImmersiveScene.DOCK_KEY
+    private val body=key=="content-${owner?.raw}"
     private val usesBodyHit=body || scene.panels.entries[key]?.replacesBodyInput==true
     val nativeDrag=initialOwner!=null && key==scene.chromeKey(initialOwner,ModelChromePart.TITLE)
     private var hitLease: AutoCloseable?=null
@@ -228,16 +228,16 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
                 hitLease=scene.hitPlanes.register(key,family,drawable,
                     {active?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},
                     {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY) &&
-                        (key !is NavigationCardKey || scene.navigationBar.cardInputEnabled(key.id)) &&
-                        (key!=ShellNavigationBar.SHORTCUTS_KEY || scene.navigationBar.expanded && scene.navigationBar.controlsReady)},{scene.inputChildOrder(key)},
+                        scene.navigationBar.navigationInputEnabled(key)},{scene.inputChildOrder(key)},
                     hitMask={
                         if(scene.keyboard.owns(key) && (scene.panels.entries[key]?.occlusion?.alpha?:1f)<ModelHitMask.OPAQUE_ALPHA)
                             ModelHitMask.EMPTY
                         else if(scene.isSideControls(key))scene.panels.entries[key]?.sideControlsHitMask
                         else owner?.let {scene.windows[it]?.hitMask(null)} ?: ModelHitMask.FULL
                     }, hitPolygons=when(key) {
-                        ShellNavigationBar.KEY -> ({scene.navigationBar.hitPolygons})
                         ShellNavigationBar.SHORTCUTS_KEY -> ({ShellNavigationBar.ShortcutHitPolygons})
+                        ShellNavigationBar.OPERATION_KEY -> ({scene.navigationBar.operationHitPolygons})
+                        ShellNavigationBar.UTILITY_RAIL_KEY -> ({scene.navigationBar.utilityRailHitPolygons})
                         else -> null
                     },
                     windowBody=scene.panels.entries[key]?.resizeSpec!=null)

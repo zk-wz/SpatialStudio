@@ -61,15 +61,12 @@ class DeviceDebugProvider : ContentProvider() {
                         .put("desktopCommand",command).put("accepted",command.optBoolean("accepted",false)))
                 }
             }
-            "model_workspace_feather_probe", "model_workspace_state", "model_workspace_resize", "model_workspace_restore_management", "model_workspace_minimize_management", "model_workspace_host_input" -> {
+            "model_workspace_state", "model_workspace_resize", "model_workspace_host_input" -> {
                 Handler(Looper.getMainLooper()).post {
                     val host=(requireContext().applicationContext as SpatialApplication).graph.windowHost
                     val accepted=if(method=="model_workspace_host_input")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.input(
                         host,extras?.getString("windowId").orEmpty(),extras?.getString("panelKey"),extras?.getString("x")?.toFloatOrNull()?:-1f,
                         extras?.getString("y")?.toFloatOrNull()?:-1f,extras?.getString("hover"))
-                    else if(method=="model_workspace_feather_probe")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.featherProbe(host,extras?.getString("action").orEmpty())
-                    else if(method=="model_workspace_restore_management")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.restoreManagement(host)
-                    else if(method=="model_workspace_minimize_management")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.minimizeManagement(host)
                     else if(method=="model_workspace_resize")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.resize(
                         host,extras?.getString("windowId").orEmpty(),extras?.getString("action").orEmpty(),
                         extras?.getString("width")?.toIntOrNull()?:0,extras?.getString("height")?.toIntOrNull()?:0)else true

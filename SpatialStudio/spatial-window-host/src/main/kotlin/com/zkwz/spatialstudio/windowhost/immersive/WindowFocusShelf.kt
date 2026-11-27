@@ -276,7 +276,7 @@ private fun FocusShelfRow(
     val hoveredScale by animateFloatAsState(if (hoverEnabled && region.hovered) iconHoverScale else 1f,
         tween(moveMillis), label = "focus-shelf-icon-hover")
     ModelPresentationFrame(hoveredScale, active)
-    val label = navigationTitle(scene.host.registry.windows.value[id], id, stringResource(R.string.model_application_window))
+    val label = navigationTitle(scene.host.registry.windows.value[id], stringResource(R.string.model_application_window))
     val interaction = if (active) Modifier else Modifier.clickable(remember { MutableInteractionSource() },
         indication = null, role = Role.Button) { scene.windowFocus.select(id) }
     ShelfIcon(scene, id, hoveredScale, appIcon, requestFrame,

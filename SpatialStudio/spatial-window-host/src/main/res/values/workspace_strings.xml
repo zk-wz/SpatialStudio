@@ -6,28 +6,15 @@
     <string name="model_back">Back</string>
     <string name="model_pin">Always on top</string>
     <string name="model_unpin">Stop keeping on top</string>
-    <string name="model_management">Main window</string>
-    <string name="model_applications">App Center</string>
-    <string name="model_window_list_hint">Restore minimized windows here. Relaunch closed apps from App Center.</string>
     <string name="model_application_window">Application window</string>
-    <string name="model_restore">Restore</string>
-    <string name="model_show">Show</string>
 
     <!-- Spatial desktop visible entries, indices, commands and diagnostics. -->
-    <string name="desktop_dock_title">Spatial workbench</string>
-    <string name="desktop_dock_windows">Windows</string>
-    <string name="desktop_dock_environments">Environment</string>
-    <string name="desktop_page_title">Spatial Desktop</string>
-    <string name="desktop_header_count">%1$d windows · %2$d workspaces/tasks</string>
-    <string name="desktop_entry">Spatial Desktop · %1$s</string>
     <string name="desktop_mode_freeform">Freeform</string>
     <string name="desktop_mode_boundless">Infinite Multi-track</string>
     <string name="desktop_mode_canopy">Curved Canopy</string>
     <string name="desktop_mode_focus">Focused windows</string>
     <string name="desktop_operations">Operations</string>
     <string name="desktop_menu">Menu</string>
-    <string name="desktop_gaze_cursor">Gaze cursor</string>
-    <string name="desktop_free_chrome_always">Always show bar</string>
     <string name="desktop_surface_title">Surface</string>
     <string name="desktop_snap_free_windows">Snap dragged windows</string>
     <string name="desktop_surface_distance">Distance</string>
@@ -37,17 +24,15 @@
     <string name="desktop_surface_canopy_curvature_hint">1°–200° in 10° steps, including the 1° endpoint. Window sizes stay fixed.</string>
     <string name="desktop_surface_reset">Reset</string>
     <string name="desktop_menu_title">Spatial Desktop · %1$s</string>
-    <string name="desktop_selected">%1$d selected</string>
+    <string name="desktop_confirm">Confirm</string>
+    <string name="desktop_no_windows">No windows</string>
+    <string name="desktop_select_all">Select all</string>
+    <string name="desktop_clear_all">Deselect all</string>
     <string name="desktop_apply">Apply</string>
     <string name="desktop_cancel">Cancel</string>
     <string name="desktop_move_up">Up</string>
     <string name="desktop_move_down">Down</string>
     <string name="desktop_remove_free">Move out of container</string>
-    <string name="desktop_join_workspace">Join workspace</string>
-    <string name="desktop_parked">Parked</string>
-    <string name="desktop_minimized">Minimized</string>
-    <string name="desktop_waiting_frame">Waiting for frame</string>
-    <string name="desktop_visible">Shown</string>
     <string name="desktop_debug">Debug</string>
     <string name="desktop_reject_empty_selection">Select at least one window.</string>
     <string name="desktop_reject_unknown_window">A selected window is no longer manageable.</string>
@@ -61,26 +46,14 @@
     <string name="desktop_reject_presentation_unavailable">The window presentation is unavailable.</string>
 
     <!-- Focus 7.3: position and real content pixel editing of one active-task member. -->
-    <string name="desktop_focus_size">Content %1$d × %2$d px</string>
-    <string name="desktop_focus_planned_size">Planned %1$d × %2$d px</string>
 
     <!-- Workbench usability: one shared selection, scrollable preview and the task-rack handoff. -->
-    <string name="desktop_clear_selection">Clear</string>
-    <string name="desktop_create_focus_task">Create focus task</string>
-    <string name="desktop_add_current_task">Add to current task</string>
-    <string name="desktop_preview_title">Affected windows</string>
     <string name="desktop_preview_not_ready">Preview not ready</string>
     <string name="desktop_rack_previous">Previous page</string>
     <string name="desktop_rack_next">Next page</string>
     <string name="desktop_rack_members">%1$d windows</string>
     <string name="desktop_selection_back">Back</string>
-    <string name="desktop_add_windows">Add windows · %1$s</string>
-    <string name="desktop_select_mode_windows">Select windows · %1$s</string>
-    <string name="desktop_no_addable_windows">No more windows available to add.</string>
-    <string name="desktop_zero_selection_hint">No windows available. You can create an empty container.</string>
     <string name="desktop_empty_container_hint">No windows yet. Create a window, then add it from the menu.</string>
-    <string name="desktop_selection_effect">Joining: %1$d · Returning to freeform: %2$d</string>
-    <string name="desktop_apply_empty">Apply (empty container)</string>
     <string name="desktop_add_windows_label">Add windows</string>
     <string name="desktop_leave_managed">Return managed windows to freeform. Applications remain open.</string>
     <string name="desktop_rotate_left">Rotate left</string>
@@ -99,11 +72,24 @@
     <string name="model_placement_loading">Placing model…</string>
     <string name="model_placement_load_failed">Model operation failed. Please try again.</string>
     <string name="full_navigation_apps">App Center</string>
-    <string name="full_navigation_home">Home</string>
+    <string name="full_navigation_quick_add">Customize shortcuts</string>
+    <string name="full_navigation_input_settings">Input settings</string>
+    <string name="full_navigation_display_controls">Display controls</string>
+    <string name="full_navigation_gesture_navigation">Gesture navigation</string>
+    <string name="full_navigation_keyboard">Virtual keyboard</string>
+    <string name="full_navigation_input_method">Input method</string>
+    <string name="full_navigation_show">Show</string>
+    <string name="full_navigation_hide">Hide</string>
+    <string name="full_navigation_pinyin">Pinyin</string>
+    <string name="full_navigation_english">English</string>
+    <string name="full_navigation_gaze_cursor">Gaze cursor</string>
+    <string name="full_navigation_bottom_bar">Window bar</string>
+    <string name="full_navigation_enabled">On</string>
+    <string name="full_navigation_disabled">Off</string>
+    <string name="full_navigation_gesture_context">Available in Infinite Multi-track</string>
+    <string name="full_navigation_space_management">Space Management</string>
     <string name="full_navigation_settings">Settings</string>
     <string name="full_navigation_keep_open">Keep navigation visible</string>
-    <string name="full_navigation_add_minimized_debug">Add minimized test window</string>
-    <string name="full_navigation_add_focus_debug">Add test window to Focus Window</string>
     <string name="model_world_title">Environment snapshots</string>
     <string name="model_world_prefix">Environment</string>
     <string name="model_world_save">Save current environment</string>

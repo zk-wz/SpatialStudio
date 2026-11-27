@@ -40,7 +40,7 @@ internal fun ShellDesktopGhostContent(scene: ImmersiveScene, card: ShellDesktopC
     val border = maxOf(1f, with(density) { 1.dp.toPx() })
     // The face and its rim share one design radius. The raster can be downscaled for its budget, so
     // convert the radius through the same density instead of assuming texture pixels.
-    val radius = with(density) { ShellDockAppearance.RootCorner.toPx() }
+    val radius = with(density) { ShellControlAppearance.RootCorner.toPx() }
     val boundary = colors.labelPrimary.copy(alpha = .55f)
     Box(
         Modifier.fillMaxSize().modelOcclusionLayer(card.occlusion, raster) { 1f }

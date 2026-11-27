@@ -100,17 +100,10 @@ private fun ModelChromePlate(modifier: Modifier,roundedStart: Boolean,roundedEnd
 /** Metadata changes only wake this window's text, not every window and both button groups. */
 @Composable
 private fun ModelWindowTitle(scene: ImmersiveScene,window: ModelWindow) {
-    val title=when {
-        window.id==ImmersiveScene.MANAGEMENT_ID -> stringResource(R.string.model_management)
-        else -> {
-            val registry=scene.host.registry
-            val titles=remember(registry,window) {
-                registry.windows.map {it[window.id].toolbarTitle()}.distinctUntilChanged()
-            }
-            val text by titles.collectAsStateWithLifecycle(initialValue=registry.windows.value[window.id].toolbarTitle())
-            text?:stringResource(R.string.model_application_window)
-        }
-    }
+    val registry=scene.host.registry
+    val titles=remember(registry,window) { registry.windows.map {it[window.id].toolbarTitle()}.distinctUntilChanged() }
+    val text by titles.collectAsStateWithLifecycle(initialValue=registry.windows.value[window.id].toolbarTitle())
+    val title=text?:stringResource(R.string.model_application_window)
     ModelChromeTitleText(title)
 }
 

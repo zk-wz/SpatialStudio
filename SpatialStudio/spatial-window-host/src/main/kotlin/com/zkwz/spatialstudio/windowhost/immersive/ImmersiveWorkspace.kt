@@ -128,31 +128,32 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {super.onCreate(savedInstanceState);spatialDelegate.setSpatialContent()}
 }
 
+/** Application-owned switch action; the Stage provides its existing navigation confirmation surface. */
+data class WorkspaceExitPrompt(val title: String, val warning: String, val cancel: String, val confirm: String,
+    val enabled: Boolean, val onConfirm: () -> Unit)
+
 @Composable
-fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
+fun ImmersiveWorkspace(host: SpatialWindowHost,
     navigationIcon: @Composable (WindowRecord?, () -> Unit) -> Unit,
-    management: @Composable () -> Unit) {
+    exitPrompt: WorkspaceExitPrompt) {
     val activity=LocalContext.current as ComponentActivity
     val provider=activity.applicationContext as SpatialWindowHostProvider
     val environments=provider.immersiveEnvironments
     val density=androidx.compose.ui.platform.LocalDensity.current
-    val size=with(density) {IntSize(WindowContainerSpecs.LAUNCHER.widthDp.dp.roundToPx(),WindowContainerSpecs.LAUNCHER.heightDp.dp.roundToPx())}
     val chromeSize=with(density) {IntSize(ModelWindowChrome.WIDTH_DP.dp.roundToPx(),ModelWindowChrome.HEIGHT_DP.dp.roundToPx())}
-    val dockSize=with(density) {IntSize(560.dp.roundToPx(),620.dp.roundToPx())}
     val navigationSize=with(density) {IntSize(ShellNavigationBar.Width.roundToPx(),ShellNavigationBar.Height.roundToPx())}
     val navigationCardSize=with(density) {IntSize(NavigationCardGeometry.CardWidth.dp.roundToPx(),
         NavigationCardGeometry.CardHeight.dp.roundToPx())}
     val navigationUtilityGlassSize=with(density) {IntSize(ShellNavigationBar.UtilityGlassWidth.roundToPx(),ShellNavigationBar.UtilityGlassHeight.roundToPx())}
     val navigationUtilityTooltipSize=with(density) {IntSize(ShellNavigationBar.UtilityTooltipWidth.roundToPx(),ShellNavigationBar.UtilityTooltipHeight.roundToPx())}
     val navigationShortcutSize=with(density) {IntSize(ShellNavigationBar.ShortcutWidth.roundToPx(),ShellNavigationBar.ShortcutHeight.roundToPx())}
+    val navigationOperationSize=with(density) {IntSize(ShellNavigationBar.OperationWidth.roundToPx(),ShellNavigationBar.OperationHeight.roundToPx())}
     val navigationTitleSize=with(density) {IntSize(ShellNavigationBar.TitleWidth.roundToPx(),ShellNavigationBar.TitleHeight.roundToPx())}
     val guideSize=with(density) {IntSize(PassthroughGuideLayout.width.roundToPx(),PassthroughGuideLayout.height.roundToPx())}
     val modelToolbarSize=with(density) {IntSize(ModelPlacementToolbarLayout.width.roundToPx(),ModelPlacementToolbarLayout.height.roundToPx())}
     val notificationSize=with(density) {IntSize(ShellNotificationLayout.width.roundToPx(),ShellNotificationLayout.height.roundToPx())}
-    val latestManagement by rememberUpdatedState(management)
-    val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize) {
-        Box(Modifier.fillMaxSize().workspaceManagementPanelBackground()) {latestManagement()}
-    }}
+    val scene=remember(host,activity) { ImmersiveScene(host,activity) }
+    val latestExitPrompt by rememberUpdatedState(exitPrompt)
     val workspace by host.workspace.state.collectAsStateWithLifecycle()
     LaunchedEffect(scene,scene.presentationReady,workspace.mode,workspace.switching) {
         if(scene.presentationReady && workspace.mode==WorkspaceMode.IMMERSIVE && !workspace.switching)
@@ -247,12 +248,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
     }}
     val contents=remember(scene) {ModelAttachmentContents(scene)}
     SideEffect {contents.retain()}
-    val latestOpenAdvanced=rememberUpdatedState(onOpenAdvanced)
     val latestNavigationIcon=rememberUpdatedState(navigationIcon)
-    SideEffect {
-        scene.workbenchContent={ModelWindowList(scene)}
-        scene.selectHomeAdvanced={latestOpenAdvanced.value()}
-    }
     val navigationContent: @Composable ()->Unit=remember(scene) {{ShellNavigationSurface(scene)}}
     val navigationCard: @Composable (NavigationCardKey)->Unit=remember(scene) {{ key ->
         ShellNavigationCardSurface(scene,key) { record, requestFrame ->
@@ -260,9 +256,11 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
         }
     }}
     val navigationUtilityGlass: @Composable ()->Unit=remember(scene) {{ShellNavigationUtilityGlass(scene)}}
+    val navigationUtilityRail: @Composable ()->Unit=remember(scene) {{ShellNavigationUtilityRail(scene)}}
     val navigationUtilityTooltip: @Composable ()->Unit=remember(scene) {{ShellNavigationUtilityTooltip(scene)}}
     val navigationShortcutsGlass: @Composable ()->Unit=remember(scene) {{ShellNavigationShortcutsGlass(scene)}}
     val navigationShortcuts: @Composable ()->Unit=remember(scene) {{ShellNavigationShortcuts(scene)}}
+    val navigationOperation: @Composable ()->Unit=remember(scene) {{ShellNavigationOperation(scene, latestExitPrompt)}}
     val navigationTitle: @Composable ()->Unit=remember(scene) {{ShellNavigationTitle(scene)}}
     val navigationOverflowCard: @Composable ()->Unit=remember(scene) {{ShellNavigationOverflowCardSurface(scene)}}
     val regionBarContent: @Composable ()->Unit=remember(scene) {{ShellRegionBar(scene,scene.region)}}
@@ -312,10 +310,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
                     if(scene.navigationBar.hasOverflowCardSurface)contents.attach(this,ShellNavigationBar.OVERFLOW_CARD_KEY,
                         size=navigationCardSize,content=navigationOverflowCard)
                     contents.attach(this,ShellNavigationBar.UTILITY_GLASS_KEY,size=navigationUtilityGlassSize,content=navigationUtilityGlass)
+                    contents.attach(this,ShellNavigationBar.UTILITY_RAIL_KEY,size=navigationUtilityGlassSize,content=navigationUtilityRail)
                     contents.attach(this,ShellNavigationBar.UTILITY_TOOLTIP_KEY,size=navigationUtilityTooltipSize,content=navigationUtilityTooltip)
                     contents.attach(this,ShellNavigationBar.SHORTCUTS_GLASS_KEY,size=navigationShortcutSize,content=navigationShortcutsGlass)
                     contents.attach(this,ShellNavigationBar.SHORTCUTS_KEY,size=navigationShortcutSize,content=navigationShortcuts)
                     contents.attach(this,ShellNavigationBar.TITLE_KEY,size=navigationTitleSize,content=navigationTitle)
+                    contents.attach(this,ShellNavigationBar.OPERATION_KEY,size=navigationOperationSize,content=navigationOperation)
                 }
                 windowAttachments.filter {it.body}.forEach {item ->
                     contents.attach(this,scene.contentKey(item.window.id),receivesKeyboardInput=true,
@@ -359,7 +359,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenAdvanced: () -> Unit = {},
 
 @Composable
 private fun ModelWindowActionPanels(scene: ImmersiveScene, appIcon: @Composable (WindowRecord?, () -> Unit) -> Unit) {
-    scene.windows.values.filter {it.id!=ImmersiveScene.MANAGEMENT_ID && !it.persistent && !it.minimized}.forEach {window ->
+    scene.windows.values.filter {!it.persistent && !it.minimized}.forEach {window ->
         key(window.id.raw) {
             CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
                 WindowModelActions(scene,window)

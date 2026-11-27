@@ -50,18 +50,9 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     internal val desktop = ShellDesktop { id ->
         host.registry.windows.value[id]?.state.let { it == WindowState.OPEN || it == WindowState.OPENING }
     }
-    // The persistent management anchor has no business WindowRecord.
-    private var controlPresentation: ShellPresentationMemory? = null
-    internal fun presentation(id: WindowId, control: Boolean = false): ShellPresentationMemory? =
-        if (control) controlPresentation else metadata.get(id, ShellMetadata.presentation)
-    internal fun rememberPresentation(id: WindowId, value: ShellPresentationMemory, control: Boolean = false): Boolean {
-        if (control) { controlPresentation = value; return true }
-        return metadata.commit(metadata.revision, listOf(WindowMetadataMutation.Put(id, ShellMetadata.presentation, value)))
-    }
-    private val exitMutable = MutableStateFlow(0L)
-    val exitRequests: StateFlow<Long> = exitMutable
-    internal fun requestExit() { exitMutable.value = exitMutable.value + 1L }
-    fun consumeExitRequest() { exitMutable.value = 0L }
+    internal fun presentation(id: WindowId): ShellPresentationMemory? = metadata.get(id, ShellMetadata.presentation)
+    internal fun rememberPresentation(id: WindowId, value: ShellPresentationMemory): Boolean =
+        metadata.commit(metadata.revision, listOf(WindowMetadataMutation.Put(id, ShellMetadata.presentation, value)))
     internal fun forget(id: WindowId) { metadata.removeWindow(id); desktop.remove(id) }
     /** True only after the current producer has presented its visible navigation frame. */
     fun isReady() = presenter!=null && ready.value
@@ -147,9 +138,9 @@ class WorkspaceController(private val host: SpatialWindowHost) {
 
 /** Presentation endpoints are replaceable; these methods never create or launch a Guest process. */
 internal interface ImmersiveWindowPresenter : AutoCloseable {
+    val acceptsInput: Boolean
     val modelPlacement: ImmersiveModelPlacement
     val passthroughRegionUpdates: StateFlow<PassthroughRegionControlState>
-    fun openHomeAdvanced()
     fun togglePassthroughDrawing()
     fun identifyPassthroughRegion(id: Long)
     fun deletePassthroughRegion(id: Long)

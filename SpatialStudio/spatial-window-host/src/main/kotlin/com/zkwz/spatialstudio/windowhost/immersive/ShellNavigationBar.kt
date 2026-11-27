@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -19,10 +18,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -30,13 +27,13 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.Icon
-import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.runtime.api.WindowId
@@ -48,26 +45,41 @@ import kotlin.math.round
 
 internal data class NavigationMouseAim(val eye: Vector3, val point: Offset)
 
-internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
+internal enum class NavigationOperationPage {
+    SPACE_MANAGEMENT, INPUT_SETTINGS, DISPLAY_CONTROLS, GESTURE_NAVIGATION, CUSTOMIZE, EXIT_WORKSPACE,
+}
+
+internal class ShellNavigationBar {
     val visual = ModelOcclusionVisual()
-    var hitPolygons = emptyList<List<Offset>>()
     private var mouseBounds = OrbBounds
     var utilityOffsetX by mutableFloatStateOf(0f)
         private set
-    val utilityPosition get() = Vector3(utilityOffsetX * WidthMeters / Width.value, SurfaceOffsetY, 0f)
-    val utilityGlassPosition get() = NavigationCardGeometry.local(NavigationUtilityLayout.bounds.center + Offset(utilityOffsetX, 0f), -.025f)
+    val utilityPosition get() = Vector3(utilityOffsetX * WidthMeters / Width.value, SurfaceOffsetY, 0f) + backgroundOffset
+    val utilityRailPosition get() = NavigationCardGeometry.local(NavigationUtilityLayout.attachmentCenter + Offset(utilityOffsetX, 0f)) + backgroundOffset
+    val utilityGlassPosition get() = NavigationCardGeometry.local(NavigationUtilityLayout.attachmentCenter + Offset(utilityOffsetX, 0f), -.025f) + backgroundOffset
+    var quickActions by mutableStateOf(NavigationQuickAction.defaultPinned)
+        private set
+    val utilityRailHitPolygons get() = NavigationUtilityLayout.slots(quickActions.size).map { slot ->
+        slot.navigationOutline().map { Offset(it.x / NavigationUtilityLayout.Width, 1f - it.y / NavigationUtilityLayout.Height) }
+    }
+    fun updateQuickActions(actions: List<NavigationQuickAction>) {
+        if (quickActions != actions) { quickActions = actions; observeUtilityHover(null) }
+    }
     var hoveredUtility by mutableStateOf<Int?>(null)
         private set
-    var tooltipUtility by mutableStateOf<Int?>(null)
+    var tooltipLabel by mutableStateOf<Int?>(null)
         private set
+    private var tooltipY by mutableFloatStateOf(NavigationUtilityLayout.attachmentCenter.y)
     var utilityTooltipAlpha by mutableFloatStateOf(0f)
     val utilityTooltipPosition get() = NavigationCardGeometry.local(Offset(
-        NavigationUtilityLayout.bounds.left + utilityOffsetX - 8f - UtilityTooltipWidth.value / 2f,
-        tooltipUtility?.let { NavigationUtilityLayout.slots[it].center.y } ?: NavigationUtilityLayout.bounds.center.y), .008f)
+        NavigationUtilityLayout.Left + utilityOffsetX - 8f - UtilityTooltipWidth.value / 2f, tooltipY), .008f)
 
     fun observeUtilityHover(index: Int?) {
         hoveredUtility = index
-        if (index != null) tooltipUtility = index
+        if (index != null) {
+            tooltipLabel = NavigationUtilityLayout.items(quickActions)[index].labelRes
+            tooltipY = NavigationUtilityLayout.globalY(NavigationUtilityLayout.slots(quickActions.size)[index].center.y)
+        }
     }
 
     private var mousePoint: Offset? = null
@@ -77,7 +89,7 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
         private set
     var extracting by mutableStateOf<WindowId?>(null)
         private set
-    val cardInputEnabled get() = expanded && controlsReady && extracting == null
+    val cardInputEnabled get() = backgroundInputEnabled && extracting == null
     fun cardInputEnabled(id: WindowId) = cardInputEnabled && id in readyCards &&
         presentedCardFaces.any { it.id == id && !it.entering }
     var previewTitle by mutableStateOf<String?>(null)
@@ -94,6 +106,56 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
         private set
     var pointerCloseArmed by mutableStateOf(false)
         private set
+    // One scalar owns both the background descent and upper operation face.
+    private val operationMotion = ShellScalarMotion(0f)
+    var operationProgress by mutableFloatStateOf(0f)
+        private set
+    var operationOpen by mutableStateOf(false)
+        private set
+    var operationPage by mutableStateOf(NavigationOperationPage.SPACE_MANAGEMENT)
+        private set
+    var operationHeight by mutableStateOf(OperationHomeHeight)
+        private set
+    val backgroundInputEnabled get() = expanded && controlsReady && !operationOpen && operationProgress < .08f
+    val operationInputEnabled get() = expanded && controlsReady && operationOpen && operationProgress >= .5f
+    val backgroundAlpha get() = 1f - .44f * operationProgress
+    val backgroundOffset get() = Vector3(0f, -.052f * operationProgress, -.115f * operationProgress)
+    fun backgroundPose(pose: NavigationCardPose) = pose.copy(center = pose.center + NavigationCardGeometry.pixels(backgroundOffset),
+        depth = pose.depth + backgroundOffset.z)
+    val operationPosition get() = NavigationCardGeometry.local(OperationCenter + Offset(0f, (1f-operationProgress)*15f),
+        .105f * operationProgress)
+    /** The collider follows the actual animated glass height, not an instantaneous route target. */
+    fun presentOperationHeight(height: Dp) { operationHeight = height }
+    val operationHitPolygons get() = listOf(navigationRoundedOutline(OperationWidth.value, operationHeight.value, OperationCorner.value)
+        .map { Offset(.5f+it.x/OperationWidth.value, .5f-it.y/OperationHeight.value) })
+    fun invokeQuickAction(action: NavigationQuickAction) {
+        when (action) {
+            NavigationQuickAction.KEEP_OPEN -> toggleAlwaysVisible()
+            NavigationQuickAction.SPACE_MANAGEMENT -> openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
+            NavigationQuickAction.INPUT_SETTINGS -> openOperation(NavigationOperationPage.INPUT_SETTINGS)
+            NavigationQuickAction.DISPLAY_CONTROLS -> openOperation(NavigationOperationPage.DISPLAY_CONTROLS)
+            NavigationQuickAction.GESTURE_NAVIGATION -> openOperation(NavigationOperationPage.GESTURE_NAVIGATION)
+        }
+    }
+    fun openOperation(page: NavigationOperationPage) {
+        operationPage = page
+        if (!operationOpen) operationHeight = when (page) {
+            NavigationOperationPage.SPACE_MANAGEMENT -> OperationHomeHeight
+            NavigationOperationPage.EXIT_WORKSPACE -> OperationHeight
+            else -> OperationSettingsHeight
+        }
+        operationOpen = true
+        clearCardPointer()
+        clearPreviewTitle()
+        observeUtilityHover(null)
+    }
+    fun closeOperation() { operationOpen = false }
+    fun navigationInputEnabled(key: Any?): Boolean = when (key) {
+        KEY, SHORTCUTS_KEY, UTILITY_RAIL_KEY -> backgroundInputEnabled
+        OPERATION_KEY -> operationInputEnabled
+        is NavigationCardKey -> cardInputEnabled(key.id)
+        else -> true
+    }
     var framePressed by mutableStateOf(false)
     var mouseInside by mutableStateOf(false)
         private set
@@ -175,6 +237,9 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
         revealMotion.target(if (expanded) 1f else 0f, time)
         revealMotion.tick(time)
         revealProgress = revealMotion.value.coerceIn(0f, 1f)
+        operationMotion.target(if (operationOpen && expanded) 1f else 0f, time, reducedMotion)
+        operationMotion.tick(time)
+        operationProgress = operationMotion.value.coerceIn(0f, 1f)
         val targeted = if (pointer) mouseOnOrb else ownsOrb(gazeTarget)
         orbVisual?.tick(time, targeted, framePressed, reducedMotion, viewer)
         if (revealProgress > 0f && viewer != null) {
@@ -237,10 +302,10 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
 
     fun collapse() {
         expanded = false
+        closeOperation()
         clearCardPointer()
         clearPreviewTitle()
         observeUtilityHover(null)
-        hitPolygons = emptyList()
         mousePoint = null
         pointerCloseArmed = false
         mouseInside = false
@@ -257,23 +322,24 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
         titleAlpha = 0f
     }
 
-    fun setFootprints(cards: List<List<Offset>>, interactive: Boolean, deckLeft: Float = Float.POSITIVE_INFINITY) {
-        val utilityRight = if (showDebugWindowButton) NavigationUtilityLayout.debugSlots.last().right else NavigationUtilityLayout.bounds.right
-        utilityOffsetX = minOf(0f, deckLeft - utilityRight - 12f)
-        val utilities = (NavigationUtilityLayout.slots + if (showDebugWindowButton) NavigationUtilityLayout.debugSlots else emptyList())
-            .map(Rect::navigationOutline)
-        val outlines = (utilities + listOf(NavigationUtilityLayout.bounds.navigationOutline()))
-            .map {outline -> outline.map {it + Offset(utilityOffsetX, 0f)}} + cards + listOf(ShortcutBounds.navigationOutline())
-        val points = outlines.flatten()
+    fun setFootprints(cards: List<List<Offset>>, deckLeft: Float = Float.POSITIVE_INFINITY) {
+        val rail = NavigationUtilityLayout.bounds(quickActions.size)
+        utilityOffsetX = minOf(0f, deckLeft - rail.right - 12f)
+        val outlines = listOf(rail.navigationOutline().map { it+Offset(utilityOffsetX, 0f) }) +
+            cards + listOf(ShortcutBounds.navigationOutline())
+        val points = outlines.flatten() + if (operationOpen || operationProgress > 0f) {
+            val center = OperationCenter
+            val home = Rect(center.x-OperationWidth.value/2f,center.y-OperationHeight.value/2f,
+                center.x+OperationWidth.value/2f,center.y+OperationHeight.value/2f).navigationOutline()
+            home.map { NavigationCardGeometry.project(NavigationCardGeometry.local(it, .105f), fanEye) }
+        } else emptyList()
         // This passive envelope joins the controls without inserting any collision shapes in the gaps.
         mouseBounds = Rect(minOf(OrbBounds.left, points.minOf { it.x }),
             minOf(OrbBounds.top, points.minOf { it.y }), maxOf(OrbBounds.right, points.maxOf { it.x }),
             maxOf(OrbBounds.bottom, points.maxOf { it.y })).inflate(10f)
         // Card motion may bring the area to a stationary pointer, but only a sampled move leaves it.
         if (mousePoint?.let(mouseBounds::contains) == true) updateMousePresence()
-        hitPolygons = if (interactive) utilities.map { outline ->
-            outline.map { Offset(it.x / Width.value, 1f - it.y / Height.value) }
-        } else emptyList()
+
     }
 
     fun close() {
@@ -293,6 +359,8 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
         const val SHORTCUTS_KEY = "workspace-navigation-shortcuts"
         const val SHORTCUTS_GLASS_KEY = "workspace-navigation-shortcuts-glass"
         const val TITLE_KEY = "workspace-navigation-title"
+        const val OPERATION_KEY = "workspace-navigation-operation"
+        const val UTILITY_RAIL_KEY = "workspace-navigation-utility-rail"
         const val OVERFLOW_CARD_KEY = "workspace-navigation-overflow-card"
         val Window = WindowId(KEY)
         val Height = 382.dp
@@ -300,8 +368,8 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
         val OrbCenter = Height - 40.dp
         val OrbCenterPoint = Offset(Width.value / 2f, OrbCenter.value)
         val OrbDiameter = 54.dp
-        val UtilityGlassWidth = NavigationUtilityLayout.bounds.width.dp
-        val UtilityGlassHeight = NavigationUtilityLayout.bounds.height.dp
+        val UtilityGlassWidth = NavigationUtilityLayout.Width.dp
+        val UtilityGlassHeight = NavigationUtilityLayout.Height.dp
         val UtilityTooltipWidth = 160.dp
         val UtilityTooltipHeight = 44.dp
         val ShortcutWidth = 240.dp
@@ -314,6 +382,12 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
         val ShortcutHitPolygons = listOf(navigationRoundedOutline(
             ShortcutWidth.value, ShortcutHeight.value, ShortcutCorner.value,
         ).map { Offset(.5f + it.x / ShortcutWidth.value, .5f - it.y / ShortcutHeight.value) })
+        val OperationWidth = 460.dp
+        val OperationHeight = 354.dp
+        val OperationHomeHeight = 188.dp
+        val OperationSettingsHeight = 216.dp
+        val OperationCorner = 20.dp
+        val OperationCenter = Offset(352f, 190f)
         val TitleWidth = 336.dp
         val TitleHeight = 52.dp
         const val WidthMeters = 1.04625f
@@ -325,12 +399,15 @@ internal class ShellNavigationBar(val showDebugWindowButton: Boolean = false) {
 @Composable
 internal fun ShellNavigationSurface(scene: ImmersiveScene) {
     val bar = scene.navigationBar
-    val raster = rememberModelHostRaster(scene, ShellNavigationBar.KEY, null)
+    val raster = rememberModelHostRaster(scene, ShellNavigationBar.KEY, null, inputEnabled = false)
+    val provider = scene.activity.applicationContext as SpatialWindowHostProvider
+    val quickPreferences = remember(provider) { provider.navigationQuickState }
+    val quickState by quickPreferences.collectAsStateWithLifecycle(initialValue = NavigationQuickState())
+    SideEffect { bar.updateQuickActions(quickState.pinned) }
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
     val metadata = scene.host.workspace.metadata
     val revision by metadata.revisions.collectAsStateWithLifecycle()
-    val homeMinimized = scene.windows[ImmersiveScene.MANAGEMENT_ID]?.minimized == true
-    val minimized = remember(records, revision, homeMinimized) {
+    val minimized = remember(records, revision) {
         buildList {
             records.values.forEach { record ->
                 if (record.parentId == PARENT_ID_MAIN && record.state != WindowState.CLOSING &&
@@ -338,7 +415,6 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
                     add(record.windowId)
                 }
             }
-            if (homeMinimized) add(ImmersiveScene.MANAGEMENT_ID)
         }
     }
     var previous by remember { mutableStateOf(emptyList<WindowId>()) }
@@ -369,7 +445,7 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
         if (id in latestOrder) {
             val transitions = scene.shell.transitions
             val previous = transitions.transitionId
-            val accepted = if (id == ImmersiveScene.MANAGEMENT_ID) scene.revealNavigationHome() else scene.restore(id)
+            val accepted = scene.restore(id)
             val requested = transitions.transitionId
             if (accepted && requested != previous && transitions.preparing) {
                 transitions.phases.first { transitions.transitionId != requested || !transitions.preparing }
@@ -377,11 +453,7 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
             if (accepted && scene.windowFocus.restoring(id)) {
                 snapshotFlow { scene.windowFocus.restoring(id) }.first { !it }
             }
-            val stillMinimized = if (id == ImmersiveScene.MANAGEMENT_ID) {
-                scene.windows[id]?.minimized == true
-            } else {
-                metadata.get(id, ShellMetadata.windowOptions)?.minimized == true
-            }
+            val stillMinimized = metadata.get(id, ShellMetadata.windowOptions)?.minimized == true
             if (stillMinimized && id in latestOrder) extraction.animateTo(0f, tween(if (reducedMotion) 90 else 155))
             else snapshotFlow { latestOrder }.first { id !in it }
         }
@@ -396,34 +468,14 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
         }
     }
     val progress = bar.revealProgress
-    val enabled = expanded && bar.controlsReady
-    val density = LocalDensity.current
-    val pointer = if (scene.host.workspace.inputSource == WorkspaceInputSource.POINTER) raster.hoverPosition else raster.gazePosition
-    val utilityHover = if (enabled) pointer?.let {
-        val local = it - raster.inputOrigin
-        NavigationUtilityLayout.slotAt(with(density) { Offset(local.x.toDp().value, local.y.toDp().value) })
-    } else null
-    SideEffect { bar.observeUtilityHover(utilityHover) }
-    val focusDebugAvailable = bar.showDebugWindowButton && scene.windowFocus.debugTarget() != null
-    val settingsTitle = stringResource(R.string.full_navigation_settings)
-    val modelPlacementTitle = stringResource(R.string.full_navigation_library)
+    val enabled = bar.backgroundInputEnabled
 
     ModelRasterScope(raster) {
-        ModelPresentationFrame(progress, pressed, alwaysVisible, focusDebugAvailable, order.isEmpty(), bar.utilityOffsetX)
+        ModelPresentationFrame(progress, pressed, alwaysVisible, order.isEmpty(), bar.utilityOffsetX, bar.operationProgress)
         // design-style: transparent-root The utility column and cards have individual surfaces.
-        Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) { 1f }) {
+        Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) { bar.backgroundAlpha }) {
             if (progress > 0f) {
                 val opacity = ((progress - .17f) / .83f).coerceIn(0f, 1f)
-                val addDebugWindow = if (bar.showDebugWindowButton) scene.shell::addMinimizedDebugWindow else null
-                val addFocusDebugWindow = if (bar.showDebugWindowButton) scene.shell::addFocusDebugWindow else null
-                NavigationUtilities(progress, reducedMotion, enabled, alwaysVisible, bar::toggleAlwaysVisible,
-                    onAddDebug = addDebugWindow, onAddFocusDebug = addFocusDebugWindow,
-                    focusDebugAvailable = focusDebugAvailable,
-                    onHome = { scene.revealNavigationHome() },
-                    onControl = scene::toggleControlWindow,
-                    onApps = { if (scene.acceptsInput) scene.host.openImmersiveAppCenter() },
-                    onLibrary = { if (scene.acceptsInput) scene.host.openImmersiveModelPlacement(modelPlacementTitle) },
-                    onSettings = { if (scene.acceptsInput) scene.host.openImmersiveSettings(settingsTitle) })
                 if (order.isEmpty()) {
                     Box(Modifier.absoluteOffset((ShellNavigationBar.Width.value / 2f - 110f - bar.utilityOffsetX).dp, 172.dp)
                         .size(220.dp, 70.dp).graphicsLayer { alpha = opacity }, contentAlignment = Alignment.Center) {
@@ -439,44 +491,21 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
     }
 }
 
-/** Same glass material as the shortcut grid, set back from the utility icons. */
-@Composable
-internal fun ShellNavigationUtilityGlass(scene: ImmersiveScene) {
-    val bar = scene.navigationBar
-    val raster = rememberModelHostRaster(scene, ShellNavigationBar.UTILITY_GLASS_KEY, null, inputEnabled = false)
-    val progress = bar.revealProgress
-    ModelRasterScope(raster) {
-        ModelPresentationFrame(progress)
-        if (progress > 0f) {
-            val corner = (NavigationUtilityLayout.bounds.width / 2f).dp
-            Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
-                ((progress - .17f) / .83f).coerceIn(0f, 1f)
-            }.clip(RoundedCornerShape(corner)).workspaceClearGlassBackground(corner).drawBehind {
-                NavigationUtilityLayout.dividers.forEach { divider ->
-                    val y = (divider - NavigationUtilityLayout.bounds.top).dp.toPx()
-                    drawLine(Color.White.copy(alpha = .45f), Offset(size.width * .27f, y),
-                        Offset(size.width * .73f, y), strokeWidth = 1.dp.toPx())
-                }
-            })
-        }
-    }
-}
-
 /** Non-interactive label sits outside the rail, never on top of the fan. */
 @Composable
 internal fun ShellNavigationUtilityTooltip(scene: ImmersiveScene) {
     val bar = scene.navigationBar
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.UTILITY_TOOLTIP_KEY, null, inputEnabled = false)
-    val index = bar.tooltipUtility
+    val label = bar.tooltipLabel
     val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
-    val alpha by animateFloatAsState(if (bar.hoveredUtility != null && bar.expanded) 1f else 0f,
+    val alpha by animateFloatAsState(if (bar.hoveredUtility != null && bar.backgroundInputEnabled) 1f else 0f,
         tween(if (reducedMotion) 90 else 150), label = "navigation-utility-tooltip")
     SideEffect { bar.utilityTooltipAlpha = alpha }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(index, alpha)
+        ModelPresentationFrame(label, alpha)
         Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) { alpha },
             contentAlignment = Alignment.CenterEnd) {
-            if (index != null) Text(stringResource(NavigationUtilityLayout.labels[index]),
+            if (label != null) Text(stringResource(label),
                 modifier = Modifier.padding(end = 12.dp).graphicsLayer {
                     translationX = if (reducedMotion) 0f else (1f - alpha) * 8.dp.toPx()
                 }, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
@@ -491,12 +520,12 @@ internal fun ShellNavigationShortcuts(scene: ImmersiveScene) {
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.SHORTCUTS_KEY, null)
     val provider = scene.activity.applicationContext as SpatialWindowHostProvider
     val progress = bar.revealProgress
-    val enabled = bar.expanded && bar.controlsReady && scene.acceptsInput
+    val enabled = bar.backgroundInputEnabled && scene.acceptsInput
     ModelRasterScope(raster) {
-        ModelPresentationFrame(progress, enabled)
+        ModelPresentationFrame(progress, enabled, bar.operationProgress)
         if (progress > 0f) {
             Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
-                ((progress - .17f) / .83f).coerceIn(0f, 1f)
+                ((progress - .17f) / .83f).coerceIn(0f, 1f) * bar.backgroundAlpha
             }.clip(RoundedCornerShape(ShellNavigationBar.ShortcutCorner))) {
                 provider.NavigationAppShortcuts(enabled) { if (scene.acceptsInput) scene.host.openImmersiveAppCenter() }
             }
@@ -511,11 +540,11 @@ internal fun ShellNavigationShortcutsGlass(scene: ImmersiveScene) {
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.SHORTCUTS_GLASS_KEY, null, inputEnabled = false)
     val progress = bar.revealProgress
     ModelRasterScope(raster) {
-        ModelPresentationFrame(progress)
+        ModelPresentationFrame(progress, bar.operationProgress)
         if (progress > 0f) {
             val shape = RoundedCornerShape(ShellNavigationBar.ShortcutCorner)
             Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
-                ((progress - .17f) / .83f).coerceIn(0f, 1f)
+                ((progress - .17f) / .83f).coerceIn(0f, 1f) * bar.backgroundAlpha
             }.clip(shape).workspaceClearGlassBackground(ShellNavigationBar.ShortcutCorner))
         }
     }
@@ -537,55 +566,8 @@ internal fun ShellNavigationTitle(scene: ImmersiveScene) {
     }
 }
 
-/** Rail positions are shared by presentation, hit outlines, tooltip and glass. */
-internal object NavigationUtilityLayout {
-    val bounds = Rect(4f, 54f, 68f, 364f)
-    private const val SlotSize = 42f
-    val slots = buildList {
-        var top = bounds.top + 8f
-        for (gap in listOf(4f, 4f, 14f, 4f, 16f, 0f)) {
-            val left = bounds.center.x - SlotSize / 2f
-            add(Rect(left, top, left + SlotSize, top + SlotSize))
-            top += SlotSize + gap
-        }
-    }
-    val dividers = listOf((slots[2].bottom + slots[3].top) / 2f, (slots[4].bottom + slots[5].top) / 2f)
-    val debugSlots = List(2) { index -> Rect(14f + 53f * index, 1f, 59f + 53f * index, 46f) }
-    val labels = listOf(R.string.full_navigation_home, R.string.desktop_dock_title, R.string.full_navigation_apps,
-        R.string.full_navigation_library, R.string.full_navigation_settings, R.string.full_navigation_keep_open)
-    fun slotAt(point: Offset): Int? = slots.indexOfFirst { it.contains(point) }.takeIf { it >= 0 }
-}
-
 @Composable
-private fun NavigationUtilities(progress: Float, reducedMotion: Boolean, enabled: Boolean, alwaysVisible: Boolean, onToggle: () -> Unit,
-    onAddDebug: (() -> Unit)?, onAddFocusDebug: (() -> Unit)?, focusDebugAvailable: Boolean,
-    onHome: () -> Unit, onControl: () -> Unit, onApps: () -> Unit, onLibrary: () -> Unit, onSettings: () -> Unit) {
-    if (onAddFocusDebug != null && onAddDebug != null) {
-        val opacity = ((progress - .17f) / .83f).coerceIn(0f, 1f)
-        Row(Modifier.absoluteOffset(14.dp, 1.dp).graphicsLayer { alpha = opacity },
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NavigationDebugButton(stringResource(R.string.full_navigation_add_focus_debug), enabled && focusDebugAvailable, onAddFocusDebug) {
-                Icon(painterResource(R.drawable.ic_window_focus), contentDescription = null)
-            }
-            NavigationDebugButton(stringResource(R.string.full_navigation_add_minimized_debug), enabled, onAddDebug) {
-                Icon(painterResource(R.drawable.ic_file_create), contentDescription = null)
-            }
-        }
-    }
-    val icons = listOf(R.drawable.ic_navigation_home, R.drawable.ic_workspace_arrange, R.drawable.ic_navigation_apps,
-        R.drawable.ic_navigation_environment, R.drawable.ic_navigation_settings, R.drawable.ic_workspace_pin)
-    val actions = listOf(onHome, onControl, onApps, onLibrary, onSettings, onToggle)
-    NavigationUtilityLayout.slots.forEachIndexed { index, slot ->
-        val start = if (reducedMotion) .17f else .12f + .045f * index
-        val opacity = ((progress - start) / (if (reducedMotion) .83f else .48f)).coerceIn(0f, 1f)
-        NavigationRailButton(stringResource(NavigationUtilityLayout.labels[index]), icons[index],
-            Modifier.absoluteOffset(slot.left.dp, slot.top.dp).size(slot.width.dp),
-            enabled, if (index == 5) alwaysVisible else null, opacity, reducedMotion, actions[index])
-    }
-}
-
-@Composable
-private fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, enabled: Boolean,
+internal fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, enabled: Boolean,
     selected: Boolean?, opacity: Float, reducedMotion: Boolean, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val motion = rememberWorkspaceCardMotion(interactions, enabled)
@@ -619,18 +601,3 @@ private fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, e
 }
 
 private val navigationRailBlue = Color(0xFF79D4FF) // design-style: fixed-figma-color navigation rail selected state
-
-@Composable
-private fun NavigationDebugButton(label: String, enabled: Boolean, onClick: () -> Unit,
-    icon: @Composable () -> Unit) {
-    val colors = IconButtonDefaults.iconButtonColors(containerColor = navigationDebugButtonSurface, contentColor = navigationDebugInk)
-    WorkspaceIconButton(onClick, modifier = Modifier.size(45.dp), enabled = enabled,
-        shape = CircleShape, colors = colors) {
-        Box(Modifier.clearAndSetSemantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-            icon()
-        }
-    }
-}
-
-private val navigationDebugButtonSurface = Color(0xF2EFF3F5) // design-style: fixed-figma-color light icon disc
-private val navigationDebugInk = Color(0xFF27313A) // design-style: fixed-figma-color navigation glyph

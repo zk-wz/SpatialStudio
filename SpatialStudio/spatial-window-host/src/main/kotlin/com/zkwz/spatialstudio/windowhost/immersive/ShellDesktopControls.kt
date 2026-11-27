@@ -2,11 +2,10 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -41,6 +40,13 @@ internal fun ShellPlanRejection.labelRes(): Int = when (this) {
     ShellPlanRejection.SNAP_GROUP -> R.string.desktop_reject_snap_group
 }
 
+internal fun modelWindowTitle(records: Map<WindowId, WindowRecord>, id: WindowId, fallback: String): String {
+    val record = records[id]
+    return record?.applicationName?.takeIf { it.isNotBlank() }
+        ?: record?.title?.takeIf { it.isNotBlank() }
+        ?: fallback
+}
+
 internal fun shellWindowTitle(scene: ImmersiveScene, id: WindowId, fallback: String): String =
     modelWindowTitle(scene.host.registry.windows.value, id, fallback)
 
@@ -53,12 +59,12 @@ internal fun DesktopButton(
     primary: Boolean = false,
 ) {
     Button(
-        colors = if (primary) shellDockPrimaryButtonColors() else shellDockQuietButtonColors(),
+        colors = if (primary) shellControlPrimaryButtonColors() else shellControlQuietButtonColors(),
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
         size = ButtonDefaults.Small,
-        contentPadding = ShellDockAppearance.RowActionPadding,
+        contentPadding = ShellControlAppearance.RowActionPadding,
     ) {
         Text(stringResource(label), style = PicoTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -72,12 +78,12 @@ internal fun DesktopLabelButton(
     enabled: Boolean = true,
 ) {
     Button(
-        colors = shellDockQuietButtonColors(),
+        colors = shellControlQuietButtonColors(),
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
         size = ButtonDefaults.Small,
-        contentPadding = ShellDockAppearance.RowActionPadding,
+        contentPadding = ShellControlAppearance.RowActionPadding,
     ) {
         Text(label, style = PicoTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -89,72 +95,28 @@ internal fun ShellWindowSelectionRow(
     detail: String?,
     selected: Boolean,
     onSelectedChange: (Boolean) -> Unit,
+    navigation: Boolean = false,
+    enabled: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = workspaceComponentColors()
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap),
+        horizontalArrangement = Arrangement.spacedBy(ShellControlAppearance.SectionGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WorkspaceCheckbox(checked = selected, onCheckedChange = onSelectedChange)
+        WorkspaceCheckbox(checked = selected, onCheckedChange = onSelectedChange, enabled = enabled,
+            colors = if (navigation) com.pico.spatial.ui.design.CheckBoxDefaults.checkboxColors().copy(
+                backgroundColor = Color.White, contentColor = Color.Black, borderColor = Color.White)
+            else com.pico.spatial.ui.design.CheckBoxDefaults.checkboxColors())
         Column(Modifier.weight(1f)) {
-            Text(title, style = PicoTheme.typography.bodyMedium, color = colors.labelPrimary,
+            Text(title, style = PicoTheme.typography.bodyMedium, color = if (navigation) Color.White else colors.labelPrimary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail != null) Text(detail, style = PicoTheme.typography.bodySmall,
-                color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = if (navigation) Color.White.copy(alpha = .84f) else colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         actions()
     }
-}
-
-@Composable
-internal fun ShellWindowSelectionSummary(count: Int, actions: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stringResource(R.string.desktop_selected, count), Modifier.weight(1f),
-            style = PicoTheme.typography.bodySmall, color = workspaceComponentColors().labelSecondary,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        actions()
-    }
-}
-
-/** Every affected window of the pending plan, not a truncated sample. */
-internal fun LazyListScope.desktopPreviewWindowItems(scene: ImmersiveScene, plan: ShellDesktopPlan) {
-    items(plan.affected.toList(), key = { "preview-window-${it.raw}" }) { id ->
-        val colors = workspaceComponentColors()
-        val fallback = stringResource(R.string.model_application_window)
-        val planned = plan.windows[id]
-        val actual = scene.shell.facts(id)?.sizing
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(shellWindowTitle(scene, id, fallback), Modifier.weight(1f),
-                style = PicoTheme.typography.bodyMedium, color = colors.labelPrimary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Column(horizontalAlignment = Alignment.End) {
-                if (planned != null) Text(
-                    stringResource(R.string.desktop_focus_planned_size, planned.size.width, planned.size.height),
-                    style = PicoTheme.typography.bodySmall, color = colors.labelSecondary, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                if (actual != null) Text(stringResource(R.string.desktop_focus_size, actual.width, actual.height),
-                    style = PicoTheme.typography.bodySmall, color = colors.labelSecondary, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun desktopWindowState(scene: ImmersiveScene, id: WindowId, records: Map<WindowId, WindowRecord>): String {
-    val window = scene.windows[id]
-    if (window == null && scene.shell.residency.state(id) == ShellResidencyState.PARKED) return stringResource(R.string.desktop_parked)
-    if (window?.minimized == true) return stringResource(R.string.desktop_minimized)
-    if (window?.resizePhase == ModelResizeMotion.Phase.FAILED) return stringResource(R.string.desktop_waiting_frame)
-    if (records[id]?.contentReady == false) return stringResource(R.string.desktop_waiting_frame)
-    return stringResource(R.string.desktop_visible)
 }
 
 /** Content-motion directions; row indices advance when the visible band moves upward. */
@@ -168,9 +130,9 @@ internal enum class ShellOperation(val label: Int, val action: DesktopAction) {
 @Composable
 internal fun ShellDirectionalOperations(scene: ImmersiveScene) {
     Column(Modifier.fillMaxWidth().onGloballyPositioned { scene.region.setNavigationBand(it.boundsInRoot()) },
-        verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+        verticalArrangement = Arrangement.spacedBy(ShellControlAppearance.RowGap)) {
         ShellOperation.entries.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellControlAppearance.RowGap)) {
                 pair.forEach { operation ->
                     DesktopButton(operation.label, { scene.shell.request(ShellDesktopCommand.Navigate(operation.action)) },
                         Modifier.weight(1f))

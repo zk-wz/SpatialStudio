@@ -43,6 +43,21 @@ class ShellFrameGeometryTest {
         assertEquals(null,ShellFrameLayout.cornerAt(fixed,.65f,.45f,0f,radius))
     }
 
+    @Test fun cornerDiscoveryUsesTheFullProximityRangeWithoutExpandingCollision() {
+        val metrics=ShellFrameLayout.metrics(1.2f,.8f,fixed=false)
+        for(control in ShellFrameLayout.cornerControls) {
+            val rect=metrics.corners.getValue(control)
+            // 7 cm beyond the real heat zone, outside the previous 2.5 cm discovery margin.
+            val x=if(control.resizeX>0)rect.right+.07f else rect.left-.07f
+            val y=rect.centerY
+            assertFalse(rect.contains(x,y))
+            assertTrue(ShellFrameLayout.isCornerDiscovered(rect.distanceSquared(x,y)))
+            assertEquals(control,ShellFrameLayout.cornerAt(metrics,x,y,0f,ShellFrameLayout.CONTROL_REVEAL_RADIUS_M))
+            assertTrue(ShellFrameLayout.cornerHandoff(.07f)>0f)
+            assertFalse(ShellFrameLayout.isCornerDiscovered(.096f*.096f))
+        }
+    }
+
     @Test fun cornerHandoffIsContinuousAndCompletesCloserThanDiscovery() {
         val outer=ShellFrameLayout.CONTROL_REVEAL_RADIUS_M
         val inner=ShellFrameLayout.CORNER_FULL_REVEAL_M

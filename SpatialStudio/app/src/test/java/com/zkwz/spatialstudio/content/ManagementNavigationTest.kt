@@ -29,6 +29,23 @@ class ManagementNavigationTest {
             assertEquals(ManagementRoute(), ManagementRoute.restore(value))
         }
     }
+    @Test fun advancedIsOnlyAnAboutChildAndBackReturnsToAbout() {
+        val settings = SettingsNavigator()
+        settings.select(SettingsSection.KEYBOARD)
+        settings.openAdvanced()
+        assertEquals(SettingsRoute(SettingsSection.VERSION, advanced = true), settings.route)
+        assertTrue(settings.back())
+        assertEquals(SettingsRoute(SettingsSection.VERSION), settings.route)
+        assertFalse(settings.back())
+        assertFalse(ManagementTab.entries.any { it.name == "ADVANCED" })
+    }
+
+    @Test fun selectingASettingsCategoryLeavesTheAdvancedChild() {
+        val settings = SettingsNavigator(SettingsRoute(SettingsSection.VERSION, advanced = true))
+        settings.select(SettingsSection.FILES)
+        assertEquals(SettingsRoute(SettingsSection.FILES), settings.route)
+    }
+
     @Test fun uninstallChangesSnapshotIdentityButKeepsDetailRouteAndInstallAction() {
         val installed = StoreMerger.merge(emptyList(), emptySet(), listOf(CatalogStore.builtinTerminal()), emptyList(),
             "zh_CN", CatalogGeneration.EMPTY).installed.single().copy(desktopId = "editor.desktop", id = "launcher:editor")

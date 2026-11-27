@@ -41,7 +41,7 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
     val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val preferencesProvider = LocalContext.current.applicationContext as SpatialWindowHostProvider
     val preferences by preferencesProvider.desktopSettings.collectAsStateWithLifecycle(initialValue = preferencesProvider.desktopPreferences)
-    val selection = scene.workbenchSelection
+    val selection = scene.modeSelection
     val flow = selection.flow?.takeIf { it.additive }
     val result=scene.shell.result
     var bendPreviewId by remember { mutableStateOf<Long?>(null) }
@@ -133,7 +133,7 @@ internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPre
                             enabled = profiles.phase != GestureProfilePhase.LOADING)
                     }
                 }
-                DesktopButton(R.string.hand_control_manage, scene::showGestureControls, Modifier.fillMaxWidth())
+                DesktopButton(R.string.hand_control_manage, scene.host::openImmersiveGestureSettings, Modifier.fillMaxWidth())
             }
         }
     }

@@ -7,7 +7,7 @@
 - WorkspaceStageStyle在目录就绪后统一打开Progressive100、范围0～100；入口只预检并预约透视Portal，保存场景在Full内透视下异步准备。用户已停止锁定尝试，返回透视自动100%为当前目标；SDK6.1.9无当前比例写入口，default=100仅打开时生效，I09受限且未实现；无选择不再采用Mixed，不用Progressive0隐藏工作区。两个入口共用同一路径，原返回/关闭确认与窗口销毁事务保持。
 
 - SpatialEnvironmentController在Application作用域内持有APK固定场景目录、大小/摘要校验、共享缓存及固定HTTPS下载、私有缓存和成功选择记忆；通过SpatialWindowHostProvider的稳定场景接口交付文件，不在主线程读盘或执行Entity加载。资源写回及释放统一由resourcecache管理，不改写已安装资源APK或引入第二Guest；Stage退出通知来源解除当前场景缓存保护。
-主窗口 Compose UI（SpatialStudio 管理页：首页、应用中心、窗口管理、下载更新、高级、设置；
+主窗口 Compose UI（SpatialStudio 管理页：首页、应用中心、窗口管理、下载更新、设置；
 Shared Space 应用中心为管理页模块，Full Space 独立应用中心与环境、设置同级；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
 既有 Linux 运行时服务仍由内部服务调用；商店事务与启动走 `StoreController` + `appScope`，
 目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
@@ -108,7 +108,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   supervisor 已保护供给操作、供给命令及会话启动/命令登记；此入口确认后复查 registry 的 Linux 窗口；
   原生窗口现由停止许可保护，仍待真实保存交互证据，不把包事务保护等同于安全重装。
 
-- 首次启动检查rootfs状态，确认ABSENT后先在欢迎页提供本机文件访问授权，由用户点击开始后经RuntimeTools.rootfsInstall单飞下载校验并初始化；传输与本地安装在IO调度，不因切页丢结果。有效环境直接复用，异常或中断环境不自动覆盖。真正互斥由RootfsManager使用权负责，UI禁用不替代后端检查。已有环境不提供重装按钮，内部重装仍须显式确认并协调事务及窗口；完整准备成功才刷新应用目录并报告就绪，rootfs解包成功不能代替补丁链完成。
+- 首次启动检查rootfs状态，确认ABSENT后先在欢迎页提供本机文件访问授权，点击开始横向翻页至“创建用户”，确认用户名及两次密码后经RuntimeTools.rootfsInstall单飞下载校验并初始化；有效环境的引导重播跳过创建用户页；传输与本地安装在IO调度，不因切页丢结果。有效环境直接复用，异常或中断环境不自动覆盖。真正互斥由RootfsManager使用权负责，UI禁用不替代后端检查。已有环境不提供重装按钮，内部重装仍须显式确认并协调事务及窗口；完整准备成功才刷新应用目录并报告就绪，rootfs解包成功不能代替补丁链完成。
 
 - 会话管理观察 supervisor.maintenanceState，区分宿主操作、包环境供给、待确认命令
   和停止资格；只读检查走 RuntimeTools.sessionInspection。反馈明确标为上次检查，
@@ -160,7 +160,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   Debug show-window只调用同一产品入口，返回原窗口/tag/generation/peer是否保留及Android窗口焦点；不证明头显空间位置。
 
 - 管理页显示语言通过Android资源与设置快照选择：所有zh地区/脚本默认中文，其余默认英文；显式选择持久保留，可恢复跟随系统。只在管理页提供本地化Context，不改变Application/系统Locale及Linux进程语言。固定状态消息在显示时解析资源，外部错误详情与用户窗口标题原样保留。
-- 高级页仅提供架构、编号能力/限制、Guest root操作与联系说明，中英文资源统一维护；邮箱和仓库地址未确定时显示占位文字，不生成虚假链接。页面可滚动，不启动会话、不执行命令或改变用户身份。
+- 高级页作为 Shared/Full「设置 → 关于 → 高级」的同窗子页，仅提供架构、编号能力/限制、Guest root操作与联系说明，中英文资源统一维护；邮箱和仓库地址未确定时显示占位文字，不生成虚假链接。页面可滚动，不启动会话、不执行命令或改变用户身份。
 
 - 设置“键盘”保存linux.softKeyboardOnClick，默认为false；关闭只抑制Linux窗口点击后的软键盘显示请求并设窗口隐藏策略，仍保留系统IME输入连接与光标锚点。Application经SpatialWindowHostProvider发布已加载偏好，现有窗口即时消费，新建/重建窗口先等加载；不修改系统输入法或全局键盘设置。Debug keyboard_settings输出偏好和窗口模式/编辑焦点，不输出输入正文或候选内容。
 
@@ -182,7 +182,7 @@ Debug的media_ui_path_input仅对精确播放器WindowId/rootId中已聚焦、IM
 
 - Application组合GuestImeSession与ChineseInputController，按已加载输入法/键盘/候选大小偏好统一配置；侧车真实提交直接送Native，避免重新进入ASCII过滤。输入法设置默认PICO系统、具名内置引擎或英文直通，full与system互斥在SettingsRepository原子执行，UI不修改系统IME。Debug固定拼音/切换/选词用例只操作明确的自有目标窗，状态输出限数量/几何/布尔值，不采集输入正文。
 
-- 主管理窗口的正文统一使用ManagementTypography.Body与ManagementBody（16sp/24sp行高、ManagementCaption灰色）；页面最高级标题为32sp/40sp行高、纯黑加粗，六页共用同一固定56dp高度的标题栏与24dp左边距，首页也显示页面标题，高级页不重复标题；分组标题24sp/32sp，小标题18sp/26sp，由公共组件承担；高级页的运行架构、主要能力、主要限制、Guest root与联系分组均使用与设置子页相同的分组标题组件。按钮/导航标签保留组件自身选中和禁用颜色，不从正文继承固定色。输入页分为键盘、输入法、触控板；候选大小和Ctrl＋空格Tips仅内置输入法显示，候选与滚动速度共用减小/数值/增大/恢复默认的点击控件，不附重复说明。保存成功无常驻消息，实际文字大小变更通过无重放事件显示一次短暂重启提示，失败保留错误反馈。
+- 主管理窗口的正文统一使用ManagementTypography.Body与ManagementBody（16sp/24sp行高、ManagementCaption灰色）；页面最高级标题为32sp/40sp行高、纯黑加粗，五个主模块共用同一固定56dp高度的标题栏与24dp左边距，首页也显示页面标题，高级子页复用同一标题和返回按钮，不重复标题；分组标题24sp/32sp，小标题18sp/26sp，由公共组件承担；高级页的运行架构、主要能力、主要限制、Guest root与联系分组均使用与设置子页相同的分组标题组件。按钮/导航标签保留组件自身选中和禁用颜色，不从正文继承固定色。输入页分为键盘、输入法、触控板；候选大小和Ctrl＋空格Tips仅内置输入法显示，候选与滚动速度共用减小/数值/增大/恢复默认的点击控件，不附重复说明。保存成功无常驻消息，实际文字大小变更通过无重放事件显示一次短暂重启提示，失败保留错误反馈。
 
 - Debug管理页导航仅在自身Compose View上绑定可保存导航器的弱引用与设置选页回调，按绑定所有权清理；shell入口选择正式页面后继续以真实触摸/按键测试设置。Release同名绑定为空实现，不含Debug资源ID或入口；不得用静态单例保存UI导航。
 

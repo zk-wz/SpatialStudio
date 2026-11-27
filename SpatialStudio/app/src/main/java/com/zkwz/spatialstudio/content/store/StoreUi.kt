@@ -158,7 +158,7 @@ internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, reques
         StoreAppIcon(item, graph.storeController, sizeDp = 32, requestFrame = requestFrame)
     } else {
         val icon = when {
-            record == null -> R.mipmap.ic_spatial_launcher
+            record == null -> R.drawable.store_generic
             record.contentSource == WindowContentSource.HOST_APP_CENTER -> R.drawable.ic_tab_apps
             record.contentSource == WindowContentSource.HOST_SETTINGS -> R.drawable.ic_tab_settings
             record.contentSource == WindowContentSource.HOST_MODEL_PLACEMENT -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_environment

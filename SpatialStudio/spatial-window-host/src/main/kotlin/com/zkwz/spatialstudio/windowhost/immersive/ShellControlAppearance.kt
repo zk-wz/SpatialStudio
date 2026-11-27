@@ -8,31 +8,26 @@ import com.pico.spatial.ui.design.ButtonColors
 import com.pico.spatial.ui.design.ButtonDefaults
 
 /**
- * App-owned visual tokens for the Stage-attached dock. They only choose existing PicoTheme roles:
+ * App-owned visual tokens for Stage controls. They only choose existing PicoTheme roles:
  * the palette and typography are never replaced, and the opaque root is not claimed as system glass.
  */
-internal object ShellDockAppearance {
-    val RootPadding = 12.dp
+internal object ShellControlAppearance {
     val RootCorner = 16.dp
     val SectionGap = 8.dp
     val RowGap = 6.dp
-    val ListGap = 4.dp
     val ControlCorner = 10.dp
-    val ChromeButtonSize = 36.dp
     val RowActionPadding = PaddingValues(horizontal = 10.dp)
-    const val SurfaceAlpha = 1f
 }
 
 /**
- * The dock is a self-drawn Stage attachment with no WindowContainer glass. Its named app-owned
- * surface reads the existing light fill role at full opacity instead of imitating system material.
+ * The self-drawn Stage control surface reads the existing light fill role at full opacity instead of imitating system material.
  */
 @Composable
-internal fun shellDockSurfaceColor(): Color = workspaceComponentColors().fillLight
+internal fun shellControlSurfaceColor(): Color = workspaceComponentColors().fillLight
 
 /** Selected modes and layout policies use an explicit paired fill/foreground, never enabled=false. */
 @Composable
-internal fun shellDockSelectedColors(selected: Boolean): ButtonColors {
+internal fun shellControlSelectedColors(selected: Boolean): ButtonColors {
     val colors = workspaceComponentColors()
     return if (selected) ButtonDefaults.buttonColors(
         containerColor = colors.fillPrimary,
@@ -43,9 +38,9 @@ internal fun shellDockSelectedColors(selected: Boolean): ButtonColors {
     )
 }
 
-/** Low-emphasis native button over the dock surface; hover/press still come from ModelButtonIndication. */
+/** Low-emphasis native button over the control surface; hover/press still come from ModelButtonIndication. */
 @Composable
-internal fun shellDockQuietButtonColors(): ButtonColors {
+internal fun shellControlQuietButtonColors(): ButtonColors {
     val colors = workspaceComponentColors()
     return ButtonDefaults.buttonColors(
         containerColor = Color.Transparent,
@@ -54,7 +49,7 @@ internal fun shellDockQuietButtonColors(): ButtonColors {
 }
 
 @Composable
-internal fun shellDockPrimaryButtonColors(): ButtonColors {
+internal fun shellControlPrimaryButtonColors(): ButtonColors {
     val colors = workspaceComponentColors()
     return ButtonDefaults.buttonColors(
         containerColor = colors.fillPrimary,

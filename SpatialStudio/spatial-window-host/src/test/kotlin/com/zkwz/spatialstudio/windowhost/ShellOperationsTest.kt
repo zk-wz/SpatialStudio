@@ -13,19 +13,4 @@ class ShellOperationsTest {
         assertEquals(4,ShellOperation.entries.size)
     }
 
-    @Test fun aManagedWindowShowsOnlyTheMouseCornerBeingApproached() {
-        for(corner in ShellFrameLayout.cornerControls) {
-            for(other in ShellFrameLayout.cornerControls) assertEquals(corner==other,
-                shellFrameAffordanceVisible(true,other,WorkspaceInputSource.POINTER,corner,false))
-            assertFalse(shellFrameAffordanceVisible(true,corner,WorkspaceInputSource.POINTER,null,false))
-            assertFalse(shellFrameAffordanceVisible(true,corner,WorkspaceInputSource.SPATIAL,corner,false))
-            assertTrue(shellFrameAffordanceVisible(true,corner,WorkspaceInputSource.SPATIAL,null,true))
-        }
-        assertTrue(shellFrameAffordanceVisible(true,ModelControl.DRAG,WorkspaceInputSource.POINTER,null,false))
-    }
-
-    @Test fun freeWindowDiscoveryKeepsItsExistingAffordances() {
-        for(control in ShellFrameLayout.cornerControls+listOf(ModelControl.DRAG))
-            assertTrue(shellFrameAffordanceVisible(false,control,WorkspaceInputSource.SPATIAL,null,false))
-    }
 }

@@ -69,7 +69,7 @@ private fun HandGestureIndicators(litDirections: Set<GestureDirection>) {
             val label = if (lit) colors.labelPrimaryLight else colors.labelPrimary
             Box(
                 Modifier.weight(1f).heightIn(min = 36.dp)
-                    .background(fill, RoundedCornerShape(ShellDockAppearance.ControlCorner))
+                    .background(fill, RoundedCornerShape(ShellControlAppearance.ControlCorner))
                     .padding(horizontal = 4.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -87,14 +87,14 @@ private fun HandGestureTraceControls(session: HandGestureSession, trace: HandTra
         for (directions in GestureDirection.entries.chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (direction in directions) WorkspaceButton(onClick = { session.startTrace(direction) },
                 enabled = canStart, modifier = Modifier.weight(1f),
-                size = ButtonDefaults.Small, colors = shellDockPrimaryButtonColors()) {
+                size = ButtonDefaults.Small, colors = shellControlPrimaryButtonColors()) {
                 Text(stringResource(direction.startRes()), style = PicoTheme.typography.labelMedium)
             }
         }
         val negative = active?.mode == HandTraceMode.NO_INTENT
         WorkspaceButton(onClick = session::toggleNoIntentTrace,
             enabled = negative || canStart, modifier = Modifier.fillMaxWidth(),
-            size = ButtonDefaults.Small, colors = shellDockSelectedColors(negative)) {
+            size = ButtonDefaults.Small, colors = shellControlSelectedColors(negative)) {
             Text(stringResource(if (negative) R.string.hand_trace_no_intent_stop else R.string.hand_trace_no_intent_start),
                 style = PicoTheme.typography.labelMedium)
         }

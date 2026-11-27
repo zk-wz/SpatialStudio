@@ -17,6 +17,27 @@ class ShellSpanDraftTest {
         heightRange: ClosedFloatingPointRange<Float> = wide) =
         ShellSpanDraft(control, 1.12f, .88f, widthRange, heightRange)
 
+    @Test fun mouseRayAcrossDifferentHitDepthsKeepsTheSameDraftPoint() {
+        val pose = ShellPose(Vector3(.4f, -.2f, -3f), EulerAngles(8f, 25f, 0f).toQuat(), 2f)
+        val eye = Vector3.ZERO
+        val from = pose.compose(ShellPose(Vector3(.56f, .44f, 0f))).position
+        val to = pose.compose(ShellPose(Vector3(.66f, .34f, 0f))).position
+        val start = requireNotNull(shellDragIntersection(pose, eye, from))
+        // The pointer can leave the window's original hit path and land on a farther surface.
+        val sameRay = requireNotNull(shellDragIntersection(pose, eye, from * 3f))
+        val next = requireNotNull(shellDragIntersection(pose, eye, to * .5f))
+        val d = draft(ModelControl.RESIZE_TOP_RIGHT)
+        d.addLocalDelta(sameRay.x - start.x, sameRay.y - start.y)
+        assertEquals(1.12f, d.widthM, 1e-5f)
+        assertEquals(.88f, d.heightM, 1e-5f)
+        d.addLocalDelta(next.x - sameRay.x, next.y - sameRay.y)
+        assertEquals(1.22f, d.widthM, 1e-5f)
+        assertEquals(.78f, d.heightM, 1e-5f)
+        // Repeated absolute samples are not another resize delta.
+        d.addLocalDelta(next.x - next.x, next.y - next.y)
+        assertEquals(1.22f, d.widthM, 1e-5f)
+    }
+
     @Test fun oneFrameAndManyFramesProduceTheSameSize() {
         val one = draft()
         one.addLocalDelta(.2f, 0f)

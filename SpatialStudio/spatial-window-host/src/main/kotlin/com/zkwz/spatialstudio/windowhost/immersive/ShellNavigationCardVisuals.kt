@@ -183,7 +183,7 @@ internal fun ShellNavigationCardSurface(scene: ImmersiveScene, key: NavigationCa
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val showClose by remember(bar, key) {derivedStateOf {bar.cardInputEnabled && bar.hoveredCard == key.id}}
-    val label = navigationTitle(record, key.id, stringResource(R.string.model_application_window))
+    val label = navigationTitle(record, stringResource(R.string.model_application_window))
     val inset = 4.dp
     ModelRasterScope(raster) {
         ModelPresentationFrame(record, showClose, enabled, pressed)

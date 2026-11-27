@@ -2,7 +2,7 @@
 <resources>
     <string name="onboarding_welcome_title">Welcome to SpatialStudio</string>
     <string name="onboarding_welcome_subtitle">Bring Linux apps into your space.</string>
-    <string name="onboarding_welcome_note">The runtime is prepared only after you tap Start; nothing is unpacked before that.</string>
+    <string name="onboarding_welcome_note">The runtime is prepared locally only after you confirm the setup.</string>
     <string name="onboarding_start">Start</string>
     <string name="onboarding_preparing">Preparing the runtime</string>
     <string name="onboarding_ready">Runtime ready</string>
@@ -17,7 +17,7 @@
     <string name="onboarding_final_done_title">You are all set</string>
     <string name="onboarding_final_done_body">The tour is complete and the runtime is ready.</string>
     <string name="onboarding_final_wait_title">Preparing the runtime</string>
-    <string name="onboarding_final_wait_body">This can take a moment on first launch.</string>
+    <string name="onboarding_final_wait_body">The tour is complete. Please wait while the file system and runtime are prepared.</string>
     <string name="onboarding_final_ready_body">The runtime is ready.</string>
     <string name="onboarding_start_using">Start using SpatialStudio</string>
     <string name="onboarding_failed">The runtime could not be prepared.</string>

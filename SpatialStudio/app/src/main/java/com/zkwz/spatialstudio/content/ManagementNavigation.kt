@@ -14,7 +14,6 @@ enum class ManagementTab(val labelResource: Int) {
     APPS(com.zkwz.spatialstudio.R.string.management_apps),
     WINDOWS(com.zkwz.spatialstudio.R.string.management_windows),
     UPDATES(com.zkwz.spatialstudio.R.string.management_updates),
-    ADVANCED(com.zkwz.spatialstudio.R.string.management_advanced),
     SETTINGS(com.zkwz.spatialstudio.R.string.management_settings)
 }
 
@@ -60,3 +59,34 @@ private val NavigatorSaver = Saver<ManagementNavigator, Any>(
 
 @Composable
 fun rememberManagementNavigator(): ManagementNavigator = rememberSaveable(saver = NavigatorSaver) { ManagementNavigator() }
+
+/** Settings owns its own root section and optional read-only About child in either space. */
+internal data class SettingsRoute(val section: SettingsSection = SettingsSection.GENERAL, val advanced: Boolean = false) {
+    fun select(section: SettingsSection) = SettingsRoute(section)
+    fun openAdvanced() = SettingsRoute(SettingsSection.VERSION, advanced = true)
+    fun back() = SettingsRoute(section)
+}
+
+internal class SettingsNavigator(initial: SettingsRoute = SettingsRoute()) {
+    var route by mutableStateOf(initial)
+        private set
+    fun select(section: SettingsSection) { route = route.select(section) }
+    fun openAdvanced() { route = route.openAdvanced() }
+    fun back(): Boolean {
+        if (!route.advanced) return false
+        route = route.back()
+        return true
+    }
+}
+
+private val SettingsNavigatorSaver = Saver<SettingsNavigator, Any>(
+    save = { listOf(it.route.section.name, it.route.advanced) },
+    restore = { saved ->
+        val fields = saved as List<*>
+        SettingsNavigator(SettingsRoute(SettingsSection.valueOf(fields[0] as String), fields[1] as Boolean))
+    },
+)
+
+@Composable
+internal fun rememberSettingsNavigator(): SettingsNavigator =
+    rememberSaveable(saver = SettingsNavigatorSaver) { SettingsNavigator() }

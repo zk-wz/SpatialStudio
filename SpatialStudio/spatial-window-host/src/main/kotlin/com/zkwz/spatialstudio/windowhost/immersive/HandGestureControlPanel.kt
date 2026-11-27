@@ -2,6 +2,8 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -13,14 +15,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pico.spatial.ui.design.ButtonDefaults
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 
 private val gestureRecordingCover = Color(0xff808080) // design-style: fixed-figma-color User-requested opaque gray recording cover.
 
 @Composable
-internal fun HandGestureControlPanel(scene: ImmersiveScene, modifier: Modifier = Modifier) {
+fun WorkspaceHandGestureSettings(modifier: Modifier = Modifier, button: WorkspaceManagementButton,
+    subheading: @Composable (String, Modifier) -> Unit, body: @Composable (String) -> Unit) {
+    val scene = LocalModelHoverRaster.current?.scene ?: return
+    LifecycleStartEffect(scene) {
+        val observer = Any()
+        scene.gestures.profiles.observeMatches(observer, true)
+        onStopOrDispose { scene.gestures.profiles.observeMatches(observer, false) }
+    }
     val session = scene.gestures
     val profile by session.profiles.state.collectAsStateWithLifecycle()
     val recording by session.profiles.recording.collectAsStateWithLifecycle()
@@ -28,35 +37,26 @@ internal fun HandGestureControlPanel(scene: ImmersiveScene, modifier: Modifier =
     var clearing by remember { mutableStateOf(false) }
     var debugFailed by remember { mutableStateOf(false) }
     ModelPresentationFrame(profile, recording, diagnostic, clearing, debugFailed)
-    val colors = workspaceComponentColors()
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.hand_control_title), Modifier.weight(1f), style = PicoTheme.typography.titleSmall, color = colors.labelPrimary)
-            if (session.traces != null) WorkspaceButton(onClick = {
+            subheading(stringResource(R.string.hand_control_right), Modifier.weight(1f))
+            if (session.traces != null) button(stringResource(R.string.desktop_debug), Modifier, true, WorkspaceManagementButtonTone.SECONDARY) {
                 debugFailed = false
                 try { scene.host.openHandGestureDebug() } catch (_: Exception) { debugFailed = true }
-            }, size = ButtonDefaults.Small, colors = shellDockQuietButtonColors()) {
-                Text(stringResource(R.string.desktop_debug), style = PicoTheme.typography.labelMedium)
             }
-            WorkspaceButton(onClick = { clearing = !clearing }, size = ButtonDefaults.Small, colors = shellDockSelectedColors(clearing)) {
-                Text(stringResource(if (clearing) R.string.hand_control_clear_done else R.string.hand_control_clear), style = PicoTheme.typography.labelMedium)
-            }
+            button(stringResource(if (clearing) R.string.hand_control_clear_done else R.string.hand_control_clear), Modifier, true,
+                if (clearing) WorkspaceManagementButtonTone.PRIMARY else WorkspaceManagementButtonTone.SECONDARY) { clearing = !clearing }
         }
-        if (debugFailed) Text(stringResource(R.string.desktop_reject_presentation_unavailable),
-            style = PicoTheme.typography.bodySmall, color = colors.labelSecondary)
-        Text(stringResource(R.string.hand_control_right), style = PicoTheme.typography.labelLarge, color = colors.labelPrimary)
-        for (directions in GestureDirection.entries.chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (direction in directions) WorkspaceButton(onClick = {
+        if (debugFailed) body(stringResource(R.string.desktop_reject_presentation_unavailable))
+        for (directions in GestureDirection.entries.chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (direction in directions) button(stringResource(if (clearing) direction.clearRes() else direction.recordRes()),
+                Modifier.weight(1f), profile.phase != GestureProfilePhase.LOADING && (clearing || session.recordingAvailable()),
+                if (clearing) WorkspaceManagementButtonTone.DANGER else WorkspaceManagementButtonTone.SECONDARY) {
                 if (clearing) session.clearPersonal(direction) else session.startPersonal(direction)
-            }, modifier = Modifier.weight(1f), size = ButtonDefaults.Small,
-                enabled = profile.phase != GestureProfilePhase.LOADING && (clearing || session.recordingAvailable()),
-                colors = if (clearing) shellDockSelectedColors(true) else shellDockPrimaryButtonColors()) {
-                Text(stringResource(if (clearing) direction.clearRes() else direction.recordRes()), style = PicoTheme.typography.labelMedium)
             }
         }
-        Text(sampleSummary(profile), style = PicoTheme.typography.bodySmall, color = colors.labelSecondary)
-        if (profile.phase == GestureProfilePhase.FAILED) Text(stringResource(R.string.hand_control_storage_error),
-            style = PicoTheme.typography.bodySmall, color = colors.labelSecondary)
+        body(sampleSummary(profile))
+        if (profile.phase == GestureProfilePhase.FAILED) body(stringResource(R.string.hand_control_storage_error))
     }
 }
 
@@ -95,9 +95,26 @@ private fun GestureDirection.recordRes() = when (this) {
     GestureDirection.DOWN -> R.string.hand_control_record_down
 }
 
-/** The control window displays the prompt for its personal recording. */
+/** Settings owns the existing full-body personal-recording prompt and its lifecycle. */
 @Composable
-internal fun HandGestureRecordingOverlay(session: HandGestureSession, recording: GesturePersonalRecording,
+fun WorkspaceHandGestureRecordingSurface(content: @Composable () -> Unit) {
+    val raster = LocalModelHoverRaster.current
+    if (raster == null) { content(); return }
+    val scene = raster.scene
+    val minimized = scene.windows[raster.owner]?.minimized == true
+    val recording by scene.gestures.profiles.recording.collectAsStateWithLifecycle()
+    DisposableEffect(scene) { onDispose { scene.gestures.cancelPersonal() } }
+    LaunchedEffect(minimized) { if (minimized) scene.gestures.cancelPersonal() }
+    val prompt = recording?.takeIf { it.active && !minimized }
+    ModelPresentationFrame(prompt)
+    if (prompt == null) content()
+    else HandGestureRecordingOverlay(scene.gestures, prompt,
+        Modifier.fillMaxSize().clip(RoundedCornerShape(ShellControlAppearance.RootCorner)))
+}
+
+/** Settings displays the prompt for its personal recording. */
+@Composable
+private fun HandGestureRecordingOverlay(session: HandGestureSession, recording: GesturePersonalRecording,
     modifier: Modifier = Modifier) {
     LaunchedEffect(recording.id, recording.phase) {
         if (recording.phase == GestureRecordingPhase.PERFORMING) session.personalCueComposed(recording.id)

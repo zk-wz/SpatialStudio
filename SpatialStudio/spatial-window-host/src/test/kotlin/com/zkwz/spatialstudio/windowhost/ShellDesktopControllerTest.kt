@@ -548,6 +548,20 @@ class ShellDesktopControllerTest {
         assertEquals(300, memory?.heightPx)
     }
 
+    @Test fun joiningStoresTheLiveFreeScaleEvenBeforeTheFirstPresentationMemory() {
+        val fact = desktopFact(a).copy(freeReferenceDistance = 2.5f, freeDistanceScaleBase = 2f)
+        for(mode in listOf(ShellDesktopMode.CANOPY,ShellDesktopMode.TILED)) {
+            val rig = Rig(fact)
+            val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(mode,listOf(a))) as ShellCommandResult.Preview
+            val memory = preview.plan.metadata.filterIsInstance<WindowMetadataMutation.Put<*>>()
+                .first { it.key == ShellMetadata.freeLayout }.value as ShellFreeLayoutMemory
+            assertEquals(2.5f,memory.referenceDistance)
+            assertEquals(2f,memory.baseScale,0f)
+            assertEquals(fact.pixelsPerMeter,memory.pixelsPerMeter,0f)
+            assertEquals(preview.plan.reference.scale,preview.plan.windows.getValue(a).pose!!.scale,0f)
+        }
+    }
+
     @Test fun removingOneMemberStillAppendsItAsFreeInTheSamePlan() {
         val rig = Rig(desktopFact(a), desktopFact(b))
         val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30), desktopColumn(2, desktopSlot(b), width = 30))

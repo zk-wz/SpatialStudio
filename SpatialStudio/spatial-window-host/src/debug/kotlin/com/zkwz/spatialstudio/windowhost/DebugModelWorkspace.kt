@@ -10,159 +10,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import java.lang.ref.WeakReference
 
 /**
  * Debug-only metadata, typed desktop commands and bounded resize controls. No input text, pixels,
  * titles, private file paths or head/eye samples.
  */
 object DebugModelWorkspace {
-    private var featherReplay: FeatherReplay?=null
-    private var lastFeatherReplay: JSONObject?=null
-
-    /**
-     * Fixed 30 s GPU-hit probe of two existing endpoints. Its only clock is the Stage scheduler;
-     * a real gesture or desktop command that renews either lease ends it without restoring over
-     * that user target.
-     */
-    fun featherProbe(host: SpatialWindowHost,action: String): Boolean {
-        if(action=="cancel") {featherReplay?.finish();return true}
-        val scene=host.workspace.presenter as? ImmersiveScene?:return false
-        if(action=="state")return true
-        if(action!="start" || featherReplay?.running==true || !scene.presentationReady || scene.modelDragActive)return false
-        val main=scene.windows[ImmersiveScene.MANAGEMENT_ID]?:return false
-        val dock=scene.windows[ImmersiveScene.DOCK_ID]?:return false
-        val mainPose=main.shellPose()
-        val dockPose=dock.shellPose()
-        val right=mainPose.rotation.rotateVector(Vector3(1f,0f,0f))
-        val normal=mainPose.rotation.rotateVector(Vector3(0f,0f,1f))
-        val replay=FeatherReplay(WeakReference(scene),main.id,dock.id,mainPose,dockPose,mainPose.position,right,normal)
-        if(!replay.start())return false
-        featherReplay=replay
-        return true
-    }
-
-    private class FeatherReplay(private val ref: WeakReference<ImmersiveScene>,private val mainId: WindowId,
-        private val dockId: WindowId,private val savedMain: ShellPose,private val savedDock: ShellPose,
-        private val center: Vector3,private val right: Vector3,private val normal: Vector3) {
-        // Leases are owned by the scheduler while the probe runs; weak references keep a destroyed
-        // Stage collectable even if this probe object outlives it.
-        private var mainLease: WeakReference<ShellPoseLease>?=null
-        private var dockLease: WeakReference<ShellPoseLease>?=null
-        private var observer: AutoCloseable?=null
-        private var started=0L
-        private var phase=-1
-        var running=false;private set
-        var takeover=false;private set
-        var frames=0;private set
-        var overlaps=0;private set
-        var checks=0;private set
-        var mismatches=0;private set
-        private val mismatchSamples=JSONArray()
-        var error="";private set
-        fun attached()=ref.get()!=null
-        fun state()=JSONObject().put("running",running).put("takeover",takeover).put("frames",frames).put("overlapFrames",overlaps)
-            .put("rayChecks",checks).put("rayMismatches",mismatches).put("mismatchSamples",mismatchSamples).put("error",error)
-        fun start(): Boolean {
-            val scene=ref.get()?:return false
-            val main=scene.windows[mainId]?:return false
-            val dock=scene.windows[dockId]?:return false
-            main.pauseMotion();dock.pauseMotion();scene.activate(main.id)
-            val mainLease=scene.scheduler.acquire(main.poseTarget,ShellPoseDriver.DESKTOP)?:return false
-            val dockLease=scene.scheduler.acquire(dock.poseTarget,ShellPoseDriver.DESKTOP)
-            if(dockLease==null) {mainLease.close();return false}
-            this.mainLease=WeakReference(mainLease);this.dockLease=WeakReference(dockLease)
-            observer=scene.scheduler.registerFrameObserver(::frame)
-            scene.scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(dock.poseTarget,
-                ShellPose(center+right*.55f+normal*.15f,savedMain.rotation,savedMain.scale)))),dockLease)
-            running=true
-            return true
-        }
-        private fun frame(now: Long) {
-            if(!running)return
-            val scene=ref.get()?:return finish()
-            val mainOwner=mainLease?.get();val dockOwner=dockLease?.get()
-            if(mainOwner==null || dockOwner==null || !mainOwner.valid || !dockOwner.valid) {takeover=true;finish();return}
-            if(!scene.acceptsInput) {finish();return}
-            if(started==0L)started=now
-            val elapsed=(now-started)/1e9
-            if(elapsed>=30) {finish();return}
-            val next=(elapsed/5).toInt()
-            if(next!=phase) {phase=next;ModelRenderTrace.counter("ss.probe.phase",phase.toLong())}
-            val main=scene.windows[mainId]?:return finish()
-            val dock=scene.windows[dockId]?:return finish()
-            val t=elapsed-phase*5
-            val amplitude=if(phase%2==0)1.4f else .4f
-            val span=if(phase%2==0).3f else .75f
-            val offset=if(phase==0)0f else -amplitude+if(t<3.8)kotlin.math.sin((t*1.8).toDouble()).toFloat()*span else 0f
-            scene.scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(main.poseTarget,
-                ShellPose(center+right*offset,savedMain.rotation,savedMain.scale)))),mainOwner)
-            frames++
-            if(dock.occlusion.mask!=null || dock.occlusion.previousMask!=null)overlaps++
-            // Query after this display frame has flushed ECS poses and collider instances together.
-            if(frames%72==0)scene.activity.window.decorView.post {if(running && scene.acceptsInput)audit(scene)}
-        }
-        private fun audit(scene: ImmersiveScene) {
-            val eye=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}?:return
-            val main=scene.windows[mainId]?:return
-            val dock=scene.windows[dockId]?:return
-            for(window in listOf(main,dock))for(y in listOf(-.25f,0f,.25f))for(x in listOf(-.25f,0f,.25f)) {
-                val point=window.root.convertPositionTo(Vector3(x*window.geometry.widthM,y*window.geometry.heightM,0f),scene.owner)
-                val candidates=listOf(main,dock).filter {candidate ->
-                    val h=candidate.root.convertPositionFrom(eye,scene.owner)
-                    val p=candidate.root.convertPositionFrom(point,scene.owner)
-                    val dz=p.z-h.z
-                    if(kotlin.math.abs(dz)<1e-7f)false else {
-                        val t=-h.z/dz
-                        val q=h+(p-h)*t
-                        t>0 && kotlin.math.abs(q.x)<candidate.geometry.widthM*.5f-.002f && kotlin.math.abs(q.y)<candidate.geometry.heightM*.5f-.002f
-                    }
-                }
-                val expected=if(main in candidates)main else candidates.firstOrNull()?:continue
-                val actual=scene.entityOnRay(eye,point)
-                // Ignore separate titlebar/argument controls: this fixture checks body-to-body ownership.
-                if(actual!=null && actual!==main.root && actual!==dock.root)continue
-                checks++
-                if(actual!==expected.root) {
-                    mismatches++
-                    if(mismatchSamples.length()<8) {
-                        val delta=point-eye
-                        mismatchSamples.put(JSONObject().put("frame",frames).put("phase",phase)
-                            .put("sampleWindow",if(window===main)"main" else "dock").put("x",x.toDouble()).put("y",y.toDouble())
-                            .put("expected",if(expected===main)"main" else "dock")
-                            .put("actual",if(actual==null)"miss" else if(actual===main.root)"main" else "dock")
-                            .put("distance",kotlin.math.sqrt(delta.x*delta.x+delta.y*delta.y+delta.z*delta.z).toDouble()))
-                    }
-                }
-            }
-        }
-        fun finish() {
-            if(!running)return
-            running=false
-            observer?.close();observer=null
-            val scene=ref.get()
-            if(scene!=null) {
-                val mainOwner=mainLease?.get();val dockOwner=dockLease?.get()
-                if(!takeover && mainOwner?.valid==true)scene.windows[mainId]?.let {window ->
-                    scene.scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(window.poseTarget,savedMain))),mainOwner)
-                }
-                if(!takeover && dockOwner?.valid==true)scene.windows[dockId]?.let {window ->
-                    scene.scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(window.poseTarget,savedDock))),dockOwner)
-                }
-                scene.invalidateMasks()
-            }
-            mainLease=null;dockLease=null
-            // Keep only numeric metadata after the bounded run, never pin a retired Scene/Activity.
-            lastFeatherReplay=state()
-            if(featherReplay===this)featherReplay=null
-        }
-    }
-
     fun state(host: SpatialWindowHost): JSONObject {
         val scene=host.workspace.presenter as? ImmersiveScene
-        featherReplay?.let {if(!it.attached())it.finish()}
         return JSONObject().put("newWindowPreparation",JSONObject().put("spareControls",scene?.resources?.spareControlCount?:0))
-            .put("featherProbe",featherReplay?.state()?:lastFeatherReplay).put("stageMode",host.workspace.state.value.mode.name).put("attached",scene!=null)
+            .put("stageMode",host.workspace.state.value.mode.name).put("attached",scene!=null)
             .put("presentationReady",scene?.presentationReady==true)
             .put("head",scene?.let {JSONObject(it.headReadiness())})
             .put("desktop",desktopState(host,scene))
@@ -171,7 +28,7 @@ object DebugModelWorkspace {
                 .put("arbiter",it.interactions.capture?.owner?.name).put("focused",it.focused?.raw)})
             .put("hostRasterKeys",JSONArray().apply {scene?.hostRasters?.keys?.forEach {put(it.toString())}})
             .put("windows",JSONArray().apply {scene?.windows?.values?.forEach {w ->
-                put(JSONObject().put("windowId",w.id.raw).put("management",w.id==ImmersiveScene.MANAGEMENT_ID)
+                put(JSONObject().put("windowId",w.id.raw)
                     .put("host",w.hostContent!=null).put("minimized",w.minimized).put("phase",w.resizePhase.name)
                     .put("alpha",w.contentAlpha.toDouble()).put("width",w.geometry.widthPx).put("height",w.geometry.heightPx)
                     .put("contentWidth",w.contentGeometry.widthPx).put("contentHeight",w.contentGeometry.heightPx)
@@ -605,10 +462,6 @@ object DebugModelWorkspace {
         }
         return JSONObject().put("result","ok").put("windowId",id).put("queries",rows)
     }
-    fun restoreManagement(host: SpatialWindowHost): Boolean =
-        (host.workspace.presenter as? ImmersiveScene)?.restore(ImmersiveScene.MANAGEMENT_ID)==true
-    fun minimizeManagement(host: SpatialWindowHost): Boolean =
-        (host.workspace.presenter as? ImmersiveScene)?.minimize(ImmersiveScene.MANAGEMENT_ID)==true
     fun resize(host: SpatialWindowHost,id: String,action: String,width: Int,height: Int): Boolean {
         val scene=host.workspace.presenter as? ImmersiveScene?:return false
         val window=scene.windows[WindowId(id)]?:return false

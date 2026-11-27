@@ -13,7 +13,6 @@
     <string name="management_tab_apps">应用</string>
     <string name="management_tab_windows">窗口</string>
     <string name="management_tab_updates">更新</string>
-    <string name="management_tab_advanced">高级</string>
     <string name="management_tab_settings">设置</string>
     <string name="management_refresh">刷新</string>
     <string name="management_advanced_intro">本页面介绍 SpatialStudio 的基本架构、主要能力与限制，供希望进一步了解和使用 Linux 环境的进阶用户参考。</string>
@@ -237,4 +236,5 @@
     <string name="management_requirement_record_failed">环境记录缺失、不一致或存在中断。未自动覆盖记录或重装环境，请先核对环境状态。</string>
     <string name="management_requirement_step_failed">扩展安装步骤未完成。请查看失败进度；应用包尚未开始安装。</string>
     <string name="status_store_redownload_failed">重新下载后仍无法解析安装包，请检查应用来源</string>
+    <string name="management_back_about">返回关于</string>
 </resources>

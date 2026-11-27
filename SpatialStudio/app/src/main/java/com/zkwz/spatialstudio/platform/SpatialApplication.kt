@@ -279,6 +279,26 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     override val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtection }.distinctUntilChanged()
 
+    override val navigationQuickState: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.NavigationQuickState>
+        get() = combine(graph.settings.snapshot, graph.settings.keyboardSaving,
+            graph.settings.immersiveGazeCursorSaving, graph.settings.immersiveFreeChromeSaving) { snapshot, keyboardSaving, gazeSaving, chromeSaving ->
+            val editable = snapshot.ready && snapshot.writable
+            val values = snapshot.values
+            com.zkwz.spatialstudio.windowhost.NavigationQuickState(
+                pinned = values.navigationQuickActions, editable = editable,
+                keyboardVisible = values.immersiveKeyboardEntryVisible, keyboardEditable = editable && !keyboardSaving,
+                gazeCursorEnabled = values.immersiveGazeCursorEnabled, gazeEditable = editable && !gazeSaving,
+                bottomBarAlwaysVisible = values.immersiveFreeChromeAlwaysVisible, bottomBarEditable = editable && !chromeSaving)
+        }.distinctUntilChanged()
+
+    override fun setNavigationQuickAction(action: com.zkwz.spatialstudio.windowhost.NavigationQuickAction, pinned: Boolean) {
+        graph.settings.setNavigationQuickAction(action, pinned)
+    }
+
+    override fun setImmersiveKeyboardEntryVisible(value: Boolean) {
+        graph.settings.saveImmersiveKeyboardEntryVisible(value)
+    }
+
     override val immersiveGazeCursorEnabled: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.immersiveGazeCursorEnabled }.distinctUntilChanged()
 

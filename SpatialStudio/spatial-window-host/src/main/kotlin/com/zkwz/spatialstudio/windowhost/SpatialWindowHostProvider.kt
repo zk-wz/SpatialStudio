@@ -80,15 +80,20 @@ interface SpatialWindowHostProvider {
     val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean>
         get() = kotlinx.coroutines.flow.flowOf(false)
 
+    val navigationQuickState: kotlinx.coroutines.flow.Flow<NavigationQuickState>
+        get() = kotlinx.coroutines.flow.flowOf(NavigationQuickState())
+    fun setNavigationQuickAction(action: NavigationQuickAction, pinned: Boolean) {}
+    fun setImmersiveKeyboardEntryVisible(value: Boolean) {}
+
     /** Immersive gaze indicator toggle; never affects pointer targets. */
     val immersiveGazeCursorEnabled: kotlinx.coroutines.flow.Flow<Boolean>
         get() = kotlinx.coroutines.flow.flowOf(true)
-    /** Persists the visual gaze indicator; the workbench and Settings share this value. */
+    /** Persists the visual gaze indicator; navigation display controls and Settings share this value. */
     fun setImmersiveGazeCursorEnabled(value: Boolean) {}
 
     /**
      * Free-window bottom bar: false reveals it only on approach, true keeps it expanded.
-     * The workbench footer owns this switch so debugging never has to hunt for the bar.
+     * Navigation display controls use the same persistent switch.
      */
     val immersiveFreeChromeAlwaysVisible: kotlinx.coroutines.flow.Flow<Boolean>
         get() = kotlinx.coroutines.flow.flowOf(false)

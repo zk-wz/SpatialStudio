@@ -55,6 +55,7 @@ data class AppPreferences(
     /** Free-window bottom bar: false reveals on approach, true keeps it expanded. */
     val immersiveFreeChromeAlwaysVisible: Boolean = false,
     val immersiveKeyboardEntryVisible: Boolean = linuxKeyboardMode.showsShortcut,
+    val navigationQuickActions: List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned,
 ) {
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
     val dragScroll: DragScrollPreferences get() = DragScrollPreferences(windowDragScroll,
@@ -158,7 +159,8 @@ internal object SettingsCodec {
                         resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true,
                         immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: true,
                         immersiveFreeChromeAlwaysVisible = doc.opt("shell.freeChromeAlwaysVisible") as? Boolean ?: false,
-                        immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: keyboard.showsShortcut), doc,
+                        immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: keyboard.showsShortcut,
+                        navigationQuickActions = readNavigationQuickActions(doc)), doc,
                     if (doc.has("linux.fontSize") && font == null) "field_fallback" else desktop.issue,
                 )
             }
@@ -186,6 +188,18 @@ internal object SettingsCodec {
         }
     }
 
+    private fun readNavigationQuickActions(doc: JSONObject): List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> {
+        val rows = doc.optJSONArray("shell.navigationQuickActions")
+            ?: return com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned
+        val actions = (0 until rows.length()).mapNotNull { index ->
+            (rows.opt(index) as? String)?.let(com.zkwz.spatialstudio.windowhost.NavigationQuickAction::fromWire)
+        }.distinct()
+        // Pin was previously permanent. Introduce it once without resetting any existing choices.
+        return if (doc.optInt("shell.navigationQuickActionsRevision", 1) < 2)
+            (actions + com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN).distinct()
+        else actions
+    }
+
     private fun readDragScrollModes(doc: JSONObject): Map<String, Boolean> {
         val modes = doc.opt("window.dragScroll.applicationModes") as? JSONObject ?: return emptyMap()
         return modes.keys().asSequence().filter { DragScrollPreferences.validAppId(it) && modes.opt(it) is Boolean }
@@ -197,6 +211,8 @@ internal object SettingsCodec {
         .put("shell.gazeCursorEnabled", values.immersiveGazeCursorEnabled)
         .put("shell.freeChromeAlwaysVisible", values.immersiveFreeChromeAlwaysVisible)
         .put("shell.keyboardEntryVisible", values.immersiveKeyboardEntryVisible)
+        .put("shell.navigationQuickActions", org.json.JSONArray(values.navigationQuickActions.map { it.wireValue }))
+        .put("shell.navigationQuickActionsRevision", 2)
         .put("shell.desktop", DesktopPreferencesCodec.encode(values.desktop, previous))
         .apply { remove("home.startPage"); remove("store.defaultCategory") }
         .put("schemaVersion", 1)
@@ -268,6 +284,7 @@ class SettingsRepository(
     private val immersiveGazeCursorSavingState = MutableStateFlow(false)
     private val immersiveFreeChromeSavingState = MutableStateFlow(false)
     val immersiveGazeCursorSaving = immersiveGazeCursorSavingState.asStateFlow()
+    val immersiveFreeChromeSaving = immersiveFreeChromeSavingState.asStateFlow()
     private val desktopSavingState = MutableStateFlow(false)
     val desktopSaving = desktopSavingState.asStateFlow()
 
@@ -299,6 +316,12 @@ class SettingsRepository(
         return scope.async(io) { update { it.copy(resourceCacheEnabled = value) } }
             .also { task -> task.invokeOnCompletion { resourceCacheSavingState.value = false } }
     }
+
+    fun setNavigationQuickAction(action: com.zkwz.spatialstudio.windowhost.NavigationQuickAction, pinned: Boolean): Deferred<Boolean> =
+        scope.async(io) { update { current ->
+            val actions = current.navigationQuickActions
+            current.copy(navigationQuickActions = if (pinned) (actions + action).distinct() else actions - action)
+        } }
 
     fun saveImmersiveGazeCursorEnabled(value: Boolean): Deferred<Boolean> {
         if (!immersiveGazeCursorSavingState.compareAndSet(false, true)) return CompletableDeferred(false)

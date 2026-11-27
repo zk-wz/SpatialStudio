@@ -7,141 +7,102 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
-
-/** The mode home owns no member tree, parameter controls or persistent selection. */
-@Composable
-internal fun ShellDesktopControls(scene: ImmersiveScene, modifier: Modifier = Modifier) {
-    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
-    val selection = scene.workbenchSelection
-    val flow = selection.flow?.takeUnless { it.additive }
-    var leaveManaged by remember { mutableStateOf(false) }
-    ModelPresentationFrame(state.revision, flow, selection.selected, leaveManaged, scene.shell.result)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        when {
-            flow != null -> ShellWindowSelectionPage(scene, flow, Modifier.weight(1f))
-            leaveManaged -> {
-                Text(stringResource(R.string.desktop_leave_managed), style = PicoTheme.typography.bodyMedium)
-                Spacer(Modifier.weight(1f))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DesktopButton(R.string.desktop_cancel, { leaveManaged = false }, Modifier.weight(1f))
-                    DesktopButton(R.string.desktop_apply, {
-                        val result = scene.shell.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FREEFORM))
-                        if (result is ShellCommandResult.Preview) scene.shell.applyPreview()
-                        if (scene.shell.result !is ShellCommandResult.Rejected) leaveManaged = false
-                    }, Modifier.weight(1f), primary = true)
-                }
-                SelectionFailure(scene)
-            }
-            else -> {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        ShellDesktopMode.FREEFORM,
-                        ShellDesktopMode.CANOPY,
-                        ShellDesktopMode.TILED,
-                    ).forEach { mode ->
-                        Button(colors = shellDockSelectedColors(state.mode == mode), onClick = {
-                            if (mode == ShellDesktopMode.FREEFORM) leaveManaged = state.mode != mode
-                            else {
-                                scene.shell.cancelPreview()
-                                selection.begin(mode, additive = false, initial = state.membership.keys)
-                            }
-                        }, modifier = Modifier.weight(1f), size = ButtonDefaults.Regular) {
-                            Text(stringResource(mode.productNameRes()), style = PicoTheme.typography.bodyMedium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
 
 /** One shared, bounded selector. Full mode replacement and incremental Add have explicit scopes. */
 @Composable
-internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellWorkbenchSelection.Flow,
-    modifier: Modifier = Modifier) {
+internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSelection.Flow,
+    modifier: Modifier = Modifier, navigation: Boolean = false, enabled: Boolean = true,
+    reducedMotion: Boolean = false, onAccepted: () -> Unit = {}) {
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
     val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
-    val selection = scene.workbenchSelection
-    val colors = workspaceComponentColors()
+    val selection = scene.modeSelection
+    val secondary = if (navigation) androidx.compose.ui.graphics.Color.White.copy(alpha = .84f) else workspaceComponentColors().labelSecondary
     val candidates = records.keys.filter { id ->
         scene.shell.facts(id)?.let { it.manageable && it.canJoinEnvironment } == true &&
             (!flow.additive || id !in state.membership)
     }
     val selected = selection.selected.intersect(candidates.toSet())
+    val allSelected = candidates.isNotEmpty() && selected.size == candidates.size
     val fallback = stringResource(R.string.model_application_window)
-    var previewOpen by remember(flow) { mutableStateOf(false) }
     fun cancel() { scene.shell.cancelPreview(); selection.finish() }
-    ModelPresentationFrame(flow, selected, records, scene.shell.preview?.first, scene.shell.result, previewOpen)
+    fun toggleAll() {
+        if (scene.shell.preview != null) scene.shell.cancelPreview()
+        if (allSelected) selection.clear() else selection.selectAll(candidates)
+    }
+    ModelPresentationFrame(flow, selected, candidates, records, scene.shell.result)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            DesktopButton(R.string.desktop_selection_back, ::cancel)
-            Text(stringResource(if (flow.additive) R.string.desktop_add_windows else R.string.desktop_select_mode_windows,
-                stringResource(flow.mode.productNameRes())), Modifier.weight(1f).padding(start = 8.dp),
-                style = PicoTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap)) {
-            if (candidates.isEmpty()) item("empty") {
-                Text(stringResource(if (flow.additive) R.string.desktop_no_addable_windows else R.string.desktop_zero_selection_hint),
-                    style = PicoTheme.typography.bodyMedium, color = colors.labelSecondary)
+        if (navigation) {
+            NavigationOperationHeader(::cancel, enabled, reducedMotion) {
+                NavigationSelectAll(allSelected, enabled && candidates.isNotEmpty(), reducedMotion, ::toggleAll)
             }
-            items(candidates, key = { it.raw }) { id ->
-                val title = records[id]?.title.orEmpty()
-                val name = modelWindowTitle(records, id, fallback)
-                ShellWindowSelectionRow(
-                    title = name,
-                    detail = title.takeIf { it.isNotBlank() && it != name },
-                    selected = id in selected,
-                    onSelectedChange = {
-                        if (scene.shell.preview != null) scene.shell.cancelPreview()
-                        selection.toggle(id, it)
-                    },
-                )
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                DesktopButton(R.string.desktop_selection_back, ::cancel, enabled = enabled)
+                Spacer(Modifier.weight(1f))
+                DesktopButton(if (allSelected) R.string.desktop_clear_all else R.string.desktop_select_all,
+                    ::toggleAll, enabled = enabled && candidates.isNotEmpty())
             }
-            if (previewOpen) scene.shell.preview?.let { desktopPreviewWindowItems(scene, it.second) }
         }
-        if (!flow.additive) Text(stringResource(R.string.desktop_selection_effect,
-            selected.count { it !in state.membership }, state.membership.keys.count { it !in selected }),
-            style = PicoTheme.typography.bodySmall, color = colors.labelSecondary)
-        SelectionFailure(scene)
-        fun prepare(): ShellCommandResult {
-            if (flow.additive && selected.isEmpty()) return ShellCommandResult.Unchanged
-            if (flow.additive && flow.mode == ShellDesktopMode.FOCUS) return scene.shell.addToCurrentTask(selected.toList())
-            val command = if (!flow.additive) ShellDesktopCommand.SwitchMode(flow.mode, selected.toList())
+        if (candidates.isEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.desktop_no_windows), style = PicoTheme.typography.bodyMedium, color = secondary)
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(ShellControlAppearance.SectionGap)) {
+                items(candidates, key = { it.raw }) { id ->
+                    val title = records[id]?.title.orEmpty()
+                    val name = modelWindowTitle(records, id, fallback)
+                    ShellWindowSelectionRow(
+                        title = name, detail = title.takeIf { it.isNotBlank() && it != name },
+                        selected = id in selected, navigation = navigation, enabled = enabled,
+                        onSelectedChange = {
+                            if (scene.shell.preview != null) scene.shell.cancelPreview()
+                            selection.toggle(id, it)
+                        },
+                    )
+                }
+            }
+        }
+        SelectionFailure(scene, navigation)
+        fun confirm() {
+            val requested = if (flow.additive && selected.isEmpty()) ShellCommandResult.Unchanged
+            else if (flow.additive && flow.mode == ShellDesktopMode.FOCUS) scene.shell.addToCurrentTask(selected.toList())
+            else {
+                val command = if (!flow.additive) ShellDesktopCommand.SwitchMode(flow.mode, selected.toList())
                 else when (flow.mode) {
                     ShellDesktopMode.TILED -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Workspace(state.activeRow))
                     ShellDesktopMode.CANOPY -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Canopy())
                     ShellDesktopMode.FOCUS -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Task(state.activeTask))
-                    ShellDesktopMode.FREEFORM -> return ShellCommandResult.Unchanged
+                    ShellDesktopMode.FREEFORM -> return
                 }
-            return scene.shell.request(command)
-        }
-        ShellWindowSelectionSummary(selected.size) {
-            DesktopButton(R.string.desktop_preview_title, { prepare(); previewOpen = !previewOpen })
+                scene.shell.request(command)
+            }
+            val outcome = if (requested is ShellCommandResult.Preview) scene.shell.applyPreview() else requested
+            if (outcome is ShellCommandResult.Accepted || outcome == ShellCommandResult.Unchanged) {
+                selection.finish()
+                onAccepted()
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DesktopButton(R.string.desktop_cancel, ::cancel, Modifier.weight(1f))
-            DesktopButton(if (!flow.additive && selected.isEmpty()) R.string.desktop_apply_empty else R.string.desktop_apply, {
-                val requested = prepare()
-                val outcome = if (requested is ShellCommandResult.Preview) scene.shell.applyPreview() else requested
-                if (outcome is ShellCommandResult.Accepted || outcome == ShellCommandResult.Unchanged) selection.finish()
-            }, Modifier.weight(1f), primary = true)
+            if (navigation) {
+                NavigationModeAction(R.string.desktop_cancel, ::cancel, Modifier.weight(1f), enabled = enabled, reducedMotion = reducedMotion)
+                NavigationModeAction(R.string.desktop_confirm, ::confirm, Modifier.weight(1f), primary = true, enabled = enabled, reducedMotion = reducedMotion)
+            } else {
+                DesktopButton(R.string.desktop_cancel, ::cancel, Modifier.weight(1f), enabled = enabled)
+                DesktopButton(R.string.desktop_confirm, ::confirm, Modifier.weight(1f), enabled = enabled, primary = true)
+            }
         }
     }
 }
 
 @Composable
-private fun SelectionFailure(scene: ImmersiveScene) {
+internal fun SelectionFailure(scene: ImmersiveScene, navigation: Boolean = false) {
     val result = scene.shell.result as? ShellCommandResult.Rejected ?: return
     Text(stringResource(result.reason.labelRes()), style = PicoTheme.typography.bodySmall,
-        color = workspaceComponentColors().labelSecondary)
+        color = if (navigation) androidx.compose.ui.graphics.Color.White else workspaceComponentColors().labelSecondary)
 }

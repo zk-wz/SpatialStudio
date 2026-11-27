@@ -60,8 +60,10 @@ import com.zkwz.spatialstudio.rootfs.RootfsState
 import kotlinx.coroutines.delay
 
 private const val WELCOME = 0
-private const val FINAL = 4
+private const val ACCOUNT = 1
+private const val FIRST_EXPLANATION = 2
 private const val PAGE_COUNT = 3
+private const val FINAL = FIRST_EXPLANATION + PAGE_COUNT
 
 private val OnboardingSuccess = Color(0xFF35C76B) // design-style: fixed-figma-color onboarding-success
 
@@ -91,11 +93,11 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
         } else if (install.update != null && install.running) started = true
     }
 
-    var createAccount by remember { mutableStateOf(false) }
+    var createAccount by rememberSaveable { mutableStateOf(false) }
 
     fun begin() {
         if (started) return
-        step = WELCOME
+        step = FIRST_EXPLANATION
         started = true
         if (ready) return
         val workflow = graph.tools.rootfsInstall
@@ -131,7 +133,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     LaunchedEffect(started, step) {
         if (!started || step != WELCOME) return@LaunchedEffect
         delay(1020)
-        step = 1
+        step = FIRST_EXPLANATION
     }
 
     LaunchedEffect(step, ready) {
@@ -150,45 +152,46 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
 
     val density = LocalDensity.current
     var panelHeight by remember { mutableStateOf(0.dp) }
-    val showingProgress = started && !ready && !failed && install.running && install.phase != RootfsInstallPhase.RESETTING
+    val showingProgress = !createAccount && started && !ready && !failed && install.running && install.phase != RootfsInstallPhase.RESETTING
     val progressInset = if (showingProgress) panelHeight + 48.dp else 72.dp
+    val currentPage = if (createAccount) ACCOUNT else if (!started) WELCOME else step
     PicoTheme {
-        if (createAccount) GuestAccountPrompt(onDismiss = { createAccount = false }, onConfirm = { account ->
-            graph.rootfsManager.prepareNewAccount(account)
-            createAccount = false
-            if (started) retry() else begin()
-        })
         Box(Modifier.fillMaxSize()) {
-            when {
-                !started -> WelcomeScreen(onStart = { if (rootfs.state == RootfsState.READY) begin() else createAccount = true }, cache = graph.resourceCache)
-                step in 1..PAGE_COUNT -> {
-                    AnimatedContent(
-                        targetState = step,
-                        transitionSpec = {
-                            (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)))
-                                .togetherWith(slideOutHorizontally(tween(420, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(180)))
+            AnimatedContent(
+                targetState = currentPage,
+                transitionSpec = {
+                    val direction = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { direction * it } + fadeIn(tween(220)))
+                        .togetherWith(slideOutHorizontally(tween(420, easing = FastOutSlowInEasing)) { -direction * it } + fadeOut(tween(180)))
+                },
+                label = "onboarding-page-slide",
+            ) { page ->
+                when (page) {
+                    WELCOME -> WelcomeScreen(onStart = { if (rootfs.state == RootfsState.READY) begin() else createAccount = true }, cache = graph.resourceCache)
+                    ACCOUNT -> GuestAccountPage(onBack = { createAccount = false }, onConfirm = { account ->
+                        graph.rootfsManager.prepareNewAccount(account)
+                        createAccount = false
+                        if (started) retry() else begin()
+                    })
+                    in FIRST_EXPLANATION until FINAL -> ExplanationPage(
+                        page = page - FIRST_EXPLANATION + 1,
+                        onNext = { step = page + 1 },
+                        modifier = Modifier.padding(bottom = progressInset),
+                    )
+                    FINAL -> FinalScreen(
+                        ready = ready,
+                        failed = failed,
+                        modifier = Modifier.padding(bottom = if (showingProgress) progressInset else 0.dp),
+                        onRetry = { if (rootfs.state != RootfsState.READY) createAccount = true else retry() },
+                        onRecovery = if (install.cacheUnavailable) null else ({ graph.tools.environmentRecovery.request(install.request) }),
+                        failureMessage = if (install.cacheUnavailable) stringResource(R.string.environment_cache_unavailable) else "",
+                        onStartUsing = {
+                            store.markCompleted()
+                            navigator.openWindowContainer("launcher", tag = "management")
+                            navigator.closeWindowContainer("onboarding-ui", tag = "tour")
                         },
-                        label = "onboarding-page-slide",
-                    ) { page ->
-                        ExplanationPage(
-                            page = page,
-                            onNext = { step = if (page == PAGE_COUNT) FINAL else page + 1 },
-                            modifier = Modifier.padding(bottom = progressInset),
-                        )
-                    }
+                    )
                 }
-                step == FINAL -> FinalScreen(
-                    ready = ready,
-                    failed = failed,
-                    onRetry = { if (rootfs.state != RootfsState.READY) createAccount = true else retry() },
-                    onRecovery = if (install.cacheUnavailable) null else ({ graph.tools.environmentRecovery.request(install.request) }),
-                    failureMessage = if (install.cacheUnavailable) stringResource(R.string.environment_cache_unavailable) else "",
-                    onStartUsing = {
-                        store.markCompleted()
-                        navigator.openWindowContainer("launcher", tag = "management")
-                        navigator.closeWindowContainer("onboarding-ui", tag = "tour")
-                    },
-                )
             }
             // One stable owner outside page branches: page transitions never recreate the panel.
             AnimatedVisibility(
@@ -205,7 +208,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                     compact = true,
                 )
             }
-            if (started && step != FINAL && (ready || failed)) {
+            if (!createAccount && started && step != FINAL && (ready || failed)) {
                 StatusRow(ready, failed,
                     onRetry = { if (rootfs.state != RootfsState.READY) createAccount = true else retry() },
                     onRecovery = if (install.cacheUnavailable) null else ({ graph.tools.environmentRecovery.request(install.request) }),
@@ -214,6 +217,22 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
         }
         EnvironmentFailureRecovery(graph)
         EnvironmentUpdatePrompt(graph, showProgress = false)
+    }
+}
+
+@Composable
+internal fun OnboardingActionButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        size = ButtonDefaults.Regular,
+        modifier = Modifier.height(56.dp).widthIn(min = 180.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xF2FFFFFF), // design-style: fixed-figma-color onboarding-button-surface
+            contentColor = Color(0xFF202124), // design-style: fixed-figma-color onboarding-button-ink
+        ),
+    ) {
+        Text(label, fontSize = 24.sp)
     }
 }
 
@@ -255,18 +274,7 @@ private fun WelcomeScreen(onStart: () -> Unit, cache: com.zkwz.spatialstudio.res
         Spacer(Modifier.height(30.dp))
         WelcomeResourceCacheChoice(cache, cacheState)
         Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = onStart,
-            enabled = cacheState.ready && !cacheState.working,
-            size = ButtonDefaults.Regular,
-            modifier = Modifier.height(56.dp).widthIn(min = 180.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xF2FFFFFF), // design-style: fixed-figma-color onboarding-button-surface
-                contentColor = Color(0xFF202124), // design-style: fixed-figma-color onboarding-button-ink
-            ),
-        ) {
-            Text(stringResource(R.string.onboarding_start), fontSize = 24.sp)
-        }
+        OnboardingActionButton(stringResource(R.string.onboarding_start), enabled = cacheState.ready && !cacheState.working, onClick = onStart)
     }
 }
 
@@ -314,30 +322,18 @@ private fun ExplanationPage(page: Int, onNext: () -> Unit, modifier: Modifier = 
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(32.dp))
-        Button(
+        OnboardingActionButton(
+            stringResource(if (page == PAGE_COUNT) R.string.onboarding_finish else R.string.onboarding_continue),
             onClick = onNext,
-            size = ButtonDefaults.Regular,
-            modifier = Modifier.height(56.dp).widthIn(min = 180.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xF2FFFFFF), // design-style: fixed-figma-color onboarding-button-surface
-                contentColor = Color(0xFF202124), // design-style: fixed-figma-color onboarding-button-ink
-            ),
-        ) {
-            Text(
-                stringResource(
-                    if (page == PAGE_COUNT) R.string.onboarding_finish else R.string.onboarding_continue,
-                ),
-                fontSize = 24.sp,
-            )
-        }
+        )
     }
 }
 
 @Composable
-private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: (() -> Unit)?, failureMessage: String, onStartUsing: () -> Unit) {
+private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: (() -> Unit)?, failureMessage: String, onStartUsing: () -> Unit, modifier: Modifier = Modifier) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -364,17 +360,7 @@ private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, on
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(30.dp))
-                Button(
-                    onClick = onStartUsing,
-                    size = ButtonDefaults.Regular,
-                    modifier = Modifier.height(56.dp).widthIn(min = 180.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xF2FFFFFF), // design-style: fixed-figma-color onboarding-button-surface
-                        contentColor = Color(0xFF202124), // design-style: fixed-figma-color onboarding-button-ink
-                    ),
-                ) {
-                    Text(stringResource(R.string.onboarding_start_using), fontSize = 24.sp)
-                }
+                OnboardingActionButton(stringResource(R.string.onboarding_start_using), onClick = onStartUsing)
             }
             failed -> {
                 Text(
@@ -388,21 +374,28 @@ private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, on
                     Text(failureMessage, fontSize = 20.sp, color = ink, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
                 }
-                Button(
-                    onClick = onRetry,
-                    size = ButtonDefaults.Regular,
-                    modifier = Modifier.height(56.dp).widthIn(min = 180.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xF2FFFFFF), // design-style: fixed-figma-color onboarding-button-surface
-                        contentColor = Color(0xFF202124), // design-style: fixed-figma-color onboarding-button-ink
-                    ),
-                ) {
-                    Text(stringResource(R.string.onboarding_retry), fontSize = 24.sp)
-                }
+                OnboardingActionButton(stringResource(R.string.onboarding_retry), onClick = onRetry)
                 Spacer(Modifier.height(16.dp))
                 onRecovery?.let { action -> Button(onClick = action) { Text(stringResource(R.string.environment_reset_action)) } }
             }
-            else -> Unit
+            else -> {
+                Text(
+                    text = stringResource(R.string.onboarding_final_wait_title),
+                    fontSize = 52.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ink,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = stringResource(R.string.onboarding_final_wait_body),
+                    modifier = Modifier.widthIn(max = 1000.dp),
+                    fontSize = 28.sp,
+                    lineHeight = 40.sp,
+                    color = ink.copy(alpha = 0.76f),
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

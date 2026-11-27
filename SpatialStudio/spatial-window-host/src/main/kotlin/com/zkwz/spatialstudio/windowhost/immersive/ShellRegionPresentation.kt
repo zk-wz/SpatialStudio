@@ -197,7 +197,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     }
     fun closePanels() {
         page = null
-        if (scene.workbenchSelection.flow?.additive == true) scene.workbenchSelection.finish()
+        if (scene.modeSelection.flow?.additive == true) scene.modeSelection.finish()
         navigationBand = androidx.compose.ui.geometry.Rect.Zero
         endScroll()
     }

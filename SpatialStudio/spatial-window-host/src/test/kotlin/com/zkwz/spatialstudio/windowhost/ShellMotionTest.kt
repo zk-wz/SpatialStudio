@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
@@ -105,7 +106,7 @@ class ShellMotionTest {
         navigation.open(pointer = true)
         navigation.setFootprints(listOf(listOf(
             Offset(210f, 150f), Offset(210f, 240f), Offset(290f, 240f), Offset(290f, 150f),
-        )), interactive = true)
+        )))
 
         navigation.observeMouse(overOrb = false, Offset(252f, 280f))
         assertTrue(navigation.mouseInside)
@@ -123,7 +124,7 @@ class ShellMotionTest {
         navigation.open(pointer = true)
         navigation.setFootprints(listOf(listOf(
             Offset(210f, 150f), Offset(210f, 240f), Offset(290f, 240f), Offset(290f, 150f),
-        )), interactive = true)
+        )))
         navigation.tickOrb(1L, true, null, false, null)
         navigation.tickOrb(1_000_000_001L, true, null, false, null)
         val pose = NavigationCardPose(onCard - Offset(0f, NavigationCardGeometry.CardHeight / 2f), 0f, 0f)
@@ -226,18 +227,105 @@ class ShellMotionTest {
         assertTrue(binocular.maxOf { it.x } >= middle.maxOf { it.x })
     }
 
-    @Test fun navigationUtilityRailAlignsWithShortcutsAndKeepsOnlySlotsInteractive() {
+    @Test fun navigationUtilityRailKeepsSelectablePinAndAddInOneColumn() {
         val rail = NavigationUtilityLayout
-        assertEquals(ShellNavigationBar.ShortcutBounds.top, rail.bounds.top, .0001f)
-        assertEquals(ShellNavigationBar.ShortcutBounds.bottom, rail.bounds.bottom, .0001f)
-        assertEquals(6, rail.slots.size)
-        rail.slots.forEachIndexed { index, slot -> assertEquals(index, rail.slotAt(slot.center)) }
-        rail.dividers.forEach { y -> assertNull(rail.slotAt(Offset(rail.bounds.center.x, y))) }
-        val navigation = ShellNavigationBar()
-        navigation.observeUtilityHover(3)
-        assertEquals(NavigationCardGeometry.local(rail.slots[3].center).y, navigation.utilityTooltipPosition.y, .0001f)
-        assertTrue(navigation.utilityTooltipPosition.x < navigation.utilityGlassPosition.x)
-        assertEquals(-.025f, navigation.utilityGlassPosition.z, .0001f)
+        val nav = ShellNavigationBar()
+        assertEquals(NavigationQuickAction.defaultPinned, nav.quickActions)
+        val items = rail.items(nav.quickActions)
+        assertEquals(7, items.size)
+        assertEquals(R.string.full_navigation_apps, items[0].labelRes)
+        assertEquals(R.string.full_navigation_library, items[1].labelRes)
+        assertEquals(R.string.full_navigation_settings, items[2].labelRes)
+        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.SPACE_MANAGEMENT), items[3])
+        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.INPUT_SETTINGS), items[4])
+        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.KEEP_OPEN), items[5])
+        val defaultSlots = rail.slots(nav.quickActions.size)
+        assertEquals(defaultSlots[1].top-defaultSlots[0].bottom, defaultSlots[2].top-defaultSlots[1].bottom, .0001f)
+        assertEquals(defaultSlots[4].top-defaultSlots[3].bottom, defaultSlots[5].top-defaultSlots[4].bottom, .0001f)
+        assertEquals(defaultSlots[5].top-defaultSlots[4].bottom, defaultSlots[6].top-defaultSlots[5].bottom, .0001f)
+        assertEquals(1, rail.dividers(nav.quickActions.size).size)
+        assertEquals(NavigationUtilityItem.Add, items[6])
+        for (count in 0..NavigationQuickAction.entries.size) {
+            val slots = rail.slots(count)
+            assertEquals(count+4, slots.size)
+            assertEquals(ShellNavigationBar.ShortcutBounds.bottom, rail.bounds(count).bottom, .0001f)
+            assertTrue(rail.bodyHeight(count) <= rail.Height)
+            slots.forEachIndexed { i, slot -> assertEquals(i, rail.slotAt(slot.center, count)) }
+            val divider = rail.dividers(count).single()
+            assertEquals((slots[2].bottom+slots[3].top)/2f, divider, .0001f)
+            assertNull(rail.slotAt(Offset(rail.Width/2f, divider), count))
+            for (index in 3 until slots.lastIndex) {
+                assertEquals(slots[1].top-slots[0].bottom, slots[index+1].top-slots[index].bottom, .0001f)
+            }
+        }
+        nav.observeUtilityHover(3)
+        val tooltipY = rail.globalY(rail.slots(nav.quickActions.size)[3].center.y)
+        assertEquals(NavigationCardGeometry.local(Offset(rail.Left, tooltipY)).y, nav.utilityTooltipPosition.y, .0001f)
+        assertTrue(nav.utilityTooltipPosition.x < nav.utilityGlassPosition.x)
+        assertEquals(-.025f, nav.utilityGlassPosition.z, .0001f)
+        nav.invokeQuickAction(NavigationQuickAction.KEEP_OPEN)
+        assertTrue(nav.alwaysVisible)
+        assertFalse(nav.operationOpen)
+        nav.updateQuickActions(emptyList())
+        assertTrue(nav.alwaysVisible)
+        assertEquals(4, nav.utilityRailHitPolygons.size)
+        nav.open(pointer = false)
+        nav.tickOrb(0L, true, null, true, null)
+        nav.tickOrb(1_000_000_000L, true, null, true, null)
+        assertTrue(nav.navigationInputEnabled(ShellNavigationBar.UTILITY_RAIL_KEY))
+        nav.openOperation(NavigationOperationPage.CUSTOMIZE)
+        assertFalse(nav.navigationInputEnabled(ShellNavigationBar.UTILITY_RAIL_KEY))
+        nav.tickOrb(1_100_000_000L, true, null, true, null)
+        assertTrue(nav.operationInputEnabled)
+        assertEquals(ShellNavigationBar.OperationSettingsHeight, nav.operationHeight)
+    }
+
+    @Test fun navigationSpaceMenuMovesTheBackgroundAndOwnsOnlyItsVisibleFace() {
+        val nav = ShellNavigationBar()
+        nav.open(pointer = false)
+        nav.tickOrb(0L, true, null, true, null)
+        nav.tickOrb(1_000_000_000L, true, null, true, null)
+        assertTrue(nav.backgroundInputEnabled)
+        val normal = nav.utilityPosition
+        nav.openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
+        assertFalse(nav.navigationInputEnabled(ShellNavigationBar.KEY))
+        assertFalse(nav.navigationInputEnabled(ShellNavigationBar.SHORTCUTS_KEY))
+        nav.tickOrb(1_100_000_000L, true, null, true, null)
+        assertTrue(nav.operationInputEnabled)
+        assertTrue(nav.utilityPosition.z < normal.z)
+        assertTrue(nav.utilityPosition.y < normal.y)
+        assertTrue(nav.operationPosition.z > normal.z)
+        assertTrue(nav.backgroundAlpha in 0f..1f)
+        val home = nav.operationHitPolygons.single()
+        val half = ShellNavigationBar.OperationHomeHeight.value / (2f*ShellNavigationBar.OperationHeight.value)
+        assertTrue(home.all { it.y in (.5f-half-.001f)..(.5f+half+.001f) })
+        nav.presentOperationHeight(270.dp)
+        val halfway = nav.operationHitPolygons.single().minOf { it.y }
+        assertTrue(halfway < home.minOf { it.y })
+        nav.presentOperationHeight(ShellNavigationBar.OperationHeight)
+        assertTrue(nav.operationHitPolygons.single().minOf { it.y } < halfway)
+        assertTrue(nav.operationHitPolygons.single().minOf { it.y } < .1f)
+        nav.closeOperation()
+        assertFalse(nav.operationInputEnabled)
+        nav.tickOrb(1_200_000_000L, true, null, true, null)
+        assertTrue(nav.backgroundInputEnabled)
+        assertEquals(normal, nav.utilityPosition)
+    }
+
+    @Test fun modeSelectionAllUsesTheCurrentCandidateSetAndPreservesTheFlow() {
+        val selection = ShellModeSelection()
+        val first = WindowId("first")
+        val second = WindowId("second")
+        for (mode in listOf(ShellDesktopMode.CANOPY, ShellDesktopMode.TILED)) {
+            selection.begin(mode, additive = false, initial = setOf(WindowId("previous")))
+            selection.selectAll(listOf(first, second))
+            assertEquals(setOf(first, second), selection.selected)
+            selection.clear()
+            assertTrue(selection.selected.isEmpty())
+            assertEquals(ShellModeSelection.Flow(mode, false), selection.flow)
+            selection.finish()
+            assertNull(selection.flow)
+        }
     }
 
     @Test fun navigationShortcutGlassIsBehindTheUnchangedInputPlane() {

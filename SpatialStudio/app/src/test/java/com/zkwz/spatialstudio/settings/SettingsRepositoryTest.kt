@@ -14,6 +14,37 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SettingsRepositoryTest {
+    @Test fun quickNavigationSelectionPersistsOrderAndDoesNotChangeSettings() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"shell.keyboardEntryVisible":true,"future":17}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        val space = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.SPACE_MANAGEMENT
+        val input = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.INPUT_SETTINGS
+        val display = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.DISPLAY_CONTROLS
+        val pin = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN
+        assertEquals(listOf(space, input, pin), repo.preferences().navigationQuickActions)
+        assertTrue(repo.setNavigationQuickAction(space, false).await())
+        assertTrue(repo.setNavigationQuickAction(display, true).await())
+        assertTrue(repo.setNavigationQuickAction(space, true).await())
+        assertTrue(repo.setNavigationQuickAction(display, true).await())
+        val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertEquals(listOf(input, pin, display, space), reopened.preferences().navigationQuickActions)
+        assertTrue(reopened.preferences().immersiveKeyboardEntryVisible)
+        for (action in listOf(input, pin, display, space)) assertTrue(reopened.setNavigationQuickAction(action, false).await())
+        assertTrue(SettingsCodec.decode(storage.text).values.navigationQuickActions.isEmpty())
+        assertEquals(17,JSONObject(storage.text!!).getInt("future"))
+    }
+
+    @Test fun formerPermanentPinMigratesOnceAndCanBeRemoved() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"shell.navigationQuickActions":["input-settings","display-controls"]}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        val pin = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN
+        assertEquals(listOf("input-settings", "display-controls", "keep-open"),
+            repo.preferences().navigationQuickActions.map { it.wireValue })
+        assertTrue(repo.setNavigationQuickAction(pin, false).await())
+        assertEquals(listOf("input-settings", "display-controls"),
+            SettingsCodec.decode(storage.text).values.navigationQuickActions.map { it.wireValue })
+    }
+
     @Test fun immersiveKeyboardEntryPersistsWithoutChangingSharedModeOrRequestingSystemIme() = runTest {
         val storage=MemoryStorage("""{"schemaVersion":1,"linux.keyboardMode":"full","linux.inputMethod":"english","future":17}""")
         var checks=0

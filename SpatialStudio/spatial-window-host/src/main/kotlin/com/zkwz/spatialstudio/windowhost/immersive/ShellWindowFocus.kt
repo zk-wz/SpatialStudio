@@ -171,11 +171,9 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     internal data class Original(val pose: ShellPose, val pinned: Boolean)
     internal data class Drop(val group: Group, val source: WindowId, val original: ShellPose)
     private data class Transfer(val drop: Drop, val transition: Long)
-    private data class DebugInsertion(val group: Group, val deadline: Long)
 
     private val groups = mutableStateListOf<Group>()
     val shelfGroups: List<Group> get() = groups
-    private val pendingDebugWindows = LinkedHashMap<WindowId, DebugInsertion>()
     private var dragStart by mutableStateOf<Pair<WindowId, ShellPose>?>(null)
     private var preview: Drop? = null
     private var transfer: Transfer? = null
@@ -189,19 +187,6 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     fun stored(id: WindowId): Boolean = storedGroup(id) != null
     fun contains(id: WindowId): Boolean = memberGroup(id) != null
     fun prepareExit(id: WindowId) = cancelSwitch(id)
-
-    fun debugTarget(): Group? {
-        val visible = groups.filter { group -> scene.windows[group.main]?.let(::shown) == true }
-        return visible.firstOrNull { it.main == scene.focused }
-            ?: scene.inputOrderSnapshot().asReversed().firstNotNullOfOrNull { id -> visible.firstOrNull { it.main == id } }
-            ?: visible.lastOrNull()
-    }
-
-    fun expectDebugWindow(id: WindowId, group: Group) {
-        pendingDebugWindows[id] = DebugInsertion(group, scene.frameTimeNanos + CONTENT_TIMEOUT_NANOS)
-    }
-
-    fun preparingDebugWindow(id: WindowId): Boolean = id in pendingDebugWindows
 
     fun canJoinEnvironment(id: WindowId): Boolean =
         memberGroup(id)?.let { it.main == id && it.order.size == 1 && !it.order.isMinimized(id) } ?: true
@@ -451,38 +436,9 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
         placeShelf(group, window)
     }
 
-    private fun insertPreparedDebugWindows() {
-        if (pendingDebugWindows.isEmpty()) return
-        val records = scene.host.registry.windows.value
-        val pending = pendingDebugWindows.iterator()
-        while (pending.hasNext()) {
-            val (id, insertion) = pending.next()
-            val state = records[id]?.state
-            if (state == null || state == WindowState.CLOSING || state == WindowState.CLOSED) {
-                pending.remove()
-                continue
-            }
-            val group = insertion.group
-            val main = scene.windows[group.main]
-            val switching = group.main in switches
-            val expired = scene.frameTimeNanos > insertion.deadline
-            val window = scene.windows[id]
-            if (group !in groups || main == null || main.minimized || expired) {
-                pending.remove()
-                if (window != null) {
-                    scene.scheduler.setAlpha(window.poseTarget, 1f)
-                    if (expired) logPreparationFailure(window, "focus_debug_insertion", "frame_timeout")
-                }
-            } else if (!switching && window != null && contentPrepared(window)) {
-                pending.remove()
-                addMember(group, main, window, Original(window.shellPose(), window.pinned))
-                scene.scheduler.setAlpha(window.poseTarget, 1f)
-            }
-        }
-    }
+
 
     fun tick() {
-        insertPreparedDebugWindows()
         transfer?.let { pending ->
             val transitions = scene.shell.transitions
             val drop = pending.drop
@@ -526,7 +482,6 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     }
 
     fun removed(id: WindowId): WindowId? {
-        pendingDebugWindows.remove(id)
         cancelSwitch(id)
         if (preview?.source == id) clearLanding()
         val group = memberGroup(id) ?: return null
@@ -581,7 +536,6 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
 
     override fun close() {
         pause()
-        pendingDebugWindows.clear()
         groups.forEach(scene::retireFocusShelf)
         groups.clear()
     }

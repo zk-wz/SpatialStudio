@@ -64,7 +64,7 @@ internal fun HostedTranslation(host: SpatialWindowHost,id: WindowId) {
     }
     val colors=workspaceComponentColors()
     // design-style: opaque-root — one app-owned light surface, not a system glass window.
-    PicoTheme {Column(Modifier.fillMaxSize().clip(RoundedCornerShape(ShellDockAppearance.RootCorner)).background(shellDockSurfaceColor())) {
+    PicoTheme {Column(Modifier.fillMaxSize().clip(RoundedCornerShape(ShellControlAppearance.RootCorner)).background(shellControlSurfaceColor())) {
         Column(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),
             verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.translation_title),style=PicoTheme.typography.bodyMedium,
@@ -86,7 +86,7 @@ internal fun HostedTranslation(host: SpatialWindowHost,id: WindowId) {
                     }
                     WorkspaceButton(onClick={changePolicy(choice)},enabled=full && (!needsOwner || ownerOpen) &&
                         (choice!=ShellAccessoryPolicy.FIXED || state.visible),
-                        colors=shellDockSelectedColors(policy==choice),size=ButtonDefaults.Small,
+                        colors=shellControlSelectedColors(policy==choice),size=ButtonDefaults.Small,
                         contentPadding=PaddingValues(horizontal=6.dp),
                         modifier=Modifier.weight(1f).semantics {testTag=tag}) {
                         Text(stringResource(label),style=PicoTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)

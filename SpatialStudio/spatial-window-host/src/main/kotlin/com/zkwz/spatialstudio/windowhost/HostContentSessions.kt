@@ -16,6 +16,8 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
  * Application-owned business state. A presentation disposal (park/Stage rebuild) only unbinds its
  * own views and frame requests; one real registry close clears the stores.
  */
+enum class HostSettingsDestination { ADVANCED, GESTURES }
+
 internal class HostContentSessions(context: Context) {
     private val application = context.applicationContext as Application
 
@@ -71,6 +73,20 @@ internal class HostContentSessions(context: Context) {
         model.directory = model.repository.normalize(directory)
         return model
     }
+    private val settingsDestinationHandlers = mutableMapOf<WindowId, (HostSettingsDestination) -> Unit>()
+    private val pendingSettingsDestinations = mutableMapOf<WindowId, HostSettingsDestination>()
+
+    fun bindSettingsDestinationHandler(id: WindowId, handler: (HostSettingsDestination) -> Unit): AutoCloseable {
+        settingsDestinationHandlers[id] = handler
+        pendingSettingsDestinations.remove(id)?.let(handler)
+        return AutoCloseable { if (settingsDestinationHandlers[id] === handler) settingsDestinationHandlers.remove(id) }
+    }
+
+    fun requestSettingsDestination(id: WindowId, destination: HostSettingsDestination) {
+        val handler = settingsDestinationHandlers[id]
+        if (handler != null) handler(destination) else pendingSettingsDestinations[id] = destination
+    }
+
     private val backHandlers = mutableMapOf<WindowId, () -> Boolean>()
     fun bindBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable {
         backHandlers[id] = handler
@@ -90,7 +106,7 @@ internal class HostContentSessions(context: Context) {
         session.command(command)
         return session.snapshot
     }
-    fun close(id: WindowId) { backHandlers.remove(id); files.remove(id)?.viewModelStore?.clear(); media.remove(id)?.close(); ui.remove(id) }
+    fun close(id: WindowId) { settingsDestinationHandlers.remove(id); pendingSettingsDestinations.remove(id); backHandlers.remove(id); files.remove(id)?.viewModelStore?.clear(); media.remove(id)?.close(); ui.remove(id) }
 
     @Composable
     fun Content(id: WindowId, content: @Composable () -> Unit) {

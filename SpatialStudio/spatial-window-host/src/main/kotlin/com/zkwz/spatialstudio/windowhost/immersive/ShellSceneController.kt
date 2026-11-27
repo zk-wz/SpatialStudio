@@ -13,6 +13,16 @@ import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import kotlin.math.*
 
+/** Perspective projection shared by managed move and size gestures. */
+internal fun shellDragIntersection(pose: ShellPose,eye: Vector3,point: Vector3): Vector3? {
+    val h=pose.relative(ShellPose(eye)).position
+    val q=pose.relative(ShellPose(point)).position
+    val delta=q-h
+    if(abs(delta.z)<.00001f)return null
+    val t=-h.z/delta.z
+    return if(t>0f)h+delta*t else null
+}
+
 /**
  * One resize gesture's fixed corner. The dragged corner follows the hand while the corner opposite
  * to it stays exactly where the gesture started, so a single-axis drag only moves one edge.
@@ -139,6 +149,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         var editedY: Boolean = false,
         var targetKey: SpanTargetKey? = null,
         var target: SpanTarget? = null,
+        var mousePoint: Vector3? = null,
     )
     /** One target shared by outline, label and release; CANOPY indices represent exact pixels. */
     private data class SpanTarget(
@@ -217,19 +228,10 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         pendingDebugWindows[openDesktopDebugWindow()] = mode
     }
 
-    fun addMinimizedDebugWindow() {
-        openDesktopDebugWindow(minimized = true)
-    }
-
-    fun addFocusDebugWindow() {
-        val group = scene.windowFocus.debugTarget() ?: return
-        openDesktopDebugWindow(onRequested = { scene.windowFocus.expectDebugWindow(it, group) })
-    }
-
-    private fun openDesktopDebugWindow(minimized: Boolean = false, onRequested: ((WindowId) -> Unit)? = null): WindowId {
+    private fun openDesktopDebugWindow(): WindowId {
         val ppm=scene.defaultPixelsPerMeter()
         return scene.host.openDesktopDebugWindow((14*ShellDesktopDefaults.SNAP_STEP_M*ppm).toInt(),
-            (10*ShellDesktopDefaults.SNAP_STEP_M*ppm).toInt(), minimized = minimized, onRequested = onRequested)
+            (10*ShellDesktopDefaults.SNAP_STEP_M*ppm).toInt())
     }
 
     private fun addPendingDebugWindows() {
@@ -462,7 +464,9 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             snapOwner=scene.windowSnap.owner(id), canJoinEnvironment=scene.canJoinEnvironment(id),
             followOwner=scene.windowSnap.owner(id) ?:
                 scene.host.workspace.accessories.binding(id)?.takeIf {it.policy==ShellAccessoryPolicy.FLEX}?.owner,
-            dependentWindow=scene.hasDependentWindow(id), resizePolicy=scene.host.windowResizePolicy(id))
+            dependentWindow=scene.hasDependentWindow(id), resizePolicy=scene.host.windowResizePolicy(id),
+            freeReferenceDistance=window?.freeReferenceDistance ?: memory?.referenceDistance,
+            freeDistanceScaleBase=window?.freeDistanceScaleBase ?: memory?.distanceScaleBase)
     }
     private fun allFacts(): Map<WindowId,ShellWindowFacts> {
         val ids=scene.host.registry.windows.value.keys
@@ -633,7 +637,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         }
         var changes: MutableList<Pair<WindowId,Boolean>>?=null
         for((id,window) in scene.windows) {
-            if(window.persistent || id==ImmersiveScene.MANAGEMENT_ID)continue
+            if(window.persistent)continue
             if(id !in outgoing && !window.minimized && !scene.scheduler.moving(window.poseTarget))
                 window.minimizeRestPose=null
             val shown=window.placed && !window.minimized && window.desktopAlpha>.001f && window.committedPresentationSize!=null
@@ -817,6 +821,12 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             val window = scene.windows[id] ?: continue
             scene.windowSnap.retired(id)
             window.interruptMotion()
+            // A slot-only change can commit without requesting a replacement content frame.
+            if (id == plan.frameGestureOwner && window.managedSpanDrafting &&
+                window.committedPresentationSize == target.size) {
+                window.endManagedSpanPreview()
+                window.clearManagedSpan()
+            }
             if (id in plan.topology.membership && scene.host.workspace.accessories.binding(id)?.policy?.let { it==ShellAccessoryPolicy.FLEX || it==ShellAccessoryPolicy.ANCHORED } == true) {
                 check(scene.host.workspace.accessories.setPolicy(id,ShellAccessoryPolicy.DETACHED,null,window.shellPose()))
                 setDerivedHidden(id,false)
@@ -1134,7 +1144,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         for(id in prepared) {scene.windows[id]?.minimize(true);residency.park(id)}
         preparedHidden.clear()
     }
-    fun opened(window: ModelWindow) { if(!window.persistent && window.id!=ImmersiveScene.MANAGEMENT_ID)residency.opened(window.id) }
+    fun opened(window: ModelWindow) { if(!window.persistent)residency.opened(window.id) }
     fun geometryChanged(id: WindowId) {
         scene.windowFocus.geometryChanged(id)
         if ((scene.windowSnap.owner(id) ?: id) in desktop.state.value.membership) geometryDirty=true
@@ -1243,14 +1253,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             editLease?.let {scene.scheduler.presentDirect(it,pose.position,pose.rotation,pose.scale)}
         }
     }
-    private fun dragIntersection(pose: ShellPose,eye: Vector3,point: Vector3): Vector3? {
-        val h=pose.relative(ShellPose(eye)).position
-        val q=pose.relative(ShellPose(point)).position
-        val delta=q-h
-        if(abs(delta.z)<.00001f)return null
-        val t=-h.z/delta.z
-        return if(t>0f)h+delta*t else null
-    }
 
     private fun sampleCanopyDrag(current: ShellDesktopPlan, displayed: ShellDesktopPlan): ShellCanopyDragSample {
         val surface = current.preferences.canopySurface
@@ -1318,7 +1320,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             val point=dragPoint?:return
             val eye=scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}
             if(eye==null) {cancelPreview();focusCandidate=false;return}
-            val local=anchor?.let {dragIntersection(it,eye,point)}
+            val local=anchor?.let {shellDragIntersection(it,eye,point)}
             if(local==null) {cancelPreview();focusCandidate=false;return}
             val x=local.x.toDouble();val y=local.y.toDouble()
             if(focusCandidate && focusX==x && focusY==y)return
@@ -1662,13 +1664,33 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             x0 - step, x1 + step, y0 - step, y1 + step)
     }
 
+    fun beginSpanPointer(point: Vector3) { spanEdit?.mousePoint = point }
+
+    /** The mouse's absolute Stage samples drive the same draft as spatial gesture increments. */
+    fun spanPointer(point: Vector3) {
+        val edit = spanEdit ?: return
+        val previous = edit.mousePoint ?: return
+        edit.mousePoint = point
+        val viewer = scene.placementPose()?.position?.let { scene.owner.convertPositionFrom(it, null) }
+        val from = viewer?.let { shellDragIntersection(edit.startPose, it, previous) }
+        val to = viewer?.let { shellDragIntersection(edit.startPose, it, point) }
+        if (from != null && to != null) {
+            val delta = to - from
+            updateSpanDraft(edit, delta.x, delta.y)
+        } else spanDrag(point - previous)
+    }
+
     fun spanDrag(delta: Vector3) {
         val edit = spanEdit ?: return
+        val local = localDelta(edit.startPose.rotation, delta)
+        updateSpanDraft(edit, local.x / edit.startPose.scale, local.y / edit.startPose.scale)
+    }
+
+    private fun updateSpanDraft(edit: SpanEdit, dx: Float, dy: Float) {
         val window = scene.windows[edit.id] ?: return
         if (!spanEditValid(edit)) { endSpanEdit(true); return }
-        val local = localDelta(edit.startPose.rotation, delta)
-        // The gesture supplies incremental Stage metres; the draft accumulates them once.
-        edit.draft.addLocalDelta(local.x / edit.startPose.scale, local.y / edit.startPose.scale)
+        // Only one input stream supplies incremental local metres.
+        edit.draft.addLocalDelta(dx, dy)
         val (width, height) = spanDraftSize(edit)
         if (abs(width - edit.startWidthM) > .001f) edit.editedX = true
         if (abs(height - edit.startHeightM) > .001f) edit.editedY = true

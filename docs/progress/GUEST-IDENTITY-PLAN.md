@@ -17,3 +17,15 @@
 生成[批次附件回执](../../AppCenterServer/bootstrap/gitcode-apps-2026-11-26-assets.json)、[完整恢复清单](../../AppCenterServer/bootstrap/gitcode-apps-2026-11-26.json)，默认gitcode-app.json切换至该完整清单。由本地已验证公开归档建立独立testing目录 apps-2026-11-26，26/26合集完整摘要校验、28/28入口及全量bootstrap-local --all --offline通过，头显HTTP/HTTPS目录、安装直链及Range检查通过。APK实际ZIP内配置为releaseId apps-2026-11-26、客户端1.0.58、四个新包版本、补丁261125的完整公开描述符。
 
 首次完整构建受同时期Full Space透视代码接口不一致阻断，未改动该代码；工作区更新后重试，Kotlin daemon异常由Gradle自动回退编译，最终Debug及模块边界通过。APK 209442593字节，SHA-256 95e9654747927e1dbc852297f9dd41c4daa516e1e3025e7ae8dddb95e14490e4；保留数据仅安装成功。未启动应用、未清数据、未执行本轮动态业务回归或Android Release。先前已完成的用户身份真机测试不改写为本次新APK运行验收。
+
+## 2026-11-27 首次引导账户独立页
+
+依据[首次使用设计](../design/GUEST-IDENTITY.md#首次使用)，先复用账户表单和现有输入校验，再统一欢迎、账户、介绍和就绪的横向翻页；提交才触发原有初始化流程，失败重试返回账户页，已有有效环境跳过。调整中英文标题及欢迎提示，保持密码只在非持久化输入状态中，后端账户与制品契约不变。按静态样式、模块边界、Debug 组装及保留数据仅安装交付；用户手动验证页面、返回、错误状态、密码掩码及下一步启动初始化。
+
+已实现同窗横向切页、返回与重试路由，共用 SpatialUI TextField、Button 及原引导主按钮样式；保留原校验、密码掩码、内存状态及环境安装调用。核对[PICO 中文 TextField](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_textfield.md)和[Button](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_button.md)，沿用已锁定 SDK 6.1.9。定向样式检查 0 错误/0 警告，差异静态检查、Debug 构建及模块边界 316 项任务通过，保留数据仅安装成功。未启动应用、未清除数据、未运行动态测试，首次页面翻页、视觉及输入交用户手测。
+
+## 2026-11-27 最终页等待状态
+
+用户实测反馈介绍结束、文件系统仍在准备时主窗口空白。依据[首次使用设计](../design/GUEST-IDENTITY.md#首次使用)，在最终页未就绪且未失败的现有状态分支补充中英文等待标题及说明，复用介绍页字号和底部面板测量避让，不改动初始化事务、校验、成功和失败判定。静态样式检查、Debug 构建、模块边界及仅安装交付；实际等待和切换效果交用户手测。
+
+最终页等待分支已补齐，沿用原主标题 52sp、说明 28sp 和已测量的底部进度面板高度；原就绪及失败内容未改动。差异静态检查、定向样式（0 错误/0 警告）、Debug 构建及模块边界 316 项任务通过。部署前只读确认用户本次初始化 rootfs READY、进度 24/24 DONE，保留数据仅安装成功；未启动应用、未清数据、未执行新版动态测试。

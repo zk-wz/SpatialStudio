@@ -38,7 +38,7 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
         onDispose {if(window.hostUiView===view)window.hostUiView=null}
     }
     val density=LocalDensity.current
-    val renderDensity=androidx.compose.ui.unit.Density(density.density*window.hostDensityScale,density.fontScale)
+    val renderDensity=androidx.compose.ui.unit.Density(window.hostRenderDensity(density.density),density.fontScale)
     val requested by rememberUpdatedState(window.contentGeometry)
     val raster=rememberModelHostRaster(scene,scene.contentKey(window.id),window.id)
     val layer=rememberGraphicsLayer()

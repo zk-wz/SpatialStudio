@@ -72,7 +72,7 @@ internal object ShellFrameLayout {
     const val FRAME_OUTSET=.050f
     const val CORNER_VERTEX_OFFSET=.010f
     const val CONTROL_REVEAL_RADIUS_M=.095f
-    const val POINTER_CORNER_DISCOVERY_M=.025f
+    const val SPATIAL_TITLE_DISCOVERY_M=.025f
     private const val POINTER_CORNER_APPROACH_RADIUS_M=.24f
     const val CLICKED_CORNER_ALPHA=.35f
     const val CORNER_FULL_REVEAL_M=.060f
@@ -80,6 +80,10 @@ internal object ShellFrameLayout {
 
     val cornerControls=listOf(ModelControl.RESIZE_TOP_LEFT,ModelControl.RESIZE_TOP_RIGHT,
         ModelControl.RESIZE_LEFT,ModelControl.RESIZE_RIGHT)
+
+    /** The same proximity range drives mouse and gaze discovery, outside the unchanged hit rect. */
+    fun isCornerDiscovered(distanceSquared: Float): Boolean =
+        distanceSquared < CONTROL_REVEAL_RADIUS_M * CONTROL_REVEAL_RADIUS_M
 
     /** Keep approach ownership outside the discovery and physical hit ranges. */
     fun isNearPointerCorner(distanceSquared: Float): Boolean =
@@ -189,21 +193,12 @@ internal object ShellFrameLayout {
  * hover targeting, sorters and the transparent Surface-free presentation. Content surfaces and
  * resize tickets stay in [ModelWindow].
  */
-/** Managed windows expose only the approached mouse corner, plus an actually captured corner. */
-internal fun shellFrameAffordanceVisible(managed: Boolean, control: ModelControl, source: WorkspaceInputSource,
-    nearestCorner: ModelControl?, grabbed: Boolean): Boolean = when {
-    !managed || control == ModelControl.DRAG -> true
-    control.isResize -> grabbed || source == WorkspaceInputSource.POINTER && control == nearestCorner
-    else -> false
-}
-
 internal class ShellWindowFrame(private val window: ModelWindow,private val panel: ModelPanelResize? = null) : AutoCloseable {
     private val scene get()=window.scene
     private val executor get()=scene.occlusion.controlExecutor
     private val root get()=panel?.root?:window.root
     private val geometry get()=panel?.geometry?:window.presentedGeometry
     private val fixed get()=panel==null && window.sizing.isFullyFixed
-    private val managed get()=if(panel!=null)false else window.managed
     private val chromeVisible get()=panel==null && window.chromeVisible
     private val canResize get()=panel?.canResize?:window.canResize
     private val identity get()=panel?.entry?.key?:window.id.raw
@@ -236,7 +231,6 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     private val componentLeases=mutableListOf<ShellComponentLease>()
     private var chromeExpanded=false
     private var chromeBounds: ShellFrameRect?=null
-    private var managedState=false
     private var dragRect: ShellFrameRect?=null
     private var metrics: ShellFrameMetrics?=null
     private var hoveredControl: ModelControl?=null
@@ -372,16 +366,15 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         val widthM=geometry.widthM
         val heightM=geometry.heightM
         val fixed=this.fixed
-        val managedNow=managed
         val expanded=chromeVisible
         // Cheap identity check first: an unchanged frame must not allocate maps just to compare them.
         val old=metrics
         if(old!=null && old.widthM==widthM && old.heightM==heightM && old.corners.isEmpty()==fixed &&
-            chromeExpanded==expanded && managedState==managedNow) {refreshEnabled();return}
+            chromeExpanded==expanded) {refreshEnabled();return}
         val full=ShellFrameLayout.metrics(widthM,heightM,fixed)
         val next=if(panel==null)full else full.copy(
             corners=full.corners.filterKeys {it.resizeX>0},cornerVisuals=full.cornerVisuals.filterKeys {it.resizeX>0})
-        metrics=next;chromeExpanded=expanded;managedState=managedNow
+        metrics=next;chromeExpanded=expanded
         chromeBounds=if(expanded)ShellFrameLayout.chromeRect(heightM)else null
         refreshEnabled()
         val handle=if(chromeExpanded) ShellFrameLayout.titleRect(heightM) else next.handle
@@ -433,12 +426,17 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         fun add(control: ModelControl,rect: ShellFrameRect,point: Vector3=local) {
             if(exposure(control)==ShellComponentExposure.NONE)return
             if(control.isResize && !canResize)return
-            if(pointer && control.isResize && ShellFrameLayout.isNearPointerCorner(rect.distanceSquared(point.x,point.y)))nearResize=true
-            // The mouse needs only a small discovery margin; the real handle hit stays large.
-            // Use the same margin before/after reveal so opening cannot revoke its own approach.
-            val margin=if(control==ModelControl.DRAG && pointer)
-                ShellFrameLayout.POINTER_MARGIN_M else ShellFrameLayout.POINTER_CORNER_DISCOVERY_M
-            if(point.x>=rect.left-margin && point.x<=rect.right+margin && point.y>=rect.bottom-margin && point.y<=rect.top+margin) {
+            val distanceSquared=rect.distanceSquared(point.x,point.y)
+            if(pointer && control.isResize && ShellFrameLayout.isNearPointerCorner(distanceSquared))nearResize=true
+            // Corner discovery is independent of the actual collision. Title discovery keeps its
+            // original small margin, so the wider corner radius cannot open the title from afar.
+            val discovered=if(control.isResize) ShellFrameLayout.isCornerDiscovered(distanceSquared)
+                else {
+                    val margin=if(pointer) ShellFrameLayout.POINTER_MARGIN_M else ShellFrameLayout.SPATIAL_TITLE_DISCOVERY_M
+                    point.x>=rect.left-margin && point.x<=rect.right+margin &&
+                        point.y>=rect.bottom-margin && point.y<=rect.top+margin
+                }
+            if(discovered) {
                 val dx=point.x-rect.centerX;val dy=point.y-rect.centerY
                 candidates+=ModelControlHover.Candidate(owner,control,(dx*dx+dy*dy)/(distance*distance))
             }
@@ -513,9 +511,8 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             val suppressed=if(confirmed!=null)p.control!=confirmed else
                 !clickedCorner && (chromeOwnsPoint && p.control!=ModelControl.DRAG || discoverySuppressed ||
                     mouseDiscovery && p.corner && p.control!=mouseCorner)
-            val visibleAffordance=clickedCorner ||
-                shellFrameAffordanceVisible(managed,p.control,scene.host.workspace.inputSource,onlyCorner,grabbed)
-            val enabled=p.exposure!=ShellComponentExposure.NONE && overlayEnabled && !suppressed && visibleAffordance && if(p.corner) resizable else movable
+            // Free and managed members have the same zero-rest-alpha corner affordance.
+            val enabled=p.exposure!=ShellComponentExposure.NONE && overlayEnabled && !suppressed && if(p.corner) resizable else movable
             val strength=if(suppressed || discoverySuppressed)0f
                 else if(p.corner && p.control==cornerOwner && !grabbed)cornerMix else reveal(p,grabbed)
             val hovered=hoveredControl==p.control || strength>0f

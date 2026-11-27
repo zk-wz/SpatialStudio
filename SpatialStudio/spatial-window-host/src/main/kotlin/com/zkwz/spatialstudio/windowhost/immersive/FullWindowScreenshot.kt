@@ -113,7 +113,7 @@ internal class FullWindowScreenshot(private val scene: ImmersiveScene, val windo
             }
         } else if (save.notice.visible) {
             val density = LocalDensity.current
-            val contentDensity = Density(density.density * window.hostDensityScale, density.fontScale)
+            val contentDensity = Density(window.hostRenderDensity(density.density), density.fontScale)
             CompositionLocalProvider(LocalDensity provides contentDensity) {
                 val placement = ModelPanelPlacement(NormalizedPoint3D.Bottom, AugmentContentAlignment.BottomCenter,
                     Vector3(0f, with(contentDensity) { (-16).dp.toPx() }, 0f), null)

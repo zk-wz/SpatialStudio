@@ -72,6 +72,36 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun hostLogicalDpUsesTheSameLayoutUnitAsUnscaledLinuxPixels() {
+        val ppm = ModelWindowPlacement.pixelsPerMeter(com.pico.spatial.core.math.Vector3(.8192f,0f,0f),1024f)
+        val desktop = ShellTilingLayout()
+        val app = WindowContainerSpecs.IMMERSIVE_APP_CENTER
+        val settings = WindowContainerSpecs.IMMERSIVE_SETTINGS
+        val env = WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
+        for(spec in listOf(app,settings,env)) {
+            val density = 2f * spec.contentScale
+            val hostPpm = ModelWindowPlacement.layoutPixelsPerMeter(ppm,density)
+            assertEquals(480f/ppm, (480f*density)/hostPpm, .00001f)
+            // Preserve old free body size, but the managed pose uses the common layout scale.
+            val actual = expectedPx(spec.widthDp,spec.heightDp,2f)
+            assertEquals(actual.width/ppm, actual.width/hostPpm * ModelWindowPlacement.initialFreeScale(density), .00001f)
+            val minimum = if(spec == app) expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP,
+                WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP,2f) else expectedPx(720,400,2f)
+            val fact = desktopFact(WindowId(spec.containerName), actual.width, actual.height,
+                minimum.width, minimum.height, 4096, 4096, hostPpm)
+            assertTrue(desktop.widthRange(fact) != null)
+            assertTrue(desktop.heightRange(fact) != null)
+            val canopy=ShellCanopyLayout.member(fact.id,fact)
+            assertEquals(kotlin.math.ceil((actual.width.toDouble()/hostPpm)/ShellDesktopDefaults.SNAP_STEP_M),canopy.width,0.0)
+        }
+        assertEquals(ppm,ModelWindowPlacement.layoutPixelsPerMeter(ppm,null),0f)
+        assertEquals(1f,ModelWindowPlacement.initialFreeScale(null),0f)
+        assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
+        assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)
+        assertFalse(WindowContentSource.HOST_DESKTOP_DEBUG.dpLayout)
+    }
+
+    @Test
     fun expectedPxUsesSpatialDensity() {
         // Device spatial density 2.0 -> 960x540dp == 1920x1080px (G1 fact)
         val px = expectedPx(960, 540, 2.0f)

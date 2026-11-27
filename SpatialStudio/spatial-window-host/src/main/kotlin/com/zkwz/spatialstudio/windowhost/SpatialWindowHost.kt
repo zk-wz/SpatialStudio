@@ -228,6 +228,14 @@ class SpatialWindowHost(
     internal fun immersiveContentScale(id: WindowId): Float =
         WindowContainerSpecs.immersiveContentScale(registry.windows.value[id]?.containerName)
 
+    /** Pixel-authored surfaces and measured detach seeds keep their original geometry units. */
+    internal fun immersiveLogicalDensity(id: WindowId): Float? {
+        val record = registry.windows.value[id] ?: return null
+        return record.contentSource.takeIf { it.dpLayout }?.let {
+            spatialDensity * WindowContainerSpecs.immersiveContentScale(record.containerName)
+        }
+    }
+
     internal fun windowResizePolicy(id: WindowId): WindowResizePolicy =
         workspace.metadata.get(id, ShellMetadata.resizePolicy) ?: WindowResizePolicy.Default
 
@@ -869,8 +877,7 @@ class SpatialWindowHost(
     internal val desktopDebugWindowsAvailable get() = BuildConfig.DEBUG
 
     /** Debug menu shortcut uses the same Host endpoint and lifecycle as other Full windows. */
-    internal fun openDesktopDebugWindow(widthPx: Int,heightPx: Int,minimized: Boolean=false,
-        onRequested: ((WindowId) -> Unit)? = null): WindowId {
+    internal fun openDesktopDebugWindow(widthPx: Int,heightPx: Int): WindowId {
         val id=Ids.newWindowId()
         val tag=containerTag(sessionId.raw,id.raw)
         val name="desktop-debug"
@@ -881,12 +888,6 @@ class SpatialWindowHost(
             putInt(BUNDLE_KEY_WINDOW_WIDTH,widthPx);putInt(BUNDLE_KEY_WINDOW_HEIGHT,heightPx)
         }
         try {
-            onRequested?.invoke(id)
-            if(minimized) {
-                val metadata=workspace.metadata
-                check(metadata.commit(metadata.revision,listOf(
-                    WindowMetadataMutation.Put(id,ShellMetadata.windowOptions,ShellWindowOptions(minimized=true)))))
-            }
             openTaggedContainer(id,name,tag,bundle)
             registry.onContainerOpened(id)
         }
@@ -903,33 +904,52 @@ class SpatialWindowHost(
     internal fun openImmersiveSettings(
         title: String = context.getString(R.string.full_navigation_settings),
         initialStageOffset: Vector3? = null,
-    ) = openImmersiveManagementPanel(WindowContentSource.HOST_SETTINGS, WindowContainerSpecs.IMMERSIVE_SETTINGS,
-        title, initialStageOffset)
+    ) {
+        openImmersiveManagementPanel(WindowContentSource.HOST_SETTINGS, WindowContainerSpecs.IMMERSIVE_SETTINGS,
+            title, initialStageOffset)
+    }
+
+    /** Restore or open the same Settings window and navigate to the requested section. */
+    fun openImmersiveAdvancedSettings() = openImmersiveSettingsDestination(HostSettingsDestination.ADVANCED)
+
+    internal fun openImmersiveGestureSettings() = openImmersiveSettingsDestination(HostSettingsDestination.GESTURES)
+
+    private fun openImmersiveSettingsDestination(destination: HostSettingsDestination) {
+        if (workspace.presenter?.acceptsInput != true) return
+        openImmersiveManagementPanel(WindowContentSource.HOST_SETTINGS, WindowContainerSpecs.IMMERSIVE_SETTINGS,
+            context.getString(R.string.full_navigation_settings))?.let { contentSessions.requestSettingsDestination(it, destination) }
+    }
+
+    fun bindHostSettingsDestinationHandler(id: WindowId, handler: (HostSettingsDestination) -> Unit): AutoCloseable =
+        contentSessions.bindSettingsDestinationHandler(id, handler)
 
     internal fun openImmersiveModelPlacement(
         title: String = context.getString(R.string.full_navigation_library),
         initialStageOffset: Vector3? = null,
-    ) = openImmersiveManagementPanel(WindowContentSource.HOST_MODEL_PLACEMENT,
-        WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT, title, initialStageOffset)
+    ) {
+        openImmersiveManagementPanel(WindowContentSource.HOST_MODEL_PLACEMENT,
+            WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT, title, initialStageOffset)
+    }
 
-    internal fun openImmersiveAppCenter() =
+    internal fun openImmersiveAppCenter() {
         openImmersiveManagementPanel(WindowContentSource.HOST_APP_CENTER, WindowContainerSpecs.IMMERSIVE_APP_CENTER,
             context.getString(R.string.full_navigation_apps),
             minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity))
+    }
 
     fun bindHostBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable =
         contentSessions.bindBackHandler(id, handler)
 
     private fun openImmersiveManagementPanel(source: WindowContentSource, spec: WindowContainerSpec,
-        title: String, initialStageOffset: Vector3? = null, minimum: IntSize = expectedPx(720, 400, spatialDensity)) {
+        title: String, initialStageOffset: Vector3? = null, minimum: IntSize = expectedPx(720, 400, spatialDensity)): WindowId? =
         try {
             openImmersiveSingletonHost(source, spec, title, minimum, initialStageOffset)
         } catch (failure: Exception) {
             StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_OPEN_REQUEST,
                 result = "error", errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
                 fields = mapOf("container" to spec.containerName, "reason" to failure.javaClass.simpleName))
+            null
         }
-    }
 
     private fun openImmersiveSingletonHost(
         source: WindowContentSource,
@@ -1100,7 +1120,7 @@ class SpatialWindowHost(
                                     if (source == WindowContentSource.HOST_SETTINGS) {
                                         provider.ImmersiveSettingsContent(id)
                                     } else if (source == WindowContentSource.HOST_APP_CENTER) {
-                                        provider.ImmersiveAppCenterContent(id, presenter::openHomeAdvanced)
+                                        provider.ImmersiveAppCenterContent(id, ::openImmersiveAdvancedSettings)
                                     } else {
                                         val placement = presenter.modelPlacement
                                         val passthrough = presenter.passthroughRegionUpdates.collectAsState().value

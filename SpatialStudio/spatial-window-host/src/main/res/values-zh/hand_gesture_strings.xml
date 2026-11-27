@@ -24,7 +24,7 @@
     <string name="hand_trace_no_intent_start">无意图日志记录</string>
     <string name="hand_trace_no_intent_stop">停止无意图日志记录</string>
     <string name="hand_trace_no_intent_recording">无意图记录中</string>
-    <string name="hand_control_title">手势控制</string>
+    <string name="hand_control_title">手势</string>
     <string name="hand_control_clear">清空</string>
     <string name="hand_control_clear_done">完成清空</string>
     <string name="hand_control_right">右手手势</string>

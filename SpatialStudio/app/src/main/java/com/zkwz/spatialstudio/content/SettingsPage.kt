@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
+import com.zkwz.spatialstudio.windowhost.WorkspaceHandGestureSettings
+import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
 
 import com.zkwz.spatialstudio.R
@@ -16,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +30,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,6 +48,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.IconButtonDefaults
+import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
+import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
 import com.zkwz.spatialstudio.BuildConfig
 import com.zkwz.spatialstudio.content.tools.ApplicationRestartPhase
@@ -70,9 +80,34 @@ fun SettingsNavigationPanel(selected: SettingsSection,
         icon = { it.iconResource }, label = { stringResource(it.labelResource) }, scrollState = scrollState)
 }
 
+/** The heading and back action are shared by the Settings tab and the independent window. */
+@Composable
+internal fun SettingsPageHeading(navigator: SettingsNavigator) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (navigator.route.advanced) {
+            WorkspaceIconButton(onClick = { navigator.back() }, modifier = Modifier.size(42.dp),
+                colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Transparent,
+                    contentColor = workspaceComponentColors().labelPrimary)) {
+                Icon(painterResource(R.drawable.management_back), stringResource(R.string.management_back_about),
+                    modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+        }
+        ManagementPageHeading(stringResource(if (navigator.route.advanced) R.string.management_advanced else R.string.management_settings))
+    }
+}
+
 /** Settings content shared by the Shared Space tab and the Full Space window. */
 @Composable
-fun SettingsPage(graph: AppGraph, selected: SettingsSection) {
+internal fun SettingsPage(graph: AppGraph, navigator: SettingsNavigator) {
+    ManagementPageTransition(true.takeIf { navigator.route.advanced }, label = "settings-advanced-page") { advanced ->
+        if (advanced == true) AdvancedPage()
+        else SettingsSectionContent(graph, navigator.route.section, navigator::openAdvanced)
+    }
+}
+
+@Composable
+private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, onOpenAdvanced: () -> Unit) {
     val preferences by graph.settings.snapshot.collectAsState()
     val workspace by graph.windowHost.workspace.state.collectAsState()
     AnimatedContent(targetState = selected, modifier = Modifier.fillMaxSize(), label = "settings-section",
@@ -97,7 +132,7 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection) {
                     }
                     SettingsSection.KEYBOARD -> KeyboardSetting(graph)
                     SettingsSection.FILES -> FileAccessSetting(graph)
-                    SettingsSection.VERSION -> VersionSetting(graph)
+                    SettingsSection.VERSION -> VersionSetting(graph, onOpenAdvanced)
                 }
                 preferences.message?.let { ManagementBody(statusText(it)) }
             }
@@ -202,6 +237,12 @@ private fun KeyboardSetting(graph: AppGraph) {
     val workspace by graph.windowHost.workspace.state.collectAsState()
     val full=workspace.usesImmersiveInput
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (full && workspaceUsesRaster()) {
+            ManagementSectionHeading(stringResource(com.zkwz.spatialstudio.windowhost.R.string.hand_control_title))
+            WorkspaceHandGestureSettings(Modifier.fillMaxWidth(), button = { label, modifier, enabled, tone, action -> WorkspaceManagementAction(label, modifier, enabled, tone, action) },
+                subheading = { title, modifier -> ManagementSubheading(title, modifier) }, body = { ManagementBody(it) })
+            Spacer(Modifier.height(12.dp))
+        }
         ManagementSectionHeading(stringResource(R.string.management_keyboard))
         if(full)for(visible in listOf(true,false)) {
             ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
@@ -399,7 +440,7 @@ private fun FileAccessSetting(graph: AppGraph) {
 }
 
 @Composable
-private fun VersionSetting(graph: AppGraph) {
+private fun VersionSetting(graph: AppGraph, onOpenAdvanced: () -> Unit) {
     val store by graph.catalog.store.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_version_title))
@@ -407,6 +448,8 @@ private fun VersionSetting(graph: AppGraph) {
         Spacer(Modifier.height(8.dp))
         ManagementBody(stringResource(R.string.management_app_version, BuildConfig.VERSION_NAME))
         ManagementBody(stringResource(R.string.management_center_version, store.clientVersion.ifBlank { "—" }))
+        Spacer(Modifier.height(16.dp))
+        ManagementButton(onClick = onOpenAdvanced) { Text(stringResource(R.string.management_advanced)) }
     }
 }
 
