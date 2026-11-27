@@ -13,7 +13,7 @@ interface SpatialWindowHostProvider {
     val immersiveEnvironments: WorkspaceEnvironmentSource? get() = null
 
     @Composable
-    fun NavigationAppShortcuts(enabled: Boolean, openAppCenter: () -> Unit) {}
+    fun NavigationAppShortcuts(enabled: Boolean, openAppCenter: () -> Unit)
 
     @Composable
     fun ImmersiveSettingsContent(windowId: WindowId)

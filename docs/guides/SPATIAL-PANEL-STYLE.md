@@ -14,7 +14,8 @@ Full 中的管理主面板、设置窗、导航、侧栏、确认框、默认浮
 | 操作反馈 | WorkspaceSnackbarHost及其状态接口 |
 | 自有正文底板 | Modifier.workspacePanelBackground(shape) |
 | Canvas绘制的底板 | rememberWorkspacePanelBrush() |
-| Full 导航快捷区半透明玻璃底板 | Modifier.workspaceClearGlassBackground(cornerRadius)，仅窗口模块内 |
+| Full 导航半透明玻璃底板 | Modifier.workspaceClearGlassBackground(cornerRadius)，仅窗口模块内 |
+| Full 全局系统提示胶囊 | Modifier.workspaceClearGlassBackground(cornerRadius, style = WorkspaceGlassStyle.NOTICE)，仅窗口模块内 |
 
 调用方只负责内容、位置和形状，不复制颜色、透明度、颗粒代码或shader。明确关闭材质或具有独立业务底色的内容继续保留其原配置；文件管理器、翻译、播放器和Linux应用正文不是这套通用背景的替换范围。
 
@@ -47,6 +48,6 @@ Canvas(modifier) {
 
 ## 调整统一外观
 
-颜色与着色程序在 SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/WorkspacePanelStyle.kt 维护。通用冷灰色约 90.2% 不透明。Full 控制面板、首页、设置正文和相关管理导航约 88.6% 不透明，使用明度较低的灰色三段渐变。Full 导航快捷区按明确视觉需求使用独立半透明玻璃配色，顶部/中部/底部基底不透明度约25.9%/18.8%/22.0%，叠加固定粗糙颗粒、柔和斜向高光及明暗圆角边沿；其他面板继续使用原配色和颗粒强度。所有配色共用固定像素颗粒，文字与控件保持各自的透明度。
+颜色与着色程序在 SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/WorkspacePanelStyle.kt 维护。通用冷灰色约 90.2% 不透明。Full 控制面板、首页、设置正文和相关管理导航约 88.6% 不透明，使用明度较低的灰色三段渐变。Full 导航工具栏、最小化牌扇及应用快捷区按明确视觉需求使用独立半透明玻璃配色，顶部/中部/底部基底不透明度约25.9%/18.8%/22.0%，叠加固定粗糙颗粒、柔和斜向高光及明暗圆角边沿；全局通知沿用同一玻璃着色器、颗粒、高光及边沿，改用烟灰蓝底色，顶部/中部/底部基底不透明度约66.7%/62.7%/64.7%，并用浅色文字与轻阴影增强可读性；其他面板继续使用原配色和颗粒强度。所有配色共用固定像素颗粒，文字与控件保持各自的透明度。
 
 颗粒没有时间输入，不单独驱动刷新；没有场景采样、纹理输入、真实场景反射或背景模糊。它是用户接受的磨砂观感近似，不代表PICO系统玻璃或Vibrant等价实现。调整后对照主面板、侧栏/对话框、导航和标题条，重点检查色调一致、文字可读性、圆角及现有羽化；构建或安装不能代替实际观感确认。

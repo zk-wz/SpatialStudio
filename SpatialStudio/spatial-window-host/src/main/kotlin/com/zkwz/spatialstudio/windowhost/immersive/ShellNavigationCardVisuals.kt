@@ -167,7 +167,7 @@ internal fun ShellNavigationOverflowCardSurface(scene: ImmersiveScene) {
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.OVERFLOW_CARD_KEY, null, inputEnabled = false)
     ModelRasterScope(raster) {
         Box(Modifier.fillMaxSize()
-            .modelOcclusionLayer(bar.visual, raster, hardOcclusion = { bar.cardOcclusion[ShellNavigationBar.OVERFLOW_CARD_KEY].orEmpty() }) { bar.overflowCard?.alpha ?: 0f }
+            .modelOcclusionLayer(bar.visual, raster) { bar.overflowCard?.alpha ?: 0f }
             .navigationCardSurface())
     }
 }

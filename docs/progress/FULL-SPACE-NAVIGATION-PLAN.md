@@ -1,5 +1,9 @@
 # Full Space 全局导航栏 Plan
 
+## 导航栏收尾清理
+
+按用户要求整理导航栏及共用通知材质提交。核对球体、左侧工具栏、透明牌扇、右侧应用区、通知、应用启动与排序的生产/消费入口及双语资源，删除旧通用圆按钮已无调用的选中样式分支，调试按钮明确为独立入口；删除永远位于最上层的候补反馈牌无效遮挡读取，移除已由唯一应用实现提供的快捷区空实现及无用导入。保留当前有效的Debug按钮、圆角碰撞、业务校验、来源与持久化、首帧、遮挡和反馈路径。导航8项双语字符串和4项专用图标均有现行调用，退役符号全局搜索无引用；定向样式0错误0警告、244项TODO、差异、Debug/应用与窗口规格源码编译/模块边界（320项任务）通过。仅整理提交，不将工作区中的其他在制首次引导、窗口退出代码一并部署，不启动应用或运行测试。
+
 ## 透明牌扇与层内遮挡
 
 按用户要求及[导航栏设计](../design/SPATIAL-DESKTOP.md#full-space-全局导航栏)，最小化牌和候补反馈牌复用快捷区半透明玻璃材质。共享导航已提交位姿与实际顺序，投影上层圆角轮廓到下层本地平面，按头部观察范围合并，现有Host最终GPU遮挡合成增加硬裁除区，不改普通窗口深度或业务绘制。保留原牌面抽离、悬停、关闭、候补及碰撞顺序；裁除不跟随透明度变浅，确保覆盖区域不再绘制下牌像素。核对[Android GPU 合成 DST_OUT](https://developer.android.com/reference/android/graphics/BlendMode#DST_OUT)与[PICO VideoMaterial 6.1.9](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs.resource/-video-material/index.html)，保留全局窗口深度关闭与独立网格。单目共享纹理采用保守眼间范围，不承诺设备逐眼精确遮挡或性能，交用户手测单牌、密集牌、抬牌与抽离、候补、头部偏移下是否泄露下牌边缘。无新业务校验。新增层序裁除和眼间范围覆盖几何规格；Debug/规格源码编译/模块边界（318项任务）、定向样式0错误0警告、244项TODO及差异检查通过，保留数据仅安装。未启动或运行测试，真实双眼边缘、动态遮挡提交时序及性能仍待用户复验。
@@ -425,3 +429,11 @@ Debug 构建与模块边界共 315 项任务通过，样式零错误零警告，
 按[空间桌面设计](../design/SPATIAL-DESKTOP.md#full-space-全局导航栏)增强当前球体。参考用户提供的 Siri 图中的宽幅流光和中心叠色，调整现有两条球面光带，并在球心处用独立的透明描边视觉叶显示连续光圈。描边按当前观察方向贴合球体投影，Stage 锚点与球形命中仍由原窗口 Frame 持有。鼠标复用导航原生射线和窗口离开包，注视复用现有授权射线，按下与拖动复用现有捕获状态。用 Stage 帧时钟驱动光带相位和进入、移出、按压反馈。静态检查、Debug 构建及仅安装后，交用户检查亮暗背景和侧视轮廓、悬停进出、按下拖动与点击展开。
 
 2026-11-19 已加宽前后光带并调整相位、转角及亮度，加入按透视轮廓定位的光圈及悬停和按压反馈。Debug 和模块边界共 315 项任务通过，导航样式、244 项 TODO 与差异静态检查通过。已保留数据仅安装，头显显示与操作待手测。[PICO 材质](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_资源管理_材质.md) · [PICO 射线命中](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_物理_基于射线的物体命中检测.md)
+
+## 全局系统通知玻璃与离散回呼
+
+按[产品环境通知](../design/SPATIAL-DESKTOP.md#环境)及[Stage系统通知](../design/SPATIAL-SHELL.md#stage-系统通知)，保留通知队列、租约、真实首帧计时及独立最前排序，复用导航公共玻璃着色器并增强通知底色透射对比。利用现有Stage HMD样本与帧钟实现角度持续偏离、淡出后重算槽位、淡入、退出渐隐；不增设跟踪源、碰撞、业务校验或栅格动画提交。静态审查、定向样式、Debug打包和仅安装，用户手测浅深场景与多窗遮挡、短暂和持续转头、连续通知、计时/任务结束、退出Stage；阈值与透明度为初始调校值，未验证前不宣称真机效果。
+
+资料：项目固定Spatial BOM 6.1.9，未配置项目知识版本选择器；已读取[官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)及[空间坐标转换](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间数学_坐标空间转换.md)（6.2通用语义），精确版本核对[SortAsUIElementComponent](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-sort-as-u-i-element-component/index.html)和[OpacityControllerComponent](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-opacity-controller-component/index.html)，复用已有[排序机制与设备证据](../research/full-stage-window-stacking.md)，未引入新SDK调用或升级。
+
+2026-11-27 实施完成：公共玻璃新增通知配色档（约63%～67%基底不透明度），保留导航原档；通知进入、重定位和退出均使用Stage帧驱动实体透明度，偏离25°持续750ms后淡出，在完全透明帧更新位姿并淡入。保留原计时、租约、最高层序和无输入特性。样式0错误/0警告、差异、244项TODO、动画规格源码编译、模块边界及Debug构建通过（316任务），保留数据仅安装成功；未执行单测、未启动或动态验证。实际透色、遮挡、头动阈值及动画待用户手测。

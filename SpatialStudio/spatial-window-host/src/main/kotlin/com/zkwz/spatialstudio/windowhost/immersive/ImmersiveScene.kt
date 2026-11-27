@@ -352,6 +352,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private fun stopHeadTracking() {
         val samples=headSamples
         headSamples=null
+        notifications.pauseTracking()
         if(samples!=null)head.removeListener(samples.listener)
         head.stop()
     }
@@ -2531,6 +2532,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }}
         syncNavigationCards()
         syncNavigationTitle()
+        // Relocation is committed while fully transparent, before raster poses and opacity sync.
+        notifications.entries.forEach { notice ->
+            notice.pose?.let { pose ->
+                mounted[notice.key]?.components?.get<TransformComponent>()?.let { transform ->
+                    if(transform.position!=pose.position)transform.position=pose.position
+                    if(transform.quaternion!=pose.rotation)transform.quaternion=pose.rotation
+                }
+            }
+        }
         hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
         hitPlanes.tick(head.latestData?.hmdPose?.position)
         updateShellOverlays(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze,time,eyeSamples?.receivedAt?:0L)

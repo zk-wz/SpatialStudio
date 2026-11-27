@@ -29,14 +29,17 @@ internal object WorkspacePanelMaterial {
     val managementTopTint = Color(0xE2C7CBD0) // design-style: fixed-figma-color Full Space management upper tint
     val managementMiddleTint = Color(0xE2BDC2C8) // design-style: fixed-figma-color Full Space management middle tint
     val managementBottomTint = Color(0xE2B5BBC2) // design-style: fixed-figma-color Full Space management lower tint
-    // The shortcut glass needs discernible frosted transmission and a light-catching edge.
-    val clearGlassTopTint = Color(0x42F6FBFF) // design-style: fixed-figma-color shortcut glass, upper sheen
-    val clearGlassMiddleTint = Color(0x30E6EEF3) // design-style: fixed-figma-color shortcut glass, translucent center
-    val clearGlassBottomTint = Color(0x38CFDFEA) // design-style: fixed-figma-color shortcut glass, lower sheen
-    val clearGlassRimOuter = Color(0x88485C70) // design-style: fixed-figma-color shortcut glass, contrasting bevel edge
-    val clearGlassRimLight = Color(0xF2FFFFFF) // design-style: fixed-figma-color shortcut glass, bright edge
-    val clearGlassRimMiddle = Color(0xB7E4F4FF) // design-style: fixed-figma-color shortcut glass, mid edge
-    val clearGlassRimShade = Color(0xC2647A90) // design-style: fixed-figma-color shortcut glass, shaded edge
+    // Navigation glass needs discernible frosted transmission and a light-catching edge.
+    val clearGlassTopTint = Color(0x42F6FBFF) // design-style: fixed-figma-color navigation glass, upper sheen
+    val clearGlassMiddleTint = Color(0x30E6EEF3) // design-style: fixed-figma-color navigation glass, translucent center
+    val clearGlassBottomTint = Color(0x38CFDFEA) // design-style: fixed-figma-color navigation glass, lower sheen
+    val noticeGlassTopTint = Color(0xAA263747) // design-style: fixed-figma-color system notice glass, upper sheen
+    val noticeGlassMiddleTint = Color(0xA01B2936) // design-style: fixed-figma-color system notice glass, readable translucent center
+    val noticeGlassBottomTint = Color(0xA5243443) // design-style: fixed-figma-color system notice glass, lower tint
+    val clearGlassRimOuter = Color(0x88485C70) // design-style: fixed-figma-color navigation glass, contrasting bevel edge
+    val clearGlassRimLight = Color(0xF2FFFFFF) // design-style: fixed-figma-color navigation glass, bright edge
+    val clearGlassRimMiddle = Color(0xB7E4F4FF) // design-style: fixed-figma-color navigation glass, mid edge
+    val clearGlassRimShade = Color(0xC2647A90) // design-style: fixed-figma-color navigation glass, shaded edge
     val shaderSource = """
         uniform float2 resolution;
         layout(color) uniform half4 topTint;
@@ -52,7 +55,7 @@ internal object WorkspacePanelMaterial {
             // Fixed local-pixel dither: no time input, textures, loops or expensive trigonometry.
             float noise = fract(52.9829189 * fract(dot(floor(pixel), float2(0.06711056, 0.00583715))));
             half3 rgb = clamp(tint.rgb + (noise - 0.5) * (1.5 / 255.0), 0.0, 1.0);
-            // Only the shortcut glass opts into larger fixed grains and a soft diagonal reflection.
+            // Only the translucent glass styles opt into larger fixed grains and a soft diagonal reflection.
             if (glassRoughness > 0.0 || glassReflection > 0.0) {
                 float grain = fract(52.9829189 * fract(dot(floor(pixel / 2.0), float2(0.06711056, 0.00583715)))) - 0.5;
                 float diagonal = pixel.x / resolution.x + 0.65 * y;
@@ -107,13 +110,20 @@ internal fun rememberWorkspaceManagementPanelBrush(): Brush = remember {
 fun Modifier.workspaceManagementPanelBackground(shape: Shape = RoundedCornerShape(20.dp)): Modifier =
     background(rememberWorkspaceManagementPanelBrush(), shape)
 
-/** Translucent frosted glass with a reflective bevel, reserved for the shortcut backplate. */
+internal enum class WorkspaceGlassStyle { NAVIGATION, NOTICE }
+
+/** Shared translucent frosted glass and reflective bevel; notices use a deeper readable tint. */
 @Composable
-internal fun Modifier.workspaceClearGlassBackground(cornerRadius: Dp, pressed: Boolean = false): Modifier {
-    val brush = remember {
+internal fun Modifier.workspaceClearGlassBackground(cornerRadius: Dp, pressed: Boolean = false,
+    style: WorkspaceGlassStyle = WorkspaceGlassStyle.NAVIGATION): Modifier {
+    val brush = remember(style) {
         with(WorkspacePanelMaterial) {
-            createBrush(clearGlassTopTint, clearGlassMiddleTint, clearGlassBottomTint,
-                roughness = .045f, reflection = .10f)
+            when (style) {
+                WorkspaceGlassStyle.NAVIGATION -> createBrush(clearGlassTopTint, clearGlassMiddleTint, clearGlassBottomTint,
+                    roughness = .045f, reflection = .10f)
+                WorkspaceGlassStyle.NOTICE -> createBrush(noticeGlassTopTint, noticeGlassMiddleTint, noticeGlassBottomTint,
+                    roughness = .045f, reflection = .10f)
+            }
         }
     }
     return background(brush, RoundedCornerShape(cornerRadius)).drawWithCache {

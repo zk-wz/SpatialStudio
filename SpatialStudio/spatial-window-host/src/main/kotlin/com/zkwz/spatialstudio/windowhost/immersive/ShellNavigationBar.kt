@@ -29,8 +29,6 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.core.ecs.Entity
@@ -566,10 +564,10 @@ private fun NavigationUtilities(progress: Float, reducedMotion: Boolean, enabled
         val opacity = ((progress - .17f) / .83f).coerceIn(0f, 1f)
         Row(Modifier.absoluteOffset(14.dp, 1.dp).graphicsLayer { alpha = opacity },
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NavigationButton(stringResource(R.string.full_navigation_add_focus_debug), enabled && focusDebugAvailable, onAddFocusDebug) {
+            NavigationDebugButton(stringResource(R.string.full_navigation_add_focus_debug), enabled && focusDebugAvailable, onAddFocusDebug) {
                 Icon(painterResource(R.drawable.ic_window_focus), contentDescription = null)
             }
-            NavigationButton(stringResource(R.string.full_navigation_add_minimized_debug), enabled, onAddDebug) {
+            NavigationDebugButton(stringResource(R.string.full_navigation_add_minimized_debug), enabled, onAddDebug) {
                 Icon(painterResource(R.drawable.ic_file_create), contentDescription = null)
             }
         }
@@ -623,14 +621,10 @@ private fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, e
 private val navigationRailBlue = Color(0xFF79D4FF) // design-style: fixed-figma-color navigation rail selected state
 
 @Composable
-private fun NavigationButton(label: String, enabled: Boolean, onClick: () -> Unit, selected: Boolean? = null,
+private fun NavigationDebugButton(label: String, enabled: Boolean, onClick: () -> Unit,
     icon: @Composable () -> Unit) {
-    val semantics = if (selected == null) Modifier else Modifier.semantics {
-        toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
-    }
-    val colors = if (selected == true) workspaceButtonColors() else
-        IconButtonDefaults.iconButtonColors(containerColor = navigationButtonSurface, contentColor = navigationInk)
-    WorkspaceIconButton(onClick, modifier = Modifier.size(45.dp).then(semantics), enabled = enabled,
+    val colors = IconButtonDefaults.iconButtonColors(containerColor = navigationDebugButtonSurface, contentColor = navigationDebugInk)
+    WorkspaceIconButton(onClick, modifier = Modifier.size(45.dp), enabled = enabled,
         shape = CircleShape, colors = colors) {
         Box(Modifier.clearAndSetSemantics { contentDescription = label }, contentAlignment = Alignment.Center) {
             icon()
@@ -638,5 +632,5 @@ private fun NavigationButton(label: String, enabled: Boolean, onClick: () -> Uni
     }
 }
 
-private val navigationButtonSurface = Color(0xF2EFF3F5) // design-style: fixed-figma-color light icon disc
-private val navigationInk = Color(0xFF27313A) // design-style: fixed-figma-color navigation glyph
+private val navigationDebugButtonSurface = Color(0xF2EFF3F5) // design-style: fixed-figma-color light icon disc
+private val navigationDebugInk = Color(0xFF27313A) // design-style: fixed-figma-color navigation glyph
