@@ -25,6 +25,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -86,9 +89,9 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
             selection.finish()
         }
     }
-    SideEffect { bar.presentOperationHeight(height) }
+    val density = LocalDensity.current
     ModelRasterScope(raster) {
-        ModelPresentationFrame(bar.operationProgress, bar.revealProgress, enabled, height, shade, face,
+        ModelPresentationFrame(bar.operationProgress, bar.revealProgress, enabled, height, shade, face, transition.isRunning,
             quickState, exitPrompt.enabled, state.revision, selection.selected, scene.shell.result)
         // design-style: transparent-root Only the rounded operation face is visible and hit-tested.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
@@ -96,21 +99,31 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
         }, contentAlignment = Alignment.Center) {
             if (shown) {
                 val corner = ShellNavigationBar.OperationCorner
-                Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(corner))
+                Box(Modifier.fillMaxWidth().height(height)
+                    // Descendant animation/layout can advance without recomposing this outer scope.
+                    // Publish the actually measured face every time it grows or shrinks.
+                    .onSizeChanged { size ->
+                        bar.presentOperationHeight(with(density) { size.height.toDp() })
+                        raster.requestFrame()
+                    }
+                    .clip(RoundedCornerShape(corner))
                     .workspaceClearGlassBackground(corner).background(Color.Black.copy(alpha = shade))) {
                     transition.AnimatedContent(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                         transitionSpec = {
                             val direction = if (targetState.detail) 1 else -1
                             val slide = if (reducedMotion) 0f else .35f
-                            (fadeIn(tween(duration)) + slideInHorizontally(tween(duration)) { (it*slide*direction).toInt() }) togetherWith
-                                (fadeOut(tween(duration)) + slideOutHorizontally(tween(duration)) { (-it*slide*direction).toInt() })
+                            // The glass already animates the viewport height. Do not interpolate a second,
+                            // independently clipped content height or leave a late raster layout unsubmitted.
+                            ((fadeIn(tween(duration)) + slideInHorizontally(tween(duration)) { (it*slide*direction).toInt() }) togetherWith
+                                (fadeOut(tween(duration)) + slideOutHorizontally(tween(duration)) { (-it*slide*direction).toInt() })).using(null)
                         }
                     ) { target ->
                         // The outgoing page remains visual only; controls belong to the incoming route.
                         val active = enabled && target == face
                         when (target) {
-                            is NavigationFace.Members -> ShellWindowSelectionPage(scene, target.flow, Modifier.fillMaxSize(),
+                            is NavigationFace.Members -> ShellWindowSelectionPage(scene, target.flow,
+                                Modifier.fillMaxSize().onGloballyPositioned { raster.requestFrame() },
                                 navigation = true, enabled = active, reducedMotion = reducedMotion, onAccepted = bar::closeOperation)
                             NavigationFace.LeaveManaged -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NavigationOperationHeader({ leaveManaged = false }, active, reducedMotion)

@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,24 +48,26 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSele
                     ::toggleAll, enabled = enabled && candidates.isNotEmpty())
             }
         }
-        if (candidates.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        // Header and footer are outside the only scroll viewport. The remaining bounded
+        // height is reserved for the list, including while the glass is expanding.
+        Box(Modifier.fillMaxWidth().weight(1f).clipToBounds(), contentAlignment = Alignment.Center) {
+            if (candidates.isEmpty()) {
                 Text(stringResource(R.string.desktop_no_windows), style = PicoTheme.typography.bodyMedium, color = secondary)
-            }
-        } else {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(ShellControlAppearance.SectionGap)) {
-                items(candidates, key = { it.raw }) { id ->
-                    val title = records[id]?.title.orEmpty()
-                    val name = modelWindowTitle(records, id, fallback)
-                    ShellWindowSelectionRow(
-                        title = name, detail = title.takeIf { it.isNotBlank() && it != name },
-                        selected = id in selected, navigation = navigation, enabled = enabled,
-                        onSelectedChange = {
-                            if (scene.shell.preview != null) scene.shell.cancelPreview()
-                            selection.toggle(id, it)
-                        },
-                    )
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = enabled,
+                    verticalArrangement = Arrangement.spacedBy(ShellControlAppearance.SectionGap)) {
+                    items(candidates, key = { it.raw }) { id ->
+                        val title = records[id]?.title.orEmpty()
+                        val name = modelWindowTitle(records, id, fallback)
+                        ShellWindowSelectionRow(
+                            title = name, detail = title.takeIf { it.isNotBlank() && it != name },
+                            selected = id in selected, navigation = navigation, enabled = enabled,
+                            onSelectedChange = {
+                                if (scene.shell.preview != null) scene.shell.cancelPreview()
+                                selection.toggle(id, it)
+                            },
+                        )
+                    }
                 }
             }
         }

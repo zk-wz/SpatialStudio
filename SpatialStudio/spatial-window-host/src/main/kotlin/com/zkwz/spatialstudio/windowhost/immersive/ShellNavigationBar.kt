@@ -124,7 +124,7 @@ internal class ShellNavigationBar {
         depth = pose.depth + backgroundOffset.z)
     val operationPosition get() = NavigationCardGeometry.local(OperationCenter + Offset(0f, (1f-operationProgress)*15f),
         .105f * operationProgress)
-    /** The collider follows the actual animated glass height, not an instantaneous route target. */
+    /** Update from the measured Compose face, including descendant-only animation layouts. */
     fun presentOperationHeight(height: Dp) { operationHeight = height }
     val operationHitPolygons get() = listOf(navigationRoundedOutline(OperationWidth.value, operationHeight.value, OperationCorner.value)
         .map { Offset(.5f+it.x/OperationWidth.value, .5f-it.y/OperationHeight.value) })

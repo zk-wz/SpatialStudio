@@ -312,6 +312,26 @@ class ShellMotionTest {
         assertEquals(normal, nav.utilityPosition)
     }
 
+    @Test fun navigationOperationMeasuredDetailIncludesHeaderAndFooterAfterExpansion() {
+        val nav = ShellNavigationBar()
+        nav.openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
+        val surfaceHeight = ShellNavigationBar.OperationHeight.value
+        // The detail page's header and footer are above/below the compact mode page.
+        val allY = 1f - (8f + 38f / 2f) / surfaceHeight
+        val footerY = (8f + 44f / 2f) / surfaceHeight
+        val compact = nav.operationHitPolygons.single()
+        assertTrue(allY > compact.maxOf { it.y })
+        assertTrue(footerY < compact.minOf { it.y })
+        nav.presentOperationHeight(ShellNavigationBar.OperationHeight)
+        val expanded = nav.operationHitPolygons.single()
+        assertTrue(allY < expanded.maxOf { it.y })
+        assertTrue(footerY > expanded.minOf { it.y })
+        assertEquals(0f, expanded.minOf { it.y }, .0001f)
+        assertEquals(1f, expanded.maxOf { it.y }, .0001f)
+        nav.presentOperationHeight(ShellNavigationBar.OperationHomeHeight)
+        assertEquals(compact, nav.operationHitPolygons.single())
+    }
+
     @Test fun modeSelectionAllUsesTheCurrentCandidateSetAndPreservesTheFlow() {
         val selection = ShellModeSelection()
         val first = WindowId("first")
