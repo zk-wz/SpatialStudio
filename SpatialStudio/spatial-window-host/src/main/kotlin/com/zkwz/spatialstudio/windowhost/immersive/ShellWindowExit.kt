@@ -50,7 +50,7 @@ internal class ShellWindowExit(private val scene: ImmersiveScene) {
         val pose = exit.pose
         scene.scheduler.presentDirect(exit.lease, pose.position, pose.rotation, pose.scale, 0f)
         exit.lease.close()
-        exit.complete(exit.wasFocused && scene.focused == null)
+        exit.complete(exit.wasFocused && scene.focused == null && scene.acceptsInput)
     }
 
     fun finishAll() = exits.keys.toList().forEach(::finish)
