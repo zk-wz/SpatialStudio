@@ -3,7 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 /** Stable persisted identities for selectable navigation shortcuts, including direct actions. */
 enum class NavigationQuickAction(val wireValue: String) {
     SPACE_MANAGEMENT("space-management"), INPUT_SETTINGS("input-settings"), KEEP_OPEN("keep-open"),
-    DISPLAY_CONTROLS("display-controls"), GESTURE_NAVIGATION("gesture-navigation");
+    GAZE_CURSOR("gaze-cursor");
 
     companion object {
         val defaultPinned = listOf(SPACE_MANAGEMENT, INPUT_SETTINGS, KEEP_OPEN)
@@ -18,6 +18,4 @@ data class NavigationQuickState(
     val keyboardEditable: Boolean = false,
     val gazeCursorEnabled: Boolean = true,
     val gazeEditable: Boolean = false,
-    val bottomBarAlwaysVisible: Boolean = false,
-    val bottomBarEditable: Boolean = false,
 )

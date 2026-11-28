@@ -178,8 +178,6 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                                             }
                                         }
                                         NavigationOperationPage.INPUT_SETTINGS -> NavigationInputControls(scene, provider, quickState, active, reducedMotion)
-                                        NavigationOperationPage.DISPLAY_CONTROLS -> NavigationDisplayControls(provider, quickState, active, reducedMotion)
-                                        NavigationOperationPage.GESTURE_NAVIGATION -> NavigationGestureControls(scene, active, reducedMotion)
                                         NavigationOperationPage.EXIT_WORKSPACE -> Unit
                                     }
                                 }
@@ -256,36 +254,6 @@ private fun RowScope.NavigationInputControls(scene: ImmersiveScene, provider: Sp
             workspace.immersiveInputMethod == LinuxInputMethod.ENGLISH, enabled && value.keyboardEditable, reducedMotion) {
             scene.host.workspace.selectImmersiveInputMethod(LinuxInputMethod.ENGLISH)
         }
-    }
-}
-
-@Composable
-private fun RowScope.NavigationDisplayControls(provider: SpatialWindowHostProvider, value: NavigationQuickState,
-    enabled: Boolean, reducedMotion: Boolean) {
-    NavigationControlGroup(R.string.full_navigation_gaze_cursor, Modifier.weight(1f).fillMaxHeight()) {
-        NavigationSettingOption(R.string.full_navigation_enabled, R.drawable.ic_quick_gaze, value.gazeCursorEnabled,
-            enabled && value.gazeEditable, reducedMotion) { provider.setImmersiveGazeCursorEnabled(true) }
-        NavigationSettingOption(R.string.full_navigation_disabled, R.drawable.ic_quick_gaze, !value.gazeCursorEnabled,
-            enabled && value.gazeEditable, reducedMotion) { provider.setImmersiveGazeCursorEnabled(false) }
-    }
-    NavigationGroupDivider()
-    NavigationControlGroup(R.string.full_navigation_bottom_bar, Modifier.weight(1f).fillMaxHeight()) {
-        NavigationSettingOption(R.string.full_navigation_show, R.drawable.ic_quick_bottom_bar, value.bottomBarAlwaysVisible,
-            enabled && value.bottomBarEditable, reducedMotion) { provider.setImmersiveFreeChromeAlwaysVisible(true) }
-        NavigationSettingOption(R.string.full_navigation_hide, R.drawable.ic_quick_bottom_bar, !value.bottomBarAlwaysVisible,
-            enabled && value.bottomBarEditable, reducedMotion) { provider.setImmersiveFreeChromeAlwaysVisible(false) }
-    }
-}
-
-@Composable
-private fun RowScope.NavigationGestureControls(scene: ImmersiveScene, enabled: Boolean, reducedMotion: Boolean) {
-    val profile by scene.gestures.profiles.state.collectAsStateWithLifecycle()
-    ModelPresentationFrame(profile.enabled, profile.phase)
-    NavigationControlGroup(R.string.full_navigation_gesture_context, Modifier.weight(1f).fillMaxHeight()) {
-        NavigationSettingOption(R.string.full_navigation_enabled, R.drawable.ic_navigation_gesture, profile.enabled,
-            enabled && profile.phase != GestureProfilePhase.LOADING, reducedMotion) { scene.gestures.setEnabled(true) }
-        NavigationSettingOption(R.string.full_navigation_disabled, R.drawable.ic_navigation_gesture, !profile.enabled,
-            enabled && profile.phase != GestureProfilePhase.LOADING, reducedMotion) { scene.gestures.setEnabled(false) }
     }
 }
 

@@ -661,7 +661,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         placementPose()?.position?.let { owner.convertPositionFrom(it, null) }
     var gazeCursorEnabled=false
     /** Free-window bottom bar: false reveals on approach, true stays expanded (display controls). */
-    var freeChromeAlwaysVisible=false
         set(value) {field=value;if(!value)gazeOverlay?.hide()}
     private val handTracking=ShellHandTracking()
     internal val handProximity=ShellHandProximity(handTracking)

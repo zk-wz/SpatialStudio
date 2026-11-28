@@ -263,9 +263,19 @@ class ShellMotionTest {
         assertEquals(NavigationCardGeometry.local(Offset(rail.Left, tooltipY)).y, nav.utilityTooltipPosition.y, .0001f)
         assertTrue(nav.utilityTooltipPosition.x < nav.utilityGlassPosition.x)
         assertEquals(-.025f, nav.utilityGlassPosition.z, .0001f)
-        nav.invokeQuickAction(NavigationQuickAction.KEEP_OPEN)
+        nav.invokeQuickAction(NavigationQuickAction.KEEP_OPEN) { fail("Pin must not toggle gaze") }
         assertTrue(nav.alwaysVisible)
         assertFalse(nav.operationOpen)
+        var gaze = true
+        nav.invokeQuickAction(NavigationQuickAction.GAZE_CURSOR) { gaze = !gaze }
+        assertFalse(gaze)
+        assertTrue(nav.alwaysVisible)
+        assertFalse(nav.operationOpen)
+        nav.invokeQuickAction(NavigationQuickAction.GAZE_CURSOR) { gaze = !gaze }
+        assertTrue(gaze)
+        assertFalse(nav.operationOpen)
+        assertEquals(setOf("space-management", "input-settings", "keep-open", "gaze-cursor"),
+            NavigationQuickAction.entries.map { it.wireValue }.toSet())
         nav.updateQuickActions(emptyList())
         assertTrue(nav.alwaysVisible)
         assertEquals(4, nav.utilityRailHitPolygons.size)

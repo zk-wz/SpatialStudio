@@ -13,21 +13,20 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal fun NavigationQuickAction.labelRes(): Int = when (this) {
     NavigationQuickAction.SPACE_MANAGEMENT -> R.string.full_navigation_space_management
     NavigationQuickAction.INPUT_SETTINGS -> R.string.full_navigation_input_settings
     NavigationQuickAction.KEEP_OPEN -> R.string.full_navigation_keep_open
-    NavigationQuickAction.DISPLAY_CONTROLS -> R.string.full_navigation_display_controls
-    NavigationQuickAction.GESTURE_NAVIGATION -> R.string.full_navigation_gesture_navigation
+    NavigationQuickAction.GAZE_CURSOR -> R.string.full_navigation_gaze_cursor
 }
 
 internal fun NavigationQuickAction.iconRes(): Int = when (this) {
     NavigationQuickAction.SPACE_MANAGEMENT -> R.drawable.ic_workspace_arrange
     NavigationQuickAction.INPUT_SETTINGS -> R.drawable.ic_navigation_keyboard
     NavigationQuickAction.KEEP_OPEN -> R.drawable.ic_workspace_pin
-    NavigationQuickAction.DISPLAY_CONTROLS -> R.drawable.ic_navigation_display_controls
-    NavigationQuickAction.GESTURE_NAVIGATION -> R.drawable.ic_navigation_gesture
+    NavigationQuickAction.GAZE_CURSOR -> R.drawable.ic_quick_gaze
 }
 
 internal enum class NavigationPanelAction(val labelRes: Int, val iconRes: Int) {
@@ -101,7 +100,10 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
     val pinned = bar.quickActions
     val progress = bar.revealProgress
     val enabled = bar.backgroundInputEnabled && scene.acceptsInput
-    val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
+    val provider = scene.activity.applicationContext as SpatialWindowHostProvider
+    val quickPreferences = remember(provider) { provider.navigationQuickState }
+    val quickState by quickPreferences.collectAsStateWithLifecycle(initialValue = NavigationQuickState())
+    val reducedMotion = provider.desktopPreferences.reducedMotion
     val settingsTitle = stringResource(R.string.full_navigation_settings)
     val environmentTitle = stringResource(R.string.full_navigation_library)
     val density = LocalDensity.current
@@ -112,7 +114,7 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
     } else null
     SideEffect { bar.observeUtilityHover(hover) }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(pinned, progress, enabled, bar.alwaysVisible, bar.operationProgress)
+        ModelPresentationFrame(pinned, progress, enabled, bar.alwaysVisible, bar.operationProgress, quickState.gazeCursorEnabled, quickState.gazeEditable)
         // design-style: transparent-root The single glass plate is a separate visual attachment.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) { bar.backgroundAlpha }.drawBehind {
             val alpha = ((progress-.17f)/.83f).coerceIn(0f, 1f)
@@ -132,16 +134,24 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
                     key(item) {
                         val start = if (reducedMotion) .17f else .12f + .035f * index
                         val alpha = ((progress-start)/(if (reducedMotion) .83f else .48f)).coerceIn(0f, 1f)
+                        val action = (item as? NavigationUtilityItem.Quick)?.action
+                        val selected = when (action) {
+                            NavigationQuickAction.KEEP_OPEN -> bar.alwaysVisible
+                            NavigationQuickAction.GAZE_CURSOR -> quickState.gazeCursorEnabled
+                            else -> null
+                        }
                         NavigationRailButton(stringResource(item.labelRes), item.iconRes,
                             Modifier.absoluteOffset(slot.left.dp, slot.top.dp).size(slot.width.dp),
-                            enabled, if (item == NavigationUtilityItem.Quick(NavigationQuickAction.KEEP_OPEN)) bar.alwaysVisible else null, alpha, reducedMotion) {
+                            enabled && (action != NavigationQuickAction.GAZE_CURSOR || quickState.gazeEditable), selected, alpha, reducedMotion) {
                             when (item) {
                                 is NavigationUtilityItem.Panel -> when (item.action) {
                                     NavigationPanelAction.APPS -> scene.host.openImmersiveAppCenter()
                                     NavigationPanelAction.ENVIRONMENTS -> scene.host.openImmersiveModelPlacement(environmentTitle)
                                     NavigationPanelAction.SETTINGS -> scene.host.openImmersiveSettings(settingsTitle)
                                 }
-                                is NavigationUtilityItem.Quick -> bar.invokeQuickAction(item.action)
+                                is NavigationUtilityItem.Quick -> bar.invokeQuickAction(item.action) {
+                                    provider.setImmersiveGazeCursorEnabled(!quickState.gazeCursorEnabled)
+                                }
                                 NavigationUtilityItem.Add -> bar.openOperation(NavigationOperationPage.CUSTOMIZE)
                             }
                         }

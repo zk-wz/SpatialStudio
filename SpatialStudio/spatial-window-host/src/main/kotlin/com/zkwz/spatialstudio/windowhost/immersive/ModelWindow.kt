@@ -291,7 +291,7 @@ internal class ModelWindow(
         "progress" to chromeProgress,"near" to chromeNear,"gazeNear" to chromeGazeNear,
         "pressed" to chromePressed,"dragging" to dragging,"collapsedHandleGrab" to draggingCollapsedHandle,
         "hostHover" to scene.uiInput.hoversChrome(id),"hostCapture" to scene.uiInput.capturesChrome(id),
-        "alwaysVisible" to scene.freeChromeAlwaysVisible,"persistent" to persistent,"managed" to managed)
+        "persistent" to persistent,"managed" to managed)
     internal val titleDragReady get()=scene.hostRasters[scene.chromeKey(id,ModelChromePart.TITLE)]?.framePrepared==true
     internal val dragHandlePrepared get()=titleDragReady || frame.dragHandlePrepared
     private var chromeNear=false
@@ -534,7 +534,7 @@ internal class ModelWindow(
                 chromeHeldByGaze=chromeNear && chromeGazeNear && !pointerOnChrome && !holdingChrome
             }
             val expanded=!minimized && !draggingCollapsedHandle && scene.windowSnap.titleAllowed(id) &&
-                (snapEdge == ShellWindowSnapEdge.TOP || scene.freeChromeAlwaysVisible || chromeNear ||
+                (snapEdge == ShellWindowSnapEdge.TOP || chromeNear ||
                     pointerOnChrome || holdingChrome || chromeLastNear!=0L && now-chromeLastNear<ModelChromeMotion.LEAVE_NS)
             chromeProgress=chromeMotion.update(expanded,now,holdingChrome)
             if(wasVisible!=chromeVisible)layout()

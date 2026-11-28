@@ -168,8 +168,6 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     LaunchedEffect(scene,touchpadSpeed) {scene.touchpadScrollPercent=touchpadSpeed}
     val gazeCursor by provider.immersiveGazeCursorEnabled.collectAsState(false)
     LaunchedEffect(scene,gazeCursor) {scene.gazeCursorEnabled=gazeCursor}
-    val freeChromeAlways by provider.immersiveFreeChromeAlwaysVisible.collectAsState(false)
-    LaunchedEffect(scene,freeChromeAlways) {scene.freeChromeAlwaysVisible=freeChromeAlways}
     environments?.let { ImmersiveEnvironment(scene, it) }
     LaunchedEffect(scene, environments) {
         if (environments == null) awaitEntryBackdropFrame(scene)

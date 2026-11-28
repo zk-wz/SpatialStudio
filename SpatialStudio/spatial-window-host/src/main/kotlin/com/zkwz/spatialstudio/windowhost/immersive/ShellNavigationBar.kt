@@ -46,7 +46,7 @@ import kotlin.math.round
 internal data class NavigationMouseAim(val eye: Vector3, val point: Offset)
 
 internal enum class NavigationOperationPage {
-    SPACE_MANAGEMENT, INPUT_SETTINGS, DISPLAY_CONTROLS, GESTURE_NAVIGATION, CUSTOMIZE, EXIT_WORKSPACE,
+    SPACE_MANAGEMENT, INPUT_SETTINGS, CUSTOMIZE, EXIT_WORKSPACE,
 }
 
 internal class ShellNavigationBar {
@@ -128,13 +128,12 @@ internal class ShellNavigationBar {
     fun presentOperationHeight(height: Dp) { operationHeight = height }
     val operationHitPolygons get() = listOf(navigationRoundedOutline(OperationWidth.value, operationHeight.value, OperationCorner.value)
         .map { Offset(.5f+it.x/OperationWidth.value, .5f-it.y/OperationHeight.value) })
-    fun invokeQuickAction(action: NavigationQuickAction) {
+    fun invokeQuickAction(action: NavigationQuickAction, onToggleGazeCursor: () -> Unit) {
         when (action) {
             NavigationQuickAction.KEEP_OPEN -> toggleAlwaysVisible()
             NavigationQuickAction.SPACE_MANAGEMENT -> openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
             NavigationQuickAction.INPUT_SETTINGS -> openOperation(NavigationOperationPage.INPUT_SETTINGS)
-            NavigationQuickAction.DISPLAY_CONTROLS -> openOperation(NavigationOperationPage.DISPLAY_CONTROLS)
-            NavigationQuickAction.GESTURE_NAVIGATION -> openOperation(NavigationOperationPage.GESTURE_NAVIGATION)
+            NavigationQuickAction.GAZE_CURSOR -> onToggleGazeCursor()
         }
     }
     fun openOperation(page: NavigationOperationPage) {

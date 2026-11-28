@@ -281,14 +281,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
     override val navigationQuickState: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.NavigationQuickState>
         get() = combine(graph.settings.snapshot, graph.settings.keyboardSaving,
-            graph.settings.immersiveGazeCursorSaving, graph.settings.immersiveFreeChromeSaving) { snapshot, keyboardSaving, gazeSaving, chromeSaving ->
+            graph.settings.immersiveGazeCursorSaving) { snapshot, keyboardSaving, gazeSaving ->
             val editable = snapshot.ready && snapshot.writable
             val values = snapshot.values
             com.zkwz.spatialstudio.windowhost.NavigationQuickState(
                 pinned = values.navigationQuickActions, editable = editable,
                 keyboardVisible = values.immersiveKeyboardEntryVisible, keyboardEditable = editable && !keyboardSaving,
-                gazeCursorEnabled = values.immersiveGazeCursorEnabled, gazeEditable = editable && !gazeSaving,
-                bottomBarAlwaysVisible = values.immersiveFreeChromeAlwaysVisible, bottomBarEditable = editable && !chromeSaving)
+                gazeCursorEnabled = values.immersiveGazeCursorEnabled, gazeEditable = editable && !gazeSaving)
         }.distinctUntilChanged()
 
     override fun setNavigationQuickAction(action: com.zkwz.spatialstudio.windowhost.NavigationQuickAction, pinned: Boolean) {
@@ -304,13 +303,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
     override fun setImmersiveGazeCursorEnabled(value: Boolean) {
         graph.settings.saveImmersiveGazeCursorEnabled(value)
-    }
-
-    override val immersiveFreeChromeAlwaysVisible: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.immersiveFreeChromeAlwaysVisible }.distinctUntilChanged()
-
-    override fun setImmersiveFreeChromeAlwaysVisible(value: Boolean) {
-        graph.settings.saveImmersiveFreeChromeAlwaysVisible(value)
     }
 
     override val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>

@@ -348,11 +348,11 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96240033字节，SHA-256 `8b574952…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；点击不同成员时底栏位置稳定性待用户手测，不提升Release/G0～G6。
 ### 自由窗底栏显隐与区域根水平位置
 
-自由窗底栏原本已有“靠近才展开”的`chromeProgress`时间线，但Host底栏纹理始终绘制，视觉上等于常显。现`ModelWindowToolbar`在自由窗角色用`graphicsLayer`按`chromeProgress`在绘制阶段设置alpha（不逐帧重组），管理成员与常驻工作台保持不透明；输入仍由`hostInputEnabled`的`chromeVisible`门控，隐藏时不接受按钮点击。新增偏好`immersiveFreeChromeAlwaysVisible`（默认false），持久化为`shell.freeChromeAlwaysVisible`，经`SpatialWindowHostProvider`暴露；工作台底栏在“注视光标”和“Debug”之间新增“底栏常显”开关，开启时`ModelWindow.animateControls`直接展开。
+自由窗和管理成员底栏使用共同的接近展开/离开收起时间线及真实命中；已删除底栏常驻显示偏好、设置入口和展开分支，原收起细柄、抓取及吸附位置的外壳规则保持。
 
 区域根改为固定阅读参考的水平中心：行坐标从0向右增长，之前用槽位包络中心会让单窗居中时底栏偏右、加窗后继续右移；现`shellRegionPlacement`只从活动行包络取纵向下沿，水平中心恒为参考原点，因此单窗正对时底栏在其正下方，切换成员/居中/滚动都不移动。新增“行起点偏移时根仍在面对窗口下方”的回归。
 
-验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96245325字节，SHA-256 `b6a0c12d…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；底栏靠近展开/常显开关与区域根位置待用户手测，不提升Release/G0～G6。
+验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96245325字节，SHA-256 `b6a0c12d…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；底栏靠近展开与区域根位置待用户手测，不提升Release/G0～G6。
 ### 曲面参数调试面板
 
 三个成员同排时最左成员明显偏远：`ShellCurvedViewport`的sag随`|x|`增长而`depth=distance-sag`趋近0，成员到观察者的距离趋近`|x|`，因此行越宽、视口越偏向一侧，远端成员越远；这是曲线公式与行宽共同作用，不是预览或焦点状态错误。为便于实测取值，区域菜单的可滚动区顶部新增“曲面参数”：工作距离`distanceM`（0.90–3.50m）、水平曲率`horizontalCurvature`、垂直曲率`verticalCurvature`（0–1），各以0.05步进加减并可“恢复默认”。参数经`SpatialWindowHostProvider.setDesktopPreferences`持久化到既有`DesktopPreferences`；`ShellSceneController.immediatePreferenceApply`让调试面板的改动直接`Configure`并`applyPreview`，设置页仍保留预览/应用合同。菜单的`ModelPresentationFrame`纳入偏好值，保证Host纹理在参数变化时请求真实帧。默认值暂不改动，待用户实测后确定。
