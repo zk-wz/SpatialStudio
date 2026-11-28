@@ -1,0 +1,3587 @@
+{
+  "activeScenePath": "Sources/Scenes/DeskNote.usda",
+  "detail": "full",
+  "scenes": [
+    {
+      "bundlePath": "Sources/Scenes/DeskNote.usda",
+      "container": {
+        "appContainer": "Stage",
+        "bounded": false,
+        "contentHost": null,
+        "coordinateSystem": "right-handed, meters",
+        "editorType": "Stage",
+        "isDefault": false,
+        "showUISample": false,
+        "sizeDp": null,
+        "sizeMeters": null,
+        "source": "editor-viewport-container-settings",
+        "spaceRequirement": "FullSpace",
+        "unit": "DevicePoint",
+        "usageHint": "Use Stage for immersive unbounded 3D content."
+      },
+      "entities": [
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteGlass",
+          "name": "DeskNoteGlass",
+          "parentPath": "Root",
+          "path": "Root/DeskNoteGlass",
+          "protocolEntityId": "entity_37650417756143717",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig",
+          "name": "DeskNoteRig",
+          "parentPath": "Root",
+          "path": "Root/DeskNoteRig",
+          "protocolEntityId": "entity_37650417756143718",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              0.07199999690055847,
+              0.07199999690055847,
+              0.07199999690055847
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Materials",
+          "name": "Materials",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/Materials",
+          "protocolEntityId": "entity_37650417756143719",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Materials/Notepaper",
+          "name": "Notepaper",
+          "parentPath": "Root/DeskNoteRig/Materials",
+          "path": "Root/DeskNoteRig/Materials/Notepaper",
+          "protocolEntityId": "entity_37650417756143720",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Materials/FrostedCover",
+          "name": "FrostedCover",
+          "parentPath": "Root/DeskNoteRig/Materials",
+          "path": "Root/DeskNoteRig/Materials/FrostedCover",
+          "protocolEntityId": "entity_37650417756143721",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Materials/iron",
+          "name": "iron",
+          "parentPath": "Root/DeskNoteRig/Materials",
+          "path": "Root/DeskNoteRig/Materials/iron",
+          "protocolEntityId": "entity_37650417756143722",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Materials/TearOff_ActivePaper",
+          "name": "TearOff_ActivePaper",
+          "parentPath": "Root/DeskNoteRig/Materials",
+          "path": "Root/DeskNoteRig/Materials/TearOff_ActivePaper",
+          "protocolEntityId": "entity_37650417756143723",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper",
+          "name": "ActivePaper",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/ActivePaper",
+          "protocolEntityId": "entity_37650417756143713",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton",
+          "name": "Skeleton",
+          "parentPath": "Root/DeskNoteRig/ActivePaper",
+          "path": "Root/DeskNoteRig/ActivePaper/Skeleton",
+          "protocolEntityId": "entity_37650417756143724",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton/HoverOpen",
+          "name": "HoverOpen",
+          "parentPath": "Root/DeskNoteRig/ActivePaper/Skeleton",
+          "path": "Root/DeskNoteRig/ActivePaper/Skeleton/HoverOpen",
+          "protocolEntityId": "entity_37650417756143725",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton/TearOff",
+          "name": "TearOff",
+          "parentPath": "Root/DeskNoteRig/ActivePaper/Skeleton",
+          "path": "Root/DeskNoteRig/ActivePaper/Skeleton/TearOff",
+          "protocolEntityId": "entity_37650417756143726",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton/BookPlayback",
+          "name": "BookPlayback",
+          "parentPath": "Root/DeskNoteRig/ActivePaper/Skeleton",
+          "path": "Root/DeskNoteRig/ActivePaper/Skeleton/BookPlayback",
+          "protocolEntityId": "entity_37650417756143727",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Mesh",
+          "name": "Mesh",
+          "parentPath": "Root/DeskNoteRig/ActivePaper",
+          "path": "Root/DeskNoteRig/ActivePaper/Mesh",
+          "protocolEntityId": "entity_37650417756143711",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Mesh/ActivePaperMesh",
+          "name": "ActivePaperMesh",
+          "parentPath": "Root/DeskNoteRig/ActivePaper/Mesh",
+          "path": "Root/DeskNoteRig/ActivePaper/Mesh/ActivePaperMesh",
+          "protocolEntityId": "entity_37650417756143728",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/BackPanel",
+          "name": "BackPanel",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/BackPanel",
+          "protocolEntityId": "entity_37650417756143729",
+          "resources": {},
+          "transform": {
+            "position": [
+              -0.0037358328700065613,
+              1,
+              0.24909470975399017
+            ],
+            "rotation": [
+              -0.5,
+              0.4999999403953552,
+              -0.4999999403953552,
+              0.5000000596046448
+            ],
+            "scale": [
+              0.9999999403953552,
+              0.9999999403953552,
+              0.9999999403953552
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/BackPanel/BackPanelMesh",
+          "name": "BackPanelMesh",
+          "parentPath": "Root/DeskNoteRig/BackPanel",
+          "path": "Root/DeskNoteRig/BackPanel/BackPanelMesh",
+          "protocolEntityId": "entity_37650417756143730",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Cover",
+          "name": "Cover",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/Cover",
+          "protocolEntityId": "entity_37650417756143714",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton",
+          "name": "Skeleton",
+          "parentPath": "Root/DeskNoteRig/Cover",
+          "path": "Root/DeskNoteRig/Cover/Skeleton",
+          "protocolEntityId": "entity_37650417756143731",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton/HoverOpen",
+          "name": "HoverOpen",
+          "parentPath": "Root/DeskNoteRig/Cover/Skeleton",
+          "path": "Root/DeskNoteRig/Cover/Skeleton/HoverOpen",
+          "protocolEntityId": "entity_37650417756143732",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton/TearOff",
+          "name": "TearOff",
+          "parentPath": "Root/DeskNoteRig/Cover/Skeleton",
+          "path": "Root/DeskNoteRig/Cover/Skeleton/TearOff",
+          "protocolEntityId": "entity_37650417756143733",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton/BookPlayback",
+          "name": "BookPlayback",
+          "parentPath": "Root/DeskNoteRig/Cover/Skeleton",
+          "path": "Root/DeskNoteRig/Cover/Skeleton/BookPlayback",
+          "protocolEntityId": "entity_37650417756143734",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Mesh",
+          "name": "Mesh",
+          "parentPath": "Root/DeskNoteRig/Cover",
+          "path": "Root/DeskNoteRig/Cover/Mesh",
+          "protocolEntityId": "entity_37650417756143712",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Mesh/CoverMesh",
+          "name": "CoverMesh",
+          "parentPath": "Root/DeskNoteRig/Cover/Mesh",
+          "path": "Root/DeskNoteRig/Cover/Mesh/CoverMesh",
+          "protocolEntityId": "entity_37650417756143735",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_01",
+          "name": "PageStack_01",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/PageStack_01",
+          "protocolEntityId": "entity_37650417756143736",
+          "resources": {},
+          "transform": {
+            "position": [
+              -0.003735855221748352,
+              1,
+              0
+            ],
+            "rotation": [
+              -0.5,
+              0.4999999403953552,
+              -0.4999999403953552,
+              0.5000000596046448
+            ],
+            "scale": [
+              0.9999999403953552,
+              0.9999999403953552,
+              0.9999999403953552
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_01/PageStack_01Mesh",
+          "name": "PageStack_01Mesh",
+          "parentPath": "Root/DeskNoteRig/PageStack_01",
+          "path": "Root/DeskNoteRig/PageStack_01/PageStack_01Mesh",
+          "protocolEntityId": "entity_37650417756143737",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_02",
+          "name": "PageStack_02",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/PageStack_02",
+          "protocolEntityId": "entity_37650417756143738",
+          "resources": {},
+          "transform": {
+            "position": [
+              -0.003735855221748352,
+              1,
+              0.004445314407348633
+            ],
+            "rotation": [
+              -0.5,
+              0.4999999403953552,
+              -0.4999999403953552,
+              0.5000000596046448
+            ],
+            "scale": [
+              0.9999999403953552,
+              0.9999999403953552,
+              0.9999999403953552
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_02/PageStack_02Mesh",
+          "name": "PageStack_02Mesh",
+          "parentPath": "Root/DeskNoteRig/PageStack_02",
+          "path": "Root/DeskNoteRig/PageStack_02/PageStack_02Mesh",
+          "protocolEntityId": "entity_37650417756143739",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_03",
+          "name": "PageStack_03",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/PageStack_03",
+          "protocolEntityId": "entity_37650417756143740",
+          "resources": {},
+          "transform": {
+            "position": [
+              -0.003735855221748352,
+              1,
+              0.008890584111213684
+            ],
+            "rotation": [
+              -0.5,
+              0.4999999403953552,
+              -0.4999999403953552,
+              0.5000000596046448
+            ],
+            "scale": [
+              0.9999999403953552,
+              0.9999999403953552,
+              0.9999999403953552
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_03/PageStack_03Mesh",
+          "name": "PageStack_03Mesh",
+          "parentPath": "Root/DeskNoteRig/PageStack_03",
+          "path": "Root/DeskNoteRig/PageStack_03/PageStack_03Mesh",
+          "protocolEntityId": "entity_37650417756143741",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/RingBinding",
+          "name": "RingBinding",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/RingBinding",
+          "protocolEntityId": "entity_37650417756143742",
+          "resources": {},
+          "transform": {
+            "position": [
+              -0.16739189624786377,
+              2.0014891624450684,
+              0.12272128462791443
+            ],
+            "rotation": [
+              -0.5000001192092896,
+              0.49999988079071045,
+              0.5000001788139343,
+              0.4999998211860657
+            ],
+            "scale": [
+              0.17220185697078705,
+              0.17220185697078705,
+              0.17220185697078705
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/RingBinding/TwinBindingRings",
+          "name": "TwinBindingRings",
+          "parentPath": "Root/DeskNoteRig/RingBinding",
+          "path": "Root/DeskNoteRig/RingBinding/TwinBindingRings",
+          "protocolEntityId": "entity_37650417756143743",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/CoverHinge",
+          "name": "CoverHinge",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/CoverHinge",
+          "protocolEntityId": "entity_37650417756143744",
+          "resources": {},
+          "transform": {
+            "position": [
+              -0.16739189624786377,
+              2.0014891624450684,
+              0.12272128462791443
+            ],
+            "rotation": [
+              -0.49999964237213135,
+              -0.5,
+              -0.5,
+              0.5000003576278687
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01",
+          "name": "SheetCurl_01",
+          "parentPath": "Root/DeskNoteRig",
+          "path": "Root/DeskNoteRig/SheetCurl_01",
+          "protocolEntityId": "entity_37650417756143745",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              1.743772029876709,
+              7.450580596923828e-8
+            ],
+            "rotation": [
+              -0.7071066498756409,
+              -1.967043594675033e-8,
+              0.70710688829422,
+              3.090863742727379e-8
+            ],
+            "scale": [
+              0.9999998807907104,
+              0.9999999403953552,
+              0.9999998807907104
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02",
+          "name": "SheetCurl_02",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02",
+          "protocolEntityId": "entity_37650417756143746",
+          "resources": {},
+          "transform": {
+            "position": [
+              -2.7452244921732927e-9,
+              0.07068075239658356,
+              1.0391755950753603e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03",
+          "name": "SheetCurl_03",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03",
+          "protocolEntityId": "entity_37650417756143747",
+          "resources": {},
+          "transform": {
+            "position": [
+              5.976403372187633e-9,
+              0.07068087160587311,
+              2.0459487917864547e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04",
+          "name": "SheetCurl_04",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04",
+          "protocolEntityId": "entity_37650417756143748",
+          "resources": {},
+          "transform": {
+            "position": [
+              -2.021636191784637e-10,
+              0.070680633187294,
+              3.052562746303465e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05",
+          "name": "SheetCurl_05",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05",
+          "protocolEntityId": "entity_37650417756143749",
+          "resources": {},
+          "transform": {
+            "position": [
+              8.519663197148475e-9,
+              0.07068087160587311,
+              -1.0148724198736215e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06",
+          "name": "SheetCurl_06",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06",
+          "protocolEntityId": "entity_37650417756143750",
+          "resources": {},
+          "transform": {
+            "position": [
+              -1.2560690265672747e-8,
+              0.07068087160587311,
+              -1.4813893681010835e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07",
+          "name": "SheetCurl_07",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07",
+          "protocolEntityId": "entity_37650417756143751",
+          "resources": {},
+          "transform": {
+            "position": [
+              1.1062518012749933e-8,
+              0.07068087160587311,
+              1.6048141387355335e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08",
+          "name": "SheetCurl_08",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08",
+          "protocolEntityId": "entity_37650417756143752",
+          "resources": {},
+          "transform": {
+            "position": [
+              -1.0017757290370355e-8,
+              0.07068087160587311,
+              -6.380529255681602e-16
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09",
+          "name": "SheetCurl_09",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09",
+          "protocolEntityId": "entity_37650417756143753",
+          "resources": {},
+          "transform": {
+            "position": [
+              -1.2956533623764699e-9,
+              0.07068087160587311,
+              6.717979770329426e-16
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10",
+          "name": "SheetCurl_10",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10",
+          "protocolEntityId": "entity_37650417756143754",
+          "resources": {},
+          "transform": {
+            "position": [
+              7.426393722198554e-9,
+              0.07068087160587311,
+              2.052878183039485e-16
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11",
+          "name": "SheetCurl_11",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11",
+          "protocolEntityId": "entity_37650417756143755",
+          "resources": {},
+          "transform": {
+            "position": [
+              1.2472440857891343e-9,
+              0.07068087160587311,
+              2.9941208610747075e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12",
+          "name": "SheetCurl_12",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12",
+          "protocolEntityId": "entity_37650417756143756",
+          "resources": {},
+          "transform": {
+            "position": [
+              9.969305381218874e-9,
+              0.07068087160587311,
+              4.481117693165733e-16
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13",
+          "name": "SheetCurl_13",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13",
+          "protocolEntityId": "entity_37650417756143757",
+          "resources": {},
+          "transform": {
+            "position": [
+              -1.1110898867627839e-8,
+              0.07068075239658356,
+              1.454806191963573e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14",
+          "name": "SheetCurl_14",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14",
+          "protocolEntityId": "entity_37650417756143758",
+          "resources": {},
+          "transform": {
+            "position": [
+              -2.388880204762245e-9,
+              0.07068075239658356,
+              -1.6607516651766154e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15",
+          "name": "SheetCurl_15",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15",
+          "protocolEntityId": "entity_37650417756143759",
+          "resources": {},
+          "transform": {
+            "position": [
+              6.333102930966561e-9,
+              0.07068081200122833,
+              -3.5090878291873194e-16
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16",
+          "name": "SheetCurl_16",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16",
+          "protocolEntityId": "entity_37650417756143760",
+          "resources": {},
+          "transform": {
+            "position": [
+              1.5400303254864411e-10,
+              0.07068087160587311,
+              -8.174185578359219e-16
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17",
+          "name": "SheetCurl_17",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17",
+          "protocolEntityId": "entity_37650417756143761",
+          "resources": {},
+          "transform": {
+            "position": [
+              8.87604301169631e-9,
+              0.07068087160587311,
+              1.928926954958537e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18",
+          "name": "SheetCurl_18",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18",
+          "protocolEntityId": "entity_37650417756143762",
+          "resources": {},
+          "transform": {
+            "position": [
+              -1.2204235844137656e-8,
+              0.07068087160587311,
+              2.9356340830997453e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19",
+          "name": "SheetCurl_19",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19",
+          "protocolEntityId": "entity_37650417756143763",
+          "resources": {},
+          "transform": {
+            "position": [
+              -3.482174548707917e-9,
+              0.07068087160587311,
+              3.9423382466256384e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20",
+          "name": "SheetCurl_20",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20",
+          "protocolEntityId": "entity_37650417756143764",
+          "resources": {},
+          "transform": {
+            "position": [
+              5.2398689831534284e-9,
+              0.07068081200122833,
+              1.3963296842630962e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21",
+          "name": "SheetCurl_21",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21",
+          "protocolEntityId": "entity_37650417756143765",
+          "resources": {},
+          "transform": {
+            "position": [
+              -9.392664424012764e-10,
+              0.07068084180355072,
+              2.4030375535581336e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22",
+          "name": "SheetCurl_22",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22",
+          "protocolEntityId": "entity_37650417756143766",
+          "resources": {},
+          "transform": {
+            "position": [
+              7.782793076671624e-9,
+              0.07068084180355072,
+              -1.429713264417638e-16
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23",
+          "name": "SheetCurl_23",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23",
+          "protocolEntityId": "entity_37650417756143767",
+          "resources": {},
+          "transform": {
+            "position": [
+              -1.3297485779162344e-8,
+              0.07068084180355072,
+              8.637347958478198e-16
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23/SheetCurl_24",
+          "name": "SheetCurl_24",
+          "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23",
+          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23/SheetCurl_24",
+          "protocolEntityId": "entity_37650417756143768",
+          "resources": {},
+          "transform": {
+            "position": [
+              1.032571361747614e-8,
+              0.07068085670471191,
+              1.8704412357747587e-15
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:desknote:Root/DeskNote_TearOffPaper",
+          "name": "DeskNote_TearOffPaper",
+          "parentPath": "Root",
+          "path": "Root/DeskNote_TearOffPaper",
+          "protocolEntityId": "entity_37650417756143769",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        }
+      ],
+      "entityCount": 57,
+      "guid": "019fc043-358b-4edb-a72b-5d2af7f7455a",
+      "hierarchy": [
+        {
+          "active": true,
+          "children": [],
+          "entityId": "scene:desknote:Root/DeskNoteGlass",
+          "name": "DeskNoteGlass",
+          "path": "Root/DeskNoteGlass",
+          "protocolEntityId": "entity_37650417756143717",
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "children": [
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/Materials/Notepaper",
+                  "name": "Notepaper",
+                  "path": "Root/DeskNoteRig/Materials/Notepaper",
+                  "protocolEntityId": "entity_37650417756143720",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/Materials/FrostedCover",
+                  "name": "FrostedCover",
+                  "path": "Root/DeskNoteRig/Materials/FrostedCover",
+                  "protocolEntityId": "entity_37650417756143721",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/Materials/iron",
+                  "name": "iron",
+                  "path": "Root/DeskNoteRig/Materials/iron",
+                  "protocolEntityId": "entity_37650417756143722",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/Materials/TearOff_ActivePaper",
+                  "name": "TearOff_ActivePaper",
+                  "path": "Root/DeskNoteRig/Materials/TearOff_ActivePaper",
+                  "protocolEntityId": "entity_37650417756143723",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:desknote:Root/DeskNoteRig/Materials",
+              "name": "Materials",
+              "path": "Root/DeskNoteRig/Materials",
+              "protocolEntityId": "entity_37650417756143719",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton/HoverOpen",
+                      "name": "HoverOpen",
+                      "path": "Root/DeskNoteRig/ActivePaper/Skeleton/HoverOpen",
+                      "protocolEntityId": "entity_37650417756143725",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    },
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton/TearOff",
+                      "name": "TearOff",
+                      "path": "Root/DeskNoteRig/ActivePaper/Skeleton/TearOff",
+                      "protocolEntityId": "entity_37650417756143726",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    },
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton/BookPlayback",
+                      "name": "BookPlayback",
+                      "path": "Root/DeskNoteRig/ActivePaper/Skeleton/BookPlayback",
+                      "protocolEntityId": "entity_37650417756143727",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    }
+                  ],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton",
+                  "name": "Skeleton",
+                  "path": "Root/DeskNoteRig/ActivePaper/Skeleton",
+                  "protocolEntityId": "entity_37650417756143724",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Mesh/ActivePaperMesh",
+                      "name": "ActivePaperMesh",
+                      "path": "Root/DeskNoteRig/ActivePaper/Mesh/ActivePaperMesh",
+                      "protocolEntityId": "entity_37650417756143728",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    }
+                  ],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Mesh",
+                  "name": "Mesh",
+                  "path": "Root/DeskNoteRig/ActivePaper/Mesh",
+                  "protocolEntityId": "entity_37650417756143711",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper",
+              "name": "ActivePaper",
+              "path": "Root/DeskNoteRig/ActivePaper",
+              "protocolEntityId": "entity_37650417756143713",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/BackPanel/BackPanelMesh",
+                  "name": "BackPanelMesh",
+                  "path": "Root/DeskNoteRig/BackPanel/BackPanelMesh",
+                  "protocolEntityId": "entity_37650417756143730",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:desknote:Root/DeskNoteRig/BackPanel",
+              "name": "BackPanel",
+              "path": "Root/DeskNoteRig/BackPanel",
+              "protocolEntityId": "entity_37650417756143729",
+              "transform": {
+                "position": [
+                  -0.0037358328700065613,
+                  1,
+                  0.24909470975399017
+                ],
+                "rotation": [
+                  -0.5,
+                  0.4999999403953552,
+                  -0.4999999403953552,
+                  0.5000000596046448
+                ],
+                "scale": [
+                  0.9999999403953552,
+                  0.9999999403953552,
+                  0.9999999403953552
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton/HoverOpen",
+                      "name": "HoverOpen",
+                      "path": "Root/DeskNoteRig/Cover/Skeleton/HoverOpen",
+                      "protocolEntityId": "entity_37650417756143732",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    },
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton/TearOff",
+                      "name": "TearOff",
+                      "path": "Root/DeskNoteRig/Cover/Skeleton/TearOff",
+                      "protocolEntityId": "entity_37650417756143733",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    },
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton/BookPlayback",
+                      "name": "BookPlayback",
+                      "path": "Root/DeskNoteRig/Cover/Skeleton/BookPlayback",
+                      "protocolEntityId": "entity_37650417756143734",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    }
+                  ],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton",
+                  "name": "Skeleton",
+                  "path": "Root/DeskNoteRig/Cover/Skeleton",
+                  "protocolEntityId": "entity_37650417756143731",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Mesh/CoverMesh",
+                      "name": "CoverMesh",
+                      "path": "Root/DeskNoteRig/Cover/Mesh/CoverMesh",
+                      "protocolEntityId": "entity_37650417756143735",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    }
+                  ],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Mesh",
+                  "name": "Mesh",
+                  "path": "Root/DeskNoteRig/Cover/Mesh",
+                  "protocolEntityId": "entity_37650417756143712",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:desknote:Root/DeskNoteRig/Cover",
+              "name": "Cover",
+              "path": "Root/DeskNoteRig/Cover",
+              "protocolEntityId": "entity_37650417756143714",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_01/PageStack_01Mesh",
+                  "name": "PageStack_01Mesh",
+                  "path": "Root/DeskNoteRig/PageStack_01/PageStack_01Mesh",
+                  "protocolEntityId": "entity_37650417756143737",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_01",
+              "name": "PageStack_01",
+              "path": "Root/DeskNoteRig/PageStack_01",
+              "protocolEntityId": "entity_37650417756143736",
+              "transform": {
+                "position": [
+                  -0.003735855221748352,
+                  1,
+                  0
+                ],
+                "rotation": [
+                  -0.5,
+                  0.4999999403953552,
+                  -0.4999999403953552,
+                  0.5000000596046448
+                ],
+                "scale": [
+                  0.9999999403953552,
+                  0.9999999403953552,
+                  0.9999999403953552
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_02/PageStack_02Mesh",
+                  "name": "PageStack_02Mesh",
+                  "path": "Root/DeskNoteRig/PageStack_02/PageStack_02Mesh",
+                  "protocolEntityId": "entity_37650417756143739",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_02",
+              "name": "PageStack_02",
+              "path": "Root/DeskNoteRig/PageStack_02",
+              "protocolEntityId": "entity_37650417756143738",
+              "transform": {
+                "position": [
+                  -0.003735855221748352,
+                  1,
+                  0.004445314407348633
+                ],
+                "rotation": [
+                  -0.5,
+                  0.4999999403953552,
+                  -0.4999999403953552,
+                  0.5000000596046448
+                ],
+                "scale": [
+                  0.9999999403953552,
+                  0.9999999403953552,
+                  0.9999999403953552
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_03/PageStack_03Mesh",
+                  "name": "PageStack_03Mesh",
+                  "path": "Root/DeskNoteRig/PageStack_03/PageStack_03Mesh",
+                  "protocolEntityId": "entity_37650417756143741",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_03",
+              "name": "PageStack_03",
+              "path": "Root/DeskNoteRig/PageStack_03",
+              "protocolEntityId": "entity_37650417756143740",
+              "transform": {
+                "position": [
+                  -0.003735855221748352,
+                  1,
+                  0.008890584111213684
+                ],
+                "rotation": [
+                  -0.5,
+                  0.4999999403953552,
+                  -0.4999999403953552,
+                  0.5000000596046448
+                ],
+                "scale": [
+                  0.9999999403953552,
+                  0.9999999403953552,
+                  0.9999999403953552
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/RingBinding/TwinBindingRings",
+                  "name": "TwinBindingRings",
+                  "path": "Root/DeskNoteRig/RingBinding/TwinBindingRings",
+                  "protocolEntityId": "entity_37650417756143743",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:desknote:Root/DeskNoteRig/RingBinding",
+              "name": "RingBinding",
+              "path": "Root/DeskNoteRig/RingBinding",
+              "protocolEntityId": "entity_37650417756143742",
+              "transform": {
+                "position": [
+                  -0.16739189624786377,
+                  2.0014891624450684,
+                  0.12272128462791443
+                ],
+                "rotation": [
+                  -0.5000001192092896,
+                  0.49999988079071045,
+                  0.5000001788139343,
+                  0.4999998211860657
+                ],
+                "scale": [
+                  0.17220185697078705,
+                  0.17220185697078705,
+                  0.17220185697078705
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [],
+              "entityId": "scene:desknote:Root/DeskNoteRig/CoverHinge",
+              "name": "CoverHinge",
+              "path": "Root/DeskNoteRig/CoverHinge",
+              "protocolEntityId": "entity_37650417756143744",
+              "transform": {
+                "position": [
+                  -0.16739189624786377,
+                  2.0014891624450684,
+                  0.12272128462791443
+                ],
+                "rotation": [
+                  -0.49999964237213135,
+                  -0.5,
+                  -0.5,
+                  0.5000003576278687
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [
+                    {
+                      "active": true,
+                      "children": [
+                        {
+                          "active": true,
+                          "children": [
+                            {
+                              "active": true,
+                              "children": [
+                                {
+                                  "active": true,
+                                  "children": [
+                                    {
+                                      "active": true,
+                                      "children": [
+                                        {
+                                          "active": true,
+                                          "children": [
+                                            {
+                                              "active": true,
+                                              "children": [
+                                                {
+                                                  "active": true,
+                                                  "children": [
+                                                    {
+                                                      "active": true,
+                                                      "children": [
+                                                        {
+                                                          "active": true,
+                                                          "children": [
+                                                            {
+                                                              "active": true,
+                                                              "children": [
+                                                                {
+                                                                  "active": true,
+                                                                  "children": [
+                                                                    {
+                                                                      "active": true,
+                                                                      "children": [
+                                                                        {
+                                                                          "active": true,
+                                                                          "children": [
+                                                                            {
+                                                                              "active": true,
+                                                                              "children": [
+                                                                                {
+                                                                                  "active": true,
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "active": true,
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "active": true,
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "active": true,
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "active": true,
+                                                                                                  "children": [
+                                                                                                    {
+                                                                                                      "active": true,
+                                                                                                      "children": [
+                                                                                                        {
+                                                                                                          "active": true,
+                                                                                                          "children": [],
+                                                                                                          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23/SheetCurl_24",
+                                                                                                          "name": "SheetCurl_24",
+                                                                                                          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23/SheetCurl_24",
+                                                                                                          "protocolEntityId": "entity_37650417756143768",
+                                                                                                          "transform": {
+                                                                                                            "position": [
+                                                                                                              1.032571361747614e-8,
+                                                                                                              0.07068085670471191,
+                                                                                                              1.8704412357747587e-15
+                                                                                                            ],
+                                                                                                            "rotation": [
+                                                                                                              0,
+                                                                                                              0,
+                                                                                                              0,
+                                                                                                              1
+                                                                                                            ],
+                                                                                                            "scale": [
+                                                                                                              1,
+                                                                                                              1,
+                                                                                                              1
+                                                                                                            ]
+                                                                                                          },
+                                                                                                          "type": "Entity"
+                                                                                                        }
+                                                                                                      ],
+                                                                                                      "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23",
+                                                                                                      "name": "SheetCurl_23",
+                                                                                                      "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23",
+                                                                                                      "protocolEntityId": "entity_37650417756143767",
+                                                                                                      "transform": {
+                                                                                                        "position": [
+                                                                                                          -1.3297485779162344e-8,
+                                                                                                          0.07068084180355072,
+                                                                                                          8.637347958478198e-16
+                                                                                                        ],
+                                                                                                        "rotation": [
+                                                                                                          0,
+                                                                                                          0,
+                                                                                                          0,
+                                                                                                          1
+                                                                                                        ],
+                                                                                                        "scale": [
+                                                                                                          1,
+                                                                                                          1,
+                                                                                                          1
+                                                                                                        ]
+                                                                                                      },
+                                                                                                      "type": "Entity"
+                                                                                                    }
+                                                                                                  ],
+                                                                                                  "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22",
+                                                                                                  "name": "SheetCurl_22",
+                                                                                                  "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22",
+                                                                                                  "protocolEntityId": "entity_37650417756143766",
+                                                                                                  "transform": {
+                                                                                                    "position": [
+                                                                                                      7.782793076671624e-9,
+                                                                                                      0.07068084180355072,
+                                                                                                      -1.429713264417638e-16
+                                                                                                    ],
+                                                                                                    "rotation": [
+                                                                                                      0,
+                                                                                                      0,
+                                                                                                      0,
+                                                                                                      1
+                                                                                                    ],
+                                                                                                    "scale": [
+                                                                                                      1,
+                                                                                                      1,
+                                                                                                      1
+                                                                                                    ]
+                                                                                                  },
+                                                                                                  "type": "Entity"
+                                                                                                }
+                                                                                              ],
+                                                                                              "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21",
+                                                                                              "name": "SheetCurl_21",
+                                                                                              "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21",
+                                                                                              "protocolEntityId": "entity_37650417756143765",
+                                                                                              "transform": {
+                                                                                                "position": [
+                                                                                                  -9.392664424012764e-10,
+                                                                                                  0.07068084180355072,
+                                                                                                  2.4030375535581336e-15
+                                                                                                ],
+                                                                                                "rotation": [
+                                                                                                  0,
+                                                                                                  0,
+                                                                                                  0,
+                                                                                                  1
+                                                                                                ],
+                                                                                                "scale": [
+                                                                                                  1,
+                                                                                                  1,
+                                                                                                  1
+                                                                                                ]
+                                                                                              },
+                                                                                              "type": "Entity"
+                                                                                            }
+                                                                                          ],
+                                                                                          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20",
+                                                                                          "name": "SheetCurl_20",
+                                                                                          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20",
+                                                                                          "protocolEntityId": "entity_37650417756143764",
+                                                                                          "transform": {
+                                                                                            "position": [
+                                                                                              5.2398689831534284e-9,
+                                                                                              0.07068081200122833,
+                                                                                              1.3963296842630962e-15
+                                                                                            ],
+                                                                                            "rotation": [
+                                                                                              0,
+                                                                                              0,
+                                                                                              0,
+                                                                                              1
+                                                                                            ],
+                                                                                            "scale": [
+                                                                                              1,
+                                                                                              1,
+                                                                                              1
+                                                                                            ]
+                                                                                          },
+                                                                                          "type": "Entity"
+                                                                                        }
+                                                                                      ],
+                                                                                      "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19",
+                                                                                      "name": "SheetCurl_19",
+                                                                                      "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19",
+                                                                                      "protocolEntityId": "entity_37650417756143763",
+                                                                                      "transform": {
+                                                                                        "position": [
+                                                                                          -3.482174548707917e-9,
+                                                                                          0.07068087160587311,
+                                                                                          3.9423382466256384e-15
+                                                                                        ],
+                                                                                        "rotation": [
+                                                                                          0,
+                                                                                          0,
+                                                                                          0,
+                                                                                          1
+                                                                                        ],
+                                                                                        "scale": [
+                                                                                          1,
+                                                                                          1,
+                                                                                          1
+                                                                                        ]
+                                                                                      },
+                                                                                      "type": "Entity"
+                                                                                    }
+                                                                                  ],
+                                                                                  "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18",
+                                                                                  "name": "SheetCurl_18",
+                                                                                  "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18",
+                                                                                  "protocolEntityId": "entity_37650417756143762",
+                                                                                  "transform": {
+                                                                                    "position": [
+                                                                                      -1.2204235844137656e-8,
+                                                                                      0.07068087160587311,
+                                                                                      2.9356340830997453e-15
+                                                                                    ],
+                                                                                    "rotation": [
+                                                                                      0,
+                                                                                      0,
+                                                                                      0,
+                                                                                      1
+                                                                                    ],
+                                                                                    "scale": [
+                                                                                      1,
+                                                                                      1,
+                                                                                      1
+                                                                                    ]
+                                                                                  },
+                                                                                  "type": "Entity"
+                                                                                }
+                                                                              ],
+                                                                              "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17",
+                                                                              "name": "SheetCurl_17",
+                                                                              "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17",
+                                                                              "protocolEntityId": "entity_37650417756143761",
+                                                                              "transform": {
+                                                                                "position": [
+                                                                                  8.87604301169631e-9,
+                                                                                  0.07068087160587311,
+                                                                                  1.928926954958537e-15
+                                                                                ],
+                                                                                "rotation": [
+                                                                                  0,
+                                                                                  0,
+                                                                                  0,
+                                                                                  1
+                                                                                ],
+                                                                                "scale": [
+                                                                                  1,
+                                                                                  1,
+                                                                                  1
+                                                                                ]
+                                                                              },
+                                                                              "type": "Entity"
+                                                                            }
+                                                                          ],
+                                                                          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16",
+                                                                          "name": "SheetCurl_16",
+                                                                          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16",
+                                                                          "protocolEntityId": "entity_37650417756143760",
+                                                                          "transform": {
+                                                                            "position": [
+                                                                              1.5400303254864411e-10,
+                                                                              0.07068087160587311,
+                                                                              -8.174185578359219e-16
+                                                                            ],
+                                                                            "rotation": [
+                                                                              0,
+                                                                              0,
+                                                                              0,
+                                                                              1
+                                                                            ],
+                                                                            "scale": [
+                                                                              1,
+                                                                              1,
+                                                                              1
+                                                                            ]
+                                                                          },
+                                                                          "type": "Entity"
+                                                                        }
+                                                                      ],
+                                                                      "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15",
+                                                                      "name": "SheetCurl_15",
+                                                                      "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15",
+                                                                      "protocolEntityId": "entity_37650417756143759",
+                                                                      "transform": {
+                                                                        "position": [
+                                                                          6.333102930966561e-9,
+                                                                          0.07068081200122833,
+                                                                          -3.5090878291873194e-16
+                                                                        ],
+                                                                        "rotation": [
+                                                                          0,
+                                                                          0,
+                                                                          0,
+                                                                          1
+                                                                        ],
+                                                                        "scale": [
+                                                                          1,
+                                                                          1,
+                                                                          1
+                                                                        ]
+                                                                      },
+                                                                      "type": "Entity"
+                                                                    }
+                                                                  ],
+                                                                  "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14",
+                                                                  "name": "SheetCurl_14",
+                                                                  "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14",
+                                                                  "protocolEntityId": "entity_37650417756143758",
+                                                                  "transform": {
+                                                                    "position": [
+                                                                      -2.388880204762245e-9,
+                                                                      0.07068075239658356,
+                                                                      -1.6607516651766154e-15
+                                                                    ],
+                                                                    "rotation": [
+                                                                      0,
+                                                                      0,
+                                                                      0,
+                                                                      1
+                                                                    ],
+                                                                    "scale": [
+                                                                      1,
+                                                                      1,
+                                                                      1
+                                                                    ]
+                                                                  },
+                                                                  "type": "Entity"
+                                                                }
+                                                              ],
+                                                              "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13",
+                                                              "name": "SheetCurl_13",
+                                                              "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13",
+                                                              "protocolEntityId": "entity_37650417756143757",
+                                                              "transform": {
+                                                                "position": [
+                                                                  -1.1110898867627839e-8,
+                                                                  0.07068075239658356,
+                                                                  1.454806191963573e-15
+                                                                ],
+                                                                "rotation": [
+                                                                  0,
+                                                                  0,
+                                                                  0,
+                                                                  1
+                                                                ],
+                                                                "scale": [
+                                                                  1,
+                                                                  1,
+                                                                  1
+                                                                ]
+                                                              },
+                                                              "type": "Entity"
+                                                            }
+                                                          ],
+                                                          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12",
+                                                          "name": "SheetCurl_12",
+                                                          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12",
+                                                          "protocolEntityId": "entity_37650417756143756",
+                                                          "transform": {
+                                                            "position": [
+                                                              9.969305381218874e-9,
+                                                              0.07068087160587311,
+                                                              4.481117693165733e-16
+                                                            ],
+                                                            "rotation": [
+                                                              0,
+                                                              0,
+                                                              0,
+                                                              1
+                                                            ],
+                                                            "scale": [
+                                                              1,
+                                                              1,
+                                                              1
+                                                            ]
+                                                          },
+                                                          "type": "Entity"
+                                                        }
+                                                      ],
+                                                      "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11",
+                                                      "name": "SheetCurl_11",
+                                                      "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11",
+                                                      "protocolEntityId": "entity_37650417756143755",
+                                                      "transform": {
+                                                        "position": [
+                                                          1.2472440857891343e-9,
+                                                          0.07068087160587311,
+                                                          2.9941208610747075e-15
+                                                        ],
+                                                        "rotation": [
+                                                          0,
+                                                          0,
+                                                          0,
+                                                          1
+                                                        ],
+                                                        "scale": [
+                                                          1,
+                                                          1,
+                                                          1
+                                                        ]
+                                                      },
+                                                      "type": "Entity"
+                                                    }
+                                                  ],
+                                                  "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10",
+                                                  "name": "SheetCurl_10",
+                                                  "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10",
+                                                  "protocolEntityId": "entity_37650417756143754",
+                                                  "transform": {
+                                                    "position": [
+                                                      7.426393722198554e-9,
+                                                      0.07068087160587311,
+                                                      2.052878183039485e-16
+                                                    ],
+                                                    "rotation": [
+                                                      0,
+                                                      0,
+                                                      0,
+                                                      1
+                                                    ],
+                                                    "scale": [
+                                                      1,
+                                                      1,
+                                                      1
+                                                    ]
+                                                  },
+                                                  "type": "Entity"
+                                                }
+                                              ],
+                                              "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09",
+                                              "name": "SheetCurl_09",
+                                              "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09",
+                                              "protocolEntityId": "entity_37650417756143753",
+                                              "transform": {
+                                                "position": [
+                                                  -1.2956533623764699e-9,
+                                                  0.07068087160587311,
+                                                  6.717979770329426e-16
+                                                ],
+                                                "rotation": [
+                                                  0,
+                                                  0,
+                                                  0,
+                                                  1
+                                                ],
+                                                "scale": [
+                                                  1,
+                                                  1,
+                                                  1
+                                                ]
+                                              },
+                                              "type": "Entity"
+                                            }
+                                          ],
+                                          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08",
+                                          "name": "SheetCurl_08",
+                                          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08",
+                                          "protocolEntityId": "entity_37650417756143752",
+                                          "transform": {
+                                            "position": [
+                                              -1.0017757290370355e-8,
+                                              0.07068087160587311,
+                                              -6.380529255681602e-16
+                                            ],
+                                            "rotation": [
+                                              0,
+                                              0,
+                                              0,
+                                              1
+                                            ],
+                                            "scale": [
+                                              1,
+                                              1,
+                                              1
+                                            ]
+                                          },
+                                          "type": "Entity"
+                                        }
+                                      ],
+                                      "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07",
+                                      "name": "SheetCurl_07",
+                                      "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07",
+                                      "protocolEntityId": "entity_37650417756143751",
+                                      "transform": {
+                                        "position": [
+                                          1.1062518012749933e-8,
+                                          0.07068087160587311,
+                                          1.6048141387355335e-15
+                                        ],
+                                        "rotation": [
+                                          0,
+                                          0,
+                                          0,
+                                          1
+                                        ],
+                                        "scale": [
+                                          1,
+                                          1,
+                                          1
+                                        ]
+                                      },
+                                      "type": "Entity"
+                                    }
+                                  ],
+                                  "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06",
+                                  "name": "SheetCurl_06",
+                                  "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06",
+                                  "protocolEntityId": "entity_37650417756143750",
+                                  "transform": {
+                                    "position": [
+                                      -1.2560690265672747e-8,
+                                      0.07068087160587311,
+                                      -1.4813893681010835e-15
+                                    ],
+                                    "rotation": [
+                                      0,
+                                      0,
+                                      0,
+                                      1
+                                    ],
+                                    "scale": [
+                                      1,
+                                      1,
+                                      1
+                                    ]
+                                  },
+                                  "type": "Entity"
+                                }
+                              ],
+                              "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05",
+                              "name": "SheetCurl_05",
+                              "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05",
+                              "protocolEntityId": "entity_37650417756143749",
+                              "transform": {
+                                "position": [
+                                  8.519663197148475e-9,
+                                  0.07068087160587311,
+                                  -1.0148724198736215e-15
+                                ],
+                                "rotation": [
+                                  0,
+                                  0,
+                                  0,
+                                  1
+                                ],
+                                "scale": [
+                                  1,
+                                  1,
+                                  1
+                                ]
+                              },
+                              "type": "Entity"
+                            }
+                          ],
+                          "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04",
+                          "name": "SheetCurl_04",
+                          "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04",
+                          "protocolEntityId": "entity_37650417756143748",
+                          "transform": {
+                            "position": [
+                              -2.021636191784637e-10,
+                              0.070680633187294,
+                              3.052562746303465e-15
+                            ],
+                            "rotation": [
+                              0,
+                              0,
+                              0,
+                              1
+                            ],
+                            "scale": [
+                              1,
+                              1,
+                              1
+                            ]
+                          },
+                          "type": "Entity"
+                        }
+                      ],
+                      "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03",
+                      "name": "SheetCurl_03",
+                      "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03",
+                      "protocolEntityId": "entity_37650417756143747",
+                      "transform": {
+                        "position": [
+                          5.976403372187633e-9,
+                          0.07068087160587311,
+                          2.0459487917864547e-15
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    }
+                  ],
+                  "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02",
+                  "name": "SheetCurl_02",
+                  "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02",
+                  "protocolEntityId": "entity_37650417756143746",
+                  "transform": {
+                    "position": [
+                      -2.7452244921732927e-9,
+                      0.07068075239658356,
+                      1.0391755950753603e-15
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01",
+              "name": "SheetCurl_01",
+              "path": "Root/DeskNoteRig/SheetCurl_01",
+              "protocolEntityId": "entity_37650417756143745",
+              "transform": {
+                "position": [
+                  0,
+                  1.743772029876709,
+                  7.450580596923828e-8
+                ],
+                "rotation": [
+                  -0.7071066498756409,
+                  -1.967043594675033e-8,
+                  0.70710688829422,
+                  3.090863742727379e-8
+                ],
+                "scale": [
+                  0.9999998807907104,
+                  0.9999999403953552,
+                  0.9999998807907104
+                ]
+              },
+              "type": "Entity"
+            }
+          ],
+          "entityId": "scene:desknote:Root/DeskNoteRig",
+          "name": "DeskNoteRig",
+          "path": "Root/DeskNoteRig",
+          "protocolEntityId": "entity_37650417756143718",
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              0.07199999690055847,
+              0.07199999690055847,
+              0.07199999690055847
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "children": [],
+          "entityId": "scene:desknote:Root/DeskNote_TearOffPaper",
+          "name": "DeskNote_TearOffPaper",
+          "path": "Root/DeskNote_TearOffPaper",
+          "protocolEntityId": "entity_37650417756143769",
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        }
+      ],
+      "id": "scene:desknote",
+      "name": "DeskNote",
+      "rootCount": 3,
+      "sourcePath": "Sources/Scenes/DeskNote.usda",
+      "warnings": [],
+      "runtimeSceneKey": "Scenes/DeskNote"
+    },
+    {
+      "bundlePath": "Sources/Scenes/IssuedSheet.usda",
+      "container": {
+        "appContainer": "Stage",
+        "bounded": false,
+        "contentHost": null,
+        "coordinateSystem": "right-handed, meters",
+        "editorType": "Stage",
+        "isDefault": false,
+        "showUISample": false,
+        "sizeDp": null,
+        "sizeMeters": null,
+        "source": "editor-viewport-container-settings",
+        "spaceRequirement": "FullSpace",
+        "unit": "DevicePoint",
+        "usageHint": "Use Stage for immersive unbounded 3D content."
+      },
+      "entities": [
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:issuedsheet:Root/IssuedPaper",
+          "name": "IssuedPaper",
+          "parentPath": "Root",
+          "path": "Root/IssuedPaper",
+          "protocolEntityId": "entity_37650417756143785",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              -0.5,
+              0.4999999403953552,
+              -0.4999999403953552,
+              0.5000001192092896
+            ],
+            "scale": [
+              0.10000000149011612,
+              0.10000000149011612,
+              0.10000000149011612
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:issuedsheet:Root/IssuedPaper/Materials",
+          "name": "Materials",
+          "parentPath": "Root/IssuedPaper",
+          "path": "Root/IssuedPaper/Materials",
+          "protocolEntityId": "entity_37650417756143786",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:issuedsheet:Root/IssuedPaper/Materials/IssuedPaper",
+          "name": "IssuedPaper",
+          "parentPath": "Root/IssuedPaper/Materials",
+          "path": "Root/IssuedPaper/Materials/IssuedPaper",
+          "protocolEntityId": "entity_37650417756143787",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:issuedsheet:Root/IssuedPaper/StaticPageMesh",
+          "name": "StaticPageMesh",
+          "parentPath": "Root/IssuedPaper",
+          "path": "Root/IssuedPaper/StaticPageMesh",
+          "protocolEntityId": "entity_37650417756143788",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        }
+      ],
+      "entityCount": 4,
+      "guid": "6b0a5ecb-92be-4091-8ff0-4d6ab4225f58",
+      "hierarchy": [
+        {
+          "active": true,
+          "children": [
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:issuedsheet:Root/IssuedPaper/Materials/IssuedPaper",
+                  "name": "IssuedPaper",
+                  "path": "Root/IssuedPaper/Materials/IssuedPaper",
+                  "protocolEntityId": "entity_37650417756143787",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:issuedsheet:Root/IssuedPaper/Materials",
+              "name": "Materials",
+              "path": "Root/IssuedPaper/Materials",
+              "protocolEntityId": "entity_37650417756143786",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [],
+              "entityId": "scene:issuedsheet:Root/IssuedPaper/StaticPageMesh",
+              "name": "StaticPageMesh",
+              "path": "Root/IssuedPaper/StaticPageMesh",
+              "protocolEntityId": "entity_37650417756143788",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            }
+          ],
+          "entityId": "scene:issuedsheet:Root/IssuedPaper",
+          "name": "IssuedPaper",
+          "path": "Root/IssuedPaper",
+          "protocolEntityId": "entity_37650417756143785",
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              -0.5,
+              0.4999999403953552,
+              -0.4999999403953552,
+              0.5000001192092896
+            ],
+            "scale": [
+              0.10000000149011612,
+              0.10000000149011612,
+              0.10000000149011612
+            ]
+          },
+          "type": "Entity"
+        }
+      ],
+      "id": "scene:issuedsheet",
+      "name": "IssuedSheet",
+      "rootCount": 1,
+      "sourcePath": "Sources/Scenes/IssuedSheet.usda",
+      "warnings": [],
+      "runtimeSceneKey": "Scenes/IssuedSheet"
+    }
+  ],
+  "schemaVersion": "0.1",
+  "scope": "bundle_scenes",
+  "source": "pack_editor_bundle",
+  "sourceTool": "export_bundle_scene_manifest",
+  "warnings": [],
+  "runtimeSceneRoot": "Sources"
+}

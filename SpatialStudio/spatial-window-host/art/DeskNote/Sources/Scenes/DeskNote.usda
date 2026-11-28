@@ -1,0 +1,1506 @@
+#usda 1.0
+(
+    customLayerData = {
+        string Copyright = "Copyright 2022 - 2024 PICO. All rights reserved."
+        string RuntimeVersion = "Runtime V6.3.0.0.mol.20261018"
+        string Version = "Spatial Editor V6.2.7"
+    }
+    defaultPrim = "Root"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Root"
+{
+    def Material "DeskNoteGlass" (
+        customData = {
+            string materialType = "SHADER_GRAPH"
+            string shaderGraphGuid = "926ee45a-6926-5ae6-8f91-ab5817f7ff28"
+            string blendingMode = "TRANSPARENT"
+            string cullingMode = "BACK"
+            bool depthTest = 1
+            bool depthWrite = 0
+            bool applyToneMapping = 0
+        }
+    )
+    {
+        asset inputs:LeftScene = @../AI-Asset/Transparent.png@
+        asset inputs:RightScene = @../AI-Asset/Transparent.png@
+        float inputs:CaptureWeight = 0
+        # Effective travel is artistic; the skinned 3 mm slab geometry is not enlarged.
+        float inputs:OpticalThicknessMeters = 0.055
+        float inputs:CaptureSize = 384
+        float inputs:InkOpacity = 0.19
+        # All reads share the capture sampler state. Per-tap copies overflow the mobile material parameter table.
+        float inputs:CaptureBaseLod = 0
+        int inputs:CaptureAnisotropy = 1
+        bool inputs:CaptureNoFlipV = false
+        float4 inputs:MonoClear = (0, 0, 0, 0)
+        token outputs:mtlx:surface.connect = </Root/DeskNoteGlass/Surface.outputs:out>
+        def Shader "SkinnedWorld"
+        {
+            uniform token info:id = "ND_position_vector3"
+            string inputs:space = "world"
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (0, 0)
+        }
+        def Shader "LidNormal"
+        {
+            uniform token info:id = "ND_normal_vector3"
+            string inputs:space = "world"
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (0, 210)
+        }
+        def Shader "ToEye"
+        {
+            uniform token info:id = "ND__viewdirection_vector3"
+            string inputs:space = "world"
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (0, 420)
+        }
+        def Shader "Normal"
+        {
+            uniform token info:id = "ND_normalize_vector3"
+            float3 inputs:in.connect = </Root/DeskNoteGlass/LidNormal.outputs:out>
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (220, 0)
+        }
+        def Shader "UnitView"
+        {
+            uniform token info:id = "ND_normalize_vector3"
+            float3 inputs:in.connect = </Root/DeskNoteGlass/ToEye.outputs:out>
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (220, 210)
+        }
+        def Shader "IncidentRay"
+        {
+            uniform token info:id = "ND_multiply_vector3FA"
+            float3 inputs:in1.connect = </Root/DeskNoteGlass/UnitView.outputs:out>
+            float inputs:in2 = -1
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (440, 0)
+        }
+        def Shader "InsideAcrylic"
+        {
+            uniform token info:id = "ND_refract_vector3"
+            float3 inputs:in.connect = </Root/DeskNoteGlass/IncidentRay.outputs:out>
+            float3 inputs:normal.connect = </Root/DeskNoteGlass/Normal.outputs:out>
+            float inputs:eta = 0.6802721088435374
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (660, 0)
+        }
+        def Shader "NormalProjection"
+        {
+            uniform token info:id = "ND_dotproduct_vector3"
+            float3 inputs:in1.connect = </Root/DeskNoteGlass/Normal.outputs:out>
+            float3 inputs:in2.connect = </Root/DeskNoteGlass/InsideAcrylic.outputs:out>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (880, 0)
+        }
+        def Shader "AngleCosine"
+        {
+            uniform token info:id = "ND_absval_float"
+            float inputs:in.connect = </Root/DeskNoteGlass/NormalProjection.outputs:out>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (1100, 0)
+        }
+        def Shader "SlabCosine"
+        {
+            uniform token info:id = "ND_max_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/AngleCosine.outputs:out>
+            float inputs:in2 = 0.001
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (1320, 0)
+        }
+        def Shader "SlabPathLength"
+        {
+            uniform token info:id = "ND_divide_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass.inputs:OpticalThicknessMeters>
+            float inputs:in2.connect = </Root/DeskNoteGlass/SlabCosine.outputs:out>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (1540, 0)
+        }
+        def Shader "SlabRay"
+        {
+            uniform token info:id = "ND_multiply_vector3FA"
+            float3 inputs:in1.connect = </Root/DeskNoteGlass/InsideAcrylic.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/SlabPathLength.outputs:out>
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (1760, 0)
+        }
+        # Parallel-face refraction is a lateral ray displacement, not a change of the captured eye depth.
+        def Shader "TravelAlongSight"
+        {
+            uniform token info:id = "ND_dotproduct_vector3"
+            float3 inputs:in1.connect = </Root/DeskNoteGlass/SlabRay.outputs:out>
+            float3 inputs:in2.connect = </Root/DeskNoteGlass/IncidentRay.outputs:out>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (1760, -420)
+        }
+        def Shader "AxialTravel"
+        {
+            uniform token info:id = "ND_multiply_vector3FA"
+            float3 inputs:in1.connect = </Root/DeskNoteGlass/IncidentRay.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/TravelAlongSight.outputs:out>
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (1980, -420)
+        }
+        def Shader "LateralTravel"
+        {
+            uniform token info:id = "ND_subtract_vector3"
+            float3 inputs:in1.connect = </Root/DeskNoteGlass/SlabRay.outputs:out>
+            float3 inputs:in2.connect = </Root/DeskNoteGlass/AxialTravel.outputs:out>
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (2200, -420)
+        }
+        def Shader "DisplacedSurface"
+        {
+            uniform token info:id = "ND_add_vector3"
+            float3 inputs:in1.connect = </Root/DeskNoteGlass/SkinnedWorld.outputs:out>
+            float3 inputs:in2.connect = </Root/DeskNoteGlass/LateralTravel.outputs:out>
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (1980, 0)
+        }
+        def Shader "WorldComponents"
+        {
+            uniform token info:id = "ND_separate3_vector3"
+            float3 inputs:in.connect = </Root/DeskNoteGlass/DisplacedSurface.outputs:out>
+            float outputs:outx
+            float outputs:outy
+            float outputs:outz
+            float2 ui:nodegraph:node:pos = (2200, 0)
+        }
+        def Shader "WorldPoint"
+        {
+            uniform token info:id = "ND_combine4_vector4"
+            float inputs:in1.connect = </Root/DeskNoteGlass/WorldComponents.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/WorldComponents.outputs:outy>
+            float inputs:in3.connect = </Root/DeskNoteGlass/WorldComponents.outputs:outz>
+            float inputs:in4 = 1
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (2420, 0)
+        }
+        def Shader "DrawEyeView"
+        {
+            uniform token info:id = "ND__surface_world_to_view"
+            matrix4d outputs:out
+            float2 ui:nodegraph:node:pos = (0, 630)
+        }
+        def Shader "PointInEye"
+        {
+            uniform token info:id = "ND_multiply_matrix44_vector4"
+            matrix4d inputs:in1.connect = </Root/DeskNoteGlass/DrawEyeView.outputs:out>
+            float4 inputs:in2.connect = </Root/DeskNoteGlass/WorldPoint.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (2640, 0)
+        }
+        def Shader "EyeX"
+        {
+            uniform token info:id = "ND_extract_vector4"
+            float4 inputs:in.connect = </Root/DeskNoteGlass/PointInEye.outputs:out>
+            int inputs:index = 0
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (2860, 0)
+        }
+        def Shader "EyeY"
+        {
+            uniform token info:id = "ND_extract_vector4"
+            float4 inputs:in.connect = </Root/DeskNoteGlass/PointInEye.outputs:out>
+            int inputs:index = 1
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (2860, 210)
+        }
+        def Shader "EyeZ"
+        {
+            uniform token info:id = "ND_extract_vector4"
+            float4 inputs:in.connect = </Root/DeskNoteGlass/PointInEye.outputs:out>
+            int inputs:index = 2
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (2860, 420)
+        }
+        def Shader "ForwardDepth"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/EyeZ.outputs:out>
+            float inputs:in2 = -1
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (3080, 0)
+        }
+        def Shader "CameraDepth"
+        {
+            uniform token info:id = "ND_max_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/ForwardDepth.outputs:out>
+            float inputs:in2 = 0.001
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (3300, 0)
+        }
+        def Shader "ImagePlane"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/EyeX.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/EyeY.outputs:out>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (3080, 210)
+        }
+        def Shader "EyeSlope"
+        {
+            uniform token info:id = "ND_divide_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/ImagePlane.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/CameraDepth.outputs:out>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (3520, 0)
+        }
+        def Shader "FocalScale90deg"
+        {
+            uniform token info:id = "ND_multiply_vector2"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/EyeSlope.outputs:out>
+            float2 inputs:in2 = (0.5, -0.5)
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (3740, 0)
+        }
+        def Shader "CaptureUV"
+        {
+            uniform token info:id = "ND_add_vector2"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/FocalScale90deg.outputs:out>
+            float2 inputs:in2 = (0.5, 0.5)
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (3960, 0)
+        }
+        # A continuous flat-topped tent [1,2,2,2,1]/8 (four texels convolved with two).
+        # At phase t its six weights are [1-t,2-t,2,2,1+t,t]. A bilinear read combines each
+        # adjacent pair exactly. The middle pair's weight and midpoint are independent of t.
+        # Nine reads per eye, all positive, unit gain at every phase; no history or jitter.
+        def Shader "CapturePixels"
+        {
+            uniform token info:id = "ND_multiply_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/CaptureUV.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass.inputs:CaptureSize>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (4180, 0)
+        }
+        def Shader "TexelIndex"
+        {
+            uniform token info:id = "ND_subtract_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/CapturePixels.outputs:out>
+            float inputs:in2 = 0.5
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (4400, 0)
+        }
+        def Shader "BaseIndex"
+        {
+            uniform token info:id = "ND_floor_vector2"
+            float2 inputs:in.connect = </Root/DeskNoteGlass/TexelIndex.outputs:out>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (4620, 0)
+        }
+        def Shader "Phase"
+        {
+            uniform token info:id = "ND_subtract_vector2"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/TexelIndex.outputs:out>
+            float2 inputs:in2.connect = </Root/DeskNoteGlass/BaseIndex.outputs:out>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (4840, 0)
+        }
+        def Shader "TwicePhase"
+        {
+            uniform token info:id = "ND_multiply_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/Phase.outputs:out>
+            float inputs:in2 = 2
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5060, 0)
+        }
+        def Shader "BaseCenter"
+        {
+            uniform token info:id = "ND_add_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/BaseIndex.outputs:out>
+            float inputs:in2 = 0.5
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (4840, 210)
+        }
+        def Shader "Pair0Weight"
+        {
+            uniform token info:id = "ND_invert_vector2FA"
+            float2 inputs:in.connect = </Root/DeskNoteGlass/TwicePhase.outputs:out>
+            float inputs:amount = 3
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5280, -510)
+        }
+        def Shader "Pair0Second"
+        {
+            uniform token info:id = "ND_invert_vector2FA"
+            float2 inputs:in.connect = </Root/DeskNoteGlass/Phase.outputs:out>
+            float inputs:amount = 2
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5280, -350)
+        }
+        def Shader "Pair0Fraction"
+        {
+            uniform token info:id = "ND_divide_vector2"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/Pair0Second.outputs:out>
+            float2 inputs:in2.connect = </Root/DeskNoteGlass/Pair0Weight.outputs:out>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5500, -510)
+        }
+        def Shader "LeftPairBase"
+        {
+            uniform token info:id = "ND_add_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/BaseCenter.outputs:out>
+            float inputs:in2 = -2
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5280, -240)
+        }
+        def Shader "LeftPairCenter"
+        {
+            uniform token info:id = "ND_add_vector2"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/LeftPairBase.outputs:out>
+            float2 inputs:in2.connect = </Root/DeskNoteGlass/Pair0Fraction.outputs:out>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5720, -360)
+        }
+        def Shader "LeftPairUV"
+        {
+            uniform token info:id = "ND_divide_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/LeftPairCenter.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass.inputs:CaptureSize>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5940, -360)
+        }
+        def Shader "LeftPairXY"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/DeskNoteGlass/LeftPairUV.outputs:out>
+            float outputs:outx
+            float outputs:outy
+            float2 ui:nodegraph:node:pos = (6160, -360)
+        }
+        def Shader "LeftWeight"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/DeskNoteGlass/Pair0Weight.outputs:out>
+            float outputs:outx
+            float outputs:outy
+            float2 ui:nodegraph:node:pos = (6160, -160)
+        }
+        def Shader "MiddlePairCenter"
+        {
+            uniform token info:id = "ND_add_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/BaseCenter.outputs:out>
+            float inputs:in2 = 0.5
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5720, 100)
+        }
+        def Shader "MiddlePairUV"
+        {
+            uniform token info:id = "ND_divide_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/MiddlePairCenter.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass.inputs:CaptureSize>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5940, 100)
+        }
+        def Shader "MiddlePairXY"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/DeskNoteGlass/MiddlePairUV.outputs:out>
+            float outputs:outx
+            float outputs:outy
+            float2 ui:nodegraph:node:pos = (6160, 100)
+        }
+        def Shader "RightPairWeight"
+        {
+            uniform token info:id = "ND_add_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/TwicePhase.outputs:out>
+            float inputs:in2 = 1
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5280, 420)
+        }
+        def Shader "RightPairFraction"
+        {
+            uniform token info:id = "ND_divide_vector2"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/Phase.outputs:out>
+            float2 inputs:in2.connect = </Root/DeskNoteGlass/RightPairWeight.outputs:out>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5500, 420)
+        }
+        def Shader "RightPairBase"
+        {
+            uniform token info:id = "ND_add_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/BaseCenter.outputs:out>
+            float inputs:in2 = 2
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5500, 600)
+        }
+        def Shader "RightPairCenter"
+        {
+            uniform token info:id = "ND_add_vector2"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/RightPairBase.outputs:out>
+            float2 inputs:in2.connect = </Root/DeskNoteGlass/RightPairFraction.outputs:out>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5720, 420)
+        }
+        def Shader "RightPairUV"
+        {
+            uniform token info:id = "ND_divide_vector2FA"
+            float2 inputs:in1.connect = </Root/DeskNoteGlass/RightPairCenter.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass.inputs:CaptureSize>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (5940, 420)
+        }
+        def Shader "RightPairXY"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/DeskNoteGlass/RightPairUV.outputs:out>
+            float outputs:outx
+            float outputs:outy
+            float2 ui:nodegraph:node:pos = (6160, 420)
+        }
+        def Shader "RightWeight"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/DeskNoteGlass/RightPairWeight.outputs:out>
+            float outputs:outx
+            float outputs:outy
+            float2 ui:nodegraph:node:pos = (6160, 620)
+        }
+        def Shader "Frost00UV"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/LeftPairXY.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/LeftPairXY.outputs:outy>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (6410, 0)
+        }
+        def Shader "Frost00L"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:LeftScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost00UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, 0)
+        }
+        def Shader "Frost00R"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:RightScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost00UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, 160)
+        }
+        def Shader "Frost00Eye"
+        {
+            uniform token info:id = "ND__geometry_switch_cameraindex_vector4"
+            float4 inputs:left.connect = </Root/DeskNoteGlass/Frost00L.outputs:out>
+            float4 inputs:right.connect = </Root/DeskNoteGlass/Frost00R.outputs:out>
+            float4 inputs:mono.connect = </Root/DeskNoteGlass.inputs:MonoClear>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6860, 0)
+        }
+        def Shader "Frost00Weight"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/LeftWeight.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/LeftWeight.outputs:outy>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (6860, 180)
+        }
+        def Shader "Frost00"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost00Eye.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/Frost00Weight.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7300, 0)
+        }
+        def Shader "Frost10UV"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/MiddlePairXY.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/LeftPairXY.outputs:outy>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (6410, -390)
+        }
+        def Shader "Frost10L"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:LeftScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost10UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -390)
+        }
+        def Shader "Frost10R"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:RightScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost10UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -230)
+        }
+        def Shader "Frost10Eye"
+        {
+            uniform token info:id = "ND__geometry_switch_cameraindex_vector4"
+            float4 inputs:left.connect = </Root/DeskNoteGlass/Frost10L.outputs:out>
+            float4 inputs:right.connect = </Root/DeskNoteGlass/Frost10R.outputs:out>
+            float4 inputs:mono.connect = </Root/DeskNoteGlass.inputs:MonoClear>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -390)
+        }
+        def Shader "Frost10Weight"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1 = 4
+            float inputs:in2.connect = </Root/DeskNoteGlass/LeftWeight.outputs:outy>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -210)
+        }
+        def Shader "Frost10"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost10Eye.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/Frost10Weight.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7300, -390)
+        }
+        def Shader "Frost20UV"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/RightPairXY.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/LeftPairXY.outputs:outy>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (6410, -780)
+        }
+        def Shader "Frost20L"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:LeftScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost20UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -780)
+        }
+        def Shader "Frost20R"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:RightScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost20UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -620)
+        }
+        def Shader "Frost20Eye"
+        {
+            uniform token info:id = "ND__geometry_switch_cameraindex_vector4"
+            float4 inputs:left.connect = </Root/DeskNoteGlass/Frost20L.outputs:out>
+            float4 inputs:right.connect = </Root/DeskNoteGlass/Frost20R.outputs:out>
+            float4 inputs:mono.connect = </Root/DeskNoteGlass.inputs:MonoClear>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -780)
+        }
+        def Shader "Frost20Weight"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/RightWeight.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/LeftWeight.outputs:outy>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -600)
+        }
+        def Shader "Frost20"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost20Eye.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/Frost20Weight.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7300, -780)
+        }
+        def Shader "Row0Pair"
+        {
+            uniform token info:id = "ND_add_vector4"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost00.outputs:out>
+            float4 inputs:in2.connect = </Root/DeskNoteGlass/Frost10.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7520, 0)
+        }
+        def Shader "Row0"
+        {
+            uniform token info:id = "ND_add_vector4"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Row0Pair.outputs:out>
+            float4 inputs:in2.connect = </Root/DeskNoteGlass/Frost20.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7740, 0)
+        }
+        def Shader "Frost01UV"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/LeftPairXY.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/MiddlePairXY.outputs:outy>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (6410, -1170)
+        }
+        def Shader "Frost01L"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:LeftScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost01UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -1170)
+        }
+        def Shader "Frost01R"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:RightScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost01UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -1010)
+        }
+        def Shader "Frost01Eye"
+        {
+            uniform token info:id = "ND__geometry_switch_cameraindex_vector4"
+            float4 inputs:left.connect = </Root/DeskNoteGlass/Frost01L.outputs:out>
+            float4 inputs:right.connect = </Root/DeskNoteGlass/Frost01R.outputs:out>
+            float4 inputs:mono.connect = </Root/DeskNoteGlass.inputs:MonoClear>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -1170)
+        }
+        def Shader "Frost01Weight"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/LeftWeight.outputs:outx>
+            float inputs:in2 = 4
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -990)
+        }
+        def Shader "Frost01"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost01Eye.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/Frost01Weight.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7300, -1170)
+        }
+        def Shader "Frost11UV"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/MiddlePairXY.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/MiddlePairXY.outputs:outy>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (6410, -1560)
+        }
+        def Shader "Frost11L"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:LeftScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost11UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -1560)
+        }
+        def Shader "Frost11R"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:RightScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost11UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -1400)
+        }
+        def Shader "Frost11Eye"
+        {
+            uniform token info:id = "ND__geometry_switch_cameraindex_vector4"
+            float4 inputs:left.connect = </Root/DeskNoteGlass/Frost11L.outputs:out>
+            float4 inputs:right.connect = </Root/DeskNoteGlass/Frost11R.outputs:out>
+            float4 inputs:mono.connect = </Root/DeskNoteGlass.inputs:MonoClear>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -1560)
+        }
+        def Shader "Frost11"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost11Eye.outputs:out>
+            float inputs:in2 = 16
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7300, -1560)
+        }
+        def Shader "Frost21UV"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/RightPairXY.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/MiddlePairXY.outputs:outy>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (6410, -1950)
+        }
+        def Shader "Frost21L"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:LeftScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost21UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -1950)
+        }
+        def Shader "Frost21R"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:RightScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost21UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -1790)
+        }
+        def Shader "Frost21Eye"
+        {
+            uniform token info:id = "ND__geometry_switch_cameraindex_vector4"
+            float4 inputs:left.connect = </Root/DeskNoteGlass/Frost21L.outputs:out>
+            float4 inputs:right.connect = </Root/DeskNoteGlass/Frost21R.outputs:out>
+            float4 inputs:mono.connect = </Root/DeskNoteGlass.inputs:MonoClear>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -1950)
+        }
+        def Shader "Frost21Weight"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/RightWeight.outputs:outx>
+            float inputs:in2 = 4
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -1770)
+        }
+        def Shader "Frost21"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost21Eye.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/Frost21Weight.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7300, -1950)
+        }
+        def Shader "Row1Pair"
+        {
+            uniform token info:id = "ND_add_vector4"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost01.outputs:out>
+            float4 inputs:in2.connect = </Root/DeskNoteGlass/Frost11.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7520, -1170)
+        }
+        def Shader "Row1"
+        {
+            uniform token info:id = "ND_add_vector4"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Row1Pair.outputs:out>
+            float4 inputs:in2.connect = </Root/DeskNoteGlass/Frost21.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7740, -1170)
+        }
+        def Shader "Frost02UV"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/LeftPairXY.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/RightPairXY.outputs:outy>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (6410, -2340)
+        }
+        def Shader "Frost02L"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:LeftScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost02UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -2340)
+        }
+        def Shader "Frost02R"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:RightScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost02UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -2180)
+        }
+        def Shader "Frost02Eye"
+        {
+            uniform token info:id = "ND__geometry_switch_cameraindex_vector4"
+            float4 inputs:left.connect = </Root/DeskNoteGlass/Frost02L.outputs:out>
+            float4 inputs:right.connect = </Root/DeskNoteGlass/Frost02R.outputs:out>
+            float4 inputs:mono.connect = </Root/DeskNoteGlass.inputs:MonoClear>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -2340)
+        }
+        def Shader "Frost02Weight"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/LeftWeight.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/RightWeight.outputs:outy>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -2160)
+        }
+        def Shader "Frost02"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost02Eye.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/Frost02Weight.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7300, -2340)
+        }
+        def Shader "Frost12UV"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/MiddlePairXY.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/RightPairXY.outputs:outy>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (6410, -2730)
+        }
+        def Shader "Frost12L"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:LeftScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost12UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -2730)
+        }
+        def Shader "Frost12R"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:RightScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost12UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -2570)
+        }
+        def Shader "Frost12Eye"
+        {
+            uniform token info:id = "ND__geometry_switch_cameraindex_vector4"
+            float4 inputs:left.connect = </Root/DeskNoteGlass/Frost12L.outputs:out>
+            float4 inputs:right.connect = </Root/DeskNoteGlass/Frost12R.outputs:out>
+            float4 inputs:mono.connect = </Root/DeskNoteGlass.inputs:MonoClear>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -2730)
+        }
+        def Shader "Frost12Weight"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1 = 4
+            float inputs:in2.connect = </Root/DeskNoteGlass/RightWeight.outputs:outy>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -2550)
+        }
+        def Shader "Frost12"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost12Eye.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/Frost12Weight.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7300, -2730)
+        }
+        def Shader "Frost22UV"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNoteGlass/RightPairXY.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/RightPairXY.outputs:outy>
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (6410, -3120)
+        }
+        def Shader "Frost22L"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:LeftScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost22UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -3120)
+        }
+        def Shader "Frost22R"
+        {
+            uniform token info:id = "ND_Texture2D_vector4"
+            asset inputs:file.connect = </Root/DeskNoteGlass.inputs:RightScene>
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/Frost22UV.outputs:out>
+            bool inputs:no_flip_v.connect = </Root/DeskNoteGlass.inputs:CaptureNoFlipV>
+            int inputs:max_anisotropy.connect = </Root/DeskNoteGlass.inputs:CaptureAnisotropy>
+            float inputs:min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:max_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:dynamic_min_lod_clamp.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            float inputs:bias.connect = </Root/DeskNoteGlass.inputs:CaptureBaseLod>
+            string inputs:mag_filter = "linear"
+            string inputs:min_filter = "linear"
+            string inputs:mip_filter = "none"
+            string inputs:u_wrap_mode = "clamp_to_border"
+            string inputs:v_wrap_mode = "clamp_to_border"
+            string inputs:border_color = "transparent_black"
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6640, -2960)
+        }
+        def Shader "Frost22Eye"
+        {
+            uniform token info:id = "ND__geometry_switch_cameraindex_vector4"
+            float4 inputs:left.connect = </Root/DeskNoteGlass/Frost22L.outputs:out>
+            float4 inputs:right.connect = </Root/DeskNoteGlass/Frost22R.outputs:out>
+            float4 inputs:mono.connect = </Root/DeskNoteGlass.inputs:MonoClear>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -3120)
+        }
+        def Shader "Frost22Weight"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/RightWeight.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNoteGlass/RightWeight.outputs:outy>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (6860, -2940)
+        }
+        def Shader "Frost22"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost22Eye.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/Frost22Weight.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7300, -3120)
+        }
+        def Shader "Row2Pair"
+        {
+            uniform token info:id = "ND_add_vector4"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Frost02.outputs:out>
+            float4 inputs:in2.connect = </Root/DeskNoteGlass/Frost12.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7520, -2340)
+        }
+        def Shader "Row2"
+        {
+            uniform token info:id = "ND_add_vector4"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Row2Pair.outputs:out>
+            float4 inputs:in2.connect = </Root/DeskNoteGlass/Frost22.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7740, -2340)
+        }
+        def Shader "UpperRows"
+        {
+            uniform token info:id = "ND_add_vector4"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/Row0.outputs:out>
+            float4 inputs:in2.connect = </Root/DeskNoteGlass/Row1.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (7960, 0)
+        }
+        def Shader "WeightedScene"
+        {
+            uniform token info:id = "ND_add_vector4"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/UpperRows.outputs:out>
+            float4 inputs:in2.connect = </Root/DeskNoteGlass/Row2.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (8180, 0)
+        }
+        def Shader "NormalizedCaptureWeight"
+        {
+            uniform token info:id = "ND_multiply_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass.inputs:CaptureWeight>
+            float inputs:in2 = 0.015625
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (8180, 210)
+        }
+        def Shader "LowPass"
+        {
+            uniform token info:id = "ND_multiply_vector4FA"
+            float4 inputs:in1.connect = </Root/DeskNoteGlass/WeightedScene.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/NormalizedCaptureWeight.outputs:out>
+            float4 outputs:out
+            float2 ui:nodegraph:node:pos = (8400, 0)
+        }
+        def Shader "VirtualCoverage"
+        {
+            uniform token info:id = "ND_extract_vector4"
+            float4 inputs:in.connect = </Root/DeskNoteGlass/LowPass.outputs:out>
+            int inputs:index = 3
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (8510, 210)
+        }
+        def Shader "CleanArtworkUV"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (0, 840)
+        }
+        def Shader "SharpCoverInk"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file = @../AI-Asset/FrostedCover_BaseColor.png@
+            float2 inputs:texcoord.connect = </Root/DeskNoteGlass/CleanArtworkUV.outputs:out>
+            color3f outputs:out
+            float2 ui:nodegraph:node:pos = (220, 420)
+        }
+        def Shader "ColorDivisor"
+        {
+            uniform token info:id = "ND_max_float"
+            float inputs:in1.connect = </Root/DeskNoteGlass/TransmissionCoverage.outputs:out>
+            float inputs:in2 = 0.001
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (8950, 210)
+        }
+        def Shader "FilteredColorVector"
+        {
+            uniform token info:id = "ND_convert_vector4_vector3"
+            float4 inputs:in.connect = </Root/DeskNoteGlass/LowPass.outputs:out>
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (8510, -210)
+        }
+        def Shader "FilteredColor"
+        {
+            uniform token info:id = "ND_convert_vector3_color3"
+            float3 inputs:in.connect = </Root/DeskNoteGlass/FilteredColorVector.outputs:out>
+            color3f outputs:out
+            float2 ui:nodegraph:node:pos = (8730, -210)
+        }
+        # Filter premultiplied scene radiance and coverage together; composite the sharp print once.
+        # Only convert to the surface node's straight RGB after both layers (including transparent borders).
+        def Shader "PremulPrintOverScene"
+        {
+            uniform token info:id = "ND_mix_color3"
+            color3f inputs:bg.connect = </Root/DeskNoteGlass/FilteredColor.outputs:out>
+            color3f inputs:fg.connect = </Root/DeskNoteGlass/SharpCoverInk.outputs:out>
+            float inputs:mix.connect = </Root/DeskNoteGlass.inputs:InkOpacity>
+            color3f outputs:out
+            float2 ui:nodegraph:node:pos = (8730, 0)
+        }
+        def Shader "TransmissionCoverage"
+        {
+            uniform token info:id = "ND_mix_float"
+            float inputs:bg.connect = </Root/DeskNoteGlass/VirtualCoverage.outputs:out>
+            float inputs:fg = 1
+            float inputs:mix.connect = </Root/DeskNoteGlass.inputs:InkOpacity>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (8730, 210)
+        }
+        def Shader "SurfaceColor"
+        {
+            uniform token info:id = "ND_divide_color3FA"
+            color3f inputs:in1.connect = </Root/DeskNoteGlass/PremulPrintOverScene.outputs:out>
+            float inputs:in2.connect = </Root/DeskNoteGlass/ColorDivisor.outputs:out>
+            color3f outputs:out
+            float2 ui:nodegraph:node:pos = (9170, 0)
+        }
+        def Shader "Surface"
+        {
+            uniform token info:id = "ND__unlit_surfaceshader"
+            color3f inputs:color.connect = </Root/DeskNoteGlass/SurfaceColor.outputs:out>
+            float inputs:opacity.connect = </Root/DeskNoteGlass/TransmissionCoverage.outputs:out>
+            bool inputs:applyPostProcessToneMap = false
+            token outputs:out
+            float2 ui:nodegraph:node:pos = (9390, 0)
+        }
+    }
+
+    def "DeskNoteRig" (
+        prepend references = @../AI-Asset/DeskNoteMotionFade_1.usdz@</Armature>
+    )
+    {
+        quatf xformOp:orient = (1, 0, 0, 0) (
+            customData = {
+                float3 euler = (0, 0, 0)
+            }
+        )
+        float3 xformOp:scale = (0.072, 0.072, 0.072)
+        float3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        over "ActivePaper"
+        {
+            over "Mesh" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </Root/DeskNote_TearOffPaper> (
+                    bindMaterialAs = "weakerThanDescendants"
+                )
+
+                over "ActivePaperMesh" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    rel material:binding = </Root/DeskNote_TearOffPaper> (
+                        bindMaterialAs = "weakerThanDescendants"
+                    )
+                }
+            }
+        }
+
+        over "Cover"
+        {
+            over "Mesh" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </Root/DeskNoteGlass> (
+                    bindMaterialAs = "weakerThanDescendants"
+                )
+
+                over "CoverMesh" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    rel material:binding = </Root/DeskNoteGlass> (
+                        bindMaterialAs = "weakerThanDescendants"
+                    )
+                }
+            }
+        }
+    }
+
+    def Material "DeskNote_TearOffPaper" (
+        customData = {
+            bool applyToneMapping = 1
+            string blendingMode = "FADE"
+            # Closed sheet: the reverse side has its own outward-facing triangles and UVs.
+            string cullingMode = "BACK"
+            bool depthTest = 1
+            bool depthWrite = 0
+            string materialType = "SHADER_GRAPH"
+            string shaderGraphGuid = "5a82405e-c879-4c22-8b3c-cac25dff2bc4"
+        }
+    )
+    {
+        token outputs:mtlx:surface.connect = </Root/DeskNote_TearOffPaper/UnchangedPaper.outputs:out>
+        token outputs:spatial:vertex.connect = </Root/DeskNote_TearOffPaper/SingleSheetGeometry.outputs:out>
+        float2 ui:nodegraph:subgraphOutputs:pos = (377.25, 102.75)
+
+        def Shader "SkinnedPosition"
+        {
+            uniform token info:id = "ND_position_vector3"
+            string inputs:space = "object"
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (-1260, 570)
+        }
+
+        def Shader "SkinnedWidth"
+        {
+            uniform token info:id = "ND_separate3_vector3"
+            float3 inputs:in.connect = </Root/DeskNote_TearOffPaper/SkinnedPosition.outputs:out>
+            float outputs:outx
+            float2 ui:nodegraph:node:pos = (-1040, 570)
+        }
+
+        def Shader "RestChannel"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 1
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (-1260, 320)
+        }
+
+        def Shader "BindWidth"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/DeskNote_TearOffPaper/RestChannel.outputs:out>
+            float outputs:outx
+            float2 ui:nodegraph:node:pos = (-1040, 320)
+        }
+
+        def Shader "RemovePoseSignal"
+        {
+            uniform token info:id = "ND_subtract_float"
+            float inputs:in1.connect = </Root/DeskNote_TearOffPaper/BindWidth.outputs:outx>
+            float inputs:in2.connect = </Root/DeskNote_TearOffPaper/SkinnedWidth.outputs:outx>
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (-820, 490)
+        }
+
+        def Shader "RestoreWidth"
+        {
+            uniform token info:id = "ND_combine3_vector3"
+            float inputs:in1.connect = </Root/DeskNote_TearOffPaper/RemovePoseSignal.outputs:out>
+            float inputs:in2 = 0
+            float inputs:in3 = 0
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (-580, 700)
+        }
+
+        def Shader "RestoreInWorld"
+        {
+            uniform token info:id = "ND_transformvector_vector3"
+            string inputs:fromspace = "object"
+            float3 inputs:in.connect = </Root/DeskNote_TearOffPaper/RestoreWidth.outputs:out>
+            string inputs:tospace = "world"
+            float3 outputs:out
+            float2 ui:nodegraph:node:pos = (-340, 700)
+        }
+
+        def Shader "PoseToAlpha"
+        {
+            uniform token info:id = "ND_remap_float"
+            float inputs:in.connect = </Root/DeskNote_TearOffPaper/RemovePoseSignal.outputs:out>
+            float inputs:inhigh = -0.0004
+            float inputs:inlow = -0.0156
+            float inputs:outhigh = 1
+            float inputs:outlow = 0
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (-580, 380)
+        }
+
+        def Shader "Coverage"
+        {
+            uniform token info:id = "ND_clamp_float"
+            float inputs:high = 1
+            float inputs:in.connect = </Root/DeskNote_TearOffPaper/PoseToAlpha.outputs:out>
+            float inputs:low = 0
+            float outputs:out
+            float2 ui:nodegraph:node:pos = (-340, 370)
+        }
+
+        def Shader "ToFragment"
+        {
+            uniform token info:id = "ND_combine2_vector2"
+            float inputs:in1.connect = </Root/DeskNote_TearOffPaper/Coverage.outputs:out>
+            float inputs:in2 = 0
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (-105, 380)
+        }
+
+        def Shader "SingleSheetGeometry"
+        {
+            uniform token info:id = "ND_geometrymodifier_vertexshader"
+            float3 inputs:modelPositionOffset.connect = </Root/DeskNote_TearOffPaper/RestoreInWorld.outputs:out>
+            float2 inputs:uv1.connect = </Root/DeskNote_TearOffPaper/ToFragment.outputs:out>
+            token outputs:out
+            float2 ui:nodegraph:node:pos = (145, 600)
+        }
+
+        def Shader "SheetCoverage"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 1
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (145, 100)
+        }
+
+        def Shader "ReadCoverage"
+        {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/DeskNote_TearOffPaper/SheetCoverage.outputs:out>
+            float outputs:outx
+            float2 ui:nodegraph:node:pos = (380, 100)
+        }
+
+        def Shader "ExistingArtworkUV"
+        {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+            float2 ui:nodegraph:node:pos = (145, -155)
+        }
+
+        def Shader "ExistingArtwork"
+        {
+            uniform token info:id = "ND_UsdUVTexture"
+            asset inputs:file = @../AI-Asset/DeskNotePaperBase.png@
+            float2 inputs:st.connect = </Root/DeskNote_TearOffPaper/ExistingArtworkUV.outputs:out>
+            color3f outputs:rgb
+            float2 ui:nodegraph:node:pos = (380, -155)
+        }
+
+        # The graph importer packs this PNG as RAW RGBA8, unlike the sRGB PBR atlas in the rig.
+        def Shader "LinearPaperInk"
+        {
+            uniform token info:id = "ND_srgb_texture_to_lin_rec709_color3"
+            color3f inputs:in.connect = </Root/DeskNote_TearOffPaper/ExistingArtwork.outputs:rgb>
+            color3f outputs:out
+            float2 ui:nodegraph:node:pos = (610, -155)
+        }
+
+        def Shader "UnchangedPaper"
+        {
+            uniform token info:id = "ND_UsdPreviewSurface_surfaceshader"
+            color3f inputs:diffuseColor.connect = </Root/DeskNote_TearOffPaper/LinearPaperInk.outputs:out>
+            float inputs:metallic = 0
+            float inputs:opacity.connect = </Root/DeskNote_TearOffPaper/ReadCoverage.outputs:outx>
+            float inputs:roughness = 0.8227273
+            token outputs:out
+            float2 ui:nodegraph:node:pos = (840, 60)
+            int ui:nodegraph:node:stackingOrder = 15
+        }
+    }
+}
+

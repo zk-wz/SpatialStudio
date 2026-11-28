@@ -1,0 +1,28 @@
+{
+  "source": "SpatialStudio artist handoff Models/DeskNote (Blender 5.3; Spatial Editor 6.2.7)",
+  "upstreamEditorArchive": {"path": "Delivery/DeskNote-Editor.zip", "sha256": "ae67754104e8332eef242a4f93bcdf0a9a217963ec98359fdbe7ee1621f95dc3"},
+  "artistInputs": {
+    "Editor/Sources/AI-Asset/DeskNoteMotionFade_1.usdz": "011324831f69ee72fe563815d160bbfa7ab8a679287a22308e6b3293f3b6a00f",
+    "Editor/Sources/AI-Asset/DeskNotePaperBase.png": "122143a0540800d9b540fd6d4f546eb9b9d8b407c287e431fbd5ed59b96c9bf1",
+    "Editor/Sources/AI-Asset/FrostedCover_BaseColor.png": "31591435177ee8107fe048855de42f11fdd220fe11059d21398e14795c95c799",
+    "Editor/Sources/AI-Asset/IssuedSheet_1.usdz": "8df3d23271e607461ccb16ce60b41e12a04f19bcb08a2df16b7b43faf8c28c7d",
+    "Exchange/TearOff/Playback/TearOff.usdz": "7c8d26d603c873ec07ad7442dfc9340f159925aed01cd6937b00e249be986aae"
+  },
+  "adaptation": "The skinned cover projects each eye's Snell displacement at the surface's original optical depth. At the projected UV, nine bilinear reads per eye reconstruct a separable [1,2,2,2,1]/8 low-pass between texel centers. The six phase-dependent weights per axis collapse to three adjacent pairs, with a constant middle weight of four. Filter premultiplied scene color and coverage together; composite the sharp original print last. Transparent.png is empty RGBA. The original artwork and the single skeleton-bound BookPlayback clip share the Editor rig's native scale.",
+  "paperAdaptation": {
+    "rig": "Sources/AI-Asset/DeskNoteMotionFade_1.usdz",
+    "adaptedRigSHA256": "43b0458128dd340e3cd2bd16f306408b3a420ff208db45b1217b82026b81754d",
+    "playback": "compose_playback.py binds BookPlayback to both the ActivePaper and Cover skeletons. At 24 time codes per second, [0,24] is HoverOpen and [24,48] is TearOff. Each original joint channel is sampled at its original authored key times; the boundary poses coincide. TearOff.usdz is the artist reference only, not a runtime clip to retarget.",
+    "mesh": "Only /Armature/ActivePaper/Mesh normals differ from the artist USDZ: the 680 planar triangles (abs(faceNormal.z) > 0.9999) use +Z or -Z per corner in bind space. The other 360 triangles retain their artist normals. Face-varying normals isolate the narrow rim without changing topology, skin weights, artwork UV0 or bind-X UV1.",
+    "material": "The artist TearOffPaper graph still reconstructs width and coverage from the skinned pose and UV1. Its original 2048px sRGB print is packaged as RAW RGBA8 by the graph importer, so the surface explicitly decodes RGB to linear before lighting. The closed sheet has separate front and back faces; back-face culling prevents both skins from blending through each other. Fade and depth testing without depth writes are retained. The opaque PBR PageStack_01..03 are unchanged."
+  },
+  "opticalThicknessMeters": {"geometryAtOriginalSize": 0.003, "shaderDefault": 0.055, "parameter": "DeskNoteGlass.OpticalThicknessMeters"},
+  "capture": {"widthPerEye": 384, "heightPerEye": 384, "format": "RGBA8_UNORM", "antiAliasing": "MSAA_2X", "sampler": "bilinear base level, transparent black border", "sharedStereoResolvedColorBytes": 1179648, "movingView": "every native render frame", "stillSceneMinIntervalNs": 33333333},
+  "editorProject": "DeskNote.spatialproject",
+  "build": "pico-cli editor pack --project DeskNote.spatialproject --bundle-name DeskNote --output-path Output/DeskNote.bundle",
+  "androidAssetDirectory": "src/main/assets/models/DeskNote",
+  "outputSHA256": {
+    "DeskNote.bundle": "42fc737a2131edc2551785c1ca873ee31c2ec9fabe7488ff5ae485c9d71fda2e",
+    "DeskNote.scenes.json": "732a062c512e8f2f3cb1d6c7156c06f365ab930b6da93a7557f189d92ea2f261"
+  }
+}

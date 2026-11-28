@@ -1,0 +1,30 @@
+#usda 1.0
+(
+    customLayerData = {
+        string Copyright = "Copyright 2022 - 2024 PICO. All rights reserved."
+        string RuntimeVersion = "Runtime V6.3.0.0.mol.20261018"
+        string Version = "Spatial Editor V6.2.7"
+    }
+    defaultPrim = "Root"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Root"
+{
+    def "IssuedPaper" (
+        prepend references = @../AI-Asset/IssuedSheet_1.usdz@</IssuedSheet>
+    )
+    {
+        float3[] extent = [(-0.9525684, -0.0044452734, -0.55256844), (0.9525684, 0, 0.55256844)]
+        quatf xformOp:orient = (0.5000001, -0.5, 0.49999994, -0.49999994) (
+            customData = {
+                float3 euler = (-0.00001366, 90, -90)
+            }
+        )
+        float3 xformOp:scale = (0.1, 0.1, 0.1)
+        float3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+    }
+}
+
