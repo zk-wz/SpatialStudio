@@ -12,6 +12,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -39,11 +45,7 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
     val defaultLocked by provider.windowHandProtectionDefaultLocked.collectAsStateWithLifecycle(initialValue = null)
     val scrollPreferences by provider.dragScrollPreferences.collectAsStateWithLifecycle(initialValue = null)
     val translationSettings by provider.translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
-    val scrollAppId = when (source) {
-        WindowContentSource.HOST_FILES -> "com.zkwz.spatialstudio.files"
-        WindowContentSource.HOST_MEDIA -> "com.zkwz.spatialstudio.player"
-        else -> appId
-    }
+    val scrollAppId = source.sideControlsAppId ?: appId
     val keyboardOpen = scene.keyboard.visible
     val translation = scene.panels.attachedTranslation(window.id)
     SideEffect {
@@ -142,8 +144,30 @@ private fun FullSideControlsPanel(
                 bottom = (1f - aperture) / 2f, top = (1f + aperture) / 2f)
         }
     }
+    val visibleWidth = (geometry.handleWidth + (geometry.width - geometry.handleWidth) * progress).dp
+    val visibleHeight = (geometry.handleHeight + (geometry.height - geometry.handleHeight) * progress).dp
+    val visibleCorner = minOf(visibleWidth, visibleHeight) / 2
+    val revealClip = Modifier.drawWithCache {
+        val width = visibleWidth.toPx()
+        val height = visibleHeight.toPx()
+        val top = (size.height - height) / 2f
+        val path = Path().apply {
+            addRoundRect(RoundRect(Rect(0f, top, width, top + height), CornerRadius(visibleCorner.toPx())))
+        }
+        onDrawWithContent { clipPath(path) { this@onDrawWithContent.drawContent() } }
+    }
     Box(Modifier.requiredSize(geometry.width.dp, geometry.height.dp)
-        .onGloballyPositioned(region::update).clip(RoundedCornerShape(50))) {
+        .onGloballyPositioned(region::update).then(revealClip)) {
+        // Glass, revealed icons and arrow share the visible shape; input continues to use the original mask.
+        Box(Modifier.align(Alignment.CenterStart).size(visibleWidth, visibleHeight)
+            .clip(RoundedCornerShape(visibleCorner))
+            .workspaceClearGlassBackground(visibleCorner, style = WorkspaceGlassStyle.SIDE_CONTROL,
+                rimScale = ShellWindowControlAppearance.plateRimScale))
+        Image(painterResource(R.drawable.ic_window_side_arrow), null,
+            colorFilter = ColorFilter.tint(Color.Black.copy(alpha = .55f)),
+            modifier = Modifier.align(Alignment.CenterStart).size(geometry.handleWidth.dp, geometry.handleHeight.dp)
+                .graphicsLayer { alpha = 1f - progress; translationX = -14.dp.toPx() * progress; translationY = 1.dp.toPx() }
+                .padding(5.dp))
         Image(painterResource(R.drawable.ic_window_side_arrow), stringResource(R.string.side_controls_title),
             colorFilter = ColorFilter.tint(Color(windowControlInactive)),
             modifier = Modifier.align(Alignment.CenterStart).size(geometry.handleWidth.dp, geometry.handleHeight.dp)
@@ -156,7 +180,7 @@ private fun FullSideControlsPanel(
         Column(Modifier.align(Alignment.CenterStart)
             .graphicsLayer { alpha = progress; translationX = -20.dp.toPx() * (1f - progress) }
             .padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            controls.forEach { control -> key(control.tag, ready) { NativeSideButton(control, ready, Modifier) } }
+            controls.forEach { control -> key(control.tag, ready) { NativeSideButton(control, ready, Modifier, glass=true) } }
         }
     }
 }
@@ -167,7 +191,7 @@ internal fun ModelSideRing(tint: Color) {
     val progress by animateFloatAsState(if (region.hovered) 1f else 0f, tween(180), label = "window-side-control-hover")
     ModelPresentationFrame(progress)
     Box(Modifier.fillMaxSize().onGloballyPositioned(region::update).drawBehind {
-        val stroke = 1.5.dp.toPx()
+        val stroke = 1.5.dp.toPx() * ShellWindowControlAppearance.plateRimScale
         drawCircle(tint.copy(alpha = .85f * progress),
             radius = (size.minDimension / 2f - stroke / 2f - 1.dp.toPx()) * (.94f + .06f * progress),
             style = Stroke(stroke))

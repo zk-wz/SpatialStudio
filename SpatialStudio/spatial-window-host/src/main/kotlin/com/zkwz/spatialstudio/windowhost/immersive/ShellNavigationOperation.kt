@@ -25,6 +25,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -86,9 +89,9 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
             selection.finish()
         }
     }
-    SideEffect { bar.presentOperationHeight(height) }
+    val density = LocalDensity.current
     ModelRasterScope(raster) {
-        ModelPresentationFrame(bar.operationProgress, bar.revealProgress, enabled, height, shade, face,
+        ModelPresentationFrame(bar.operationProgress, bar.revealProgress, enabled, height, shade, face, transition.isRunning,
             quickState, exitPrompt.enabled, state.revision, selection.selected, scene.shell.result)
         // design-style: transparent-root Only the rounded operation face is visible and hit-tested.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
@@ -96,27 +99,37 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
         }, contentAlignment = Alignment.Center) {
             if (shown) {
                 val corner = ShellNavigationBar.OperationCorner
-                Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(corner))
+                Box(Modifier.fillMaxWidth().height(height)
+                    // Descendant animation/layout can advance without recomposing this outer scope.
+                    // Publish the actually measured face every time it grows or shrinks.
+                    .onSizeChanged { size ->
+                        bar.presentOperationHeight(with(density) { size.height.toDp() })
+                        raster.requestFrame()
+                    }
+                    .clip(RoundedCornerShape(corner))
                     .workspaceClearGlassBackground(corner).background(Color.Black.copy(alpha = shade))) {
                     transition.AnimatedContent(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                         transitionSpec = {
                             val direction = if (targetState.detail) 1 else -1
                             val slide = if (reducedMotion) 0f else .35f
-                            (fadeIn(tween(duration)) + slideInHorizontally(tween(duration)) { (it*slide*direction).toInt() }) togetherWith
-                                (fadeOut(tween(duration)) + slideOutHorizontally(tween(duration)) { (-it*slide*direction).toInt() })
+                            // The glass already animates the viewport height. Do not interpolate a second,
+                            // independently clipped content height or leave a late raster layout unsubmitted.
+                            ((fadeIn(tween(duration)) + slideInHorizontally(tween(duration)) { (it*slide*direction).toInt() }) togetherWith
+                                (fadeOut(tween(duration)) + slideOutHorizontally(tween(duration)) { (-it*slide*direction).toInt() })).using(null)
                         }
                     ) { target ->
                         // The outgoing page remains visual only; controls belong to the incoming route.
                         val active = enabled && target == face
                         when (target) {
-                            is NavigationFace.Members -> ShellWindowSelectionPage(scene, target.flow, Modifier.fillMaxSize(),
-                                navigation = true, enabled = active, reducedMotion = reducedMotion, onAccepted = bar::closeOperation)
+                            is NavigationFace.Members -> ShellWindowSelectionPage(scene, target.flow,
+                                Modifier.fillMaxSize().onGloballyPositioned { raster.requestFrame() },
+                                enabled = active, reducedMotion = reducedMotion, onAccepted = bar::closeOperation)
                             NavigationFace.LeaveManaged -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NavigationOperationHeader({ leaveManaged = false }, active, reducedMotion)
                                 Text(stringResource(R.string.desktop_leave_managed), color = Color.White, style = PicoTheme.typography.bodyMedium)
                                 Spacer(Modifier.weight(1f))
-                                SelectionFailure(scene, navigation = true)
+                                SelectionFailure(scene)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     NavigationModeAction(R.string.desktop_cancel, { leaveManaged = false }, Modifier.weight(1f),
                                         enabled = active, reducedMotion = reducedMotion)
@@ -165,8 +178,6 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                                             }
                                         }
                                         NavigationOperationPage.INPUT_SETTINGS -> NavigationInputControls(scene, provider, quickState, active, reducedMotion)
-                                        NavigationOperationPage.DISPLAY_CONTROLS -> NavigationDisplayControls(provider, quickState, active, reducedMotion)
-                                        NavigationOperationPage.GESTURE_NAVIGATION -> NavigationGestureControls(scene, active, reducedMotion)
                                         NavigationOperationPage.EXIT_WORKSPACE -> Unit
                                     }
                                 }
@@ -247,36 +258,6 @@ private fun RowScope.NavigationInputControls(scene: ImmersiveScene, provider: Sp
 }
 
 @Composable
-private fun RowScope.NavigationDisplayControls(provider: SpatialWindowHostProvider, value: NavigationQuickState,
-    enabled: Boolean, reducedMotion: Boolean) {
-    NavigationControlGroup(R.string.full_navigation_gaze_cursor, Modifier.weight(1f).fillMaxHeight()) {
-        NavigationSettingOption(R.string.full_navigation_enabled, R.drawable.ic_quick_gaze, value.gazeCursorEnabled,
-            enabled && value.gazeEditable, reducedMotion) { provider.setImmersiveGazeCursorEnabled(true) }
-        NavigationSettingOption(R.string.full_navigation_disabled, R.drawable.ic_quick_gaze, !value.gazeCursorEnabled,
-            enabled && value.gazeEditable, reducedMotion) { provider.setImmersiveGazeCursorEnabled(false) }
-    }
-    NavigationGroupDivider()
-    NavigationControlGroup(R.string.full_navigation_bottom_bar, Modifier.weight(1f).fillMaxHeight()) {
-        NavigationSettingOption(R.string.full_navigation_show, R.drawable.ic_quick_bottom_bar, value.bottomBarAlwaysVisible,
-            enabled && value.bottomBarEditable, reducedMotion) { provider.setImmersiveFreeChromeAlwaysVisible(true) }
-        NavigationSettingOption(R.string.full_navigation_hide, R.drawable.ic_quick_bottom_bar, !value.bottomBarAlwaysVisible,
-            enabled && value.bottomBarEditable, reducedMotion) { provider.setImmersiveFreeChromeAlwaysVisible(false) }
-    }
-}
-
-@Composable
-private fun RowScope.NavigationGestureControls(scene: ImmersiveScene, enabled: Boolean, reducedMotion: Boolean) {
-    val profile by scene.gestures.profiles.state.collectAsStateWithLifecycle()
-    ModelPresentationFrame(profile.enabled, profile.phase)
-    NavigationControlGroup(R.string.full_navigation_gesture_context, Modifier.weight(1f).fillMaxHeight()) {
-        NavigationSettingOption(R.string.full_navigation_enabled, R.drawable.ic_navigation_gesture, profile.enabled,
-            enabled && profile.phase != GestureProfilePhase.LOADING, reducedMotion) { scene.gestures.setEnabled(true) }
-        NavigationSettingOption(R.string.full_navigation_disabled, R.drawable.ic_navigation_gesture, !profile.enabled,
-            enabled && profile.phase != GestureProfilePhase.LOADING, reducedMotion) { scene.gestures.setEnabled(false) }
-    }
-}
-
-@Composable
 private fun NavigationGroupDivider() {
     Box(Modifier.width(24.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
         Box(Modifier.width(1.dp).fillMaxHeight(.78f).background(Color.White.copy(alpha = .45f)))
@@ -319,7 +300,7 @@ internal fun NavigationSelectAll(selected: Boolean, enabled: Boolean, reducedMot
 }
 
 @Composable
-private fun NavigationTextAction(label: String, icon: Int, modifier: Modifier, enabled: Boolean, reducedMotion: Boolean,
+internal fun NavigationTextAction(label: String, icon: Int, modifier: Modifier, enabled: Boolean, reducedMotion: Boolean,
     checked: Boolean? = null, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val motion = rememberWorkspaceCardMotion(interactions, enabled)

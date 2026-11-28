@@ -14,7 +14,7 @@ data class DesktopPreferences(
     val snapFreeWindows: Boolean = true,
 ) {
     /** Baseline logical sizes remain the sizes of an ordinary newly placed window. */
-    internal val presentationScale = ModelDistanceScale.normalizedFactor(distanceM, ModelWindowPlacement.DISTANCE_M)
+    internal val presentationScale = ModelWindowPlacement.poseScale(distanceM)
     internal val layoutDistanceM = distanceM / presentationScale
     internal val canopySurface by lazy { ShellCanopySurface(this) }
     internal val canopyGeometryKey get() = layoutDistanceM to canopyVerticalBendDegrees

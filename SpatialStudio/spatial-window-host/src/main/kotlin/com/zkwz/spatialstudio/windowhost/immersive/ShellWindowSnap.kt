@@ -236,7 +236,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         window.interruptMotion()
         if (revealedTitle == window.id) revealedTitle = null
         attachments[window.id] = placement
-        main.room.relinquish(); window.room.relinquish()
+        main.prop.relinquish(); window.prop.relinquish()
         follow(window, main, placement)
         scene.shell.geometryChanged(main.id)
         if (scene.focused == window.id) scene.activate(window.id)

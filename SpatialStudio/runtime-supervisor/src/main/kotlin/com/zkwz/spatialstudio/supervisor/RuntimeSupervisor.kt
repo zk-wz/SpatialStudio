@@ -18,6 +18,7 @@ import com.zkwz.spatialstudio.runtime.api.SessionCtlMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
@@ -52,6 +53,16 @@ sealed interface LaunchOutcome {
     ) : LaunchOutcome
     data class TimedOut(val launchId: LaunchId) : LaunchOutcome
     data class SessionClosed(val launchId: LaunchId) : LaunchOutcome
+}
+
+/** A supervised long-lived process: registration is not proof of exec or protocol readiness. */
+internal class GuestServiceLaunch(
+    val launchId: LaunchId,
+    private val started: Deferred<Boolean>,
+    private val exit: Deferred<LaunchOutcome>,
+) {
+    val ended: Boolean get() = exit.isCompleted
+    suspend fun awaitStarted(timeoutMs: Long): Boolean = withTimeoutOrNull(timeoutMs) { started.await() } == true
 }
 
 /**
@@ -172,7 +183,11 @@ class RuntimeSupervisor internal constructor(
     @Volatile
     private var noSeccomp: Boolean = false
 
-    private val pending = ConcurrentHashMap<LaunchId, CompletableDeferred<LaunchOutcome>>()
+    private data class PendingLaunch(
+        val exit: CompletableDeferred<LaunchOutcome> = CompletableDeferred(),
+        val started: CompletableDeferred<Boolean>? = null,
+    )
+    private val pending = ConcurrentHashMap<LaunchId, PendingLaunch>()
     private val processRegistry = GuestProcessRegistry()
 
     // ---- reader -> actor events -------------------------------------------
@@ -665,7 +680,14 @@ class RuntimeSupervisor internal constructor(
             is SessionCtlMessage.Started -> {
                 val launchId = LaunchId(msg.id)
                 when (val update = processRegistry.started(launchId, msg.pid)) {
-                    GuestProcessRegistry.Update.APPLIED -> guestsFlow.value = processRegistry.snapshot()
+                    GuestProcessRegistry.Update.APPLIED -> {
+                        guestsFlow.value = processRegistry.snapshot()
+                        pending[launchId]?.started?.let { started ->
+                            started.complete(true)
+                            StructuredLog.event(LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_SERVICE_START,
+                                launchId = launchId.raw, result = "registered")
+                        }
+                    }
                     GuestProcessRegistry.Update.DUPLICATE -> Unit
                     else -> rejectProcessUpdateLocked("started", update)
                 }
@@ -681,11 +703,14 @@ class RuntimeSupervisor internal constructor(
                 }
                 guestsFlow.value = processRegistry.snapshot()
                 val treeConfirmed = maintenance.commandExited(launchId, msg.treeExited)
-                pending.remove(launchId)?.complete(
-                    if (treeConfirmed) LaunchOutcome.Completed(msg) else LaunchOutcome.Failed(
-                        ErrorCode.GUEST_CMD_LAUNCH_FAILED, "protected command tree exit unconfirmed",
-                    ),
-                )
+                pending.remove(launchId)?.let { request ->
+                    request.started?.complete(false)
+                    request.exit.complete(
+                        if (treeConfirmed) LaunchOutcome.Completed(msg) else LaunchOutcome.Failed(
+                            ErrorCode.GUEST_CMD_LAUNCH_FAILED, "protected command tree exit unconfirmed",
+                        ),
+                    )
+                }
                 StructuredLog.event(
                     LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_EXIT,
                     result = if (treeConfirmed) "ok" else "unconfirmed", fields = mapOf(
@@ -746,7 +771,10 @@ class RuntimeSupervisor internal constructor(
     }
 
     private fun completeAllPendingAsSessionClosedLocked() {
-        pending.entries.forEach { (id, deferred) -> deferred.complete(LaunchOutcome.SessionClosed(id)) }
+        pending.entries.forEach { (id, request) ->
+            request.started?.complete(false)
+            request.exit.complete(LaunchOutcome.SessionClosed(id))
+        }
         pending.clear()
         processRegistry.clear()
         guestsFlow.value = emptyList()
@@ -790,7 +818,7 @@ class RuntimeSupervisor internal constructor(
     // ---- commands ----------------------------------------------------------
 
     private sealed interface RegisterResult {
-        data class Registered(val launchId: LaunchId, val deferred: CompletableDeferred<LaunchOutcome>) : RegisterResult
+        data class Registered(val launchId: LaunchId, val request: PendingLaunch) : RegisterResult
         data object NotRunning : RegisterResult
         data class Failed(val failure: LaunchOutcome.Failed) : RegisterResult
     }
@@ -805,6 +833,22 @@ class RuntimeSupervisor internal constructor(
 
     internal suspend fun launchProvisionCommand(argv: List<String>, timeoutMs: Long): LaunchOutcome =
         launchCommandWithPolicy(argv, emptyMap(), timeoutMs, null, null, protectStop = true)
+
+    /** Submit a service without waiting for Exit. The same pending entry owns its later terminal. */
+    internal suspend fun launchService(
+        argv: List<String>, env: Map<String, String>, uid: Int?, gid: Int?,
+    ): GuestServiceLaunch? {
+        val operation = maintenance.tryUse() ?: return null
+        val registered = operation.use {
+            gate.withLock {
+                withContext(dispatcher) { registerLaunchLocked(argv, env, uid, gid, protectStop = false, observeStart = true) }
+            }
+        }
+        return when (registered) {
+            is RegisterResult.Registered -> GuestServiceLaunch(registered.launchId, checkNotNull(registered.request.started), registered.request.exit)
+            else -> null
+        }
+    }
 
     private suspend fun launchCommandWithPolicy(
         argv: List<String>, env: Map<String, String>, timeoutMs: Long,
@@ -823,7 +867,7 @@ class RuntimeSupervisor internal constructor(
                     launchId = registered.launchId.raw,
                     fields = mapOf("argv0" to argv.firstOrNull().orEmpty()),
                 ) {
-                    val awaited = withTimeoutOrNull(timeoutMs) { registered.deferred.await() }
+                    val awaited = withTimeoutOrNull(timeoutMs) { registered.request.exit.await() }
                     if (awaited == null) {
                         // The outcome is unknown: the timeout only means
                         // "stop waiting for the outcome", NOT "the launch is
@@ -848,6 +892,7 @@ class RuntimeSupervisor internal constructor(
         uid: Int?,
         gid: Int?,
         protectStop: Boolean,
+        observeStart: Boolean = false,
     ): RegisterResult {
         if (machine.state != SessionState.RUNNING) return RegisterResult.NotRunning
         require((uid == null) == (gid == null)) { "uid/gid must be paired" }
@@ -857,8 +902,8 @@ class RuntimeSupervisor internal constructor(
             )
         val launchId = Ids.newLaunchId()
         processRegistry.register(launchId, argv, retainOnWriteFailure = protectStop)
-        val deferred = CompletableDeferred<LaunchOutcome>()
-        pending[launchId] = deferred
+        val request = PendingLaunch(started = if (observeStart) CompletableDeferred() else null)
+        pending[launchId] = request
         // A partial write is ambiguous too: retain protection until a validated Exit or session exit.
         if (protectStop) maintenance.protectCommand(launchId)
         val msg = SessionCtlMessage.Launch(
@@ -880,7 +925,7 @@ class RuntimeSupervisor internal constructor(
             launchId = launchId.raw, result = "ok",
             fields = mapOf("argv0" to argv.firstOrNull().orEmpty()),
         )
-        return RegisterResult.Registered(launchId, deferred)
+        return RegisterResult.Registered(launchId, request)
     }
 
     /**

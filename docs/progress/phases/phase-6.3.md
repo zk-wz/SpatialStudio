@@ -217,7 +217,7 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：SRV-A2-008、P6-017
   - 验收：完成供给、部署和当前配置确认；验证网页、输入、下载、媒体、WebGL、多窗和配置保存，按用户接受范围记录内部沙箱降级，保留封印与接收检查。
-  - 进展：2026-10-29｜共享目标启动器已保留数据部署，原xdg与GIO配置一致，Firefox公开实页通过；微信原文章菜单、媒体与完整审核仍开放。
+  - 进展：2026-11-28｜共享目标启动器已部署，xdg与GIO一致、公开实页通过；静默准备实测提速，常驻服务就绪优化待手测；微信文章、媒体及完整审核仍待验。
   - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[Firefox供给与验收](../../research/device-validation-phase6.md#firefox-供给与验收)；[缺包状态修复](../../research/device-validation-phase6.md#firefox-缺包却显示已安装)；[HTML5提示诊断](../../research/device-validation-phase6.md#firefox-哔哩哔哩-html5-提示诊断)；[共享内存崩溃根因](../../research/device-validation-phase6.md#firefox-共享内存崩溃根因与沙箱边界)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
   - 问题记录：
 
@@ -237,6 +237,7 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
     | `P6.3-011-I12` | 已解决 | 2026-10-28 | 问题：首页最近文件误走原始Firefox入口；处理：首页改用GIO遵循现有默认关联；验证：图片imv实图、MKV内置播放器实播通过 | [首页路径修复](../../research/device-validation-phase6.md#首页最近文件的默认打开路径) |
     | `P6.3-011-I13` | 待验证 | 2026-10-29 | 问题：第三方打开网页丢失既有环境；处理：共享目标启动器承接版本固定配置；验证：原xdg公开实页通过，文章待验 | [统一入口](../../research/device-validation-phase6.md#第三方应用打开浏览器的统一环境入口) |
     | `P6.3-011-I14` | 待验证 | 2026-11-24 | 问题：用户报告 Full Space 返回直接关 Firefox；处理：Linux 统一投递标准返回事件；验证：Debug 已安装，网页返回待手测 | [统一输入](../FULL-SPACE-WINDOW-FRAME-PLAN.md#linux-返回输入统一投递) |
+    | `P6.3-011-I15` | 待验证 | 2026-11-28 | 问题：Firefox约6秒出窗、9秒可用；处理：静默准备已提速，常驻服务改为实际就绪后继续；验证：新Debug已仅安装，节省量待手测 | [启动分段](../../research/device-validation-phase6.md#firefox-启动延迟分段诊断)；[静默准备](../LINUX-STARTUP-WARMUP-PLAN.md) |
 
 - [ ] `P6.3-012` Evince PDF 阅读：审核、测试与供给
   - 状态：进行中

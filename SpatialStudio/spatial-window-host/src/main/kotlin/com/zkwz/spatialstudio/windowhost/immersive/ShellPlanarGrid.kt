@@ -1,9 +1,10 @@
 package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Vector2
 import kotlin.math.floor
 
-internal data class ShellPlanarMesh(val positions: List<Vector3>, val indices: List<Int>)
+internal data class ShellPlanarMesh(val positions: List<Vector3>, val indices: List<Int>, val uv0: List<Vector2>? = null)
 
 /** Input-free planar resize and landing feedback. */
 internal object ShellPlanarGrid {

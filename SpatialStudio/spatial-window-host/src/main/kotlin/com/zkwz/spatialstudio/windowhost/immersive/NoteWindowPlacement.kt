@@ -92,7 +92,8 @@ internal fun ImmersiveScene.notePaperPlacement(book: String, size: LinuxWindowSi
         edge = maxOf(edge, (dx * right.x + dy * right.y + dz * right.z) * eyeDepth / d)
     }
     val ppm = ModelWindowPlacement.layoutPixelsPerMeter(defaultPixelsPerMeter(), density)
-    val scale = ModelWindowPlacement.initialFreeScale(density, WindowContentSource.HOST_NOTE_PAPER)
+    val offsetToEye = viewer - bounds.center
+    val scale = ModelWindowPlacement.poseScale(kotlin.math.sqrt(project(offsetToEye, offsetToEye)))
     val pose = ShellPose(bounds.center + right * (edge + NOTE_GAP_M + size.width * scale / (2f * ppm)), facing, scale)
     val reference = ShellStageReference(owner.convertPositionTo(Vector3.ZERO, null), owner.convertRotationTo(Quat(), null),
         owner.convertScaleTo(Vector3(1f), null).x)

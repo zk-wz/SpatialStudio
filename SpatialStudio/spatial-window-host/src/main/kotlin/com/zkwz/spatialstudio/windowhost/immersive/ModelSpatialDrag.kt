@@ -11,7 +11,6 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
     var position=initialPosition; private set
     private var previousInput=grabPoint
     private var runtimePoint=grabPoint
-    private var pointerDepthOffset=0f
     val inputPoint get()=runtimePoint
     private var depth=depthSample?.let {ModelSpatialDepth(grabPoint,it,maximumDistance)}
     private var target=grabPoint
@@ -31,36 +30,15 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
 
     /** One real mouse packet, including unchanged positions which the SDK drag detector filters out. */
     fun point(value: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float,followWeight: Float=.3f) {
-        val input=mouseInput(value,viewer)
-        move(input-runtimePoint,viewer,scale,frameSeconds,followWeight=followWeight)
-    }
-    private fun mouseInput(value: Vector3,viewer: Vector3): Vector3 {
-        val ray=value-viewer
-        val radius=length(ray)
-        return if(radius>.00001f && pointerDepthOffset!=0f)
-            viewer+ray*((radius+pointerDepthOffset).coerceAtLeast(.00001f)/radius)else value
+        move(value-runtimePoint,viewer,scale,frameSeconds,followWeight=followWeight)
     }
 
     /** Native next-step displacement from the CURRENT displayed state; does not advance the follow filter. */
     fun velocityForMousePoint(value: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float): Vector3 {
         if(released || !finite(value) || !finite(viewer) || !scale.isFinite() || scale<=0f || frameSeconds<=0f || !frameSeconds.isFinite())return Vector3.ZERO
-        val input=mouseInput(value,viewer)
-        val nextTarget=correctedTarget(input,input-previousInput,viewer,scale)?:return Vector3.ZERO
+        val nextTarget=correctedTarget(value,value-previousInput,viewer,scale)?:return Vector3.ZERO
         val next=bounded(filtered+(nextTarget-filtered)*.3f+anchor*scale,viewer)
         return (next-position)/frameSeconds
-    }
-
-    /** Product wheel depth adjustment; translate all saved targets together without injecting a throw. */
-    fun depth(delta: Float,viewer: Vector3) {
-        if(released || !delta.isFinite())return
-        val ray=position-viewer
-        val distance=length(ray)
-        if(distance<.00001f)return
-        val next=viewer+ray*(distance.plus(delta).coerceIn(minimumDistance,maximumDistance)/distance)
-        val shift=next-position
-        pointerDepthOffset+=length(next-viewer)-distance
-        position=next;target+=shift;filtered+=shift;runtimePoint+=shift;previousInput+=shift
-        speed=0f;direction=Vector3.ZERO
     }
 
     /** delta is the runtime's location3D change in owner meters, not raw hand motion. */

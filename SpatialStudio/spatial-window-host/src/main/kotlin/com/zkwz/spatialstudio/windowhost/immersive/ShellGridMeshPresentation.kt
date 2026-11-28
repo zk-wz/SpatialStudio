@@ -12,15 +12,21 @@ import com.zkwz.spatialstudio.diagnostics.StructuredLog
 
 /** Draws input-free grid lines and curved outlines on the common Stage draw stack. */
 internal class ShellGridMeshPresentation(scene: ImmersiveScene,private val name: String,
-    private val baseAlpha: Float = .34f, private val deformable: Boolean = false) : AutoCloseable {
+    private val deformable: Boolean = false,
+    private val glassFace: Boolean = false) : AutoCloseable {
     val stackId=scene.nextRegionId()
     private val root=Entity().also {scene.owner.addChild(it);it.components.set(TransformComponent())}
     private val visual=Entity().also {root.addChild(it);it.enabled=false}
     private var opacity=1f
-    private val material=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-        setBaseColor(Color4(.48f,.50f,.53f,baseAlpha));setOpacity(baseAlpha)
-        setCullingMode(MaterialCullingMode.NONE);setDepthWrite(false);setDepthTest(false);toGlobal()
-    }
+    private val appliedAlpha = if (glassFace) 1f else ShellPreviewAppearance.gridAlpha
+    private val material = if (glassFace) scene.resources.createCanopyGlassMaterial()
+        else UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            val color = ShellPreviewAppearance.grid
+            setBaseColor(Color4(color.red, color.green, color.blue, 1f))
+            setOpacity(appliedAlpha)
+            setApplyToneMapping(false)
+            setCullingMode(MaterialCullingMode.NONE);setDepthWrite(false);setDepthTest(false);toGlobal()
+        }
     private val layers=scene.drawLayers
     private val draw=layers.register(visual,stackId,{null}) {0L}
     private var mesh: MeshResource?=null
@@ -35,7 +41,10 @@ internal class ShellGridMeshPresentation(scene: ImmersiveScene,private val name:
         if(key!=geometryKey) {
             val geometry=geometry()
             val current=mesh
-            val model=geometry?.let {MeshModel(it.positions,it.indices)}
+            val model=geometry?.let {
+                val uv = it.uv0
+                if (uv == null) MeshModel(it.positions,it.indices) else MeshModel(it.positions,it.indices,uv0=uv)
+            }
             if (deformable && current != null && model != null && current.replaceWithMeshModel(model)) {
                 visual.components.get<ModelComponent>()!!.mesh=current
                 layers.refresh(visual)
@@ -59,7 +68,7 @@ internal class ShellGridMeshPresentation(scene: ImmersiveScene,private val name:
     }
     fun updateOpacity(value: Float) {
         if(closed)return
-        if(opacity!=value) {opacity=value;material.setOpacity(baseAlpha*value)}
+        if(opacity!=value) {opacity=value;material.setOpacity(appliedAlpha*value)}
         visible=mesh!=null && value>0f;visual.enabled=visible
     }
     fun clearGeometry() {

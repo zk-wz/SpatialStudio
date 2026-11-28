@@ -208,7 +208,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     private class Part(val control: ModelControl,val hit: Entity,val visual: Entity,
         val occlusion: ModelOcclusionVisual,val contours: List<List<Pair<Float,Float>>>,val order: Long,
         val baseAlpha: Float,val corner: Boolean,val visualWidth: Float,val visualHeight: Float,val focusGain: Float,
-        val color: Int,val appearance: ModelControlAppearance) {
+        val appearance: ModelControlAppearance) {
         var gpu: ModelControlVisual?=null
         val visualGeometry=ModelGeometry(64,64,1,visualWidth,visualHeight)
         var hitGeometry=ModelGeometry(64,64,1,visualWidth,visualHeight)
@@ -263,18 +263,17 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     init {
         if(panel==null && window.hasWindowFrame)add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,
             ModelWindowChrome.HANDLE_ALPHA,false,1,
-            WindowDragHandleVisual.contours,
-            ModelWindowChrome.HANDLE_COLOR,1.08f)
+            WindowDragHandleVisual.contours,1.08f)
         for(control in ShellFrameLayout.cornerControls.filter {window.hasWindowFrame && (panel==null || it.resizeX>0)}) {
             val side=if(control.resizeX<0) -1 else 1
             val top=control.resizeY>0
             add(control,ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M,0f,true,ShellFrameLayout.CORNER_ORDER,
-                ModelContours.corner(if(top) -side else side),ModelControlDimensions.CORNER_COLOR,1f)
+                ModelContours.corner(if(top) -side else side),1f)
         }
     }
 
     private fun add(control: ModelControl,visualWidth: Float,visualHeight: Float,baseAlpha: Float,corner: Boolean,
-        order: Long,contours: List<List<Pair<Float,Float>>>,color: Int,focusGain: Float) {
+        order: Long,contours: List<List<Pair<Float,Float>>>,focusGain: Float) {
         val hit=Entity();root.addChild(hit)
         val visual=Entity().also {root.addChild(it)}
         hit.components.set(InteractableComponent())
@@ -287,7 +286,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         // A hidden affordance keeps its real hit leaf but must not submit an invisible GPU leaf.
         visual.enabled=baseAlpha>0f
         parts+=Part(control,hit,visual,ModelOcclusionVisual(),contours,order,baseAlpha,corner,
-            visualWidth,visualHeight,focusGain,color,appearance)
+            visualWidth,visualHeight,focusGain,appearance)
     }
 
     private fun part(control: ModelControl)=parts.firstOrNull {it.control==control}
@@ -527,7 +526,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
                 else -> baseline(p)
             }
             p.state=state
-            val restAlpha=if(clickedCorner)ShellFrameLayout.CLICKED_CORNER_ALPHA else p.baseAlpha
+            val restAlpha=if(clickedCorner)ShellWindowControlAppearance.clickedCornerAlpha else p.baseAlpha
             val targetAlpha=(when(state) {
                 ShellOverlayState.HIDDEN -> 0f
                 ShellOverlayState.AVAILABLE -> restAlpha
@@ -586,7 +585,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     private fun makeVisual(part: Part): ModelControlVisual =
         if (part.appearance == ModelControlAppearance.HANDLE) WindowDragHandleVisual.create(scene, part.visual)
         else ModelControlVisual(executor, part.visual, scene.resources.controlSquareMesh(part.visualWidth),
-            scene.resources.takeControlTarget(part.appearance), part.contours, part.color, part.appearance)
+            scene.resources.takeControlTarget(part.appearance), part.contours, part.appearance)
 
 
 

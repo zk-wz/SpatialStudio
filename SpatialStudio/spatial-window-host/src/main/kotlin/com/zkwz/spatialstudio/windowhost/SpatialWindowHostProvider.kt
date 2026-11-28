@@ -16,6 +16,9 @@ interface SpatialWindowHostProvider {
     fun NavigationAppShortcuts(enabled: Boolean, openAppCenter: () -> Unit)
 
     @Composable
+    fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean)
+
+    @Composable
     fun ImmersiveSettingsContent(windowId: WindowId)
 
     @androidx.compose.runtime.Composable
@@ -91,16 +94,8 @@ interface SpatialWindowHostProvider {
     /** Immersive gaze indicator toggle; never affects pointer targets. */
     val immersiveGazeCursorEnabled: kotlinx.coroutines.flow.Flow<Boolean>
         get() = kotlinx.coroutines.flow.flowOf(true)
-    /** Persists the visual gaze indicator; navigation display controls and Settings share this value. */
+    /** Persists the visual gaze indicator; navigation shortcut and Settings share this value. */
     fun setImmersiveGazeCursorEnabled(value: Boolean) {}
-
-    /**
-     * Free-window bottom bar: false reveals it only on approach, true keeps it expanded.
-     * Navigation display controls use the same persistent switch.
-     */
-    val immersiveFreeChromeAlwaysVisible: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = kotlinx.coroutines.flow.flowOf(false)
-    fun setImmersiveFreeChromeAlwaysVisible(value: Boolean) {}
 
     /** Feature availability; each content window still owns its active scroll mode. */
     val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>

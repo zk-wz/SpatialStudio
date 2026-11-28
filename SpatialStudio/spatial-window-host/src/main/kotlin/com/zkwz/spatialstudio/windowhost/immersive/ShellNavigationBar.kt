@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -35,6 +37,9 @@ import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.SegmentControl
+import com.pico.spatial.ui.design.SegmentControlDefaults
+import com.pico.spatial.ui.design.SegmentItem
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.channels.Channel
@@ -46,7 +51,11 @@ import kotlin.math.round
 internal data class NavigationMouseAim(val eye: Vector3, val point: Offset)
 
 internal enum class NavigationOperationPage {
-    SPACE_MANAGEMENT, INPUT_SETTINGS, DISPLAY_CONTROLS, GESTURE_NAVIGATION, CUSTOMIZE, EXIT_WORKSPACE,
+    SPACE_MANAGEMENT, INPUT_SETTINGS, CUSTOMIZE, EXIT_WORKSPACE,
+}
+
+internal enum class NavigationShortcutPage(val label: Int) {
+    APPS(R.string.full_navigation_quick_launch), WIDGETS(R.string.full_navigation_widgets),
 }
 
 internal class ShellNavigationBar {
@@ -59,6 +68,7 @@ internal class ShellNavigationBar {
     val utilityGlassPosition get() = NavigationCardGeometry.local(NavigationUtilityLayout.attachmentCenter + Offset(utilityOffsetX, 0f), -.025f) + backgroundOffset
     var quickActions by mutableStateOf(NavigationQuickAction.defaultPinned)
         private set
+    var shortcutPage by mutableStateOf(NavigationShortcutPage.APPS)
     val utilityRailHitPolygons get() = NavigationUtilityLayout.slots(quickActions.size).map { slot ->
         slot.navigationOutline().map { Offset(it.x / NavigationUtilityLayout.Width, 1f - it.y / NavigationUtilityLayout.Height) }
     }
@@ -124,17 +134,16 @@ internal class ShellNavigationBar {
         depth = pose.depth + backgroundOffset.z)
     val operationPosition get() = NavigationCardGeometry.local(OperationCenter + Offset(0f, (1f-operationProgress)*15f),
         .105f * operationProgress)
-    /** The collider follows the actual animated glass height, not an instantaneous route target. */
+    /** Update from the measured Compose face, including descendant-only animation layouts. */
     fun presentOperationHeight(height: Dp) { operationHeight = height }
     val operationHitPolygons get() = listOf(navigationRoundedOutline(OperationWidth.value, operationHeight.value, OperationCorner.value)
         .map { Offset(.5f+it.x/OperationWidth.value, .5f-it.y/OperationHeight.value) })
-    fun invokeQuickAction(action: NavigationQuickAction) {
+    fun invokeQuickAction(action: NavigationQuickAction, onToggleGazeCursor: () -> Unit) {
         when (action) {
             NavigationQuickAction.KEEP_OPEN -> toggleAlwaysVisible()
             NavigationQuickAction.SPACE_MANAGEMENT -> openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
             NavigationQuickAction.INPUT_SETTINGS -> openOperation(NavigationOperationPage.INPUT_SETTINGS)
-            NavigationQuickAction.DISPLAY_CONTROLS -> openOperation(NavigationOperationPage.DISPLAY_CONTROLS)
-            NavigationQuickAction.GESTURE_NAVIGATION -> openOperation(NavigationOperationPage.GESTURE_NAVIGATION)
+            NavigationQuickAction.GAZE_CURSOR -> onToggleGazeCursor()
         }
     }
     fun openOperation(page: NavigationOperationPage) {
@@ -234,6 +243,7 @@ internal class ShellNavigationBar {
     fun ownsOrb(entity: Entity?) = entity != null && entity == orb
 
     fun open(pointer: Boolean) {
+        if (!expanded) shortcutPage = NavigationShortcutPage.APPS
         mousePoint = if (pointer) OrbBounds.center else null
         pointerCloseArmed = pointer
         mouseInside = pointer
@@ -528,13 +538,39 @@ internal fun ShellNavigationShortcuts(scene: ImmersiveScene) {
     val provider = scene.activity.applicationContext as SpatialWindowHostProvider
     val progress = bar.revealProgress
     val enabled = bar.backgroundInputEnabled && scene.acceptsInput
+    val page = bar.shortcutPage
+    val reducedMotion = provider.desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
-        ModelPresentationFrame(progress, enabled, bar.operationProgress)
+        ModelPresentationFrame(progress, enabled, bar.operationProgress, page, reducedMotion)
         if (progress > 0f) {
-            Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
+            val pages = rememberSaveableStateHolder()
+            Column(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
                 ((progress - .17f) / .83f).coerceIn(0f, 1f) * bar.backgroundAlpha
             }.clip(RoundedCornerShape(ShellNavigationBar.ShortcutCorner))) {
-                provider.NavigationAppShortcuts(enabled) { if (scene.acceptsInput) scene.host.openImmersiveAppCenter() }
+                SegmentControl(Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp, end = 10.dp),
+                    backgroundColor = Color.Black.copy(alpha = .28f)) {
+                    for (target in NavigationShortcutPage.entries) {
+                        SegmentItem(selected = page == target, onClick = { if (enabled) bar.shortcutPage = target },
+                            modifier = Modifier.weight(1f).workspaceControlFeedback(enabled).semantics { if (!enabled) disabled() },
+                            colors = SegmentControlDefaults.colors(Color.Transparent, Color.White, navigationRailBlue, Color.Black),
+                            textStyle = PicoTheme.typography.bodySmall,
+                            title = { Text(stringResource(target.label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    pages.SaveableStateProvider(page.name) {
+                        when (page) {
+                            NavigationShortcutPage.APPS -> provider.NavigationAppShortcuts(enabled) {
+                                if (scene.acceptsInput) scene.host.openImmersiveAppCenter()
+                            }
+                            NavigationShortcutPage.WIDGETS -> provider.NavigationWidgetShortcuts(enabled, reducedMotion)
+                        }
+                    }
+                }
+                if (page == NavigationShortcutPage.WIDGETS) {
+                    NavigationTextAction(stringResource(R.string.full_navigation_saved_notes), R.drawable.ic_list_checks,
+                        Modifier.fillMaxWidth().height(38.dp), enabled, reducedMotion, onClick = scene.host::openImmersiveWidgets)
+                }
             }
         }
     }
@@ -575,7 +611,12 @@ internal fun ShellNavigationTitle(scene: ImmersiveScene) {
 
 @Composable
 internal fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, enabled: Boolean,
-    selected: Boolean?, opacity: Float, reducedMotion: Boolean, onClick: () -> Unit) {
+    selected: Boolean?, opacity: Float, reducedMotion: Boolean, onClick: () -> Unit) =
+    NavigationRailButton(label, icon, modifier, enabled, selected, opacity, reducedMotion, 26.dp, onClick)
+
+@Composable
+internal fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, enabled: Boolean,
+    selected: Boolean?, opacity: Float, reducedMotion: Boolean, iconSize: Dp, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val motion = rememberWorkspaceCardMotion(interactions, enabled)
     val glow = remember(selected) {
@@ -600,12 +641,12 @@ internal fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, 
             Box(motion.transform(hoverScale = if (reducedMotion) .04f else .18f,
                 hoverLift = if (reducedMotion) 0.dp else 3.dp, pressScale = .10f), contentAlignment = Alignment.Center) {
                 Icon(painterResource(icon), contentDescription = null, tint = Color.Black.copy(alpha = .55f),
-                    modifier = Modifier.size(26.dp).offset(y = 1.dp))
+                    modifier = Modifier.size(iconSize).offset(y = 1.dp))
                 Icon(painterResource(icon), contentDescription = null,
-                    tint = if (selected == true) navigationRailBlue else Color.White, modifier = Modifier.size(26.dp))
+                    tint = if (selected == true) navigationRailBlue else Color.White, modifier = Modifier.size(iconSize))
             }
         }
     }
 }
 
-private val navigationRailBlue = Color(0xFF79D4FF) // design-style: fixed-figma-color navigation rail selected state
+private val navigationRailBlue = WorkspacePanelMaterial.clearGlassSelected

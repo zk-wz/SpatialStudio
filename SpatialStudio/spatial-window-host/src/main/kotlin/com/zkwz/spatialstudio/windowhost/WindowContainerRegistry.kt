@@ -8,12 +8,22 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
 enum class WindowContentSource(internal val hasSideControls: Boolean = false,
-    internal val dpLayout: Boolean = false, val independentlyManaged: Boolean = true) {
-    LINUX(true), HOST_MEDIA(true, dpLayout = true), HOST_IMAGE, HOST_FILES(true, dpLayout = true),
+    internal val dpLayout: Boolean = false, internal val sideControlsAppId: String? = null,
+    val independentlyManaged: Boolean = true) {
+    LINUX(true),
+    HOST_MEDIA(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.player"),
+    HOST_IMAGE,
+    HOST_FILES(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.files"),
     HOST_TRANSLATION, HOST_GESTURE_DEBUG(dpLayout = true), HOST_DESKTOP_DEBUG,
-    HOST_SETTINGS(dpLayout = true), HOST_MODEL_PLACEMENT(dpLayout = true), HOST_APP_CENTER(dpLayout = true),
-    HOST_NOTE_EDITOR(dpLayout = true, independentlyManaged = false), HOST_NOTE_PAPER(dpLayout = true),
-    HOST_WIDGETS(dpLayout = true),
+    HOST_SETTINGS(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.settings"),
+    HOST_MODEL_PLACEMENT(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.environment"),
+    HOST_APP_CENTER(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.appcenter"),
+    HOST_WIDGETS(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.widgets"),
+    HOST_NOTE_PAPER(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.notes"),
+    HOST_NOTE_EDITOR(dpLayout = true, independentlyManaged = false);
+
+    /** Diagnostic and pixel-authored endpoints retain their explicit scale. */
+    internal val ordinaryHostUi get() = dpLayout && this != HOST_GESTURE_DEBUG
 }
 
 enum class WindowState { OPENING, OPEN, CLOSING, CLOSED }

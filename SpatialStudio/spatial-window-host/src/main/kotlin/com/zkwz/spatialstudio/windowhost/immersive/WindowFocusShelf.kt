@@ -181,7 +181,7 @@ internal fun WindowFocusShelf(
             .clip(RoundedCornerShape(8.dp))
             .drawBehind {
                 drawRect(shelfSurface.copy(alpha = .18f))
-                drawRect(resizePreviewTint.copy(alpha = .60f * highlight))
+                drawRect(ShellPreviewAppearance.fill.copy(alpha = .12f * highlight))
                 drawRoundRect(shelfInk.copy(alpha = .17f + .19f * highlight),
                     cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
             }) {
@@ -196,8 +196,9 @@ internal fun WindowFocusShelf(
                     if (insertionAlpha > 0f) {
                         Box(Modifier.align(Alignment.TopCenter).offset { IntOffset(0, insertionY.roundToInt()) }
                             .size(shelfRow).drawBehind {
-                                drawRoundRect(resizePreviewTint.copy(alpha = insertionAlpha),
-                                    cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
+                                drawRoundRect(ShellPreviewAppearance.rim.copy(alpha = insertionAlpha),
+                                    cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx() *
+                                        ShellPreviewAppearance.rimWidthScale))
                             })
                     }
                     members.forEachIndexed { index, window ->

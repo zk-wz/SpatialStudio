@@ -67,15 +67,18 @@ class GuestCredentialSession(private val context: Context, private val superviso
         val endpoint = "spatial-keyring-${UUID.randomUUID()}"
         val server = LocalServerSocket(endpoint)
         val bytes = keys.loadOrCreate()
-        var launch: Deferred<LaunchOutcome>? = null
+        var launch: GuestServiceLaunch? = null
         var connection: LocalSocket? = null
         try {
             val guestPrefix = "/mnt/android${prefix.path}"
-            launch = async(Dispatchers.IO) {
-                supervisor.launchCommand(listOf("$guestPrefix/keyring-helper", endpoint, Process.myUid().toString(), guestPrefix),
+            ensureActive()
+            // Preserve ownership even if cancellation arrives as the guest receives the request.
+            withContext(NonCancellable) {
+                launch = supervisor.launchService(listOf("$guestPrefix/keyring-helper", endpoint, Process.myUid().toString(), guestPrefix),
                     env = mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS, "XDG_RUNTIME_DIR" to "/run/spatialdesktop"),
-                    uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID, timeoutMs = 1000)
+                    uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID)
             }
+            val service = checkNotNull(launch)
             val poll = StructPollfd().apply { fd = server.fileDescriptor; events = OsConstants.POLLIN.toShort() }
             check(Os.poll(arrayOf(poll), 8000) == 1 && poll.revents.toInt() and OsConstants.POLLIN != 0)
             ensureActive()
@@ -88,16 +91,15 @@ class GuestCredentialSession(private val context: Context, private val superviso
             output.flush()
             val result = read(connection)
             check(supervisor.runningSessionIdentity() == identity)
-            val outcome = launch.await()
-            check(outcome is LaunchOutcome.TimedOut && supervisor.guests.value.any { it.launchId == outcome.launchId })
+            check(service.awaitStarted(1000) && supervisor.guests.value.any { it.launchId == service.launchId })
             socket = connection
             session = identity
             result
         } catch (failure: Exception) {
             connection?.close()
-            // A timed-out command is still live. Close only this failed helper,
+            // A submitted command may still be live. Close only this failed helper,
             // never the shared bus or an existing credential service.
-            withContext(NonCancellable) { (launch?.await() as? LaunchOutcome.TimedOut)?.let { supervisor.stopLaunch(it.launchId) } }
+            withContext(NonCancellable) { launch?.let { supervisor.stopLaunch(it.launchId) } }
             throw failure
         } finally { bytes.fill(0); server.close() }
     }

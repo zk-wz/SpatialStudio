@@ -1,0 +1,20 @@
+<resources>
+    <string name="debug_stage_popup">调试 · %1$s\n%2$d 毫秒</string>
+    <string name="debug_warmup_environment">Linux 环境可用</string>
+    <string name="debug_warmup_compositor">Smithay 合成器已就绪</string>
+    <string name="debug_warmup_compositor_failed">Smithay 启动失败</string>
+    <string name="debug_warmup_session">PRoot 会话已就绪</string>
+    <string name="debug_warmup_session_failed">PRoot 启动失败</string>
+    <string name="debug_warmup_provision">基础运行环境已准备</string>
+    <string name="debug_warmup_provision_failed">基础环境准备失败</string>
+    <string name="debug_warmup_audio">PulseAudio 已就绪</string>
+    <string name="debug_warmup_audio_failed">音频启动降级</string>
+    <string name="debug_warmup_dbus">D-Bus 会话总线已就绪</string>
+    <string name="debug_warmup_dbus_failed">D-Bus 不可用</string>
+    <string name="debug_warmup_credentials">密钥服务已就绪</string>
+    <string name="debug_warmup_credentials_locked">旧密钥库待解锁</string>
+    <string name="debug_warmup_credentials_failed">密钥服务不可用</string>
+    <string name="debug_warmup_complete">Linux 静默准备已完成</string>
+    <string name="debug_warmup_failed">Linux 静默准备未全部完成</string>
+    <string name="debug_warmup_skipped">Linux 环境维护中，暂未准备</string>
+</resources>

@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Vector2
 import kotlin.math.*
 
 /** Conformal reference lattice: orthogonal equal-speed tangents, never a body-size owner. */
@@ -149,14 +150,42 @@ internal class ShellCanopySurface(preferences: DesktopPreferences) {
     private fun dot(a: Vector3,b: Vector3)=a.x.toDouble()*b.x+a.y.toDouble()*b.y+a.z.toDouble()*b.z
 
     /** Fine line strips tessellate a single continuous surface; they do not own input. */
-    fun mesh(): ShellPlanarMesh = regionMesh(ShellCanopyBounds.LEFT.toDouble(),ShellCanopyBounds.RIGHT.toDouble(),bottomRow.toDouble(),topRow.toDouble(),false)
+    fun mesh(): ShellPlanarMesh =
+        regionMesh(ShellCanopyBounds.LEFT.toDouble(), ShellCanopyBounds.RIGHT.toDouble(),
+            bottomRow.toDouble(), topRow.toDouble(), ShellPreviewAppearance.gridLineWidth)
 
-    fun outline(member: ShellCanopyMember): ShellPlanarMesh =
-        regionMesh(member.x,member.x+member.width,member.y,member.y+member.height,true)
+    /** Glass face uses the exact existing curved coordinates and continuous cell tessellation. */
+    fun previewFace(member: ShellCanopyMember): ShellPlanarMesh {
+        val columns = ceil(member.width).toInt()
+        val rows = ceil(member.height).toInt()
+        val positions = ArrayList<Vector3>((columns + 1) * (rows + 1))
+        val uv = ArrayList<Vector2>((columns + 1) * (rows + 1))
+        for (row in 0..rows) for (column in 0..columns) {
+            val x = column.toDouble() / columns
+            val y = row.toDouble() / rows
+            val u = (member.x + member.width * x) * step
+            val v = (member.y + member.height * y) * step
+            positions += point(u.coerceIn(ShellCanopyBounds.LEFT * step, ShellCanopyBounds.RIGHT * step),
+                v.coerceIn(bottomRow * step, topRow * step))
+            // Texture v grows from the lower edge, as in the existing curved photo plane.
+            uv += Vector2(x.toFloat(), y.toFloat())
+        }
+        val indices = ArrayList<Int>(columns * rows * 6)
+        val stride = columns + 1
+        for (row in 0 until rows) for (column in 0 until columns) {
+            val a = row * stride + column
+            val b = a + 1
+            val c = a + stride
+            val d = c + 1
+            indices += a; indices += b; indices += d
+            indices += a; indices += d; indices += c
+        }
+        return ShellPlanarMesh(positions, indices, uv)
+    }
 
-    private fun regionMesh(x0: Double,x1: Double,y0: Double,y1: Double,outline: Boolean): ShellPlanarMesh {
+    private fun regionMesh(x0: Double,x1: Double,y0: Double,y1: Double,lineWidth: Double): ShellPlanarMesh {
         val vertices=ArrayList<Vector3>();val indices=ArrayList<Int>()
-        val halfLine=(if(outline).003 else .0015)/2
+        val halfLine=lineWidth/2
         fun clippedPoint(u: Double,v: Double)=point(u.coerceIn(ShellCanopyBounds.LEFT*step,ShellCanopyBounds.RIGHT*step),
             v.coerceIn(bottomRow*step,topRow*step))
         fun strip(u0: Double,v0: Double,u1: Double,v1: Double,horizontal: Boolean) {
@@ -170,8 +199,8 @@ internal class ShellCanopySurface(preferences: DesktopPreferences) {
             }
             indices+=n;indices+=n+1;indices+=n+2;indices+=n;indices+=n+2;indices+=n+3
         }
-        val columns=if(outline)listOf(x0,x1)else (ceil(x0).toInt()..floor(x1).toInt()).map {it.toDouble()}
-        val rows=if(outline)listOf(y0,y1)else (ceil(y0).toInt()..floor(y1).toInt()).map {it.toDouble()}
+        val columns=(ceil(x0).toInt()..floor(x1).toInt()).map {it.toDouble()}
+        val rows=(ceil(y0).toInt()..floor(y1).toInt()).map {it.toDouble()}
         val verticalSegments=ceil(y1-y0).toInt()
         val horizontalSegments=ceil(x1-x0).toInt()
         for(x in columns)for(i in 0 until verticalSegments) {

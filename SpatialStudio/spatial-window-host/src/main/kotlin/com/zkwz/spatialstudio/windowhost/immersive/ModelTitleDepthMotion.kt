@@ -9,6 +9,15 @@ import kotlin.math.sqrt
 /** Both positions use the same Stage owner coordinates. */
 internal data class ModelTitleCursorRay(val eye: Vector3, val point: Vector3)
 
+/** Shared held-pointer depth operations; a target need not be a business window. */
+internal interface ModelTitleDepthTarget {
+    fun adjustDepth(wheelUnits: Float): Boolean?
+    fun moveTitleDepth(relative: Offset, cursorRay: () -> ModelTitleCursorRay?): Boolean
+    fun moveTitleDepthFromWheel(cursor: ModelTitleCursorRay): Boolean
+    val titleLimitedCursorCorrections: Int
+    fun clearProjectedTitlePointer()
+}
+
 /** A single pointer trajectory supplies the direction and distance of the held window grab. */
 internal class ModelTitleDepthMotion private constructor(
     initialPose: ShellPose,
@@ -19,9 +28,11 @@ internal class ModelTitleDepthMotion private constructor(
     private val localPivot: Vector3,
     initialGrab: Vector3,
     initialDistance: Float,
+    private val minimumDistance: Float,
+    private val maximumDistance: Float,
 ) {
     private val scale = ModelDistanceScale(initialDistance, initialPose.scale)
-    private val minimumDisplayedDistance = minOf(initialDistance, ModelWindowLimits.MIN_DISTANCE_M)
+    private val minimumDisplayedDistance = minOf(initialDistance, minimumDistance)
     private val headForward = viewRotation.rotateVector(Vector3(0f, 0f, -1f))
     private val headUp = viewRotation.rotateVector(Vector3(0f, 1f, 0f))
     private val facingOffset = nativeFacing(initialPose.position)?.conjugate()?.times(initialPose.rotation) ?: Quat()
@@ -97,7 +108,7 @@ internal class ModelTitleDepthMotion private constructor(
 
     fun queue(wheelUnits: Float): Boolean {
         val depth = (pointerDepth + wheelUnits * WHEEL_DEPTH_METRES).coerceAtLeast(0f)
-        return retarget(pointerDirection, depth, ModelWindowLimits.MIN_DISTANCE_M, adjustsDepth = true)
+        return retarget(pointerDirection, depth, minimumDistance, adjustsDepth = true)
     }
 
     private fun retarget(direction: Vector3, depth: Float, minimumDistance: Float, adjustsDepth: Boolean): Boolean {
@@ -107,7 +118,7 @@ internal class ModelTitleDepthMotion private constructor(
         val proposedDepth = if (adjustsDepth) targetDepth * (1f + depth - pointerDepth)
             else length(targetGrab - eye + (input - previousInput) * targetDepth)
         val near = grabDepthAtWindowDistance(direction, pose.rotation, minimumDistance)
-        val far = grabDepthAtWindowDistance(direction, pose.rotation, ModelWindowLimits.MAX_DISTANCE_M)
+        val far = grabDepthAtWindowDistance(direction, pose.rotation, maximumDistance)
         val bounded = proposedDepth.coerceIn(near, far)
         val next = eye + direction * bounded
         pointerDirection = direction
@@ -130,11 +141,11 @@ internal class ModelTitleDepthMotion private constructor(
             nativeFacing(displayedGrab - previousOffset)?.times(facingOffset)?.normalize() ?: pose.rotation
             else pose.rotation
         var radius = length(displayedGrab - previousOffset - eye)
-            .coerceIn(minimumDisplayedDistance, ModelWindowLimits.MAX_DISTANCE_M)
+            .coerceIn(minimumDisplayedDistance, maximumDistance)
         // Scale and the local grab offset depend on the same window-center distance.
         repeat(4) {
             val offset = rotation.rotateVector(localPivot * scale.factor(radius))
-            radius = length(displayedGrab - offset - eye).coerceIn(minimumDisplayedDistance, ModelWindowLimits.MAX_DISTANCE_M)
+            radius = length(displayedGrab - offset - eye).coerceIn(minimumDisplayedDistance, maximumDistance)
         }
         val visualScale = scale.factor(radius)
         val offset = rotation.rotateVector(localPivot * visualScale)
@@ -180,11 +191,13 @@ internal class ModelTitleDepthMotion private constructor(
             viewRotation: Quat = Quat(),
             metresPerPixelRight: Vector3 = Vector3(1f, 0f, 0f),
             metresPerPixelUp: Vector3 = Vector3(0f, 1f, 0f),
+            minimumDistance: Float = ModelWindowLimits.MIN_DISTANCE_M,
+            maximumDistance: Float = ModelWindowLimits.MAX_DISTANCE_M,
         ): ModelTitleDepthMotion? {
             val grab = pose.compose(ShellPose(localPivot)).position
             if (unit(grab - eye) == null) return null
             return ModelTitleDepthMotion(pose, eye, viewRotation, metresPerPixelRight, metresPerPixelUp, localPivot, grab,
-                length(pose.position - eye))
+                length(pose.position - eye), minimumDistance, maximumDistance)
         }
 
         private fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z

@@ -24,7 +24,7 @@ internal fun hostFrameMatchesLogicalSize(requested: ShellContentSize, committed:
     logicalRevision: Long, rasterRevision: Long, confirmedRevision: Long): Boolean =
     committed == requested && confirmedRevision == logicalRevision && confirmedRevision == rasterRevision
 
-internal val resizePreviewTint = Color(.48f,.50f,.53f,.58f)
+private val loadingPreviewTint = Color(.48f,.50f,.53f,.58f)
 
 /** One scene-owned resource pool; instance transforms and hit shapes remain independent. */
 internal class ModelResources : AutoCloseable {
@@ -33,10 +33,27 @@ internal class ModelResources : AutoCloseable {
     val orb get() = orbResources.value
     val surfaceMesh=ModelRenderTrace.section("ss.surface.mesh_create") {MeshResource.createPlane(1f,1f).also {it.toGlobal()}}
     val previewMesh=MeshResource.createPlane(1f,1f,.012f).also {it.toGlobal()}
-    val previewMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-        setBaseColor(Color4(resizePreviewTint.red,resizePreviewTint.green,resizePreviewTint.blue,1f));setCullingMode(MaterialCullingMode.NONE)
-        setOpacity(resizePreviewTint.alpha);setDepthWrite(false);setDepthTest(false);toGlobal()
+    val loadingPreviewMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+        setBaseColor(Color4(loadingPreviewTint.red,loadingPreviewTint.green,loadingPreviewTint.blue,1f));setCullingMode(MaterialCullingMode.NONE)
+        setOpacity(loadingPreviewTint.alpha);setDepthWrite(false);setDepthTest(false);toGlobal()
     }
+    // Preview glass textures and the separate cold-loading placeholder are Stage-owned.
+    private val resizeGlassTexture = lazy { ShellPreviewAppearance.texture(ShellPreviewFace.RESIZE) }
+    private val landingGlassTexture = lazy { ShellPreviewAppearance.texture(ShellPreviewFace.LANDING) }
+    private val managedResizeGlassTexture = lazy { ShellPreviewAppearance.texture(ShellPreviewFace.MANAGED_RESIZE) }
+    private val resizeGlassMaterial = lazy { ShellPreviewAppearance.material(resizeGlassTexture.value) }
+    private val landingGlassMaterial = lazy { ShellPreviewAppearance.material(landingGlassTexture.value) }
+    private val managedResizeGlassMaterial = lazy { ShellPreviewAppearance.material(managedResizeGlassTexture.value) }
+    val resizePreviewMaterial get() = resizeGlassMaterial.value
+    val landingPreviewMaterial get() = landingGlassMaterial.value
+    fun previewMaterial(face: ShellPreviewFace?) = when (face) {
+        ShellPreviewFace.MANAGED_RESIZE -> managedResizeGlassMaterial.value
+        ShellPreviewFace.RESIZE -> resizeGlassMaterial.value
+        ShellPreviewFace.LANDING -> landingGlassMaterial.value
+        null -> loadingPreviewMaterial
+    }
+    /** Separate opacity for the curved candidate, shared immutable landing texture. */
+    fun createCanopyGlassMaterial() = ShellPreviewAppearance.material(landingGlassTexture.value)
     val controlCornerMesh=ModelRenderTrace.section("ss.control.mesh_create") {
         MeshResource.createPlane(ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M).also {it.toGlobal()}
     }
@@ -72,7 +89,13 @@ internal class ModelResources : AutoCloseable {
     }
     override fun close() {
         if (orbResources.isInitialized()) orb.close()
-        spareControls.forEach {it.close()};spareControls.clear();squareMeshes.values.forEach {it.close()};squareMeshes.clear();surfaceMesh.close();previewMesh.close();previewMaterial.close();controlCornerMesh.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close();passthroughParticleTextures.close()
+        if (resizeGlassMaterial.isInitialized()) resizeGlassMaterial.value.close()
+        if (landingGlassMaterial.isInitialized()) landingGlassMaterial.value.close()
+        if (managedResizeGlassMaterial.isInitialized()) managedResizeGlassMaterial.value.close()
+        if (resizeGlassTexture.isInitialized()) resizeGlassTexture.value.close()
+        if (landingGlassTexture.isInitialized()) landingGlassTexture.value.close()
+        if (managedResizeGlassTexture.isInitialized()) managedResizeGlassTexture.value.close()
+        spareControls.forEach {it.close()};spareControls.clear();squareMeshes.values.forEach {it.close()};squareMeshes.clear();surfaceMesh.close();previewMesh.close();loadingPreviewMaterial.close();controlCornerMesh.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close();passthroughParticleTextures.close()
     }
 }
 
@@ -88,7 +111,7 @@ internal class ModelWindow(
     val recallInFullSpace: Boolean = slot >= 0 && !persistent && scene.host.registry.windows.value[id]?.recallInFullSpace != false,
     private val initialStageOffset: Vector3? = null,
     private val bindPlacement: ((ModelWindow) -> AutoCloseable)? = null,
-) : AutoCloseable {
+) : AutoCloseable, ModelTitleDepthTarget {
     val root = Entity()
     internal val poseTarget = ShellTargetId.Window(id)
     private var poseBinding: AutoCloseable? = null
@@ -102,7 +125,7 @@ internal class ModelWindow(
     private var attachedPlacement: AutoCloseable? = null
     internal val snapEdge get() = scene.windowSnap.edge(id)
     internal val canAdjustDepth get() = !managed && hasWindowFrame && snapEdge == null
-    internal val room = RoomWindowPlacement(this)
+    internal val prop = PropWindowPlacement(this)
     val plane = Entity()
     private val bodyVisual=Entity()
     val frame=ShellWindowFrame(this)
@@ -127,7 +150,6 @@ internal class ModelWindow(
         memory.resolve(owner.position,owner.rotation,owner.scale)
     }
     private val logicalDensity=scene.host.immersiveLogicalDensity(id)
-    private val initialFreeScale=ModelWindowPlacement.initialFreeScale(logicalDensity, scene.host.registry.windows.value[id]?.contentSource)
     internal val pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}
         ?:ModelWindowPlacement.layoutPixelsPerMeter(scene.defaultPixelsPerMeter(),logicalDensity)
     internal val freeReferenceDistance get()=distanceScale.referenceDistance
@@ -163,8 +185,8 @@ internal class ModelWindow(
     internal val presentedGeometry: ModelGeometry get() = spanGeometry ?: geometry
     var contentAlpha by androidx.compose.runtime.mutableFloatStateOf(1f)
         private set
-    var hostDensityScale by androidx.compose.runtime.mutableFloatStateOf(1f)
-        private set
+    // Keep UI density with the actual raster generation, including failed resize restoration.
+    val hostDensityScale get()=contentGeometry.hostRenderScale
     internal fun hostRenderDensity(baseDensity: Float): Float =
         logicalDensity?.let {it * hostDensityScale / scene.host.immersiveContentScale(id)} ?: baseDensity * hostDensityScale
     val resizeMotion = ModelResizeMotion()
@@ -240,6 +262,7 @@ internal class ModelWindow(
     private val contentOpacity = OpacityControllerComponent(1f)
     private val familyOpacity = OpacityControllerComponent(initialDesktopAlpha)
     private val previewOpacity = OpacityControllerComponent(0f)
+    private var previewGlassFace: ShellPreviewFace? = null
     var minimized by androidx.compose.runtime.mutableStateOf(false)
         private set
     val occlusion=ModelOcclusionVisual()
@@ -272,7 +295,7 @@ internal class ModelWindow(
         "progress" to chromeProgress,"near" to chromeNear,"gazeNear" to chromeGazeNear,
         "pressed" to chromePressed,"dragging" to dragging,"collapsedHandleGrab" to draggingCollapsedHandle,
         "hostHover" to scene.uiInput.hoversChrome(id),"hostCapture" to scene.uiInput.capturesChrome(id),
-        "alwaysVisible" to scene.freeChromeAlwaysVisible,"persistent" to persistent,"managed" to managed)
+        "persistent" to persistent,"managed" to managed)
     internal val titleDragReady get()=scene.hostRasters[scene.chromeKey(id,ModelChromePart.TITLE)]?.framePrepared==true
     internal val dragHandlePrepared get()=titleDragReady || frame.dragHandlePrepared
     private var chromeNear=false
@@ -358,7 +381,7 @@ internal class ModelWindow(
         cursor.components.set(ModelComponent(scene.resources.cursorMesh,scene.resources.cursorMaterial))
         cursor.enabled=false
         plane.components.set(contentOpacity)
-        preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial))
+        preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.loadingPreviewMaterial))
         preview.components.set(previewOpacity)
         preview.enabled = false
 
@@ -396,7 +419,7 @@ internal class ModelWindow(
         updatePreview()
         layout()
         if(!persistent && savedOptions?.minimized==true)minimize(true)
-        room.restore()
+        prop.restore()
         if(slot>=0 && !placed)placeInitially()
     }
 
@@ -522,7 +545,7 @@ internal class ModelWindow(
                 chromeHeldByGaze=chromeNear && chromeGazeNear && !pointerOnChrome && !holdingChrome
             }
             val expanded=!minimized && !draggingCollapsedHandle && scene.windowSnap.titleAllowed(id) &&
-                (snapEdge == ShellWindowSnapEdge.TOP || scene.freeChromeAlwaysVisible || chromeNear ||
+                (snapEdge == ShellWindowSnapEdge.TOP || chromeNear ||
                     pointerOnChrome || holdingChrome || chromeLastNear!=0L && now-chromeLastNear<ModelChromeMotion.LEAVE_NS)
             chromeProgress=chromeMotion.update(expanded,now,holdingChrome)
             if(wasVisible!=chromeVisible)layout()
@@ -595,7 +618,9 @@ internal class ModelWindow(
         (MAX_HOST_PANEL_DP * scene.activity.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
     private fun hostGeometry(value: ModelGeometry): ModelGeometry {
-        val uiScale=scene.host.immersiveContentScale(id)
+        val bodyZoom=WindowContainerSpecs.fullHostBodyZoom(scene.host.immersiveBodyZoom(id),
+            sizing.copy(width=value.widthPx,height=value.heightPx))
+        val uiScale=scene.host.immersiveContentScale(id)*bodyZoom
         val root=scene.activity.window.decorView
         val metrics=scene.activity.resources.displayMetrics
         val maxWidth=(root.width.takeIf {it>0}?:metrics.widthPixels).coerceAtLeast(1)
@@ -604,13 +629,12 @@ internal class ModelWindow(
         if(fixed!=null) {
             val maximum=hostAttachmentMaximumPx()
             val pixels=fixed.pixels.fitInside(minOf(maxWidth,maximum),minOf(maxHeight,maximum))
-            hostDensityScale=pixels.width.toFloat()/fixed.pixels.width * uiScale
-            return ModelGeometry(pixels.width,pixels.height,value.revision,value.widthM,value.heightM)
+            return ModelGeometry(pixels.width,pixels.height,value.revision,value.widthM,value.heightM,
+                hostRenderScale=pixels.width.toFloat()/fixed.pixels.width * uiScale)
         }
         val scale=minOf(1f,maxWidth.toFloat()/value.widthPx,maxHeight.toFloat()/value.heightPx)
-        hostDensityScale=scale * uiScale
         return ModelGeometry((value.widthPx*scale).toInt().coerceAtLeast(1),(value.heightPx*scale).toInt().coerceAtLeast(1),
-            value.revision,value.widthM,value.heightM)
+            value.revision,value.widthM,value.heightM,hostRenderScale=scale * uiScale)
     }
     private fun createTarget(value: ModelGeometry): Target {
         targetsCreated++
@@ -821,7 +845,7 @@ internal class ModelWindow(
         if(closed || managed)return
         if(committed.width!=intent.width || committed.height!=intent.height)return
         userResizeIntent=null
-        room.sizeCommitted()
+        prop.sizeCommitted()
         val metadata=scene.host.workspace.metadata
         // Same optimistic transaction as every other metadata write; an identical row publishes nothing.
         metadata.commit(metadata.revision,listOf(WindowMetadataMutation.Put(id,ShellMetadata.freeLayout,
@@ -844,6 +868,14 @@ internal class ModelWindow(
     private fun updatePreview() {
         val loading=hostContent==null && !firstContentFrame
         preview.enabled=bodyVisible && (resizeMotion.busy || loading || draftSpan)
+        // Loading remains the original placeholder; only actual manipulation uses the glass appearance.
+        val face = if (preview.enabled && !loading)
+            ShellPreviewAppearance.resizeFace(managed) else null
+        if (previewGlassFace != face) {
+            previewGlassFace = face
+            preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial(face)))
+            scene.drawLayers.refresh(preview)
+        }
         previewOpacity.opacity=if(loading)1f else if(draftSpan)1f else 1f-contentAlpha
         // Keep the replacement above the faded producer, including producers with opaque depth/prepass state.
         preview.components.get<TransformComponent>()!!.apply {
@@ -878,7 +910,7 @@ internal class ModelWindow(
             scene.releaseInput(this);pauseMotion()
             pausedAt=java.lang.System.nanoTime();root.enabled=false
         } else {
-            pausedAt?.let {resizeMotion.shiftTime(java.lang.System.nanoTime()-it)};pausedAt=null;root.enabled=placed && !room.unresolved
+            pausedAt?.let {resizeMotion.shiftTime(java.lang.System.nanoTime()-it)};pausedAt=null;root.enabled=placed
             if(frameWhilePaused) {frameWhilePaused=false;revealFrame()}
         }
         // A revealed window resumes at its real tier, not always 30 Hz.
@@ -925,7 +957,7 @@ internal class ModelWindow(
                 if(mouseDragging)mouseDragInput=ModelMouseDragInput(it,pointerStart,inputTimeMillis)
             }
         } else null
-        if (control.isMove) room.begin() else if (control.isResize) room.beginResize()
+        if (control.isMove) prop.begin() else if (control.isResize) prop.beginResize()
         if(mouseDragging) {
             ModelRenderTrace.counter("ss.drag.mouse.cancel",0L)
             ModelRenderTrace.counter("ss.drag.mouse.follow_settled",0L)
@@ -977,19 +1009,11 @@ internal class ModelWindow(
         presentSpatialDrag(motion,viewer)
     }
     /** Null means the depth gesture could not start. False means the distance is already at its limit. */
-    fun adjustDepth(wheelUnits: Float): Boolean? {
+    override fun adjustDepth(wheelUnits: Float): Boolean? {
         if(!canAdjustDepth || !dragging || !mouseDragging || resizeStart!=null || !wheelUnits.isFinite())return null
         val motion=titleDepthMotion?:run {
             val pivot=mouseTitlePivot?:return null
-            val head=scene.placementPose()?:return null
-            val viewer=scene.owner.convertPositionFrom(head.position,null)
-            val viewRotation=scene.owner.convertRotationFrom(head.rotation,null)
-            val view=checkNotNull(scene.content)
-            val origin=view.convertPosition(Vector3.ZERO,ViewCoordinateSpace.Global,scene.owner)
-            fun metresPerPixel(span: Vector3)=(view.convertPosition(span,ViewCoordinateSpace.Global,scene.owner)-origin)/1024f
-            val right=metresPerPixel(Vector3(1024f,0f,0f))
-            val up=metresPerPixel(Vector3(0f,-1024f,0f))
-            ModelTitleDepthMotion.begin(shellPose(),viewer,pivot,viewRotation,right,up)?.also {
+            scene.beginTitleDepthMotion(shellPose(),pivot)?.also {
                 titleDepthMotion=it
                 titleDepthSubmitted=false
                 spatialDrag=null
@@ -998,18 +1022,18 @@ internal class ModelWindow(
         }
         return motion.queue(wheelUnits)
     }
-    internal fun moveTitleDepth(relative: Offset, cursorRay: () -> ModelTitleCursorRay?): Boolean =
+    override fun moveTitleDepth(relative: Offset, cursorRay: () -> ModelTitleCursorRay?): Boolean =
         titleDepthMotion?.pointerMove(relative,cursorRay)==true
-    internal fun moveTitleDepthFromWheel(cursor: ModelTitleCursorRay): Boolean =
+    override fun moveTitleDepthFromWheel(cursor: ModelTitleCursorRay): Boolean =
         titleDepthMotion?.continuedWheelPosition(cursor)==true
-    internal val titleLimitedCursorCorrections get() = titleDepthMotion?.limitedCursorCorrections?:0
-    internal fun clearProjectedTitlePointer() {
+    override val titleLimitedCursorCorrections get() = titleDepthMotion?.limitedCursorCorrections?:0
+    override fun clearProjectedTitlePointer() {
         titleDepthMotion?.clearProjectedPointer()
     }
     private fun presentTitleDepth(motion: ModelTitleDepthMotion) {
         if(!motion.settled && presentationDelta>0f) {
             val pose=motion.advance(presentationDelta)
-            room.record(pose)
+            prop.record(pose)
             if(presentOwned(pose.position,pose.rotation,pose.scale) && !titleDepthSubmitted) {
                 titleDepthSubmitted=true
                 StructuredLog.event(LogLevel.DEBUG,Component.WINDOW_HOST,"title_wheel_pose_submitted",windowId=id.raw)
@@ -1076,7 +1100,7 @@ internal class ModelWindow(
     }
     fun tick(time: Long) {
         refreshBodyVisible()
-        room.presentLocated()
+        prop.presentLocated()
         if(closed || minimized)return
         presentationDelta=presentationTime?.let {((time-it).coerceAtLeast(0)/1_000_000_000f)}?:0f
         presentationTime=time
@@ -1091,7 +1115,7 @@ internal class ModelWindow(
         if(observer!=null) {
             val transform=root.components.get<TransformComponent>()!!
             val offset=transform.position-observer;val d=distance(transform.position,observer)
-            if(!initialDistanceChecked && !room.bound && d>MAX_DRAG_DISTANCE_M && spatialDrag==null) {
+            if(!initialDistanceChecked && !prop.bound && d>MAX_DRAG_DISTANCE_M && spatialDrag==null) {
                 val position=observer+offset*(MAX_DRAG_DISTANCE_M/d)
                 presentImmediate(ShellPose(position,transform.quaternion,distanceScale.factor(distance(position,observer))))
             }
@@ -1125,7 +1149,7 @@ internal class ModelWindow(
             if(!dragging && motion.settled) {spatialDrag=null;releasePoseLease()}
         }
         if(gesturePlane!=null || mouseDragging)updateCursor()
-        room.settleResize()
+        prop.settleResize()
         if(!resizeMotion.busy && retired.isEmpty() && proposed==null && queuedSizing==null && !draftSpan)return
         frameNumber++
         retired.filter {it.second<=frameNumber}.toList().forEach {it.first.close();retired.remove(it)}
@@ -1253,7 +1277,6 @@ internal class ModelWindow(
         if(resizeMotion.busy || managed)visualScale else distanceScale.factor(distance)
     /** Entry panels use the scenery axes; ordinary new windows still use the current viewer. */
     fun placeInitially(): Boolean {
-        if (room.unresolved) return false
         val offset = initialStageOffset ?: fixedInitialOffset ?: return placeInFrontOfViewer()
         val eye=Vector3(0f,scene.environmentEyeHeight?:return false,0f)
         val forward=Vector3(0f,0f,-1f)
@@ -1275,9 +1298,13 @@ internal class ModelWindow(
     }
     /** All arguments are in the Stage owner's space, shared with the window's root transform. */
     private fun placeAt(position: Vector3,viewer: Vector3,headForward: Vector3,headUp: Vector3): Boolean {
+        val referenceDistance=distance(position,viewer)
+        // The standalone navigation presentation has its own fixed physical size. Ordinary
+        // windows share the same distance-only scale; raster density belongs to body geometry.
+        val scale=if(persistent)1f else ModelWindowPlacement.poseScale(referenceDistance)
         val rotation=ModelSpatialDrag.facing(position,viewer,headForward,headUp)?:facingViewer(position)?:shellPose().rotation
-        if (!presentImmediate(ShellPose(position,rotation,initialFreeScale))) return false
-        distanceScale.adopt(distance(position,viewer),initialFreeScale)
+        if (!presentImmediate(ShellPose(position,rotation,scale))) return false
+        distanceScale.adopt(referenceDistance,scale)
         placed=true;root.enabled=!minimized;scene.invalidateMasks()
         return true
     }
@@ -1442,9 +1469,9 @@ internal class ModelWindow(
     internal fun adoptDistanceBaseline() {
         viewerPosition()?.let {distanceScale.adopt(distance(shellPose().position,it),visualScale)}
     }
-    internal fun presentRoomAnchor(value: ShellPose?) {
-        if (value!=null && presentImmediate(value)) { placed=true; initialDistanceChecked=true; adoptDistanceBaseline() }
-        root.enabled=value!=null && placed && !minimized
+    internal fun presentPropPose(value: ShellPose) {
+        if (presentImmediate(value)) { placed=true; initialDistanceChecked=true; adoptDistanceBaseline() }
+        root.enabled=placed && !minimized
         scene.invalidateMasks()
     }
     internal fun presentGesturePose(pose: ShellPose) = presentOwned(pose.position,pose.rotation,pose.scale)
@@ -1486,7 +1513,7 @@ internal class ModelWindow(
         val position=motion.position
         val rotation=scene.spatialFacing(position,viewer)?:shellPose().rotation
         val scale=scaleAt(position,viewer)
-        if (room.raw!=null) room.record(ShellPose(position,rotation,scale))
+        if (prop.raw!=null) prop.record(ShellPose(position,rotation,scale))
         presentOwned(position,rotation,scale)
     }
     private fun updateCursor() {
@@ -1509,7 +1536,7 @@ internal class ModelWindow(
     override fun close() {
         if(closed)return
         closed=true;scene.releaseInput(this);if(hostContent==null)sink.onSurfaceGone(id)
-        room.close()
+        prop.close()
         attachedPlacement?.close()
         // Retirement drops this presentation's unfinished intent; the business record keeps its memory.
         userResizeIntent=null;freeBaselinePending=false

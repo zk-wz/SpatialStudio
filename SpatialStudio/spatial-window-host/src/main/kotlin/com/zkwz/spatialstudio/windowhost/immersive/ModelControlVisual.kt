@@ -22,7 +22,7 @@ internal object WindowDragHandleVisual {
     fun create(scene: ImmersiveScene, entity: Entity) = ModelControlVisual(
         scene.occlusion.controlExecutor, entity, scene.resources.controlSquareMesh(ShellFrameLayout.HANDLE_VISUAL_WIDTH),
         scene.resources.takeControlTarget(ModelControlAppearance.HANDLE), contours,
-        ModelWindowChrome.HANDLE_COLOR, ModelControlAppearance.HANDLE,
+        ModelControlAppearance.HANDLE,
     )
 }
 
@@ -38,7 +38,7 @@ internal object ModelContours {
     }
     fun corner(side: Int): List<List<Pair<Float,Float>>> {
         val vertex=ShellFrameLayout.CORNER_VERTEX_OFFSET
-        val radius=.018f;val leg=.017f;val halfStroke=.0013f
+        val radius=.018f;val leg=.017f;val halfStroke=ShellWindowControlAppearance.cornerHalfStroke
         val cx=vertex-radius;val cy=-vertex+radius
         val start=cx-leg;val end=cy+leg
         val points=ArrayList<Pair<Float,Float>>(48)
@@ -74,13 +74,11 @@ internal object ModelContours {
 internal class ModelControlTarget(val appearance: ModelControlAppearance) : AutoCloseable {
     val width=when(appearance) {
         ModelControlAppearance.HANDLE ->256
-        // 8:1 matches the 18 x 2.2 cm shared handle, so its end caps stay circular.
-        ModelControlAppearance.CAPSULE ->512
         ModelControlAppearance.GAZE_DOT ->64
         else ->128
     }
     val height=when(appearance) {
-        ModelControlAppearance.HANDLE,ModelControlAppearance.GAZE_DOT,ModelControlAppearance.CAPSULE ->64
+        ModelControlAppearance.HANDLE,ModelControlAppearance.GAZE_DOT ->64
         else ->128
     }
     val texture=ModelRenderTrace.section("ss.control.texture_create") {SurfaceRenderTexture(width,height).also {it.toGlobal()}}
@@ -94,7 +92,7 @@ internal class ModelControlTarget(val appearance: ModelControlAppearance) : Auto
 /** A tiny GPU-backed visual leaf keeps the existing collision owner and hover transform.
  * This replaces unmaskable opaque model leaves; it never creates an Android input window. */
 internal class ModelControlVisual(private val executor: java.util.concurrent.Executor,entity: Entity,mesh: MeshResource,private val target: ModelControlTarget,
-    contours: List<List<Pair<Float,Float>>>,color: Int,appearance: ModelControlAppearance=ModelControlAppearance.SOLID) : AutoCloseable {
+    contours: List<List<Pair<Float,Float>>>,appearance: ModelControlAppearance) : AutoCloseable {
     private val surface=target.surface
     private val material=target.material
     // Private nodes contain no Compose/View subtree. Construct, record and retire on the same queue.
@@ -104,7 +102,7 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
     private val maskShader=ModelMaskShader()
     private val maskPaint=Paint().apply {blendMode=BlendMode.DST_OUT}
     private val baseContours=contours
-    private val controlPaint=ModelControlPaint(contours,color,appearance)
+    private val controlPaint=ModelControlPaint(contours,appearance)
     private data class Frame(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float,
         val grabbed: Boolean=false,val contours: List<List<Pair<Float,Float>>>?=null)
     @Volatile private var applied: Frame?=null

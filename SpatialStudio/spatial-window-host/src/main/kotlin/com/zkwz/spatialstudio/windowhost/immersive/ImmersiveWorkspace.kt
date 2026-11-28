@@ -180,8 +180,6 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     LaunchedEffect(scene,touchpadSpeed) {scene.touchpadScrollPercent=touchpadSpeed}
     val gazeCursor by provider.immersiveGazeCursorEnabled.collectAsState(false)
     LaunchedEffect(scene,gazeCursor) {scene.gazeCursorEnabled=gazeCursor}
-    val freeChromeAlways by provider.immersiveFreeChromeAlwaysVisible.collectAsState(false)
-    LaunchedEffect(scene,freeChromeAlways) {scene.freeChromeAlwaysVisible=freeChromeAlways}
     environments?.let { ImmersiveEnvironment(scene, it) }
     LaunchedEffect(scene, environments) {
         if (environments == null) awaitEntryBackdropFrame(scene)
@@ -233,7 +231,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
         val observer=androidx.lifecycle.LifecycleEventObserver {_,event ->
             when(event) {
                 androidx.lifecycle.Lifecycle.Event.ON_START -> scene.visibility(true)
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> scene.roomPlacement.resume()
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> scene.roomSensing.resume()
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> scene.pauseInput()
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> scene.visibility(false)
                 else -> Unit
@@ -277,6 +275,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     val navigationTitle: @Composable ()->Unit=remember(scene) {{ShellNavigationTitle(scene)}}
     val navigationOverflowCard: @Composable ()->Unit=remember(scene) {{ShellNavigationOverflowCardSurface(scene)}}
     val regionBarContent: @Composable ()->Unit=remember(scene) {{ShellRegionBar(scene,scene.region)}}
+    val regionTooltipContent: @Composable ()->Unit=remember(scene) {{ShellRegionTooltip(scene,scene.region)}}
     val menuSurfaceKey = scene.region.menuKey
     val regionMenuContent: @Composable () -> Unit = remember(scene, menuSurfaceKey) {
         { ShellRegionMenu(scene, scene.region, menuSurfaceKey) }
@@ -352,6 +351,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                 }
                 if(scene.placementReady && scene.region.active) {
                     contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)
+                    if(scene.region.surfaceVisible(scene.region.tooltipKey))contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
                     if(scene.region.surfaceVisible(menuSurfaceKey))contents.attach(this,menuSurfaceKey,size=scene.region.menuSize,content=regionMenuContent)
                     if(scene.region.surfaceVisible(scene.region.operationsKey))contents.attach(this,scene.region.operationsKey,size=scene.region.operationsSize,content=regionOperationsContent)
                     if(scene.region.empty)contents.attach(this,scene.region.emptyKey,size=scene.region.emptySize,content=regionEmptyContent)

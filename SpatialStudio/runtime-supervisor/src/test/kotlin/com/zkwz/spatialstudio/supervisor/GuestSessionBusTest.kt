@@ -29,7 +29,7 @@ class GuestSessionBusTest {
                 starts++
                 delay(10)
                 daemon = GuestProcess(id, 123, sessionBusCommand())
-                LaunchOutcome.TimedOut(id)
+                id
             },
             ping = { pings++; true },
         )
@@ -42,7 +42,7 @@ class GuestSessionBusTest {
         var starts = 0
         val bus = GuestSessionBus({ "one" }, { null }, {
             starts++
-            LaunchOutcome.TimedOut(LaunchId("pending"))
+            null
         }, { error("must not ping without registered daemon") })
         assertFalse(bus.ensureReady())
         assertFalse(bus.ensureReady())
@@ -72,6 +72,31 @@ class GuestSessionBusTest {
         assertFalse(bus.ensureReady())
     }
 
+    @Test fun `fresh daemon waits for real response rather than exit timeout`() = runBlocking {
+        var daemon: GuestProcess? = null
+        var pings = 0
+        val id = LaunchId("fresh")
+        val bus = GuestSessionBus({ "one" }, { daemon }, {
+            daemon = GuestProcess(id, 123, sessionBusCommand())
+            id
+        }, { ++pings == 2 })
+        assertTrue(bus.ensureReady())
+        assertEquals(2, pings)
+    }
+
+    @Test fun `fresh daemon exits before readiness does not retry or succeed`() = runBlocking {
+        var daemon: GuestProcess? = null
+        var pings = 0
+        val id = LaunchId("exited")
+        val bus = GuestSessionBus({ "one" }, { daemon }, {
+            daemon = GuestProcess(id, 123, sessionBusCommand())
+            id
+        }, { pings++; daemon = null; false })
+        assertFalse(bus.ensureReady())
+        assertFalse(bus.ensureReady())
+        assertEquals(1, pings)
+    }
+
     @Test fun `daemon exit during readiness check does not permit application launch`() = runBlocking {
         var daemon: GuestProcess? = GuestProcess(LaunchId("live"), 123, sessionBusCommand())
         val bus = GuestSessionBus({ "one" }, { daemon }, { error("already registered") }, {
@@ -89,7 +114,7 @@ class GuestSessionBusTest {
             starts++
             val id = LaunchId("bus-$session")
             if (session == "two") daemon = GuestProcess(id, 124, sessionBusCommand())
-            LaunchOutcome.TimedOut(id)
+            id.takeIf { daemon != null }
         }, { true })
         assertFalse(bus.ensureReady())
         session = "two"

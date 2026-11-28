@@ -63,7 +63,7 @@ internal class PassthroughAperture(
         val forward = scene.owner.convertPositionTo(current.origin + current.forward, null) - origin
         val eye = scene.placementPose()?.position ?: origin
         val samples = current.depthSamples().map { scene.owner.convertPositionTo(it, null) }
-        val nearest = scene.roomPlacement.measure(PassthroughDepthQuery(eye, origin, forward, samples)) ?: return null
+        val nearest = scene.roomSensing.measure(PassthroughDepthQuery(eye, origin, forward, samples)) ?: return null
         return (nearest - SURFACE_GAP_M).coerceIn(ModelWindowLimits.MIN_DISTANCE_M, AUTO_DISTANCE_CAP_M)
     }
 
@@ -95,7 +95,7 @@ internal class PassthroughAperture(
         val current = opening
         if (current == null) {
             val pending = draft ?: return null
-            if (measurementPending && scene.roomPlacement.sensingVisible) measureDistance(pending)
+            if (measurementPending && scene.roomSensing.sensingVisible) measureDistance(pending)
             return null
         }
         motion.setVisible(!retiring && !concealed)

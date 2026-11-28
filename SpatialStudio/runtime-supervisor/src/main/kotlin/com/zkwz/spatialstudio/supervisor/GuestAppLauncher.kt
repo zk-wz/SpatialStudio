@@ -6,6 +6,11 @@ import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.LaunchId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,16 +52,20 @@ class GuestAppLauncher(
 
     private val packageServiceMutex = Mutex()
     private val audioSidecarMutex = Mutex()
+    private var audioSession: String? = null
+    private var audioLaunch: GuestServiceLaunch? = null
+    private var readyAudio: GuestProcess? = null
     private val sessionBus = GuestSessionBus(
         sessionIdentity = supervisor::runningSessionIdentity,
         registeredDaemon = {
             supervisor.guests.value.singleOrNull { it.argv == sessionBusCommand() }
         },
         start = {
-            launchArgvResult(
+            val service = supervisor.launchService(
                 sessionBusCommand(), mapOf("XDG_RUNTIME_DIR" to "/run/spatialdesktop"),
                 GuestIdentity.USER_UID, GuestIdentity.USER_GID,
             )
+            service?.takeIf { it.awaitStarted(SESSION_SERVICE_START_MS) }?.launchId
         },
         ping = {
             val outcome = supervisor.launchCommand(
@@ -238,24 +247,70 @@ class GuestAppLauncher(
     } ?: LaunchOutcome.NotRunning
 
     /** Initialization and every session use the same preparation as application launch. */
-    suspend fun prepareSessionCredentials(): CredentialReadiness = supervisor.withRuntimeUse {
-        if (!sessionBus.ensureReady()) CredentialReadiness.UNAVAILABLE else ensureCredentials()
+    suspend fun prepareSessionCredentials(onBusReady: () -> Unit = {}): CredentialReadiness = supervisor.withRuntimeUse {
+        if (!sessionBus.ensureReady()) CredentialReadiness.UNAVAILABLE else {
+            onBusReady()
+            ensureCredentials()
+        }
     } ?: CredentialReadiness.UNAVAILABLE
 
+    /** Prewarm uses exactly the same single-flight audio start attempt as GUI launches. */
+    suspend fun prepareSessionAudio(): Boolean = supervisor.withRuntimeUse { ensureAudioSidecar() } ?: false
+
     private suspend fun ensureAudioSidecar(): Boolean = audioSidecarMutex.withLock {
-        if (supervisor.guests.value.any { it.argv.firstOrNull() == "/usr/bin/pulseaudio" }) {
-            return@withLock true
+        val session = supervisor.runningSessionIdentity() ?: return@withLock false
+        if (audioSession != session) {
+            audioSession = session
+            audioLaunch = null
+            readyAudio = null
         }
-        launchArgv(
-            argv = listOf(
-                "/usr/bin/pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1",
-                "--use-pid-file=no",
-                "-F", "/etc/spatialdesktop/pulse.pa",
-            ),
-            env = mapOf("XDG_RUNTIME_DIR" to "/run/spatialdesktop"),
-            uid = GuestIdentity.USER_UID,
-            gid = GuestIdentity.USER_GID,
-        ) != null
+        fun registeredAudio() = supervisor.guests.value.firstOrNull { it.argv.firstOrNull() == "/usr/bin/pulseaudio" }
+        val existing = registeredAudio()
+        if (existing != null && existing == readyAudio) return@withLock true
+
+        val ready = if (existing != null) {
+            // An existing daemon that was not confirmed previously gets a single query, not another startup wait.
+            if (probeAudio() && registeredAudio() == existing) existing else null
+        } else {
+            if (audioLaunch?.ended != false) {
+                // Publish the submitted handle before cancellation can allow another caller into the mutex.
+                currentCoroutineContext().ensureActive()
+                withContext(NonCancellable) {
+                    audioLaunch = supervisor.launchService(
+                        argv = listOf(
+                            "/usr/bin/pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1",
+                            "--use-pid-file=no", "-F", "/etc/spatialdesktop/pulse.pa",
+                        ),
+                        env = mapOf("XDG_RUNTIME_DIR" to "/run/spatialdesktop"),
+                        uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID,
+                    )
+                }
+            }
+            val service = audioLaunch ?: return@withLock false
+            withTimeoutOrNull(SESSION_SERVICE_START_MS) {
+                if (!service.awaitStarted(SESSION_SERVICE_START_MS)) return@withTimeoutOrNull null
+                val expected = registeredAudio()?.takeIf { it.launchId == service.launchId } ?: return@withTimeoutOrNull null
+                expected.takeIf { awaitServiceReady({ registeredAudio() == expected }, ::probeAudio) }
+            }
+        }
+        readyAudio = ready
+        StructuredLog.event(if (ready != null) LogLevel.INFO else LogLevel.WARN,
+            Component.RUNTIME_SUPERVISOR, Events.GUEST_SERVICE_READY,
+            result = if (ready != null) "ok" else "degraded", fields = mapOf("service" to "audio"))
+        ready != null
+    }
+
+    /** Query the actual server, without `pactl info` output (which includes its authentication cookie). */
+    private suspend fun probeAudio(): Boolean {
+        val outcome = supervisor.launchCommand(
+            // The explicit --server disables libpulse autospawn; never create a competing daemon.
+            argv = listOf("/usr/bin/timeout", "--kill-after=1s", "2s", "/usr/bin/pactl",
+                "--server=unix:/run/spatialdesktop/pulse.sock", "get-default-sink"),
+            env = emptyMap(),
+            uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID, timeoutMs = 5_000,
+        )
+        if (outcome is LaunchOutcome.TimedOut) supervisor.stopLaunch(outcome.launchId)
+        return outcome is LaunchOutcome.Completed && outcome.exit.exitCode == 0 && outcome.exit.signal == null
     }
 
     private suspend fun launchArgv(

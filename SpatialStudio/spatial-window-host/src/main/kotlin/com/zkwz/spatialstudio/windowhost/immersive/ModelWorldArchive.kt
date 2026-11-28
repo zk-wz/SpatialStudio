@@ -23,11 +23,12 @@ fun nextModelWorldName(prefix: String, names: Collection<String>): String {
 }
 
 internal data class ModelWorldObject(val model: PlacementModel, val position: Vector3,
-    val rotation: Quat, val scale: Float)
+    val rotation: Quat, val scale: Float, val propId: String? = null)
 
 internal data class ModelWorldRecord(val id: String, val name: String, val environmentId: String?,
     val objects: List<ModelWorldObject>,
-    val passthroughRegions: List<EnvironmentCutoutOpening> = emptyList()) {
+    val passthroughRegions: List<EnvironmentCutoutOpening> = emptyList(),
+    val propBindings: Map<String,PropBinding> = emptyMap()) {
     val summary get() = SavedModelWorld(id, name, objects.size, environmentId)
 }
 
@@ -84,6 +85,14 @@ internal object ModelWorldCodec {
                 List(models.length()) { j -> decodeObject(models.getJSONObject(j)) },
                 world.optJSONArray("passthroughRegions")?.let { regions ->
                     List(regions.length()) { index -> decodeRegion(regions.getJSONObject(index)) }
+                }.orEmpty(), world.optJSONObject("propBindings")?.let { entries ->
+                    buildMap {
+                        for (key in entries.keys()) {
+                            val binding = entries.getJSONObject(key)
+                            put(key, PropBinding(binding.getString("propId"),CuboidFace.valueOf(binding.getString("face")),
+                                decodePose(binding),binding.getDouble("backZ").toFloat()))
+                        }
+                    }
                 }.orEmpty())
         }
     }
@@ -95,23 +104,23 @@ internal object ModelWorldCodec {
             world.objects.forEach { models.put(encodeObject(it)) }
             val regions = JSONArray()
             world.passthroughRegions.forEach { regions.put(encodeRegion(it)) }
+            val bindings = JSONObject()
+            for ((key,binding) in world.propBindings) bindings.put(key,JSONObject().put("propId",binding.propId)
+                .put("face",binding.face.name).put("backZ",binding.backZ.toDouble()).putPose(binding.relative))
             worlds.put(JSONObject().put("id", world.id).put("name", world.name)
                 .put("environmentId", world.environmentId ?: JSONObject.NULL).put("models", models)
-                .put("passthroughRegions", regions))
+                .put("passthroughRegions", regions).put("propBindings",bindings))
         }
-        return JSONObject().put("schemaVersion", 4).put("worlds", worlds).toString()
+        return JSONObject().put("schemaVersion", 5).put("worlds", worlds).toString()
     }
 
     fun encodeObject(obj: ModelWorldObject): JSONObject {
-        val p = obj.position
-        val q = obj.rotation
         return when (val model = obj.model) {
-            PlacementModel.CUBOID -> JSONObject().put("model", "CUBOID")
+            PlacementModel.CUBOID -> JSONObject().put("model", "CUBOID").put("propId",obj.propId)
             is PlacementModel.DeskNote -> JSONObject().put("model", "DESK_NOTE").put("widgetId", model.widgetId)
             is PlacementModel.Imported -> JSONObject().put("model", "IMPORTED").put("modelId", model.id)
                 .put("modelTitle", model.title).put("format", model.format.name)
-        }.put("position", JSONArray(listOf(p.x, p.y, p.z)))
-            .put("rotation", JSONArray(listOf(q.x, q.y, q.z, q.w))).put("scale", obj.scale.toDouble())
+        }.putPose(ShellPose(obj.position,obj.rotation,obj.scale))
     }
 
     fun decodeObject(obj: JSONObject): ModelWorldObject {
@@ -122,9 +131,21 @@ internal object ModelWorldCodec {
                 PlacementFileFormat.valueOf(obj.getString("format")))
             else -> throw IllegalArgumentException("Unknown placement model: $type")
         }
+        val pose = decodePose(obj)
+        return ModelWorldObject(model, pose.position, pose.rotation, pose.scale,
+            if (obj.isNull("propId")) null else obj.getString("propId"))
+    }
+
+    private fun JSONObject.putPose(pose: ShellPose): JSONObject {
+        val p = pose.position; val q = pose.rotation
+        return put("position",JSONArray(listOf(p.x,p.y,p.z)))
+            .put("rotation",JSONArray(listOf(q.x,q.y,q.z,q.w))).put("scale",pose.scale.toDouble())
+    }
+
+    private fun decodePose(obj: JSONObject): ShellPose {
         val p = obj.getJSONArray("position")
         val q = obj.getJSONArray("rotation")
-        return ModelWorldObject(model, Vector3(p.getDouble(0).toFloat(), p.getDouble(1).toFloat(), p.getDouble(2).toFloat()),
+        return ShellPose(Vector3(p.getDouble(0).toFloat(), p.getDouble(1).toFloat(), p.getDouble(2).toFloat()),
             Quat(q.getDouble(0).toFloat(), q.getDouble(1).toFloat(), q.getDouble(2).toFloat(), q.getDouble(3).toFloat()),
             obj.getDouble("scale").toFloat())
     }

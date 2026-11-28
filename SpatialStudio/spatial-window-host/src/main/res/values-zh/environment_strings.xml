@@ -25,11 +25,9 @@
     <string name="widget_book_label">便签本</string>
     <string name="widget_book_edit">填写便签，已打开时放弃草稿</string>
     <string name="widget_book_unavailable">便签本未能显示。</string>
-    <string name="room_permission_title">允许使用房间表面？</string>
-    <string name="room_permission_message">空间数据用于将物品和窗口贴在真实桌面或墙上，以及为透视窗测距。不授权仍可自由放置。</string>
+    <string name="room_permission_title">允许为透视窗测距？</string>
+    <string name="room_permission_message">空间数据用于测量透视窗后方的房间距离。不授权仍可创建透视窗。</string>
     <string name="room_permission_continue">继续</string>
-    <string name="room_permission_free">自由放置</string>
-    <string name="room_anchor_unfixed">未固定到房间</string>
-    <string name="room_anchor_session_only">本次位置仍可使用。</string>
-    <string name="room_relocate_failed">未能在此重新摆放便签。</string>
+    <string name="room_permission_free">暂不授权</string>
+    <string name="note_relocate_failed">未能在此重新摆放便签。</string>
 </resources>

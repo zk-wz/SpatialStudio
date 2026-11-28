@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -39,6 +41,7 @@ internal object WorkspacePanelMaterial {
     val clearGlassRimOuter = Color(0x88485C70) // design-style: fixed-figma-color navigation glass, contrasting bevel edge
     val clearGlassRimLight = Color(0xF2FFFFFF) // design-style: fixed-figma-color navigation glass, bright edge
     val clearGlassRimMiddle = Color(0xB7E4F4FF) // design-style: fixed-figma-color navigation glass, mid edge
+    val clearGlassSelected = Color(0xFF79D4FF) // design-style: fixed-figma-color navigation selected state
     val clearGlassRimShade = Color(0xC2647A90) // design-style: fixed-figma-color navigation glass, shaded edge
     val shaderSource = """
         uniform float2 resolution;
@@ -110,12 +113,12 @@ internal fun rememberWorkspaceManagementPanelBrush(): Brush = remember {
 fun Modifier.workspaceManagementPanelBackground(shape: Shape = RoundedCornerShape(20.dp)): Modifier =
     background(rememberWorkspaceManagementPanelBrush(), shape)
 
-internal enum class WorkspaceGlassStyle { NAVIGATION, NOTICE }
+internal enum class WorkspaceGlassStyle { NAVIGATION, NOTICE, SIDE_CONTROL }
 
 /** Shared translucent frosted glass and reflective bevel; notices use a deeper readable tint. */
 @Composable
 internal fun Modifier.workspaceClearGlassBackground(cornerRadius: Dp, pressed: Boolean = false,
-    style: WorkspaceGlassStyle = WorkspaceGlassStyle.NAVIGATION): Modifier {
+    style: WorkspaceGlassStyle = WorkspaceGlassStyle.NAVIGATION, rimScale: Float = 1f): Modifier {
     val brush = remember(style) {
         with(WorkspacePanelMaterial) {
             when (style) {
@@ -123,12 +126,18 @@ internal fun Modifier.workspaceClearGlassBackground(cornerRadius: Dp, pressed: B
                     roughness = .045f, reflection = .10f)
                 WorkspaceGlassStyle.NOTICE -> createBrush(noticeGlassTopTint, noticeGlassMiddleTint, noticeGlassBottomTint,
                     roughness = .045f, reflection = .10f)
+                // Lift the same ice-blue glass tint on dark environments; no black overpaint.
+                WorkspaceGlassStyle.SIDE_CONTROL -> createBrush(
+                    clearGlassTopTint.copy(alpha = ShellWindowControlAppearance.sideGlassTopAlpha),
+                    clearGlassMiddleTint.copy(alpha = ShellWindowControlAppearance.sideGlassMiddleAlpha),
+                    clearGlassBottomTint.copy(alpha = ShellWindowControlAppearance.sideGlassBottomAlpha),
+                    roughness = .045f, reflection = .10f)
             }
         }
     }
     return background(brush, RoundedCornerShape(cornerRadius)).drawWithCache {
-        val outerStroke = 1.dp.toPx()
-        val stroke = 1.4.dp.toPx()
+        val outerStroke = 1.dp.toPx() * rimScale
+        val stroke = 1.4.dp.toPx() * rimScale
         val inset = outerStroke + stroke / 2f
         val rim = with(WorkspacePanelMaterial) {
             val middle = if (pressed) lerp(clearGlassRimMiddle, Color.White, .35f) else clearGlassRimMiddle
@@ -146,6 +155,50 @@ internal fun Modifier.workspaceClearGlassBackground(cornerRadius: Dp, pressed: B
             drawRoundRect(brush = rim, topLeft = Offset(inset, inset),
                 size = Size(size.width - 2f * inset, size.height - 2f * inset),
                 cornerRadius = CornerRadius(cornerRadius.toPx() - inset), style = Stroke(stroke))
+        }
+    }
+}
+
+
+/** Render a crop of one continuous glass capsule without changing any attachment or input geometry.
+ * Negative inset expands only the drawing coordinate space. The local raster clips the result. */
+@Composable
+internal fun Modifier.workspaceChromeGlassSlice(part: ModelChromePart): Modifier {
+    val brush = remember {
+        with(WorkspacePanelMaterial) {
+            createBrush(clearGlassTopTint, clearGlassMiddleTint, clearGlassBottomTint,
+                roughness = .045f, reflection = .10f)
+        }
+    }
+    return drawWithCache {
+        val fullWidth = size.width * ModelWindowChrome.WIDTH_DP / part.widthDp
+        val start = fullWidth * part.startDp / ModelWindowChrome.WIDTH_DP
+        val trailing = fullWidth - start - size.width
+        val outerStroke = 1.dp.toPx() * ShellWindowControlAppearance.plateRimScale
+        val stroke = 1.4.dp.toPx() * ShellWindowControlAppearance.plateRimScale
+        val rimInset = outerStroke + stroke / 2f
+        val rim = with(WorkspacePanelMaterial) {
+            Brush.linearGradient(0f to clearGlassRimLight, .48f to clearGlassRimMiddle, 1f to clearGlassRimShade,
+                start = Offset.Zero, end = Offset(fullWidth, size.height))
+        }
+        onDrawWithContent {
+            // The renderer's part-local rectangle clips the complete capsule. No seam-side stroke.
+            clipRect {
+                inset(left = -start, top = 0f, right = -trailing, bottom = 0f) {
+                    val radius = size.height / 2f
+                    drawRoundRect(brush, cornerRadius = CornerRadius(radius))
+                    drawRoundRect(Color.Black.copy(alpha = ShellWindowControlAppearance.plateShade),
+                        cornerRadius = CornerRadius(radius))
+                    drawRoundRect(WorkspacePanelMaterial.clearGlassRimOuter,
+                        topLeft = Offset(outerStroke / 2f, outerStroke / 2f),
+                        size = Size(size.width - outerStroke, size.height - outerStroke),
+                        cornerRadius = CornerRadius(radius - outerStroke / 2f), style = Stroke(outerStroke))
+                    drawRoundRect(rim, topLeft = Offset(rimInset, rimInset),
+                        size = Size(size.width - 2f * rimInset, size.height - 2f * rimInset),
+                        cornerRadius = CornerRadius(radius - rimInset), style = Stroke(stroke))
+                }
+            }
+            drawContent()
         }
     }
 }

@@ -28,18 +28,17 @@ import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 
 @Composable
 internal fun ImmersiveWidgetsWindow(graph: AppGraph, windowId: WindowId) {
-    ImmersiveManagementWindow(graph, windowId, R.string.management_widgets) { WidgetsPage(graph, windowId) }
+    ImmersiveManagementWindow(graph, windowId, R.string.widgets_saved) { WidgetsPage(graph, fullSpace = true) }
 }
 
-/** One catalog: the source window determines placement, not the identity of the note. */
+/** Both spaces use the same saved records. Full places the pad directly from navigation. */
 @Composable
-internal fun WidgetsPage(graph: AppGraph, source: WindowId? = null) {
+internal fun WidgetsPage(graph: AppGraph, fullSpace: Boolean = false) {
     val host = graph.windowHost
     val notes by host.savedNotes.collectAsStateWithLifecycle()
     val readFailed by host.savedNotesLoadFailed.collectAsStateWithLifecycle()
-    val unlocated = if (source == null) emptyList() else host.workspace.unlocatedDeskNotes
     var reading by rememberSaveable { mutableStateOf<String?>(null) }
-    ModelPresentationFrame(notes, readFailed, reading, unlocated)
+    ModelPresentationFrame(notes, readFailed, reading)
     reading?.let { id ->
         SavedNoteContent(host, id) { reading = null }
         return
@@ -47,29 +46,14 @@ internal fun WidgetsPage(graph: AppGraph, source: WindowId? = null) {
     val list = rememberLazyListState()
     LazyColumn(Modifier.fillMaxSize().workspaceScrollMotion(list).managementScrollbar(list).padding(end = 12.dp),
         state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
+        if (!fullSpace) item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ManagementSectionHeading(stringResource(R.string.widgets_notebook))
                 ManagementBody(stringResource(R.string.widgets_notebook_hint))
-                val label = stringResource(R.string.widgets_place)
-                if (source == null) WorkspaceModeButton(graph, WorkspaceEntry.DESK_NOTE, label)
-                else ManagementButton(onClick = { host.workspace.placeDeskNote(source) }, tone = ManagementButtonTone.PRIMARY) {
-                    ManagementControlText(label)
-                }
+                WorkspaceModeButton(graph, WorkspaceEntry.DESK_NOTE, stringResource(R.string.widgets_place))
             }
         }
-        if (source != null && unlocated.isNotEmpty()) {
-            item { ManagementSectionHeading(stringResource(R.string.widgets_unlocated)) }
-            items(unlocated.size, key = { unlocated[it] }) { index ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ManagementBody(stringResource(R.string.widgets_pad_number, index + 1), Modifier.weight(1f))
-                    ManagementButton(onClick = { host.workspace.relocateDeskNote(unlocated[index], source) }) {
-                        ManagementControlText(stringResource(R.string.widgets_relocate))
-                    }
-                }
-            }
-        }
-        item { ManagementSectionHeading(stringResource(R.string.widgets_saved)) }
+        if (!fullSpace) item { ManagementSectionHeading(stringResource(R.string.widgets_saved)) }
         if (readFailed) item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ManagementBody(stringResource(R.string.widgets_load_error))
@@ -79,13 +63,13 @@ internal fun WidgetsPage(graph: AppGraph, source: WindowId? = null) {
         items(notes, key = { it.id }) { note ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.weight(1f).heightIn(min = 48.dp).workspaceControlFeedback().clickable(role = Role.Button) {
-                    if (source == null) reading = note.id else host.openSavedNote(note.id)
+                    if (fullSpace) host.openSavedNote(note.id) else reading = note.id
                 }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(painterResource(R.drawable.store_category_office), null, Modifier.size(24.dp))
                     ManagementBody(note.body.ifBlank { stringResource(R.string.widgets_untitled) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (source != null) ManagementButton(onClick = { host.relocateSavedNote(note.id) }) {
+                if (fullSpace) ManagementButton(onClick = { host.relocateSavedNote(note.id) }) {
                     ManagementControlText(stringResource(R.string.widgets_relocate))
                 }
             }

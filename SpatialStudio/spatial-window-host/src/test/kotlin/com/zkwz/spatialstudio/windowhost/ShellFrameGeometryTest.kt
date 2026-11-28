@@ -138,6 +138,23 @@ class ShellFrameGeometryTest {
             fixed.handleVisual.bottom>fixed.handle.bottom && fixed.handleVisual.top<fixed.handle.top)
     }
 
+    @Test fun glassTitleSlicesCoverOneCapsuleWithoutSeamsOrNewHitGeometry() {
+        val ordered = ModelChromePart.entries
+        assertEquals(0, ordered.first().startDp)
+        ordered.zipWithNext().forEach { (left, next) ->
+            assertEquals(left.startDp + left.widthDp, next.startDp)
+        }
+        assertEquals(ModelWindowChrome.WIDTH_DP, ordered.last().startDp + ordered.last().widthDp)
+        assertEquals(.0011f, ShellWindowControlAppearance.cornerHalfStroke, eps)
+        assertEquals(.08f, ShellWindowControlAppearance.plateShade, eps)
+        assertEquals(.50f, ShellWindowControlAppearance.sideGlassTopAlpha, eps)
+        assertEquals(.40f, ShellWindowControlAppearance.sideGlassMiddleAlpha, eps)
+        assertEquals(.46f, ShellWindowControlAppearance.sideGlassBottomAlpha, eps)
+        assertEquals(.58f, ShellWindowControlAppearance.clickedCornerAlpha, eps)
+        assertEquals(.080f, ShellFrameLayout.CORNER_HIT_SIZE, eps)
+        assertEquals(.004f, ShellFrameLayout.HANDLE_VISUAL_HEIGHT, eps)
+    }
+
     @Test fun oppositeCornerStaysFixedForEveryResizeControl() {
         for(control in ShellFrameLayout.cornerControls) {
             val startW=1.0f;val startH=.6f;val nextW=1.5f;val nextH=.9f

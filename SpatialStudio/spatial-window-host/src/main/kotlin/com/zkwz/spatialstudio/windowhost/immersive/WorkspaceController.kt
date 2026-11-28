@@ -58,9 +58,7 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     /** True only after the current producer has presented its visible navigation frame. */
     fun isReady() = presenter!=null && ready.value
 
-    fun placeDeskNote(source: WindowId) { presenter?.modelPlacement?.placeDeskNote(source) }
-    val unlocatedDeskNotes: List<String> get() = presenter?.modelPlacement?.state?.unlocatedDeskNotes.orEmpty()
-    fun relocateDeskNote(widgetId: String, source: WindowId) { presenter?.modelPlacement?.relocateDeskNote(widgetId, source) }
+    fun placeDeskNote() { presenter?.modelPlacement?.placeDeskNote(null) }
 
     internal fun bind(value: ImmersiveWindowPresenter): AutoCloseable {
         if (presenter !== value) {

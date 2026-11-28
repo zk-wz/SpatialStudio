@@ -53,7 +53,6 @@ data class ModelPlacementState(
     val worldDeleteMode: Boolean = false,
     val worldOperation: ModelWorldOperation? = ModelWorldOperation.READING,
     val worldResult: ModelWorldResult? = null,
-    val unlocatedDeskNotes: List<String> = emptyList(),
 )
 
 internal data class ModelPlacementToolbarKey(val modelId: Long)
@@ -185,7 +184,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     savedWidgets.filterTo(objects) { (it.model as PlacementModel.DeskNote).widgetId !in widgets }
                     val record = ModelWorldRecord(UUID.randomUUID().toString(), name,
                         environmentSource?.state?.value?.activeId,
-                        objects, scene.snapshotPassthroughRegions())
+                        objects, scene.snapshotPassthroughRegions(), scene.propSurfaces.snapshot())
                     publishWorlds(archive.append(record))
                     state = state.copy(worldResult = ModelWorldResult.SAVED)
                 }
@@ -208,7 +207,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     val prepared = stagedWorld
                     try {
                         for (saved in world.objects) {
-                            prepared += createInstance(saved.model, loadModel(saved.model)) {
+                            prepared += createInstance(saved.model, loadModel(saved.model), saved.propId) {
                                 ShellPose(saved.position, saved.rotation, saved.scale)
                             }
                         }
@@ -229,7 +228,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                                 prepared.forEach { instance ->
                                     activateInstance(instance)
                                 }
-                                widgetPlacements.replace(world.objects)
+                                scene.propSurfaces.load(world.propBindings)
+                                widgets.values.forEach(Instance::followProp)
+                                scene.windows.values.forEach { it.prop.restore() }
+                                widgetPlacements.replace(prepared.map(Instance::record))
                                 prepared.clear()
                                 scene.restorePassthroughRegions(world.passthroughRegions)
                                 state = state.copy(worldResult = ModelWorldResult.IMPORTED)
@@ -333,11 +335,11 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun placeDeskNote(source: WindowId?) = placeBook(source, PlacementModel.DeskNote(UUID.randomUUID().toString()))
 
     private fun placeBook(source: WindowId?, model: PlacementModel.DeskNote) {
-        val seed = bookSeed(source, 1f)
+        val seed = bookSeed(source)
         if (seed != null) place(model, seed) else waitingForHead.add(source to model)
     }
 
-    private fun bookSeed(source: WindowId?, scale: Float, exclude: Instance? = null): ((Vector3) -> ShellPose)? {
+    private fun bookSeed(source: WindowId?): ((Vector3) -> ShellPose)? {
         val head = scene.placementPose() ?: return null
         val eye = scene.owner.convertPositionFrom(head.position, null)
         val yaw = scene.owner.convertRotationFrom(head.rotation, null).toEulerAngles().yaw
@@ -345,7 +347,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         return { size ->
             val editor = WindowContainerSpecs.NOTE_EDITOR
             val editorRadius = kotlin.math.hypot(editor.widthDp.toFloat(), editor.heightDp.toFloat()) / (2f * scene.defaultPixelsPerMeter())
-            val bookRadius = length(size) * scale * .5f
+            val bookRadius = length(size) * .5f
             val view = NoteView(eye, heading.rotateVector(Vector3(0f, 0f, -1f)))
             val windows = scene.noteObstacles(view, source)
             var left = 0f
@@ -354,21 +356,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 position = view.newBookCenter(bookRadius, editorRadius, windows, left)
                 // Leave the next book its own editor lane rather than stepping back towards the launcher.
                 left = view.lateral(position) - (2f * (bookRadius + editorRadius) + 2f * NOTE_GAP_M)
-            } while (instances.values.any { it !== exclude && it.root.enabled && length(it.pose.position - position) <
+            } while (instances.values.any { it.root.enabled && length(it.pose.position - position) <
                     bookRadius + length(it.half) * it.pose.scale + NOTE_GAP_M })
-            ShellPose(position, turned(view.uprightFacing(position), BOOK_RIGHT_TURN, false), scale)
+            ShellPose(position, turned(view.uprightFacing(position), BOOK_RIGHT_TURN, false))
         }
-    }
-
-    fun relocateDeskNote(widgetId: String, source: WindowId?) {
-        val instance = widgets[widgetId] ?: return
-        val seed = bookSeed(source, instance.pose.scale, instance) ?: return
-        val pose = seed(instance.half * 2f)
-        instance.detachAnchor()
-        instance.pose = pose
-        instance.locate(instance.pose)
-        instance.persist()
-        scene.roomPlacement.remove("book:$widgetId")
     }
 
     fun place(windowId: WindowId, model: PlacementModel) {
@@ -394,7 +385,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         scope.launch {
             try {
                 loadQueue.withLock {
-                    val instance = createInstance(model, loadModel(model), poseFor)
+                    val instance = createInstance(model, loadModel(model), null, poseFor)
                     activateInstance(instance)
                     instance.persist()
                 }
@@ -415,9 +406,9 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         instances[key] = instance
         try {
             instance.root.enabled = true
+            instance.registerProp()
             instance.widgetId?.let { id ->
                 widgets[id] = instance
-                instance.restoreAnchor()
                 selectionVisual.value.attach(instance)
                 instance.publishActions(id)
             }
@@ -439,7 +430,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                         val id = (saved.model as PlacementModel.DeskNote).widgetId
                         if (id in widgets) continue
                         try {
-                            activateInstance(createInstance(saved.model, loadModel(saved.model)) {
+                            activateInstance(createInstance(saved.model, loadModel(saved.model), saved.propId) {
                                 ShellPose(saved.position, saved.rotation, saved.scale)
                             })
                         } catch (cancelled: CancellationException) { throw cancelled }
@@ -497,7 +488,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
     }
 
-    private fun createInstance(model: PlacementModel, loaded: Entity, poseFor: (Vector3) -> ShellPose): Instance {
+    private fun createInstance(model: PlacementModel, loaded: Entity, savedPropId: String?, poseFor: (Vector3) -> ShellPose): Instance {
         val root = Entity()
         val visual = Entity()
         scene.owner.addChild(root)
@@ -514,9 +505,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             val bounds = visual.getVisualBounds(visual)
             val support = rig?.back?.getVisualBounds(visual)?.let {
                 val offset = it.center - bounds.center
-                RoomContactBounds(offset - it.halfExtent, offset + it.halfExtent)
+                ContactBounds(offset - it.halfExtent, offset + it.halfExtent)
             }
-            return Instance(model, root, visual, bounds.center, bounds.halfExtent, poseFor(bounds.size), rig, support)
+            val propId = if (model == PlacementModel.CUBOID) savedPropId ?: UUID.randomUUID().toString() else null
+            return Instance(model, propId, root, visual, bounds.center, bounds.halfExtent, poseFor(bounds.size), rig, support)
         } catch (failure: Exception) {
             rig?.close()
             root.destroy()
@@ -762,18 +754,17 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     private fun beginSurface(held: Grab) {
-        val id = held.instance.widgetId ?: return
-        if (held.surface) return
+        if (held.instance.widgetId == null || held.surface) return
         held.surface = true
-        held.instance.detachAnchor()
-        scene.roomPlacement.begin("book:$id")
+        held.instance.stopFollowingProp()
+        scene.propSurfaces.clearPreview()
     }
 
     private fun moveGrab(held: Grab, free: ShellPose) {
         beginSurface(held)
         held.free = free
         val bounds = held.instance.support
-        held.instance.pose = if (bounds == null) free else scene.roomPlacement.preview(free, bounds)
+        held.instance.pose = if (bounds == null) free else scene.propSurfaces.preview(free, bounds)
     }
 
     fun beginGesture(target: Entity) {
@@ -838,18 +829,18 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         if (commit) {
             if (held.instance.pose.scale != held.start.scale) held.instance.updateBodyShape()
             if (held.surface && id != null) {
-                scene.roomPlacement.finish("book:$id", instance.pose) { fixed ->
-                    if (fixed && widgets[id] === instance) instance.restoreAnchor()
-                }
+                scene.propSurfaces.finish("book:$id",instance.pose,checkNotNull(instance.support))
+                instance.followProp()
                 instance.persist()
             }
+            instance.commitPropMotion()
             if (releasedAt != null && id != null && !held.nativeDrag && !held.paired && !held.moved && held.corner == null &&
                 releasedAt - held.startedMillis < ViewConfiguration.getLongPressTimeout()) {
                 instance.edit()
             }
         } else {
             held.instance.pose = held.start
-            if (held.surface) { scene.roomPlacement.cancel(); instance.restoreAnchor() }
+            if (held.surface) { scene.propSurfaces.clearPreview(); instance.followProp() }
             selectionVisual.value.updateScale(held.instance)
         }
     }
@@ -871,7 +862,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val instance = selected?.takeIf { toolbarKey == key } ?: return AutoCloseable {}
         stopContinuousTurn()
         val turn = ContinuousTurn(instance, instance.pose.rotation, direction, instance.anchored)
-        instance.detachAnchor()
+        instance.stopFollowingProp()
         continuousTurn = turn
         return AutoCloseable { if (continuousTurn === turn) stopContinuousTurn() }
     }
@@ -890,7 +881,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         toolbarKey = null
         selected = null
         instances.remove(instance.root.getUUID())
-        instance.widgetId?.let { widgetPlacements.remove(it); scene.roomPlacement.remove("book:$it") }
+        instance.widgetId?.let { widgetPlacements.remove(it); scene.propSurfaces.remove("book:$it") }
         instance.close()
         scene.sceneColorChanged()
     }
@@ -948,8 +939,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     private inner class Instance(
-        val model: PlacementModel, val root: Entity, val visual: Entity, private val center: Vector3,
-        val half: Vector3, initialPose: ShellPose, private val rig: WidgetDeskNoteRig?, val support: RoomContactBounds?,
+        val model: PlacementModel, val propId: String?, val root: Entity, val visual: Entity, private val center: Vector3,
+        val half: Vector3, initialPose: ShellPose, private val rig: WidgetDeskNoteRig?, val support: ContactBounds?,
     ) : AutoCloseable {
         private val rootTransform = root.components.get<TransformComponent>()!!
         private val visualTransform = visual.components.get<TransformComponent>()!!
@@ -964,8 +955,9 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             if ((!sampledTear && sampledPhase == 0f) || !root.enabled) return limit
             return rig?.coverHit?.ray(scene.owner, origin, point, limit) ?: limit
         }
-        private var anchor: AutoCloseable? = null
-        val anchored get() = anchor != null
+        private var follower: AutoCloseable? = null
+        private val bookKey = widgetId?.let { "book:$it" }
+        val anchored get() = bookKey?.let(scene.propSurfaces::bound) == true
         var failed = false
             private set
         var followEditor: ((ShellPose) -> Unit)? = null
@@ -983,6 +975,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 }
                 if (value.scale != previous.scale) updateVisualScale()
                 if (value != previous) {
+                    propId?.let { scene.propSurfaces.move(it,value) }
                     followEditor?.invoke(value)
                     scene.sceneColorChanged()
                 }
@@ -999,7 +992,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         fun record(): ModelWorldObject {
             // Saving a world from another input source must not commit an in-flight drag preview.
             val committed = grab?.takeIf { it.instance === this }?.start ?: pose
-            return ModelWorldObject(model, committed.position, committed.rotation, committed.scale)
+            return ModelWorldObject(model, committed.position, committed.rotation, committed.scale, propId)
         }
         fun persist() { if (widgetId != null) widgetPlacements.put(record()) }
 
@@ -1018,35 +1011,25 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
         }
 
-        fun locate(next: ShellPose?) {
-            val id = widgetId ?: return
-            val hidden = next == null
-            val unlocated = state.unlocatedDeskNotes
-            if (hidden != (id in unlocated)) state = state.copy(unlocatedDeskNotes = if (hidden) unlocated + id else unlocated - id)
-            if (next != null) pose = next
-            root.enabled = !hidden
-            portalVisuals.values.forEach { it.root.enabled = !hidden }
-            if (hidden) {
-                interruptTear()
-                if (motion?.editing == true) {
-                    motion.editing = false
-                    scene.closeDeskNoteEditor(id)
-                    wake()
-                }
-            }
-            if (hidden && selected === this) {
-                toolbarKey?.let { scene.setPanelVisibility(it, false) }
-                toolbarKey = null
-                selected = null
-            }
-            scene.sceneColorChanged()
+        fun stopFollowingProp() { follower?.close(); follower = null }
+        fun followProp() {
+            val key = bookKey ?: return
+            stopFollowingProp()
+            follower = scene.propSurfaces.restore(key) { pose = it }
         }
 
-        fun detachAnchor() { anchor?.close(); anchor = null }
-        fun restoreAnchor() {
-            val id = widgetId ?: return
-            detachAnchor()
-            anchor = scene.roomPlacement.restore("book:$id", pose.scale, ::locate)
+        // Save followers' free-pose fallback only when the prop commits, not on each drag/spin sample.
+        private var registeredProp = false
+        fun registerProp() {
+            val id = propId ?: return
+            scene.propSurfaces.add(id,half,pose)
+            registeredProp = true
+        }
+        fun commitPropMotion() {
+            val id = propId ?: return
+            for (book in widgets.values) if (scene.propSurfaces.attachedTo(checkNotNull(book.bookKey),id)) {
+                book.persist()
+            }
         }
         fun displayBounds(): WidgetBounds {
             val bounds = visual.getVisualBounds(scene.owner)
@@ -1056,10 +1039,12 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
 
         fun commitRotation() {
-            val id = widgetId ?: return
-            scene.roomPlacement.adjust("book:$id", pose)
-            restoreAnchor()
-            persist()
+            val key = bookKey
+            if (key != null) {
+                scene.propSurfaces.adjust(key,pose,checkNotNull(support))
+                followProp()
+                persist()
+            } else commitPropMotion()
         }
 
         fun interruptTear() {
@@ -1197,13 +1182,13 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
         override fun close() {
             if (selectionVisual.isInitialized()) selectionVisual.value.detach(this)
-            detachAnchor()
+            stopFollowingProp()
+            if (registeredProp) scene.propSurfaces.delete(checkNotNull(propId))
             rig?.close()
             widgetId?.takeIf { widgets[it] === this }?.let { id ->
                 widgets.remove(id)
                 lidHover.forget(this)
                 movingWidgets.remove(this)
-                if (id in state.unlocatedDeskNotes) state = state.copy(unlocatedDeskNotes = state.unlocatedDeskNotes - id)
                 scene.content?.clearAccessibilityActions(root)
                 scene.closeDeskNoteEditor(id)
             }

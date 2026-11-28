@@ -13,4 +13,15 @@ class ShellOperationsTest {
         assertEquals(4,ShellOperation.entries.size)
     }
 
+    @Test fun regionUsesOneThreeEntryToolbarAndModeSpecificDirectionSet() {
+        assertEquals(listOf(ShellRegionPage.ADD, ShellRegionPage.SETTINGS, ShellRegionPage.OPERATIONS), ShellRegionPage.entries)
+        assertEquals(ShellOperation.entries, shellRegionOperations(ShellDesktopMode.TILED))
+        assertEquals(listOf(ShellOperation.ROTATE_LEFT, ShellOperation.ROTATE_RIGHT), shellRegionOperations(ShellDesktopMode.CANOPY))
+    }
+
+    @Test fun faceHeightUsesActualRasterRatherThanTheEnvelope() {
+        assertEquals(.72f, shellRegionFaceHeight(.60f, null, .72f), .00001f)
+        assertEquals(.24f, shellRegionFaceHeight(.60f, ModelGeometry(600, 240, 1), .72f), .00001f)
+        assertEquals(.48f, shellRegionFaceHeight(.60f, ModelGeometry(600, 480, 1), .72f), .00001f)
+    }
 }

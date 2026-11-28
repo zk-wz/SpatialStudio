@@ -238,7 +238,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
                         ShellNavigationBar.SHORTCUTS_KEY -> ({ShellNavigationBar.ShortcutHitPolygons})
                         ShellNavigationBar.OPERATION_KEY -> ({scene.navigationBar.operationHitPolygons})
                         ShellNavigationBar.UTILITY_RAIL_KEY -> ({scene.navigationBar.utilityRailHitPolygons})
-                        else -> null
+                        else -> if(key==scene.region.barKey || scene.region.isMenuKey(key) || scene.region.isOperationsKey(key))
+                            ({scene.region.hitPolygons(key)}) else null
                     },
                     windowBody=scene.panels.entries[key]?.resizeSpec!=null)
             requestFrame()
@@ -380,7 +381,10 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         pending.close()
     }
     private fun promote(target: Target) {
+        val firstFrame = !target.framed
         target.framed=true
+        // Region occlusion consumes only committed face geometry, including the first frame.
+        if (firstFrame && scene.region.ownsKey(key) && key != scene.region.tooltipKey) scene.invalidateMasks()
         if(active===target)return
         val previous=active
         active=target

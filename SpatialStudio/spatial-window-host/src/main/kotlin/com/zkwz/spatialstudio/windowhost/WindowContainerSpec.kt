@@ -17,7 +17,7 @@ data class WindowContainerSpec(
     val materialBackground: Boolean,
     val captionBarAutoHide: Boolean,
     val resizeType: ContainerResizeType,
-    /** Uniform logical UI density for a compact Full Space host window. */
+    /** Compact Full Space Host raster density; independent of the ordinary window pose scale. */
     val contentScale: Float = 1f,
 )
 
@@ -67,8 +67,8 @@ object WindowContainerSpecs {
     internal val IMMERSIVE_WIDGETS = IMMERSIVE_SETTINGS.copy(containerName = "immersive-widgets")
     internal val NOTE_EDITOR = IMMERSIVE_SETTINGS.copy(containerName = "note-editor", widthDp = 320, heightDp = 224)
     internal val NOTE_PAPER = IMMERSIVE_SETTINGS.copy(containerName = "note-paper", widthDp = 300, heightDp = 440)
-    // At the ordinary 1.75m placement, two thirds of the original 880dp width
-    // has the same apparent width as the default 840dp environment at 2.5m.
+    // Preserve the compact raster budget and original 880×600dp logical layout.
+    // Spatial size comes from the common logical-unit and distance conversion.
     internal const val APP_CENTER_CONTENT_SCALE = 2f / 3f
     internal val IMMERSIVE_APP_CENTER = IMMERSIVE_SETTINGS.copy(containerName = "immersive-app-center",
         widthDp = (LAUNCHER.widthDp * APP_CENTER_CONTENT_SCALE).roundToInt(),
@@ -76,6 +76,22 @@ object WindowContainerSpecs {
         contentScale = APP_CENTER_CONTENT_SCALE)
     internal val IMMERSIVE_APP_CENTER_MIN_WIDTH_DP = (LAUNCHER_MIN_WIDTH_DP * APP_CENTER_CONTENT_SCALE).roundToInt()
     internal val IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP = (LAUNCHER_MIN_HEIGHT_DP * APP_CENTER_CONTENT_SCALE).roundToInt()
+
+    /** Uniform body magnification of ordinary Full Host UI, independent of outer chrome. */
+    internal const val FULL_HOST_BODY_SCALE = 1.5f
+    internal fun fullHostInitialPixels(spec: WindowContainerSpec, density: Float): IntSize =
+        expectedPx(spec.widthDp, spec.heightDp, density * FULL_HOST_BODY_SCALE)
+
+    // The Full file manager historically opened at 1200×800px (600×400dp at density 2).
+    internal fun fullFileManagerInitialPixels(density: Float): IntSize =
+        expectedPx(FILE_MANAGER.widthDp, 400, density * FULL_HOST_BODY_SCALE)
+
+    /**
+     * Preserve the original usable logical minimum when a smaller managed/free viewport is
+     * requested. All body elements still use one uniform density, never independent X/Y scales.
+     */
+    internal fun fullHostBodyZoom(maximumZoom: Float, sizing: LinuxWindowSizing): Float =
+        minOf(maximumZoom, sizing.width.toFloat()/sizing.minWidth, sizing.height.toFloat()/sizing.minHeight)
 
     internal fun immersiveContentScale(containerName: String?): Float = when (containerName) {
         IMMERSIVE_APP_CENTER.containerName -> IMMERSIVE_APP_CENTER.contentScale

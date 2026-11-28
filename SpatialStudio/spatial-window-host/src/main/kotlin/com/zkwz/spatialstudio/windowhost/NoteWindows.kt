@@ -18,8 +18,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 internal fun noteWindowSizing(spec: WindowContainerSpec, density: Float): LinuxWindowSizing {
-    val initial = expectedPx(spec.widthDp, spec.heightDp, density)
     val fixed = spec == WindowContainerSpecs.NOTE_EDITOR
+    val initial = if (fixed) expectedPx(spec.widthDp, spec.heightDp, density)
+        else WindowContainerSpecs.fullHostInitialPixels(spec, density)
     val minimum = if (fixed) initial else expectedPx(280, 280, density)
     return LinuxWindowSizing(initial.width, initial.height, minimum.width, minimum.height,
         if (fixed) initial.width else 0, if (fixed) initial.height else 0).normalized()
@@ -140,7 +141,7 @@ internal class NoteWindows(private val host: SpatialWindowHost, private val cont
                     store.delete(entryId)
                     host.registry.windows.value.values.firstOrNull { it.noteEntryId == entryId && it.state == WindowState.OPEN }
                         ?.let { host.closeWindow(it.windowId) }
-                    RoomAnchorStore.forget(context, "paper:$entryId")
+                    (host.workspace.presenter as? ImmersiveScene)?.propSurfaces?.remove("paper:$entryId")
                 }
             } catch (_: Exception) {
                 completed(false)

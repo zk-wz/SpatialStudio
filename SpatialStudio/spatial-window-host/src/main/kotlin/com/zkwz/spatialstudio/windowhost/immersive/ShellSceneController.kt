@@ -346,7 +346,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     private fun recallPose(fact: ShellWindowFacts): ShellPose? {
         val enabled = scene.windows[fact.id]?.recallInFullSpace
             ?: scene.host.registry.windows.value[fact.id]?.recallInFullSpace
-        if (enabled != true || fact.snapOwner != null || scene.windows[fact.id]?.room?.bound == true) return null
+        if (enabled != true || fact.snapOwner != null || scene.windows[fact.id]?.prop?.bound == true) return null
         // A following or anchored tool already has a separate owner for its pose.
         when (scene.host.workspace.accessories.binding(fact.id)?.policy) {
             ShellAccessoryPolicy.FLEX, ShellAccessoryPolicy.ANCHORED -> return null
@@ -819,7 +819,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         for (id in plan.affected) {
             val target=plan.windows[id]?:continue
             val window = scene.windows[id] ?: continue
-            if (id in plan.topology.membership) window.room.relinquish()
+            if (id in plan.topology.membership) window.prop.relinquish()
             scene.windowSnap.retired(id)
             window.interruptMotion()
             // A slot-only change can commit without requesting a replacement content frame.
@@ -1356,7 +1356,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             !window.placed || window.minimized || !scene.canJoinEnvironment(window.id)) return null
         val source = plan?.takeIf { it.topology.mode == desktop.state.value.mode } ?: return null
         val viewer = scene.placementPose()?.position?.let { scene.owner.convertPositionFrom(it, null) }
-        val body = (window.room.raw ?: window.shellPose()).compose(ShellPose(window.contentOffset))
+        val body = (window.prop.raw ?: window.shellPose()).compose(ShellPose(window.contentOffset))
         val geometry = window.contentGeometry
         return shellFreeWindowSnapDestination(source, viewer, body, geometry.widthM, geometry.heightM,
             freeWindowSnap?.destination)
@@ -1370,23 +1370,23 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     private fun updateFreeWindowSnap() {
         val hit = grabbed?.takeIf { it.control.isMove && !it.window.managed } ?: return
         val window = hit.window
-        val small = updateSmallContainerPreview(window, window.room.raw ?: window.shellPose())
+        val small = updateSmallContainerPreview(window, window.prop.raw ?: window.shellPose())
         if (small || window.adjustingTitleDepth || window.snapEdge != null) {
             clearFreeWindowSnap()
-            window.room.preview(!small && window.snapEdge==null)
+            window.prop.preview(!small && window.snapEdge==null)
             return
         }
         val previous = freeWindowSnap
         val pending = controller.pendingPreview
-        if (pending != null && pending.first != previous?.previewId) { clearFreeWindowSnap(); window.room.preview(false); return }
+        if (pending != null && pending.first != previous?.previewId) { clearFreeWindowSnap(); window.prop.preview(false); return }
         val revision = desktop.state.value.revision
         val metadataRevision = metadata.revision
         val legal = pending?.takeIf {
             it.second.sourceRevision == revision && it.second.metadataRevision == metadataRevision
         }
         val destination = freeWindowDestination(window)
-        if (destination == null) { clearFreeWindowSnap(); window.room.preview(true); return }
-        window.room.preview(false)
+        if (destination == null) { clearFreeWindowSnap(); window.prop.preview(true); return }
+        window.prop.preview(false)
         val next = FreeWindowSnap(destination, revision, metadataRevision, legal?.first)
         if (previous == next) return
         val request = if (destination is ShellDestination.Canopy) {
@@ -1529,7 +1529,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val hit=grabbed?:return
         if(!cancelled)processManagedDrag()
         val pose = hit.window.shellPose()
-        val rawPose = if (hit.window.managed) pose.copy(position = dragPoint ?: pose.position) else hit.window.room.raw ?: pose
+        val rawPose = if (hit.window.managed) pose.copy(position = dragPoint ?: pose.position) else hit.window.prop.raw ?: pose
         val cancelSmall = cancelled || !hit.control.isMove
         val focusDrop = scene.windowFocus.finish(hit.window, rawPose, cancelSmall)
         val snapPlacement = scene.windowSnap.finish(hit.window, rawPose, cancelSmall || focusDrop != null)
@@ -1556,7 +1556,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             val snapped = snapPlacement != null || focusDrop != null ||
                 !cancelled && hit.control.isMove && !hit.window.finishingTitleDepth && applyFreeWindowSnap(hit.window)
             clearFreeWindowSnap()
-            hit.window.room.finish(cancelled,snapped)
+            hit.window.prop.finish(cancelled,snapped)
             if (!snapped && !hit.window.finishingTitleDepth) adoptPose(hit.window.id)
         }
         accessoryMotion.released(hit.window.id);candidate=null

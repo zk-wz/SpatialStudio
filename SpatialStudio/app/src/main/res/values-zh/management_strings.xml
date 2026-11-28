@@ -13,8 +13,6 @@
     <string name="widgets_empty">从便签本撕下的便签会收在这里。</string>
     <string name="widgets_untitled">无标题便签</string>
     <string name="widgets_relocate">在此重新摆放</string>
-    <string name="widgets_unlocated">当前房间未定位的便签本</string>
-    <string name="widgets_pad_number">便签本 %1$d</string>
     <string name="widgets_load_error">未能读取已保存的便签。</string>
     <string name="widgets_retry">重试</string>
     <string name="management_windows">窗口管理</string>

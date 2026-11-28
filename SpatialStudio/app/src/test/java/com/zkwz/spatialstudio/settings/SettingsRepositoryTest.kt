@@ -19,17 +19,17 @@ class SettingsRepositoryTest {
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         val space = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.SPACE_MANAGEMENT
         val input = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.INPUT_SETTINGS
-        val display = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.DISPLAY_CONTROLS
+        val gaze = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.GAZE_CURSOR
         val pin = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN
         assertEquals(listOf(space, input, pin), repo.preferences().navigationQuickActions)
         assertTrue(repo.setNavigationQuickAction(space, false).await())
-        assertTrue(repo.setNavigationQuickAction(display, true).await())
+        assertTrue(repo.setNavigationQuickAction(gaze, true).await())
         assertTrue(repo.setNavigationQuickAction(space, true).await())
-        assertTrue(repo.setNavigationQuickAction(display, true).await())
+        assertTrue(repo.setNavigationQuickAction(gaze, true).await())
         val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertEquals(listOf(input, pin, display, space), reopened.preferences().navigationQuickActions)
+        assertEquals(listOf(input, pin, gaze, space), reopened.preferences().navigationQuickActions)
         assertTrue(reopened.preferences().immersiveKeyboardEntryVisible)
-        for (action in listOf(input, pin, display, space)) assertTrue(reopened.setNavigationQuickAction(action, false).await())
+        for (action in listOf(input, pin, gaze, space)) assertTrue(reopened.setNavigationQuickAction(action, false).await())
         assertTrue(SettingsCodec.decode(storage.text).values.navigationQuickActions.isEmpty())
         assertEquals(17,JSONObject(storage.text!!).getInt("future"))
     }
@@ -38,11 +38,27 @@ class SettingsRepositoryTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"shell.navigationQuickActions":["input-settings","display-controls"]}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         val pin = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN
-        assertEquals(listOf("input-settings", "display-controls", "keep-open"),
+        assertEquals(listOf("input-settings", "gaze-cursor", "keep-open"),
             repo.preferences().navigationQuickActions.map { it.wireValue })
         assertTrue(repo.setNavigationQuickAction(pin, false).await())
-        assertEquals(listOf("input-settings", "display-controls"),
+        assertEquals(listOf("input-settings", "gaze-cursor"),
             SettingsCodec.decode(storage.text).values.navigationQuickActions.map { it.wireValue })
+    }
+
+    @Test fun retiredDisplayAndGestureShortcutsMigrateWithoutRetainingWindowBarPreference() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"shell.navigationQuickActionsRevision":2,"shell.navigationQuickActions":["gesture-navigation","display-controls","input-settings","gaze-cursor"],"shell.freeChromeAlwaysVisible":true,"shell.gazeCursorEnabled":false,"future":17}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        val gaze = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.GAZE_CURSOR
+        val input = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.INPUT_SETTINGS
+        assertEquals(listOf(gaze, input), repo.preferences().navigationQuickActions)
+        assertFalse(repo.preferences().immersiveGazeCursorEnabled)
+        assertTrue(repo.saveImmersiveGazeCursorEnabled(true).await())
+        val document = JSONObject(storage.text!!)
+        assertFalse(document.has("shell.freeChromeAlwaysVisible"))
+        assertEquals(17, document.getInt("future"))
+        val reopened = SettingsCodec.decode(storage.text).values
+        assertEquals(listOf(gaze, input), reopened.navigationQuickActions)
+        assertTrue(reopened.immersiveGazeCursorEnabled)
     }
 
     @Test fun immersiveKeyboardEntryPersistsWithoutChangingSharedModeOrRequestingSystemIme() = runTest {

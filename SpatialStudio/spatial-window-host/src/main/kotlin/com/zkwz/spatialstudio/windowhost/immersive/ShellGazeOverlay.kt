@@ -1,6 +1,5 @@
 package com.zkwz.spatialstudio.windowhost
 
-import android.graphics.Color
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.OpacityControllerComponent
 import com.pico.spatial.core.ecs.SortAsUIElementComponent
@@ -16,7 +15,7 @@ internal class ShellGazeOverlay(private val scene: ImmersiveScene) : AutoCloseab
     private val node=Entity().also {scene.owner.addChild(it);it.enabled=false}
     private val opacity=OpacityControllerComponent(0f).also {node.components.set(it)}
     private val visual=ModelControlVisual(scene.occlusion.controlExecutor,node,scene.resources.controlSquareMesh(CURSOR_SIZE_M),
-        scene.resources.takeControlTarget(ModelControlAppearance.GAZE_DOT),emptyList(),Color.BLACK,ModelControlAppearance.GAZE_DOT)
+        scene.resources.takeControlTarget(ModelControlAppearance.GAZE_DOT),emptyList(),ModelControlAppearance.GAZE_DOT)
     private val geometry=ModelGeometry(64,64,1,CURSOR_SIZE_M,CURSOR_SIZE_M)
     private var drawLease: AutoCloseable?=null
     private var drawFamily: Any?=null

@@ -361,7 +361,7 @@ object DebugModelWorkspace {
             val entity=com.pico.spatial.core.ecs.Entity().also {scene.owner.addChild(it);it.enabled=false}
             val appearance=ModelControlAppearance.GAZE_DOT
             val visual=ModelControlVisual(scene.occlusion.controlExecutor,entity,scene.resources.controlSquareMesh(.016f),scene.resources.takeControlTarget(appearance),
-                emptyList(),android.graphics.Color.WHITE,appearance)
+                emptyList(),appearance)
             visual.captureFrame {bitmap,code ->
                 try {
                     check(code==android.view.PixelCopy.SUCCESS && bitmap!=null)

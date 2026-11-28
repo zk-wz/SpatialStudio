@@ -227,36 +227,45 @@ class ShellMotionTest {
         assertTrue(binocular.maxOf { it.x } >= middle.maxOf { it.x })
     }
 
+    @Test fun openingNavigationStartsWithAppsAndWidgetsAreTheSecondPage() {
+        val nav = ShellNavigationBar()
+        assertEquals(listOf(NavigationShortcutPage.APPS, NavigationShortcutPage.WIDGETS), NavigationShortcutPage.entries.toList())
+        nav.open(pointer = false)
+        assertEquals(NavigationShortcutPage.APPS, nav.shortcutPage)
+        nav.shortcutPage = NavigationShortcutPage.WIDGETS
+        nav.collapse()
+        nav.open(pointer = true)
+        assertEquals(NavigationShortcutPage.APPS, nav.shortcutPage)
+    }
+
     @Test fun navigationUtilityRailKeepsSelectablePinAndAddInOneColumn() {
         val rail = NavigationUtilityLayout
         val nav = ShellNavigationBar()
         assertEquals(NavigationQuickAction.defaultPinned, nav.quickActions)
         val items = rail.items(nav.quickActions)
-        assertEquals(8, items.size)
+        assertEquals(7, items.size)
         assertEquals(R.string.full_navigation_apps, items[0].labelRes)
-        assertEquals(R.string.full_navigation_widgets, items[1].labelRes)
-        assertEquals(R.string.full_navigation_library, items[2].labelRes)
-        assertEquals(R.string.full_navigation_settings, items[3].labelRes)
-        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.SPACE_MANAGEMENT), items[4])
-        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.INPUT_SETTINGS), items[5])
-        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.KEEP_OPEN), items[6])
+        assertEquals(R.string.full_navigation_library, items[1].labelRes)
+        assertEquals(R.string.full_navigation_settings, items[2].labelRes)
+        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.SPACE_MANAGEMENT), items[3])
+        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.INPUT_SETTINGS), items[4])
+        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.KEEP_OPEN), items[5])
         val defaultSlots = rail.slots(nav.quickActions.size)
         assertEquals(defaultSlots[1].top-defaultSlots[0].bottom, defaultSlots[2].top-defaultSlots[1].bottom, .0001f)
-        assertEquals(defaultSlots[2].top-defaultSlots[1].bottom, defaultSlots[3].top-defaultSlots[2].bottom, .0001f)
+        assertEquals(defaultSlots[4].top-defaultSlots[3].bottom, defaultSlots[5].top-defaultSlots[4].bottom, .0001f)
         assertEquals(defaultSlots[5].top-defaultSlots[4].bottom, defaultSlots[6].top-defaultSlots[5].bottom, .0001f)
-        assertEquals(defaultSlots[6].top-defaultSlots[5].bottom, defaultSlots[7].top-defaultSlots[6].bottom, .0001f)
         assertEquals(1, rail.dividers(nav.quickActions.size).size)
-        assertEquals(NavigationUtilityItem.Add, items[7])
+        assertEquals(NavigationUtilityItem.Add, items[6])
         for (count in 0..NavigationQuickAction.entries.size) {
             val slots = rail.slots(count)
-            assertEquals(count+5, slots.size)
+            assertEquals(count+4, slots.size)
             assertEquals(ShellNavigationBar.ShortcutBounds.bottom, rail.bounds(count).bottom, .0001f)
             assertTrue(rail.bodyHeight(count) <= rail.Height)
             slots.forEachIndexed { i, slot -> assertEquals(i, rail.slotAt(slot.center, count)) }
             val divider = rail.dividers(count).single()
-            assertEquals((slots[3].bottom+slots[4].top)/2f, divider, .0001f)
+            assertEquals((slots[2].bottom+slots[3].top)/2f, divider, .0001f)
             assertNull(rail.slotAt(Offset(rail.Width/2f, divider), count))
-            for (index in 4 until slots.lastIndex) {
+            for (index in 3 until slots.lastIndex) {
                 assertEquals(slots[1].top-slots[0].bottom, slots[index+1].top-slots[index].bottom, .0001f)
             }
         }
@@ -265,9 +274,19 @@ class ShellMotionTest {
         assertEquals(NavigationCardGeometry.local(Offset(rail.Left, tooltipY)).y, nav.utilityTooltipPosition.y, .0001f)
         assertTrue(nav.utilityTooltipPosition.x < nav.utilityGlassPosition.x)
         assertEquals(-.025f, nav.utilityGlassPosition.z, .0001f)
-        nav.invokeQuickAction(NavigationQuickAction.KEEP_OPEN)
+        nav.invokeQuickAction(NavigationQuickAction.KEEP_OPEN) { fail("Pin must not toggle gaze") }
         assertTrue(nav.alwaysVisible)
         assertFalse(nav.operationOpen)
+        var gaze = true
+        nav.invokeQuickAction(NavigationQuickAction.GAZE_CURSOR) { gaze = !gaze }
+        assertFalse(gaze)
+        assertTrue(nav.alwaysVisible)
+        assertFalse(nav.operationOpen)
+        nav.invokeQuickAction(NavigationQuickAction.GAZE_CURSOR) { gaze = !gaze }
+        assertTrue(gaze)
+        assertFalse(nav.operationOpen)
+        assertEquals(setOf("space-management", "input-settings", "keep-open", "gaze-cursor"),
+            NavigationQuickAction.entries.map { it.wireValue }.toSet())
         nav.updateQuickActions(emptyList())
         assertTrue(nav.alwaysVisible)
         assertEquals(5, nav.utilityRailHitPolygons.size)
@@ -312,6 +331,26 @@ class ShellMotionTest {
         nav.tickOrb(1_200_000_000L, true, null, true, null)
         assertTrue(nav.backgroundInputEnabled)
         assertEquals(normal, nav.utilityPosition)
+    }
+
+    @Test fun navigationOperationMeasuredDetailIncludesHeaderAndFooterAfterExpansion() {
+        val nav = ShellNavigationBar()
+        nav.openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
+        val surfaceHeight = ShellNavigationBar.OperationHeight.value
+        // The detail page's header and footer are above/below the compact mode page.
+        val allY = 1f - (8f + 38f / 2f) / surfaceHeight
+        val footerY = (8f + 44f / 2f) / surfaceHeight
+        val compact = nav.operationHitPolygons.single()
+        assertTrue(allY > compact.maxOf { it.y })
+        assertTrue(footerY < compact.minOf { it.y })
+        nav.presentOperationHeight(ShellNavigationBar.OperationHeight)
+        val expanded = nav.operationHitPolygons.single()
+        assertTrue(allY < expanded.maxOf { it.y })
+        assertTrue(footerY > expanded.minOf { it.y })
+        assertEquals(0f, expanded.minOf { it.y }, .0001f)
+        assertEquals(1f, expanded.maxOf { it.y }, .0001f)
+        nav.presentOperationHeight(ShellNavigationBar.OperationHomeHeight)
+        assertEquals(compact, nav.operationHitPolygons.single())
     }
 
     @Test fun modeSelectionAllUsesTheCurrentCandidateSetAndPreservesTheFlow() {

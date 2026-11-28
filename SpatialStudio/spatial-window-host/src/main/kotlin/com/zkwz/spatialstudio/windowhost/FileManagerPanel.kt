@@ -257,7 +257,7 @@ fun FileManagerPanel(
                             state.listing != null -> {
                                 val rowHeight = if (rowHeightPx > 0) with(density) { rowHeightPx.toDp() } else 40.dp
                                 val blankHeight = maxOf(96.dp, maxHeight - (rowHeight + 2.dp) * entries.size)
-                                LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).workspaceScrollMotion(listState).hostDragScroll(listState), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).workspaceScrollMotion(listState), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     items(entries, key = { it.path }) { entry ->
                                         Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(stiffness = 400f), fadeOutSpec = tween(180))) {
                                             var rowOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -451,7 +451,7 @@ internal fun FileManagerMenu(onDismissRequest: () -> Unit, position: androidx.co
             // design-style: opaque-root — explicit light file surface, system popup material disabled.
             Box(bounds.background(FileManagerColors.Menu, RoundedCornerShape(8.dp))
                 .padding(4.dp)) {
-                Column(Modifier.fillMaxWidth().workspaceScrollMotion(scroll).hostDragScroll(scroll).verticalScroll(scroll), content = content)
+                Column(Modifier.fillMaxWidth().workspaceScrollMotion(scroll).verticalScroll(scroll), content = content)
                 ScrollIndicator(state = scroll, orientation = Orientation.Vertical, minVisibleSize = Dp.Unspecified,
                     colors = ScrollIndicatorDefaults.scrollIndicatorColors(indicatorColor = FileManagerColors.Secondary))
             }
@@ -521,6 +521,9 @@ internal fun FileTextField(value: String, changed: (String) -> Unit, modifier: M
     val currentChanged by rememberUpdatedState(changed)
     val currentSubmit by rememberUpdatedState(onSubmit)
     val currentFocus by rememberUpdatedState(onFocus)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val textPixels = with(density) { 14.sp.toPx() }
+    val horizontalPadding = with(density) { 4.dp.roundToPx() }
     val english = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language != "zh"
     FileTextMenus(english) { openMenu ->
     AndroidView(factory = { context -> object : HostPcEditText(context) {
@@ -539,8 +542,8 @@ internal fun FileTextField(value: String, changed: (String) -> Unit, modifier: M
             return true
         }
     }.apply {
-        tag = fieldTag; keyboard = host; setSingleLine(true); textSize = 14f; setHint(hint); setHintTextColor(0xff5b6b7c.toInt())
-        setTextColor(ScreenshotUi.INK); setBackgroundColor(android.graphics.Color.TRANSPARENT); setPadding(8, 0, 8, 0)
+        tag = fieldTag; keyboard = host; setSingleLine(true); setHint(hint); setHintTextColor(0xff5b6b7c.toInt())
+        setTextColor(ScreenshotUi.INK); setBackgroundColor(android.graphics.Color.TRANSPARENT)
         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         imeOptions = (if (path) android.view.inputmethod.EditorInfo.IME_ACTION_GO else android.view.inputmethod.EditorInfo.IME_ACTION_DONE) or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
         filters = arrayOf(android.text.InputFilter.LengthFilter(if (path) 4096 else 255)); setText(value)
@@ -557,6 +560,8 @@ internal fun FileTextField(value: String, changed: (String) -> Unit, modifier: M
         setOnEditorActionListener { _, _, _ -> currentSubmit(); true }; onEditor(this)
     } }, modifier = modifier.height(40.dp).clip(RoundedCornerShape(10.dp)).then(
         if (highlight) Modifier.spatialHoverEffect(style = SpatialHoverStyle.Highlight).workspaceControlFeedback() else Modifier.disableSpatialHoverEffect(disabled = true)), onRelease = { onEditor(null) }, update = { view ->
+        view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPixels)
+        view.setPadding(horizontalPadding, 0, horizontalPadding, 0)
         view.hostEditor=hostEditor; view.keyboard = host; view.showSoftInputOnFocus = !full && (hostEditor==null || (!hostEditor.appManaged && hostEditor.autoShowKeyboard)); view.isEnabled = enabled
         if (!view.hasFocus() && view.text.toString() != value) {
             view.setText(value)

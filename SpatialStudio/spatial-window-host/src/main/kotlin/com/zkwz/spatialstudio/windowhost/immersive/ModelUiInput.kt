@@ -128,6 +128,10 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             scene.observeTitlePress(native,ViewCoordinateSpace.Local,::point)
             scene.observeTitleMove(native,ViewCoordinateSpace.Local,::point)
         } else if(pointer)scene.observeTitleMove(event)
+        if(native!=null && scene.ownsKeyboardTitlePacket(native)) {
+            ignoresSourceSample=true
+            return true
+        }
         if(native?.actionMasked==MotionEvent.ACTION_CANCEL) {
             cancelledSpatialAt=native.eventTime;cancel()
         }
@@ -180,6 +184,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         scene.observeTitlePress(native,ViewCoordinateSpace.Global,::point)
         if(scene.titleWheel(native,position=::point))return true
         scene.observeTitleMove(native,ViewCoordinateSpace.Global,::point)
+        if(scene.ownsKeyboardTitlePacket(native))return true
         // Owned managed title and corner drags need the actual global pointer after leaving their
         // original hit path. Transport position only; SDK capture/Up/Cancel stay the owner.
         if(scene.mouseControl && (scene.shell.managedTitleDragActive || scene.shell.spanEditActive) && !dispatching && native.pointerCount>0 &&
@@ -624,10 +629,6 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             return leaving
         }
         val picked=held?.target?:nativeTarget
-        if(scrolling && held!=null && scene.keyboard.dragDepth(held.target.key,event.changes.first().scrollDelta.y.coerceIn(-4f,4f)*.12f)) {
-            scene.interactions.refresh(ShellInputOwner.CONTENT_HOST,held.target.inputOwner,held.pointer)
-            return true
-        }
         if(picked==null) {
             leave()
             if(support!=null)return true
@@ -740,6 +741,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             else -> action and MotionEvent.ACTION_MASK
         }
         (motionPoint?:points.firstOrNull()?.let(target::stagePoint))?.let {
+            if(keyboardAction==MotionEvent.ACTION_DOWN)scene.observeKeyboardTitlePress(event,target,it)
             if(scene.keyboard.handle(target.key,keyboardAction,it,pointer=true,timeMillis=event.eventTime))return true
         }
         val view=target.inputView?:return false
@@ -885,6 +887,17 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         target?.gazePosition=if(origin!=null && point!=null)target?.hit(origin,point)else null
         if(scene.host.workspace.inputSource==WorkspaceInputSource.SPATIAL)
             scene.navigationBar.observeGazeCard((target?.key as? NavigationCardKey)?.id)
+    }
+    /** The raw held-title transport owns terminal delivery once the wheel starts. */
+    fun finishKeyboardTitleCapture(cancelled: Boolean=false) {
+        val held=capture?.takeIf {scene.keyboard.isHandle(it.target.key)}
+        if(held!=null) {
+            capture=null
+            scene.memberClick.cancel(ShellInputOwner.CONTENT_HOST,held.pointer)
+            scene.inputContact("host_mouse","terminal",held.contact,held.pointer,held.target.inputOwner,
+                mapOf("cancelled" to cancelled.toString(),"reason" to "title_wheel_terminal"))
+        }
+        scene.interactions.finish(ShellInputOwner.CONTENT_HOST,null)
     }
     fun cancel() {
         val held=capture

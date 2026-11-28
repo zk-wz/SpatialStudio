@@ -313,7 +313,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
         group.layout.put(window.id, window.geometry.widthM, window.geometry.heightM, original.pose.scale / groupScale)
         group.originals[window.id] = original
         group.order.add(window.id)
-        main.room.relinquish(); window.room.relinquish()
+        main.prop.relinquish(); window.prop.relinquish()
         hide(window)
         if (scene.focused == window.id) scene.activate(group.main)
     }

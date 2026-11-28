@@ -13,8 +13,6 @@
     <string name="widgets_empty">Notes you tear off the pad will appear here.</string>
     <string name="widgets_untitled">Untitled note</string>
     <string name="widgets_relocate">Place here</string>
-    <string name="widgets_unlocated">Notepads not located in this room</string>
-    <string name="widgets_pad_number">Notepad %1$d</string>
     <string name="widgets_load_error">Could not read your saved notes.</string>
     <string name="widgets_retry">Retry</string>
     <string name="management_windows">Windows</string>

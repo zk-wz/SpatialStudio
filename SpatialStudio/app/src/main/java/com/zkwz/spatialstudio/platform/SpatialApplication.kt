@@ -67,6 +67,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     }
 
     @Composable
+    override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean) {
+        com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion)
+    }
+
+    @Composable
     override fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit) {
         ImmersiveAppCenterWindow(graph, windowId, openAdvanced)
     }
@@ -287,14 +292,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
     override val navigationQuickState: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.NavigationQuickState>
         get() = combine(graph.settings.snapshot, graph.settings.keyboardSaving,
-            graph.settings.immersiveGazeCursorSaving, graph.settings.immersiveFreeChromeSaving) { snapshot, keyboardSaving, gazeSaving, chromeSaving ->
+            graph.settings.immersiveGazeCursorSaving) { snapshot, keyboardSaving, gazeSaving ->
             val editable = snapshot.ready && snapshot.writable
             val values = snapshot.values
             com.zkwz.spatialstudio.windowhost.NavigationQuickState(
                 pinned = values.navigationQuickActions, editable = editable,
                 keyboardVisible = values.immersiveKeyboardEntryVisible, keyboardEditable = editable && !keyboardSaving,
-                gazeCursorEnabled = values.immersiveGazeCursorEnabled, gazeEditable = editable && !gazeSaving,
-                bottomBarAlwaysVisible = values.immersiveFreeChromeAlwaysVisible, bottomBarEditable = editable && !chromeSaving)
+                gazeCursorEnabled = values.immersiveGazeCursorEnabled, gazeEditable = editable && !gazeSaving)
         }.distinctUntilChanged()
 
     override fun setNavigationQuickAction(action: com.zkwz.spatialstudio.windowhost.NavigationQuickAction, pinned: Boolean) {
@@ -310,13 +314,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
     override fun setImmersiveGazeCursorEnabled(value: Boolean) {
         graph.settings.saveImmersiveGazeCursorEnabled(value)
-    }
-
-    override val immersiveFreeChromeAlwaysVisible: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.immersiveFreeChromeAlwaysVisible }.distinctUntilChanged()
-
-    override fun setImmersiveFreeChromeAlwaysVisible(value: Boolean) {
-        graph.settings.saveImmersiveFreeChromeAlwaysVisible(value)
     }
 
     override val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>
@@ -790,6 +787,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY) {
                 graph.tools.rootfsInstall.prepareExisting()
             }
+            // Cold-start recovery and prewarm share the app lifetime; no app/window is launched here.
+            LinuxStartupWarmup(this, graph).start()
             // A new installation chooses its shared resource directory before the welcome action starts transport.
             launch { mainApp(this, graph, onboarding) }
 
@@ -807,9 +806,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     }
                 }
             }
-
-            // 7. supervisor startup recovery on the app scope (suspend)
-            appScope.launch { supervisor.onAppStartRecovery() }
 
             // 8. ready
             StructuredLog.event(LogLevel.INFO, Component.APP_SHELL, Events.SPATIAL_APP_READY, result = "ok")
