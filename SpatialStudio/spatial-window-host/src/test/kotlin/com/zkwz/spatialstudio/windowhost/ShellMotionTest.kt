@@ -227,6 +227,17 @@ class ShellMotionTest {
         assertTrue(binocular.maxOf { it.x } >= middle.maxOf { it.x })
     }
 
+    @Test fun openingNavigationStartsWithAppsAndWidgetsAreTheSecondPage() {
+        val nav = ShellNavigationBar()
+        assertEquals(listOf(NavigationShortcutPage.APPS, NavigationShortcutPage.WIDGETS), NavigationShortcutPage.entries.toList())
+        nav.open(pointer = false)
+        assertEquals(NavigationShortcutPage.APPS, nav.shortcutPage)
+        nav.shortcutPage = NavigationShortcutPage.WIDGETS
+        nav.collapse()
+        nav.open(pointer = true)
+        assertEquals(NavigationShortcutPage.APPS, nav.shortcutPage)
+    }
+
     @Test fun navigationUtilityRailKeepsSelectablePinAndAddInOneColumn() {
         val rail = NavigationUtilityLayout
         val nav = ShellNavigationBar()
@@ -258,8 +269,8 @@ class ShellMotionTest {
                 assertEquals(slots[1].top-slots[0].bottom, slots[index+1].top-slots[index].bottom, .0001f)
             }
         }
-        nav.observeUtilityHover(3)
-        val tooltipY = rail.globalY(rail.slots(nav.quickActions.size)[3].center.y)
+        nav.observeUtilityHover(1)
+        val tooltipY = rail.globalY(rail.slots(nav.quickActions.size)[1].center.y)
         assertEquals(NavigationCardGeometry.local(Offset(rail.Left, tooltipY)).y, nav.utilityTooltipPosition.y, .0001f)
         assertTrue(nav.utilityTooltipPosition.x < nav.utilityGlassPosition.x)
         assertEquals(-.025f, nav.utilityGlassPosition.z, .0001f)
@@ -278,7 +289,7 @@ class ShellMotionTest {
             NavigationQuickAction.entries.map { it.wireValue }.toSet())
         nav.updateQuickActions(emptyList())
         assertTrue(nav.alwaysVisible)
-        assertEquals(4, nav.utilityRailHitPolygons.size)
+        assertEquals(5, nav.utilityRailHitPolygons.size)
         nav.open(pointer = false)
         nav.tickOrb(0L, true, null, true, null)
         nav.tickOrb(1_000_000_000L, true, null, true, null)

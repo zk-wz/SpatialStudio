@@ -5,6 +5,16 @@
     <string name="status_store_hash_missing">Download information has no valid SHA-256. Installation stopped.</string>
     <string name="management_home">Home</string>
     <string name="management_apps">App Center</string>
+    <string name="management_widgets">Widgets</string>
+    <string name="widgets_notebook">Notepad</string>
+    <string name="widgets_notebook_hint">Place the pad in your workspace. Point at its cover, then pinch and release to write a note.</string>
+    <string name="widgets_place">Place notepad</string>
+    <string name="widgets_saved">Saved notes</string>
+    <string name="widgets_empty">Notes you tear off the pad will appear here.</string>
+    <string name="widgets_untitled">Untitled note</string>
+    <string name="widgets_relocate">Place here</string>
+    <string name="widgets_load_error">Could not read your saved notes.</string>
+    <string name="widgets_retry">Retry</string>
     <string name="management_windows">Windows</string>
     <string name="management_updates">Downloads &amp; updates</string>
     <string name="management_settings">Settings</string>

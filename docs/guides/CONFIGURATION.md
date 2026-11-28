@@ -112,15 +112,15 @@ pico-cli perf doctor check --help
 pico-cli perf doctor check
 ```
 
-知识库使用项目 SDK 对应的 `major.minor`，当前 BOM 6.1.9 对应知识库 6.1。若已有 graphify 0.6.1 和图数据，但服务报 `No module named 'mcp'`，在原用户级 uv tool 环境补齐同版 MCP extra；不要另建项目知识库副本：
+知识库跟随 Gradle 工程的 SDK 主次版本。当前 `SpatialStudio/gradle/libs.versions.toml` 中 BOM 为 `6.2.8`，在 **WSL 的 PICO CLI** 下载中国源 `6.2` 并设为用户默认，无需为项目再建一份知识库，也不经 Windows Editor 或 Emulator：
 
 ```bash
-uv tool install 'graphify-vault[mcp]==0.6.1'
-pico-cli knowledge doctor --help
-pico-cli knowledge doctor --format json
+pico-cli knowledge pull 6.2 --source cn --projectRoot ./SpatialStudio --format json
+pico-cli knowledge use 6.2 --user --format json
+pico-cli project detect --project ./SpatialStudio --workspace-root . --format json
 ```
 
-Linux 上 knowledge doctor 的图数据检查也可能被 Primer 预检跳过；须另验证 `pico-cli knowledge server` 的 MCP 初始化与 `graph_stats` 调用，不能把“已登记6.1”写成服务可用。Editor、Emulator 和 Android Studio 按任务选装，不是本项目命令行构建或真机验证的前置条件。
+`project detect` 返回的 `knowledge.version` 应为 `6.2` 且 `graphExists` 为 `true`。磁盘选版不代表已启动的 MCP 已换库；通过插件的 `knowledge-query` 对该工作区执行 `graph_stats`、显式 `switch_workspace` 和一次 `query_graph`。只返回节点数不证明问题命中，也不要用 Unity 图或仅有的旧版 Spatial 图断言当前版本没有某项 API。Editor、Emulator 和 Android Studio 不是这条查询路径的前置条件。
 
 ## ADB 连接
 

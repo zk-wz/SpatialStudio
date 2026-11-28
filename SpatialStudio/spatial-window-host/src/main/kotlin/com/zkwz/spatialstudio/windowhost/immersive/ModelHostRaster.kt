@@ -516,6 +516,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
                     // A superseded or retired target's late callback can never promote or release a newer one.
                     if(!isLive(output))return@render
                     promote(output)
+                    scene.sceneColorChanged()
                     frame.source.onCommit()
                 }
                 appliedEffect=frame.effect

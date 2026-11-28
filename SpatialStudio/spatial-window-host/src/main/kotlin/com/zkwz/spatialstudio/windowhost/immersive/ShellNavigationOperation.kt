@@ -301,7 +301,7 @@ internal fun NavigationSelectAll(selected: Boolean, enabled: Boolean, reducedMot
 }
 
 @Composable
-private fun NavigationTextAction(label: String, icon: Int, modifier: Modifier, enabled: Boolean, reducedMotion: Boolean,
+internal fun NavigationTextAction(label: String, icon: Int, modifier: Modifier, enabled: Boolean, reducedMotion: Boolean,
     checked: Boolean? = null, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val motion = rememberWorkspaceCardMotion(interactions, enabled)

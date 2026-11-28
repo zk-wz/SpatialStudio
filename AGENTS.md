@@ -20,11 +20,11 @@
 
 ## 1. 项目定位
 
-SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）上运行 Linux 空间应用。Android/PICO 承担宿主显示、输入和生命周期；Arch Linux ARM 运行在独立 PRoot 中，Smithay/Wayland 将 Linux 顶层窗口映射为 PICO Shared Space 的 Planar WindowContainer。
+SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux 空间应用。早期真机基线为 PICO OS 6.2.0，后续已有 6.3.0 记录；按[验证索引](docs/research/device-validation.md)区分各项证据的固件，不把 SDK 版本当作固件版本。Android/PICO 承担宿主显示、输入和生命周期；独立 PRoot 中的 Arch Linux ARM 通过 Smithay/Wayland 将 Linux 顶层窗口映射为 Shared Space 的 Planar WindowContainer。
 
 默认技术基线：
 
-- `SpatialStudio/` 是唯一 Android/PICO Gradle 根工程，使用 PICO Spatial SDK Planar Window。
+- `SpatialStudio/` 是唯一 Android/PICO Gradle 根工程，PICO Spatial SDK BOM `6.2.8` 锁定在[版本目录](SpatialStudio/gradle/libs.versions.toml)与[项目清单](versions/manifest.json)。
 - 单APK，独立构建Termux PRoot分支，运行不依赖Termux App；基础rootfs永久固定为versions/manifest.json中的Arch Linux ARM AArch64 20260815及其原始摘要。APK仅携带国内镜像和补丁成品下载清单；设备只对补丁下载字节比较APK固定摘要，其他资源按传输与归档格式处理。
 - Smithay/Wayland 为显示主线，X11 仅通过后续可选的 rootless XWayland 兼容。
 - Guest Vulkan 使用 Turnip/KGSL，OpenGL 使用 Zink→Turnip；Host 使用 Android vendor GPU 输出 PICO Surface。
@@ -173,6 +173,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 - `xdg_toplevel` 映射空间窗口；popup/subsurface 留在父容器合成，parent/dialog 使用统一 `ToplevelModel`。
 - 跨 Activity、PICO container、Surface generation、Wayland object 和 GPU buffer 的操作处理异步、乱序、重复回调与幂等关闭。
 - 非 launcher 窗口使用中央透明 frame 和内容小圆角，尊重自然尺寸、固定窗口、自由 resize 和媒体比例。
+- Full 的物品贴面只以用户摆放的内置道具为目标，由道具实例与相对位姿定位，不读取真实桌面、墙面或房间锚。窗口间吸附及管理布局仍由各自原有路径负责，详见[物品摆位](docs/design/SPATIAL-SHELL-OBJECTS.md#6-位姿吸附与再次找回)。
 - 新增共享窗口字段或独立 Surface 路径时，覆盖定义者、传输、每个消费者、resize/recreate 恢复及实际像素/头显证据，不能只验证 Bundle/JNI 传参。
 - 正确性、清晰度、输入和稳定体验优先于性能优化。不默认引入完整 desktop/systemd/Xorg；依赖须说明用户价值、体积、常驻开销、许可证和回退。
 
@@ -195,7 +196,7 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 - 每个上架入口的名称、图标、翻译和行为属性集中在应用配方，专属 Guest 适配写在同一配方。上架与更新按[应用属性协作说明](AppCenterServer/apps/APP-ATTRIBUTES.md)填写。有效设计、指南和 Agent 指令直接写适用范围、配置位置、操作及验收，不用迁移回顾解释当前规则。
 
 - 文件浏览由APK内置共享组件提供，截图保存、播放器选片/字幕及独立文件管理器共用浅色工具栏风格和授权路径；系统应用通过依附调用方的SDK空间子窗调用，不另开Guest文件管理器。内置文件管理器为默认目录入口，Thunar仅保留可选下载，不再预装；已有安装与用户明确关联保留。
-- 主窗口包含首页、应用中心、窗口管理、下载更新和设置；高级说明由「设置 → 关于 → 高级」进入。应用中心负责安装管理，下载更新为 OTA 占位，环绕编辑器不在当前范围。
+- Shared 主窗口包含首页、应用中心、小组件、窗口管理、下载更新和设置；高级说明由「设置 → 关于 → 高级」进入。Full 导航球右侧默认第一页为应用快捷启动，第二页「小组件」用矢量图标和下方名称直接放置物品，也能找回已存便签；左栏及应用中心不重复提供小组件入口。桌面物品和便签不注册为 Guest 应用。下载更新为 OTA 占位，环绕编辑器不在当前范围。
 - Vim、GCC、SSH、Make 等终端命令由 rootfs/guest-base 提供，用户在终端管理，不建立应用中心下载、展示、分类、图标或禁用打开规则。
 - “全部”汇总所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；分类依据精确 desktopId 和真实包身份。内置终端归开发，在首页可打开，并列于“全部”末尾。
 - 未收录的有效本地 desktop entry 只归“其他应用”，按实际入口启动，不借用同包其它入口的分类或审核；来源不按名称、安装方式或是否预装推断，目录离线时保持 APK 收录身份。

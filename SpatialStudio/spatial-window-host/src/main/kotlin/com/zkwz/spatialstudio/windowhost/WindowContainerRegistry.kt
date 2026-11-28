@@ -8,7 +8,8 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
 enum class WindowContentSource(internal val hasSideControls: Boolean = false,
-    internal val dpLayout: Boolean = false, internal val sideControlsAppId: String? = null) {
+    internal val dpLayout: Boolean = false, internal val sideControlsAppId: String? = null,
+    val independentlyManaged: Boolean = true) {
     LINUX(true),
     HOST_MEDIA(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.player"),
     HOST_IMAGE,
@@ -16,7 +17,10 @@ enum class WindowContentSource(internal val hasSideControls: Boolean = false,
     HOST_TRANSLATION, HOST_GESTURE_DEBUG(dpLayout = true), HOST_DESKTOP_DEBUG,
     HOST_SETTINGS(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.settings"),
     HOST_MODEL_PLACEMENT(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.environment"),
-    HOST_APP_CENTER(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.appcenter");
+    HOST_APP_CENTER(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.appcenter"),
+    HOST_WIDGETS(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.widgets"),
+    HOST_NOTE_PAPER(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.notes"),
+    HOST_NOTE_EDITOR(dpLayout = true, independentlyManaged = false);
 
     /** Diagnostic and pixel-authored endpoints retain their explicit scale. */
     internal val ordinaryHostUi get() = dpLayout && this != HOST_GESTURE_DEBUG
@@ -43,6 +47,8 @@ data class WindowRecord(
     val presentationRevision: Int = 0,
     val contentReady: Boolean = false,
     val recallInFullSpace: Boolean = true,
+    /** Durable business identity of an independent paper, never its body or placement. */
+    val noteEntryId: String? = null,
 )
 
 /**
@@ -69,6 +75,7 @@ class WindowContainerRegistry {
         title: String? = null,
         presentationRevision: Int = 0,
         recallInFullSpace: Boolean = true,
+        noteEntryId: String? = null,
     ) {
         _windows.update { m ->
             m + (windowId to WindowRecord(
@@ -82,6 +89,7 @@ class WindowContainerRegistry {
                 title = title,
                 presentationRevision = presentationRevision,
                 recallInFullSpace = recallInFullSpace,
+                noteEntryId = noteEntryId,
             ))
         }
         relationships.incrementAndGet()

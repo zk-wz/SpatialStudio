@@ -74,6 +74,11 @@ class SpatialWindowHost(
     val workspace = WorkspaceController(this)
     internal val environmentPreparation = EnvironmentPreparation()
     internal val modelWorldArchive = ModelWorldArchive(java.io.File(context.filesDir, "model-worlds.json"))
+    internal val noteWindows = NoteWindows(this, context)
+    val savedNotes get() = noteWindows.store.notes
+    val savedNotesLoadFailed get() = noteWindows.store.loadFailed
+    fun reloadSavedNotes() = noteWindows.store.reload()
+    fun openSavedNote(entryId: String): WindowId? = noteWindows.reopen(entryId)
 
     /** Main-thread Stage notification. Close the returned lease to dismiss a persistent notice. */
     @androidx.annotation.MainThread
@@ -303,6 +308,7 @@ class SpatialWindowHost(
             workspace.forget(windowId)
             translationSessions.close(windowId)
             contentSessions.close(windowId)
+            noteWindows.windowClosed(windowId)
             workspace.accessories.remove(windowId)
             translationActivities.remove(windowId)
             screenshotPinPixels.remove(windowId)
@@ -942,6 +948,11 @@ class SpatialWindowHost(
             minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity))
     }
 
+    internal fun openImmersiveWidgets() {
+        openImmersiveManagementPanel(WindowContentSource.HOST_WIDGETS, WindowContainerSpecs.IMMERSIVE_WIDGETS,
+            context.getString(R.string.full_navigation_saved_notes))
+    }
+
     fun bindHostBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable =
         contentSessions.bindBackHandler(id, handler)
 
@@ -989,6 +1000,40 @@ class SpatialWindowHost(
             throw error
         }
         return id
+    }
+
+    /** Only issued papers have an independent initial pose; the book drives its editor while mounted. */
+    internal fun registerNoteWindow(id: WindowId, entryId: String?, besideBook: String?, scene: ImmersiveScene): Boolean {
+        val editor = entryId == null
+        val spec = if (editor) WindowContainerSpecs.NOTE_EDITOR else WindowContainerSpecs.NOTE_PAPER
+        val source = if (editor) WindowContentSource.HOST_NOTE_EDITOR else WindowContentSource.HOST_NOTE_PAPER
+        val tag = containerTag(sessionId.raw, id.raw)
+        val size = noteWindowSizing(spec, spatialDensity)
+        return try {
+            val seed = if (editor) null else besideBook?.let { scene.notePaperPlacement(it, size, spatialDensity) ?: return false }
+            registry.onOpenRequested(id, source, spec.containerName, tag, PARENT_ID_MAIN,
+                title = context.getString(if (editor) R.string.note_editor_title else R.string.note_paper_title), noteEntryId = entryId, recallInFullSpace = !editor)
+            if (seed != null) check(workspace.rememberPresentation(id, seed))
+            val bundle = Bundle().apply {
+                putString(BUNDLE_KEY_WINDOW_ID, id.raw)
+                putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
+                putInt(BUNDLE_KEY_WINDOW_WIDTH, size.width)
+                putInt(BUNDLE_KEY_WINDOW_HEIGHT, size.height)
+                putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, size.minWidth)
+                putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, size.minHeight)
+                putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, size.maxWidth)
+                putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, size.maxHeight)
+            }
+            openTaggedContainer(id, spec.containerName, tag, bundle)
+            registry.onContainerOpened(id)
+            true
+        } catch (error: Exception) {
+            onHostWindowDestroyed(id)
+            StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_OPEN_REQUEST,
+                result = "error", errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
+                fields = mapOf("container" to spec.containerName, "reason" to error.javaClass.simpleName))
+            false
+        }
     }
 
     fun openFileManager(directory: String = "~", title: String = "文件管理器"): WindowId {
@@ -1127,7 +1172,8 @@ class SpatialWindowHost(
                 WindowContainerSpecs.fullFileManagerInitialPixels(spatialDensity) else IntSize(1200, 800)
             val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = fallback.width, defaultHeight = fallback.height))
             when (source) {
-                WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT, WindowContentSource.HOST_APP_CENTER -> {
+                WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT,
+                WindowContentSource.HOST_APP_CENTER, WindowContentSource.HOST_WIDGETS -> {
                     val provider = context.applicationContext as SpatialWindowHostProvider
                     presenter.openHost(id, sizing, initialStageOffset) {
                         contentSessions.Content(id) {
@@ -1137,6 +1183,8 @@ class SpatialWindowHost(
                                         provider.ImmersiveSettingsContent(id)
                                     } else if (source == WindowContentSource.HOST_APP_CENTER) {
                                         provider.ImmersiveAppCenterContent(id, ::openImmersiveAdvancedSettings)
+                                    } else if (source == WindowContentSource.HOST_WIDGETS) {
+                                        provider.ImmersiveWidgetsContent(id)
                                     } else {
                                         val placement = presenter.modelPlacement
                                         val passthrough = presenter.passthroughRegionUpdates.collectAsState().value
@@ -1165,6 +1213,16 @@ class SpatialWindowHost(
                     HostedMedia(this, id, bundle.getString(BUNDLE_KEY_MEDIA_PATH), bundle.getString(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE)?.let { MediaBenchmarkDecode.valueOf(it) })
                 }}
                 WindowContentSource.HOST_IMAGE -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedImage(checkNotNull(screenshotPins[id]))}}
+                WindowContentSource.HOST_NOTE_EDITOR -> {
+                    val book = noteWindows.editorBook(id)
+                    presenter.openHost(id, sizing, bindPlacement = { presenter.modelPlacement.bindNoteEditor(book, it) }) {
+                        HostedNoteEditor(this, id)
+                    }
+                }
+                WindowContentSource.HOST_NOTE_PAPER -> {
+                    val entryId = checkNotNull(registry.windows.value[id]?.noteEntryId)
+                    presenter.openHost(id, sizing) { HostedNotePaper(this, id, entryId) }
+                }
                 WindowContentSource.HOST_TRANSLATION -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedTranslation(this, id)}}
                 else -> error("unsupported immersive content source")
             }

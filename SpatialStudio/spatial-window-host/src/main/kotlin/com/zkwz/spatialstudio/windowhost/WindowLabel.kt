@@ -27,6 +27,9 @@ fun WindowRecord.displayLabel(): String {
             WindowContentSource.HOST_SETTINGS -> "设置"
             WindowContentSource.HOST_MODEL_PLACEMENT -> "环境"
             WindowContentSource.HOST_APP_CENTER -> "应用中心"
+            WindowContentSource.HOST_WIDGETS -> "已保存的便签"
+            WindowContentSource.HOST_NOTE_EDITOR -> "填写便签"
+            WindowContentSource.HOST_NOTE_PAPER -> "便签"
             WindowContentSource.LINUX -> "Linux 应用"
         }
     }

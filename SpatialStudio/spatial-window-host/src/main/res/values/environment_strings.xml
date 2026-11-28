@@ -22,4 +22,12 @@
     <string name="system_scene_loading">Loading scene</string>
     <string name="system_scene_wait">Please wait</string>
     <string name="model_environment_cancel_loading">Cancel loading</string>
+    <string name="widget_book_label">Notebook</string>
+    <string name="widget_book_edit">Write a note, or discard the open draft</string>
+    <string name="widget_book_unavailable">The notebook could not be displayed.</string>
+    <string name="room_permission_title">Measure passthrough openings?</string>
+    <string name="room_permission_message">Spatial data measures the distance to the room behind an opening. You can still create openings without it.</string>
+    <string name="room_permission_continue">Continue</string>
+    <string name="room_permission_free">Not now</string>
+    <string name="note_relocate_failed">Could not move the note here.</string>
 </resources>

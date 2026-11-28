@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -35,6 +37,9 @@ import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.SegmentControl
+import com.pico.spatial.ui.design.SegmentControlDefaults
+import com.pico.spatial.ui.design.SegmentItem
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.channels.Channel
@@ -55,6 +60,10 @@ internal enum class NavigationOperationPage {
     }
 }
 
+internal enum class NavigationShortcutPage(val label: Int) {
+    APPS(R.string.full_navigation_quick_launch), WIDGETS(R.string.full_navigation_widgets),
+}
+
 internal class ShellNavigationBar {
     val visual = ModelOcclusionVisual()
     private var mouseBounds = OrbBounds
@@ -65,6 +74,7 @@ internal class ShellNavigationBar {
     val utilityGlassPosition get() = NavigationCardGeometry.local(NavigationUtilityLayout.attachmentCenter + Offset(utilityOffsetX, 0f), -.025f) + backgroundOffset
     var quickActions by mutableStateOf(NavigationQuickAction.defaultPinned)
         private set
+    var shortcutPage by mutableStateOf(NavigationShortcutPage.APPS)
     val utilityRailHitPolygons get() = NavigationUtilityLayout.slots(quickActions.size).map { slot ->
         slot.navigationOutline().map { Offset(it.x / NavigationUtilityLayout.Width, 1f - it.y / NavigationUtilityLayout.Height) }
     }
@@ -157,7 +167,14 @@ internal class ShellNavigationBar {
         is NavigationCardKey -> cardInputEnabled(key.id)
         else -> true
     }
-    var framePressed by mutableStateOf(false)
+    private var pressed by mutableStateOf(false)
+    var framePressed: Boolean
+        get() = pressed
+        set(value) {
+            if (pressed == value) return
+            pressed = value
+            orbVisual?.pressed(value)
+        }
     var mouseInside by mutableStateOf(false)
         private set
     private var mouseOnOrb = false
@@ -228,6 +245,7 @@ internal class ShellNavigationBar {
     fun ownsOrb(entity: Entity?) = entity != null && entity == orb
 
     fun open(pointer: Boolean) {
+        if (!expanded) shortcutPage = NavigationShortcutPage.APPS
         mousePoint = if (pointer) OrbBounds.center else null
         pointerCloseArmed = pointer
         mouseInside = pointer
@@ -522,13 +540,39 @@ internal fun ShellNavigationShortcuts(scene: ImmersiveScene) {
     val provider = scene.activity.applicationContext as SpatialWindowHostProvider
     val progress = bar.revealProgress
     val enabled = bar.backgroundInputEnabled && scene.acceptsInput
+    val page = bar.shortcutPage
+    val reducedMotion = provider.desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
-        ModelPresentationFrame(progress, enabled, bar.operationProgress)
+        ModelPresentationFrame(progress, enabled, bar.operationProgress, page, reducedMotion)
         if (progress > 0f) {
-            Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
+            val pages = rememberSaveableStateHolder()
+            Column(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
                 ((progress - .17f) / .83f).coerceIn(0f, 1f) * bar.backgroundAlpha
             }.clip(RoundedCornerShape(ShellNavigationBar.ShortcutCorner))) {
-                provider.NavigationAppShortcuts(enabled) { if (scene.acceptsInput) scene.host.openImmersiveAppCenter() }
+                SegmentControl(Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp, end = 10.dp),
+                    backgroundColor = Color.Black.copy(alpha = .28f)) {
+                    for (target in NavigationShortcutPage.entries) {
+                        SegmentItem(selected = page == target, onClick = { if (enabled) bar.shortcutPage = target },
+                            modifier = Modifier.weight(1f).workspaceControlFeedback(enabled).semantics { if (!enabled) disabled() },
+                            colors = SegmentControlDefaults.colors(Color.Transparent, Color.White, navigationRailBlue, Color.Black),
+                            textStyle = PicoTheme.typography.bodySmall,
+                            title = { Text(stringResource(target.label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    pages.SaveableStateProvider(page.name) {
+                        when (page) {
+                            NavigationShortcutPage.APPS -> provider.NavigationAppShortcuts(enabled) {
+                                if (scene.acceptsInput) scene.host.openImmersiveAppCenter()
+                            }
+                            NavigationShortcutPage.WIDGETS -> provider.NavigationWidgetShortcuts(enabled, reducedMotion)
+                        }
+                    }
+                }
+                if (page == NavigationShortcutPage.WIDGETS) {
+                    NavigationTextAction(stringResource(R.string.full_navigation_saved_notes), R.drawable.ic_list_checks,
+                        Modifier.fillMaxWidth().height(38.dp), enabled, reducedMotion, onClick = scene.host::openImmersiveWidgets)
+                }
             }
         }
     }
@@ -586,6 +630,7 @@ internal fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, 
         if (selected != null) toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
     }
     Box(modifier.then(motion.hitRegion).then(semantics).clickable(enabled = enabled,
+        role = if (selected == null) androidx.compose.ui.semantics.Role.Button else androidx.compose.ui.semantics.Role.Switch,
         interactionSource = interactions, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxSize().graphicsLayer {

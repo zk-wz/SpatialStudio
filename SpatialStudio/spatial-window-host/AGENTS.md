@@ -19,6 +19,8 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
 
 ## 约定
 
+- Full 已撕出的便签按普通 Host 窗分配正文像素、计算阅读尺度及公共外框；随本填写面为固定尺寸，无独立拖柄，也不参与窗口排列。正文、草稿与空间摆位分别归业务和 Shell 管理。
+
 - Host正文就绪必须进入Compose可观察状态（`hostBodyVisible`/`managementBodyVisible`），不能让`ModelHostedSurface.blocked`从普通getter读取后永久消费输入。SDK附件尺寸只在创建时生效，chrome部件宽度跨自由/管理/常驻角色保持稳定；桌面尺寸准备保持最后已提交内容alpha=1，不得先淡出关闭frame callback。整理菜单只保留局部动作，常驻工作台是唯一预览/提交面。
 
 - Full场景路径固定Progressive并保留同一个Stage，当前透视时原生沉浸度仍可调；用户已停止动态锁定尝试，改要求返回透视自动设100%，公开SDK无当前比例setter，I09受限；不能修改本地状态冒充系统值或重建Stage充当原地重置。PassthroughBackdrop持有一对Portal/PortalWorld，环境挂目标世界，窗口及输入保留在原owner；场景父节点按显示帧渐变，不渐变Portal或工作区。EnvironmentPreparation只预检/预约透视背景，选景不得重建或关闭Stage、打开launcher；bindLauncherContext继续只负责原快捷键及重启引用。资源、实验API及手测边界见[场景过渡](../../docs/research/full-stage-environment-mode.md)。

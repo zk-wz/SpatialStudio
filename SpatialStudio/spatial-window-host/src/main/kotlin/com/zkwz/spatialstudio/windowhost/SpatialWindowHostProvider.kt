@@ -16,10 +16,16 @@ interface SpatialWindowHostProvider {
     fun NavigationAppShortcuts(enabled: Boolean, openAppCenter: () -> Unit)
 
     @Composable
+    fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean)
+
+    @Composable
     fun ImmersiveSettingsContent(windowId: WindowId)
 
     @androidx.compose.runtime.Composable
     fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit)
+
+    @Composable
+    fun ImmersiveWidgetsContent(windowId: WindowId)
 
     @Composable
     fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,

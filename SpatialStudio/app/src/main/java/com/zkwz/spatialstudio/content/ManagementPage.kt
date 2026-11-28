@@ -83,6 +83,7 @@ private val ManagementTab.tabLabelResource: Int
     get() = when (this) {
         ManagementTab.HOME -> R.string.management_tab_home
         ManagementTab.APPS -> R.string.management_tab_apps
+        ManagementTab.WIDGETS -> R.string.management_widgets
         ManagementTab.WINDOWS -> R.string.management_tab_windows
         ManagementTab.UPDATES -> R.string.management_tab_updates
         ManagementTab.SETTINGS -> R.string.management_tab_settings
@@ -92,9 +93,10 @@ private val ManagementTab.iconResource: Int
     get() = when (this) {
         ManagementTab.HOME -> R.drawable.ic_tab_home
         ManagementTab.APPS -> R.drawable.ic_tab_apps
+        ManagementTab.WIDGETS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_widgets
         ManagementTab.WINDOWS -> R.drawable.ic_tab_windows
         ManagementTab.UPDATES -> R.drawable.ic_tab_updates
-        ManagementTab.SETTINGS -> R.drawable.ic_tab_settings
+        ManagementTab.SETTINGS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_settings
     }
 
 @Composable
@@ -134,6 +136,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
                     ManagementTab.HOME -> HomePage(graph)
                     ManagementTab.APPS -> StoreManagementPage(store, controller, category, query, installedOnly,
                         grid, route.detailDesktopId, navigator::showDetail, navigator::back)
+                    ManagementTab.WIDGETS -> WidgetsPage(graph)
                     ManagementTab.WINDOWS -> RunningPage(graph, windows.values, store.installed)
                     ManagementTab.UPDATES -> {
                         val scroll = rememberScrollState()

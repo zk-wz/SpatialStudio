@@ -23,8 +23,15 @@ internal fun ModelEditorContent(scene: ImmersiveScene, owner: WindowId, source: 
     DisposableEffect(context) {onDispose {scene.textInput.session?.takeIf {it.context===context}?.let {
         scene.textInput.end(it)
     }}}
+    // The Stage owns focus, not the offscreen attachment's native Window. Compose uses
+    // WindowInfo as well as field focus for the caret and text editing session.
+    val nativeWindow = androidx.compose.ui.platform.LocalWindowInfo.current
+    val editorWindow = remember(context, nativeWindow) { object : androidx.compose.ui.platform.WindowInfo by nativeWindow {
+        override val isWindowFocused get() = context.preserveWindowFocus
+    } }
     CompositionLocalProvider(LocalHostEditor provides context,LocalHostKeyboardController provides null,
-        LocalHostFullKeyboard provides false,LocalHostEditorWindow provides owner) {
+        LocalHostFullKeyboard provides false,LocalHostEditorWindow provides owner,
+        androidx.compose.ui.platform.LocalWindowInfo provides editorWindow) {
         HostPlatformTextInput(null,false,context,content)
         val input=provider.chineseInput
         val panel=if(input!=null)input.panel.collectAsStateWithLifecycle().value else ChineseCandidatePanel()

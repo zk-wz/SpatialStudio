@@ -67,7 +67,7 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
 private fun ModelTurnButton(icon: Int, label: String, direction: Float, key: ModelPlacementToolbarKey,
     placement: ImmersiveModelPlacement) {
     var holding by remember(key) { mutableStateOf(false) }
-    ChromeButton(icon, label, enabled = true, onClick = { if (!holding) placement.rotate(key, direction * 15f) },
+    ChromeButton(icon, label, enabled = true, onClick = { if (!holding) placement.rotate(key, direction) },
         modifier = Modifier.pointerInput(key, direction) {
             coroutineScope {
                 awaitEachGesture {

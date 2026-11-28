@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.pico.spatial.core.ecs.Entity
@@ -15,12 +16,12 @@ import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.EulerAngles
-import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector2
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
@@ -42,11 +43,34 @@ private class ShellNavigationOrbLayers(scene: ImmersiveScene, root: Entity, cent
     private val mesh = scene.resources.orb.mesh(orbRadius)
     private val materials = scene.resources.orb.navigation
     private val family = ShellNavigationBar.Window
-    private val geometry = ModelGeometry(64, 64, 1, haloSize, haloSize)
-    val rearArc = ShellOrbSurface(scene, visual, mesh, materials.rearArc, family, 1L, geometry)
-    val shell = ShellOrbSurface(scene, visual, mesh, materials.shell, family, 2L, geometry)
-    val frontArc = ShellOrbSurface(scene, visual, mesh, materials.frontArc, family, 3L, geometry)
-    val halo = ShellOrbSurface(scene, visual, scene.resources.surfaceMesh, materials.halo, family, 4L, geometry)
+    // Sorting projects leaf-local coordinates: the arcs use a unit sphere, the halo a unit quad.
+    private fun bounds(size: Float) = ModelGeometry(64, 64, 1, size, size)
+    // Both culling passes and the additive ribbon inherit one pose per arc. As it passes behind
+    // the sphere the same ink naturally changes from the near to the far pass.
+    inner class Arc(scene: ImmersiveScene, geometry: ShellOrbArc, order: Long) : AutoCloseable {
+        private val pivot = Entity()
+        val pose = TransformComponent()
+        private val back = ShellOrbSurface(scene, pivot, geometry.ink, materials.rearArc, family, order, bounds(2f))
+        private val glow = ShellOrbSurface(scene, pivot, geometry.glow, materials.spill, family, 3L + order, bounds(2f * (1f + ShellOrbArc.GlowReach)))
+        private val face = ShellOrbSurface(scene, pivot, geometry.ink, materials.frontArc, family, 5L + order, bounds(2f))
+
+        init {
+            visual.addChild(pivot)
+            pose.scaleVector = Vector3(orbRadius)
+            pivot.components.set(pose)
+        }
+
+        fun brighten(amount: Float) {
+            back.opacity.opacity = .85f + .15f * amount
+            face.opacity.opacity = .91f + .09f * amount
+        }
+
+        override fun close() { face.close(); glow.close(); back.close(); pivot.destroy() }
+    }
+    val rear = Arc(scene, scene.resources.orb.rear, 1L)
+    val front = Arc(scene, scene.resources.orb.front, 2L)
+    private val shell = ShellOrbSurface(scene, visual, mesh, materials.shell, family, 3L, bounds(2f * orbRadius))
+    val halo = ShellOrbSurface(scene, visual, scene.resources.surfaceMesh, materials.halo, family, 8L, bounds(1f))
 
     init {
         root.addChild(visual)
@@ -67,9 +91,9 @@ private class ShellNavigationOrbLayers(scene: ImmersiveScene, root: Entity, cent
 
     override fun close() {
         halo.close()
-        frontArc.close()
+        front.close()
         shell.close()
-        rearArc.close()
+        rear.close()
         visual.destroy()
     }
 }
@@ -98,90 +122,92 @@ internal class ShellOrbSurface(scene: ImmersiveScene, root: Entity, mesh: MeshRe
 internal class ShellNavigationOrb(scene: ImmersiveScene, root: Entity, center: Vector3, diameter: Float) : AutoCloseable {
     private val layers = ShellNavigationOrbLayers(scene, root, center, diameter)
     private val hover = ShellScalarMotion(0f)
-    private val press = ShellScalarMotion(0f)
+    private val press = ShellPressSpring()
+    private val host = scene.activity.applicationContext as SpatialWindowHostProvider
     private var phase = 0.0
-    private var lastFrame: Long? = null
+    private var lastFrame = 0L
+    private var lastAmount = Float.NaN
+    private var lastScale = Float.NaN
+    private var lastSwell = Float.NaN
+    private var lastHalo = Float.NaN
 
-    init { present(reducedMotion = false) }
+    init { present(0f, false, false) }
+
+    fun pressed(down: Boolean) = press.press(down, System.nanoTime(), host.desktopPreferences.reducedMotion)
 
     fun tick(time: Long, targeted: Boolean, grabbed: Boolean, reducedMotion: Boolean, viewer: Vector3?) {
-        val elapsed = time - (lastFrame ?: time)
-        lastFrame = time
-        val hoverTarget = if (targeted && !grabbed) 1f else 0f
-        val pressTarget = if (grabbed) 1f else 0f
-        hover.target(hoverTarget, time, reducedMotion)
-        press.target(pressTarget, time, reducedMotion)
+        val hovering = targeted && !grabbed
+        hover.target(if (hovering) 1f else 0f, time, reducedMotion)
         hover.tick(time)
-        press.tick(time)
+        press.step(time, reducedMotion)
+        val elapsed = if (lastFrame == 0L) 0L else (time - lastFrame).coerceIn(0L, 33_000_000L)
+        lastFrame = time
         if (!grabbed && !reducedMotion) {
-            // Limit the phase step across a suspended Stage.
-            val speed = 1.0 + .85 * hover.value
-            phase = (phase + elapsed.coerceAtMost(33_000_000L) * (2 * PI / 2_700_000_000.0) * speed) % (2 * PI)
+            phase = (phase + elapsed * (2 * PI / 2_700_000_000.0) * (1.0 + .85 * hover.value)) % (2 * PI)
+            val flow = sin(phase + .8).toFloat()
+            val roll = sin(phase - .6).toFloat()
+            layers.front.pose.quaternion = EulerAngles(0f, 44f * flow, 18f * roll).toQuat()
+            layers.rear.pose.quaternion = EulerAngles(0f, -48f * flow, 27f * roll).toQuat()
         }
-        present(reducedMotion)
+        present(if (reducedMotion) 0f else sin(phase).toFloat(), reducedMotion, grabbed)
         if (viewer != null) layers.orientHalo(viewer)
     }
 
-    private fun present(reducedMotion: Boolean) = with(layers) {
-        val hoverAmount = hover.value.coerceIn(0f, 1f)
-        val pressAmount = press.value.coerceIn(0f, 1f)
-        val feedback = .20f * hoverAmount + .32f * pressAmount
-        if (reducedMotion) {
-            transform.scaleVector = Vector3(1f, .96f, 1f)
-            frontArc.transform.quaternion = Quat()
-            rearArc.transform.quaternion = Quat()
-            shell.opacity.opacity = 1f
-            frontArc.opacity.opacity = 1f
-            rearArc.opacity.opacity = 1f
-            halo.opacity.opacity = .67f + feedback
-            return@with
+    private fun present(breath: Float, reducedMotion: Boolean, grabbed: Boolean) = with(layers) {
+        val amount = hover.value.coerceIn(0f, 1f)
+        val compression = press.compression
+        val idle = if (reducedMotion) 0f else 1f - compression
+        val swell = (.032f * breath + .052f * amount) * idle
+        if (press.scale != lastScale || swell != lastSwell || amount != lastAmount) {
+            val radius = press.scale * (1f + swell)
+            transform.scaleVector = Vector3(radius, press.scale * (.96f + swell - .055f * breath * idle), radius)
+            lastSwell = swell
         }
-        val breath = sin(phase).toFloat()
-        val swell = .032f * breath + .052f * hoverAmount - .11f * pressAmount
-        val radius = 1f + swell
-        transform.scaleVector = Vector3(radius, .96f + swell - .055f * breath, radius)
-        val flow = sin(phase + .8).toFloat()
-        val roll = sin(phase - .6).toFloat()
-        frontArc.transform.quaternion = EulerAngles(0f, 44f * flow, 18f * roll).toQuat()
-        rearArc.transform.quaternion = EulerAngles(0f, -48f * flow, 27f * roll).toQuat()
-        shell.opacity.opacity = 1f
-        frontArc.opacity.opacity = (.89f + .09f * breath + .1f * hoverAmount).coerceAtMost(1f)
-        rearArc.opacity.opacity = (.86f - .11f * breath + .13f * hoverAmount).coerceAtMost(1f)
-        halo.opacity.opacity = (.66f + .10f * roll + feedback).coerceAtMost(1f)
+        if (amount != lastAmount) {
+            front.brighten(amount)
+            rear.brighten(amount)
+        }
+        val pressLight = if (reducedMotion && grabbed) 1f else compression
+        val haloLight = .56f + .17f * amount + .25f * pressLight
+        if (haloLight != lastHalo) { halo.opacity.opacity = haloLight; lastHalo = haloLight }
+        lastScale = press.scale
+        lastAmount = amount
     }
 
     override fun close() = layers.close()
 }
 
 internal class ShellOrbMaterials(val rearArc: UnlitMaterial, val shell: UnlitMaterial,
-    val frontArc: UnlitMaterial, val halo: UnlitMaterial)
+    val frontArc: UnlitMaterial, val spill: UnlitMaterial, val halo: UnlitMaterial)
 
-/** A common mesh cache and independently generated treatments for the two orbs. */
+/** Stage-owned meshes and materials; the near and far faces share the same arc ink. */
 internal class ShellOrbResources : AutoCloseable {
     private val meshes = mutableMapOf<Float, MeshResource>()
     private val textures = mutableListOf<TextureResource>()
     private val materials = mutableListOf<UnlitMaterial>()
+    private val frontArc = lazy { ShellOrbArc(front = true) }
+    private val rearArc = lazy { ShellOrbArc(front = false) }
+    val front by frontArc
+    val rear by rearArc
     val navigation: ShellOrbMaterials by lazy {
+        val ink = texture(arcAtlas(glow = false))
         ShellOrbMaterials(
-            rearArc = material(MaterialCullingMode.FRONT) { u, v ->
-                arcColor(u, v, .76f, .34f, .55f, -.22f, rearHalo, rearCore)
-            },
-            shell = material(MaterialCullingMode.BACK, ::shellColor),
-            frontArc = material(MaterialCullingMode.BACK) { u, v ->
-                arcColor(u, v, .25f, .40f, .49f, .25f, frontHalo, frontCore)
-            },
-            halo = material(MaterialCullingMode.NONE, ::haloColor),
+            rearArc = material(MaterialCullingMode.FRONT, ink),
+            shell = material(MaterialCullingMode.BACK, texture(createTexture(::shellColor))),
+            frontArc = material(MaterialCullingMode.BACK, ink),
+            spill = material(MaterialCullingMode.NONE, texture(arcAtlas(glow = true)), BlendingMode.ADD),
+            halo = material(MaterialCullingMode.NONE, texture(createTexture(::haloColor))),
         )
     }
 
     fun mesh(radius: Float): MeshResource = meshes.getOrPut(radius) { createMesh(radius).also { it.toGlobal() } }
 
-    private fun material(culling: MaterialCullingMode, color: (Float, Float) -> Color): UnlitMaterial {
-        val texture = TextureResource.create(createTexture(color)).also {
-            it.toGlobal()
-            textures.add(it)
-        }
-        return UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+    private fun texture(bitmap: Bitmap) = try {
+        TextureResource.create(bitmap).also { it.toGlobal(); textures.add(it) }
+    } finally { bitmap.recycle() }
+
+    private fun material(culling: MaterialCullingMode, texture: TextureResource, blend: BlendingMode = BlendingMode.TRANSPARENT) =
+        UnlitMaterial.create(blend).apply {
             setBaseColorTexture(texture)
             setCullingMode(culling)
             setDepthTest(false)
@@ -190,12 +216,13 @@ internal class ShellOrbResources : AutoCloseable {
             toGlobal()
             materials.add(this)
         }
-    }
 
     override fun close() {
         materials.forEach { it.close() }
         textures.forEach { it.close() }
         meshes.values.forEach { it.close() }
+        if (frontArc.isInitialized()) front.close()
+        if (rearArc.isInitialized()) rear.close()
     }
 
     private fun createMesh(radius: Float): MeshResource {
@@ -271,37 +298,38 @@ internal class ShellOrbResources : AutoCloseable {
         val y = 2f * v - 1f
         val radius = hypot(x, y)
         val edgeDistance = abs(radius - 2f * SPHERE_RADIUS / HALO_SIZE)
-        val softEdge = (1f - edgeDistance / .14f).coerceAtLeast(0f).pow(2f)
-        val rim = (1f - edgeDistance / .041f).coerceAtLeast(0f).pow(.72f)
-        val center = (1f - radius / .66f).coerceAtLeast(0f).pow(3f)
+        val rim = exp(-edgeDistance * edgeDistance / .00065f)
         val tint = lerp(frontHalo, rearCore, (.52f * y + .26f * x + .5f).coerceIn(0f, 1f))
-        val color = lerp(tint, shellHighlight, (.82f * rim + .91f * center).coerceAtMost(1f))
-        return color.copy(alpha = .38f * softEdge + .62f * rim + .46f * center)
+        return lerp(tint, shellHighlight, .58f * rim).copy(alpha = .56f * rim)
     }
 
-    private fun arcColor(
-        u: Float,
-        v: Float,
-        centerU: Float,
-        extent: Float,
-        centerV: Float,
-        rise: Float,
-        haloColor: Color,
-        coreColor: Color,
-    ): Color {
-        val longitude = (u - centerU + 1.5f) % 1f - .5f
-        val along = longitude / extent
-        val taper = (1f - along * along).coerceAtLeast(0f)
-        val wave = 2 * PI * longitude
-        val latitude = centerV + rise * sin(wave).toFloat() - .064f * cos(2 * wave).toFloat()
-        val distance = abs(v - latitude)
-        val width = .065f + .105f * taper
-        val halo = (1f - distance / width).coerceAtLeast(0f).pow(1.55f)
-        val ribbon = (1f - distance / (.64f * width)).coerceAtLeast(0f).pow(.72f)
-        val core = (1f - distance / (.32f * width)).coerceAtLeast(0f).pow(1.25f)
-        val intensity = taper.pow(.62f) * (.75f + .25f * cos(wave - .50).toFloat())
-        val color = lerp(haloColor, coreColor, .24f * ribbon + .76f * core)
-        return color.copy(alpha = intensity * (.32f * halo + .45f * ribbon + .23f * core))
+    // U: cyan/violet atlas half and endpoint fade; V: signed distance across the ribbon.
+    // ADD uses radiance in RGB (black adds nothing). Alpha ink preserves the colored edge on white.
+    private fun arcAtlas(glow: Boolean): Bitmap {
+        val width = 128
+        val height = 64
+        val pixels = IntArray(width * height)
+        for (arc in 0..1) {
+            val tint = if (arc == 0) frontHalo else rearHalo
+            val core = if (arc == 0) frontCore else rearCore
+            val light = tint.convert(ColorSpaces.LinearSrgb)
+            for (y in 0 until height) {
+                val d = (2f * y + 1f) / height - 1f
+                val d2 = d * d
+                val hot = exp(-7f * d2)
+                val skirt = (1f - d2) * (1f - d2)
+                val ink = lerp(tint, core, .93f * hot)
+                val radiance = (.16f * exp(-12f * d2) + .063f * exp(-2.8f * d2)) * skirt
+                for (x in 0 until width / 2) {
+                    val strength = (((x + .5f) / (width / 2) - .08f) / .84f).coerceIn(0f, 1f)
+                    val energy = strength * radiance
+                    pixels[y * width + arc * (width / 2) + x] = if (glow)
+                        Color(light.red * energy, light.green * energy, light.blue * energy, colorSpace = ColorSpaces.LinearSrgb).toArgb()
+                    else ink.copy(alpha = strength * (.72f * hot + .28f * skirt)).toArgb()
+                }
+            }
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
 
     companion object {

@@ -1,0 +1,18 @@
+<resources>
+    <string name="note_editor_title">填写便签</string>
+    <string name="note_paper_title">便签</string>
+    <string name="note_body">便签正文</string>
+    <string name="note_cancel">取消</string>
+    <string name="note_back">返回</string>
+    <string name="note_confirm">确定</string>
+    <string name="note_save">保存</string>
+    <string name="note_edit">编辑</string>
+    <string name="note_delete">删除便签</string>
+    <string name="note_delete_prompt">删除这条便签及其已保存的正文？</string>
+    <string name="note_save_failed">未能保存。正文仍在，可重试。</string>
+    <string name="note_delete_failed">删除未完成，请重试。</string>
+    <string name="note_not_found">暂无这条便签。</string>
+    <string name="note_editor_unavailable">未能在便签本旁打开编辑窗。</string>
+    <string name="note_tearing">正在撕下这张便签。</string>
+    <string name="note_saved_not_shown">便签已保存，可在「小组件」中重新打开。</string>
+</resources>

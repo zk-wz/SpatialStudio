@@ -1,12 +1,15 @@
 package com.zkwz.spatialstudio.content.store
 
 import android.content.SharedPreferences
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -21,6 +24,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -28,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.catalog.*
 import com.zkwz.spatialstudio.content.StoreCatalogRefresh
 import com.zkwz.spatialstudio.content.tools.CapabilityInstallPhase
@@ -169,47 +176,75 @@ internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShort
                 onDragCancel = { finish(false) },
             )
         }) {
-        LazyVerticalGrid(GridCells.Fixed(3), state = grid, modifier = Modifier.fillMaxSize(),
-            userScrollEnabled = enabled && drag == null,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ShortcutGrid(grid, enabled && drag == null) {
             items(order, key = { it }) { id ->
                 val item = entries.getValue(id)
                 val launchable = item.action == StoreAction.OPEN && item.disabledReason == null && id !in starting
-                val interaction = remember { MutableInteractionSource() }
-                val motion = rememberWorkspaceCardMotion(interaction, enabled = enabled && launchable && drag == null)
-                val iconFeedback = motion.transform(hoverScale = if (reducedMotion) .04f else .18f,
-                    hoverLift = if (reducedMotion) 0.dp else 5.dp, pressScale = .10f)
-                val nameFeedback = motion.transform(hoverScale = if (reducedMotion) .025f else .08f,
-                    hoverLift = if (reducedMotion) 0.dp else 2.dp, pressScale = .05f)
-                ShortcutTile(item, graph.storeController,
-                    Modifier.animateItem().graphicsLayer { alpha = if (drag?.id == id) 0f else 1f }
-                        .then(motion.hitRegion)
-                        .clickable(enabled = enabled && launchable, interactionSource = interaction, indication = null) {
-                            launchNavigationShortcut(graph, item, openAppCenter)
-                        }, launchable, iconFeedback, nameFeedback)
+                ShortcutAction(item.name, enabled, reducedMotion,
+                    modifier = Modifier.animateItem().graphicsLayer { alpha = if (drag?.id == id) 0f else 1f },
+                    available = launchable, dragging = drag != null,
+                    onClick = { launchNavigationShortcut(graph, item, openAppCenter) }) {
+                    StoreAppIcon(item, graph.storeController, sizeDp = 32)
+                }
             }
         }
         val held = drag
         val item = held?.let { latestEntries[it.id] }
         if (held != null && item != null) {
-            ShortcutTile(item, graph.storeController,
+            ShortcutTile(item.name,
                 Modifier.offset { IntOffset((held.position.x - held.grabOffset.x).roundToInt(),
                     (held.position.y - held.grabOffset.y).roundToInt()) }
-                    .width(70.dp).graphicsLayer { scaleX = 1.08f; scaleY = 1.08f }, true)
+                    .width(70.dp).graphicsLayer { scaleX = 1.08f; scaleY = 1.08f }) {
+                StoreAppIcon(item, graph.storeController, sizeDp = 32)
+            }
         }
     }
 }
 
 @Composable
-private fun ShortcutTile(item: StoreItemSnapshot, controller: StoreController, modifier: Modifier, launchable: Boolean,
-    iconFeedback: Modifier = Modifier, nameFeedback: Modifier = Modifier) {
+internal fun NavigationWidgetShortcuts(graph: AppGraph, enabled: Boolean, reducedMotion: Boolean) {
+    Box(Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(8.dp))) {
+        ShortcutGrid(rememberLazyGridState(), enabled) {
+            item(key = "notepad") {
+                ShortcutAction(stringResource(R.string.widgets_notebook), enabled, reducedMotion,
+                    actionLabel = stringResource(R.string.widgets_place), onClick = graph.windowHost.workspace::placeDeskNote) {
+                    Image(painterResource(R.drawable.ic_widget_notepad), contentDescription = null, modifier = Modifier.size(32.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutGrid(state: LazyGridState, scrollEnabled: Boolean, content: LazyGridScope.() -> Unit) {
+    LazyVerticalGrid(GridCells.Fixed(3), state = state, modifier = Modifier.fillMaxSize(),
+        userScrollEnabled = scrollEnabled, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+}
+
+@Composable
+private fun ShortcutAction(name: String, enabled: Boolean, reducedMotion: Boolean, modifier: Modifier = Modifier,
+    available: Boolean = true, dragging: Boolean = false, actionLabel: String? = null,
+    onClick: () -> Unit, icon: @Composable () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    val motion = rememberWorkspaceCardMotion(interactions, enabled && available && !dragging)
+    ShortcutTile(name, modifier.then(motion.hitRegion).clickable(enabled = enabled && available,
+        role = Role.Button, onClickLabel = actionLabel, interactionSource = interactions, indication = null, onClick = onClick),
+        available, motion.transform(hoverScale = if (reducedMotion) .04f else .18f,
+            hoverLift = if (reducedMotion) 0.dp else 5.dp, pressScale = .10f),
+        motion.transform(hoverScale = if (reducedMotion) .025f else .08f,
+            hoverLift = if (reducedMotion) 0.dp else 2.dp, pressScale = .05f), icon)
+}
+
+@Composable
+private fun ShortcutTile(name: String, modifier: Modifier, launchable: Boolean = true,
+    iconFeedback: Modifier = Modifier, nameFeedback: Modifier = Modifier, icon: @Composable () -> Unit) {
     Column(modifier.height(82.dp).padding(horizontal = 3.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
         Box(iconFeedback.graphicsLayer { alpha = if (launchable) 1f else .5f }) {
-            StoreAppIcon(item, controller, sizeDp = 32)
+            icon()
         }
-        Text(item.name, modifier = nameFeedback, color = Color.White.copy(alpha = if (launchable) 1f else .65f),
+        Text(name, modifier = nameFeedback, color = Color.White.copy(alpha = if (launchable) 1f else .65f),
             style = PicoTheme.typography.bodySmall.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)),
             maxLines = 2, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center)

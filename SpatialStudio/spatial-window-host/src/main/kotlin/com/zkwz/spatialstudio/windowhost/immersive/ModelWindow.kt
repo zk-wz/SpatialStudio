@@ -110,6 +110,7 @@ internal class ModelWindow(
     initialDesktopAlpha: Float = 1f,
     val recallInFullSpace: Boolean = slot >= 0 && !persistent && scene.host.registry.windows.value[id]?.recallInFullSpace != false,
     private val initialStageOffset: Vector3? = null,
+    private val bindPlacement: ((ModelWindow) -> AutoCloseable)? = null,
 ) : AutoCloseable, ModelTitleDepthTarget {
     val root = Entity()
     internal val poseTarget = ShellTargetId.Window(id)
@@ -120,8 +121,11 @@ internal class ModelWindow(
     internal var desktopEdgeFade: ModelEdgeFade? = null; private set
     internal val managed get() = id in scene.host.workspace.desktop.state.value.membership
     internal val isNavigationBar get() = id == ShellNavigationBar.Window
+    internal val hasWindowFrame get() = !isNavigationBar && bindPlacement == null
+    private var attachedPlacement: AutoCloseable? = null
     internal val snapEdge get() = scene.windowSnap.edge(id)
-    internal val canAdjustDepth get() = !managed && !isNavigationBar && snapEdge == null
+    internal val canAdjustDepth get() = !managed && hasWindowFrame && snapEdge == null
+    internal val prop = PropWindowPlacement(this)
     val plane = Entity()
     private val bodyVisual=Entity()
     val frame=ShellWindowFrame(this)
@@ -279,7 +283,7 @@ internal class ModelWindow(
     val chromeOcclusions=ModelChromePart.entries.associateWith {ModelOcclusionVisual()}
     var pinned by androidx.compose.runtime.mutableStateOf(savedOptions?.pinned==true)
         private set
-    val hasExpandableChrome get()=!persistent
+    val hasExpandableChrome get()=!persistent && hasWindowFrame
     var chromeProgress by androidx.compose.runtime.mutableFloatStateOf(0f)
         private set
     private val chromeMotion=ModelChromeMotion()
@@ -309,7 +313,7 @@ internal class ModelWindow(
     private var gesturePlane: ModelGesturePlane? = null
     private var mouseDragging=false
     private var draggingCollapsedHandle=false
-    fun isCollapsedHandle(entity: Entity?)=!isNavigationBar && entity===dragHandleEntity && chromeProgress==0f
+    fun isCollapsedHandle(entity: Entity?)=hasWindowFrame && entity===dragHandleEntity && chromeProgress==0f
     private var mouseDragInput: ModelMouseDragInput?=null
     private var spatialDrag: ModelSpatialDrag?=null
     private var titleDepthMotion: ModelTitleDepthMotion?=null
@@ -391,6 +395,11 @@ internal class ModelWindow(
         sizing=normalizedSizing(sizing)
         geometry=ModelGeometry(sizing.width,sizing.height,geometry.revision+1,sizing.width/pixelsPerMeter)
         contentGeometry=if(hostContent==null)geometry else hostGeometry(geometry)
+        if (bindPlacement != null) {
+            attachedPlacement = bindPlacement.invoke(this)
+            placed = true
+            root.enabled = true
+        }
         if(hostContent!=null)contentTarget=ShellContentSize(geometry.widthPx,geometry.heightPx)
         if(hostContent==null) {
             activeTarget=createTarget(linuxTargetGeometry(geometry))
@@ -410,6 +419,7 @@ internal class ModelWindow(
         updatePreview()
         layout()
         if(!persistent && savedOptions?.minimized==true)minimize(true)
+        prop.restore()
         if(slot>=0 && !placed)placeInitially()
     }
 
@@ -494,6 +504,7 @@ internal class ModelWindow(
             hitMask={hitMask(null)},windowBody=true)
         if(pointerSurfaces.isEmpty()) {
             for(kind in ModelPointerSupport.entries) {
+                if (kind == ModelPointerSupport.TITLE_GAP && !hasWindowFrame) continue
                 val surface=PointerSurface()
                 root.addChild(surface.entity)
                 surface.entity.components.set(TransformComponent())
@@ -834,6 +845,7 @@ internal class ModelWindow(
         if(closed || managed)return
         if(committed.width!=intent.width || committed.height!=intent.height)return
         userResizeIntent=null
+        prop.sizeCommitted()
         val metadata=scene.host.workspace.metadata
         // Same optimistic transaction as every other metadata write; an identical row publishes nothing.
         metadata.commit(metadata.revision,listOf(WindowMetadataMutation.Put(id,ShellMetadata.freeLayout,
@@ -898,7 +910,7 @@ internal class ModelWindow(
             scene.releaseInput(this);pauseMotion()
             pausedAt=java.lang.System.nanoTime();root.enabled=false
         } else {
-            pausedAt?.let {resizeMotion.shiftTime(java.lang.System.nanoTime()-it)};pausedAt=null;root.enabled=true
+            pausedAt?.let {resizeMotion.shiftTime(java.lang.System.nanoTime()-it)};pausedAt=null;root.enabled=placed
             if(frameWhilePaused) {frameWhilePaused=false;revealFrame()}
         }
         // A revealed window resumes at its real tier, not always 30 Hz.
@@ -945,6 +957,7 @@ internal class ModelWindow(
                 if(mouseDragging)mouseDragInput=ModelMouseDragInput(it,pointerStart,inputTimeMillis)
             }
         } else null
+        if (control.isMove) prop.begin() else if (control.isResize) prop.beginResize()
         if(mouseDragging) {
             ModelRenderTrace.counter("ss.drag.mouse.cancel",0L)
             ModelRenderTrace.counter("ss.drag.mouse.follow_settled",0L)
@@ -1020,6 +1033,7 @@ internal class ModelWindow(
     private fun presentTitleDepth(motion: ModelTitleDepthMotion) {
         if(!motion.settled && presentationDelta>0f) {
             val pose=motion.advance(presentationDelta)
+            prop.record(pose)
             if(presentOwned(pose.position,pose.rotation,pose.scale) && !titleDepthSubmitted) {
                 titleDepthSubmitted=true
                 StructuredLog.event(LogLevel.DEBUG,Component.WINDOW_HOST,"title_wheel_pose_submitted",windowId=id.raw)
@@ -1086,10 +1100,11 @@ internal class ModelWindow(
     }
     fun tick(time: Long) {
         refreshBodyVisible()
+        prop.presentLocated()
         if(closed || minimized)return
         presentationDelta=presentationTime?.let {((time-it).coerceAtLeast(0)/1_000_000_000f)}?:0f
         presentationTime=time
-        if(!isNavigationBar)animateControls(time)
+        if(hasWindowFrame)animateControls(time)
         // Management owns the pose and the distance curve until the free handoff really settles.
         val currentlyManaged=managed
         if(currentlyManaged) {
@@ -1100,7 +1115,7 @@ internal class ModelWindow(
         if(observer!=null) {
             val transform=root.components.get<TransformComponent>()!!
             val offset=transform.position-observer;val d=distance(transform.position,observer)
-            if(!initialDistanceChecked && d>MAX_DRAG_DISTANCE_M && spatialDrag==null) {
+            if(!initialDistanceChecked && !prop.bound && d>MAX_DRAG_DISTANCE_M && spatialDrag==null) {
                 val position=observer+offset*(MAX_DRAG_DISTANCE_M/d)
                 presentImmediate(ShellPose(position,transform.quaternion,distanceScale.factor(distance(position,observer))))
             }
@@ -1134,6 +1149,7 @@ internal class ModelWindow(
             if(!dragging && motion.settled) {spatialDrag=null;releasePoseLease()}
         }
         if(gesturePlane!=null || mouseDragging)updateCursor()
+        prop.settleResize()
         if(!resizeMotion.busy && retired.isEmpty() && proposed==null && queuedSizing==null && !draftSpan)return
         frameNumber++
         retired.filter {it.second<=frameNumber}.toList().forEach {it.first.close();retired.remove(it)}
@@ -1286,9 +1302,9 @@ internal class ModelWindow(
         // The standalone navigation presentation has its own fixed physical size. Ordinary
         // windows share the same distance-only scale; raster density belongs to body geometry.
         val scale=if(persistent)1f else ModelWindowPlacement.poseScale(referenceDistance)
-        visualScale=scale;distanceScale.adopt(referenceDistance,scale)
         val rotation=ModelSpatialDrag.facing(position,viewer,headForward,headUp)?:facingViewer(position)?:shellPose().rotation
-        presentImmediate(ShellPose(position,rotation,scale))
+        if (!presentImmediate(ShellPose(position,rotation,scale))) return false
+        distanceScale.adopt(referenceDistance,scale)
         placed=true;root.enabled=!minimized;scene.invalidateMasks()
         return true
     }
@@ -1383,7 +1399,7 @@ internal class ModelWindow(
 
     /** Stores a resource-free Stage-local snapshot plus the owner frame that makes it reproducible. */
     internal fun rememberPresentation() {
-        if(isNavigationBar)return
+        if(!hasWindowFrame)return
         val pose=restingPose()
         scene.host.workspace.rememberPresentation(id,ShellPresentationMemory(
             pose.position,pose.rotation.toEulerAngles(),pixelsPerMeter,stageReference(),
@@ -1453,6 +1469,12 @@ internal class ModelWindow(
     internal fun adoptDistanceBaseline() {
         viewerPosition()?.let {distanceScale.adopt(distance(shellPose().position,it),visualScale)}
     }
+    internal fun presentPropPose(value: ShellPose) {
+        if (presentImmediate(value)) { placed=true; initialDistanceChecked=true; adoptDistanceBaseline() }
+        root.enabled=placed && !minimized
+        scene.invalidateMasks()
+    }
+    internal fun presentGesturePose(pose: ShellPose) = presentOwned(pose.position,pose.rotation,pose.scale)
     internal fun presentImmediate(value: ShellPose,driver: ShellPoseDriver=ShellPoseDriver.DESKTOP): Boolean {
         val lease=scene.scheduler.acquire(poseTarget,driver)?:return false
         val result=scene.scheduler.presentDirect(lease,value.position,value.rotation,value.scale)
@@ -1490,7 +1512,9 @@ internal class ModelWindow(
     private fun presentSpatialDrag(motion: ModelSpatialDrag,viewer: Vector3) {
         val position=motion.position
         val rotation=scene.spatialFacing(position,viewer)?:shellPose().rotation
-        presentOwned(position,rotation,scaleAt(position,viewer))
+        val scale=scaleAt(position,viewer)
+        if (prop.raw!=null) prop.record(ShellPose(position,rotation,scale))
+        presentOwned(position,rotation,scale)
     }
     private fun updateCursor() {
         if(mouseDragging && titleDepthMotion!=null) {
@@ -1512,6 +1536,8 @@ internal class ModelWindow(
     override fun close() {
         if(closed)return
         closed=true;scene.releaseInput(this);if(hostContent==null)sink.onSurfaceGone(id)
+        prop.close()
+        attachedPlacement?.close()
         // Retirement drops this presentation's unfinished intent; the business record keeps its memory.
         userResizeIntent=null;freeBaselinePending=false
         scene.targets.keys.filter { scene.targets[it]?.window===this }.forEach(scene.targets::remove)

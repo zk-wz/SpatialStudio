@@ -23,6 +23,57 @@ class ModelWorldArchiveTest {
         assertEquals(.5f, restored.objects.single().scale, 0f)
     }
 
+    @Test fun sameNotebookAssetRetainsDistinctWidgetIdentities() {
+        val a = ModelWorldObject(PlacementModel.DeskNote("first"), Vector3.ZERO, EulerAngles(yaw = 10f).toQuat(), 1f)
+        val b = a.copy(model = PlacementModel.DeskNote("second"), position = Vector3(1f, 0f, -1f))
+        val world = ModelWorldRecord("world", "desktop", null, listOf(a, b))
+        assertEquals(listOf(a.model, b.model), ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world)))
+            .single().objects.map { it.model })
+    }
+
+    @Test fun savedAttachmentsAddressAnInstanceNotItsAssetAndKeepTheirOwnScale() {
+        val target = ModelWorldObject(PlacementModel.CUBOID,Vector3.ZERO,EulerAngles(yaw = 0f).toQuat(),1f,"second")
+        val binding = PropBinding.at("second",CuboidFace.FRONT,ShellPose(Vector3.ZERO),
+            ShellPose(Vector3(.25f,0f,.55f),scale = .5f),-.1f)
+        val world = ModelWorldRecord("scene","Desk",null,listOf(target.copy(propId = "first"),target),
+            propBindings = mapOf("paper:entry" to binding))
+        val restored = ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world))).single()
+        val props = PropSurfaces()
+        for (obj in restored.objects) props.add(checkNotNull(obj.propId),Vector3(1f),ShellPose(obj.position,obj.rotation,obj.scale))
+        props.load(restored.propBindings)
+        var pose: ShellPose? = null
+        props.restore("paper:entry") { pose = it }
+        props.move("first",ShellPose(Vector3(9f)))
+        assertEquals(.25f,checkNotNull(pose).position.x,.00001f)
+        val turn = EulerAngles(yaw = 90f).toQuat()
+        props.move("second",ShellPose(Vector3(1f,2f,3f),turn,2f))
+        val expected = Vector3(1f,2f,3f) + turn.rotateVector(Vector3(.5f,0f,1.05f))
+        assertEquals(0f,(checkNotNull(pose).position - expected).length(),.00001f)
+        assertEquals(.5f,checkNotNull(pose).scale,0f)
+        val last = pose
+        props.delete("second")
+        props.load(restored.propBindings)
+        assertNull(props.restore("paper:entry") { pose = it })
+        assertEquals(last,pose)
+    }
+
+    @Test fun everyActualFaceSupportsContactButTheBevelIsNotASeventhFace() {
+        val props = PropSurfaces()
+        val half = Vector3(2f,1f,1f/3f)
+        props.add("cube",half,ShellPose(Vector3.ZERO))
+        val body = ContactBounds(Vector3(-.02f,-.02f,-.01f),Vector3(.02f,.02f,.01f))
+        for (side in CuboidFace.entries) {
+            val support = side.normal * kotlin.math.abs(Vector3.dot(side.normal,half))
+            val placed = props.preview(ShellPose(support + side.normal * .03f),body)
+            props.finish("book:one",placed,body)
+            assertEquals(side,props.snapshot()["book:one"]?.face)
+            val back = placed.position + placed.rotation.rotateVector(Vector3(0f,0f,-.01f))
+            assertEquals(0f,(back - support).length(),.00001f)
+        }
+        val bevel = ShellPose(Vector3(1.95f,.95f,half.z + .02f))
+        assertEquals(bevel,props.preview(bevel,body))
+    }
+
     @Test fun pickerUsesOnlySupportedSingleFileSuffixes() {
         assertEquals(PlacementFileFormat.GLB, PlacementFileFormat.fromName("example.GLB"))
         assertEquals(PlacementFileFormat.USDZ, PlacementFileFormat.fromName("example.usdz"))

@@ -66,6 +66,12 @@ internal class HostTextInput(private val engine: ChineseInputController?,
     }
     private var delivering=false
     internal val deliveringToEditor get()=delivering
+    // A Compose field gains focus before its platform interceptor has created an InputConnection.
+    private var focusedField: HostEditorContext? = null
+    val ownsFieldFocus get() = focusedField?.owner?.let { it == focused() } == true
+    fun fieldFocus(context: HostEditorContext, hasFocus: Boolean) {
+        if (hasFocus) focusedField = context else if (focusedField === context) focusedField = null
+    }
     private var nextEpoch=0L
     var session by mutableStateOf<Session?>(null)
         private set
@@ -133,7 +139,7 @@ internal class HostTextInput(private val engine: ChineseInputController?,
             current.release()
         }
     }
-    fun blur() {val old=session;close();old?.clearFocus?.invoke()}
+    fun blur() {focusedField=null;val old=session;close();old?.clearFocus?.invoke()}
 }
 
 /** Coordinates belong to the source attachment, including an editor inside a nested popup. */

@@ -82,7 +82,7 @@ class WindowHostPureTest {
         val app = WindowContainerSpecs.IMMERSIVE_APP_CENTER
         val settings = WindowContainerSpecs.IMMERSIVE_SETTINGS
         val env = WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
-        for(spec in listOf(app,settings,env)) {
+        for (spec in listOf(app, settings, WindowContainerSpecs.IMMERSIVE_WIDGETS, env)) {
             val density = 2f * spec.contentScale
             val hostPpm = ModelWindowPlacement.layoutPixelsPerMeter(ppm,density)
             assertEquals(480f/ppm, (480f*density)/hostPpm, .00001f)
@@ -102,6 +102,15 @@ class WindowHostPureTest {
             assertEquals(kotlin.math.ceil((actual.width.toDouble()/hostPpm)/ShellDesktopDefaults.SNAP_STEP_M),canopy.width,0.0)
         }
         assertEquals(ppm,ModelWindowPlacement.layoutPixelsPerMeter(ppm,null),0f)
+        val paper = WindowContainerSpecs.NOTE_PAPER
+        for (density in listOf(2f, 3f)) {
+            val raster = noteWindowSizing(paper, density)
+            assertEquals(WindowContainerSpecs.fullHostInitialPixels(paper, density), IntSize(raster.width, raster.height))
+            assertEquals(maxOf(PICO_PLANAR_MIN_WIDTH, (280 * density).toInt()), raster.minWidth)
+            assertEquals((280 * density).toInt(), raster.minHeight)
+            assertFalse(raster.isFullyFixed)
+            assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_EDITOR, density).isFullyFixed)
+        }
         assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
         assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)
         assertFalse(WindowContentSource.HOST_DESKTOP_DEBUG.dpLayout)
@@ -178,7 +187,8 @@ class WindowHostPureTest {
     @Test
     fun nativeManagementWindowsShareOrdinarySideControlsAndIndependentScrollIdentity() {
         val native=listOf(WindowContentSource.HOST_SETTINGS,WindowContentSource.HOST_MODEL_PLACEMENT,
-            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
+            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,WindowContentSource.HOST_NOTE_PAPER,
+            WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
         assertTrue(WindowContentSource.LINUX.hasSideControls)
         assertTrue(native.all { it.hasSideControls && DragScrollPreferences.validAppId(it.sideControlsAppId) })
         assertEquals(native.size,native.map { it.sideControlsAppId }.distinct().size)
@@ -188,6 +198,7 @@ class WindowHostPureTest {
         assertFalse(preferences.initialMode(WindowContentSource.HOST_SETTINGS.sideControlsAppId))
         assertFalse(WindowContentSource.HOST_TRANSLATION.hasSideControls)
         assertFalse(WindowContentSource.HOST_IMAGE.hasSideControls)
+        assertFalse(WindowContentSource.HOST_NOTE_EDITOR.hasSideControls)
     }
 
     @Test

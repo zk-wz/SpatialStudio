@@ -1,0 +1,18 @@
+<resources>
+    <string name="note_editor_title">Write a note</string>
+    <string name="note_paper_title">Note</string>
+    <string name="note_body">Note text</string>
+    <string name="note_cancel">Cancel</string>
+    <string name="note_back">Back</string>
+    <string name="note_confirm">Confirm</string>
+    <string name="note_save">Save</string>
+    <string name="note_edit">Edit</string>
+    <string name="note_delete">Delete note</string>
+    <string name="note_delete_prompt">Delete this note and its saved text?</string>
+    <string name="note_save_failed">Could not save. Your text is still here; try again.</string>
+    <string name="note_delete_failed">Could not finish deleting the note. Try again.</string>
+    <string name="note_not_found">Note is not available.</string>
+    <string name="note_editor_unavailable">Could not open the editor beside this notebook.</string>
+    <string name="note_tearing">The page is being released.</string>
+    <string name="note_saved_not_shown">Note saved. Reopen it from Widgets.</string>
+</resources>

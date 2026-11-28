@@ -313,6 +313,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
         group.layout.put(window.id, window.geometry.widthM, window.geometry.heightM, original.pose.scale / groupScale)
         group.originals[window.id] = original
         group.order.add(window.id)
+        main.prop.relinquish(); window.prop.relinquish()
         hide(window)
         if (scene.focused == window.id) scene.activate(group.main)
     }
@@ -479,6 +480,17 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     private fun cancelSwitch(id: WindowId) {
         val previousMain = switches.entries.firstOrNull { it.key == id || it.value.incoming.window.id == id }?.key
         previousMain?.let { switches.remove(it)?.cancel() }
+    }
+
+    fun detachForPlacement(window: ModelWindow): Boolean {
+        val group=memberGroup(window.id) ?: return true
+        val original=group.originals.getValue(window.id)
+        if (!setMinimizedOption(window.id,false)) return false
+        removed(window.id)
+        window.updatePinned(original.pinned)
+        scene.shell.setDerivedHidden(window.id,false)
+        window.minimize(false)
+        return true
     }
 
     fun removed(id: WindowId): WindowId? {
