@@ -107,7 +107,7 @@ configure_java_proxy
 bash SpatialStudio/gradlew -p SpatialStudio assembleDebug testDebugUnitTest checkModuleBoundaries
 ```
 
-PICO SDK 依赖来源与 BOM 声明遵循[官方依赖配置](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_项目结构与依赖配置.md)；全局缓存遵循 [Gradle 用户目录](https://docs.gradle.org/8.13/userguide/directory_layout.html)。当前按用户明确要求使用 BOM 6.1.9，知识库为 6.1；缓存位置与项目版本选择分别管理，不以“已缓存其它版本”自动替代声明版本。
+PICO SDK 依赖来源与 BOM 声明遵循[官方依赖配置](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_项目结构与依赖配置.md)；全局缓存遵循 [Gradle 用户目录](https://docs.gradle.org/8.13/userguide/directory_layout.html)。项目使用 BOM 6.2.8；Windows 资产工具、WSL Gradle 缓存和开发知识库分别管理，不以工具安装状态或知识库版本替代项目 BOM。
 
 ## 4. 项目内目录与本地 GUI
 
@@ -167,7 +167,7 @@ AArch64 foot 连上 compositor 并正常退出；X11 smoke 不证明其鼠标问
 |Kotlin|2.0.0|
 |compileSdk / targetSdk / minSdk|36 / 36 / 35|
 |NDK / ABI|所选全局 side-by-side NDK / arm64-v8a|
-|PICO Spatial SDK BOM|6.1.9|
+|PICO Spatial SDK BOM|6.2.8|
 |Rust / cargo-ndk / cargo-zigbuild|1.88.0 / 4.1.2 / 0.23.0|
 |Zig 缺省安装 / Meson / Ninja|0.16.0 / 宿主安装 / 宿主安装|
 |Arch host bootstrap / 仓库快照|2026.08.01 / 2026-08-20|

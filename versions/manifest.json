@@ -17,7 +17,7 @@
     "versionName": "1.0"
   },
   "pico": {
-    "spatialSdkBom": "6.1.9"
+    "spatialSdkBom": "6.2.8"
   },
   "rust": {
     "toolchain": "1.88.0",
