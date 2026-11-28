@@ -82,7 +82,7 @@ internal class MemberClickTracker(private val slopM: Float = .012f) {
 internal class ShellInteraction(
     private val idleTimeoutNanos: Long = DEFAULT_IDLE_TIMEOUT_NANOS,
 ) {
-    data class Capture(val owner: ShellInputOwner, val window: WindowId?, val pointer: Long)
+    data class Capture(val owner: ShellInputOwner, val window: WindowId?, val pointer: Long, val widgetId: String? = null)
 
     var capture: Capture? = null
         private set
@@ -93,22 +93,22 @@ internal class ShellInteraction(
      * Acquires the operation, or confirms that the same operation already owns it. Confirming an
      * already-held identical capture is itself an owned sample and therefore refreshes the lease.
      */
-    fun begin(owner: ShellInputOwner, window: WindowId?, pointer: Long, nowNanos: Long = System.nanoTime()): Boolean {
+    fun begin(owner: ShellInputOwner, window: WindowId?, pointer: Long, nowNanos: Long = System.nanoTime(), widgetId: String? = null): Boolean {
         val held = capture
         if (held != null) {
-            if (held.owner != owner || held.window != window || held.pointer != pointer) return false
+            if (held.owner != owner || held.window != window || held.pointer != pointer || held.widgetId != widgetId) return false
             refreshedNanos = nowNanos
             return true
         }
-        capture = Capture(owner, window, pointer)
+        capture = Capture(owner, window, pointer, widgetId)
         refreshedNanos = nowNanos
         return true
     }
 
     /** Refreshes only this owner/window/pointer; pointer identity is never a timestamp. */
-    fun refresh(owner: ShellInputOwner, window: WindowId?, pointer: Long, nowNanos: Long = System.nanoTime()): Boolean {
+    fun refresh(owner: ShellInputOwner, window: WindowId?, pointer: Long, nowNanos: Long = System.nanoTime(), widgetId: String? = null): Boolean {
         val held = capture ?: return false
-        if (held.owner != owner || held.window != window || held.pointer != pointer) return false
+        if (held.owner != owner || held.window != window || held.pointer != pointer || held.widgetId != widgetId) return false
         refreshedNanos = nowNanos
         return true
     }
@@ -136,9 +136,9 @@ internal class ShellInteraction(
     }
 
     /** Pointer-precise terminal: a late packet of an older contact cannot end a newer capture. */
-    fun finish(owner: ShellInputOwner, window: WindowId?, pointer: Long): Boolean {
+    fun finish(owner: ShellInputOwner, window: WindowId?, pointer: Long, widgetId: String? = null): Boolean {
         val held = capture ?: return false
-        if (held.owner != owner || held.window != window || held.pointer != pointer) return false
+        if (held.owner != owner || held.window != window || held.pointer != pointer || held.widgetId != widgetId) return false
         clear()
         return true
     }

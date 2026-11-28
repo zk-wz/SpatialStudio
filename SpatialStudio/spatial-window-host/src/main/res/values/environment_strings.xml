@@ -22,4 +22,14 @@
     <string name="system_scene_loading">Loading scene</string>
     <string name="system_scene_wait">Please wait</string>
     <string name="model_environment_cancel_loading">Cancel loading</string>
+    <string name="widget_book_label">Notebook</string>
+    <string name="widget_book_edit">Write a note, or discard the open draft</string>
+    <string name="widget_book_unavailable">The notebook could not be displayed.</string>
+    <string name="room_permission_title">Use room surfaces?</string>
+    <string name="room_permission_message">Spatial data lets you place objects and windows on real tables and walls and measure passthrough openings. You can still place things freely without it.</string>
+    <string name="room_permission_continue">Continue</string>
+    <string name="room_permission_free">Place freely</string>
+    <string name="room_anchor_unfixed">Not fixed to this room</string>
+    <string name="room_anchor_session_only">This position is still available for this session.</string>
+    <string name="room_relocate_failed">Could not move the note here.</string>
 </resources>

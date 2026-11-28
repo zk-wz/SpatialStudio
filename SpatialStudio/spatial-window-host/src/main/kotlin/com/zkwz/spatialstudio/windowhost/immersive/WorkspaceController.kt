@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 
 enum class WorkspaceMode { SHARED, IMMERSIVE }
+enum class WorkspaceEntry { ENVIRONMENT, DESK_NOTE }
 data class WorkspaceSnapshot(
     val mode: WorkspaceMode = WorkspaceMode.SHARED,
     val switching: Boolean = false,
@@ -57,6 +58,10 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     /** True only after the current producer has presented its visible navigation frame. */
     fun isReady() = presenter!=null && ready.value
 
+    fun placeDeskNote(source: WindowId) { presenter?.modelPlacement?.placeDeskNote(source) }
+    val unlocatedDeskNotes: List<String> get() = presenter?.modelPlacement?.state?.unlocatedDeskNotes.orEmpty()
+    fun relocateDeskNote(widgetId: String, source: WindowId) { presenter?.modelPlacement?.relocateDeskNote(widgetId, source) }
+
     internal fun bind(value: ImmersiveWindowPresenter): AutoCloseable {
         if (presenter !== value) {
             // Retire the previous producer synchronously before admitting any replacement Surfaces.
@@ -91,7 +96,7 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     }
 
     /** The caller has explicitly accepted destruction of ALL open application windows. */
-    suspend fun switchConfirmed(target: WorkspaceMode, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
+    suspend fun switchConfirmed(target: WorkspaceMode, entry: WorkspaceEntry = WorkspaceEntry.ENVIRONMENT, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
         val previous = mutable.value
         if (previous.switching || previous.mode == target) return@withContext false
         mutable.value = previous.copy(switching = true, target = target, error = false)
@@ -112,7 +117,10 @@ class WorkspaceController(private val host: SpatialWindowHost) {
             }
             mutable.value = WorkspaceSnapshot(mode = target)
             if (target == WorkspaceMode.IMMERSIVE) {
-                host.openImmersiveModelPlacement(initialStageOffset = ModelWindowPlacement.ENVIRONMENT_ENTRY_OFFSET)
+                when (entry) {
+                    WorkspaceEntry.ENVIRONMENT -> host.openImmersiveModelPlacement(initialStageOffset = ModelWindowPlacement.ENVIRONMENT_ENTRY_OFFSET)
+                    WorkspaceEntry.DESK_NOTE -> presenter?.modelPlacement?.placeDeskNote(null)
+                }
             }
             report(target, "completed")
             true
@@ -147,6 +155,7 @@ internal interface ImmersiveWindowPresenter : AutoCloseable {
     fun showSystemNotification(title: String, message: String?, durationMillis: Long?): AutoCloseable
     fun open(id: WindowId, sizing: LinuxWindowSizing)
     fun openHost(id: WindowId, sizing: LinuxWindowSizing, initialStageOffset: Vector3? = null,
+        bindPlacement: ((ModelWindow) -> AutoCloseable)? = null,
         content: @androidx.compose.runtime.Composable () -> Unit)
     fun resize(id: WindowId, sizing: LinuxWindowSizing): Boolean
     fun constraintsChanged(id: WindowId, sizing: LinuxWindowSizing)

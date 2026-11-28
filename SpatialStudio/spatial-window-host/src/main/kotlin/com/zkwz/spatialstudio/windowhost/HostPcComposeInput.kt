@@ -3,12 +3,14 @@ package com.zkwz.spatialstudio.windowhost
 import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import kotlinx.coroutines.flow.first
 
 /** Preserve Compose's editor, selection and painting while adapting the full-PC IME protocol. */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -29,6 +31,11 @@ internal fun HostPlatformTextInput(host: HostPcKeyboardController?, full: Boolea
     val interceptor = remember(host, full, editor, focusManager) {
         PlatformTextInputInterceptor { request, next ->
             if(editor!=null && !editor.systemKeyboard) {
+                // The offscreen Compose request may precede Stage activation. Wait inside that
+                // same cancellable request rather than closing its connection and idling forever.
+                if (editor.platformSessionOwnedByParent && !editor.preserveWindowFocus) {
+                    snapshotFlow { editor.preserveWindowFocus }.first { it }
+                }
                 val info=EditorInfo()
                 val connection=request.createInputConnection(info)
                 val session=editor.input.begin(editor,connection,info,{focusManager.clearFocus(force=true)}) {next.view.dispatchKeyEvent(it)}

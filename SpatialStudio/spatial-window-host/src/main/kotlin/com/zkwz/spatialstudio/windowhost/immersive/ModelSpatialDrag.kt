@@ -170,6 +170,9 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
             val right=unit(cross(forward,up))?:return null
             val y=cross(right,forward)
             val z=forward*-1f
+            return rotationFromBasis(right,y,z)
+        }
+        internal fun rotationFromBasis(right: Vector3, y: Vector3, z: Vector3): Quat {
             val trace=right.x+y.y+z.z
             // Quaternion from the orthonormal columns [right, up, backward].
             val rotation=when {

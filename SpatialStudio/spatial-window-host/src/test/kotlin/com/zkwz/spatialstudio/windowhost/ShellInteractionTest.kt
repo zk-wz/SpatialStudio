@@ -12,6 +12,16 @@ class ShellInteractionTest {
 
     private fun leased() = ShellInteraction(idleTimeoutNanos = timeout)
 
+    @Test fun samePointerOnAnotherNotebookCannotRenewOrEndTheCapture() {
+        val shell = leased()
+        val owner = ShellInputOwner.MODEL_PLACEMENT
+        assertTrue(shell.begin(owner, null, 9, 10, widgetId = "a"))
+        assertFalse(shell.begin(owner, null, 9, 12, widgetId = "b"))
+        assertFalse(shell.refresh(owner, null, 9, 14, widgetId = "b"))
+        assertFalse(shell.finish(owner, null, 9, widgetId = "b"))
+        assertTrue(shell.finish(owner, null, 9, widgetId = "a"))
+    }
+
     @Test fun singleFingerPokeAndUnknownInputCannotGrabAFrame() {
         assertFalse(isFrameGrabInput(InteractionKind.Poke))
         assertFalse(isFrameGrabInput(InteractionKind.Unknown))

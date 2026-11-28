@@ -17,22 +17,24 @@ import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.IMMERSIVE_WORKSPACE_ID
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
+import com.zkwz.spatialstudio.windowhost.WorkspaceEntry
 import com.zkwz.spatialstudio.windowhost.workspaceInputSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
-fun WorkspaceModeButton(graph: AppGraph) {
+fun WorkspaceModeButton(graph: AppGraph, entry: WorkspaceEntry = WorkspaceEntry.ENVIRONMENT, label: String? = null) {
     val workspace=graph.windowHost.workspace
     val snapshot by workspace.state.collectAsStateWithLifecycle()
     val tx by graph.storeController.tx.collectAsStateWithLifecycle()
     val starting by graph.storeController.startingApps.collectAsStateWithLifecycle()
     var confirming by remember {mutableStateOf(false)}
     val target=if(snapshot.mode==WorkspaceMode.SHARED)WorkspaceMode.IMMERSIVE else WorkspaceMode.SHARED
-    val switch = workspaceSwitchAction(graph, target)
+    val switch = workspaceSwitchAction(graph, target, entry)
     ManagementButton(modifier=Modifier.workspaceInputSource(workspace),enabled=!snapshot.switching && !tx.inFlight && starting.isEmpty(),
         onClick={confirming=true}) {
-        Text(stringResource(if(snapshot.switching)R.string.workspace_switching else if(target==WorkspaceMode.IMMERSIVE)R.string.workspace_enter_full else R.string.workspace_enter_shared))
+        Text(if (snapshot.switching) stringResource(R.string.workspace_switching) else label ?:
+            stringResource(if (target == WorkspaceMode.IMMERSIVE) R.string.workspace_enter_full else R.string.workspace_enter_shared))
     }
     if(snapshot.error)ManagementBody(stringResource(R.string.workspace_switch_failed))
     if(confirming) {
@@ -70,7 +72,7 @@ internal fun workspaceExitPrompt(graph: AppGraph): com.zkwz.spatialstudio.window
 }
 
 @Composable
-private fun workspaceSwitchAction(graph: AppGraph, target: WorkspaceMode): () -> Unit {
+private fun workspaceSwitchAction(graph: AppGraph, target: WorkspaceMode, entryTarget: WorkspaceEntry = WorkspaceEntry.ENVIRONMENT): () -> Unit {
     val environments=(LocalContext.current.applicationContext as com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider).immersiveEnvironments
     val workspace=graph.windowHost.workspace
     val navigator=LocalSpatialNavigator.current
@@ -80,7 +82,7 @@ private fun workspaceSwitchAction(graph: AppGraph, target: WorkspaceMode): () ->
             var openedStage=false
             var entry: WorkspaceStageEntry?=null
             try {
-                val switched=workspace.switchConfirmed(target,prepareImmersive={
+                val switched=workspace.switchConfirmed(target,entryTarget,prepareImmersive={
                     entry=prepareWorkspaceStageEntry(graph.windowHost,environments)
                 }) {
                     if(target==WorkspaceMode.IMMERSIVE) {

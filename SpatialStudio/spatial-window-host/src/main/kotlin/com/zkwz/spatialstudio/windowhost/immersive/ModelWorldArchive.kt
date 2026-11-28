@@ -81,20 +81,8 @@ internal object ModelWorldCodec {
             val models = world.getJSONArray("models")
             ModelWorldRecord(world.getString("id"), world.getString("name"),
                 if (world.isNull("environmentId")) null else world.getString("environmentId"),
-                List(models.length()) { j ->
-                    val obj = models.getJSONObject(j)
-                    val p = obj.getJSONArray("position")
-                    val q = obj.getJSONArray("rotation")
-                    ModelWorldObject(when (val type = obj.getString("model")) {
-                        "CUBOID" -> PlacementModel.CUBOID
-                        "IMPORTED" -> PlacementModel.Imported(obj.getString("modelId"), obj.getString("modelTitle"),
-                            PlacementFileFormat.valueOf(obj.getString("format")))
-                        else -> throw IllegalArgumentException("Unknown placement model: $type")
-                    },
-                        Vector3(p.getDouble(0).toFloat(), p.getDouble(1).toFloat(), p.getDouble(2).toFloat()),
-                        Quat(q.getDouble(0).toFloat(), q.getDouble(1).toFloat(), q.getDouble(2).toFloat(), q.getDouble(3).toFloat()),
-                        obj.getDouble("scale").toFloat())
-                }, world.optJSONArray("passthroughRegions")?.let { regions ->
+                List(models.length()) { j -> decodeObject(models.getJSONObject(j)) },
+                world.optJSONArray("passthroughRegions")?.let { regions ->
                     List(regions.length()) { index -> decodeRegion(regions.getJSONObject(index)) }
                 }.orEmpty())
         }
@@ -104,26 +92,41 @@ internal object ModelWorldCodec {
         val worlds = JSONArray()
         for (world in records) {
             val models = JSONArray()
-            for (obj in world.objects) {
-                val p = obj.position
-                val q = obj.rotation
-                val asset = when (val model = obj.model) {
-                    PlacementModel.CUBOID -> JSONObject().put("model", "CUBOID")
-                    is PlacementModel.Imported -> JSONObject().put("model", "IMPORTED").put("modelId", model.id)
-                        .put("modelTitle", model.title).put("format", model.format.name)
-                }
-                models.put(asset
-                    .put("position", JSONArray(listOf(p.x, p.y, p.z)))
-                    .put("rotation", JSONArray(listOf(q.x, q.y, q.z, q.w)))
-                    .put("scale", obj.scale.toDouble()))
-            }
+            world.objects.forEach { models.put(encodeObject(it)) }
             val regions = JSONArray()
             world.passthroughRegions.forEach { regions.put(encodeRegion(it)) }
             worlds.put(JSONObject().put("id", world.id).put("name", world.name)
                 .put("environmentId", world.environmentId ?: JSONObject.NULL).put("models", models)
                 .put("passthroughRegions", regions))
         }
-        return JSONObject().put("schemaVersion", 3).put("worlds", worlds).toString()
+        return JSONObject().put("schemaVersion", 4).put("worlds", worlds).toString()
+    }
+
+    fun encodeObject(obj: ModelWorldObject): JSONObject {
+        val p = obj.position
+        val q = obj.rotation
+        return when (val model = obj.model) {
+            PlacementModel.CUBOID -> JSONObject().put("model", "CUBOID")
+            is PlacementModel.DeskNote -> JSONObject().put("model", "DESK_NOTE").put("widgetId", model.widgetId)
+            is PlacementModel.Imported -> JSONObject().put("model", "IMPORTED").put("modelId", model.id)
+                .put("modelTitle", model.title).put("format", model.format.name)
+        }.put("position", JSONArray(listOf(p.x, p.y, p.z)))
+            .put("rotation", JSONArray(listOf(q.x, q.y, q.z, q.w))).put("scale", obj.scale.toDouble())
+    }
+
+    fun decodeObject(obj: JSONObject): ModelWorldObject {
+        val model = when (val type = obj.getString("model")) {
+            "CUBOID" -> PlacementModel.CUBOID
+            "DESK_NOTE" -> PlacementModel.DeskNote(obj.getString("widgetId"))
+            "IMPORTED" -> PlacementModel.Imported(obj.getString("modelId"), obj.getString("modelTitle"),
+                PlacementFileFormat.valueOf(obj.getString("format")))
+            else -> throw IllegalArgumentException("Unknown placement model: $type")
+        }
+        val p = obj.getJSONArray("position")
+        val q = obj.getJSONArray("rotation")
+        return ModelWorldObject(model, Vector3(p.getDouble(0).toFloat(), p.getDouble(1).toFloat(), p.getDouble(2).toFloat()),
+            Quat(q.getDouble(0).toFloat(), q.getDouble(1).toFloat(), q.getDouble(2).toFloat(), q.getDouble(3).toFloat()),
+            obj.getDouble("scale").toFloat())
     }
 
     private fun encodeRegion(region: EnvironmentCutoutOpening): JSONObject {

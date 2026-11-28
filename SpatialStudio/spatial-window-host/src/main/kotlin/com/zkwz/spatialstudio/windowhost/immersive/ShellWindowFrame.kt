@@ -261,11 +261,11 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     fun exposure(control: ModelControl)=part(control)?.exposure?:ShellComponentExposure.NONE
 
     init {
-        if(panel==null && !window.isNavigationBar)add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,
+        if(panel==null && window.hasWindowFrame)add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,
             ModelWindowChrome.HANDLE_ALPHA,false,1,
             WindowDragHandleVisual.contours,
             ModelWindowChrome.HANDLE_COLOR,1.08f)
-        for(control in ShellFrameLayout.cornerControls.filter {!window.isNavigationBar && (panel==null || it.resizeX>0)}) {
+        for(control in ShellFrameLayout.cornerControls.filter {window.hasWindowFrame && (panel==null || it.resizeX>0)}) {
             val side=if(control.resizeX<0) -1 else 1
             val top=control.resizeY>0
             add(control,ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M,0f,true,ShellFrameLayout.CORNER_ORDER,
@@ -362,7 +362,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
 
     /** Positions are recomputed when the body geometry, the fixed policy, managed role or chrome changes. */
     fun layout() {
-        if(closed)return
+        if(closed || parts.isEmpty())return
         val widthM=geometry.widthM
         val heightM=geometry.heightM
         val fixed=this.fixed
@@ -400,7 +400,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     }
     /** Project the same Stage ray onto the window or the attachment's own frame plane. */
     fun controlSample(point: Vector3,source: Vector3): ModelControlHover.Sample? {
-        if(!movable())return null
+        if(parts.isEmpty() || !movable())return null
         val origin=root.convertPositionFrom(source,null)
         val ray=root.convertPositionFrom(point,scene.owner)-origin
         if(!ray.x.isFinite() || !ray.y.isFinite() || !ray.z.isFinite() || abs(ray.z)<.00001f)return null

@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import org.junit.Assert.*
 import org.junit.Test
@@ -95,5 +96,43 @@ class ModelSpatialDragTest {
         assertEquals(1f,flat.rotateVector(up).y,.00001f)
         val side=ModelSpatialDrag.facing(Vector3(2f,0f,0f),viewer,forward,up)!!
         assertEquals(-1f,side.rotateVector(Vector3(0f,0f,1f)).x,.00001f)
+    }
+    @Test fun turningTheBodyFrontKeepsTheScaledEdgeAtTheThreeDimensionalGrip() {
+        val start = ShellPose(center, Quat(Vector3(0f, 1f, 0f), 1.7f), 2f)
+        val edge = ShellPose(Vector3(.18f, .07f, -.04f))
+        val grip = ModelBodyGrip(start, start.compose(edge).position)
+        val next = grip.point + Vector3(.6f, .2f, -.45f)
+        val facing = ModelSpatialDrag.facing(start.position + (next - grip.point), viewer,
+            Vector3(0f, 0f, -1f), Vector3(0f, 1f, 0f))!!
+        val moved = grip.moveTo(next, start, facing)
+        assertEquals(facing, moved.rotation)
+        assertEquals(start.scale, moved.scale, 0f)
+        assertPoint(next, moved.compose(edge).position)
+        // A missing head sample can still translate, but must not reverse the last facing.
+        val far = next + Vector3(0f, 0f, -.3f)
+        val untracked = grip.moveTo(far, moved, null)
+        assertEquals(moved.rotation, untracked.rotation)
+        assertPoint(far, untracked.compose(edge).position)
+    }
+
+    @Test fun movingATurnedBodyAroundTheViewerKeepsTheRelativeTurnAndContact() {
+        val up = Vector3(0f, 1f, 0f)
+        val manual = Quat(up, .8f)
+        val initialFacing = Quat(up, .35f)
+        val pose = ShellPose(center, initialFacing.times(manual), 1.7f)
+        val local = ShellPose(Vector3(-.1f, .2f, .03f))
+        val grip = ModelBodyGrip(pose, pose.compose(local).position, keepTurn = true, initialFacing = initialFacing)
+        val facing = Quat(up, -.5f)
+        val next = grip.point + Vector3(.3f, 0f, -.2f)
+        val moved = grip.moveTo(next, pose, facing)
+        val front = Vector3(0f, 0f, 1f)
+        assertPoint(facing.rotateVector(manual.rotateVector(front)), moved.rotation.rotateVector(front))
+        assertPoint(next, moved.compose(local).position)
+    }
+
+    private fun assertPoint(expected: Vector3, actual: Vector3) {
+        assertEquals(expected.x, actual.x, .00001f)
+        assertEquals(expected.y, actual.y, .00001f)
+        assertEquals(expected.z, actual.z, .00001f)
     }
 }

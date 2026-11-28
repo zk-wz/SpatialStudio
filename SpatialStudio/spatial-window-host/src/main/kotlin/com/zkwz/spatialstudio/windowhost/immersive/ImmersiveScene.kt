@@ -73,6 +73,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
 
     internal fun environmentPresented(id: String?) {
         environmentPresentation.value = EnvironmentPresentation(id)
+        sceneColorChanged()
     }
 
     internal suspend fun concealPassthroughForWorldImport() {
@@ -103,7 +104,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal val passthroughApertures = mutableStateListOf<PassthroughAperture>()
     internal var passthroughDrawing by mutableStateOf<PassthroughDrawing?>(null)
         private set
-    internal val passthroughRoomDepth = PassthroughRoomDepth()
+    internal val roomPlacement = RoomSurfacePlacement(this)
     private var nextPassthroughRegionId = 1L
     private var selectedPassthroughRegionId by mutableStateOf<Long?>(null)
     internal var passthroughRegionFailed by mutableStateOf(false)
@@ -111,6 +112,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val sink=checkNotNull(host.surfaceSink())
     val owner=Entity()
     val resources=ModelResources()
+    private val glassResources = lazy(LazyThreadSafetyMode.NONE) { DeskNoteGlass(owner) }
+    internal val noteGlass by glassResources
+    internal fun sceneColorChanged() {
+        if (glassResources.isInitialized()) noteGlass.invalidate()
+    }
     override val modelPlacement = ImmersiveModelPlacement(this)
     internal val notifications = ShellNotifications(this)
     override fun showSystemNotification(title: String, message: String?, durationMillis: Long?) =
@@ -290,7 +296,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val head=HMDTrackingProvider()
     private class HeadSamples {
         @Volatile var latest: com.pico.spatial.tracking.hmd.HMDTrackingData?=null
-        val listener=com.pico.spatial.tracking.DataProvider.DataListener<com.pico.spatial.tracking.hmd.HMDTrackingData> {latest=it}
+        @Volatile var receivedAt=0L
+        val listener=com.pico.spatial.tracking.DataProvider.DataListener<com.pico.spatial.tracking.hmd.HMDTrackingData> {
+            latest=it;receivedAt=java.lang.System.nanoTime()
+        }
     }
     private var headSamples: HeadSamples?=null
     private var reportedHeadState: com.pico.spatial.tracking.DataProvider.State?=null
@@ -387,7 +396,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val nativeEditor=screenshots[focused]?.controller?.nativeEditorFocused==true ||
             ((owner==null || owner.hostContent!=null) &&
                 activity.currentFocus?.let {it.onCheckIsTextEditor() && it.hasWindowFocus()}==true)
-        if (!closed && active && !host.recordingShortcut && textInput.session == null && !nativeEditor) {
+        if (!closed && active && !host.recordingShortcut && textInput.session == null && !textInput.ownsFieldFocus && !nativeEditor) {
             if (screenshots[focused]?.claimKeyboardFocus() != true) hardwareKeyboardView?.claimInputFocus()
         } else hardwareKeyboardView?.releaseInputFocus()
     }
@@ -651,7 +660,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal val windowExit = ShellWindowExit(this)
 
     internal fun canJoinEnvironment(id: WindowId) =
-        windowSnap.canJoinEnvironment(id) && windowFocus.canJoinEnvironment(id)
+        host.registry.windows.value[id]?.contentSource?.independentlyManaged != false &&
+            windowSnap.canJoinEnvironment(id) && windowFocus.canJoinEnvironment(id)
 
     internal fun smallContainerDragSource(window: ModelWindow): Boolean =
         host.registry.windows.value[window.id]?.parentId == PARENT_ID_MAIN &&
@@ -677,12 +687,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             (info.kind==InteractionKind.GazePinch || info.kind==InteractionKind.DirectPinch ||
                 info.kind==InteractionKind.RayBasedPinch || info.kind==InteractionKind.Poke)
     private val metadata=mutableMapOf<Long,Metadata>()
+    fun isPrimaryWidgetContact(info: SpatialPointerInfo): Boolean {
+        val packet = metadata[info.pointerId.value]?.takeIf { it.time == info.uptimeMillis && it.mouse } ?: return true
+        return packet.buttons.isEmpty() || LinuxEvdev.BTN_LEFT in packet.buttons
+    }
     private var capture: Pair<Long,ModelWindow>?=null
     private var guestFocusOnly=false
     private val pressed=linkedSetOf<Int>()
     private val keys=linkedSetOf<Int>()
     private var closed=false
-    private var active=true
+    private var active by mutableStateOf(true)
     val occlusion: ModelOcclusionRegistry=ModelOcclusionRegistry {canPrepareRendering}
     val hitPlanes=ModelHitPlanes(this)
     var placementReady by mutableStateOf(false);private set
@@ -844,12 +858,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         startPresentation(window)
       }
     }
-    override fun openHost(id: WindowId,sizing: LinuxWindowSizing,initialStageOffset: Vector3?,content: @Composable () -> Unit) {
+    override fun openHost(id: WindowId,sizing: LinuxWindowSizing,initialStageOffset: Vector3?,
+        bindPlacement: ((ModelWindow) -> AutoCloseable)?,content: @Composable () -> Unit) {
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
         val window=ModelWindow(id,this,sizing.normalized(),slot,content,
             initialDesktopAlpha=if(id in shell.preparedHiddenIds)0f else 1f,
-            initialStageOffset=initialStageOffset)
+            initialStageOffset=initialStageOffset,bindPlacement=bindPlacement)
         startPresentation(window)
         if(host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_GESTURE_DEBUG)gestures.attach(id)
     }
@@ -974,7 +989,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             passthroughApertures.filter { it.retired }.forEach(::closePassthroughRegion)
             if (drawnReady && ready) {
                 finishPassthroughDrawing(keepAperture = true)
-                runCatching(passthroughRoomDepth::stop)
+                roomPlacement.stopMeasurement()
             }
         } catch (failure: Exception) {
             if (drawnReady) finishPassthroughDrawing()
@@ -996,7 +1011,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if (passthroughDrawing?.aperture === aperture) finishPassthroughDrawing(keepAperture = true)
         if (selectedPassthroughRegionId == aperture.id) selectedPassthroughRegionId = null
         aperture.close()
-        if (passthroughApertures.none { it.preparing }) runCatching(passthroughRoomDepth::stop)
+        if (passthroughApertures.none { it.preparing }) roomPlacement.stopMeasurement()
         publishPassthroughRegions()
     }
 
@@ -1062,6 +1077,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private fun removePresentation(id: WindowId, restoreFocus: Boolean = false) {
         val value=windows[id]
         if(value?.persistent==true)return
+        roomPlacement.remove("window:${id.raw}")
         windowSnap.removed(id)
         val focusSuccessor=windowFocus.removed(id)
         gestures.detach(id)
@@ -1086,6 +1102,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val committed=ModelRenderTrace.section("ss.window.frame_ready") {
             windows[id]?.frameReady(contentLeft,contentTop,contentWidth,contentHeight)
         }
+        sceneColorChanged()
         if(committed!=null)shell.contentCommitted(id)
         return committed
     }
@@ -1122,14 +1139,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         activate(id);routeBack(id, dismissNavigation = false)
     }
     /** Public SDK query against the existing carved hit geometry, never a second priority picker. */
-    fun entityOnRay(origin: Vector3,point: Vector3): Entity? {
+    fun entityOnRay(origin: Vector3,point: Vector3): Entity? = hitOnRay(origin,point)?.entity?.let(hitPlanes::canonical)
+    fun hitOnRay(origin: Vector3,point: Vector3): com.pico.spatial.core.ecs.simulation.CollisionCastResult? {
         val delta=point-origin
         val length=kotlin.math.sqrt(delta.x*delta.x+delta.y*delta.y+delta.z*delta.z)
         if(!length.isFinite() || length<.00001f)return null
-        val hit=owner.scene?.rayCast(origin,delta*(1f/length),maxOf(hitPlanes.rayDistance(origin), modelPlacement.rayDistance(origin)),
+        return owner.scene?.rayCast(origin,delta*(1f/length),maxOf(hitPlanes.rayDistance(origin), modelPlacement.rayDistance(origin)),
             com.pico.spatial.core.ecs.simulation.CollisionCastHitMode.NEAREST,
-            com.pico.spatial.core.ecs.simulation.CollisionGroup(),owner)?.results?.minByOrNull {it.distance}?:return null
-        return hitPlanes.canonical(hit.entity)
+            com.pico.spatial.core.ecs.simulation.CollisionGroup(),owner)?.results?.minByOrNull {it.distance}
     }
     internal fun navigationCardAt(raster: ModelHostRaster?,eye: Vector3,point: Vector3): WindowId? {
         val key=raster?.key as? NavigationCardKey?:return null
@@ -1755,6 +1772,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun raw(event: PointerEvent,contentEvents: Boolean=true,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local) {
         val native=event.motionEvent
+        if (native?.actionMasked == MotionEvent.ACTION_CANCEL) modelPlacement.finish(commit = false)
         val mouse=event.changes.firstOrNull {it.type==PointerType.Mouse}
         // A valid pressed sample from the captured pointer is an owned input sample even when it
         // carries no movement; unrelated hover never renews the held operation's lease.
@@ -1814,7 +1832,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val cancelled=event.motionEvent?.actionMasked==MotionEvent.ACTION_CANCEL
         if (cancelled) modelPlacement.finish(commit = false)
         else event.changes.filter { !it.pressed && it.previousPressed }.forEach {
-            modelPlacement.finish(it.id.value, commit = true)
+            modelPlacement.release(it.id.value, it.uptimeMillis)
         }
         controlPress?.takeIf {it.second.window.isNavigationBar && !modelDragActive}?.let { (pointer,hit) ->
             if(cancelled)cancelDrag()
@@ -2242,6 +2260,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun releasePointerOperations() {
         modelPlacement.stopContinuousTurn()
         modelPlacement.finish(commit = false)
+        modelPlacement.clearAim()
         uiInput.cancel();releaseButtons();cancelDrag();interactions.cancel();memberClick.cancelAll()
     }
     fun cancelInput() {
@@ -2253,6 +2272,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun pauseInput() {
         // A visible Activity can pause for a system overlay. Stop held input, not its IME target.
         cancelInput()
+        passthroughApertures.forEach { it.pauseMeasurement() }
+        roomPlacement.pause()
         textInput.session?.release()
     }
     internal fun editorWindowFocus(hasFocus: Boolean) {
@@ -2333,7 +2354,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if (!visible) {
             if (passthroughDrawing?.aperture == null) finishPassthroughDrawing()
             passthroughApertures.forEach { it.pauseMeasurement() }
-            runCatching(passthroughRoomDepth::stop)
+            roomPlacement.pause()
         }
         focusHardwareKeyboard()
         val now=java.lang.System.nanoTime()
@@ -2351,6 +2372,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!visible) {drawLayers.pause();presentationReady=false;host.workspace.markNotReady(this)}
         if(!visible) {
             modelPlacement.pauseMotion()
+            if (glassResources.isInitialized()) noteGlass.pause()
             navigationBar.presentation?.pauseMotion()
             navigationBar.clearOrbHover()
         }
@@ -2390,8 +2412,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             focusHardwareKeyboard()
         }
     }
-    /** Native hit planes track complete geometry/eye snapshots; this invalidates only GPU masks. */
-    fun invalidateMasks()=occlusion.invalidate()
+    /** Geometry changes affect both the GPU masks and any capture of the scene behind a cover. */
+    fun invalidateMasks() { occlusion.invalidate(); sceneColorChanged() }
     fun tick(time: Long)=ModelRenderTrace.section("ss.stage.tick") {tickFrame(time)}
     private fun tickFrame(time: Long) {
         // Tracking can resume before the SDK attaches, and a retired Stage must never drive a new presenter.
@@ -2486,6 +2508,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         occlusion.tick(time,head.latestData?.hmdPose?.position)
         windows.values.toList().forEach {it.presentOcclusion()}
         hostRasters.values.toList().forEach {it.presentEffects()}
+        if (glassResources.isInitialized() && noteGlass.hasReceivers) {
+            val pose = head.latestData?.hmdPose
+            val moving = modelPlacement.hasGrab || modelDragActive || occlusion.animating || environmentPresentation.value.switching ||
+                navigationBar.revealProgress.let { it > 0f && it < 1f } || navigationBar.operationProgress.let { it > 0f && it < 1f } ||
+                windows.values.any { it.hasPresentationMotion }
+            noteGlass.tick(time, pose?.position, pose?.rotation, moving)
+        }
         if(!presentationReady) {
             val navigation=navigationBar.presentation
             val reason=when {
@@ -2506,8 +2535,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val pointer=host.workspace.inputSource==WorkspaceInputSource.POINTER
         val origin=if(pointer)head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}else gazeOrigin
         val point=if(pointer)approachMouse else if(gazeInteractionEnabled)gaze else null
-        val entity=if(origin!=null && point!=null)entityOnRay(origin,point)else null
-        modelPlacement.hoverCorner(entity)
+        val hit=if(origin!=null && point!=null)hitOnRay(origin,point)else null
+        val entity=hit?.entity?.let(hitPlanes::canonical)
+        if (acceptsInput && passthroughDrawing == null)
+            modelPlacement.hover(entity, origin, point, hit?.distance ?: Float.POSITIVE_INFINITY, pointer, time, sampledAt, headSamples?.receivedAt ?: 0L)
+        else modelPlacement.clearAim()
         navigationBar.tickOrb(time,pointer,entity,
             (activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion,
             head.latestData?.hmdPose?.position)
@@ -2557,7 +2589,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     private var preparationFailed=false
     private val canPrepareRendering: Boolean get()=active && !closed && presentationReady && acceptsInput &&
-        !modelDragActive && !modelPlacement.hasGrab && controlPress==null && !guestPointerCaptured && !uiInput.hasCapture && !occlusion.animating && drawLayers.stack.incoming==null &&
+        !modelDragActive && !modelPlacement.hasGrab && !modelPlacement.animating && controlPress==null && !guestPointerCaptured && !uiInput.hasCapture && !occlusion.animating && drawLayers.stack.incoming==null &&
         windows.values.none {it.hasPresentationMotion || it.chromeProgress>0f && it.chromeProgress<1f}
     private fun prepareRendering() {
         if(preparationFailed || !canPrepareRendering)return
@@ -3069,6 +3101,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windowFocus.close()
         modelPlacement.toolbarKey?.let(::unmountPanel)
         modelPlacement.close()
+        if (glassResources.isInitialized()) noteGlass.close()
         notifications.close()
         shell.close()
         if(desktopPresentationState.isInitialized())desktopPresentation.close()
@@ -3085,6 +3118,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         mounted.clear();mountedParents.clear();hostPanelOwners.clear();panelVisibility.clear()
         panels.entries.values.forEach {it.resizeController?.close();it.resizeController=null}
         passthroughApertures.toList().forEach(::closePassthroughRegion)
+        roomPlacement.close()
         windows.values.toList().forEach {it.close()};windows.clear();hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
         scheduler.close()
         components.close()

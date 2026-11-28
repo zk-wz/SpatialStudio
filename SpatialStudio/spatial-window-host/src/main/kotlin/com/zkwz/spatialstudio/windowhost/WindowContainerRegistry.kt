@@ -8,10 +8,11 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
 enum class WindowContentSource(internal val hasSideControls: Boolean = false,
-    internal val dpLayout: Boolean = false) {
+    internal val dpLayout: Boolean = false, val independentlyManaged: Boolean = true) {
     LINUX(true), HOST_MEDIA(true, dpLayout = true), HOST_IMAGE, HOST_FILES(true, dpLayout = true),
     HOST_TRANSLATION, HOST_GESTURE_DEBUG(dpLayout = true), HOST_DESKTOP_DEBUG,
     HOST_SETTINGS(dpLayout = true), HOST_MODEL_PLACEMENT(dpLayout = true), HOST_APP_CENTER(dpLayout = true),
+    HOST_NOTE_EDITOR(dpLayout = true, independentlyManaged = false), HOST_NOTE_PAPER(dpLayout = true),
 }
 
 enum class WindowState { OPENING, OPEN, CLOSING, CLOSED }
@@ -35,6 +36,8 @@ data class WindowRecord(
     val presentationRevision: Int = 0,
     val contentReady: Boolean = false,
     val recallInFullSpace: Boolean = true,
+    /** Durable business identity of an independent paper, never its body or placement. */
+    val noteEntryId: String? = null,
 )
 
 /**
@@ -61,6 +64,7 @@ class WindowContainerRegistry {
         title: String? = null,
         presentationRevision: Int = 0,
         recallInFullSpace: Boolean = true,
+        noteEntryId: String? = null,
     ) {
         _windows.update { m ->
             m + (windowId to WindowRecord(
@@ -74,6 +78,7 @@ class WindowContainerRegistry {
                 title = title,
                 presentationRevision = presentationRevision,
                 recallInFullSpace = recallInFullSpace,
+                noteEntryId = noteEntryId,
             ))
         }
         relationships.incrementAndGet()

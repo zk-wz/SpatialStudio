@@ -16,7 +16,11 @@ internal object ModelWindowPlacement {
      * the same layout metre; the free pose may retain the original apparent body size. */
     fun layoutPixelsPerMeter(reference: Float, logicalDensity: Float?): Float =
         reference * (logicalDensity ?: 1f)
-    fun initialFreeScale(logicalDensity: Float?): Float = logicalDensity ?: 1f
+    /** Notes use their logical dimensions in space. Raster density must not enlarge their sheet or frame. */
+    fun initialFreeScale(logicalDensity: Float?, source: WindowContentSource?): Float = when (source) {
+        WindowContentSource.HOST_NOTE_EDITOR, WindowContentSource.HOST_NOTE_PAPER -> 1f
+        else -> logicalDensity ?: 1f
+    }
 
     /** Stage supplies its current pixel-to-meter mapping; do not assume dp is a millimeter. */
     fun pixelsPerMeter(pixelSpanInMeters: Vector3,pixels: Float): Float {

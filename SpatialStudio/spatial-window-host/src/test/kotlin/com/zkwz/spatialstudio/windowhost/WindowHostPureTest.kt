@@ -78,13 +78,14 @@ class WindowHostPureTest {
         val app = WindowContainerSpecs.IMMERSIVE_APP_CENTER
         val settings = WindowContainerSpecs.IMMERSIVE_SETTINGS
         val env = WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
-        for(spec in listOf(app,settings,env)) {
+        for ((spec, source) in listOf(app to WindowContentSource.HOST_APP_CENTER, settings to WindowContentSource.HOST_SETTINGS,
+                env to WindowContentSource.HOST_MODEL_PLACEMENT)) {
             val density = 2f * spec.contentScale
             val hostPpm = ModelWindowPlacement.layoutPixelsPerMeter(ppm,density)
             assertEquals(480f/ppm, (480f*density)/hostPpm, .00001f)
             // Preserve old free body size, but the managed pose uses the common layout scale.
             val actual = expectedPx(spec.widthDp,spec.heightDp,2f)
-            assertEquals(actual.width/ppm, actual.width/hostPpm * ModelWindowPlacement.initialFreeScale(density), .00001f)
+            assertEquals(actual.width/ppm, actual.width/hostPpm * ModelWindowPlacement.initialFreeScale(density,source), .00001f)
             val minimum = if(spec == app) expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP,
                 WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP,2f) else expectedPx(720,400,2f)
             val fact = desktopFact(WindowId(spec.containerName), actual.width, actual.height,
@@ -95,7 +96,15 @@ class WindowHostPureTest {
             assertEquals(kotlin.math.ceil((actual.width.toDouble()/hostPpm)/ShellDesktopDefaults.SNAP_STEP_M),canopy.width,0.0)
         }
         assertEquals(ppm,ModelWindowPlacement.layoutPixelsPerMeter(ppm,null),0f)
-        assertEquals(1f,ModelWindowPlacement.initialFreeScale(null),0f)
+        assertEquals(1f,ModelWindowPlacement.initialFreeScale(null,WindowContentSource.LINUX),0f)
+        val paper = WindowContainerSpecs.NOTE_PAPER
+        for ((density, effectiveWidthDp) in listOf(2f to 320f, 3f to paper.widthDp.toFloat())) {
+            val request = expectedPx(paper.widthDp, paper.heightDp, density)
+            val raster = LinuxWindowSizing(request.width, request.height).normalized()
+            val metres = raster.width / ModelWindowPlacement.layoutPixelsPerMeter(ppm, density) *
+                ModelWindowPlacement.initialFreeScale(density, WindowContentSource.HOST_NOTE_PAPER)
+            assertEquals(effectiveWidthDp / ppm, metres, .00001f)
+        }
         assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
         assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)
         assertFalse(WindowContentSource.HOST_DESKTOP_DEBUG.dpLayout)

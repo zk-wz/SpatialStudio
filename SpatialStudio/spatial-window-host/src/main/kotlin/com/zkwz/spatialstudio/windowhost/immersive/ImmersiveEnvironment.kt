@@ -258,9 +258,6 @@ private fun EnvironmentOperationNotifications(scene: ImmersiveScene, environment
         }
         label?.let { scene.notifications.show(scene.activity.getString(it), durationMillis = 2400L) }
     }
-    LaunchedEffect(scene, placement.loadFailed) {
-        if (placement.loadFailed) scene.notifications.show(scene.activity.getString(R.string.model_placement_load_failed), durationMillis = 3600L)
-    }
     val apertureFailed = scene.passthroughRegionFailed
     LaunchedEffect(scene, apertureFailed) {
         if (apertureFailed) scene.notifications.show(scene.activity.getString(R.string.model_environment_passthrough_error), durationMillis = 3600L)

@@ -21,6 +21,7 @@ enum class PlacementFileFormat(val extension: String, internal val sdkFormat: Mo
 
 sealed interface PlacementModel {
     data object CUBOID : PlacementModel
+    data class DeskNote(val widgetId: String) : PlacementModel
     data class Imported(val id: String, val title: String, val format: PlacementFileFormat) : PlacementModel
 }
 

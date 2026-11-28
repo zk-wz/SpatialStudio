@@ -64,6 +64,8 @@ object WindowContainerSpecs {
         resizeType = ContainerResizeType.ContentMinSize,
     )
     internal val IMMERSIVE_MODEL_PLACEMENT = IMMERSIVE_SETTINGS.copy(containerName = "immersive-model-placement")
+    internal val NOTE_EDITOR = IMMERSIVE_SETTINGS.copy(containerName = "note-editor", widthDp = 320, heightDp = 224)
+    internal val NOTE_PAPER = IMMERSIVE_SETTINGS.copy(containerName = "note-paper", widthDp = 300, heightDp = 440)
     // At the ordinary 1.75m placement, two thirds of the original 880dp width
     // has the same apparent width as the default 840dp environment at 2.5m.
     internal const val APP_CENTER_CONTENT_SCALE = 2f / 3f

@@ -101,29 +101,41 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
         } else result()
     }
     internal fun detachCornerEyeTracking() {cornerEyeResult=null}
-    private var askedForApertureMesh = false
-    private var apertureMeshResult: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
-    private val apertureMeshPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-        val pending = apertureMeshResult
-        apertureMeshResult = null
-        pending?.complete(granted)
+    private var askedForRoomData = false
+    private var roomRationale: android.app.AlertDialog? = null
+    private var roomPermissionResult: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    private val roomPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        roomPermissionResult?.complete(granted)
+        roomPermissionResult = null
     }
-    internal suspend fun requestApertureMesh(): Boolean {
+    internal suspend fun requestRoomData(): Boolean {
         val permission = "com.picovr.permission.SPATIAL_DATA"
         if (androidx.core.content.ContextCompat.checkSelfPermission(this, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
             return true
-        apertureMeshResult?.let { return it.await() }
-        if (askedForApertureMesh) return false
+        roomPermissionResult?.let { return it.await() }
+        if (askedForRoomData) return false
         val pending = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        apertureMeshResult = pending
-        askedForApertureMesh = true
-        try {
-            apertureMeshPermission.launch(permission)
-        } catch (failure: IllegalStateException) {
-            apertureMeshResult = null
-            pending.completeExceptionally(failure)
-        }
+        roomPermissionResult = pending
+        askedForRoomData = true
+        fun decline() { roomPermissionResult = null; pending.complete(false) }
+        roomRationale = android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.room_permission_title)
+            .setMessage(R.string.room_permission_message)
+            .setPositiveButton(R.string.room_permission_continue) { _, _ ->
+                try { roomPermission.launch(permission) }
+                catch (failure: IllegalStateException) { roomPermissionResult=null; pending.completeExceptionally(failure) }
+            }
+            .setNegativeButton(R.string.room_permission_free) { _, _ -> decline() }
+            .setOnCancelListener { decline() }
+            .setOnDismissListener { roomRationale=null }
+            .show()
         return pending.await()
+    }
+    override fun onDestroy() {
+        roomRationale?.dismiss()
+        roomPermissionResult?.complete(false)
+        roomPermissionResult = null
+        super.onDestroy()
     }
     override fun onCreate(savedInstanceState: Bundle?) {super.onCreate(savedInstanceState);spatialDelegate.setSpatialContent()}
 }
@@ -221,6 +233,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
         val observer=androidx.lifecycle.LifecycleEventObserver {_,event ->
             when(event) {
                 androidx.lifecycle.Lifecycle.Event.ON_START -> scene.visibility(true)
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> scene.roomPlacement.resume()
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> scene.pauseInput()
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> scene.visibility(false)
                 else -> Unit

@@ -23,6 +23,14 @@ class ModelWorldArchiveTest {
         assertEquals(.5f, restored.objects.single().scale, 0f)
     }
 
+    @Test fun sameNotebookAssetRetainsDistinctWidgetIdentities() {
+        val a = ModelWorldObject(PlacementModel.DeskNote("first"), Vector3.ZERO, EulerAngles(yaw = 10f).toQuat(), 1f)
+        val b = a.copy(model = PlacementModel.DeskNote("second"), position = Vector3(1f, 0f, -1f))
+        val world = ModelWorldRecord("world", "desktop", null, listOf(a, b))
+        assertEquals(listOf(a.model, b.model), ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world)))
+            .single().objects.map { it.model })
+    }
+
     @Test fun pickerUsesOnlySupportedSingleFileSuffixes() {
         assertEquals(PlacementFileFormat.GLB, PlacementFileFormat.fromName("example.GLB"))
         assertEquals(PlacementFileFormat.USDZ, PlacementFileFormat.fromName("example.usdz"))
