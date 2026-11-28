@@ -17,9 +17,12 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -113,7 +116,7 @@ internal fun rememberWorkspaceManagementPanelBrush(): Brush = remember {
 fun Modifier.workspaceManagementPanelBackground(shape: Shape = RoundedCornerShape(20.dp)): Modifier =
     background(rememberWorkspaceManagementPanelBrush(), shape)
 
-internal enum class WorkspaceGlassStyle { NAVIGATION, NOTICE, SIDE_CONTROL }
+internal enum class WorkspaceGlassStyle { NAVIGATION, NOTICE }
 
 /** Shared translucent frosted glass and reflective bevel; notices use a deeper readable tint. */
 @Composable
@@ -126,12 +129,7 @@ internal fun Modifier.workspaceClearGlassBackground(cornerRadius: Dp, pressed: B
                     roughness = .045f, reflection = .10f)
                 WorkspaceGlassStyle.NOTICE -> createBrush(noticeGlassTopTint, noticeGlassMiddleTint, noticeGlassBottomTint,
                     roughness = .045f, reflection = .10f)
-                // Lift the same ice-blue glass tint on dark environments; no black overpaint.
-                WorkspaceGlassStyle.SIDE_CONTROL -> createBrush(
-                    clearGlassTopTint.copy(alpha = ShellWindowControlAppearance.sideGlassTopAlpha),
-                    clearGlassMiddleTint.copy(alpha = ShellWindowControlAppearance.sideGlassMiddleAlpha),
-                    clearGlassBottomTint.copy(alpha = ShellWindowControlAppearance.sideGlassBottomAlpha),
-                    roughness = .045f, reflection = .10f)
+
             }
         }
     }
@@ -160,10 +158,10 @@ internal fun Modifier.workspaceClearGlassBackground(cornerRadius: Dp, pressed: B
 }
 
 
-/** Render a crop of one continuous glass capsule without changing any attachment or input geometry.
- * Negative inset expands only the drawing coordinate space. The local raster clips the result. */
+/** Both window control axes use the same glass cross-section and continuous bevel.
+ * Title slices share one capsule; the side control draws the entire capsule rotated vertically. */
 @Composable
-internal fun Modifier.workspaceChromeGlassSlice(part: ModelChromePart): Modifier {
+internal fun Modifier.workspaceWindowControlGlass(part: ModelChromePart? = null): Modifier {
     val brush = remember {
         with(WorkspacePanelMaterial) {
             createBrush(clearGlassTopTint, clearGlassMiddleTint, clearGlassBottomTint,
@@ -171,34 +169,52 @@ internal fun Modifier.workspaceChromeGlassSlice(part: ModelChromePart): Modifier
         }
     }
     return drawWithCache {
-        val fullWidth = size.width * ModelWindowChrome.WIDTH_DP / part.widthDp
-        val start = fullWidth * part.startDp / ModelWindowChrome.WIDTH_DP
-        val trailing = fullWidth - start - size.width
+        val width = size.width
+        val height = size.height
+        val fullWidth = if (part == null) height else width * ModelWindowChrome.WIDTH_DP / part.widthDp
+        val fullHeight = if (part == null) width else height
+        val start = if (part == null) 0f else fullWidth * part.startDp / ModelWindowChrome.WIDTH_DP
+        val trailing = fullWidth - start - width
         val outerStroke = 1.dp.toPx() * ShellWindowControlAppearance.plateRimScale
         val stroke = 1.4.dp.toPx() * ShellWindowControlAppearance.plateRimScale
-        val rimInset = outerStroke + stroke / 2f
         val rim = with(WorkspacePanelMaterial) {
             Brush.linearGradient(0f to clearGlassRimLight, .48f to clearGlassRimMiddle, 1f to clearGlassRimShade,
-                start = Offset.Zero, end = Offset(fullWidth, size.height))
+                start = Offset.Zero, end = Offset(fullWidth, fullHeight))
         }
         onDrawWithContent {
-            // The renderer's part-local rectangle clips the complete capsule. No seam-side stroke.
             clipRect {
-                inset(left = -start, top = 0f, right = -trailing, bottom = 0f) {
-                    val radius = size.height / 2f
-                    drawRoundRect(brush, cornerRadius = CornerRadius(radius))
-                    drawRoundRect(Color.Black.copy(alpha = ShellWindowControlAppearance.plateShade),
-                        cornerRadius = CornerRadius(radius))
-                    drawRoundRect(WorkspacePanelMaterial.clearGlassRimOuter,
-                        topLeft = Offset(outerStroke / 2f, outerStroke / 2f),
-                        size = Size(size.width - outerStroke, size.height - outerStroke),
-                        cornerRadius = CornerRadius(radius - outerStroke / 2f), style = Stroke(outerStroke))
-                    drawRoundRect(rim, topLeft = Offset(rimInset, rimInset),
-                        size = Size(size.width - 2f * rimInset, size.height - 2f * rimInset),
-                        cornerRadius = CornerRadius(radius - rimInset), style = Stroke(stroke))
+                if (part == null) {
+                    // Same short-axis lighting as the title, with no additional dimming layer.
+                    translate(top = height) {
+                        rotate(-90f, pivot = Offset.Zero) {
+                            inset(left = 0f, top = 0f, right = width - height, bottom = height - width) {
+                                drawWindowControlGlass(brush, rim, outerStroke, stroke, shade = 0f)
+                            }
+                        }
+                    }
+                } else {
+                    // Crop the complete horizontal capsule. No seam-side stroke.
+                    inset(left = -start, top = 0f, right = -trailing, bottom = 0f) {
+                        drawWindowControlGlass(brush, rim, outerStroke, stroke, ShellWindowControlAppearance.plateShade)
+                    }
                 }
             }
             drawContent()
         }
     }
+}
+
+private fun DrawScope.drawWindowControlGlass(brush: Brush, rim: Brush, outerStroke: Float,
+    stroke: Float, shade: Float) {
+    val radius = size.minDimension / 2f
+    val rimInset = outerStroke + stroke / 2f
+    drawRoundRect(brush, cornerRadius = CornerRadius(radius))
+    if (shade > 0f) drawRoundRect(Color.Black.copy(alpha = shade), cornerRadius = CornerRadius(radius))
+    drawRoundRect(WorkspacePanelMaterial.clearGlassRimOuter,
+        topLeft = Offset(outerStroke / 2f, outerStroke / 2f),
+        size = Size(size.width - outerStroke, size.height - outerStroke),
+        cornerRadius = CornerRadius(radius - outerStroke / 2f), style = Stroke(outerStroke))
+    drawRoundRect(rim, topLeft = Offset(rimInset, rimInset),
+        size = Size(size.width - 2f * rimInset, size.height - 2f * rimInset),
+        cornerRadius = CornerRadius(radius - rimInset), style = Stroke(stroke))
 }

@@ -95,7 +95,7 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
 @Composable
 private fun ModelChromePlate(modifier: Modifier,part: ModelChromePart,
     contentPadding: PaddingValues,content: @Composable RowScope.()->Unit) {
-    Row(modifier.workspaceChromeGlassSlice(part).padding(contentPadding),
+    Row(modifier.workspaceWindowControlGlass(part).padding(contentPadding),
         verticalAlignment=Alignment.CenterVertically,content=content)
 }
 

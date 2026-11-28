@@ -290,6 +290,26 @@ class ShellMotionTest {
         assertEquals(ShellNavigationBar.OperationSettingsHeight, nav.operationHeight)
     }
 
+    @Test fun navigationFreshOperationsStartWithTheirRequestedRootHeight() {
+        val nav = ShellNavigationBar()
+        assertEquals(NavigationOperationPage.SPACE_MANAGEMENT, nav.operationPage)
+        assertEquals(ShellNavigationBar.OperationHomeHeight, nav.operationHeight)
+        val pages = listOf(
+            NavigationOperationPage.CUSTOMIZE to ShellNavigationBar.OperationSettingsHeight,
+            NavigationOperationPage.SPACE_MANAGEMENT to ShellNavigationBar.OperationHomeHeight,
+            NavigationOperationPage.EXIT_WORKSPACE to ShellNavigationBar.OperationHeight,
+            NavigationOperationPage.INPUT_SETTINGS to ShellNavigationBar.OperationSettingsHeight,
+            NavigationOperationPage.CUSTOMIZE to ShellNavigationBar.OperationSettingsHeight,
+        )
+        for ((page, height) in pages) {
+            nav.openOperation(page)
+            assertEquals(page, nav.operationPage)
+            assertEquals(height, nav.operationHeight)
+            assertEquals(height, page.rootHeight)
+            nav.closeOperation()
+        }
+    }
+
     @Test fun navigationSpaceMenuMovesTheBackgroundAndOwnsOnlyItsVisibleFace() {
         val nav = ShellNavigationBar()
         nav.open(pointer = false)

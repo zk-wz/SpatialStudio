@@ -46,7 +46,13 @@ import kotlin.math.round
 internal data class NavigationMouseAim(val eye: Vector3, val point: Offset)
 
 internal enum class NavigationOperationPage {
-    SPACE_MANAGEMENT, INPUT_SETTINGS, CUSTOMIZE, EXIT_WORKSPACE,
+    SPACE_MANAGEMENT, INPUT_SETTINGS, CUSTOMIZE, EXIT_WORKSPACE;
+
+    val rootHeight get() = when (this) {
+        SPACE_MANAGEMENT -> ShellNavigationBar.OperationHomeHeight
+        EXIT_WORKSPACE -> ShellNavigationBar.OperationHeight
+        else -> ShellNavigationBar.OperationSettingsHeight
+    }
 }
 
 internal class ShellNavigationBar {
@@ -138,11 +144,7 @@ internal class ShellNavigationBar {
     }
     fun openOperation(page: NavigationOperationPage) {
         operationPage = page
-        if (!operationOpen) operationHeight = when (page) {
-            NavigationOperationPage.SPACE_MANAGEMENT -> OperationHomeHeight
-            NavigationOperationPage.EXIT_WORKSPACE -> OperationHeight
-            else -> OperationSettingsHeight
-        }
+        if (!operationOpen) operationHeight = page.rootHeight
         operationOpen = true
         clearCardPointer()
         clearPreviewTitle()

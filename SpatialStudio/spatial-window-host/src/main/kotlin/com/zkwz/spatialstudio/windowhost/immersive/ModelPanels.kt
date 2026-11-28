@@ -324,7 +324,10 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
     ModelRasterScope(raster) {
         CompositionLocalProvider(LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=geometry,panelKey=entry.key,source=source)) {
             PicoTheme {
-                Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={owner?.occlusion?.alpha?:1f}) {entry.alpha*(owner?.contentAlpha?:1f)*(entry.resizeController?.alpha?:1f)}.pointerInput(entry,registry,ownerInteractive) {
+                Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={
+                    // Window chrome is independently visible even when the owner's body is occluded.
+                    if(entry.semanticKey==WINDOW_SIDE_CONTROLS_KEY)1f else owner?.occlusion?.alpha?:1f
+                }) {entry.alpha*(owner?.contentAlpha?:1f)*(entry.resizeController?.alpha?:1f)}.pointerInput(entry,registry,ownerInteractive) {
                     awaitPointerEventScope {while(true) {
                         val event=awaitPointerEvent(PointerEventPass.Initial)
                         if(event.changes.any {it.isConsumed})continue

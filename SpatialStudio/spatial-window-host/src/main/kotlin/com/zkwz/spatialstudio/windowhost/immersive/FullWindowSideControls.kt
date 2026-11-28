@@ -160,9 +160,7 @@ private fun FullSideControlsPanel(
         .onGloballyPositioned(region::update).then(revealClip)) {
         // Glass, revealed icons and arrow share the visible shape; input continues to use the original mask.
         Box(Modifier.align(Alignment.CenterStart).size(visibleWidth, visibleHeight)
-            .clip(RoundedCornerShape(visibleCorner))
-            .workspaceClearGlassBackground(visibleCorner, style = WorkspaceGlassStyle.SIDE_CONTROL,
-                rimScale = ShellWindowControlAppearance.plateRimScale))
+            .workspaceWindowControlGlass())
         Image(painterResource(R.drawable.ic_window_side_arrow), null,
             colorFilter = ColorFilter.tint(Color.Black.copy(alpha = .55f)),
             modifier = Modifier.align(Alignment.CenterStart).size(geometry.handleWidth.dp, geometry.handleHeight.dp)

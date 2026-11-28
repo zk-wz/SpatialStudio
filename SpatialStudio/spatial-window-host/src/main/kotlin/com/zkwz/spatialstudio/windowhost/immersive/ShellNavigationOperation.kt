@@ -47,10 +47,9 @@ private sealed interface NavigationFace {
     data class Members(val flow: ShellModeSelection.Flow) : NavigationFace
     data object LeaveManaged : NavigationFace
     val detail get() = this is Members || this == LeaveManaged || this == Root(NavigationOperationPage.EXIT_WORKSPACE)
-    val height get() = when {
-        detail -> ShellNavigationBar.OperationHeight
-        this == Root(NavigationOperationPage.SPACE_MANAGEMENT) -> ShellNavigationBar.OperationHomeHeight
-        else -> ShellNavigationBar.OperationSettingsHeight
+    val height get() = when (this) {
+        is Root -> page.rootHeight
+        else -> ShellNavigationBar.OperationHeight
     }
 }
 
@@ -77,12 +76,6 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
     val enabled = bar.operationInputEnabled && scene.acceptsInput
     val reducedMotion = provider.desktopPreferences.reducedMotion
     val duration = if (reducedMotion) 100 else 280
-    val transition = updateTransition(face, label = "navigation-face")
-    val height by transition.animateDp(transitionSpec = { tween(duration, easing = FastOutSlowInEasing) },
-        label = "navigation-face-height") { it.height }
-    val shade by transition.animateFloat(transitionSpec = { tween(duration) }, label = "navigation-face-shade") {
-        if (it.detail) .38f else 0f
-    }
     LaunchedEffect(bar.operationOpen, page) {
         if ((!bar.operationOpen || !spacePage) && selection.flow?.additive == false) {
             scene.shell.cancelPreview()
@@ -91,13 +84,21 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
     }
     val density = LocalDensity.current
     ModelRasterScope(raster) {
-        ModelPresentationFrame(bar.operationProgress, bar.revealProgress, enabled, height, shade, face, transition.isRunning,
+        ModelPresentationFrame(bar.operationProgress, bar.revealProgress, enabled, face,
             quickState, exitPrompt.enabled, state.revision, selection.selected, scene.shell.result)
         // design-style: transparent-root Only the rounded operation face is visible and hit-tested.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
             minOf(bar.operationProgress, bar.revealProgress)
         }, contentAlignment = Alignment.Center) {
             if (shown) {
+                // A newly opened surface starts directly on the requested face, not the hidden default.
+                val transition = updateTransition(face, label = "navigation-face")
+                val height by transition.animateDp(transitionSpec = { tween(duration, easing = FastOutSlowInEasing) },
+                    label = "navigation-face-height") { it.height }
+                val shade by transition.animateFloat(transitionSpec = { tween(duration) }, label = "navigation-face-shade") {
+                    if (it.detail) .38f else 0f
+                }
+                ModelPresentationFrame(height, shade, face, transition.isRunning)
                 val corner = ShellNavigationBar.OperationCorner
                 Box(Modifier.fillMaxWidth().height(height)
                     // Descendant animation/layout can advance without recomposing this outer scope.
