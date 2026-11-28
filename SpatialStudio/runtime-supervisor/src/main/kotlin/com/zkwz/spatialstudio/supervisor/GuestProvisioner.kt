@@ -8,8 +8,9 @@ import com.zkwz.spatialstudio.rootfs.InitializationReporter
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import com.zkwz.spatialstudio.runtime.api.GuestApplicationDefaults
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface ProvisionState {
     data object Idle : ProvisionState
@@ -107,7 +108,7 @@ class GuestProvisioner(
         }
     }
 
-    private val inFlight = AtomicBoolean(false)
+    private val provisionMutex = Mutex()
 
     @Volatile
     var state: ProvisionState = ProvisionState.Idle
@@ -128,12 +129,9 @@ class GuestProvisioner(
      * Offline: `/usr/bin/foot` from the guest-base overlay is enough to open
      * a terminal. No network, session or package transaction.
      */
-    suspend fun ensureProvisioned(): Boolean = withRootfsUse { ensureProvisionedWithLease() }
+    suspend fun ensureProvisioned(): Boolean = withRootfsUse { provisionMutex.withLock { ensureProvisionedWithLease() } }
 
     private suspend fun ensureProvisionedWithLease(): Boolean {
-        if (!inFlight.compareAndSet(false, true)) {
-            return File(rootfsBase, "usr/bin/foot").isFile || marker.isFile
-        }
         state = ProvisionState.Running
         return try {
             val foot = File(rootfsBase, "usr/bin/foot")
@@ -161,8 +159,6 @@ class GuestProvisioner(
                 fields = mapOf("target" to "provision", "detail" to (e.message ?: "")),
             )
             false
-        } finally {
-            inFlight.set(false)
         }
     }
 

@@ -1,0 +1,20 @@
+<resources>
+    <string name="debug_stage_popup">Debug · %1$s\n%2$d ms</string>
+    <string name="debug_warmup_environment">Linux environment available</string>
+    <string name="debug_warmup_compositor">Smithay ready</string>
+    <string name="debug_warmup_compositor_failed">Smithay startup failed</string>
+    <string name="debug_warmup_session">PRoot session ready</string>
+    <string name="debug_warmup_session_failed">PRoot startup failed</string>
+    <string name="debug_warmup_provision">Base environment prepared</string>
+    <string name="debug_warmup_provision_failed">Base preparation failed</string>
+    <string name="debug_warmup_audio">PulseAudio ready</string>
+    <string name="debug_warmup_audio_failed">Audio startup degraded</string>
+    <string name="debug_warmup_dbus">D-Bus ready</string>
+    <string name="debug_warmup_dbus_failed">D-Bus unavailable</string>
+    <string name="debug_warmup_credentials">Credential service ready</string>
+    <string name="debug_warmup_credentials_locked">Legacy keyring locked</string>
+    <string name="debug_warmup_credentials_failed">Credential service unavailable</string>
+    <string name="debug_warmup_complete">Linux prewarm completed</string>
+    <string name="debug_warmup_failed">Linux prewarm incomplete</string>
+    <string name="debug_warmup_skipped">Linux prewarm busy</string>
+</resources>

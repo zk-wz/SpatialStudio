@@ -36,6 +36,8 @@ Pulse 运行态属于单次 PRoot session：新 session 必须删除 `runtime/pu
 静默回退到不可用的 ALSA。
 
 普通GUI与终端共用受监管的UID1000会话D-Bus，地址固定于本次runtime；独立应用启动及其子进程继承同一地址，GTK wrapper不另建私有总线。启动准入同时核对真实Started登记和有界认证Ping，未知或取消的创建不重发第二个daemon；失败明确返回session_bus_unavailable，不靠删用户profile锁、另建profile或关闭保护恢复单实例调用。只有确认旧PRoot退出后才清理平台自己的session-bus.sock；非预期目录拒绝删除，进程退出后的恢复由新会话承担。daemon激活日志可能包含登录argv，不能写入Guest输出，状态和失败通过监督结果与Ping记录。
+
+D-Bus、PulseAudio及密钥助手使用常驻服务提交句柄：有效Started登记解锁服务就绪流程，Exit终态仍由同一pending登记完成。D-Bus新启动在原启动及Ping总预算内以实际认证应答继续；Pulse显式指定受管server查询默认输出（避免自动spawn及输出服务cookie），失败仍非阻断降级，已就绪身份复用且结束后可重启。密钥助手保留同UID握手及会话/登记检查并只停止本次失败助手。普通命令、保护供给与退出等待接口保持，见[静默准备设计与Plan](../../docs/progress/LINUX-STARTUP-WARMUP-PLAN.md#公共服务真实就绪优化)。
 ## 并发模型（不可回退）
 单 actor 线程（`IO.limitedParallelism(1)`）+ `Mutex` 门；socket 阻塞读在独立 IO 协程，消息经
 Channel 交 actor。严格握手：连接后 5s 内 hello 且 **v==7** 才 ack/RUNNING；v 不匹配 → err 4011 +

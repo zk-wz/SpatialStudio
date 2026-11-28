@@ -776,6 +776,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY) {
                 graph.tools.rootfsInstall.prepareExisting()
             }
+            // Cold-start recovery and prewarm share the app lifetime; no app/window is launched here.
+            LinuxStartupWarmup(this, graph).start()
             // A new installation chooses its shared resource directory before the welcome action starts transport.
             launch { mainApp(this, graph, onboarding) }
 
@@ -793,9 +795,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     }
                 }
             }
-
-            // 7. supervisor startup recovery on the app scope (suspend)
-            appScope.launch { supervisor.onAppStartRecovery() }
 
             // 8. ready
             StructuredLog.event(LogLevel.INFO, Component.APP_SHELL, Events.SPATIAL_APP_READY, result = "ok")
