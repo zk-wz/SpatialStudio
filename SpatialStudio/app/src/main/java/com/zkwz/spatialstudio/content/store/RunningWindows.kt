@@ -30,6 +30,7 @@ internal fun runningWindowItems(
             WindowContentSource.HOST_SETTINGS -> "设置"
             WindowContentSource.HOST_MODEL_PLACEMENT -> "环境"
             WindowContentSource.HOST_APP_CENTER -> "应用中心"
+            WindowContentSource.HOST_WIDGETS -> "小组件"
             WindowContentSource.HOST_NOTE_EDITOR -> "填写便签"
             WindowContentSource.HOST_NOTE_PAPER -> "便签"
             WindowContentSource.HOST_FILES -> "文件管理器"

@@ -90,7 +90,7 @@ class WidgetMotionTest {
     }
 
     @Test fun pressAndReleaseBetweenFramesStillCompressesThenOvershootsAndSleeps() {
-        val spring = WidgetPressSpring()
+        val spring = ShellPressSpring()
         spring.press(true, 100_000_000, false)
         spring.press(false, 101_000_000, false)
         spring.step(130_000_000, false)

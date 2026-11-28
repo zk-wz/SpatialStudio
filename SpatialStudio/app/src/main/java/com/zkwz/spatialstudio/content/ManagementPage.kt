@@ -93,10 +93,10 @@ private val ManagementTab.iconResource: Int
     get() = when (this) {
         ManagementTab.HOME -> R.drawable.ic_tab_home
         ManagementTab.APPS -> R.drawable.ic_tab_apps
-        ManagementTab.WIDGETS -> R.drawable.ic_tab_widgets
+        ManagementTab.WIDGETS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_widgets
         ManagementTab.WINDOWS -> R.drawable.ic_tab_windows
         ManagementTab.UPDATES -> R.drawable.ic_tab_updates
-        ManagementTab.SETTINGS -> R.drawable.ic_tab_settings
+        ManagementTab.SETTINGS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_settings
     }
 
 @Composable
@@ -190,9 +190,9 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
 
 /** Global module navigation lives outside the main window as a TabBar ornament. */
 @Composable
-internal fun ManagementTabBar(selected: ManagementTab, tabs: List<ManagementTab> = ManagementTab.entries, onSelect: (ManagementTab) -> Unit) {
+private fun ManagementTabBar(selected: ManagementTab, onSelect: (ManagementTab) -> Unit) {
     TabBar(followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left)) {
-        for (tab in tabs) {
+        for (tab in ManagementTab.entries) {
             item(
                 selected = tab == selected,
                 onClick = { onSelect(tab) },

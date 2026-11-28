@@ -12,6 +12,8 @@
 
 用户复验确认新放置有转角，但拖动一次角度就消失；填写面板及看到的角标、底栏仍偏大。输入一度不可用，随后能输入；点确定后提示便签本未能显示，从应用中心仍能放出。头动透光滞后已不明显，但背景持续闪烁。本次只读 Debug 既有事件：2026-11-28 08:58:23 UTC 的 `model_placement` 为 `IllegalStateException`，源码位置 `WidgetDeskNoteRig.kt:86` 正是新播放器的 `controller.valid` 检查；没有启动应用重现。此证据定位到了播放失败，不足以证明 GPU 闪烁原因、键盘稳定性或帧耗。[处理和手测](../progress/SPATIAL-SHELL-OBJECTS-PLAN.md#填写窗尺度拖动转角撕页与磨砂稳定性)
 
+用户在头显反馈独立便签页偏小，正文贴着顶端蓝线，部分缩放下穿入蓝带；导航球局部泛光观感可接受，但缺少原有绕转，设置图标细碎。本次反馈未量化亮度，也不算修订版的排版、动效或输入验收。
+
 ## 便签本显示后的场景捕捉回调闪退
 
 2026-11-28 用户复验已看到便签本，数秒后应用退出。只读 `logcat -b crash -d`、故障进程现有 logcat 和 `dumpsys activity exit-info com.zkwz.spatialstudio`：11:56:52.989 和 11:56:53.014 先后创建两个 `SceneCaptureComponent`，11:56:53 主线程因 `JNI ERROR: jobject is an invalid global reference (deleted reference)` 收到 SIGABRT，退出原因为 `APP CRASH(NATIVE)`。调用栈经 `SceneCaptureSystemClient::OnUpdate → SceneCaptureUtils::invokeCaptureCallback → onFoundationJNICallback → CallVoidMethodV`。与上次放置阶段动作查找失败不同；栈未说明具体哪个任务首次释放了引用。

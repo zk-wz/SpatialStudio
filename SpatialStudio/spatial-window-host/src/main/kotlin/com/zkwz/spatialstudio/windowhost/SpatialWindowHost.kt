@@ -943,6 +943,11 @@ class SpatialWindowHost(
             minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity))
     }
 
+    internal fun openImmersiveWidgets() {
+        openImmersiveManagementPanel(WindowContentSource.HOST_WIDGETS, WindowContainerSpecs.IMMERSIVE_WIDGETS,
+            context.getString(R.string.full_navigation_widgets))
+    }
+
     fun bindHostBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable =
         contentSessions.bindBackHandler(id, handler)
 
@@ -991,18 +996,13 @@ class SpatialWindowHost(
         return id
     }
 
-    private fun noteSize(spec: WindowContainerSpec): LinuxWindowSizing {
-        val px = expectedPx(spec.widthDp, spec.heightDp, spatialDensity)
-        return LinuxWindowSizing(px.width, px.height).normalized()
-    }
-
     /** Only issued papers have an independent initial pose; the book drives its editor while mounted. */
     internal fun registerNoteWindow(id: WindowId, entryId: String?, besideBook: String?, scene: ImmersiveScene): Boolean {
         val editor = entryId == null
         val spec = if (editor) WindowContainerSpecs.NOTE_EDITOR else WindowContainerSpecs.NOTE_PAPER
         val source = if (editor) WindowContentSource.HOST_NOTE_EDITOR else WindowContentSource.HOST_NOTE_PAPER
         val tag = containerTag(sessionId.raw, id.raw)
-        val size = noteSize(spec)
+        val size = noteWindowSizing(spec, spatialDensity)
         return try {
             val seed = if (editor) null else besideBook?.let { scene.notePaperPlacement(it, size, spatialDensity) ?: return false }
             registry.onOpenRequested(id, source, spec.containerName, tag, PARENT_ID_MAIN,
@@ -1013,12 +1013,10 @@ class SpatialWindowHost(
                 putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
                 putInt(BUNDLE_KEY_WINDOW_WIDTH, size.width)
                 putInt(BUNDLE_KEY_WINDOW_HEIGHT, size.height)
-                if (editor) {
-                    putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, size.width)
-                    putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, size.width)
-                    putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, size.height)
-                    putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, size.height)
-                }
+                putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, size.minWidth)
+                putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, size.minHeight)
+                putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, size.maxWidth)
+                putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, size.maxHeight)
             }
             openTaggedContainer(id, spec.containerName, tag, bundle)
             registry.onContainerOpened(id)
@@ -1158,7 +1156,8 @@ class SpatialWindowHost(
             val presenter = checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }
             val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = 1200, defaultHeight = 800))
             when (val source = registry.windows.value[id]?.contentSource) {
-                WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT, WindowContentSource.HOST_APP_CENTER -> {
+                WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT,
+                WindowContentSource.HOST_APP_CENTER, WindowContentSource.HOST_WIDGETS -> {
                     val provider = context.applicationContext as SpatialWindowHostProvider
                     presenter.openHost(id, sizing, initialStageOffset) {
                         contentSessions.Content(id) {
@@ -1168,6 +1167,8 @@ class SpatialWindowHost(
                                         provider.ImmersiveSettingsContent(id)
                                     } else if (source == WindowContentSource.HOST_APP_CENTER) {
                                         provider.ImmersiveAppCenterContent(id, ::openImmersiveAdvancedSettings)
+                                    } else if (source == WindowContentSource.HOST_WIDGETS) {
+                                        provider.ImmersiveWidgetsContent(id)
                                     } else {
                                         val placement = presenter.modelPlacement
                                         val passthrough = presenter.passthroughRegionUpdates.collectAsState().value

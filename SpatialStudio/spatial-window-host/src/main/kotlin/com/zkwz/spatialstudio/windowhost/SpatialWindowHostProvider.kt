@@ -22,6 +22,9 @@ interface SpatialWindowHostProvider {
     fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit)
 
     @Composable
+    fun ImmersiveWidgetsContent(windowId: WindowId)
+
+    @Composable
     fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,
         place: (PlacementModel) -> Unit, importModel: (java.io.File, PlacementFileFormat) -> Unit,
         deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,

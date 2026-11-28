@@ -56,7 +56,7 @@ internal class NoteView(private val eye: Vector3, private val forward: Vector3) 
 internal fun ImmersiveScene.noteObstacles(view: NoteView, source: WindowId?): List<ClosedFloatingPointRange<Float>> =
     windows.values.mapNotNull { window ->
         if (window.minimized || !window.root.enabled || window.desktopAlpha <= 0f || (window.id != source &&
-                host.registry.windows.value[window.id]?.contentSource != WindowContentSource.HOST_APP_CENTER)) return@mapNotNull null
+                host.registry.windows.value[window.id]?.contentSource != WindowContentSource.HOST_WIDGETS)) return@mapNotNull null
         val middle = view.bearing(window.root.convertPositionTo(Vector3.ZERO, owner))
         var left = middle
         var right = middle

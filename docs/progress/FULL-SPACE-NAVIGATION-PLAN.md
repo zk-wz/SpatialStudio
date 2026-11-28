@@ -437,3 +437,9 @@ Debug 构建与模块边界共 315 项任务通过，样式零错误零警告，
 资料：项目固定Spatial BOM 6.1.9，未配置项目知识版本选择器；已读取[官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)及[空间坐标转换](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间数学_坐标空间转换.md)（6.2通用语义），精确版本核对[SortAsUIElementComponent](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-sort-as-u-i-element-component/index.html)和[OpacityControllerComponent](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-opacity-controller-component/index.html)，复用已有[排序机制与设备证据](../research/full-stage-window-stacking.md)，未引入新SDK调用或升级。
 
 2026-11-27 实施完成：公共玻璃新增通知配色档（约63%～67%基底不透明度），保留导航原档；通知进入、重定位和退出均使用Stage帧驱动实体透明度，偏离25°持续750ms后淡出，在完全透明帧更新位姿并淡入。保留原计时、租约、最高层序和无输入特性。样式0错误/0警告、差异、244项TODO、动画规格源码编译、模块边界及Debug构建通过（316任务），保留数据仅安装成功；未执行单测、未启动或动态验证。实际透色、遮挡、头动阈值及动画待用户手测。
+
+## 双弧流动、局部泛光与共享按压反馈
+
+按[导航球外观](../design/SPATIAL-DESKTOP.md#full-space-全局导航栏)，青白与蓝紫弧各有一个绕球心的视觉父级。用同一 Stage 帧钟驱动方向相反的往复转动，每弧的着色与球外柔光同源同位姿。暗背景看衰减，亮背景靠彩色边缘识别弧形；保留用户认可的局部泛光，略增辐射强度，不扩大外缘细环或命中体。柔光使用 [SDK 加色混合](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs.resource/-blending-mode/index.html)，不捕捉背景，也不启用整屏 Bloom。
+
+便签和导航球共用 Shell 按压弹簧，不复制系数；按下、松开直接取捕获边沿，而不是只看帧末的按压状态。抓住时停转，释放从原相位续转；减弱动效时关闭自主运动和弹跳。复验暗景、亮景和侧视时的亮芯与余光，再短捏、按住拖动、松手回弹。展开后的小组件位于应用中心正下方，重复点击应召回原窗；齿轮中心只有一个圆孔。

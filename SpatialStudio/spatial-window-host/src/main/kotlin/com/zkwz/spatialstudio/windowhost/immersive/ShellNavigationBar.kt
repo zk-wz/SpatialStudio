@@ -156,7 +156,14 @@ internal class ShellNavigationBar {
         is NavigationCardKey -> cardInputEnabled(key.id)
         else -> true
     }
-    var framePressed by mutableStateOf(false)
+    private var pressed by mutableStateOf(false)
+    var framePressed: Boolean
+        get() = pressed
+        set(value) {
+            if (pressed == value) return
+            pressed = value
+            orbVisual?.pressed(value)
+        }
     var mouseInside by mutableStateOf(false)
         private set
     private var mouseOnOrb = false
@@ -580,6 +587,7 @@ internal fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, 
         if (selected != null) toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
     }
     Box(modifier.then(motion.hitRegion).then(semantics).clickable(enabled = enabled,
+        role = if (selected == null) androidx.compose.ui.semantics.Role.Button else androidx.compose.ui.semantics.Role.Switch,
         interactionSource = interactions, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxSize().graphicsLayer {

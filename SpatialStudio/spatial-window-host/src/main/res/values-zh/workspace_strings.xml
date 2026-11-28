@@ -72,6 +72,7 @@
     <string name="model_placement_loading">正在放置模型…</string>
     <string name="model_placement_load_failed">模型操作失败，请重试。</string>
     <string name="full_navigation_apps">应用中心</string>
+    <string name="full_navigation_widgets">小组件</string>
     <string name="full_navigation_quick_add">自定义快捷功能</string>
     <string name="full_navigation_input_settings">输入设置</string>
     <string name="full_navigation_display_controls">显示控制</string>

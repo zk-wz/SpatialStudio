@@ -32,6 +32,7 @@ internal fun NavigationQuickAction.iconRes(): Int = when (this) {
 
 internal enum class NavigationPanelAction(val labelRes: Int, val iconRes: Int) {
     APPS(R.string.full_navigation_apps, R.drawable.ic_navigation_apps),
+    WIDGETS(R.string.full_navigation_widgets, R.drawable.ic_navigation_widgets),
     ENVIRONMENTS(R.string.full_navigation_library, R.drawable.ic_navigation_environment),
     SETTINGS(R.string.full_navigation_settings, R.drawable.ic_navigation_settings),
 }
@@ -138,6 +139,7 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
                             when (item) {
                                 is NavigationUtilityItem.Panel -> when (item.action) {
                                     NavigationPanelAction.APPS -> scene.host.openImmersiveAppCenter()
+                                    NavigationPanelAction.WIDGETS -> scene.host.openImmersiveWidgets()
                                     NavigationPanelAction.ENVIRONMENTS -> scene.host.openImmersiveModelPlacement(environmentTitle)
                                     NavigationPanelAction.SETTINGS -> scene.host.openImmersiveSettings(settingsTitle)
                                 }

@@ -7,7 +7,7 @@
 |现有事实|保留的责任|缺口与改造边界|
 |---|---|---|
 |[统一运动](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellFrameScheduler.kt)已有窗口、区域目标；[输入仲裁](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellInteraction.kt)按操作所有者、指针和可选窗口捕获|一次操作一个所有者，一次运动一个最终写入者|增加能明确指向物品实例的目标；不造假的窗口 ID，不把窗口尺寸、成员关系或焦点强加给物品|
-|[主窗口](../../SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/ManagementPage.kt)已有首页、最近应用及应用中心；[导航球](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellNavigationOrb.kt)在 Full 中可打开独立应用中心和环境窗|Shared 管理导航和 Full 应用中心各承载同一个「小组件」页；「环境」继续管理背景、导入模型及世界|不添加第二个导航球、不把便签伪装成可下载应用；业务模型复用[已有模型放置](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ImmersiveModelPlacement.kt)的实例和输入路径|
+|[Shared 主窗口](../../SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/ManagementPage.kt)和 [Full 导航球](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellNavigationBar.kt)各有独立的「小组件」入口|同一页组件提供放置与已存条目；「应用中心」管理应用，「环境」管理背景、导入模型及世界|不添加第二个导航球、不把便签伪装成可下载应用；业务模型复用[已有模型放置](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ImmersiveModelPlacement.kt)的实例和输入路径|
 |[Host 内容会话](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/HostContentSessions.kt)在呈现重建时保持文件与媒体状态；[Host 窗口内容](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/HostedModelContent.kt)仍以窗口为单位|保留真实平面应用及其输入、窗口和 Surface 生命周期|需要跨进程保留的便签内容不能放进窗口会话、Compose 记忆或 ECS；模型不是换了外观的业务窗口|
 |[Guest 会话总线](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestSessionBus.kt)由 supervisor 管理，[启动器](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAppLauncher.kt)把同一地址交给应用|一份 PRoot、一份会话总线、一份 Smithay；[Host 启动协议](../../protocol/host-open/v1.md)继续只负责激活已注册的 Host 应用|在现有会话上增加有明确业务语义的能力适配，不新开 D-Bus，不把启动协议改成通用消息总线|
 |[窗口吸附](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellWindowSnap.kt)建立自由窗口之间的关系；[透视开口](FULL-SPACE-PASSTHROUGH-DEBUG.md)用于呈现真实环境|两者均保留原有语义|房间贴面单独消费设备感知的有效几何；虚拟房间边界、窗口间距和默认深度都不是实体墙面|
@@ -24,7 +24,7 @@
 |业务条目|一条已确认的便签|同一个条目标识贯穿录入、撕离、修改、找回和删除；不从实例名推断条目|
 |摆放参考|桌面自由摆位或本机真实空间锚点|记录实例如何定位；可重新放置或替换锚点，不更换业务条目|
 
-在含「首页／应用」的管理窗口选择同级的「小组件」，或在 Full Space 由悬浮球打开「应用中心 → 小组件」。选择「放置便签本」只放置一个新实例；Shared 放置需按已有流程明确确认切换 Full Space 并关闭原窗口，取消不放置。已经在 Full 时从来源窗口旁呼出，不另开环境窗。用户可用已有操作移动、缩放或移除本体；移除本体绝不级联删除已确认的纸。在同一小组件页列出已保存便签，不在房间内、动画中断或关闭纸窗也能找回正文。关闭纸窗只撤呈现，不当作删除内容。
+Shared 在管理窗口选择与「应用中心」同级的「小组件」。Full 展开导航球，在「应用中心」正下方点击「小组件」，打开独立窗口；再次点它召回同一扇窗。选择「放置便签本」只放置一个新实例；Shared 放置需按已有流程明确确认切换 Full Space 并关闭原窗口，取消不放置。已经在 Full 时从来源窗口旁呼出，不另开环境窗。用户可移动、缩放或移除本体；移除本体不级联删除已确认的纸。同一小组件页列出已保存便签，不在房间内、动画中断或关闭纸窗也能找回正文。关闭纸窗只撤呈现，不删除条目。
 
 Shared Space 不承诺在现实墙上展示任意 Stage 实体，也不为每张纸创建系统窗口；从已有 Host 入口打开的是同一份便签内容列表和编辑界面。离开 Full 释放本次实体和输入；回来重建呈现，不创建新条目。切换或停止 Guest 对 Host 便签和时钟没有影响。
 
@@ -67,7 +67,7 @@ Shared Space 不承诺在现实墙上展示任意 Stage 实体，也不为每张
 
 本体、录入面板和已撕出的纸有不同的管理资格。本体是独立物品，不进选窗列表；录入面板服务于当前本体，不作为可排列的正文。已撕出的纸是普通业务窗，用户可以明确选入穹幕、多轨或窗口组。此时只由新布局驱动；现实锚点不得持续抢写姿态，关闭纸窗也不删除保存条目。
 
-独立纸窗沿用作者的浅色纸张、上方蓝线和双孔、右下印记。首次撕出和从列表新开都按同一逻辑尺寸显示；渲染像素密度不应再放大整张纸及其拖角、底柄。用户已调整的窗口大小保持。调整宽高时只伸展空白纸面，不拉长印刷标记，不按贴图比例缩放文字。填写面板与 Full 设置、应用中心共用浅灰磨砂窗体底色和圆角，不叠加自由窗放大倍率。本体摆位变化不重建输入面，不丢失草稿、光标或输入连接。
+独立纸窗属于普通空间 UI，首次出纸和从列表新开共用逻辑尺寸、全局界面与字体尺度；已有用户调整的位姿和尺寸保持。作者纸张的顶端蓝线、双孔及底部印记都在正文区外。阅读、编辑和操作按钮使用同一个有留白的版心；改变尺寸、界面缩放或滚动长文时仍不穿过印刷线，不拉长标记，不等比拉伸文字。填写面板是附属输入面，与 Full 设置、应用中心共用浅灰磨砂和圆角，不随纸窗放大。本体摆位变化不重建输入面，不丢失草稿、光标或输入连接。
 
 ## 6. 位姿、吸附与再次找回
 
@@ -84,7 +84,7 @@ Shared Space 不承诺在现实墙上展示任意 Stage 实体，也不为每张
 |---|---|---|
 |盖板 `HoverOpen`|资产中的一条骨骼动作，关闭为起点、打开为终点|进入目标向打开端走，退出向关闭端走；中途反向从已显示相位起步，不从端点重播，保持模型上环或铰链的转轴|
 |确认 `TearOff`|便签业务确认触发的一次性动作；活动纸透明度和骨骼共用同一播放进度|前段保留撕卷，末段只让活动纸平滑消失；完全透明时归位，再在首页恢复可见。完成后才发出展示独立正文窗口的信号；重复播放从同一张空白首页开始。动作结束后把盖板交还注视层|
-|抓取压缩与回弹|Shell 给可抓物品的表现父层施加程序化弹簧，不用骨骼轨道|按住轻微收缩，释放时保留即时速度回弹并收敛；中途再按从现值接手。不要压缩业务坐标、碰撞面、文字编辑面板或现实锚点；减弱动态效果时缩小幅度或直接到位|
+|抓取压缩与回弹|Shell 给导航球和可抓物品使用同一种按压弹簧，每个实例持有自己的进度，用已有帧钟驱动表现子层|按住收缩至正常尺寸的 88%，释放保留即时速度，回弹后收敛；短捏、再抓及取消经过同一路径。碰撞、摆位、文字面板和现实锚点不跟着缩放。「减弱动态效果」下不弹跳，交互仍即时生效|
 
 资产按同一开合相位取姿态，进入与离开不是两份文件。PICO 6.2.8 骨骼播放控制器提供[按秒定位](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs.animation/-animation-playback-controller/set-time.html)；[速度接口](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs.animation/-animation-playback-controller/set-speed.html)未承诺负速，Editor Timeline 也不能等同于可寻址的骨骼播放器。首选同一帧钟把当前开合相位映射到片段内时间，只在变化时采样，到端点即休眠。须实测暂停后更新姿态的时序与代价。若该设备不能平滑采样，刚性盖板可改为由同一铰链与开合曲线直接驱动，不能把作者已制作的其它骨骼通道静默丢弃；不默认复制反向片段。所有运动经现有 Shell 帧钟合成，根位姿、抓取局部缩放、骨骼蒙皮分层写入，绝不让多个动画同时争写同一变换。
 

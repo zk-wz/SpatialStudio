@@ -3,7 +3,9 @@ package com.zkwz.spatialstudio.windowhost
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Analytic critical damping. Every sample is evaluated from its epoch, independent of frame steps. */
@@ -124,4 +126,39 @@ internal class ShellScalarMotion(initial: Float) {
     }
     fun pause(now: Long) { if (pausedAt == null) { tick(now); pausedAt = now } }
     fun resume(now: Long) { val paused = pausedAt ?: return; epoch += (now - paused).coerceAtLeast(0); pausedAt = null }
+}
+
+/** Visual compression only. A down/up pair between frames still leaves a continuous release impulse. */
+internal class ShellPressSpring {
+    var scale = 1f
+        private set
+    private var velocity = 0f
+    private var target = 1f
+    private var last = 0L
+    val moving get() = scale != target || velocity != 0f
+    val compression get() = ((1f - scale) / (1f - HELD_SCALE)).coerceIn(0f, 1f)
+
+    fun press(down: Boolean, now: Long, reduced: Boolean) {
+        step(now, reduced)
+        target = if (down && !reduced) HELD_SCALE else 1f
+        if (down && !reduced && velocity == 0f) velocity = -.5f
+        last = now
+    }
+
+    fun step(now: Long, reduced: Boolean) {
+        if (reduced) { scale = 1f; target = 1f; velocity = 0f; return }
+        if (!moving || now <= last) return
+        val t = (now - last) / 1_000_000_000f
+        last = now
+        val x = scale - target
+        val v = velocity
+        val c = cos(27f * t)
+        val s = sin(27f * t)
+        val decay = exp(-15f * t)
+        scale = target + decay * (x * c + (v + 15f * x) / 27f * s)
+        velocity = decay * (v * c - (15f * v + (15f * 15f + 27f * 27f) * x) / 27f * s)
+        if (abs(scale - target) < .0001f && abs(velocity) < .002f) { scale = target; velocity = 0f }
+    }
+
+    private companion object { const val HELD_SCALE = .88f }
 }

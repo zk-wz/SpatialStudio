@@ -26,6 +26,11 @@ import com.zkwz.spatialstudio.windowhost.relocateSavedNote
 import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 
+@Composable
+internal fun ImmersiveWidgetsWindow(graph: AppGraph, windowId: WindowId) {
+    ImmersiveManagementWindow(graph, windowId, R.string.management_widgets) { WidgetsPage(graph, windowId) }
+}
+
 /** One catalog: the source window determines placement, not the identity of the note. */
 @Composable
 internal fun WidgetsPage(graph: AppGraph, source: WindowId? = null) {

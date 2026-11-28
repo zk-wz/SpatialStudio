@@ -34,8 +34,6 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 
-private val appCenterTabs = listOf(ManagementTab.APPS, ManagementTab.WIDGETS)
-
 @Composable
 internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openAdvanced: () -> Unit) {
     val controller = graph.storeController
@@ -44,7 +42,6 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
     var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var tab by rememberSaveable { mutableStateOf(ManagementTab.APPS) }
     val grid = rememberLazyStaggeredGridState()
     val back = { detailId = null }
     DisposableEffect(graph.windowHost, windowId) {
@@ -53,21 +50,12 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
         }
         onDispose { lease.close() }
     }
-    ImmersiveManagementWindow(graph, windowId, tab.labelResource, showHeading = false, attachments = {
-        ManagementTabBar(tab, appCenterTabs) { tab = it; detailId = null }
-        if (tab == ManagementTab.APPS && detailId == null) {
+    ImmersiveManagementWindow(graph, windowId, R.string.management_apps, showHeading = false, attachments = {
+        if (detailId == null) {
             ManagementNavigationAugment { StoreCategoryPanel(category) { category = it } }
         }
         StoreManagementFeedback(graph, openAdvanced)
     }) {
-        ModelPresentationFrame(tab)
-        if (tab == ManagementTab.WIDGETS) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ManagementPageHeading(stringResource(tab.labelResource))
-                WidgetsPage(graph, windowId)
-            }
-            return@ImmersiveManagementWindow
-        }
         StoreCatalogRefresh(graph)
         ModelPresentationFrame(store, installedOnly, category, query, detailId)
         ManagementPageTransition(detailId, label = "app-center-page") { page ->

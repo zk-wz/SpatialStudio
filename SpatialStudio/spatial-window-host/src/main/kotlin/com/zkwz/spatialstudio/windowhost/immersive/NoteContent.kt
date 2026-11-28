@@ -1,5 +1,8 @@
 package com.zkwz.spatialstudio.windowhost
 
+import android.graphics.Rect
+import android.graphics.drawable.NinePatchDrawable
+import android.util.DisplayMetrics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -8,6 +11,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -24,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +75,7 @@ internal fun HostedNotePaper(host: SpatialWindowHost, window: WindowId, entryId:
     NoteDetail(host, entryId, window) { host.closeWindow(window) }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowId?, onClose: () -> Unit) {
     val entries by host.savedNotes.collectAsStateWithLifecycle()
@@ -112,7 +118,7 @@ private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowI
             }
         }
         if (failed) NoteError(if (deleting) R.string.note_delete_failed else R.string.note_save_failed, PaperInk)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (deleting || input != null) {
                 NoteButton(R.string.note_cancel, !saving) { cancel() }
                 NoteButton(if (deleting) R.string.note_delete else R.string.note_save, !saving, primary = true) {
@@ -142,17 +148,39 @@ private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowI
 @Composable
 private fun NoteSurface(paper: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     PicoTheme {
-        val surface = if (paper) {
-            val context = LocalContext.current
-            // Nine-patch from the front UV island: resize the blank stock, never the holes, stripe or printed logo.
-            val sheet = remember(context) { context.getDrawable(R.drawable.desk_note_paper)!!.mutate() }
-            Modifier.drawWithCache {
-                sheet.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
-                onDrawBehind { drawIntoCanvas { sheet.draw(it.nativeCanvas) } }
-            }.padding(start = 18.dp, end = 18.dp, top = 60.dp, bottom = 24.dp)
-        } else Modifier.workspaceManagementPanelBackground().padding(16.dp)
+        val surface = if (paper) issuedPaperSurface() else Modifier.workspaceManagementPanelBackground().padding(16.dp)
         Column(Modifier.fillMaxSize().then(surface), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
+}
+
+@Composable
+private fun issuedPaperSurface(): Modifier {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val dpi = (density.density * DisplayMetrics.DENSITY_DEFAULT).roundToInt()
+    val sheet = remember(context, dpi) {
+        (context.getDrawable(R.drawable.desk_note_paper)!!.mutate() as NinePatchDrawable).apply { setTargetDensity(dpi) }
+    }
+    // The compiled bottom/right guides are absolute insets in this drawable's target pixels.
+    val safe = remember(sheet) { Rect().also { sheet.getPadding(it) } }
+    return Modifier.drawWithCache {
+        sheet.setBounds(0, 0, size.width.roundToInt(), size.height.roundToInt())
+        onDrawBehind {
+            drawIntoCanvas {
+                val canvas = it.nativeCanvas
+                // Android draws nine-patch fixed bands at the canvas DPI when nonzero, even if
+                // getPadding() uses a different target. A Full raster can override Compose density.
+                val previous = canvas.density
+                if (previous == 0 || previous == dpi) sheet.draw(canvas)
+                else try {
+                    canvas.density = dpi
+                    sheet.draw(canvas)
+                } finally { canvas.density = previous }
+            }
+        }
+    }.then(with(density) {
+        Modifier.absolutePadding(safe.left.toDp(), safe.top.toDp(), safe.right.toDp(), safe.bottom.toDp())
+    }).clipToBounds()
 }
 
 @Composable

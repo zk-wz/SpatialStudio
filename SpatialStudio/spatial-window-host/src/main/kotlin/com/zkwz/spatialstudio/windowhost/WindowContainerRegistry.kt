@@ -13,6 +13,7 @@ enum class WindowContentSource(internal val hasSideControls: Boolean = false,
     HOST_TRANSLATION, HOST_GESTURE_DEBUG(dpLayout = true), HOST_DESKTOP_DEBUG,
     HOST_SETTINGS(dpLayout = true), HOST_MODEL_PLACEMENT(dpLayout = true), HOST_APP_CENTER(dpLayout = true),
     HOST_NOTE_EDITOR(dpLayout = true, independentlyManaged = false), HOST_NOTE_PAPER(dpLayout = true),
+    HOST_WIDGETS(dpLayout = true),
 }
 
 enum class WindowState { OPENING, OPEN, CLOSING, CLOSED }

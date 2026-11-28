@@ -1,10 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.Vector3
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.sin
 
 internal data class WidgetBounds(val center: Vector3, val half: Vector3)
 
@@ -52,42 +48,9 @@ internal class WidgetHoverDwell<T : Any>(private val present: (T, Boolean) -> Un
     }
 }
 
-/** Analytic damped oscillator. Position and velocity survive reversals, and a late frame cannot destabilize it. */
-internal class WidgetPressSpring {
-    var scale = 1f
-        private set
-    private var velocity = 0f
-    private var target = 1f
-    private var last = 0L
-    val moving get() = scale != target || velocity != 0f
-
-    fun press(down: Boolean, now: Long, reduced: Boolean) {
-        step(now, reduced)
-        target = if (down && !reduced) .88f else 1f
-        // A tap may start and finish between display frames; retain its initial impulse on release.
-        if (down && !reduced && velocity == 0f) velocity = -.5f
-        last = now
-    }
-
-    fun step(now: Long, reduced: Boolean) {
-        if (reduced) { scale = 1f; target = 1f; velocity = 0f; return }
-        if (!moving || now <= last) return
-        val t = (now - last) / 1_000_000_000f
-        last = now
-        val x = scale - target
-        val v = velocity
-        val c = cos(27f * t)
-        val s = sin(27f * t)
-        val decay = exp(-15f * t)
-        scale = target + decay * (x * c + (v + 15f * x) / 27f * s)
-        velocity = decay * (v * c - (15f * v + (15f * 15f + 27f * 27f) * x) / 27f * s)
-        if (abs(scale - target) < .0001f && abs(velocity) < .002f) { scale = target; velocity = 0f }
-    }
-}
-
 /** State belongs to a placed widget, not to one renderer (the portal mirrors sample the very same phase). */
 internal class WidgetMotion(private val hoverSeconds: Float) {
-    val spring = WidgetPressSpring()
+    val spring = ShellPressSpring()
     var hovered = false
     var editing = false
     private var last = 0L

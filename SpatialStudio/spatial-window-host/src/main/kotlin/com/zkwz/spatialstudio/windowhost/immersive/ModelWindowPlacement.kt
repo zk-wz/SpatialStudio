@@ -16,9 +16,9 @@ internal object ModelWindowPlacement {
      * the same layout metre; the free pose may retain the original apparent body size. */
     fun layoutPixelsPerMeter(reference: Float, logicalDensity: Float?): Float =
         reference * (logicalDensity ?: 1f)
-    /** Notes use their logical dimensions in space. Raster density must not enlarge their sheet or frame. */
+    /** Only the book-bound editor keeps its near-field scale. Issued paper is an ordinary Host UI window. */
     fun initialFreeScale(logicalDensity: Float?, source: WindowContentSource?): Float = when (source) {
-        WindowContentSource.HOST_NOTE_EDITOR, WindowContentSource.HOST_NOTE_PAPER -> 1f
+        WindowContentSource.HOST_NOTE_EDITOR -> 1f
         else -> logicalDensity ?: 1f
     }
 

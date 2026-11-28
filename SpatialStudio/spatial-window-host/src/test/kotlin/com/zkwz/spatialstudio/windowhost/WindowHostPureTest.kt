@@ -79,6 +79,7 @@ class WindowHostPureTest {
         val settings = WindowContainerSpecs.IMMERSIVE_SETTINGS
         val env = WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
         for ((spec, source) in listOf(app to WindowContentSource.HOST_APP_CENTER, settings to WindowContentSource.HOST_SETTINGS,
+                WindowContainerSpecs.IMMERSIVE_WIDGETS to WindowContentSource.HOST_WIDGETS,
                 env to WindowContentSource.HOST_MODEL_PLACEMENT)) {
             val density = 2f * spec.contentScale
             val hostPpm = ModelWindowPlacement.layoutPixelsPerMeter(ppm,density)
@@ -98,12 +99,17 @@ class WindowHostPureTest {
         assertEquals(ppm,ModelWindowPlacement.layoutPixelsPerMeter(ppm,null),0f)
         assertEquals(1f,ModelWindowPlacement.initialFreeScale(null,WindowContentSource.LINUX),0f)
         val paper = WindowContainerSpecs.NOTE_PAPER
-        for ((density, effectiveWidthDp) in listOf(2f to 320f, 3f to paper.widthDp.toFloat())) {
-            val request = expectedPx(paper.widthDp, paper.heightDp, density)
-            val raster = LinuxWindowSizing(request.width, request.height).normalized()
-            val metres = raster.width / ModelWindowPlacement.layoutPixelsPerMeter(ppm, density) *
-                ModelWindowPlacement.initialFreeScale(density, WindowContentSource.HOST_NOTE_PAPER)
-            assertEquals(effectiveWidthDp / ppm, metres, .00001f)
+        for (density in listOf(2f, 3f)) {
+            val raster = noteWindowSizing(paper, density)
+            val referenceScale = ModelWindowPlacement.initialFreeScale(density, WindowContentSource.HOST_SETTINGS)
+            val paperScale = ModelWindowPlacement.initialFreeScale(density, WindowContentSource.HOST_NOTE_PAPER)
+            assertEquals(referenceScale, paperScale, 0f)
+            assertEquals(raster.width / ppm, raster.width / ModelWindowPlacement.layoutPixelsPerMeter(ppm, density) * paperScale, .00001f)
+            assertEquals(maxOf(PICO_PLANAR_MIN_WIDTH, (280 * density).toInt()), raster.minWidth)
+            assertEquals((280 * density).toInt(), raster.minHeight)
+            assertFalse(raster.isFullyFixed)
+            assertEquals(1f, ModelWindowPlacement.initialFreeScale(density, WindowContentSource.HOST_NOTE_EDITOR), 0f)
+            assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_EDITOR, density).isFullyFixed)
         }
         assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
         assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)

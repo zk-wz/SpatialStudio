@@ -17,6 +17,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+internal fun noteWindowSizing(spec: WindowContainerSpec, density: Float): LinuxWindowSizing {
+    val initial = expectedPx(spec.widthDp, spec.heightDp, density)
+    val fixed = spec == WindowContainerSpecs.NOTE_EDITOR
+    val minimum = if (fixed) initial else expectedPx(280, 280, density)
+    return LinuxWindowSizing(initial.width, initial.height, minimum.width, minimum.height,
+        if (fixed) initial.width else 0, if (fixed) initial.height else 0).normalized()
+}
+
 internal class NoteDraft {
     val id = UUID.randomUUID().toString()
     val text = TextFieldState()

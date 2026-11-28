@@ -72,6 +72,7 @@
     <string name="model_placement_loading">Placing model…</string>
     <string name="model_placement_load_failed">Model operation failed. Please try again.</string>
     <string name="full_navigation_apps">App Center</string>
+    <string name="full_navigation_widgets">Widgets</string>
     <string name="full_navigation_quick_add">Customize shortcuts</string>
     <string name="full_navigation_input_settings">Input settings</string>
     <string name="full_navigation_display_controls">Display controls</string>
