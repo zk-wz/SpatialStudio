@@ -70,7 +70,7 @@
 |ShellDesktopSnapshot.without / ShellFocusLayout|零成员无界保留一个活动空工作区，聚焦保留无任务的空区域；不自动改为FREEFORM；保留非空列/任务、唯一归属及尺寸等其它结构合同|
 |ShellSceneController.centralReference|复用Stage中央原点、environmentEyeHeight和工作距离，所有模式/预览/参数同源，不采模式点击时的即时头位；移除RELOCATE及快捷键/Debug旁路|
 |ShellRegionPresentation / ImmersiveScene / ShellComponents|固定中央root，控制栏及子面板按模式名义高度固定局部位置；独立空提示与控件呈现，空态无业务/抓取碰撞；整组handle、GPU叶及远距/近手/鼠标拖动链删除|
-|ShellRegionControls / ShellDesktopControls / ModelWindowList|正常区域菜单只保留参数与同模式添加，操作面仅四方向，成员管理通过主面板选择或菜单添加；窗口标题栏管理菜单已删除，列表不直接启用其它模式，成员拖缩和自由窗原路径保留|
+|ShellRegionControls / ShellDesktopControls / ModelWindowList|区域玻璃胶囊为添加/设置/操作三入口，添加复用导航选窗页，真实控制面尺寸同步呈现和命中；多轨四向，穹幕只有预留左右键；窗口标题栏管理菜单已删除，列表不直接启用其它模式，成员拖缩和自由窗原路径保留|
 
 下文保留旧版本建设/交付事实，涉及整体抓手、局部窗口菜单/切模式、管理成员顶部常显标题、点击旋转、即时头位参考或最后成员退自由的段落只适用于其当时版本。当前操作以[指南](../guides/SPATIAL-SHELL.md)和本节为准，历史设备证据不改写。
 

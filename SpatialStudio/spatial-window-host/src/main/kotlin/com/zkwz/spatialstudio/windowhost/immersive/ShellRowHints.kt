@@ -38,12 +38,14 @@ internal class ShellRowHintPresentation(private val scene: ImmersiveScene) : Aut
         Vector3(-.5f, -.5f, 0f), Vector3(.5f, -.5f, 0f),
         Vector3(.5f, .5f, 0f), Vector3(-.5f, .5f, 0f)), listOf(0, 1, 2, 0, 2, 3)),
         name = "workspace-boundary-hint").also { it.toGlobal() }
-    // Reuse the existing neutral grid colour. Alpha falls towards zero outwards in eight tiny bands.
+    // Reuse the shared glass grid colour. Alpha falls towards zero outwards in eight tiny bands.
     private val materials = List(BANDS) { band ->
         val remaining = 1f - (band + .5f) / BANDS
         UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(Color4(.48f, .50f, .53f, 1f))
-            setOpacity(.22f * remaining * remaining); setCullingMode(MaterialCullingMode.NONE)
+            val color = ShellPreviewAppearance.grid
+            setBaseColor(Color4(color.red, color.green, color.blue, 1f))
+            setApplyToneMapping(false)
+            setOpacity(ShellPreviewAppearance.gridAlpha * remaining * remaining); setCullingMode(MaterialCullingMode.NONE)
             setDepthWrite(false); setDepthTest(false); toGlobal()
         }
     }

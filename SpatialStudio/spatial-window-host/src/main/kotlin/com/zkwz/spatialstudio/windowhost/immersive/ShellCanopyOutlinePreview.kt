@@ -25,7 +25,7 @@ internal class ShellCanopyOutlineMotion(initial: ShellCanopyMember) {
 }
 
 internal class ShellCanopyOutlinePreview(scene: ImmersiveScene) : AutoCloseable {
-    private val mesh = ShellGridMeshPresentation(scene, "canopy-landing-outline", baseAlpha = .55f, deformable = true)
+    private val mesh = ShellGridMeshPresentation(scene, "canopy-landing-outline", deformable = true, glassFace = true)
     private val fade = ShellPreviewFade()
     private var retained: ShellCanopyOutline? = null
     private var motion: ShellCanopyOutlineMotion? = null
@@ -60,7 +60,7 @@ internal class ShellCanopyOutlinePreview(scene: ImmersiveScene) : AutoCloseable 
         val target = retained ?: return
         val member = motion?.sample(target.member, now) ?: target.member
         mesh.update(target.preferences.canopyGeometryKey to member, target.reference, opacity) {
-            target.preferences.canopySurface.outline(member)
+            target.preferences.canopySurface.previewFace(member)
         }
     }
 

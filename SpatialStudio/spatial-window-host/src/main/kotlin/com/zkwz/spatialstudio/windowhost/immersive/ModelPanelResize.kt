@@ -13,7 +13,7 @@ internal class ModelPanelResize(val scene: ImmersiveScene,val window: ModelWindo
     val root=Entity().also {window.root.addChild(it);it.enabled=false}
     private val preview=Entity().also {
         root.addChild(it)
-        it.components.set(ModelComponent(scene.resources.previewMesh,scene.resources.previewMaterial))
+        it.components.set(ModelComponent(scene.resources.previewMesh,scene.resources.resizePreviewMaterial))
         it.enabled=false
     }
     private val previewOpacity=OpacityControllerComponent(0f).also {preview.components.set(it)}

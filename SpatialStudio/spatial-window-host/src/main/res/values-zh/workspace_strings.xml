@@ -13,9 +13,11 @@
     <string name="desktop_mode_boundless">无限多轨</string>
     <string name="desktop_mode_canopy">弧形穹幕</string>
     <string name="desktop_mode_focus">聚焦窗口</string>
-    <string name="desktop_operations">操作</string>
-    <string name="desktop_menu">菜单</string>
-    <string name="desktop_surface_title">曲面参数</string>
+    <string name="desktop_region_settings">容器设置</string>
+    <string name="desktop_close_panel">关闭面板</string>
+    <string name="desktop_previous_canopy">上一穹幕（待实现）</string>
+    <string name="desktop_next_canopy">下一穹幕（待实现）</string>
+    <string name="desktop_operations">布局操作</string>
     <string name="desktop_snap_free_windows">拖动吸附</string>
     <string name="desktop_surface_distance">距离</string>
     <string name="desktop_surface_vertical_bend">上下每层偏角</string>
@@ -23,7 +25,6 @@
     <string name="desktop_surface_canopy_curvature">竖向总弯折角</string>
     <string name="desktop_surface_canopy_curvature_hint">1°～200°，按10°调节并保留1°端点；窗口尺寸保持不变</string>
     <string name="desktop_surface_reset">恢复默认</string>
-    <string name="desktop_menu_title">空间桌面 · %1$s</string>
     <string name="desktop_confirm">确认</string>
     <string name="desktop_no_windows">暂无窗口</string>
     <string name="desktop_select_all">全选</string>
@@ -53,7 +54,7 @@
     <string name="desktop_rack_next">下一页</string>
     <string name="desktop_rack_members">%1$d 个窗口</string>
     <string name="desktop_selection_back">返回</string>
-    <string name="desktop_empty_container_hint">暂无窗口，可创建窗口后通过菜单添加</string>
+    <string name="desktop_empty_container_hint">暂无窗口，可创建窗口后通过添加窗口入口加入</string>
     <string name="desktop_add_windows_label">添加窗口</string>
     <string name="desktop_leave_managed">将当前管理成员恢复为自由窗口，应用继续运行。</string>
     <string name="desktop_rotate_left">左旋转</string>

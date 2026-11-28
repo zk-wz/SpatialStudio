@@ -34,7 +34,7 @@ internal class ShellLandingPreview(scene: ImmersiveScene) : AutoCloseable {
         scene.owner.addChild(it)
         it.components.set(transform)
         it.components.set(alpha)
-        it.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial))
+        it.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.landingPreviewMaterial))
         it.enabled = false
     }
     private val draw = scene.drawLayers.register(entity, stackId) { 0L }

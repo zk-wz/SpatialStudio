@@ -290,9 +290,13 @@ internal class NativeSideControl(val tag: String, val active: Boolean, val icon:
 }
 
 @Composable
-internal fun NativeSideButton(control: NativeSideControl, ready: Boolean, modifier: Modifier) {
-    val tint = Color(if (control.active) windowControlActive else windowControlInactive)
+internal fun NativeSideButton(control: NativeSideControl, ready: Boolean, modifier: Modifier, glass: Boolean = false) {
+    val tint = if (glass) {
+        if (control.active) ShellWindowControlAppearance.selectedColor else ShellWindowControlAppearance.contentColor
+    } else Color(if (control.active) windowControlActive else windowControlInactive)
     Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        if (glass) Image(painterResource(control.icon), null, Modifier.size(24.dp).offset(y = 1.dp),
+            colorFilter = ColorFilter.tint(Color.Black.copy(alpha = .55f)))
         Image(painterResource(control.icon), stringResource(control.description), Modifier.size(24.dp),
             colorFilter = ColorFilter.tint(tint))
         // No clickable, native hover trigger or ring exists while hidden or transitioning.

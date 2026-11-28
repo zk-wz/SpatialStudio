@@ -133,7 +133,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     internal fun componentKind(key: Any,id: WindowId?): ShellComponentKind = when {
         isShellDesktopCardKey(key) ->ShellComponentKind.PREVIEW
-        key==region.barKey ->ShellComponentKind.REGION_NAVIGATION
+        key==region.barKey || key==region.tooltipKey ->ShellComponentKind.REGION_NAVIGATION
         region.isMenuKey(key) ->ShellComponentKind.REGION_MENU
         region.isOperationsKey(key) ->ShellComponentKind.REGION_NAVIGATION
         key==region.emptyKey ->ShellComponentKind.REGION_EMPTY
@@ -2527,6 +2527,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         desktopPresentation.sync(shell.currentPlan,shell.presentationPreview)
         region.sync(shell.currentPlan,shell.preview?.second)
         panelVisibility[region.barKey]=region.active
+        panelVisibility[region.tooltipKey]=region.surfaceVisible(region.tooltipKey)
         panelVisibility[region.menuKey]=region.surfaceVisible(region.menuKey)
         for (key in region.operationsKeys) panelVisibility[key]=region.surfaceVisible(key)
         panelVisibility[region.emptyKey]=region.surfaceVisible(region.emptyKey)
@@ -2688,7 +2689,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             current.filter {it.window.hostContent!=null}.map {contentKey(it.window.id)}+
             visible.flatMap {layout ->
                 ModelChromePart.entries.filter {shell.chromeExposure(layout.window,it)!=ShellComponentExposure.NONE}.map {chromeKey(layout.window.id,it)}
-            }+(if(region.active)setOf(region.barKey)else emptySet())+
+            }+(if(region.active)setOf(region.barKey,region.tooltipKey)else emptySet())+
                 (if(region.surfaceVisible(region.menuKey))setOf(region.menuKey)else emptySet())+
                 (if(region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
                 (if(region.surfaceVisible(region.emptyKey))setOf(region.emptyKey)else emptySet())+desktopPresentation.cards.map {it.key}+
@@ -2810,7 +2811,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
             val shown=region.surfaceVisible(key)
             if(setPanelVisibility(key,shown))changed+=key
-            if(panelOcclusion[key]?.entity!==panel) {
+            if(key!=region.tooltipKey && panelOcclusion[key]?.entity!==panel) {
                 panelOcclusion.remove(key)?.lease?.close()
                 val local=content.convertSize(Vector3(size.width.toFloat(),size.height.toFloat(),0f),ViewCoordinateSpace.Local,owner)
                 val geometry=ModelGeometry(size.width,size.height,1,abs(local.x),abs(local.y))
@@ -2820,9 +2821,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     region.emptyKey -> region.emptyOcclusion
                     else -> region.menuOcclusion
                 }
-                val lease=occlusion.register(key,region.surfaceFamily(key),null,panel,{geometry},
-                    {region.surfaceVisible(key) && panelVisible(key) &&
-                        (key != region.independentMenuKey || hostRasters[key]?.visible == true)},visual)
+                val lease=occlusion.register(key,region.surfaceFamily(key),null,panel,{
+                        hostRasters[key]?.presentationGeometry?.let { presented ->
+                            presented.copy(revision = (presented.widthPx.toLong() shl 32) or presented.heightPx.toLong())
+                        } ?: geometry
+                    }, {region.surfaceVisible(key) && panelVisible(key) && hostRasters[key]?.visible == true},visual)
                 panelOcclusion[key]=PanelOcclusion(panel,visual,lease)
             }
         }

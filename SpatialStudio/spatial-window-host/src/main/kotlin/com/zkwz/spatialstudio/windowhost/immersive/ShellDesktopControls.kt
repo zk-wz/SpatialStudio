@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -71,49 +72,27 @@ internal fun DesktopButton(
 }
 
 @Composable
-internal fun DesktopLabelButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    Button(
-        colors = shellControlQuietButtonColors(),
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        size = ButtonDefaults.Small,
-        contentPadding = ShellControlAppearance.RowActionPadding,
-    ) {
-        Text(label, style = PicoTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
 internal fun ShellWindowSelectionRow(
     title: String,
     detail: String?,
     selected: Boolean,
     onSelectedChange: (Boolean) -> Unit,
-    navigation: Boolean = false,
     enabled: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val colors = workspaceComponentColors()
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ShellControlAppearance.SectionGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         WorkspaceCheckbox(checked = selected, onCheckedChange = onSelectedChange, enabled = enabled,
-            colors = if (navigation) com.pico.spatial.ui.design.CheckBoxDefaults.checkboxColors().copy(
-                backgroundColor = Color.White, contentColor = Color.Black, borderColor = Color.White)
-            else com.pico.spatial.ui.design.CheckBoxDefaults.checkboxColors())
+            colors = com.pico.spatial.ui.design.CheckBoxDefaults.checkboxColors().copy(
+                backgroundColor = Color.White, contentColor = Color.Black, borderColor = Color.White))
         Column(Modifier.weight(1f)) {
-            Text(title, style = PicoTheme.typography.bodyMedium, color = if (navigation) Color.White else colors.labelPrimary,
+            Text(title, style = PicoTheme.typography.bodyMedium, color = Color.White,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail != null) Text(detail, style = PicoTheme.typography.bodySmall,
-                color = if (navigation) Color.White.copy(alpha = .84f) else colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = Color.White.copy(alpha = .84f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         actions()
     }
@@ -127,17 +106,39 @@ internal enum class ShellOperation(val label: Int, val action: DesktopAction) {
     MOVE_DOWN(R.string.desktop_move_down, DesktopAction.PREVIOUS_CONTEXT),
 }
 
+internal fun shellRegionOperations(mode: ShellDesktopMode): List<ShellOperation> =
+    if (mode == ShellDesktopMode.CANOPY) listOf(ShellOperation.ROTATE_LEFT, ShellOperation.ROTATE_RIGHT)
+    else ShellOperation.entries
+
 @Composable
-internal fun ShellDirectionalOperations(scene: ImmersiveScene) {
-    Column(Modifier.fillMaxWidth().onGloballyPositioned { scene.region.setNavigationBand(it.boundsInRoot()) },
-        verticalArrangement = Arrangement.spacedBy(ShellControlAppearance.RowGap)) {
-        ShellOperation.entries.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellControlAppearance.RowGap)) {
-                pair.forEach { operation ->
-                    DesktopButton(operation.label, { scene.shell.request(ShellDesktopCommand.Navigate(operation.action)) },
-                        Modifier.weight(1f))
-                }
-            }
+internal fun ShellDirectionalOperations(scene: ImmersiveScene, mode: ShellDesktopMode, reducedMotion: Boolean) {
+    val canopy = mode == ShellDesktopMode.CANOPY
+    val enabled = scene.acceptsInput && !canopy
+    val operations = shellRegionOperations(mode)
+    @Composable fun Direction(operation: ShellOperation) {
+        val rotation = when (operation) {
+            ShellOperation.ROTATE_LEFT -> 0f
+            ShellOperation.ROTATE_RIGHT -> 180f
+            ShellOperation.MOVE_UP -> 90f
+            ShellOperation.MOVE_DOWN -> 270f
         }
+        val label = if (canopy) {
+            if (operation == ShellOperation.ROTATE_LEFT) R.string.desktop_previous_canopy else R.string.desktop_next_canopy
+        } else operation.label
+        NavigationRailButton(stringResource(label), R.drawable.ic_workspace_back,
+            Modifier.size(42.dp).rotate(rotation), enabled, null, if (canopy) .42f else 1f, reducedMotion) {
+            scene.shell.request(ShellDesktopCommand.Navigate(operation.action))
+        }
+    }
+    Column(Modifier.fillMaxWidth().onGloballyPositioned {
+        if (!canopy) scene.region.setNavigationBand(it.boundsInRoot())
+    }, horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (ShellOperation.MOVE_UP in operations) Direction(ShellOperation.MOVE_UP)
+        Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Direction(ShellOperation.ROTATE_LEFT)
+            Direction(ShellOperation.ROTATE_RIGHT)
+        }
+        if (ShellOperation.MOVE_DOWN in operations) Direction(ShellOperation.MOVE_DOWN)
     }
 }

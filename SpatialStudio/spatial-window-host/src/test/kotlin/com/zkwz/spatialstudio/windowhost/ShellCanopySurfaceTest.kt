@@ -83,20 +83,50 @@ class ShellCanopySurfaceTest {
         }
     }
 
-    @Test fun landingStripsJoinContinuouslyAlongTheFourCurvedEdges() {
-        val member = ShellCanopyMember(WindowId("dashes"), -7.0, -5.0, 14.0, 10.0)
-        val outline = surface.outline(member)
-        assertEquals(2 * (14 + 10) * 6, outline.indices.size)
-        val coords = outline.positions.map { surface.coordinates(it) }
-        for ((u, v) in coords) {
+    @Test fun glassGridUsesTheSharedFineLineWidthWithoutChangingReferenceCoordinates() {
+        val grid = surface.mesh()
+        val interior = (surface.topRow - surface.bottomRow) * 4
+        val (left, _) = surface.coordinates(grid.positions[interior + 1])
+        val (right, _) = surface.coordinates(grid.positions[interior + 2])
+        assertEquals(ShellPreviewAppearance.gridLineWidth, abs(right - left), 1e-6)
+        grid.positions.forEach { point ->
+            val (u, v) = surface.coordinates(point)
+            assertEquals(0.0, length(point - surface.point(u, v)), 1e-6)
+        }
+    }
+
+    @Test fun glassCandidateUsesTheSameCurvedGridAndFullTextureCoordinates() {
+        val member = ShellCanopyMember(WindowId("glass"), -7.0, -5.0, 14.0, 10.0)
+        val face = surface.previewFace(member)
+        assertEquals(15 * 11, face.positions.size)
+        assertEquals(14 * 10 * 6, face.indices.size)
+        val uv = checkNotNull(face.uv0)
+        assertEquals(face.positions.size, uv.size)
+        face.positions.zip(uv).forEach { (point, texture) ->
+            val u = (member.x + member.width * texture.x) * surface.step
+            val v = (member.y + member.height * texture.y) * surface.step
+            assertEquals(0.0, length(point - surface.point(u, v)), .00001)
+        }
+        assertEquals(0f, uv.first().x, 0f)
+        assertEquals(0f, uv.first().y, 0f)
+        assertEquals(1f, uv.last().x, 0f)
+        assertEquals(1f, uv.last().y, 0f)
+    }
+
+    @Test fun landingFaceBoundaryFollowsTheFourContinuousCurvedEdges() {
+        val member = ShellCanopyMember(WindowId("landing"), -7.0, -5.0, 14.0, 10.0)
+        val face = surface.previewFace(member)
+        val uv = checkNotNull(face.uv0)
+        val boundary = face.positions.zip(uv).filter { (_, texture) ->
+            texture.x == 0f || texture.x == 1f || texture.y == 0f || texture.y == 1f
+        }
+        assertEquals(2 * (14 + 10), boundary.size)
+        boundary.forEach { (point, _) ->
+            val (u, v) = surface.coordinates(point)
             val edgeDistance = minOf(abs(u - member.x * surface.step),
                 abs(u - (member.x + member.width) * surface.step), abs(v - member.y * surface.step),
                 abs(v - (member.y + member.height) * surface.step))
-            assertTrue(edgeDistance <= .002)
-        }
-        val leftStrips = coords.take(member.height.toInt() * 4).chunked(4)
-        leftStrips.zipWithNext().forEach { (first, second) ->
-            assertEquals(first.maxOf { it.second }, second.minOf { it.second }, 1e-6)
+            assertEquals(0.0, edgeDistance, 1e-6)
         }
     }
 

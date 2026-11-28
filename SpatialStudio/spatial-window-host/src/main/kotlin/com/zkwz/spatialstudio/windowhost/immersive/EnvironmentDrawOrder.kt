@@ -43,7 +43,7 @@ internal class EnvironmentDrawOrder(private val scene: ImmersiveScene, private v
             transform.position = Vector3(0f, 0f, -1024f)
             // A valid ModelComponent is required by DrawOrderGroupSortingSystem. Zero opacity
             // removes the marker's pixels, while its Entity remains the group's distance reference.
-            anchor.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial))
+            anchor.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.loadingPreviewMaterial))
             anchor.components.set(OpacityControllerComponent(0f))
             anchor.components.set(DrawOrderGroupComponent(group, 0))
             anchors += Anchor(transform, reference)

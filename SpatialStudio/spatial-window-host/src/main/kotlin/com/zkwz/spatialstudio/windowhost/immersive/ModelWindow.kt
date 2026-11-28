@@ -24,7 +24,7 @@ internal fun hostFrameMatchesLogicalSize(requested: ShellContentSize, committed:
     logicalRevision: Long, rasterRevision: Long, confirmedRevision: Long): Boolean =
     committed == requested && confirmedRevision == logicalRevision && confirmedRevision == rasterRevision
 
-internal val resizePreviewTint = Color(.48f,.50f,.53f,.58f)
+private val loadingPreviewTint = Color(.48f,.50f,.53f,.58f)
 
 /** One scene-owned resource pool; instance transforms and hit shapes remain independent. */
 internal class ModelResources : AutoCloseable {
@@ -33,10 +33,27 @@ internal class ModelResources : AutoCloseable {
     val orb get() = orbResources.value
     val surfaceMesh=ModelRenderTrace.section("ss.surface.mesh_create") {MeshResource.createPlane(1f,1f).also {it.toGlobal()}}
     val previewMesh=MeshResource.createPlane(1f,1f,.012f).also {it.toGlobal()}
-    val previewMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-        setBaseColor(Color4(resizePreviewTint.red,resizePreviewTint.green,resizePreviewTint.blue,1f));setCullingMode(MaterialCullingMode.NONE)
-        setOpacity(resizePreviewTint.alpha);setDepthWrite(false);setDepthTest(false);toGlobal()
+    val loadingPreviewMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+        setBaseColor(Color4(loadingPreviewTint.red,loadingPreviewTint.green,loadingPreviewTint.blue,1f));setCullingMode(MaterialCullingMode.NONE)
+        setOpacity(loadingPreviewTint.alpha);setDepthWrite(false);setDepthTest(false);toGlobal()
     }
+    // Preview glass textures and the separate cold-loading placeholder are Stage-owned.
+    private val resizeGlassTexture = lazy { ShellPreviewAppearance.texture(ShellPreviewFace.RESIZE) }
+    private val landingGlassTexture = lazy { ShellPreviewAppearance.texture(ShellPreviewFace.LANDING) }
+    private val managedResizeGlassTexture = lazy { ShellPreviewAppearance.texture(ShellPreviewFace.MANAGED_RESIZE) }
+    private val resizeGlassMaterial = lazy { ShellPreviewAppearance.material(resizeGlassTexture.value) }
+    private val landingGlassMaterial = lazy { ShellPreviewAppearance.material(landingGlassTexture.value) }
+    private val managedResizeGlassMaterial = lazy { ShellPreviewAppearance.material(managedResizeGlassTexture.value) }
+    val resizePreviewMaterial get() = resizeGlassMaterial.value
+    val landingPreviewMaterial get() = landingGlassMaterial.value
+    fun previewMaterial(face: ShellPreviewFace?) = when (face) {
+        ShellPreviewFace.MANAGED_RESIZE -> managedResizeGlassMaterial.value
+        ShellPreviewFace.RESIZE -> resizeGlassMaterial.value
+        ShellPreviewFace.LANDING -> landingGlassMaterial.value
+        null -> loadingPreviewMaterial
+    }
+    /** Separate opacity for the curved candidate, shared immutable landing texture. */
+    fun createCanopyGlassMaterial() = ShellPreviewAppearance.material(landingGlassTexture.value)
     val controlCornerMesh=ModelRenderTrace.section("ss.control.mesh_create") {
         MeshResource.createPlane(ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M).also {it.toGlobal()}
     }
@@ -72,7 +89,13 @@ internal class ModelResources : AutoCloseable {
     }
     override fun close() {
         if (orbResources.isInitialized()) orb.close()
-        spareControls.forEach {it.close()};spareControls.clear();squareMeshes.values.forEach {it.close()};squareMeshes.clear();surfaceMesh.close();previewMesh.close();previewMaterial.close();controlCornerMesh.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close();passthroughParticleTextures.close()
+        if (resizeGlassMaterial.isInitialized()) resizeGlassMaterial.value.close()
+        if (landingGlassMaterial.isInitialized()) landingGlassMaterial.value.close()
+        if (managedResizeGlassMaterial.isInitialized()) managedResizeGlassMaterial.value.close()
+        if (resizeGlassTexture.isInitialized()) resizeGlassTexture.value.close()
+        if (landingGlassTexture.isInitialized()) landingGlassTexture.value.close()
+        if (managedResizeGlassTexture.isInitialized()) managedResizeGlassTexture.value.close()
+        spareControls.forEach {it.close()};spareControls.clear();squareMeshes.values.forEach {it.close()};squareMeshes.clear();surfaceMesh.close();previewMesh.close();loadingPreviewMaterial.close();controlCornerMesh.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close();passthroughParticleTextures.close()
     }
 }
 
@@ -235,6 +258,7 @@ internal class ModelWindow(
     private val contentOpacity = OpacityControllerComponent(1f)
     private val familyOpacity = OpacityControllerComponent(initialDesktopAlpha)
     private val previewOpacity = OpacityControllerComponent(0f)
+    private var previewGlassFace: ShellPreviewFace? = null
     var minimized by androidx.compose.runtime.mutableStateOf(false)
         private set
     val occlusion=ModelOcclusionVisual()
@@ -353,7 +377,7 @@ internal class ModelWindow(
         cursor.components.set(ModelComponent(scene.resources.cursorMesh,scene.resources.cursorMaterial))
         cursor.enabled=false
         plane.components.set(contentOpacity)
-        preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial))
+        preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.loadingPreviewMaterial))
         preview.components.set(previewOpacity)
         preview.enabled = false
 
@@ -832,6 +856,14 @@ internal class ModelWindow(
     private fun updatePreview() {
         val loading=hostContent==null && !firstContentFrame
         preview.enabled=bodyVisible && (resizeMotion.busy || loading || draftSpan)
+        // Loading remains the original placeholder; only actual manipulation uses the glass appearance.
+        val face = if (preview.enabled && !loading)
+            ShellPreviewAppearance.resizeFace(managed) else null
+        if (previewGlassFace != face) {
+            previewGlassFace = face
+            preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial(face)))
+            scene.drawLayers.refresh(preview)
+        }
         previewOpacity.opacity=if(loading)1f else if(draftSpan)1f else 1f-contentAlpha
         // Keep the replacement above the faded producer, including producers with opaque depth/prepass state.
         preview.components.get<TransformComponent>()!!.apply {

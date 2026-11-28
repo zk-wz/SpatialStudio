@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.geometry.Offset
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Quat
@@ -82,7 +83,15 @@ internal fun shellRegionPlacement(
     return ShellRegionPlacement(plan.reference, bar, menu)
 }
 
-internal enum class ShellRegionPage { MENU, OPERATIONS }
+/** Physical height after fitting the raster to the common control width. */
+internal fun shellRegionFaceHeight(widthM: Float, geometry: ModelGeometry?, fallback: Float): Float =
+    geometry?.let { widthM * it.heightPx / it.widthPx } ?: fallback
+
+internal enum class ShellRegionPage(val label: Int, val icon: Int) {
+    ADD(R.string.desktop_add_windows_label, R.drawable.ic_environment_plus),
+    SETTINGS(R.string.desktop_region_settings, R.drawable.ic_navigation_settings),
+    OPERATIONS(R.string.desktop_operations, R.drawable.ic_region_layout),
+}
 
 /** Fixed central region with independently certified controls, including zero-member state. */
 internal class ShellRegionPresentation(private val scene: ImmersiveScene) : AutoCloseable {
@@ -95,26 +104,41 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     fun isMenuKey(key: Any) = key == regularMenuKey || key == independentMenuKey
     fun surfaceFamily(key: Any): Any = if (key == independentMenuKey) independentMenuKey else id
     private data class OperationsLayout(val key: String, val heightM: Float)
-    private val compactOperations = OperationsLayout("region-operations-${id.raw}", .18f)
-    private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", .34f)
+    private val compactOperations = OperationsLayout("region-operations-${id.raw}", .36f)
+    private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", .64f)
     private var operationsLayout by mutableStateOf(compactOperations)
     val operationsKey get() = operationsLayout.key
     val gestureControlsVisible get() = operationsLayout == gestureOperations
     val operationsKeys = listOf(compactOperations.key, gestureOperations.key)
     fun isOperationsKey(key: Any) = key in operationsKeys
     val emptyKey = "region-empty-${id.raw}"
+    val tooltipKey = "region-tooltip-${id.raw}"
     val root = Entity()
     val barAnchor = Entity()
     val menuAnchor = Entity()
     val operationsAnchor = Entity()
     val emptyAnchor = Entity()
-    val barWidthM = .30f
-    val barHeightM = .075f
-    val menuWidthM = .46f
+    val tooltipAnchor = Entity()
+    val barWidthM = .34f
+    val barHeightM = .095f
+    val menuWidthM = .60f
     val menuHeightM = .72f
+    private val tooltipWidthM = .35f
+    private val tooltipHeightM = .065f
     val operationsHeightM get() = operationsLayout.heightM
-    private var page by mutableStateOf<ShellRegionPage?>(null)
-    val menuOpen get() = page == ShellRegionPage.MENU
+    var page by mutableStateOf<ShellRegionPage?>(null); private set
+    val menuOpen get() = page == ShellRegionPage.SETTINGS || page == ShellRegionPage.ADD
+    var hoveredPage by mutableStateOf<ShellRegionPage?>(null); private set
+    fun observeBarHover(value: ShellRegionPage?) { hoveredPage = value }
+    private val cornerPixels = mutableMapOf<Any, Float>()
+    fun recordCorner(key: Any, pixels: Float) { cornerPixels[key] = pixels }
+    fun hitPolygons(key: Any): List<List<Offset>> {
+        val geometry = scene.hostRasters[key]?.presentationGeometry ?: return emptyList()
+        val w = geometry.widthPx.toFloat()
+        val h = geometry.heightPx.toFloat()
+        val radius = if (key == barKey) h / 2f else minOf(cornerPixels[key] ?: 0f, w / 2f, h / 2f)
+        return listOf(navigationRoundedOutline(w, h, radius).map { Offset(.5f + it.x / w, .5f - it.y / h) })
+    }
     val operationsOpen get() = page == ShellRegionPage.OPERATIONS
     var active by mutableStateOf(false); private set
     var empty by mutableStateOf(false); private set
@@ -122,9 +146,11 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val menuOcclusion = ModelOcclusionVisual()
     val operationsOcclusion = ModelOcclusionVisual()
     val emptyOcclusion = ModelOcclusionVisual()
+    val tooltipOcclusion = ModelOcclusionVisual()
     private var posedPose = DesktopPreferences().centralReference(0f)
     val pose get() = posedPose
     private var lastPlacement: ShellRegionPlacement? = null
+    private var lastOperationsHeight = 0f
     private var closed = false
     val schedulerBound get() = !closed
     private var navigationBand = androidx.compose.ui.geometry.Rect.Zero
@@ -139,21 +165,24 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private val gestureOperationsSize by lazy { size(menuWidthM, gestureOperations.heightM) }
     val operationsSize get() = if (gestureControlsVisible) gestureOperationsSize else compactOperationsSize
     val emptySize by lazy { size(EMPTY_REGION_WIDTH_M, EMPTY_REGION_HEIGHT_M) }
+    val tooltipSize by lazy { size(tooltipWidthM, tooltipHeightM) }
     internal data class Surface(val key: String, val anchor: Entity, val size: IntSize, val widthM: Float)
     private fun surfacesFor(layout: OperationsLayout, operationsSize: IntSize) = listOf(
         Surface(barKey, barAnchor, barSize, barWidthM),
-        Surface(layout.key, operationsAnchor, operationsSize, menuWidthM), Surface(emptyKey, emptyAnchor, emptySize, EMPTY_REGION_WIDTH_M))
+        Surface(layout.key, operationsAnchor, operationsSize, menuWidthM), Surface(emptyKey, emptyAnchor, emptySize, EMPTY_REGION_WIDTH_M),
+        Surface(tooltipKey, tooltipAnchor, tooltipSize, tooltipWidthM))
     private val compactSurfaces by lazy { surfacesFor(compactOperations, compactOperationsSize) }
     private val gestureSurfaces by lazy { surfacesFor(gestureOperations, gestureOperationsSize) }
     private val regularMenuSurface by lazy { Surface(regularMenuKey, menuAnchor, menuSize, menuWidthM) }
     private val independentMenuSurface by lazy { Surface(independentMenuKey, menuAnchor, menuSize, menuWidthM) }
     fun surfaces(): List<Surface> = (if (gestureControlsVisible) gestureSurfaces else compactSurfaces) +
         (if (menuKey == independentMenuKey) independentMenuSurface else regularMenuSurface)
-    fun ownsKey(key: Any) = key == barKey || isMenuKey(key) || isOperationsKey(key) || key == emptyKey
+    fun ownsKey(key: Any) = key == barKey || isMenuKey(key) || isOperationsKey(key) || key == emptyKey || key == tooltipKey
     fun surfaceVisible(key: Any) = active && when {
         isMenuKey(key) -> key == menuKey && menuOpen
         isOperationsKey(key) -> key == operationsKey && operationsOpen
         key == emptyKey -> empty
+        key == tooltipKey -> hoveredPage != null
         else -> true
     }
     private val bindLease: AutoCloseable
@@ -161,7 +190,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         root.enabled = false
         root.components.set(TransformComponent())
         scene.owner.addChild(root)
-        listOf(barAnchor, menuAnchor, operationsAnchor, emptyAnchor).forEach { anchor ->
+        listOf(barAnchor, menuAnchor, operationsAnchor, emptyAnchor, tooltipAnchor).forEach { anchor ->
             anchor.components.set(TransformComponent())
             root.addChild(anchor)
         }
@@ -185,14 +214,16 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         return true
     }
     fun endScroll() = scrollAccumulator.reset()
-    fun toggleMenu() = togglePage(ShellRegionPage.MENU)
-    fun toggleOperations() = togglePage(ShellRegionPage.OPERATIONS)
-    private fun togglePage(next: ShellRegionPage) {
+    fun togglePage(next: ShellRegionPage) {
         val previous = page
         closePanels()
         if (previous != next) {
             page = next
-            if (next == ShellRegionPage.MENU) scene.focusExpandedMenu(menuKey)
+            if (next == ShellRegionPage.ADD) {
+                scene.shell.cancelPreview()
+                scene.modeSelection.begin(scene.shell.desktop.state.value.mode, additive = true)
+            }
+            if (menuOpen) scene.focusExpandedMenu(menuKey)
         }
     }
     fun closePanels() {
@@ -219,17 +250,33 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         active = nextActive
         empty = state.membership.isEmpty()
         root.enabled = nextActive
-        if (!nextActive) { closePanels(); lastPlacement = null; return }
+        if (!nextActive) { closePanels(); hoveredPage = null; lastPlacement = null; return }
         if (!wasActive) scene.occlusion.promote(id)
-        val placement = shellRegionPlacement(checkNotNull(base), barHeightM, menuHeightM)
-        if (lastPlacement == placement && !layoutChanged) return
+        if (page == ShellRegionPage.ADD && scene.modeSelection.flow?.let { it.additive && it.mode == state.mode } != true)
+            closePanels()
+        // Anchor the actually presented glass at its fixed upper edge, not the attachment envelope.
+        fun shownHeight(key: Any, fallback: Float) =
+            shellRegionFaceHeight(menuWidthM, scene.hostRasters[key]?.presentationGeometry, fallback)
+        val menuHeight = shownHeight(menuKey, menuHeightM)
+        val operationHeight = shownHeight(operationsKey, operationsHeightM)
+        val placement = shellRegionPlacement(checkNotNull(base), barHeightM, menuHeight)
+        val previous = lastPlacement
+        if (previous == placement && lastOperationsHeight == operationHeight && !layoutChanged) return
         lastPlacement = placement
-        barAnchor.components.get<TransformComponent>()!!.position = placement.bar
-        menuAnchor.components.get<TransformComponent>()!!.position = placement.menu
-        operationsAnchor.components.get<TransformComponent>()!!.position = Vector3(placement.bar.x,
-            placement.bar.y - barHeightM / 2f - operationsHeightM / 2f - .05f, placement.menu.z)
-        scene.scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, placement.pose, 1f)),
-            (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion))
+        lastOperationsHeight = operationHeight
+        val operationPosition = Vector3(placement.bar.x,
+            placement.bar.y - barHeightM / 2f - operationHeight / 2f - .05f, placement.menu.z)
+        val tooltipPosition = Vector3(placement.bar.x,
+            placement.bar.y + barHeightM / 2f + tooltipHeightM / 2f + .012f, placement.bar.z)
+        val unit = Vector3(1f)
+        val changed = scene.setPanelTransform(barAnchor, placement.bar, unit) or
+            scene.setPanelTransform(menuAnchor, placement.menu, unit) or
+            scene.setPanelTransform(operationsAnchor, operationPosition, unit) or
+            scene.setPanelTransform(tooltipAnchor, tooltipPosition, unit)
+        if (changed) scene.invalidateMasks()
+        if (previous?.pose != placement.pose || !wasActive)
+            scene.scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, placement.pose, 1f)),
+                (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion))
     }
     fun applyPresentedPose(position: Vector3, rotation: Quat, scale: Float) {
         if (closed) return
@@ -243,7 +290,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         closePanels()
         closed = true
         bindLease.close()
-        barOcclusion.dispose(); menuOcclusion.dispose(); operationsOcclusion.dispose(); emptyOcclusion.dispose()
+        barOcclusion.dispose(); menuOcclusion.dispose(); operationsOcclusion.dispose(); emptyOcclusion.dispose(); tooltipOcclusion.dispose()
         active = false
         root.destroy()
     }

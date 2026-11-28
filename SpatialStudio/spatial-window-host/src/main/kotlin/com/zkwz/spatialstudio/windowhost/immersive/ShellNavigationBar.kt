@@ -568,7 +568,12 @@ internal fun ShellNavigationTitle(scene: ImmersiveScene) {
 
 @Composable
 internal fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, enabled: Boolean,
-    selected: Boolean?, opacity: Float, reducedMotion: Boolean, onClick: () -> Unit) {
+    selected: Boolean?, opacity: Float, reducedMotion: Boolean, onClick: () -> Unit) =
+    NavigationRailButton(label, icon, modifier, enabled, selected, opacity, reducedMotion, 26.dp, onClick)
+
+@Composable
+internal fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, enabled: Boolean,
+    selected: Boolean?, opacity: Float, reducedMotion: Boolean, iconSize: Dp, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val motion = rememberWorkspaceCardMotion(interactions, enabled)
     val glow = remember(selected) {
@@ -592,12 +597,12 @@ internal fun NavigationRailButton(label: String, icon: Int, modifier: Modifier, 
             Box(motion.transform(hoverScale = if (reducedMotion) .04f else .18f,
                 hoverLift = if (reducedMotion) 0.dp else 3.dp, pressScale = .10f), contentAlignment = Alignment.Center) {
                 Icon(painterResource(icon), contentDescription = null, tint = Color.Black.copy(alpha = .55f),
-                    modifier = Modifier.size(26.dp).offset(y = 1.dp))
+                    modifier = Modifier.size(iconSize).offset(y = 1.dp))
                 Icon(painterResource(icon), contentDescription = null,
-                    tint = if (selected == true) navigationRailBlue else Color.White, modifier = Modifier.size(26.dp))
+                    tint = if (selected == true) navigationRailBlue else Color.White, modifier = Modifier.size(iconSize))
             }
         }
     }
 }
 
-private val navigationRailBlue = Color(0xFF79D4FF) // design-style: fixed-figma-color navigation rail selected state
+private val navigationRailBlue = WorkspacePanelMaterial.clearGlassSelected

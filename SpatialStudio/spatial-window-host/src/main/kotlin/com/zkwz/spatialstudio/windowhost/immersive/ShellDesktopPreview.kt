@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalDensity
@@ -41,16 +42,29 @@ internal fun ShellDesktopGhostContent(scene: ImmersiveScene, card: ShellDesktopC
     // The face and its rim share one design radius. The raster can be downscaled for its budget, so
     // convert the radius through the same density instead of assuming texture pixels.
     val radius = with(density) { ShellControlAppearance.RootCorner.toPx() }
-    val boundary = colors.labelPrimary.copy(alpha = .55f)
     Box(
         Modifier.fillMaxSize().modelOcclusionLayer(card.occlusion, raster) { 1f }
             .drawBehind {
                 val outer = minOf(radius, minOf(size.width, size.height) / 2f)
-                drawRoundRect(resizePreviewTint, cornerRadius = CornerRadius(outer))
-                // Same centre and inset as the face, so the rim never leaves the rounded outline.
-                inset(border * .5f) {
-                    drawRoundRect(boundary, topLeft = Offset.Zero, size = size,
-                        cornerRadius = CornerRadius(maxOf(0f, outer - border * .5f)), style = Stroke(border))
+                val appearance = ShellPreviewAppearance
+                val glassBorder = border * appearance.rimWidthScale
+                drawRoundRect(Brush.verticalGradient(listOf(appearance.fillTop(ShellPreviewFace.LANDING),
+                    appearance.fillBottom(ShellPreviewFace.LANDING))), cornerRadius = CornerRadius(outer))
+                inset(glassBorder * .5f) {
+                    drawRoundRect(appearance.darkRim.copy(alpha = .40f), cornerRadius = CornerRadius(maxOf(0f, outer - glassBorder * .5f)),
+                        style = Stroke(glassBorder))
+                }
+                inset(glassBorder * 1.5f) {
+                    val innerRadius = CornerRadius(maxOf(0f, outer - glassBorder * 1.5f))
+                    drawRoundRect(appearance.rim.copy(alpha = appearance.rimAlpha), cornerRadius = innerRadius, style = Stroke(glassBorder))
+                    val length = minOf(size.width, size.height) * .09f
+                    val color = appearance.corner.copy(alpha = appearance.cornerAlpha)
+                    // Short highlighted segments sit inside the same rounded boundary.
+                    val insetX = innerRadius.x
+                    listOf(0f, size.height).forEach { y ->
+                        drawLine(color, Offset(insetX, y), Offset(insetX + length, y), glassBorder)
+                        drawLine(color, Offset(size.width - insetX - length, y), Offset(size.width - insetX, y), glassBorder)
+                    }
                 }
             },
         contentAlignment = Alignment.TopStart,

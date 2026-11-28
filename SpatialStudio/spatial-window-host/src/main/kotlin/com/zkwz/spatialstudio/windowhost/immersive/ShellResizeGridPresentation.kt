@@ -10,7 +10,7 @@ internal class ShellResizeGridPresentation(scene: ImmersiveScene) : AutoCloseabl
     val visible get()=visual.visible
     private data class Key(val x0: Double,val x1: Double,val y0: Double,val y1: Double)
     fun update(grid: ShellResizeGrid?) = visual.update(grid?.let {Key(it.x0,it.x1,it.y0,it.y1)},grid?.pose) {
-        grid?.let {ShellPlanarGrid.planeLines(it.x0,it.x1,it.y0,it.y1,ShellDesktopDefaults.SNAP_STEP_M,.0015)}
+        grid?.let {ShellPlanarGrid.planeLines(it.x0,it.x1,it.y0,it.y1,ShellDesktopDefaults.SNAP_STEP_M,ShellPreviewAppearance.gridLineWidth)}
     }
     override fun close()=visual.close()
 }

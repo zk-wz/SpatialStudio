@@ -124,12 +124,12 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                         when (target) {
                             is NavigationFace.Members -> ShellWindowSelectionPage(scene, target.flow,
                                 Modifier.fillMaxSize().onGloballyPositioned { raster.requestFrame() },
-                                navigation = true, enabled = active, reducedMotion = reducedMotion, onAccepted = bar::closeOperation)
+                                enabled = active, reducedMotion = reducedMotion, onAccepted = bar::closeOperation)
                             NavigationFace.LeaveManaged -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NavigationOperationHeader({ leaveManaged = false }, active, reducedMotion)
                                 Text(stringResource(R.string.desktop_leave_managed), color = Color.White, style = PicoTheme.typography.bodyMedium)
                                 Spacer(Modifier.weight(1f))
-                                SelectionFailure(scene, navigation = true)
+                                SelectionFailure(scene)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     NavigationModeAction(R.string.desktop_cancel, { leaveManaged = false }, Modifier.weight(1f),
                                         enabled = active, reducedMotion = reducedMotion)

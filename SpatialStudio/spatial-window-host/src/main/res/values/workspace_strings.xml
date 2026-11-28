@@ -13,9 +13,11 @@
     <string name="desktop_mode_boundless">Infinite Multi-track</string>
     <string name="desktop_mode_canopy">Curved Canopy</string>
     <string name="desktop_mode_focus">Focused windows</string>
-    <string name="desktop_operations">Operations</string>
-    <string name="desktop_menu">Menu</string>
-    <string name="desktop_surface_title">Surface</string>
+    <string name="desktop_region_settings">Container settings</string>
+    <string name="desktop_close_panel">Close panel</string>
+    <string name="desktop_previous_canopy">Previous canopy (coming later)</string>
+    <string name="desktop_next_canopy">Next canopy (coming later)</string>
+    <string name="desktop_operations">Layout operations</string>
     <string name="desktop_snap_free_windows">Snap dragged windows</string>
     <string name="desktop_surface_distance">Distance</string>
     <string name="desktop_surface_vertical_bend">Vertical angle per track</string>
@@ -23,7 +25,6 @@
     <string name="desktop_surface_canopy_curvature">Total vertical bend</string>
     <string name="desktop_surface_canopy_curvature_hint">1°–200° in 10° steps, including the 1° endpoint. Window sizes stay fixed.</string>
     <string name="desktop_surface_reset">Reset</string>
-    <string name="desktop_menu_title">Spatial Desktop · %1$s</string>
     <string name="desktop_confirm">Confirm</string>
     <string name="desktop_no_windows">No windows</string>
     <string name="desktop_select_all">Select all</string>
@@ -53,7 +54,7 @@
     <string name="desktop_rack_next">Next page</string>
     <string name="desktop_rack_members">%1$d windows</string>
     <string name="desktop_selection_back">Back</string>
-    <string name="desktop_empty_container_hint">No windows yet. Create a window, then add it from the menu.</string>
+    <string name="desktop_empty_container_hint">No windows yet. Create a window, then use Add window.</string>
     <string name="desktop_add_windows_label">Add windows</string>
     <string name="desktop_leave_managed">Return managed windows to freeform. Applications remain open.</string>
     <string name="desktop_rotate_left">Rotate left</string>
