@@ -6,8 +6,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 
 import android.view.Surface
-import com.pico.spatial.core.container.SpatialViewContent
-import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.video.VideoDimensionMode
 import com.pico.spatial.core.ecs.resource.*

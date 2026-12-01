@@ -8,7 +8,6 @@ import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.*
 import org.junit.Test
-import kotlin.math.abs
 import kotlin.math.atan2
 
 class ShellMotionTest {
@@ -321,6 +320,74 @@ class ShellMotionTest {
         nav.collapse()
         nav.open(pointer = true)
         assertEquals(NavigationShortcutPage.APPS, nav.shortcutPage)
+    }
+
+    @Test fun navigationOrbUsesPrePullMotionAndOnlyReducedMotionPausesWithoutCatchup() {
+        val flow = ShellOrbFlow()
+        val hover = ShellOrbFlow()
+        val grabbed = ShellOrbFlow()
+        val start = 1_000_000_000L
+        flow.step(start, 0f, false)
+        hover.step(start, 1f, false)
+        grabbed.step(start, 0f, false, flowHover = .8f)
+        for (i in 1..50) {
+            flow.step(start + i * 20_000_000L, 0f, false)
+            hover.step(start + i * 20_000_000L, 1f, false)
+            grabbed.step(start + i * 20_000_000L, 0f, false, flowHover = .8f)
+        }
+        fun checkRotation(value: ShellOrbFlow, phase: Double) {
+            val yaw = kotlin.math.sin(phase + .8).toFloat()
+            val roll = kotlin.math.sin(phase - .6).toFloat()
+            assertEquals(44f * yaw, value.front.yaw, .001f)
+            assertEquals(18f * roll, value.front.roll, .001f)
+            assertEquals(-48f * yaw, value.rear.yaw, .001f)
+            assertEquals(27f * roll, value.rear.roll, .001f)
+        }
+        val phase = 2 * kotlin.math.PI / 3.375
+        checkRotation(flow, phase)
+        checkRotation(hover, phase * 1.85)
+        checkRotation(grabbed, phase * 1.68)
+        assertEquals(flow.breath, grabbed.breath, .001f)
+        assertEquals(kotlin.math.sin(2 * kotlin.math.PI / 9).toFloat(), flow.breath, .001f)
+        val front = flow.front
+        val rear = flow.rear
+        assertFalse(flow.step(start + 8_000_000_000L, 0f, true))
+        assertEquals(front, flow.front)
+        assertEquals(rear, flow.rear)
+        assertTrue(flow.step(start + 8_020_000_000L, 0f, false))
+        checkRotation(flow, phase * 1.02)
+    }
+
+    @Test fun navigationOrbRibbonCenterlineMatchesPrePullUvCurve() {
+        for (front in listOf(true, false)) {
+            val centerU = if (front) .25 else .76
+            val extent = if (front) .40 else .34
+            val centerV = if (front) .49 else .55
+            val rise = if (front) .25 else -.22
+            for (t in listOf(-1f, -.5f, 0f, .5f, 1f)) {
+                val q = 2 * kotlin.math.PI * extent * t
+                val v = centerV + rise * kotlin.math.sin(q) - .064 * kotlin.math.cos(2 * q)
+                val sample = shellOrbPath(front, t)
+                assertEquals((2 * kotlin.math.PI * centerU + q).toFloat(), sample.azimuth, .0001f)
+                assertEquals((kotlin.math.PI * (.5 - v)).toFloat(), sample.latitude, .0001f)
+            }
+        }
+    }
+
+    @Test fun navigationOrbSecondClickCollapsesEvenWhenPinnedOrShowingOperations() {
+        val nav = ShellNavigationBar()
+        nav.toggle(pointer = true)
+        assertTrue(nav.expanded)
+        nav.toggleAlwaysVisible()
+        nav.openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
+        nav.toggle(pointer = true)
+        assertFalse(nav.expanded)
+        assertFalse(nav.operationOpen)
+        assertTrue(nav.alwaysVisible)
+        nav.toggle(pointer = false)
+        assertTrue(nav.expanded)
+        nav.toggle(pointer = false)
+        assertFalse(nav.expanded)
     }
 
     @Test fun navigationUtilityRailKeepsSelectablePinAndAddInOneColumn() {

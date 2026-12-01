@@ -2,7 +2,6 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
-import kotlin.math.max
 
 /**
  * Every UI/input/debug action builds the same pure plan; only the coordinator publishes. External

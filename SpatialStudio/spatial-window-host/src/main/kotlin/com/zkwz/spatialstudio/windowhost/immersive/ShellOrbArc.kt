@@ -9,42 +9,43 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Unit sphere. The ink and luminous volume share one centerline; neither follows the camera. */
+/** Pre-pull UV ribbon centerline, expressed as spherical coordinates for the current mesh. */
+internal data class ShellOrbPathSample(val azimuth: Float, val latitude: Float, val slope: Float)
+
+internal fun shellOrbPath(front: Boolean, t: Float): ShellOrbPathSample {
+    val centerU = if (front) .25f else .76f
+    val extent = if (front) .40f else .34f
+    val centerV = if (front) .49f else .55f
+    val rise = if (front) .25f else -.22f
+    val q = (2 * PI * extent * t).toFloat()
+    val latitude = (PI * (.5f - centerV - rise * sin(q) + .064f * cos(2f * q))).toFloat()
+    val slope = (PI * (-rise * cos(q) - .128f * sin(2f * q))).toFloat()
+    return ShellOrbPathSample((2 * PI * centerU + q).toFloat(), latitude, slope)
+}
+
+/** Additive luminous volume following the same centerline as the spherical UV ink. */
 internal class ShellOrbArc(front: Boolean) : AutoCloseable {
-    val ink: MeshResource
     val glow: MeshResource
 
     init {
-        val surface = Strips(1)
         val volume = Strips(Planes)
         val atlasStart = if (front) .04f else .54f
-        val tilt = if (front) .47f else .39f
-        val offset = if (front) .08f else -.19f
-        val curve = if (front) .13f else -.14f
-        val extent = if (front) 2.18f else 2.02f
         for (i in 0..Segments) {
             val t = i * (2f / Segments) - 1f
-            val q = extent * t
-            val a = q + (if (front) PI * .5 else PI * 1.5)
-            val lat = offset + tilt * sin(q) + curve * cos(2f * q)
-            val slope = tilt * cos(q) - 2f * curve * sin(2f * q)
-            val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
+            val (a, lat, slope) = shellOrbPath(front, t)
+            val ca = cos(a); val sa = sin(a)
             val cl = cos(lat); val sl = sin(lat)
             val normal = Vector3(cl * ca, sl, cl * sa)
             val side = Vector3(cl * sl * ca - slope * sa, -cl * cl, cl * sl * sa + slope * ca) / sqrt(cl * cl + slope * slope)
             val end = ((1f - t * t) * 1.8f).coerceIn(0f, 1f)
             val taper = end * end * (3f - 2f * end)
             val u = atlasStart + .42f * taper
-            val halfWidth = .085f * (.55f + .45f * taper)
-            val inverseRadius = 1f / sqrt(1f + halfWidth * halfWidth)
-            surface.pair(0, i, normal * inverseRadius, side * (halfWidth * inverseRadius), u)
             for (j in 0 until Planes) {
                 val direction = side * planeCos[j] + normal * planeSin[j]
                 volume.pair(j, i, normal, direction * (GlowReach * (.55f + .45f * taper)), u)
             }
         }
         val side = if (front) "front" else "rear"
-        ink = surface.mesh("navigation-$side-ink")
         glow = volume.mesh("navigation-$side-glow")
     }
 
@@ -66,7 +67,7 @@ internal class ShellOrbArc(front: Boolean) : AutoCloseable {
         fun mesh(name: String) = MeshResource.createWithMeshModel(MeshModel(vertices.asList(), indices, uv0 = uv.asList()), name = name).also { it.toGlobal() }
     }
 
-    override fun close() { glow.close(); ink.close() }
+    override fun close() { glow.close() }
 
     companion object {
         const val GlowReach = .27f

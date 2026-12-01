@@ -17,7 +17,7 @@ class NavigationAppShortcutsTest {
                 listOf("a.desktop", "b.desktop", "c.desktop")))
     }
 
-    @Test fun catalogIncludesOnlyInstalledDownloadEntriesAndPreservesOpenPolicy() {
+    @Test fun catalogIncludesAllInstalledSourcesAndPreservesOpenPolicy() {
         val open = item("open", StoreSource.DOWNLOAD, installed = true)
         val fileOnly = item("file-only", StoreSource.DOWNLOAD, installed = true).copy(
             launchable = false, action = StoreAction.NONE, openFromCenter = false)
@@ -27,8 +27,24 @@ class NavigationAppShortcutsTest {
         val registered = item("registered", StoreSource.REGISTERED_LOCAL, installed = true)
         val snapshot = StoreCatalogSnapshot.EMPTY.copy(discover = listOf(unavailable, open),
             installed = listOf(open, builtin, local, registered, fileOnly))
-        val shortcuts = navigationShortcutItems(snapshot).associateBy { it.desktopId }
-        assertEquals(mapOf(open.desktopId to open, fileOnly.desktopId to fileOnly), shortcuts)
+        val shortcuts = navigationShortcutItems(snapshot).associateBy(::navigationShortcutKey)
+        assertEquals(listOf(open, fileOnly, builtin, local, registered).associateBy(::navigationShortcutKey), shortcuts)
+    }
+
+    @Test fun localCardWithSameDesktopIdDoesNotReplaceSuppliedCard() {
+        val supplied = item("supplied", StoreSource.DOWNLOAD, installed = true)
+        val local = item("local", StoreSource.LOCAL, installed = true).copy(desktopId = supplied.desktopId)
+        val snapshot = StoreCatalogSnapshot.EMPTY.copy(discover = listOf(supplied), installed = listOf(supplied, local))
+        assertEquals(mapOf(supplied.desktopId to supplied, local.id to local),
+            navigationShortcutItems(snapshot).associateBy(::navigationShortcutKey))
+    }
+
+    @Test fun heldIdentityRemainsStableWhenAPlacementAnimationHasNotCaughtUp() {
+        val order = listOf("a", "b", "c", "d")
+        val moved = moveShortcutToSlot(order, "a", 2)
+        assertEquals(listOf("b", "c", "a", "d"), moved)
+        assertEquals(moved, moveShortcutToSlot(moved, "a", 2))
+        assertEquals(listOf("a", "b", "c", "d"), moveShortcutToSlot(moved, "a", 0))
     }
 
     private fun item(id: String, source: StoreSource, installed: Boolean) = StoreItemSnapshot(

@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -39,9 +38,6 @@ import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.PicoTheme
-import com.pico.spatial.ui.design.SegmentControl
-import com.pico.spatial.ui.design.SegmentControlDefaults
-import com.pico.spatial.ui.design.SegmentItem
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.channels.Channel
@@ -581,14 +577,11 @@ internal fun ShellNavigationShortcuts(scene: ImmersiveScene) {
                         provider.NavigationOnboardingShortcut(enabled,reducedMotion,scene.onboarding::recordShortcutIcon,scene.onboarding::openDemo)
                     }
                 } else {
-                    SegmentControl(Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp, end = 10.dp),
-                        backgroundColor = Color.Black.copy(alpha = .28f)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (target in NavigationShortcutPage.entries) {
-                            SegmentItem(selected = page == target, onClick = { if (enabled) bar.shortcutPage = target },
-                                modifier = Modifier.weight(1f).workspaceControlFeedback(enabled).semantics { if (!enabled) disabled() },
-                                colors = SegmentControlDefaults.colors(Color.Transparent, Color.White, navigationRailBlue, Color.Black),
-                                textStyle = PicoTheme.typography.bodySmall,
-                                title = { Text(stringResource(target.label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                            NavigationShortcutTab(stringResource(target.label), page == target, enabled, reducedMotion,
+                                Modifier.weight(1f)) { bar.shortcutPage = target }
                         }
                     }
                     Box(Modifier.fillMaxWidth().weight(1f)) {

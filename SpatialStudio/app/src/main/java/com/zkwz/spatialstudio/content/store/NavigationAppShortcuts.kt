@@ -4,6 +4,8 @@ import android.content.SharedPreferences
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
@@ -24,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -50,9 +53,20 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import kotlin.math.roundToInt
 
-/** Exact application-center identities; never include builtins or unrelated local launchers. */
+/** The installed view of the same application-center library, including built-in and local entries. */
 internal fun navigationShortcutItems(snapshot: StoreCatalogSnapshot): List<StoreItemSnapshot> =
-    StoreLibrary.items(snapshot).filter { it.source == StoreSource.DOWNLOAD && it.installed }
+    StoreLibrary.items(snapshot).filter { it.installed }
+
+// Preserve existing desktop keys; unrelated local cards have their own stable launcher identity.
+internal fun navigationShortcutKey(item: StoreItemSnapshot): String =
+    if (item.source == StoreSource.LOCAL) item.id else item.desktopId
+
+internal fun moveShortcutToSlot(order: List<String>, heldId: String, slot: Int): List<String> {
+    val source = order.indexOf(heldId)
+    return if (source in order.indices && slot in order.indices && source != slot)
+        order.toMutableList().apply { add(slot, removeAt(source)) }
+    else order
+}
 
 internal fun reconcileShortcutOrder(order: List<String>, installed: List<String>): List<String> {
     val present = installed.toSet()
@@ -70,7 +84,7 @@ internal class NavigationShortcutOrder(private val preferences: SharedPreference
             graph.catalog.store.collect { snapshot ->
                 // The initial compiled catalog is not an installed-app scan.
                 if (snapshot.generation != CatalogGeneration.EMPTY && snapshot.catalogError == null) {
-                    installed = navigationShortcutItems(snapshot).map { it.desktopId }
+                    installed = navigationShortcutItems(snapshot).map(::navigationShortcutKey)
                     save(reconcileShortcutOrder(state.value, installed))
                 }
             }
@@ -91,7 +105,8 @@ internal class NavigationShortcutOrder(private val preferences: SharedPreference
     }.getOrDefault(emptyList())
 }
 
-private data class ShortcutDrag(val id: String, val grabOffset: Offset, val position: Offset)
+private data class ShortcutPress(val id: String, val grabOffset: Offset, val widthPx: Int)
+private data class ShortcutDrag(val id: String, val grabOffset: Offset, val widthPx: Int, val position: Offset)
 
 @Composable
 internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShortcutOrder,
@@ -102,10 +117,11 @@ internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShort
     val starting by graph.storeController.startingApps.collectAsStateWithLifecycle()
     val settings by graph.settings.snapshot.collectAsStateWithLifecycle()
     val reducedMotion = settings.values.desktop.reducedMotion
-    val entries = remember(snapshot) { navigationShortcutItems(snapshot).associateBy { it.desktopId } }
+    val entries = remember(snapshot) { navigationShortcutItems(snapshot).associateBy(::navigationShortcutKey) }
     val normalOrder = remember(entries, persisted) { reconcileShortcutOrder(persisted, entries.keys.toList()) }
     var draft by remember { mutableStateOf<List<String>?>(null) }
     var drag by remember { mutableStateOf<ShortcutDrag?>(null) }
+    var pressedTile by remember { mutableStateOf<ShortcutPress?>(null) }
     val order = reconcileShortcutOrder(draft ?: normalOrder, entries.keys.toList())
     val grid = rememberLazyGridState()
     val density = LocalDensity.current
@@ -120,13 +136,9 @@ internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShort
             point.x >= item.offset.x && point.x < item.offset.x + item.size.width &&
                 point.y >= item.offset.y && point.y < item.offset.y + item.size.height
         } ?: return
-        val id = target.key as String
+        // The slot index is stable even while the previous item-placement animation is visible.
         val currentOrder = draft ?: latestOrder
-        val source = currentOrder.indexOf(current.id)
-        val destination = currentOrder.indexOf(id)
-        if (source >= 0 && destination >= 0 && source != destination) {
-            draft = currentOrder.toMutableList().apply { add(destination, removeAt(source)) }
-        }
+        draft = moveShortcutToSlot(currentOrder, current.id, target.index)
     }
 
     fun finish(commit: Boolean) {
@@ -160,14 +172,11 @@ internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShort
             if (!enabled) return@pointerInput
             detectDragGesturesAfterLongPress(
                 onDragStart = { point ->
-                    val item = grid.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-                        point.x >= info.offset.x && point.x < info.offset.x + info.size.width &&
-                            point.y >= info.offset.y && point.y < info.offset.y + info.size.height
-                    }
-                    if (item != null) {
+                    // The actual tile received Down, including its animated placement.
+                    // Never re-pick a different identity from the grid's target layout at long press.
+                    pressedTile?.let { press ->
                         draft = latestOrder
-                        drag = ShortcutDrag(item.key as String,
-                            point - Offset(item.offset.x.toFloat(), item.offset.y.toFloat()), point)
+                        drag = ShortcutDrag(press.id, press.grabOffset, press.widthPx, point)
                     }
                 },
                 onDrag = { change, _ ->
@@ -181,9 +190,24 @@ internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShort
         ShortcutGrid(grid, enabled && drag == null) {
             items(order, key = { it }) { id ->
                 val item = entries.getValue(id)
-                val launchable = item.action == StoreAction.OPEN && item.disabledReason == null && id !in starting
+                val launchable = item.action == StoreAction.OPEN && item.disabledReason == null && item.desktopId !in starting
                 ShortcutAction(item.name, enabled, reducedMotion,
-                    modifier = Modifier.animateItem().graphicsLayer { alpha = if (drag?.id == id) 0f else 1f },
+                    modifier = Modifier.animateItem().graphicsLayer { alpha = if (drag?.id == id) 0f else 1f }
+                        .pointerInput(id, enabled) {
+                            if (!enabled) return@pointerInput
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val press = ShortcutPress(id, down.position, size.width)
+                                pressedTile = press
+                                try {
+                                    do {
+                                        val event = awaitPointerEvent(PointerEventPass.Final)
+                                    } while (event.changes.any { it.id == down.id && it.pressed })
+                                } finally {
+                                    if (pressedTile === press) pressedTile = null
+                                }
+                            }
+                        },
                     available = launchable, dragging = drag != null,
                     onClick = { launchNavigationShortcut(graph, item, openAppCenter) }) {
                     StoreAppIcon(item, graph.storeController, sizeDp = 32)
@@ -196,7 +220,7 @@ internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShort
             ShortcutTile(item.name,
                 Modifier.offset { IntOffset((held.position.x - held.grabOffset.x).roundToInt(),
                     (held.position.y - held.grabOffset.y).roundToInt()) }
-                    .width(70.dp).graphicsLayer { scaleX = 1.08f; scaleY = 1.08f }) {
+                    .width(with(density) { held.widthPx.toDp() }).graphicsLayer { scaleX = 1.08f; scaleY = 1.08f }) {
                 StoreAppIcon(item, graph.storeController, sizeDp = 32)
             }
         }
@@ -260,7 +284,7 @@ private fun ShortcutAction(name: String, enabled: Boolean, reducedMotion: Boolea
     onClick: () -> Unit, icon: @Composable () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val motion = rememberWorkspaceCardMotion(interactions, enabled && available && !dragging)
-    ShortcutTile(name, modifier.then(motion.hitRegion).clickable(enabled = enabled && available,
+    ShortcutTile(name, modifier.then(motion.hitRegion).clickable(enabled = enabled && available && !dragging,
         role = Role.Button, onClickLabel = actionLabel, interactionSource = interactions, indication = null, onClick = onClick),
         available, motion.transform(hoverScale = if (reducedMotion) .04f else .18f,
             hoverLift = if (reducedMotion) 0.dp else 5.dp, pressScale = .10f),
