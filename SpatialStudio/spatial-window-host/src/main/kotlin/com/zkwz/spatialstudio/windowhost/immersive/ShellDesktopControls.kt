@@ -111,10 +111,9 @@ internal fun shellRegionOperations(mode: ShellDesktopMode): List<ShellOperation>
     else ShellOperation.entries
 
 @Composable
-internal fun ShellDirectionalOperations(scene: ImmersiveScene, mode: ShellDesktopMode, reducedMotion: Boolean) {
-    val canopy = mode == ShellDesktopMode.CANOPY
-    val enabled = scene.acceptsInput && !canopy
-    val operations = shellRegionOperations(mode)
+internal fun ShellDirectionalOperations(scene: ImmersiveScene, state: ShellDesktopSnapshot, reducedMotion: Boolean) {
+    val canopy = state.mode == ShellDesktopMode.CANOPY
+    val operations = shellRegionOperations(state.mode)
     @Composable fun Direction(operation: ShellOperation) {
         val rotation = when (operation) {
             ShellOperation.ROTATE_LEFT -> 0f
@@ -125,9 +124,14 @@ internal fun ShellDirectionalOperations(scene: ImmersiveScene, mode: ShellDeskto
         val label = if (canopy) {
             if (operation == ShellOperation.ROTATE_LEFT) R.string.desktop_previous_canopy else R.string.desktop_next_canopy
         } else operation.label
+        val left = operation == ShellOperation.ROTATE_LEFT
+        val action = if (canopy) {
+            if (left) DesktopAction.PREVIOUS_CONTEXT else DesktopAction.NEXT_CONTEXT
+        } else operation.action
+        val enabled = scene.acceptsInput && (!canopy || state.activeCanopy.adjacent(if (left) -1 else 1) != null)
         NavigationRailButton(stringResource(label), R.drawable.ic_workspace_back,
-            Modifier.size(42.dp).rotate(rotation), enabled, null, if (canopy) .42f else 1f, reducedMotion) {
-            scene.shell.request(ShellDesktopCommand.Navigate(operation.action))
+            Modifier.size(42.dp).rotate(rotation), enabled, null, if (enabled) 1f else .42f, reducedMotion) {
+            scene.shell.request(ShellDesktopCommand.Navigate(action))
         }
     }
     Column(Modifier.fillMaxWidth().onGloballyPositioned {
@@ -137,6 +141,8 @@ internal fun ShellDirectionalOperations(scene: ImmersiveScene, mode: ShellDeskto
         if (ShellOperation.MOVE_UP in operations) Direction(ShellOperation.MOVE_UP)
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
             Direction(ShellOperation.ROTATE_LEFT)
+            if (canopy) Text("${state.activeCanopy.ordinal + 1}/${ShellCanopyWorkspace.entries.size}",
+                style = PicoTheme.typography.bodyMedium, color = Color.White)
             Direction(ShellOperation.ROTATE_RIGHT)
         }
         if (ShellOperation.MOVE_DOWN in operations) Direction(ShellOperation.MOVE_DOWN)

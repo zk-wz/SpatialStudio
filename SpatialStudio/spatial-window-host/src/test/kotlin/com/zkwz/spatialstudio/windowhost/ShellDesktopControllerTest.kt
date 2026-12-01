@@ -61,6 +61,34 @@ class ShellDesktopControllerTest {
         return (result as ShellPlanResult.Success).plan
     }
 
+    @Test fun independentPaperWithoutSideControlsCanEnterBothEnvironmentLayouts() {
+        val source = WindowContentSource.HOST_NOTE_PAPER
+        val paper = desktopFact(a).copy(
+            sizing = noteWindowSizing(WindowContainerSpecs.NOTE_PAPER, 2f),
+            pixelsPerMeter = ModelWindowPlacement.layoutPixelsPerMeter(400f, 2f),
+            manageable = source.independentlyManaged,
+            canJoinEnvironment = source.independentlyManaged,
+        )
+        for (mode in listOf(ShellDesktopMode.CANOPY, ShellDesktopMode.TILED)) {
+            val initial = Rig(paper)
+            val selected = initial.controller.request(ShellDesktopCommand.SwitchMode(mode, listOf(a)))
+                as ShellCommandResult.Preview
+            assertEquals(setOf(a), selected.plan.topology.membership.keys)
+            assertNotNull(selected.plan.windows.getValue(a).pose)
+
+            val added = Rig(paper)
+            val empty = added.controller.request(ShellDesktopCommand.SwitchMode(mode)) as ShellCommandResult.Preview
+            assertTrue(added.controller.request(ShellDesktopCommand.Apply(empty.id)) is ShellCommandResult.Accepted)
+            repeat(4) { added.transitions.tick(it.toLong()) }
+            val destination = if (mode == ShellDesktopMode.CANOPY) ShellDestination.Canopy()
+                else ShellDestination.Workspace(added.desktop.state.value.activeRow)
+            val joined = added.controller.request(ShellDesktopCommand.Join(listOf(a), destination))
+                as ShellCommandResult.Preview
+            assertEquals(setOf(a), joined.plan.topology.membership.keys)
+            assertNotNull(joined.plan.windows.getValue(a).pose)
+        }
+    }
+
     @Test fun snappedWindowsAndTheirMainCannotEnterEitherEnvironmentLayout() {
         val main = desktopFact(a).copy(canJoinEnvironment = false)
         val member = desktopFact(b).copy(snapOwner = a, canJoinEnvironment = false)
@@ -104,6 +132,28 @@ class ShellDesktopControllerTest {
             as ShellCommandResult.Preview
         assertEquals(-15f, tracks.plan.reference.position.z, 0f)
         assertEquals(15f, tracks.plan.preferences.distanceM, 0f)
+    }
+
+    @Test fun theSameHeldWheelMotionCanEnterAndLeaveBothLargeContainerSnapRanges() {
+        val preferences = DesktopPreferences()
+        for (mode in listOf(ShellDesktopMode.CANOPY, ShellDesktopMode.TILED)) {
+            val reference = preferences.forMode(mode).centralReference(1.6f)
+            val eye = Vector3(0f, 1.6f, 0f)
+            val rig = Rig(desktopFact(a), reference = { reference }, preferences = preferences)
+            val empty = rig.controller.request(ShellDesktopCommand.SwitchMode(mode)) as ShellCommandResult.Preview
+            val plan = empty.plan
+            val start = ShellPose(reference.position + Vector3(0f, 0f, 2f))
+            val motion = checkNotNull(ModelTitleDepthMotion.begin(start, eye, Vector3.ZERO))
+            fun destination(pose: ShellPose) = shellFreeWindowSnapDestination(plan, eye, pose, .1f, .1f)
+            assertNull(destination(start))
+            assertTrue(motion.queue(4f))
+            var presented = start
+            repeat(90) { presented = motion.advance(1f / 90f) }
+            assertNotNull(destination(presented))
+            assertTrue(motion.queue(-4f))
+            repeat(90) { presented = motion.advance(1f / 90f) }
+            assertNull(destination(presented))
+        }
     }
 
     @Test fun bothEmptyContainersUseOneSidedDepthAndRequireMostOfTheBody() {
@@ -218,6 +268,88 @@ class ShellDesktopControllerTest {
         assertEquals(listOf(home), rig.desktop.state.value.canopy)
     }
 
+    @Test fun canopyOverviewMovesToExplicitWorkspaceWithoutSwitchingOrResizing() {
+        val rig = Rig(desktopFact(a),desktopFact(b))
+        var now = 0L
+        fun commit(command: ShellDesktopCommand): ShellDesktopPlan {
+            val result = rig.controller.request(command)
+            val accepted = if (result is ShellCommandResult.Preview)
+                rig.controller.request(ShellDesktopCommand.Apply(result.id)) else result
+            assertTrue(accepted is ShellCommandResult.Accepted)
+            repeat(12) { rig.transitions.tick(now++) }
+            return rig.transitions.applied!!
+        }
+        val first = commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY,listOf(a,b)))
+        val untouched = first.topology.canopy.first { it.id == b }
+        val size = first.windows.getValue(a).size
+        val moved = commit(ShellDesktopCommand.Move(listOf(a),ShellDestination.Canopy(workspace=ShellCanopyWorkspace.SECOND),true))
+        assertEquals(ShellCanopyWorkspace.FIRST,moved.topology.activeCanopy)
+        assertEquals(ShellMembership.Canopy(ShellCanopyWorkspace.SECOND),moved.topology.membership[a])
+        assertEquals(untouched,moved.topology.canopy.first { it.id == b })
+        assertEquals(size,moved.windows.getValue(a).size)
+        assertNull(moved.windows.getValue(a).pose)
+        assertNotNull(moved.windows.getValue(b).pose)
+        assertEquals(b,moved.topology.selected)
+        val hidden = commit(ShellDesktopCommand.Move(listOf(a),ShellDestination.Canopy(workspace=ShellCanopyWorkspace.THIRD),true))
+        assertEquals(ShellMembership.Canopy(ShellCanopyWorkspace.THIRD),hidden.topology.membership[a])
+        assertEquals(ShellCanopyWorkspace.FIRST,hidden.topology.activeCanopy)
+        assertNull(hidden.windows.getValue(a).pose)
+        val returned = commit(ShellDesktopCommand.Move(listOf(a),ShellDestination.Canopy(workspace=ShellCanopyWorkspace.FIRST),true))
+        assertEquals(ShellCanopyWorkspace.FIRST,returned.topology.activeCanopy)
+        assertNotNull(returned.windows.getValue(a).pose)
+        assertEquals(size,returned.windows.getValue(a).size)
+        assertEquals(untouched,returned.topology.canopy.first { it.id == b })
+    }
+
+    @Test fun threeCanopiesKeepIndependentSlotsAndRecallTheirOwner() {
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
+        var tick = 0L
+        fun commit(command: ShellDesktopCommand): ShellDesktopPlan {
+            val result = rig.controller.request(command)
+            val accepted = if (result is ShellCommandResult.Preview)
+                rig.controller.request(ShellDesktopCommand.Apply(result.id)) else result
+            assertTrue(accepted is ShellCommandResult.Accepted)
+            repeat(12) { rig.transitions.tick(tick++) }
+            return rig.transitions.applied!!
+        }
+        val first = commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a)))
+        assertEquals(ShellCanopyWorkspace.FIRST, first.topology.activeCanopy)
+        assertEquals(ShellCommandResult.Unchanged, rig.controller.request(
+            ShellDesktopCommand.Navigate(DesktopAction.PREVIOUS_CONTEXT)))
+        val emptySecond = commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
+        assertEquals(ShellCanopyWorkspace.SECOND, emptySecond.topology.activeCanopy)
+        assertNull(emptySecond.windows.getValue(a).pose)
+        assertNotNull(shellCanopyOrbit(first, emptySecond))
+        val second = commit(ShellDesktopCommand.Join(listOf(b), ShellDestination.Canopy()))
+        assertEquals(first.topology.canopy.single(), second.topology.canopy.first { it.id == a })
+        val slotA = second.topology.canopy.first { it.id == a }
+        val slotB = second.topology.canopy.first { it.id == b }
+        assertEquals(ShellCanopyWorkspace.SECOND, slotB.workspace)
+        assertEquals(slotA.x, slotB.x, 0.0)
+        assertEquals(slotA.y, slotB.y, 0.0)
+        assertNull(second.windows.getValue(a).pose)
+        assertNotNull(second.windows.getValue(b).pose)
+        assertNull(shellCanopyOrbit(emptySecond, second))
+        val emptyThird = commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
+        assertEquals(ShellCanopyWorkspace.THIRD, emptyThird.topology.activeCanopy)
+        val third = commit(ShellDesktopCommand.Join(listOf(c), ShellDestination.Canopy()))
+        assertEquals(setOf(a,b,c), third.topology.membership.keys)
+        assertEquals(ShellCommandResult.Unchanged, rig.controller.request(
+            ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT)))
+        val back = commit(ShellDesktopCommand.Navigate(DesktopAction.PREVIOUS_CONTEXT))
+        assertNotNull(shellCanopyOrbit(third, back))
+        assertNotNull(back.windows.getValue(b).pose)
+        assertNull(back.windows.getValue(c).pose)
+        val recalled = commit(ShellDesktopCommand.Restore(a))
+        assertEquals(ShellCanopyWorkspace.FIRST, recalled.topology.activeCanopy)
+        assertNotNull(recalled.windows.getValue(a).pose)
+        assertNull(recalled.windows.getValue(b).pose)
+        val removed = commit(ShellDesktopCommand.Remove(listOf(a)))
+        assertTrue(removed.topology.activeCanopyMembers.isEmpty())
+        assertEquals(setOf(b,c), removed.topology.membership.keys)
+        assertEquals(3, ShellCanopyWorkspace.entries.size)
+    }
+
     @Test fun canopyUsesTheSharedEmptySelectionAddMoveAndLeaveTransactions() {
         val rig=Rig(desktopFact(a),desktopFact(b))
         fun commit(command: ShellDesktopCommand): ShellDesktopPlan {
@@ -231,7 +363,7 @@ class ShellDesktopControllerTest {
         assertTrue(empty.windows.isEmpty())
         val added=commit(ShellDesktopCommand.Join(listOf(a,b),ShellDestination.Canopy()))
         assertEquals(setOf(a,b),added.topology.membership.keys)
-        assertTrue(added.topology.membership.values.all {it==ShellMembership.Canopy})
+        assertTrue(added.topology.membership.values.all {it==ShellMembership.Canopy(ShellCanopyWorkspace.FIRST)})
         val neighbour=added.windows.getValue(b)
         val moved=commit(ShellDesktopCommand.EditCanopyMember(a,-12.0,8.0))
         assertEquals(neighbour,moved.windows.getValue(b))
@@ -270,7 +402,7 @@ class ShellDesktopControllerTest {
             assertTrue(initial.pose!!.position!=moved.windows.getValue(a).pose!!.position)
             assertTrue(rig.port.requested.isEmpty())
         }
-        for(degrees in listOf(1f,10f,100f,200f)) {
+        for(degrees in listOf(100f,110f,150f,200f)) {
             val tuned=commit(ShellDesktopCommand.Configure(preferences=DesktopPreferences(canopyVerticalBendDegrees=degrees)))
             assertEquals(expected,tuned.windows.getValue(a).size)
             assertEquals(initial.pose!!.scale,tuned.windows.getValue(a).pose!!.scale)
@@ -457,7 +589,7 @@ class ShellDesktopControllerTest {
             desktopColumn(2, desktopSlot(b), width = 28)), active = 1, selected = b)))
         val source = rig.desktop.state.value
         rig.transitions.adopt(committed(rig))
-        val value = DesktopPreferences(verticalBendDegrees = 0f)
+        val value = DesktopPreferences(verticalBendDegrees = 30f)
         val preview = rig.controller.request(ShellDesktopCommand.Configure(preferences = value))
             as ShellCommandResult.Preview
         assertEquals(value, preview.plan.preferences)
@@ -559,6 +691,28 @@ class ShellDesktopControllerTest {
             assertEquals(2f,memory.baseScale,0f)
             assertEquals(fact.pixelsPerMeter,memory.pixelsPerMeter,0f)
             assertEquals(preview.plan.reference.scale,preview.plan.windows.getValue(a).pose!!.scale,0f)
+        }
+    }
+
+    @Test fun explicitMemberRemovalMovesTowardViewerInEitherEnvironment() {
+        val prefs = DesktopPreferences()
+        for(mode in listOf(ShellDesktopMode.CANOPY, ShellDesktopMode.TILED)) {
+            val reference = prefs.forMode(mode).centralReference(1.6f)
+            val original = desktopFact(a, width=240, height=160,
+                pose=reference.compose(ShellPose(Vector3(.4f,.1f,0f))))
+            val rig=Rig(original, reference={reference}, preferences=prefs)
+            val entering=rig.controller.request(ShellDesktopCommand.SwitchMode(mode,listOf(a))) as ShellCommandResult.Preview
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(entering.id)) is ShellCommandResult.Accepted)
+            repeat(4) { rig.transitions.tick(it.toLong()) }
+            val actual=entering.plan.windows.getValue(a)
+            val presented=original.copy(pose=actual.pose!!,sizing=original.sizing.copy(width=actual.size.width,height=actual.size.height))
+            rig.factsById=mapOf(a to presented)
+            rig.port.factsById=rig.factsById
+            val leaving=(rig.controller.request(ShellDesktopCommand.Remove(listOf(a))) as ShellCommandResult.Preview).plan
+            val eye=leaving.reference.compose(ShellPose(Vector3(0f,0f,leaving.preferences.distanceM/leaving.reference.scale))).position
+            assertEquals(shellReleasePose(presented.pose,eye),leaving.windows.getValue(a).pose)
+            assertTrue(leaving.topology.membership.isEmpty())
+            assertEquals(mode,leaving.topology.mode)
         }
     }
 

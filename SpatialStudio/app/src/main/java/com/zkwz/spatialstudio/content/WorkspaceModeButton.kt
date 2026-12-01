@@ -23,7 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
-fun WorkspaceModeButton(graph: AppGraph, entry: WorkspaceEntry = WorkspaceEntry.ENVIRONMENT, label: String? = null) {
+fun WorkspaceModeButton(graph: AppGraph, entry: WorkspaceEntry = WorkspaceEntry.NAVIGATION, label: String? = null) {
     val workspace=graph.windowHost.workspace
     val snapshot by workspace.state.collectAsStateWithLifecycle()
     val tx by graph.storeController.tx.collectAsStateWithLifecycle()
@@ -72,7 +72,7 @@ internal fun workspaceExitPrompt(graph: AppGraph): com.zkwz.spatialstudio.window
 }
 
 @Composable
-private fun workspaceSwitchAction(graph: AppGraph, target: WorkspaceMode, entryTarget: WorkspaceEntry = WorkspaceEntry.ENVIRONMENT): () -> Unit {
+private fun workspaceSwitchAction(graph: AppGraph, target: WorkspaceMode, entryTarget: WorkspaceEntry = WorkspaceEntry.NAVIGATION): () -> Unit {
     val environments=(LocalContext.current.applicationContext as com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider).immersiveEnvironments
     val workspace=graph.windowHost.workspace
     val navigator=LocalSpatialNavigator.current

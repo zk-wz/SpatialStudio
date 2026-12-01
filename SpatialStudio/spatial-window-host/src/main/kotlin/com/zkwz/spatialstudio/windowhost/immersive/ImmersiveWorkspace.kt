@@ -290,9 +290,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     val navigationOverflowCard: @Composable ()->Unit=remember(scene) {{ShellNavigationOverflowCardSurface(scene)}}
     val regionBarContent: @Composable ()->Unit=remember(scene) {{ShellRegionBar(scene,scene.region)}}
     val regionTooltipContent: @Composable ()->Unit=remember(scene) {{ShellRegionTooltip(scene,scene.region)}}
+    val regionDesktopBadgeContent: @Composable ()->Unit=remember(scene) {{ShellRegionDesktopBadge(scene,scene.region)}}
     val menuSurfaceKey = scene.region.menuKey
     val regionMenuContent: @Composable () -> Unit = remember(scene, menuSurfaceKey) {
-        { ShellRegionMenu(scene, scene.region, menuSurfaceKey) }
+        { ShellRegionMenu(scene, scene.region, menuSurfaceKey) { record, requestFrame ->
+            latestNavigationIcon.value(record, requestFrame)
+        } }
     }
     val regionOperationsContent: @Composable ()->Unit=remember(scene) {{ShellRegionOperations(scene,scene.region)}}
     val regionEmptyContent: @Composable ()->Unit=remember(scene) {{ShellEmptyRegion(scene,scene.region)}}
@@ -398,6 +401,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                     }
                     if(scene.placementReady && scene.region.active) {
                         contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)
+                        if(scene.region.surfaceVisible(scene.region.desktopBadgeKey))contents.attach(this,scene.region.desktopBadgeKey,
+                            size=scene.region.desktopBadgeSize,content=regionDesktopBadgeContent)
                         if(scene.region.surfaceVisible(scene.region.tooltipKey))contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
                         if(scene.region.surfaceVisible(menuSurfaceKey))contents.attach(this,menuSurfaceKey,size=scene.region.menuSize,content=regionMenuContent)
                         if(scene.region.surfaceVisible(scene.region.operationsKey))contents.attach(this,scene.region.operationsKey,size=scene.region.operationsSize,content=regionOperationsContent)

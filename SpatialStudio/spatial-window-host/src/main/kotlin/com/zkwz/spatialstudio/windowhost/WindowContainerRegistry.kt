@@ -14,13 +14,14 @@ enum class WindowContentSource(internal val hasSideControls: Boolean = false,
     HOST_MEDIA(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.player"),
     HOST_IMAGE,
     HOST_FILES(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.files"),
-    HOST_TRANSLATION, HOST_GESTURE_DEBUG(dpLayout = true), HOST_DESKTOP_DEBUG,
+    HOST_TRANSLATION, HOST_GESTURE_DEBUG(dpLayout = true),
     HOST_ONBOARDING_DEMO(true, dpLayout = true, independentlyManaged = false),
     HOST_SETTINGS(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.settings"),
     HOST_MODEL_PLACEMENT(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.environment"),
     HOST_APP_CENTER(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.appcenter"),
     HOST_WIDGETS(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.widgets"),
-    HOST_NOTE_PAPER(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.notes"),
+    // Independent paper remains layout-manageable without a window-side tool attachment.
+    HOST_NOTE_PAPER(dpLayout = true, independentlyManaged = true),
     HOST_NOTE_EDITOR(dpLayout = true, independentlyManaged = false);
 
     /** Diagnostic and pixel-authored endpoints retain their explicit scale. */

@@ -49,6 +49,31 @@ class ShellDetachedLayoutTest {
         }
     }
 
+    @Test fun explicitReleaseUsesTheActualWindowRayAndKeepsFreeSizeMemory() {
+        val leaving=fact(a,2f,y=1.45f)
+        val retained=fact(b,0f)
+        val memory=ShellFreeLayoutMemory(300,200,400f,2f,.75f)
+        val window=ShellDetachedLayout.plan(listOf(a),emptySet(),mapOf(a to leaving,b to retained),
+            mapOf(a to memory),container(retained),eye,releaseInPlace=true).windows.getValue(a)
+        val pose=window.pose!!
+        val expected=eye+(leaving.pose.position-eye)*.8f
+        assertEquals(expected.x,pose.position.x,1e-5f)
+        assertEquals(expected.y,pose.position.y,1e-5f)
+        assertEquals(expected.z,pose.position.z,1e-5f)
+        assertEquals(ShellContentSize(300,200),window.size)
+        assertEquals(ModelDistanceScale(distance(leaving.pose.position,eye),leaving.pose.scale)
+            .factor(distance(pose.position,eye)),pose.scale,1e-5f)
+        assertEquals(shellReleasePose(leaving.pose,eye),pose)
+    }
+
+    @Test fun closeReleaseDoesNotCrossTheExistingFreeWindowNearLimit() {
+        val start=ShellPose(eye+Vector3(0f,0f,-.5f))
+        val released=shellReleasePose(start,eye)
+        assertEquals(ModelWindowLimits.MIN_DISTANCE_M,distance(released.position,eye),1e-5f)
+        val alreadyNear=start.copy(position=eye+Vector3(0f,0f,-.3f))
+        assertEquals(alreadyNear.position,shellReleasePose(alreadyNear,eye).position)
+    }
+
     @Test fun restoredPixelsAndDistanceBaselineBelongToTheDetachedWindow() {
         val leaving=fact(a,2f)
         val retained=fact(b,0f)

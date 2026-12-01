@@ -23,7 +23,6 @@ fun WindowRecord.displayLabel(): String {
             WindowContentSource.HOST_IMAGE -> "截图贴图"
             WindowContentSource.HOST_TRANSLATION -> "翻译"
             WindowContentSource.HOST_GESTURE_DEBUG -> "手势调试"
-            WindowContentSource.HOST_DESKTOP_DEBUG -> "桌面调试窗口"
             WindowContentSource.HOST_ONBOARDING_DEMO -> "演示应用"
             WindowContentSource.HOST_SETTINGS -> "设置"
             WindowContentSource.HOST_MODEL_PLACEMENT -> "环境"

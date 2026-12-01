@@ -38,7 +38,7 @@ class ShellCanopySurfaceTest {
 
     @Test fun wholeExtentCoordinatesRoundTripAtAllSupportedCurvaturesIncludingTheOverhangingTop() {
         assertEquals(-9f,preferences.centralReference(1.6f).compose(ShellPose(surface.point(0.0,0.0))).position.z)
-        for(degrees in listOf(1f,10f,100f,150f,200f)) {
+        for(degrees in listOf(100f,110f,150f,200f)) {
             val bent=preferences.copy(canopyVerticalBendDegrees=degrees).canopySurface
             for(x in -38..38 step 2)for(y in -13..19) {
                 val u=x*bent.step;val v=y*bent.step
@@ -144,7 +144,7 @@ class ShellCanopySurfaceTest {
 
     @Test fun balancedRegionAndEdgeDirectionsDetermineLandingIncludingPitchAndYaw() {
         val right=Vector3(1f,0f,0f);val up=Vector3(0f,1f,0f)
-        for(degrees in listOf(1f,100f,200f)) {
+        for(degrees in listOf(100f,150f,200f)) {
             val bent=preferences.copy(canopyVerticalBendDegrees=degrees).canopySurface
             for((x,y) in listOf(-8.0 to -5.0,-8.0 to 9.0,-8.0 to -13.0,-38.0 to 9.0,22.0 to 9.0)) {
                 val pose=bent.regionPose(x,y,16.0,10.0)
@@ -217,16 +217,19 @@ class ShellCanopySurfaceTest {
         }
     }
 
-    @Test fun sliderAndButtonsKeepTheOneDegreeEndpointAndTenDegreeStops() {
+    @Test fun angleButtonsKeepOneHundredToTwoHundredInTenDegreeStops() {
         assertEquals(100f,DesktopPreferences().canopyVerticalBendDegrees,0f)
-        val expected=listOf(1f)+(10..200 step 10).map {it.toFloat()}
-        var degrees=1f;val increasing=mutableListOf(degrees)
+        val expected=(100..200 step 10).map {it.toFloat()}
+        var degrees=100f;val increasing=mutableListOf(degrees)
         while(degrees<200f) {degrees=canopyBendStep(degrees,true);increasing+=degrees}
         assertEquals(expected,increasing)
+        assertEquals(200f,canopyBendStep(degrees,true),0f)
         val decreasing=mutableListOf(degrees)
-        while(degrees>1f) {degrees=canopyBendStep(degrees,false);decreasing+=degrees}
+        while(degrees>100f) {degrees=canopyBendStep(degrees,false);decreasing+=degrees}
         assertEquals(expected.reversed(),decreasing)
-        for(stop in expected)assertEquals(stop,canopyBendStop(stop),0f)
+        assertEquals(100f,canopyBendStep(degrees,false),0f)
+        assertEquals(110f,canopyBendStep(105f,true),0f)
+        assertEquals(100f,canopyBendStep(105f,false),0f)
     }
 
     @Test fun canopyControlsKeepTheMultiTrackSceneAnchor() {

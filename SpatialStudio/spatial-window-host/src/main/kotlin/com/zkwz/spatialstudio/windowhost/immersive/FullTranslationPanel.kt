@@ -36,8 +36,12 @@ internal fun FullTranslationPanel(scene: ImmersiveScene,window: ModelWindow,tool
             inputController=tool.inputController,scroll=scroll,editorSelection=selection,
             detach={height ->
                 val widthPx=(model.state.value.widthDp*density.density).toInt()
-                runCatching {scene.host.detachTranslation(window.id,height,
-                    scene.accessorySeed(window.id,TRANSLATION_ACCESSORY_PANEL_KEY,widthPx))}
+                runCatching {
+                    val seed=scene.accessorySeed(window.id,TRANSLATION_ACCESSORY_PANEL_KEY,widthPx)
+                    val id=scene.host.detachTranslation(window.id,height,seed)
+                    // The real attachment's measured pose remains the first independent frame.
+                    scene.windows[id]?.releaseWhenPrepared(shellReleasePose(checkNotNull(seed).pose,scene.smallContainerViewer()))
+                }
                     .onFailure {android.widget.Toast.makeText(context,R.string.translation_detach_failed,android.widget.Toast.LENGTH_SHORT).show()}
             })
     }

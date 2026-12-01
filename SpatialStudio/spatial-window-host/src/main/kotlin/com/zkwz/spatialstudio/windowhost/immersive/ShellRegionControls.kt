@@ -35,6 +35,7 @@ import java.util.Locale
 @Composable
 internal fun ShellRegionBar(scene: ImmersiveScene, region: ShellRegionPresentation) {
     val raster = rememberModelHostRaster(scene, region.barKey, null)
+    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     val slots = remember { mutableStateMapOf<ShellRegionPage, androidx.compose.ui.geometry.Rect>() }
     val pointer = if (scene.host.workspace.inputSource == WorkspaceInputSource.POINTER) raster.hoverPosition else raster.gazePosition
@@ -42,14 +43,14 @@ internal fun ShellRegionBar(scene: ImmersiveScene, region: ShellRegionPresentati
     SideEffect { region.observeBarHover(hovered) }
     DisposableEffect(region) { onDispose { region.observeBarHover(null) } }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(region.page, hovered)
+        ModelPresentationFrame(region.page, hovered, state.mode)
         BoxWithConstraints(Modifier.fillMaxSize().modelOcclusionLayer(region.barOcclusion, raster) { 1f }) {
             val corner = maxHeight / 2
             Row(Modifier.fillMaxSize().clip(RoundedCornerShape(corner))
                 .workspaceClearGlassBackground(corner).padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 ShellRegionPage.entries.forEach { page ->
-                    NavigationRailButton(stringResource(page.label), page.icon, Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { slots[page] = it.boundsInRoot() },
+                    NavigationRailButton(stringResource(region.pageLabel(page)), region.pageIcon(page), Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { slots[page] = it.boundsInRoot() },
                         scene.acceptsInput, region.page == page, 1f, reducedMotion) { region.togglePage(page) }
                 }
             }
@@ -61,14 +62,33 @@ internal fun ShellRegionBar(scene: ImmersiveScene, region: ShellRegionPresentati
 internal fun ShellRegionTooltip(scene: ImmersiveScene, region: ShellRegionPresentation) {
     val raster = rememberModelHostRaster(scene, region.tooltipKey, null, inputEnabled = false)
     val label = region.hoveredPage
+    val text = label?.let {stringResource(region.pageLabel(it))}
     ModelRasterScope(raster) {
-        ModelPresentationFrame(label)
+        ModelPresentationFrame(text)
         // design-style: transparent-root Tooltip follows the existing navigation text presentation.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(region.tooltipOcclusion, raster) { 1f },
             contentAlignment = Alignment.Center) {
-            if (label != null) Text(stringResource(label.label), color = Color.White, maxLines = 1,
+            if (text != null) Text(text, color = Color.White, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = PicoTheme.typography.bodyMedium.copy(
                     shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)))
+        }
+    }
+}
+
+/** Brief desktop-switch confirmation, with no visible frame or input target. */
+@Composable
+internal fun ShellRegionDesktopBadge(scene: ImmersiveScene, region: ShellRegionPresentation) {
+    val raster = rememberModelHostRaster(scene,region.desktopBadgeKey,null,inputEnabled = false)
+    val notice = region.canopyNotice
+    ModelRasterScope(raster) {
+        ModelPresentationFrame(notice)
+        // design-style: transparent-root The desktop switch notification is text, not a control.
+        Box(Modifier.fillMaxSize().modelOcclusionLayer(region.desktopBadgeOcclusion,raster) {
+            region.canopyNotice?.alpha ?: 0f
+        },contentAlignment = Alignment.Center) {
+            if (notice != null) Text(stringResource(R.string.desktop_canopy_number,notice.workspace.ordinal+1),
+                color = Color.White,maxLines = 1,style = PicoTheme.typography.bodyMedium.copy(
+                    shadow = Shadow(Color.Black,Offset(0f,1f),2f)))
         }
     }
 }
@@ -114,7 +134,8 @@ private fun RegionHeader(title: String, close: () -> Unit, reducedMotion: Boolea
 
 /** The two menu pages share one real glass face and the existing additive selection transaction. */
 @Composable
-internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentation, surfaceKey: String) {
+internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentation, surfaceKey: String,
+    appIcon: @Composable (WindowRecord?, () -> Unit) -> Unit) {
     val raster = rememberModelHostRaster(scene, surfaceKey, null)
     val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
@@ -123,18 +144,19 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
     val selection = scene.modeSelection
     val flow = selection.flow?.takeIf { it.additive && region.page == ShellRegionPage.ADD }
     val result = scene.shell.result
-    var bendPreviewId by remember { mutableStateOf<Long?>(null) }
-    DisposableEffect(scene, region.page) {
-        onDispose {
-            if (bendPreviewId != null && scene.shell.controller.pendingPreview?.first == bendPreviewId)
-                scene.shell.cancelPreview()
-            bendPreviewId = null
-        }
-    }
     val reducedMotion = preferences.reducedMotion
     ModelRasterScope(raster) {
         ModelPresentationFrame(state.revision, preferences, flow, selection.selected, result, records)
-        if (flow != null) {
+        if (region.overviewOpen) {
+            RegionGlassFace(region, surfaceKey, raster, region.menuOcclusion,
+                height = with(LocalDensity.current) { region.menuSize.height.toDp() }, reducedMotion = reducedMotion) {
+                RegionHeader(stringResource(R.string.desktop_canopy_overview), region::closePanels, reducedMotion)
+                val requestFrame = remember(raster) { raster::requestFrame }
+                ShellCanopyOverview(scene,state,records,requestFrame,appIcon,Modifier.weight(1f))
+                if (result is ShellCommandResult.Rejected) Text(stringResource(result.reason.labelRes()),
+                    style = PicoTheme.typography.bodySmall,color = Color.White)
+            }
+        } else if (flow != null) {
             val candidates = shellSelectionCandidates(scene, records, state, flow)
             // A short list gets a short glass face; only the list scrolls when it reaches the budget.
             val height = (118 + 49 * maxOf(1, candidates.size)).dp
@@ -158,25 +180,10 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
                         }
                         RegionDivider()
                     }
-                    SurfacePreferences(preferences, state.mode, scene.host.desktopDebugWindowsAvailable,
-                        onBendPreview = { value ->
-                            val previous = bendPreviewId
-                            val preview = scene.shell.request(ShellDesktopCommand.Configure(preferences = value))
-                            bendPreviewId = (preview as? ShellCommandResult.Preview)?.id
-                            if (bendPreviewId == null && previous != null &&
-                                scene.shell.controller.pendingPreview?.first == previous) scene.shell.cancelPreview()
-                        }, onChange = { value ->
-                            preferencesProvider.setDesktopPreferences(value)
-                            scene.shell.immediatePreferenceApply = true
-                            val pending = scene.shell.controller.pendingPreview
-                            if (bendPreviewId != null && pending != null && pending.first == bendPreviewId) {
-                                if (pending.second.preferences == value.forMode(state.mode)) scene.shell.applyPreview()
-                                else scene.shell.cancelPreview()
-                            }
-                            bendPreviewId = null
-                        })
-                    if (showContainerTools && scene.host.desktopDebugWindowsAvailable)
-                        RegionTextButton(R.string.desktop_add_debug_window, scene.shell::addDesktopDebugWindow, Modifier.fillMaxWidth())
+                    SurfacePreferences(preferences, state.mode, onChange = { value ->
+                        preferencesProvider.setDesktopPreferences(value)
+                        scene.shell.immediatePreferenceApply = true
+                    })
                     if (state.mode == ShellDesktopMode.CANOPY && result is ShellCommandResult.Rejected &&
                         result.reason == ShellPlanRejection.NO_FEASIBLE_LAYOUT)
                         Text(stringResource(result.reason.labelRes()), style = PicoTheme.typography.bodySmall,
@@ -195,10 +202,10 @@ internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPre
     val profiles by scene.gestures.profiles.state.collectAsStateWithLifecycle()
     val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
-        ModelPresentationFrame(state.mode, profiles, region.gestureControlsVisible)
+        ModelPresentationFrame(state.mode, state.activeCanopy, profiles, region.gestureControlsVisible)
         RegionGlassFace(region, region.operationsKey, raster, region.operationsOcclusion, reducedMotion = reducedMotion) {
             RegionHeader(stringResource(R.string.desktop_operations), region::closePanels, reducedMotion)
-            ShellDirectionalOperations(scene, state.mode, reducedMotion)
+            ShellDirectionalOperations(scene, state, reducedMotion)
             if (region.gestureControlsVisible) {
                 RegionDivider()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -208,7 +215,8 @@ internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPre
                     WorkspaceSwitch(checked = profiles.enabled, onCheckedChange = scene.gestures::setEnabled,
                         enabled = profiles.phase != GestureProfilePhase.LOADING)
                 }
-                RegionTextButton(R.string.hand_control_manage, scene.host::openImmersiveGestureSettings, Modifier.fillMaxWidth())
+                if(state.mode == ShellDesktopMode.TILED)
+                    RegionTextButton(R.string.hand_control_manage, scene.host::openImmersiveGestureSettings, Modifier.fillMaxWidth())
             }
         }
     }
@@ -244,19 +252,19 @@ internal fun ShellEmptyRegion(scene: ImmersiveScene, region: ShellRegionPresenta
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text(stringResource(state.mode.productNameRes()), style = PicoTheme.typography.titleMedium, color = Color.White)
             Spacer(Modifier.height(16.dp))
-            Text(stringResource(R.string.desktop_empty_container_hint), style = PicoTheme.typography.bodyMedium,
+            Text(stringResource(if (state.mode == ShellDesktopMode.CANOPY) R.string.desktop_empty_canopy_hint else R.string.desktop_empty_container_hint), style = PicoTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = .84f))
         }
     }
 }
 
 /**
- * Live surface tuning for the debug pass: distance and curvature are the real viewport inputs, so a
+ * Live surface settings: distance and curvature are the real viewport inputs, so a
  * change re-plans the current desktop immediately and is persisted with the other desktop settings.
  */
 @Composable
-private fun SurfacePreferences(preferences: DesktopPreferences, mode: ShellDesktopMode, canopyDebug: Boolean,
-    onBendPreview: (DesktopPreferences) -> Unit, onChange: (DesktopPreferences) -> Unit) {
+private fun SurfacePreferences(preferences: DesktopPreferences, mode: ShellDesktopMode,
+    onChange: (DesktopPreferences) -> Unit) {
     // A local copy makes repeated taps accumulate before the asynchronous settings save lands.
     var shown by remember { mutableStateOf(preferences) }
     LaunchedEffect(preferences) { shown = preferences }
@@ -273,40 +281,29 @@ private fun SurfacePreferences(preferences: DesktopPreferences, mode: ShellDeskt
         SurfaceParameter(R.string.desktop_surface_distance,
             String.format(Locale.US, if (distance % 1f == 0f) "%.0f m" else "%.2f m", distance),
             onMinus = { stepDistance(false) }, onPlus = { stepDistance(true) })
-        val canopy=mode==ShellDesktopMode.CANOPY && canopyDebug
-        if (mode==ShellDesktopMode.TILED || canopy) {
-            val bend=if(canopy)shown.canopyVerticalBendDegrees else shown.verticalBendDegrees
-            if(canopy) {
-                fun stepBend(increase: Boolean) {
-                    val degrees=canopyBendStep(shown.canopyVerticalBendDegrees,increase)
-                    apply(shown.copy(canopyVerticalBendDegrees=degrees))
-                }
-                SurfaceParameter(R.string.desktop_surface_canopy_curvature,String.format(Locale.US,"%.0f°",bend),
-                    onMinus={stepBend(false)},onPlus={stepBend(true)})
-            } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.desktop_surface_vertical_bend), Modifier.weight(1f),
-                    style = PicoTheme.typography.bodySmall, color = Color.White)
-                Text(String.format(Locale.US,"%.1f°",bend),
-                    style = PicoTheme.typography.bodySmall, color = Color.White.copy(alpha = .84f))
+        if (canopyMode) {
+            fun stepBend(increase: Boolean) {
+                val degrees = canopyBendStep(shown.canopyVerticalBendDegrees, increase)
+                apply(shown.copy(canopyVerticalBendDegrees = degrees))
             }
-            WorkspaceSlider(value = bend, valueRange = if(canopy)DesktopPreferences.CANOPY_VERTICAL_BEND_RANGE
-                else DesktopPreferences.VERTICAL_BEND_RANGE,
-                modifier = Modifier.fillMaxWidth(), onValueChange = { value ->
-                    val snapped = if(canopy)canopyBendStop(value) else kotlin.math.round(value*10f)/10f
-                    val current=if(canopy)shown.canopyVerticalBendDegrees else shown.verticalBendDegrees
-                    if (snapped != current) {
-                        shown = if(canopy)shown.copy(canopyVerticalBendDegrees = snapped)
-                            else shown.copy(verticalBendDegrees = snapped)
-                        onBendPreview(shown)
-                    }
-                }, onValueChangeFinished = { apply(shown) })
-            Text(stringResource(if(canopy)R.string.desktop_surface_canopy_curvature_hint else R.string.desktop_surface_bend_hint),
-                style = PicoTheme.typography.bodySmall, color = Color.White.copy(alpha = .84f))
+            SurfaceParameter(R.string.desktop_surface_canopy_curvature,
+                String.format(Locale.US, "%.0f°", shown.canopyVerticalBendDegrees),
+                onMinus = { stepBend(false) }, onPlus = { stepBend(true) })
+        } else if (mode == ShellDesktopMode.TILED) {
+            fun stepBend(increase: Boolean) {
+                val degrees = trackBendStep(shown.verticalBendDegrees, increase)
+                apply(shown.copy(verticalBendDegrees = degrees))
+            }
+            val bend = shown.verticalBendDegrees
+            SurfaceParameter(R.string.desktop_surface_vertical_bend,
+                String.format(Locale.US, if (bend % 1f == 0f) "%.0f°" else "%.1f°", bend),
+                onMinus = { stepBend(false) }, onPlus = { stepBend(true) })
         }
         RegionTextButton(R.string.desktop_surface_reset, {
-            val defaults = DesktopPreferences(snapFreeWindows = shown.snapFreeWindows)
-            apply(if (canopyMode) defaults.copy(distanceM = shown.distanceM)
-                else defaults.copy(canopyDistanceM = shown.canopyDistanceM))
+            apply(if (canopyMode) shown.copy(canopyDistanceM = DesktopPreferences.DEFAULT_DISTANCE_M,
+                canopyVerticalBendDegrees = DesktopPreferences.DEFAULT_CANOPY_VERTICAL_BEND_DEGREES)
+                else shown.copy(distanceM = DesktopPreferences.DEFAULT_DISTANCE_M,
+                    verticalBendDegrees = DesktopPreferences.DEFAULT_VERTICAL_BEND_DEGREES))
         }, Modifier.fillMaxWidth())
     }
 }

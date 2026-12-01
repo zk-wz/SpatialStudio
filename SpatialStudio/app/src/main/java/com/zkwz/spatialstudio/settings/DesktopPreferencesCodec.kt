@@ -42,7 +42,8 @@ internal object DesktopPreferencesCodec {
         }
         val storedBend = (source.opt("verticalBendDegrees") as? Number)?.toFloat() ?: defaults.verticalBendDegrees
         // Apply the user's chosen 10-degree baseline once; later explicit edits stay intact.
-        val bend = if (source.optBoolean("verticalBendDefaultApplied", false)) storedBend else defaults.verticalBendDegrees
+        val bend = (if (source.optBoolean("verticalBendDefaultApplied", false)) storedBend else defaults.verticalBendDegrees)
+            .coerceIn(DesktopPreferences.VERTICAL_BEND_RANGE)
         val canopyDistance = number("canopyDistanceM", defaults.canopyDistanceM, DesktopPreferences.CANOPY_DISTANCE_RANGE)
         val canopyBend = ((source.opt("canopyVerticalBendDegrees") as? Number)?.toFloat()
             ?: defaults.canopyVerticalBendDegrees).coerceIn(DesktopPreferences.CANOPY_VERTICAL_BEND_RANGE)

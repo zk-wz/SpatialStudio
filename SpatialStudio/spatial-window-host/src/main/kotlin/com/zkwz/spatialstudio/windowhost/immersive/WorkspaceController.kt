@@ -16,7 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 
 enum class WorkspaceMode { SHARED, IMMERSIVE }
-enum class WorkspaceEntry { ENVIRONMENT, DESK_NOTE }
+enum class WorkspaceEntry { NAVIGATION, DESK_NOTE }
 data class WorkspaceSnapshot(
     val mode: WorkspaceMode = WorkspaceMode.SHARED,
     val switching: Boolean = false,
@@ -49,6 +49,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     internal val metadata = WindowMetadataStore { id ->
         host.registry.windows.value[id]?.state.let { it == WindowState.OPEN || it == WindowState.OPENING }
     }.also(ShellMetadata::register)
+    // Only the last committed public mode survives a process restart, never live window IDs.
     private val layoutMemory = context.getSharedPreferences("workspace-layout", Context.MODE_PRIVATE)
     var completedOnboardingTasks by mutableStateOf(layoutMemory.getStringSet("onboarding-completed-tasks", null)?.toSet() ?: emptySet())
         private set
@@ -62,7 +63,12 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
         onboardingEveryEntry = value
         layoutMemory.edit().putBoolean("play-onboarding-every-entry", value).apply()
     }
-    internal val desktop = ShellDesktop { id ->
+    internal val desktop = ShellDesktop(
+        initialMode = ShellDesktopMode.restorePublicMode(layoutMemory.getString("mode", null)),
+        onModeCommitted = { mode ->
+            if (mode.isPublicMode) layoutMemory.edit().putString("mode", mode.name).apply()
+        },
+    ) { id ->
         host.registry.windows.value[id]?.state.let { it == WindowState.OPEN || it == WindowState.OPENING }
     }
     internal fun presentation(id: WindowId): ShellPresentationMemory? = metadata.get(id, ShellMetadata.presentation)
@@ -108,7 +114,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     }
 
     /** The caller has explicitly accepted destruction of ALL open application windows. */
-    suspend fun switchConfirmed(target: WorkspaceMode, entry: WorkspaceEntry = WorkspaceEntry.ENVIRONMENT, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
+    suspend fun switchConfirmed(target: WorkspaceMode, entry: WorkspaceEntry = WorkspaceEntry.NAVIGATION, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
         val previous = mutable.value
         if (previous.switching || previous.mode == target) return@withContext false
         mutable.value = previous.copy(switching = true, target = target, error = false)
@@ -130,7 +136,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
             mutable.value = WorkspaceSnapshot(mode = target)
             if (target == WorkspaceMode.IMMERSIVE) {
                 when (entry) {
-                    WorkspaceEntry.ENVIRONMENT -> if (!(com.zkwz.spatialstudio.windowhost.BuildConfig.DEBUG && playOnboardingEveryEntry)) host.openImmersiveModelPlacement(initialStageOffset = ModelWindowPlacement.ENVIRONMENT_ENTRY_OFFSET) else Unit
+                    WorkspaceEntry.NAVIGATION -> Unit
                     WorkspaceEntry.DESK_NOTE -> presenter?.modelPlacement?.placeDeskNote(null)
                 }
             }

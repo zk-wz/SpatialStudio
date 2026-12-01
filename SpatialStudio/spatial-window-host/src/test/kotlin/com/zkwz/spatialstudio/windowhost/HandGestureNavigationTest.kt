@@ -11,8 +11,15 @@ class HandGestureNavigationTest {
         assertEquals(ShellOperation.MOVE_DOWN.action, GestureDirection.DOWN.navigationAction(ShellDesktopMode.TILED))
     }
     @Test fun directionsDoNotNavigateOtherWorkspaceModes() {
-        for (mode in listOf(ShellDesktopMode.FREEFORM, ShellDesktopMode.CANOPY, ShellDesktopMode.FOCUS))
+        for (mode in listOf(ShellDesktopMode.FREEFORM, ShellDesktopMode.FOCUS))
             for (direction in GestureDirection.entries) assertNull(direction.navigationAction(mode))
+    }
+
+    @Test fun canopyOnlyUsesHorizontalGesturesForWholeWorkspaceSwitches() {
+        assertEquals(DesktopAction.NEXT_CONTEXT,GestureDirection.LEFT.navigationAction(ShellDesktopMode.CANOPY))
+        assertEquals(DesktopAction.PREVIOUS_CONTEXT,GestureDirection.RIGHT.navigationAction(ShellDesktopMode.CANOPY))
+        assertNull(GestureDirection.UP.navigationAction(ShellDesktopMode.CANOPY))
+        assertNull(GestureDirection.DOWN.navigationAction(ShellDesktopMode.CANOPY))
     }
 
     @Test fun openingDebugActivatesRecognitionEvenWithShortcutsDisabled() {
@@ -22,10 +29,10 @@ class HandGestureNavigationTest {
         }
     }
 
-    @Test fun defaultOnTracksActivateNavigationOnlyInInfiniteTrackMode() {
+    @Test fun defaultOnActivatesNavigationInBothLargeContainerModes() {
         assertTrue(GestureProfileState().enabled)
         for (mode in ShellDesktopMode.entries) {
-            val tiled = mode == ShellDesktopMode.TILED
+            val tiled = mode == ShellDesktopMode.TILED || mode == ShellDesktopMode.CANOPY
             assertEquals(if (tiled) HandGestureActivation.NAVIGATION else HandGestureActivation.INACTIVE,
                 HandGestureActivation.resolve(mode, true, false))
             assertEquals(if (tiled) HandGestureActivation.NAVIGATION else HandGestureActivation.DEBUG,

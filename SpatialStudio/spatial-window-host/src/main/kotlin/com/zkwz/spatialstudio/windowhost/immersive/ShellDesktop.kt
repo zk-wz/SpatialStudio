@@ -6,7 +6,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class ShellDesktopMode(val usesLocalWindowLayers: Boolean = false) {
-    FREEFORM, TILED(usesLocalWindowLayers = true), FOCUS, CANOPY(usesLocalWindowLayers = true)
+    FREEFORM, TILED(usesLocalWindowLayers = true), FOCUS, CANOPY(usesLocalWindowLayers = true);
+
+    val isPublicMode get() = this != FOCUS
+    companion object {
+        fun restorePublicMode(value: String?): ShellDesktopMode =
+            entries.firstOrNull { it.isPublicMode && it.name == value } ?: FREEFORM
+    }
 }
 @JvmInline internal value class ShellWorkspaceId(val raw: Long)
 @JvmInline internal value class ShellColumnId(val raw: Long)
@@ -19,9 +25,14 @@ internal data class ShellColumn(val id: ShellColumnId, val slot: ShellSlot)
 internal data class ShellDesktopRow(val id: ShellWorkspaceId, val columns: List<ShellColumn>, val focusU: Double = 0.0)
 internal data class ShellTaskMember(val id: WindowId, val xM: Double, val yM: Double)
 internal data class ShellTask(val id: ShellTaskId, val members: List<ShellTaskMember>)
-internal data class ShellCanopyMember(val id: WindowId, val x: Double, val y: Double, val width: Double, val height: Double)
+/** Three stable, ordered canopy workspaces; empty pages are implicit, never deleted. */
+internal enum class ShellCanopyWorkspace { FIRST, SECOND, THIRD;
+    fun adjacent(delta: Int): ShellCanopyWorkspace? = entries.getOrNull(ordinal + delta)
+}
+internal data class ShellCanopyMember(val id: WindowId, val x: Double, val y: Double, val width: Double, val height: Double,
+    val workspace: ShellCanopyWorkspace = ShellCanopyWorkspace.FIRST)
 internal sealed interface ShellMembership {
-    data object Canopy : ShellMembership
+    data class Canopy(val workspace: ShellCanopyWorkspace) : ShellMembership
     data class Tiled(val workspace: ShellWorkspaceId, val column: ShellColumnId) : ShellMembership
     data class Focus(val task: ShellTaskId) : ShellMembership
 }
@@ -51,12 +62,13 @@ internal class ShellDesktopTopology private constructor(
             check(put(column.slot.id, ShellMembership.Tiled(row.id, column.id)) == null) { "duplicate desktop member" }
         }
         for (member in canopy) {
-            check(put(member.id, ShellMembership.Canopy) == null) { "duplicate desktop member" }
+            check(put(member.id, ShellMembership.Canopy(member.workspace)) == null) { "duplicate desktop member" }
         }
         for (task in tasks) for (member in task.members) {
             check(put(member.id, ShellMembership.Focus(task.id)) == null) { "duplicate desktop member" }
         }
     }
+    val canopyByWorkspace = canopy.groupBy { it.workspace }
     fun withViewports(rows: List<ShellDesktopRow>): ShellDesktopTopology {
         require(rows.size==this.rows.size && rows.indices.all {
             rows[it].id==this.rows[it].id && rows[it].columns===this.rows[it].columns
@@ -83,10 +95,12 @@ internal data class ShellDesktopSnapshot(
     val activeRow: ShellWorkspaceId? = null,
     val activeTask: ShellTaskId? = null,
     val selected: WindowId? = null,
+    val activeCanopy: ShellCanopyWorkspace = ShellCanopyWorkspace.FIRST,
 ) {
     val rows get() = topology.rows
     val tasks get() = topology.tasks
     val canopy get() = topology.canopy
+    val activeCanopyMembers get() = topology.canopyByWorkspace[activeCanopy].orEmpty()
     val membership get() = topology.membership
 
     /** Structural change builds the index once; passing the current lists back keeps this snapshot. */
@@ -104,7 +118,7 @@ internal data class ShellDesktopSnapshot(
     }
     fun activeMembers(): List<WindowId> = when (mode) {
         ShellDesktopMode.FREEFORM -> emptyList()
-        ShellDesktopMode.CANOPY -> canopy.map {it.id}
+        ShellDesktopMode.CANOPY -> activeCanopyMembers.map {it.id}
         ShellDesktopMode.TILED -> activeRow?.let { topology.rowPositions[it] }?.let { rows[it].columns }
             ?.map { it.slot.id }.orEmpty()
         ShellDesktopMode.FOCUS -> activeTask?.let { topology.taskPositions[it] }?.let { tasks[it].members }
@@ -117,7 +131,7 @@ internal data class ShellDesktopSnapshot(
         val columns = HashSet<ShellColumnId>()
         val closedTasks = HashSet<ShellTaskId>()
         for (id in issued) when (val owner = membership.getValue(id)) {
-            ShellMembership.Canopy -> Unit
+            is ShellMembership.Canopy -> Unit
             is ShellMembership.Tiled -> { workspaces += owner.workspace; columns += owner.column }
             is ShellMembership.Focus -> closedTasks += owner.task
         }
@@ -133,7 +147,7 @@ internal data class ShellDesktopSnapshot(
         // An empty boundless mode keeps one real workspace as the next Add destination.
         val retainedRows = if (mode == ShellDesktopMode.TILED && keptRows.isEmpty())
             listOf(rows.first { it.id == activeRow }.copy(columns = emptyList())) else keptRows
-        val keptTopology = if (retainedRows === rows && keptTasks === tasks && issued.none {membership[it] == ShellMembership.Canopy}) topology
+        val keptTopology = if (retainedRows === rows && keptTasks === tasks && issued.none {membership[it] is ShellMembership.Canopy}) topology
             else topology.without(ids, retainedRows, keptTasks)
         return copy(topology = keptTopology,
             activeRow = activeRow?.takeIf { it in keptTopology.rowPositions } ?: retainedRows.firstOrNull()?.id,
@@ -143,10 +157,19 @@ internal data class ShellDesktopSnapshot(
 }
 
 /** Host-owned topology. No Entity, content session, focus policy, GPU resource or frame state. */
-internal class ShellDesktop(private val isLive: (WindowId) -> Boolean) {
-    private val mutable = MutableStateFlow(ShellDesktopSnapshot())
-    val state: StateFlow<ShellDesktopSnapshot> = mutable.asStateFlow()
+internal class ShellDesktop(
+    initialMode: ShellDesktopMode = ShellDesktopMode.FREEFORM,
+    private val onModeCommitted: (ShellDesktopMode) -> Unit = {},
+    private val isLive: (WindowId) -> Boolean,
+) {
     private var nextId = 1L
+    private val mutable = MutableStateFlow(
+        if (initialMode == ShellDesktopMode.TILED) {
+            val row = ShellDesktopRow(workspaceId(), emptyList())
+            ShellDesktopSnapshot(mode = initialMode, activeRow = row.id).withTopology(rows = listOf(row))
+        } else ShellDesktopSnapshot(mode = initialMode)
+    )
+    val state: StateFlow<ShellDesktopSnapshot> = mutable.asStateFlow()
     fun workspaceId() = ShellWorkspaceId(nextId++)
     fun columnId() = ShellColumnId(nextId++)
     fun taskId() = ShellTaskId(nextId++)
@@ -207,6 +230,7 @@ internal class ShellDesktop(private val isLive: (WindowId) -> Boolean) {
         val normalized = target.copy(revision = current.revision)
         if (normalized == current) return true
         mutable.value = normalized.copy(revision = current.revision + 1)
+        if (normalized.mode != current.mode) onModeCommitted(normalized.mode)
         return true
     }
 
@@ -222,7 +246,8 @@ internal enum class ShellPlanRejection {
     STALE_REVISION, CONTENT_NOT_READY, PRESENTATION_UNAVAILABLE, SNAP_GROUP,
 }
 internal sealed interface ShellDestination {
-    data class Canopy(val center: Pair<Int, Int>? = null, val drag: ShellCanopyDragSample? = null) : ShellDestination
+    data class Canopy(val center: Pair<Int, Int>? = null, val drag: ShellCanopyDragSample? = null,
+        val workspace: ShellCanopyWorkspace? = null) : ShellDestination
     data class Workspace(val id: ShellWorkspaceId?, val index: Int = Int.MAX_VALUE,
         val centerOnDrop: Boolean = false) : ShellDestination
     data class WorkspaceEdge(val workspace: ShellWorkspaceId, val above: Boolean) : ShellDestination

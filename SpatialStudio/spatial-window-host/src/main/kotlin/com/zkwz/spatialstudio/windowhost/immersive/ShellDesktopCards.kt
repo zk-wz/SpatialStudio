@@ -72,7 +72,7 @@ internal fun shellDesktopCardPixels(kind: ShellDesktopCardKind, widthM: Float, h
 internal fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlannedWindow): ShellPose? {
     val body=window.pose?:return null
     val owner=plan.topology.membership[window.id]
-    if(owner == ShellMembership.Canopy)return body
+    if(owner is ShellMembership.Canopy)return body
     if(owner is ShellMembership.Tiled) {
         val topology=plan.topology.topology
         val rowIndex=topology.rowPositions[owner.workspace]?:return null

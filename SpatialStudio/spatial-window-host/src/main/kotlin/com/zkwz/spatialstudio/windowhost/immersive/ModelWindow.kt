@@ -335,7 +335,6 @@ internal class ModelWindow(
     private var titleDepthSubmitted=false
     internal var mouseTitlePivot: Vector3?=null
         private set
-    internal val adjustingTitleDepth get()=titleDepthMotion!=null
     internal val finishingTitleDepth get()=!dragging && titleDepthMotion!=null
     internal val hasPresentationMotion get()=dragging || spatialDrag!=null || titleDepthMotion!=null || resizeMotion.busy
     private var presentationTime: Long?=null
@@ -355,6 +354,7 @@ internal class ModelWindow(
      * only place this becomes false.
      */
     private var freeBaselinePending = true
+    private var pendingReleasePose: ShellPose? = null
     /**
      * Logical size a user's own resize gesture requested. This instance-local intent is consumed
      * only by that request's real committed frame; management quantization and failures never set it.
@@ -1124,6 +1124,12 @@ internal class ModelWindow(
         refreshBodyVisible()
         prop.presentLocated()
         if(closed || minimized)return
+        pendingReleasePose?.let { target ->
+            if(currentContentPrepared) {
+                pendingReleasePose=null
+                animateReleaseTo(target)
+            }
+        }
         presentationDelta=presentationTime?.let {((time-it).coerceAtLeast(0)/1_000_000_000f)}?:0f
         presentationTime=time
         if(hasWindowFrame)animateControls(time)
@@ -1498,6 +1504,19 @@ internal class ModelWindow(
             fade?.horizontal == ModelHorizontalEdge.RIGHT, fade?.vertical == ModelVerticalEdge.TOP,
             fade?.vertical == ModelVerticalEdge.BOTTOM, fade?.fraction ?: 0f)
     }
+    /** Translation seeds its measured attachment before waiting for the independent body's first frame. */
+    internal fun releaseWhenPrepared(target: ShellPose) { pendingReleasePose=target }
+    internal fun releaseFromContainer() = animateReleaseTo(shellReleasePose(shellPose(), viewerPosition()))
+    private fun animateReleaseTo(target: ShellPose) {
+        interruptMotion()
+        freeBaselinePending=true
+        val reduced=(scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
+        scene.scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(poseTarget,target)),reduced))
+        if(reduced)scene.scheduler.currentLease(poseTarget)?.let {
+            scene.scheduler.presentDirect(it,target.position,target.rotation,target.scale,1f)
+        }
+    }
+
     internal fun adoptDistanceBaseline() {
         viewerPosition()?.let {distanceScale.adopt(distance(shellPose().position,it),visualScale)}
     }
@@ -1525,6 +1544,7 @@ internal class ModelWindow(
      * transaction is released at the last preview and the root keeps its current pose.
      */
     fun interruptMotion() {
+        pendingReleasePose=null
         spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;mouseDragInput=null;presentationTime=null;presentationDelta=0f
         draggingCollapsedHandle=false
         if(dragging) {

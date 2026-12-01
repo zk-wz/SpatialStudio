@@ -19,6 +19,9 @@ internal data class ShellTransitionBatch(val targets: List<ShellTransitionTarget
 /** A planar rectangle occupying the same grid cells throughout horizontal navigation. */
 internal data class ShellRowTarget(val id: ShellTargetId, val arc: Double, val y: Double,
     val band: ShellRowTrack, val offset: Vector3, val visibility: Float)
+internal data class ShellCanopyOrbitTarget(val id: ShellTargetId, val workspace: ShellCanopyWorkspace,
+    val pose: ShellPose, val visibility: Float = 1f)
+
 
 /** The Stage's only final pose writer. Existing SpatialView frames remain its only clock. */
 internal class ShellFrameScheduler : AutoCloseable {
@@ -40,6 +43,12 @@ internal class ShellFrameScheduler : AutoCloseable {
         val members: List<ShellTrackMember>, val progress: ShellScalarMotion,
         val leases: Map<ShellTargetId, ShellPoseLease>, val rows: List<ShellWorkspaceId>)
     private var trackMotion: TrackMotion? = null
+    private class CanopyMember(val target: ShellCanopyOrbitTarget, val local: ShellMotion, val lease: ShellPoseLease)
+    private class CanopyMotion(val orbit: ShellCanopyOrbit, val page: ShellScalarMotion,
+        val members: LinkedHashMap<ShellTargetId,CanopyMember> = linkedMapOf())
+    private var canopyMotion: CanopyMotion? = null
+    val canopyMoving get() = canopyMotion != null
+
     private val observers = ArrayList<(Long) -> Unit>(0)
     /** Stable for the whole tick; rebuilt only when registration changes, so a tick never copies it. */
     private var observerSnapshot: Array<(Long) -> Unit> = emptyArray()
@@ -53,7 +62,7 @@ internal class ShellFrameScheduler : AutoCloseable {
     val targetCount get() = entries.size
     val leaseCount get() = entries.values.count { it.lease != null }
     val motionCount get() = entries.values.count { it.motion.running || it.alpha.running } +
-        (if (rowMotion != null) 1 else 0) + (if (trackMotion != null) 1 else 0)
+        (if (rowMotion != null) 1 else 0) + (if (trackMotion != null) 1 else 0) + (if (canopyMotion != null) 1 else 0)
     val rowMoving get() = rowMotion != null
     val observerCount get() = observerSnapshot.size
     fun leases(driver: ShellPoseDriver) = entries.values.count { it.lease?.driver == driver }
@@ -145,6 +154,7 @@ internal class ShellFrameScheduler : AutoCloseable {
         if (reduced) {
             rowMotion?.motion?.finish()
             trackMotion?.progress?.finish()
+            canopyMotion?.let { motion -> motion.page.finish();motion.members.values.forEach {it.local.finish()} }
         }
         for (entry in entries.values) {
             if (entry.pending != null) entry.pendingReduced = reduced
@@ -276,9 +286,77 @@ internal class ShellFrameScheduler : AutoCloseable {
         }
     }
 
+    /** A single scroll coordinate drives all live pages, including a quick reversal/second switch. */
+    fun canopyPagePosition(orbit: ShellCanopyOrbit, fallback: ShellCanopyWorkspace): Float =
+        canopyMotion?.takeIf { it.orbit == orbit }?.page?.value ?: fallback.ordinal.toFloat()
+
+    fun submitCanopyOrbit(orbit: ShellCanopyOrbit, previous: ShellCanopyWorkspace, next: ShellCanopyWorkspace,
+        targets: List<ShellCanopyOrbitTarget>) {
+        if (closed) return
+        if (canopyMotion?.orbit != orbit) cancelCanopyOrbit()
+        val group = canopyMotion ?: CanopyMotion(orbit,ShellScalarMotion(previous.ordinal.toFloat()))
+        for (target in targets) {
+            val entry = entries[target.id] ?: continue
+            if (entry.lease?.driver?.let { it != ShellPoseDriver.DESKTOP } == true) continue
+            val old = group.members[target.id]
+            val offset = group.page.value - target.workspace.ordinal
+            // Undo the sampled rigid rotation first, so a member still settling its layout or
+            // returning from an interrupted switch starts at exactly its currently displayed pose.
+            val local = if (old != null && old.lease === entry.lease && old.target.workspace == target.workspace) old.local
+                else ShellMotion(orbit.pose(entry.motion.presented,-offset))
+            local.target(target.pose,now,reducedOverride == true)
+            val lease = ShellPoseLease(target.id,ShellPoseDriver.DESKTOP,nextEpoch++,this)
+            entry.lease = lease
+            entry.pending = null
+            entry.motion.interrupt()
+            entry.alpha.target(entry.alpha.value,now,reduced = true)
+            group.members[target.id] = CanopyMember(target,local,lease)
+        }
+        if (group.members.isEmpty()) return
+        group.page.target(next.ordinal.toFloat(),now,reducedOverride == true)
+        canopyMotion = group
+    }
+
+    /** Finish one already-committed page before an immediate mode or reduced-motion handoff. */
+    fun finishCanopyOrbit() {
+        val group = canopyMotion ?: return
+        group.page.finish()
+        group.members.values.forEach { it.local.finish() }
+        tickCanopyOrbit(now)
+    }
+
+    fun cancelCanopyOrbit() {
+        val group = canopyMotion ?: return
+        for ((id,member) in group.members) {
+            if (entries[id]?.lease === member.lease) entries[id]?.lease = null
+        }
+        canopyMotion = null
+    }
+
+    private fun tickCanopyOrbit(nowNanos: Long) {
+        val group = canopyMotion ?: return
+        group.page.tick(nowNanos)
+        val iterator = group.members.iterator()
+        while (iterator.hasNext()) {
+            val (id,member) = iterator.next()
+            val entry = entries[id]
+            if (entry == null || entry.lease !== member.lease) {iterator.remove();continue}
+            member.local.tick(nowNanos)
+            val offset = group.page.value - member.target.workspace.ordinal
+            val pose = group.orbit.pose(member.local.presented,offset)
+            entry.motion.snap(pose)
+            entry.alpha.target(member.target.visibility * group.orbit.visibility(offset),nowNanos,reduced = true)
+            entry.present(pose.position,pose.rotation,pose.scale,entry.alpha.value)
+            entry.dirty = false
+        }
+        if (group.members.isEmpty() || !group.page.running && group.members.values.none {it.local.running})
+            cancelCanopyOrbit()
+    }
+
     fun moving(target: ShellTargetId): Boolean =
         entries[target]?.let { it.motion.running || it.alpha.running } == true ||
-            trackMotion?.leases?.containsKey(target) == true
+            trackMotion?.leases?.containsKey(target) == true ||
+            canopyMotion?.members?.get(target)?.lease?.let { entries[target]?.lease === it } == true
     /** The pose this target actually presents now; a new press freezes exactly this value. */
     fun presented(target: ShellTargetId): ShellPose? = entries[target]?.motion?.presented
 
@@ -337,6 +415,7 @@ internal class ShellFrameScheduler : AutoCloseable {
                 rowMotion = null
             }
         }
+        tickCanopyOrbit(nowNanos)
         for (entry in entries.values) {
             if (entry.lease?.driver != ShellPoseDriver.DESKTOP && !entry.dirty && !entry.alpha.running && !entry.motion.running) continue
             val changed = entry.motion.tick(nowNanos)
@@ -379,6 +458,7 @@ internal class ShellFrameScheduler : AutoCloseable {
         for (entry in entries.values) { entry.motion.pause(at); entry.alpha.pause(at) }
         rowMotion?.motion?.pause(at)
         trackMotion?.progress?.pause(at)
+        canopyMotion?.let { motion -> motion.page.pause(at);motion.members.values.forEach {it.local.pause(at)} }
     }
 
     fun resume(nowNanos: Long) {
@@ -386,6 +466,7 @@ internal class ShellFrameScheduler : AutoCloseable {
         for (entry in entries.values) { entry.motion.resume(nowNanos); entry.alpha.resume(nowNanos) }
         rowMotion?.motion?.resume(nowNanos)
         trackMotion?.progress?.resume(nowNanos)
+        canopyMotion?.let { motion -> motion.page.resume(nowNanos);motion.members.values.forEach {it.local.resume(nowNanos)} }
         now = nowNanos; pausedAt = null
     }
 
@@ -398,5 +479,6 @@ internal class ShellFrameScheduler : AutoCloseable {
         entries.clear()
         rowMotion = null
         trackMotion = null
+        canopyMotion = null
     }
 }

@@ -113,7 +113,6 @@ class WindowHostPureTest {
         }
         assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
         assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)
-        assertFalse(WindowContentSource.HOST_DESKTOP_DEBUG.dpLayout)
     }
 
     @Test
@@ -187,7 +186,7 @@ class WindowHostPureTest {
     @Test
     fun nativeManagementWindowsShareOrdinarySideControlsAndIndependentScrollIdentity() {
         val native=listOf(WindowContentSource.HOST_SETTINGS,WindowContentSource.HOST_MODEL_PLACEMENT,
-            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,WindowContentSource.HOST_NOTE_PAPER,
+            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,
             WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
         assertTrue(WindowContentSource.LINUX.hasSideControls)
         assertTrue(native.all { it.hasSideControls && DragScrollPreferences.validAppId(it.sideControlsAppId) })
@@ -199,6 +198,18 @@ class WindowHostPureTest {
         assertFalse(WindowContentSource.HOST_TRANSLATION.hasSideControls)
         assertFalse(WindowContentSource.HOST_IMAGE.hasSideControls)
         assertFalse(WindowContentSource.HOST_NOTE_EDITOR.hasSideControls)
+    }
+
+    @Test
+    fun notePaperIsIndependentlyManagedWithoutSideControls() {
+        val paper = WindowContentSource.HOST_NOTE_PAPER
+        val editor = WindowContentSource.HOST_NOTE_EDITOR
+        assertTrue(paper.ordinaryHostUi)
+        assertTrue(paper.independentlyManaged)
+        assertFalse(paper.hasSideControls)
+        assertNull(paper.sideControlsAppId)
+        assertFalse(editor.independentlyManaged)
+        assertFalse(editor.hasSideControls)
     }
 
     @Test

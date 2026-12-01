@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShellTrackLayoutTest {
+    @Test fun trackAngleButtonsUseFiveDegreeStopsFromTenToThirty() {
+        assertEquals(10f, DesktopPreferences().verticalBendDegrees, 0f)
+        var angle = 10f
+        for (expected in listOf(15f, 20f, 25f, 30f, 30f)) {
+            angle = trackBendStep(angle, true)
+            assertEquals(expected, angle, 0f)
+        }
+        for (expected in listOf(25f, 20f, 15f, 10f, 10f)) {
+            angle = trackBendStep(angle, false)
+            assertEquals(expected, angle, 0f)
+        }
+        assertEquals(15f, trackBendStep(12.5f, true), 0f)
+        assertEquals(10f, trackBendStep(12.5f, false), 0f)
+    }
+
     private val distance=DesktopPreferences().layoutDistanceM.toDouble()
     private val height=ShellTrackLayout.HEIGHT_M
 

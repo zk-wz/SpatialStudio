@@ -385,7 +385,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         val firstFrame = !target.framed
         target.framed=true
         // Region occlusion consumes only committed face geometry, including the first frame.
-        if (firstFrame && scene.region.ownsKey(key) && key != scene.region.tooltipKey) scene.invalidateMasks()
+        if (firstFrame && scene.region.ownsKey(key) && key != scene.region.tooltipKey && key != scene.region.desktopBadgeKey) scene.invalidateMasks()
         if(active===target)return
         val previous=active
         active=target

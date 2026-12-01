@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
@@ -46,6 +47,12 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
             canopyGrid.updateOpacity(gridFade.sample(now))
         }
     }
+    fun hideCanopyGridForSwitch() {
+        gridFade.clear()
+        canopyGrid.updateOpacity(0f)
+        lastCanopyGridActive = false
+    }
+
     fun pause() {
         landingPreview.clear();lastLanding=null
         canopyOutline.clear();lastCanopyOutline=null
@@ -72,7 +79,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val outline = if (smallSnap == null) scene.shell.canopyLandingTarget else null
         val mode = plan?.topology?.mode
         val reduced = reducedMotion()
-        val canopyGridActive = scene.shell.canopyGridActive || outline != null
+        val canopyGridActive = !scene.shell.canopySlideActive && (scene.shell.canopyGridActive || outline != null)
         if (plan === lastPlan && preview === lastPreview && lastFrozenVersion == frozenVersion &&
             lastGhosts == ghosts && lastResizeGrid == resizeGrid && lastLanding == landing &&
             lastCanopyOutline == outline && lastReducedMotion == reduced && lastCanopyGridActive == canopyGridActive) return

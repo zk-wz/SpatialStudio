@@ -194,7 +194,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
 
     fun toggle(window: ModelWindow) {
         val group = mainGroup(window.id)
-        if (group != null) disable(group)
+        if (group != null) disable(group, releaseMain = true)
         else if (!window.managed && scene.windowSnap.canJoinEnvironment(window.id)) {
             scene.windowSnap.environmentJoined(setOf(window.id))
             val anchor = Entity().also {
@@ -208,7 +208,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     }
 
     fun environmentJoined(members: Set<WindowId>) {
-        groups.filter { it.main in members }.forEach(::disable)
+        groups.filter { it.main in members }.forEach { disable(it) }
     }
 
     fun setPinned(window: ModelWindow, pinned: Boolean): Boolean {
@@ -270,7 +270,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
         (window.hostContent == null || scene.bodyRaster(window.id)?.framePrepared == true)
 
     private fun destination(window: ModelWindow, pose: ShellPose): Pair<Drop, ShellLandingTarget>? {
-        if (groups.isEmpty() || !shown(window) || window.adjustingTitleDepth || window.finishingTitleDepth ||
+        if (groups.isEmpty() || !shown(window) ||
             !scene.canJoinFocusShelf(window.id) || !scene.smallContainerDragSource(window)) return null
         val eye = scene.smallContainerViewer() ?: return null
         val body = pose.compose(ShellPose(window.contentOffset)).position
@@ -516,7 +516,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
         return promoteSuccessor(group, successor)
     }
 
-    private fun disable(group: Group, closingMain: Boolean = false) {
+    private fun disable(group: Group, closingMain: Boolean = false, releaseMain: Boolean = false) {
         if (preview?.group === group) clearLanding()
         cancelTransfer(group)
         switches.remove(group.main)?.cancel()
@@ -534,7 +534,8 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
         }
         if (!closingMain) scene.windows[group.main]?.let { window ->
             window.updatePinned(group.pinned)
-            scene.shell.adoptPose(window.id)
+            if(releaseMain && shown(window))window.releaseFromContainer()
+            else scene.shell.adoptPose(window.id)
         }
         scene.retireFocusShelf(group)
     }

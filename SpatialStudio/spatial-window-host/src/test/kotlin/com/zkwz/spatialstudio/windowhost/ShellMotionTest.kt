@@ -13,6 +13,91 @@ import kotlin.math.atan2
 
 class ShellMotionTest {
     private fun pose(x: Float) = ShellPose(Vector3(x, 0f, 0f))
+    @Test fun canopyOrbitRotatesPositionAndFacingAroundTheEnvironmentAxis() {
+        val center = Vector3(3f,1.6f,2f)
+        val orbit = ShellCanopyOrbit(center,Vector3(0f,1f,0f),kotlin.math.PI.toFloat())
+        val base = ShellPose(center+Vector3(0f,.5f,-9f),Quat(),2f)
+        val halfway = orbit.pose(base,.5f)
+        assertEquals(center.x-9f,halfway.position.x,.0001f)
+        assertEquals(base.position.y,halfway.position.y,.0001f)
+        assertEquals(center.z,halfway.position.z,.0001f)
+        val normal = halfway.rotation.rotateVector(Vector3(0f,0f,1f))
+        assertEquals(1f,normal.x,.0001f)
+        assertEquals(0f,normal.z,.0001f)
+        assertEquals(base.scale,halfway.scale,0f)
+        assertEquals(1f,orbit.visibility(.5f),0f)
+        assertEquals(0f,orbit.visibility(1f),0f)
+        assertEquals(0f,orbit.visibility(2f),0f)
+        assertEquals(base,orbit.pose(base,0f))
+    }
+
+    @Test fun canopyPagesShareOneCircularCoordinateAndRetargetFromTheActualPose() {
+        val scheduler = ShellFrameScheduler()
+        val orbit = ShellCanopyOrbit(Vector3.ZERO,Vector3(0f,1f,0f),kotlin.math.PI.toFloat())
+        val a = ShellTargetId.Window(WindowId("canopy-a"))
+        val b = ShellTargetId.Window(WindowId("canopy-b"))
+        val aBase = ShellPose(Vector3(0f,.2f,-9f))
+        val bBase = ShellPose(Vector3(1f,.8f,-8f))
+        val alpha = mutableMapOf<ShellTargetId,Float>()
+        scheduler.bind(a,aBase) {_,_,_,value -> alpha[a]=value}
+        scheduler.bind(b,orbit.pose(bBase,-1f)) {_,_,_,value -> alpha[b]=value}
+        scheduler.setAlpha(b,0f)
+        scheduler.tick(0L)
+        val targets = listOf(ShellCanopyOrbitTarget(a,ShellCanopyWorkspace.FIRST,aBase),
+            ShellCanopyOrbitTarget(b,ShellCanopyWorkspace.SECOND,bBase))
+        scheduler.submitCanopyOrbit(orbit,ShellCanopyWorkspace.FIRST,ShellCanopyWorkspace.SECOND,targets)
+        scheduler.tick(100_000_000)
+        val page = scheduler.canopyPagePosition(orbit,ShellCanopyWorkspace.SECOND)
+        assertTrue(page in 0f..1f)
+        val aNow = scheduler.presented(a)!!
+        val bNow = scheduler.presented(b)!!
+        fun assertPosition(expected: ShellPose,actual: ShellPose) {
+            assertEquals(expected.position.x,actual.position.x,.0001f)
+            assertEquals(expected.position.y,actual.position.y,.0001f)
+            assertEquals(expected.position.z,actual.position.z,.0001f)
+        }
+        assertPosition(orbit.pose(aBase,page),aNow)
+        assertPosition(orbit.pose(bBase,page-1f),bNow)
+        assertTrue(aNow.position.x<0f)
+        assertEquals(9f,kotlin.math.hypot(aNow.position.x,aNow.position.z),.0001f)
+        scheduler.submitCanopyOrbit(orbit,ShellCanopyWorkspace.SECOND,ShellCanopyWorkspace.FIRST,targets)
+        assertEquals(aNow,scheduler.presented(a))
+        assertEquals(bNow,scheduler.presented(b))
+        scheduler.tick(2_000_000_000)
+        assertPosition(aBase,scheduler.presented(a)!!)
+        assertPosition(orbit.pose(bBase,-1f),scheduler.presented(b)!!)
+        assertEquals(1f,alpha[a]!!,0f)
+        assertEquals(0f,alpha[b]!!,0f)
+        assertFalse(scheduler.canopyMoving)
+        scheduler.close()
+    }
+
+    @Test fun canopyOrbitUsesExistingLeaseAndReduceMotionContract() {
+        val scheduler = ShellFrameScheduler()
+        val orbit = ShellCanopyOrbit(Vector3.ZERO,Vector3(0f,1f,0f),kotlin.math.PI.toFloat())
+        val a = ShellTargetId.Window(WindowId("canopy-a"))
+        val b = ShellTargetId.Window(WindowId("canopy-b"))
+        val base = ShellPose(Vector3(0f,0f,-9f))
+        scheduler.bind(a,base) {_,_,_,_->}
+        scheduler.bind(b,orbit.pose(base,-1f)) {_,_,_,_->}
+        scheduler.tick(0)
+        scheduler.submitCanopyOrbit(orbit,ShellCanopyWorkspace.FIRST,ShellCanopyWorkspace.SECOND,listOf(
+            ShellCanopyOrbitTarget(a,ShellCanopyWorkspace.FIRST,base),
+            ShellCanopyOrbitTarget(b,ShellCanopyWorkspace.SECOND,base)))
+        scheduler.tick(100_000_000)
+        val captured = scheduler.presented(b)!!
+        val lease = scheduler.acquire(b,ShellPoseDriver.DIRECT)!!
+        assertTrue(lease.valid)
+        scheduler.configureMotion(true)
+        scheduler.tick(110_000_000)
+        assertEquals(captured,scheduler.presented(b))
+        assertEquals(orbit.pose(base,1f),scheduler.presented(a))
+        assertFalse(scheduler.canopyMoving)
+        assertTrue(lease.valid)
+        lease.close()
+        scheduler.close()
+    }
+
     @Test fun redirectionPreservesValueAndVelocityInsteadOfJumpingOrReversingInstantly() {
         val motion = ShellMotion(pose(0f))
         motion.target(pose(2f), 0)

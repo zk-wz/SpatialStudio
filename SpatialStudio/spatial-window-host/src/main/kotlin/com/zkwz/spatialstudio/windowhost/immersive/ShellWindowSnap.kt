@@ -116,11 +116,11 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         return pose.compose(ShellPose(Vector3(member.geometry.widthM / 2f, 0f, 0f)))
     }
 
-    fun toggle(id: WindowId) {
+    fun toggle(id: WindowId, release: Boolean = true) {
         if (!canReceive(id)) return
         if (enabled(id)) {
             disable(id)
-            attachments.keys.filter { owner(it) == id }.forEach(::detach)
+            attachments.keys.filter { owner(it) == id }.forEach { detach(it, release) }
         } else enabled[id] = Unit
     }
 
@@ -130,14 +130,16 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         cancelTransfer(id)
     }
 
-    fun detach(id: WindowId) {
+    fun detach(id: WindowId, release: Boolean = true) {
+        val visible=scene.windows[id]?.let(::shown)==true
         val relation = attachments.remove(id) ?: return
         leases.remove(id)?.close()
         scene.shell.setDerivedHidden(id, false)
         if (hiddenWithOwner.remove(id) && !userMinimized(id)) scene.shell.restoreFollower(id)
         scene.windows[id]?.let { child ->
             scene.scheduler.setAlpha(child.poseTarget, 1f)
-            scene.shell.adoptPose(id)
+            if(release && visible)child.releaseFromContainer() else scene.shell.adoptPose(id)
+            if(scene.focused==id)scene.activate(id)
         }
         scene.shell.geometryChanged(relation.slot.main)
         scene.invalidateMasks()
@@ -145,7 +147,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
 
     fun removed(id: WindowId) {
         enabled.remove(id)
-        attachments.keys.filter { owner(it) == id }.forEach(::detach)
+        attachments.keys.filter { owner(it) == id }.forEach { detach(it, release=false) }
         attachments.remove(id)?.let { relation ->
             leases.remove(id)?.close()
             scene.shell.geometryChanged(relation.slot.main)
@@ -282,7 +284,6 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     private fun destination(window: ModelWindow, pose: ShellPose, rejected: ((String)->Unit)?=null): Pair<Placement, ShellPose>? {
         fun reject(reason: String): Pair<Placement,ShellPose>? {rejected?.invoke(reason);return null}
         if(enabled.isEmpty())return reject("no_enabled_main")
-        if(window.adjustingTitleDepth || window.finishingTitleDepth)return reject("title_depth")
         if(hasMembers(window.id))return reject("source_has_members")
         if(!shown(window))return reject("source_not_shown")
         if(!scene.windowFocus.canJoinEnvironment(window.id))return reject("source_focus_owned")

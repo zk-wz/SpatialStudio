@@ -5,18 +5,25 @@ internal enum class HandGestureActivation {
 
     companion object {
         fun resolve(mode: ShellDesktopMode, navigationEnabled: Boolean, debugVisible: Boolean) = when {
-            mode == ShellDesktopMode.TILED && navigationEnabled -> NAVIGATION
+            (mode == ShellDesktopMode.TILED || mode == ShellDesktopMode.CANOPY) && navigationEnabled -> NAVIGATION
             debugVisible -> DEBUG
             else -> INACTIVE
         }
     }
 }
 
-/** Navigation uses the same actions as the infinite-track controls. */
-internal fun GestureDirection.navigationAction(mode: ShellDesktopMode): DesktopAction? =
-    if (mode == ShellDesktopMode.TILED) when (this) {
+/** Hand motion follows content direction. Canopy gestures switch whole workspaces, not members. */
+internal fun GestureDirection.navigationAction(mode: ShellDesktopMode): DesktopAction? = when (mode) {
+    ShellDesktopMode.TILED -> when (this) {
         GestureDirection.LEFT -> ShellOperation.ROTATE_LEFT.action
         GestureDirection.RIGHT -> ShellOperation.ROTATE_RIGHT.action
         GestureDirection.UP -> ShellOperation.MOVE_UP.action
         GestureDirection.DOWN -> ShellOperation.MOVE_DOWN.action
-    } else null
+    }
+    ShellDesktopMode.CANOPY -> when (this) {
+        GestureDirection.LEFT -> DesktopAction.NEXT_CONTEXT
+        GestureDirection.RIGHT -> DesktopAction.PREVIOUS_CONTEXT
+        GestureDirection.UP, GestureDirection.DOWN -> null
+    }
+    else -> null
+}

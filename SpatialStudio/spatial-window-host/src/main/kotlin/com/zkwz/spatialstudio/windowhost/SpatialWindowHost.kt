@@ -885,27 +885,6 @@ class SpatialWindowHost(
 
     internal fun screenshotPinSource(id: WindowId): java.io.File? = screenshotPins[id]
 
-    internal val desktopDebugWindowsAvailable get() = BuildConfig.DEBUG
-
-    /** Debug menu shortcut uses the same Host endpoint and lifecycle as other Full windows. */
-    internal fun openDesktopDebugWindow(widthPx: Int,heightPx: Int): WindowId {
-        val id=Ids.newWindowId()
-        val tag=containerTag(sessionId.raw,id.raw)
-        val name="desktop-debug"
-        registry.onOpenRequested(id,WindowContentSource.HOST_DESKTOP_DEBUG,name,tag,PARENT_ID_MAIN,
-            title=context.getString(R.string.desktop_debug_window_title))
-        val bundle=Bundle().apply {
-            putString(BUNDLE_KEY_WINDOW_ID,id.raw);putString(BUNDLE_KEY_PARENT_ID,PARENT_ID_MAIN)
-            putInt(BUNDLE_KEY_WINDOW_WIDTH,widthPx);putInt(BUNDLE_KEY_WINDOW_HEIGHT,heightPx)
-        }
-        try {
-            openTaggedContainer(id,name,tag,bundle)
-            registry.onContainerOpened(id)
-        }
-        catch (error: Throwable) {onHostWindowDestroyed(id);throw error}
-        return id
-    }
-
     /** Transient Host task for the Full Space guide; no guest or catalog entry. */
     internal fun openOnboardingDemo(kind: OnboardingDemoKind=OnboardingDemoKind.TEST_APP): WindowId {
         val id=Ids.newWindowId()
@@ -952,9 +931,9 @@ class SpatialWindowHost(
     fun bindHostSettingsDestinationHandler(id: WindowId, handler: (HostSettingsDestination) -> Unit): AutoCloseable =
         contentSessions.bindSettingsDestinationHandler(id, handler)
 
-    internal fun openImmersiveModelPlacement(title: String = context.getString(R.string.full_navigation_library),initialStageOffset: Vector3?=null,onboardingOwned:Boolean=false): WindowId? =
+    internal fun openImmersiveModelPlacement(title: String = context.getString(R.string.full_navigation_library),onboardingOwned:Boolean=false): WindowId? =
         openImmersiveManagementPanel(WindowContentSource.HOST_MODEL_PLACEMENT,
-            WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT, title,initialStageOffset,onboardingOwned=onboardingOwned)
+            WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT, title,onboardingOwned=onboardingOwned)
 
     internal fun openImmersiveAppCenter(onboardingOwned: Boolean=false): WindowId? {
         return openImmersiveManagementPanel(WindowContentSource.HOST_APP_CENTER, WindowContainerSpecs.IMMERSIVE_APP_CENTER,
@@ -1221,9 +1200,6 @@ class SpatialWindowHost(
                     presenter.openHost(id, sizing.copy(minWidth = minimum.width, minHeight = minimum.height).normalized()) {
                         contentSessions.Content(id) { com.pico.spatial.ui.design.PicoTheme { HandGestureDebugPanel() } }
                     }
-                }
-                WindowContentSource.HOST_DESKTOP_DEBUG -> presenter.openHost(id,sizing) {
-                    contentSessions.Content(id) {ShellDebugWindow(this,id)}
                 }
                 WindowContentSource.HOST_ONBOARDING_DEMO -> presenter.openHost(id,sizing) {
                     contentSessions.Content(id) {OnboardingDemoContent(registry.windows.value[id]?.title)}

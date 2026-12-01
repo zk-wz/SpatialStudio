@@ -119,7 +119,7 @@ fun SpatialWindowHost.relocateSavedNote(entryId: String): WindowId? {
         if (id in shell.desktop.state.value.membership && !apply(ShellDesktopCommand.Remove(listOf(id),retainPlacement=true))) return false
         if (scene.windows[id]==null && !recreateImmersiveEndpoint(id)) return false
         val window=scene.windows[id] ?: return false
-        if (scene.windowSnap.enabled(id)) scene.windowSnap.toggle(id) else scene.windowSnap.detach(id)
+        if (scene.windowSnap.enabled(id)) scene.windowSnap.toggle(id, release=false) else scene.windowSnap.detach(id, release=false)
         if (!scene.windowFocus.detachForPlacement(window)) return false
         if (window.minimized && !apply(ShellDesktopCommand.Restore(id,recall=false))) return false
         if (scene.windows[id]!==window || !scene.acceptsInput) return false

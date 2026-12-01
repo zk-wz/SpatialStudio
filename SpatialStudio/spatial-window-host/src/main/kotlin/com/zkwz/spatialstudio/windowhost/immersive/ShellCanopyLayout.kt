@@ -1,9 +1,11 @@
 package com.zkwz.spatialstudio.windowhost
 
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
-/** Flat m×n bodies fitted to one continuous dome, with no row/track viewport. */
+/** Independent flat m×n body packing for each fixed dome; only the active dome presents windows. */
 internal class ShellCanopyLayout : ShellLayoutStrategy {
     override fun plan(input: ShellLayoutInput): ShellPlanResult {
         val surface=input.preferences.canopySurface
@@ -28,20 +30,28 @@ internal class ShellCanopyLayout : ShellLayoutStrategy {
         }
         val edit=input.canopyEdit
         val insertion = input.canopyInsertion
-        val members = (when {
-            edit != null -> ShellCanopyPacking.edit(input.source.canopy, normalized, edit.id, edit.drag)
-            insertion != null -> ShellCanopyPacking.insert(input.source.canopy, normalized, insertion.id, insertion.drag)
-            else -> ShellCanopyPacking.restore(normalized)
-        })
-            ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,input.target.canopy.map {it.id})
+        val members = ArrayList<ShellCanopyMember>(normalized.size)
+        for (workspace in ShellCanopyWorkspace.entries) {
+            val group = normalized.filter { it.workspace == workspace }
+            val source = input.source.topology.canopyByWorkspace[workspace].orEmpty()
+            val packed = when {
+                edit != null && group.any { it.id == edit.id } -> ShellCanopyPacking.edit(source, group, edit.id, edit.drag)
+                insertion != null && group.any { it.id == insertion.id } -> ShellCanopyPacking.insert(source, group, insertion.id, insertion.drag)
+                else -> ShellCanopyPacking.restore(group)
+            } ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,group.map {it.id})
+            members += packed
+        }
         for(slot in members) {
             val fact=input.facts.getValue(slot.id);val size=sizes.getValue(slot.id)
             val pose=surface.regionPose(slot.x,slot.y,slot.width,slot.height)
             val width=size.width.toDouble()/fact.pixelsPerMeter
             val height=size.height.toDouble()/fact.pixelsPerMeter
             val rect=ShellRect((slot.x+slot.width/2.0)*surface.step,(slot.y+slot.height/2.0)*surface.step,width,height)
-            windows[slot.id]=ShellPlannedWindow(slot.id,rect,size,input.reference.compose(pose),!fact.minimized,
-                visibility=if(fact.minimized)0f else 1f)
+            val active = slot.workspace == input.target.activeCanopy
+            val visible = active && !fact.minimized
+            windows[slot.id]=ShellPlannedWindow(slot.id,rect,size,
+                if(active)input.reference.compose(pose) else null,visible,
+                visibility=if(visible)1f else 0f)
             mutations+=WindowMetadataMutation.Put(slot.id,ShellMetadata.canopyLayout,slot)
         }
         val target=input.target.withTopology(canopy=members)
@@ -85,4 +95,34 @@ internal class ShellCanopyLayout : ShellLayoutStrategy {
             return null
         }
     }
+}
+
+/** The axis of the actual surface of revolution, expressed in Stage owner coordinates.
+ * A positive turn moves the front point left. Every member keeps its exact radius and pitch.
+ */
+internal data class ShellCanopyOrbit(val center: Vector3, val axis: Vector3, val pageAngle: Float) {
+    fun pose(base: ShellPose, offsetPages: Float): ShellPose {
+        if (offsetPages == 0f) return base
+        val rotation = Quat(axis, pageAngle * offsetPages)
+        return base.copy(position = center + rotation.rotateVector(base.position - center),
+            rotation = rotation.times(base.rotation).normalize())
+    }
+
+    // Keep the whole visible page opaque until it sweeps toward the side/back of the scene.
+    // The remote page is hidden, including at angles beyond a full revolution.
+    fun visibility(offsetPages: Float): Float {
+        val edge = ((abs(offsetPages) - .72f) / .28f).coerceIn(0f,1f)
+        return 1f - edge * edge * (3f - 2f * edge)
+    }
+}
+
+internal fun shellCanopyOrbit(previous: ShellDesktopPlan?, next: ShellDesktopPlan): ShellCanopyOrbit? {
+    if (previous?.topology?.mode != ShellDesktopMode.CANOPY || next.topology.mode != ShellDesktopMode.CANOPY ||
+        previous.topology.activeCanopy == next.topology.activeCanopy) return null
+    val surface = next.preferences.canopySurface
+    val center = next.reference.compose(ShellPose(Vector3(0f,0f,surface.radius.toFloat()))).position
+    val axis = next.reference.rotation.rotateVector(Vector3(0f,1f,0f))
+    // Fit the real canopy's angular footprint; a half-turn is sufficient even for a wider dome.
+    val angle = min(PI,ShellCanopyBounds.WIDTH * surface.step / surface.radius).toFloat()
+    return ShellCanopyOrbit(center,axis,angle)
 }

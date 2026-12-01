@@ -154,7 +154,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         key==region.barKey || key==region.tooltipKey ->ShellComponentKind.REGION_NAVIGATION
         region.isMenuKey(key) ->ShellComponentKind.REGION_MENU
         region.isOperationsKey(key) ->ShellComponentKind.REGION_NAVIGATION
-        key==region.emptyKey ->ShellComponentKind.REGION_EMPTY
+        key==region.emptyKey || key==region.desktopBadgeKey ->ShellComponentKind.REGION_EMPTY
         id!=null && key=="content-${id.raw}" ->ShellComponentKind.BODY
         id!=null && key==chromeKey(id,ModelChromePart.TITLE) ->ShellComponentKind.WINDOW_HANDLE
         id!=null && isChromeKey(key,id) ->ShellComponentKind.WINDOW_ACTIONS
@@ -790,6 +790,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     /** Business input belongs to the normal desktop, not the exclusive welcome presentation. */
     val acceptsContentInput get()=!closed && active && (!host.workspace.state.value.switching || presentationReady)
     fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:when {
+        key==region.desktopBadgeKey -> 3L
         key==ShellNavigationBar.OPERATION_KEY -> 6L
         key==ShellNavigationBar.TITLE_KEY || key==ShellNavigationBar.UTILITY_TOOLTIP_KEY -> 5L
         key==ShellNavigationBar.UTILITY_GLASS_KEY -> -2L
@@ -2767,6 +2768,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         region.sync(shell.currentPlan,shell.preview?.second)
         panelVisibility[region.barKey]=region.active
         panelVisibility[region.tooltipKey]=region.surfaceVisible(region.tooltipKey)
+        panelVisibility[region.desktopBadgeKey]=region.surfaceVisible(region.desktopBadgeKey)
         panelVisibility[region.menuKey]=region.surfaceVisible(region.menuKey)
         for (key in region.operationsKeys) panelVisibility[key]=region.surfaceVisible(key)
         panelVisibility[region.emptyKey]=region.surfaceVisible(region.emptyKey)
@@ -3573,6 +3575,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             visible.flatMap {layout ->
                 ModelChromePart.entries.filter {shell.chromeExposure(layout.window,it)!=ShellComponentExposure.NONE}.map {chromeKey(layout.window.id,it)}
             }+(if(!onboarding.active && region.active)setOf(region.barKey,region.tooltipKey)else emptySet())+
+                (if(!onboarding.active && region.surfaceVisible(region.desktopBadgeKey))setOf(region.desktopBadgeKey)else emptySet())+
                 (if(!onboarding.active && region.surfaceVisible(region.menuKey))setOf(region.menuKey)else emptySet())+
                 (if(!onboarding.active && region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
                 (if(!onboarding.active && region.surfaceVisible(region.emptyKey))setOf(region.emptyKey)else emptySet())+
@@ -3696,7 +3699,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
             val shown=region.surfaceVisible(key)
             if(setPanelVisibility(key,shown))changed+=key
-            if(key!=region.tooltipKey && panelOcclusion[key]?.entity!==panel) {
+            if(key!=region.tooltipKey && key!=region.desktopBadgeKey && panelOcclusion[key]?.entity!==panel) {
                 panelOcclusion.remove(key)?.lease?.close()
                 val local=content.convertSize(Vector3(size.width.toFloat(),size.height.toFloat(),0f),ViewCoordinateSpace.Local,owner)
                 val geometry=ModelGeometry(size.width,size.height,1,abs(local.x),abs(local.y))
@@ -4047,8 +4050,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         notifications.close()
         shell.close()
         if(desktopPresentationState.isInitialized())desktopPresentation.close()
-        frozenFrames.close()
         if(regionState.isInitialized())region.close()
+        frozenFrames.close()
         captures.clear();interactions.cancel()
         translationTools.forEach {(id,tool) ->tool.cancelInput();host.translationSessions.forgetEndpoint(id)}
         translationTools.clear()

@@ -262,8 +262,12 @@ internal class ShellAccessoryMotion(private val scene: ImmersiveScene) : ShellAc
             val visible=owner!=null && !owner.minimized && scene.shell.isInteractive(owner.id)
             scene.shell.setDerivedHidden(id,!visible)
         }
-        scene.shell.adoptPose(id)
-        if(policy!=ShellAccessoryPolicy.FLEX)presentIndependent(id,child.shellPose())
+        if(policy==ShellAccessoryPolicy.DETACHED && previous?.driven==true && !child.minimized)
+            child.releaseFromContainer()
+        else {
+            scene.shell.adoptPose(id)
+            if(policy!=ShellAccessoryPolicy.FLEX)presentIndependent(id,child.shellPose())
+        }
         return true
     }
 

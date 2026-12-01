@@ -11,6 +11,22 @@ import kotlin.math.sqrt
 import org.junit.Test
 
 class ShellWindowSnapTest {
+    @Test fun oneHeldWheelMotionKeepsTheSmallContainerProjectionEligible() {
+        val eye = Vector3(0f, 1.6f, 0f)
+        val target = ShellPose(Vector3(.4f, 1.6f, -3f))
+        val start = ShellPose(eye + (target.position - eye) * .6f)
+        val motion = checkNotNull(ModelTitleDepthMotion.begin(start, eye, Vector3.ZERO))
+        for (wheel in listOf(4f, -4f, 2f)) {
+            assertTrue(motion.queue(wheel))
+            repeat(30) {
+                val presented = motion.advance(1f / 90f)
+                assertNotNull(shellWindowSnapScore(eye, presented.position, target, .2f, .5f))
+                assertNotNull(focusShelfSnapScore(eye, presented.position, null,
+                    ShellLandingTarget(target, .2f, .5f)))
+            }
+        }
+    }
+
     @Test fun theSameViewingRayFindsTheSlotAtDifferentDepthsAndHeights() {
         val eye = Vector3(.3f, 1.7f, .2f)
         val target = ShellPose(Vector3(.5f, 4f, -8f), EulerAngles(20f, -13f, 0f).toQuat())

@@ -16,6 +16,39 @@ class ShellDesktopTest {
     private val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
     private val topology = tiledTopology(row, active = row.id, selected = a)
 
+    @Test fun restoredPublicModeStartsWithEmptyContainerAndValidTopology() {
+        for (mode in listOf(ShellDesktopMode.FREEFORM, ShellDesktopMode.CANOPY, ShellDesktopMode.TILED)) {
+            val desktop = ShellDesktop(initialMode = ShellDesktopMode.restorePublicMode(mode.name)) { true }
+            val initial = desktop.state.value
+            assertEquals(mode, initial.mode)
+            assertTrue(initial.membership.isEmpty())
+            assertTrue(desktop.canCommit(initial.revision, initial))
+            if (mode == ShellDesktopMode.TILED) {
+                assertEquals(initial.rows.single().id, initial.activeRow)
+                assertTrue(desktop.workspaceId() != initial.activeRow)
+            } else assertTrue(initial.rows.isEmpty())
+        }
+        assertEquals(ShellDesktopMode.FREEFORM, ShellDesktopMode.restorePublicMode(null))
+        assertEquals(ShellDesktopMode.FREEFORM, ShellDesktopMode.restorePublicMode("FOCUS"))
+    }
+
+    @Test fun onlyCommittedModeChangesPublishLayoutMemoryAndClosingMembersKeepsIt() {
+        val saved = mutableListOf<ShellDesktopMode>()
+        val desktop = ShellDesktop(onModeCommitted = { saved += it }) { true }
+        assertTrue(desktop.commit(0, topology))
+        assertEquals(listOf(ShellDesktopMode.TILED), saved)
+        assertFalse(desktop.commit(0, ShellDesktopSnapshot(mode = ShellDesktopMode.CANOPY)))
+        desktop.remove(a)
+        assertEquals(ShellDesktopMode.TILED, desktop.state.value.mode)
+        assertTrue(desktop.state.value.membership.isEmpty())
+        assertEquals(listOf(ShellDesktopMode.TILED), saved)
+        val revision = desktop.state.value.revision
+        assertTrue(desktop.commit(revision, ShellDesktopSnapshot(mode = ShellDesktopMode.CANOPY)))
+        assertEquals(listOf(ShellDesktopMode.TILED, ShellDesktopMode.CANOPY), saved)
+        assertTrue(desktop.commit(desktop.state.value.revision, ShellDesktopSnapshot()))
+        assertEquals(ShellDesktopMode.FREEFORM, saved.last())
+    }
+
     @Test fun commitRejectsStaleOrInvalidTopologyWithoutPublishing() {
         val desktop = ShellDesktop { true }
         assertTrue(desktop.commit(0, topology))

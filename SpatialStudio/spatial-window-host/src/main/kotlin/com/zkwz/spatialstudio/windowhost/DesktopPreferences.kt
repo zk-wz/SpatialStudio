@@ -40,9 +40,10 @@ data class DesktopPreferences(
         val DISTANCE_RANGE = MIN_DISTANCE_M..MAX_DISTANCE_M
         val CANOPY_DISTANCE_RANGE = 5f..12f
         const val DEFAULT_VERTICAL_BEND_DEGREES = 10f
-        val VERTICAL_BEND_RANGE = 0f..20f
+        val VERTICAL_BEND_RANGE = 10f..30f
+        const val VERTICAL_BEND_STEP = 5f
         const val DEFAULT_CANOPY_VERTICAL_BEND_DEGREES = 100f
-        val CANOPY_VERTICAL_BEND_RANGE = 1f..200f
+        val CANOPY_VERTICAL_BEND_RANGE = 100f..200f
         const val CANOPY_VERTICAL_BEND_STEP = 10f
         // Android semantic key codes; the wire format remains keyCode:modifiers (Ctrl+Alt+Shift).
         val defaultShortcuts: Map<DesktopAction, String?> = mapOf(
@@ -51,13 +52,14 @@ data class DesktopPreferences(
     }
 }
 
-/** One-degree endpoint plus adjacent ten-degree stops, shared by the slider and +/- buttons. */
-internal fun canopyBendStop(value: Float): Float =
-    (kotlin.math.round(value/DesktopPreferences.CANOPY_VERTICAL_BEND_STEP)*DesktopPreferences.CANOPY_VERTICAL_BEND_STEP)
-        .coerceIn(DesktopPreferences.CANOPY_VERTICAL_BEND_RANGE)
-
-internal fun canopyBendStep(value: Float,increase: Boolean): Float {
-    val step=DesktopPreferences.CANOPY_VERTICAL_BEND_STEP
+/** Adjacent angle stops, including the first tap after a legacy fractional angle. */
+private fun angleStep(value: Float,increase: Boolean,step: Float,range: ClosedFloatingPointRange<Float>): Float {
     val next=if(increase)(kotlin.math.floor(value/step)+1)*step else (kotlin.math.ceil(value/step)-1)*step
-    return next.coerceIn(DesktopPreferences.CANOPY_VERTICAL_BEND_RANGE)
+    return next.coerceIn(range)
 }
+
+internal fun canopyBendStep(value: Float,increase: Boolean): Float =
+    angleStep(value,increase,DesktopPreferences.CANOPY_VERTICAL_BEND_STEP,DesktopPreferences.CANOPY_VERTICAL_BEND_RANGE)
+
+internal fun trackBendStep(value: Float,increase: Boolean): Float =
+    angleStep(value,increase,DesktopPreferences.VERTICAL_BEND_STEP,DesktopPreferences.VERTICAL_BEND_RANGE)
