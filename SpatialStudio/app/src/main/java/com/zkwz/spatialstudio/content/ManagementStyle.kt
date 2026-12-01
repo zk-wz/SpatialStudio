@@ -116,7 +116,8 @@ internal fun ManagementNavigationAugment(content: @Composable () -> Unit) {
 @Composable
 fun <T> ManagementNavigationPanel(entries: List<T>, selected: T, onSelect: (T) -> Unit,
     icon: (T) -> Int, label: @Composable (T) -> String,
-    scrollState: ScrollState = rememberScrollState()) {
+    scrollState: ScrollState = rememberScrollState(),
+    itemEnabled: (T)->Boolean = {true},itemModifier: @Composable (T)->Modifier = {Modifier}) {
     val palette=workspaceComponentColors()
     val colors=if(workspaceUsesRaster())SideNavigationItemDefaults.colors(unselectedContentColor=palette.labelPrimary,
         unselectedContainerColor=Color.Transparent,selectedContentColor=palette.labelPrimary,
@@ -127,7 +128,7 @@ fun <T> ManagementNavigationPanel(entries: List<T>, selected: T, onSelect: (T) -
             for (item in entries) {
                 SideNavigationItem(selected = selected == item,
                     colors = colors,
-                    modifier = Modifier.width(104.dp).managementNavigationHover().clickable { onSelect(item) },
+                    modifier = Modifier.width(104.dp).then(itemModifier(item)).managementNavigationHover().clickable(enabled=itemEnabled(item)) { onSelect(item) },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     leading = { Image(painterResource(icon(item)), contentDescription = null, modifier = Modifier.size(20.dp)) },
                 ) { ManagementControlText(label(item), maxLines = 1) }

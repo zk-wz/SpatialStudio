@@ -1362,6 +1362,13 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             freeWindowSnap?.destination)
     }
 
+    /** Teaching uses the same real title grab and snap candidate; no desktop-layout transaction. */
+    fun updateOnboardingSmallContainer() {
+        val hit=grabbed?:return
+        if(hit.control.isMove && scene.onboarding.isDemo(hit.window.id))
+            updateSmallContainerPreview(hit.window,hit.window.prop.raw ?: hit.window.shellPose())
+    }
+
     private fun updateSmallContainerPreview(window: ModelWindow, pose: ShellPose): Boolean {
         val shelfOwnsDrop = scene.windowFocus.updatePreview(window, pose)
         return scene.windowSnap.updatePreview(window, pose, shelfOwnsDrop) || shelfOwnsDrop

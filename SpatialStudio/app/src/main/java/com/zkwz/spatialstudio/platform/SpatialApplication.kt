@@ -67,13 +67,18 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     }
 
     @Composable
+    override fun NavigationOnboardingShortcut(enabled: Boolean, reducedMotion: Boolean, iconBounds: (androidx.compose.ui.geometry.Rect) -> Unit, openDemo: () -> Unit) {
+        com.zkwz.spatialstudio.content.store.NavigationOnboardingShortcut(enabled, reducedMotion, iconBounds, openDemo)
+    }
+
+    @Composable
     override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean) {
         com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion)
     }
 
     @Composable
-    override fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit) {
-        ImmersiveAppCenterWindow(graph, windowId, openAdvanced)
+    override fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit, onboarding: com.zkwz.spatialstudio.windowhost.AppCenterOnboarding?) {
+        ImmersiveAppCenterWindow(graph, windowId, openAdvanced,onboarding)
     }
 
     @Composable
@@ -90,8 +95,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     override fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,
         place: (PlacementModel) -> Unit, importModel: (java.io.File, PlacementFileFormat) -> Unit,
         deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit, passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
-        identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit) {
-        ImmersiveModelPlacementWindow(graph, windowId, state, immersiveEnvironments, place, importModel, deleteModel, saveWorld, importWorld, toggleWorldDeleteMode, deleteWorld, passthroughState, togglePassthrough, identifyPassthrough, deletePassthrough)
+        identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit, onboarding: com.zkwz.spatialstudio.windowhost.EnvironmentOnboarding?) {
+        ImmersiveModelPlacementWindow(graph, windowId, state, immersiveEnvironments, place, importModel, deleteModel, saveWorld, importWorld, toggleWorldDeleteMode, deleteWorld, passthroughState, togglePassthrough, identifyPassthrough, deletePassthrough,onboarding)
     }
 
     override val translationService by lazy { com.zkwz.spatialstudio.translation.TranslationService(com.zkwz.spatialstudio.translation.TranslationCredentials(this)) }

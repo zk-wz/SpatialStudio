@@ -71,7 +71,7 @@ class SpatialWindowHost(
     private val sessionId: SessionId,
     private val childWindowFrameConfig: ChildWindowFrameConfig = ChildWindowFrameConfig(),
 ) {
-    val workspace = WorkspaceController(this)
+    val workspace = WorkspaceController(this, context)
     internal val environmentPreparation = EnvironmentPreparation()
     internal val modelWorldArchive = ModelWorldArchive(java.io.File(context.filesDir, "model-worlds.json"))
     internal val noteWindows = NoteWindows(this, context)
@@ -906,6 +906,24 @@ class SpatialWindowHost(
         return id
     }
 
+    /** Transient Host task for the Full Space guide; no guest or catalog entry. */
+    internal fun openOnboardingDemo(kind: OnboardingDemoKind=OnboardingDemoKind.TEST_APP): WindowId {
+        val id=Ids.newWindowId()
+        val tag=containerTag(sessionId.raw,id.raw)
+        val name="onboarding-demo"
+        val size=WindowContainerSpecs.fullHostInitialPixels(WindowContainerSpecs.IMMERSIVE_SETTINGS,spatialDensity)
+        registry.onOpenRequested(id,WindowContentSource.HOST_ONBOARDING_DEMO,name,tag,PARENT_ID_MAIN,
+            title=context.getString(kind.titleRes),recallInFullSpace=false,onboardingDemoKind=kind,onboardingOwned=true)
+        val bundle=Bundle().apply {
+            putString(BUNDLE_KEY_WINDOW_ID,id.raw);putString(BUNDLE_KEY_PARENT_ID,PARENT_ID_MAIN)
+            putInt(BUNDLE_KEY_WINDOW_WIDTH,if(kind.isPractice)(size.width*.84f).toInt() else size.width)
+            putInt(BUNDLE_KEY_WINDOW_HEIGHT,if(kind.isPractice)(size.height*.84f).toInt() else size.height)
+        }
+        try {openTaggedContainer(id,name,tag,bundle);registry.onContainerOpened(id)}
+        catch(error: Throwable) {onHostWindowDestroyed(id);throw error}
+        return id
+    }
+
     /** The gesture control page reuses this registered Full Space Host window. */
     internal fun openHandGestureDebug(): WindowId = openImmersiveSingletonHost(
         WindowContentSource.HOST_GESTURE_DEBUG, WindowContainerSpecs.HAND_GESTURE_DEBUG,
@@ -934,18 +952,14 @@ class SpatialWindowHost(
     fun bindHostSettingsDestinationHandler(id: WindowId, handler: (HostSettingsDestination) -> Unit): AutoCloseable =
         contentSessions.bindSettingsDestinationHandler(id, handler)
 
-    internal fun openImmersiveModelPlacement(
-        title: String = context.getString(R.string.full_navigation_library),
-        initialStageOffset: Vector3? = null,
-    ) {
+    internal fun openImmersiveModelPlacement(title: String = context.getString(R.string.full_navigation_library),initialStageOffset: Vector3?=null,onboardingOwned:Boolean=false): WindowId? =
         openImmersiveManagementPanel(WindowContentSource.HOST_MODEL_PLACEMENT,
-            WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT, title, initialStageOffset)
-    }
+            WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT, title,initialStageOffset,onboardingOwned=onboardingOwned)
 
-    internal fun openImmersiveAppCenter() {
-        openImmersiveManagementPanel(WindowContentSource.HOST_APP_CENTER, WindowContainerSpecs.IMMERSIVE_APP_CENTER,
+    internal fun openImmersiveAppCenter(onboardingOwned: Boolean=false): WindowId? {
+        return openImmersiveManagementPanel(WindowContentSource.HOST_APP_CENTER, WindowContainerSpecs.IMMERSIVE_APP_CENTER,
             context.getString(R.string.full_navigation_apps),
-            minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity))
+            minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity),onboardingOwned=onboardingOwned)
     }
 
     internal fun openImmersiveWidgets() {
@@ -957,10 +971,10 @@ class SpatialWindowHost(
         contentSessions.bindBackHandler(id, handler)
 
     private fun openImmersiveManagementPanel(source: WindowContentSource, spec: WindowContainerSpec,
-        title: String, initialStageOffset: Vector3? = null, minimum: IntSize = expectedPx(720, 400, spatialDensity)): WindowId? =
+        title: String, initialStageOffset: Vector3? = null, minimum: IntSize = expectedPx(720, 400, spatialDensity),onboardingOwned: Boolean=false): WindowId? =
         try {
             openImmersiveSingletonHost(source, spec, title, minimum, initialStageOffset,
-                WindowContainerSpecs.fullHostInitialPixels(spec, spatialDensity))
+                WindowContainerSpecs.fullHostInitialPixels(spec, spatialDensity),onboardingOwned)
         } catch (failure: Exception) {
             StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_OPEN_REQUEST,
                 result = "error", errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
@@ -975,13 +989,14 @@ class SpatialWindowHost(
         minimum: IntSize? = null,
         initialStageOffset: Vector3? = null,
         initialPixels: IntSize = expectedPx(spec.widthDp, spec.heightDp, spatialDensity),
+        onboardingOwned: Boolean=false,
     ): WindowId {
         registry.windows.value.values.firstOrNull {
-            it.contentSource == source && it.state != WindowState.CLOSED && it.state != WindowState.CLOSING
+            it.contentSource == source && it.onboardingOwned==onboardingOwned && it.state != WindowState.CLOSED && it.state != WindowState.CLOSING
         }?.let { restoreWindow(it.windowId); return it.windowId }
         val id = Ids.newWindowId()
         val tag = containerTag(sessionId.raw, id.raw)
-        registry.onOpenRequested(id, source, spec.containerName, tag, PARENT_ID_MAIN, title = title)
+        registry.onOpenRequested(id, source, spec.containerName, tag, PARENT_ID_MAIN, title = title,recallInFullSpace=!onboardingOwned,onboardingOwned=onboardingOwned)
         val bundle = Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, id.raw)
             putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
@@ -1036,11 +1051,11 @@ class SpatialWindowHost(
         }
     }
 
-    fun openFileManager(directory: String = "~", title: String = "文件管理器"): WindowId {
+    fun openFileManager(directory: String = "~", title: String = "文件管理器",onboardingOwned:Boolean=false): WindowId {
         val id = Ids.newWindowId()
         val spec = WindowContainerSpecs.FILE_MANAGER
         val tag = containerTag(sessionId.raw, id.raw)
-        registry.onOpenRequested(id, WindowContentSource.HOST_FILES, spec.containerName, tag, PARENT_ID_MAIN, title = title.take(160))
+        registry.onOpenRequested(id, WindowContentSource.HOST_FILES, spec.containerName, tag, PARENT_ID_MAIN, title = title.take(160),recallInFullSpace=!onboardingOwned,onboardingOwned=onboardingOwned)
         val bundle = Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, id.raw)
             putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
@@ -1182,17 +1197,19 @@ class SpatialWindowHost(
                                     if (source == WindowContentSource.HOST_SETTINGS) {
                                         provider.ImmersiveSettingsContent(id)
                                     } else if (source == WindowContentSource.HOST_APP_CENTER) {
-                                        provider.ImmersiveAppCenterContent(id, ::openImmersiveAdvancedSettings)
+                                        provider.ImmersiveAppCenterContent(id, ::openImmersiveAdvancedSettings,
+                                            (presenter as? ImmersiveScene)?.onboarding?.appCenterLesson?.takeIf {registry.windows.value[id]?.onboardingOwned==true})
                                     } else if (source == WindowContentSource.HOST_WIDGETS) {
                                         provider.ImmersiveWidgetsContent(id)
                                     } else {
                                         val placement = presenter.modelPlacement
                                         val passthrough = presenter.passthroughRegionUpdates.collectAsState().value
                                         ModelPresentationFrame(placement.state, passthrough)
+                                        val lesson=(presenter as? ImmersiveScene)?.onboarding?.environmentLesson?.takeIf {registry.windows.value[id]?.onboardingOwned==true}
                                         provider.ImmersiveModelPlacementContent(id, placement.state,
-                                            { placement.place(id, it) }, placement::importModel, placement::deleteImportedModel, placement::saveWorld, placement::importWorld, placement::toggleWorldDeleteMode, placement::deleteWorld,
+                                            { if(lesson!=null)placement.placeLesson(id,it) else placement.place(id, it) }, placement::importModel, placement::deleteImportedModel, placement::saveWorld, placement::importWorld, placement::toggleWorldDeleteMode, placement::deleteWorld,
                                             passthrough, presenter::togglePassthroughDrawing,
-                                            presenter::identifyPassthroughRegion, presenter::deletePassthroughRegion)
+                                            presenter::identifyPassthroughRegion, presenter::deletePassthroughRegion,lesson)
                                     }
                                 }
                             }
@@ -1207,6 +1224,9 @@ class SpatialWindowHost(
                 }
                 WindowContentSource.HOST_DESKTOP_DEBUG -> presenter.openHost(id,sizing) {
                     contentSessions.Content(id) {ShellDebugWindow(this,id)}
+                }
+                WindowContentSource.HOST_ONBOARDING_DEMO -> presenter.openHost(id,sizing) {
+                    contentSessions.Content(id) {OnboardingDemoContent(registry.windows.value[id]?.title)}
                 }
                 WindowContentSource.HOST_FILES -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedFileManager(id, bundle.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "~")}}
                 WindowContentSource.HOST_MEDIA -> presenter.openHost(id, sizing) {contentSessions.Content(id) {

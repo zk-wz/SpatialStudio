@@ -35,7 +35,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     internal val semanticOwner get()=(key as? ModelPanelOwnerKey)?.let {ShellTargetId.Window(it.windowOwner)}?:initialTarget
     internal val inputOwner get()=owner?.takeUnless {semanticOwner is ShellTargetId.Region}
     private val family get()=when(key) {
-        is PassthroughDrawing, is ShellNotificationKey -> key
+        is PassthroughDrawing, is ShellNotificationKey, FullSpaceOnboardingKey, FullOnboardingCueKey, FullOnboardingSuccessKey -> key
         else -> when(val target=semanticOwner) {
             is ShellTargetId.Window ->target.id
             is ShellTargetId.Region -> if (target == scene.region.target) scene.region.surfaceFamily(key) else target.id
@@ -69,7 +69,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     fun requestFrame() {if(!closed)redraw.longValue++}
     private fun registerDraw()=scene.drawLayers.register(visual,family,
         {active?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}},
-        alwaysOnTop = key is ShellNotificationKey) {scene.inputChildOrder(key)}
+        alwaysOnTop = key is ShellNotificationKey || key==FullSpaceOnboardingKey || key==FullOnboardingCueKey || key==FullOnboardingSuccessKey) {scene.inputChildOrder(key)}
     private var drawLease: AutoCloseable?=null
     private val retired=mutableListOf<Pair<Target,Long>>()
     val hitEntity get()=drawable
@@ -228,9 +228,10 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
                 hitLease=scene.hitPlanes.register(key,family,drawable,
                     {active?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},
                     {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY) &&
-                        scene.navigationBar.navigationInputEnabled(key)},{scene.inputChildOrder(key)},
+                        scene.navigationBar.navigationInputEnabled(key) && scene.onboardingRasterInputEnabled(key,owner)},{scene.inputChildOrder(key)},
                     hitMask={
-                        if(scene.keyboard.owns(key) && (scene.panels.entries[key]?.occlusion?.alpha?:1f)<ModelHitMask.OPAQUE_ALPHA)
+                        if(key==FullOnboardingCueKey)scene.onboarding.cueInputMask(inputSize,inputOrigin)
+                        else if(scene.keyboard.owns(key) && (scene.panels.entries[key]?.occlusion?.alpha?:1f)<ModelHitMask.OPAQUE_ALPHA)
                             ModelHitMask.EMPTY
                         else if(scene.isSideControls(key))scene.panels.entries[key]?.sideControlsHitMask
                         else owner?.let {scene.windows[it]?.hitMask(null)} ?: ModelHitMask.FULL

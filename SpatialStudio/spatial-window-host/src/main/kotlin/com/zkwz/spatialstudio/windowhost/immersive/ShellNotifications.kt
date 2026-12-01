@@ -46,8 +46,9 @@ internal object ShellNotificationMotion {
 
     // Both vectors are in the current head-local coordinate space. Comparing rays instead
     // of positions makes the threshold angular and includes head translation as well as rotation.
-    fun outsideDirection(actual: Vector3, slot: Int): Boolean {
-        val ideal = offset(slot)
+    fun outsideDirection(actual: Vector3, slot: Int): Boolean = outsideDirection(actual, offset(slot))
+
+    fun outsideDirection(actual: Vector3, ideal: Vector3): Boolean {
         fun dot(a: Vector3, b: Vector3) = a.x*b.x + a.y*b.y + a.z*b.z
         return dot(actual, ideal) < driftCosine * sqrt(dot(actual, actual) * dot(ideal, ideal))
     }

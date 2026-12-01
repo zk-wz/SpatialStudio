@@ -14,6 +14,7 @@ import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Quat
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
 import com.pico.spatial.ui.foundation.content.SpatialViewAttachments
 import com.pico.spatial.ui.foundation.gesture.SpatialDragValue
@@ -84,6 +85,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun finishWorldImportPassthrough() { worldImportConcealsPassthrough = false }
 
     /** Clear-selection can persist before its scenery fade ends; wait for the actual visual commit. */
+    internal fun environmentRegionIds()=passthroughApertures.map {it.id}.toSet()
+    internal fun clearEnvironmentOnboarding(baseline:Set<Long>) {
+        drawingPermissionRequest=null
+        drawingPermissionDenied=false
+        modelPlacement.clearLesson()
+        finishPassthroughDrawing()
+        passthroughApertures.filter {it.id !in baseline}.toList().forEach(::closePassthroughRegion)
+    }
+
     internal suspend fun awaitEnvironmentPresentation(id: String?, source: WorkspaceEnvironmentSource): Boolean =
         combine(environmentPresentation, source.state) { presentation, selection ->
             when {
@@ -119,6 +129,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if (glassResources.isInitialized()) noteGlass.invalidate()
     }
     override val modelPlacement = ImmersiveModelPlacement(this)
+    internal val onboarding = FullSpaceOnboarding(this, com.zkwz.spatialstudio.windowhost.BuildConfig.DEBUG && host.workspace.playOnboardingEveryEntry)
     internal val notifications = ShellNotifications(this)
     override fun showSystemNotification(title: String, message: String?, durationMillis: Long?) =
         notifications.show(title, message, durationMillis)
@@ -155,6 +166,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val absentContext=ShellComponentContext(ShellComponentRole.FREE_WINDOW,false,false)
     private val regionContexts=mutableMapOf<Any,ShellComponentContext>()
     internal fun componentContext(key: Any,id: WindowId?): ShellComponentContext {
+        if(key==FullSpaceOnboardingKey && !onboarding.showGuideInput || key==FullOnboardingCueKey && !onboarding.showCueInput)
+            return controlContext.copy(ready=false)
         if(isShellDesktopCardKey(key))return desktopPresentation.card(key)?.let(desktopPresentation::componentContext)?:absentContext
         if(region.ownsKey(key))return regionComponentContext(region,key)
         return if(id==null)controlContext else windows[id]?.let(shell::componentContext)?:absentContext
@@ -265,7 +278,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         families.forEach(::append)
         desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.forEach {append(it.id)}
         frozenFrames.appendStack(visible,viewer,sortForward)
-        navigationBar.presentation?.takeIf { it.placed && it.root.enabled }?.let {window ->
+        navigationBar.presentation?.takeIf { it.placed && it.root.enabled && (!onboarding.active || onboarding.teachingNavigation) }?.let {window ->
             val position=window.shellPose().position
             val delta=position-viewer
             visible+=ModelWindowStack.Window(window.id,false,sqrt(delta.x*delta.x+delta.y*delta.y+delta.z*delta.z),
@@ -275,8 +288,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val landingFeedback = buildSet {
             if (desktopPresentation.landingPreview.visible) add(desktopPresentation.landingPreview.stackId)
             if (desktopPresentation.canopyOutline.visible) add(desktopPresentation.canopyOutline.stackId)
+            onboardingSnapHighlights.values.filter {it.visible}.forEach {add(it.stackId)}
+            onboardingFocusHighlight?.takeIf {it.visible}?.let {add(it.stackId)}
         }
-        val background = passthroughApertures.toSet() +
+        val background = passthroughApertures.toSet() + listOfNotNull(passthroughDrawing) +
             desktopPresentation.rowHints.visibleIds + landingFeedback +
             (if(desktopPresentation.canopyGrid.visible) setOf(desktopPresentation.canopyGrid.stackId) else emptySet()) +
             if(desktopPresentation.resizeGridPresentation.visible) setOf(desktopPresentation.resizeGridPresentation.stackId) else emptySet()
@@ -622,6 +637,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private var directPinchPointer: Long?=null
     private var directPinchPoint=Offset3D.Zero
     private var pendingOrbPinch: Vector3?=null
+    private var onboardingOrbClickAtDown=false
     internal fun releaseControlPress() {
         if(controlPress?.second?.window?.isNavigationBar==true)navigationBar.framePressed=false
         controlPress?.second?.window?.chromePressed=false
@@ -630,9 +646,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private fun confirmFrameClick(hit: ModelHit,pointer: Long) {
         val id=memberClick.up(ShellInputOwner.WINDOW_FRAME,pointer)?:return
         if(hit.window.isNavigationBar) {
-            if(navigationBar.operationOpen)navigationBar.closeOperation()
-            else if(!navigationBar.expanded)navigationBar.open(host.workspace.inputSource==WorkspaceInputSource.POINTER)
-        } else shell.memberConfirmed(id)
+            if(onboarding.active) {
+                if(onboardingOrbClickAtDown && onboarding.navigationClickEnabled)
+                    navigationBar.toggle(host.workspace.inputSource==WorkspaceInputSource.POINTER)
+                return
+            }
+            navigationBar.toggle(host.workspace.inputSource==WorkspaceInputSource.POINTER)
+        } else if(!onboarding.active)shell.memberConfirmed(id)
     }
     internal fun confirmedControl(id: WindowId,panel: ModelPanelResize? = null): ModelControl? =
         (drag ?: controlPress?.second)?.takeIf {it.window.id==id && it.panel===panel}?.control
@@ -657,11 +677,20 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal var frameTimeNanos=0L;private set
     val shell by lazy { ShellSceneController(this) }
     internal val windowSnap = ShellWindowSnap(this)
+    private val onboardingSnapHighlights=mutableMapOf<ShellWindowSnapEdge,ShellLandingPreview>()
+    private var onboardingFocusHighlight: ShellLandingPreview?=null
+    private var onboardingDragArrow: OnboardingDragArrow?=null
+    private var onboardingTargetHighlight: OnboardingTargetHighlight?=null
     internal val windowFocus = ShellWindowFocus(this)
     internal val windowExit = ShellWindowExit(this)
 
     internal fun canJoinEnvironment(id: WindowId) =
         host.registry.windows.value[id]?.contentSource?.independentlyManaged != false &&
+            windowSnap.canJoinEnvironment(id) && windowFocus.canJoinEnvironment(id)
+
+    /** Tutorial Host windows are eligible for the small focus shelf, not environment layout. */
+    internal fun canJoinFocusShelf(id: WindowId): Boolean = canJoinEnvironment(id) ||
+        onboarding.active && onboarding.page.focusLesson && onboarding.isDemo(id) &&
             windowSnap.canJoinEnvironment(id) && windowFocus.canJoinEnvironment(id)
 
     internal fun smallContainerDragSource(window: ModelWindow): Boolean =
@@ -757,8 +786,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             frame={sink.onPointerFrame(id,time)})
         return true
     }
-    override val acceptsInput get()=!closed && active && !host.workspace.state.value.switching
-    /** The navigation has committed its actual frame before accepting content input during entry. */
+    override val acceptsInput get()=!closed && active && !onboarding.active && !host.workspace.state.value.switching
+    /** Business input belongs to the normal desktop, not the exclusive welcome presentation. */
     val acceptsContentInput get()=!closed && active && (!host.workspace.state.value.switching || presentationReady)
     fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:when {
         key==ShellNavigationBar.OPERATION_KEY -> 6L
@@ -786,8 +815,23 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             else if(key=="content-${id.raw}")window.contentInteractive && !panels.modal(id)
             else !panels.modal(id) && (!isChromeKey(key,id) || window.chromeVisible)
     }
+    /** The same chapter gate is used by actual hit leaves, dispatch and UI controls. */
+    internal fun onboardingRasterInputEnabled(key: Any,owner: WindowId?): Boolean =
+        !onboarding.active || when(key) {
+            FullSpaceOnboardingKey -> onboarding.showGuideInput
+            FullOnboardingCueKey -> onboarding.showCueInput
+            ShellNavigationBar.SHORTCUTS_KEY -> onboarding.launchEnabled
+            ShellNavigationBar.UTILITY_RAIL_KEY -> onboarding.tutorialUtilityIndex>=0
+            is ModelPlacementToolbarKey -> (onboarding.environmentTurnInput || onboarding.environmentDeleteInput) && modelPlacement.lessonSelected
+            is NavigationCardKey -> onboarding.canPreviewNavigationCard(key.id)
+            else -> owner!=null && onboarding.isDemo(owner) &&
+                (onboarding.appCenterRasterEnabled(key,owner) || onboarding.environmentRasterEnabled(key,owner) || isSideControls(key) && onboarding.sideControlsEnabled(owner) ||
+                    panels.entries[key]?.semanticKey==WINDOW_FOCUS_SHELF_KEY && onboarding.focusShelfInputEnabled ||
+                    key==chromeKey(owner,ModelChromePart.RIGHT) && onboarding.canDetachSnap(owner) ||
+                    key==chromeKey(owner,ModelChromePart.LEFT) && onboarding.canMinimizeDemo(owner))
+        }
     internal fun rasterInputEnabled(raster: ModelHostRaster): Boolean =
-        components.exposure(raster.key)==ShellComponentExposure.INTERACTIVE &&
+        onboardingRasterInputEnabled(raster.key,raster.owner) && components.exposure(raster.key)==ShellComponentExposure.INTERACTIVE &&
             navigationBar.navigationInputEnabled(raster.key) &&
             (raster.owner?.let {hostInputEnabled(raster.key,it)}!=false)
     internal fun rasterFocusOnly(raster: ModelHostRaster): Boolean {
@@ -862,12 +906,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         bindPlacement: ((ModelWindow) -> AutoCloseable)?,content: @Composable () -> Unit) {
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
+        val tutorial=host.registry.windows.value[id]?.onboardingOwned==true
         val window=ModelWindow(id,this,sizing.normalized(),slot,content,
-            initialDesktopAlpha=if(id in shell.preparedHiddenIds)0f else 1f,
+            initialDesktopAlpha=if(tutorial || id in shell.preparedHiddenIds)0f else 1f,
             initialStageOffset=initialStageOffset,bindPlacement=bindPlacement)
         startPresentation(window)
         if(host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_GESTURE_DEBUG)gestures.attach(id)
     }
+    private data class DrawingPermissionRequest(val teaching:Boolean,var granted:Boolean=false)
+    private var drawingPermissionRequest:DrawingPermissionRequest?=null
+    private var drawingPermissionDenied=false
     private val mutablePassthroughRegions = kotlinx.coroutines.flow.MutableStateFlow(PassthroughRegionControlState(false, false, false))
     override val passthroughRegionUpdates: kotlinx.coroutines.flow.StateFlow<PassthroughRegionControlState> = mutablePassthroughRegions
     private fun publishPassthroughRegions() {
@@ -879,7 +927,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     (point.x * opening.halfWidth / span) to (point.y * opening.halfHeight / span)
                 })
             } },
-            selectedPassthroughRegionId)
+            selectedPassthroughRegionId,handPermissionDenied=drawingPermissionDenied)
     }
 
     override fun identifyPassthroughRegion(id: Long) {
@@ -912,17 +960,51 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
 
     override fun togglePassthroughDrawing() {
-        if (finishPassthroughDrawing() || !acceptsInput) return
-        if (backdrop == null) return
+        if (finishPassthroughDrawing() || !(acceptsInput || onboarding.environmentDrawingInput)) return
+        if (backdrop == null || drawingPermissionRequest!=null) return
+        drawingPermissionDenied=false
+        if(androidx.core.content.ContextCompat.checkSelfPermission(activity,ShellHandTracking.PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startPassthroughDrawing()
+            return
+        }
+        // The system authorizes hand data only after the user's explicit action. Do not
+        // fade the scene or advance the lesson while its permission dialog is open.
+        val request=DrawingPermissionRequest(onboarding.active)
+        drawingPermissionRequest=request
+        (activity as ImmersiveWorkspaceActivity).requestDrawingHandTracking {granted ->
+            if(closed || drawingPermissionRequest!==request)return@requestDrawingHandTracking
+            if(granted)request.granted=true
+            else {
+                drawingPermissionRequest=null
+                drawingPermissionDenied=true
+                publishPassthroughRegions()
+            }
+        }
+        publishPassthroughRegions()
+    }
+
+    private fun resumeAuthorizedDrawing() {
+        val request=drawingPermissionRequest ?: return
+        val relevant=if(request.teaching)onboarding.active && onboarding.page==FullOnboardingPage.ENV_DRAW_ENTRY else !onboarding.active
+        if(!relevant) {drawingPermissionRequest=null;return}
+        if(!request.granted || !(acceptsInput || onboarding.environmentDrawingInput))return
+        drawingPermissionRequest=null
+        startPassthroughDrawing(permissionJustGranted=true)
+    }
+
+    private fun startPassthroughDrawing(permissionJustGranted:Boolean=false) {
         passthroughRegionFailed = false
+        drawingPermissionDenied=false
         releasePointerOperations()
         try {
+            handTracking.resumeForDrawing(permissionJustGranted)
             passthroughDrawing = PassthroughDrawing(this)
         } catch (failure: Exception) {
             finishPassthroughDrawing()
             reportPassthroughFailure(failure)
         }
         publishPassthroughRegions()
+        if(passthroughDrawing!=null)onboarding.environmentDrawingStarted()
     }
 
     private fun finishPassthroughDrawing(keepAperture: Boolean = false): Boolean {
@@ -946,6 +1028,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             val now = System.nanoTime()
             val view = passthroughView()
             val sample = handTracking.latest(now)
+            drawing.reportDrawingInput(sample,view,handTracking::status)
             drawing.tick(sample, view, now)?.let { placement ->
                 drawing.beginPlacement(addPassthroughAperture(placement))
             }
@@ -955,6 +1038,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             finishPassthroughDrawing()
             reportPassthroughFailure(failure)
         }
+    }
+
+    private fun tickPassthroughPresentation(time:Long) {
+        backdrop?.updateDrawingFade(passthroughDrawing!=null,time)
+        tickPassthroughDrawing(time)
+        presentPassthroughRegions(time)
     }
 
     private fun positionDrawingGuide(drawing: PassthroughDrawing, panel: Entity): Boolean {
@@ -971,7 +1060,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val reducedMotion = (activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
         val displayed = passthroughApertures.toList().mapNotNull { aperture ->
             try {
-                aperture.present(time, reducedMotion, passthroughConcealed)?.let { opening ->
+                aperture.present(time, reducedMotion, passthroughConcealed || manualOnboardingSnapshot?.regions?.contains(aperture.id)==true)?.let { opening ->
                     if (aperture === drawn) drawnReady = true
                     opening
                 }
@@ -1017,6 +1106,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
 
     private fun startPresentation(window: ModelWindow) {
         val id=window.id
+        if(onboarding.active && !window.isNavigationBar && host.registry.windows.value[id]?.onboardingOwned!=true)
+            window.setOnboardingSuspended(true)
         host.registry.windows.value[id]?.let {host.registry.setContentReady(id,it.generation,it.presentationRevision,false)}
         windows[id]=window
         try {ModelRenderTrace.section("ss.window.start") {window.start()}}
@@ -1026,7 +1117,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         shell.opened(window)
         if(window.managed && shell.currentPlan?.windows?.get(id)?.interactive!=true)window.minimize(true)
-        if(!window.minimized && !shell.suppressOpeningFocus(id))activate(id)
+        if(!window.minimized && !window.onboardingSuspended && !shell.suppressOpeningFocus(id))activate(id)
     }
     private fun closeRasters(id: WindowId) {
         panels.entries.values.filter {it.owner==id}.forEach {it.resizeController?.close();it.resizeController=null}
@@ -1107,12 +1198,31 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return committed
     }
     override fun minimize(id: WindowId): Boolean {
+        if(onboarding.active) {
+            val window=windows[id] ?: return false
+            if(!onboarding.canMinimizeDemo(id))return false
+            windowExit.start(window,true) {
+                setOnboardingAlpha(window,0f)
+                window.minimize(true)
+            }
+            return true
+        }
         if(!acceptsInput || windows[id]?.persistent==true)return false
         return shell.request(ShellDesktopCommand.Minimize(id)) is ShellCommandResult.Accepted
     }
     override fun restore(id: WindowId): Boolean = restore(id, recall = true)
 
     private fun restore(id: WindowId, recall: Boolean): Boolean {
+        if(onboarding.active) {
+            if(!onboarding.canRestoreDemo(id))return false
+            val window=windows[id] ?: return false
+            val pose=recallPose(window.shellPose(),ModelWindowRecall.FRONT) ?: window.shellPose()
+            if(!window.presentImmediate(pose))return false
+            window.adoptDistanceBaseline()
+            window.minimize(false)
+            setOnboardingAlpha(window,1f)
+            return true
+        }
         if(!acceptsInput)return false
         val result=shell.request(ShellDesktopCommand.Restore(id, recall))
         return result is ShellCommandResult.Accepted || result==ShellCommandResult.Unchanged
@@ -1224,7 +1334,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     /** Guest pacing tier: 0 hidden (callbacks held), 1 visible (paced), 2 focused. One sender rule. */
     internal fun guestTier(window: ModelWindow): Int =
-        if(!active || window.minimized) 0 else if(focused==window.id) 2 else 1
+        if(!active || window.minimized || window.onboardingSuspended) 0 else if(focused==window.id) 2 else 1
     internal fun syncGuestTier(window: ModelWindow) {
         if(window.hostContent==null)sink.onVisibility(window.id,guestTier(window))
     }
@@ -1846,6 +1956,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return selected
     }
     fun raw(event: PointerEvent,contentEvents: Boolean=true,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local) {
+        if(onboarding.active && !onboarding.teachingPractice)return
         val native=event.motionEvent
         if (native?.actionMasked == MotionEvent.ACTION_CANCEL) modelPlacement.finish(commit = false)
         val mouse=event.changes.firstOrNull {it.type==PointerType.Mouse}
@@ -1940,12 +2051,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun pointer(infos: List<SpatialPointerInfo>): Boolean {
         if(!acceptsContentInput)return false
         if (passthroughDrawing != null && infos.any { it.kind != InteractionKind.Pointer }) return true
-        if (acceptsInput) modelPlacement.pointer(infos)?.let { return it }
+        if (acceptsInput || onboarding.environmentObjectInput) modelPlacement.pointer(infos)?.let { return it }
         var hostHandled=false
         for(info in infos) {
             if(uiInput.dispatchSpatial(info))hostHandled=true
         }
         if(hostHandled)return true
+        if(onboarding.active)return if(onboarding.teachingPractice)controlPointer(infos) else false
         controlPointer(infos)
         if(interactions.owns(ShellInputOwner.CONTENT_HOST) || interactions.owns(ShellInputOwner.CONTENT_SCROLL) ||
             interactions.owns(ShellInputOwner.WINDOW_FRAME))return directPinchPointer!=null
@@ -2079,13 +2191,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val target=hitPlanes.canonical(entity)
         val hit=targets[target]?:return false
         val window=hit.window
+        if(onboarding.active && (!onboarding.permitsControl(window,hit.control) || window.isNavigationBar && target!=navigationBar.orb))return false
         return hit.control!=ModelControl.CONTENT && window.placed && window.root.enabled && !window.minimized &&
             shell.isInteractive(window.id) && (hit.control.isMove ||
                 (hit.panel?.canResize ?: window.canResize) && allowsWindowResize(window.id,hit.control,hit.panel)) &&
             (hit.panel==null || !panels.modal(window.id))
     }
     fun controlPointer(infos: List<SpatialPointerInfo>): Boolean {
-        if(!acceptsInput || holdsMouseTitleThroughSdkGesture())return false
+        if((!acceptsInput && !(onboarding.teachingPractice && acceptsContentInput)) || holdsMouseTitleThroughSdkGesture())return false
         for(info in infos) {
             val pointer=info.pointerId.value
             if(directPinchPointer==pointer) {
@@ -2140,6 +2253,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     if(hit.panel!=null)hit.panel.targeted(hit.control,local)else hit.window.targeted(hit.control,local)
                 }
                 controlPress=pointer to hit
+                onboardingOrbClickAtDown=!onboarding.active || onboarding.navigationClickEnabled
                 if(info.kind==InteractionKind.Pointer && info.isDownEvent())
                     pointerResizeFrameClick(hit.panel?.entry?.key?:hit.window.id)
                 hit.window.chromePressed=hit.control==ModelControl.DRAG
@@ -2234,7 +2348,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             preservePose=preservePose,
             pressedTitlePivot=mouseTitlePress?.pendingGrab?.takeIf {mouse && it.hit==hit}?.localPivot)) {
             drag=hit;mouseControl=mouse
-            if(hit.window.isNavigationBar)navigationBar.framePressed=true
+            if(hit.window.isNavigationBar) {
+                navigationBar.framePressed=true
+            }
+            onboarding.beginGesture(hit.window,hit.control)
         } else {
             if(!hit.window.isNavigationBar)shell.endManipulation(cancelled=true)
             interactions.finish(ShellInputOwner.WINDOW_FRAME)
@@ -2328,10 +2445,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 if(cancelled)hit?.window?.cancel() else hit?.window?.end()
             }
             if(hit?.window?.isNavigationBar!=true)shell.endManipulation(cancelled)
+            if(onboarding.active && hit!=null)onboarding.finishGesture(hit.window,cancelled)
         }
     }
     fun isGestureControl(entity: Entity): Boolean =
-        passthroughDrawing == null && (modelPlacement.isDragTarget(entity) || isControl(entity))
+        passthroughDrawing == null && ((modelPlacement.isDragTarget(entity)) || isControl(entity))
 
     /**
      * Ends every pointer/frame operation this scene owns. Shared by cancellation and explicit
@@ -2376,7 +2494,98 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!keyboard.visible && !panels.modal(focused) && focused?.let(windowSnap::rootId)?.let(translationTools::get)?.back()==true)return
         if(host.backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis()))routeBack()
     }
+    /** The pose scheduler must also own tutorial opacity. Its direct gesture submissions must
+     * never restore a stale initial hidden alpha while the snap predicate evaluates the source. */
+    private fun setOnboardingAlpha(window: ModelWindow,value: Float) {
+        if(window.desktopAlpha!=value)scheduler.setAlpha(window.poseTarget,value)
+    }
+
+    private data class ManualOnboardingSnapshot(val navPose:ShellPose?,val focus:WindowId?,val regions:Set<Long>,val selectedRegion:Long?)
+    private var manualOnboardingSnapshot:ManualOnboardingSnapshot?=null
+
+    /** A replay is a presentation-only session inside the current Stage; no business
+     * window is closed, minimized, or removed from its desktop membership. */
+    internal fun openOnboardingFromNavigation() {
+        if(!acceptsInput)return
+        releasePointerOperations()
+        keyboard.close()
+        val snapshot=ManualOnboardingSnapshot(navigationBar.presentation?.shellPose(),focused,environmentRegionIds(),selectedPassthroughRegionId)
+        manualOnboardingSnapshot=snapshot
+        onboarding.beginManualReplay()
+        windows.values.filter {!it.isNavigationBar}.forEach {it.setOnboardingSuspended(true)}
+        modelPlacement.setOnboardingSuspended(true)
+        frozenFrames.setOnboardingSuspended(true)
+        if(desktopPresentationState.isInitialized()) {
+            desktopPresentation.pause()
+            desktopPresentation.sync(null,null)
+        }
+        if(regionState.isInitialized())region.root.enabled=false
+        activate(null)
+        invalidateMasks()
+    }
+
+    internal fun clearOnboardingTask() {
+        if(drag!=null || controlPress!=null)cancelDrag()
+        if(uiInput.hasCapture)uiInput.cancel()
+        val ids=onboarding.allDemoIds
+        ids.forEach(windowExit::finish)
+        windowFocus.environmentJoined(ids.toSet())
+        ids.filter(windowSnap::enabled).forEach(windowSnap::toggle)
+        ids.forEach {if(it in host.registry.windows.value)host.closeWindow(it)}
+        clearOnboardingSnapFeedback()
+        hideOnboardingNavigation()
+    }
+
+    internal fun hideOnboardingNavigation() {
+        navigationBar.resetOnboardingPanel()
+        navigationBar.presentation?.let {setOnboardingAlpha(it,0f)}
+    }
+
+    internal fun prepareOnboardingNavigation() {
+        navigationBar.resetOnboardingPanel()
+        onboardingNavigationFocusOffset=FullSpaceOnboarding.NavigationTitleOffset/2f
+        navigationBar.presentation?.let {window ->
+            onboarding.initialNavigationPose(NavigationCardGeometry.local(ShellNavigationBar.OrbCenterPoint))?.let {
+                if(window.presentImmediate(it))window.adoptDistanceBaseline()
+            }
+            setOnboardingAlpha(window,0f)
+        }
+    }
+
+    internal fun finishOnboarding() {
+        if(host.workspace.state.value.switching)return
+        val restoreSaved=onboarding.initialPassthrough
+        clearOnboardingTask()
+        onboarding.dismiss()
+        val replay=manualOnboardingSnapshot
+        manualOnboardingSnapshot=null
+        navigationBar.collapse()
+        navigationBar.presentation?.let {nav ->
+            replay?.navPose?.let {if(nav.presentImmediate(it))nav.adoptDistanceBaseline()}
+            setOnboardingAlpha(nav,1f)
+        }
+        windows.values.forEach {it.setOnboardingSuspended(false)}
+        if(replay!=null) {
+            modelPlacement.setOnboardingSuspended(false)
+            frozenFrames.setOnboardingSuspended(false)
+            selectedPassthroughRegionId=replay.selectedRegion?.takeIf {it in environmentRegionIds()}
+            publishPassthroughRegions()
+            activate(replay.focus?.takeIf {windows[it]?.minimized==false})
+            invalidateMasks()
+        }
+        unmountPanel(FullSpaceOnboardingKey)
+        unmountPanel(FullOnboardingCueKey)
+        unmountPanel(FullOnboardingSuccessKey)
+        if(restoreSaved)(activity.applicationContext as SpatialWindowHostProvider).immersiveEnvironments?.activate()
+        presentationReady=false
+        host.workspace.markNotReady(this)
+    }
+
     private fun routeBack(target: WindowId? = focused, dismissNavigation: Boolean = true) {
+        if(onboarding.active) {
+            if(onboarding.activeTask!=null)onboarding.returnToMenu() else finishOnboarding()
+            return
+        }
         if (finishPassthroughDrawing()) return
         if(keyboard.visible) {keyboard.close();return}
         if(dismissNavigation && navigationBar.operationOpen) {navigationBar.closeOperation();return}
@@ -2396,6 +2605,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     /** Activity and attachment roots share this owner; a Host raw replay must reach its editor once. */
     internal fun dispatchKeyboardEvent(event: KeyEvent,platformBeforeShortcut: ((KeyEvent)->Boolean)?=null): Boolean {
         if (host.backInputCoordinator.consumePointerBackKey(event)) return true
+        if(onboarding.active) {
+            if(event.keyCode==KeyEvent.KEYCODE_BACK)return key(event)
+            if(onboarding.demoId!=null && textInput.previewKey(event))return true
+            return platformBeforeShortcut?.invoke(event)?:false
+        }
         if(textInput.deliveringToEditor)return platformBeforeShortcut?.invoke(event)?:false
         if(screenshotKey(event))return true
         if(desktopKey(event))return true
@@ -2431,6 +2645,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!visible) {cancelInput();gazeOverlay?.hide()}
         if(closed)return
         active=visible
+        if(visible)onboarding.startRecenterListening()
         if (!visible) {
             if (passthroughDrawing?.aperture == null) finishPassthroughDrawing()
             passthroughApertures.forEach { it.pauseMeasurement() }
@@ -2449,7 +2664,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(visible)inputModeObserver.start()else inputModeObserver.stop()
         if(visible)handTracking.start()else {gestures.pause("stage_hidden");handTracking.stop()}
         if(visible)hostRasters.values.toList().forEach {it.requestFrame()}
-        if(!visible) {drawLayers.pause();presentationReady=false;host.workspace.markNotReady(this)}
+        if(!visible) {onboarding.pause();drawLayers.pause();presentationReady=false;host.workspace.markNotReady(this)}
         if(!visible) {
             modelPlacement.pauseMotion()
             if (glassResources.isInitialized()) noteGlass.pause()
@@ -2498,6 +2713,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private fun tickFrame(time: Long) {
         // Tracking can resume before the SDK attaches, and a retired Stage must never drive a new presenter.
         if(closed || !active || content==null || host.workspace.presenter!==this)return
+        resumeAuthorizedDrawing()
+        if(onboarding.active) {tickOnboarding(time);return}
         if (host.workspace.state.value.switching) finishPassthroughDrawing()
         keyboard.tick(time)
         mouseTitlePress?.let(::presentTitleWheelPosition)
@@ -2560,9 +2777,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         panels.tick(time)
         panels.entries.values.forEach {it.resizeController?.tick(time)}
         navigationBar.presentation?.tick(time)
-        backdrop?.updateDrawingFade(passthroughDrawing != null, time)
-        tickPassthroughDrawing(time)
-        presentPassthroughRegions(time)
+        tickPassthroughPresentation(time)
         updateDrawOrder(time)
         // Chrome is already mounted at its fixed size. Visibility is an ECS presentation value,
         // not an input to the SpatialView attachment composition/layout transaction.
@@ -2612,18 +2827,613 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         prepareRendering()
     }
+    private fun tickOnboarding(time: Long) {
+        presentationFrame++
+        frameTimeNanos=time
+        reportHeadReadiness()
+        captureEnvironmentOrigin()
+        if (!placementReady && environmentEyeHeight != null) placementReady=true
+        components.tick()
+        val raster=hostRasters[FullSpaceOnboardingKey]
+        onboarding.tick(time,raster?.framePrepared==true,uiInput.hasCapture || modelDragActive || modelPlacement.hasGrab || passthroughDrawing!=null || controlPress!=null ||
+            onboarding.demoIds.any {windows[it]?.hasPresentationMotion==true || windowFocus.switching(it)} || onboardingObject(onboarding.page)?.hasPresentationMotion==true)
+        onboarding.pose?.let {pose ->
+            updateOnboardingPanel(FullSpaceOnboardingKey,pose,FullSpaceOnboarding.WidthMeters)
+        }
+        raster?.bind(mounted[FullSpaceOnboardingKey])
+        raster?.syncPose()
+        raster?.presentEffects()
+        if(onboarding.page.environmentLesson) {
+            modelPlacement.releaseRetiredShapes(presentationFrame)
+            modelPlacement.tick(time)
+        }
+        // Never gate the physical brush/fade or the clean-up frame on the lesson page.
+        tickPassthroughPresentation(time)
+        notifications.tick(time)
+        if(onboarding.page.environmentLesson)onboarding.observeEnvironmentLesson()
+        val headPose=placementPose()
+        val eye=if(eyes.state==com.pico.spatial.tracking.DataProvider.State.STARTED &&
+            eyes.supportState==com.pico.spatial.tracking.DataProvider.SupportState.SUPPORTED)
+            eyeSamples?.takeIf {it.receivedAt!=0L && java.lang.System.nanoTime()-it.receivedAt<=EYE_SAMPLE_TIMEOUT_NS}?.latest?.eyePose else null
+        val origin=eye?.position ?: headPose?.position
+        val gaze=eye?.let {owner.convertPositionFrom(it.position+it.rotation.rotateVector(Vector3(0f,0f,-1f)),null)}
+            ?:headPose?.let {owner.convertPositionFrom(it.position+it.rotation.rotateVector(Vector3(0f,0f,-1f)),null)}
+        val pointer=host.workspace.inputSource==WorkspaceInputSource.POINTER
+        if(onboarding.teachingPractice) {
+            scheduler.tick(time)
+            windowExit.tick()
+            if(onboarding.teachingNavigation)navigationBar.presentation?.let {window ->
+                setOnboardingAlpha(window,onboarding.navigationAlpha*onboarding.groupAlpha)
+                window.tick(time)
+                onboarding.observeWindow(window)
+            }
+            var dragDestination: ShellLandingTarget?=null
+            val practiceWindows=onboarding.demoIds.mapNotNull(windows::get)
+            if(practiceWindows.isNotEmpty()) {
+                updateControlHover(if(pointer)approachMouse else gaze,if(pointer)headPose?.position else origin,
+                    if(pointer)WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
+                practiceWindows.forEach {window ->
+                    val placed=onboarding.placeDemo(window)
+                    if(!placed) {
+                        setOnboardingAlpha(window,0f)
+                        return@forEach
+                    }
+                    if(!window.minimized && !windowExit.running(window.id) && (!onboarding.page.focusLesson || !windowFocus.switching(window.id) && !windowFocus.stored(window.id)))
+                        setOnboardingAlpha(window,(if(onboarding.page>=FullOnboardingPage.MOVE || onboarding.page.appCenterLesson || onboarding.page.environmentLesson || onboarding.leavingChapter)onboarding.groupAlpha else 1f)*onboarding.environmentDrawingUiAlpha)
+                    window.tick(time)
+                    if(panels.ownerGeometries[window.id]!=window.contentGeometry)panels.ownerGeometries[window.id]=window.contentGeometry
+                    ModelChromePart.entries.forEach {part ->panelVisibility[chromeKey(window.id,part)]=window.placed && !window.minimized && window.chromeVisible && shell.chromeExposure(window,part)!=ShellComponentExposure.NONE}
+                    onboarding.observeWindow(window)
+                }
+                if(onboarding.page.smallContainerLesson) {
+                    shell.updateOnboardingSmallContainer()
+                    if(onboarding.groupAlpha>.001f) {
+                        windowSnap.tick()
+                        if(onboarding.page.focusLesson)windowFocus.tick()
+                    }
+                    if(onboarding.page.snapLesson)onboarding.observeSnap() else onboarding.observeFocus()
+                    dragDestination=onboardingDragDestination()
+                    updateOnboardingSmallContainerFeedback(time,dragDestination)
+                }
+                panels.entries.values.forEach {it.contentFrameReady=hostRasters[it.key]?.contentFrameCommitted==true}
+                panels.tick(time)
+            }
+            val localOrigin=origin?.let {owner.convertPositionFrom(it,null)}
+            if(onboarding.teachingNavigation) {
+                updateOnboardingNavigationFocus()
+                syncNavigationCards()
+                syncNavigationTitle()
+            }
+            onboarding.refreshBoundPose()
+            onboarding.pose?.let {updateOnboardingPanel(FullSpaceOnboardingKey,it,FullSpaceOnboarding.WidthMeters)}
+            onboarding.syncScrollGuide()
+            val cue=onboardingCuePlacement(onboarding.page)
+            onboarding.cueTargetReady=cue!=null && (!onboarding.page.movesToTarget || dragDestination!=null)
+            cue?.let {updateOnboardingPanel(FullOnboardingCueKey,it.pose,FullSpaceOnboarding.CueWidthMeters)}
+            updateOnboardingTargetHighlight(cue?.highlight,time)
+            updateOnboardingDragArrow(time,dragDestination)
+            hostRasters.values.toList().forEach {if(it.key!=FullOnboardingSuccessKey) {it.bind(mounted[it.key]);it.syncPose();it.presentEffects()}}
+            hitPlanes.tick(headPose?.position)
+            updateShellOverlays(localOrigin,gaze,time,eyeSamples?.receivedAt?:0L)
+            if(onboarding.teachingNavigation)onboarding.observeNavigationPanel()
+        } else {
+            onboardingTargetHighlight?.show(null,0f)
+            hitPlanes.tick(head.latestData?.hmdPose?.position)
+        }
+        uiInput.gaze(origin?.let {owner.convertPositionFrom(it,null)},gaze)
+        onboardingSuccessPose()?.let {updateOnboardingPanel(FullOnboardingSuccessKey,it,FullSpaceOnboarding.SuccessWidthMeters)}
+        hostRasters[FullOnboardingSuccessKey]?.let {success ->
+            success.bind(mounted[FullOnboardingSuccessKey])
+            success.syncPose()
+            success.presentEffects()
+        }
+        updateDrawOrder(time)
+        syncDrawLeaves()
+        if(!presentationReady && placementPose()!=null && raster?.framePrepared==true && onboarding.alpha>0f) {
+            presentationReady=true
+            host.workspace.markReady(this)
+            reportPresentation("onboarding_frame")
+        }
+        prepareRendering()
+    }
+
+    private fun onboardingDragDestination(): ShellLandingTarget? {
+        val guide=onboarding
+        val main=guide.demoId?:return null
+        return when {
+            guide.page in FullOnboardingPage.SNAP_RIGHT..FullOnboardingPage.SNAP_SWAP -> {
+                val child=guide.snapPracticeId?:return null
+                windowSnap.lessonTargets(main,child)[guide.snapTargetEdge]
+            }
+            guide.page==FullOnboardingPage.FOCUS_STORE -> windowFocus.lessonShelfTarget(main)
+            else -> null
+        }
+    }
+
+    private fun updateOnboardingDragArrow(time: Long,destination: ShellLandingTarget?) {
+        val guide=onboarding
+        val id=if(guide.page==FullOnboardingPage.FOCUS_STORE)guide.snapRightId else guide.snapPracticeId
+        val window=id?.let(windows::get)?.takeIf {it.placed}
+        val viewer=smallContainerViewer()
+        val alpha=guide.cueAlpha*guide.currentTargetAlpha*guide.groupAlpha
+        if(!guide.page.movesToTarget || guide.taskCompleted || destination==null || window==null || viewer==null) {
+            onboardingDragArrow?.hide();return
+        }
+        val title=ShellFrameLayout.titleRect(window.geometry.heightM)
+        val titleCenter=Vector3(title.centerX,title.centerY,0f)
+        val start=window.root.convertPositionTo(titleCenter,owner)
+        val reduced=(activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
+        val phase=if(reduced)null else guide.pointerFrame.toFloat()/FullSpaceOnboarding.PointerFlowFrames
+        val arrow=onboardingDragArrow?:OnboardingDragArrow(this).also {onboardingDragArrow=it}
+        val normal=destination.pose.rotation.rotateVector(Vector3(0f,0f,1f))
+        val up=destination.pose.rotation.rotateVector(Vector3(0f,1f,0f))
+        arrow.show(start,destination.pose.position,normal,up,viewer,alpha,phase,if(reduced)null else time)
+    }
+
+    private fun updateOnboardingSmallContainerFeedback(time: Long,dragDestination: ShellLandingTarget?) {
+        val guide=onboarding
+        val reduced=(activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
+        val main=guide.demoId
+        val child=guide.snapPracticeId
+        val targets=if(main!=null && child!=null && guide.page==FullOnboardingPage.SNAP_EXPLAIN && guide.snapHighlightAlpha>0f && !guide.taskCompleted)
+            windowSnap.lessonTargets(main,child) else if(guide.page.snapLesson && dragDestination!=null)
+            guide.snapTargetEdge?.let {mapOf(it to dragDestination)}?:emptyMap() else emptyMap()
+        val pulse=if(reduced).80f else (.64f+.30f*kotlin.math.sin(time/1_000_000_000.0*2.0*Math.PI/1.25).toFloat())
+        for(edge in ShellWindowSnapEdge.entries) {
+            val desired=targets[edge]?.takeIf {guide.page==FullOnboardingPage.SNAP_EXPLAIN || guide.snapTargetEdge==edge}
+            // The ordinary real landing preview takes precedence when the drag hits that slot.
+            val shown=desired?.takeIf {windowSnap.landing==null && !guide.taskCompleted}
+            if(shown!=null)onboardingSnapHighlights.getOrPut(edge) {ShellLandingPreview(this)}
+                .showLesson(shown,pulse*guide.snapHighlightAlpha*guide.groupAlpha)
+            else onboardingSnapHighlights[edge]?.showLesson(null,0f)
+        }
+        val shelf=if(main!=null && guide.focusShelfHighlightAlpha>0f && !guide.taskCompleted && windowFocus.landing==null)
+            if(guide.page==FullOnboardingPage.FOCUS_STORE)dragDestination else windowFocus.lessonShelfTarget(main) else null
+        if(shelf!=null) {
+            val highlight=onboardingFocusHighlight?:ShellLandingPreview(this).also {onboardingFocusHighlight=it}
+            highlight.showLesson(shelf,pulse*guide.focusShelfHighlightAlpha*guide.groupAlpha)
+        } else onboardingFocusHighlight?.showLesson(null,0f)
+        desktopPresentation.landingPreview.target(windowFocus.landing?:windowSnap.landing,time,reduced)
+    }
+
+    private fun clearOnboardingSnapFeedback() {
+        onboardingSnapHighlights.values.forEach {it.close()}
+        onboardingSnapHighlights.clear()
+        onboardingFocusHighlight?.close();onboardingFocusHighlight=null
+        onboardingDragArrow?.close();onboardingDragArrow=null
+        onboardingTargetHighlight?.close();onboardingTargetHighlight=null
+        if(desktopPresentationState.isInitialized())desktopPresentation.landingPreview.clear()
+    }
+
+    private fun updateOnboardingPanel(key: Any,pose: ShellPose,widthM: Float) {
+        val panel=mounted[key] ?: return
+        val size=hostRasters[key]?.inputSize ?: return
+        val scale=fittedScale(panel,size.width,size.height,widthM)*pose.scale
+        setPanelTransform(panel,pose.position,scale,pose.rotation)
+    }
+
+    private fun onboardingObject(page: FullOnboardingPage): ModelWindow? =
+        when {
+            page.navigationLesson -> navigationBar.presentation
+            page.appCenterLesson || page.environmentLesson -> onboarding.demoId?.let(windows::get)
+            page.focusLesson -> onboarding.demoId?.let {id ->windows[windowFocus.groupFor(id)?.main?:id]}
+            page>=FullOnboardingPage.MOVE -> onboarding.demoId?.let(windows::get)
+            else -> null
+        }?.takeIf {it.placed}
+
+    internal fun onboardingObjectPose(page: FullOnboardingPage): ShellPose? {
+        val window=onboardingObject(page)?:return null
+        val pose=window.shellPose()
+        if(!page.navigationLesson)return pose
+        val center=NavigationCardGeometry.local(ShellNavigationBar.OrbCenterPoint)
+        return pose.copy(position=pose.compose(ShellPose(center)).position)
+    }
+
+    /** Navigation's real orb remains the interaction target; the lesson's visual center is higher. */
+    private fun onboardingNavigationTitleOffset(): Float {
+        val collapsed=FullSpaceOnboarding.NavigationTitleOffset
+        val panelTop=minOf(ShellNavigationBar.ShortcutBounds.top,NavigationUtilityLayout.bounds(navigationBar.quickActions.size).top)
+        val panelTopY=NavigationCardGeometry.local(androidx.compose.ui.geometry.Offset(ShellNavigationBar.OrbCenterPoint.x,panelTop)).y
+        val orbY=NavigationCardGeometry.local(ShellNavigationBar.OrbCenterPoint).y
+        val expanded=maxOf(collapsed,panelTopY-orbY+.15f)
+        // The title travels across the full reveal curve. Panel pixels fade in later on that
+        // same curve, so the title can move smoothly without crossing visible shortcut tiles.
+        val t=navigationBar.revealProgress.coerceIn(0f,1f)
+        return collapsed+(expanded-collapsed)*t*t*(3f-2f*t)
+    }
+
+    internal fun onboardingFocusPose(page: FullOnboardingPage): ShellPose? {
+        if(page.environmentObjectLesson)(modelPlacement.lessonPose()
+            ?: modelPlacement.lessonDeletedPose.takeIf {page==FullOnboardingPage.ENV_OBJECT_DELETE})?.let {model ->
+            return onboardingObjectPose(page)?.copy(position=model.position)
+        }
+        if(page.focusLesson)onboarding.demoId?.let {windowFocus.groupFor(it)?.placedFrame}?.let {return it}
+        val objectPose=onboardingObjectPose(page)?:return null
+        return if(page.navigationLesson)objectPose.compose(ShellPose(Vector3(0f,onboardingNavigationTitleOffset()/2f,0f))) else objectPose
+    }
+
+    internal fun onboardingContextPose(page: FullOnboardingPage): ShellPose? {
+        if(page.environmentObjectLesson) {
+            val focus=onboardingFocusPose(page)?:return null
+            val radius=modelPlacement.lessonRadius()?:return null
+            return focus.copy(position=focus.position+focus.rotation.rotateVector(Vector3(0f,radius+.18f*focus.scale,0f)))
+        }
+        if(page.focusLesson)onboarding.demoId?.let {windowFocus.groupFor(it)}?.let {group ->
+            group.placedFrame?.let {return it.compose(ShellPose(Vector3(0f,group.layout.bounds.height/2f+.18f,0f)))}
+        }
+        val window=onboardingObject(page)?:return null
+        val objectPose=onboardingObjectPose(page)?:return null
+        val offset=when {
+            page.navigationLesson -> onboardingNavigationTitleOffset()
+            page.snapLesson -> {
+                val child=listOfNotNull(onboarding.snapTopId,onboarding.snapRightId).firstNotNullOfOrNull {windows[it]?.takeIf {w ->w.placed}}
+                val childHeight=child?.let {it.geometry.heightM*it.shellPose().scale/objectPose.scale} ?: window.geometry.heightM*.84f
+                window.geometry.heightM/2f+childHeight+.20f
+            }
+            else -> window.geometry.heightM/2f+.18f
+        }
+        return objectPose.compose(ShellPose(Vector3(0f,offset,0f)))
+    }
+
+    private var onboardingNavigationFocusOffset=FullSpaceOnboarding.NavigationTitleOffset/2f
+
+    /** The existing reveal motion changes the midpoint. Compensate only the real nav root's
+     * layout displacement, not a user's captured drag, so opening cannot lift the entire lesson. */
+    private fun updateOnboardingNavigationFocus() {
+        if(!onboarding.page.navigationLesson)return
+        val window=onboardingObject(onboarding.page)?:return
+        val desired=onboardingNavigationTitleOffset()/2f
+        val delta=desired-onboardingNavigationFocusOffset
+        if(delta==0f || window.hasPresentationMotion || controlPress!=null || modelDragActive || uiInput.hasCapture)return
+        val current=window.shellPose()
+        val shift=current.rotation.rotateVector(Vector3(0f,-delta*current.scale,0f))
+        if(window.presentImmediate(current.copy(position=current.position+shift))) {
+            onboardingNavigationFocusOffset=desired
+            setOnboardingAlpha(window,onboarding.navigationAlpha*onboarding.groupAlpha)
+            window.adoptDistanceBaseline()
+        }
+    }
+
+    /** The confirmation belongs to the lesson focus; opening an app confirms the new window. */
+    private fun onboardingSuccessPose(): ShellPose? {
+        val page=onboarding.page
+        val launchedWindow=when(page) {
+            FullOnboardingPage.APP_CENTER_OPEN -> onboarding.openedFileId
+            FullOnboardingPage.APP_LAUNCH,FullOnboardingPage.NAV_RESTORE,FullOnboardingPage.APP_CENTER_ENTRY,FullOnboardingPage.ENV_ENTRY -> onboarding.demoId
+            else -> null
+        }?.let(windows::get)?.takeIf {it.placed}?.shellPose()
+        val target=launchedWindow ?: onboardingFocusPose(page) ?: onboarding.pose ?: return null
+        return target.compose(ShellPose(Vector3(0f,0f,.09f)))
+    }
+
+    /** Move the actual object along its current viewing sphere, keeping its apparent size. */
+    internal fun recenterOnboardingObject(page: FullOnboardingPage,head: com.pico.spatial.tracking.hmd.HMDPose): Boolean {
+        val window=onboardingObject(page)?:return true
+        val current=window.shellPose()
+        val focus=onboardingFocusPose(page)?:return true
+        val eye=owner.convertPositionFrom(head.position,null)
+        val forward=owner.convertPositionFrom(head.position+head.rotation.rotateVector(ModelWindowRecall.FRONT.frontOffset(1f)),null)-eye
+        // Same normalized owner-space direction and radius as ordinary window recall. In
+        // particular, never keep a distant navigation ball's scale but move it to 1.65m.
+        val position=ModelWindowRecall.recentered(focus.position,eye,forward)
+        val rotation=spatialFacing(position,eye,head)?:current.rotation
+        val centered=ShellPose(position,rotation,current.scale)
+        val midpointOffset=if(page.navigationLesson)onboardingNavigationTitleOffset()/2f else 0f
+        val pose=if(page.navigationLesson) {
+            val offset=NavigationCardGeometry.local(ShellNavigationBar.OrbCenterPoint)+Vector3(0f,midpointOffset,0f)
+            centered.compose(ShellPose(offset*-1f))
+        } else if(page.environmentObjectLesson)centered.compose(ShellPose(current.relative(focus).position*-1f)) else centered
+        if(!window.presentImmediate(pose))return false
+        if(page.environmentLesson && !page.environmentNavigation)modelPlacement.relocateLesson(current,pose)
+        if(page.smallContainerLesson || page.navigationLesson || page.appCenterLesson || page.environmentLesson) {
+            onboarding.demoIds.filter {it!=window.id && windowSnap.owner(it)==null && !windowFocus.contains(it)}.mapNotNull(windows::get).filter {it.placed && !it.minimized}.forEach {child ->
+                if(child.presentImmediate(pose.compose(current.relative(child.shellPose()))))child.adoptDistanceBaseline()
+            }
+        }
+        if(page.navigationLesson)onboardingNavigationFocusOffset=midpointOffset
+        window.adoptDistanceBaseline()
+        return true
+    }
+
+    private data class OnboardingCuePlacement(val pose: ShellPose,val highlight: OnboardingHighlightTarget?)
+    private data class OnboardingControlTarget(val anchor: Vector3,val highlight: OnboardingHighlightTarget)
+
+    private fun onboardingRing(entity: Entity,center: Vector3,diameter: Float): OnboardingHighlightTarget {
+        val world=entity.convertPositionTo(center,owner)
+        val extent=(entity.convertPositionTo(center+Vector3(diameter,0f,0f),owner)-world).length()
+        return OnboardingHighlightTarget(ShellPose(world,entity.convertRotationTo(Quat(),owner)),extent*1.31f,extent*1.31f)
+    }
+
+    /** Click targets use a compact circle even when the actual hit rectangle is wide. */
+    private fun onboardingClickRing(entity:Entity,center:Vector3,width:Float,height:Float):OnboardingHighlightTarget {
+        val world=entity.convertPositionTo(center,owner)
+        val w=(entity.convertPositionTo(center+Vector3(width,0f,0f),owner)-world).length()
+        val h=(entity.convertPositionTo(center+Vector3(0f,height,0f),owner)-world).length()
+        val extent=minOf(w,h)*1.04f
+        return OnboardingHighlightTarget(ShellPose(world,entity.convertRotationTo(Quat(),owner)),extent,extent)
+    }
+
+    private fun onboardingFrame(entity: Entity,center: Vector3,width: Float,height: Float): OnboardingHighlightTarget {
+        val world=entity.convertPositionTo(center,owner)
+        val w=(entity.convertPositionTo(center+Vector3(width,0f,0f),owner)-world).length()
+        val h=(entity.convertPositionTo(center+Vector3(0f,height,0f),owner)-world).length()
+        val margin=minOf(w,h)*.16f
+        return OnboardingHighlightTarget(ShellPose(world,entity.convertRotationTo(Quat(),owner)),w+2f*margin,h+2f*margin,region=true)
+    }
+
+    private fun updateOnboardingTargetHighlight(target: OnboardingHighlightTarget?,time: Long) {
+        val guide=onboarding
+        val reduced=(activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
+        val pulse=if(reduced)1f else .84f+.16f*kotlin.math.sin(time/1_000_000_000.0*2.0*Math.PI/1.45).toFloat()
+        val opacity=if(guide.taskCompleted || (guide.page==FullOnboardingPage.NAV_OPEN || guide.page==FullOnboardingPage.APP_CENTER_NAV_OPEN || guide.page==FullOnboardingPage.ENV_NAV_OPEN) && navigationBar.expanded ||
+            guide.page==FullOnboardingPage.APP_LAUNCH && guide.demoId!=null ||
+            guide.page==FullOnboardingPage.NAV_RESTORE && navigationBar.extracting!=null ||
+            (guide.page==FullOnboardingPage.APP_CENTER_ENTRY || guide.page==FullOnboardingPage.ENV_ENTRY) && guide.demoId!=null || guide.page==FullOnboardingPage.APP_CENTER_OPEN && guide.openedFileId!=null)0f
+            else guide.cueAlpha*guide.currentTargetAlpha*guide.groupAlpha*guide.environmentDrawingUiAlpha*pulse
+        if(target==null)onboardingTargetHighlight?.show(null,0f)
+        else (onboardingTargetHighlight?:OnboardingTargetHighlight(this).also {onboardingTargetHighlight=it}).show(target,opacity,time,reduced)
+    }
+
+    /** Use the same geometry for the arrow anchor and the independent click marker. */
+    private fun onboardingCuePlacement(page: FullOnboardingPage): OnboardingCuePlacement? {
+        if(page==FullOnboardingPage.ENV_DRAW)return onboarding.drawingInstructionPose?.let {OnboardingCuePlacement(it,null)}
+        if(onboarding.scrollDirection!=null) {
+            val window=onboardingObject(page)?:return null
+            val pose=window.shellPose()
+            return OnboardingCuePlacement(pose.compose(ShellPose(Vector3(window.geometry.widthM/2f+FullSpaceOnboarding.CueWidthMeters/2f+.025f,0f,.025f))),null)
+        }
+        val childCue=page in FullOnboardingPage.SNAP_RIGHT..FullOnboardingPage.SNAP_DETACH || page==FullOnboardingPage.FOCUS_STORE
+        val window=if(page.navigationWindowLesson)onboarding.minimizeTargetId?.let(windows::get)?.takeIf {it.placed && bodyRaster(it.id)?.contentFrameCommitted==true} ?: return null
+            else if(childCue)
+            (if(page==FullOnboardingPage.FOCUS_STORE)onboarding.snapRightId else onboarding.snapPracticeId)?.let(windows::get)?.takeIf {it.placed}?:return null
+            else onboardingObject(page)?:return null
+        val objectPose=if(childCue || page.navigationWindowLesson)window.shellPose() else onboardingObjectPose(page)?:return null
+        val rotation=objectPose.rotation
+        val geometry=window.geometry
+        var highlight: OnboardingHighlightTarget?=null
+        val target=when(page) {
+            FullOnboardingPage.NAVIGATION,FullOnboardingPage.NAV_OPEN,FullOnboardingPage.APP_CENTER_NAV_OPEN,FullOnboardingPage.ENV_NAV_OPEN -> {
+                val diameter=ShellNavigationBar.OrbDiameter.value*ShellNavigationBar.WidthMeters/ShellNavigationBar.Width.value
+                if(page!=FullOnboardingPage.NAVIGATION)highlight=onboardingRing(window.root,NavigationCardGeometry.local(ShellNavigationBar.OrbCenterPoint),diameter)
+                objectPose.compose(ShellPose(Vector3(diameter/2f,0f,0f))).position
+            }
+            FullOnboardingPage.NAV_APPS,FullOnboardingPage.NAV_ENVIRONMENT,FullOnboardingPage.NAV_SETTINGS,FullOnboardingPage.APP_CENTER_ENTRY,FullOnboardingPage.ENV_ENTRY -> {
+                val raster=hostRasters[ShellNavigationBar.UTILITY_RAIL_KEY]?.takeIf {it.framePrepared}?:return null
+                val slot=NavigationUtilityLayout.slots(navigationBar.quickActions.size)[page.navigationUtilityIndex]
+                val point=Offset(NavigationUtilityLayout.Left+navigationBar.utilityOffsetX,NavigationUtilityLayout.globalY(slot.center.y))
+                if(page==FullOnboardingPage.APP_CENTER_ENTRY || page==FullOnboardingPage.ENV_ENTRY) {
+                    val plane=raster.presentationPlane?:return null
+                    val g=raster.presentationGeometry?:return null
+                    val center=Vector3((slot.center.x/NavigationUtilityLayout.Width-.5f)*g.widthM,
+                        (.5f-slot.center.y/NavigationUtilityLayout.Height)*g.heightM,0f)
+                    highlight=onboardingRing(plane,center,slot.width/NavigationUtilityLayout.Width*g.widthM)
+                }
+                window.root.convertPositionTo(NavigationCardGeometry.local(point)+navigationBar.backgroundOffset,owner)
+            }
+            FullOnboardingPage.NAV_SHORTCUTS -> {
+                if(hostRasters[ShellNavigationBar.SHORTCUTS_KEY]?.framePrepared!=true)return null
+                val bounds=ShellNavigationBar.ShortcutBounds
+                val point=androidx.compose.ui.geometry.Offset(bounds.right,bounds.center.y)
+                window.root.convertPositionTo(NavigationCardGeometry.local(point)+navigationBar.backgroundOffset,owner)
+            }
+            FullOnboardingPage.NAV_MINIMIZED_INFO -> {
+                if(navigationBar.presentedCardFaces.none {it.id==onboarding.demoId})return null
+                // The deck frame covers the actual four-card lesson fan, rather than the
+                // old empty-state label. It remains clear of the navigation ball.
+                val layout=NavigationFanLayout(4)
+                val points=(0 until 4).flatMap {index ->NavigationCardGeometry.outline.map {layout.pose(index).project(it,navigationBar.fanEye)}}
+                val empty=ShellNavigationBar.EmptyDeckBounds
+                val left=minOf(empty.left,points.minOf {it.x})-7f
+                val right=maxOf(empty.right,points.maxOf {it.x})+7f
+                val top=minOf(empty.top,points.minOf {it.y})-7f
+                val bottom=minOf(ShellNavigationBar.OrbCenterPoint.y-ShellNavigationBar.OrbDiameter.value/2f-7f,
+                    maxOf(empty.bottom,points.maxOf {it.y})+7f)
+                val center=Offset((left+right)/2f,(top+bottom)/2f)
+                val root=window.shellPose()
+                val meters=ShellNavigationBar.WidthMeters/ShellNavigationBar.Width.value
+                highlight=OnboardingHighlightTarget(root.compose(ShellPose(NavigationCardGeometry.local(center)+navigationBar.backgroundOffset)),
+                    (right-left)*meters,(bottom-top)*meters,region=true)
+                window.root.convertPositionTo(NavigationCardGeometry.local(Offset(center.x,top))+navigationBar.backgroundOffset,owner)
+            }
+            FullOnboardingPage.NAV_MINIMIZE_ONE,FullOnboardingPage.NAV_MINIMIZE_MANY -> {
+                val title=ShellFrameLayout.titleRect(geometry.heightM)
+                val x=(ModelChromePart.LEFT.offsetDp-ModelChromePart.LEFT.widthDp/2f+8f+36f+4f+18f)*ModelWindowChrome.WIDTH_M/ModelWindowChrome.WIDTH_DP
+                val diameter=ModelWindowChrome.ACTION_SIZE_DP*ModelWindowChrome.WIDTH_M/ModelWindowChrome.WIDTH_DP
+                if(!window.minimized && !windowExit.running(window.id))
+                    highlight=onboardingRing(window.root,Vector3(x,title.centerY,ModelWindowChrome.PLANE_Z_M),diameter)
+                window.root.convertPositionTo(Vector3(x,title.bottom,ModelWindowChrome.PLANE_Z_M),owner)
+            }
+            FullOnboardingPage.NAV_RESTORE -> {
+                val face=navigationBar.presentedCardFaces.firstOrNull {it.id==onboarding.demoId} ?: return null
+                val icon=Offset(-NavigationCardGeometry.CardWidth/2f+17.5f,-NavigationCardGeometry.CardHeight/2f+17.5f)
+                val root=window.shellPose()
+                val width=27f*ShellNavigationBar.WidthMeters/ShellNavigationBar.Width.value*1.31f
+                highlight=OnboardingHighlightTarget(root.compose(ShellPose(face.pose.world(icon),face.pose.rotation)),width,width)
+                window.root.convertPositionTo(face.pose.world(Offset(0f,NavigationCardGeometry.CardHeight/2f)),owner)
+            }
+            FullOnboardingPage.APP_LAUNCH -> {
+                val icon=onboardingShortcutTarget()
+                onboarding.updateShortcutCueTarget(icon!=null)
+                if(icon==null)return null
+                highlight=icon.highlight
+                icon.anchor
+            }
+            FullOnboardingPage.APP_CENTER_SCROLL,FullOnboardingPage.APP_CENTER_CATEGORY,
+            FullOnboardingPage.APP_CENTER_INSTALLED,FullOnboardingPage.APP_CENTER_OPEN -> {
+                val actual=onboarding.appCenterTarget()?:return null
+                val raster=hostRasters[actual.key]?.takeIf {it.framePrepared}?:return null
+                val size=raster.inputSize?:return null
+                val g=raster.presentationGeometry?:return null
+                val plane=raster.presentationPlane?:return null
+                val bounds=actual.bounds.translate(-raster.inputOrigin)
+                if(bounds.width<=0f || bounds.height<=0f)return null
+                val x=(bounds.center.x/size.width-.5f)*g.widthM
+                val y=(.5f-bounds.center.y/size.height)*g.heightM
+                if(page!=FullOnboardingPage.APP_CENTER_SCROLL) {
+                    highlight=onboardingClickRing(plane,Vector3(x,y,0f),
+                        bounds.width/size.width*g.widthM,bounds.height/size.height*g.heightM)
+                }
+                // Keep caption outside the actual window/category panel; ring marks the precise control.
+                val edge=if(page==FullOnboardingPage.APP_CENTER_CATEGORY)-g.widthM/2f else g.widthM/2f
+                plane.convertPositionTo(Vector3(edge,y,0f),owner)
+            }
+            FullOnboardingPage.ENV_DEFAULT -> {
+                // The explanatory step remains available if the user scrolls the row out of view.
+                val actual=onboarding.environmentTarget()
+                val raster=actual?.let {hostRasters[it.key]}?.takeIf {it.framePrepared}
+                val size=raster?.inputSize
+                val g=raster?.presentationGeometry
+                val plane=raster?.presentationPlane
+                val bounds=actual?.bounds?.let {raster?.let {r->it.translate(-r.inputOrigin)}}
+                if(size!=null && g!=null && plane!=null && bounds!=null && bounds.width>0f && bounds.height>0f) {
+                    val x=(bounds.center.x/size.width-.5f)*g.widthM
+                    val y=(.5f-bounds.center.y/size.height)*g.heightM
+                    highlight=onboardingFrame(plane,Vector3(x,y,0f),bounds.width/size.width*g.widthM,bounds.height/size.height*g.heightM)
+                    plane.convertPositionTo(Vector3(g.widthM/2f,y,0f),owner)
+                } else window.root.convertPositionTo(Vector3(geometry.widthM/2f,0f,0f),owner)
+            }
+            FullOnboardingPage.ENV_PANORAMA_ENTRY,FullOnboardingPage.ENV_PHOTO_ENTRY,FullOnboardingPage.ENV_OBJECT_PLACE,FullOnboardingPage.ENV_DRAW_ENTRY,
+            FullOnboardingPage.ENV_REGION_SELECT,FullOnboardingPage.ENV_REGION_DELETE,FullOnboardingPage.ENV_SAVE -> {
+                val actual=onboarding.environmentTarget()?:return null
+                val raster=hostRasters[actual.key]?.takeIf {it.framePrepared}?:return null
+                val size=raster.inputSize?:return null
+                val g=raster.presentationGeometry?:return null
+                val plane=raster.presentationPlane?:return null
+                val bounds=actual.bounds.translate(-raster.inputOrigin)
+                if(bounds.width<=0f || bounds.height<=0f)return null
+                val x=(bounds.center.x/size.width-.5f)*g.widthM
+                val y=(.5f-bounds.center.y/size.height)*g.heightM
+                highlight=onboardingClickRing(plane,Vector3(x,y,0f),bounds.width/size.width*g.widthM,bounds.height/size.height*g.heightM)
+                plane.convertPositionTo(Vector3(g.widthM/2f,y,0f),owner)
+            }
+            FullOnboardingPage.ENV_OBJECT_SELECT -> {
+                val pose=modelPlacement.lessonPose()?:return null
+                val radius=modelPlacement.lessonRadius()?:return null
+                // Frame the volumetric object's silhouette, not an arbitrary UI proxy.
+                highlight=OnboardingHighlightTarget(ShellPose(pose.position,rotation),radius*2.6f,radius*2.6f)
+                pose.position+rotation.rotateVector(Vector3(0f,-radius-.025f,0f))
+            }
+            FullOnboardingPage.ENV_OBJECT_ROTATE,FullOnboardingPage.ENV_OBJECT_DELETE -> {
+                val key=modelPlacement.toolbarKey?:return null
+                val raster=hostRasters[key]?.takeIf {it.framePrepared}?:return null
+                val plane=raster.presentationPlane?:return null
+                val g=raster.presentationGeometry?:return null
+                val deleting=page==FullOnboardingPage.ENV_OBJECT_DELETE
+                val x=if(deleting)0f else (ModelWindowChrome.ACTION_SIZE_DP+ModelPlacementToolbarLayout.columnGap.value)/2f/ModelPlacementToolbarLayout.width.value*g.widthM
+                val buttonY=ModelWindowChrome.ACTION_PADDING_DP+ModelWindowChrome.ACTION_SIZE_DP/2f+
+                    if(deleting)ModelWindowChrome.ACTION_SIZE_DP+ModelPlacementToolbarLayout.rowGap.value else 0f
+                val y=(.5f-buttonY/ModelPlacementToolbarLayout.height.value)*g.heightM
+                val diameter=ModelWindowChrome.ACTION_SIZE_DP/ModelPlacementToolbarLayout.width.value*g.widthM
+                highlight=onboardingRing(plane,Vector3(x,y,0f),diameter)
+                plane.convertPositionTo(Vector3(x,-g.heightM/2f,0f),owner)
+            }
+            FullOnboardingPage.ENV_DRAW -> window.root.convertPositionTo(Vector3(geometry.widthM/2f,0f,0f),owner)
+            FullOnboardingPage.MOVE,FullOnboardingPage.SNAP_RIGHT,FullOnboardingPage.SNAP_TOP,FullOnboardingPage.SNAP_SWAP,FullOnboardingPage.FOCUS_STORE -> {
+                val title=ShellFrameLayout.titleRect(geometry.heightM)
+                window.root.convertPositionTo(Vector3(title.centerX,title.bottom,0f),owner)
+            }
+            FullOnboardingPage.SNAP_EXPLAIN -> {
+                val child=onboarding.snapRightId?:return null
+                if(windowSnap.lessonTargets(window.id,child).size!=ShellWindowSnapEdge.entries.size)return null
+                window.root.convertPositionTo(Vector3(-geometry.widthM*.25f,-geometry.heightM/2f,0f),owner)
+            }
+            FullOnboardingPage.FOCUS_EXPLAIN -> {
+                val group=onboarding.demoId?.let(windowFocus::groupFor)?:return null
+                val entry=panels.entries.values.firstOrNull {it.semanticKey==WINDOW_FOCUS_SHELF_KEY && it.owner==group.main}?:return null
+                if(hostRasters[entry.key]?.framePrepared!=true)return null
+                val shelf=onboarding.demoId?.let(windowFocus::lessonShelfTarget)?:return null
+                shelf.pose.compose(ShellPose(Vector3(-shelf.widthM/2f,0f,0f))).position
+            }
+            FullOnboardingPage.FOCUS_SWITCH,FullOnboardingPage.FOCUS_RESTORE -> {
+                val icon=onboardingFocusIconTarget(onboarding.focusTargetId?:return null)?:return null
+                highlight=icon.highlight
+                icon.anchor
+            }
+            FullOnboardingPage.SNAP_DETACH -> {
+                val title=ShellFrameLayout.titleRect(geometry.heightM)
+                val buttonX=(ModelChromePart.RIGHT.offsetDp-ModelChromePart.RIGHT.widthDp/2f+ModelWindowChrome.ACTION_PADDING_DP+ModelWindowChrome.ACTION_SIZE_DP/2f)*ModelWindowChrome.WIDTH_M/ModelWindowChrome.WIDTH_DP
+                val diameter=ModelWindowChrome.ACTION_SIZE_DP*ModelWindowChrome.WIDTH_M/ModelWindowChrome.WIDTH_DP
+                highlight=onboardingRing(window.root,Vector3(buttonX,title.centerY,ModelWindowChrome.PLANE_Z_M),diameter)
+                window.root.convertPositionTo(Vector3(buttonX,title.bottom,ModelWindowChrome.PLANE_Z_M),owner)
+            }
+            FullOnboardingPage.RESIZE -> {
+                val corner=ShellFrameLayout.metrics(geometry.widthM,geometry.heightM,false).corners.getValue(ModelControl.RESIZE_RIGHT)
+                window.root.convertPositionTo(Vector3(corner.right,corner.centerY,0f),owner)
+            }
+            else -> {
+                val entry=panels.entries.values.firstOrNull {it.owner==window.id && it.semanticKey==WINDOW_SIDE_CONTROLS_KEY} ?: return null
+                val panel=mounted[entry.key] ?: return null
+                val g=entry.occlusionGeometry ?: return null
+                val slots=sidePanelGeometry(4)
+                if((page==FullOnboardingPage.SNAP_ENABLE || page==FullOnboardingPage.FOCUS_ENABLE) &&
+                    onboarding.snapRightId?.let {bodyRaster(it)?.contentFrameCommitted}!=true)return null
+                val sideIndex=when(page) {FullOnboardingPage.SNAP_ENABLE->2;FullOnboardingPage.FOCUS_ENABLE,FullOnboardingPage.FOCUS_DISABLE->3;else->page.sideIndex}
+                val x=if(sideIndex>=0)g.widthM/2f else (slots.handleWidth.toFloat()/slots.width-.5f)*g.widthM
+                val y=if(sideIndex>=0)(.5f-(8f+24f+56f*sideIndex)/slots.height)*g.heightM else 0f
+                if(page==FullOnboardingPage.SNAP_ENABLE || page==FullOnboardingPage.FOCUS_ENABLE || page==FullOnboardingPage.FOCUS_DISABLE) {
+                    val raster=hostRasters[entry.key]
+                    val plane=raster?.presentationPlane?:panel
+                    val actual=raster?.presentationGeometry?:g
+                    val buttonX=(32f/slots.width-.5f)*actual.widthM
+                    val buttonY=(.5f-(8f+24f+56f*sideIndex)/slots.height)*actual.heightM
+                    highlight=onboardingRing(plane,Vector3(buttonX,buttonY,0f),48f/slots.width*actual.widthM)
+                }
+                panel.convertPositionTo(Vector3(x,y,0f),owner)
+            }
+        }
+        val scale=objectPose.scale
+        val offset=when {
+            page.pointerDown -> Vector3(0f,FullSpaceOnboarding.CueHeightMeters/2f*scale+.015f,.025f)
+            page.pointerUp -> Vector3(0f,-FullSpaceOnboarding.CueHeightMeters/2f*scale-.015f,.025f)
+            else -> Vector3((FullSpaceOnboarding.CueWidthMeters/2f*scale+.015f)*(if(page.pointerRight)-1f else 1f),0f,.025f)
+        }
+        return OnboardingCuePlacement(ShellPose(target+rotation.rotateVector(offset),rotation,scale),highlight)
+    }
+
+    private fun onboardingFocusIconTarget(id: WindowId): OnboardingControlTarget? {
+        val group=onboarding.demoId?.let(windowFocus::groupFor)?:return null
+        val entry=panels.entries.values.firstOrNull {it.semanticKey==WINDOW_FOCUS_SHELF_KEY && it.owner==group.main}?:return null
+        val raster=hostRasters[entry.key]?.takeIf {it.framePrepared}?:return null
+        val size=raster.inputSize?:return null
+        val geometry=raster.presentationGeometry?:return null
+        val panel=raster.presentationPlane?:return null
+        val bounds=onboarding.focusIcon(id)?:return null
+        val x=((bounds.left-raster.inputOrigin.x)/size.width-.5f)*geometry.widthM
+        val y=(.5f-(bounds.center.y-raster.inputOrigin.y)/size.height)*geometry.heightM
+        val centerX=((bounds.center.x-raster.inputOrigin.x)/size.width-.5f)*geometry.widthM
+        val diameter=maxOf(bounds.width/size.width*geometry.widthM,bounds.height/size.height*geometry.heightM)
+        return OnboardingControlTarget(panel.convertPositionTo(Vector3(x,y,0f),owner),
+            onboardingRing(panel,Vector3(centerX,y,0f),diameter))
+    }
+
+    private fun onboardingShortcutTarget(): OnboardingControlTarget? {
+        if(!navigationBar.expanded || navigationBar.revealProgress<1f)return null
+        val raster=hostRasters[ShellNavigationBar.SHORTCUTS_KEY]?.takeIf {it.framePrepared}?:return null
+        val size=raster.inputSize?:return null
+        val bounds=onboarding.shortcutIcon()?:return null
+        val g=raster.presentationGeometry?:return null
+        val plane=raster.presentationPlane?:return null
+        val actual=bounds.translate(-raster.inputOrigin)
+        val x=(actual.left/size.width-.5f)*g.widthM
+        val y=(.5f-actual.center.y/size.height)*g.heightM
+        val centerX=(actual.center.x/size.width-.5f)*g.widthM
+        val diameter=maxOf(actual.width/size.width*g.widthM,actual.height/size.height*g.heightM)
+        return OnboardingControlTarget(plane.convertPositionTo(Vector3(x,y,0f),owner),
+            onboardingRing(plane,Vector3(centerX,y,0f),diameter))
+    }
+
     private fun updateShellOverlays(gazeOrigin: Vector3?,gaze: Vector3?,time: Long,sampledAt: Long) {
         val pointer=host.workspace.inputSource==WorkspaceInputSource.POINTER
         val origin=if(pointer)head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}else gazeOrigin
-        val point=if(pointer)approachMouse else if(gazeInteractionEnabled)gaze else null
+        val point=if(pointer)approachMouse else if(gazeInteractionEnabled || onboarding.active)gaze else null
         val hit=if(origin!=null && point!=null)hitOnRay(origin,point)else null
         val entity=hit?.entity?.let(hitPlanes::canonical)
-        if (acceptsInput && passthroughDrawing == null)
+        if ((acceptsInput || onboarding.environmentObjectInput) && passthroughDrawing == null)
             modelPlacement.hover(entity, origin, point, hit?.distance ?: Float.POSITIVE_INFINITY, pointer, time, sampledAt, headSamples?.receivedAt ?: 0L)
         else modelPlacement.clearAim()
-        navigationBar.tickOrb(time,pointer,entity,
+        if(!onboarding.active || onboarding.teachingNavigation)navigationBar.tickOrb(time,pointer,entity,
             (activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion,
-            head.latestData?.hmdPose?.position)
+            head.latestData?.hmdPose?.position,onboarding.active && onboarding.page.navigationLesson)
         val raster=entity?.getUUID()?.let(::rasterByNativeHit)
         val target=entity?.let(hitPlanes::canonical)?.let(targets::get)
         // The proximity arbiter can find a corner before the ray intersects its real collider.
@@ -2633,7 +3443,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             it.control?.isResize==true && target?.control?.isResize!=true
         }
         val held=interactions.capture?.window
-        if(gazeCursorEnabled && gazeInteractionEnabled && !pointer) {
+        if(!onboarding.active && gazeCursorEnabled && gazeInteractionEnabled && !pointer) {
             val overlay=gazeOverlay?:ShellGazeOverlay(this).also {gazeOverlay=it}
             overlay.update(target,raster,origin,point,time,sampledAt)
         }else gazeOverlay?.hide()
@@ -2653,8 +3463,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             window.targeted(bodyHit?.control,if(hit?.panel!=null && !approach)null else if(pointer)local else hand?:local)
             window.setOverlayEnabled(true)
         }
-        windows.values.forEach(::updateFrame)
-        panels.entries.values.forEach {entry ->entry.resizeController?.let {panel ->
+        windows.values.filter {!onboarding.active || onboarding.isDemo(it.id)}.forEach(::updateFrame)
+        panels.entries.values.filter {!onboarding.active || onboarding.isDemo(it.owner)}.forEach {entry ->entry.resizeController?.let {panel ->
             val hit=target?.takeIf {it.panel===panel && (held==null || held==panel.window.id)}
             val hand=if(panel.visible)handProximity.nearest(panel.root,panel.geometry.widthM,panel.geometry.heightM,
                 java.lang.System.nanoTime())else null
@@ -2669,14 +3479,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }}
     }
     private var preparationFailed=false
-    private val canPrepareRendering: Boolean get()=active && !closed && presentationReady && acceptsInput &&
+    private val canPrepareRendering: Boolean get()=active && !closed && presentationReady && (acceptsInput || onboarding.active && !host.workspace.state.value.switching) &&
         !modelDragActive && !modelPlacement.hasGrab && !modelPlacement.animating && controlPress==null && !guestPointerCaptured && !uiInput.hasCapture && !occlusion.animating && drawLayers.stack.incoming==null &&
         windows.values.none {it.hasPresentationMotion || it.chromeProgress>0f && it.chromeProgress<1f}
     private fun prepareRendering() {
         if(preparationFailed || !canPrepareRendering)return
         try {
             // One unit per existing display tick; never create a second timer or delay real rendering.
-            if(resources.prepareControlStep() || hitPlanes.prepareStep() || occlusion.prepareStep())return
+            if(resources.prepareResizePreviewStep() || resources.prepareControlStep() || hitPlanes.prepareStep() || occlusion.prepareStep())return
             if(occlusion.busy)return
             val mask=occlusion.preparationMask?:return
             for(raster in hostRasters.values)if(raster.prepareStep(mask))return
@@ -2692,40 +3502,81 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
             com.zkwz.spatialstudio.diagnostics.Events.WORKSPACE_PRESENTATION,result=step)
     }
+    internal fun visibleShellNotifications()=notifications.entries.filter {
+        it.pose!=null && (!onboarding.active || passthroughDrawing?.aperture!=null)
+    }
+
     fun mount(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,
         navigationSize: androidx.compose.ui.unit.IntSize,guideSize: androidx.compose.ui.unit.IntSize,
-        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize) =
-        ModelRenderTrace.section("ss.attachments.mount") {mountAttachments(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize)}
+        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize) =
+        ModelRenderTrace.section("ss.attachments.mount") {mountAttachments(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize)}
     private fun mountAttachments(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,
         navigationSize: androidx.compose.ui.unit.IntSize,guideSize: androidx.compose.ui.unit.IntSize,
-        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize) {
+        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize) {
         val content=content?:return
+        if(onboarding.active) {
+            val key=FullSpaceOnboardingKey
+            if(!onboarding.positioned)return
+            val pose=onboarding.pose ?: return
+            attachments.entity(key)?.let {panel ->
+                mountPanel(key,panel,owner,null)
+                setPanelTransform(panel,pose.position,fittedScale(panel,onboardingSize.width,onboardingSize.height,FullSpaceOnboarding.WidthMeters)*pose.scale,pose.rotation)
+                setPanelVisibility(key,true)
+                hostRasters[key]?.bind(panel)
+            }
+            val successKey=FullOnboardingSuccessKey
+            attachments.entity(successKey)?.let {panel ->
+                val successPose=onboardingSuccessPose() ?: pose
+                mountPanel(successKey,panel,owner,null)
+                setPanelTransform(panel,successPose.position,fittedScale(panel,onboardingSuccessSize.width,onboardingSuccessSize.height,FullSpaceOnboarding.SuccessWidthMeters)*successPose.scale,successPose.rotation)
+                setPanelVisibility(successKey,true)
+                hostRasters[successKey]?.bind(panel)
+            }
+            if(onboarding.page.hasCue) {
+                val cueKey=FullOnboardingCueKey
+                attachments.entity(cueKey)?.let {panel ->
+                    val cuePose=onboardingCuePlacement(onboarding.page)?.pose ?: pose
+                    mountPanel(cueKey,panel,owner,null)
+                    setPanelTransform(panel,cuePose.position,fittedScale(panel,onboardingCueSize.width,onboardingCueSize.height,FullSpaceOnboarding.CueWidthMeters)*cuePose.scale,cuePose.rotation)
+                    setPanelVisibility(cueKey,true)
+                    hostRasters[cueKey]?.bind(panel)
+                }
+            }
+        }
         // SDK update observes these values without invalidating the attachment declaration/composition.
         // Read every dependency on each update: no cached geometry may hide resize, popup or proxy changes.
-        val windowLayouts=windows.values.map {ModelWindowLayout(it,it.geometry,it.minimized,it.contentGeometry,it.resizePhase)}
-        val panelLayouts=panels.entries.values.filter {componentExposure(it.key,it.owner)!=ShellComponentExposure.NONE}
+        val navAllowed=placementReady && (!onboarding.active || onboarding.teachingNavigation)
+        val windowLayouts=windows.values.filter {!onboarding.active || onboarding.isDemo(it.id)}.map {ModelWindowLayout(it,it.geometry,it.minimized,it.contentGeometry,it.resizePhase)}
+        val panelLayouts=panels.entries.values.filter {(!onboarding.active || onboarding.isDemo(it.owner)) && componentExposure(it.key,it.owner)!=ShellComponentExposure.NONE}
             .sortedBy {it.order}.map {entry ->ModelPanelLayout(entry,entry.size,entry.alpha,
                 windows[entry.owner]?.contentAlpha?:1f,entry.popup?.anchor?:androidx.compose.ui.unit.IntRect.Zero,
                 entry.popup?.viewport?:androidx.compose.ui.unit.IntSize.Zero,entry.visualProgress)}
         val changed=mutableSetOf<Any>()
         val current=windowLayouts.filter {windows[it.window.id]===it.window}
         val visible=current.filter {!it.minimized && it.window.placed}
-        val navigationCards=if(placementReady)buildList<Any> {
+        val navigationCards=if(navAllowed)buildList<Any> {
             navigationBar.cardRecords.keys.mapTo(this,::NavigationCardKey)
             if(navigationBar.hasOverflowCardSurface)add(ShellNavigationBar.OVERFLOW_CARD_KEY)
         }else emptyList()
         val drawing=passthroughDrawing
-        val modelToolbar=modelPlacement.toolbarKey
-        val systemNotifications=notifications.entries.filter {it.pose!=null}
-        val live=panelLayouts.map {it.entry.key}.toSet()+
+        val modelToolbar=modelPlacement.toolbarKey.takeUnless {onboarding.active && !onboarding.environmentObjectVisible}
+        val systemNotifications=visibleShellNotifications()
+        val liveNavigation=when {
+            !navAllowed -> emptySet()
+            onboarding.active -> setOf(ShellNavigationBar.KEY)+(if(onboarding.teachingPanel)setOf(ShellNavigationBar.UTILITY_GLASS_KEY,
+                ShellNavigationBar.UTILITY_RAIL_KEY,ShellNavigationBar.SHORTCUTS_KEY,ShellNavigationBar.SHORTCUTS_GLASS_KEY,ShellNavigationBar.TITLE_KEY)else emptySet())
+            else -> setOf(ShellNavigationBar.KEY,ShellNavigationBar.UTILITY_GLASS_KEY,ShellNavigationBar.UTILITY_TOOLTIP_KEY,
+                ShellNavigationBar.SHORTCUTS_KEY,ShellNavigationBar.SHORTCUTS_GLASS_KEY,ShellNavigationBar.TITLE_KEY,ShellNavigationBar.OPERATION_KEY,ShellNavigationBar.UTILITY_RAIL_KEY)
+        }
+        val live=(if(onboarding.active)setOf(FullSpaceOnboardingKey,FullOnboardingSuccessKey)+(if(onboarding.page.hasCue)setOf(FullOnboardingCueKey)else emptySet())else emptySet())+panelLayouts.map {it.entry.key}.toSet()+
             current.filter {it.window.hostContent!=null}.map {contentKey(it.window.id)}+
             visible.flatMap {layout ->
                 ModelChromePart.entries.filter {shell.chromeExposure(layout.window,it)!=ShellComponentExposure.NONE}.map {chromeKey(layout.window.id,it)}
-            }+(if(region.active)setOf(region.barKey,region.tooltipKey)else emptySet())+
-                (if(region.surfaceVisible(region.menuKey))setOf(region.menuKey)else emptySet())+
-                (if(region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
-                (if(region.surfaceVisible(region.emptyKey))setOf(region.emptyKey)else emptySet())+desktopPresentation.cards.map {it.key}+
-                (if(placementReady)setOf(ShellNavigationBar.KEY,ShellNavigationBar.UTILITY_GLASS_KEY,ShellNavigationBar.UTILITY_TOOLTIP_KEY,ShellNavigationBar.SHORTCUTS_KEY,ShellNavigationBar.SHORTCUTS_GLASS_KEY,ShellNavigationBar.TITLE_KEY,ShellNavigationBar.OPERATION_KEY,ShellNavigationBar.UTILITY_RAIL_KEY)else emptySet())+
+            }+(if(!onboarding.active && region.active)setOf(region.barKey,region.tooltipKey)else emptySet())+
+                (if(!onboarding.active && region.surfaceVisible(region.menuKey))setOf(region.menuKey)else emptySet())+
+                (if(!onboarding.active && region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
+                (if(!onboarding.active && region.surfaceVisible(region.emptyKey))setOf(region.emptyKey)else emptySet())+
+                (if(onboarding.active)emptyList()else desktopPresentation.cards.map {it.key})+liveNavigation+
                 navigationCards+listOfNotNull(drawing,modelToolbar)+systemNotifications.map {it.key}
         mounted.keys.filter {it !in live}.toList().forEach(::unmountPanel)
         for(notification in systemNotifications) {
@@ -2750,9 +3601,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(setPanelTransform(panel,transform.position,scale))changed+=drawing
             if(positionDrawingGuide(drawing,panel))changed+=drawing
         }
-        if(placementReady)attachments.entity(ShellNavigationBar.KEY)?.let {panel ->
+        if(navAllowed)attachments.entity(ShellNavigationBar.KEY)?.let {panel ->
             val key=ShellNavigationBar.KEY
             val navigation=navigationBar.mount(this,navigationSize.width,navigationSize.height)
+            if(onboarding.active)setOnboardingAlpha(navigation,onboarding.navigationAlpha*onboarding.groupAlpha)
+            if(!navigation.placed)navigation.placeInitially()
             if(mountPanel(key,panel,navigation.root,null))changed+=key
             val scale=fittedScale(panel,navigationSize.width,navigationSize.height,ShellNavigationBar.WidthMeters)
             if(setPanelTransform(panel,navigationBar.utilityPosition,scale))changed+=key
@@ -3174,8 +4027,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     override fun close() {
         if(closed)return
+        drawingPermissionRequest=null
         finishPassthroughDrawing()
         closed=true
+        onboarding.stopRecenterListening()
         hardwareKeyboardView?.releaseInputFocus();hardwareKeyboardView=null
         controlHover.clear();controlHoverActive=false
         inputModeObserver.close()
@@ -3183,6 +4038,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         keyboard.close();textInput.close();uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()
         gazeOverlay?.close();gazeOverlay=null
         windowExit.finishAll()
+        clearOnboardingSnapFeedback()
         windowSnap.close()
         windowFocus.close()
         modelPlacement.toolbarKey?.let(::unmountPanel)
@@ -3205,7 +4061,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         panels.entries.values.forEach {it.resizeController?.close();it.resizeController=null}
         passthroughApertures.toList().forEach(::closePassthroughRegion)
         roomSensing.close()
-        windows.values.toList().forEach {it.close()};windows.clear();hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
+        windows.values.toList().forEach {it.close()};windows.clear();onboarding.allDemoIds.forEach {if(it in host.registry.windows.value)host.onHostWindowDestroyed(it)};hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
         scheduler.close()
         components.close()
         binding?.close();stopEyeTracking();stopHeadTracking();backdrop?.close();backdrop=null;defaultLighting.close();keyboard.dispose();owner.destroy();resources.close();content=null

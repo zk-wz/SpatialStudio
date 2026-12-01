@@ -23,12 +23,12 @@ internal fun ModelRasterEffects(raster: ModelHostRaster,visual: ModelOcclusionVi
 
 @Composable
 internal fun Modifier.modelOcclusionLayer(visual: ModelOcclusionVisual,raster: ModelHostRaster,familyAlpha: ()->Float = {1f},edge: ()->ModelEdgeFade? = {null},
-    hardOcclusion: ()->List<List<androidx.compose.ui.geometry.Offset>> = {emptyList()},alpha: ()->Float): Modifier {
+    hardOcclusion: ()->List<List<androidx.compose.ui.geometry.Offset>> = {emptyList()},onCommit: ()->Unit = {},alpha: ()->Float): Modifier {
     val layer=rememberGraphicsLayer()
     ModelRasterEffects(raster,visual,familyAlpha,edge,hardOcclusion,alpha)
     androidx.compose.runtime.DisposableEffect(raster,layer) {onDispose {raster.releaseSource(layer)}}
     return onGloballyPositioned {raster.inputOrigin=it.positionInRoot()}.drawWithContent {
         ModelRenderTrace.section("ss.host.source") {layer.record {this@drawWithContent.drawContent()}}
-        raster.draw(layer,size.width.toInt(),size.height.toInt(),this,layoutDirection)
+        raster.draw(layer,size.width.toInt(),size.height.toInt(),this,layoutDirection,onCommit)
     }
 }

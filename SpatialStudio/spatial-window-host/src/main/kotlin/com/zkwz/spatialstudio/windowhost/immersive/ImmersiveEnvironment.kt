@@ -97,18 +97,22 @@ internal suspend fun awaitEntryBackdropFrame(scene: ImmersiveScene) {
 @Composable
 internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnvironmentSource) {
     val state by source.state.collectAsState()
-    EnvironmentOperationNotifications(scene, state)
+    if(!scene.onboarding.active) EnvironmentOperationNotifications(scene, state)
     val lifetime = remember(scene) { EnvironmentLifetime() }
     DisposableEffect(lifetime, source) { onDispose { source.deactivate(); lifetime.close() } }
-    LaunchedEffect(scene, source) { source.activate() }
+    LaunchedEffect(scene, source) { source.activate(restoreSaved = !scene.onboarding.active) }
     val candidate = state.candidate
     val replay = scene.worldEnvironmentReplay
     val clearing = state.stage == "Saving" && candidate == null
     val passthrough = state.ready && state.stage == "Idle" && state.selectedId == null &&
         state.activeId == null && state.pendingId == null && candidate == null
     val fallback = state.ready && state.stage == "Idle" && state.pendingId == null && candidate == null && state.error != null
-    LaunchedEffect(scene, state.ready, state.pendingId, candidate?.ticket, clearing, passthrough, fallback, replay) {
+    LaunchedEffect(scene, state.ready, state.pendingId, candidate?.ticket, clearing, passthrough, fallback, replay, scene.onboarding.initialPassthrough) {
         if (!state.ready || lifetime.closed) return@LaunchedEffect
+        if (scene.onboarding.initialPassthrough) {
+            awaitEntryBackdropFrame(scene)
+            return@LaunchedEffect
+        }
         var root: Entity? = null
         var drawOrder: EnvironmentDrawOrder? = null
         var prepared: PreparedEnvironment? = null

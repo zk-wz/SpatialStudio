@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -222,7 +223,7 @@ internal fun WindowFocusShelf(
                                             onDragStart = { position ->
                                                 val row = rowCoordinates.value
                                                 val source = group.order.windows.indexOf(window)
-                                                if (drag == null && row != null && source >= 0) {
+                                                if (!scene.onboarding.active && drag == null && row != null && source >= 0) {
                                                     val pointer = shelfPoint(position)
                                                     val center = shelfPoint(Offset(row.size.width / 2f, row.size.height / 2f))
                                                     if (pointer != null && center != null)
@@ -278,8 +279,8 @@ private fun FocusShelfRow(
         tween(moveMillis), label = "focus-shelf-icon-hover")
     ModelPresentationFrame(hoveredScale, active)
     val label = navigationTitle(scene.host.registry.windows.value[id], stringResource(R.string.model_application_window))
-    val interaction = if (active) Modifier else Modifier.clickable(remember { MutableInteractionSource() },
-        indication = null, role = Role.Button) { scene.windowFocus.select(id) }
+    val interaction = if (active || !scene.onboarding.canSelectFocus(id)) Modifier else Modifier.clickable(remember { MutableInteractionSource() },
+        indication = null, role = Role.Button) { if(scene.onboarding.canSelectFocus(id))scene.windowFocus.select(id) }
     ShelfIcon(scene, id, hoveredScale, appIcon, requestFrame,
         modifier.onGloballyPositioned(region::update).then(interaction)
             .semantics { contentDescription = label; if (active) selected = true }, active)
@@ -292,7 +293,8 @@ private fun ShelfIcon(
     modifier: Modifier, active: Boolean,
 ) {
     Box(modifier.size(shelfWidth, shelfRow), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(iconSize).graphicsLayer { scaleX = scale; scaleY = scale }) {
+        Box(Modifier.size(iconSize).graphicsLayer { scaleX = scale; scaleY = scale }
+            .onGloballyPositioned {if(scene.onboarding.active)scene.onboarding.recordFocusIcon(id,it.boundsInRoot())}) {
             appIcon(scene.host.registry.windows.value[id], requestFrame)
         }
         if (active) Icon(painterResource(R.drawable.ic_window_side_arrow), contentDescription = null,

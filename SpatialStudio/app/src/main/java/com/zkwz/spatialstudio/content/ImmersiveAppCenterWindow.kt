@@ -3,6 +3,8 @@ package com.zkwz.spatialstudio.content
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.*
@@ -29,20 +31,41 @@ import com.zkwz.spatialstudio.content.store.*
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
+import com.zkwz.spatialstudio.windowhost.AppCenterOnboarding
+import com.zkwz.spatialstudio.windowhost.AppCenterLessonStep
+import com.zkwz.spatialstudio.windowhost.appCenterLessonTarget
+import kotlinx.coroutines.flow.first
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 
 @Composable
-internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openAdvanced: () -> Unit) {
+internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openAdvanced: () -> Unit,onboarding: AppCenterOnboarding?=null) {
     val controller = graph.storeController
     val store by graph.catalog.store.collectAsStateWithLifecycle()
-    val installedOnly by controller.installedOnly.collectAsStateWithLifecycle()
+    val persistedInstalled by controller.installedOnly.collectAsStateWithLifecycle()
+    var lessonInstalled by rememberSaveable {mutableStateOf(false)}
+    val installedOnly=if(onboarding!=null)lessonInstalled else persistedInstalled
     var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     val grid = rememberLazyStaggeredGridState()
+    val step=onboarding?.step
+    val ready=onboarding?.ready==true
+    LaunchedEffect(category,installedOnly) {
+        if(onboarding!=null && (category!=StoreCategory.ALL || installedOnly))grid.scrollToItem(0)
+    }
+    LaunchedEffect(onboarding,step,ready) {
+        if(onboarding==null || step!=AppCenterLessonStep.SCROLL || !ready)return@LaunchedEffect
+        val start=grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset
+        var scrolling=false
+        snapshotFlow {Triple(grid.isScrollInProgress,grid.firstVisibleItemIndex,grid.firstVisibleItemScrollOffset)}.first { (moving,index,offset) ->
+            if(moving)scrolling=true
+            scrolling && !moving && (index to offset)!=start
+        }
+        onboarding.scrolled()
+    }
     val back = { detailId = null }
     DisposableEffect(graph.windowHost, windowId) {
         val lease = graph.windowHost.bindHostBackHandler(windowId) {
@@ -52,12 +75,17 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
     }
     ImmersiveManagementWindow(graph, windowId, R.string.management_apps, showHeading = false, attachments = {
         if (detailId == null) {
-            ManagementNavigationAugment { StoreCategoryPanel(category) { category = it } }
+            ManagementNavigationAugment {
+                StoreCategoryPanel(category,onboarding) {
+                    category=it
+                    onboarding?.categorySelected()
+                }
+            }
         }
-        StoreManagementFeedback(graph, openAdvanced)
+        if(onboarding==null)StoreManagementFeedback(graph, openAdvanced)
     }) {
         StoreCatalogRefresh(graph)
-        ModelPresentationFrame(store, installedOnly, category, query, detailId)
+        ModelPresentationFrame(store, installedOnly, category, query, detailId,step,ready)
         ManagementPageTransition(detailId, label = "app-center-page") { page ->
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -71,11 +99,12 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
                         Spacer(Modifier.width(10.dp))
                     }
                     ManagementPageHeading(stringResource(R.string.management_apps))
-                    if (page == null) StoreListControls(controller, installedOnly, query) { query = it }
+                    if (page == null) StoreListControls(controller, installedOnly, query,onboarding,
+                        onInstalled={lessonInstalled=it;onboarding?.installedSelected()}) { query = it }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     StoreManagementPage(store, controller, category, query, installedOnly, grid,
-                        page, { detailId = it }, back)
+                        page, { detailId = it }, back,onboarding)
                 }
             }
         }
@@ -84,19 +113,24 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
 
 /** List header shared by the Shared Space app center and its Full Space system window. */
 @Composable
-internal fun RowScope.StoreListControls(controller: StoreController, installedOnly: Boolean, query: String, onQuery: (String) -> Unit) {
+internal fun RowScope.StoreListControls(controller: StoreController, installedOnly: Boolean, query: String,
+    onboarding: AppCenterOnboarding?=null,onInstalled: (Boolean)->Unit=controller::setInstalledOnly,onQuery: (String) -> Unit) {
     var refreshTick by remember { mutableIntStateOf(0) }
     val rotation by animateFloatAsState(refreshTick * 360f, tween(600), label = "refresh-rotation")
     ModelPresentationFrame(rotation)
     Spacer(Modifier.weight(1f))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         ManagementBody(stringResource(R.string.management_installed))
-        WorkspaceSwitch(checked = installedOnly, onCheckedChange = controller::setInstalledOnly)
+        WorkspaceSwitch(checked = installedOnly, onCheckedChange = if(onboarding==null)controller::setInstalledOnly else onInstalled,
+            modifier=Modifier.appCenterLessonTarget(onboarding,AppCenterLessonStep.INSTALLED),
+            enabled=onboarding==null || onboarding.ready && onboarding.step==AppCenterLessonStep.INSTALLED)
     }
     Spacer(Modifier.width(16.dp))
-    StoreSearchField(query, { onQuery(it.take(80)) }, stringResource(R.string.management_search_apps), Modifier.width(240.dp))
+    if(onboarding==null)StoreSearchField(query, { onQuery(it.take(80)) }, stringResource(R.string.management_search_apps), Modifier.width(240.dp))
+    else Box(Modifier.width(240.dp).height(44.dp).background(ManagementSurface,RoundedCornerShape(10.dp)).padding(horizontal=12.dp),
+        contentAlignment=Alignment.CenterStart) {ManagementBody(stringResource(R.string.management_search_apps))}
     Spacer(Modifier.width(8.dp))
-    WorkspaceIconButton(onClick = { refreshTick++; controller.refreshCatalog() },
+    WorkspaceIconButton(onClick = { refreshTick++; controller.refreshCatalog() },enabled=onboarding==null,
         modifier = Modifier.size(44.dp),
         colors = IconButtonDefaults.iconButtonColors(containerColor = workspaceComponentColors().fillTertiary,
             contentColor = workspaceComponentColors().labelPrimary)) {
@@ -108,9 +142,9 @@ internal fun RowScope.StoreListControls(controller: StoreController, installedOn
 @Composable
 internal fun StoreManagementPage(store: StoreCatalogSnapshot, controller: StoreController,
     category: StoreCategory, query: String, installedOnly: Boolean, grid: LazyStaggeredGridState,
-    detailId: String?, onDetail: (String) -> Unit, onBack: () -> Unit) {
+    detailId: String?, onDetail: (String) -> Unit, onBack: () -> Unit,onboarding: AppCenterOnboarding?=null) {
     if (detailId == null) {
-        AppCenter(store, controller, category, query, { onDetail(it.desktopId) }, grid, installedOnly)
+        AppCenter(store, controller, category, query, { onDetail(it.desktopId) }, grid, installedOnly,onboarding)
         return
     }
     val library = remember(store) { StoreLibrary.items(store) }

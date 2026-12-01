@@ -9,6 +9,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
+import com.zkwz.spatialstudio.windowhost.AppCenterOnboarding
+import com.zkwz.spatialstudio.windowhost.AppCenterLessonStep
+import com.zkwz.spatialstudio.windowhost.appCenterLessonTarget
 import com.zkwz.spatialstudio.windowhost.workspaceCardFeedback
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -35,6 +38,8 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import com.zkwz.spatialstudio.windowhost.LessonScrollDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -141,6 +146,16 @@ fun StoreSearchField(
 
 @Composable
 internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, requestFrame: () -> Unit) {
+    if(record?.contentSource==WindowContentSource.HOST_ONBOARDING_DEMO) {
+        val icon=when(record.onboardingDemoKind) {
+            com.zkwz.spatialstudio.windowhost.OnboardingDemoKind.PRACTICE_ONE -> R.drawable.store_thunar
+            com.zkwz.spatialstudio.windowhost.OnboardingDemoKind.PRACTICE_TWO -> R.drawable.store_libreoffice_calc
+            com.zkwz.spatialstudio.windowhost.OnboardingDemoKind.PRACTICE_THREE -> R.drawable.store_mpv
+            else -> R.drawable.store_adwaita_text_generic
+        }
+        Image(painterResource(icon),contentDescription=record.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+        return
+    }
     val catalog by graph.catalog.store.collectAsStateWithLifecycle()
     val id = when (record?.contentSource) {
         WindowContentSource.HOST_FILES -> "spatialstudio-files"
@@ -229,8 +244,11 @@ internal fun StoreAppCard(
     runningCount: Int = 0,
     starting: Boolean = false,
     modifier: Modifier = Modifier,
+    onboarding: AppCenterOnboarding?=null,
 ) {
-    val enabled = item.action != StoreAction.NONE && item.disabledReason == null && !starting
+    val fileTarget=item.desktopId=="spatialstudio-files.desktop" && item.source==com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN
+    val enabled = item.action != StoreAction.NONE && item.disabledReason == null && !starting &&
+        (onboarding==null || fileTarget && onboarding.ready && onboarding.step==AppCenterLessonStep.OPEN)
     val modelHosted = workspaceUsesRaster()
     // Stage pixels have their own hit/feedback route. Do not create native spatial
     // hover groups or an independent pointerInput press listener for each lazy cell.
@@ -245,8 +263,8 @@ internal fun StoreAppCard(
     val feedback = if (modelHosted) {
         val cardInteraction = remember { MutableInteractionSource() }
         Modifier.workspaceCardFeedback(cardInteraction, scaleContent = false)
-            .clickable(interactionSource = cardInteraction, indication = null, onClick = onOpenDetail)
-    } else Modifier.clickable(onClick = onOpenDetail)
+            .clickable(interactionSource = cardInteraction, indication = null, enabled=onboarding==null, onClick = onOpenDetail)
+    } else Modifier.clickable(enabled=onboarding==null,onClick = onOpenDetail)
     Column(
         modifier.then(hover)
             .clip(CardShape)
@@ -293,12 +311,14 @@ internal fun StoreAppCard(
             }
             ManagementButton(
                 onClick = {
-                    when (item.action) {
+                    if(onboarding!=null)onboarding.openFiles(item.name)
+                    else when (item.action) {
                         StoreAction.OPEN -> controller.open(item)
                         StoreAction.INSTALL -> controller.requestInstall(item)
                         StoreAction.NONE -> Unit
                     }
                 },
+                modifier=if(fileTarget)Modifier.appCenterLessonTarget(onboarding,AppCenterLessonStep.OPEN) else Modifier,
                 enabled = enabled,
                 tone = ManagementButtonTone.PRIMARY,
             ) {
@@ -315,7 +335,30 @@ internal fun StoreAppGrid(
     runningCounts: Map<String, Int> = emptyMap(),
     onOpenDetail: (StoreItemSnapshot) -> Unit,
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    onboarding: AppCenterOnboarding?=null,
 ) {
+    if(onboarding!=null) {
+        val step=onboarding.step
+        val targetIndex=items.indexOfFirst {it.desktopId=="spatialstudio-files.desktop" && it.source==com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN}
+        LaunchedEffect(onboarding,step,targetIndex,gridState) {
+            if(step!=AppCenterLessonStep.OPEN || targetIndex<0) {
+                onboarding.reportScrollDirection(null)
+                return@LaunchedEffect
+            }
+            snapshotFlow {
+                val layout=gridState.layoutInfo
+                val visible=layout.visibleItemsInfo
+                val target=visible.firstOrNull {it.index==targetIndex}
+                when {
+                    visible.isEmpty() -> null
+                    targetIndex<visible.minOf {it.index} -> LessonScrollDirection.UP
+                    targetIndex>visible.maxOf {it.index} -> LessonScrollDirection.DOWN
+                    target!=null && target.offset.y+target.size.height>layout.viewportEndOffset -> LessonScrollDirection.DOWN
+                    else -> null
+                }
+            }.collect {onboarding.reportScrollDirection(it)}
+        }
+    }
     val startingApps by controller.startingApps.collectAsStateWithLifecycle()
     ModelPresentationFrame(startingApps)
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -340,6 +383,7 @@ internal fun StoreAppGrid(
                     runningCount = runningCounts[item.appId] ?: 0,
                     starting = item.action == StoreAction.OPEN && item.desktopId in startingApps,
                     modifier = Modifier.fillMaxWidth(),
+                    onboarding=onboarding,
                 )
             }
         }

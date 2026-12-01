@@ -100,15 +100,17 @@ internal class ShellScalarMotion(initial: Float) {
     private var velocity = 0.0
     private var speed = 0.0
     private var goal = initial.toDouble()
+    private var response = ShellMotion.OMEGA
     private var epoch = 0L
     private var pausedAt: Long? = null
     var running = false; private set
-    fun target(target: Float, now: Long, reduced: Boolean = false) {
+    fun target(target: Float, now: Long, reduced: Boolean = false, response: Double = ShellMotion.OMEGA) {
         // Reduced motion is a real state change even towards the goal an unfinished track already holds.
-        if (reduced) { snap(target); return }
-        if (target.toDouble() == goal) return
+        if (reduced) { this.response=response;snap(target); return }
+        if (target.toDouble() == goal && response==this.response) return
         tick(now); start = value.toDouble(); velocity = speed; goal = target.toDouble(); epoch = now
-        running = true
+        this.response=response
+        running = start!=goal || speed!=0.0
     }
     /** Completes the track this scalar already owns; no new epoch and no copied goal. */
     fun finish() { snap(goal.toFloat()) }
@@ -119,9 +121,9 @@ internal class ShellScalarMotion(initial: Float) {
     fun tick(now: Long) {
         if (!running || pausedAt != null || now < epoch) return
         val t = (now - epoch) / 1_000_000_000.0
-        val d = start - goal; val c = velocity + ShellMotion.OMEGA * d; val decay = exp(-ShellMotion.OMEGA * t)
+        val d = start - goal; val c = velocity + response * d; val decay = exp(-response * t)
         value = (goal + (d + c * t) * decay).toFloat()
-        speed = (velocity - ShellMotion.OMEGA * c * t) * decay
+        speed = (velocity - response * c * t) * decay
         if (abs(value - goal) < .00001 && abs(speed) < .0001) { value = goal.toFloat(); speed = 0.0; running = false }
     }
     fun pause(now: Long) { if (pausedAt == null) { tick(now); pausedAt = now } }

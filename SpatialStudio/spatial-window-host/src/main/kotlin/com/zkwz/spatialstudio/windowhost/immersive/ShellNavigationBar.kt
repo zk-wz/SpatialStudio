@@ -23,6 +23,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -144,12 +146,13 @@ internal class ShellNavigationBar {
     fun presentOperationHeight(height: Dp) { operationHeight = height }
     val operationHitPolygons get() = listOf(navigationRoundedOutline(OperationWidth.value, operationHeight.value, OperationCorner.value)
         .map { Offset(.5f+it.x/OperationWidth.value, .5f-it.y/OperationHeight.value) })
-    fun invokeQuickAction(action: NavigationQuickAction, onToggleGazeCursor: () -> Unit) {
+    fun invokeQuickAction(action: NavigationQuickAction, onToggleDragScroll: () -> Unit = {}, onToggleGazeCursor: () -> Unit) {
         when (action) {
             NavigationQuickAction.KEEP_OPEN -> toggleAlwaysVisible()
             NavigationQuickAction.SPACE_MANAGEMENT -> openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
             NavigationQuickAction.INPUT_SETTINGS -> openOperation(NavigationOperationPage.INPUT_SETTINGS)
             NavigationQuickAction.GAZE_CURSOR -> onToggleGazeCursor()
+            NavigationQuickAction.DRAG_SCROLL -> onToggleDragScroll()
         }
     }
     fun openOperation(page: NavigationOperationPage) {
@@ -229,13 +232,16 @@ internal class ShellNavigationBar {
         val sphere = Entity()
         window.root.addChild(sphere)
         val orbCenter = NavigationCardGeometry.local(OrbCenterPoint)
+        if(scene.onboarding.active)scene.onboarding.initialNavigationPose(orbCenter)?.let {
+            if(window.presentImmediate(it))window.adoptDistanceBaseline()
+        }
         sphere.components.get<TransformComponent>()!!.position = orbCenter
         scene.targets[sphere] = ModelHit(window, ModelControl.DRAG)
         val diameter = OrbDiameter.value * metresPerDp
         val geometry = ModelGeometry((width * (OrbDiameter / Width)).toInt(),
             (height * (OrbDiameter / Height)).toInt(), 1, diameter, diameter)
         orbHitLease = scene.hitPlanes.register("navigation-orb", Window, sphere, { geometry },
-            { window.placed && window.root.enabled }, { 1L },
+            { window.placed && window.root.enabled && (!scene.onboarding.active || scene.onboarding.navigationMoveEnabled) }, { 1L },
             fullShape = { listOf(ShapeResource.createSphere(it.widthM / 2)) }, depthM = diameter)
         orb = sphere
         orbVisual = ShellNavigationOrb(scene, window.root, orbCenter, diameter)
@@ -243,6 +249,10 @@ internal class ShellNavigationBar {
     }
 
     fun ownsOrb(entity: Entity?) = entity != null && entity == orb
+
+    fun toggle(pointer: Boolean) {
+        if (expanded) collapse() else open(pointer)
+    }
 
     fun open(pointer: Boolean) {
         if (!expanded) shortcutPage = NavigationShortcutPage.APPS
@@ -252,8 +262,8 @@ internal class ShellNavigationBar {
         expanded = true
     }
 
-    fun tickOrb(time: Long, pointer: Boolean, gazeTarget: Entity?, reducedMotion: Boolean, viewer: Vector3?) {
-        revealMotion.target(if (expanded) 1f else 0f, time)
+    fun tickOrb(time: Long, pointer: Boolean, gazeTarget: Entity?, reducedMotion: Boolean, viewer: Vector3?, lessonLayout: Boolean=false) {
+        revealMotion.target(if (expanded) 1f else 0f, time,response=if(lessonLayout && !reducedMotion)10.0 else ShellMotion.OMEGA)
         revealMotion.tick(time)
         revealProgress = revealMotion.value.coerceIn(0f, 1f)
         operationMotion.target(if (operationOpen && expanded) 1f else 0f, time, reducedMotion)
@@ -330,6 +340,14 @@ internal class ShellNavigationBar {
         mouseInside = false
     }
 
+    fun resetOnboardingPanel() {
+        collapse()
+        revealMotion.target(0f,0L,reduced=true)
+        revealProgress=0f
+        operationMotion.target(0f,0L,reduced=true)
+        operationProgress=0f
+    }
+
     fun setPreviewTitle(title: String?, fanCrown: Float, alpha: Float) {
         previewTitle = title
         titleAlpha = if (title == null) 0f else alpha
@@ -386,6 +404,7 @@ internal class ShellNavigationBar {
         val Width = 504.dp
         val OrbCenter = Height - 40.dp
         val OrbCenterPoint = Offset(Width.value / 2f, OrbCenter.value)
+        val EmptyDeckBounds = Rect(Width.value / 2f - 110f, 172f, Width.value / 2f + 110f, 242f)
         val OrbDiameter = 54.dp
         val UtilityGlassWidth = NavigationUtilityLayout.Width.dp
         val UtilityGlassHeight = NavigationUtilityLayout.Height.dp
@@ -422,11 +441,12 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
     val provider = scene.activity.applicationContext as SpatialWindowHostProvider
     val quickPreferences = remember(provider) { provider.navigationQuickState }
     val quickState by quickPreferences.collectAsStateWithLifecycle(initialValue = NavigationQuickState())
-    SideEffect { bar.updateQuickActions(quickState.pinned) }
+    val tutorial=scene.onboarding.active
+    SideEffect { bar.updateQuickActions(if(tutorial)NavigationQuickAction.defaultPinned else quickState.pinned) }
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
     val metadata = scene.host.workspace.metadata
     val revision by metadata.revisions.collectAsStateWithLifecycle()
-    val minimized = remember(records, revision) {
+    val minimized = if(tutorial)scene.onboarding.demoIds.filter {scene.windows[it]?.minimized==true} else remember(records, revision) {
         buildList {
             records.values.forEach { record ->
                 if (record.parentId == PARENT_ID_MAIN && record.state != WindowState.CLOSING &&
@@ -472,13 +492,13 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
             if (accepted && scene.windowFocus.restoring(id)) {
                 snapshotFlow { scene.windowFocus.restoring(id) }.first { !it }
             }
-            val stillMinimized = metadata.get(id, ShellMetadata.windowOptions)?.minimized == true
+            val stillMinimized = if(tutorial)scene.windows[id]?.minimized==true else metadata.get(id, ShellMetadata.windowOptions)?.minimized == true
             if (stillMinimized && id in latestOrder) extraction.animateTo(0f, tween(if (reducedMotion) 90 else 155))
             else snapshotFlow { latestOrder }.first { id !in it }
         }
         bar.finishExtraction()
     }
-    val shouldClose = expanded && bar.controlsReady && bar.pointerCloseArmed && !bar.mouseInside && !alwaysVisible &&
+    val shouldClose = !tutorial && expanded && bar.controlsReady && bar.pointerCloseArmed && !bar.mouseInside && !alwaysVisible &&
         !pressed && extracting == null && !scene.uiInput.capturesNavigation()
     LaunchedEffect(shouldClose) {
         if (shouldClose) {
@@ -486,7 +506,7 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
             bar.collapse()
         }
     }
-    val progress = bar.revealProgress
+    val progress = scene.onboarding.navigationPanelRevealProgress(bar.revealProgress)
     val enabled = bar.backgroundInputEnabled
 
     ModelRasterScope(raster) {
@@ -496,8 +516,9 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
             if (progress > 0f) {
                 val opacity = ((progress - .17f) / .83f).coerceIn(0f, 1f)
                 if (order.isEmpty()) {
-                    Box(Modifier.absoluteOffset((ShellNavigationBar.Width.value / 2f - 110f - bar.utilityOffsetX).dp, 172.dp)
-                        .size(220.dp, 70.dp).graphicsLayer { alpha = opacity }, contentAlignment = Alignment.Center) {
+                    val bounds=ShellNavigationBar.EmptyDeckBounds
+                    Box(Modifier.absoluteOffset((bounds.left-bar.utilityOffsetX).dp,bounds.top.dp)
+                        .size(bounds.width.dp,bounds.height.dp).graphicsLayer { alpha = opacity }, contentAlignment = Alignment.Center) {
                         Text(stringResource(R.string.full_navigation_no_minimized), color = Color.White,
                             style = PicoTheme.typography.bodyMedium.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)),
                             textAlign = TextAlign.Center)
@@ -538,42 +559,75 @@ internal fun ShellNavigationShortcuts(scene: ImmersiveScene) {
     val bar = scene.navigationBar
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.SHORTCUTS_KEY, null)
     val provider = scene.activity.applicationContext as SpatialWindowHostProvider
-    val progress = bar.revealProgress
-    val enabled = bar.backgroundInputEnabled && scene.acceptsInput
+    val progress = scene.onboarding.navigationPanelRevealProgress(bar.revealProgress)
+    val tutorial=scene.onboarding.active
+    val enabled = bar.backgroundInputEnabled && (scene.acceptsInput || scene.onboarding.launchEnabled)
     val page = bar.shortcutPage
     val reducedMotion = provider.desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
-        ModelPresentationFrame(progress, enabled, bar.operationProgress, page, reducedMotion)
+        ModelPresentationFrame(progress, enabled, bar.operationProgress, page, reducedMotion,tutorial,scene.onboarding.shortcutAlpha)
         if (progress > 0f) {
             val pages = rememberSaveableStateHolder()
             Column(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
                 ((progress - .17f) / .83f).coerceIn(0f, 1f) * bar.backgroundAlpha
             }.clip(RoundedCornerShape(ShellNavigationBar.ShortcutCorner))) {
-                SegmentControl(Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp, end = 10.dp),
-                    backgroundColor = Color.Black.copy(alpha = .28f)) {
-                    for (target in NavigationShortcutPage.entries) {
-                        SegmentItem(selected = page == target, onClick = { if (enabled) bar.shortcutPage = target },
-                            modifier = Modifier.weight(1f).workspaceControlFeedback(enabled).semantics { if (!enabled) disabled() },
-                            colors = SegmentControlDefaults.colors(Color.Transparent, Color.White, navigationRailBlue, Color.Black),
-                            textStyle = PicoTheme.typography.bodySmall,
-                            title = { Text(stringResource(target.label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                    }
-                }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    pages.SaveableStateProvider(page.name) {
-                        when (page) {
-                            NavigationShortcutPage.APPS -> provider.NavigationAppShortcuts(enabled) {
-                                if (scene.acceptsInput) scene.host.openImmersiveAppCenter()
-                            }
-                            NavigationShortcutPage.WIDGETS -> provider.NavigationWidgetShortcuts(enabled, reducedMotion)
+                if(tutorial) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal=10.dp).padding(top=6.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        for(target in NavigationShortcutPage.entries) {
+                            NavigationShortcutTab(stringResource(target.label),target==NavigationShortcutPage.APPS,false,reducedMotion,Modifier.weight(1f)) {}
                         }
                     }
-                }
-                if (page == NavigationShortcutPage.WIDGETS) {
-                    NavigationTextAction(stringResource(R.string.full_navigation_saved_notes), R.drawable.ic_list_checks,
-                        Modifier.fillMaxWidth().height(38.dp), enabled, reducedMotion, onClick = scene.host::openImmersiveWidgets)
+                    Box(Modifier.fillMaxWidth().weight(1f).graphicsLayer {alpha=scene.onboarding.shortcutAlpha}) {
+                        provider.NavigationOnboardingShortcut(enabled,reducedMotion,scene.onboarding::recordShortcutIcon,scene.onboarding::openDemo)
+                    }
+                } else {
+                    SegmentControl(Modifier.fillMaxWidth().padding(start = 10.dp, top = 8.dp, end = 10.dp),
+                        backgroundColor = Color.Black.copy(alpha = .28f)) {
+                        for (target in NavigationShortcutPage.entries) {
+                            SegmentItem(selected = page == target, onClick = { if (enabled) bar.shortcutPage = target },
+                                modifier = Modifier.weight(1f).workspaceControlFeedback(enabled).semantics { if (!enabled) disabled() },
+                                colors = SegmentControlDefaults.colors(Color.Transparent, Color.White, navigationRailBlue, Color.Black),
+                                textStyle = PicoTheme.typography.bodySmall,
+                                title = { Text(stringResource(target.label), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                        }
+                    }
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        pages.SaveableStateProvider(page.name) {
+                            when (page) {
+                                NavigationShortcutPage.APPS -> provider.NavigationAppShortcuts(enabled) {
+                                    if (scene.acceptsInput) scene.host.openImmersiveAppCenter()
+                                }
+                                NavigationShortcutPage.WIDGETS -> provider.NavigationWidgetShortcuts(enabled, reducedMotion)
+                            }
+                        }
+                    }
+                    if (page == NavigationShortcutPage.WIDGETS) {
+                        NavigationTextAction(stringResource(R.string.full_navigation_saved_notes), R.drawable.ic_list_checks,
+                            Modifier.fillMaxWidth().height(38.dp), enabled, reducedMotion, onClick = scene.host::openImmersiveWidgets)
+                    }
                 }
             }
+        }
+    }
+}
+
+/** Text tabs share navigation ink and motion; no separate opaque segment or rectangular indication. */
+@Composable
+private fun NavigationShortcutTab(label: String, selected: Boolean, enabled: Boolean, reducedMotion: Boolean,
+    modifier: Modifier, onClick: () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    val motion = rememberWorkspaceCardMotion(interactions, enabled)
+    Box(modifier.height(38.dp).then(motion.hitRegion).semantics { this.selected = selected }
+        .clickable(enabled = enabled, role = Role.Tab, interactionSource = interactions, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Column(motion.transform(hoverScale = if (reducedMotion) .02f else .08f,
+            hoverLift = if (reducedMotion) 0.dp else 2.dp, pressScale = .07f),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, color = if (selected) navigationRailBlue else Color.White.copy(alpha = .8f),
+                style = PicoTheme.typography.bodySmall.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.size(22.dp, 2.dp).clip(RoundedCornerShape(1.dp))
+                .drawBehind { drawRect(if (selected) navigationRailBlue else Color.Transparent) })
         }
     }
 }
@@ -583,7 +637,7 @@ internal fun ShellNavigationShortcuts(scene: ImmersiveScene) {
 internal fun ShellNavigationShortcutsGlass(scene: ImmersiveScene) {
     val bar = scene.navigationBar
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.SHORTCUTS_GLASS_KEY, null, inputEnabled = false)
-    val progress = bar.revealProgress
+    val progress = scene.onboarding.navigationPanelRevealProgress(bar.revealProgress)
     ModelRasterScope(raster) {
         ModelPresentationFrame(progress, bar.operationProgress)
         if (progress > 0f) {

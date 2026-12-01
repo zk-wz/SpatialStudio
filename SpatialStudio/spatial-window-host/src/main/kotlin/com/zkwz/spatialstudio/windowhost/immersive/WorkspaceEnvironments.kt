@@ -33,7 +33,7 @@ data class WorkspaceEnvironmentState(
 }
 interface WorkspaceEnvironmentSource {
     val state: StateFlow<WorkspaceEnvironmentState>
-    fun activate()
+    fun activate(restoreSaved: Boolean = true)
     fun deactivate() {}
     fun generatePhoto(image: WorkspacePhotoImage, longEdge: Int) {}
     fun importPhotoImage(input: File, kind: WorkspacePhotoKind = WorkspacePhotoKind.PHOTO) {}
@@ -59,7 +59,23 @@ interface WorkspaceEnvironmentSource {
 data class PassthroughRegionEntry(val id: Long, val outline: List<Pair<Float, Float>>)
 
 data class PassthroughRegionControlState(val drawing: Boolean, val placing: Boolean, val failed: Boolean,
-    val entries: List<PassthroughRegionEntry> = emptyList(), val selectedId: Long? = null) {
+    val entries: List<PassthroughRegionEntry> = emptyList(), val selectedId: Long? = null,
+    val handPermissionDenied:Boolean=false) {
     val actionLabel get() = if (drawing) R.string.model_environment_passthrough_draw_cancel
         else R.string.model_environment_passthrough_draw
+}
+
+/** Built-in environment previews shared by the catalog and the onboarding picker. */
+@androidx.annotation.DrawableRes
+fun workspaceEnvironmentThumbnail(id: String?): Int = when (id) {
+    "ArtGallery" -> R.drawable.env_preview_art_gallery
+    "BeachfrontCinema" -> R.drawable.env_preview_beachfront_cinema
+    "CoastalRetreat" -> R.drawable.env_preview_coastal_retreat
+    "HeiduMountain" -> R.drawable.env_preview_heidu_mountain
+    "MadagascarIsland" -> R.drawable.env_preview_madagascar_island
+    "MinimalistBlack" -> R.drawable.env_preview_minimalist_black
+    "Seychelles" -> R.drawable.env_preview_seychelles
+    "XiataAncientPath" -> R.drawable.env_preview_xiata_ancient_path
+    "YangShuo" -> R.drawable.env_preview_yang_shuo
+    else -> R.drawable.env_preview_passthrough
 }

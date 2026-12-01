@@ -14,6 +14,15 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SettingsRepositoryTest {
+    @Test fun gazeCursorDefaultsOffWithoutOverwritingExplicitPreference() {
+        assertFalse(AppPreferences().immersiveGazeCursorEnabled)
+        assertFalse(SettingsCodec.decode(null).values.immersiveGazeCursorEnabled)
+        assertFalse(SettingsCodec.decode("""{"schemaVersion":1}""").values.immersiveGazeCursorEnabled)
+        assertFalse(SettingsCodec.decode("""{"schemaVersion":1,"shell.gazeCursorEnabled":false}""").values.immersiveGazeCursorEnabled)
+        assertTrue(SettingsCodec.decode("""{"schemaVersion":1,"shell.gazeCursorEnabled":true}""").values.immersiveGazeCursorEnabled)
+        assertFalse(com.zkwz.spatialstudio.windowhost.NavigationQuickState().gazeCursorEnabled)
+    }
+
     @Test fun quickNavigationSelectionPersistsOrderAndDoesNotChangeSettings() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"shell.keyboardEntryVisible":true,"future":17}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))

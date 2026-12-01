@@ -18,6 +18,29 @@ class ShellReducedMotionTest {
         val present: (Vector3, Quat, Float, Float) -> Unit = { p, q, s, a -> pose = ShellPose(p, q, s); alpha = a }
     }
 
+    @Test fun revealOnTheSchedulerSurvivesDirectDraggingAndRelease() {
+        val scheduler=ShellFrameScheduler()
+        val sink=Sink()
+        scheduler.bind(window,pose(0f),sink.present)
+        scheduler.setAlpha(window,0f)
+        scheduler.setAlpha(window,1f)
+        val lease=requireNotNull(scheduler.acquire(window,ShellPoseDriver.DIRECT))
+        assertTrue(scheduler.presentDirect(lease,Vector3(1f,0f,0f),Quat(),1f))
+        assertEquals(1f,sink.alpha,0f)
+        scheduler.tick(10_000_000L)
+        assertEquals(1f,sink.alpha,0f)
+        lease.close()
+        assertEquals(1f,sink.alpha,0f)
+        scheduler.setAlpha(window,0f)
+        val recall=requireNotNull(scheduler.acquire(window,ShellPoseDriver.DESKTOP))
+        assertTrue(scheduler.presentDirect(recall,Vector3(2f,0f,0f),Quat(),1f))
+        assertEquals(0f,sink.alpha,0f)
+        recall.close()
+        scheduler.setAlpha(window,1f)
+        assertEquals(1f,sink.alpha,0f)
+        scheduler.close()
+    }
+
     @Test fun reducingMotionCompletesRunningDesktopTracksForWindowsAndRegions() {
         val scheduler = ShellFrameScheduler()
         val windowSink = Sink()

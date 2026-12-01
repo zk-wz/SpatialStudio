@@ -347,6 +347,20 @@
         1024,
         1024
       ]
+    },
+    {
+      "name": "Adwaita text-x-generic",
+      "source": "https://raw.githubusercontent.com/GNOME/adwaita-icon-theme/48.0/Adwaita/scalable/mimetypes/text-x-generic.svg",
+      "member": "Adwaita/scalable/mimetypes/text-x-generic.svg",
+      "sourceSha256": "4440894b5c881149687df39ce667d1003f5e3c0003fb9a9bf1bd40555dfc75df",
+      "license": "LGPL-3.0-only",
+      "author": "GNOME Project",
+      "transformation": "Adwaita 48.0 SVG 原样保留，rsvg-convert 输出 512×512 PNG，教学用通用文档图标",
+      "pngSha256": "751a73a9106a7941bff158e8e2b651a19886e640d1e9814416aa736256a6acf2",
+      "dimensions": [
+        512,
+        512
+      ]
     }
   ],
   "localVectors": [

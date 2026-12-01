@@ -243,29 +243,30 @@ class ShellMotionTest {
         val nav = ShellNavigationBar()
         assertEquals(NavigationQuickAction.defaultPinned, nav.quickActions)
         val items = rail.items(nav.quickActions)
-        assertEquals(7, items.size)
+        assertEquals(8, items.size)
         assertEquals(R.string.full_navigation_apps, items[0].labelRes)
         assertEquals(R.string.full_navigation_library, items[1].labelRes)
         assertEquals(R.string.full_navigation_settings, items[2].labelRes)
-        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.SPACE_MANAGEMENT), items[3])
-        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.INPUT_SETTINGS), items[4])
-        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.KEEP_OPEN), items[5])
+        assertEquals(R.string.full_navigation_guide, items[3].labelRes)
+        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.SPACE_MANAGEMENT), items[4])
+        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.INPUT_SETTINGS), items[5])
+        assertEquals(NavigationUtilityItem.Quick(NavigationQuickAction.KEEP_OPEN), items[6])
         val defaultSlots = rail.slots(nav.quickActions.size)
         assertEquals(defaultSlots[1].top-defaultSlots[0].bottom, defaultSlots[2].top-defaultSlots[1].bottom, .0001f)
-        assertEquals(defaultSlots[4].top-defaultSlots[3].bottom, defaultSlots[5].top-defaultSlots[4].bottom, .0001f)
         assertEquals(defaultSlots[5].top-defaultSlots[4].bottom, defaultSlots[6].top-defaultSlots[5].bottom, .0001f)
+        assertEquals(defaultSlots[6].top-defaultSlots[5].bottom, defaultSlots[7].top-defaultSlots[6].bottom, .0001f)
         assertEquals(1, rail.dividers(nav.quickActions.size).size)
-        assertEquals(NavigationUtilityItem.Add, items[6])
+        assertEquals(NavigationUtilityItem.Add, items[7])
         for (count in 0..NavigationQuickAction.entries.size) {
             val slots = rail.slots(count)
-            assertEquals(count+4, slots.size)
+            assertEquals(count+5, slots.size)
             assertEquals(ShellNavigationBar.ShortcutBounds.bottom, rail.bounds(count).bottom, .0001f)
             assertTrue(rail.bodyHeight(count) <= rail.Height)
             slots.forEachIndexed { i, slot -> assertEquals(i, rail.slotAt(slot.center, count)) }
             val divider = rail.dividers(count).single()
-            assertEquals((slots[2].bottom+slots[3].top)/2f, divider, .0001f)
+            assertEquals((slots[3].bottom+slots[4].top)/2f, divider, .0001f)
             assertNull(rail.slotAt(Offset(rail.Width/2f, divider), count))
-            for (index in 3 until slots.lastIndex) {
+            for (index in 4 until slots.lastIndex) {
                 assertEquals(slots[1].top-slots[0].bottom, slots[index+1].top-slots[index].bottom, .0001f)
             }
         }
@@ -285,7 +286,7 @@ class ShellMotionTest {
         nav.invokeQuickAction(NavigationQuickAction.GAZE_CURSOR) { gaze = !gaze }
         assertTrue(gaze)
         assertFalse(nav.operationOpen)
-        assertEquals(setOf("space-management", "input-settings", "keep-open", "gaze-cursor"),
+        assertEquals(setOf("space-management", "input-settings", "keep-open", "gaze-cursor", "drag-scroll"),
             NavigationQuickAction.entries.map { it.wireValue }.toSet())
         nav.updateQuickActions(emptyList())
         assertTrue(nav.alwaysVisible)

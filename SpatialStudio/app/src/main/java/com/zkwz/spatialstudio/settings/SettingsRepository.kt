@@ -51,7 +51,7 @@ data class AppPreferences(
     val windowDragScrollApplicationModes: Map<String, Boolean> = emptyMap(),
     val fileBrowser: com.zkwz.spatialstudio.windowhost.FileBrowserPreferences = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(),
     val resourceCacheEnabled: Boolean = true,
-    val immersiveGazeCursorEnabled: Boolean = true,
+    val immersiveGazeCursorEnabled: Boolean = false,
     val immersiveKeyboardEntryVisible: Boolean = linuxKeyboardMode.showsShortcut,
     val navigationQuickActions: List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned,
 ) {
@@ -155,7 +155,7 @@ internal object SettingsCodec {
                                 com.zkwz.spatialstudio.windowhost.FileBrowserPreferences.paths((0 until rows.length().coerceAtMost(64)).mapNotNull { rows.opt(it) as? String })
                             }),
                         resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true,
-                        immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: true,
+                        immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: false,
                         immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: keyboard.showsShortcut,
                         navigationQuickActions = readNavigationQuickActions(doc)), doc,
                     if (doc.has("linux.fontSize") && font == null) "field_fallback" else desktop.issue,

@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import android.content.Context
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.CancellationException
@@ -30,7 +31,7 @@ data class WorkspaceSnapshot(
 }
 
 /** Application-owned transaction; confirmation is supplied by the UI, never inferred from elapsed time. */
-class WorkspaceController(private val host: SpatialWindowHost) {
+class WorkspaceController internal constructor(private val host: SpatialWindowHost, context: Context) {
     internal var inputSource by mutableStateOf(WorkspaceInputSource.SPATIAL);private set
     internal fun recordInputSource(value: WorkspaceInputSource) {inputSource=value}
     private val mutable = MutableStateFlow(WorkspaceSnapshot())
@@ -48,6 +49,19 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     internal val metadata = WindowMetadataStore { id ->
         host.registry.windows.value[id]?.state.let { it == WindowState.OPEN || it == WindowState.OPENING }
     }.also(ShellMetadata::register)
+    private val layoutMemory = context.getSharedPreferences("workspace-layout", Context.MODE_PRIVATE)
+    var completedOnboardingTasks by mutableStateOf(layoutMemory.getStringSet("onboarding-completed-tasks", null)?.toSet() ?: emptySet())
+        private set
+    fun markOnboardingCompleted(taskId: String) {
+        completedOnboardingTasks = completedOnboardingTasks + taskId
+        layoutMemory.edit().putStringSet("onboarding-completed-tasks", completedOnboardingTasks).apply()
+    }
+    private var onboardingEveryEntry by mutableStateOf(layoutMemory.getBoolean("play-onboarding-every-entry", true))
+    val playOnboardingEveryEntry get() = onboardingEveryEntry
+    fun updateOnboardingReplay(value: Boolean) {
+        onboardingEveryEntry = value
+        layoutMemory.edit().putBoolean("play-onboarding-every-entry", value).apply()
+    }
     internal val desktop = ShellDesktop { id ->
         host.registry.windows.value[id]?.state.let { it == WindowState.OPEN || it == WindowState.OPENING }
     }
@@ -55,7 +69,7 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     internal fun rememberPresentation(id: WindowId, value: ShellPresentationMemory): Boolean =
         metadata.commit(metadata.revision, listOf(WindowMetadataMutation.Put(id, ShellMetadata.presentation, value)))
     internal fun forget(id: WindowId) { metadata.removeWindow(id); desktop.remove(id) }
-    /** True only after the current producer has presented its visible navigation frame. */
+    /** True only after the current producer has presented its actual entry frame (guide or navigation). */
     fun isReady() = presenter!=null && ready.value
 
     fun placeDeskNote() { presenter?.modelPlacement?.placeDeskNote(null) }
@@ -116,7 +130,7 @@ class WorkspaceController(private val host: SpatialWindowHost) {
             mutable.value = WorkspaceSnapshot(mode = target)
             if (target == WorkspaceMode.IMMERSIVE) {
                 when (entry) {
-                    WorkspaceEntry.ENVIRONMENT -> host.openImmersiveModelPlacement(initialStageOffset = ModelWindowPlacement.ENVIRONMENT_ENTRY_OFFSET)
+                    WorkspaceEntry.ENVIRONMENT -> if (!(com.zkwz.spatialstudio.windowhost.BuildConfig.DEBUG && playOnboardingEveryEntry)) host.openImmersiveModelPlacement(initialStageOffset = ModelWindowPlacement.ENVIRONMENT_ENTRY_OFFSET) else Unit
                     WorkspaceEntry.DESK_NOTE -> presenter?.modelPlacement?.placeDeskNote(null)
                 }
             }

@@ -95,6 +95,11 @@ internal class ShellFrozenFrames(private val scene: ImmersiveScene) : AutoClosea
     val transferCount get() = transfers.size
     fun cachedImages(): List<Triple<WindowId,Int,Int>> = cache.map { (id,image) ->Triple(id,image.width,image.height) }
     private val transfers = LinkedHashMap<WindowId, Transfer>()
+    private var onboardingSuspended=false
+    fun setOnboardingSuspended(value:Boolean) {
+        onboardingSuspended=value
+        transfers.values.forEach {it.anchor.enabled=!value}
+    }
     val moving get() = transfers.isNotEmpty()
     fun blocked(id: WindowId) = id in transfers
     fun thumbnail(id: WindowId): ShellFrozenImage? = cache[id]
@@ -266,7 +271,7 @@ internal class ShellFrozenFrames(private val scene: ImmersiveScene) : AutoClosea
         private val draw: AutoCloseable
         private var drawGeometry=ModelGeometry(image.width,image.height,1,1f,1f)
         init {
-            scene.owner.addChild(anchor); anchor.addChild(visual)
+            scene.owner.addChild(anchor); anchor.addChild(visual);anchor.enabled=!onboardingSuspended
             visual.components.set(VideoComponent(scene.resources.surfaceMesh, image.material))
             visual.components.get<TransformComponent>()!!.scaleVector = Vector3(geometry.widthM, geometry.heightM, 1f)
             binding = scene.scheduler.bind(target, from) { position, rotation, scale, _ ->
@@ -293,6 +298,7 @@ internal class ShellFrozenFrames(private val scene: ImmersiveScene) : AutoClosea
     private val retired = ArrayList<Pair<ShellFrozenImage, Long>>()
     fun retire(image: ShellFrozenImage) { retired += image to (scene.presentationFrame + 2) }
     fun appendStack(output: MutableList<ModelWindowStack.Window>, viewer: Vector3, forward: Vector3) {
+        if(onboardingSuspended)return
         for (transfer in transfers.values) {
             val p = transfer.anchor.convertPositionTo(Vector3.ZERO, scene.owner) - viewer
             output += ModelWindowStack.Window(transfer.target.id, false,

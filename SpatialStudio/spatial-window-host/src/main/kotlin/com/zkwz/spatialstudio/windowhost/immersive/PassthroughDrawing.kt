@@ -113,6 +113,21 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
     private var lastHandAt = lastSampleAt
     private var guideHand: Hand? = null
     private var guideFrame: Long = 0L
+    private var reportedWaiting=false
+    private var reportedTracking=false
+
+    /** One status receipt before samples and one on the first actual hand contact.
+     * No hand/eye coordinates or user stroke contents are recorded. */
+    fun reportDrawingInput(sample:ShellHandTracking.Sample?,view:PassthroughView?,status:()->Map<String,String>) {
+        val ready=view!=null && sample?.data?.let { data ->
+            handJointPoint(data.right,HandJoint.Index.PALM)!=null || handJointPoint(data.left,HandJoint.Index.PALM)!=null
+        }==true
+        if(ready && !reportedTracking || !ready && !reportedWaiting && !reportedTracking) {
+            if(ready)reportedTracking=true else reportedWaiting=true
+            StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,"passthrough_draw_input",
+                result=if(ready)"tracking" else "waiting",fields=status()+("view_ready" to (view!=null).toString()))
+        }
+    }
     var guidePose: ShellPose? = null
         private set
 

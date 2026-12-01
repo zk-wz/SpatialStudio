@@ -7,6 +7,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import kotlin.math.sqrt
 
 /** Each folded window resizes around the centre of its edge next to the main window. */
@@ -200,6 +203,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     }
 
     fun beginMove(window: ModelWindow) {
+        clearPreview()
         dragStart = window.id to window.shellPose()
     }
 
@@ -213,13 +217,25 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         val (placement, landing) = target
         preview = Preview(window.id, placement)
         val geometry = window.geometry
-        this.landing = ShellLandingTarget(landing, geometry.widthM, geometry.heightM)
+        this.landing = ShellLandingTarget(landing, geometry.widthM, geometry.heightM,window.previewCornerRadiusM)
         return true
     }
 
     fun finish(window: ModelWindow, pose: ShellPose, cancelled: Boolean): Placement? {
         val candidate = preview?.takeIf { it.window == window.id }?.placement
-        val accepted = candidate?.takeIf { !cancelled && destination(window, pose)?.first?.slot == it.slot }
+        val guide=scene.onboarding
+        val teachingDrag=guide.active && guide.page.snapLesson && guide.isDemo(window.id) && dragStart?.first==window.id
+        var reason=if(cancelled)"cancelled" else "no_displayed_candidate"
+        val resolved=if(!cancelled && (candidate!=null || teachingDrag))destination(window,pose) {reason=it} else null
+        val accepted=candidate?.takeIf {resolved?.first?.slot==it.slot}
+        if(teachingDrag) {
+            if(resolved!=null)reason=if(accepted!=null)"accepted" else if(candidate==null)"release_without_displayed_candidate" else "candidate_changed"
+            StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,"onboarding_snap_release",windowId=window.id.raw,
+                fields=mapOf("page" to guide.page.name,"expected_edge" to (guide.snapTargetEdge?.name?:"none"),
+                    "displayed_edge" to (candidate?.slot?.edge?.name?:"none"),"release_edge" to (resolved?.first?.slot?.edge?.name?:"none"),
+                    "relation_edge" to (edge(window.id)?.name?:"none"),"source_alpha" to window.desktopAlpha.toString(),
+                    "source_placed" to window.placed.toString(),"source_enabled" to window.root.enabled.toString(),"reason" to reason))
+        }
         clearPreview()
         dragStart = null
         return accepted
@@ -236,6 +252,9 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         window.interruptMotion()
         if (revealedTitle == window.id) revealedTitle = null
         attachments[window.id] = placement
+        if(scene.onboarding.active && scene.onboarding.page.snapLesson && scene.onboarding.isDemo(window.id))
+            StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,"onboarding_snap_attached",windowId=window.id.raw,
+                fields=mapOf("page" to scene.onboarding.page.name,"edge" to placement.slot.edge.name))
         main.prop.relinquish(); window.prop.relinquish()
         follow(window, main, placement)
         scene.shell.geometryChanged(main.id)
@@ -260,17 +279,22 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         }
     }
 
-    private fun destination(window: ModelWindow, pose: ShellPose): Pair<Placement, ShellPose>? {
-        if (enabled.isEmpty() || window.adjustingTitleDepth || window.finishingTitleDepth ||
-            hasMembers(window.id) || !shown(window) || !scene.windowFocus.canJoinEnvironment(window.id) ||
-            !scene.smallContainerDragSource(window)) return null
-        val eye = scene.smallContainerViewer() ?: return null
+    private fun destination(window: ModelWindow, pose: ShellPose, rejected: ((String)->Unit)?=null): Pair<Placement, ShellPose>? {
+        fun reject(reason: String): Pair<Placement,ShellPose>? {rejected?.invoke(reason);return null}
+        if(enabled.isEmpty())return reject("no_enabled_main")
+        if(window.adjustingTitleDepth || window.finishingTitleDepth)return reject("title_depth")
+        if(hasMembers(window.id))return reject("source_has_members")
+        if(!shown(window))return reject("source_not_shown")
+        if(!scene.windowFocus.canJoinEnvironment(window.id))return reject("source_focus_owned")
+        if(!scene.smallContainerDragSource(window))return reject("source_not_independent")
+        val eye=scene.smallContainerViewer()?:return reject("viewer_unavailable")
         val relation = attachments[window.id]
         val geometry = window.geometry
         val body = pose.compose(ShellPose(window.contentOffset)).position
         val start = dragStart?.takeIf { it.first == window.id }?.second ?: window.shellPose()
         var best: Pair<Placement, ShellPose>? = null
         var bestScore = Float.POSITIVE_INFINITY
+        var eligibleSlot=false
         for (id in enabled.keys) {
             if (id == window.id || relation != null && relation.slot.main != id || owner(id) != null) continue
             val main = scene.windows[id]?.takeIf(::shown) ?: continue
@@ -279,9 +303,9 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
             val reference = relation?.let { base.compose(it.slot.edge.pose(main.geometry, geometry, it.relativeScale)) } ?: start
             for (edge in ShellWindowSnapEdge.entries) {
                 val slot = Slot(id, edge)
-                if (!available(slot, window.id)) continue
-                val landing = if (relation?.slot == slot) reference
-                    else edge.compensatedPose(base, main.geometry, geometry, reference, eye)
+                if (!available(slot, window.id) || !scene.onboarding.snapCandidateAllowed(window.id,id,edge)) continue
+                eligibleSlot=true
+                val landing=landingPose(slot,relation,base,main.geometry,geometry,reference,eye)
                 val score = shellWindowSnapScore(eye, body, landing, geometry.widthM, geometry.heightM) ?: continue
                 if (score < bestScore) {
                     val placement = relation?.takeIf { it.slot == slot } ?: Placement(slot, landing.scale / base.scale)
@@ -290,8 +314,31 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
                 }
             }
         }
+        if(best==null)rejected?.invoke(if(eligibleSlot)"body_projection_outside_target" else "no_eligible_slot")
         return best
     }
+
+    fun lessonTargets(mainId: WindowId,childId: WindowId): Map<ShellWindowSnapEdge,ShellLandingTarget> {
+        val main=scene.windows[mainId]?.takeIf {it.placed}?:return emptyMap()
+        val child=scene.windows[childId]?.takeIf {it.placed}?:return emptyMap()
+        val eye=scene.smallContainerViewer()?:return emptyMap()
+        val base=main.shellPose()
+        val geometry=child.geometry
+        val relation=attachments[childId]
+        val reference=relation?.let {base.compose(it.slot.edge.pose(main.geometry,geometry,it.relativeScale))}
+            ?:dragStart?.takeIf {it.first==childId}?.second ?: child.shellPose()
+        return ShellWindowSnapEdge.entries.mapNotNull {edge ->
+            val slot=Slot(mainId,edge)
+            if(!available(slot,childId))null else {
+                val pose=landingPose(slot,relation,base,main.geometry,geometry,reference,eye)
+                edge to ShellLandingTarget(pose,geometry.widthM,geometry.heightM,child.previewCornerRadiusM)
+            }
+        }.toMap()
+    }
+
+    private fun landingPose(slot: Slot,relation: Placement?,base: ShellPose,main: ModelGeometry,
+        child: ModelGeometry,reference: ShellPose,eye: Vector3): ShellPose =
+        if(relation?.slot==slot)reference else slot.edge.compensatedPose(base,main,child,reference,eye)
 
     private fun available(slot: Slot, window: WindowId) =
         enabled(slot.main) && canReceive(slot.main) &&

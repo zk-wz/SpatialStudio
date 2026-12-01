@@ -158,7 +158,7 @@ internal data class NavigationOverflowCard(val pose: NavigationCardPose, val alp
 private val navigationCardShape = RoundedCornerShape(NavigationCardGeometry.Corner.dp)
 
 @Composable
-private fun Modifier.navigationCardSurface(pressed: Boolean = false) =
+internal fun Modifier.navigationCardSurface(pressed: Boolean = false) =
     clip(navigationCardShape).workspaceClearGlassBackground(NavigationCardGeometry.Corner.dp, pressed)
 
 @Composable
@@ -179,10 +179,10 @@ internal fun ShellNavigationCardSurface(scene: ImmersiveScene, key: NavigationCa
     val raster = rememberModelHostRaster(scene, key, null)
     val record by remember(bar, key) { derivedStateOf { bar.cardRecords[key.id] } }
     val requestFrame = remember(raster) { raster::requestFrame }
-    val enabled = bar.cardInputEnabled
+    val enabled = bar.cardInputEnabled && (!scene.onboarding.active || scene.onboarding.canRestoreDemo(key.id))
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val showClose by remember(bar, key) {derivedStateOf {bar.cardInputEnabled && bar.hoveredCard == key.id}}
+    val showClose by remember(bar, key) {derivedStateOf {!scene.onboarding.active && bar.cardInputEnabled && bar.hoveredCard == key.id}}
     val label = navigationTitle(record, stringResource(R.string.model_application_window))
     val inset = 4.dp
     ModelRasterScope(raster) {

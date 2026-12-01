@@ -30,4 +30,5 @@
     <string name="room_permission_continue">继续</string>
     <string name="room_permission_free">暂不授权</string>
     <string name="note_relocate_failed">未能在此重新摆放便签。</string>
+    <string name="model_environment_hand_permission_required">请允许手部追踪权限后重试；如未出现授权提示，请在系统应用权限中开启。</string>
 </resources>

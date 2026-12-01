@@ -64,6 +64,10 @@ import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.design.TextFieldDefaults
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.zkwz.spatialstudio.windowhost.EnvironmentOnboarding
+import com.zkwz.spatialstudio.windowhost.EnvironmentLessonStep
+import com.zkwz.spatialstudio.windowhost.environmentLessonTarget
+import com.zkwz.spatialstudio.windowhost.environmentLessonViewport
 import com.zkwz.spatialstudio.windowhost.ModelPlacementState
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
 import com.zkwz.spatialstudio.windowhost.PlacementModel
@@ -82,6 +86,7 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
 import com.zkwz.spatialstudio.windowhost.WorkspacePhotoKind
 import com.zkwz.spatialstudio.windowhost.nextModelWorldName
+import com.zkwz.spatialstudio.windowhost.workspaceEnvironmentThumbnail
 import com.zkwz.spatialstudio.windowhost.workspaceCardFeedback
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
@@ -102,21 +107,8 @@ internal data class EnvironmentCard(
     val regionOutline: List<Pair<Float, Float>>? = null,
     val loading: Boolean = false,
     val dangerAction: Boolean = false,
+    val lessonTarget: EnvironmentLessonStep? = null,
 )
-
-@DrawableRes
-private fun environmentThumbnail(id: String?): Int = when (id) {
-    "ArtGallery" -> R.drawable.env_preview_art_gallery
-    "BeachfrontCinema" -> R.drawable.env_preview_beachfront_cinema
-    "CoastalRetreat" -> R.drawable.env_preview_coastal_retreat
-    "HeiduMountain" -> R.drawable.env_preview_heidu_mountain
-    "MadagascarIsland" -> R.drawable.env_preview_madagascar_island
-    "MinimalistBlack" -> R.drawable.env_preview_minimalist_black
-    "Seychelles" -> R.drawable.env_preview_seychelles
-    "XiataAncientPath" -> R.drawable.env_preview_xiata_ancient_path
-    "YangShuo" -> R.drawable.env_preview_yang_shuo
-    else -> R.drawable.env_preview_passthrough
-}
 
 @Composable
 internal fun ImmersiveModelPlacementWindow(
@@ -126,6 +118,7 @@ internal fun ImmersiveModelPlacementWindow(
     toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
     passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
     identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit,
+    onboarding: EnvironmentOnboarding? = null,
 ) {
     ImmersiveManagementWindow(graph, id, R.string.full_navigation_library, showHeading = false) {
         val scroll = rememberScrollState()
@@ -143,84 +136,95 @@ internal fun ImmersiveModelPlacementWindow(
         var draftName by remember { mutableStateOf<TextFieldValue?>(null) }
         var photoPage by remember { mutableStateOf<WorkspacePhotoKind?>(null) }
         var photoQuality by remember { mutableStateOf(PhotoQualityPreset.FINE.longEdge) }
+        val lessonStep=onboarding?.step
+        fun allow(step:EnvironmentLessonStep)=onboarding==null || onboarding.ready && lessonStep==step
+        val visibleRegions=if(onboarding==null)passthroughState else passthroughState.copy(
+            entries=passthroughState.entries.filter {onboarding.ownsRegion(it.id)},
+            selectedId=passthroughState.selectedId?.takeIf(onboarding::ownsRegion))
         val prefix = stringResource(R.string.model_world_prefix)
         val available = state.worldOperation == null
-        ModelPresentationFrame(environment, sceneDeleteMode, objectDeleteMode, state, passthroughState, photoPage, photoQuality, modelBrowse, modelDirectory)
+        ModelPresentationFrame(environment, sceneDeleteMode, objectDeleteMode, state, passthroughState, photoPage, photoQuality, modelBrowse, modelDirectory,lessonStep,onboarding?.ready)
 
         val backgrounds = buildList {
             add(EnvironmentCard(stringResource(R.string.model_environment_passthrough),
-                environmentThumbnail(null), selected = environment.passthroughCurrent,
-                enabled = environment.canSelect(null) && !sceneDeleteMode, nonDeletable = sceneDeleteMode, onClick = environments::clearSelection))
-            for (choice in environment.choices) {
+                workspaceEnvironmentThumbnail(null), selected = environment.passthroughCurrent,lessonTarget=EnvironmentLessonStep.DEFAULT,
+                enabled = onboarding!=null || environment.canSelect(null) && !sceneDeleteMode, nonDeletable = sceneDeleteMode, onClick = if(onboarding==null)environments::clearSelection else null))
+            for (choice in environment.choices.filter { onboarding==null || it.photoDirectory==null }) {
                 add(EnvironmentCard(if (chinese) choice.nameZh else choice.nameEn,
-                    environmentThumbnail(choice.id).takeIf { choice.photoDirectory == null }, selected = choice.id == environment.activeId,
-                    enabled = if (sceneDeleteMode) choice.photoDirectory != null else environment.canSelect(choice.id),
+                    workspaceEnvironmentThumbnail(choice.id).takeIf { choice.photoDirectory == null }, selected = choice.id == environment.activeId,
+                    enabled = if(onboarding!=null)true else if (sceneDeleteMode) choice.photoDirectory != null else environment.canSelect(choice.id),
                     nonDeletable = sceneDeleteMode && choice.photoDirectory == null, deletion = sceneDeleteMode && choice.photoDirectory != null,
                     previewFile = choice.photoDirectory?.let { File(it, "thumb.jpg") },
-                    onClick = { if (sceneDeleteMode) environments.deletePhoto(choice.id) else environments.select(choice.id) }))
+                    onClick = if(onboarding==null)({ if (sceneDeleteMode) environments.deletePhoto(choice.id) else environments.select(choice.id) }) else null))
             }
-            environment.pendingPhoto?.let { pending ->
+            environment.pendingPhoto?.takeIf {onboarding==null}?.let { pending ->
                 add(EnvironmentCard(stringResource(if (pending.kind == WorkspacePhotoKind.PANORAMA) R.string.panorama_environment_pending else R.string.photo_environment_pending), previewFile = pending.preview,
                     loading = true, onClick = environments::cancel))
             }
             add(EnvironmentCard(stringResource(R.string.environment_add_panorama),
-                actionText = "180", enabled = !sceneDeleteMode, onClick = { photoPage = WorkspacePhotoKind.PANORAMA }))
+                actionText = "180", enabled = !sceneDeleteMode,
+                lessonTarget=EnvironmentLessonStep.PANORAMA_ENTRY, onClick = if(onboarding==null)({ photoPage=WorkspacePhotoKind.PANORAMA }) else null))
             add(EnvironmentCard(stringResource(R.string.environment_generate_panorama), actionText = "2D",
-                enabled = !sceneDeleteMode, onClick = { photoPage = WorkspacePhotoKind.PHOTO }))
-            if (environment.pendingId != null && environment.pendingPhoto == null) add(EnvironmentCard(stringResource(R.string.model_environment_cancel_loading),
+                enabled = !sceneDeleteMode,lessonTarget=EnvironmentLessonStep.PHOTO_ENTRY,
+                onClick = if(onboarding==null)({ photoPage=WorkspacePhotoKind.PHOTO }) else null))
+            if (onboarding==null && environment.pendingId != null && environment.pendingPhoto == null) add(EnvironmentCard(stringResource(R.string.model_environment_cancel_loading),
                 actionIcon = R.drawable.ic_workspace_close, onClick = environments::cancel))
-            add(deleteModeCard(R.string.environment_delete_scene, sceneDeleteMode) {
+            add(deleteModeCard(R.string.environment_delete_scene, sceneDeleteMode,enabled=onboarding==null) {
                 sceneDeleteMode = !sceneDeleteMode
             })
         }
         val objects = buildList {
             add(EnvironmentCard(stringResource(R.string.model_placement_cuboid), R.drawable.model_preview_cuboid,
-                enabled = !objectDeleteMode, nonDeletable = objectDeleteMode, onClick = { place(PlacementModel.CUBOID) }))
-            for (model in state.importedModels) {
-                add(EnvironmentCard(model.title, previewLabel = model.format.name, deletion = objectDeleteMode,
+                enabled = !objectDeleteMode && allow(EnvironmentLessonStep.OBJECT_PLACE) && (onboarding==null || !state.loading),
+                lessonTarget=EnvironmentLessonStep.OBJECT_PLACE, nonDeletable = objectDeleteMode, onClick = { place(PlacementModel.CUBOID) }))
+            for (model in state.importedModels.takeIf {onboarding==null}.orEmpty()) {
+                add(EnvironmentCard(model.title, previewLabel = model.format.name, deletion = objectDeleteMode,enabled=onboarding==null,
                     onClick = { if (objectDeleteMode) deleteModel(model) else place(model) }))
             }
             add(EnvironmentCard(stringResource(R.string.environment_add_object), actionIcon = R.drawable.ic_environment_plus,
-                enabled = !objectDeleteMode, onClick = {
+                enabled = !objectDeleteMode && onboarding==null, onClick = {
                     scope.launch { snackbar.show(modelHint, duration = WorkspaceSnackbarDuration.custom(7000)) }
                     modelBrowse = true
                 }))
-            add(deleteModeCard(R.string.environment_delete_object, objectDeleteMode) { objectDeleteMode = !objectDeleteMode })
+            add(deleteModeCard(R.string.environment_delete_object, objectDeleteMode,enabled=onboarding==null) { objectDeleteMode = !objectDeleteMode })
         }
-        val saved = state.worlds.map { world ->
-            EnvironmentCard(world.name, environmentThumbnail(world.environmentId).takeIf { world.environmentId !in environment.photoDirectories },
+        val savedDeleteMode=onboarding==null && state.worldDeleteMode
+        val saved = state.worlds.takeIf {onboarding==null}.orEmpty().map { world ->
+            EnvironmentCard(world.name, workspaceEnvironmentThumbnail(world.environmentId).takeIf { world.environmentId !in environment.photoDirectories },
                 previewFile = environment.photoDirectories[world.environmentId]?.let { File(it, "thumb.jpg") },
-                deletion = state.worldDeleteMode, enabled = available,
+                deletion = savedDeleteMode, enabled = available && onboarding==null,
                 onClick = { if (state.worldDeleteMode) deleteWorld(world.id) else importWorld(world.id) })
-        } + EnvironmentCard(stringResource(R.string.model_world_save), actionIcon = R.drawable.ic_environment_plus, enabled = available, onClick = {
+        } + EnvironmentCard(stringResource(R.string.model_world_save), actionIcon = R.drawable.ic_environment_plus, enabled = available || onboarding!=null, lessonTarget=EnvironmentLessonStep.SAVE, onClick = if(onboarding==null)({
             val name = nextModelWorldName(prefix, state.worlds.map { it.name })
             draftName = TextFieldValue(name, TextRange(0, name.length))
-        }) + deleteModeCard(R.string.model_world_delete, state.worldDeleteMode, available, R.drawable.ic_environment_minus, toggleWorldDeleteMode)
+        }) else null) + deleteModeCard(R.string.model_world_delete, savedDeleteMode, available && onboarding==null, R.drawable.ic_environment_minus, toggleWorldDeleteMode)
 
         ManagementPageTransition(photoPage, label = "environment-photo-page") { inPhotos ->
             if (inPhotos != null) {
                 PhotoImageLibraryPage(environments, environment, inPhotos, photoQuality, { photoQuality = it }, onBack = { photoPage = null })
             } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ManagementPageHeading(stringResource(R.string.full_navigation_library))
-                Column(Modifier.weight(1f).fillMaxWidth().workspaceScrollMotion(scroll).verticalScroll(scroll),
+                Box(Modifier.weight(1f).fillMaxWidth().environmentLessonViewport(onboarding)) {
+                Column(Modifier.fillMaxSize().workspaceScrollMotion(scroll).verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     ManagementSectionHeading(stringResource(R.string.model_world_title))
-                    EnvironmentCardGrid(saved)
+                    EnvironmentCardGrid(saved,onboarding)
                     ManagementSectionHeading(stringResource(R.string.environment_scene_selection))
-                    EnvironmentCardGrid(backgrounds)
+                    EnvironmentCardGrid(backgrounds,onboarding)
 
                     ManagementSectionHeading(stringResource(R.string.environment_scene_objects))
-                    EnvironmentCardGrid(objects)
+                    EnvironmentCardGrid(objects,onboarding)
 
                     ManagementSectionHeading(stringResource(R.string.environment_passthrough_regions))
                     EnvironmentCardGrid(buildList {
                         add(EnvironmentCard(stringResource(passthroughState.actionLabel),
+                            enabled=allow(EnvironmentLessonStep.DRAW_ENTRY),lessonTarget=EnvironmentLessonStep.DRAW_ENTRY,
                             onClick = togglePassthrough, actionIcon = if (passthroughState.drawing) R.drawable.ic_workspace_close else R.drawable.ic_environment_region_draw,
                             selected = passthroughState.drawing))
-                        addAll(passthroughRegionCards(passthroughState,
+                        addAll(passthroughRegionCards(visibleRegions,
                             stringResource(R.string.model_environment_passthrough_title),
-                            stringResource(R.string.environment_delete_passthrough), identifyPassthrough, deletePassthrough))
-                    })
+                            stringResource(R.string.environment_delete_passthrough), identifyPassthrough, deletePassthrough,onboarding))
+                    },onboarding)
                     PassthroughRegionStatus(passthroughState)
 
                     draftName?.let { name ->
@@ -231,6 +235,7 @@ internal fun ImmersiveModelPlacementWindow(
                                 saveWorld(savedName)
                             })
                     }
+                }
                 }
             }
         }
@@ -258,26 +263,32 @@ internal fun deleteModeCard(label: Int, active: Boolean, enabled: Boolean = true
 
 /** Selection controls the final action's target, never the order of the region cards. */
 internal fun passthroughRegionCards(state: PassthroughRegionControlState, regionTitle: String, deleteTitle: String,
-    identify: (Long) -> Unit, delete: (Long) -> Unit): List<EnvironmentCard> = buildList {
+    identify: (Long) -> Unit, delete: (Long) -> Unit,onboarding:EnvironmentOnboarding?=null): List<EnvironmentCard> = buildList {
     for (entry in state.entries) {
         add(EnvironmentCard(regionTitle, selected = state.selectedId == entry.id, regionOutline = entry.outline,
+            enabled=onboarding==null || onboarding.ready && onboarding.step==EnvironmentLessonStep.REGION_SELECT && onboarding.ownsRegion(entry.id),
+            lessonTarget=EnvironmentLessonStep.REGION_SELECT.takeIf {onboarding?.ownsRegion(entry.id)==true},
             onClick = { identify(entry.id) }))
     }
     state.selectedId?.let { id ->
         add(EnvironmentCard(deleteTitle, actionIcon = R.drawable.ic_model_delete, dangerAction = true,
+            enabled=onboarding==null || onboarding.ready && onboarding.step==EnvironmentLessonStep.REGION_DELETE && onboarding.ownsRegion(id),
+            lessonTarget=EnvironmentLessonStep.REGION_DELETE.takeIf {onboarding?.ownsRegion(id)==true},
             onClick = { delete(id) }))
     }
 }
 
 /** Every section uses the same adaptive grid and 16:9 preview geometry. */
 @Composable
-internal fun EnvironmentCardGrid(cards: List<EnvironmentCard>) {
+internal fun EnvironmentCardGrid(cards: List<EnvironmentCard>,onboarding:EnvironmentOnboarding?=null) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = (maxWidth / 174.dp).toInt().coerceIn(2, 4)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (row in cards.chunked(columns)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (card in row) EnvironmentCardTile(card, Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().then(if(row.any {it.lessonTarget==EnvironmentLessonStep.DEFAULT})
+                    Modifier.environmentLessonTarget(onboarding,EnvironmentLessonStep.DEFAULT) else Modifier),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (card in row) EnvironmentCardTile(card, Modifier.weight(1f),onboarding)
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -286,7 +297,7 @@ internal fun EnvironmentCardGrid(cards: List<EnvironmentCard>) {
 }
 
 @Composable
-private fun EnvironmentCardTile(card: EnvironmentCard, modifier: Modifier = Modifier) {
+private fun EnvironmentCardTile(card: EnvironmentCard, modifier: Modifier = Modifier,onboarding:EnvironmentOnboarding?=null) {
     val shape = RoundedCornerShape(12.dp)
     val click = card.onClick
     val interactions = remember { MutableInteractionSource() }
@@ -294,7 +305,7 @@ private fun EnvironmentCardTile(card: EnvironmentCard, modifier: Modifier = Modi
         indication = null, enabled = card.enabled, role = Role.Button, onClick = click) else Modifier
     Column(modifier.then(interactive).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).workspaceCardFeedback(interactions).clip(shape)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(if(card.lessonTarget!=null && card.lessonTarget!=EnvironmentLessonStep.DEFAULT)Modifier.environmentLessonTarget(onboarding,card.lessonTarget)else Modifier).workspaceCardFeedback(interactions).clip(shape)) {
             val preview = card.preview
             val photo by produceState<ImageBitmap?>(null, card.previewFile) {
                 value = card.previewFile?.let { file -> withContext(Dispatchers.IO) {

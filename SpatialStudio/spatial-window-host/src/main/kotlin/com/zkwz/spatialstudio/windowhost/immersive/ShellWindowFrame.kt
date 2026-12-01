@@ -278,15 +278,16 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         val visual=Entity().also {root.addChild(it)}
         hit.components.set(InteractableComponent())
         scene.targets[hit]=hit(control)
-        visual.components.set(OpacityControllerComponent(baseAlpha))
+        val initialAlpha=baseAlpha*if(panel==null)scene.onboarding.frameControlAlpha(window.id,control) else 1f
+        visual.components.set(OpacityControllerComponent(initialAlpha))
         val appearance=when(control) {
             ModelControl.DRAG ->ModelControlAppearance.HANDLE
             else ->ModelControlAppearance.GLOW_CORNER
         }
         // A hidden affordance keeps its real hit leaf but must not submit an invisible GPU leaf.
-        visual.enabled=baseAlpha>0f
+        visual.enabled=initialAlpha>0f
         parts+=Part(control,hit,visual,ModelOcclusionVisual(),contours,order,baseAlpha,corner,
-            visualWidth,visualHeight,focusGain,appearance)
+            visualWidth,visualHeight,focusGain,appearance).also {it.alpha=initialAlpha;it.occlusionOn=initialAlpha>0f}
     }
 
     private fun part(control: ModelControl)=parts.firstOrNull {it.control==control}
@@ -324,6 +325,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             p.hitLease=scene.hitPlanes.register("frame-hit-${p.control.name}-${identity}",window.id,p.hit,
                 {p.hitGeometry},{
                     !closed && p.hit.enabled && movable() &&
+                        scene.onboarding.permitsControl(window,p.control) &&
                         (!p.corner || scene.allowsWindowResize(window.id,p.control,panel))
                 },{order(p)},
                 hitMask={window.hitMaskFor(p.control)},foregroundResize={foregroundResize(p)})
@@ -415,7 +417,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     private fun sample(local: Vector3,distance: Float,chromePoint: Vector3): ModelControlHover.Sample? {
         val m=metrics?:return null
         val owner=panel?.entry?.key?:window.id
-        if(chromeVisible && scene.windowSnap.titleAllowed(window.id) && chromeBounds?.contains(chromePoint.x,chromePoint.y)==true) {
+        if(chromeVisible && scene.onboarding.permitsControl(window,ModelControl.DRAG) && scene.windowSnap.titleAllowed(window.id) && chromeBounds?.contains(chromePoint.x,chromePoint.y)==true) {
             val control=if(dragRect?.contains(chromePoint.x,chromePoint.y)==true)ModelControl.DRAG else null
             return ModelControlHover.Sample(owner,0f,true,listOf(ModelControlHover.Candidate(owner,control,0f)),nearClickedBody=true)
         }
@@ -423,7 +425,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         var nearResize=false
         val pointer=scene.host.workspace.inputSource==WorkspaceInputSource.POINTER
         fun add(control: ModelControl,rect: ShellFrameRect,point: Vector3=local) {
-            if(exposure(control)==ShellComponentExposure.NONE)return
+            if(exposure(control)==ShellComponentExposure.NONE || !scene.onboarding.permitsControl(window,control))return
             if(control.isResize && !canResize)return
             val distanceSquared=rect.distanceSquared(point.x,point.y)
             if(pointer && control.isResize && ShellFrameLayout.isNearPointerCorner(distanceSquared))nearResize=true
@@ -541,7 +543,10 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             }
             val focused=state==ShellOverlayState.TARGETED || state==ShellOverlayState.GRABBED
             val tau=if(focused).055f else if(state==ShellOverlayState.RELEASING).11f else .09f
-            p.alpha=if(suppressed)0f else targetAlpha
+            val lessonAlpha=if(panel==null)scene.onboarding.frameControlAlpha(window.id,p.control) else 1f
+            val lessonHighlight=if(panel==null && p.corner && p.exposure!=ShellComponentExposure.NONE && overlayEnabled && resizable && confirmed==null)
+                scene.onboarding.cornerLessonStrength(window.id,p.control) else 0f
+            p.alpha=max(if(suppressed)0f else targetAlpha,lessonHighlight)*lessonAlpha
             p.focus=approach(p.focus,if(focused) p.focusGain else 1f,dt,tau,.002f)
             val on=p.alpha>.0001f
             if(on!=p.occlusionOn) {

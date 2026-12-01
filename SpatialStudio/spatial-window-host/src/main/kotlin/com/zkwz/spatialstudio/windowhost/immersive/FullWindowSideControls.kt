@@ -46,10 +46,12 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
     val scrollPreferences by provider.dragScrollPreferences.collectAsStateWithLifecycle(initialValue = null)
     val translationSettings by provider.translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
     val scrollAppId = source.sideControlsAppId ?: appId
+    val tutorial=source==WindowContentSource.HOST_ONBOARDING_DEMO && scene.onboarding.active
     val keyboardOpen = scene.keyboard.visible
     val translation = scene.panels.attachedTranslation(window.id)
     SideEffect {
-        if (protection != null && defaultLocked != null) {
+        if(tutorial)window.sideHandLocked=false
+        else if (protection != null && defaultLocked != null) {
             if (protection == false) window.sideHandLocked = false
             else if (window.sideHandLocked == null) window.sideHandLocked = defaultLocked
         }
@@ -57,7 +59,6 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
             settings.provided && (window.sideScrollChoice ?: settings.initialMode(scrollAppId))
         } == true)
     }
-    val scroll = window.sideScrollEnabled.takeIf { scrollPreferences?.provided == true }
     val managed by remember(scene, window.id) {
         scene.shell.desktop.state.map { window.id in it.membership }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = window.managed)
@@ -66,30 +67,39 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
     ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,semanticKey=WINDOW_SIDE_CONTROLS_KEY,
         motion=WorkspacePanelMotion(0,0,1f,0f)) {
         FullSideControlsPanel(scene, window, translation) { activated ->
-            val controls = windowSideButtons(protection == true, window.sideHandLocked == true, scroll, true, keyboardOpen,
-                onLock = { window.sideHandLocked = window.sideHandLocked != true },
-                onScroll = { enabled ->
-                    window.sideScrollChoice = enabled
-                    scene.applySideScroll(window, enabled)
-                    if (scrollPreferences?.rememberApplications == true && scrollAppId != null)
-                        provider.rememberApplicationDragScrollMode(scrollAppId, enabled)
-                },
-                onKeyboard = { if (scene.keyboard.visible) scene.keyboard.close() else scene.openKeyboard() },
-                translationOpen = translation?.retiring == false,
-                onTranslation = if (translationSettings.enabled) ({ scene.toggleTranslation(window.id) }) else null,
-                onActivated = activated)
-            if (managed) controls else buildList {
-                addAll(controls)
-                if (!focusEnabled) add(NativeSideControl("window-snap", snapEnabled, R.drawable.ic_window_snap,
-                    if(snapEnabled) R.string.window_snap_disable else R.string.window_snap_enable) {
-                    scene.windowSnap.toggle(window.id)
-                    activated()
-                })
-                if (!snapEnabled) add(NativeSideControl("window-focus", focusEnabled, R.drawable.ic_window_focus,
-                    if(focusEnabled) R.string.window_focus_disable else R.string.window_focus_enable) {
-                    scene.windowFocus.toggle(window)
-                    activated()
-                })
+            if(tutorial) {
+                listOf(
+                    NativeSideControl("full-keyboard-shortcut",scene.onboarding.page.sideIndex==0,R.drawable.ic_full_keyboard,R.string.side_control_keyboard_hint) {},
+                    NativeSideControl("window-translation",scene.onboarding.page.sideIndex==1,R.drawable.ic_window_translate,R.string.side_control_translation_hint) {},
+                    NativeSideControl("window-snap",snapEnabled || scene.onboarding.page.sideIndex==2,R.drawable.ic_window_snap,R.string.window_snap_enable) {
+                        if(scene.onboarding.canToggleSnap(window.id)) {scene.windowSnap.toggle(window.id);activated()}
+                    },
+                    NativeSideControl("window-focus",focusEnabled || scene.onboarding.page.sideIndex==3,R.drawable.ic_window_focus,
+                        if(focusEnabled)R.string.window_focus_disable else R.string.window_focus_enable) {
+                        if(scene.onboarding.canToggleFocus(window.id)) {scene.onboarding.toggleFocus(window);activated()}
+                    },
+                )
+            } else {
+                val controls = windowSideButtons(protection == true, window.sideHandLocked == true, null, true, keyboardOpen,
+                    onLock = { window.sideHandLocked = window.sideHandLocked != true },
+                    onScroll = {},
+                    onKeyboard = { if (scene.keyboard.visible) scene.keyboard.close() else scene.openKeyboard() },
+                    translationOpen = translation?.retiring == false,
+                    onTranslation = if (translationSettings.enabled) ({ scene.toggleTranslation(window.id) }) else null,
+                    onActivated = activated)
+                if (managed) controls else buildList {
+                    addAll(controls)
+                    if (!focusEnabled) add(NativeSideControl("window-snap", snapEnabled, R.drawable.ic_window_snap,
+                        if(snapEnabled) R.string.window_snap_disable else R.string.window_snap_enable) {
+                        scene.windowSnap.toggle(window.id)
+                        activated()
+                    })
+                    if (!snapEnabled) add(NativeSideControl("window-focus", focusEnabled, R.drawable.ic_window_focus,
+                        if(focusEnabled) R.string.window_focus_disable else R.string.window_focus_enable) {
+                        scene.windowFocus.toggle(window)
+                        activated()
+                    })
+                }
             }
         }
     }
@@ -103,7 +113,9 @@ private fun FullSideControlsPanel(
     val raster = checkNotNull(LocalModelHoverRaster.current)
     val entry = scene.panels.entries[raster.key] ?: return
     val resizing = translation?.attachmentResizing == true
-    val interactive = !resizing && !scene.panels.modal(window.id) && window.resizePhase == ModelResizeMotion.Phase.IDLE
+    val presented by remember(scene,window) {derivedStateOf {scene.onboarding.sideControlsEnabled(window.id)}}
+    // The real panel is prepared before the cue, but its arrow must not discover/open while invisible.
+    val interactive = presented && !resizing && !scene.panels.modal(window.id) && window.resizePhase == ModelResizeMotion.Phase.IDLE
     var open by remember(translation, resizing, interactive) { mutableStateOf(false) }
     var manualUntil by remember(translation, resizing, interactive) { mutableLongStateOf(0L) }
     val pressing by remember(scene,raster) { derivedStateOf { scene.uiInput.captures(raster) } }
@@ -113,12 +125,14 @@ private fun FullSideControlsPanel(
     }
     val geometry = sidePanelGeometry(controls.size)
     val progress by animateFloatAsState(if (open) 1f else 0f, tween(REVEAL_MS), label = "window-side-controls")
-    ModelPresentationFrame(progress)
+    ModelPresentationFrame(progress,controls.map {it.tag to it.active})
     val ready = interactive && open && progress == 1f
     val compact = interactive && !open && progress == 0f
     val hover = region.hovered
+    val forceOpen=scene.onboarding.demoId==window.id && scene.onboarding.sideExplaining
     val closing = !open && progress > 0f
-    LaunchedEffect(hover, pressing, manualUntil, interactive, translation, closing) {
+    LaunchedEffect(hover, pressing, manualUntil, interactive, translation, closing,forceOpen) {
+        if(forceOpen && interactive) {open=true;return@LaunchedEffect}
         if (!interactive || closing) return@LaunchedEffect
         if (hover || pressing && open) {
             open = true
@@ -136,6 +150,7 @@ private fun FullSideControlsPanel(
         }
     }
     SideEffect {
+        if(ready && raster.framePrepared)scene.onboarding.sideExpanded(window.id)
         val aperture = geometry.handleHeight.toFloat() / geometry.height
         entry.sideControlsHitMask = when {
             !interactive -> ModelHitMask.EMPTY
@@ -178,7 +193,12 @@ private fun FullSideControlsPanel(
         Column(Modifier.align(Alignment.CenterStart)
             .graphicsLayer { alpha = progress; translationX = -20.dp.toPx() * (1f - progress) }
             .padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            controls.forEach { control -> key(control.tag, ready) { NativeSideButton(control, ready, Modifier, glass=true) } }
+            controls.forEach { control ->
+                val actionReady=ready && (!scene.onboarding.active ||
+                    control.tag=="window-snap" && scene.onboarding.canToggleSnap(window.id) ||
+                    control.tag=="window-focus" && scene.onboarding.canToggleFocus(window.id))
+                key(control.tag,actionReady) { NativeSideButton(control,actionReady,Modifier,glass=true) }
+            }
         }
     }
 }

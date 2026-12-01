@@ -112,8 +112,10 @@ internal fun rememberWorkspaceManagementPanelBrush(): Brush = remember {
     with(WorkspacePanelMaterial) { createBrush(managementTopTint, managementMiddleTint, managementBottomTint) }
 }
 
+internal const val WORKSPACE_MANAGEMENT_CORNER_DP=20
+
 @Composable
-fun Modifier.workspaceManagementPanelBackground(shape: Shape = RoundedCornerShape(20.dp)): Modifier =
+fun Modifier.workspaceManagementPanelBackground(shape: Shape = RoundedCornerShape(WORKSPACE_MANAGEMENT_CORNER_DP.dp)): Modifier =
     background(rememberWorkspaceManagementPanelBrush(), shape)
 
 internal enum class WorkspaceGlassStyle { NAVIGATION, NOTICE }

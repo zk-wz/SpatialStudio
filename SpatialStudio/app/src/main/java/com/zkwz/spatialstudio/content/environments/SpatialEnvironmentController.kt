@@ -111,11 +111,18 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         }
     }
 
-    override fun activate() { scope.launch(Dispatchers.Main.immediate) {
+    override fun activate(restoreSaved: Boolean) { scope.launch(Dispatchers.Main.immediate) {
         stageAttached = true
         initialized.await()
         if (!stageAttached) return@launch
         mutable.value = mutable.value.copy(activeId = null)
+        if (!restoreSaved) {
+            // A guide starts over passthrough; the last durable choice remains available on Skip.
+            generation.incrementAndGet()
+            transfer?.cancel()
+            mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = null)
+            return@launch
+        }
         if (transfer?.isActive == true || mutable.value.pendingId != null) return@launch
         val saved = mutable.value.selectedId ?: return@launch
         if (mutable.value.candidate?.choice?.id != saved || mutable.value.error != null) begin(saved)

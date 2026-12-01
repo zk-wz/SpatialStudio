@@ -72,6 +72,12 @@ internal class ModelResources : AutoCloseable {
     private val spareControls=ArrayDeque<ModelControlTarget>()
     private val warmControlTypes=arrayOf(ModelControlAppearance.GLOW_CORNER)
     val spareControlCount get()=spareControls.size
+    /** Allocate the ordinary resize face before the first hand pinch, on the existing idle frame clock. */
+    fun prepareResizePreviewStep(): Boolean {
+        if(!resizeGlassTexture.isInitialized()) {resizeGlassTexture.value;return true}
+        if(!resizeGlassMaterial.isInitialized()) {resizeGlassMaterial.value;return true}
+        return false
+    }
     fun prepareControlStep(): Boolean {
         val type=warmControlTypes.firstOrNull {appearance ->spareControls.none {it.appearance==appearance}}?:return false
         spareControls.addLast(ModelControlTarget(type))
@@ -117,6 +123,14 @@ internal class ModelWindow(
     private var poseBinding: AutoCloseable? = null
     private var poseLease: ShellPoseLease? = null
     internal var desktopAlpha = initialDesktopAlpha; private set
+    internal var onboardingSuspended=false
+        private set
+    internal fun setOnboardingSuspended(value:Boolean) {
+        if(onboardingSuspended==value)return
+        onboardingSuspended=value
+        root.enabled=placed && !minimized && !value
+        scene.syncGuestTier(this)
+    }
     /** Host-side only: read by the raster effect each frame, never captured by composition. */
     internal var desktopEdgeFade: ModelEdgeFade? = null; private set
     internal val managed get() = id in scene.host.workspace.desktop.state.value.membership
@@ -258,6 +272,7 @@ internal class ModelWindow(
     private var pendingTicket = 0L
     private var pausedAt: Long? = null
     private var frameWhilePaused=false
+    private val roundedResizePreview=ShellRoundedPreviewMesh()
     private val preview = Entity()
     private val contentOpacity = OpacityControllerComponent(1f)
     private val familyOpacity = OpacityControllerComponent(initialDesktopAlpha)
@@ -388,7 +403,7 @@ internal class ModelWindow(
         poseBinding=scene.scheduler.bindWindow(this)
         resolvedPlacement?.let {presentImmediate(it)}
         layout()
-        root.enabled=placed
+        root.enabled=placed && !onboardingSuspended
     }
 
     fun start() {
@@ -398,7 +413,7 @@ internal class ModelWindow(
         if (bindPlacement != null) {
             attachedPlacement = bindPlacement.invoke(this)
             placed = true
-            root.enabled = true
+            root.enabled = !onboardingSuspended
         }
         if(hostContent!=null)contentTarget=ShellContentSize(geometry.widthPx,geometry.heightPx)
         if(hostContent==null) {
@@ -420,7 +435,8 @@ internal class ModelWindow(
         layout()
         if(!persistent && savedOptions?.minimized==true)minimize(true)
         prop.restore()
-        if(slot>=0 && !placed)placeInitially()
+        // Teaching hosts receive their first pose from the shared lesson layout.
+        if(slot>=0 && !placed && scene.host.registry.windows.value[id]?.onboardingOwned!=true)placeInitially()
     }
 
     private fun layout() {
@@ -482,7 +498,7 @@ internal class ModelWindow(
 
     internal fun pointerSupportVisible(kind: ModelPointerSupport): Boolean =
         scene.host.workspace.inputSource==WorkspaceInputSource.POINTER && bodyHitVisible() && hitMask(null).full &&
-            (kind!=ModelPointerSupport.TITLE_GAP || dragHandlePrepared)
+            (kind!=ModelPointerSupport.TITLE_GAP || dragHandlePrepared && scene.onboarding.permitsControl(this,ModelControl.DRAG))
 
     private fun closePointerSurfaces() {
         pointerSurfaces.values.forEach {surface ->
@@ -545,7 +561,7 @@ internal class ModelWindow(
                 chromeHeldByGaze=chromeNear && chromeGazeNear && !pointerOnChrome && !holdingChrome
             }
             val expanded=!minimized && !draggingCollapsedHandle && scene.windowSnap.titleAllowed(id) &&
-                (snapEdge == ShellWindowSnapEdge.TOP || chromeNear ||
+                (scene.onboarding.forceDetachChrome(id) || scene.onboarding.forceMinimizeChrome(id) || snapEdge == ShellWindowSnapEdge.TOP || chromeNear ||
                     pointerOnChrome || holdingChrome || chromeLastNear!=0L && now-chromeLastNear<ModelChromeMotion.LEAVE_NS)
             chromeProgress=chromeMotion.update(expanded,now,holdingChrome)
             if(wasVisible!=chromeVisible)layout()
@@ -865,16 +881,22 @@ internal class ModelWindow(
             if(!dragging && spatialDrag==null && titleDepthMotion==null)releasePoseLease()
         }
     }
+    internal val previewCornerRadiusM: Float get() {
+        val density=scene.activity.resources.displayMetrics.density
+        return if(hostContent!=null)
+            WORKSPACE_MANAGEMENT_CORNER_DP*hostRenderDensity(density)*contentGeometry.widthM/contentGeometry.widthPx
+        else CHILD_WINDOW_CONTENT_CORNER_RADIUS_DP*density/pixelsPerMeter
+    }
     private fun updatePreview() {
         val loading=hostContent==null && !firstContentFrame
         preview.enabled=bodyVisible && (resizeMotion.busy || loading || draftSpan)
         // Loading remains the original placeholder; only actual manipulation uses the glass appearance.
         val face = if (preview.enabled && !loading)
             ShellPreviewAppearance.resizeFace(managed) else null
-        if (previewGlassFace != face) {
-            previewGlassFace = face
-            preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial(face)))
-            scene.drawLayers.refresh(preview)
+        if(hasWindowFrame && !roundedResizePreview.ready || preview.enabled || previewGlassFace!=face) {
+            previewGlassFace=face
+            if(roundedResizePreview.update(preview,presentedGeometry.widthM,presentedGeometry.heightM,previewCornerRadiusM,scene.resources.previewMaterial(face)))
+                scene.drawLayers.refresh(preview)
         }
         previewOpacity.opacity=if(loading)1f else if(draftSpan)1f else 1f-contentAlpha
         // Keep the replacement above the faded producer, including producers with opaque depth/prepass state.
@@ -910,7 +932,7 @@ internal class ModelWindow(
             scene.releaseInput(this);pauseMotion()
             pausedAt=java.lang.System.nanoTime();root.enabled=false
         } else {
-            pausedAt?.let {resizeMotion.shiftTime(java.lang.System.nanoTime()-it)};pausedAt=null;root.enabled=placed
+            pausedAt?.let {resizeMotion.shiftTime(java.lang.System.nanoTime()-it)};pausedAt=null;root.enabled=placed && !onboardingSuspended
             if(frameWhilePaused) {frameWhilePaused=false;revealFrame()}
         }
         // A revealed window resumes at its real tier, not always 30 Hz.
@@ -1303,9 +1325,19 @@ internal class ModelWindow(
         // windows share the same distance-only scale; raster density belongs to body geometry.
         val scale=if(persistent)1f else ModelWindowPlacement.poseScale(referenceDistance)
         val rotation=ModelSpatialDrag.facing(position,viewer,headForward,headUp)?:facingViewer(position)?:shellPose().rotation
-        if (!presentImmediate(ShellPose(position,rotation,scale))) return false
-        distanceScale.adopt(referenceDistance,scale)
-        placed=true;root.enabled=!minimized;scene.invalidateMasks()
+        return commitInitialPose(ShellPose(position,rotation,scale),viewer)
+    }
+
+    /** Place an independently arranged window directly, without exposing a default centre pose. */
+    internal fun placeInitiallyAt(value: ShellPose): Boolean {
+        val viewer=viewerPosition()?:return false
+        return commitInitialPose(value,viewer)
+    }
+
+    private fun commitInitialPose(value: ShellPose,viewer: Vector3): Boolean {
+        if(!presentImmediate(value))return false
+        distanceScale.adopt(distance(value.position,viewer),value.scale)
+        placed=true;root.enabled=!minimized && !onboardingSuspended;scene.invalidateMasks()
         return true
     }
     /** The ordinary resting pose survives a temporary minimize/restore trajectory. */
@@ -1471,7 +1503,7 @@ internal class ModelWindow(
     }
     internal fun presentPropPose(value: ShellPose) {
         if (presentImmediate(value)) { placed=true; initialDistanceChecked=true; adoptDistanceBaseline() }
-        root.enabled=placed && !minimized
+        root.enabled=placed && !onboardingSuspended && !minimized
         scene.invalidateMasks()
     }
     internal fun presentGesturePose(pose: ShellPose) = presentOwned(pose.position,pose.rotation,pose.scale)
@@ -1552,6 +1584,7 @@ internal class ModelWindow(
         frame.close()
         bodyDrawLeases.forEach {it.close()};bodyDrawLeases.clear()
         root.destroy()
+        roundedResizePreview.close()
         hostUiView=null
         occlusionLease?.close();occlusionLease=null
         activeTarget?.close();pendingTarget?.close()

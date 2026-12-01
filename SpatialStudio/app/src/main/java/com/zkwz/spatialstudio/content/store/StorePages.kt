@@ -64,6 +64,9 @@ import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
 import com.zkwz.spatialstudio.catalog.StoreLibrary
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.WindowRecord
+import com.zkwz.spatialstudio.windowhost.AppCenterOnboarding
+import com.zkwz.spatialstudio.windowhost.AppCenterLessonStep
+import com.zkwz.spatialstudio.windowhost.appCenterLessonTarget
 import kotlinx.coroutines.delay
 
 @Composable
@@ -75,6 +78,7 @@ internal fun AppCenter(
     onOpenDetail: (StoreItemSnapshot) -> Unit,
     gridState: LazyStaggeredGridState,
     installedOnly: Boolean = false,
+    onboarding: AppCenterOnboarding?=null,
 ) {
     var committed by remember { mutableStateOf(query) }
     LaunchedEffect(query) {
@@ -91,8 +95,8 @@ internal fun AppCenter(
     if (filtered.isEmpty()) {
         ManagementBody(stringResource(R.string.management_no_matches))
     } else {
-        Box(Modifier.fillMaxSize()) {
-            StoreAppGrid(filtered, controller, onOpenDetail = onOpenDetail, gridState = gridState)
+        Box(Modifier.fillMaxSize().appCenterLessonTarget(onboarding,AppCenterLessonStep.SCROLL)) {
+            StoreAppGrid(filtered, controller, onOpenDetail = onOpenDetail, gridState = gridState,onboarding=onboarding)
         }
     }
 }
@@ -101,10 +105,13 @@ internal fun AppCenter(
 @Composable
 fun StoreCategoryPanel(
     category: StoreCategory,
+    onboarding: AppCenterOnboarding?=null,
     onCategoryChange: (StoreCategory) -> Unit,
 ) {
     ManagementNavigationPanel(visibleStoreCategories, category, onCategoryChange,
-        icon = ::categoryIcon, label = { categoryLabel(it) })
+        icon = ::categoryIcon, label = { categoryLabel(it) },
+        itemEnabled={onboarding==null || onboarding.ready && onboarding.step==AppCenterLessonStep.CATEGORY && it==StoreCategory.TOOLS},
+        itemModifier={if(it==StoreCategory.TOOLS)Modifier.appCenterLessonTarget(onboarding,AppCenterLessonStep.CATEGORY) else Modifier})
 }
 
 private val visibleStoreCategories = listOf(

@@ -59,26 +59,30 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
     val switchingFlow=remember(scene) {scene.host.workspace.state.map {it.switching}.distinctUntilChanged()}
     val switching by switchingFlow.collectAsStateWithLifecycle(initialValue=scene.host.workspace.state.value.switching)
     val modal by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.modal(window.id)}}
-    val enabled=!modal && !switching
+    val enabled=!modal && !switching && !scene.onboarding.active
+    val minimizeEnabled=!modal && !switching && (enabled || scene.onboarding.canMinimizeDemo(window.id))
+    val detachEnabled=!modal && !switching && (!scene.onboarding.active || scene.onboarding.canDetachSnap(window.id))
     val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val managed=window.id in desktop.membership
     val reducedMotion=(scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
+        ModelPresentationFrame(minimizeEnabled,detachEnabled)
         val titlePadding=if(part==ModelChromePart.TITLE) 8.dp else 0.dp
         // Read reveal progress in the draw phase to avoid recomposition on every frame.
         val modifier=Modifier.fillMaxSize().graphicsLayer {alpha=window.chromeProgress}
-            .modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster,edge={window.edgeFadeFor(part)}) {window.chromeProgress}
+            .modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster,edge={window.edgeFadeFor(part)}) {window.chromeProgress*scene.onboarding.frameControlAlpha(window.id,ModelControl.DRAG)}
         ModelChromePlate(modifier,part,
             contentPadding=PaddingValues(horizontal=titlePadding)) {
             if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled,windowChrome=true,reducedMotion=reducedMotion) {scene.backWindow(window.id)}
-                ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled,windowChrome=true,reducedMotion=reducedMotion) {scene.minimize(window.id)}
+                ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),minimizeEnabled,windowChrome=true,reducedMotion=reducedMotion) {scene.minimize(window.id)}
             }
             if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)
             if(part==ModelChromePart.RIGHT)Row(Modifier.fillMaxWidth().padding(end=ModelWindowChrome.ACTION_PADDING_DP.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
                 if (scene.windowSnap.owner(window.id) != null) {
-                    ChromeButton(R.drawable.ic_translation_detach, stringResource(R.string.window_snap_detach), enabled, windowChrome=true,reducedMotion=reducedMotion) {
-                        scene.windowSnap.detach(window.id)
+                    ChromeButton(R.drawable.ic_translation_detach, stringResource(R.string.window_snap_detach), detachEnabled,
+                        modifier=Modifier.graphicsLayer {alpha=scene.onboarding.detachControlAlpha(window.id)},windowChrome=true,reducedMotion=reducedMotion) {
+                        if(scene.onboarding.active)scene.onboarding.detachPractice(window.id) else scene.windowSnap.detach(window.id)
                     }
                 } else if(managed) ChromeButton(R.drawable.ic_translation_detach,stringResource(R.string.desktop_remove_free),enabled,windowChrome=true,reducedMotion=reducedMotion) {
                     val outcome=scene.shell.request(ShellDesktopCommand.Remove(listOf(window.id)))

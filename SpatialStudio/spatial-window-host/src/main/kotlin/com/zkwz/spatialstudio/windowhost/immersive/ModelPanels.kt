@@ -327,7 +327,10 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
                 Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={
                     // Window chrome is independently visible even when the owner's body is occluded.
                     if(entry.semanticKey==WINDOW_SIDE_CONTROLS_KEY)1f else owner?.occlusion?.alpha?:1f
-                }) {entry.alpha*(owner?.contentAlpha?:1f)*(entry.resizeController?.alpha?:1f)}.pointerInput(entry,registry,ownerInteractive) {
+                }) {
+                    val lessonAlpha=if(entry.semanticKey==WINDOW_SIDE_CONTROLS_KEY)scene.onboarding.sideControlsAlpha(entry.owner) else 1f
+                    entry.alpha*(owner?.contentAlpha?:1f)*(entry.resizeController?.alpha?:1f)*lessonAlpha
+                }.pointerInput(entry,registry,ownerInteractive) {
                     awaitPointerEventScope {while(true) {
                         val event=awaitPointerEvent(PointerEventPass.Initial)
                         if(event.changes.any {it.isConsumed})continue

@@ -16,7 +16,7 @@ internal class ShellHandTracking : AutoCloseable {
             publish(this, sample)
         }
     }
-    private val provider = HandTrackingProvider()
+    private var provider = HandTrackingProvider()
     @Volatile private var samples: Samples? = null
     private var permissionDenied = false
     val support get() = provider.supportState
@@ -37,6 +37,17 @@ internal class ShellHandTracking : AutoCloseable {
                 "shell_hand_tracking", result = "permission_denied")
         }
     }
+    /** A user-started drawing reuses the Stage subscription; recover a stopped provider,
+     * not an ordinary interval with both hands outside its view. */
+    fun resumeForDrawing(permissionJustGranted:Boolean=false) {
+        if(permissionJustGranted) {
+            // The old native provider was created before runtime authorization. Retire its
+            // listener and start exactly one new provider with the authorized process state.
+            stop()
+            provider=HandTrackingProvider()
+        } else if(samples!=null && (provider.state!=DataProvider.State.STARTED || samples?.latest==null))stop()
+        start()
+    }
     fun stop() {
         val current = samples ?: return
         samples = null
@@ -52,5 +63,8 @@ internal class ShellHandTracking : AutoCloseable {
         "state" to provider.state.name, "support" to support.name,
         "active" to (samples != null).toString(), "fresh" to (latest(java.lang.System.nanoTime()) != null).toString())
     override fun close() = stop()
-    companion object { const val SAMPLE_TIMEOUT_NS = 150_000_000L }
+    companion object {
+        const val PERMISSION="com.picovr.permission.HAND_TRACKING"
+        const val SAMPLE_TIMEOUT_NS = 150_000_000L
+    }
 }

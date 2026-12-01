@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -196,6 +198,36 @@ internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShort
                     (held.position.y - held.grabOffset.y).roundToInt()) }
                     .width(70.dp).graphicsLayer { scaleX = 1.08f; scaleY = 1.08f }) {
                 StoreAppIcon(item, graph.storeController, sizeDp = 32)
+            }
+        }
+    }
+}
+
+/** The guide uses exactly the installed-app grid's first slot and tile, without touching its stored ordering. */
+@Composable
+internal fun NavigationOnboardingShortcut(enabled: Boolean,reducedMotion: Boolean,iconBounds: (androidx.compose.ui.geometry.Rect)->Unit,openDemo: ()->Unit) {
+    Box(Modifier.fillMaxSize().padding(horizontal=10.dp,vertical=5.dp).clip(RoundedCornerShape(8.dp))) {
+        ShortcutGrid(rememberLazyGridState(),false) {
+            item(key="onboarding-demo") {
+                ShortcutAction(stringResource(com.zkwz.spatialstudio.windowhost.R.string.full_onboarding_demo),enabled,reducedMotion,onClick=openDemo) {
+                    Image(painterResource(R.drawable.store_adwaita_text_generic),contentDescription=null,modifier=Modifier.size(32.dp).onGloballyPositioned {iconBounds(it.boundsInRoot())})
+                }
+            }
+            listOf(
+                "Firefox" to R.drawable.store_firefox,
+                "VS Code" to R.drawable.store_vscode,
+                "LibreOffice Writer" to R.drawable.store_libreoffice_writer,
+                "GIMP" to R.drawable.store_gimp,
+                "mpv" to R.drawable.store_mpv,
+                "Mousepad" to R.drawable.store_mousepad,
+                "Evince" to R.drawable.store_evince,
+                "Thunar" to R.drawable.store_thunar
+            ).forEach { (name, icon) ->
+                item(key=name) {
+                    ShortcutTile(name,Modifier.fillMaxWidth()) {
+                        Image(painterResource(icon),contentDescription=null,modifier=Modifier.size(32.dp))
+                    }
+                }
             }
         }
     }

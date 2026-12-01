@@ -30,4 +30,5 @@
     <string name="room_permission_continue">Continue</string>
     <string name="room_permission_free">Not now</string>
     <string name="note_relocate_failed">Could not move the note here.</string>
+    <string name="model_environment_hand_permission_required">Allow hand tracking to draw a passthrough window. If no permission prompt appears, enable it in system app permissions.</string>
 </resources>

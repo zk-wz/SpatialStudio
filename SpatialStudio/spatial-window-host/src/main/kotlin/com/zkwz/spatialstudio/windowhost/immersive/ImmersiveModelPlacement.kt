@@ -117,6 +117,61 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     private val retiredShapes = ArrayDeque<Pair<Long, ShapeResource>>()
     private var pending = 0
     private var selected: Instance? = null
+    private var onboardingSuspended=false
+    private var suspendedSelection:Instance?=null
+    fun setOnboardingSuspended(value:Boolean) {
+        if(onboardingSuspended==value)return
+        onboardingSuspended=value
+        if(value) {
+            pauseMotion()
+            suspendedSelection=selected
+            selected?.takeIf {it.widgetId==null}?.let {selectionVisual.value.detach(it)}
+            toolbarKey?.let {scene.setPanelVisibility(it,false)}
+            toolbarKey=null;selected=null
+        }
+        instances.values.filter {it!==lessonInstance}.forEach {it.setTutorialHidden(value)}
+        if(!value) {
+            suspendedSelection?.takeIf {instances[it.root.getUUID()]===it}?.let(::select)
+            suspendedSelection=null
+        }
+        scene.sceneColorChanged()
+    }
+    private var lessonInstance:Instance?=null
+    private var lessonJob:kotlinx.coroutines.Job?=null
+    var lessonTurned=false
+        private set
+    var lessonDeletedPose:ShellPose?=null
+        private set
+    val lessonSelected get()=lessonInstance!=null && selected===lessonInstance
+    fun lessonPose()=lessonInstance?.pose
+    fun lessonRadius()=lessonInstance?.let {length(it.half)*it.pose.scale}
+    fun relocateLesson(from:ShellPose,to:ShellPose) {
+        val instance=lessonInstance?:return
+        val pose=instance.pose
+        val yaw=to.rotation.toEulerAngles().yaw-from.rotation.toEulerAngles().yaw
+        instance.pose=pose.copy(position=to.compose(from.relative(pose)).position,
+            rotation=EulerAngles(yaw=yaw).toQuat().times(pose.rotation))
+        instance.commitPropMotion()
+        syncToolbar()
+    }
+    fun placeLesson(windowId:WindowId,model:PlacementModel) {
+        if(lessonInstance==null && lessonJob?.isActive!=true)place(windowId,model,lesson=true)
+    }
+    fun clearLesson() {
+        lessonJob?.cancel();lessonJob=null
+        val instance=lessonInstance
+        lessonInstance=null;lessonTurned=false;lessonDeletedPose=null
+        if(instance!=null) {
+            if(selected===instance) {
+                stopContinuousTurn();finish(commit=false)
+                toolbarKey?.let {scene.setPanelVisibility(it,false)}
+                toolbarKey=null;selected=null
+            }
+            instances.remove(instance.root.getUUID())
+            instance.close()
+            scene.sceneColorChanged()
+        }
+    }
     private var grab: Grab? = null
     private var continuousTurn: ContinuousTurn? = null
     val hasGrab get() = grab != null
@@ -335,8 +390,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun placeDeskNote(source: WindowId?) = placeBook(source, PlacementModel.DeskNote(UUID.randomUUID().toString()))
 
     private fun placeBook(source: WindowId?, model: PlacementModel.DeskNote) {
-        val seed = bookSeed(source)
-        if (seed != null) place(model, seed) else waitingForHead.add(source to model)
+        val seed = if(scene.onboarding.active) null else bookSeed(source)
+        if (seed != null) place(model, poseFor=seed) else waitingForHead.add(source to model)
     }
 
     private fun bookSeed(source: WindowId?): ((Vector3) -> ShellPose)? {
@@ -362,7 +417,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
     }
 
-    fun place(windowId: WindowId, model: PlacementModel) {
+    fun place(windowId: WindowId, model: PlacementModel,lesson:Boolean=false) {
         val window = scene.windows[windowId] ?: return
         if (model is PlacementModel.DeskNote) { placeBook(windowId, model); return }
         val orientation = window.root.convertRotationTo(Quat(), scene.owner)
@@ -370,7 +425,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val at = Vector3(window.presentedGeometry.widthM / 2f + .38f, .12f, .12f)
         val start = window.root.convertPositionTo(at, scene.owner)
         val right = rotation.rotateVector(Vector3(1f, 0f, 0f))
-        place(model) { size ->
+        place(model,lesson=lesson) { size ->
             var position = start
             while (instances.values.any { it.root.enabled && dot(it.pose.position - position, it.pose.position - position) < .64f * .64f }) {
                 position += right * .72f
@@ -379,15 +434,15 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
     }
 
-    private fun place(model: PlacementModel, poseFor: (Vector3) -> ShellPose) {
+    private fun place(model: PlacementModel,lesson:Boolean=false, poseFor: (Vector3) -> ShellPose) {
         pending++
         state = state.copy(loading = true)
-        scope.launch {
+        val loading=scope.launch {
             try {
                 loadQueue.withLock {
                     val instance = createInstance(model, loadModel(model), null, poseFor)
-                    activateInstance(instance)
-                    instance.persist()
+                    activateInstance(instance,lesson=lesson)
+                    if(lesson)lessonInstance=instance else instance.persist()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -398,14 +453,15 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 state = state.copy(loading = pending > 0)
             }
         }
+        if(lesson)lessonJob=loading
     }
 
 
-    private fun activateInstance(instance: Instance) {
+    private fun activateInstance(instance: Instance,lesson:Boolean=false) {
         val key = instance.root.getUUID()
         instances[key] = instance
         try {
-            instance.root.enabled = true
+            instance.root.enabled = !onboardingSuspended || lesson
             instance.registerProp()
             instance.widgetId?.let { id ->
                 widgets[id] = instance
@@ -529,7 +585,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
     fun isBody(entity: Entity) = instances.containsKey(entity.getUUID())
     private fun handle(id: Long) = if (selectionVisual.isInitialized()) selectionVisual.value.hit(id) else null
-    fun isDragTarget(entity: Entity) = entity.getUUID().let { id -> instances.containsKey(id) || handle(id) != null }
+    fun isDragTarget(entity: Entity) = entity.getUUID().let { id ->
+        val instance=instances[id] ?: handle(id)?.instance
+        instance!=null && (!scene.onboarding.active || scene.onboarding.environmentObjectInput && instance===lessonInstance)
+    }
 
     fun clearAim() {
         spatialAim = null; spatialLidAim = null; aimReceived = 0L
@@ -871,6 +930,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val turn = continuousTurn ?: return
         continuousTurn = null
         turn.instance.commitRotation()
+        if(turn.instance===lessonInstance && turn.instance.pose.rotation!=turn.initialRotation)lessonTurned=true
     }
 
     fun delete(key: ModelPlacementToolbarKey) {
@@ -882,13 +942,18 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         selected = null
         instances.remove(instance.root.getUUID())
         instance.widgetId?.let { widgetPlacements.remove(it); scene.propSurfaces.remove("book:$it") }
+        val deletedLessonPose=instance.pose.takeIf {instance===lessonInstance}
         instance.close()
+        if(deletedLessonPose!=null) {
+            lessonInstance=null
+            lessonDeletedPose=deletedLessonPose
+        }
         scene.sceneColorChanged()
     }
 
     fun tick(timeNanos: Long) {
-        if (restorePending && scene.content != null) restoreWidgets()
-        if (waitingForHead.isNotEmpty() && scene.placementPose() != null) {
+        if (restorePending && scene.content != null && !scene.onboarding.active) restoreWidgets()
+        if (!scene.onboarding.active && waitingForHead.isNotEmpty() && scene.placementPose() != null) {
             val pending = waitingForHead.toList()
             waitingForHead.clear()
             for ((source, model) in pending) placeBook(source, model)
@@ -1097,6 +1162,11 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     scaleVector = visualTransform.scaleVector
                 }
             }
+        }
+
+        fun setTutorialHidden(hidden:Boolean) {
+            root.enabled=!hidden
+            portalVisuals.values.forEach {it.root.enabled=!hidden}
         }
 
         fun presentInPassthrough(owners: List<Entity>) {

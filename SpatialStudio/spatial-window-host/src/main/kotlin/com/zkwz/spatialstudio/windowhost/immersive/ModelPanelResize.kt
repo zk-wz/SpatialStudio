@@ -11,6 +11,7 @@ internal data class ModelPanelResizeSpec(val size: TranslationPanelSize,val begi
 /** The ordinary frame and resize timeline, with an attached panel's left hinge and center anchor. */
 internal class ModelPanelResize(val scene: ImmersiveScene,val window: ModelWindow,val entry: ModelPanelEntry) : AutoCloseable {
     val root=Entity().also {window.root.addChild(it);it.enabled=false}
+    private val roundedPreview=ShellRoundedPreviewMesh()
     private val preview=Entity().also {
         root.addChild(it)
         it.components.set(ModelComponent(scene.resources.previewMesh,scene.resources.resizePreviewMaterial))
@@ -67,6 +68,9 @@ internal class ModelPanelResize(val scene: ImmersiveScene,val window: ModelWindo
         if(geometrySize!=draft) {geometrySize=draft;geometry=geometry(draft,geometry.revision+1)}
         scene.setPanelTransform(root,hinge+baseRotation.rotateVector(Vector3(geometry.widthM/2f,0f,0f)),Vector3(1f),baseRotation)
         root.enabled=visible
+        if(roundedPreview.update(preview,geometry.widthM,geometry.heightM,
+            WORKSPACE_MANAGEMENT_CORNER_DP*FULL_TRANSLATION_WIDTH_M/FULL_TRANSLATION_WIDTH_DP,scene.resources.resizePreviewMaterial))
+            scene.drawLayers.refresh(preview)
         preview.components.get<TransformComponent>()!!.apply {
             position=Vector3(0f,0f,.003f);scaleVector=Vector3(geometry.widthM,geometry.heightM,1f)
         }
@@ -149,6 +153,6 @@ internal class ModelPanelResize(val scene: ImmersiveScene,val window: ModelWindo
         closed=true
         entry.attachmentResizing=false
         frame.close();drawLease.close()
-        root.destroy()
+        root.destroy();roundedPreview.close()
     }
 }

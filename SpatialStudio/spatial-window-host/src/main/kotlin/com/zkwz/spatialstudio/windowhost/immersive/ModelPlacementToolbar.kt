@@ -45,7 +45,11 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
     val raster = rememberModelHostRaster(scene, key, null)
     val visual = remember { ModelOcclusionVisual() }
     val placement = scene.modelPlacement
+    val tutorial=scene.onboarding.active
+    val turnEnabled=!tutorial || scene.onboarding.environmentTurnInput
+    val deleteEnabled=!tutorial || scene.onboarding.environmentDeleteInput
     ModelRasterScope(raster) {
+        ModelPresentationFrame(turnEnabled,deleteEnabled,tutorial)
         Column(
             Modifier.fillMaxSize().modelOcclusionLayer(visual, raster) { 1f }
                 .workspaceManagementPanelBackground(RoundedCornerShape(16.dp)).padding(ModelPlacementToolbarLayout.padding),
@@ -53,10 +57,10 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
             verticalArrangement = Arrangement.spacedBy(ModelPlacementToolbarLayout.rowGap),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(ModelPlacementToolbarLayout.columnGap)) {
-                ModelTurnButton(R.drawable.ic_model_rotate_left, stringResource(R.string.model_placement_left), -1f, key, placement)
-                ModelTurnButton(R.drawable.ic_model_rotate_right, stringResource(R.string.model_placement_right), 1f, key, placement)
+                ModelTurnButton(R.drawable.ic_model_rotate_left, stringResource(R.string.model_placement_left), -1f, key, placement,turnEnabled,tutorial)
+                ModelTurnButton(R.drawable.ic_model_rotate_right, stringResource(R.string.model_placement_right), 1f, key, placement,turnEnabled,tutorial)
             }
-            ChromeButton(R.drawable.ic_model_delete, stringResource(R.string.model_placement_delete), enabled = true) {
+            ChromeButton(R.drawable.ic_model_delete, stringResource(R.string.model_placement_delete), enabled = deleteEnabled) {
                 placement.delete(key)
             }
         }
@@ -65,10 +69,10 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
 
 @Composable
 private fun ModelTurnButton(icon: Int, label: String, direction: Float, key: ModelPlacementToolbarKey,
-    placement: ImmersiveModelPlacement) {
+    placement: ImmersiveModelPlacement,enabled:Boolean,holdOnly:Boolean) {
     var holding by remember(key) { mutableStateOf(false) }
-    ChromeButton(icon, label, enabled = true, onClick = { if (!holding) placement.rotate(key, direction) },
-        modifier = Modifier.pointerInput(key, direction) {
+    ChromeButton(icon, label, enabled = enabled, onClick = { if (!holdOnly && !holding) placement.rotate(key, direction) },
+        modifier = if(!enabled)Modifier else Modifier.pointerInput(key, direction,holdOnly) {
             coroutineScope {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

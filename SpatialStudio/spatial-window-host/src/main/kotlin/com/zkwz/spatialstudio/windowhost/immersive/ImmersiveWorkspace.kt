@@ -101,6 +101,17 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
         } else result()
     }
     internal fun detachCornerEyeTracking() {cornerEyeResult=null}
+    private var handTrackingResult: ((Boolean)->Unit)?=null
+    private val handTrackingPermission=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {granted ->
+        val callback=handTrackingResult
+        handTrackingResult=null
+        callback?.invoke(granted)
+    }
+    internal fun requestDrawingHandTracking(result:(Boolean)->Unit) {
+        handTrackingResult=result
+        handTrackingPermission.launch(ShellHandTracking.PERMISSION)
+    }
+    internal fun detachDrawingHandTracking() {handTrackingResult=null}
     private var askedForRoomData = false
     private var roomRationale: android.app.AlertDialog? = null
     private var roomPermissionResult: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
@@ -164,11 +175,14 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     val guideSize=with(density) {IntSize(PassthroughGuideLayout.width.roundToPx(),PassthroughGuideLayout.height.roundToPx())}
     val modelToolbarSize=with(density) {IntSize(ModelPlacementToolbarLayout.width.roundToPx(),ModelPlacementToolbarLayout.height.roundToPx())}
     val notificationSize=with(density) {IntSize(ShellNotificationLayout.width.roundToPx(),ShellNotificationLayout.height.roundToPx())}
+    val onboardingSize=with(density) {IntSize(FullSpaceOnboarding.Width.roundToPx(),FullSpaceOnboarding.Height.roundToPx())}
+    val onboardingCueSize=with(density) {IntSize(FullSpaceOnboarding.CueWidth.roundToPx(),FullSpaceOnboarding.CueHeight.roundToPx())}
+    val onboardingSuccessSize=with(density) {IntSize(FullSpaceOnboarding.SuccessSize.roundToPx(),FullSpaceOnboarding.SuccessSize.roundToPx())}
     val scene=remember(host,activity) { ImmersiveScene(host,activity) }
     val latestExitPrompt by rememberUpdatedState(exitPrompt)
     val workspace by host.workspace.state.collectAsStateWithLifecycle()
-    LaunchedEffect(scene,scene.presentationReady,workspace.mode,workspace.switching) {
-        if(scene.presentationReady && workspace.mode==WorkspaceMode.IMMERSIVE && !workspace.switching)
+    LaunchedEffect(scene,scene.presentationReady,scene.onboarding.active,workspace.mode,workspace.switching) {
+        if(scene.presentationReady && !scene.onboarding.active && workspace.mode==WorkspaceMode.IMMERSIVE && !workspace.switching)
             (activity as? ImmersiveWorkspaceActivity)?.requestCornerEyeTracking(scene::syncEyeTracking)
     }
     val focusManager=androidx.compose.ui.platform.LocalFocusManager.current
@@ -238,7 +252,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
             }
         }
         activity.lifecycle.addObserver(observer)
-        onDispose {(activity as? ImmersiveWorkspaceActivity)?.detachCornerEyeTracking();back.remove();activity.lifecycle.removeObserver(observer);if(activity.window.callback===callback)activity.window.callback=previous;scene.close()}
+        onDispose {(activity as? ImmersiveWorkspaceActivity)?.let {it.detachCornerEyeTracking();it.detachDrawingHandTracking()};back.remove();activity.lifecycle.removeObserver(observer);if(activity.window.callback===callback)activity.window.callback=previous;scene.close()}
     }
     LaunchedEffect(scene) {
         while(isActive)withFrameNanos {scene.tick(it)}
@@ -283,8 +297,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     val regionOperationsContent: @Composable ()->Unit=remember(scene) {{ShellRegionOperations(scene,scene.region)}}
     val regionEmptyContent: @Composable ()->Unit=remember(scene) {{ShellEmptyRegion(scene,scene.region)}}
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
-        remember(scene,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize) {{_,attachments ->
-            scene.mount(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize)}}
+        remember(scene,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize) {{_,attachments ->
+            scene.mount(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize)}}
     PicoTheme {
         SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
@@ -313,54 +327,96 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                 },
             attachments={
                 contents.begin()
-                if(scene.placementReady) {
-                    contents.attach(this,ShellNavigationBar.KEY,size=navigationSize,content=navigationContent)
-                    scene.navigationBar.cardRecords.keys.forEach {id ->
-                        val key=NavigationCardKey(id)
-                        contents.attach(this,key,size=navigationCardSize,content=contents.navigationCard(key,navigationCard))
+                if(scene.onboarding.active) {
+                    if(scene.onboarding.positioned) {
+                        contents.attach(this,FullSpaceOnboardingKey,size=onboardingSize) {FullSpaceOnboardingSurface(scene)}
+                        contents.attach(this,FullOnboardingSuccessKey,size=onboardingSuccessSize) {FullOnboardingSuccessSurface(scene)}
                     }
-                    if(scene.navigationBar.hasOverflowCardSurface)contents.attach(this,ShellNavigationBar.OVERFLOW_CARD_KEY,
-                        size=navigationCardSize,content=navigationOverflowCard)
-                    contents.attach(this,ShellNavigationBar.UTILITY_GLASS_KEY,size=navigationUtilityGlassSize,content=navigationUtilityGlass)
-                    contents.attach(this,ShellNavigationBar.UTILITY_RAIL_KEY,size=navigationUtilityGlassSize,content=navigationUtilityRail)
-                    contents.attach(this,ShellNavigationBar.UTILITY_TOOLTIP_KEY,size=navigationUtilityTooltipSize,content=navigationUtilityTooltip)
-                    contents.attach(this,ShellNavigationBar.SHORTCUTS_GLASS_KEY,size=navigationShortcutSize,content=navigationShortcutsGlass)
-                    contents.attach(this,ShellNavigationBar.SHORTCUTS_KEY,size=navigationShortcutSize,content=navigationShortcuts)
-                    contents.attach(this,ShellNavigationBar.TITLE_KEY,size=navigationTitleSize,content=navigationTitle)
-                    contents.attach(this,ShellNavigationBar.OPERATION_KEY,size=navigationOperationSize,content=navigationOperation)
-                }
-                windowAttachments.filter {it.body}.forEach {item ->
-                    contents.attach(this,scene.contentKey(item.window.id),receivesKeyboardInput=true,
-                        content=contents.body(item.window))
-                }
-                chromeWindows.forEach {window ->
-                    ModelChromePart.entries.forEach partLoop@ {part ->
-                        if(scene.shell.chromeExposure(window,part)==ShellComponentExposure.NONE)return@partLoop
-                        val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
-                        contents.attach(this,scene.chromeKey(window.id,part),size=partSize,content=contents.chrome(window,part))
+                    if(scene.onboarding.page.hasCue)contents.attach(this,FullOnboardingCueKey,size=onboardingCueSize) {FullOnboardingCueSurface(scene)}
+                    if(scene.onboarding.teachingNavigation && scene.placementReady) {
+                        contents.attach(this,ShellNavigationBar.KEY,size=navigationSize,content=navigationContent)
+                        if(scene.onboarding.teachingPanel) {
+                            scene.navigationBar.cardRecords.keys.forEach {id ->
+                                val key=NavigationCardKey(id)
+                                contents.attach(this,key,size=navigationCardSize,content=contents.navigationCard(key,navigationCard))
+                            }
+                            contents.attach(this,ShellNavigationBar.UTILITY_GLASS_KEY,size=navigationUtilityGlassSize,content=navigationUtilityGlass)
+                            contents.attach(this,ShellNavigationBar.UTILITY_RAIL_KEY,size=navigationUtilityGlassSize,content=navigationUtilityRail)
+                            contents.attach(this,ShellNavigationBar.SHORTCUTS_GLASS_KEY,size=navigationShortcutSize,content=navigationShortcutsGlass)
+                            contents.attach(this,ShellNavigationBar.SHORTCUTS_KEY,size=navigationShortcutSize,content=navigationShortcuts)
+                            contents.attach(this,ShellNavigationBar.TITLE_KEY,size=navigationTitleSize,content=navigationTitle)
+                        }
+                    }
+                    windowAttachments.filter {it.body && scene.onboarding.isDemo(it.window.id)}.forEach {item ->
+                        contents.attach(this,scene.contentKey(item.window.id),receivesKeyboardInput=true,content=contents.body(item.window))
+                    }
+                    chromeWindows.filter {scene.onboarding.isDemo(it.id)}.forEach {window ->
+                        ModelChromePart.entries.forEach partLoop@ {part ->
+                            if(scene.shell.chromeExposure(window,part)==ShellComponentExposure.NONE)return@partLoop
+                            val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
+                            contents.attach(this,scene.chromeKey(window.id,part),size=partSize,content=contents.chrome(window,part))
+                        }
+                    }
+                    panelAttachments.filter {scene.onboarding.isDemo(it.owner)}.forEach {entry ->
+                        contents.attach(this,entry.key,receivesKeyboardInput=entry.receivesKeyboardInput,content=contents.panel(entry))
+                    }
+                    if(scene.onboarding.page.environmentLesson) {
+                        if(scene.onboarding.environmentObjectVisible)scene.modelPlacement.toolbarKey?.let {key ->
+                            contents.attach(this,key,size=modelToolbarSize) {ModelPlacementToolbar(scene,key)}
+                        }
+                    }
+                } else {
+                    if(scene.placementReady) {
+                        contents.attach(this,ShellNavigationBar.KEY,size=navigationSize,content=navigationContent)
+                        scene.navigationBar.cardRecords.keys.forEach {id ->
+                            val key=NavigationCardKey(id)
+                            contents.attach(this,key,size=navigationCardSize,content=contents.navigationCard(key,navigationCard))
+                        }
+                        if(scene.navigationBar.hasOverflowCardSurface)contents.attach(this,ShellNavigationBar.OVERFLOW_CARD_KEY,
+                            size=navigationCardSize,content=navigationOverflowCard)
+                        contents.attach(this,ShellNavigationBar.UTILITY_GLASS_KEY,size=navigationUtilityGlassSize,content=navigationUtilityGlass)
+                        contents.attach(this,ShellNavigationBar.UTILITY_RAIL_KEY,size=navigationUtilityGlassSize,content=navigationUtilityRail)
+                        contents.attach(this,ShellNavigationBar.UTILITY_TOOLTIP_KEY,size=navigationUtilityTooltipSize,content=navigationUtilityTooltip)
+                        contents.attach(this,ShellNavigationBar.SHORTCUTS_GLASS_KEY,size=navigationShortcutSize,content=navigationShortcutsGlass)
+                        contents.attach(this,ShellNavigationBar.SHORTCUTS_KEY,size=navigationShortcutSize,content=navigationShortcuts)
+                        contents.attach(this,ShellNavigationBar.TITLE_KEY,size=navigationTitleSize,content=navigationTitle)
+                        contents.attach(this,ShellNavigationBar.OPERATION_KEY,size=navigationOperationSize,content=navigationOperation)
+                    }
+                    windowAttachments.filter {it.body}.forEach {item ->
+                        contents.attach(this,scene.contentKey(item.window.id),receivesKeyboardInput=true,
+                            content=contents.body(item.window))
+                    }
+                    chromeWindows.forEach {window ->
+                        ModelChromePart.entries.forEach partLoop@ {part ->
+                            if(scene.shell.chromeExposure(window,part)==ShellComponentExposure.NONE)return@partLoop
+                            val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
+                            contents.attach(this,scene.chromeKey(window.id,part),size=partSize,content=contents.chrome(window,part))
+                        }
+                    }
+                    scene.modelPlacement.toolbarKey?.let {key ->
+                        contents.attach(this,key,size=modelToolbarSize) {ModelPlacementToolbar(scene,key)}
+                    }
+                    if(scene.placementReady && scene.region.active) {
+                        contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)
+                        if(scene.region.surfaceVisible(scene.region.tooltipKey))contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
+                        if(scene.region.surfaceVisible(menuSurfaceKey))contents.attach(this,menuSurfaceKey,size=scene.region.menuSize,content=regionMenuContent)
+                        if(scene.region.surfaceVisible(scene.region.operationsKey))contents.attach(this,scene.region.operationsKey,size=scene.region.operationsSize,content=regionOperationsContent)
+                        if(scene.region.empty)contents.attach(this,scene.region.emptyKey,size=scene.region.emptySize,content=regionEmptyContent)
+                    }
+                    if(scene.placementReady)scene.desktopPresentation.cards.forEach {card ->
+                        contents.attach(this,card.key,content=card.content)
+                    }
+                    panelAttachments.forEach {entry ->
+                        contents.attach(this,entry.key,receivesKeyboardInput=entry.receivesKeyboardInput,content=contents.panel(entry))
                     }
                 }
+                // The real brush's hand guide and creation notice have the same attachment owner
+                // regardless of whether a tutorial is currently running.
                 scene.passthroughDrawing?.let {drawing ->
                     contents.attach(this,drawing,size=guideSize) {PassthroughDrawingGuide(scene,drawing)}
                 }
-                scene.notifications.entries.filter {it.pose!=null}.forEach {notification ->
+                scene.visibleShellNotifications().forEach {notification ->
                     contents.attach(this,notification.key,size=notificationSize) {ShellNotificationSurface(scene,notification)}
-                }
-                scene.modelPlacement.toolbarKey?.let {key ->
-                    contents.attach(this,key,size=modelToolbarSize) {ModelPlacementToolbar(scene,key)}
-                }
-                if(scene.placementReady && scene.region.active) {
-                    contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)
-                    if(scene.region.surfaceVisible(scene.region.tooltipKey))contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
-                    if(scene.region.surfaceVisible(menuSurfaceKey))contents.attach(this,menuSurfaceKey,size=scene.region.menuSize,content=regionMenuContent)
-                    if(scene.region.surfaceVisible(scene.region.operationsKey))contents.attach(this,scene.region.operationsKey,size=scene.region.operationsSize,content=regionOperationsContent)
-                    if(scene.region.empty)contents.attach(this,scene.region.emptyKey,size=scene.region.emptySize,content=regionEmptyContent)
-                }
-                if(scene.placementReady)scene.desktopPresentation.cards.forEach {card ->
-                    contents.attach(this,card.key,content=card.content)
-                }
-                panelAttachments.forEach {entry ->
-                    contents.attach(this,entry.key,receivesKeyboardInput=entry.receivesKeyboardInput,content=contents.panel(entry))
                 }
                 contents.finish()
             },
@@ -372,7 +428,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
 
 @Composable
 private fun ModelWindowActionPanels(scene: ImmersiveScene, appIcon: @Composable (WindowRecord?, () -> Unit) -> Unit) {
-    scene.windows.values.filter {!it.persistent && !it.minimized}.forEach {window ->
+    scene.windows.values.filter {!it.persistent && !it.minimized && (!scene.onboarding.active || scene.onboarding.isDemo(it.id))}.forEach {window ->
         key(window.id.raw) {
             CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
                 WindowModelActions(scene,window)
@@ -380,6 +436,7 @@ private fun ModelWindowActionPanels(scene: ImmersiveScene, appIcon: @Composable 
         }
     }
     for(group in scene.windowFocus.shelfGroups) {
+        if(scene.onboarding.active && (!scene.onboarding.page.focusLesson || !scene.onboarding.isDemo(group.main)))continue
         if(scene.windows[group.main]?.minimized!=false)continue
         key(group) {
             CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,group.main)) {
@@ -398,7 +455,7 @@ private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
         scene.host.registry.windows.map {it[window.id]}.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue=scene.host.registry.windows.value[window.id])
     val source=record?.contentSource
-    if(source?.hasSideControls==true)FullWindowSideControls(scene,window,record?.appId,source)
+    if(source?.hasSideControls==true && (record?.onboardingOwned!=true || source==WindowContentSource.HOST_ONBOARDING_DEMO && scene.onboarding.showDemoSideControls && window.id==scene.onboarding.demoId))FullWindowSideControls(scene,window,record?.appId,source)
     if(source==WindowContentSource.HOST_TRANSLATION)return
     val tool=scene.translationTool(window.id)?:return
     val density=androidx.compose.ui.platform.LocalDensity.current

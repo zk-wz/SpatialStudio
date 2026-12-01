@@ -16,13 +16,16 @@ interface SpatialWindowHostProvider {
     fun NavigationAppShortcuts(enabled: Boolean, openAppCenter: () -> Unit)
 
     @Composable
+    fun NavigationOnboardingShortcut(enabled: Boolean, reducedMotion: Boolean, iconBounds: (androidx.compose.ui.geometry.Rect) -> Unit, openDemo: () -> Unit)
+
+    @Composable
     fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean)
 
     @Composable
     fun ImmersiveSettingsContent(windowId: WindowId)
 
     @androidx.compose.runtime.Composable
-    fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit)
+    fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit, onboarding: AppCenterOnboarding?)
 
     @Composable
     fun ImmersiveWidgetsContent(windowId: WindowId)
@@ -32,7 +35,7 @@ interface SpatialWindowHostProvider {
         place: (PlacementModel) -> Unit, importModel: (java.io.File, PlacementFileFormat) -> Unit,
         deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
         passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
-        identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit)
+        identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit, onboarding: EnvironmentOnboarding?)
 
     val translationPreferences: com.zkwz.spatialstudio.translation.TranslationPreferences get() = com.zkwz.spatialstudio.translation.TranslationPreferences()
     val translationSettings: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.translation.TranslationPreferences>
@@ -93,7 +96,7 @@ interface SpatialWindowHostProvider {
 
     /** Immersive gaze indicator toggle; never affects pointer targets. */
     val immersiveGazeCursorEnabled: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = kotlinx.coroutines.flow.flowOf(true)
+        get() = kotlinx.coroutines.flow.flowOf(false)
     /** Persists the visual gaze indicator; navigation shortcut and Settings share this value. */
     fun setImmersiveGazeCursorEnabled(value: Boolean) {}
 

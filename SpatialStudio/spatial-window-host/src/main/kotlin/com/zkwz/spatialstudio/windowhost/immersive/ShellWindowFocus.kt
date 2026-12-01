@@ -183,6 +183,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
 
     fun mainGroup(id: WindowId): Group? = groups.firstOrNull { it.main == id }
     private fun memberGroup(id: WindowId): Group? = groups.firstOrNull { id in it.order }
+    fun groupFor(id: WindowId)=memberGroup(id)
     private fun storedGroup(id: WindowId): Group? = groups.firstOrNull { it.main != id && id in it.order.windows }
     fun stored(id: WindowId): Boolean = storedGroup(id) != null
     fun contains(id: WindowId): Boolean = memberGroup(id) != null
@@ -270,12 +271,12 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
 
     private fun destination(window: ModelWindow, pose: ShellPose): Pair<Drop, ShellLandingTarget>? {
         if (groups.isEmpty() || !shown(window) || window.adjustingTitleDepth || window.finishingTitleDepth ||
-            !scene.canJoinEnvironment(window.id) || !scene.smallContainerDragSource(window)) return null
+            !scene.canJoinFocusShelf(window.id) || !scene.smallContainerDragSource(window)) return null
         val eye = scene.smallContainerViewer() ?: return null
         val body = pose.compose(ShellPose(window.contentOffset)).position
         val handle = window.frame.dragHandleSpan(pose)
         val original = dragStart?.takeIf { it.first == window.id }?.second ?: window.shellPose()
-        return groups.asSequence().filter { it.main != window.id && it.main !in switches }.mapNotNull { group ->
+        return groups.asSequence().filter { it.main != window.id && it.main !in switches && scene.onboarding.focusCandidateAllowed(window.id,it.main) }.mapNotNull { group ->
             val main = scene.windows[group.main]?.takeIf(::shown) ?: return@mapNotNull null
             if (!scene.shell.isInteractive(main.id)) return@mapNotNull null
             val target = group.layout.shelf(group.layout.groupPose(main.id, main.shellPose()))
@@ -283,6 +284,13 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
                 ?: return@mapNotNull null
             Triple(score, Drop(group, window.id, original), target)
         }.minByOrNull { it.first }?.let { it.second to it.third }
+    }
+
+    fun lessonShelfTarget(mainId: WindowId): ShellLandingTarget? {
+        val group=memberGroup(mainId)?:return null
+        val main=scene.windows[group.main]?:return null
+        val frame=group.placedFrame?:group.layout.groupPose(main.id,main.shellPose())
+        return group.layout.shelf(frame)
     }
 
     private fun placeShelf(group: Group, main: ModelWindow) {
@@ -300,10 +308,10 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
         val group = drop.group
         val window = scene.windows[drop.source] ?: return
         if (group !in groups || group.main in switches || window.managed || !shown(window) || window.dragging ||
-            !scene.canJoinEnvironment(window.id)) return
+            !scene.canJoinFocusShelf(window.id)) return
         val main = scene.windows[group.main]?.takeIf(::shown) ?: return
         val original = Original(drop.original, window.pinned)
-        mainGroup(window.id)?.let(::disable)
+        mainGroup(window.id)?.let { disable(it) }
         scene.windowSnap.environmentJoined(setOf(window.id))
         addMember(group, main, window, original)
     }

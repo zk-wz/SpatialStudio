@@ -15,6 +15,7 @@ enum class WindowContentSource(internal val hasSideControls: Boolean = false,
     HOST_IMAGE,
     HOST_FILES(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.files"),
     HOST_TRANSLATION, HOST_GESTURE_DEBUG(dpLayout = true), HOST_DESKTOP_DEBUG,
+    HOST_ONBOARDING_DEMO(true, dpLayout = true, independentlyManaged = false),
     HOST_SETTINGS(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.settings"),
     HOST_MODEL_PLACEMENT(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.environment"),
     HOST_APP_CENTER(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.appcenter"),
@@ -27,6 +28,14 @@ enum class WindowContentSource(internal val hasSideControls: Boolean = false,
 }
 
 enum class WindowState { OPENING, OPEN, CLOSING, CLOSED }
+
+/** Transient tutorial identity, shared by the real window and its navigation/focus card. */
+enum class OnboardingDemoKind(internal val titleRes: Int,internal val isPractice: Boolean) {
+    TEST_APP(R.string.full_onboarding_demo,false),
+    PRACTICE_ONE(R.string.full_onboarding_practice_one,true),
+    PRACTICE_TWO(R.string.full_onboarding_practice_two,true),
+    PRACTICE_THREE(R.string.full_onboarding_practice_three,true)
+}
 
 data class WindowRecord(
     val windowId: WindowId,
@@ -49,6 +58,8 @@ data class WindowRecord(
     val recallInFullSpace: Boolean = true,
     /** Durable business identity of an independent paper, never its body or placement. */
     val noteEntryId: String? = null,
+    val onboardingDemoKind: OnboardingDemoKind? = null,
+    val onboardingOwned: Boolean = false,
 )
 
 /**
@@ -76,6 +87,8 @@ class WindowContainerRegistry {
         presentationRevision: Int = 0,
         recallInFullSpace: Boolean = true,
         noteEntryId: String? = null,
+        onboardingDemoKind: OnboardingDemoKind? = null,
+        onboardingOwned: Boolean = false,
     ) {
         _windows.update { m ->
             m + (windowId to WindowRecord(
@@ -90,6 +103,8 @@ class WindowContainerRegistry {
                 presentationRevision = presentationRevision,
                 recallInFullSpace = recallInFullSpace,
                 noteEntryId = noteEntryId,
+                onboardingDemoKind = onboardingDemoKind,
+                onboardingOwned = onboardingOwned,
             ))
         }
         relationships.incrementAndGet()
