@@ -15,3 +15,15 @@ internal data class ModelGeometry(val widthPx: Int, val heightPx: Int, val revis
     fun corners() = listOf(Vector3(-widthM/2, heightM/2, 0f), Vector3(widthM/2, heightM/2, 0f),
         Vector3(widthM/2, -heightM/2, 0f), Vector3(-widthM/2, -heightM/2, 0f))
 }
+
+/** On-demand census of owner-tracked Surface targets; pixels are dimensions, not allocated bytes or queue slots. */
+internal class ModelSurfaceTargets {
+    class Bucket {
+        var count=0; private set
+        var pixels=0L; private set
+        fun add(width: Int,height: Int) {count++;pixels+=width.toLong()*height}
+    }
+    val active=Bucket()
+    val candidate=Bucket()
+    val awaitingRetirement=Bucket()
+}

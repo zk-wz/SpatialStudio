@@ -1,5 +1,11 @@
 # 真机验证索引
 
+2026-12-05 [同固件 Shared/Full 三窗及艺术馆内存](device-validation-phase6.md#同固件-shared-与-full-三窗艺术馆常驻内存)：Full 艺术馆空闲宿主 PSS 904.8→709.3 MiB，场景归档映射解除但 Graphics 未明显下降；Shared 窗口退役、Full 缩放/最小化/恢复及 Windows Trace 分列。
+
+2026-12-05 [6.3.1 热态预检与 L1 首次上传对照](device-validation-phase6.md#631-热态预检与-l1-首次上传对照)：应用未运行时六分钟九次热等级均为 3，中止开窗采样；修订 Debug 仅安装。主机离屏回读验证了填充行不再需要整帧暂存，不是头显帧率或关窗显存结果。
+
+2026-12-02 [Shared 三窗及空会话图形内存](device-validation-phase6.md#shared-三窗与空会话的图形内存)：改前 Debug 的三窗全关 60 秒仍有 66.3 MiB 宿主 Graphics PSS，停止自建运行时后为 1.6 MiB；热状态限制了对照，未测试 Full 或修订版收益。
+
 用户复验独立便签页出现正文贴蓝线和缩放越界；认可导航球的局部泛光，要求恢复流动。[原反馈](device-validation-phase6.md#便签玻璃通透抓取朝向与自动翻盖)。
 
 用户复验：新便签放置时有角度、拖动后丢失；填写面与控件过大，最后能输入但确定后提示失败。现有 Debug 事件定位到撕页播放控制器无效。磨砂跟随滞后已不明显，背景仍闪烁；尚无 GPU 测量。[连续头显反馈及故障证据](device-validation-phase6.md#便签玻璃通透抓取朝向与自动翻盖)。

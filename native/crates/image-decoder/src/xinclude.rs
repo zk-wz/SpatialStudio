@@ -4,7 +4,6 @@
 use crate::{Error, MAX_INPUT};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use roxmltree::{Document, ParsingOptions};
-use std::borrow::Cow;
 
 const XI: &str = "http://www.w3.org/2001/XInclude";
 const MAX_NODES: u32 = 100_000;
@@ -42,7 +41,7 @@ fn parse<'a>(text: &'a str, budget: &mut Budget) -> Result<Document<'a>, Error> 
     Ok(doc)
 }
 
-pub(super) fn check_depth(doc: &Document<'_>) -> Result<(), Error> {
+fn check_depth(doc: &Document<'_>) -> Result<(), Error> {
     for node in doc.descendants() {
         if node.ancestors().take(MAX_XML_DEPTH + 1).count() > MAX_XML_DEPTH {
             return Err(Error::InputLimit);
@@ -66,16 +65,31 @@ fn append(out: &mut String, text: &str) -> Result<(), Error> {
 /// Suppress xml:base/lang fixup: no external resources are ever resolved and
 /// callers supply fonts explicitly. Keep namespace scope exact, including an
 /// absent default namespace, rather than inheriting the wrapper's SVG namespace.
-pub(super) fn expand(text: &str) -> Result<Cow<'_, str>, Error> {
+pub(super) fn with_document<T>(
+    text: &str,
+    consume: impl FnOnce(&Document<'_>) -> Result<T, Error>,
+) -> Result<T, Error> {
     let mut budget = Budget { bytes: 0, nodes: 0 };
     let doc = parse(text, &mut budget)?;
     if !doc
         .descendants()
         .any(|n| n.tag_name().namespace() == Some(XI))
     {
-        return Ok(Cow::Borrowed(text));
+        return consume(&doc);
     }
-    expand_document(text, &doc, &mut budget, 0, false).map(Cow::Owned)
+    let expanded = expand_document(text, &doc, &mut budget, 0, false)?;
+    drop(doc);
+    let doc = Document::parse_with_options(
+        &expanded,
+        ParsingOptions {
+            allow_dtd: false,
+            nodes_limit: MAX_NODES,
+            ..Default::default()
+        },
+    )
+    .map_err(|_| Error::InvalidImage)?;
+    check_depth(&doc)?;
+    consume(&doc)
 }
 
 fn expand_document(
@@ -172,6 +186,10 @@ fn expand_document(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn expand(text: &str) -> Result<String, Error> {
+        with_document(text, |doc| Ok(doc.input_text().to_owned()))
+    }
+
     fn wrap(content: &str) -> String {
         format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:i="{XI}" width="1" height="1"><i:include href="data:application/xml;base64,{}"/></svg>"#,

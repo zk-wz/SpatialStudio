@@ -60,6 +60,24 @@ internal data class ModelHitMask(val left: Float = 0f, val bottom: Float = 0f,
 /** Real Stage colliders, with higher-priority apertures removed before the platform raycast. */
 internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable {
     private data class Point(val x: Float,val y: Float)
+    /** Full ordered signature, not a hash. Swap the filled buffer into place only after a successful apply. */
+    private class Signature {
+        private var words=IntArray(32)
+        private var size=0
+        fun clear() {size=0}
+        fun add(value: Int) {
+            if(size==words.size)words=words.copyOf(size*2)
+            words[size++]=value
+        }
+        fun addPosition(v: Vector3) {
+            add((v.x*100000f).roundToInt());add((v.y*100000f).roundToInt());add((v.z*100000f).roundToInt())
+        }
+        fun matches(other: Signature?): Boolean {
+            if(other==null || size!=other.size)return false
+            for(i in 0 until size)if(words[i]!=other.words[i])return false
+            return true
+        }
+    }
     private class Resource(val shapes: List<ShapeResource>,val mesh: MeshResource?=null,val base: ShapeResource?=null): AutoCloseable {
         constructor(shape: ShapeResource,mesh: MeshResource?=null,base: ShapeResource?=null): this(listOf(shape),mesh,base)
         override fun close() {shapes.forEach {it.close()};mesh?.close();base?.takeUnless {value ->shapes.any {it===value}}?.close()}
@@ -68,7 +86,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val visible: ()->Boolean,val order: ()->Long,val center: Vector3,val fullShape: ((ModelGeometry)->List<ShapeResource>)?,
         val depthM: Float,val hitMask: (() -> ModelHitMask?)?,val pointerSupport: ModelPointerSupport?,
         val hitPolygons: (() -> List<List<Offset>>)?,val windowBody: Boolean,val foregroundResize: ()->Boolean) {
-        var signature: List<Int>?=null
+        var signature: Signature?=null
         var resource: Resource?=null
         val leaves=mutableListOf<Entity>()
     }
@@ -77,12 +95,18 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val foregroundResize=member.foregroundResize() && !mask.empty
         val windowBody=member.windowBody || member.pointerSupport==ModelPointerSupport.BODY_MARGIN
         private fun dot(a: Vector3,b: Vector3)=a.x*b.x+a.y*b.y+a.z*b.z
-        private val cross=Vector3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x)
         private val denominator=dot(u,u)*dot(v,v)-dot(u,v)*dot(u,v)
-        val valid=denominator.isFinite() && denominator>1e-12f && listOf(origin.x,origin.y,origin.z).all {it.isFinite()}
-        private val inverseU=if(valid)(u*dot(v,v)-v*dot(u,v))*(1f/denominator)else Vector3.ZERO
-        private val inverseV=if(valid)(v*dot(u,u)-u*dot(u,v))*(1f/denominator)else Vector3.ZERO
-        private val normal=if(valid)cross*(1f/sqrt(dot(cross,cross)))else Vector3.ZERO
+        val valid=denominator.isFinite() && denominator>1e-12f && origin.x.isFinite() && origin.y.isFinite() && origin.z.isFinite()
+        private var inverseU=Vector3.ZERO
+        private var inverseV=Vector3.ZERO
+        private var normal=Vector3.ZERO
+        // Only valid occluders on a changed frame need the aperture's inverse and normal.
+        fun prepareProjection() {
+            val cross=Vector3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x)
+            inverseU=(u*dot(v,v)-v*dot(u,v))*(1f/denominator)
+            inverseV=(v*dot(u,u)-u*dot(u,v))*(1f/denominator)
+            normal=cross*(1f/sqrt(dot(cross,cross)))
+        }
         fun local(p: Vector3): Vector3 {val q=p-origin;return Vector3(dot(q,inverseU)-.5f,dot(q,inverseV)-.5f,dot(q,normal))}
 
         fun overlapInFront(receiver: Plane,viewer: Vector3): ModelOverlapRegion {
@@ -100,9 +124,11 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     data class PointerSurface(val window: WindowId,val kind: ModelPointerSupport)
     private val pointerSupports=mutableMapOf<Entity,PointerSurface>()
     fun pointerSupport(entity: Entity?)=pointerSupports[entity]
-    private val retired=mutableListOf<Pair<Resource,Long>>()
+    private val retired=ArrayDeque<Pair<Resource,Long>>()
     private val material=PhysicsMaterialResource().also {it.toGlobal()}
-    private var previous: List<Int>?=null
+    private var previous: Signature?=null
+    private var sceneScratch=Signature()
+    private var memberScratch=Signature()
     private var rayReachM=0f
     fun rayDistance(origin: Vector3)=modelHitRayDistance(origin,rayReachM)
     // Upload/cook only once. Moving apertures instance this convex prism, never upload new meshes.
@@ -166,7 +192,11 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     fun tick(viewer: Vector3?) = ModelRenderTrace.section("ss.hit.tick") {update(viewer)}
     private fun update(viewer: Vector3?) {
-        ModelRenderTrace.section("ss.hit.retire") {retired.filter {it.second<=scene.presentationFrame}.toList().forEach {it.first.close();retired.remove(it)}}
+        ModelRenderTrace.section("ss.hit.retire") {
+            while(retired.isNotEmpty() && retired.first().second<=scene.presentationFrame) {
+                retired.first().first.close();retired.removeFirst()
+            }
+        }
         if(viewer==null || !viewer.x.isFinite() || !viewer.y.isFinite() || !viewer.z.isFinite() || java.lang.System.nanoTime()<retryAfter)return
         val planes=members.values.mapNotNull {member ->
             val g=member.geometry()?.takeIf {member.visible()}
@@ -182,15 +212,13 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         }
         ModelRenderTrace.counter("ss.hit.active_planes",planes.size.toLong())
         val order=scene.inputOrderSnapshot()
-        val priorities=order.withIndex().associate {it.value to it.index}
-        val ordinaryPriorities=scene.occlusion.priority.snapshot().withIndex().associate {it.value to it.index}
-        val containerPolicy = scene.occlusion.containerPolicy
-        var band=0
-        val bands=order.associateWith {family ->if(scene.occlusion.priority.isPinned(family))++band else band}
-        val state=buildList {
+        val state=sceneScratch.apply {
+            clear()
             add(order.hashCode());add(scene.occlusion.priority.revision.hashCode())
             // Ignore sub-pixel tracking noise; no rebuild when geometry, membership and eye are unchanged.
-            listOf(viewer.x,viewer.y,viewer.z).forEach {add((it/HIT_VIEWER_QUANTUM_M).roundToInt())}
+            add((viewer.x/HIT_VIEWER_QUANTUM_M).roundToInt())
+            add((viewer.y/HIT_VIEWER_QUANTUM_M).roundToInt())
+            add((viewer.z/HIT_VIEWER_QUANTUM_M).roundToInt())
             planes.forEach {p ->
                 add(java.lang.System.identityHashCode(p.member));add(p.member.order().hashCode())
                 add(p.geometry.widthM.toBits());add(p.geometry.heightM.toBits())
@@ -201,12 +229,24 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                     add(outline.size)
                     outline.forEach {point ->add(point.x.toBits());add(point.y.toBits())}
                 }
-                listOf(p.origin,p.u,p.v).forEach {v ->listOf(v.x,v.y,v.z).forEach {add((it*100000f).roundToInt())}}
+                addPosition(p.origin);addPosition(p.u);addPosition(p.v)
             }
         }
-        if(previous==state)return
+        if(state.matches(previous))return
+        val priorities=HashMap<Any,Int>()
+        val bands=HashMap<Any,Int>()
+        var band=0
+        order.forEachIndexed {index,family ->
+            priorities[family]=index
+            if(scene.occlusion.priority.isPinned(family))band++
+            bands[family]=band
+        }
+        val ordinaryPriorities=HashMap<Any,Int>()
+        scene.occlusion.priority.snapshot().forEachIndexed {index,family ->ordinaryPriorities[family]=index}
+        val containerPolicy = scene.occlusion.containerPolicy
         // Pointer support and sparse outlines receive clipping without occluding by their bounding box.
         val occluders=planes.filter {it.member.pointerSupport==null && (it.mask.full || it.foregroundResize) && it.outlines==null}
+        occluders.forEach {it.prepareProjection()}
         // Geometry is already being sampled for the real collision leaves. Cache only its reach;
         // pointer packets do not enumerate windows or rebuild the clipping/collision resources.
         rayReachM=planes.maxOfOrNull {plane ->
@@ -240,13 +280,15 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 if(!high)continue
                 val region=source.overlapInFront(receiver,viewer)
                 if(region.area<=.000001f)continue
-                val cut=region.vertices.toList().chunked(2).map {Point(it[0],it[1])}
+                val vertices=region.vertices
+                val cut=List(vertices.size/2) {i ->Point(vertices[i*2],vertices[i*2+1])}
                 pieces=pieces.flatMap {subtract(it,cut)}
                 if(pieces.isEmpty())break
             }
             val clipped = if(receiver.mask.full)pieces else pieces.mapNotNull {clipRect(it,receiver.mask)}
             apply(receiver,clipped)
         }
+        sceneScratch=previous?:Signature()
         previous=state
         } catch(error: Exception) {
             previous=null;retryAfter=java.lang.System.nanoTime()+1_000_000_000L
@@ -316,13 +358,14 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private fun apply(plane: Plane,pieces: List<List<Point>>) {
         val member=plane.member;val g=plane.geometry
-        val signature=buildList {
+        val signature=memberScratch.apply {
+            clear()
             add(g.widthM.toBits());add(g.heightM.toBits())
             add(plane.mask.left.toBits());add(plane.mask.bottom.toBits())
             add(plane.mask.right.toBits());add(plane.mask.top.toBits())
             pieces.forEach {polygon ->add(polygon.size);polygon.forEach {add((it.x*g.widthPx*4).roundToInt());add((it.y*g.heightPx*4).roundToInt())}}
         }
-        if(member.signature==signature)return
+        if(signature.matches(member.signature))return
         val full=plane.outlines==null && pieces.size==1 && pieces[0].size==4 && area(pieces[0])>.999999f
         val next=if(pieces.isEmpty())null else if(full)box(member,g)
             else null
@@ -335,6 +378,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             else ModelRenderTrace.section("ss.hit.replace") {collision.collisionShape=next.shapes}
         }
         member.resource?.let {retired+=it to (scene.presentationFrame+2)}
+        memberScratch=member.signature?:Signature()
         member.resource=next;member.signature=signature;replacements++
         ModelRenderTrace.counter("ss.hit.replacements",replacements)
     }

@@ -109,6 +109,7 @@ class GuestImeSession(
         val seen = mutableSetOf<String>()
         assets("chinese-ime/component.zip").use { raw ->
             ZipInputStream(raw).use { zip ->
+                val buffer = ByteArray(65536)
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
@@ -120,7 +121,6 @@ class GuestImeSession(
                     check(target.parentFile!!.mkdirs() || target.parentFile!!.isDirectory)
 
                     target.outputStream().use { output ->
-                        val buffer = ByteArray(65536)
                         var total = 0L
                         while (true) {
                             val count = zip.read(buffer)

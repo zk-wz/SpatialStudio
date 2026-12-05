@@ -472,6 +472,10 @@ impl CompositorHandler for CoreState {
 
     fn destroyed(&mut self, surface: &WlSurface) {
         self.update_surface_output(surface, false);
+        self.rendered_commits.remove(&surface.id());
+        if let Some(backend) = self.backend.as_mut() {
+            backend.surface_destroyed();
+        }
         let Some(window_id) = self.surface_to_window.remove(&surface.id()) else {
             // Client-side popup destruction only marks the Smithay resource
             // dead. cleanup() must run before PopupGrab::has_ended() observes
@@ -488,7 +492,6 @@ impl CompositorHandler for CoreState {
             }
             return;
         };
-        self.rendered_commits.remove(&surface.id());
         // protocol-level convergence: an open ticket stops escalating (the
         // toplevel it was closing is gone)
         if let Some(ticket) = self.close_tickets.get_mut(&window_id) {
@@ -561,8 +564,11 @@ delegate_compositor!(CoreState);
 impl BufferHandler for CoreState {
     fn buffer_destroyed(
         &mut self,
-        _buffer: &smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer,
+        buffer: &smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer,
     ) {
+        if let Some(backend) = self.backend.as_mut() {
+            backend.buffer_destroyed(buffer);
+        }
     }
 }
 

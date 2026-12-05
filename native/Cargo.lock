@@ -700,6 +700,7 @@ dependencies = [
  "image-decoder",
  "jni",
  "libc",
+ "ndk",
  "rootfs-extract",
  "runtime-ipc",
  "serde_json",

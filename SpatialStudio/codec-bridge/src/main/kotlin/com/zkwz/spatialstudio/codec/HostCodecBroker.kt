@@ -108,6 +108,7 @@ class HostCodecBroker(
             output.writeInt(0); output.writeInt(name.size); output.write(name); output.flush()
             event("guest_codec_open", mapOf("decoder_id" to id, "peer_pid" to socket.peerCredentials.pid, "protocol_version" to clientVersion, "codec" to codecName, "width" to width, "height" to height, "transport" to "cpu_yuv_copy", "hardware" to true))
             val bufferInfo = MediaCodec.BufferInfo()
+            val layout = CodecPixels.Layout()
             var packed = ByteArray(0)
             var formatOut: MediaFormat? = null
             var ended = false
@@ -148,10 +149,12 @@ class HostCodecBroker(
                             image.use {
                                 val crop = image.cropRect
                                 val w = crop.width(); val h = crop.height()
-                                if (image.format != ImageFormat.YUV_420_888 || w !in 64..4096 || h !in 64..2160 || w % 2 != 0 || h % 2 != 0 || crop.left % 2 != 0 || crop.top % 2 != 0 || image.planes.size != 3) throw IOException("output_format")
+                                if (image.format != ImageFormat.YUV_420_888 || w !in 64..4096 || h !in 64..2160 || w % 2 != 0 || h % 2 != 0 || crop.left % 2 != 0 || crop.top % 2 != 0) throw IOException("output_format")
+                                val planes = image.planes
+                                if (planes.size != 3) throw IOException("output_format")
                                 val size = w * h * 3 / 2
                                 if (packed.size != size) packed = ByteArray(size)
-                                CodecPixels.pack(image, packed)
+                                layout.pack(crop, planes, packed)
                                 val f = formatOut ?: decoder.outputFormat
                                 output.writeInt(FRAME)
                                 output.writeInt(w); output.writeInt(h); output.writeLong(bufferInfo.presentationTimeUs)

@@ -334,8 +334,11 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             p.appliedOpacity=-1f;p.appliedFocusX=-1f;p.appliedFocusY=-1f
             p.occlusionLease?.close();p.occlusionLease=null
             p.drawLease?.close();p.drawLease=null
-            // The GPU leaf is retired here; close() later only sees the released null reference.
-            p.gpu?.close();p.gpu=null
+            // Remove the ECS consumer before its private Surface/material retires on the control queue.
+            p.gpu?.let {visual ->
+                p.visual.components.remove(VideoComponent::class.java)
+                visual.close();p.gpu=null
+            }
         } else {
             val visual=p.visual
             if(p.occlusionLease==null)p.occlusionLease=scene.occlusion.register("frame-occ-${p.control.name}-${identity}",window.id,window.id,

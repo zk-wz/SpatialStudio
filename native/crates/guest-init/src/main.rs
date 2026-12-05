@@ -106,9 +106,11 @@ mod unix_main {
         let mut exec_pipes: HashMap<RawFd, (u32, String)> = HashMap::new();
         let sock_fd = fd_of(&sock);
         let mut buffer: Vec<u8> = Vec::with_capacity(crate::protocol::MAX_LINE_BYTES);
+        let mut pollfds = Vec::with_capacity(2);
 
         loop {
-            let mut pollfds: Vec<libc::pollfd> = Vec::with_capacity(2 + exec_pipes.len());
+            pollfds.clear();
+            pollfds.reserve(2 + exec_pipes.len());
             pollfds.push(libc::pollfd {
                 fd: sock_fd,
                 events: libc::POLLIN,
@@ -154,13 +156,11 @@ mod unix_main {
             // exec-fail pipes: 'E' byte = execve failed; EOF/POLLHUP = exec
             // succeeded. Ignoring a HUP-only result leaves the fd level-ready
             // forever and spins guest-init at 100% of one CPU.
-            let mut exec_fired: Vec<RawFd> = Vec::new();
             for p in &pollfds[2..] {
-                if exec_pipe_ready(p.revents) {
-                    exec_fired.push(p.fd);
+                if !exec_pipe_ready(p.revents) {
+                    continue;
                 }
-            }
-            for fd in exec_fired {
+                let fd = p.fd;
                 if let Some((pid, id)) = exec_pipes.remove(&fd) {
                     let mut b = [0u8; 1];
                     let got = unsafe { libc::read(fd, b.as_mut_ptr() as *mut libc::c_void, 1) };
@@ -193,12 +193,11 @@ mod unix_main {
             }
 
             // consume complete lines
-            loop {
-                let Some(newline) = buffer.iter().position(|&b| b == b'\n') else {
-                    break;
-                };
-                let line: Vec<u8> = buffer.drain(..=newline).collect();
-                let line = String::from_utf8_lossy(&line[..line.len() - 1]).into_owned();
+            let mut consumed = 0;
+            while let Some(end) = buffer[consumed..].iter().position(|&b| b == b'\n') {
+                let newline = consumed + end;
+                let line = String::from_utf8_lossy(&buffer[consumed..newline]);
+                consumed = newline + 1;
                 if line.trim().is_empty() {
                     continue;
                 }
@@ -223,6 +222,7 @@ mod unix_main {
                     }
                 }
             }
+            buffer.drain(..consumed);
             if buffer.len() > crate::protocol::MAX_LINE_BYTES {
                 let _ = send_message(
                     &mut sock,

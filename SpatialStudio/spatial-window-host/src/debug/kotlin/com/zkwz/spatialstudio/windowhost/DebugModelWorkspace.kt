@@ -27,6 +27,7 @@ object DebugModelWorkspace {
             .put("hostInput",scene?.let {JSONObject().put("captured",it.uiInput.hasCapture)
                 .put("arbiter",it.interactions.capture?.owner?.name).put("focused",it.focused?.raw)})
             .put("hostRasterKeys",JSONArray().apply {scene?.hostRasters?.keys?.forEach {put(it.toString())}})
+            .put("ownerTrackedSurfaceTargets",scene?.let(::surfaceTargets))
             .put("windows",JSONArray().apply {scene?.windows?.values?.forEach {w ->
                 put(JSONObject().put("windowId",w.id.raw)
                     .put("host",w.hostContent!=null).put("minimized",w.minimized).put("phase",w.resizePhase.name)
@@ -59,6 +60,17 @@ object DebugModelWorkspace {
                 put(JSONObject().put("key",p.key.toString()).put("width",p.size.width).put("height",p.size.height)
                     .put("alpha",p.alpha.toDouble()).put("progress",p.visualProgress.toDouble()))
             }})
+    }
+
+    private fun surfaceTargets(scene: ImmersiveScene): JSONObject {
+        val linux=ModelSurfaceTargets()
+        val host=ModelSurfaceTargets()
+        scene.windows.values.forEach {it.countSurfaceTargets(linux)}
+        scene.hostRasters.values.forEach {it.countSurfaceTargets(host)}
+        fun bucket(value: ModelSurfaceTargets.Bucket)=JSONObject().put("count",value.count).put("pixels",value.pixels)
+        fun census(value: ModelSurfaceTargets)=JSONObject().put("active",bucket(value.active))
+            .put("candidate",bucket(value.candidate)).put("awaitingRetirement",bucket(value.awaitingRetirement))
+        return JSONObject().put("linuxBodies",census(linux)).put("hostRasters",census(host))
     }
 
     private fun poseJson(value: ShellPose)=JSONObject()

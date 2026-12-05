@@ -4,34 +4,44 @@ use std::time::{Duration, Instant};
 use host_renderer::{DrainState, RenderBackend, RenderError};
 use runtime_ipc::WindowId;
 use smithay::utils::Size;
-use window_model::{Lifecycle, PresentationMode};
+use window_model::{Lifecycle, PresentationMode, ToplevelModel};
 
 use crate::state::CoreState;
 
 impl CoreState {
+    fn needs_presentation(&self, id: &WindowId, model: &ToplevelModel) -> bool {
+        model.presentation_pending() || (model.desired_presentation() == PresentationMode::ParentEmbedded
+            && model.presentation == PresentationMode::ParentEmbedded
+            && self.host_presentation_revisions.contains_key(id))
+    }
+
     /// Existing maintenance timer retries deferred frames; it never opens another
     /// endpoint for the same revision. Failed destination frames keep the old path.
     pub(crate) fn reconcile_presentations(&mut self) {
-        let ids: Vec<_> = self.models.keys().cloned().collect();
+        let ids: Vec<_> = self.models.iter()
+            .filter(|(id, model)| self.needs_presentation(id, model))
+            .map(|(id, _)| id.clone()).collect();
         for id in ids {
             self.reconcile_presentation(&id);
         }
-        let retired: Vec<_> = self.retired_target_drains.iter().cloned().collect();
-        for id in retired {
-            if self.close_tickets.contains_key(&id) {
-                continue;
-            }
-            if let Some(backend) = self.backend.as_mut() {
-                if let DrainState::Drained { buffers } = backend.poll_window_drain(&id) {
-                    crate::close::release_window_buffers(buffers);
-                    self.retired_target_drains.remove(&id);
+        if let Some(backend) = self.backend.as_mut() {
+            self.retired_target_drains.retain(|id| {
+                if self.close_tickets.contains_key(id) {
+                    return true;
                 }
-            }
+                match backend.poll_window_drain(id) {
+                    DrainState::Pending => true,
+                    DrainState::Drained { buffers } => {
+                        crate::close::release_window_buffers(buffers);
+                        false
+                    }
+                }
+            });
         }
     }
 
     pub(crate) fn reconcile_presentation(&mut self, id: &WindowId) {
-        let Some(previous) = self.models.get(id).cloned() else {
+        let Some(previous) = self.models.get(id) else {
             return;
         };
         if !previous.presentation_requested()
@@ -46,10 +56,7 @@ impl CoreState {
         }
         let revision = previous.presentation_revision;
         let embedded = previous.desired_presentation() == PresentationMode::ParentEmbedded;
-        let cancelled_host = embedded
-            && self.host_presentation_revisions.contains_key(id)
-            && previous.presentation == PresentationMode::ParentEmbedded;
-        if !previous.presentation_pending() && !cancelled_host {
+        if !self.needs_presentation(id, previous) {
             return;
         }
         if self.failed_presentation_revisions.get(id) == Some(&revision) {
@@ -110,6 +117,7 @@ impl CoreState {
             }
             id.clone()
         };
+        let previous = previous.clone(); // rollback snapshot only for a transaction that will draw
         let old_root = self.root_window_id(id);
         let old_position = self.embedded_positions.remove(id);
         let old_order = self.embedded_order.clone();

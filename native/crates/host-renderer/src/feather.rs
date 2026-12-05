@@ -63,8 +63,10 @@ impl MaskTextureCache {
             matrix: sample.matrix,
         })
     }
-    pub fn prune(&mut self) {
+    pub fn prune(&mut self) -> bool {
+        let before = self.0.len();
         self.0.retain(|_, value| value.strong_count() > 0);
+        self.0.len() != before
     }
 }
 #[derive(Clone)]

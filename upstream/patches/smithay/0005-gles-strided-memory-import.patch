@@ -1,0 +1,91 @@
+--- a/src/backend/renderer/gles/mod.rs
++++ b/src/backend/renderer/gles/mod.rs
+@@ -1012,24 +1012,40 @@
+ 
+         Ok(())
+     }
+-}
+ 
+-impl ImportMem for GlesRenderer {
+-    #[instrument(level = "trace", parent = &self.span, skip(self))]
++    /// Import rows from client memory. `row_length` is in pixels, including any padding.
++    /// Tight rows use the same upload on ES 2; explicit padding needs ES 3.
++    #[instrument(level = "trace", parent = &self.span, skip(self, data))]
+     #[profiling::function]
+-    fn import_memory(
++    pub fn import_memory_with_stride(
+         &mut self,
+         data: &[u8],
+         format: Fourcc,
+         size: Size<i32, BufferCoord>,
+         flipped: bool,
++        row_length: i32,
+     ) -> Result<GlesTexture, GlesError> {
+-        if data.len()
+-            < (size.w * size.h) as usize
+-                * (get_bpp(format).ok_or(GlesError::UnsupportedPixelFormat(format))? / 8)
+-        {
++        let bpp = get_bpp(format).ok_or(GlesError::UnsupportedPixelFormat(format))? / 8;
++        if size.w < 0 || size.h < 0 || row_length < size.w {
+             return Err(GlesError::UnexpectedSize);
+         }
++        let padded = row_length != size.w;
++        if padded && self.gl_version.major < 3 {
++            return Err(GlesError::UnsupportedPixelLayout);
++        }
++        // GL consumes no padding after the last row. Check the span before passing its pointer.
++        let required = if size.w == 0 || size.h == 0 {
++            0
++        } else {
++            (size.h as usize - 1)
++                .checked_mul(row_length as usize)
++                .and_then(|n| n.checked_add(size.w as usize))
++                .and_then(|n| n.checked_mul(bpp))
++                .ok_or(GlesError::UnexpectedSize)?
++        };
++        if data.len() < required {
++            return Err(GlesError::UnexpectedSize);
++        }
+ 
+         if self.gl_version.major >= 3 {
+             if !SUPPORTED_MEM_FORMATS_3.contains(&format) {
+@@ -1062,6 +1078,9 @@
+                     .TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE as i32);
+                 self.gl
+                     .TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE as i32);
++                if padded {
++                    self.gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, row_length);
++                }
+                 self.gl.TexImage2D(
+                     ffi::TEXTURE_2D,
+                     0,
+@@ -1073,6 +1092,9 @@
+                     layout,
+                     data.as_ptr() as *const _,
+                 );
++                if padded {
++                    self.gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, 0);
++                }
+                 self.gl.BindTexture(ffi::TEXTURE_2D, 0);
+             }
+ 
+@@ -1101,7 +1123,19 @@
+ 
+         Ok(texture)
+     }
++}
+ 
++impl ImportMem for GlesRenderer {
++    fn import_memory(
++        &mut self,
++        data: &[u8],
++        format: Fourcc,
++        size: Size<i32, BufferCoord>,
++        flipped: bool,
++    ) -> Result<GlesTexture, GlesError> {
++        self.import_memory_with_stride(data, format, size, flipped, size.w)
++    }
++
+     #[instrument(level = "trace", parent = &self.span, skip(self))]
+     #[profiling::function]
+     fn update_memory(

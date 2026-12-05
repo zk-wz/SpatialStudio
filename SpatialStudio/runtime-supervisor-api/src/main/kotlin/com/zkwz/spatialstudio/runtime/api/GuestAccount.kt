@@ -21,13 +21,16 @@ data class GuestAccount(val name: String, val uid: Int, val gid: Int, val home: 
             val passwd = File(root, "etc/passwd")
             if (!Files.exists(passwd.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
             check(Files.isRegularFile(passwd.toPath(), LinkOption.NOFOLLOW_LINKS)) { "invalid passwd file" }
-            val rows = passwd.readLines().mapNotNull { line ->
+            var account: GuestAccount? = null
+            var duplicate = false
+            passwd.forEachLine { line ->
                 val fields = line.split(':')
-                if (fields.getOrNull(2)?.toIntOrNull() != USER_UID) return@mapNotNull null
+                if (fields.getOrNull(2)?.toIntOrNull() != USER_UID) return@forEachLine
                 check(fields.size == 7) { "invalid ordinary user passwd entry" }
-                GuestAccount(fields[0], USER_UID, fields[3].toInt(), fields[5], fields[6])
+                if (account != null) duplicate = true
+                account = GuestAccount(fields[0], USER_UID, fields[3].toInt(), fields[5], fields[6])
             }
-            return rows.singleOrNull()
+            return if (duplicate) null else account
         }
     }
 }

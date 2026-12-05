@@ -11,6 +11,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 sealed interface ProvisionState {
     data object Idle : ProvisionState
@@ -30,7 +34,7 @@ class GuestProvisioner(
     private val rootfsDir: () -> File,
     private val readTestClient: (name: String) -> ByteArray?,
     private val readGpuProbe: (name: String) -> ByteArray?,
-    private val readMesaAsset: () -> ByteArray?,
+    private val openMesaAsset: () -> InputStream?,
     private val prepareApplicationDefaults: (File) -> Unit = {},
     private val environmentUpdatesAllowed: () -> Boolean = { true },
     private val mesaProvision: () -> MesaProvision = { MESA_CURRENT },
@@ -267,18 +271,7 @@ class GuestProvisioner(
             progress.done("gpu-runtime")
             progress.begin("gpu-files")
             // 2. stage the Mesa asset host-side, extract in-guest.
-            val tar = readMesaAsset()
-            if (tar == null) {
-                StructuredLog.event(
-                    LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
-                    result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
-                    fields = mapOf("target" to "gpu-provision", "detail" to "mesa asset missing"),
-                )
-                return false
-            }
-            val staging = File(rootfsBase, "opt/.gpu-mesa.tar.zst")
-            staging.parentFile?.mkdirs()
-            staging.writeBytes(tar)
+            stageMesaArchive(File(rootfsBase, "opt/.gpu-mesa.tar.zst"))
             val failedStep = installMesaArchive(supervisor::launchProvisionCommand) {
                 gpuMarker.writeText("v1\nmesa-${mesa.version}\nvulkan-icd-loader\nvulkan-tools\nlibdrm\nlibglvnd\nlibxml2\nzstd\nsystemd-libs\n${mesa.revision}\n")
             }
@@ -306,6 +299,30 @@ class GuestProvisioner(
             )
             return false
         }
+    }
+
+    private fun stageMesaArchive(staging: File) {
+        val archive = openMesaAsset() ?: throw IOException("mesa asset missing")
+        var partial: File? = null
+        try {
+            archive.use { input ->
+                staging.parentFile?.mkdirs()
+                val file = File.createTempFile(".gpu-mesa-", ".partial", staging.parentFile)
+                partial = file
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = try { input.read(buffer) } catch (e: IOException) {
+                            throw IOException("mesa asset missing", e)
+                        }
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            Files.move(checkNotNull(partial).toPath(), staging.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally { partial?.delete() }
     }
 
     /** Execute the fixed offline package command without signing agents. */
@@ -626,7 +643,7 @@ class GuestProvisioner(
         val sessionTail = rootfsBase.parentFile?.parentFile
             ?.resolve("runtime/session-output/session-output.log")
             ?.takeIf { it.isFile }
-            ?.runCatching { readText().takeLast(1500) }
+            ?.runCatching { readSessionTail() }
             ?.getOrDefault("")
         StructuredLog.event(
             LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
@@ -637,6 +654,21 @@ class GuestProvisioner(
                 "sessionTail" to (sessionTail ?: ""),
             ),
         )
+    }
+
+    // Keep the same last 1500 UTF-16 code units, including when a multibyte
+    // UTF-8 character crosses an input chunk; never retain the whole log.
+    private fun File.readSessionTail(): String = bufferedReader().use { reader ->
+        val tail = CharArray(1500)
+        var end = 0
+        var wrapped = false
+        while (true) {
+            val n = reader.read(tail, end, tail.size - end)
+            if (n < 0) break
+            end += n
+            if (end == tail.size) { end = 0; wrapped = true }
+        }
+        if (wrapped) String(tail, end, tail.size - end) + String(tail, 0, end) else String(tail, 0, end)
     }
 
     companion object {

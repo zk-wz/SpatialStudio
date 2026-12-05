@@ -44,17 +44,11 @@ use crate::linear;
 /// Bounded per-WlBuffer texture-allocation cache for L1 CPU uploads. Entries
 /// hold GPU textures, but their pixels are mutable and refreshed on every
 /// presentation; eviction drops the oldest allocation.
-///
-/// `last_good` is keyed by `SurfaceData` address (stable for a live wl_surface),
-/// not by `wl_buffer` id. Vulkan/EGL WSI recycles 3–4 buffer objects; a fence
-/// miss must repeat the previous *picture*, not that slot's older pixels.
 #[derive(Debug)]
 pub struct L1TextureCache {
     map: HashMap<ObjectId, L1CacheEntry>,
     order: VecDeque<ObjectId>,
     next_buffer_id: u64,
-    last_good: HashMap<usize, GlesTexture>,
-    last_good_order: VecDeque<usize>,
 }
 #[derive(Debug)]
 struct L1CacheEntry {
@@ -71,8 +65,6 @@ impl L1TextureCache {
             map: HashMap::new(),
             order: VecDeque::new(),
             next_buffer_id: 0,
-            last_good: HashMap::new(),
-            last_good_order: VecDeque::new(),
         }
     }
 
@@ -82,11 +74,16 @@ impl L1TextureCache {
 
     /// Process-local monotonically assigned identity, never a raw pointer or
     /// client-local protocol id. Identity bookkeeping shares the cache bound.
-    pub fn buffer_id(&mut self, key: &ObjectId) -> u64 {
+    pub fn buffer_id(&mut self, key: &ObjectId, alive: bool) -> u64 {
         if let Some(entry) = self.map.get(key) {
             return entry.buffer_id;
         }
         self.next_buffer_id += 1;
+        // A commit can outlive its protocol resource. Upload it normally, without creating
+        // another cache entry after its one destruction notification has already run.
+        if !alive {
+            return self.next_buffer_id;
+        }
         self.map.insert(
             key.clone(),
             L1CacheEntry {
@@ -104,57 +101,19 @@ impl L1TextureCache {
     }
 
     pub fn insert(&mut self, key: ObjectId, texture: GlesTexture) {
-        self.buffer_id(&key);
         self.map
             .get_mut(&key)
             .expect("buffer identity inserted")
             .texture = Some(texture);
     }
 
-    pub fn last_good(&self, surface: usize) -> Option<GlesTexture> {
-        self.last_good.get(&surface).cloned()
-    }
-
-    pub fn remember_good(&mut self, surface: usize, texture: GlesTexture) {
-        if self.last_good.contains_key(&surface) {
-            self.last_good.insert(surface, texture);
-            if let Some(idx) = self.last_good_order.iter().position(|k| *k == surface) {
-                self.last_good_order.remove(idx);
-            }
-            self.last_good_order.push_back(surface);
-            return;
+    pub fn remove(&mut self, key: &ObjectId) -> bool {
+        let removed = self.map.remove(key).is_some();
+        if removed {
+            self.order.retain(|id| id != key);
         }
-        self.last_good.insert(surface, texture);
-        self.last_good_order.push_back(surface);
-        while self.last_good_order.len() > Self::CAPACITY {
-            if let Some(oldest) = self.last_good_order.pop_front() {
-                self.last_good.remove(&oldest);
-            }
-        }
+        removed
     }
-}
-
-/// Guest dma-buf fence missed the fixed synchronization budget.
-///
-/// Holding `last_good` repeats the previous picture. Without a matching
-/// picture the entire output must be deferred, including during resize. Reusing the
-/// *buffer-slot* cache here rewinds to an older swapchain image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum L1FenceMiss {
-    HoldLastGood,
-    DeferFrame,
-}
-
-pub(crate) fn l1_on_fence_timeout(has_last_good: bool) -> L1FenceMiss {
-    if has_last_good {
-        L1FenceMiss::HoldLastGood
-    } else {
-        L1FenceMiss::DeferFrame
-    }
-}
-
-fn l1_surface_key(surface: Option<&SurfaceData>) -> Option<usize> {
-    surface.map(|s| s as *const SurfaceData as usize)
 }
 
 impl Default for L1TextureCache {
@@ -174,6 +133,13 @@ pub struct TreeUploadStats {
     pub acquire_mode: Option<&'static str>,
     pub l1_timings: linear::L1StageTimings,
     pub deferred: Option<&'static str>,
+}
+
+impl TreeUploadStats {
+    fn defer_import(&mut self, reason: &'static str, error: GlesError) -> Result<GlesTexture, GlesError> {
+        self.deferred = Some(reason);
+        Err(error)
+    }
 }
 
 /// Renderer wrapper that injects the L1 fallback into smithay's
@@ -298,6 +264,7 @@ impl ImportMemWl for L1ImportRenderer<'_> {
         damage: &[Rectangle<i32, BufferCoord>],
     ) -> Result<GlesTexture, GlesError> {
         self.inner.import_shm_buffer(buffer, surface, damage)
+            .or_else(|e| self.stats.defer_import("shm_import_failed", e))
     }
 }
 
@@ -330,7 +297,8 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
     ) -> Result<GlesTexture, GlesError> {
         let dmabuf = match smithay::wayland::dmabuf::get_dmabuf(buffer) {
             Ok(d) => d,
-            Err(_) => return self.inner.import_dma_buffer(buffer, surface, damage),
+            Err(_) => return self.inner.import_dma_buffer(buffer, surface, damage)
+                .or_else(|e| self.stats.defer_import("dmabuf_import_failed", e)),
         };
         let format = FormatInfo::new(
             dmabuf.format().code as u32,
@@ -353,7 +321,8 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                 mode = ?acquire.mode,
                 export_ok = acquire.export_ok,
             );
-            return self.inner.import_dma_buffer(buffer, surface, damage);
+            return self.inner.import_dma_buffer(buffer, surface, damage)
+                .or_else(|e| self.stats.defer_import("dmabuf_import_failed", e));
         }
         // L1: CPU mmap + upload (the publish path on this device)
         if self.stats.path.is_none() {
@@ -367,56 +336,34 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                     name: "l1_validate_failed",
                     detail = format!("{e}"),
                 );
-                return Err(GlesError::MappingError);
+                return self.stats.defer_import("l1_validate_failed", GlesError::MappingError);
             }
         };
         let key = buffer.id();
+        let alive = buffer.is_alive();
         let context = linear::L1BufferContext {
             window_id: self.window_id,
-            buffer_id: self.cache.buffer_id(&key),
+            buffer_id: self.cache.buffer_id(&key, alive),
         };
-        let cached = self.cache.get(&key);
-        let surface_key = l1_surface_key(surface);
-        let last_good = surface_key
-            .and_then(|k| self.cache.last_good(k))
-            .filter(|tex| {
-                tex.size().w == layout.width as i32 && tex.size().h == layout.height as i32
-            });
         // bounded fence wait (never hang the compositor on a stuck guest)
         let t_fence = std::time::Instant::now();
         let fence = linear::wait_fence(dmabuf, context);
         self.stats.l1_timings.fence_wait_us += t_fence.elapsed().as_micros() as u64;
         if !fence.ready() {
-            // Retaining an older texture is not a completed content frame.
-            // Defer before the FBO is cleared so wayland-core retries this
-            // commit and keeps backpressure until the guest fence is ready.
-            self.stats.deferred = Some(fence.result);
-            // Do not read a buffer the guest is still rendering into. Hold the
-            // last successful upload for this surface (not this wl_buffer slot:
-            // WSI recycles 3–4 allocations, so the slot cache rewinds). A
-            // first/new-size surface without a matching picture must defer.
-            if l1_on_fence_timeout(last_good.is_some()) == L1FenceMiss::HoldLastGood {
-                tracing::debug!(
-                    name: "dmabuf_l1_frame_dropped",
-                    window_id = context.window_id,
-                    buffer_id = context.buffer_id,
-                    reason = fence.result,
-                    hold = "last_good",
-                );
-                return Ok(last_good.expect("HoldLastGood requires last_good"));
-            }
+            // Smithay memoizes Ok(texture) for this commit. Returning a previous picture here
+            // would skip the fence on retry; keep the previous Android frame, not a texture alias.
             tracing::debug!(name: "dmabuf_l1_frame_dropped", window_id = context.window_id,
                 buffer_id = context.buffer_id, reason = fence.result, hold = "target_previous_frame");
-            return Err(GlesError::MappingError);
+            return self.stats.defer_import(fence.result, GlesError::MappingError);
         }
         let t_sync = std::time::Instant::now();
         let sync_start = linear::sync_start(dmabuf, context);
         self.stats.l1_timings.cpu_sync_us += t_sync.elapsed().as_micros() as u64;
         if let Err(error) = sync_start {
-            self.stats.deferred = Some("cpu_sync_start_failed");
-            return Err(error);
+            return self.stats.defer_import("cpu_sync_start_failed", error);
         }
         let t_upload = std::time::Instant::now();
+        let cached = self.cache.get(&key);
         let result = if let Some(texture) = cached.as_ref() {
             linear::update(
                 self.inner,
@@ -441,24 +388,19 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
         let sync_end = linear::sync_end(dmabuf, context);
         self.stats.l1_timings.cpu_sync_us += t_sync.elapsed().as_micros() as u64;
         if let Err(error) = sync_end {
-            self.stats.deferred = Some("cpu_sync_end_failed");
-            return Err(error);
+            return self.stats.defer_import("cpu_sync_end_failed", error);
         }
         let texture = match result {
             Ok(texture) => texture,
-            Err(error) => {
-                self.stats.deferred = Some("texture_upload_failed");
-                return Err(error);
-            }
+            Err(error) => return self.stats.defer_import("texture_upload_failed", error),
         };
         self.stats.upload_ms += t_upload.elapsed().as_millis() as u64;
         if cached.is_none() {
             self.stats.uploaded_bytes +=
                 texture.size().w.max(0) as u64 * texture.size().h.max(0) as u64 * 4;
-            self.cache.insert(key, texture.clone());
-        }
-        if let Some(k) = surface_key {
-            self.cache.remember_good(k, texture.clone());
+            if alive {
+                self.cache.insert(key, texture.clone());
+            }
         }
         Ok(texture)
     }
@@ -485,12 +427,12 @@ pub fn popup_surface_offset(
 }
 
 pub fn assemble_elements<'a>(
+    elements: &mut Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>>,
     renderer: &mut L1ImportRenderer<'a>,
     toplevel: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
     content_origin: Point<i32, Physical>,
     scale: f64,
-) -> Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>> {
-    let mut elements: Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>> = Vec::new();
+) {
     let toplevel_geometry_loc = with_states(toplevel, |states| {
         states
             .cached_state
@@ -520,13 +462,6 @@ pub fn assemble_elements<'a>(
         1.0,
         Kind::Unspecified,
     ));
-    elements
-}
-
-/// Full-window draw damage (1920x1080); the FBO pass redraws everything so
-/// moving popups never leave trails. Damage-limited FBO passes are a later
-pub fn full_damage(width: i32, height: i32) -> Vec<Rectangle<i32, smithay::utils::Physical>> {
-    vec![Rectangle::from_size(Size::from((width, height)))]
 }
 
 /// One toplevel tree in a host target. Entries are supplied in top-first
@@ -589,13 +524,14 @@ pub fn toplevel_buffer_path(
 
 #[cfg(test)]
 mod tests {
-    use super::{l1_on_fence_timeout, popup_surface_offset, L1FenceMiss};
+    use super::{popup_surface_offset, GlesError, TreeUploadStats};
     use smithay::utils::{Logical, Point};
 
     #[test]
-    fn fence_timeout_holds_last_good_not_buffer_slot() {
-        assert_eq!(l1_on_fence_timeout(true), L1FenceMiss::HoldLastGood);
-        assert_eq!(l1_on_fence_timeout(false), L1FenceMiss::DeferFrame);
+    fn fence_miss_defers_target_without_caching_a_texture_for_this_commit() {
+        let mut stats = TreeUploadStats::default();
+        assert!(stats.defer_import("timeout", GlesError::MappingError).is_err());
+        assert_eq!(stats.deferred, Some("timeout"));
     }
 
     #[test]

@@ -82,7 +82,10 @@ internal class LibmpvMediaController(
     private var firstFrameMs = -1L
     private var playingStartedAtMs = -1L
     private var accumulatedPlayingMs = 0L
-    private var configuredOutputSize = ""
+    private var configuredWidth = 0
+    private var configuredHeight = 0
+    private val capabilities = MediaCapabilities(speed = true, quality = true, audioTracks = true,
+        subtitles = true, decoderSelection = benchmarkDecode == null, audioDelay = true)
 
     init {
         require(source.isFile) { "media source missing" }
@@ -181,13 +184,12 @@ internal class LibmpvMediaController(
         val paused = LibmpvNative.nativeGetFlag(handle, "pause") == 1
         val width = getLong("video-out-params/dw").validDimension()
         val height = getLong("video-out-params/dh").validDimension()
-        if (width > 0 && height > 0) {
-            val size = "${width}x$height"
-            if (size != configuredOutputSize) {
-                // TextureView's default size does not override explicit producer geometry.
-                // Match the GL viewport to display dimensions, then let the host fit-center.
-                setString("android-surface-size", size)
-                if (commandError == null) configuredOutputSize = size
+        if (width > 0 && height > 0 && (width != configuredWidth || height != configuredHeight)) {
+            // Match the GL viewport to display dimensions, then let the host fit-center.
+            setString("android-surface-size", "${width}x$height")
+            if (commandError == null) {
+                configuredWidth = width
+                configuredHeight = height
             }
         }
         val state = when {
@@ -212,7 +214,7 @@ internal class LibmpvMediaController(
             subtitlesEnabled = LibmpvNative.nativeGetFlag(handle, "sub-visibility") == 1,
             tracks = readTracks(),
             externalSubtitles = externalSubtitles.toList(),
-            capabilities = MediaCapabilities(speed = true, quality = true, audioTracks = true, subtitles = true, decoderSelection = benchmarkDecode == null, audioDelay = true),
+            capabilities = capabilities,
             backend = backend,
             commandError = commandError,
             error = error,

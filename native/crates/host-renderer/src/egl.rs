@@ -55,6 +55,7 @@ pub struct AndroidEgl {
     /// the exact config used by the context (also used to create EGLSurfaces)
     pub config: ffi::egl::types::EGLConfig,
     pub info: EglInfo,
+    native_fence_sync: bool,
     /// 1x1 pbuffer: context anchor when no window surface exists (BAD_MATCH
     /// fallback) and the import anchor for dmabuf test-imports
     /// (glEGLImageTargetTexture2DOES requires a current context). Created
@@ -292,6 +293,7 @@ pub fn init() -> Result<AndroidEgl, EglInitError> {
         gl_vendor = info.gl_vendor,
     );
     Ok(AndroidEgl {
+        native_fence_sync: display.extensions().iter().any(|s| s == "EGL_ANDROID_native_fence_sync"),
         display,
         renderer,
         config,
@@ -328,10 +330,7 @@ impl AndroidEgl {
     /// EGL_ANDROID_native_fence_sync + EGL_KHR_fence_sync: the acquire-fence
     /// wait path is usable.
     pub fn supports_native_fence_sync(&self) -> bool {
-        self.display
-            .extensions()
-            .iter()
-            .any(|s| s == "EGL_ANDROID_native_fence_sync")
+        self.native_fence_sync
     }
 
     /// dmabuf formats/modifiers the host EGL can import as textures.

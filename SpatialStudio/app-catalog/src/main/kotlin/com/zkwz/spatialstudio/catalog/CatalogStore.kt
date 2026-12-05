@@ -331,17 +331,26 @@ class CatalogStore(
         return f.isFile
     }
 
+    private fun packageDescription(desc: File): Pair<String?, String?> {
+        var name: String? = null
+        var version: String? = null
+        var previous = ""
+        desc.forEachLine { line ->
+            if (previous == "%NAME%" && name == null) name = line
+            if (previous == "%VERSION%" && version == null) version = line
+            previous = line
+        }
+        return name to version
+    }
+
     private fun installedPackageVersions(): Map<String, String> {
         val local = File(rootfsDir(), "var/lib/pacman/local")
         val result = HashMap<String, String>()
-        for (dir in local.listFiles().orEmpty().take(10000)) {
+        for (dir in local.listFiles().orEmpty().asSequence().take(10000)) {
             val desc = File(dir, "desc")
             if (!desc.isFile || desc.length() > 1024 * 1024) continue
-            val lines = desc.readLines()
-            fun field(key: String): String? = lines.indexOf(key).takeIf { it >= 0 }?.let { lines.getOrNull(it + 1) }
-            val name = field("%NAME%") ?: continue
-            val version = field("%VERSION%") ?: continue
-            if (name.matches(Regex("[a-zA-Z0-9@._+-]+")) && version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}"))) {
+            val (name, version) = packageDescription(desc)
+            if (name != null && version != null && PACKAGE_NAME.matches(name) && PACKAGE_VERSION.matches(version)) {
                 result[name] = version
             }
         }
@@ -351,12 +360,11 @@ class CatalogStore(
     private fun desktopOwners(): Map<String, String> {
         val local = File(rootfsDir(), "var/lib/pacman/local")
         val result = HashMap<String, String>()
-        for (dir in local.listFiles().orEmpty().take(10000)) {
+        for (dir in local.listFiles().orEmpty().asSequence().take(10000)) {
             if (!dir.isDirectory) continue
             val files = File(dir, "files"); val desc = File(dir, "desc")
             if (!files.isFile || !desc.isFile || files.length() > 16*1024*1024 || desc.length() > 1024*1024) continue
-            val lines = desc.readLines(); val nameIndex = lines.indexOf("%NAME%")
-            val name = lines.getOrNull(nameIndex+1)?.takeIf { nameIndex >= 0 && it.matches(Regex("[a-zA-Z0-9@._+-]+")) } ?: continue
+            val name = packageDescription(desc).first?.takeIf(PACKAGE_NAME::matches) ?: continue
             files.useLines { paths -> paths.filter { it.endsWith(".desktop") }.forEach { result[it] = name } }
         }
         return result
@@ -504,6 +512,9 @@ class CatalogStore(
     }
 
     companion object {
+        private val PACKAGE_NAME = Regex("[a-zA-Z0-9@._+-]+")
+        private val PACKAGE_VERSION = Regex("[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}")
+
         fun builtinFiles(): AppEntry = AppEntry(
             appId = "com.zkwz.spatialstudio.files", desktopId = "spatialstudio-files.desktop",
             source = AppSource.BUILTIN, name = "文件管理器", comment = "浏览和管理本地文件",

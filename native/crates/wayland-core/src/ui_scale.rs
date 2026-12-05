@@ -70,7 +70,7 @@ impl CoreState {
 
     pub(crate) fn ui_scale(&self, id: &WindowId) -> UiScale {
         self.window_ui_scales
-            .get(&self.root_window_id(id))
+            .get(self.root_window_ref(id))
             .copied()
             .unwrap_or_default()
     }

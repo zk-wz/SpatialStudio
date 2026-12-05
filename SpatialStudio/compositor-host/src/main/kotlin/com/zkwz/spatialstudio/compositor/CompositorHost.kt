@@ -657,12 +657,22 @@ class CompositorHost(
 
     override fun onFeatherContours(windowId: WindowId,width: Int,height: Int,current: List<com.zkwz.spatialstudio.windowhost.LinuxFeatherSample>,previous: List<com.zkwz.spatialstudio.windowhost.LinuxFeatherSample>,blend: Float) {
         val handle=surfaceHandles[windowId.raw]?:return
-        val samples=current+previous
-        if(!blend.isFinite() || current.size>3 || previous.size>3 || samples.any {
-            it.generation<=0 || it.buffer.isClosed || it.buffer.width!=256 || it.buffer.height!=224 || it.matrix.size!=9 || it.matrix.any {v -> !v.isFinite()}
-        })return
-        CompositorNative.nativeFeatherContours(5,windowId.raw,handle,width,height,current.size,
-            samples.map {it.buffer}.toTypedArray(),samples.map {it.generation}.toLongArray(),samples.flatMap {it.matrix}.toFloatArray(),blend.coerceIn(0f,1f))
+        if (!blend.isFinite() || current.size > 3 || previous.size > 3) return
+        fun invalid(it: com.zkwz.spatialstudio.windowhost.LinuxFeatherSample) =
+            it.generation <= 0 || it.buffer.isClosed || it.buffer.width != 256 || it.buffer.height != 224 ||
+                it.matrix.size != 9 || it.matrix.any { v -> !v.isFinite() }
+        if (current.any(::invalid) || previous.any(::invalid)) return
+        val count = current.size + previous.size
+        val generations = LongArray(count)
+        val matrices = FloatArray(count * 9)
+        val buffers = Array(count) { index ->
+            val sample = if (index < current.size) current[index] else previous[index - current.size]
+            generations[index] = sample.generation
+            for (row in 0 until 9) matrices[index * 9 + row] = sample.matrix[row]
+            sample.buffer
+        }
+        CompositorNative.nativeFeatherContours(5, windowId.raw, handle, width, height, current.size,
+            buffers, generations, matrices, blend.coerceIn(0f, 1f))
     }
 
     override fun onFeatherBlend(windowId: WindowId,width: Int,height: Int,blend: Float) {

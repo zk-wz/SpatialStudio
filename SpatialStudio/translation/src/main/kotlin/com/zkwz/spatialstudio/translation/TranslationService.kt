@@ -52,13 +52,13 @@ class TranslationService(private val credentials: TranslationCredentials) : Tran
             val result = when (provider) {
                 TranslationProvider.GOOGLE -> {
                     val form = "client=gtx&dt=t&sl=${direction.source.code}&tl=${direction.target.code}&q=${encode(text)}"
-                    googleText(http.request("https://translate.google.com/translate_a/single", form).toString(Charsets.UTF_8))
+                    googleText(http.text("https://translate.google.com/translate_a/single", form))
                 }
                 TranslationProvider.BING -> {
-                    val session = bingSession(http.request("https://cn.bing.com/translator").toString(Charsets.UTF_8))
+                    val session = bingSession(http.text("https://cn.bing.com/translator"))
                     val source = if (direction.source == TranslationLanguage.AUTO) "auto-detect" else bingLanguage(direction.source)
                     val form = "fromLang=$source&to=${bingLanguage(direction.target)}&text=${encode(text)}&token=${encode(session.token)}&key=${encode(session.key)}"
-                    bingText(http.request("https://cn.bing.com/ttranslatev3?isVertical=1&IG=${encode(session.ig)}&IID=${encode(session.iid)}", form).toString(Charsets.UTF_8))
+                    bingText(http.text("https://cn.bing.com/ttranslatev3?isVertical=1&IG=${encode(session.ig)}&IID=${encode(session.iid)}", form))
                 }
                 TranslationProvider.DEEPSEEK -> {
                     val saved = withContext(Dispatchers.IO) { credentials.read() }
@@ -70,7 +70,7 @@ class TranslationService(private val credentials: TranslationCredentials) : Tran
                         .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content",
                             instruction))
                             .put(JSONObject().put("role", "user").put("content", text))).toString()
-                    deepseekText(http.request("https://api.deepseek.com/chat/completions", body, true, key).toString(Charsets.UTF_8))
+                    deepseekText(http.text("https://api.deepseek.com/chat/completions", body, true, key))
                 }
             }
             if (result.isBlank()) throw TranslationException(TranslationFailure.EMPTY)
@@ -80,14 +80,14 @@ class TranslationService(private val credentials: TranslationCredentials) : Tran
 
     suspend fun speech(text: String, language: TranslationLanguage = TranslationLanguage.AUTO): ByteArray {
         require(text.isNotBlank() && text.length <= 1000)
-        val session = bingSession(http.request("https://cn.bing.com/translator").toString(Charsets.UTF_8))
+        val session = bingSession(http.text("https://cn.bing.com/translator"))
         val selected = if (language == TranslationLanguage.AUTO) TranslationPolicy.detectLanguage(text) else language
         val voice = checkNotNull(selected.voice)
         val locale = voice.substringBeforeLast('-')
         val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         val ssml = "<speak version=\"1.0\" xml:lang=\"$locale\"><voice name=\"$voice\">$escaped</voice></speak>"
         val form = "ssml=${encode(ssml)}&token=${encode(session.token)}&key=${encode(session.key)}"
-        return http.request("https://cn.bing.com/tfettts?isVertical=1&IG=${encode(session.ig)}&IID=${encode(session.iid)}", form, maxBytes = 2 * 1024 * 1024)
+        return http.bytes("https://cn.bing.com/tfettts?isVertical=1&IG=${encode(session.ig)}&IID=${encode(session.iid)}", form, maxBytes = 2 * 1024 * 1024)
     }
 
     companion object {

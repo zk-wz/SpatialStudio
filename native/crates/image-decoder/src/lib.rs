@@ -67,7 +67,7 @@ fn png_frame(bytes: &[u8], allow_exif: bool) -> Result<Frame, Error> {
     decoder.set_limits(png::Limits { bytes: MAX_OUTPUT });
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|_| Error::InvalidImage)?;
-    byte_length(reader.info().width, reader.info().height)?;
+    let rgba_size = byte_length(reader.info().width, reader.info().height)?;
     if reader.info().bit_depth == png::BitDepth::Sixteen {
         return Err(Error::Unsupported);
     }
@@ -92,28 +92,37 @@ fn png_frame(bytes: &[u8], allow_exif: bool) -> Result<Frame, Error> {
     if size > MAX_OUTPUT {
         return Err(Error::OutputLimit);
     }
-    let mut decoded = vec![0; size];
+    // Expand narrower pixels backwards in this allocation. Already-RGBA PNGs
+    // can use next_frame's bytes directly instead of copying a second frame.
+    let mut rgba = Vec::with_capacity(rgba_size.max(size));
+    rgba.resize(size, 0);
     let info = reader
-        .next_frame(&mut decoded)
+        .next_frame(&mut rgba)
         .map_err(|_| Error::InvalidImage)?;
-    let mut rgba = Vec::with_capacity(byte_length(info.width, info.height)?);
-    for pixel in decoded[..info.buffer_size()].chunks_exact(info.color_type.samples()) {
-        match info.color_type {
-            png::ColorType::Rgba => rgba.extend_from_slice(pixel),
-            png::ColorType::Rgb => rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]),
-            png::ColorType::Grayscale => {
-                rgba.extend_from_slice(&[pixel[0], pixel[0], pixel[0], 255])
-            }
-            png::ColorType::GrayscaleAlpha => {
-                rgba.extend_from_slice(&[pixel[0], pixel[0], pixel[0], pixel[1]])
-            }
-            _ => return Err(Error::Unsupported),
-        }
-    }
-    if rgba.len() != byte_length(info.width, info.height)? {
+    let length = byte_length(info.width, info.height)?;
+    let samples = match info.color_type {
+        png::ColorType::Grayscale => 1,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        _ => return Err(Error::Unsupported),
+    };
+    if info.buffer_size() / samples * 4 != length {
         return Err(Error::InvalidImage);
     }
-    drop(decoded);
+    rgba.resize(length, 0);
+    if samples != 4 {
+        for i in (0..length / 4).rev() {
+            let src = i * samples;
+            let r = rgba[src];
+            let pixel = match samples {
+                1 => [r, r, r, 255],
+                2 => [r, r, r, rgba[src + 1]],
+                _ => [r, rgba[src + 1], rgba[src + 2], 255],
+            };
+            rgba[i * 4..i * 4 + 4].copy_from_slice(&pixel);
+        }
+    }
     // eXIf may follow IDAT. Finish parsing and CRC validation before inspecting it.
     reader.finish().map_err(|_| Error::InvalidImage)?;
     let orientation = match reader.info().exif_metadata.as_deref() {
@@ -183,19 +192,7 @@ fn unpremultiply(rgba: &mut [u8]) {
     }
 }
 
-fn svg_frame(bytes: &[u8], scale: Option<(u32, u32)>, fonts: &[&[u8]]) -> Result<Frame, Error> {
-    let text = std::str::from_utf8(bytes).map_err(|_| Error::InvalidImage)?;
-    let expanded = xinclude::expand(text)?;
-    let doc = roxmltree::Document::parse_with_options(
-        &expanded,
-        roxmltree::ParsingOptions {
-            allow_dtd: false,
-            nodes_limit: 100_000,
-            ..Default::default()
-        },
-    )
-    .map_err(|_| Error::InvalidImage)?;
-    xinclude::check_depth(&doc)?;
+fn svg_tree(doc: &roxmltree::Document<'_>, fonts: &[&[u8]]) -> Result<resvg::usvg::Tree, Error> {
     let has_text = doc
         .descendants()
         .any(|node| node.has_tag_name(("http://www.w3.org/2000/svg", "text")));
@@ -227,13 +224,19 @@ fn svg_frame(bytes: &[u8], scale: Option<(u32, u32)>, fonts: &[&[u8]]) -> Result
         }
         data_resolver(mime, data, options)
     });
-    let tree = resvg::usvg::Tree::from_xmltree(&doc, &options).map_err(|_| Error::InvalidImage)?;
+    let tree = resvg::usvg::Tree::from_xmltree(doc, &options).map_err(|_| Error::InvalidImage)?;
     if external.load(Ordering::Relaxed) {
         return Err(Error::ExternalResource);
     }
     if unsupported_data.load(Ordering::Relaxed) {
         return Err(Error::Unsupported);
     }
+    Ok(tree)
+}
+
+fn svg_frame(bytes: &[u8], scale: Option<(u32, u32)>, fonts: &[&[u8]]) -> Result<Frame, Error> {
+    let text = std::str::from_utf8(bytes).map_err(|_| Error::InvalidImage)?;
+    let tree = xinclude::with_document(text, |doc| svg_tree(doc, fonts))?;
     let natural = tree.size().to_int_size();
     let (width, height) = scale.unwrap_or((natural.width(), natural.height()));
     byte_length(width, height)?;

@@ -34,6 +34,12 @@ JNIEXPORT jboolean JNICALL Java_com_zkwz_spatialstudio_codec_CodecPixels_pack(
     uint8_t *out=destination;
     for(int i=0;i<3;++i) {
         int w=i?width/2:width, h=i?height/2:height;
+        if(pixel[i]==1 && row[i]==w) {
+            size_t bytes=(size_t)w*h;
+            memcpy(out,source[i]+start[i],bytes);
+            out+=bytes;
+            continue;
+        }
         for(int line=0;line<h;++line) {
             const uint8_t *in=source[i]+start[i]+(size_t)line*row[i];
             if(pixel[i]==1) memcpy(out,in,w);

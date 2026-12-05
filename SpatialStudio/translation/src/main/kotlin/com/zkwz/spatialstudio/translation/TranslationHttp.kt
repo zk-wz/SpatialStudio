@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.concurrent.ArrayBlockingQueue
@@ -19,8 +20,14 @@ internal class TranslationHttp {
         { task -> Thread(task, "translation-io").apply { isDaemon = true } }, ThreadPoolExecutor.AbortPolicy())
         .apply { allowCoreThreadTimeOut(true) }
 
-    suspend fun request(url: String, body: String? = null, json: Boolean = false, token: String? = null,
-        maxBytes: Int = 1024 * 1024): ByteArray = try { withTimeout(35_000) {
+    suspend fun text(url: String, body: String? = null, json: Boolean = false, token: String? = null): String =
+        request(url, body, json, token, 1024 * 1024) { it.toString("UTF-8") }
+
+    suspend fun bytes(url: String, body: String, maxBytes: Int): ByteArray =
+        request(url, body, false, null, maxBytes) { it.toByteArray() }
+
+    private suspend fun <T> request(url: String, body: String?, json: Boolean, token: String?,
+        maxBytes: Int, finish: (ByteArrayOutputStream) -> T): T = try { withTimeout(35_000) {
         suspendCancellableCoroutine { continuation ->
             val connection = AtomicReference<HttpURLConnection?>()
             try {
@@ -47,8 +54,8 @@ internal class TranslationHttp {
                                 429 -> throw TranslationException(TranslationFailure.RATE_LIMIT)
                                 else -> throw TranslationException(TranslationFailure.SERVICE)
                             }
-                            val bytes = socket.inputStream.use { input ->
-                                val output = java.io.ByteArrayOutputStream()
+                            val result = socket.inputStream.use { input ->
+                                val output = ByteArrayOutputStream()
                                 val buffer = ByteArray(8192)
                                 while (true) {
                                     if (!continuation.isActive) throw CancellationException()
@@ -57,9 +64,9 @@ internal class TranslationHttp {
                                     if (output.size() + count > maxBytes) throw TranslationException(TranslationFailure.SERVICE)
                                     output.write(buffer, 0, count)
                                 }
-                                output.toByteArray()
+                                finish(output)
                             }
-                            if (continuation.isActive) continuation.resume(bytes)
+                            if (continuation.isActive) continuation.resume(result)
                         } finally { connection.compareAndSet(socket, null); socket.disconnect() }
                     } catch (failure: Exception) {
                         if (continuation.isActive) continuation.resumeWithException(when (failure) {

@@ -333,6 +333,11 @@
           "file": "upstream/patches/smithay/0004-gles-strided-memory-update.patch",
           "sha256": "4d3acc832ace6d07701440917e7203f272603821ca9f54a33e3f3ba097da28b3",
           "note": "GLES strided texture refresh avoids per-frame row packing while preserving texture fences and format conversion"
+        },
+        {
+          "file": "upstream/patches/smithay/0005-gles-strided-memory-import.patch",
+          "sha256": "83c692c6395e0c3c463e7074e871a67d5b8639b7aeffd19f0c1348318ccb8696",
+          "note": "Use pixel row length on the first GLES upload of an aligned padded buffer; retain original texture size, fourcc and fence semantics"
         }
       ]
     },

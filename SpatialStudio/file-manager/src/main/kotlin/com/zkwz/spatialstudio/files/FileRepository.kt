@@ -151,7 +151,8 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
                 entries += FileEntry("${normalized.trimEnd('/')}/$name", name, dir, if (dir) 0 else Files.size(child))
             }
         }
-        return FileListing(entries.sortedWith(compareBy<FileEntry> { !it.directory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }), folder.canWrite(), truncated)
+        entries.sortWith(compareBy<FileEntry> { !it.directory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        return FileListing(entries, folder.canWrite(), truncated)
     }
 
     fun target(path: String, name: String, extension: String? = null): File {

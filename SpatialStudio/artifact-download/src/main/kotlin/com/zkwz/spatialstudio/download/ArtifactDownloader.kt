@@ -142,8 +142,8 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         val digest = if (artifact.verifyDigest) MessageDigest.getInstance("SHA-256") else null
         var count = 0L
         FileOutputStream(assembled).use { output ->
+            val buffer = ByteArray(256 * 1024)
             files.forEach { file -> file.inputStream().use { input ->
-                val buffer = ByteArray(256 * 1024)
                 while (true) {
                     active(); val n = input.read(buffer); if (n < 0) break
                     count = Math.addExact(count, n.toLong()); require(count <= artifact.size)

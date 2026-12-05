@@ -716,6 +716,12 @@ class DeviceDebugProvider : ContentProvider() {
                 }
             }
 
+            "shared_perf_state" -> Handler(Looper.getMainLooper()).post {
+                val host = (requireContext().applicationContext as SpatialApplication).graph.windowHost
+                writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                    .put("requestId", requestId).put("operation", method)
+                    .put("shared", DebugLinuxWindowCapture.sharedPerfState(host)))
+            }
             METHOD_LIST_WINDOWS -> listWindows(requestId, result)
             METHOD_BEGIN_STOP, METHOD_FINISH_STOP, METHOD_CONFIRM_STOP, METHOD_REQUEST_STOP -> {
                 val token = extras?.getLong("stop_token", 0) ?: 0

@@ -331,16 +331,16 @@ impl CoreState {
 
     /// Resolve the PICO-target owner for a toplevel. Parent validation keeps
     /// the chain acyclic; the bound still makes corrupted state harmless.
-    pub(crate) fn root_window_id(&self, window_id: &WindowId) -> WindowId {
-        let mut current = window_id.clone();
+    pub(super) fn root_window_ref<'a>(&'a self, window_id: &'a WindowId) -> &'a WindowId {
+        let mut current = window_id;
         for _ in 0..=self.models.len() {
-            let Some(model) = self.models.get(&current) else {
+            let Some(model) = self.models.get(current) else {
                 break;
             };
             if model.presentation != PresentationMode::ParentEmbedded {
                 break;
             }
-            let Some(parent) = model.presentation_parent_id.clone() else {
+            let Some(parent) = model.presentation_parent_id.as_ref() else {
                 break;
             };
             current = parent;
@@ -348,26 +348,27 @@ impl CoreState {
         current
     }
 
-    fn embedded_children_top_first(&self, root_id: &WindowId) -> Vec<WindowId> {
+    pub(crate) fn root_window_id(&self, window_id: &WindowId) -> WindowId {
+        self.root_window_ref(window_id).clone()
+    }
+
+    fn embedded_children_top_first<'a>(&'a self, root_id: &'a WindowId) -> impl Iterator<Item = &'a WindowId> + 'a {
         self.embedded_order
             .iter()
             .rev()
-            .filter(|id| {
-                self.root_window_id(id) == *root_id
+            .filter(move |id| {
+                self.root_window_ref(id) == root_id
                     && self.models.get(*id).is_some_and(|model| {
                         model.presentation == PresentationMode::ParentEmbedded
                             && (model.presented() || model.is_mappable())
                     })
             })
-            .cloned()
-            .collect()
     }
 
     fn preferred_focus_window(&self, root_id: &WindowId) -> WindowId {
         self.embedded_children_top_first(root_id)
-            .into_iter()
             .next()
-            .unwrap_or_else(|| root_id.clone())
+            .unwrap_or(root_id).clone()
     }
 
     fn embedded_visible_rect(&self, window_id: &WindowId) -> Option<Rectangle<i32, Logical>> {
@@ -468,7 +469,7 @@ impl CoreState {
         let child_sizes = self
             .embedded_order
             .iter()
-            .filter(|child_id| self.root_window_id(child_id) == *root_id)
+            .filter(|child_id| self.root_window_ref(child_id) == root_id)
             .filter_map(|child_id| self.window_geometries.get(child_id).map(|g| g.size))
             .map(|size| (size.w, size.h));
         let required = embedded_root_target((restore.w, restore.h), child_sizes);
@@ -612,7 +613,7 @@ impl CoreState {
         // otherwise the producer can continually replace the pending image.
         if self
             .pending_renders
-            .contains_key(&self.root_window_id(window))
+            .contains_key(self.root_window_ref(window))
         {
             return false;
         }
@@ -665,7 +666,11 @@ impl CoreState {
         window_id: &WindowId,
         root_id: &WindowId,
     ) -> Point<i32, Logical> {
-        self.tree_origin_in_target(window_id) - self.tree_origin_in_target(root_id)
+        if window_id == root_id {
+            (0, 0).into()
+        } else {
+            self.tree_origin_in_target(window_id) - self.tree_origin_in_target(root_id)
+        }
     }
 
     fn pointer_focus_in_tree(
@@ -714,25 +719,18 @@ impl CoreState {
         x: f64,
         y: f64,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let root_id = self.root_window_id(window_id);
+        let root_id = self.root_window_ref(window_id);
         let point = Point::<f64, Logical>::from((x, y));
-        let children = self.embedded_children_top_first(&root_id);
-        let modal_cutoff = children
-            .iter()
-            .position(|id| self.models.get(id).is_some_and(|model| model.modal));
-        let candidate_count = modal_cutoff
-            .map(|index| index + 1)
-            .unwrap_or(children.len());
-        for child in children.into_iter().take(candidate_count) {
-            if let Some(focus) = self.pointer_focus_in_tree(&child, &root_id, point) {
+        for child in self.embedded_children_top_first(root_id) {
+            if let Some(focus) = self.pointer_focus_in_tree(child, root_id, point) {
                 return Some(focus);
             }
+            // A miss on the first modal blocks everything beneath it, including the root.
+            if self.models.get(child).is_some_and(|model| model.modal) {
+                return None;
+            }
         }
-        if modal_cutoff.is_some() {
-            None
-        } else {
-            self.pointer_focus_in_tree(&root_id, &root_id, point)
-        }
+        self.pointer_focus_in_tree(root_id, root_id, point)
     }
 
     fn popup_contains_point(
@@ -742,18 +740,16 @@ impl CoreState {
         x: f64,
         y: f64,
     ) -> bool {
-        let root_id = self.root_window_id(window_id);
+        let root_id = self.root_window_ref(window_id);
         let point = Point::<f64, Logical>::from((x, y));
-        let mut windows = self.embedded_children_top_first(&root_id);
-        windows.push(root_id.clone());
-        windows.into_iter().any(|candidate| {
-            let Some(toplevel) = self.focus_target(&candidate) else {
+        self.embedded_children_top_first(root_id).chain(std::iter::once(root_id)).any(|candidate| {
+            let Some(toplevel) = self.focus_target(candidate) else {
                 return false;
             };
-            let tree_origin = self.tree_origin_in_root_space(&candidate, &root_id);
+            let tree_origin = self.tree_origin_in_root_space(candidate, root_id);
             let geometry_loc = self
                 .window_geometries
-                .get(&candidate)
+                .get(candidate)
                 .map(|geometry| geometry.loc)
                 .unwrap_or_default();
             smithay::desktop::PopupManager::popups_for_surface(&toplevel).any(
@@ -1180,6 +1176,8 @@ impl CoreState {
         let resize_committed = self.resize_feedback.get(&root_id).is_none_or(|feedback| {
             !feedback.is_stale_response(self.committed_resize_serials.get(&root_id).copied())
         });
+        // Snapshot once: presentation and pending focus below mutate the window group.
+        let children: Vec<_> = self.embedded_children_top_first(&root_id).cloned().collect();
         if real_content && resize_committed {
             if let (Some(handle), Some(revision)) = (
                 self.active_surface_handles.get(&root_id).copied(),
@@ -1187,7 +1185,7 @@ impl CoreState {
             ) {
                 // The visible body rect inside the target Surface, never its allocation size.
                 // A root that hosts embedded children keeps the full target as its interactive area.
-                let content_rect = if self.embedded_children_top_first(&root_id).is_empty() {
+                let content_rect = if children.is_empty() {
                     let (_, rect) = self.window_content_layout(&root_id);
                     let rect = rect.to_physical_precise_round(self.ui_scale(&root_id).factor());
                     [rect.loc.x, rect.loc.y, rect.size.w, rect.size.h]
@@ -1219,19 +1217,13 @@ impl CoreState {
                 }
             }
         }
-        let mut ids = self.embedded_children_top_first(&root_id);
-        ids.push(root_id);
-        for id in ids {
-            let mappable = self
-                .models
-                .get(&id)
-                .is_some_and(|model| model.is_mappable());
-            if mappable {
-                if let Some(model) = self.models.get_mut(&id) {
+        for id in children.iter().chain(std::iter::once(&root_id)) {
+            if let Some(model) = self.models.get_mut(id) {
+                if model.is_mappable() {
                     model.mark_presented();
                 }
             }
-            self.maybe_apply_pending_focus(&id);
+            self.maybe_apply_pending_focus(id);
         }
     }
 
@@ -1258,7 +1250,7 @@ impl CoreState {
             .get(&root_id)
             .map(|s| s.h)
             .unwrap_or(self.config.window_height);
-        let (_, content_rect) = self.window_content_layout(&root_id);
+        let (root_origin, content_rect) = self.window_content_layout(&root_id);
         let scale = self.ui_scale(&root_id);
         let (width, height) = self
             .physical_surface_sizes
@@ -1276,24 +1268,26 @@ impl CoreState {
             .get(&root_id)
             .copied()
             .filter(|fade| fade.fraction > 0.0);
-        let mut ids = self.embedded_children_top_first(&root_id);
-        ids.push(root_id.clone());
-        let trees = ids
-            .into_iter()
-            .filter_map(|id| {
-                let surface = self.toplevels.get(&id)?.wl_surface().clone();
+        let trees = if repaint_content {
+            self.embedded_children_top_first(&root_id).chain(std::iter::once(&root_id)).filter_map(|id| {
+                let surface = self.toplevels.get(id)?.wl_surface().clone();
+                let origin = if id == &root_id && !self.is_embedded(id) {
+                    root_origin
+                } else {
+                    self.tree_origin_in_target(id)
+                };
                 Some(host_renderer::TreeSurface {
                     surface,
-                    content_origin: self
-                        .tree_origin_in_target(&id)
-                        .to_physical_precise_round(scale.factor()),
+                    content_origin: origin.to_physical_precise_round(scale.factor()),
                 })
-            })
-            .collect();
+            }).collect()
+        } else {
+            Vec::new() // effect-only blits consume the certified FBO, not the Guest tree
+        };
         let backend = self
             .backend
             .as_mut()
-            .ok_or(RenderError::NoSurface("no backend".into()))?;
+            .ok_or_else(|| RenderError::NoSurface("no backend".into()))?;
         let request = host_renderer::TreeRenderRequest {
             window_id: &root_id,
             repaint_content,
@@ -1778,6 +1772,7 @@ impl CoreState {
         }
         self.models.remove(window_id);
         self.host_presentation_revisions.remove(window_id);
+        let active_handle = self.active_surface_handles.remove(window_id);
         self.submitted_surface_handles.remove(window_id);
         self.presentation_attempts.remove(window_id);
         self.failed_presentation_revisions.remove(window_id);
@@ -1810,16 +1805,25 @@ impl CoreState {
         self.coalesced_renders.remove(window_id);
         self.pending_effect_renders.remove(window_id);
         self.last_callback_tick.remove(window_id);
+        self.last_buffer_path_event.remove(window_id);
+        self.last_reported_visibility.remove(window_id);
+        self.pinned_visibility.remove(window_id);
         if let Some(ticket) = self.close_tickets.get_mut(window_id) {
             ticket.surface_gone = true;
         }
         let drained_buffers = match (
-            was_embedded && !retired_target_pending,
+            was_embedded && !retired_target_pending && active_handle.is_none(),
             self.backend.as_mut(),
         ) {
             (true, _) => Some(Vec::new()),
             (false, Some(backend)) => {
-                backend.begin_window_close(window_id);
+                // The logical window is gone. Its Android SurfaceGone can arrive later (or
+                // not at all); release this generation now, retaining its GPU fence below.
+                if let Some(handle) = active_handle {
+                    backend.detach(window_id, handle);
+                } else {
+                    backend.begin_window_close(window_id);
+                }
                 match backend.poll_window_drain(window_id) {
                     DrainState::Drained { buffers } => Some(buffers),
                     DrainState::Pending => None,
@@ -1832,11 +1836,10 @@ impl CoreState {
             if let Some(ticket) = self.close_tickets.get_mut(window_id) {
                 ticket.renderer_drained = true;
             }
-        } else if !self.close_tickets.contains_key(window_id) {
-            // no ticket will ever poll the closing entry
-            if let Some(backend) = self.backend.as_mut() {
-                backend.forget_window(window_id);
-            }
+        } else if let Some(ticket) = self.close_tickets.get_mut(window_id) {
+            ticket.renderer_drained = false;
+        } else if self.backend.is_some() {
+            self.retired_target_drains.insert(window_id.clone());
         }
         if self.focused.as_ref() == Some(window_id) {
             self.focused = None;
@@ -1872,18 +1875,18 @@ impl CoreState {
             return;
         }
         let Some(model) = self.models.get_mut(&window_id) else {
-            // model already removed (complete-now close): record the surface
-            // fact on the ticket, or drop the backend's closing entry when
-            // no ticket exists (nothing will poll it)
+            // A late SurfaceGone may outlive the ticket, but not the submitted GPU work.
             if let Some(ticket) = self.close_tickets.get_mut(&window_id) {
                 ticket.surface_gone = true;
-            } else if let Some(backend) = self.backend.as_mut() {
-                backend.forget_window(&window_id);
+            } else if self.backend.is_some() {
+                self.retired_target_drains.insert(window_id);
             }
             return;
         };
         if let Some(WindowEvent::Closed { by }) = model.on_surface_gone() {
             self.finish_closed(&window_id, by);
+        } else if self.backend.is_some() {
+            self.retired_target_drains.insert(window_id);
         }
     }
 
@@ -2070,21 +2073,20 @@ impl CoreState {
         let process_grace = Duration::from_millis(self.config.close_process_grace_ms);
         let drain_timeout = Duration::from_millis(self.config.renderer_drain_timeout_ms);
 
-        let ids: Vec<WindowId> = self.close_tickets.keys().cloned().collect();
-        let mut drains: Vec<bool> = Vec::with_capacity(ids.len());
-        for id in &ids {
-            drains.push(match self.backend.as_mut() {
-                Some(b) => matches!(b.poll_window_drain(id), DrainState::Drained { .. }),
-                None => true,
-            });
-        }
-
         let mut actions: Vec<(WindowId, TicketAction)> = Vec::new();
         let mut complete: Vec<WindowId> = Vec::new();
-        for (idx, id) in ids.iter().enumerate() {
-            let Some(ticket) = self.close_tickets.get_mut(id) else {
-                continue;
+        for (id, ticket) in &mut self.close_tickets {
+            let drained = match self.backend.as_mut() {
+                Some(b) => match b.poll_window_drain(id) {
+                    DrainState::Pending => false,
+                    DrainState::Drained { buffers } => {
+                        release_window_buffers(buffers);
+                        true
+                    }
+                },
+                None => true,
             };
+
             if !ticket.client_converged {
                 // Err(InvalidId) = the client is gone (wayland-backend
                 // invalidates the id on disconnect)
@@ -2097,7 +2099,7 @@ impl CoreState {
                     ticket.client_converged = true;
                 }
             }
-            if drains[idx] {
+            if drained {
                 ticket.renderer_drained = true;
             } else if !ticket.renderer_drained
                 && now.duration_since(ticket.requested_at) >= drain_timeout
@@ -2107,9 +2109,10 @@ impl CoreState {
                     window_id = id.0,
                     launch_id = ticket.launch_id,
                 );
-                // never claim the fence reached: force the same ladder
-                // transition the deadline path would have reached; the
-                // backend's closing entry is dropped when the ticket dies
+                // Explicit drain timeout: retire this fence, never a newer active target's fence.
+                if let Some(backend) = self.backend.as_mut() {
+                    backend.forget_window(id);
+                }
                 ticket.renderer_drained = true;
                 match ticket.escalation_stage() {
                     EscalationStage::None => {

@@ -119,6 +119,7 @@ internal suspend fun preparePhotoEnvironment(candidate: WorkspaceEnvironmentCand
         val panorama = if (direct) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(imported)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = true
                 decoder.setTargetColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))
                 // Retain native sample pixels; bound larger user images to the existing backdrop texture scale.
                 val scale = minOf(1f, 6144f / maxOf(info.size.width, info.size.height))
@@ -126,6 +127,9 @@ internal suspend fun preparePhotoEnvironment(candidate: WorkspaceEnvironmentCand
             }
         } else BitmapFactory.decodeFile(File(candidate.file, PhotoPanorama.FILE_NAME).absolutePath,
             BitmapFactory.Options().apply { inMutable = true; inPreferredConfig = Bitmap.Config.ARGB_8888 })
+        // Mask the private decode in place when its format already matches the display texture.
+        val display = if (panorama.isMutable && panorama.config == Bitmap.Config.ARGB_8888) panorama
+            else try { panorama.copy(Bitmap.Config.ARGB_8888, true) } finally { panorama.recycle() }
         try {
             val model = if (direct) PhotoGeometry(1f) else {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -136,12 +140,9 @@ internal suspend fun preparePhotoEnvironment(candidate: WorkspaceEnvironmentCand
                     PhotoGeometry(aspect, PhotoDepth(w, h, FloatArray(w * h) { input.readFloat() }))
                 }
             }
-            val display = panorama.copy(Bitmap.Config.ARGB_8888, true)
-            try {
-                PhotoPanorama.applyDisplayMask(display, model.projection)
-                display to model
-            } catch (failure: Throwable) { display.recycle(); throw failure }
-        } finally { panorama.recycle() }
+            PhotoPanorama.applyDisplayMask(display, model.projection)
+            display to model
+        } catch (failure: Throwable) { display.recycle(); throw failure }
     }
     val root = Entity().also { it.enabled = false }
     val resources = mutableListOf<AutoCloseable>()
