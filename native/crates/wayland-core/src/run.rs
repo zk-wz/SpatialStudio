@@ -674,7 +674,10 @@ pub fn run(
                 info!(name: "session_stop_dispatch_restored", result = "ok");
             }
             state.drive_timer(scheduled);
-            if let Some(backend) = state.backend.as_mut() { backend.poll_frozen_frames(); }
+            if let Some(backend) = state.backend.as_mut() {
+                backend.poll_frozen_frames();
+                backend.reap_retired_textures();
+            }
             TimeoutAction::ToInstant(window_model::next_pacing_tick(
                 scheduled,
                 std::time::Instant::now(),

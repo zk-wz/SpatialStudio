@@ -38,6 +38,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 
 
@@ -86,6 +87,7 @@ class LinuxContainerActivity : ComponentActivity() {
     private var keyboardOpenDeadline = 0L
     private val imeSettingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var surfaceView: SurfaceView
+    private val surfaceLocation = IntArray(2)
     private val backInputCoordinator get() = windowHost(this).backInputCoordinator
     private var screenshot: WindowScreenshot? by mutableStateOf(null)
     internal fun screenshotControllerForDebug(): WindowScreenshot? = if (BuildConfig.DEBUG) screenshot else null
@@ -399,7 +401,7 @@ class LinuxContainerActivity : ComponentActivity() {
             literalAvailable={imeView?.inputActive==true})
 
         imeSettingsScope.launch {
-            windowHost(this@LinuxContainerActivity).registry.windows.collect { windows ->
+            windowHost(this@LinuxContainerActivity).registry.windows.distinctUntilChangedBy { it[id] }.collect { windows ->
                 val record = windows[id] ?: return@collect
                 if (record.generation != windowGeneration || record.presentationRevision != windowPresentationRevision) return@collect
                 applyDragScrollStartupMode()
@@ -515,24 +517,25 @@ class LinuxContainerActivity : ComponentActivity() {
                         rememberDragScrollChoice()
                     }
                 })
-            val input = (applicationContext as SpatialWindowHostProvider).chineseInput
-            val panel=input?.panel?.collectAsState()?.value?:ChineseCandidatePanel()
-            val scale=input?.scalePercent?.collectAsState()?.value?:InputMethodSettings.DEFAULT_SCALE
-            val ownPanel=panel.takeIf {it.windowId==windowId?.raw}?:ChineseCandidatePanel()
             androidx.compose.runtime.SideEffect {
                 if(windowInputFocused && cursor!=null)
                     builtinTarget?.takeIf {it.available()}?.let(sharedKeyboard::select)
             }
-            if (inputFocused && cursor != null && (cursorKeyboard || ownPanel.preedit.isNotEmpty() || ownPanel.candidates.isNotEmpty())) {
-                ChineseCandidatePopup(ownPanel, cursor, input, scale,
-                    attach = { chineseCandidateRoot = it },
-                    detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
-                    firstCandidateBounds = { firstChineseCandidateBounds = it },
-                    keyboard = if(cursorKeyboard)CursorKeyboardControl(
-                        {if(imeView===editor && editor?.editorEpoch==editorEpoch && inputFocused && keyboardMode.ownsShortcut) {
-                            openFullKeyboard()
-                        }},{cursorKeyboardShortcut=it as FullKeyboardShortcut},
-                        {if(cursorKeyboardShortcut===it)cursorKeyboardShortcut=null},editorEpoch?:0L)else null)
+            if (inputFocused && cursor != null) {
+                val input = (applicationContext as SpatialWindowHostProvider).chineseInput
+                val panel = input?.panel?.collectAsState()?.value?.takeIf { it.windowId == windowId?.raw }
+                if (cursorKeyboard || panel != null && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty())) {
+                    val scale = input?.scalePercent?.collectAsState()?.value ?: InputMethodSettings.DEFAULT_SCALE
+                    ChineseCandidatePopup(panel ?: remember { ChineseCandidatePanel() }, cursor, input, scale,
+                        attach = { chineseCandidateRoot = it },
+                        detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
+                        firstCandidateBounds = { firstChineseCandidateBounds = it },
+                        keyboard = if(cursorKeyboard)CursorKeyboardControl(
+                            {if(imeView===editor && editor?.editorEpoch==editorEpoch && inputFocused && keyboardMode.ownsShortcut) {
+                                openFullKeyboard()
+                            }},{cursorKeyboardShortcut=it as FullKeyboardShortcut},
+                            {if(cursorKeyboardShortcut===it)cursorKeyboardShortcut=null},editorEpoch?:0L)else null)
+                }
             }
         }
         }
@@ -687,16 +690,15 @@ class LinuxContainerActivity : ComponentActivity() {
         ?.let { surfaceSink(this) }
 
     private fun bufferXY(ev: MotionEvent, historyIndex: Int = -1): Pair<Float, Float> {
-        val loc = IntArray(2)
         val eventX = if (historyIndex >= 0) ev.getHistoricalX(historyIndex) else ev.x
         val eventY = if (historyIndex >= 0) ev.getHistoricalY(historyIndex) else ev.y
         if (::surfaceView.isInitialized) {
-            surfaceView.getLocationInWindow(loc)
+            surfaceView.getLocationInWindow(surfaceLocation)
             val w = surfaceView.width
             val h = surfaceView.height
             return toBufferCoords(
-                eventX - loc[0],
-                eventY - loc[1],
+                eventX - surfaceLocation[0],
+                eventY - surfaceLocation[1],
                 w,
                 h,
                 lastSurfaceWidth.takeIf { it > 0 } ?: w,
@@ -718,7 +720,8 @@ class LinuxContainerActivity : ComponentActivity() {
         val id = windowId ?: return super.dispatchTouchEvent(ev)
         val sink = sink() ?: return super.dispatchTouchEvent(ev)
         val t = ev.eventTime
-        val (x, y) = bufferXY(ev)
+        val position = bufferXY(ev)
+        val (x, y) = position
         // Swan forwards a two-finger scroll as SOURCE_MOUSE + TOOL_TYPE_FINGER
         // through dispatchTouchEvent, including DOWN before any axis value.
         // Classification identifies the stream even when pointerCount is one.
@@ -728,7 +731,7 @@ class LinuxContainerActivity : ComponentActivity() {
             ends = ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL,
             scrollEvidence = ev.classification == MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE ||
                 (-1 until ev.historySize).any { pointerAxis(ev, it) != null },
-            position = x to y,
+            position = position,
         )
         if (scrollAnchor != null) {
             if (touchLeftPressed && ev.buttonState and MotionEvent.BUTTON_PRIMARY == 0) {
@@ -752,7 +755,7 @@ class LinuxContainerActivity : ComponentActivity() {
             dragScroll.discard(scrollStream(ev, DragScrollGesture.Channel.TOUCH))
             return true
         }
-        if (handleDragScroll(ev, DragScrollGesture.Channel.TOUCH, sink, id)) return true
+        if (handleDragScroll(ev, DragScrollGesture.Channel.TOUCH, sink, id, x, y)) return true
         trackSpatialContact(ev, DragScrollGesture.Channel.TOUCH)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -794,7 +797,7 @@ class LinuxContainerActivity : ComponentActivity() {
         if ((ev.actionMasked == MotionEvent.ACTION_BUTTON_PRESS || ev.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) &&
             ev.actionButton == MotionEvent.BUTTON_PRIMARY || ev.actionMasked == MotionEvent.ACTION_MOVE ||
             ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE) {
-            if (handleDragScroll(ev, DragScrollGesture.Channel.BUTTON, sink, id)) return true
+            if (handleDragScroll(ev, DragScrollGesture.Channel.BUTTON, sink, id, x, y)) return true
             trackSpatialContact(ev, DragScrollGesture.Channel.BUTTON)
         }
         val handled = when (ev.actionMasked) {
@@ -877,12 +880,12 @@ class LinuxContainerActivity : ComponentActivity() {
         }
     }
 
-    private fun handleDragScroll(ev: MotionEvent, channel: DragScrollGesture.Channel, sink: LinuxSurfaceSink, id: WindowId): Boolean {
+    private fun handleDragScroll(ev: MotionEvent, channel: DragScrollGesture.Channel, sink: LinuxSurfaceSink,
+        id: WindowId, x: Float, y: Float): Boolean {
         val stream = scrollStream(ev, channel)
         val starts = ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_BUTTON_PRESS
         if (!dragScroll.owns(stream) && !(dragScrollAvailable && dragScrollEnabled && starts && isSpatialContact(ev))) return false
         if (starts && (!dragScrollAvailable || !dragScrollEnabled)) return true
-        val (x, y) = bufferXY(ev)
         val t = ev.eventTime
         if (starts) {
             val scale = maxOf(lastSurfaceWidth.toFloat() / surfaceView.width.coerceAtLeast(1),
@@ -1148,22 +1151,10 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     private fun syncModifiers(sink: LinuxSurfaceSink, id: WindowId, ev: KeyEvent, t: Long) {
-        syncModifierGroup(
-            sink, id, t, ev.isCtrlPressed,
-            intArrayOf(LinuxEvdev.KEY_LEFTCTRL, LinuxEvdev.KEY_RIGHTCTRL),
-        )
-        syncModifierGroup(
-            sink, id, t, ev.isAltPressed,
-            intArrayOf(LinuxEvdev.KEY_LEFTALT, LinuxEvdev.KEY_RIGHTALT),
-        )
-        syncModifierGroup(
-            sink, id, t, ev.isShiftPressed,
-            intArrayOf(LinuxEvdev.KEY_LEFTSHIFT, LinuxEvdev.KEY_RIGHTSHIFT),
-        )
-        syncModifierGroup(
-            sink, id, t, ev.isMetaPressed,
-            intArrayOf(LinuxEvdev.KEY_LEFTMETA, LinuxEvdev.KEY_RIGHTMETA),
-        )
+        syncModifierGroup(sink, id, t, ev.isCtrlPressed, LinuxEvdev.KEY_LEFTCTRL, LinuxEvdev.KEY_RIGHTCTRL)
+        syncModifierGroup(sink, id, t, ev.isAltPressed, LinuxEvdev.KEY_LEFTALT, LinuxEvdev.KEY_RIGHTALT)
+        syncModifierGroup(sink, id, t, ev.isShiftPressed, LinuxEvdev.KEY_LEFTSHIFT, LinuxEvdev.KEY_RIGHTSHIFT)
+        syncModifierGroup(sink, id, t, ev.isMetaPressed, LinuxEvdev.KEY_LEFTMETA, LinuxEvdev.KEY_RIGHTMETA)
     }
 
     private fun syncModifierGroup(
@@ -1171,13 +1162,16 @@ class LinuxContainerActivity : ComponentActivity() {
         id: WindowId,
         t: Long,
         want: Boolean,
-        scans: IntArray,
+        left: Int,
+        right: Int,
     ) {
-        val active = scans.filter { it in pressedKeys }
-        if (want && active.isEmpty()) {
-            forwardKey(sink, id, scans.first(), true, t)
-        } else if (!want) {
-            active.forEach { forwardKey(sink, id, it, false, t) }
+        val leftDown = left in pressedKeys
+        val rightDown = right in pressedKeys
+        if (want) {
+            if (!leftDown && !rightDown) forwardKey(sink, id, left, true, t)
+        } else {
+            if (leftDown) forwardKey(sink, id, left, false, t)
+            if (rightDown) forwardKey(sink, id, right, false, t)
         }
     }
 
@@ -1284,7 +1278,7 @@ private data class SpatialFocusState(
  * Wayland button events do not carry coordinates. Keep this ordering explicit
  * because Android mouse release precedes the matching touch-path ACTION_UP.
  */
-internal fun dispatchPointerButtonAt(
+internal inline fun dispatchPointerButtonAt(
     motion: () -> Unit,
     button: () -> Boolean,
     frame: () -> Unit,
@@ -1294,7 +1288,7 @@ internal fun dispatchPointerButtonAt(
 }
 
 /** Resolve the pointer target first, then deliver scroll in its own frame. */
-internal fun dispatchPointerAxisAt(
+internal inline fun dispatchPointerAxisAt(
     motion: () -> Unit,
     axis: () -> Unit,
     frame: () -> Unit,

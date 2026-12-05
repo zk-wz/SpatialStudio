@@ -300,6 +300,7 @@ object TouchpadScrollSpeed {
 fun PointerAxisDelta.withTouchpadSpeed(percent: Int): PointerAxisDelta {
     if (source != PointerAxisSource.FINGER) return this
     val factor = (if (TouchpadScrollSpeed.isValid(percent)) percent else TouchpadScrollSpeed.DEFAULT) / 100f
+    if (factor == 1f) return this
     return copy(vertical = vertical * factor, horizontal = horizontal * factor)
 }
 

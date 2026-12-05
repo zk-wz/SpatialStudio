@@ -139,17 +139,19 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
         val mask=frame.mask
         val canvas=node.beginRecording(width,height)
         canvas.drawColor(Color.TRANSPARENT,BlendMode.CLEAR)
-        val layer=canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)
+        val masked=mask!=null || frame.previous!=null
+        if(masked)canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)
         val normalized=canvas.save()
         canvas.scale(width/64f,height/64f)
         controlPaint.updateContours(frame.contours?:baseContours)
         controlPaint.draw(canvas,frame.grabbed)
         canvas.restoreToCount(normalized)
-        if(mask!=null || frame.previous!=null) {
+        if(masked) {
             maskPaint.shader=maskShader.shader(mask,width.toFloat(),height.toFloat(),previous=frame.previous,blend=frame.blend)
             canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),maskPaint)
+            canvas.restore()
         }
-        canvas.restoreToCount(layer);node.endRecording()
+        node.endRecording()
         renderer.setContentRoot(node)
         val flags=renderer.createRenderRequest().setVsyncTime(java.lang.System.nanoTime())
             .setFrameCommitCallback(executor) {if(!closed && !failed)drawn=true}.syncAndDraw()

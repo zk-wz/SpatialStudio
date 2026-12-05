@@ -16,6 +16,7 @@ object NativeBridge {
     external fun nativeChildProcessLimitingEnabled(): Boolean
     external fun nativeImageCreateInput(bytes: ByteArray): Int
     external fun nativeImageValidate(fd: Int, width: Int, height: Int, stride: Int): Int
+    external fun nativeImageReadPixels(fd: Int, bitmap: android.graphics.Bitmap): Boolean
     external fun nativeImageDecode(fd: Int, kind: Int, width: Int, height: Int): LongArray?
 
     /**

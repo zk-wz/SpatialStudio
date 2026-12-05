@@ -166,6 +166,7 @@ private class ThreadedMediaController(
                 engine?.let { cachedMetrics = it.release() }
                 engine = null
             } finally {
+                activeSurface = null
                 cached = cached.copy(state = MediaPlaybackState.RELEASED)
                 caller.post {
                     releaseFinished = true

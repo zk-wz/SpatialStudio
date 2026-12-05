@@ -140,21 +140,22 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 val applications = graph.catalog.fileApplications(metadataGeneration = association?.generation).filter { association == null || it.desktopId in association.availableDesktopIds }
                     .fileApplicationChoices(association?.desktopId)
                 fileChoicesGate.withLock {
-                val cached = cachedFileChoices?.takeIf { it.first == applications }?.second
-                val installed = graph.catalog.store.value.installed.associateBy { it.desktopId }
-                val choices = cached ?: applications.map { application ->
-                    val item = installed[application.desktopId]
-                    val file = item?.let(graph.storeController::resolveIconFile)
-                    val localIcon = if (file != null && item != null) graph.storeController.iconDecoder.decodeFile(file,
-                        "open-with:${graph.storeController.iconCacheKey(item,file)}:96", 96) else null
-                    val bundled = if (item != null && item.source != com.zkwz.spatialstudio.catalog.StoreSource.LOCAL)
-                        com.zkwz.spatialstudio.content.store.bundledStoreIcon(application.desktopId) else null
-                    val realIcon = localIcon ?: bundled?.let(::renderFileApplicationIcon)
-                    com.zkwz.spatialstudio.windowhost.FileOpenApplication(application.desktopId, application.name,
-                        realIcon ?: renderFileApplicationIcon(com.zkwz.spatialstudio.R.drawable.store_generic), realIcon == null)
-                }
-                cachedFileChoices = applications to choices
-                choices.map { it.copy(isDefault = it.desktopId == association?.desktopId) }.sortedByDescending { it.isDefault }
+                    val choices = cachedFileChoices?.takeIf { it.first == applications }?.second ?: run {
+                        val installed = graph.catalog.store.value.installed.associateBy { it.desktopId }
+                        var generic: android.graphics.Bitmap? = null
+                        applications.map { application ->
+                            val item = installed[application.desktopId]
+                            val file = item?.let(graph.storeController::resolveIconFile)
+                            val localIcon = if (file != null && item != null) graph.storeController.iconDecoder.decodeFile(file,
+                                "open-with:${graph.storeController.iconCacheKey(item,file)}:96", 96) else null
+                            val bundled = if (item != null && item.source != com.zkwz.spatialstudio.catalog.StoreSource.LOCAL)
+                                com.zkwz.spatialstudio.content.store.bundledStoreIcon(application.desktopId) else null
+                            val realIcon = localIcon ?: bundled?.let(::renderFileApplicationIcon)
+                            val icon = realIcon ?: generic ?: renderFileApplicationIcon(com.zkwz.spatialstudio.R.drawable.store_generic).also { generic = it }
+                            com.zkwz.spatialstudio.windowhost.FileOpenApplication(application.desktopId, application.name, icon, realIcon == null)
+                        }.also { cachedFileChoices = applications to it }
+                    }
+                    choices.map { it.copy(isDefault = it.desktopId == association?.desktopId) }.sortedByDescending { it.isDefault }
                 }
             }.getOrNull()
             kotlinx.coroutines.withContext(Dispatchers.Main) { complete(choices) }
@@ -241,15 +242,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
         return android.os.ParcelFileDescriptor.adoptFd(NativeBridge.nativeImageCreateInput(bytes)).use { encoded ->
             imageDecoder.decode(encoded, 1).use { decoded ->
                 check(decoded.width.toLong() * decoded.height <= 20_000_000L)
-                val pixels = ByteArray(decoded.stride * decoded.height)
-                var offset = 0
-                while (offset < pixels.size) {
-                    val count = android.system.Os.pread(decoded.fd.fileDescriptor, pixels, offset, pixels.size - offset, offset.toLong())
-                    check(count > 0); offset += count
-                }
                 android.graphics.Bitmap.createBitmap(decoded.width, decoded.height, android.graphics.Bitmap.Config.ARGB_8888).also { bitmap ->
                     check(bitmap.rowBytes == decoded.stride)
-                    bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(pixels))
+                    check(NativeBridge.nativeImageReadPixels(decoded.fd.fd, bitmap))
                 }
             }
         }
@@ -289,11 +284,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.HIDDEN else mode
         }.distinctUntilChanged()
 
-    override val windowHandProtectionDefaultLocked: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtectionDefaultLocked }.distinctUntilChanged()
+    override val windowHandProtectionDefaultLocked: kotlinx.coroutines.flow.Flow<Boolean> by lazy {
+        graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtectionDefaultLocked }.distinctUntilChanged()
+    }
 
-    override val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtection }.distinctUntilChanged()
+    override val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean> by lazy {
+        graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtection }.distinctUntilChanged()
+    }
 
     override val navigationQuickState: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.NavigationQuickState>
         get() = combine(graph.settings.snapshot, graph.settings.keyboardSaving,
@@ -324,8 +321,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     override val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowDragScroll }.distinctUntilChanged()
 
-    override val dragScrollPreferences: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.DragScrollPreferences>
-        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.dragScroll }.distinctUntilChanged()
+    override val dragScrollPreferences: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.DragScrollPreferences> by lazy {
+        graph.settings.snapshot.filter { it.ready }.map { it.values.dragScroll }.distinctUntilChanged()
+    }
 
     override fun rememberApplicationDragScrollMode(appId: String, enabled: Boolean) {
         graph.settings.saveApplicationDragScrollMode(appId, enabled)
@@ -561,12 +559,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                         spec
                     }
                 },
-                readMesaAsset = {
+                openMesaAsset = {
                     val root = rootfsManager.liveRootfsDir()
                     val known = remoteEnvironment.selection.getJSONArray("knownVersions")
                     if (root != null && (remoteEnvironment.patchInProgress ||
                         com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
-                            .read((0 until known.length()).map(known::getString).toSet()) != null)) readMesaAsset() else null
+                            .read((0 until known.length()).map(known::getString).toSet()) != null)) openMesaAsset() else null
                 },
                 prepareApplicationDefaults = rootfsManager::ensureApplicationDefaults,
                 environmentUpdatesAllowed = {
@@ -850,8 +848,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
         }
     }
 
-    private fun readMesaAsset(): ByteArray? = try {
-        remoteEnvironment.payload.open("gpu-mesa.tar.zst").use { it.readBytes() }
+    private fun openMesaAsset(): java.io.InputStream? = try {
+        remoteEnvironment.payload.open("gpu-mesa.tar.zst")
     } catch (_: Exception) { null }
 
     /**

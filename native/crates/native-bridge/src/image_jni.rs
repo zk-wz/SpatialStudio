@@ -84,6 +84,42 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageValid
         .map_or(-1, |_| length as i32)
 }
 
+// The caller owns both the validated sealed output and a fresh software bitmap.
+// Read into its final storage. Do not retain the address across unlock or publish partial pixels.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageReadPixels(
+    env: JNIEnv,
+    _this: JObject,
+    fd: jint,
+    target: JObject,
+) -> jni::sys::jboolean {
+    let bitmap = unsafe { ndk::bitmap::Bitmap::from_jni(env.get_raw(), target.as_raw()) };
+    let Ok(info) = bitmap.info() else { return 0 };
+    let Ok(pixels) = bitmap.lock_pixels() else { return 0 };
+    let len = info.stride() as usize * info.height() as usize;
+    let mut offset = 0;
+    while offset < len {
+        // The NDK owns exactly stride * height writable bytes until unlock.
+        let n = unsafe {
+            libc::pread(
+                fd,
+                pixels.cast::<u8>().add(offset).cast(),
+                len - offset,
+                offset as libc::off_t,
+            )
+        };
+        if n > 0 {
+            offset += n as usize;
+        } else if n == 0
+            || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+        {
+            break;
+        }
+    }
+    u8::from(bitmap.unlock_pixels().is_ok() && offset == len)
+}
+
 fn resource_budget() -> bool {
     // ART reserves large virtual regions; bound additional space after startup.
     let Ok(statm) = std::fs::read_to_string("/proc/self/statm") else {

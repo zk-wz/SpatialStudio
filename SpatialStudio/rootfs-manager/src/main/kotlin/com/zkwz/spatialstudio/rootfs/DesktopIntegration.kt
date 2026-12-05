@@ -37,7 +37,7 @@ object DesktopIntegration {
             val source = safe(root, "usr/share/applications/$desktop")
             val record = safe(root, "var/lib/pacman/local/$name-$version/desc")
             val installed = record.isFile && record.length() <= 128 * 1024 &&
-                record.readText().contains("%NAME%\n$name\n") && record.readText().contains("%VERSION%\n$version\n")
+                record.readText().let { "%NAME%\n$name\n" in it && "%VERSION%\n$version\n" in it }
             val target = safe(root, HostApplications.DATA_DIRECTORY.removePrefix("/") + "/applications/$desktop")
             val launcher = safe(root, "${LAUNCHERS.removePrefix("/")}/$desktop")
             if (!installed || !source.isFile) {
@@ -118,7 +118,7 @@ object DesktopIntegration {
             .joinToString("") { (mime, desktop) -> "$mime=$desktop;\n" }
         if (additions.isNotEmpty()) {
             var inserted = false
-            val updated = if ("[Default Applications]" in previous.lineSequence().toList()) {
+            val updated = if ("[Default Applications]" in previous.lineSequence()) {
                 previous.lineSequence().joinToString("\n") { line ->
                     if (!inserted && line == "[Default Applications]") {
                         inserted = true; "$line\n${additions.trimEnd()}"

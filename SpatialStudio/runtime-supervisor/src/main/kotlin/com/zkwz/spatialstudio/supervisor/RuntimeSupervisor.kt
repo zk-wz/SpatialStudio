@@ -33,6 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -543,7 +544,7 @@ class RuntimeSupervisor internal constructor(
                         current = File(logDir, "session-output.log")
                         written = 0
                     }
-                    current.appendBytes(buf.copyOf(n))
+                    FileOutputStream(current, true).use { it.write(buf, 0, n) }
                     written += n
                 }
             } catch (_: Exception) {

@@ -66,6 +66,15 @@ object ImageDecoderGate {
                     checkCase("png-pixels-and-sealed-output") {
                         pixels(png, 1, 0, 0).contentEquals(byteArrayOf(-1, 0, 0, -1, 0, -1, 0, -128))
                     }
+                    checkCase("clipboard-bitmap-preserves-raw-rgba") {
+                        val bitmap = app.decodeScreenshotClipboardImage(png) ?: return@checkCase false
+                        try {
+                            val pixels = java.nio.ByteBuffer.allocate(bitmap.byteCount)
+                            bitmap.copyPixelsToBuffer(pixels)
+                            bitmap.width == 2 && bitmap.height == 1 &&
+                                pixels.array().contentEquals(byteArrayOf(-1, 0, 0, -1, 0, -1, 0, -128))
+                        } finally { bitmap.recycle() }
+                    }
                     checkCase("png-exif-eight-orientations-real-isolated-pixels") {
                         (1..8).all { orientation ->
                             input(pngWithExif(png, orientation)).use { encoded ->

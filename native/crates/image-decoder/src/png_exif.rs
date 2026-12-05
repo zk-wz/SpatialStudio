@@ -130,7 +130,7 @@ pub(super) fn orientation(bytes: &[u8]) -> Result<u8, Error> {
     Ok(orientation.unwrap_or(1))
 }
 
-pub(super) fn orient(frame: Frame, orientation: u8) -> Result<Frame, Error> {
+pub(super) fn orient(mut frame: Frame, orientation: u8) -> Result<Frame, Error> {
     if orientation == 1 {
         return Ok(frame);
     }
@@ -139,13 +139,27 @@ pub(super) fn orient(frame: Frame, orientation: u8) -> Result<Frame, Error> {
     } else {
         (frame.width, frame.height)
     };
-    let mut rgba = vec![0; byte_length(width, height)?];
+    let length = byte_length(width, height)?;
+    if (2..=4).contains(&orientation) {
+        // These reflections keep the row width, so no second frame is needed.
+        let (pixels, _) = frame.rgba.as_chunks_mut::<4>();
+        let w = width as usize;
+        match orientation {
+            2 => pixels.chunks_exact_mut(w).for_each(|row| row.reverse()),
+            3 => pixels.reverse(),
+            _ => {
+                let (upper, lower) = pixels.split_at_mut(height as usize / 2 * w);
+                for (top, bottom) in upper.chunks_exact_mut(w).zip(lower.rchunks_exact_mut(w)) {
+                    top.swap_with_slice(bottom);
+                }
+            }
+        }
+        return Ok(frame);
+    }
+    let mut rgba = vec![0; length];
     for y in 0..frame.height {
         for x in 0..frame.width {
             let (dx, dy) = match orientation {
-                2 => (frame.width - 1 - x, y),
-                3 => (frame.width - 1 - x, frame.height - 1 - y),
-                4 => (x, frame.height - 1 - y),
                 5 => (y, x),
                 6 => (frame.height - 1 - y, x),
                 7 => (frame.height - 1 - y, frame.width - 1 - x),

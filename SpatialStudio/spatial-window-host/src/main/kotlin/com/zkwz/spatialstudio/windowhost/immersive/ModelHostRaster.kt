@@ -71,7 +71,12 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         {active?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}},
         alwaysOnTop = key is ShellNotificationKey || key==FullSpaceOnboardingKey || key==FullOnboardingCueKey || key==FullOnboardingSuccessKey) {scene.inputChildOrder(key)}
     private var drawLease: AutoCloseable?=null
-    private val retired=mutableListOf<Pair<Target,Long>>()
+    private val retired=ArrayDeque<Pair<Target,Long>>()
+    fun countSurfaceTargets(result: ModelSurfaceTargets) {
+        active?.let {result.active.add(it.width,it.height)}
+        candidate?.let {result.candidate.add(it.width,it.height)}
+        for((target,_) in retired)result.awaitingRetirement.add(target.width,target.height)
+    }
     val hitEntity get()=drawable
     val visible get()=drawable.enabled && active?.framed==true
     // A title drawable is below its hit owner; that owner's input gate must not certify its own pixels.
@@ -226,7 +231,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
             if(drawLease==null)drawLease=registerDraw()
             if(input && hitLease==null && !usesBodyHit && !nativeDrag)
                 hitLease=scene.hitPlanes.register(key,family,drawable,
-                    {active?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},
+                    {active?.geometry},
                     {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY) &&
                         scene.navigationBar.navigationInputEnabled(key) && scene.onboardingRasterInputEnabled(key,owner)},{scene.inputChildOrder(key)},
                     hitMask={
@@ -265,7 +270,9 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
             // Change only the real hit/draw family. The existing raster retains its committed frame.
             scene.components.reassignOwner(key,semanticOwner)
         }
-        retired.filter {it.second<=scene.presentationFrame}.toList().forEach {it.first.close();retired.remove(it)}
+        while(retired.isNotEmpty() && retired.first().second<=scene.presentationFrame) {
+            retired.first().first.close();retired.removeFirst()
+        }
         val source=parent
         val window=owner?.let {scene.windows[it]}
         drawable.enabled=componentExposure!=ShellComponentExposure.NONE && source!=null && scene.panelVisible(key) &&

@@ -11,6 +11,8 @@ import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class DebugLinuxWindowTarget(
     val windowId: String,
@@ -362,6 +364,28 @@ object DebugLinuxWindowCapture {
 
     fun hasWindowFocus(host: SpatialWindowHost, windowId: WindowId): Boolean =
         host.linuxSurfaceForDebug(windowId)?.hasWindowFocus() == true || host.pinActivityForDebug(windowId)?.hasWindowFocus() == true
+
+    /** Main-thread snapshot of Shared Linux SurfaceViews, without resolving titles or reading pixels. */
+    fun sharedPerfState(host: SpatialWindowHost): JSONObject {
+        val records = host.registry.windows.value
+        val endpoints = JSONArray()
+        for ((id, view) in host.linuxSurfacesForDebug()) {
+            val record = records[id]
+            val holder = view.holder
+            val valid = holder.surface.isValid
+            val frame = holder.surfaceFrame
+            endpoints.put(JSONObject().put("windowId", id.raw)
+                .put("viewWidth", view.width).put("viewHeight", view.height)
+                .put("surfaceValid", valid)
+                .put("bufferWidth", if (valid) frame.width() else JSONObject.NULL)
+                .put("bufferHeight", if (valid) frame.height() else JSONObject.NULL)
+                .put("containerGeneration", record?.generation)
+                .put("visibility", record?.visibility).put("contentReady", record?.contentReady)
+                .put("peerPid", record?.peerPid))
+        }
+        return JSONObject().put("registeredLinuxWindows", records.values.count { it.contentSource == WindowContentSource.LINUX })
+            .put("endpoints", endpoints)
+    }
 
     fun targets(host: SpatialWindowHost): List<DebugLinuxWindowTarget> {
         val records = host.registry.windows.value

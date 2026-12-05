@@ -70,33 +70,55 @@ object PhotoPanorama {
         return 0xff000000.toInt() or rb or g
     }
 
-    private class Pixels(bitmap: Bitmap) {
+    // All columns in an output scanline use the same two source rows. Consecutive
+    // indices occupy different slots even when projection reflects or skips rows.
+    private class Pixels(private val bitmap: Bitmap) {
         private val width = bitmap.width
-        private val height = bitmap.height
-        private val values = IntArray(width * height).also { bitmap.getPixels(it, 0, width, 0, 0, width, height) }
-        fun sample(u: Float, v: Float): Int {
+        private val rows = Array(2) { IntArray(width) }
+        private val indices = intArrayOf(-1, -1)
+        private var upper = rows[0]
+        private var lower = rows[1]
+        private var fraction = 0f
+
+        private fun row(y: Int): IntArray {
+            val slot = y and 1
+            if (indices[slot] != y) {
+                bitmap.getPixels(rows[slot], 0, width, 0, y, width, 1)
+                indices[slot] = y
+            }
+            return rows[slot]
+        }
+
+        fun seek(v: Float) {
+            val py = v.coerceIn(0f, 1f) * (bitmap.height - 1)
+            val y = py.toInt()
+            upper = row(y)
+            lower = row(minOf(y + 1, bitmap.height - 1))
+            fraction = py - y
+        }
+
+        fun sample(u: Float): Int {
             val px = u.coerceIn(0f, 1f) * (width - 1)
-            val py = v.coerceIn(0f, 1f) * (height - 1)
-            val x = px.toInt(); val y = py.toInt()
-            val nx = minOf(x + 1, width - 1); val ny = minOf(y + 1, height - 1)
-            return mix(mix(values[y * width + x], values[y * width + nx], px - x),
-                mix(values[ny * width + x], values[ny * width + nx], px - x), py - y)
+            val x = px.toInt(); val nx = minOf(x + 1, width - 1)
+            return mix(mix(upper[x], upper[nx], px - x), mix(lower[x], lower[nx], px - x), fraction)
         }
     }
 
-    private fun proxy(source: Bitmap, longest: Int): Pixels {
+    private inline fun <T> withProxy(source: Bitmap, longest: Int, block: (Pixels) -> T): T {
         val scale = minOf(1f, longest.toFloat() / maxOf(source.width, source.height))
         val bitmap = Bitmap.createScaledBitmap(source, (source.width * scale).roundToInt().coerceAtLeast(1),
             (source.height * scale).roundToInt().coerceAtLeast(1), true)
-        return try { Pixels(bitmap) } finally { if (bitmap !== source) bitmap.recycle() }
+        return try { block(Pixels(bitmap)) } finally { if (bitmap !== source) bitmap.recycle() }
     }
 
     /** Generate the full opaque panorama from a single continuous source-color sampling function. */
-    suspend fun create(source: Bitmap): Bitmap {
+    suspend fun create(source: Bitmap): Bitmap = withProxy(source, 384) { medium ->
+        withProxy(source, 48) { soft -> generate(source, medium, soft) }
+    }
+
+    private suspend fun generate(source: Bitmap, medium: Pixels, soft: Pixels): Bitmap {
         val projection = Projection(source.width.toFloat() / source.height)
         val sharp = Pixels(source)
-        val medium = proxy(source, 384)
-        val soft = proxy(source, 48)
         // Sample pixel centers. Yaw spans 200°, pitch spans 180°, with separate pixel densities.
         // Equal angular steps wrap the photograph itself around the dome. The previous
         // pinhole projection kept straight planar picture lines when looking from center.
@@ -113,6 +135,7 @@ object PhotoPanorama {
                 val v = (1f - sourceCoordinate(py)) * .5f
                 val nearY = unblurredAxis(py, .88f, 1.18f)
                 val farY = unblurredAxis(py, 1.12f, 1.82f)
+                sharp.seek(v); medium.seek(v); soft.seek(v)
                 for (i in 0 until WIDTH) {
                     val u = mappedU[i]
                     // Start softening just inside the image, blend independently on each axis,
@@ -120,12 +143,12 @@ object PhotoPanorama {
                     val nearBlur = 1f - nearX[i] * nearY
                     val farBlur = 1f - farX[i] * farY
                     row[i] = when {
-                        farBlur >= 1f -> soft.sample(u, v)
-                        nearBlur >= 1f -> if (farBlur == 0f) medium.sample(u, v) else mix(medium.sample(u, v), soft.sample(u, v), farBlur)
-                        nearBlur == 0f -> sharp.sample(u, v)
+                        farBlur >= 1f -> soft.sample(u)
+                        nearBlur >= 1f -> if (farBlur == 0f) medium.sample(u) else mix(medium.sample(u), soft.sample(u), farBlur)
+                        nearBlur == 0f -> sharp.sample(u)
                         else -> {
-                            val color = mix(sharp.sample(u, v), medium.sample(u, v), nearBlur)
-                            if (farBlur == 0f) color else mix(color, soft.sample(u, v), farBlur)
+                            val color = mix(sharp.sample(u), medium.sample(u), nearBlur)
+                            if (farBlur == 0f) color else mix(color, soft.sample(u), farBlur)
                         }
                     }
                 }
@@ -157,17 +180,18 @@ object PhotoPanorama {
     /** Apply a small independently computed mask to a mutable display bitmap with filtered sampling. */
     internal fun applyDisplayMask(image: Bitmap, projection: Projection) {
         val width = 1024; val height = 768
-        val pixels = IntArray(width * height)
+        val row = IntArray(width)
         val yaw = FloatArray(width) { i -> projection.yawAt((i + .5) / width) }
-        for (j in 0 until height) {
-            val pitch = pitchAt((j + .5) / height)
-            for (i in 0 until width) {
-                val a = (opacity(projection, yaw[i], pitch) * 255f).roundToInt()
-                pixels[j * width + i] = (a shl 24) or 0x00ffffff
-            }
-        }
-        val mask = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        val mask = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
+            for (j in 0 until height) {
+                val pitch = pitchAt((j + .5) / height)
+                for (i in 0 until width) {
+                    val a = (opacity(projection, yaw[i], pitch) * 255f).roundToInt()
+                    row[i] = (a shl 24) or 0x00ffffff
+                }
+                mask.setPixels(row, 0, width, 0, j, width, 1)
+            }
             image.setHasAlpha(true)
             Canvas(image).drawBitmap(mask, null, Rect(0, 0, image.width, image.height), Paint(Paint.FILTER_BITMAP_FLAG).apply {
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)

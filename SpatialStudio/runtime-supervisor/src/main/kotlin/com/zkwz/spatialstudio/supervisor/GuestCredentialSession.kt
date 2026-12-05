@@ -126,6 +126,7 @@ class GuestCredentialSession(private val context: Context, private val superviso
             val records = manifest.getJSONObject("files")
             val seen = mutableSetOf<String>()
             openComponent("credential-keyring/component.zip").use { raw -> ZipInputStream(raw).use { zip ->
+                val buffer = ByteArray(65536)
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
@@ -137,7 +138,7 @@ class GuestCredentialSession(private val context: Context, private val superviso
                     check(target.parentFile!!.isDirectory || target.parentFile!!.mkdirs())
 
                     target.outputStream().use { output ->
-                        val buffer = ByteArray(65536); var total = 0L
+                        var total = 0L
                         while (true) {
                             val count = zip.read(buffer)
                             if (count < 0) break

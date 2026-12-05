@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 
@@ -40,9 +41,13 @@ fun WindowRecord.displayLabel(): String {
 /** Each PICO Planar container has its own Task on Swan. Observe even while paused. */
 internal fun ComponentActivity.bindWindowLabel(registry: WindowContainerRegistry, id: WindowId) {
     lifecycleScope.launch {
-        registry.windows.mapNotNull { it[id]?.displayLabel() }.distinctUntilChanged().collect { label ->
-            title = label
-            setTaskDescription(ActivityManager.TaskDescription.Builder().setLabel(label).build())
-        }
+        registry.windows.mapNotNull { it[id] }
+            .distinctUntilChanged { old, new ->
+                old.contentSource == new.contentSource && old.applicationName == new.applicationName && old.title == new.title
+            }
+            .map { it.displayLabel() }.distinctUntilChanged().collect { label ->
+                title = label
+                setTaskDescription(ActivityManager.TaskDescription.Builder().setLabel(label).build())
+            }
     }
 }

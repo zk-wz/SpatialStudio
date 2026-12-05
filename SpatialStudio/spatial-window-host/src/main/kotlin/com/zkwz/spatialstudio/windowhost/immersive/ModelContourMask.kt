@@ -287,9 +287,13 @@ internal class ModelMaskShader {
             setFloatUniform("edgeTop",if(edge?.vertical==ModelVerticalEdge.TOP)1f else 0f)
             setFloatUniform("edgeBottom",if(edge?.vertical==ModelVerticalEdge.BOTTOM)1f else 0f)
             setFloatUniform("edgeFade",edge?.fraction?:0f)
-            (current+old).forEachIndexed {i,s ->
+            for(i in 0 until current.size+old.size) {
+                val s=if(i<current.size)current[i] else old[i-current.size]
                 setInputBuffer("tex$i",BitmapShader(s.image.bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP).apply {setFilterMode(BitmapShader.FILTER_MODE_LINEAR)})
-                setFloatUniform("a$i",s.matrix.subList(0,3).toFloatArray());setFloatUniform("b$i",s.matrix.subList(3,6).toFloatArray());setFloatUniform("c$i",s.matrix.subList(6,9).toFloatArray())
+                val m=s.matrix
+                setFloatUniform("a$i",m[0],m[1],m[2])
+                setFloatUniform("b$i",m[3],m[4],m[5])
+                setFloatUniform("c$i",m[6],m[7],m[8])
             }
         }
     }

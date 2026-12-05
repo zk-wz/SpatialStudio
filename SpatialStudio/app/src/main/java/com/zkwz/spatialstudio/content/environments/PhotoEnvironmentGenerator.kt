@@ -10,6 +10,8 @@ import com.zkwz.spatialstudio.windowhost.PhotoPanorama
 import android.graphics.ImageDecoder
 import java.io.DataOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
@@ -62,16 +64,7 @@ internal class PhotoEnvironmentGenerator(private val context: Context) {
             val width = ((source.width * scale / 14).roundToInt().coerceAtLeast(1)) * 14
             val height = ((source.height * scale / 14).roundToInt().coerceAtLeast(1)) * 14
             val resized = Bitmap.createScaledBitmap(source, width, height, true)
-            val pixels = IntArray(width * height)
-            resized.getPixels(pixels, 0, width, 0, 0, width, height)
-            if (resized !== source) resized.recycle()
-            val values = FloatArray(pixels.size * 3)
-            for (i in pixels.indices) {
-                val pixel = pixels[i]
-                values[i] = (((pixel shr 16) and 255) / 255f - .485f) / .229f
-                values[pixels.size + i] = (((pixel shr 8) and 255) / 255f - .456f) / .224f
-                values[pixels.size * 2 + i] = ((pixel and 255) / 255f - .406f) / .225f
-            }
+            val values = try { planarInput(resized) } finally { if (resized !== source) resized.recycle() }
             val env = OrtEnvironment.getEnvironment()
             val model = modelFile()
             val depth = OrtSession.SessionOptions().use { options ->
@@ -79,7 +72,7 @@ internal class PhotoEnvironmentGenerator(private val context: Context) {
                 options.setInterOpNumThreads(1)
                 options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 env.createSession(model.absolutePath, options).use { session ->
-                    OnnxTensor.createTensor(env, FloatBuffer.wrap(values), longArrayOf(1, 1, 3, height.toLong(), width.toLong())).use { tensor ->
+                    OnnxTensor.createTensor(env, values, longArrayOf(1, 1, 3, height.toLong(), width.toLong())).use { tensor ->
                         runDepth(session, tensor)
                     }
                 }
@@ -102,6 +95,30 @@ internal class PhotoEnvironmentGenerator(private val context: Context) {
             writePanorama(source, target)
             writePhotoManifest(target, key.record(JSONObject().put("name", name).put("version", 1)).put("panoramaFile", PhotoPanorama.FILE_NAME))
         } finally { source.recycle() }
+    }
+
+    /** ORT borrows native-order direct input; keep only one scanline of temporary channel data. */
+    private fun planarInput(bitmap: Bitmap): FloatBuffer {
+        val width = bitmap.width
+        val plane = width * bitmap.height
+        val data = ByteBuffer.allocateDirect(3 * plane * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val pixels = IntArray(width)
+        val channels = FloatArray(3 * width)
+        for (y in 0 until bitmap.height) {
+            bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
+            for (x in pixels.indices) {
+                val pixel = pixels[x]
+                channels[x] = (((pixel shr 16) and 255) / 255f - .485f) / .229f
+                channels[width + x] = (((pixel shr 8) and 255) / 255f - .456f) / .224f
+                channels[2 * width + x] = ((pixel and 255) / 255f - .406f) / .225f
+            }
+            for (channel in 0..2) {
+                data.position(channel * plane + y * width)
+                data.put(channels, channel * width, width)
+            }
+        }
+        data.rewind()
+        return data
     }
 
     /** Cancel the native ORT run as soon as the pending scene card is cancelled. */

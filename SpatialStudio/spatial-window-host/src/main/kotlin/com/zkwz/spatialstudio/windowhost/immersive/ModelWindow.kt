@@ -232,7 +232,13 @@ internal class ModelWindow(
     private var pendingTarget: Target? = null
     /** Actual producer endpoint; the retained committed texture can outlive a detached producer. */
     private var attachedTarget: Target? = null
-    private val retired = mutableListOf<Pair<Target, Long>>()
+    private val retired = ArrayDeque<Pair<Target, Long>>()
+    fun countSurfaceTargets(result: ModelSurfaceTargets) {
+        // attachedTarget is a producer alias of active/pending, never a third allocation.
+        activeTarget?.geometry?.let {result.active.add(it.widthPx,it.heightPx)}
+        pendingTarget?.geometry?.let {result.candidate.add(it.widthPx,it.heightPx)}
+        for((target,_) in retired)result.awaitingRetirement.add(target.geometry.widthPx,target.geometry.heightPx)
+    }
     private var frameNumber = 0L
     var targetsCreated = 0; private set
     internal fun captureFrame(complete: (android.graphics.Bitmap?,Int)->Unit) {
@@ -1178,7 +1184,9 @@ internal class ModelWindow(
         prop.settleResize()
         if(!resizeMotion.busy && retired.isEmpty() && proposed==null && queuedSizing==null && !draftSpan)return
         frameNumber++
-        retired.filter {it.second<=frameNumber}.toList().forEach {it.first.close();retired.remove(it)}
+        while(retired.isNotEmpty() && retired.first().second<=frameNumber) {
+            retired.first().first.close();retired.removeFirst()
+        }
         previewLatest()
         if(gesturePlane!=null || mouseDragging)updateCursor()
         val previous=resizeMotion.phase

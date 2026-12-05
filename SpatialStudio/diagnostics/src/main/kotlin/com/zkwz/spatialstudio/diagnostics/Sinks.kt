@@ -1,8 +1,8 @@
 package com.zkwz.spatialstudio.diagnostics
 
-import java.io.BufferedWriter
+import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileWriter
+import java.io.FileOutputStream
 
 /**
  * Rolling JSONL file sink, app-private directory.
@@ -22,7 +22,8 @@ class JsonlFileSink(
     /** Directory the rolling files live in (exposed for StructuredLog's log_rotation event). */
     val directory: File get() = dir
     private val lock = Any()
-    private var writer: BufferedWriter? = null
+    private val newline = System.lineSeparator().toByteArray(Charsets.UTF_8)
+    private var writer: BufferedOutputStream? = null
     private var currentBytes: Long = 0
 
     init {
@@ -34,10 +35,10 @@ class JsonlFileSink(
     override fun write(event: LogEvent) {
         synchronized(lock) {
             ensureWriter()
-            val line = event.toJsonLine()
+            val line = event.toJsonLine().toByteArray(Charsets.UTF_8)
             writer!!.write(line)
-            writer!!.newLine()
-            currentBytes += line.toByteArray(Charsets.UTF_8).size + System.lineSeparator().toByteArray(Charsets.UTF_8).size
+            writer!!.write(newline)
+            currentBytes += line.size + newline.size
             if (currentBytes > maxFileBytes) rotateLocked()
         }
     }
@@ -49,7 +50,7 @@ class JsonlFileSink(
     private fun ensureWriter() {
         if (writer == null) {
             currentBytes = currentFile().length()
-            writer = BufferedWriter(FileWriter(currentFile(), true))
+            writer = BufferedOutputStream(FileOutputStream(currentFile(), true))
         }
     }
 

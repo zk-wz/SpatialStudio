@@ -20,3 +20,6 @@ tracing-android = "0.2"
 wayland-core = { path = "../wayland-core" }
 host-renderer = { path = "../host-renderer" }
 image-decoder = { path = "../image-decoder" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk = { version = "0.9", features = ["bitmap"] }

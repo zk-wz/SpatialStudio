@@ -154,6 +154,10 @@
 
 2026-11-28 用户反馈导航快捷长按拖错图标、内置终端缺失及页签配色矩形高亮。改为实际图标按下锁定身份、按目标槽位排序，目录复用应用中心全部已安装入口，页签无底色、白字蓝色细选中标记及文字动效；保留打开策略、持久化和小组件动作。差异、244项TODO、定向样式、规格源码编译、模块边界、Debug组装与保留数据仅安装通过，运行待手测。[实施Plan](FULL-SPACE-NAVIGATION-PLAN.md#快捷启动拖拽身份已安装目录与页签一致性)
 
+性能分支已完成同一台 6.3.1 头显的 Shared/Full 三窗、缩放、最小化、恢复、退场及 Windows Perfetto/FastPerf 实测。Full 已实例化的艺术馆不再常驻持有预载归档；保留原场景模型、光照和像素，空场宿主 PSS 从 904.8 降到 709.3 MiB，不是显存或帧率收益。Shared 的三个业务 PID 和端点已回收，运行时保留仍有约 20 MiB Graphics；不强刷 GPU 或停止仍在使用的合成器。Host 已用系统驱动，`bs4pico` 的 Bionic Wine 路线不能直接替换 Arch glibc 的 Mesa。[真机对照和 Trace](../research/device-validation-phase6.md#同固件-shared-与-full-三窗艺术馆常驻内存) · [场景与人工项目](FULL-SPACE-PERFORMANCE-AND-MEMORY-PLAN.md) · [驱动可行性](../research/technical-route-analysis.md#android-厂商-vulkan-能否用于-guest)
+
+后续修订把 Shared/Full 共用的嵌入窗口遍历改为按需访问，取消普通根窗重复求布局；Full 照片环境生成不再复制整张源图供采样，直接导入的可变 ARGB 全景也不再复制后才叠遮罩。此项减少的是临时内存，不是每个窗口的常驻显存；与上一版分开标识，在同配置下核对图像和帧时间。
+
 Full 导航球右侧默认应用快捷启动，第二页放置小组件和找回便签；左栏保留应用中心、环境、设置。合并上游普通 Host 窗尺度，保留导航球流动泛光和共享回弹。物品贴面以自行摆放的内置道具为目标，不继承房间锚。需在头显手测分页点按、道具移动与贴面恢复。[导航动效](FULL-SPACE-NAVIGATION-PLAN.md#双弧流动局部泛光与共享按压反馈) · [放置与便签](SPATIAL-SHELL-OBJECTS-PLAN.md)
 
 便签复验：新放置有转角，拖动后被覆盖；填写面和窗框过大，确认时撕页播放器无效。用户已能输入、头动透光滞后不再明显，仍反馈背景闪烁。本轮分开处理自由抓取偏角、近处表单与独立纸窗、撕页资源及透光采样，不将编译结果当作头显验收。[本轮处理和手测](SPATIAL-SHELL-OBJECTS-PLAN.md#填写窗尺度拖动转角撕页与磨砂稳定性) · [既有设备证据](../research/device-validation-phase6.md#便签玻璃通透抓取朝向与自动翻盖)

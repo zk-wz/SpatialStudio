@@ -59,9 +59,9 @@ internal class LinuxWindowSizingState(sizing: LinuxWindowSizing) {
     fun onSurfaceSize(width: Int, height: Int) {
         // A stale smaller Surface is an observation, not cancellation of an explicit
         // child-containment request. Only a compositor resize restores natural bounds.
-        if (transientTarget == null) natural = natural.copy(
-            width = width.coerceIn(natural.minWidth, natural.maxWidth),
-            height = height.coerceIn(natural.minHeight, natural.maxHeight),
-        )
+        if (transientTarget != null) return
+        val w = width.coerceIn(natural.minWidth, natural.maxWidth)
+        val h = height.coerceIn(natural.minHeight, natural.maxHeight)
+        if (w != natural.width || h != natural.height) natural = natural.copy(width = w, height = h)
     }
 }

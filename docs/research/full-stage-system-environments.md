@@ -113,6 +113,8 @@ Debug构建和模块边界通过；静态核对独立包名、目标36、选中B
 
 Full常驻恢复面板增加“沉浸场景”页，复用原面板、窗口身份及输入路径，不引入独立关闭/最小化入口。app层持有固定目录、成品校验、缓存、最新请求和成功选择持久化；spatial-window-host只消费稳定场景描述和已核验文件，通过公开AssetBundle.load(FROM_STORAGE)与Entity.loadSuspend加载原模型。核对实际模型/环境光组件数、移除环境碰撞后，完整候选替换旧根；取消、失败及迟到请求不提交选择或覆盖当前环境，Stage退出销毁环境根。
 
+预载归档与场景实例的生命期不同：`Entity.loadSuspend` 成功交付实例后即按 [SDK 6.2.8 `AssetBundle.close`](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs.resource/-asset-bundle/close.html) 释放归档；已使用的模型、材质和灯光继续随实例存活。不要为避免重复读取本地归档而让同一预载句柄跟随整个 Stage。艺术馆真机的映射、组件、FOV 和宿主 PSS 证据见[同机对照](device-validation-phase6.md#同固件-shared-与-full-三窗艺术馆常驻内存)。
+
 场景与rootfs/补丁共用[可写共享缓存](writable-resource-cache.md)，Debug与Release代码路径均先查校验后的私有及统一共享材料，缺失时按固定HTTPS取得并尝试写回；设置复用本机文件访问权限，按开关自动迁移完整材料并清理空闲副本，当前场景保留。原无代码base及静态splits作为Debug可选只读来源保留，普通安装不再强制部署；当前客户端的写回、授权及释放仍待用户手动验收，Release未构建或运行。
 
 当前SDK公开检查范围未发现读取Shared Space全局沉浸度的接口；StageImmersionManager只管理当前Stage，不能据此继承Shared状态。用户已接受常驻Progressive Stage、初始100及0～100范围，透视时原生调节也可用；真实背景由实验性Portal PASSTHROUGH提供，环境在其目标世界中独立渐隐/渐显，窗口与输入保持原Scene owner。选景/清除不再切Mixed或重建Stage，已有系统比例保持；0%仍影响所有Stage实体，不宣称选择性豁免。API、资源寿命及未验范围见[常驻Stage与渐变](full-stage-environment-mode.md)，中文llms仍不可达，已用知识图谱匹配资料、在线同版API和锁定制品核对。

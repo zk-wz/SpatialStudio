@@ -14,16 +14,16 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** Owns the disabled instance and its bundle cache until attached, retired, or cancelled. */
+/** Owns the scene instance; generated photo resources have a separate release callback. */
 internal class PreparedEnvironment(val candidate: WorkspaceEnvironmentCandidate,
     val root: Entity, val initiallyEnabled: Boolean, val renderables: List<Entity>, val models: Int, val lights: Int,
-    val photoSurface: Entity? = null, private val release: () -> Unit) : AutoCloseable {
+    val photoSurface: Entity? = null, private val release: (() -> Unit)? = null) : AutoCloseable {
     private var closed = false
     override fun close() {
         if (closed) return
         closed = true
         try { if (root.valid) root.destroy() }
-        finally { release() }
+        finally { release?.invoke() }
     }
 }
 
@@ -42,6 +42,10 @@ internal suspend fun prepareEnvironment(candidate: WorkspaceEnvironmentCandidate
         val loadedBundle = checkNotNull(bundle)
         val loaded = Entity.loadSuspend(modelName = candidate.choice.modelName, bundle = loadedBundle)
         root = loaded
+        // The instance owns its live resources. This bundle will never instantiate a second
+        // model; close the archive and its preload cache instead of pinning them until exit.
+        loadedBundle.close()
+        bundle = null
         val initiallyEnabled = loaded.enabled
         loaded.enabled = false
         val pending = ArrayDeque<Entity>().apply { add(loaded) }
@@ -62,14 +66,10 @@ internal suspend fun prepareEnvironment(candidate: WorkspaceEnvironmentCandidate
         }
         check(models == candidate.choice.modelCount && lights == candidate.choice.lightCount)
         currentCoroutineContext().ensureActive()
-        return PreparedEnvironment(candidate, loaded, initiallyEnabled, renderables, models, lights) {
-            try { loadedBundle.releaseModel(candidate.choice.modelName) } finally { loadedBundle.close() }
-        }.also {
-            root = null; bundle = null
-        }
+        return PreparedEnvironment(candidate, loaded, initiallyEnabled, renderables, models, lights).also { root = null }
     } finally {
         try { root?.takeIf { it.valid }?.destroy() }
-        finally { bundle?.let { try { it.releaseModel(candidate.choice.modelName) } finally { it.close() } } }
+        finally { bundle?.close() }
     }
 }
 

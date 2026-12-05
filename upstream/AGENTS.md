@@ -14,7 +14,7 @@
 ```
 
 `sync-submodules.sh` 会初始化 submodule、checkout 锁定 commit，并对 Smithay 应用
-`patches/smithay/0001-0004`。补丁留在工作区，**不要**提交进 submodule。PRoot
+`patches/smithay/0001-0005`。补丁留在工作区，**不要**提交进 submodule。PRoot
 补丁由 `scripts/build-proot-linux.sh` 幂等应用。Smithay / PRoot / Mesa 都走
 `scripts/lib/apply-patch.sh`。
 

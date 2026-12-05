@@ -51,6 +51,7 @@ internal object ApplicationBundle {
                 val expected = (0 until rows.length()).associate { rows.getJSONObject(it).let { row -> row.getString("filename") to row } }
                 val seen = HashSet<String>()
                 var total = 0L
+                val buffer = ByteArray(256 * 1024)
                 while (true) {
                     val (name, size) = header() ?: break
                     val row = checkNotNull(expected[name])
@@ -59,7 +60,7 @@ internal object ApplicationBundle {
                     val target = File(staging, name)
                     require(target.canonicalFile.parentFile == staging.canonicalFile && !target.exists())
                     target.outputStream().use { out ->
-                        val buffer = ByteArray(256 * 1024); var remaining = size
+                        var remaining = size
                         while (remaining > 0) {
                             active()
                             val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())

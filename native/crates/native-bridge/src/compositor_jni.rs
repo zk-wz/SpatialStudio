@@ -1041,12 +1041,14 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let Some(window_id) = parse_window_id(&mut env, &window_id) else {
         return;
     };
-    let mut ids = vec![0i64; count as usize];
-    let mut rows = vec![0f32; count as usize * 9];
+    let mut ids = [0i64; 6];
+    let mut rows = [0f32; 6 * 9];
+    let ids = &mut ids[..count as usize];
+    let rows = &mut rows[..count as usize * 9];
     if env
-        .get_long_array_region(&generations, 0, &mut ids)
+        .get_long_array_region(&generations, 0, ids)
         .is_err()
-        || env.get_float_array_region(&matrices, 0, &mut rows).is_err()
+        || env.get_float_array_region(&matrices, 0, rows).is_err()
         || ids.iter().any(|v| *v <= 0)
         || rows.iter().any(|v| !v.is_finite())
     {

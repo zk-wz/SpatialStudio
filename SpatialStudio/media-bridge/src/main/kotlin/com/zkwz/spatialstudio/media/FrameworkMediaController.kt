@@ -142,7 +142,7 @@ class FrameworkMediaController(
             speed = speed,
             qualityPreset = qualityPreset,
             tracks = tracks,
-            capabilities = MediaCapabilities(speed = true, audioTracks = true),
+            capabilities = CAPABILITIES,
             backend = backend,
             fallbackReason = fallbackReason,
             commandError = commandError,
@@ -295,6 +295,7 @@ class FrameworkMediaController(
     }
 
     companion object {
+        private val CAPABILITIES = MediaCapabilities(speed = true, audioTracks = true)
         private val PREPARED_STATES = setOf(
             MediaPlaybackState.PLAYING,
             MediaPlaybackState.PAUSED,

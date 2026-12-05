@@ -40,8 +40,7 @@
   ARGB/XRGB/ABGR/XBGR + LINEAR、stride 至少 `width*4`、页对齐、溢出界）→ fence poll
   （EXPORT_SYNC_FILE flags=**DMA_BUF_SYNC_RW(3)**，0 会被内核拒绝）→
   `DMA_BUF_IOCTL_SYNC` START/END|READ（smithay `sync_plane`）→
-  首次 `ImportMem::import_memory`、复用 buffer 每帧 `update_memory`（**其 fourcc 转换处理 Mesa 的
-  BGRA-in-XRGB 约定，不要手工 swizzle**）。format 证据：
+  首次分配与复用均走 Smithay 的 GLES 四字符格式转换和显式源行长（保留 Mesa 的 BGRA-in-XRGB 约定，不手工 swizzle）。format 证据：
   `dmabuf_l1_upload` 事件的 pixel_first/pixel_center 必须在 mapping drop
   **之前**格式化（drop 后读 = 悬垂，曾致 SIGSEGV）。
   `wl_buffer` 是可变 swapchain allocation，不是不可变 frame；texture cache
@@ -49,13 +48,9 @@
   用 Wayland `ObjectId`（含 client），不得用 client-local `protocol_id()`。
   mmap 可行性只在 buffer 创建 gate 验一次；每帧热路径用 `validate_layout`
   后直接做实际上传 mapping，禁止先 probe mmap 再重复 mmap。
-  首次分配仍经 `ImportMem`：tight row 借用，padded row 压紧。复用纹理通过 Smithay
-  0004 的显式 pixel stride 直接上传，避免每帧分配/压紧；非 4 字节整数倍 stride
-  保留压紧回退。它仍是 CPU mmap + GL 上传，不是零拷贝。CPU dma-buf 与 wl_shm row order 相同，`import_memory` 的
-  y-inverted 标记必须为 false；true 会在 element matrix 中把采样夹到第 0 行，真实
+  首次分配和刷新均直接借用整像素步幅的映射；字节步幅不能表示为整数像素才压紧有效行。纹理宽度仍为实际内容宽度，行尾填充不得进入像素；初次上传恢复默认 `UNPACK_ROW_LENGTH`。这是 CPU mmap + GL 上传，不是零拷贝。CPU dma-buf 与 wl_shm row order 相同，首次导入 y-inverted 必须为 false；true 会在 element matrix 中把采样夹到第 0 行，真实
   图片表现为整窗竖条。
-  fence poll上限5ms；超时且有同尺寸旧图时保留该surface上一张成功上传，无旧图时整帧延期，禁止复用这个
-  `wl_buffer` slot 的旧像素（WSI 3–4 缓冲循环，slot cache 会看起来像退帧）。
+  fence poll上限5ms；超时不向Smithay返回任何旧纹理，整棵树在FBO clear前延期，Android保留上一幅实际呈现。否则Smithay会将旧纹理登记为当前commit，timer重试不再等该fence；首帧与新尺寸同样不能把未完成的纹理发布。
   禁止在 compositor/input 共用线程阻塞 100ms 或读取 guest 尚未完成的 buffer。
 - **READBACK 唯一正确时机**：`request_readback` 一次性标志 + render() 内
   finish 之后、swap 之前读回（Android 排队缓冲在两次 commit 间可能是从未
@@ -76,9 +71,9 @@
 
 - TreeRenderRequest携带统一逻辑→物理scale，surface/subsurface/popup原点和draw_render_elements必须实际消费同一倍率；目标尺寸、content_rect及小圆角仍为物理像素。Wayland core负责输入逆变换和足够buffer密度，不在renderer按应用名改字体或对整张旧截图进行事后放大。scale1保留基线像素契约，1.5/2实际内容及重建必须设备验证。
 
-- L1必须先取得真实fence就绪，再检查缓存同步START/END结果；EINTR/EAGAIN在固定预算内重试，其余失败不读新像素。相同尺寸有last_good时保留上一幅图；首帧或新尺寸无可用旧图时整帧延期，不清空或呈现缺失元素的树。诊断记录稳定缓冲编号和实际返回值，不记录裸地址。
+- L1必须先取得真实fence就绪，再检查缓存同步START/END结果；EINTR/EAGAIN在固定预算内重试，其余失败不读新像素。只复用活着的wl_buffer分配，销毁后从缓存退役；不另持每surface上一张GLES纹理。诊断记录稳定缓冲编号和实际返回值，不记录裸地址。
 
-- L1 fence未就绪时，即使存在last_good也将本次内容标为FrameDeferred，在清空FBO前返回，保留Android目标上一幅真实画面；不得把旧纹理重画计为新内容呈现成功。等待预算不扩张，由wayland-core既有timer重试。
+- FBO用同格式无主机像素的Offscreen纹理分配，保持CLAMP_TO_EDGE。写入即撤销认证，全窗透明clear、完整内容绘制及最终swap成功后方可用于效果和冻结。真实Surface退役即释放FBO资格与分配，既有GPU fence仍非阻塞drain；不得把旧纹理重画计为新内容呈现成功。
 
 - Full Stage通过v5共享GPU caster/代际/投影矩阵及新旧混合在最终blit衰减预乘颜色，v4保留清空/兼容。校验256×224 FP16、目标Surface尺寸；来源按代际弱缓存导入，窗口/帧持强引用，不重复导入矩阵/进度更新。六个遮罩采样器加正文一个，当前/旧态各最多三个样本，超预算由生产端完整GPU聚合；z/UV边界与并集保持AGSL数学，GL单元1～6和active完整恢复。只消费不可变且完成fence的HB，不CPU读回，也不冒充Guest L2。TreeRenderRequest.repaint_content=false仅用当前Surface/尺寸/布局匹配的真实FBO，跳过Guest导入、L1刷新和内容合成；attach/resize/关闭清除资格，效果呈现不算新内容帧或GPU Gate。
 

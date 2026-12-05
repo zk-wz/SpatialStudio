@@ -13,12 +13,11 @@
 //! Sync contract (kernel dma-buf docs): poll() the exported sync_file for the
 //! guest's implicit fence (bounded wait, never hang), then bracket CPU access
 //! with DMA_BUF_IOCTL_SYNC START/END|READ (smithay's `sync_plane`). Any
-//! failure prevents new CPU access. The caller holds a matching previous
-//! picture or defers the whole frame until a bounded retry can acquire it.
+//! failure leaves the last presented Android frame intact until a bounded
+//! retry can acquire the new buffer, including immediately after resize.
 //!
 //! Format set (Phase 4.1): single plane ARGB8888/XRGB8888/ABGR8888/XBGR8888
-//! + LINEAR. Padded scanlines are packed before GLES upload because
-//! `ImportMem` has no stride parameter.
+//! + LINEAR. GLES reads pixel-aligned strides directly on allocation and refresh.
 
 use std::borrow::Cow;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -38,9 +37,8 @@ use crate::sync_wait;
 
 /// Fence wait ceiling for one frame. Rendering and input share the compositor
 /// thread, so a 100 ms wait produced visible UI freezes. Normal same-GPU
-/// fences are already signaled; after 5 ms the caller holds the last
-/// successful upload for this surface instead of blocking the desktop or
-/// re-presenting this swapchain slot's older pixels.
+/// fences are already signaled; after 5 ms the caller defers the entire
+/// target instead of blocking the desktop or presenting stale slot pixels.
 #[derive(Clone, Copy)]
 pub(crate) struct L1BufferContext<'a> {
     pub window_id: &'a str,
@@ -202,22 +200,20 @@ pub fn validate_layout(dmabuf: &Dmabuf) -> Result<L1Layout, RenderError> {
     })
 }
 
-/// GLES `ImportMem` describes width and height but not source stride. Preserve
-/// a borrowed slice for tight buffers and compact padded scanlines only when a
-/// resized guest swapchain requires it.
-fn tight_pixels<'a>(data: &'a [u8], layout: L1Layout) -> Cow<'a, [u8]> {
+/// GLES expresses the unpack row length in pixels, not bytes.
+fn upload_rows(data: &[u8], layout: L1Layout) -> (Cow<'_, [u8]>, i32) {
+    if layout.stride % 4 == 0 {
+        return (Cow::Borrowed(data), (layout.stride / 4) as i32);
+    }
     let row_bytes = layout.width as usize * 4;
     let height = layout.height as usize;
     let stride = layout.stride as usize;
-    if stride == row_bytes {
-        return Cow::Borrowed(&data[..row_bytes * height]);
-    }
     let mut packed = Vec::with_capacity(row_bytes * height);
     for y in 0..height {
         let start = y * stride;
         packed.extend_from_slice(&data[start..start + row_bytes]);
     }
-    Cow::Owned(packed)
+    (Cow::Owned(packed), layout.width as i32)
 }
 
 /// Buffer-creation gate: validate the immutable layout and prove mmap works
@@ -308,10 +304,7 @@ pub(crate) fn sync_end(dmabuf: &Dmabuf, context: L1BufferContext<'_>) -> Result<
     sync_plane(dmabuf, context, true)
 }
 
-/// Upload plane0 into a GLES texture via `ImportMem::import_memory` (the
-/// proven L0 conversion path; its fourcc conversion also handles Mesa's
-/// BGRA-in-XRGB convention). Padded rows are compacted before calling
-/// `ImportMem`.
+/// Import plane 0 through Smithay's fourcc conversion, preserving the mapped row layout.
 pub fn upload(
     renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
     dmabuf: &Dmabuf,
@@ -321,7 +314,6 @@ pub fn upload(
     smithay::backend::renderer::gles::GlesTexture,
     smithay::backend::renderer::gles::GlesError,
 > {
-    use smithay::backend::renderer::ImportMem as _;
     let t_map = Instant::now();
     // smithay maps from the plane offset; the mapping munmaps on drop
     let mapping: DmabufMapping = dmabuf
@@ -331,20 +323,14 @@ pub fn upload(
     let t_prepare = Instant::now();
     let base = mapping.ptr() as *const u8;
     let span = layout.stride as u64 * layout.height as u64;
-    // SAFETY: within the mapped span (4 bytes at base; 4 bytes at center row)
-    let p_first = unsafe { std::slice::from_raw_parts(base, 4) };
-    let center_off =
-        (layout.stride as u64) * (layout.height as u64 / 2) + 4 * (layout.width as u64 / 2);
-    // SAFETY: center_off + 4 <= span (stride*height bound holds)
-    let p_center = unsafe { std::slice::from_raw_parts(base.add(center_off as usize), 4) };
-    // format the pixel evidence BEFORE the mapping drops (the slices point
-    // into the mapped dma-buf)
-    let pf = format!("{p_first:?}");
-    let pc = format!("{p_center:?}");
     // SAFETY: span bytes of live mapping; consumed by import_memory below
     let data = unsafe { std::slice::from_raw_parts(base, span as usize) };
-    let fingerprint = layout_fingerprint(data, layout);
-    let pixels = tight_pixels(data, layout);
+    let evidence = tracing::enabled!(tracing::Level::DEBUG).then(|| {
+        // Format while the dma-buf mapping is alive; a disabled diagnostic need not read pixels.
+        let center = layout.stride as usize * (layout.height as usize / 2) + 4 * (layout.width as usize / 2);
+        (format!("{:?}", &data[..4]), format!("{:?}", &data[center..center + 4]), layout_fingerprint(data, layout))
+    });
+    let (pixels, row_length) = upload_rows(data, layout);
     let size = Size::from((layout.width as i32, layout.height as i32));
     let fourcc = smithay::backend::allocator::Fourcc::try_from(layout.fourcc)
         .map_err(|_| smithay::backend::renderer::gles::GlesError::UnknownPixelFormat)?;
@@ -356,24 +342,26 @@ pub fn upload(
     // vertical colour bands.
     timings.prepare_us += t_prepare.elapsed().as_micros() as u64;
     let t_texture = Instant::now();
-    let texture = renderer.import_memory(pixels.as_ref(), fourcc, size, false)?;
+    let texture = renderer.import_memory_with_stride(pixels.as_ref(), fourcc, size, false, row_length)?;
     timings.texture_us += t_texture.elapsed().as_micros() as u64;
     let t_unmap = Instant::now();
     drop(mapping); // explicit: release the mapping before returning
     timings.munmap_us += t_unmap.elapsed().as_micros() as u64;
     timings.allocations += 1;
-    debug!(
-        name: "dmabuf_l1_upload",
-        width = layout.width,
-        height = layout.height,
-        bytes = span,
-        pixel_first = pf,
-        pixel_center = pc,
-        row_hashes = ?fingerprint.row_hashes,
-        column_hashes = ?fingerprint.column_hashes,
-        unique_rows = fingerprint.unique_rows,
-        unique_columns = fingerprint.unique_columns,
-    );
+    if let Some((pf, pc, fingerprint)) = evidence {
+        debug!(
+            name: "dmabuf_l1_upload",
+            width = layout.width,
+            height = layout.height,
+            bytes = span,
+            pixel_first = pf,
+            pixel_center = pc,
+            row_hashes = ?fingerprint.row_hashes,
+            column_hashes = ?fingerprint.column_hashes,
+            unique_rows = fingerprint.unique_rows,
+            unique_columns = fingerprint.unique_columns,
+        );
+    }
     Ok(texture)
 }
 
@@ -408,17 +396,7 @@ pub fn update(
         layout.width as i32,
         layout.height as i32,
     )));
-    // GLES 3 can read padded rows directly; non-pixel byte strides still pack.
-    let pixels = if layout.stride % 4 == 0 {
-        Cow::Borrowed(data)
-    } else {
-        tight_pixels(data, layout)
-    };
-    let row_length = if layout.stride % 4 == 0 {
-        layout.stride / 4
-    } else {
-        layout.width
-    } as i32;
+    let (pixels, row_length) = upload_rows(data, layout);
     timings.prepare_us += t_prepare.elapsed().as_micros() as u64;
     let t_texture = Instant::now();
     renderer.update_memory_with_stride(texture, pixels.as_ref(), full, row_length)?;
@@ -464,19 +442,29 @@ mod tests {
     }
 
     #[test]
-    fn padded_scanlines_are_compacted_without_padding_bytes() {
+    fn non_pixel_stride_compacts_without_padding_bytes() {
         let layout = L1Layout {
             width: 2,
             height: 2,
-            stride: 12,
+            stride: 9,
             fourcc: FOURCC_XRGB8888,
         };
         let data = [
-            1, 2, 3, 4, 5, 6, 7, 8, 90, 91, 92, 93, 9, 10, 11, 12, 13, 14, 15, 16, 94, 95, 96, 97,
+            1, 2, 3, 4, 5, 6, 7, 8, 90, 9, 10, 11, 12, 13, 14, 15, 16, 94,
         ];
-        assert_eq!(
-            tight_pixels(&data, layout).as_ref(),
-            &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
-        );
+        let (pixels, row_length) = upload_rows(&data, layout);
+        assert_eq!(row_length, 2);
+        assert_eq!(pixels.as_ref(), &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    }
+
+    #[test]
+    fn pixel_aligned_rows_address_original_pixels_including_after_padding() {
+        let data: Vec<u8> = (0..24).collect();
+        for stride in [8, 12] {
+            let layout = L1Layout { width: 2, height: 2, stride, fourcc: FOURCC_XRGB8888 };
+            let (pixels, row_length) = upload_rows(&data, layout);
+            assert_eq!(pixels.as_ptr(), data.as_ptr());
+            assert_eq!(&pixels[row_length as usize * 4..][..8], &data[stride as usize..][..8]);
+        }
     }
 }
