@@ -12,6 +12,28 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 class WindowHostPureTest {
 
     @Test
+    fun environmentConfirmationUsesDisplayedAndDurableSelection() {
+        val startup = WorkspaceEnvironmentState(ready = true, selectedId = "ArtGallery")
+        assertFalse(startup.selectionCommitted(null))
+        val passthrough = startup.copy(selectedId = null, error = "prepare")
+        assertTrue(passthrough.selectionCommitted(null))
+        assertFalse(passthrough.copy(pendingId = "ArtGallery").selectionCommitted(null))
+        val loading = startup.copy(activeId = "BeachfrontCinema")
+        assertFalse(loading.selectionCommitted("BeachfrontCinema"))
+        assertTrue(loading.copy(selectedId = "BeachfrontCinema").selectionCommitted("BeachfrontCinema"))
+    }
+
+    @Test
+    fun environmentProgressOnlyRepresentsActualNetworkTransfer() {
+        val pending=WorkspaceEnvironmentState(pendingId="ArtGallery",stage="Downloading",bytes=0,total=100)
+        assertEquals(0f,pending.downloadFraction)
+        assertEquals(.42f,pending.copy(bytes=42).downloadFraction)
+        assertNull(pending.copy(stage="Verifying").downloadFraction)
+        assertNull(pending.copy(stage="Loading",bytes=100).downloadFraction)
+        assertNull(pending.copy(pendingId=null,error="network",stage="Idle").downloadFraction)
+    }
+
+    @Test
     fun lateWindowIdentityDoesNotDropTitle() {
         val registry = WindowContainerRegistry()
         val id = WindowId("win-late-app-id")
@@ -184,17 +206,12 @@ class WindowHostPureTest {
     }
 
     @Test
-    fun nativeManagementWindowsShareOrdinarySideControlsAndIndependentScrollIdentity() {
+    fun nativeManagementWindowsShareOrdinarySideControls() {
         val native=listOf(WindowContentSource.HOST_SETTINGS,WindowContentSource.HOST_MODEL_PLACEMENT,
             WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,
             WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
         assertTrue(WindowContentSource.LINUX.hasSideControls)
-        assertTrue(native.all { it.hasSideControls && DragScrollPreferences.validAppId(it.sideControlsAppId) })
-        assertEquals(native.size,native.map { it.sideControlsAppId }.distinct().size)
-        val preferences=DragScrollPreferences(rememberApplications=true,
-            applicationModes=mapOf(checkNotNull(WindowContentSource.HOST_APP_CENTER.sideControlsAppId) to true))
-        assertTrue(preferences.initialMode(WindowContentSource.HOST_APP_CENTER.sideControlsAppId))
-        assertFalse(preferences.initialMode(WindowContentSource.HOST_SETTINGS.sideControlsAppId))
+        assertTrue(native.all { it.hasSideControls })
         assertFalse(WindowContentSource.HOST_TRANSLATION.hasSideControls)
         assertFalse(WindowContentSource.HOST_IMAGE.hasSideControls)
         assertFalse(WindowContentSource.HOST_NOTE_EDITOR.hasSideControls)
@@ -207,7 +224,6 @@ class WindowHostPureTest {
         assertTrue(paper.ordinaryHostUi)
         assertTrue(paper.independentlyManaged)
         assertFalse(paper.hasSideControls)
-        assertNull(paper.sideControlsAppId)
         assertFalse(editor.independentlyManaged)
         assertFalse(editor.hasSideControls)
     }

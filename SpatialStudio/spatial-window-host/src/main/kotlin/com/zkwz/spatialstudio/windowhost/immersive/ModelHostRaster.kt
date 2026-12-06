@@ -35,7 +35,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     internal val semanticOwner get()=(key as? ModelPanelOwnerKey)?.let {ShellTargetId.Window(it.windowOwner)}?:initialTarget
     internal val inputOwner get()=owner?.takeUnless {semanticOwner is ShellTargetId.Region}
     private val family get()=when(key) {
-        is PassthroughDrawing, is ShellNotificationKey, FullSpaceOnboardingKey, FullOnboardingCueKey, FullOnboardingSuccessKey -> key
+        is PassthroughDrawing, is ShellNotificationKey, FullSpaceOnboardingKey, FullOnboardingCueKey, FullOnboardingSuccessKey, FullSideControlHintKey -> key
         else -> when(val target=semanticOwner) {
             is ShellTargetId.Window ->target.id
             is ShellTargetId.Region -> if (target == scene.region.target) scene.region.surfaceFamily(key) else target.id
@@ -69,7 +69,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     fun requestFrame() {if(!closed)redraw.longValue++}
     private fun registerDraw()=scene.drawLayers.register(visual,family,
         {active?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}},
-        alwaysOnTop = key is ShellNotificationKey || key==FullSpaceOnboardingKey || key==FullOnboardingCueKey || key==FullOnboardingSuccessKey) {scene.inputChildOrder(key)}
+        alwaysOnTop = key is ShellNotificationKey || key==FullSpaceOnboardingKey || key==FullOnboardingCueKey || key==FullOnboardingSuccessKey || key==FullSideControlHintKey) {scene.inputChildOrder(key)}
     private var drawLease: AutoCloseable?=null
     private val retired=ArrayDeque<Pair<Target,Long>>()
     fun countSurfaceTargets(result: ModelSurfaceTargets) {

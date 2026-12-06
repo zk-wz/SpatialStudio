@@ -69,6 +69,7 @@ object Events {
     const val GUEST_SERVICE_START = "guest_service_start"
     const val GUEST_SERVICE_READY = "guest_service_ready"
     const val GUEST_CMD_EXIT = "guest_cmd_exit"
+    const val STORE_DIRECTORY_UPDATE = "store_directory_update"
     const val PACKAGE_SOURCE_UNAVAILABLE = "package_source_unavailable"
     const val PACKAGE_TRANSACTION_FAILURE = "package_transaction_failure"
     const val PACKAGE_TRANSACTION_PROBE = "package_transaction_probe"

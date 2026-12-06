@@ -7,7 +7,7 @@
 - WorkspaceStageStyle在目录就绪后统一打开Progressive100、范围0～100；入口只预约透视Portal，保存场景在Full内透视下异步准备。返回透视时自动恢复系统当前沉浸度100%仍是未实现的I09；default=100只定义打开时的初值，不能以本地状态或重建Stage冒充原地写入。[6.1.9调查记录](../../docs/research/full-stage-environment-mode.md)不等于当前SDK版本。两个入口共用同一路径，原返回/关闭确认与窗口销毁事务保持。
 
 - SpatialEnvironmentController 在 Application 作用域持有 APK 固定场景目录、下载大小、共享缓存及选择记忆；通过 SpatialWindowHostProvider 交付文件。空间场景摘要可标识缓存，不设下载摘要门槛；资源写回及释放统一由 resourcecache 管理，不改写已安装资源 APK。Stage 退出通知来源解除当前场景缓存保护。
-主窗口 Compose UI（Shared 管理页：首页、应用中心、小组件、窗口管理、下载更新、设置；Full 独立应用中心与环境、设置同级，小组件从导航球右侧第二页放置；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
+主窗口 Compose UI（Shared 管理页：首页、应用中心、窗口管理、设置；Full 独立应用中心与环境、设置同级，小组件从导航球右侧第二页放置；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
 既有 Linux 运行时服务仍由内部服务调用；商店事务与启动走 `StoreController` + `appScope`，
 目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
 `DefaultWindowContainer`入口由`mainApp`呈现ManagementPage；组合根AppGraph由
@@ -47,7 +47,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - 管理页的标签、应用分类、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
   上下文静默重置，事务状态仍以 Application 级 `StoreController.tx` 为唯一来源。
 - 管理主面板默认880×600dp，最小780×480dp、最大1920×1080dp，默认容器使用ContentSize并在其内容根节点声明windowConstraints；Full 独立应用中心在相同逻辑布局上用缩小后的物理尺寸与正文密度（默认2/3）；应用中心两列至五列，标题右侧“已安装”、固定240dp搜索框及刷新整体靠右，剩余空白放在标题后，不拉伸搜索框。
-- 应用中心搜索框左侧“已安装”使用标准Switch，与当前分类/搜索叠加并按真实installed字段过滤；状态由Application级StoreController仅在内存保存，切页与Activity重建保留，新Application默认关闭，不写偏好或SavedState。输入设置“默认上锁”与“防误触模式”使用相同文字加Switch行，保存继续经过SettingsRepository。
+- 应用中心搜索框左侧“已安装”使用标准Switch，与当前分类/搜索叠加并按真实installed字段过滤；状态由Application级StoreController仅在内存保存，切页与Activity重建保留，新Application默认关闭，不写偏好或SavedState。功能→眼手控制的防误触、拖动滚动均为实际模式Switch，默认关闭，旁边以圆圈i打开简短说明；保存继续经过SettingsRepository。
 - `StoreTransactions` 持有异步事务状态并按本次 requestToken 忽略迟到回调；安装与卸载成功
   准备后直接提交，不提供二次确认；包/窗口保护与服务事务所有权不得绕过。提交前取消必须
   通知服务，解析期取消保留所有权到计划返回。计划准备完成后先下载实际所需的标准包，下载取消
@@ -92,7 +92,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   和版本信息。文字大小默认为“中”，文件访问状态来自 `FileAccessController`，不能以本地
   保存的授权布尔值代替系统状态。Linux 环境、诊断、基准和恢复仍由内部服务维护，不作为
   管理页设置入口。
-- 设置与应用中心共用 ManagementNavigationPanel 和窗外左侧 Augment，导航宽 130dp、按内容取高度。Full 设置及应用中心是普通 Host 窗口，使用环境窗共用材质，左侧附件沿同一锚点定位并绑定其生命周期。应用中心复用 Shared 的列表、详情和事务反馈；Full 详情与环境子页共用横向翻页，所属窗口返回先回列表，首页不保留应用中心标签。左附件测量使用有限视口，滚动由 SideNavigation 持有。设置复用通用、引导、功能、输入、文件、关于六类和同一 SettingsRepository。Full 首页标签栏提供尚未迁移的栏目。通用合并语言和文字大小，正文保留分组和短距淡入、滑动。文字大小三档各占一行，重启按钮置于下方。固定中文页面、分组、导航及弹窗标题最多四字，应用名称保留完整身份。
+- 设置与应用中心共用 ManagementNavigationPanel 和窗外左侧 Augment，导航宽 130dp、按内容取高度。Full 设置及应用中心是普通 Host 窗口，使用环境窗共用材质，左侧附件沿同一锚点定位并绑定其生命周期。应用中心复用 Shared 的列表、详情和事务反馈；Full 详情与环境子页共用横向翻页，所属窗口返回先回列表，首页不保留应用中心标签。左附件测量使用有限视口，滚动由 SideNavigation 持有。设置复用通用、引导、功能、输入、文件、关于六类和同一 SettingsRepository。Full 首页标签栏提供尚未迁移的栏目。通用合并语言和文字大小，正文保留分组和短距淡入、滑动。文字大小三档各占一行；实际字号修改成功后才显示下方的重启按钮和说明，成功重启后隐藏。Android 原生设置置于「系统设置」分组下。固定中文页面、分组、导航及弹窗标题最多四字，应用名称保留完整身份。
 
 - Linux界面大小在既有设置提供大150%/中125%/小100%，linux.fontSize存储键和旧值兼容保留；公共launcher消费快照及子进程继承。Debug font_settings操作同一Repository，非Release IPC。统一Wayland呈现整体缩放并按应用管理中心默认主窗口参考首窗限幅；头显/工具包验收以实际证据为准，不用设置值冒称像素已通过。
 
@@ -107,7 +107,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   supervisor 已保护供给操作、供给命令及会话启动/命令登记；此入口确认后复查 registry 的 Linux 窗口；
   原生窗口现由停止许可保护，仍待真实保存交互证据，不把包事务保护等同于安全重装。
 
-- 首次启动检查rootfs状态，确认ABSENT后先在欢迎页提供本机文件访问授权，点击开始横向翻页至“创建用户”，确认用户名及两次密码后经RuntimeTools.rootfsInstall单飞下载校验并初始化；有效环境的引导重播跳过创建用户页；传输与本地安装在IO调度，不因切页丢结果。有效环境直接复用，异常或中断环境不自动覆盖。真正互斥由RootfsManager使用权负责，UI禁用不替代后端检查。已有环境不提供重装按钮，内部重装仍须显式确认并协调事务及窗口；完整准备成功才刷新应用目录并报告就绪，rootfs解包成功不能代替补丁链完成。
+- 首次启动检查rootfs状态，确认ABSENT后，未授权时点击欢迎页的开始按钮打开系统本机文件访问授权页，返回后横向翻页至“创建用户”，已授权时直接进入，确认用户名及两次密码后经RuntimeTools.rootfsInstall单飞下载校验并初始化；有效环境的引导重播跳过创建用户页；传输与本地安装在IO调度，不因切页丢结果。有效环境直接复用，异常或中断环境不自动覆盖。真正互斥由RootfsManager使用权负责，UI禁用不替代后端检查。已有环境不提供重装按钮，内部重装仍须显式确认并协调事务及窗口；完整准备成功才刷新应用目录并报告就绪，rootfs解包成功不能代替补丁链完成。
 
 - 会话管理观察 supervisor.maintenanceState，区分宿主操作、包环境供给、待确认命令
   和停止资格；只读检查走 RuntimeTools.sessionInspection。反馈明确标为上次检查，
@@ -181,7 +181,7 @@ Debug的media_ui_path_input仅对精确播放器WindowId/rootId中已聚焦、IM
 
 - Application组合GuestImeSession与ChineseInputController，按已加载输入法/键盘/候选大小偏好统一配置；侧车真实提交直接送Native，避免重新进入ASCII过滤。输入法设置默认PICO系统、具名内置引擎或英文直通，full与system互斥在SettingsRepository原子执行，UI不修改系统IME。Debug固定拼音/切换/选词用例只操作明确的自有目标窗，状态输出限数量/几何/布尔值，不采集输入正文。
 
-- 主管理窗口的正文统一使用ManagementTypography.Body与ManagementBody（16sp/24sp行高、ManagementCaption灰色）；页面最高级标题为32sp/40sp行高、纯黑加粗，五个主模块共用同一固定56dp高度的标题栏与24dp左边距，首页也显示页面标题，高级子页复用同一标题和返回按钮，不重复标题；分组标题24sp/32sp，小标题18sp/26sp，由公共组件承担；高级页的运行架构、主要能力、主要限制、Guest root与联系分组均使用与设置子页相同的分组标题组件。按钮/导航标签保留组件自身选中和禁用颜色，不从正文继承固定色。输入页分为键盘、输入法、触控板；候选大小和Ctrl＋空格Tips仅内置输入法显示，候选与滚动速度共用减小/数值/增大/恢复默认的点击控件，不附重复说明。保存成功无常驻消息，实际文字大小变更通过无重放事件显示一次短暂重启提示，失败保留错误反馈。
+- 主管理窗口的正文统一使用ManagementTypography.Body与ManagementBody（16sp/24sp行高、ManagementCaption灰色）；页面最高级标题为32sp/40sp行高、纯黑加粗，四个主模块共用同一固定56dp高度的标题栏与24dp左边距，首页也显示页面标题，高级子页复用同一标题和返回按钮，不重复标题；分组标题24sp/32sp，小标题18sp/26sp，由公共组件承担；高级页的运行架构、主要能力、主要限制、Guest root与联系分组均使用与设置子页相同的分组标题组件。按钮/导航标签保留组件自身选中和禁用颜色，不从正文继承固定色。输入页分为键盘、输入法、触控板；候选大小和Ctrl＋空格Tips仅内置输入法显示，候选与滚动速度共用减小/数值/增大/恢复默认的点击控件，不附重复说明。保存成功无常驻消息，实际文字大小变更通过无重放事件显示一次短暂重启提示，失败保留错误反馈。
 
 - Debug管理页导航仅在自身Compose View上绑定可保存导航器的弱引用与设置选页回调，按绑定所有权清理；shell入口选择正式页面后继续以真实触摸/按键测试设置。Release同名绑定为空实现，不含Debug资源ID或入口；不得用静态单例保存UI导航。
 

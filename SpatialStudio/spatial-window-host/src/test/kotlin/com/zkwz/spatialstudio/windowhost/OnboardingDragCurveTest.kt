@@ -47,6 +47,43 @@ class OnboardingDragCurveTest {
             assertTrue(marks.last()+appearance.DashLength/2f<=curve.length-appearance.HeadReserve+.00001f)
         }
     }
+    @Test fun viewingDistanceUsesOrdinaryWindowScaleAndCompensatedArcLength() {
+        val viewer=Vector3.ZERO
+        val near=OnboardingGuideCurve(Vector3(-.5f,0f,-1.75f),Vector3(.5f,0f,-1.75f),normal)
+        val far=OnboardingGuideCurve(Vector3(-.5f,0f,-5f),Vector3(.5f,0f,-5f),normal)
+        val a=near.distanceMetric(viewer)
+        val b=far.distanceMetric(viewer)
+        assertEquals(near.length,far.length,.001f)
+        assertTrue(a.length>b.length)
+        assertTrue(OnboardingDragAppearance.dashCount(a.length)>OnboardingDragAppearance.dashCount(b.length))
+        for((curve,metric) in listOf(near to a,far to b)) {
+            assertTrue((metric.sample(0f).position-curve.start).length()<.0001f)
+            assertTrue((metric.sample(metric.length).position-curve.end).length()<.0001f)
+            val center=metric.sample(metric.length/2f).position
+            assertEquals(ModelWindowPlacement.poseScale(center.length()),metric.scaleAt(center),.00001f)
+            val marks=OnboardingDragAppearance.dashCenters(metric.length)
+            for((first,second) in marks.zipWithNext()) {
+                val start=metric.sample(first).position
+                val end=metric.sample(second).position
+                val scale=metric.scaleAt((start+end)*.5f)
+                assertEquals(OnboardingDragAppearance.pitch,(end-start).length()/scale,.002f)
+            }
+        }
+    }
+
+    @Test fun ringRadiusStaysOnTargetButInkUsesOrdinaryWindowScale() {
+        val style=OnboardingRingAppearance
+        val diameter=.12f
+        for(distance in listOf(1.75f,3f,5f,10f)) {
+            val ratio=style.strokeRatio(diameter,distance)
+            assertEquals(style.TextureRadius,style.radialPosition(style.TextureRadius,ratio),.00001f)
+            val ink=diameter*(style.radialPosition(style.TextureRadius+.01f,ratio)-style.TextureRadius)
+            assertEquals(.01f*style.ReferenceDiameter*ModelWindowPlacement.poseScale(distance),ink,.00001f)
+            val bucket=style.meshRatio(ratio)
+            assertTrue(kotlin.math.abs(bucket/ratio-1f)<.017f)
+        }
+    }
+
     @Test fun movingDashesAdvanceAtFixedSpeedAndKeepTheirPitch() {
         val appearance=OnboardingDragAppearance
         val t0=100_000_000L

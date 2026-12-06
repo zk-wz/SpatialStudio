@@ -51,6 +51,6 @@ else
   LIBS=(-lalpm -larchive)
 fi
 
-"$CC" "${CFLAGS[@]}" -o "$BUILD_DIR/package-service" "$SRC" "${LIBS[@]}"
+"$CC" "${CFLAGS[@]}" -pthread -o "$BUILD_DIR/package-service" "$SRC" "${LIBS[@]}"
 cp "$BUILD_DIR/package-service" "$OUT_DIR/package-service"
 echo "PACKAGE-SERVICE-OK: $OUT_DIR/package-service"

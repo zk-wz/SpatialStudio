@@ -70,6 +70,24 @@ wine-261112-3已制作发布，保留原Wine11.21/DXVK3.1.1/Mesa26.2.2及40ms音
 最终只保留用户正在使用的游戏，设备临时QEMU/原语探针已精确清理，旧测试prefix保留，无原SpatialStudio数据改动。通用工具doctor未识别项目SDK不影响已成功的项目构建/ADB路径。全新数据的完整Wine安装已覆盖261112-2，最终261112-3覆盖2→3升级及全新prefix，不外推为所有来源的完整初始化矩阵；启动/场景性能未在等负载下比较，测试后可用内存约1.1GiB，不能据本次墙钟宣称性能提升或消退，长期音频/稳定性及其他Windows应用仍按原任务验收。
 
 
+## 2026-12-02 首次Wine配置中断后重开失败
+
+用户报告：打开植物大战僵尸融合版，在初始化结束前退出一次，此后再次点击打开提示启动命令失败。本轮仅静态分析，未读取现场进程退出码、prefix状态或日志，未重试、初始化或修改用户数据；当前设备的具体版本及实际失败分支待确认。
+
+Wine261112-3公共启动器以`system.reg`是否存在判断新建prefix，目录已存在但注册表文件缺失时主动抛出`Existing incomplete prefix preserved`，未捕获异常通常退出1。若注册表已经生成但Wayland注册表配置或DXVK部署中断，可能出现自定义DLL保留保护或DXVK临时文件冲突；这些均为源码可见候选而非本次真机根因。Supervisor保留进程exitCode/signal，应用启动仅等待3秒，超时代表已提交而非初始化成功；StoreLaunches将非零退出统一映射为启动命令异常，无Wine专属错误语义或恢复动作。
+
+建议从公共Wine启动器区分prefix初始化中断、用户自定义模块保护及其他失败，以明确阶段与结构化错误结果接入共用启动反馈；不能将通用退出1或游戏进程退出直接当作Wine初始化故障。确认恢复前保留原prefix及用户存档，不删除或绕过既有保护，优先评估同一prefix的原位初始化/更新及受管配置续做。Wine11.21的[`wineboot`手册](https://github.com/wine-mirror/wine/blob/wine-11.21/programs/wineboot/wineboot.man.in)和[实现](https://github.com/wine-mirror/wine/blob/wine-11.21/programs/wineboot/wineboot.c)提供初始化与强制更新路径，后者可重做配置，但不保证任意残缺prefix可修复；须保留失败出口，不自动重装Wine补丁或清空目录。本轮只提出方案，待现场证据和用户决定后实施。
+
+用户在首次4013版本上手动打开并确认恢复，仍然失败。只读已有日志记录正常打开退出78并映射4013，恢复准备命令退出1且无终止信号，Guest日志明确为`Custom DXVK module preserved`。当前default Prefix中`system.reg`和DXVK标记均缺失，`dxgi.dll`不存在，`d3d11.dll`是1103837字节的普通文件，与Wine11.21原生同名模块逐字节一致，并非DXVK或用户自定义DLL。故障是首次初始化中断残留Wine自己的普通文件，被启动器原有仅识别符号链接的所有权规则误判；与游戏载荷、存档及GPU无关。仅检查现存日志与必要文件元数据/字节等同性，未执行任何Guest程序或用户数据写入。
+
+修订识别与当前Wine原生模块或受管DXVK载荷等字节的普通文件，内容有异的未知DLL及自定义链接仍保持原保护；此项只确立所有权，不设置下载/安装完整性校验。初始化异常诊断增加阶段及错误类型/退出值，不记录命令参数、文件或存档正文。确认按钮复用通用「确认」，原位恢复流程及版本保持。
+
+用户复验第二次仍失败，已越过DLL归属保护；两次恢复日志均为`wine: could not load kernel32.dll, status c0000135`及`initialization failed stage=wineboot exit=53`。现场Prefix已有后续失败尝试生成的system.reg、user.reg、userdef.reg，但system32的kernel32.dll、ntdll.dll、wineboot.exe及syswow64的kernel32.dll未生成；当前运行库中64位kernel32.dll、ntdll.dll、wineboot.exe和32位kernel32.dll均存在。故根因进一步定位为Wine11.21普通加载器不能启动残缺Prefix中的显式更新程序，不应反复执行相同命令。
+
+核对Wine11.21的[NT加载器](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/loader.c#L2889)：`WINEBOOTSTRAPMODE`使缺失Prefix文件的原生DLL可由运行库直接加载，Unix侧[初始化环境](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/unix/env.c#L1750)也用该模式执行自身首次wineboot；[主程序加载](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/unix/loader.c#L1324)在同一模式可从运行库查找尚未复制的system32可执行文件。仅确认触发的wineboot明确传入该初始化模式及系统路径并强制`--update`，完成后原reg配置与游戏都不继承该模式；不删注册表、不清Prefix、不制造系统文件或输出假成功。本轮已读取用户操作的现存日志和文件存在性，未启动或执行恢复。
+
+2026-12-02，用户手动确认融合版成功启动并关闭相关进程，原首次初始化中断后无法重开的故障获得用户复验。按用户明确要求，在确认当前实际使用的default Prefix及相关进程退出后，将项目持久备份中的普通SpatialStudio原始进度恢复到当前用户；仅覆盖playerData.json和GardenUnifiedData.json，覆盖前主存档另存独立持久快照，原花园存档不存在，写回两文件逐字节读回一致。备份与来源/目标记录均在Git忽略的user-backups/pvz-fusion目录。未启动游戏，恢复后的游戏内进度待用户自行查看，不外推其他Wine应用或初始化中断矩阵通过。
+
 ## 普通Debug交用户完整测试
 
 2026-11-12，按用户要求只读提取普通SpatialStudio旧prefix和独立初始化修复实例当前prefix内playerData.json、GardenUnifiedData.json，分别保存于项目user-backups/pvz-fusion/的持久本机备份，各自来源及恢复路径记录在被忽略的backup.json/RESTORE.txt。该目录由.gitignore排除，非tmp/下载/构建缓存；不输出存档正文、不修改设备存档、不增加签名或哈希门禁。
@@ -128,3 +146,22 @@ Debug 打包和模块边界通过，已静态核对 APK 中的融合版启动参
 2026-11-18 20:58（UTC+8），用户通过 Shared Space 启动后观察到游戏画面靠左上，右边和下边透明。当前游戏真实纹理 1920×1080，系统外框 2157×1246，宿主 Surface 与渲染目标 2151×1243。合成器日志显示重新协商后保留左上正文，最终提交的 Wayland 内容约 1542×891 逻辑像素，宿主仍持有初始较大固定 Surface。Shared 旧逻辑仅把已提交帧用于显示就绪，并把含透明内衬的整个 Surface 显示到窗口。根因位于宿主的正文投影，1080p 游戏帧已经真实输出。
 
 修复采用已有原生帧回执的正文矩形，将正文等比放入当前 Shared 窗口区域，保持 Surface 分配与 GPU 生产路径。鼠标、输入法与截图沿同一正文和像素换算。覆盖带右下透明内衬与非零起点的规格源码已编译。Debug、模块边界及静态通过，用户游戏退出后保留数据仅安装，同一包包含 Full 首窗交接修复。未主动启动或执行运行测试，首窗填充、拖角及输入待用户复验。[实施 Plan](../progress/APP-WINDOW-RESIZE-PLAN.md#shared-固定-surface-的可见正文)。
+
+
+## 2026-12-02 32位应用启动的异常信号
+
+魔女的夜宴2023.07.21-1在用户手动安装成功后，正常入口与随后获准的一次诊断均未出窗并退出1。诊断记录905次trap=-1及异常栈溢出，操作和清理见[设备记录](device-validation-phase6.md#魔女的夜宴打开无响应)。[Wine上游MR11737讨论](https://list.winehq.org/hyperkitty/list/wine-gitlab%40list.winehq.org/message/CM7KZDEKOIGZBMHKVNWCRMT4DABG3T2W/)报告QEMU用户态合成信号上下文缺失trap number导致32位模块加载异常；[QEMU10.0.13信号帧源码](https://github.com/qemu/qemu/blob/v10.0.13/linux-user/i386/signal.c)读取当前exception_index，[CPU循环](https://github.com/qemu/qemu/blob/v10.0.13/linux-user/i386/cpu_loop.c)另行投递异常。与当前日志机制一致，仍需确认具体异常来源及上下文生命周期；不能用固定trap值或把读写异常一律伪造为读来宣称修复。优先公共QEMU信号ABI修正，保持真实异常、错误码、权限及现有GPU/INT80路径；针对性验证需区分真实同步故障与普通异步信号、实际32位初始化和原64位运行。当前授权仅一次启动已用完，未制作或发布新Wine补丁，未修改prefix；下一轮公共运行时改动及专项验证须明确安排。
+
+
+用户后续要求实施支持并明确只制作本地候选。锁定源码确认accel/tcg/cpu-exec.c在返回trap后将exception_index置-1，而linux-user/i386/signal.c构造帧仍读取该字段；linux-user/i386/cpu_loop.c具有实际trap返回值，故0010在真实同步异常入队时记录该值，在建立对应帧时读取，不为普通异步或通用强制信号推断trap。错误码、真实地址及信号类别保持。QEMU新候选静态构建成功，完整成品Wine261202本地219443200字节；运行时5763个文件/链接仅QEMU与ICD版本路径变化。当前未发布，正式选择仍261112-3，未构建或安装APK、未执行设备测试。[实施Plan](../progress/WINE-X86-SIGNAL-PLAN.md)
+
+
+用户明确要求本地安装后，专用Debug APK和缓存中的本地传输包沿正常摘要、合约及维护事务完成安装。13:23:41能力终态ok，Host和Guest均为261202、无pending，通用261125及旧Wine目录保留；未代用户启动游戏或重新初始化Prefix。正式GitCode清单不变，未上传。具体本地部署及回执见[Plan](../progress/WINE-X86-SIGNAL-PLAN.md#用户授权本地安装)。
+
+## Wine261202-2冷安装来源版本错误
+
+2026-12-04 Swan 6.3.0、Android 16/API 36。用户授权清空普通SpatialStudio，备份Guest HOME 315701609字节并核对归档。清空后确认rootfs及Wine记录和私有缓存为空。使用临时Debug账户入口初始化固定rootfs和通用261125，然后覆盖回公开清单的标准Debug APK。应用中心安装魔女的夜宴前读取Wine未安装的能力状态，经正常确认，从GitCode匿名下载219627520字节的261202-2。读取HTTP 200且完成传输。13:17:48.970进入Wine apply，约22毫秒退出1，verify未执行且未提交Wine目标版本。
+
+对照已发布包的apply.sh和verify.sh，两者均遗留生成模板的261202-1单一来源判断，实际首次安装来源为260815。Python步骤本来按patch.json列出的全部来源和目标、步骤核对。此前本地实测确实从261202-1升级到261202-2，覆盖未涉及未安装基线。本轮保持实际失败和pending，修正版本使用同一份配方声明核对完整包来源。旧发行附件按不可变版本保留。
+
+用户随后要求清空普通SpatialStudio当前数据并亲自重新安装。261204在主机隔离目录通过空环境及全部九个声明来源的apply与verify，并通过GitCode匿名完整下载复核。Debug组装、模块边界、APK唯一Wine直链和摘要核对均通过。Debug APK SHA-256 b17d366898242f9331890eb2111675df6cbf2637e098357c8864f342d7929077，覆盖安装后14:20执行pm clear成功。只读确认APK保留、基础Linux、Wine版本及pending和私有下载均为空、进程未启动。首次安装与游戏运行由用户复验。

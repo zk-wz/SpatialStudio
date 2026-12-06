@@ -37,6 +37,7 @@ class GeneralEnvironmentInstaller(
             remote.stop()
             throw com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejected(checkNotNull(admission.rejection))
         }
+        val firstInitialization = applicationPath == null && current == remote.selection.getString("baselineVersion")
         val pending = rows.filter { row ->
             com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(row.getJSONObject("metadata").getString("id")) >
                 com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(current)
@@ -122,6 +123,7 @@ class GeneralEnvironmentInstaller(
                 if (index != rows.lastIndex) reporter.skip("catalog")
             }
             ledger.requireTarget(known, applicationPath?.lastOrNull()?.getJSONObject("metadata")?.getString("version") ?: remote.selection.getString("targetVersion"))
+            if (firstInitialization) remote.finishInitialDownloads(pending)
         } catch (failure: Exception) { remote.stop(); throw failure }
         finally { remote.patchInProgress = false }
     }

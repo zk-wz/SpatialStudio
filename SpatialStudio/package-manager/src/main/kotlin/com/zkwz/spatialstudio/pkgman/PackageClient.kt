@@ -349,7 +349,7 @@ class PackageClient internal constructor(
                     "Failed" -> return PkgResult.Err(ErrorCode.PKG_COMMIT_FAILED, "commit failed")
                     "PostProcessingFailed" -> return PkgResult.Err(ErrorCode.PKG_COMMIT_FAILED,
                         "packages installed but upgrade exclusions could not be saved")
-                    "Downloading", "Verifying", "Committing", "PostProcessing" -> Unit
+                    "Downloading", "Verifying", "LoadingPackages", "PreparingInstall", "Committing", "PostProcessing" -> Unit
                     else -> return original
                 }
             }

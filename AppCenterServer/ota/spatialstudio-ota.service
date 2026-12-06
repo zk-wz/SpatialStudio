@@ -1,0 +1,17 @@
+[Unit]
+Description=SpatialStudio application catalog OTA
+
+[Service]
+DynamicUser=yes
+Group=www-data
+WorkingDirectory=/opt/spatialstudio-ota
+RuntimeDirectory=spatialstudio-ota
+RuntimeDirectoryMode=0750
+StateDirectory=spatialstudio-ota
+StateDirectoryMode=0700
+LoadCredential=upload-password:/opt/spatialstudio-ota/.secrets/upload-password
+ExecStart=/usr/bin/gunicorn --bind unix:/run/spatialstudio-ota/http.sock --umask 0o007 --workers 1 --threads 4 'server:create_application()'
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

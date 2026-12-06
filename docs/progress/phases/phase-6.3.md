@@ -700,7 +700,7 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：P6.3-043、P6.1-036、SRV-A2-029
   - 验收：固定4.1载荷及原图标，无签名完整合集进入游戏分类；缺Wine按应用最低要求安装，完成后重检并自动续装游戏，不分发prefix或用户数据；真实安装运行经管理员确认，性能独立验收。
-  - 进展：2026-11-15｜逐应用最低系统/组件要求及补丁后重检自动续装已实现，融合版最低Wine261112-3；Debug及规格源码编译通过，已保留数据--no-launch安装，运行、游戏安装与存档恢复待用户继续。
+  - 进展：2026-12-02｜Wine初始化中断恢复修订后用户确认融合版成功启动；按授权恢复原存档并读回一致，游戏内进度待用户查看。
   - 证据：[能力交付](../../research/wine-capability-delivery.md)；[配方](../../../AppCenterServer/apps/pvz-fusion/app.json)；[最低要求设计](../../design/APP-CENTER-INSTALL-REQUIREMENTS.md)；[实施Plan](../APP-CENTER-INSTALL-REQUIREMENTS-PLAN.md)
   - 问题记录：
 
@@ -712,6 +712,23 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
     | `P6.3-045-I04` | 待验证 | 2026-11-18 | 问题：切到 Full 时融合版首窗丢失，重开报错；处理：保留切换期间最新窗口请求，切换结束后交实际空间；验证：待复验 | [现场证据](../../research/wine-capability-delivery.md#full-切换期间融合版首窗丢失) |
     | `P6.3-045-I05` | 待验证 | 2026-11-18 | 问题：Shared 首窗画面在左上，右下透明；处理：按真实 Surface 可见正文等比显示；验证：Debug 已仅安装，1080p 首窗待复验 | [现场证据](../../research/wine-capability-delivery.md#shared-融合版画面缩在左上角) |
     | `P6.3-045-I06` | 待验证 | 2026-11-18 | 问题：沉浸模式所有应用窗消失且重开报错；处理：补齐共享会话异常退出后的进程回收和启动环境重建；验证：Debug 已仅安装，重开出窗待复验 | [现场证据](../../research/device-validation-phase2.md#系统清理-proot-后的重新打开) |
+    | `P6.3-045-I07` | 已解决 | 2026-12-02 | 问题：首次Wine初始化中断后恢复仍失败；处理：按Wine自身引导模式启动原位更新命令；验证：用户确认融合版成功启动 | [实施Plan](../WINE-INITIALIZATION-RECOVERY-PLAN.md) |
+
+- [ ] `P6.3-046` 魔女的夜宴：Windows x86转译与应用中心供给
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6.3-043、SRV-A2-029
+  - 验收：安装指定归档并通过共享Wine入口启动SabbatOfTheWitch_start.exe，确认实际窗口、输入、声音、存档及普通卸载；管理员确认版本后标verified。
+  - 进展：2026-12-03｜本地Wine261202-2及32位DXVK就绪；原Prefix从应用中心打开并显示主菜单，输入、声音、存档和审核待验。
+  - 证据：[配方](../../../AppCenterServer/apps/sabbat-of-the-witch/app.json)；[版本锁](../../../AppCenterServer/apps/sabbat-of-the-witch/versions/2023.07.21.json)
+  - 问题记录：
+
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-046-I01` | 已解决 | 2026-12-02 | 问题：安装7006，包内UTF-8路径转换失败；处理：包服务初始化LC_CTYPE为C.UTF-8，原校验保持；验证：用户复验安装事务完成 | [现场证据](../../research/device-validation-phase6.md#魔女的夜宴安装路径编码失败) |
+    | `P6.3-046-I02` | 已解决 | 2026-12-03 | 问题：打开后无窗口；处理：修复WoW64转译，更新原配置并启用32位DXVK；验证：应用中心打开显示游戏主菜单 | [现场证据](../../research/device-validation-phase6.md#魔女的夜宴打开无响应) |
+    | `P6.3-046-I03` | 已解决 | 2026-12-03 | 问题：Windows标题栏及菜单中文显示方框；处理：为Wine Tahoma补充现有Noto中文字体回退；验证：真机标题、菜单和主菜单可读 | [现场证据](../../research/device-validation-phase6.md#魔女的夜宴窗口中文字体) |
+    | `P6.3-046-I04` | 处理中 | 2026-12-04 | 问题：261202-2首次安装在apply退出1；处理：让安装入口使用配方的来源版本校验；验证：待真机冷安装 | [现场证据](../../research/wine-capability-delivery.md#wine261202-2冷安装来源版本错误) |
 
 ## 退出条件
 

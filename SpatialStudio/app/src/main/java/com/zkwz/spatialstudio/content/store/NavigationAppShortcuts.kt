@@ -316,6 +316,10 @@ private fun launchNavigationShortcut(graph: AppGraph, item: StoreItemSnapshot, o
         val notice = initial?.let { graph.windowHost.showSystemNotification(item.name, it.message) }
         try {
             val result = launch.await()
+            if (result.needsWineReinitialization()) {
+                openAppCenter()
+                return@launch
+            }
             val capability = controller.additionalCapabilities?.snapshot?.value
             if (result == StoreLaunchResult.Rejected(StoreLaunchResult.Reason.CAPABILITY) &&
                 capability?.appId == item.appId && capability.phase != CapabilityInstallPhase.IDLE) {

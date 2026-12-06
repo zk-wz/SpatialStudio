@@ -113,39 +113,32 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
     }
     internal fun detachDrawingHandTracking() {handTrackingResult=null}
     private var askedForRoomData = false
-    private var roomRationale: android.app.AlertDialog? = null
-    private var roomPermissionResult: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    private var roomPermissionResult: ((Boolean)->Unit)? = null
     private val roomPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-        roomPermissionResult?.complete(granted)
-        roomPermissionResult = null
+        val callback=roomPermissionResult
+        roomPermissionResult=null
+        callback?.invoke(granted)
     }
-    internal suspend fun requestRoomData(): Boolean {
-        val permission = "com.picovr.permission.SPATIAL_DATA"
-        if (androidx.core.content.ContextCompat.checkSelfPermission(this, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-            return true
-        roomPermissionResult?.let { return it.await() }
-        if (askedForRoomData) return false
-        val pending = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        roomPermissionResult = pending
-        askedForRoomData = true
-        fun decline() { roomPermissionResult = null; pending.complete(false) }
-        roomRationale = android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.room_permission_title)
-            .setMessage(R.string.room_permission_message)
-            .setPositiveButton(R.string.room_permission_continue) { _, _ ->
-                try { roomPermission.launch(permission) }
-                catch (failure: IllegalStateException) { roomPermissionResult=null; pending.completeExceptionally(failure) }
-            }
-            .setNegativeButton(R.string.room_permission_free) { _, _ -> decline() }
-            .setOnCancelListener { decline() }
-            .setOnDismissListener { roomRationale=null }
-            .show()
-        return pending.await()
+    /** Optional depth permission belongs to the visible drawing entry, never to mask placement. */
+    internal fun requestRoomData(result:(Boolean)->Unit) {
+        if(androidx.core.content.ContextCompat.checkSelfPermission(this,RoomSensing.PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            result(true)
+            return
+        }
+        if(askedForRoomData) {
+            result(false)
+            return
+        }
+        askedForRoomData=true
+        roomPermissionResult=result
+        try {roomPermission.launch(RoomSensing.PERMISSION)}
+        catch(failure:IllegalStateException) {
+            roomPermissionResult=null
+            result(false)
+        }
     }
     override fun onDestroy() {
-        roomRationale?.dismiss()
-        roomPermissionResult?.complete(false)
-        roomPermissionResult = null
+        roomPermissionResult=null
         super.onDestroy()
     }
     override fun onCreate(savedInstanceState: Bundle?) {super.onCreate(savedInstanceState);spatialDelegate.setSpatialContent()}
@@ -178,6 +171,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     val onboardingSize=with(density) {IntSize(FullSpaceOnboarding.Width.roundToPx(),FullSpaceOnboarding.Height.roundToPx())}
     val onboardingCueSize=with(density) {IntSize(FullSpaceOnboarding.CueWidth.roundToPx(),FullSpaceOnboarding.CueHeight.roundToPx())}
     val onboardingSuccessSize=with(density) {IntSize(FullSpaceOnboarding.SuccessSize.roundToPx(),FullSpaceOnboarding.SuccessSize.roundToPx())}
+    val sideHintSize=with(density) {IntSize(SIDE_HINT_WIDTH_DP.dp.roundToPx(),SIDE_HINT_HEIGHT_DP.dp.roundToPx())}
     val scene=remember(host,activity) { ImmersiveScene(host,activity) }
     val latestExitPrompt by rememberUpdatedState(exitPrompt)
     val workspace by host.workspace.state.collectAsStateWithLifecycle()
@@ -194,6 +188,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     LaunchedEffect(scene,touchpadSpeed) {scene.touchpadScrollPercent=touchpadSpeed}
     val gazeCursor by provider.immersiveGazeCursorEnabled.collectAsState(false)
     LaunchedEffect(scene,gazeCursor) {scene.gazeCursorEnabled=gazeCursor}
+    LaunchedEffect(scene,provider) {
+        provider.windowDragScroll.collect {scene.updateDragScrollMode(it)}
+    }
+    LaunchedEffect(scene,provider) {
+        provider.windowHandProtection.collect {scene.updateHandProtectionMode(it)}
+    }
     environments?.let { ImmersiveEnvironment(scene, it) }
     LaunchedEffect(scene, environments) {
         if (environments == null) awaitEntryBackdropFrame(scene)
@@ -298,10 +298,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
         } }
     }
     val regionOperationsContent: @Composable ()->Unit=remember(scene) {{ShellRegionOperations(scene,scene.region)}}
-    val regionEmptyContent: @Composable ()->Unit=remember(scene) {{ShellEmptyRegion(scene,scene.region)}}
+    val regionEmptyContents: Map<String,@Composable ()->Unit> = remember(scene) {
+        scene.region.allEmptyKeys.associateWith {key -> @Composable {ShellEmptyRegion(scene,scene.region,key)}}
+    }
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
-        remember(scene,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize) {{_,attachments ->
-            scene.mount(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize)}}
+        remember(scene,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize) {{_,attachments ->
+            scene.mount(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize)}}
     PicoTheme {
         SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
@@ -348,6 +350,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                             contents.attach(this,ShellNavigationBar.SHORTCUTS_GLASS_KEY,size=navigationShortcutSize,content=navigationShortcutsGlass)
                             contents.attach(this,ShellNavigationBar.SHORTCUTS_KEY,size=navigationShortcutSize,content=navigationShortcuts)
                             contents.attach(this,ShellNavigationBar.TITLE_KEY,size=navigationTitleSize,content=navigationTitle)
+                            if(scene.onboarding.page.managedNavigation)
+                                contents.attach(this,ShellNavigationBar.OPERATION_KEY,size=navigationOperationSize,content=navigationOperation)
                         }
                     }
                     windowAttachments.filter {it.body && scene.onboarding.isDemo(it.window.id)}.forEach {item ->
@@ -362,6 +366,17 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                     }
                     panelAttachments.filter {scene.onboarding.isDemo(it.owner)}.forEach {entry ->
                         contents.attach(this,entry.key,receivesKeyboardInput=entry.receivesKeyboardInput,content=contents.panel(entry))
+                    }
+                    if(scene.managedOnboardingActive && scene.region.active) {
+                        if(scene.onboarding.managedRegionVisible) {
+                            contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)
+                            if(scene.region.surfaceVisible(scene.region.desktopBadgeKey))contents.attach(this,scene.region.desktopBadgeKey,size=scene.region.desktopBadgeSize,content=regionDesktopBadgeContent)
+                            if(scene.region.surfaceVisible(scene.region.tooltipKey))contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
+                            if(scene.region.surfaceVisible(scene.region.operationsKey))contents.attach(this,scene.region.operationsKey,size=scene.region.operationsSize,content=regionOperationsContent)
+                        }
+                        scene.region.emptySurfaceKeys.forEach {key ->
+                            contents.attach(this,key,size=scene.region.emptySize,content=regionEmptyContents.getValue(key))
+                        }
                     }
                     if(scene.onboarding.page.environmentLesson) {
                         if(scene.onboarding.environmentObjectVisible)scene.modelPlacement.toolbarKey?.let {key ->
@@ -406,7 +421,9 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                         if(scene.region.surfaceVisible(scene.region.tooltipKey))contents.attach(this,scene.region.tooltipKey,size=scene.region.tooltipSize,content=regionTooltipContent)
                         if(scene.region.surfaceVisible(menuSurfaceKey))contents.attach(this,menuSurfaceKey,size=scene.region.menuSize,content=regionMenuContent)
                         if(scene.region.surfaceVisible(scene.region.operationsKey))contents.attach(this,scene.region.operationsKey,size=scene.region.operationsSize,content=regionOperationsContent)
-                        if(scene.region.empty)contents.attach(this,scene.region.emptyKey,size=scene.region.emptySize,content=regionEmptyContent)
+                        scene.region.emptySurfaceKeys.forEach {key ->
+                            contents.attach(this,key,size=scene.region.emptySize,content=regionEmptyContents.getValue(key))
+                        }
                     }
                     if(scene.placementReady)scene.desktopPresentation.cards.forEach {card ->
                         contents.attach(this,card.key,content=card.content)
@@ -415,6 +432,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                         contents.attach(this,entry.key,receivesKeyboardInput=entry.receivesKeyboardInput,content=contents.panel(entry))
                     }
                 }
+                if(!scene.onboarding.active && scene.sideControlHint!=null)
+                    contents.attach(this,FullSideControlHintKey,size=sideHintSize) {FullSideControlHintSurface(scene)}
                 // The real brush's hand guide and creation notice have the same attachment owner
                 // regardless of whether a tutorial is currently running.
                 scene.passthroughDrawing?.let {drawing ->
@@ -460,7 +479,7 @@ private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
         scene.host.registry.windows.map {it[window.id]}.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue=scene.host.registry.windows.value[window.id])
     val source=record?.contentSource
-    if(source?.hasSideControls==true && (record?.onboardingOwned!=true || source==WindowContentSource.HOST_ONBOARDING_DEMO && scene.onboarding.showDemoSideControls && window.id==scene.onboarding.demoId))FullWindowSideControls(scene,window,record?.appId,source)
+    if(source?.hasSideControls==true && (record?.onboardingOwned!=true || source==WindowContentSource.HOST_ONBOARDING_DEMO && scene.onboarding.showDemoSideControls && window.id==scene.onboarding.demoId))FullWindowSideControls(scene,window,source)
     if(source==WindowContentSource.HOST_TRANSLATION)return
     val tool=scene.translationTool(window.id)?:return
     val density=androidx.compose.ui.platform.LocalDensity.current

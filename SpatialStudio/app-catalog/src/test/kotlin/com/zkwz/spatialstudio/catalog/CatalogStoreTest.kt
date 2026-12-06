@@ -9,6 +9,21 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class CatalogStoreTest {
+    @Test fun `OTA display version survives local catalog refresh and leaves client version unchanged`() {
+        val root = tmp.newFolder(); val home = tmp.newFolder()
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
+            guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[],"clientVersion":"1.0.59"}""" })
+        assertEquals("1.0.59", store.store.value.catalogVersion)
+        store.replaceDownloadDirectory(emptyList(), "1.0.58-debug")
+        assertEquals("1.0.58-debug", store.store.value.catalogVersion)
+        store.refresh()
+        assertEquals("1.0.58-debug", store.store.value.catalogVersion)
+        assertEquals("1.0.59", store.store.value.clientVersion)
+        store.replaceDownloadDirectory(emptyList(), null)
+        assertEquals("1.0.59", store.store.value.catalogVersion)
+    }
+
+
     @Test fun `NoDisplay MIME handlers remain eligible but missing binaries and desktop exclusions do not`() {
         val root = tmp.newFolder(); val home = tmp.newFolder()
         File(root, "usr/bin/viewer").apply { parentFile.mkdirs(); writeText("fixture"); setExecutable(true) }

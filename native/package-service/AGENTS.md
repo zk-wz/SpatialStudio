@@ -4,7 +4,7 @@
 
 ## 责任
 guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.md`）。
-动态链接 rootfs `libalpm`（与 pacman 同一 ABI），不解析 pacman stdout。
+动态链接 rootfs `libalpm`（与 pacman 同一 ABI），不解析 pacman stdout。 进程启动时固定LC_CTYPE为C.UTF-8供libarchive处理Unicode路径，保留其它locale类别和全部包校验。
 
 ## 不得承担
 - 不链接 Bionic / 不在 Android 侧直接调 glibc libalpm

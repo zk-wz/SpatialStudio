@@ -48,6 +48,12 @@ internal class ShellFrameScheduler : AutoCloseable {
         val members: LinkedHashMap<ShellTargetId,CanopyMember> = linkedMapOf())
     private var canopyMotion: CanopyMotion? = null
     val canopyMoving get() = canopyMotion != null
+    /** Read-only page sample for fixed per-workspace visual attachments, including empty pages. */
+    fun canopyPagePresentation(workspace: ShellCanopyWorkspace,base: ShellPose): Pair<ShellPose,Float>? =
+        canopyMotion?.let {motion ->
+            val offset=motion.page.value-workspace.ordinal
+            motion.orbit.pose(base,offset) to motion.orbit.visibility(offset)
+        }
 
     private val observers = ArrayList<(Long) -> Unit>(0)
     /** Stable for the whole tick; rebuilt only when registration changes, so a tick never copies it. */
@@ -312,7 +318,7 @@ internal class ShellFrameScheduler : AutoCloseable {
             entry.alpha.target(entry.alpha.value,now,reduced = true)
             group.members[target.id] = CanopyMember(target,local,lease)
         }
-        if (group.members.isEmpty()) return
+        // The page trajectory belongs to the workspace even when both pages have no application windows.
         group.page.target(next.ordinal.toFloat(),now,reducedOverride == true)
         canopyMotion = group
     }
@@ -349,7 +355,7 @@ internal class ShellFrameScheduler : AutoCloseable {
             entry.present(pose.position,pose.rotation,pose.scale,entry.alpha.value)
             entry.dirty = false
         }
-        if (group.members.isEmpty() || !group.page.running && group.members.values.none {it.local.running})
+        if (!group.page.running && group.members.values.none {it.local.running})
             cancelCanopyOrbit()
     }
 

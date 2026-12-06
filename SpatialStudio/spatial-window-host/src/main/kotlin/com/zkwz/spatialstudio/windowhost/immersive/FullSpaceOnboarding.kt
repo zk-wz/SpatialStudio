@@ -26,6 +26,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
@@ -46,6 +50,7 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.LinearProgressIndicator
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.LogLevel
@@ -58,17 +63,18 @@ internal object FullSpaceOnboardingKey
 internal object FullOnboardingCueKey
 internal object FullOnboardingSuccessKey
 internal enum class FullOnboardingPage {
-    WELCOME, ENVIRONMENT, RECENTER_INTRO, INPUT_INTRO, TASK_MENU, NAVIGATION, NAV_OPEN, NAV_APPS, NAV_ENVIRONMENT, NAV_SETTINGS, NAV_SHORTCUTS, APP_LAUNCH, NAV_MINIMIZE_ONE, NAV_MINIMIZED_INFO, NAV_MINIMIZE_MANY, NAV_RESTORE, APP_CENTER_NAV_OPEN, APP_CENTER_ENTRY, APP_CENTER_SCROLL, APP_CENTER_CATEGORY, APP_CENTER_INSTALLED, APP_CENTER_OPEN, ENV_NAV_OPEN, ENV_ENTRY, ENV_DEFAULT, ENV_PANORAMA_ENTRY, ENV_PHOTO_ENTRY, ENV_OBJECT_PLACE, ENV_OBJECT_SELECT, ENV_OBJECT_ROTATE, ENV_OBJECT_DELETE, ENV_DRAW_ENTRY, ENV_DRAW, ENV_REGION_SELECT, ENV_REGION_DELETE, ENV_SAVE, MOVE, RESIZE, SIDE_REVEAL,
+    WELCOME, RECENTER_INTRO, INPUT_INTRO, ENVIRONMENT, TASK_MENU, NAVIGATION, NAV_OPEN, NAV_APPS, NAV_ENVIRONMENT, NAV_SETTINGS, NAV_SHORTCUTS, APP_LAUNCH, NAV_MINIMIZE_ONE, NAV_MINIMIZED_INFO, NAV_MINIMIZE_MANY, NAV_RESTORE, APP_CENTER_NAV_OPEN, APP_CENTER_ENTRY, APP_CENTER_SCROLL, APP_CENTER_CATEGORY, APP_CENTER_INSTALLED, APP_CENTER_OPEN, ENV_NAV_OPEN, ENV_ENTRY, ENV_DEFAULT, ENV_PANORAMA_ENTRY, ENV_PHOTO_ENTRY, ENV_OBJECT_PLACE, ENV_OBJECT_SELECT, ENV_OBJECT_ROTATE, ENV_OBJECT_DELETE, ENV_DRAW_ENTRY, ENV_DRAW, ENV_REGION_SELECT, ENV_REGION_DELETE, ENV_SAVE, MOVE, RESIZE, SIDE_REVEAL,
     SIDE_KEYBOARD, SIDE_TRANSLATION, SIDE_SNAP, SIDE_AGGREGATE,
     SNAP_ENABLE, SNAP_EXPLAIN, SNAP_RIGHT, SNAP_TOP, SNAP_SWAP, SNAP_DETACH,
-    FOCUS_ENABLE, FOCUS_EXPLAIN, FOCUS_STORE, FOCUS_SWITCH, FOCUS_RESTORE, FOCUS_DISABLE;
+    FOCUS_ENABLE, FOCUS_EXPLAIN, FOCUS_STORE, FOCUS_SWITCH, FOCUS_RESTORE, FOCUS_DISABLE,
+    CANOPY_NAV_OPEN, CANOPY_MANAGEMENT, CANOPY_MODE, CANOPY_EXPLAIN, CANOPY_ADD_FIRST, CANOPY_ADD_SECOND, CANOPY_MOVE, CANOPY_RESIZE, CANOPY_REMOVE, CANOPY_SWITCH_PANEL, CANOPY_SWITCH_EXPLAIN, CANOPY_SWITCH_SECOND, CANOPY_GESTURE_CHOICE, CANOPY_GESTURE_RIGHT, CANOPY_GESTURE_LEFT, CANOPY_GESTURE_RECORD,
+    TRACK_NAV_OPEN, TRACK_MANAGEMENT, TRACK_MODE, TRACK_EXPLAIN, TRACK_ADD_FIRST, TRACK_ADD_SECOND, TRACK_ADD_THIRD, TRACK_REMOVE, TRACK_FILL, TRACK_SWITCH_PANEL, TRACK_SWITCH_EXPLAIN, TRACK_ROTATE, TRACK_SWITCH, TRACK_GESTURE_CHOICE, TRACK_GESTURE_LEFT, TRACK_GESTURE_RIGHT, TRACK_GESTURE_UP, TRACK_GESTURE_DOWN, TRACK_GESTURE_RECORD;
     val sideIndex get()=when(this) { SIDE_KEYBOARD->0;SIDE_TRANSLATION->1;SIDE_SNAP->2;SIDE_AGGREGATE->3;else->-1 }
     val navigationExplanation get()=this in NAV_APPS..NAV_SHORTCUTS || this==NAV_MINIMIZED_INFO
     val navigationWindowLesson get()=this==NAV_MINIMIZE_ONE || this==NAV_MINIMIZE_MANY
-    val navigationUtilityIndex get()=if(this==APP_CENTER_ENTRY)0 else if(this==ENV_ENTRY)1 else if(this in NAV_APPS..NAV_SETTINGS)ordinal-NAV_APPS.ordinal else -1
-    val hasCueNext get()=navigationExplanation || sideIndex>=0 || this==SNAP_EXPLAIN || this==FOCUS_EXPLAIN || this in ENV_DEFAULT..ENV_PHOTO_ENTRY || this==ENV_SAVE
-    val actionTask get()=this in NAVIGATION..SIDE_REVEAL
-    val hasCue get()=this>=NAVIGATION
+    val navigationUtilityIndex get()=if(managedManagement)NavigationPanelAction.entries.size+NavigationQuickAction.defaultPinned.indexOf(NavigationQuickAction.SPACE_MANAGEMENT) else if(this==APP_CENTER_ENTRY)0 else if(this==ENV_ENTRY)1 else if(this in NAV_APPS..NAV_SETTINGS)ordinal-NAV_APPS.ordinal else -1
+    val hasCueNext get()=navigationExplanation || sideIndex>=0 || this==SNAP_EXPLAIN || this==FOCUS_EXPLAIN || this==CANOPY_EXPLAIN || this==CANOPY_SWITCH_EXPLAIN || this==CANOPY_GESTURE_RECORD || this==TRACK_EXPLAIN || this==TRACK_SWITCH_EXPLAIN || this==TRACK_GESTURE_RECORD || this in ENV_DEFAULT..ENV_PHOTO_ENTRY || this==ENV_SAVE
+    val hasCue get()=this>=NAVIGATION && !managedGestureMain && this!=TRACK_FILL
     val appCenterLesson get()=this in APP_CENTER_NAV_OPEN..APP_CENTER_OPEN
     val appCenterNavigation get()=this in APP_CENTER_NAV_OPEN..APP_CENTER_ENTRY
     val environmentLesson get()=this in ENV_NAV_OPEN..ENV_SAVE
@@ -76,22 +82,49 @@ internal enum class FullOnboardingPage {
     val environmentObjectLesson get()=this in ENV_OBJECT_SELECT..ENV_OBJECT_DELETE
     val environmentTextOnly get()=this==ENV_DRAW || this==ENV_SAVE
     val environmentStep get()=if(this in ENV_DEFAULT..ENV_SAVE)EnvironmentLessonStep.entries[ordinal-ENV_DEFAULT.ordinal]else null
-    val entryNavigation get()=appCenterNavigation || environmentNavigation
+    val canopyNavigation get()=this in CANOPY_NAV_OPEN..CANOPY_MODE
+    val entryNavigation get()=appCenterNavigation || environmentNavigation || managedNavigation
     val navigationLesson get()=this in NAVIGATION..NAV_RESTORE || entryNavigation
     val sideLesson get()=this in SIDE_REVEAL..SIDE_AGGREGATE
     val snapLesson get()=this in SNAP_ENABLE..SNAP_DETACH
-    val focusLesson get()=this>=FOCUS_ENABLE
+    val focusLesson get()=this in FOCUS_ENABLE..FOCUS_DISABLE
+    val canopyLesson get()=this in CANOPY_NAV_OPEN..CANOPY_GESTURE_RECORD
+    val canopySwitchLesson get()=this in CANOPY_SWITCH_PANEL..CANOPY_GESTURE_RECORD
+    val canopyGestureMain get()=this in CANOPY_GESTURE_CHOICE..CANOPY_GESTURE_LEFT
+    val trackLesson get()=this in TRACK_NAV_OPEN..TRACK_GESTURE_RECORD
+    val managedLesson get()=canopyLesson || trackLesson
+    val managedMode get()=if(trackLesson)ShellDesktopMode.TILED else ShellDesktopMode.CANOPY
+    val managedNavigation get()=canopyNavigation || this in TRACK_NAV_OPEN..TRACK_MODE
+    val managedNavOpen get()=this==CANOPY_NAV_OPEN || this==TRACK_NAV_OPEN
+    val managedManagement get()=this==CANOPY_MANAGEMENT || this==TRACK_MANAGEMENT
+    val managedModePage get()=this==CANOPY_MODE || this==TRACK_MODE
+    val managedExplain get()=this==CANOPY_EXPLAIN || this==TRACK_EXPLAIN
+    val managedRegionLesson get()=canopySwitchLesson || this in TRACK_SWITCH_PANEL..TRACK_GESTURE_RECORD
+    val managedRegionOpen get()=this==CANOPY_SWITCH_PANEL || this==TRACK_SWITCH_PANEL
+    val managedRegionExplain get()=this==CANOPY_SWITCH_EXPLAIN || this==TRACK_SWITCH_EXPLAIN
+    val managedGestureChoice get()=this==CANOPY_GESTURE_CHOICE || this==TRACK_GESTURE_CHOICE
+    val managedGestureRecord get()=this==CANOPY_GESTURE_RECORD || this==TRACK_GESTURE_RECORD
+    val managedGestureMain get()=canopyGestureMain || this in TRACK_GESTURE_CHOICE..TRACK_GESTURE_DOWN
+    val gestureDirection get()=when(this) {
+        CANOPY_GESTURE_RIGHT,TRACK_GESTURE_RIGHT -> GestureDirection.RIGHT
+        CANOPY_GESTURE_LEFT,TRACK_GESTURE_LEFT -> GestureDirection.LEFT
+        TRACK_GESTURE_UP -> GestureDirection.UP
+        TRACK_GESTURE_DOWN -> GestureDirection.DOWN
+        else -> null
+    }
+    val trackAddition get()=this in TRACK_ADD_FIRST..TRACK_ADD_THIRD
+    val managedRemove get()=this==CANOPY_REMOVE || this==TRACK_REMOVE
     val smallContainerLesson get()=snapLesson || focusLesson
-    val movesToTarget get()=this in SNAP_RIGHT..SNAP_SWAP || this==FOCUS_STORE
+    val movesToTarget get()=this in SNAP_RIGHT..SNAP_SWAP || this==FOCUS_STORE || this in CANOPY_ADD_FIRST..CANOPY_MOVE || trackAddition
     val pointerDown get()=this==NAV_MINIMIZED_INFO
-    val pointerUp get()=environmentObjectLesson || navigationWindowLesson || this==NAV_RESTORE || this==MOVE || this in SNAP_EXPLAIN..SNAP_DETACH || this==FOCUS_STORE
-    val pointerRight get()=this==APP_CENTER_CATEGORY || navigationUtilityIndex>=0 || this==APP_LAUNCH || this in FOCUS_EXPLAIN..FOCUS_RESTORE && this!=FOCUS_STORE
+    val pointerUp get()=managedRegionOpen || managedModePage || this in CANOPY_EXPLAIN..CANOPY_MOVE || trackAddition || managedRemove || environmentObjectLesson || navigationWindowLesson || this==NAV_RESTORE || this==MOVE || this in SNAP_EXPLAIN..SNAP_DETACH || this==FOCUS_STORE
+    val pointerRight get()=managedManagement || this==APP_CENTER_CATEGORY || navigationUtilityIndex>=0 || this==APP_LAUNCH || this in FOCUS_EXPLAIN..FOCUS_RESTORE && this!=FOCUS_STORE
     val readingMillis get()=when {
         this==ENV_DRAW -> 0L
-        !hasCue || navigationLesson || appCenterLesson || environmentLesson || sideIndex>=0 || smallContainerLesson -> 300L
+        !hasCue || navigationLesson || appCenterLesson || environmentLesson || sideIndex>=0 || smallContainerLesson || managedLesson -> 300L
         else -> 1600L
     }
-    fun sharesTitle(other: FullOnboardingPage)=movesToTarget==other.movesToTarget &&
+    fun sharesTitle(other: FullOnboardingPage)=if(managedGestureMain || other.managedGestureMain || this==TRACK_FILL || other==TRACK_FILL)false else managedLesson && other.managedLesson && managedMode==other.managedMode && managedNavigation==other.managedNavigation || movesToTarget==other.movesToTarget &&
         (environmentLesson && other.environmentLesson && environmentNavigation==other.environmentNavigation && environmentObjectLesson==other.environmentObjectLesson || appCenterLesson && other.appCenterLesson && appCenterNavigation==other.appCenterNavigation || navigationLesson && other.navigationLesson || sideLesson && other.sideLesson || snapLesson && other.snapLesson || focusLesson && other.focusLesson)
 }
 
@@ -101,15 +134,15 @@ internal enum class FullOnboardingCategory(val label: Int) {
     MANAGEMENT(R.string.full_onboarding_category_management)
 }
 
-internal enum class FullOnboardingTask(val id: String, val label: Int, val category: FullOnboardingCategory, val start: FullOnboardingPage? = null) {
+internal enum class FullOnboardingTask(val id: String, val label: Int, val category: FullOnboardingCategory, val start: FullOnboardingPage) {
     NAVIGATION("navigation", R.string.full_onboarding_task_navigation, FullOnboardingCategory.BASIC, FullOnboardingPage.NAVIGATION),
     WINDOW_USE("window-use", R.string.full_onboarding_task_window, FullOnboardingCategory.BASIC, FullOnboardingPage.MOVE),
     APP_USE("app-use", R.string.full_onboarding_task_app_use, FullOnboardingCategory.BASIC,FullOnboardingPage.APP_CENTER_NAV_OPEN),
     ENVIRONMENT_CONFIGURATION("environment-configuration", R.string.full_onboarding_task_environment_configuration, FullOnboardingCategory.BASIC,FullOnboardingPage.ENV_NAV_OPEN),
     SNAP("snap", R.string.full_onboarding_task_snap, FullOnboardingCategory.OPERATION, FullOnboardingPage.SNAP_ENABLE),
     FOCUS("focus", R.string.full_onboarding_task_focus, FullOnboardingCategory.OPERATION, FullOnboardingPage.FOCUS_ENABLE),
-    CANOPY("canopy", R.string.full_onboarding_task_canopy, FullOnboardingCategory.MANAGEMENT),
-    TRACKS("tracks", R.string.full_onboarding_task_tracks, FullOnboardingCategory.MANAGEMENT)
+    CANOPY("canopy", R.string.full_onboarding_task_canopy, FullOnboardingCategory.MANAGEMENT,FullOnboardingPage.CANOPY_NAV_OPEN),
+    TRACKS("tracks", R.string.full_onboarding_task_tracks, FullOnboardingCategory.MANAGEMENT,FullOnboardingPage.TRACK_NAV_OPEN)
 }
 
 /** One display clock owns page changes, first frames and world-space relocation. */
@@ -117,11 +150,11 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     companion object {
         val Width = 720.dp
         val Height = 520.dp
-        const val WidthMeters = .96f
+        const val WidthMeters = .72f
         val CueWidth = 390.dp
         val CueHeight = 210.dp
-        const val CueWidthMeters = .52f
-        const val CueHeightMeters = .28f
+        const val CueWidthMeters = .39f
+        const val CueHeightMeters = .21f
         val SuccessSize = 180.dp
         const val SuccessWidthMeters = .24f
         private const val CueFadeMillis = 500L
@@ -137,11 +170,12 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         private const val PointerFrameNanos = 40_000_000L
         private val CompletionEasing=CubicBezierEasing(.18f,.76f,.22f,1f)
         const val NavigationTitleOffset = .52f
+        const val NavigationLessonScale = .78f
         private val CenterOffset = Vector3(0f, 0f, -1.65f)
         // Observed in the system guide on Swan OS 6.3.0; independent of ordinary head tracking.
         private const val SystemRecenterComplete = "worldspace.intent.action.RECENTER_COMPLETE"
     }
-    private enum class Phase { WAITING, ENTERING, VISIBLE, COMPLETING, PAGE_OUT, PAGE_WAIT, PAGE_IN, RECENTER_OUT, RECENTER_MOVE, RECENTER_IN, EXITING }
+    private enum class Phase { WAITING, ENTERING, VISIBLE, SETTLING_RESULT, COMPLETING, PAGE_OUT, PAGE_WAIT, PAGE_IN, RECENTER_OUT, RECENTER_MOVE, RECENTER_IN, EXITING }
 
     var active by mutableStateOf(enabled)
         private set
@@ -155,10 +189,12 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     private var manualReplay=false
     private var pendingTask: FullOnboardingTask? = null
     val completedTasks get() = scene.host.workspace.completedOnboardingTasks
+    val recentering get()=phase in Phase.RECENTER_OUT..Phase.RECENTER_IN
     val leavingChapter get() = activeTask!=null && phase==Phase.PAGE_OUT && pendingPage==FullOnboardingPage.TASK_MENU
     var pageRevision by mutableIntStateOf(0)
         private set
     private var committedRevision = -1
+    private var lastFrameRequestNanos:Long?=null
     val controlsReady get() = phase == Phase.VISIBLE
     var actionsAlpha by mutableFloatStateOf(0f)
         private set
@@ -175,7 +211,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     private var navMinimizeIndex by mutableIntStateOf(0)
     private var appCenterFileId by mutableStateOf<WindowId?>(null)
     val openedFileId get()=appCenterFileId
-    val demoIds get()=listOfNotNull(demoId,snapRightId,snapTopId,appCenterFileId)+navPracticeIds
+    val demoIds get()=listOfNotNull(demoId,snapRightId,snapTopId,appCenterFileId)+navPracticeIds+managedPracticeIds+canopySeedIds.keys+trackSeedIds.keys
     internal data class AppCenterTarget(val key:Any,val bounds:Rect)
     private val appCenterTargets=mutableStateMapOf<AppCenterLessonStep,AppCenterTarget>()
     private var appCenterScrollDirection by mutableStateOf<LessonScrollDirection?>(null)
@@ -250,6 +286,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     val tutorialUtilityIndex get()=when {
         appCenterEntryEnabled -> 0
         environmentEntryEnabled -> 1
+        managedManagementInput -> page.navigationUtilityIndex
         else -> -1
     }
     fun openEnvironmentLesson() {
@@ -346,6 +383,281 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     fun canPreviewNavigationCard(id: WindowId)=teachingNavigation && isDemo(id)
     fun canRestoreDemo(id: WindowId)=active && page==FullOnboardingPage.NAV_RESTORE && id==demoId && (lessonReady || scene.navigationBar.extracting==id) && scene.windows[id]?.minimized==true
     fun forceMinimizeChrome(id: WindowId)=active && id==minimizeTargetId && currentTargetAlpha>0f
+    private var managedPracticeIds by mutableStateOf<List<WindowId>>(emptyList())
+    private var canopySeedIds by mutableStateOf<Map<WindowId,ShellCanopyWorkspace>>(emptyMap())
+    private data class ManagedNavigation(val mode:ShellDesktopMode,val canopy:ShellCanopyWorkspace,
+        val row:ShellWorkspaceId?,val selection:WindowId?,val skipped:Boolean)
+    private var pendingManagedNavigation by mutableStateOf<ManagedNavigation?>(null)
+    private var managedSwitchPanelOpened by mutableStateOf(false)
+    private var managedBarBounds:Rect?=null
+    private val managedDirectionBounds=mutableMapOf<ShellOperation,Rect>()
+    private var managedRecordBounds:Rect?=null
+    fun recordManagedBarBounds(bounds:Rect) {managedBarBounds=bounds}
+    fun recordManagedDirectionBounds(op:ShellOperation,bounds:Rect) {managedDirectionBounds[op]=bounds}
+    fun recordManagedRecordBounds(bounds:Rect) {managedRecordBounds=bounds}
+    private fun operationForPage(page:FullOnboardingPage)=when(page) {
+        FullOnboardingPage.CANOPY_SWITCH_SECOND -> ShellOperation.ROTATE_RIGHT
+        FullOnboardingPage.TRACK_ROTATE -> ShellOperation.ROTATE_LEFT
+        FullOnboardingPage.TRACK_SWITCH -> ShellOperation.MOVE_UP
+        else -> null
+    }
+    fun managedRegionBounds(page:FullOnboardingPage)=when {
+        page.managedRegionOpen -> managedBarBounds
+        page.managedGestureRecord -> managedRecordBounds
+        else -> operationForPage(page)?.let(managedDirectionBounds::get)
+    }
+    val managedRegionVisible get()=active && page.managedRegionLesson
+    val managedBarInput get()=page.managedRegionOpen && lessonReady && !managedSwitchPanelOpened
+    private val canopySeedsReady get()=canopySeedIds.size==4 && canopySeedIds.all {(id,workspace) ->
+        scene.shell.desktop.state.value.membership[id]==ShellMembership.Canopy(workspace)}
+    val managedDirectionInput get()=operationForPage(page)!=null && lessonReady && pendingManagedNavigation==null &&
+        (if(page.canopyLesson)canopySeedsReady else trackFillReady)
+    fun managedOperationInput(operation:ShellOperation)=managedDirectionInput && operation==operationForPage(page)
+    val managedGestureInput get()=page.gestureDirection!=null && lessonReady && pendingManagedNavigation==null
+    fun managedSeedHidden(id:WindowId)=(id in canopySeedIds || id in trackSeedIds) && id !in scene.shell.desktop.state.value.membership
+    fun openManagedSwitchPanel() {
+        if(!managedBarInput)return
+        scene.region.togglePage(ShellRegionPage.OPERATIONS)
+        managedSwitchPanelOpened=true
+    }
+    private fun seedCanopyWorkspaces() {
+        val shell=scene.shell
+        if(shell.transitions.preparing || shell.canopySlideActive)return
+        val existing=canopySeedIds.entries.firstOrNull {it.key !in shell.desktop.state.value.membership}
+        if(existing!=null) {
+            val window=scene.windows[existing.key]?.takeIf {it.placed} ?: return
+            val result=shell.request(ShellDesktopCommand.Join(listOf(window.id),
+                ShellDestination.Canopy(workspace=existing.value),keepViewport=true))
+            if(result is ShellCommandResult.Preview)shell.applyPreview()
+        } else if(canopySeedIds.size<4) {
+            val workspace=if(canopySeedIds.size<2)ShellCanopyWorkspace.SECOND else ShellCanopyWorkspace.THIRD
+            val kind=if(workspace==ShellCanopyWorkspace.SECOND)OnboardingDemoKind.CANOPY_DESKTOP_TWO else OnboardingDemoKind.CANOPY_DESKTOP_THREE
+            canopySeedIds=canopySeedIds+(scene.host.openOnboardingDemo(kind) to workspace)
+        }
+    }
+    private fun requestManagedNavigation(action:DesktopAction,skipped:Boolean=false) {
+        val result=scene.shell.request(ShellDesktopCommand.Navigate(action))
+        if(result is ShellCommandResult.Accepted) {
+            val state=result.plan?.topology ?: scene.shell.desktop.state.value
+            pendingManagedNavigation=ManagedNavigation(state.mode,state.activeCanopy,state.activeRow,state.selected,skipped)
+        }
+    }
+    fun clickManagedOperation(operation:ShellOperation) {
+        if(!managedOperationInput(operation))return
+        val action=if(page.canopyLesson)DesktopAction.NEXT_CONTEXT else operation.action
+        requestManagedNavigation(action)
+    }
+    fun managedGestureRecognized(direction:GestureDirection) {
+        if(!managedGestureInput || direction!=page.gestureDirection)return
+        direction.navigationAction(page.managedMode)?.let {requestManagedNavigation(it)}
+    }
+    fun chooseManagedGesture(learn:Boolean) {
+        if(!page.managedGestureChoice || !showGuideInput)return
+        if(learn)advanceWithoutCheck(FullOnboardingPage.entries[page.ordinal+1]) else completeChapter()
+    }
+    fun skipManagedGesture() {
+        if(!managedGestureInput)return
+        val direction=page.gestureDirection ?: return
+        // Prepare the opposite gesture's valid start, not a fabricated recognition.
+        if(page==FullOnboardingPage.CANOPY_GESTURE_RIGHT || page==FullOnboardingPage.TRACK_GESTURE_LEFT ||
+            page==FullOnboardingPage.TRACK_GESTURE_UP)
+            direction.navigationAction(page.managedMode)?.let {requestManagedNavigation(it,skipped=true)}
+        else advanceWithoutCheck(FullOnboardingPage.entries[page.ordinal+1])
+    }
+    private fun observeManagedSwitch() {
+        if(page.canopyLesson && !canopySeedsReady && (!page.managedRegionOpen || managedSwitchPanelOpened))seedCanopyWorkspaces()
+        if(page.managedRegionOpen && managedSwitchPanelOpened && scene.region.operationsReveal==1f &&
+            scene.hostRasters[scene.region.operationsKey]?.framePrepared==true)
+            completeStep(FullOnboardingPage.entries[page.ordinal+1])
+        val expected=pendingManagedNavigation ?: return
+        val shell=scene.shell
+        if(shell.transitions.preparing || shell.canopySlideActive || scene.scheduler.rowMoving || scene.scheduler.trackState()!=null)return
+        val state=shell.desktop.state.value
+        val matched=if(expected.mode==ShellDesktopMode.CANOPY)state.activeCanopy==expected.canopy
+            else state.activeRow==expected.row && state.selected==expected.selection
+        if(!matched) {
+            if(shell.transitions.phase==ShellTransitionPhase.FAILED)pendingManagedNavigation=null
+            return
+        }
+        pendingManagedNavigation=null
+        val next=FullOnboardingPage.entries[page.ordinal+1]
+        if(expected.skipped)advanceWithoutCheck(next) else completeStep(next)
+    }
+
+    private var trackBaseRow:ShellWorkspaceId?=null
+    private var trackJoinIntent:ShellDestination?=null
+    var trackJoinTarget:ShellLandingTarget?=null;private set
+    private var trackSeedIds by mutableStateOf<Map<WindowId,Int>>(emptyMap())
+    private var trackSeedGroup=0
+    private var trackFillReady by mutableStateOf(false)
+    var trackPreparedCount by mutableIntStateOf(0);private set
+    private fun seedTrackWorkspaces() {
+        val shell=scene.shell
+        if(shell.transitions.preparing)return
+        val state=shell.desktop.state.value
+        trackPreparedCount=state.membership.size
+        val base=trackBaseRow ?: return
+        val groupSizes=listOf(2,1,5,5,5,5)
+        if(trackSeedGroup>=groupSizes.size) {
+            if(state.rows.size==5 && state.rows.all {it.columns.size==5} &&
+                demoIds.none {id->scene.windows[id]?.let {scene.scheduler.moving(it.poseTarget)}==true}) {
+                val focus=state.rows.first {it.id==base}.columns[2].slot.id
+                shell.request(ShellDesktopCommand.Select(focus))
+                trackFillReady=true
+                advanceWithoutCheck(FullOnboardingPage.TRACK_SWITCH_PANEL)
+            }
+            return
+        }
+        val group=trackSeedIds.filterValues {it==trackSeedGroup}.keys.toList()
+        if(group.isNotEmpty() && group.all {it in state.membership}) {trackSeedGroup++;return}
+        if(group.size<groupSizes[trackSeedGroup]) {
+            if(group.lastOrNull()?.let {scene.windows[it]?.placed!=true}==true)return
+            val level=when(trackSeedGroup) {0,1->0;2->1;3->2;4->-1;else->-2}
+            val title=scene.activity.getString(R.string.full_onboarding_tracks_demo_title,if(level>0)"+$level" else level.toString(),if(trackSeedGroup==1)5 else group.size+1)
+            trackSeedIds=trackSeedIds+(scene.host.openOnboardingDemo(OnboardingDemoKind.TRACK_DEMO,title) to trackSeedGroup)
+            return
+        }
+        if(group.any {scene.windows[it]?.placed!=true})return
+        val destination=when(trackSeedGroup) {
+            0->ShellDestination.Workspace(base,0)
+            1->ShellDestination.Workspace(base)
+            2,3->ShellDestination.WorkspaceEdge(state.rows.first().id,true,centerOnDrop=true)
+            else->ShellDestination.WorkspaceEdge(state.rows.last().id,false,centerOnDrop=true)
+        }
+        val result=shell.request(ShellDesktopCommand.Join(group,destination,keepViewport=true))
+        if(result is ShellCommandResult.Preview)shell.applyPreview()
+    }
+    fun trackJoinDestination(id:WindowId,candidate:ShellDestination?,body:ShellPose):ShellDestination? {
+        if(!page.trackAddition || id!=managedPracticeId || !lessonReady || candidate!=trackJoinIntent)return null
+        val target=trackJoinTarget ?: return null
+        val relative=target.pose.relative(body).position
+        return trackJoinIntent.takeIf {kotlin.math.abs(relative.x)<=target.widthM*.55f &&
+            kotlin.math.abs(relative.y)<=target.heightM*.55f}
+    }
+    private fun observeTracks() {
+        if(page==FullOnboardingPage.TRACK_FILL) {
+            if(!trackFillReady)seedTrackWorkspaces()
+            return
+        }
+        if(page.managedRegionLesson) {observeManagedSwitch();return}
+        val id=managedPracticeId ?: return
+        val window=scene.windows[id]?.takeIf {it.placed} ?: return
+        val shell=scene.shell
+        val plan=shell.currentPlan ?: return
+        val state=plan.topology
+        if(trackBaseRow==null)trackBaseRow=state.activeRow
+        val base=trackBaseRow ?: return
+        if(page.trackAddition && trackJoinTarget==null) {
+            val destination=when(page) {
+                FullOnboardingPage.TRACK_ADD_FIRST -> ShellDestination.Workspace(base,0)
+                FullOnboardingPage.TRACK_ADD_SECOND -> ShellDestination.Workspace(base,1)
+                else -> ShellDestination.WorkspaceEdge(base,true)
+            }
+            val predicted=shell.controller.lessonTiledJoinPlan(id,destination,plan) ?: return
+            trackJoinTarget=shellDesktopLandingTarget(predicted,id,window.pixelsPerMeter)?.copy(cornerRadiusM=window.previewCornerRadiusM)
+            trackJoinIntent=destination
+        }
+        if(!controlsReady || shell.transitions.preparing || scene.modelDragActive)return
+        val owner=state.membership[id] as? ShellMembership.Tiled
+        val row=owner?.let {state.rows.firstOrNull {row->row.id==it.workspace}}
+        val column=row?.columns?.indexOfFirst {it.slot.id==id}
+        val correct=when(page) {
+            FullOnboardingPage.TRACK_ADD_FIRST -> owner?.workspace==base && column==0
+            FullOnboardingPage.TRACK_ADD_SECOND -> owner?.workspace==base && column==1
+            FullOnboardingPage.TRACK_ADD_THIRD -> owner!=null && state.topology.rowPositions[owner.workspace]==
+                state.topology.rowPositions.getValue(base)-1 && column==0
+            FullOnboardingPage.TRACK_REMOVE -> owner==null
+            else -> false
+        }
+        if(correct)completeStep(FullOnboardingPage.entries[page.ordinal+1])
+    }
+    private var managedStarting by mutableStateOf(false)
+    private var managedModeRequested=false
+    var canopyTarget by mutableStateOf<OnboardingCanopyTarget?>(null)
+        private set
+    private var canopyResizeBaseline: ShellContentSize?=null
+    private var managedModeBounds: Rect?=null
+    fun recordManagedModeBounds(bounds: Rect) {managedModeBounds=bounds}
+    fun managedModeBounds()=managedModeBounds
+    val managedModeInput get()=page.managedModePage && lessonReady && !managedStarting
+    val managedManagementInput get()=page.managedManagement && lessonReady
+    val managedPracticeId get()=when(page) {
+        FullOnboardingPage.CANOPY_ADD_FIRST,FullOnboardingPage.TRACK_ADD_FIRST -> managedPracticeIds.getOrNull(0)
+        FullOnboardingPage.CANOPY_ADD_SECOND,FullOnboardingPage.TRACK_ADD_SECOND -> managedPracticeIds.getOrNull(1)
+        FullOnboardingPage.TRACK_ADD_THIRD,FullOnboardingPage.TRACK_REMOVE -> managedPracticeIds.getOrNull(2)
+        FullOnboardingPage.CANOPY_MOVE,FullOnboardingPage.CANOPY_RESIZE,FullOnboardingPage.CANOPY_REMOVE -> managedPracticeIds.firstOrNull()
+        else -> null
+    }
+    fun openManagedManagement() {
+        if(!managedManagementInput)return
+        scene.navigationBar.openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
+        completeStep(FullOnboardingPage.entries[page.ordinal+1])
+    }
+    fun enterManagedLesson() {
+        if(!managedModeInput)return
+        scene.beginManagedOnboarding(page.managedMode)
+        if(!scene.managedOnboardingActive)return
+        managedStarting=true
+        scene.hideOnboardingNavigation()
+    }
+    fun canopyJoinDestination(id:WindowId,candidate:ShellDestination?):ShellDestination? {
+        if(id!=managedPracticeId || !lessonReady)return null
+        val target=canopyTarget ?: return null
+        val centre=(candidate as? ShellDestination.Canopy)?.center ?: return null
+        return if(page in FullOnboardingPage.CANOPY_ADD_FIRST..FullOnboardingPage.CANOPY_ADD_SECOND && target.nearCentre(centre))
+            ShellDestination.Canopy(target.centre) else null
+    }
+    fun canopyMoveTarget(id:WindowId,x:Double,y:Double):ShellCanopyMember? =
+        canopyTarget?.member?.takeIf {page==FullOnboardingPage.CANOPY_MOVE && id==managedPracticeId &&
+            canopyTarget?.nearOrigin(x,y)==true}
+    fun canopyMoveCommitAllowed(id:WindowId,plan:ShellDesktopPlan?,x:Double,y:Double) =
+        page==FullOnboardingPage.CANOPY_MOVE && id==managedPracticeId &&
+            canopyTarget?.nearOrigin(x,y)==true && canopyTarget?.matches(plan?.topology?.canopy?.firstOrNull {it.id==id})==true
+    fun canRemoveManaged(id:WindowId)=page.managedRemove && id==managedPracticeId && lessonReady
+    fun observeManagedLesson() {
+        if(!page.managedLesson || !scene.managedOnboardingActive)return
+        val shell=scene.shell
+        if(page.managedModePage && managedStarting) {
+            if(!managedModeRequested) {
+                val result=shell.request(ShellDesktopCommand.SwitchMode(page.managedMode))
+                if(result is ShellCommandResult.Preview && shell.applyPreview() is ShellCommandResult.Accepted)
+                    managedModeRequested=true
+            }
+            if(managedModeRequested && shell.desktop.state.value.mode==page.managedMode && !shell.transitions.preparing) {
+                completeStep(FullOnboardingPage.entries[page.ordinal+1])
+            } else if(managedModeRequested && shell.transitions.phase==ShellTransitionPhase.FAILED)managedModeRequested=false
+            return
+        }
+        if(page.trackLesson) {observeTracks();return}
+        if(page.canopySwitchLesson) {observeManagedSwitch();return}
+        val id=managedPracticeId ?: return
+        val window=scene.windows[id]?.takeIf {it.placed} ?: return
+        val plan=shell.currentPlan ?: return
+        val members=plan.topology.activeCanopyMembers
+        val slot=members.firstOrNull {it.id==id}
+        if(canopyTarget==null)when(page) {
+            FullOnboardingPage.CANOPY_ADD_FIRST,FullOnboardingPage.CANOPY_ADD_SECOND -> {
+                val fact=shell.facts(id) ?: return
+                canopyTarget=onboardingCanopyJoinTarget(ShellCanopyLayout.member(id,fact),members,right=true)
+            }
+            FullOnboardingPage.CANOPY_MOVE -> if(slot!=null)canopyTarget=onboardingCanopyMoveTarget(slot,members)
+            else -> Unit
+        }
+        if(!controlsReady || shell.transitions.preparing || scene.modelDragActive)return
+        when(page) {
+            FullOnboardingPage.CANOPY_ADD_FIRST,FullOnboardingPage.CANOPY_ADD_SECOND,FullOnboardingPage.CANOPY_MOVE ->
+                if(canopyTarget?.matches(slot)==true)completeStep(FullOnboardingPage.entries[page.ordinal+1])
+            FullOnboardingPage.CANOPY_RESIZE -> {
+                val size=window.committedPresentationSize ?: return
+                val baseline=canopyResizeBaseline
+                if(baseline==null)canopyResizeBaseline=size
+                else if(!shell.spanEditActive && window.resizePhase==ModelResizeMotion.Phase.IDLE && size!=baseline)
+                    completeStep(FullOnboardingPage.CANOPY_REMOVE)
+            }
+            FullOnboardingPage.CANOPY_REMOVE -> if(slot==null)completeStep(FullOnboardingPage.CANOPY_SWITCH_PANEL)
+            else -> Unit
+        }
+    }
     private val placedDemoIds=mutableSetOf<WindowId>()
     private val plannedDemoPoses=mutableMapOf<WindowId,ShellPose>()
 
@@ -368,6 +680,21 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
                     plannedDemoPoses.putAll(ids.zip(OnboardingWindowPlacement.row(eye,reference.position,bottom,row.map {it.geometry})))
                     plannedDemoPoses.getValue(window.id)
                 }
+                page.managedLesson -> {
+                    val reference=scene.shell.currentPlan?.reference ?: return false
+                    if(window.id in canopySeedIds)return@run reference
+                    if(window.id in trackSeedIds) {
+                        val index=trackSeedIds.filterValues {it==trackSeedIds[window.id]}.keys.indexOf(window.id)
+                        return@run reference.compose(ShellPose(Vector3(index*.18f,0f,.25f)))
+                    }
+                    val occupied=demoIds.mapNotNull {scene.windows[it]}
+                        .filter {it.id in placedDemoIds && it.placed && !it.minimized}
+                        .map {it.shellPose() to it.geometry}
+                    if(occupied.isEmpty()) {
+                        val position=reference.compose(ShellPose(Vector3(-.75f,-.18f,.30f))).position
+                        OnboardingWindowPlacement.facingPose(position,eye)
+                    } else OnboardingWindowPlacement.beside(eye,occupied.first().first,window.geometry,occupied,left=false)
+                }
                 window.id==demoId -> {
                     val world=ModelWindowPlacement.position(head.position,head.rotation.rotateVector(Vector3(0f,0f,-1f)))
                     OnboardingWindowPlacement.facingPose(scene.owner.convertPositionFrom(world,null),eye)
@@ -382,6 +709,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
             }
         }
         if(!window.placeInitiallyAt(target))return false
+        if(page.trackLesson && window.id !in placedDemoIds)window.rememberPresentation()
         plannedDemoPoses.remove(window.id)
         placedDemoIds+=window.id
         return true
@@ -404,7 +732,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     fun canToggleSnap(id: WindowId)=active && id==demoId && page==FullOnboardingPage.SNAP_ENABLE && lessonReady
     fun canDetachSnap(id: WindowId)=active && id==snapRightId && page==FullOnboardingPage.SNAP_DETACH && lessonReady
     fun detachControlAlpha(id: WindowId)=if(!active)1f else if(id==snapRightId && page==FullOnboardingPage.SNAP_DETACH)currentTargetAlpha else 0f
-    fun forceDetachChrome(id: WindowId)=active && detachControlAlpha(id)>0f
+    fun forceDetachChrome(id: WindowId)=active && (detachControlAlpha(id)>0f || page.managedRemove && id==managedPracticeId && currentTargetAlpha>0f)
     fun detachPractice(id: WindowId) {
         if(!canDetachSnap(id) || scene.windowSnap.owner(id)!=demoId)return
         scene.windowSnap.detach(id)
@@ -464,10 +792,9 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     }
 
     fun selectTask(task: FullOnboardingTask) {
-        val start=task.start ?: return
         if(page!=FullOnboardingPage.TASK_MENU || !showGuideInput)return
         pendingTask=task
-        advanceWithoutCheck(start)
+        advanceWithoutCheck(task.start)
     }
 
     fun returnToMenu() {
@@ -485,17 +812,18 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         retiredDemoIds+=demoIds
         retiredDemoIds.retainAll(scene.host.registry.windows.value.keys)
         demoId=null;snapRightId=null;snapTopId=null;navPracticeIds=emptyList();navMinimizeIndex=0;appCenterFileId=null;appCenterTargets.clear();appCenterScrollDirection=null;scrollDirection=null
+        managedPracticeIds=emptyList();canopySeedIds=emptyMap();trackSeedIds=emptyMap();trackSeedGroup=0;trackFillReady=false;trackPreparedCount=0;trackBaseRow=null;trackJoinIntent=null;trackJoinTarget=null;pendingManagedNavigation=null;managedSwitchPanelOpened=false;managedBarBounds=null;managedDirectionBounds.clear();managedRecordBounds=null;managedStarting=false;managedModeRequested=false;canopyTarget=null;canopyResizeBaseline=null;managedModeBounds=null
         shortcutCueReady=false;shortcutIconBounds=null;focusIconBounds.clear()
         placedDemoIds.clear();plannedDemoPoses.clear()
         cueActionBounds=null;cueTargetReady=false;groupAlpha=1f
         activeTask=null
     }
     val teachingPanel get()=teachingNavigation && page>=FullOnboardingPage.NAV_OPEN
-    val navigationMoveEnabled get()=teachingNavigation && lessonAvailable(when {page.environmentNavigation->FullOnboardingPage.ENV_NAV_OPEN;page.appCenterNavigation->FullOnboardingPage.APP_CENTER_NAV_OPEN;else->FullOnboardingPage.NAVIGATION})
-    val navigationClickEnabled get()=teachingNavigation && (page==FullOnboardingPage.NAV_OPEN || page==FullOnboardingPage.APP_CENTER_NAV_OPEN || page==FullOnboardingPage.ENV_NAV_OPEN) && lessonReady && !scene.navigationBar.expanded
+    val navigationMoveEnabled get()=teachingNavigation && !(page.managedModePage && managedStarting) && lessonAvailable(when {page.managedNavigation->if(page.canopyLesson)FullOnboardingPage.CANOPY_NAV_OPEN else FullOnboardingPage.TRACK_NAV_OPEN;page.environmentNavigation->FullOnboardingPage.ENV_NAV_OPEN;page.appCenterNavigation->FullOnboardingPage.APP_CENTER_NAV_OPEN;else->FullOnboardingPage.NAVIGATION})
+    val navigationClickEnabled get()=teachingNavigation && (page==FullOnboardingPage.NAV_OPEN || page==FullOnboardingPage.APP_CENTER_NAV_OPEN || page==FullOnboardingPage.ENV_NAV_OPEN || page.managedNavOpen) && lessonReady && !scene.navigationBar.expanded
     val launchEnabled get()=active && page==FullOnboardingPage.APP_LAUNCH && lessonReady && shortcutCueReady && scene.navigationBar.expanded && demoId==null
     val shortcutAlpha get()=if(page.environmentNavigation)targetAlpha(FullOnboardingPage.ENV_ENTRY) else if(page.appCenterNavigation)targetAlpha(FullOnboardingPage.APP_CENTER_ENTRY) else if(teachingNavigation)targetAlpha(FullOnboardingPage.NAV_SHORTCUTS) else 0f
-    val showDemoSideControls get()=active && page>=FullOnboardingPage.SIDE_REVEAL
+    val showDemoSideControls get()=active && !page.managedLesson && page>=FullOnboardingPage.SIDE_REVEAL
     val sideExplaining get()=active && (page.sideIndex>=0 || page==FullOnboardingPage.SIDE_REVEAL && taskCompleted || page==FullOnboardingPage.SNAP_ENABLE || page==FullOnboardingPage.FOCUS_ENABLE || page==FullOnboardingPage.FOCUS_DISABLE)
     val showGuideInput get()=lessonReady && !page.hasCue
     val showCueInput get()=lessonReady && page.hasCueNext
@@ -538,6 +866,10 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     private fun revealFor(id: WindowId?,lesson: FullOnboardingPage): Float =
         if(!active || !isDemo(id))1f else targetAlpha(lesson)
     fun frameControlAlpha(id: WindowId,control: ModelControl): Float = when {
+        active && page.managedLesson && isDemo(id) && control.isResize ->
+            if(page==FullOnboardingPage.CANOPY_RESIZE && id==managedPracticeId)currentTargetAlpha else 0f
+        active && page.managedLesson && isDemo(id) && control.isMove ->
+            if(id==managedPracticeId)currentTargetAlpha else 0f
         control.isMove && active && page.appCenterLesson && isDemo(id) -> if(page>=FullOnboardingPage.APP_CENTER_SCROLL)1f else 0f
         control.isMove && active && page.environmentLesson && isDemo(id) -> if(page.environmentNavigation)0f else 1f
         control.isMove && active && page.navigationLesson && isDemo(id) -> if(id==minimizeTargetId)currentTargetAlpha else targetAlpha(FullOnboardingPage.NAV_MINIMIZE_ONE)
@@ -548,11 +880,11 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     fun sideControlsAlpha(id: WindowId?)=revealFor(id,FullOnboardingPage.SIDE_REVEAL)
     fun sideControlsEnabled(id: WindowId?)=!active || !isDemo(id) || lessonAvailable(FullOnboardingPage.SIDE_REVEAL)
     fun cornerLessonStrength(id: WindowId,control: ModelControl): Float =
-        if(active && id==demoId && page==FullOnboardingPage.RESIZE && control==ModelControl.RESIZE_RIGHT).68f else 0f
+        if(active && (id==demoId && page==FullOnboardingPage.RESIZE || id==managedPracticeId && page==FullOnboardingPage.CANOPY_RESIZE) && control==ModelControl.RESIZE_RIGHT).68f else 0f
     // Mount early to obtain actual cue geometry; the shared reveal owns visible alpha and input.
-    val teachingPractice get()=active && page.hasCue
+    val teachingPractice get()=active && (page.hasCue || page.managedLesson)
     val teachingNavigation get()=active && page.navigationLesson
-    val navigationAlpha get()=if(teachingNavigation)targetAlpha(when {page.environmentNavigation->FullOnboardingPage.ENV_NAV_OPEN;page.appCenterNavigation->FullOnboardingPage.APP_CENTER_NAV_OPEN;else->FullOnboardingPage.NAVIGATION}) else 0f
+    val navigationAlpha get()=if(teachingNavigation && !(page.managedModePage && managedStarting))targetAlpha(when {page.managedNavigation->if(page.canopyLesson)FullOnboardingPage.CANOPY_NAV_OPEN else FullOnboardingPage.TRACK_NAV_OPEN;page.environmentNavigation->FullOnboardingPage.ENV_NAV_OPEN;page.appCenterNavigation->FullOnboardingPage.APP_CENTER_NAV_OPEN;else->FullOnboardingPage.NAVIGATION}) else 0f
     var initialPassthrough by mutableStateOf(enabled)
         private set
     var environmentBusy by mutableStateOf(false)
@@ -634,8 +966,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     }
 
     fun initialNavigationPose(orbCenter: Vector3): ShellPose? = anchor?.takeIf {page.navigationLesson}?.let {target ->
-        val center=target.position-target.rotation.rotateVector(Vector3(0f,NavigationTitleOffset,0f))
-        ShellPose(center-target.rotation.rotateVector(orbCenter),target.rotation)
+        onboardingNavigationRoot(target,orbCenter,NavigationTitleOffset,NavigationLessonScale)
     }
 
     private fun begin(value: Phase) {
@@ -644,7 +975,29 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         phaseFrom = alpha
     }
 
-    fun recordPageFrame(revision: Int) { if (revision == pageRevision) committedRevision = revision }
+    fun recordPageFrame(revision: Int) {
+        if(revision!=pageRevision || committedRevision==revision)return
+        committedRevision=revision
+        StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,"onboarding_page_frame",
+            fields=mapOf("page" to page.name,"revision" to revision.toString()))
+    }
+
+    /** A one-shot Compose invalidation can be lost during attachment replacement or a dropped
+     * GPU submission. Keep requesting the current revision until its real callback arrives.
+     * The original first-frame gate remains authoritative; a retry never advances the clock. */
+    private fun requestUncommittedFrames(time:Long) {
+        val mainPending=(phase==Phase.WAITING || phase==Phase.PAGE_WAIT) && committedRevision!=pageRevision
+        val cuePending=page.hasCue && cueCommittedRevision!=cueRevision &&
+            (phase==Phase.PAGE_WAIT || phase==Phase.PAGE_IN || phase==Phase.VISIBLE)
+        if(!mainPending && !cuePending) {
+            lastFrameRequestNanos=null
+            return
+        }
+        if(lastFrameRequestNanos?.let {time-it<100_000_000L}==true)return
+        lastFrameRequestNanos=time
+        if(mainPending)scene.hostRasters[FullSpaceOnboardingKey]?.requestFrame()
+        if(cuePending)scene.hostRasters[FullOnboardingCueKey]?.requestFrame()
+    }
 
     private fun progress(millis: Long) = (elapsed / (millis * 1_000_000f)).coerceIn(0f, 1f)
     private fun smooth(t: Float) = t*t*(3f-2f*t)
@@ -722,6 +1075,17 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
                     begin(Phase.RECENTER_OUT)
                 }
             }
+            Phase.SETTLING_RESULT -> {
+                // Respond on the first prepared frame after the real operation has settled.
+                val managementOpening=page.managedManagement &&
+                    (scene.navigationBar.operationProgress<1f || scene.hostRasters[ShellNavigationBar.OPERATION_KEY]?.framePrepared!=true)
+                val apertureOpening=page==FullOnboardingPage.ENV_DRAW && scene.environmentRegionOpening(lessonRegionId)
+                if(framePrepared && !interactionBusy && !managementOpening && !apertureOpening) {
+                    successAlpha=1f
+                    completionSerial++
+                    begin(Phase.COMPLETING)
+                }
+            }
             Phase.COMPLETING -> {
                 val animationMillis=if(reduced)90L else if(chapterCompletion)520L else 290L
                 val confirmationMillis=if(chapterCompletion)3000L else if(reduced)240L else 500L
@@ -738,35 +1102,53 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
                 }
                 page=next
                 scrollDirection=null
-                if(next==FullOnboardingPage.APP_CENTER_SCROLL || next==FullOnboardingPage.ENV_DEFAULT)scene.hideOnboardingNavigation()
+                if(next==FullOnboardingPage.APP_CENTER_SCROLL || next==FullOnboardingPage.ENV_DEFAULT || next.managedExplain)scene.hideOnboardingNavigation()
+                canopyTarget=null;canopyResizeBaseline=null;trackJoinTarget=null;trackJoinIntent=null
                 pendingPage=null
                 pendingTask?.let {task ->
                     activeTask=task
                     pendingTask=null
                     if(task==FullOnboardingTask.ENVIRONMENT_CONFIGURATION)captureEnvironmentLesson()
-                    if(task!=FullOnboardingTask.NAVIGATION && task!=FullOnboardingTask.APP_USE && task!=FullOnboardingTask.ENVIRONMENT_CONFIGURATION)demoId=scene.host.openOnboardingDemo()
+                    if(task==FullOnboardingTask.CANOPY || task==FullOnboardingTask.TRACKS)scene.beginManagedOnboarding(page.managedMode)
+                    if(task!=FullOnboardingTask.NAVIGATION && task!=FullOnboardingTask.APP_USE && task!=FullOnboardingTask.ENVIRONMENT_CONFIGURATION && task!=FullOnboardingTask.CANOPY && task!=FullOnboardingTask.TRACKS)demoId=scene.host.openOnboardingDemo()
                     if(task==FullOnboardingTask.SNAP || task==FullOnboardingTask.FOCUS)
                         snapRightId=scene.host.openOnboardingDemo(OnboardingDemoKind.PRACTICE_ONE)
                 }
                 if(page==FullOnboardingPage.NAV_MINIMIZE_MANY && navPracticeIds.isEmpty()) {
-                    navPracticeIds=listOf(OnboardingDemoKind.PRACTICE_ONE,OnboardingDemoKind.PRACTICE_TWO,OnboardingDemoKind.PRACTICE_THREE).map(scene.host::openOnboardingDemo)
+                    navPracticeIds=listOf(OnboardingDemoKind.PRACTICE_ONE,OnboardingDemoKind.PRACTICE_TWO,OnboardingDemoKind.PRACTICE_THREE).map {scene.host.openOnboardingDemo(it)}
                     navMinimizeIndex=0
                 }
+                if(page==FullOnboardingPage.CANOPY_SWITCH_PANEL || page==FullOnboardingPage.TRACK_FILL) {
+                    (if(page.trackLesson)managedPracticeIds.getOrNull(2) else managedPracticeIds.firstOrNull())?.let {id ->
+                        retiredDemoIds+=id
+                        managedPracticeIds=managedPracticeIds.filterNot {it==id}
+                        scene.host.closeWindow(id)
+                    }
+                }
+                if((page==FullOnboardingPage.CANOPY_ADD_FIRST || page==FullOnboardingPage.TRACK_ADD_FIRST) && managedPracticeIds.isEmpty())
+                    managedPracticeIds=listOf(scene.host.openOnboardingDemo(OnboardingDemoKind.PRACTICE_ONE))
+                if((page==FullOnboardingPage.CANOPY_ADD_SECOND || page==FullOnboardingPage.TRACK_ADD_SECOND) && managedPracticeIds.size==1)
+                    managedPracticeIds=managedPracticeIds+scene.host.openOnboardingDemo(OnboardingDemoKind.PRACTICE_TWO)
+                if(page==FullOnboardingPage.TRACK_ADD_THIRD && managedPracticeIds.size==2)
+                    managedPracticeIds=managedPracticeIds+scene.host.openOnboardingDemo(OnboardingDemoKind.PRACTICE_THREE)
                 if(page==FullOnboardingPage.SNAP_TOP && snapTopId==null)snapTopId=scene.host.openOnboardingDemo(OnboardingDemoKind.PRACTICE_TWO)
                 taskCompleted=false;chapterCompletion=false
                 successAlpha=0f;successProgress=0f
                 readingElapsed=0L;cueRevealElapsed=0L;cueAlpha=0f;cueReady=false;lessonControlReveal=0f
                 pointerElapsed=0L;pointerFrame=0
                 gestureStart=null;released=null
-                if((page==FullOnboardingPage.NAVIGATION || page==FullOnboardingPage.APP_CENTER_NAV_OPEN || page==FullOnboardingPage.ENV_NAV_OPEN) && head!=null) {
-                    val centered=anchorAt(head)
-                    anchor=centered.copy(position=centered.position+centered.rotation.rotateVector(Vector3(0f,NavigationTitleOffset/2f,0f)))
+                if(page==FullOnboardingPage.NAVIGATION || page==FullOnboardingPage.APP_CENTER_NAV_OPEN || page==FullOnboardingPage.ENV_NAV_OPEN || page.managedNavOpen) {
+                    val centered=head?.let(::anchorAt) ?: target
+                    anchor=centered.copy(position=centered.position+centered.rotation.rotateVector(Vector3(0f,NavigationTitleOffset*NavigationLessonScale/2f,0f)))
                     pose=anchor
                     scene.prepareOnboardingNavigation()
                 }
                 scene.onboardingContextPose(page)?.let {anchor=it;pose=it}
                 pageRevision++
                 cueRevision++
+                lastFrameRequestNanos=null
+                StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,"onboarding_page_changed",
+                    fields=mapOf("page" to page.name,"revision" to pageRevision.toString()))
                 cueActionBounds=null
                 actionsAlpha=0f
                 begin(Phase.PAGE_WAIT)
@@ -800,10 +1182,11 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
             }
             Phase.EXITING -> if(fadeToZero(if(reduced)90L else 280L))scene.finishOnboarding()
         }
+        requestUncommittedFrames(time)
         if(leavingChapter)groupAlpha=alpha
         if(taskCompleted && (phase==Phase.PAGE_OUT || phase==Phase.EXITING))
             successAlpha=minOf(successAlpha,1f-progress(if(reduced)90L else 280L))
-        if(phase==Phase.COMPLETING || phase==Phase.PAGE_OUT || phase==Phase.EXITING) {
+        if(phase==Phase.SETTLING_RESULT || phase==Phase.COMPLETING || phase==Phase.PAGE_OUT || phase==Phase.EXITING) {
             cueAlpha=minOf(cueAlpha,1f-progress(280L))
             cueReady=false
         }
@@ -818,7 +1201,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     fun nextWelcome() {
         if(!showGuideInput || page!=FullOnboardingPage.WELCOME)return
         keepTitle=false
-        pendingPage=if(manualReplay)FullOnboardingPage.RECENTER_INTRO else FullOnboardingPage.ENVIRONMENT
+        pendingPage=FullOnboardingPage.RECENTER_INTRO
         begin(Phase.PAGE_OUT)
     }
 
@@ -827,21 +1210,21 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         if(taskCompleted)return
         taskCompleted=true
         chapterCompletion=chapter
-        successProgress=0f;successAlpha=1f
-        completionSerial++
+        successProgress=0f;successAlpha=0f
         keepTitle=page.sharesTitle(next)
         pendingPage=next
-        begin(Phase.COMPLETING)
+        begin(Phase.SETTLING_RESULT)
     }
     private fun completeStep(next: FullOnboardingPage)=confirmCompletion(next,chapter=false)
-    private fun completeEnvironment()=completeStep(FullOnboardingPage.RECENTER_INTRO)
+    private fun completeEnvironment()=completeStep(FullOnboardingPage.TASK_MENU)
 
     fun nextRecenterIntro() {
         if(page==FullOnboardingPage.RECENTER_INTRO && showGuideInput)advanceWithoutCheck(FullOnboardingPage.INPUT_INTRO)
     }
 
     fun nextInputIntro() {
-        if(page==FullOnboardingPage.INPUT_INTRO && showGuideInput)advanceWithoutCheck(FullOnboardingPage.TASK_MENU)
+        if(page==FullOnboardingPage.INPUT_INTRO && showGuideInput)
+            advanceWithoutCheck(if(manualReplay)FullOnboardingPage.TASK_MENU else FullOnboardingPage.ENVIRONMENT)
     }
 
     fun openDemo() {
@@ -850,9 +1233,9 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     }
 
     fun observeNavigationPanel() {
-        if((page==FullOnboardingPage.NAV_OPEN || page==FullOnboardingPage.APP_CENTER_NAV_OPEN || page==FullOnboardingPage.ENV_NAV_OPEN) && lessonReady && scene.navigationBar.expanded &&
+        if((page==FullOnboardingPage.NAV_OPEN || page==FullOnboardingPage.APP_CENTER_NAV_OPEN || page==FullOnboardingPage.ENV_NAV_OPEN || page.managedNavOpen) && lessonReady && scene.navigationBar.expanded &&
             scene.navigationBar.revealProgress==1f && scene.hostRasters[ShellNavigationBar.SHORTCUTS_KEY]?.framePrepared==true)
-            completeStep(when {page.environmentNavigation->FullOnboardingPage.ENV_ENTRY;page.appCenterNavigation->FullOnboardingPage.APP_CENTER_ENTRY;else->FullOnboardingPage.NAV_APPS})
+            completeStep(when {page.managedNavOpen->FullOnboardingPage.entries[page.ordinal+1];page.environmentNavigation->FullOnboardingPage.ENV_ENTRY;page.appCenterNavigation->FullOnboardingPage.APP_CENTER_ENTRY;else->FullOnboardingPage.NAV_APPS})
         // A completed real action may hide its own cue before the card animation commits.
         if(phase!=Phase.VISIBLE)return
         val bar=scene.navigationBar
@@ -882,7 +1265,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
             FullOnboardingPage.NAV_SETTINGS -> completeStep(FullOnboardingPage.NAV_SHORTCUTS)
             FullOnboardingPage.SNAP_EXPLAIN -> advanceWithoutCheck(FullOnboardingPage.SNAP_RIGHT)
             FullOnboardingPage.FOCUS_EXPLAIN -> advanceWithoutCheck(FullOnboardingPage.FOCUS_STORE)
-            FullOnboardingPage.ENV_SAVE,FullOnboardingPage.SIDE_AGGREGATE -> completeChapter()
+            FullOnboardingPage.ENV_SAVE,FullOnboardingPage.SIDE_AGGREGATE,FullOnboardingPage.CANOPY_GESTURE_RECORD,FullOnboardingPage.TRACK_GESTURE_RECORD -> completeChapter()
             else -> advanceWithoutCheck(FullOnboardingPage.entries[page.ordinal+1])
         }
     }
@@ -892,6 +1275,9 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     fun permitsControl(window: ModelWindow,control: ModelControl): Boolean = when {
         !active -> true
         window.isNavigationBar -> navigationMoveEnabled
+        page.managedLesson -> isDemo(window.id) && window.id==managedPracticeId && lessonReady &&
+            (control.isMove && (page in FullOnboardingPage.CANOPY_ADD_FIRST..FullOnboardingPage.CANOPY_MOVE || page.trackAddition) ||
+                control.isResize && page==FullOnboardingPage.CANOPY_RESIZE && control==ModelControl.RESIZE_RIGHT)
         isDemo(window.id) && control.isMove && page.appCenterLesson -> page>=FullOnboardingPage.APP_CENTER_SCROLL
         isDemo(window.id) && control.isMove && page.environmentLesson -> !page.environmentNavigation
         isDemo(window.id) && control.isMove && page.navigationLesson -> lessonAvailable(FullOnboardingPage.NAV_MINIMIZE_ONE)
@@ -961,18 +1347,24 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         environmentBusy = true
         environmentFailed = false
         try {
-            initialPassthrough = false
-            val selected = source.restoreSelection(id)
-            val displayed = scene.awaitEnvironmentPresentation(source.state.value.activeId, source)
-            environmentFailed = !selected || !displayed || source.state.value.error != null
-            if (advance && !environmentFailed) completeEnvironment()
+            // Confirming the already visible startup passthrough only needs to save the selection.
+            val confirmingInitialPassthrough=initialPassthrough && id==null
+            if(!confirmingInitialPassthrough)initialPassthrough=false
+            val selected=source.restoreSelection(id)
+            if(!selected) {
+                environmentFailed=true
+                return
+            }
+            initialPassthrough=false
+            environmentFailed=!scene.awaitEnvironmentPresentation(id,source)
+            if(advance && !environmentFailed)completeEnvironment()
         } finally { environmentBusy = false }
     }
 
     suspend fun nextEnvironment(source: WorkspaceEnvironmentSource?) {
         if (!showGuideInput || page!=FullOnboardingPage.ENVIRONMENT || environmentBusy) return
-        if (source != null && source.state.value.activeId == null && source.state.value.selectedId != null) {
-            changeEnvironment(source, null, advance = true)
+        if(source!=null) {
+            changeEnvironment(source,if(initialPassthrough)null else source.state.value.activeId,advance=true)
         } else {
             initialPassthrough = false
             completeEnvironment()
@@ -984,7 +1376,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         manualReplay=true
         initialPassthrough=false
         page=FullOnboardingPage.WELCOME
-        pageRevision++;committedRevision=-1;cueRevision++;cueCommittedRevision=-1
+        pageRevision++;committedRevision=-1;cueRevision++;cueCommittedRevision=-1;lastFrameRequestNanos=null
         pendingPage=null;pendingTask=null;activeTask=null
         phase=Phase.WAITING;elapsed=0L;previousFrame=null;phaseFrom=0f
         anchor=null;pose=null;positioned=false;alpha=0f;actionsAlpha=0f
@@ -1024,7 +1416,7 @@ internal fun FullSpaceOnboardingSurface(scene: ImmersiveScene) {
     val busy = guide.environmentBusy || environment.stage != "Idle" || environment.pendingId != null
     ModelRasterScope(raster) {
         ModelPresentationFrame(pageRevision, guide.actionsAlpha, controlsReady, scene.host.workspace.playOnboardingEveryEntry, environment, busy,
-            guide.environmentFailed, guide.taskCompleted, guide.showEnvironmentCheck, checkProgress, guide.completedTasks)
+            guide.environmentFailed, guide.taskCompleted, guide.showEnvironmentCheck, checkProgress, guide.completedTasks,guide.managedGestureInput,guide.trackPreparedCount)
         // design-style: transparent-root Floating glyphs, controls and image previews only.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(visual,raster,onCommit={guide.recordPageFrame(pageRevision)}) { guide.alpha*guide.environmentDrawingUiAlpha },
             contentAlignment=Alignment.Center) {
@@ -1046,34 +1438,12 @@ internal fun FullSpaceOnboardingSurface(scene: ImmersiveScene) {
                             GuideAction(R.string.full_onboarding_next,R.drawable.ic_window_side_arrow,guide.showGuideInput,reducedMotion,true,onClick=guide::nextWelcome)
                         }
                     }
-                    FullOnboardingPage.ENVIRONMENT -> {
-                        GuideHeading(stringResource(R.string.full_onboarding_environment))
-                        GuideCaption(stringResource(R.string.full_onboarding_environment_hint),20)
-                        val chinese=androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language=="zh"
-                        val choices=listOf(null)+environment.choices.filter {it.photoDirectory==null}.take(5)
-                        choices.chunked(3).forEach {row ->
-                            Row(Modifier.guideActionsReveal(guide.actionsAlpha,reducedMotion),horizontalArrangement=Arrangement.spacedBy(14.dp)) {
-                                row.forEach {choice ->
-                                    val id=choice?.id
-                                    val selected=id==environment.activeId
-                                    val label=if(choice==null)stringResource(R.string.model_environment_passthrough) else if(chinese)choice.nameZh else choice.nameEn
-                                    GuideEnvironmentTile(label,id,selected,guide.showGuideInput && environment.ready && !busy && source!=null,reducedMotion) {
-                                        source?.let {scope.launch {guide.changeEnvironment(it,id)}}
-                                    }
-                                }
-                            }
-                        }
-                        GuideCaption(stringResource(if(busy)R.string.full_onboarding_environment_busy else if(guide.environmentFailed || environment.error!=null)
-                            R.string.full_onboarding_environment_failed else R.string.full_onboarding_environment_ready),16)
-                        Box(Modifier.guideActionsReveal(guide.actionsAlpha,reducedMotion)) {
-                            GuideAction(R.string.full_onboarding_next,R.drawable.ic_window_side_arrow,guide.showGuideInput && !busy && environment.ready,reducedMotion,true) {
-                                scope.launch {guide.nextEnvironment(source)}
-                            }
-                        }
-                    }
                     FullOnboardingPage.RECENTER_INTRO -> {
                         GuideHeading(stringResource(R.string.full_onboarding_recenter_title))
                         GuideCaption(stringResource(R.string.full_onboarding_recenter_hint),22)
+                        Image(painterResource(R.drawable.onboarding_recenter_button),contentDescription=null,
+                            modifier=Modifier.size(width=400.dp,height=230.dp).guideActionsReveal(guide.actionsAlpha,reducedMotion),
+                            contentScale=ContentScale.Fit)
                         Box(Modifier.guideActionsReveal(guide.actionsAlpha,reducedMotion)) {
                             GuideAction(R.string.full_onboarding_next,R.drawable.ic_window_side_arrow,guide.showGuideInput,reducedMotion,true,onClick=guide::nextRecenterIntro)
                         }
@@ -1090,6 +1460,79 @@ internal fun FullSpaceOnboardingSurface(scene: ImmersiveScene) {
                             GuideAction(R.string.full_onboarding_next,R.drawable.ic_window_side_arrow,guide.showGuideInput,reducedMotion,true,onClick=guide::nextInputIntro)
                         }
                     }
+                    FullOnboardingPage.ENVIRONMENT -> {
+                        GuideHeading(stringResource(R.string.full_onboarding_environment))
+                        GuideCaption(stringResource(R.string.full_onboarding_environment_hint),20)
+                        val chinese=androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language=="zh"
+                        val choices=listOf(null)+environment.choices.filter {it.photoDirectory==null}.take(5)
+                        choices.chunked(3).forEach {row ->
+                            Row(Modifier.guideActionsReveal(guide.actionsAlpha,reducedMotion),horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+                                row.forEach {choice ->
+                                    val id=choice?.id
+                                    val selected=id==(if(guide.initialPassthrough)null else environment.activeId)
+                                    val label=if(choice==null)stringResource(R.string.model_environment_passthrough) else if(chinese)choice.nameZh else choice.nameEn
+                                    GuideEnvironmentTile(label,id,selected,guide.showGuideInput && environment.ready && !busy && source!=null,reducedMotion) {
+                                        source?.let {scope.launch {guide.changeEnvironment(it,id)}}
+                                    }
+                                }
+                            }
+                        }
+                        val download=environment.downloadFraction
+                        if(download!=null) {
+                            Column(Modifier.width(420.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                                verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                GuideCaption(stringResource(R.string.system_scene_downloading,(download*100).toInt()),16)
+                                LinearProgressIndicator(progress={download},modifier=Modifier.fillMaxWidth())
+                            }
+                        } else GuideCaption(stringResource(when {
+                            busy -> R.string.full_onboarding_environment_busy
+                            guide.environmentFailed && environment.error=="network" -> R.string.model_environment_network_error
+                            guide.environmentFailed -> R.string.full_onboarding_environment_failed
+                            else -> R.string.full_onboarding_environment_ready
+                        }),16)
+                        Box(Modifier.guideActionsReveal(guide.actionsAlpha,reducedMotion)) {
+                            GuideAction(R.string.full_onboarding_next,R.drawable.ic_window_side_arrow,guide.showGuideInput && !busy && (environment.ready || guide.initialPassthrough),reducedMotion,true) {
+                                scope.launch {guide.nextEnvironment(source)}
+                            }
+                        }
+                    }
+                    FullOnboardingPage.CANOPY_GESTURE_CHOICE,FullOnboardingPage.TRACK_GESTURE_CHOICE -> {
+                        GuideHeading(stringResource(R.string.full_onboarding_canopy_gesture_title))
+                        GuideCaption(stringResource(if(guide.page.trackLesson)R.string.full_onboarding_tracks_gesture_choice else R.string.full_onboarding_canopy_gesture_choice),22)
+                        Row(Modifier.guideActionsReveal(guide.actionsAlpha,reducedMotion),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            GuideAction(R.string.full_onboarding_canopy_gesture_learn,R.drawable.ic_window_side_arrow,guide.showGuideInput,reducedMotion,true) {guide.chooseManagedGesture(true)}
+                            GuideAction(R.string.full_onboarding_canopy_gesture_skip,R.drawable.ic_workspace_close,guide.showGuideInput,reducedMotion,false) {guide.chooseManagedGesture(false)}
+                        }
+                    }
+                    FullOnboardingPage.CANOPY_GESTURE_RIGHT,FullOnboardingPage.CANOPY_GESTURE_LEFT,
+                    FullOnboardingPage.TRACK_GESTURE_LEFT,FullOnboardingPage.TRACK_GESTURE_RIGHT,FullOnboardingPage.TRACK_GESTURE_UP,FullOnboardingPage.TRACK_GESTURE_DOWN -> {
+                        val direction=checkNotNull(guide.page.gestureDirection)
+                        val heading=when(direction) {
+                            GestureDirection.RIGHT->R.string.full_onboarding_canopy_swipe_right
+                            GestureDirection.LEFT->R.string.full_onboarding_canopy_swipe_left
+                            GestureDirection.UP->R.string.full_onboarding_tracks_swipe_up
+                            GestureDirection.DOWN->R.string.full_onboarding_tracks_swipe_down
+                        }
+                        val hint=if(guide.page.canopyLesson) {
+                            if(direction==GestureDirection.RIGHT)R.string.full_onboarding_canopy_swipe_right_hint else R.string.full_onboarding_canopy_swipe_left_hint
+                        } else when(direction) {
+                            GestureDirection.LEFT->R.string.full_onboarding_tracks_swipe_left_hint
+                            GestureDirection.RIGHT->R.string.full_onboarding_tracks_swipe_right_hint
+                            GestureDirection.UP->R.string.full_onboarding_tracks_swipe_up_hint
+                            GestureDirection.DOWN->R.string.full_onboarding_tracks_swipe_down_hint
+                        }
+                        GuideHeading(stringResource(heading))
+                        GuideCaption(stringResource(hint),20)
+                        ManagedSwipeIllustrations(direction)
+                        Box(Modifier.guideActionsReveal(guide.actionsAlpha,reducedMotion)) {
+                            GuideAction(R.string.full_onboarding_canopy_gesture_skip,R.drawable.ic_workspace_close,guide.managedGestureInput,reducedMotion,false,onClick=guide::skipManagedGesture)
+                        }
+                    }
+                    FullOnboardingPage.TRACK_FILL -> {
+                        GuideHeading(stringResource(R.string.full_onboarding_tracks_title))
+                        GuideCaption(stringResource(R.string.full_onboarding_tracks_preparing,guide.trackPreparedCount),22)
+                        LinearProgressIndicator(progress={guide.trackPreparedCount/25f},modifier=Modifier.width(300.dp))
+                    }
                     FullOnboardingPage.TASK_MENU -> {
                         GuideHeading(stringResource(R.string.full_onboarding_tasks))
                         GuideCaption(stringResource(R.string.full_onboarding_tasks_hint),18)
@@ -1103,6 +1546,8 @@ internal fun FullSpaceOnboardingSurface(scene: ImmersiveScene) {
                             FullOnboardingPage.NAVIGATION,FullOnboardingPage.NAV_OPEN,FullOnboardingPage.NAV_APPS,FullOnboardingPage.NAV_ENVIRONMENT,FullOnboardingPage.NAV_SETTINGS,FullOnboardingPage.NAV_SHORTCUTS,FullOnboardingPage.APP_LAUNCH,FullOnboardingPage.NAV_MINIMIZED_INFO,FullOnboardingPage.NAV_MINIMIZE_ONE,FullOnboardingPage.NAV_MINIMIZE_MANY,FullOnboardingPage.NAV_RESTORE -> R.string.full_onboarding_navigation
                             FullOnboardingPage.APP_CENTER_NAV_OPEN,FullOnboardingPage.APP_CENTER_ENTRY,FullOnboardingPage.APP_CENTER_SCROLL,FullOnboardingPage.APP_CENTER_CATEGORY,FullOnboardingPage.APP_CENTER_INSTALLED,FullOnboardingPage.APP_CENTER_OPEN -> R.string.full_onboarding_app_center_title
                             in FullOnboardingPage.ENV_NAV_OPEN..FullOnboardingPage.ENV_SAVE -> R.string.full_onboarding_environment_title
+                            in FullOnboardingPage.CANOPY_NAV_OPEN..FullOnboardingPage.CANOPY_GESTURE_RECORD -> R.string.full_onboarding_canopy_title
+                            in FullOnboardingPage.TRACK_NAV_OPEN..FullOnboardingPage.TRACK_GESTURE_RECORD -> R.string.full_onboarding_tracks_title
                             FullOnboardingPage.RESIZE -> R.string.full_onboarding_resize
                             FullOnboardingPage.MOVE -> R.string.full_onboarding_move
                             FullOnboardingPage.SNAP_ENABLE,FullOnboardingPage.SNAP_EXPLAIN,FullOnboardingPage.SNAP_RIGHT,FullOnboardingPage.SNAP_TOP,FullOnboardingPage.SNAP_SWAP,FullOnboardingPage.SNAP_DETACH -> R.string.full_onboarding_snap_title
@@ -1152,7 +1597,7 @@ internal fun FullOnboardingCueSurface(scene: ImmersiveScene) {
     }
     val hint=when(page) {
         FullOnboardingPage.NAVIGATION -> R.string.full_onboarding_navigation_hint
-        FullOnboardingPage.NAV_OPEN,FullOnboardingPage.APP_CENTER_NAV_OPEN,FullOnboardingPage.ENV_NAV_OPEN -> R.string.full_onboarding_nav_open_hint
+        FullOnboardingPage.NAV_OPEN,FullOnboardingPage.APP_CENTER_NAV_OPEN,FullOnboardingPage.ENV_NAV_OPEN,FullOnboardingPage.CANOPY_NAV_OPEN,FullOnboardingPage.TRACK_NAV_OPEN -> R.string.full_onboarding_nav_open_hint
         FullOnboardingPage.APP_CENTER_ENTRY -> R.string.full_onboarding_app_center_entry_hint
         FullOnboardingPage.APP_CENTER_SCROLL -> R.string.full_onboarding_app_center_scroll_hint
         FullOnboardingPage.APP_CENTER_CATEGORY -> R.string.full_onboarding_app_center_category_hint
@@ -1199,6 +1644,25 @@ internal fun FullOnboardingCueSurface(scene: ImmersiveScene) {
         FullOnboardingPage.FOCUS_SWITCH -> R.string.full_onboarding_focus_switch_hint
         FullOnboardingPage.FOCUS_RESTORE -> R.string.full_onboarding_focus_restore_hint
         FullOnboardingPage.FOCUS_DISABLE -> R.string.full_onboarding_focus_disable_hint
+        FullOnboardingPage.CANOPY_MANAGEMENT,FullOnboardingPage.TRACK_MANAGEMENT -> R.string.full_onboarding_canopy_management_hint
+        FullOnboardingPage.CANOPY_MODE -> R.string.full_onboarding_canopy_mode_hint
+        FullOnboardingPage.CANOPY_EXPLAIN -> R.string.full_onboarding_canopy_explain_hint
+        FullOnboardingPage.CANOPY_ADD_FIRST,FullOnboardingPage.CANOPY_ADD_SECOND -> R.string.full_onboarding_canopy_add_hint
+        FullOnboardingPage.CANOPY_MOVE -> R.string.full_onboarding_canopy_move_hint
+        FullOnboardingPage.CANOPY_RESIZE -> R.string.full_onboarding_canopy_resize_hint
+        FullOnboardingPage.CANOPY_REMOVE -> R.string.full_onboarding_canopy_remove_hint
+        FullOnboardingPage.CANOPY_SWITCH_PANEL -> R.string.full_onboarding_canopy_switch_panel_hint
+        FullOnboardingPage.CANOPY_SWITCH_EXPLAIN -> R.string.full_onboarding_canopy_switch_explain_hint
+        FullOnboardingPage.CANOPY_SWITCH_SECOND -> R.string.full_onboarding_canopy_switch_second_hint
+        FullOnboardingPage.CANOPY_GESTURE_RECORD,FullOnboardingPage.TRACK_GESTURE_RECORD -> R.string.full_onboarding_canopy_gesture_record_hint
+        FullOnboardingPage.TRACK_MODE -> R.string.full_onboarding_tracks_mode_hint
+        FullOnboardingPage.TRACK_EXPLAIN -> R.string.full_onboarding_tracks_explain_hint
+        FullOnboardingPage.TRACK_ADD_FIRST,FullOnboardingPage.TRACK_ADD_SECOND,FullOnboardingPage.TRACK_ADD_THIRD -> R.string.full_onboarding_tracks_add_hint
+        FullOnboardingPage.TRACK_REMOVE -> R.string.full_onboarding_tracks_remove
+        FullOnboardingPage.TRACK_SWITCH_PANEL -> R.string.full_onboarding_tracks_switch_panel
+        FullOnboardingPage.TRACK_SWITCH_EXPLAIN -> R.string.full_onboarding_tracks_switch_explain
+        FullOnboardingPage.TRACK_ROTATE -> R.string.full_onboarding_tracks_rotate
+        FullOnboardingPage.TRACK_SWITCH -> R.string.full_onboarding_tracks_switch
         else -> R.string.full_onboarding_move_hint
     }
     ModelRasterScope(raster) {
@@ -1206,7 +1670,7 @@ internal fun FullOnboardingCueSurface(scene: ImmersiveScene) {
         // design-style: transparent-root Floating arrow and contextual text only.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(visual,raster,onCommit={guide.recordCueFrame(revision)}) {
             guide.cueAlpha*guide.groupAlpha*(if(page==FullOnboardingPage.ENV_DRAW)1f else guide.environmentDrawingUiAlpha)*when {
-                page==FullOnboardingPage.NAV_OPEN || page==FullOnboardingPage.APP_CENTER_NAV_OPEN || page==FullOnboardingPage.ENV_NAV_OPEN -> 1f-scene.navigationBar.revealProgress
+                page==FullOnboardingPage.NAV_OPEN || page==FullOnboardingPage.APP_CENTER_NAV_OPEN || page==FullOnboardingPage.ENV_NAV_OPEN || page.managedNavOpen -> 1f-scene.navigationBar.revealProgress
                 (page==FullOnboardingPage.APP_CENTER_ENTRY || page==FullOnboardingPage.ENV_ENTRY) && guide.demoId!=null -> 0f
                 page==FullOnboardingPage.APP_CENTER_OPEN && guide.openedFileId!=null -> 0f
                 page==FullOnboardingPage.APP_LAUNCH && guide.demoId!=null -> 0f
@@ -1221,7 +1685,7 @@ internal fun FullOnboardingCueSurface(scene: ImmersiveScene) {
                     GuideCaption(stringResource(if(scrollDirection==LessonScrollDirection.UP)R.string.full_onboarding_scroll_up else R.string.full_onboarding_scroll_down),22)
                     if(scrollDirection==LessonScrollDirection.DOWN)GuidePointer(false,guide=guide,reducedMotion=reducedMotion,down=true)
                 }
-            } else if(page.environmentTextOnly) {
+            } else if(page.environmentTextOnly || page.managedExplain || page.managedRegionExplain) {
                 Column(Modifier.fillMaxWidth().align(Alignment.Center),horizontalAlignment=Alignment.CenterHorizontally,
                     verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     GuideCaption(stringResource(hint),22)
@@ -1252,6 +1716,50 @@ internal fun FullOnboardingCueSurface(scene: ImmersiveScene) {
                     }
                     if(page.pointerRight)GuidePointer(false,true,guide,reducedMotion)
                 }
+            }
+        }
+    }
+}
+
+/** Two actual first-person frames; only the position and arrow reverse, never the right hand. */
+@Composable
+private fun ManagedSwipeIllustrations(direction:GestureDirection) {
+    val vertical=direction==GestureDirection.UP || direction==GestureDirection.DOWN
+    val positive=direction==GestureDirection.RIGHT || direction==GestureDirection.DOWN
+    val sheet=ImageBitmap.imageResource(if(vertical)R.drawable.onboarding_tracks_swipe_hands else R.drawable.onboarding_canopy_swipe_hands)
+    Row(horizontalArrangement=Arrangement.spacedBy(18.dp),verticalAlignment=Alignment.CenterVertically) {
+        repeat(2) {frame ->
+            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(282.dp,204.dp).clip(RoundedCornerShape(16.dp)).workspaceClearGlassBackground(16.dp)) {
+                    val atStart=(frame==0)==positive
+                    val half=sheet.width/2
+                    val painter=remember(sheet,frame) {BitmapPainter(sheet,IntOffset(frame*half,0),IntSize(half,sheet.height))}
+                    val alignment=if(vertical) {
+                        if(atStart)Alignment.TopStart else Alignment.BottomStart
+                    } else if(atStart)Alignment.BottomStart else Alignment.BottomEnd
+                    Image(painter,null,Modifier.align(alignment).size(if(vertical)142.dp else 172.dp),contentScale=ContentScale.Fit)
+                    Canvas(Modifier.fillMaxSize()) {
+                        val start=if(vertical)Offset(size.width*.73f,size.height*(if(positive).17f else .83f))
+                            else Offset(size.width*(if(positive).18f else .82f),size.height*.38f)
+                        val end=if(vertical)Offset(size.width*.73f,size.height*(if(positive).83f else .17f))
+                            else Offset(size.width*(if(positive).82f else .18f),size.height*.38f)
+                        val first=if(vertical)Offset(size.width*.94f,start.y+(end.y-start.y)*.25f)
+                            else Offset(start.x+(end.x-start.x)*.25f,size.height*.06f)
+                        val second=if(vertical)Offset(size.width*.94f,start.y+(end.y-start.y)*.75f)
+                            else Offset(start.x+(end.x-start.x)*.75f,size.height*.06f)
+                        val arc=Path().apply {moveTo(start.x,start.y);cubicTo(first.x,first.y,second.x,second.y,end.x,end.y)}
+                        drawPath(arc,guidePointerAccent.copy(alpha=.22f),style=Stroke(8.dp.toPx(),cap=StrokeCap.Round))
+                        drawPath(arc,guidePointerAccent,style=Stroke(2.5.dp.toPx(),cap=StrokeCap.Round))
+                        val tangent=end-second
+                        val length=tangent.getDistance()
+                        val unit=tangent/length
+                        val cross=Offset(-unit.y,unit.x)
+                        val back=end-unit*14.dp.toPx()
+                        drawLine(guidePointerAccent,end,back+cross*6.dp.toPx(),2.5.dp.toPx(),StrokeCap.Round)
+                        drawLine(guidePointerAccent,end,back-cross*6.dp.toPx(),2.5.dp.toPx(),StrokeCap.Round)
+                    }
+                }
+                GuideCaption(stringResource(if(frame==0)R.string.full_onboarding_canopy_fist else R.string.full_onboarding_canopy_open_hand),18)
             }
         }
     }
@@ -1363,12 +1871,10 @@ private fun GuideTaskMenu(guide: FullSpaceOnboarding,reducedMotion: Boolean) {
                 val tasks=FullOnboardingTask.entries.filter {it.category==category}
                 tasks.forEach {task ->
                     val done=task.id in completed
-                    val available=task.start!=null
-                    val enabled=available && guide.showGuideInput
+                    val enabled=guide.showGuideInput
                     GuideInteractiveSurface(Modifier.weight(1f).height(64.dp),enabled,reducedMotion,
                         onClick={player.playSystem(SpatialSoundEffect.OpClick);guide.selectTask(task)}) {
-                        Column(Modifier.fillMaxSize().graphicsLayer {alpha=if(available)1f else .50f}
-                            .workspaceClearGlassBackground(14.dp).padding(horizontal=4.dp),
+                        Column(Modifier.fillMaxSize().workspaceClearGlassBackground(14.dp).padding(horizontal=4.dp),
                             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                             GuideCaption(stringResource(task.label),17)
                             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -1376,7 +1882,7 @@ private fun GuideTaskMenu(guide: FullSpaceOnboarding,reducedMotion: Boolean) {
                                     tint=guideSuccessAccent,modifier=Modifier.size(14.dp))
                                 if(done)Text(stringResource(R.string.full_onboarding_task_complete),color=guideSuccessAccent,
                                     style=PicoTheme.typography.bodyMedium,fontSize=14.sp)
-                                else GuideCaption(stringResource(if(available)R.string.full_onboarding_task_incomplete else R.string.full_onboarding_task_pending),14)
+                                else GuideCaption(stringResource(R.string.full_onboarding_task_incomplete),14)
                             }
                         }
                     }

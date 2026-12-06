@@ -15,18 +15,18 @@ class DragScrollGestureTest {
         assertTrue(gesture.end(touch, 101f, 102f).isEmpty())
     }
 
-    @Test fun dragUsesNaturalDirectionAndAnUnmovingScrollTarget() {
+    @Test fun dragUsesHalfDistanceNaturalDirectionAndAnUnmovingScrollTarget() {
         val gesture = DragScrollGesture()
         gesture.begin(touch, 100f, 100f, 8f)
-        assertEquals(listOf(DragScrollGesture.Output.Scroll(100f, 100f, 30f, -10f)), gesture.move(touch, 110f, 70f))
-        assertEquals(listOf(DragScrollGesture.Output.Scroll(100f, 100f, 20f, -5f)), gesture.move(touch, 115f, 50f))
+        assertEquals(listOf(DragScrollGesture.Output.Scroll(100f, 100f, 15f, -5f)), gesture.move(touch, 110f, 70f))
+        assertEquals(listOf(DragScrollGesture.Output.Scroll(100f, 100f, 10f, -2.5f)), gesture.move(touch, 115f, 50f))
         assertEquals(listOf(DragScrollGesture.Output.Stop), gesture.end(touch, 115f, 50f))
     }
 
     @Test fun coalescedReleaseStillScrollsWithoutClicking() {
         val gesture = DragScrollGesture()
         gesture.begin(touch, 100f, 100f, 8f)
-        assertEquals(listOf(DragScrollGesture.Output.Scroll(100f, 100f, -60f, 0f), DragScrollGesture.Output.Stop),
+        assertEquals(listOf(DragScrollGesture.Output.Scroll(100f, 100f, -30f, 0f), DragScrollGesture.Output.Stop),
             gesture.end(touch, 100f, 160f))
     }
 

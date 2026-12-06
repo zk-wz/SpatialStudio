@@ -12,16 +12,10 @@ val buildVersions = JsonSlurper().parse(rootProject.file("../versions/manifest.j
 val androidBuildVersions = buildVersions["android"] as Map<*, *>
 val spatialEnvironmentAssets = layout.buildDirectory.dir("generated/spatial-environments")
 val prepareSpatialEnvironments by tasks.registering(Sync::class) {
-    from(rootProject.file("../versions/spatial-environments.json"))
+    from(rootProject.files("../versions/spatial-environments.json", "../versions/photo-depth-model.json"))
     into(spatialEnvironmentAssets)
 }
 tasks.named("preBuild") { dependsOn(prepareSpatialEnvironments) }
-val preparePhotoDepthModel = tasks.register<Exec>("preparePhotoDepthModel") {
-    workingDir = rootProject.file("..")
-    commandLine("bash", "scripts/prepare-photo-depth-model.sh")
-    outputs.files(rootProject.file("../downloads/da3-small/model.onnx"), rootProject.file("../downloads/da3-small/model.onnx_data"))
-}
-tasks.named("preBuild") { dependsOn(preparePhotoDepthModel) }
 
 
 // Cursor/CI may inject CARGO_TARGET_DIR outside the repository. Every copy
@@ -505,7 +499,6 @@ android {
     // populates it before resource merging.
     sourceSets["main"].assets.srcDir(file("environment-patch-asset"))
     sourceSets["main"].assets.srcDir(spatialEnvironmentAssets)
-    sourceSets["main"].assets.srcDir(rootProject.file("../downloads/da3-small"))
     // xkb data + guest test client are generated assets (gitignored); both are
     // guaranteed present by preBuild (fetch/build tasks + gates above).
     sourceSets["main"].assets.srcDir(file("guest-bin-asset"))

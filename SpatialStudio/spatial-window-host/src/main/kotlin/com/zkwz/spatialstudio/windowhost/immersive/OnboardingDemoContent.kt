@@ -15,8 +15,14 @@ import com.pico.spatial.ui.design.Text
 
 /** A real resizable window with illustrative, non-interactive body content. */
 @Composable
-internal fun OnboardingDemoContent(title: String?=null) {
+internal fun OnboardingDemoContent(title: String?=null,kind:OnboardingDemoKind?=null) {
     PicoTheme {
+        if(kind==OnboardingDemoKind.CANOPY_DESKTOP_TWO || kind==OnboardingDemoKind.CANOPY_DESKTOP_THREE || kind==OnboardingDemoKind.TRACK_DEMO) {
+            Box(Modifier.fillMaxSize().workspaceManagementPanelBackground().padding(24.dp),contentAlignment=Alignment.Center) {
+                Text(title?:stringResource(kind.titleRes),style=PicoTheme.typography.titleLarge,color=PicoTheme.colorScheme.labelPrimary)
+            }
+            return@PicoTheme
+        }
         Column(Modifier.fillMaxSize().workspaceManagementPanelBackground().padding(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Text(title?:stringResource(R.string.full_onboarding_demo),style=PicoTheme.typography.titleLarge,color=PicoTheme.colorScheme.labelPrimary)
             Text(stringResource(R.string.full_onboarding_demo_section),style=PicoTheme.typography.bodyMedium,color=PicoTheme.colorScheme.labelSecondary)

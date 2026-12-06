@@ -96,3 +96,14 @@ internal object OnboardingWindowPlacement {
         return arc.pose(angle,y)
     }
 }
+
+/** Root scale changes never shift the orb's actual centre or the title/ball midpoint. */
+internal fun onboardingNavigationRoot(title:ShellPose,orbLocal:Vector3,titleOffset:Float,scale:Float):ShellPose {
+    val orb=title.position-title.rotation.rotateVector(Vector3(0f,titleOffset*scale,0f))
+    return ShellPose(orb-title.rotation.rotateVector(orbLocal*scale),title.rotation,scale)
+}
+
+internal fun onboardingNavigationRescale(root:ShellPose,orbLocal:Vector3,scale:Float):ShellPose {
+    val orb=root.compose(ShellPose(orbLocal)).position
+    return root.copy(position=orb-root.rotation.rotateVector(orbLocal*scale),scale=scale)
+}

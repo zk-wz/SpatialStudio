@@ -29,6 +29,7 @@ class AppGraph(
     val catalog: CatalogStore,
     val packageClient: PackageClient,
     val storeController: StoreController,
+    val storeDirectoryUpdate: com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate?,
     val benchmarkKitDeployer: BenchmarkKitDeployer,
     val mediaLibrary: MediaLibrary,
     val tools: com.zkwz.spatialstudio.content.tools.RuntimeTools,

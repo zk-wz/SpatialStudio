@@ -549,8 +549,23 @@ class GuestProvisioner(
                 stageGuestExecutable(bin,bytes)
             }
         }
+        val wine = File(binDir, "spatial-wine")
+        if (wine.isFile && !java.nio.file.Files.isSymbolicLink(wine.toPath()) && wineLauncherHeader(wine).startsWith(WINE_MANAGED_HEADER)) {
+            readTestClient("spatial-wine")?.let { stageGuestExecutable(wine, it) }
+        }
         stageGuiCompat()
     }
+
+    /** Old Wine artifacts remain immutable; only their explicitly managed entry is refreshed by the APK. */
+    fun managedWineLauncherAvailable(): Boolean {
+        val wine = File(rootfsBase, "usr/local/bin/spatial-wine")
+        return wine.isFile && !java.nio.file.Files.isSymbolicLink(wine.toPath()) &&
+            wineLauncherHeader(wine).startsWith(WINE_MANAGED_HEADER + WINE_PREPARATION_HEADER)
+    }
+
+    private fun wineLauncherHeader(file: File): String = runCatching {
+        file.inputStream().use { input -> input.readNBytes(160).toString(Charsets.UTF_8) }
+    }.getOrDefault("")
 
     /** Keep the package's real sandbox helper. Legacy direct-exec shims are retired, never recreated. */
     private fun stageGuiCompat() {
@@ -672,6 +687,8 @@ class GuestProvisioner(
     }
 
     companion object {
+        private const val WINE_MANAGED_HEADER = "#!/usr/bin/python3\n# SpatialStudio-managed Wine launcher v1\n"
+        private const val WINE_PREPARATION_HEADER = "# SpatialStudio Wine preparation protocol v2\n"
         /** Bump when the Mesa artifact or provision recipe changes: forces guest re-provision. */
         private val GPU_RUNTIME_PACKAGES = listOf(
             "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",

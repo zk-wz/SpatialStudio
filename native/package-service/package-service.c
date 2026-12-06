@@ -7,7 +7,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <locale.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -47,6 +49,8 @@ enum {
     PHASE_AWAITING,
     PHASE_DOWNLOADING,
     PHASE_VERIFYING,
+    PHASE_LOADING_PACKAGES,
+    PHASE_PREPARING_INSTALL,
     PHASE_COMMITTING,
     PHASE_POSTPROCESSING,
     PHASE_COMPLETED,
@@ -89,6 +93,26 @@ static char post_tx[64];
 static char post_pkgs[16][MAX_NAME];
 static int post_npkgs;
 
+static struct {
+    pthread_mutex_t mutex;
+    pthread_cond_t signal;
+    pthread_t thread;
+    int running;
+    int stopping;
+    int fd;
+    char request_id[80];
+    char tx[64];
+    char filename[NAME_MAX + 1];
+    char package[MAX_NAME];
+    off_t size;
+    off_t reported;
+} load_progress = {
+    .mutex = PTHREAD_MUTEX_INITIALIZER,
+    .signal = PTHREAD_COND_INITIALIZER,
+};
+static alpm_list_t *load_target;
+static size_t load_index;
+
 static const char *PROTECTED[] = {
     "pacman", "glibc", "filesystem", "bash",
     "archlinux-keyring", "archlinuxarm-keyring",
@@ -101,6 +125,7 @@ static void pump_control(void);
 static void handle_line(int fd, const char *line);
 static int reconcile_database(int own_lock);
 static int database_changed_under_lock(void);
+static void stop_load_progress(void);
 
 static int explicit_install_target(const char *name) {
     if (plan_kind != 1 || !name) return 0;
@@ -127,6 +152,8 @@ static const char *phase_name(int p) {
         case PHASE_AWAITING: return "AwaitingConfirmation";
         case PHASE_DOWNLOADING: return "Downloading";
         case PHASE_VERIFYING: return "Verifying";
+        case PHASE_LOADING_PACKAGES: return "LoadingPackages";
+        case PHASE_PREPARING_INSTALL: return "PreparingInstall";
         case PHASE_COMMITTING: return "Committing";
         case PHASE_POSTPROCESSING: return "PostProcessing";
         case PHASE_COMPLETED: return "Completed";
@@ -252,6 +279,37 @@ static int request_valid(const struct package_request *r) {
     return 1;
 }
 
+static int send_line(int fd, const char *buf, size_t n, int optional) {
+    size_t sent = 0;
+    struct timespec started, now;
+    if (clock_gettime(CLOCK_MONOTONIC, &started)) return -1;
+    while (sent < n) {
+        if (clock_gettime(CLOCK_MONOTONIC, &now)) break;
+        int64_t elapsed = (int64_t)(now.tv_sec - started.tv_sec) * 1000000000 + now.tv_nsec - started.tv_nsec;
+        int64_t remaining = (int64_t)REPLY_SEND_TIMEOUT_MS * 1000000 - elapsed;
+        if (remaining <= 0) break;
+        ssize_t w = send(fd, buf + sent, n - sent, MSG_DONTWAIT | MSG_NOSIGNAL);
+        if (w < 0 && errno == EINTR) continue;
+        if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (optional && sent == 0) return 0;
+            struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+            int pr = poll(&pfd, 1, (int)((remaining + 999999) / 1000000));
+            if (pr < 0 && errno == EINTR) continue;
+            if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+            continue;
+        }
+        if (w <= 0) break;
+        sent += (size_t)w;
+    }
+    return sent == n ? 1 : -1;
+}
+
+static void reply_delivery_failed(int fd) {
+    if (fd == event_fd) event_fd = -1;
+    pkglog("response delivery failed or exceeded send deadline");
+    shutdown(fd, SHUT_RDWR); /* release read lock; commit itself is not cancelled */
+}
+
 static void reply(int fd, const char *fmt, ...) {
     char buf[MAX_LINE];
     va_list ap;
@@ -266,32 +324,7 @@ static void reply(int fd, const char *fmt, ...) {
     }
     size_t n = (size_t)formatted;
     buf[n++] = '\n';
-    buf[n] = 0;
-    size_t sent = 0;
-    struct timespec started, now;
-    if (clock_gettime(CLOCK_MONOTONIC, &started)) goto delivery_failed;
-    while (sent < n) {
-        if (clock_gettime(CLOCK_MONOTONIC, &now)) break;
-        int64_t elapsed = (int64_t)(now.tv_sec - started.tv_sec) * 1000000000 + now.tv_nsec - started.tv_nsec;
-        int64_t remaining = (int64_t)REPLY_SEND_TIMEOUT_MS * 1000000 - elapsed;
-        if (remaining <= 0) break;
-        ssize_t w = send(fd, buf + sent, n - sent, MSG_DONTWAIT | MSG_NOSIGNAL);
-        if (w < 0 && errno == EINTR) continue;
-        if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            struct pollfd pfd = { .fd = fd, .events = POLLOUT };
-            int pr = poll(&pfd, 1, (int)((remaining + 999999) / 1000000));
-            if (pr < 0 && errno == EINTR) continue;
-            if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
-            continue;
-        }
-        if (w <= 0) break;
-        sent += (size_t)w;
-    }
-    if (sent == n) return;
-delivery_failed:
-    if (fd == event_fd) event_fd = -1;
-    pkglog("response delivery failed or exceeded send deadline");
-    shutdown(fd, SHUT_RDWR); /* release read lock; commit itself is not cancelled */
+    if (send_line(fd, buf, n, 0) < 0) reply_delivery_failed(fd);
 }
 
 static void err_reply(int fd, const char *id, int code, const char *detail) {
@@ -328,6 +361,8 @@ static int map_alpm_err(alpm_errno_t err) {
 }
 
 static void clear_tx(int next_phase) {
+    stop_load_progress();
+    load_target = NULL;
     if (next_phase == PHASE_IDLE) { post_tx[0] = 0; post_npkgs = 0; }
     char terminal_tx[sizeof(plan_tx)] = {0};
     int keep_tx = next_phase == PHASE_COMPLETED || next_phase == PHASE_FAILED ||
@@ -413,28 +448,132 @@ static int refresh_sync_dbs(int fd, const char *id) {
     return 0;
 }
 
-static void emit_event(const char *phase_s, const char *pkg, const char *msg,
-        int have_pct, int pct, long long bytes, long long total) {
-    if (event_fd < 0) {
-        pump_control();
-        return;
-    }
+static int send_event(int fd, const char *request_id, const char *tx, const char *phase_s,
+        const char *pkg, const char *msg, int have_pct, int pct, off_t bytes, off_t total, int optional) {
     char ids[512], txs[80], pkgs[80], msgs[200];
-    json_str(ids, sizeof(ids), event_req_id);
-    json_str(txs, sizeof(txs), plan_tx);
+    json_str(ids, sizeof(ids), request_id);
+    json_str(txs, sizeof(txs), tx);
     json_str(pkgs, sizeof(pkgs), pkg ? pkg : "");
     json_str(msgs, sizeof(msgs), msg ? msg : "");
-    if (have_pct) {
-        reply(event_fd,
-            "{\"v\":%d,\"type\":\"event\",\"id\":%s,\"tx\":%s,\"phase\":\"%s\","
-            "\"percent\":%d,\"bytes\":%lld,\"totalBytes\":%lld,\"package\":%s,\"message\":%s}",
-            PROTO_V, ids, txs, phase_s, pct, bytes, total, pkgs, msgs);
-    } else {
-        reply(event_fd,
-            "{\"v\":%d,\"type\":\"event\",\"id\":%s,\"tx\":%s,\"phase\":\"%s\","
-            "\"percent\":null,\"bytes\":%lld,\"totalBytes\":%lld,\"package\":%s,\"message\":%s}",
-            PROTO_V, ids, txs, phase_s, bytes, total, pkgs, msgs);
+    char percent[16] = "null";
+    if (have_pct) snprintf(percent, sizeof(percent), "%d", pct);
+    char line[2048];
+    int n = snprintf(line, sizeof(line),
+        "{\"v\":%d,\"type\":\"event\",\"id\":%s,\"tx\":%s,\"phase\":\"%s\","
+        "\"percent\":%s,\"bytes\":%lld,\"totalBytes\":%lld,\"package\":%s,\"message\":%s}\n",
+        PROTO_V, ids, txs, phase_s, percent, (long long)bytes, (long long)total, pkgs, msgs);
+    return n > 0 && (size_t)n < sizeof(line) ? send_line(fd, line, (size_t)n, optional) : -1;
+}
+
+static void emit_event(const char *phase_s, const char *pkg, const char *msg,
+        int have_pct, int pct, off_t bytes, off_t total) {
+    if (event_fd >= 0) {
+        pthread_mutex_lock(&load_progress.mutex);
+        if (send_event(event_fd, event_req_id, plan_tx, phase_s, pkg, msg, have_pct, pct, bytes, total, 0) < 0)
+            reply_delivery_failed(event_fd);
+        pthread_mutex_unlock(&load_progress.mutex);
     }
+    pump_control();
+}
+
+/* libalpm reports progress between packages. Observe the actual archive reader in
+ * our own process while libalpm is inside a package, without opening the archive. */
+static off_t active_archive_offset(const char *filename, off_t size) {
+    DIR *fds = opendir("/proc/self/fd");
+    if (!fds) return -1;
+    off_t offset = -1;
+    struct dirent *entry;
+    while ((entry = readdir(fds)) != NULL) {
+        char *end;
+        long number = strtol(entry->d_name, &end, 10);
+        if (!isdigit((unsigned char)entry->d_name[0]) || *end || number < 0 || number > INT_MAX) continue;
+        char path[PATH_MAX];
+        ssize_t length = readlinkat(dirfd(fds), entry->d_name, path, sizeof(path) - 1);
+        if (length < 0) continue;
+        path[length] = '\0';
+        const char *basename = strrchr(path, '/');
+        if (!basename || strcmp(basename + 1, filename) != 0) continue;
+        struct stat status;
+        int fd = (int)number;
+        if (fstat(fd, &status) != 0 || !S_ISREG(status.st_mode) || status.st_size != size) continue;
+        /* On Linux SEEK_CUR with offset zero queries the open file position. */
+        offset = lseek(fd, 0, SEEK_CUR);
+        break;
+    }
+    closedir(fds);
+    return offset <= size ? offset : -1;
+}
+
+static void *report_load_progress(void *unused) {
+    (void)unused;
+    pthread_mutex_lock(&load_progress.mutex);
+    while (!load_progress.stopping) {
+        if (load_progress.fd >= 0 && load_progress.size > 0) {
+            off_t offset = active_archive_offset(load_progress.filename, load_progress.size);
+            if (offset > load_progress.reported) {
+                int percent = (int)(100.0 * (double)offset / (double)load_progress.size);
+                int sent = send_event(load_progress.fd, load_progress.request_id, load_progress.tx,
+                    "LoadingPackages", load_progress.package, "", 1, percent, offset, load_progress.size, 1);
+                if (sent > 0) load_progress.reported = offset;
+                if (sent < 0) {
+                    shutdown(load_progress.fd, SHUT_RDWR);
+                    load_progress.fd = -1;
+                }
+            }
+        }
+        struct timespec until;
+        if (clock_gettime(CLOCK_REALTIME, &until) != 0) break;
+        until.tv_nsec += 500000000;
+        if (until.tv_nsec >= 1000000000) {
+            until.tv_sec++;
+            until.tv_nsec -= 1000000000;
+        }
+        pthread_cond_timedwait(&load_progress.signal, &load_progress.mutex, &until);
+    }
+    pthread_mutex_unlock(&load_progress.mutex);
+    return NULL;
+}
+
+static void stop_load_progress(void) {
+    if (!load_progress.running) return;
+    pthread_mutex_lock(&load_progress.mutex);
+    load_progress.stopping = 1;
+    pthread_cond_signal(&load_progress.signal);
+    pthread_mutex_unlock(&load_progress.mutex);
+    pthread_join(load_progress.thread, NULL);
+    load_progress.running = 0;
+}
+
+static void select_load_target(size_t current, size_t count) {
+    if (current >= count) { pump_control(); return; }
+    while (load_target && load_index < current) {
+        load_target = alpm_list_next(load_target);
+        load_index++;
+    }
+    if (!load_target) { pump_control(); return; }
+    alpm_pkg_t *pkg = load_target->data;
+    const char *name = alpm_pkg_get_name(pkg);
+    const char *filename = alpm_pkg_get_filename(pkg);
+    pthread_mutex_lock(&load_progress.mutex);
+    load_progress.size = 0;
+    load_progress.reported = 0;
+    if (filename && strlen(filename) < sizeof(load_progress.filename) && alpm_pkg_get_origin(pkg) == ALPM_PKG_FROM_SYNCDB) {
+        snprintf(load_progress.filename, sizeof(load_progress.filename), "%s", filename);
+        snprintf(load_progress.package, sizeof(load_progress.package), "%s", name);
+        load_progress.size = alpm_pkg_get_size(pkg);
+    }
+    /* Announce the new package before the worker can publish its bytes. */
+    if (event_fd >= 0 && send_event(event_fd, event_req_id, plan_tx, "LoadingPackages", name, "", 0, 0, 0, 0, 1) < 0)
+        reply_delivery_failed(event_fd);
+    if (!load_progress.running && event_fd >= 0 && load_progress.size > 0) {
+        load_progress.fd = event_fd;
+        load_progress.stopping = 0;
+        snprintf(load_progress.request_id, sizeof(load_progress.request_id), "%s", event_req_id);
+        snprintf(load_progress.tx, sizeof(load_progress.tx), "%s", plan_tx);
+        load_progress.running = pthread_create(&load_progress.thread, NULL, report_load_progress, NULL) == 0;
+    }
+    pthread_cond_signal(&load_progress.signal);
+    pthread_mutex_unlock(&load_progress.mutex);
     pump_control();
 }
 
@@ -476,6 +615,18 @@ static void event_cb(void *ctx, alpm_event_t *event) {
             phase = PHASE_VERIFYING;
             emit_event("Verifying", pkg, "", 0, 0, (long long)dl_bytes, (long long)dl_total);
             break;
+        case ALPM_EVENT_LOAD_START:
+            phase = PHASE_LOADING_PACKAGES;
+            load_target = alpm_trans_get_add(handle);
+            load_index = 0;
+            emit_event("LoadingPackages", "", "", 0, 0, 0, 0);
+            break;
+        case ALPM_EVENT_LOAD_DONE:
+            stop_load_progress();
+            load_target = NULL;
+            phase = PHASE_PREPARING_INSTALL;
+            emit_event("PreparingInstall", "", "", 0, 0, 0, 0);
+            break;
         case ALPM_EVENT_HOOK_START:
         case ALPM_EVENT_TRANSACTION_START:
             phase = PHASE_COMMITTING;
@@ -511,23 +662,27 @@ static void event_cb(void *ctx, alpm_event_t *event) {
 static void progress_cb(void *ctx, alpm_progress_t progress, const char *pkg,
         int percent, size_t howmany, size_t current) {
     (void)ctx;
-    (void)howmany;
-    (void)current;
     if (event_fd < 0) {
         pump_control();
         return;
     }
     const char *ph = "Committing";
     switch (progress) {
+        case ALPM_PROGRESS_LOAD_START:
+            select_load_target(current, howmany);
+            return;
         case ALPM_PROGRESS_INTEGRITY_START:
         case ALPM_PROGRESS_KEYRING_START:
-        case ALPM_PROGRESS_LOAD_START:
             phase = PHASE_VERIFYING;
             ph = "Verifying";
             break;
         default:
             if (phase == PHASE_DOWNLOADING) ph = "Downloading";
             else if (phase == PHASE_VERIFYING) ph = "Verifying";
+            else if (phase == PHASE_PREPARING_INSTALL) {
+                pump_control();
+                return;
+            }
             else {
                 phase = PHASE_COMMITTING;
                 cancel_blocked = 1;
@@ -1733,6 +1888,8 @@ static void serve_client(int cfd) {
 }
 
 int main(int argc, char **argv) {
+    /* libarchive converts UTF-8 archive paths using the process character locale. */
+    setlocale(LC_CTYPE, "C.UTF-8");
     if (argc == 3 && !strcmp(argv[1], "--prepare-repository"))
         return unsigned_repository_database(argv[2]) ? 1 : 0;
     const char *path = argc > 1 ? argv[1] : "/run/spatialdesktop/package.sock";

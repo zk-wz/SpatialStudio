@@ -1,0 +1,26 @@
+diff --git a/target/i386/tcg/translate.c b/target/i386/tcg/translate.c
+--- a/target/i386/tcg/translate.c
++++ b/target/i386/tcg/translate.c
+@@ -191,19 +191,16 @@
+ #endif
+ #if defined(CONFIG_USER_ONLY) && defined(TARGET_X86_64)
+ #define VM86(S)   false
+-#define CODE32(S) true
+-#define SS32(S)   true
+-#define ADDSEG(S) false
+ #else
+ #define VM86(S)   (((S)->flags & HF_VM_MASK) != 0)
++#endif
++
++/* x86-64 Linux user processes can enter compatibility code via a far return. */
+ #define CODE32(S) (((S)->flags & HF_CS32_MASK) != 0)
+ #define SS32(S)   (((S)->flags & HF_SS32_MASK) != 0)
+ #define ADDSEG(S) (((S)->flags & HF_ADDSEG_MASK) != 0)
+-#endif
+ #if !defined(TARGET_X86_64)
+ #define CODE64(S) false
+-#elif defined(CONFIG_USER_ONLY)
+-#define CODE64(S) true
+ #else
+ #define CODE64(S) (((S)->flags & HF_CS64_MASK) != 0)
+ #endif

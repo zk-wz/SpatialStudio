@@ -10,7 +10,9 @@ import com.pico.spatial.core.ecs.resource.MaterialCullingMode
 import com.pico.spatial.core.ecs.resource.MeshModel
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
-import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,7 @@ internal class PassthroughAperture(
     var retired = false
         private set
     val savedPlacement get() = opening?.takeUnless { preparing || retiring }
+    val openingAnimationRunning get() = motion.running
     private val highlight = lazy { PassthroughRegionHighlight(scene, this) }
 
     private fun measureDistance(current: EnvironmentCutoutOpening) {
@@ -51,6 +54,8 @@ internal class PassthroughAperture(
             } catch (_: Exception) {
                 null
             }
+            StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,"passthrough_measurement",
+                result=if(distance!=null)"measured" else "fallback")
             // Freeze both the measured plane and the creation-time viewpoint; no live correction.
             opening = current.copy(distance = distance ?: current.distance,
                 stereoView = scene.passthroughView()?.stereo ?: current.creationStereoView)
@@ -129,6 +134,7 @@ internal class PassthroughOpeningMotion {
     private var from = 0f
     private var target = 1f
     private var scale = 0f
+    val running get() = scale != target
 
     fun setVisible(visible: Boolean) {
         val next = if (visible) 1f else 0f

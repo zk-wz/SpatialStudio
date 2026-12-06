@@ -38,7 +38,6 @@ object DebugHandProtection {
             JSONObject().put("rootId", System.identityHashCode(activity.window.decorView))
                 .put("windowId", guard.windowKey).put("activity", activity.javaClass.simpleName).put("enabled", guard.enabled).put("locked", guard.locked)
                 .put("dragScroll", (activity as? LinuxContainerActivity)?.dragScrollEnabled)
-                .put("dragScrollAvailable", (activity as? LinuxContainerActivity)?.dragScrollAvailable)
                 .put("sidePanels", JSONArray(roots.filter {
                     (it.getTag(R.id.window_side_panel) as? SidePanelHandle)?.windowKey == guard.windowKey
                 }.map { root ->

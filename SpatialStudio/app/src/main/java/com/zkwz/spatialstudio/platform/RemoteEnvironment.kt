@@ -1,8 +1,13 @@
 package com.zkwz.spatialstudio.platform
 
 import android.content.Context
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import com.zkwz.spatialstudio.JniRootfsExtractor
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.download.Artifact
 import com.zkwz.spatialstudio.download.ArtifactDownloader
 import com.zkwz.spatialstudio.download.TransferProgress
@@ -16,6 +21,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.CancellationException
 import org.json.JSONObject
 
 /** Owns a single initialization transport queue, independent of the Guest writer. */
@@ -26,7 +32,7 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
     private val base = File(context.filesDir, "$storageKey-downloads")
     private val downloader = ArtifactDownloader(File(base, "cache"), allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
         sharedCache = resourceCache, diagnostics = { logArtifactTransfer(it,
-            com.zkwz.spatialstudio.diagnostics.Component.ROOTFS_MANAGER, storageKey) }) {
+            Component.ROOTFS_MANAGER, storageKey) }) {
         SharedEnvironmentArtifacts.open(context, it)
     }
     val payload = EnvironmentPayload(File(context.filesDir, "$storageKey-payloads"))
@@ -143,6 +149,27 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
     }
     fun rootfsFd(): Int = resourceCache.using { ParcelFileDescriptor.open(checkNotNull(rootfs), ParcelFileDescriptor.MODE_READ_ONLY).detachFd() }
     fun fileFd(name: String): Int = ParcelFileDescriptor.open(payload.file(name), ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
+
+    /** Release only the transport materials consumed by a committed first installation. */
+    fun finishInitialDownloads(appliedPatches: List<JSONObject>) {
+        rootfs = null
+        if (Environment.isExternalStorageManager()) return
+        val descriptors = listOf(manifest.getJSONObject("rootfs").getJSONObject("artifact")) +
+            appliedPatches.map { it.getJSONObject("artifact") }
+        resourceCache.using {
+            for (descriptor in descriptors) {
+                try {
+                    downloader.discard(Artifact.parse(descriptor))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    StructuredLog.event(LogLevel.WARN, Component.ROOTFS_MANAGER, Events.RESOURCE_CACHE,
+                        result = "initial_download_cleanup_failed", fields = mapOf("reason" to failure.javaClass.simpleName))
+                }
+            }
+        }
+    }
+
     @Synchronized fun stop() { stopped = true; jobs.values.forEach { if (!it.isDone) it.cancel(true) } }
 }
 

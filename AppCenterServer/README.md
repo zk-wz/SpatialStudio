@@ -37,6 +37,7 @@
 - `scripts/`：安装包发布及本地服务管理，不生成应用签名。
 - `bootstrap/`：开发供给恢复用的公开下载链接、hash及匹配目录模板。
 - `server/`：按应用与版本分发直链的只读服务。
+- `ota/`：目录 OTA 的密码上传、完整目录替换和公开读取。[部署与操作](docs/catalog-ota.md)
 - `local_files/`：本地安装包 HTTPS 存储服务。
 - `docs/plan.md`：详细设计；`docs/local-testing.md`：本地操作；`docs/TODO.md`：功能任务。
 

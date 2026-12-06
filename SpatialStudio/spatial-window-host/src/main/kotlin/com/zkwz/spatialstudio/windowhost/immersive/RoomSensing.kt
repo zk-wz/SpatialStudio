@@ -31,7 +31,7 @@ internal class RoomSensing(private val scene: ImmersiveScene) : AutoCloseable {
     }
     private fun retireAnchors() {
         if (retirement?.isActive == true || legacy.all.isEmpty() || ContextCompat.checkSelfPermission(scene.activity,
-                "com.picovr.permission.SPATIAL_DATA") != PackageManager.PERMISSION_GRANTED) return
+                PERMISSION) != PackageManager.PERMISSION_GRANTED) return
         retirement = scene.activity.lifecycleScope.launch {
             for (key in legacy.all.keys) {
                 try {
@@ -44,7 +44,8 @@ internal class RoomSensing(private val scene: ImmersiveScene) : AutoCloseable {
         }
     }
     suspend fun measure(query: PassthroughDepthQuery): Float? {
-        if ((scene.activity as? ImmersiveWorkspaceActivity)?.requestRoomData() != true || !sensingVisible) return null
+        // Drawing entry owns the optional permission UI; measurement never awaits a dialog.
+        if (ContextCompat.checkSelfPermission(scene.activity,PERMISSION)!=PackageManager.PERMISSION_GRANTED || !sensingVisible) return null
         retireAnchors()
         return mesh.measure(query)
     }
@@ -53,5 +54,8 @@ internal class RoomSensing(private val scene: ImmersiveScene) : AutoCloseable {
     fun pause() { sensingVisible = false; stopMeasurement(); retirement?.cancel(); retirement = null }
     override fun close() = pause()
 
-    private companion object { const val RETIRED = "retire:" }
+    companion object {
+        const val PERMISSION="com.picovr.permission.SPATIAL_DATA"
+        private const val RETIRED = "retire:"
+    }
 }

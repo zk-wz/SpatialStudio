@@ -22,3 +22,5 @@
 已实现 `RuntimeSupervisor.launchService`：复用原注册/写入路径，按合法Started独立完成登记应答，退出、会话关闭仍完成同一终态，不把登记当exec成功；D-Bus首启在原3秒启动加5秒Ping总上限内重试认证应答，后续保留每次Ping；音频单飞持有未终态请求并经显式 `pactl --server=unix:/run/spatialdesktop/pulse.sock get-default-sink` 查询真实服务，成功身份复用、失败非阻断降级，显式服务地址禁用[libpulse自动spawn](https://raw.githubusercontent.com/pulseaudio/pulseaudio/master/src/pulse/context.c)。凭据保留全部原安全检查，去掉常驻助手退出等待，失败只清理本次提交。新增 `guest_service_start`/`guest_service_ready` 与原阶段耗时互相印证；音频Debug文案改为真实就绪。已补齐登记早于终态、迟到登记、先终态及D-Bus延迟响应/死亡规格源码。
 
 2026-11-28 最终 `:app:assembleDebug :runtime-supervisor:compileDebugUnitTestKotlin checkModuleBoundaries` 及差异检查通过，保留数据 `--no-launch` 安装成功（设备显示Debug、更新20:09:54）。未运行JVM测试、未启动或执行真机测试。实际节省量、D-Bus应用转交、音频、密钥与首应用体验待用户手测；不将先前5.556秒或2.829/1.952秒当作此版本结果，不新增其它校验或变更普通命令终态合同。
+
+2026-12-06 当前呈现调整：按用户要求关闭统一 SHOW_DEBUG_POPUPS 开关，后台准备、实际就绪检查与阶段日志保持；以后不要求启动弹窗可见。Debug 组装及仅安装通过，待用户手动确认启动不再显示阶段提示。见[本轮整理 Plan](SHARED-HOME-SETTINGS-CLEANUP-PLAN.md)。

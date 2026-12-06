@@ -38,7 +38,11 @@
     <string name="hand_control_matching">计算中（%1$d 条）</string>
     <string name="hand_control_matches_unavailable">统计不完整（%1$d 条）</string>
     <string name="hand_control_unreadable">读取失败</string>
-    <string name="hand_control_manage">管理手势控制</string>
+    <string name="hand_control_open_recording">手势录制</string>
+    <string name="hand_control_recording_hint">进行个性化手势录制以增强识别精度</string>
+    <string name="hand_control_enabled_label">手势控制</string>
+    <string name="hand_control_help_text">右手握拳后向左或向右挥出，并在挥动过程中张开，完成桌面的切换</string>
+    <string name="hand_control_track_help_text">右手握拳并挥动，在挥动的过程中张开，向上或向下进行轨道变化，向左或向右在同轨道内变化</string>
     <string name="hand_control_record_up">上挥录制</string>
     <string name="hand_control_record_down">下挥录制</string>
     <string name="hand_control_clear_up">清空上挥</string>

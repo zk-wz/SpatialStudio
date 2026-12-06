@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.LinearProgressIndicator
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -210,6 +211,13 @@ internal fun ImmersiveModelPlacementWindow(
                     ManagementSectionHeading(stringResource(R.string.model_world_title))
                     EnvironmentCardGrid(saved,onboarding)
                     ManagementSectionHeading(stringResource(R.string.environment_scene_selection))
+                    environment.downloadFraction?.let {download ->
+                        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                            ManagementBody(stringResource(R.string.system_scene_downloading,(download*100).toInt()))
+                            LinearProgressIndicator(progress={download},modifier=Modifier.fillMaxWidth())
+                        }
+                    }
+                    if(environment.error=="network")ManagementBody(stringResource(R.string.model_environment_network_error))
                     EnvironmentCardGrid(backgrounds,onboarding)
 
                     ManagementSectionHeading(stringResource(R.string.environment_scene_objects))

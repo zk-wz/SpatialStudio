@@ -47,6 +47,7 @@ value class ErrorCode(val code: Int) {
         val GUEST_INIT_PROTOCOL_ERROR = ErrorCode(4009)
         val GUEST_INIT_VERSION_MISMATCH = ErrorCode(4011)
         val ROOTFS_INSTALL_IN_PROGRESS = ErrorCode(4012)
+        val WINE_INITIALIZATION_FAILED = ErrorCode(4013)
         val SUPERVISOR_STALE_STATE_RECOVERED = ErrorCode(4010)
 
         // Compositor host (5000)

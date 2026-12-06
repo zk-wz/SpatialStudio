@@ -4,7 +4,7 @@
     <string name="workspace_enter_shared">Shared 模式</string>
     <string name="workspace_switching">正在切换…</string>
     <string name="workspace_switch_title">切换工作区？</string>
-    <string name="workspace_switch_warning">切换后 SpatialStudio 中所有已打开的应用窗口都会销毁，未保存内容可能丢失。请先保存再继续。沉浸模式期间，其它系统应用窗口将进入后台。</string>
+    <string name="workspace_switch_warning">切换后 SpatialStudio 中所有已打开的应用窗口都会销毁，未保存内容可能丢失。请先保存再继续。</string>
     <string name="workspace_switch_confirm">已保存，关闭窗口并切换</string>
     <string name="workspace_switch_failed">工作区切换失败，部分窗口可能已关闭，请重试。</string>
 </resources>

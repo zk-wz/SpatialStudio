@@ -17,6 +17,7 @@
     <string name="status_launch_sent">启动请求已发送，请在运行中查看窗口</string>
     <string name="status_launch_finished">启动命令已结束，请在运行中确认窗口</string>
     <string name="status_launch_abnormal">启动命令异常退出，请检查运行时状态</string>
+    <string name="status_wine_initialization_failed">Wine 初始化失败（4013）</string>
     <string name="status_session_closed">启动期间 Linux 会话已关闭</string>
     <string name="status_not_running">Linux 会话未运行，请重试</string>
     <string name="status_launch_send_failed">无法发送启动请求，请检查运行时状态</string>
@@ -61,6 +62,8 @@
     <string name="status_installed_size_unknown">安装体积未知</string>
     <string name="status_downloading">正在下载</string>
     <string name="status_verifying">正在校验</string>
+    <string name="status_loading_package">正在读取安装包</string>
+    <string name="status_preparing_install">正在准备安装</string>
     <string name="status_uninstalling">正在卸载</string>
     <string name="status_installing">正在安装</string>
     <string name="status_rebuilding">正在重建目录</string>

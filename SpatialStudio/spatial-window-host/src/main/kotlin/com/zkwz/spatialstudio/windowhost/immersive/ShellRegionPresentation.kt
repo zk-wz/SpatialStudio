@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Offset
@@ -135,21 +136,42 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val barKey = "region-bar-${id.raw}"
     private val regularMenuKey = "region-menu-${id.raw}"
     private val ordinaryIndependentMenuKey = "region-independent-menu-${id.raw}"
-    private val overviewMenuKey = "region-canopy-overview-${id.raw}"
+    private val canopyOverviewMenuKey = "region-canopy-overview-${id.raw}"
+    private val trackOverviewMenuKey = "region-track-overview-${id.raw}"
+    private val trackMode get() = scene.shell.desktop.state.value.mode == ShellDesktopMode.TILED
+    private val overviewMenuKey get() = if(trackMode) trackOverviewMenuKey else canopyOverviewMenuKey
+    private var trackAdding by mutableStateOf(false)
     val independentMenuKey get() = if (overviewOpen) overviewMenuKey else ordinaryIndependentMenuKey
-    val overviewOpen get() = page == ShellRegionPage.ADD && scene.shell.desktop.state.value.mode == ShellDesktopMode.CANOPY
+    val overviewOpen get() = page == ShellRegionPage.ADD &&
+        (scene.shell.desktop.state.value.mode == ShellDesktopMode.CANOPY || trackMode && !trackAdding)
     var menuKey by mutableStateOf(regularMenuKey); private set
-    fun isMenuKey(key: Any) = key == regularMenuKey || key == ordinaryIndependentMenuKey || key == overviewMenuKey
-    fun surfaceFamily(key: Any): Any = if (key == ordinaryIndependentMenuKey || key == overviewMenuKey) key else id
+    fun isMenuKey(key: Any) = key == regularMenuKey || key == ordinaryIndependentMenuKey || key == canopyOverviewMenuKey || key == trackOverviewMenuKey
+    fun surfaceFamily(key: Any): Any = if (key == ordinaryIndependentMenuKey || key == canopyOverviewMenuKey || key == trackOverviewMenuKey) key else id
     private data class OperationsLayout(val key: String, val heightM: Float)
     private val compactOperations = OperationsLayout("region-operations-${id.raw}", .36f)
-    private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", .64f)
+    private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", .86f)
     private var operationsLayout by mutableStateOf(compactOperations)
     val operationsKey get() = operationsLayout.key
+    var operationsReveal by mutableFloatStateOf(0f); private set
+    fun recordOperationsReveal(alpha:Float) {operationsReveal=alpha}
     val gestureControlsVisible get() = operationsLayout == gestureOperations
     val operationsKeys = listOf(compactOperations.key, gestureOperations.key)
     fun isOperationsKey(key: Any) = key in operationsKeys
-    val emptyKey = "region-empty-${id.raw}"
+    private val emptyKey = "region-empty-${id.raw}"
+    private class CanopyEmptyPage(val workspace:ShellCanopyWorkspace,val anchor:Entity,val key:String) {
+        val occlusion=ModelOcclusionVisual()
+        var alpha=0f
+    }
+    private val canopyEmptyPages=ShellCanopyWorkspace.entries.associateWith {workspace ->
+        CanopyEmptyPage(workspace,Entity(),"region-empty-${id.raw}-canopy-${workspace.ordinal}")
+    }
+    private val canopyEmptyByKey=canopyEmptyPages.values.associateBy {it.key}
+    private var preparedCanopyEmpty by mutableStateOf<List<ShellCanopyWorkspace>>(emptyList())
+    val allEmptyKeys:List<String> = listOf(emptyKey)+canopyEmptyPages.values.map {it.key}
+    val emptySurfaceKeys get() = if(empty)listOf(emptyKey) else preparedCanopyEmpty.map {canopyEmptyPages.getValue(it).key}
+    fun isEmptyKey(key:Any)=key==emptyKey || key in canopyEmptyByKey
+    fun emptyOcclusion(key:Any)=canopyEmptyByKey[key]?.occlusion ?: emptyOcclusion
+    fun emptyAlpha(key:Any)=canopyEmptyByKey[key]?.alpha ?: 1f
     val tooltipKey = "region-tooltip-${id.raw}"
     val desktopBadgeKey = "region-desktop-badge-${id.raw}"
     val root = Entity()
@@ -166,13 +188,17 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private val overviewWidthM = .78f
     private val overviewHeightM = .40f
     private val shownMenuWidth get() = if (overviewOpen) overviewWidthM else menuWidthM
-    private val shownMenuHeight get() = if (overviewOpen) overviewHeightM else menuHeightM
+    private val shownMenuHeight get() = if (overviewOpen) (if(trackMode) .58f else overviewHeightM) else menuHeightM
     private val canopySwitchNotice = ShellCanopySwitchNotice()
     var canopyNotice by mutableStateOf<ShellCanopyNoticeFrame?>(null); private set
-    fun pageLabel(page: ShellRegionPage) = if (page == ShellRegionPage.ADD &&
-        scene.shell.desktop.state.value.mode == ShellDesktopMode.CANOPY) R.string.desktop_canopy_overview else page.label
+    fun pageLabel(page: ShellRegionPage) = when {
+        page==ShellRegionPage.ADD && trackMode -> R.string.desktop_track_overview
+        page==ShellRegionPage.ADD && scene.shell.desktop.state.value.mode==ShellDesktopMode.CANOPY -> R.string.desktop_canopy_overview
+        page==ShellRegionPage.OPERATIONS && trackMode -> R.string.desktop_track_operations
+        else -> page.label
+    }
     fun pageIcon(page: ShellRegionPage) = if (page == ShellRegionPage.ADD &&
-        scene.shell.desktop.state.value.mode == ShellDesktopMode.CANOPY) R.drawable.ic_region_desktops else page.icon
+        (trackMode || scene.shell.desktop.state.value.mode == ShellDesktopMode.CANOPY)) R.drawable.ic_region_desktops else page.icon
     private val tooltipWidthM = .35f
     private val tooltipHeightM = .065f
     private val desktopBadgeWidthM = .20f
@@ -198,7 +224,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val barOcclusion = ModelOcclusionVisual()
     val menuOcclusion = ModelOcclusionVisual()
     val operationsOcclusion = ModelOcclusionVisual()
-    val emptyOcclusion = ModelOcclusionVisual()
+    private val emptyOcclusion = ModelOcclusionVisual()
     val tooltipOcclusion = ModelOcclusionVisual()
     val desktopBadgeOcclusion = ModelOcclusionVisual()
     private var posedPose = DesktopPreferences().centralReference(0f)
@@ -207,7 +233,6 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private var lastOperationsHeight = 0f
     private var lastBadgeVisible = false
     private var closed = false
-    val schedulerBound get() = !closed
     private var navigationBand = androidx.compose.ui.geometry.Rect.Zero
     private val scrollAccumulator = ShellRegionScrollAccumulator()
     private fun size(width: Float, height: Float): IntSize {
@@ -218,11 +243,15 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private val regularMenuSize by lazy { size(menuWidthM, menuHeightM) }
     // Explicit logical raster budget: physical width is fixed, but cards must keep enough
     // Compose space for their icon and one text line regardless of Stage px/m conversion.
-    private val overviewMenuSize by lazy {
+    private val canopyOverviewMenuSize by lazy {
         val density = scene.activity.resources.displayMetrics.density
         IntSize((480f*density).roundToInt(),(246f*density).roundToInt())
     }
-    val menuSize get() = if (overviewOpen) overviewMenuSize else regularMenuSize
+    private val trackOverviewMenuSize by lazy {
+        val density = scene.activity.resources.displayMetrics.density
+        IntSize((480f*density).roundToInt(),(354f*density).roundToInt())
+    }
+    val menuSize get() = if (overviewOpen) (if(trackMode) trackOverviewMenuSize else canopyOverviewMenuSize) else regularMenuSize
     private val compactOperationsSize by lazy { size(menuWidthM, compactOperations.heightM) }
     private val gestureOperationsSize by lazy { size(menuWidthM, gestureOperations.heightM) }
     val operationsSize get() = if (gestureControlsVisible) gestureOperationsSize else compactOperationsSize
@@ -242,14 +271,22 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private val gestureSurfaces by lazy { surfacesFor(gestureOperations, gestureOperationsSize) }
     private val regularMenuSurface by lazy { Surface(regularMenuKey, menuAnchor, regularMenuSize, menuWidthM) }
     private val independentMenuSurface by lazy { Surface(ordinaryIndependentMenuKey, menuAnchor, regularMenuSize, menuWidthM) }
-    private val overviewMenuSurface by lazy { Surface(overviewMenuKey, menuAnchor, overviewMenuSize, overviewWidthM) }
+    private val canopyOverviewMenuSurface by lazy { Surface(canopyOverviewMenuKey, menuAnchor, canopyOverviewMenuSize, overviewWidthM) }
+    private val trackOverviewMenuSurface by lazy { Surface(trackOverviewMenuKey, menuAnchor, trackOverviewMenuSize, overviewWidthM) }
+    private val canopyEmptySurfaces by lazy {canopyEmptyPages.mapValues {(_,page) ->
+        Surface(page.key,page.anchor,emptySize,EMPTY_REGION_WIDTH_M)
+    }}
     fun surfaces(): List<Surface> = (if (gestureControlsVisible) gestureSurfaces else compactSurfaces) +
-        (when (menuKey) { overviewMenuKey -> overviewMenuSurface; ordinaryIndependentMenuKey -> independentMenuSurface; else -> regularMenuSurface })
-    fun ownsKey(key: Any) = key == barKey || isMenuKey(key) || isOperationsKey(key) || key == emptyKey || key == tooltipKey || key == desktopBadgeKey
-    fun surfaceVisible(key: Any) = active && when {
+        (when (menuKey) { canopyOverviewMenuKey -> canopyOverviewMenuSurface; trackOverviewMenuKey -> trackOverviewMenuSurface; ordinaryIndependentMenuKey -> independentMenuSurface; else -> regularMenuSurface })+
+        preparedCanopyEmpty.map {canopyEmptySurfaces.getValue(it)}
+    fun ownsKey(key: Any) = key == barKey || isMenuKey(key) || isOperationsKey(key) || isEmptyKey(key) || key == tooltipKey || key == desktopBadgeKey
+    /** Pre-mount only the at most three real empty pages so their first frames can be ready offstage. */
+    fun surfaceAttached(key:Any):Boolean=active && if(isEmptyKey(key))key in emptySurfaceKeys else surfaceVisible(key)
+    fun surfaceVisible(key: Any):Boolean = active && when {
         isMenuKey(key) -> key == menuKey && menuOpen
         isOperationsKey(key) -> key == operationsKey && operationsOpen
         key == emptyKey -> empty
+        key in canopyEmptyByKey -> surfaceAttached(key) && emptyAlpha(key)>.001f
         key == tooltipKey -> hoveredPage != null
         key == desktopBadgeKey -> canopyNotice != null
         else -> true
@@ -263,6 +300,12 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             anchor.components.set(TransformComponent())
             root.addChild(anchor)
         }
+        // Canopy page visuals follow the shared orbit in owner coordinates; the fixed toolbar
+        // stays under the independently scheduled central root.
+        canopyEmptyPages.values.forEach {page ->
+            page.anchor.components.set(TransformComponent())
+            scene.owner.addChild(page.anchor)
+        }
         bindLease = scene.scheduler.bind(target, posedPose) { position, rotation, scale, _ ->
             applyPresentedPose(position, rotation, scale)
         }
@@ -271,7 +314,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     }
     fun setNavigationBand(rect: androidx.compose.ui.geometry.Rect) { navigationBand = rect }
     fun routeScroll(key: Any, point: androidx.compose.ui.geometry.Offset, delta: PointerAxisDelta): Boolean {
-        if (key != operationsKey || !operationsOpen) return false
+        if (scene.onboarding.active || key != operationsKey || !operationsOpen) return false
         if (!shellRegionScrollAccepted(active, navigationBand.contains(point), delta)) return false
         when (delta.source) {
             PointerAxisSource.WHEEL -> { scrollAccumulator.reset(); scene.shell.enqueue(shellRegionScrollAction(delta)) }
@@ -296,8 +339,17 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             if (menuOpen) scene.focusExpandedMenu(menuKey)
         }
     }
+    fun openTrackAddSelection() {
+        trackAdding = true
+        scene.shell.cancelPreview()
+        scene.modeSelection.begin(scene.shell.desktop.state.value.mode, additive = true)
+        syncMenuKey(scene.shell.desktop.state.value.mode)
+        scene.focusExpandedMenu(menuKey)
+    }
     fun closePanels() {
+        operationsReveal=0f
         page = null
+        trackAdding = false
         if (scene.modeSelection.flow?.additive == true) scene.modeSelection.finish()
         navigationBand = androidx.compose.ui.geometry.Rect.Zero
         endScroll()
@@ -321,10 +373,10 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         val nextActive = state.mode != ShellDesktopMode.FREEFORM && base != null
         val wasActive = active
         active = nextActive
-        val switching = scene.shell.canopySlideActive
         canopyNotice = canopySwitchNotice.update(state.activeCanopy.takeIf { nextActive && state.mode == ShellDesktopMode.CANOPY },
             scene.frameTimeNanos)
-        empty = if(state.mode == ShellDesktopMode.CANOPY) state.activeCanopyMembers.isEmpty() && !switching else state.membership.isEmpty()
+        empty = nextActive && state.mode!=ShellDesktopMode.CANOPY && state.membership.isEmpty()
+        syncCanopyEmpty(state,nextActive)
         root.enabled = nextActive
         if (!nextActive) { closePanels(); hoveredPage = null; lastPlacement = null; return }
         if (!wasActive) scene.occlusion.promote(id)
@@ -360,6 +412,19 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             scene.scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, placement.pose, 1f)),
                 (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion))
     }
+    private fun syncCanopyEmpty(state:ShellDesktopSnapshot,enabled:Boolean) {
+        val pages=if(enabled && state.mode==ShellDesktopMode.CANOPY)
+            ShellCanopyWorkspace.entries.filter {state.topology.canopyByWorkspace[it].isNullOrEmpty()} else emptyList()
+        if(preparedCanopyEmpty!=pages)preparedCanopyEmpty=pages
+        for((workspace,page) in canopyEmptyPages) {
+            val before=page.alpha
+            val sample=if(workspace in pages)scene.scheduler.canopyPagePresentation(workspace,pose) else null
+            val position=sample?.first ?: pose
+            page.alpha=if(workspace !in pages)0f else sample?.second ?: if(workspace==state.activeCanopy)1f else 0f
+            val changed=scene.setPanelTransform(page.anchor,position.position,Vector3(position.scale),position.rotation)
+            if(changed && page.alpha>.001f || (before>.001f)!=(page.alpha>.001f))scene.invalidateMasks()
+        }
+    }
     fun applyPresentedPose(position: Vector3, rotation: Quat, scale: Float) {
         if (closed) return
         root.components.get<TransformComponent>()!!.apply {
@@ -374,6 +439,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         bindLease.close()
         barOcclusion.dispose(); menuOcclusion.dispose(); operationsOcclusion.dispose(); emptyOcclusion.dispose(); tooltipOcclusion.dispose(); desktopBadgeOcclusion.dispose()
         active = false
+        canopyEmptyPages.values.forEach {page ->page.occlusion.dispose();page.anchor.destroy()}
         root.destroy()
     }
 }

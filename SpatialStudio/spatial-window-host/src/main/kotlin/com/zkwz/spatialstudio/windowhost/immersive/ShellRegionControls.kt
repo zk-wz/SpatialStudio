@@ -22,11 +22,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import java.util.Locale
@@ -43,15 +45,17 @@ internal fun ShellRegionBar(scene: ImmersiveScene, region: ShellRegionPresentati
     SideEffect { region.observeBarHover(hovered) }
     DisposableEffect(region) { onDispose { region.observeBarHover(null) } }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(region.page, hovered, state.mode)
+        ModelPresentationFrame(region.page, hovered, state.mode,scene.onboarding.managedBarInput)
         BoxWithConstraints(Modifier.fillMaxSize().modelOcclusionLayer(region.barOcclusion, raster) { 1f }) {
             val corner = maxHeight / 2
             Row(Modifier.fillMaxSize().clip(RoundedCornerShape(corner))
                 .workspaceClearGlassBackground(corner).padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 ShellRegionPage.entries.forEach { page ->
-                    NavigationRailButton(stringResource(region.pageLabel(page)), region.pageIcon(page), Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { slots[page] = it.boundsInRoot() },
-                        scene.acceptsInput, region.page == page, 1f, reducedMotion) { region.togglePage(page) }
+                    NavigationRailButton(stringResource(region.pageLabel(page)), region.pageIcon(page), Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { slots[page] = it.boundsInRoot(); if(scene.onboarding.active && page==ShellRegionPage.OPERATIONS)scene.onboarding.recordManagedBarBounds(it.boundsInRoot()) },
+                        scene.acceptsInput || page==ShellRegionPage.OPERATIONS && scene.onboarding.managedBarInput, region.page == page, 1f, reducedMotion) {
+                        if(scene.onboarding.active)scene.onboarding.openManagedSwitchPanel() else region.togglePage(page)
+                    }
                 }
             }
         }
@@ -105,7 +109,10 @@ private fun RegionGlassFace(region: ShellRegionPresentation, key: Any, raster: M
     val alpha by animateFloatAsState(if (shown) 1f else 0f,
         tween(if (reducedMotion) 100 else 280), label = "region-glass-open")
     ModelPresentationFrame(alpha, region.page)
-    SideEffect { region.recordCorner(key, with(density) { corner.toPx() }) }
+    SideEffect {
+        region.recordCorner(key, with(density) { corner.toPx() })
+        if(region.isOperationsKey(key))region.recordOperationsReveal(alpha)
+    }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val faceHeight = height?.coerceAtMost(maxHeight)
         // design-style: transparent-root Only the measured face is recorded; no full-size opaque canvas.
@@ -123,12 +130,13 @@ private fun RegionGlassFace(region: ShellRegionPresentation, key: Any, raster: M
 }
 
 @Composable
-private fun RegionHeader(title: String, close: () -> Unit, reducedMotion: Boolean) {
+private fun RegionHeader(title: String, close: () -> Unit, reducedMotion: Boolean, closeEnabled:Boolean=true, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), color = Color.White,
             style = PicoTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        trailing()
         NavigationRailButton(stringResource(R.string.desktop_close_panel), R.drawable.ic_workspace_close,
-            Modifier.size(38.dp), true, null, 1f, reducedMotion, close)
+            Modifier.size(38.dp), closeEnabled, null, 1f, reducedMotion, close)
     }
 }
 
@@ -148,11 +156,19 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
     ModelRasterScope(raster) {
         ModelPresentationFrame(state.revision, preferences, flow, selection.selected, result, records)
         if (region.overviewOpen) {
+            val overviewHeight = if(state.mode==ShellDesktopMode.TILED)
+                (62+59*shellOverviewRows(state,state.topology).size.coerceAtMost(5)).dp
+                else with(LocalDensity.current) { region.menuSize.height.toDp() }
             RegionGlassFace(region, surfaceKey, raster, region.menuOcclusion,
-                height = with(LocalDensity.current) { region.menuSize.height.toDp() }, reducedMotion = reducedMotion) {
-                RegionHeader(stringResource(R.string.desktop_canopy_overview), region::closePanels, reducedMotion)
+                height = overviewHeight, reducedMotion = reducedMotion) {
+                RegionHeader(stringResource(region.pageLabel(ShellRegionPage.ADD)), region::closePanels, reducedMotion) {
+                    if(state.mode==ShellDesktopMode.TILED) {
+                        NavigationRailButton(stringResource(R.string.desktop_add_windows_label), R.drawable.ic_environment_plus,
+                            Modifier.size(38.dp), true, null, 1f, reducedMotion, region::openTrackAddSelection)
+                    }
+                }
                 val requestFrame = remember(raster) { raster::requestFrame }
-                ShellCanopyOverview(scene,state,records,requestFrame,appIcon,Modifier.weight(1f))
+                ShellRegionOverview(scene,state,records,requestFrame,appIcon,Modifier.weight(1f))
                 if (result is ShellCommandResult.Rejected) Text(stringResource(result.reason.labelRes()),
                     style = PicoTheme.typography.bodySmall,color = Color.White)
             }
@@ -202,23 +218,43 @@ internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPre
     val profiles by scene.gestures.profiles.state.collectAsStateWithLifecycle()
     val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
-        ModelPresentationFrame(state.mode, state.activeCanopy, profiles, region.gestureControlsVisible)
+        ModelPresentationFrame(state.mode, state.activeCanopy, profiles, region.gestureControlsVisible,scene.onboarding.managedDirectionInput)
         RegionGlassFace(region, region.operationsKey, raster, region.operationsOcclusion, reducedMotion = reducedMotion) {
-            RegionHeader(stringResource(R.string.desktop_operations), region::closePanels, reducedMotion)
+            RegionHeader(stringResource(region.pageLabel(ShellRegionPage.OPERATIONS)), region::closePanels, reducedMotion,closeEnabled=scene.acceptsInput)
             ShellDirectionalOperations(scene, state, reducedMotion)
             if (region.gestureControlsVisible) {
                 RegionDivider()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.hand_control_right), Modifier.weight(1f), color = Color.White,
+                    Text(stringResource(R.string.hand_control_enabled_label), Modifier.weight(1f), color = Color.White,
                         style = PicoTheme.typography.bodyMedium)
                     WorkspaceSwitch(checked = profiles.enabled, onCheckedChange = scene.gestures::setEnabled,
-                        enabled = profiles.phase != GestureProfilePhase.LOADING)
+                        enabled = scene.acceptsInput && profiles.phase != GestureProfilePhase.LOADING)
                 }
-                if(state.mode == ShellDesktopMode.TILED)
-                    RegionTextButton(R.string.hand_control_manage, scene.host::openImmersiveGestureSettings, Modifier.fillMaxWidth())
+                RegionGestureHint(if(state.mode==ShellDesktopMode.TILED) R.string.hand_control_track_help_text
+                    else R.string.hand_control_help_text)
+                RegionGestureHint(R.string.hand_control_recording_hint) {
+                    RegionTextButton(R.string.hand_control_open_recording, scene.host::openImmersiveGestureSettings,
+                        Modifier.onGloballyPositioned {if(scene.onboarding.active)scene.onboarding.recordManagedRecordBounds(it.boundsInRoot())},enabled=scene.acceptsInput)
+                }
             }
         }
+    }
+}
+
+/** Both hint rows share the same leading glyph, inset and text column. */
+@Composable
+private fun RegionGestureHint(@StringRes label: Int, trailing: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top) {
+            Icon(painterResource(R.drawable.ic_workspace_hint), contentDescription = null,
+                modifier = Modifier.size(18.dp).padding(top = 1.dp), tint = Color.White.copy(alpha = .84f))
+            Text(stringResource(label), Modifier.weight(1f),
+                style = PicoTheme.typography.bodySmall, color = Color.White.copy(alpha = .84f))
+        }
+        trailing()
     }
 }
 
@@ -231,8 +267,8 @@ private fun RegionDivider() {
 }
 
 @Composable
-private fun RegionTextButton(@StringRes label: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    WorkspaceButton(onClick, modifier, size = com.pico.spatial.ui.design.ButtonDefaults.Small,
+private fun RegionTextButton(@StringRes label: Int, onClick: () -> Unit, modifier: Modifier = Modifier, enabled:Boolean=true) {
+    WorkspaceButton(onClick, modifier, enabled=enabled, size = com.pico.spatial.ui.design.ButtonDefaults.Small,
         colors = com.pico.spatial.ui.design.ButtonDefaults.buttonColors(
             containerColor = Color.Transparent, contentColor = Color.White)) {
         Text(stringResource(label), style = PicoTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -241,12 +277,12 @@ private fun RegionTextButton(@StringRes label: Int, onClick: () -> Unit, modifie
 
 /** Read-only Shell presentation, with no fake business window or full-container collider. */
 @Composable
-internal fun ShellEmptyRegion(scene: ImmersiveScene, region: ShellRegionPresentation) {
-    val raster = rememberModelHostRaster(scene, region.emptyKey, null)
+internal fun ShellEmptyRegion(scene: ImmersiveScene, region: ShellRegionPresentation,key:String) {
+    val raster = rememberModelHostRaster(scene,key,null,inputEnabled=false)
     val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
     ModelRasterScope(raster) {
         ModelPresentationFrame(state.mode, state.revision)
-        Column(Modifier.fillMaxSize().modelOcclusionLayer(region.emptyOcclusion, raster) { 1f }
+        Column(Modifier.fillMaxSize().modelOcclusionLayer(region.emptyOcclusion(key), raster) {region.emptyAlpha(key)}
             .clip(RoundedCornerShape(ShellNavigationBar.OperationCorner))
             .workspaceClearGlassBackground(ShellNavigationBar.OperationCorner).background(Color.Black.copy(alpha = .38f)).padding(24.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {

@@ -1,0 +1,171 @@
+diff --git a/linux-user/qemu.h b/linux-user/qemu.h
+--- a/linux-user/qemu.h
++++ b/linux-user/qemu.h
+@@ -119,6 +119,10 @@
+ #if defined(TARGET_I386)
+     /* Last syscall number. */
+     target_ulong orig_ax;
++    /* CPU exception associated with the queued synchronous signal. */
++    int x86_sync_trapno;
++    /* Exception associated with the signal frame currently being built. */
++    int x86_frame_trapno;
+ #endif
+     abi_ulong child_tidptr;
+ #ifdef TARGET_M68K
+diff --git a/linux-user/signal.c b/linux-user/signal.c
+--- a/linux-user/signal.c
++++ b/linux-user/signal.c
+@@ -858,6 +858,10 @@
+     info->si_code = deposit32(info->si_code, 16, 16, si_type);
+ 
+     ts->sync_signal.info = *info;
++#ifdef TARGET_I386
++    /* A generic forced signal has no architectural trap number. */
++    ts->x86_sync_trapno = -1;
++#endif
+     ts->sync_signal.pending = sig;
+     /* signal that a new signal is pending */
+     qatomic_set(&ts->signal_pending, 1);
+@@ -1335,6 +1339,11 @@
+                 save_v86_state(env);
+         }
+ #endif
++#ifdef TARGET_I386
++        /* Only the synchronous CPU exception carries its recorded trap. */
++        ts->x86_frame_trapno = k == &ts->sync_signal ?
++            ts->x86_sync_trapno : -1;
++#endif
+         /* prepare the stack frame of the virtual CPU */
+ #if defined(TARGET_ARCH_HAS_SETUP_FRAME)
+         if (sa->sa_flags & TARGET_SA_SIGINFO) {
+@@ -1345,6 +1354,9 @@
+ #else
+         /* These targets do not have traditional signals.  */
+         setup_rt_frame(sig, sa, &k->info, &target_old_set, cpu_env);
++#endif
++#ifdef TARGET_I386
++        ts->x86_frame_trapno = -1;
+ #endif
+         if (sa->sa_flags & TARGET_SA_RESETHAND) {
+             sa->_sa_handler = TARGET_SIG_DFL;
+diff --git a/linux-user/i386/cpu_loop.c b/linux-user/i386/cpu_loop.c
+--- a/linux-user/i386/cpu_loop.c
++++ b/linux-user/i386/cpu_loop.c
+@@ -204,6 +204,24 @@
+     return false;
+ }
+ 
++/*
++ * cpu_exec() clears CPUState::exception_index before returning.  Keep the
++ * returned architectural trap with its synchronous Linux signal instead of
++ * using the cleared execution state when building the signal frame.
++ */
++static void force_sig_trap(CPUX86State *env, int sig, int trap)
++{
++    force_sig(sig);
++    get_task_state(env_cpu(env))->x86_sync_trapno = trap;
++}
++
++static void force_sig_fault_trap(CPUX86State *env, int sig, int code,
++                                 abi_ulong addr, int trap)
++{
++    force_sig_fault(sig, code, addr);
++    get_task_state(env_cpu(env))->x86_sync_trapno = trap;
++}
++
+ void cpu_loop(CPUX86State *env)
+ {
+     CPUState *cs = env_cpu(env);
+@@ -263,48 +281,51 @@
+ #endif
+         case EXCP0B_NOSEG:
+         case EXCP0C_STACK:
+-            force_sig(TARGET_SIGBUS);
++            force_sig_trap(env, TARGET_SIGBUS, trapnr);
+             break;
+         case EXCP0D_GPF:
+             /* XXX: potential problem if ABI32 */
+             if (maybe_handle_vm86_trap(env, trapnr)) {
+                 break;
+             }
+-            force_sig(TARGET_SIGSEGV);
++            force_sig_trap(env, TARGET_SIGSEGV, trapnr);
+             break;
+         case EXCP0E_PAGE:
+-            force_sig_fault(TARGET_SIGSEGV,
+-                            (env->error_code & PG_ERROR_P_MASK ?
+-                             TARGET_SEGV_ACCERR : TARGET_SEGV_MAPERR),
+-                            env->cr[2]);
++            force_sig_fault_trap(env, TARGET_SIGSEGV,
++                                 (env->error_code & PG_ERROR_P_MASK ?
++                                  TARGET_SEGV_ACCERR : TARGET_SEGV_MAPERR),
++                                 env->cr[2], trapnr);
+             break;
+         case EXCP00_DIVZ:
+             if (maybe_handle_vm86_trap(env, trapnr)) {
+                 break;
+             }
+-            force_sig_fault(TARGET_SIGFPE, TARGET_FPE_INTDIV, env->eip);
++            force_sig_fault_trap(env, TARGET_SIGFPE, TARGET_FPE_INTDIV,
++                                 env->eip, trapnr);
+             break;
+         case EXCP01_DB:
+             if (maybe_handle_vm86_trap(env, trapnr)) {
+                 break;
+             }
+-            force_sig_fault(TARGET_SIGTRAP, TARGET_TRAP_BRKPT, env->eip);
++            force_sig_fault_trap(env, TARGET_SIGTRAP, TARGET_TRAP_BRKPT,
++                                 env->eip, trapnr);
+             break;
+         case EXCP03_INT3:
+             if (maybe_handle_vm86_trap(env, trapnr)) {
+                 break;
+             }
+-            force_sig(TARGET_SIGTRAP);
++            force_sig_trap(env, TARGET_SIGTRAP, trapnr);
+             break;
+         case EXCP04_INTO:
+         case EXCP05_BOUND:
+             if (maybe_handle_vm86_trap(env, trapnr)) {
+                 break;
+             }
+-            force_sig(TARGET_SIGSEGV);
++            force_sig_trap(env, TARGET_SIGSEGV, trapnr);
+             break;
+         case EXCP06_ILLOP:
+-            force_sig_fault(TARGET_SIGILL, TARGET_ILL_ILLOPN, env->eip);
++            force_sig_fault_trap(env, TARGET_SIGILL, TARGET_ILL_ILLOPN,
++                                 env->eip, trapnr);
+             break;
+         case EXCP_INTERRUPT:
+             /* just indicate that signals should be handled asap */
+diff --git a/linux-user/i386/signal.c b/linux-user/i386/signal.c
+--- a/linux-user/i386/signal.c
++++ b/linux-user/i386/signal.c
+@@ -367,7 +367,7 @@
+                              abi_ptr fxstate_addr,
+                              abi_ptr fpend_addr)
+ {
+-    CPUState *cs = env_cpu(env);
++    TaskState *ts = get_task_state(env_cpu(env));
+ 
+ #ifndef TARGET_X86_64
+     uint16_t magic;
+@@ -385,7 +385,7 @@
+     __put_user(env->regs[R_EDX], &sc->edx);
+     __put_user(env->regs[R_ECX], &sc->ecx);
+     __put_user(env->regs[R_EAX], &sc->eax);
+-    __put_user(cs->exception_index, &sc->trapno);
++    __put_user(ts->x86_frame_trapno, &sc->trapno);
+     __put_user(env->error_code, &sc->err);
+     __put_user(env->eip, &sc->eip);
+     __put_user(env->segs[R_CS].selector, (uint32_t *)&sc->cs);
+@@ -416,7 +416,7 @@
+     __put_user(env->regs[14], &sc->r14);
+     __put_user(env->regs[15], &sc->r15);
+ 
+-    __put_user(cs->exception_index, &sc->trapno);
++    __put_user(ts->x86_frame_trapno, &sc->trapno);
+     __put_user(env->error_code, &sc->err);
+     __put_user(env->eip, &sc->rip);
+ 

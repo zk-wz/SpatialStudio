@@ -8,11 +8,14 @@ import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.download.Artifact
 import com.zkwz.spatialstudio.download.ArtifactDownloader
 import com.zkwz.spatialstudio.download.ArtifactLocalUnavailable
+import com.zkwz.spatialstudio.download.ArtifactUnavailable
+import com.zkwz.spatialstudio.download.ArtifactTransferFailure
 import com.zkwz.spatialstudio.platform.SharedEnvironmentArtifacts
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentCandidate
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentChoice
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentState
+import com.zkwz.spatialstudio.windowhost.WorkspacePhotoCapabilityStage
 import com.zkwz.spatialstudio.windowhost.WorkspacePhotoImage
 import com.zkwz.spatialstudio.windowhost.WorkspacePhotoKind
 import com.zkwz.spatialstudio.windowhost.WorkspacePendingPhoto
@@ -47,7 +50,9 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     private val artifacts = mutableMapOf<String, Artifact>()
     private val photoRoot = File(context.filesDir, "photo-environments")
     private val photos = mutableMapOf<String, WorkspaceEnvironmentChoice>()
-    private val photoGenerator = PhotoEnvironmentGenerator(context)
+    private val photoModel = PhotoDepthModel(context, scope) { report("photo_model_failed", reason = it.javaClass.simpleName) }
+    override val photoCapability = photoModel.state
+    private val photoGenerator = PhotoEnvironmentGenerator()
     private val photoLibraries = WorkspacePhotoKind.entries.associateWith { PhotoImageLibrary(context, it) }
     private val cache = File(context.filesDir, "spatial-environments")
     private val downloader = ArtifactDownloader(cache, allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
@@ -113,16 +118,17 @@ class SpatialEnvironmentController(private val context: Context, private val sco
 
     override fun activate(restoreSaved: Boolean) { scope.launch(Dispatchers.Main.immediate) {
         stageAttached = true
+        if (!restoreSaved) {
+            // Clear the prior Stage's transient selection immediately, before catalog readiness.
+            // A later catalog initialization must never cancel the guide's first selection.
+            generation.incrementAndGet()
+            transfer?.cancel()
+            mutable.value = mutable.value.copy(activeId = null, pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = null)
+            return@launch
+        }
         initialized.await()
         if (!stageAttached) return@launch
         mutable.value = mutable.value.copy(activeId = null)
-        if (!restoreSaved) {
-            // A guide starts over passthrough; the last durable choice remains available on Skip.
-            generation.incrementAndGet()
-            transfer?.cancel()
-            mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = null)
-            return@launch
-        }
         if (transfer?.isActive == true || mutable.value.pendingId != null) return@launch
         val saved = mutable.value.selectedId ?: return@launch
         if (mutable.value.candidate?.choice?.id != saved || mutable.value.error != null) begin(saved)
@@ -137,14 +143,13 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         initialized.await()
         state.first { it.stage != "Saving" }
         val current = mutable.value
-        if (current.activeId == id && current.pendingId == null &&
-            (id != null || current.selectedId == null)) return@withContext true
+        if (current.selectionCommitted(id)) return@withContext true
         val previous = generation.get()
         if (id == null) clearSelection() else begin(id)
         val ticket = generation.get()
         if (ticket == previous) return@withContext false
         val result = state.first { generation.get() != ticket || it.stage == "Idle" && it.pendingId == null }
-        generation.get() == ticket && result.activeId == id
+        generation.get() == ticket && result.selectionCommitted(id)
     }
 
     override fun clearSelection() { scope.launch(Dispatchers.Main.immediate) {
@@ -234,10 +239,13 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         }
     } }
 
+    override fun acquirePhotoCapability() = photoModel.acquire()
+
     override fun generatePhoto(image: WorkspacePhotoImage, longEdge: Int) { scope.launch(Dispatchers.Main.immediate) {
         initialized.await()
         state.first { it.stage != "Saving" }
         val isPanorama = image.kind == WorkspacePhotoKind.PANORAMA
+        if (!isPanorama && photoCapability.value.stage != WorkspacePhotoCapabilityStage.READY) return@launch
         val id = (if (isPanorama) "Panorama-" else "Photo-") + java.util.UUID.randomUUID().toString()
         val ticket = generation.incrementAndGet()
         val existing = mutable.value.choices.mapNotNull { it.photoDirectory }
@@ -268,7 +276,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
                     return@launch
                 }
                 if (isPanorama) photoGenerator.importPanorama(image.file, directory, image.name, sha)
-                else photoGenerator.generate(image.file, directory, image.name, key)
+                else photoGenerator.generate(image.file, directory, image.name, key, photoModel.modelFile())
                 currentCoroutineContext().ensureActive()
                 val choice = checkNotNull(readPhotoChoice(directory))
                 withContext(Dispatchers.Main.immediate) {
@@ -374,7 +382,12 @@ class SpatialEnvironmentController(private val context: Context, private val sco
             } catch (failure: Exception) {
                 withContext(Dispatchers.Main.immediate) {
                     if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null,
-                        stage = "Idle", error = if (failure is ArtifactLocalUnavailable) "cache" else "prepare")
+                        stage = "Idle", error = when {
+                            failure is ArtifactLocalUnavailable -> "cache"
+                            failure is ArtifactUnavailable && (failure.cause as? ArtifactTransferFailure)?.diagnostic?.phase in
+                                setOf("connect","headers","redirect","response_validation","read") -> "network"
+                            else -> "prepare"
+                        })
                 }
                 report("prepare_failed", id, failure.javaClass.simpleName)
             } finally { if (acquired) resourceCache.endUse() }

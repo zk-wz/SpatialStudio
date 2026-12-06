@@ -64,8 +64,21 @@ class CatalogStore(
     var snapshot: CatalogSnapshot = CatalogSnapshot(emptyList(), emptyList(), 0)
         private set
 
-    private val storeState = MutableStateFlow(compiledStore(CatalogGeneration.EMPTY))
+    private var bundledStore = compiledStore(CatalogGeneration.EMPTY)
+    private var downloadDirectory: DownloadDirectory? = null
+    private val storeState = MutableStateFlow(bundledStore)
     val store: StateFlow<StoreCatalogSnapshot> = storeState.asStateFlow()
+
+    @Synchronized
+    fun replaceDownloadDirectory(entries: List<StoreDirectoryEntry>, catalogVersion: String?) {
+        downloadDirectory = DownloadDirectory(entries.toList(), catalogVersion)
+        publishStore(bundledStore)
+    }
+
+    private fun publishStore(bundled: StoreCatalogSnapshot) {
+        bundledStore = bundled
+        storeState.value = downloadDirectory?.let(bundled::withDownloadDirectory) ?: bundled
+    }
     private val windowEntries = MutableStateFlow<List<AppEntry>>(emptyList())
     /** Includes NoDisplay entries: launcher visibility is independent of window identity. */
     val windowApplications: StateFlow<List<AppEntry>> = windowEntries.asStateFlow()
@@ -143,11 +156,11 @@ class CatalogStore(
         val nextGeneration = snapshot.generation + 1
         snapshot = CatalogSnapshot(emptyList(), emptyList(), nextGeneration)
         windowEntries.value = emptyList()
-        storeState.value = compiledStore(
+        publishStore(compiledStore(
             storeState.value.generation.copy(localDbGeneration = nextGeneration, desktopGeneration = nextGeneration),
         ).copy(
             catalogError = "Linux 环境已变更，应用目录等待刷新",
-        )
+        ))
         return refresh()
     }
 
@@ -188,7 +201,7 @@ class CatalogStore(
             compatibilityVersion = "2",
         )
         val storeSnap = compiledStore(generation, installed, installedPackageVersions())
-        storeState.value = storeSnap
+        publishStore(storeSnap)
 
         val discover = curated.filter { c ->
             val storeItem = storeSnap.discover.firstOrNull { item ->

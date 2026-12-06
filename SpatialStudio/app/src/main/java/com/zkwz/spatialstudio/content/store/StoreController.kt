@@ -71,6 +71,8 @@ data class StoreTxState(
             "ReadyToCommit",
             "Downloading",
             "Verifying",
+            "LoadingPackages",
+            "PreparingInstall",
             "Committing",
             "PostProcessing",
         )
@@ -102,6 +104,7 @@ class StoreController(
     val iconDecoder: StoreIconDecoder,
     private val projectRepository: com.zkwz.spatialstudio.pkgman.ProjectRepository? = null,
     private val settingsSaved: suspend () -> Boolean = { true },
+    private val onApplicationRestarted: () -> Unit = {},
     private val homeDirectory: File? = null,
     private val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore? = null,
     private val defaultFileAssociation: suspend (String) -> String? = { null },
@@ -181,7 +184,10 @@ class StoreController(
             }
             when {
                 !stopped -> com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.STOP_UNCONFIRMED
-                windowHost.restartLauncher() -> com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.RESTARTED
+                windowHost.restartLauncher() -> {
+                    onApplicationRestarted()
+                    com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.RESTARTED
+                }
                 else -> com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.REOPEN_FAILED
             }
         } ?: com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.BUSY
@@ -234,6 +240,9 @@ class StoreController(
     )
     private val launches = StoreLaunches(scope)
     val launchFeedback = launches.feedback
+    val wineRecovery = launches.wineRecovery
+    fun confirmWineRecovery(request: Long) = launches.confirmWineRecovery(request)
+    fun dismissWineRecovery(request: Long) = launches.dismissWineRecovery(request)
     val startingApps = launches.starting
     fun dismissLaunchFeedback(request: Long) = launches.dismiss(request)
 
@@ -250,11 +259,11 @@ class StoreController(
     }
 
     fun open(item: StoreItemSnapshot): Deferred<StoreLaunchResult> =
-        submitLaunch(item.desktopId, item.launchNotice) { openSuspend(item) }
+        submitLaunch(item.desktopId, item.launchNotice) { _, reinitialize -> openSuspend(item, reinitialize) }
 
     /** Opens a user-visible path through the guest's default handler; used by Home recents. */
     fun openGuestPath(guestPath: String, desktopId: String? = null): Deferred<StoreLaunchResult> =
-        submitLaunch("path:$guestPath") { showNotice ->
+        submitLaunch("path:$guestPath") { showNotice, reinitialize ->
             prepareAndLaunch(builtin = false) {
                 // Use the same MIME/desktop resolver as Thunar. xdg-open's generic
                 // fallback can launch a browser when its external file probe fails.
@@ -270,11 +279,12 @@ class StoreController(
                         checkChildProcessLimitFor(application)
                     }
                     launcher.launchAppResult(ChromiumLaunch.adjust(checkNotNull(desktop).commandForFile(guestPath), rootfs.liveRootfsDir()), configured.env,
-                        com.zkwz.spatialstudio.supervisor.GuestApplicationName(configured.appId, configured.name, configured.terminal))
+                        com.zkwz.spatialstudio.supervisor.GuestApplicationName(configured.appId, configured.name, configured.terminal),
+                        reinitializeWine = reinitialize)
                 } else {
                     val argv = if (desktop == null) listOf("/usr/bin/gio", "open", "--", guestPath)
                         else desktop.commandForFile(guestPath)
-                    launcher.launchAppResult(argv)
+                    launcher.launchAppResult(argv, reinitializeWine = reinitialize)
                 }
             }
         }
@@ -376,19 +386,21 @@ class StoreController(
         transactions.plan(kind, item, op)
     }
 
-    private fun submitLaunch(key: String, launchNotice: String = "",
-                             operation: suspend ((String) -> Unit) -> StoreLaunchResult): Deferred<StoreLaunchResult> {
+    private fun submitLaunch(key: String, launchNotice: String = "", reinitializeWine: Boolean = false,
+                             operation: suspend ((String) -> Unit, Boolean) -> StoreLaunchResult): Deferred<StoreLaunchResult> {
         if (applicationRestart.snapshot.value.running || windowHost.workspace.state.value.switching) {
             return kotlinx.coroutines.CompletableDeferred(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE))
         }
         val use = supervisor.tryAcquireRuntimeUse()
-        return launches.submit(key = key, lease = use, launchNotice = launchNotice) { showNotice ->
+        return launches.submit(key = key, lease = use, launchNotice = launchNotice,
+            reinitializingWine = reinitializeWine,
+            retryWine = { submitLaunch(key, launchNotice, true, operation) }) { showNotice ->
             if (use == null) StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE)
-            else operation(showNotice)
+            else operation(showNotice, reinitializeWine)
         }
     }
 
-    private suspend fun openSuspend(item: StoreItemSnapshot): StoreLaunchResult {
+    private suspend fun openSuspend(item: StoreItemSnapshot, reinitializeWine: Boolean): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
         val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
@@ -412,7 +424,8 @@ class StoreController(
         val result = prepareAndLaunch(builtin) {
             if (builtin) launcher.launchTerminalResult()
             else launcher.launchAppResult(ChromiumLaunch.adjust(entry.argv, rootfs.liveRootfsDir()), entry.env,
-                com.zkwz.spatialstudio.supervisor.GuestApplicationName(entry.appId, entry.name, entry.terminal))
+                com.zkwz.spatialstudio.supervisor.GuestApplicationName(entry.appId, entry.name, entry.terminal),
+                reinitializeWine = reinitializeWine)
         }
         if (result is StoreLaunchResult.Command &&
             result.outcome !is LaunchOutcome.Failed && result.outcome !is LaunchOutcome.NotRunning) {
@@ -501,12 +514,24 @@ class StoreController(
             val phase = when (event.phase) {
                 "Downloading" -> "正在下载"
                 "Verifying" -> "正在校验"
+                "LoadingPackages" -> "正在读取安装包"
+                "PreparingInstall" -> "正在准备安装"
                 "Committing" -> if (kind.removesPackage) "正在卸载" else "正在安装"
                 "Reindexing" -> "正在重建目录"
                 else -> event.phase.ifEmpty { "处理中" }
             }
+            val amount = if (event.phase == "LoadingPackages" && event.totalBytes > 0) {
+                val (unit, divisor) = when {
+                    event.totalBytes >= (1L shl 30) -> "GiB" to (1L shl 30)
+                    event.totalBytes >= (1L shl 20) -> "MiB" to (1L shl 20)
+                    event.totalBytes >= (1L shl 10) -> "KiB" to (1L shl 10)
+                    else -> "B" to 1L
+                }
+                String.format(java.util.Locale.ROOT, " · %.2f / %.2f %s", event.bytes.toDouble() / divisor,
+                    event.totalBytes.toDouble() / divisor, unit)
+            } else ""
             val pct = event.percent?.let { " · $it%" }.orEmpty()
-            return if (pkg.isBlank()) "$phase$pct" else "$phase $pkg$pct"
+            return if (pkg.isBlank()) "$phase$amount$pct" else "$phase $pkg$amount$pct"
         }
     }
 }

@@ -6,7 +6,7 @@
 
 ## 制品范围
 
-GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集、最终环境补丁、完整空间环境Bundle及其分卷。每个附件绑定明确版本；不上传用于复建补丁的组件快照、sysroot、编译缓存、原始包集合等中间静态材料，不在有效配置和文档中保留这些材料的GitCode直链。
+GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集、最终环境补丁、完整空间环境Bundle、2D转全景模型成品及这些制品的分卷。每个附件绑定明确版本；不上传用于复建补丁的组件快照、sysroot、编译缓存、原始包集合等中间静态材料，不在有效配置和文档中保留这些材料的GitCode直链。
 
 | 类别 | 完整逻辑制品 | Git中的消费入口 |
 |---|---|---|
@@ -14,6 +14,7 @@ GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集�
 | 应用中心合集 | 每款应用或套件一个完整依赖tar.gz，含数据库和原始签名 | AppCenterServer/bootstrap/恢复清单及签名分发元数据 |
 | 环境补丁 | 含安装计划、进度、脚本、组件和全部依赖的完整补丁归档 | environment-patches/<环境版本>/artifact.json |
 | 空间环境 | 每个场景一个完整.bundle，包含模型、材质、shader、纹理、IBL及场景自身依赖 | versions/spatial-environments.json |
+| 2D转全景模型 | 固定ONNX导出的图、外置权重及Apache-2.0许可证和归属一并放入ZIP | versions/photo-depth-model.json |
 
 应用合集可由开发机恢复后经本地HTTPS文件服务供给，操作见[应用中心指南](APP-CENTER.md)。补丁由设备按APK编入的发布清单直接下载，制作及APK装配见[补丁制作与APK构建](PATCH-AND-APK-BUILD.md)。两类成品共用下述分卷与完整性契约；应用中心采用普通JSON安装响应，完整下载文件的预期摘要随服务直链返回；补丁下载摘要仍由APK固定，两者来源独立，不恢复应用签名或APK/服务环境绑定。
 
@@ -34,6 +35,8 @@ GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集�
 空间环境使用类别scenes、Tag `scenes-YYYY-MM-DD`（同日新增批次追加`-N`），场景版本使用YYMMDD或YYMMDD-N；附件为`spatial-scene-<场景ID>-<版本>.bundle`，直接分发完整原始Bundle，不改名为tar或再次解包。发布说明列出全部场景、来源与权利归属；每个场景独立记录有序parts、大小与SHA-256，核验后把固定公开直链编入APK目录。APK不包含场景负载；用户选择后按目录下载并准备本地文件，不比较摘要，完整加载后切换。
 
 固定基础镜像使用Tag `rootfs-20260815`，附件名为`ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz`，始终保留原始829367415字节及固定SHA-256，不转码替换。国内公共镜像候选使用固定来源记录，不比较下载摘要，失败依次换源，GitCode直链放在最后。
+
+2D转全景模型使用Tag `models-photo-depth-da3-<ONNX提交>`和附件 `photo-depth-da3-<ONNX提交>.zip`。开发者显式运行 `bash scripts/prepare-photo-depth-model.sh` 制作成品，再用 `python3 AppCenterServer/scripts/publish-artifact.py --file <模型ZIP> --tag <模型Tag> --descriptor versions/photo-depth-model.json` 发布。发布工具完整读取公开附件并确认回执与成品一致，APK构建只读清单。设备通过图库获取模型，沿用普通资源下载的长度和传输处理，摘要作为发布记录。
 
 ## 平台限制核对
 
@@ -125,6 +128,7 @@ python3 scripts/publish-spatial-environments.py --input downloads/pico-firmware-
 | 当前APK补丁选择 | versions/environment-patches.json及选中配方的artifact.json |
 | 明确保留的正式APK | versions/environment-patch-releases/对应配置及其引用的成品清单 |
 | 空间环境目录 | versions/spatial-environments.json中的各场景及全部parts |
+| 2D转全景模型 | versions/photo-depth-model.json及全部parts |
 
 发布说明标注使用者及使用中或明确保留状态。保留依据是受支持版本的真实引用，不要求保留用于补丁制作的远端中间材料。清理远端附件须按下节逐项审核；修改文档或移除本地直链引用不构成远端删除授权。
 

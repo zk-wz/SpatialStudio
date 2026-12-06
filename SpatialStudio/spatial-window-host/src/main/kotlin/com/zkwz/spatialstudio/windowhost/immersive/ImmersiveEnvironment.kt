@@ -133,6 +133,12 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 // A newer background selection superseded the retained-scene replay.
                 replay.completed.complete(false)
             }
+            if (passthrough && lifetime.current == null && lifetime.incoming == null) {
+                // There is no scenery to fade out. The committed backdrop is already the target.
+                awaitEntryBackdropFrame(scene)
+                scene.environmentPresented(null)
+                return@LaunchedEffect
+            }
             if (clearing || passthrough || state.pendingId != null ||
                 candidate != null && lifetime.current?.model?.candidate?.ticket != candidate.ticket) {
                 scene.concealPassthroughForEnvironment()
@@ -234,14 +240,17 @@ private fun EnvironmentOperationNotifications(scene: ImmersiveScene, environment
         placement.loading -> R.string.model_placement_loading
         else -> null
     }
+    val download=rememberUpdatedState(environment.downloadFraction)
     DisposableEffect(scene, waiting) {
         val notification = waiting?.let { scene.notifications.show(scene.activity.getString(it),
-            if (it == R.string.system_scene_loading) scene.activity.getString(R.string.system_scene_wait) else null) }
+            if (it == R.string.system_scene_loading) scene.activity.getString(R.string.system_scene_wait) else null,
+            sceneDownload=download.takeIf { _ -> it==R.string.system_scene_loading }) }
         onDispose { notification?.close() }
     }
     LaunchedEffect(scene, environment.error) {
         environment.error?.let { error ->
             val label = when (error) {
+                "network" -> R.string.model_environment_network_error
                 "cache" -> R.string.model_environment_cache_error
                 "catalog" -> R.string.model_environment_catalog_error
                 "save" -> R.string.model_environment_save_error

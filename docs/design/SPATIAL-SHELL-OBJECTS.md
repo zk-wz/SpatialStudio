@@ -7,7 +7,7 @@
 |现有事实|保留的责任|缺口与改造边界|
 |---|---|---|
 |[统一运动](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellFrameScheduler.kt)已有窗口、区域目标；[输入仲裁](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellInteraction.kt)按操作所有者、指针和可选窗口捕获|一次操作一个所有者，一次运动一个最终写入者|增加能明确指向物品实例的目标；不造假的窗口 ID，不把窗口尺寸、成员关系或焦点强加给物品|
-|[Shared 主窗口](../../SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/content/ManagementPage.kt)的「小组件」页和 [Full 导航球](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellNavigationBar.kt)右侧第二页|两种入口调用同一物品放置与条目服务；「应用中心」管理应用，「环境」管理背景、道具与世界|不添加第二个导航球，不把物品伪装成可下载应用；复用[模型放置](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ImmersiveModelPlacement.kt)的实例和输入路径|
+|[Full 导航球](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellNavigationBar.kt)右侧第二页|Full 独享物品放置与条目入口；「应用中心」管理应用，「环境」管理背景、道具与世界|不添加第二个导航球，不把物品伪装成可下载应用；复用[模型放置](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ImmersiveModelPlacement.kt)的实例和输入路径|
 |[Host 内容会话](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/HostContentSessions.kt)在呈现重建时保持文件与媒体状态；[Host 窗口内容](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/HostedModelContent.kt)仍以窗口为单位|保留真实平面应用及其输入、窗口和 Surface 生命周期|需要跨进程保留的便签内容不能放进窗口会话、Compose 记忆或 ECS；模型不是换了外观的业务窗口|
 |[Guest 会话总线](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestSessionBus.kt)由 supervisor 管理，[启动器](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAppLauncher.kt)把同一地址交给应用|一份 PRoot、一份会话总线、一份 Smithay；[Host 启动协议](../../protocol/host-open/v1.md)继续只负责激活已注册的 Host 应用|在现有会话上增加有明确业务语义的能力适配，不新开 D-Bus，不把启动协议改成通用消息总线|
 |[窗口吸附](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellWindowSnap.kt)建立窗口间关系；[透视开口](FULL-SPACE-PASSTHROUGH-DEBUG.md)呈现真实环境|窗窗吸附继续服从窗口管理，开口继续使用自己的测距|物品贴面只从已摆放的内置道具取得几何，不把导入模型、背景、房间扫描或开口当成目标|
@@ -24,9 +24,9 @@
 |业务条目|一条已确认的便签|同一个条目标识贯穿录入、撕离、修改、找回和删除；不从实例名推断条目|
 |摆放参考|工作台中的自由位姿，或相对某个内置道具实例的贴面位姿|可拖离、换面或更换道具，不更换业务条目|
 
-Shared 在管理窗口选择与「应用中心」同级的「小组件」，放置前仍须确认切换 Full，取消不放置。Full 展开导航球，右侧默认是应用快捷启动，第二个标签为「小组件」。点击图下标有名称的便签本直接放置一个实例，不另开目录窗；点「已保存的便签」可召回条目列表。移除本体、关闭纸窗、切换环境或中断动画都不删除已确认正文。
+Shared 不提供小组件入口、放置或便签列表；用户先通过首页正常进入 Full。Full 展开导航球，右侧默认是应用快捷启动，第二个标签为「小组件」。点击图下标有名称的便签本直接放置一个实例，不另开目录窗；点「已保存的便签」可召回条目列表。移除本体、关闭纸窗、切换环境或中断动画都不删除已确认正文。
 
-Shared Space 不承诺在现实墙上展示任意 Stage 实体，也不为每张纸创建系统窗口；从已有 Host 入口打开的是同一份便签内容列表和编辑界面。离开 Full 释放本次实体和输入；回来重建呈现，不创建新条目。切换或停止 Guest 对 Host 便签和时钟没有影响。
+Shared Space 不呈现小组件或便签窗口；Full 的便签内容和摆放记录仍按原业务合同保存。离开 Full 释放本次实体和输入；回来重建呈现，不创建新条目。切换或停止 Guest 对 Host 便签和时钟没有影响。
 
 ## 3. 责任分层：只统一共享的部分
 

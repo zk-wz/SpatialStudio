@@ -193,7 +193,8 @@ object PackageCodec {
         require(generation is Int && generation >= 0) { "invalid transaction generation" }
         val phase = obj.getString("phase")
         require(phase in setOf("Idle", "Resolving", "AwaitingConfirmation", "Downloading", "Verifying",
-            "Committing", "PostProcessing", "PostProcessingFailed", "Completed", "Failed", "RecoveryRequired", "Cancelled")) { "unknown transaction phase" }
+            "LoadingPackages", "PreparingInstall", "Committing", "PostProcessing", "PostProcessingFailed",
+            "Completed", "Failed", "RecoveryRequired", "Cancelled")) { "unknown transaction phase" }
         val tx = obj.getString("tx")
         require(tx.length <= 63 && (phase in setOf("Idle", "Resolving") || tx.isNotBlank())) { "invalid transaction identity" }
         return PkgTxSnapshot(tx, phase, obj.getBoolean("cancelRequested"), obj.getBoolean("busy"), generation)

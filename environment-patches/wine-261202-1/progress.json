@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {"id": "wine-runtime", "zh": "安装Wine运行能力", "en": "Install Wine runtime"},
+    {"id": "catalog", "zh": "刷新应用列表", "en": "Refresh application list"}
+  ]
+}

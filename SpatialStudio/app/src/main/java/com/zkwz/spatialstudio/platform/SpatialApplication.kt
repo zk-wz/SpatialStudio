@@ -284,10 +284,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.HIDDEN else mode
         }.distinctUntilChanged()
 
-    override val windowHandProtectionDefaultLocked: kotlinx.coroutines.flow.Flow<Boolean> by lazy {
-        graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtectionDefaultLocked }.distinctUntilChanged()
-    }
-
     override val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean> by lazy {
         graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtection }.distinctUntilChanged()
     }
@@ -321,12 +317,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     override val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowDragScroll }.distinctUntilChanged()
 
-    override val dragScrollPreferences: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.DragScrollPreferences> by lazy {
-        graph.settings.snapshot.filter { it.ready }.map { it.values.dragScroll }.distinctUntilChanged()
-    }
-
-    override fun rememberApplicationDragScrollMode(appId: String, enabled: Boolean) {
-        graph.settings.saveApplicationDragScrollMode(appId, enabled)
+    override fun setWindowDragScrollEnabled(value: Boolean) {
+        graph.settings.saveWindowDragScroll(value)
     }
 
     override val linuxTouchpadScrollPercent: kotlinx.coroutines.flow.Flow<Int>
@@ -587,6 +579,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor,
                 languageEnvironment = guestLocale::environment,
                 codecEnvironment = { codecBroker.environment() },
+                managedWineLauncher = provisioner::managedWineLauncherAvailable,
                 ensureCredentials = credentialSession::ensureReady) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }
@@ -657,6 +650,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 iconDecoder = StoreIconDecoder(),
                 projectRepository = projectRepository,
                 settingsSaved = settings::awaitFontSave,
+                onApplicationRestarted = settings::markFontRestarted,
                 homeDirectory = File(filesDir, "linux/home"),
                 recentApps = recentApps,
                 defaultFileAssociation = { path -> fileAssociations.resolve(path)?.desktopId },
@@ -682,6 +676,17 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 catalog = catalog,
                 packageClient = packageClient,
                 storeController = storeController,
+                storeDirectoryUpdate = assets.list("appcenter")?.takeIf { "ota-origin.txt" in it }?.let {
+                    val origin = assets.open("appcenter/ota-origin.txt").bufferedReader().use { it.readText().trim() }
+                    val preferences = getSharedPreferences("store-directory-update", MODE_PRIVATE)
+                    com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate(
+                        nextCheckAt = preferences.getLong("nextCheckAt", 0),
+                        saveNextCheckAt = { preferences.edit().putLong("nextCheckAt", it).apply() },
+                        scope = appScope,
+                        source = com.zkwz.spatialstudio.content.store.StoreDirectoryRepository(origin, File(filesDir, "appcenter-ota.catalog")),
+                        applyDirectory = catalog::replaceDownloadDirectory,
+                    )
+                },
                 benchmarkKitDeployer = benchmarkKitDeployer,
                 mediaLibrary = mediaLibrary,
                 tools = com.zkwz.spatialstudio.content.tools.RuntimeTools(
@@ -875,16 +880,4 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             ),
         )
     }
-
-    @Volatile
-    var rootfsAssetStartOffset: Long = 0L
-        private set
-
-    @Volatile
-    var guestBaseAssetStartOffset: Long = 0L
-        private set
-
-    @Volatile
-    var guestBaseAssetBytes: Long = 0L
-        private set
 }

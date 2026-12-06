@@ -30,6 +30,6 @@ internal class DebugPopupNotifier(private val context: Context, scope: Coroutine
     }
 
     private companion object {
-        const val SHOW_DEBUG_POPUPS = true
+        const val SHOW_DEBUG_POPUPS = false
     }
 }

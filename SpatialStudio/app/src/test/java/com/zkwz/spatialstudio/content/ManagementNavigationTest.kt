@@ -23,6 +23,14 @@ class ManagementNavigationTest {
             assertEquals(route, ManagementRoute.restore(route.save()))
         }
     }
+    @Test fun sharedNavigationHasFourTabsAndRetiredWidgetsRestoreHome() {
+        assertEquals(listOf(ManagementTab.HOME, ManagementTab.APPS, ManagementTab.WINDOWS, ManagementTab.SETTINGS),
+            ManagementTab.entries.toList())
+        assertEquals(ManagementRoute(), ManagementRoute.restore(listOf("3", "WIDGETS", "")))
+    }
+    @Test fun restoresTheRetiredUpdatesTabIntoAppCenter() {
+        assertEquals(ManagementRoute(ManagementTab.APPS), ManagementRoute.restore(listOf("3", "UPDATES", "")))
+    }
     @Test fun invalidStateFallsBackToHome() {
         for (value in listOf(null, listOf("3", "HOME", "launcher:x"), listOf("3", "APPS", " "),
             listOf("3", "UNKNOWN", ""), listOf("1", "DISCOVER", "", "0"))) {
@@ -38,6 +46,16 @@ class ManagementNavigationTest {
         assertEquals(SettingsRoute(SettingsSection.VERSION), settings.route)
         assertFalse(settings.back())
         assertFalse(ManagementTab.entries.any { it.name == "ADVANCED" })
+    }
+
+    @Test fun gestureShortcutRequestsInputTopAgainEvenWhenAlreadySelected() {
+        val navigator=SettingsNavigator(SettingsRoute(SettingsSection.VERSION,advanced=true))
+        navigator.openGestures()
+        assertEquals(SettingsRoute(SettingsSection.KEYBOARD),navigator.route)
+        assertEquals(1,navigator.gestureEntryRevision)
+        navigator.openGestures()
+        assertEquals(SettingsRoute(SettingsSection.KEYBOARD),navigator.route)
+        assertEquals(2,navigator.gestureEntryRevision)
     }
 
     @Test fun selectingASettingsCategoryLeavesTheAdvancedChild() {

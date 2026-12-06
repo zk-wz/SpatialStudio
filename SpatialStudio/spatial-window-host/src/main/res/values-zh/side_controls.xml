@@ -11,4 +11,12 @@
     <string name="window_focus_enable">开启聚焦窗口</string>
     <string name="window_focus_disable">关闭聚焦窗口</string>
     <string name="window_snap_detach">拖出</string>
+    <string name="side_control_scroll_name">拖动滚动</string>
+    <string name="side_control_keyboard_name">虚拟键盘</string>
+    <string name="side_control_translation_name">翻译</string>
+    <string name="side_control_snap_name">窗口吸附</string>
+    <string name="side_control_focus_name">聚焦窗口</string>
+    <string name="side_control_status_on">已开启</string>
+    <string name="side_control_status_off">已关闭</string>
+    <string name="side_control_status_format">%1$s · %2$s</string>
 </resources>

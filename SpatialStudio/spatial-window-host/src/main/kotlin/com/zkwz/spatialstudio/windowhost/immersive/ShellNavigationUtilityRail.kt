@@ -66,7 +66,7 @@ internal object NavigationUtilityLayout {
     private const val GroupGap = 10f
     fun items(pinned: List<NavigationQuickAction>): List<NavigationUtilityItem> =
         NavigationPanelAction.entries.map { NavigationUtilityItem.Panel(it) } +
-            pinned.map { NavigationUtilityItem.Quick(it) } + NavigationUtilityItem.Add
+            NavigationQuickAction.ordered(pinned).map { NavigationUtilityItem.Quick(it) } + NavigationUtilityItem.Add
     private fun groups(pinnedCount: Int) = listOf(NavigationPanelAction.entries.size, pinnedCount+1).filter { it > 0 }
     private fun groupEnds(pinnedCount: Int) = groups(pinnedCount).runningFold(0, Int::plus).drop(1).dropLast(1).toSet()
     fun bodyHeight(pinnedCount: Int): Float {
@@ -108,10 +108,7 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
     val provider = scene.activity.applicationContext as SpatialWindowHostProvider
     val quickPreferences = remember(provider) { provider.navigationQuickState }
     val quickState by quickPreferences.collectAsStateWithLifecycle(initialValue = NavigationQuickState())
-    val scrollPrefs by provider.dragScrollPreferences.collectAsStateWithLifecycle(initialValue=DragScrollPreferences())
-    val scrollTarget=scene.focused?.let(scene.windowSnap::rootId)?.let(scene.windows::get)?.takeIf {window ->
-        scene.host.registry.windows.value[window.id]?.contentSource?.hasSideControls==true
-    }
+    val scrollEnabled = scene.dragScrollEnabled
     val reducedMotion = provider.desktopPreferences.reducedMotion
     val settingsTitle = stringResource(R.string.full_navigation_settings)
     val environmentTitle = stringResource(R.string.full_navigation_library)
@@ -123,7 +120,7 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
     } else null
     SideEffect { bar.observeUtilityHover(hover) }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(pinned, progress, enabled, guideIndex, bar.alwaysVisible, bar.operationProgress, quickState.gazeCursorEnabled, quickState.gazeEditable,scrollPrefs,scrollTarget?.sideScrollEnabled)
+        ModelPresentationFrame(pinned, progress, enabled, guideIndex, bar.alwaysVisible, bar.operationProgress, quickState.gazeCursorEnabled, quickState.gazeEditable,scrollEnabled)
         // design-style: transparent-root The single glass plate is a separate visual attachment.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) { bar.backgroundAlpha }.drawBehind {
             val alpha = ((progress-.17f)/.83f).coerceIn(0f, 1f)
@@ -147,30 +144,23 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
                         val selected = if(tutorial)index==guideIndex else when (action) {
                             NavigationQuickAction.KEEP_OPEN -> bar.alwaysVisible
                             NavigationQuickAction.GAZE_CURSOR -> quickState.gazeCursorEnabled
-                            NavigationQuickAction.DRAG_SCROLL -> scrollTarget?.sideScrollEnabled
+                            NavigationQuickAction.DRAG_SCROLL -> scrollEnabled
                             else -> null
                         }
                         NavigationRailButton(stringResource(item.labelRes), item.iconRes,
                             Modifier.absoluteOffset(slot.left.dp, slot.top.dp).size(slot.width.dp),
                             enabled && (!tutorial || index==scene.onboarding.tutorialUtilityIndex) && (action != NavigationQuickAction.GAZE_CURSOR || quickState.gazeEditable) &&
-                            (action!=NavigationQuickAction.DRAG_SCROLL || scrollPrefs.provided && scrollTarget!=null), selected, alpha, reducedMotion) {
-                            if(tutorial) {when(index) {0->scene.onboarding.openAppCenterLesson();1->scene.onboarding.openEnvironmentLesson()};return@NavigationRailButton}
+                            (action!=NavigationQuickAction.DRAG_SCROLL || quickState.editable), selected, alpha, reducedMotion) {
+                            if(tutorial) {if(scene.onboarding.managedManagementInput)scene.onboarding.openManagedManagement() else when(index) {0->scene.onboarding.openAppCenterLesson();1->scene.onboarding.openEnvironmentLesson()};return@NavigationRailButton}
                             when (item) {
                                 is NavigationUtilityItem.Panel -> when (item.action) {
                                     NavigationPanelAction.APPS -> scene.host.openImmersiveAppCenter()
                                     NavigationPanelAction.ENVIRONMENTS -> scene.host.openImmersiveModelPlacement(environmentTitle)
                                     NavigationPanelAction.SETTINGS -> scene.host.openImmersiveSettings(settingsTitle)
-                                    NavigationPanelAction.GUIDE -> scene.openOnboardingFromNavigation()
+                                    NavigationPanelAction.GUIDE -> scene.openOnboarding()
                                 }
                                 is NavigationUtilityItem.Quick -> bar.invokeQuickAction(item.action,onToggleDragScroll={
-                                    scrollTarget?.let {window ->
-                                        val next=!window.sideScrollEnabled
-                                        window.sideScrollChoice=next
-                                        scene.applySideScroll(window,next)
-                                        val record=scene.host.registry.windows.value[window.id]
-                                        val app=record?.contentSource?.sideControlsAppId?:record?.appId
-                                        if(scrollPrefs.rememberApplications && app!=null)provider.rememberApplicationDragScrollMode(app,next)
-                                    }
+                                    provider.setWindowDragScrollEnabled(!scrollEnabled)
                                 }) {
                                     provider.setImmersiveGazeCursorEnabled(!quickState.gazeCursorEnabled)
                                 }

@@ -135,6 +135,7 @@ internal class ModelPanelEntry(
     internal var view: android.view.View?=null
     internal var contentFrameReady=false
     var sideControlsHitMask=ModelHitMask.EMPTY
+    var sideHintItems:List<SideControlHintItem> = emptyList()
     var sideControlsAnchor: Entity?=null
     internal var attachmentResizing by mutableStateOf(false)
     var retiring by mutableStateOf(false)

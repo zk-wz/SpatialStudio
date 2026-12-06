@@ -7,6 +7,8 @@ enum class NavigationQuickAction(val wireValue: String) {
 
     companion object {
         val defaultPinned = listOf(SPACE_MANAGEMENT, INPUT_SETTINGS, KEEP_OPEN)
+        /** Display order is the same fixed catalogue order used by the Add page. */
+        fun ordered(selection: Collection<NavigationQuickAction>): List<NavigationQuickAction> = entries.filter { it in selection }
         fun fromWire(value: String) = entries.firstOrNull { it.wireValue == value }
     }
 }

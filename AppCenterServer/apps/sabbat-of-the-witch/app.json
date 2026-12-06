@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "id": "sabbat-of-the-witch",
+  "packageName": "sabbat-of-the-witch",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "sabbat-of-the-witch",
+      "desktopId": "spatialstudio-sabbat-of-the-witch.desktop",
+      "packageName": "sabbat-of-the-witch",
+      "launchProfileId": "sabbat-of-the-witch-wine-v1",
+      "homepage": "https://store.steampowered.com/app/888790/Sabbat_of_the_Witch/",
+      "license": "LicenseRef-SabbatOfTheWitch"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "sabbat-of-the-witch",
+      "desktopId": "spatialstudio-sabbat-of-the-witch.desktop",
+      "packageName": "sabbat-of-the-witch",
+      "validation": "unverified"
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "sabbat-of-the-witch",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "sabbat-of-the-witch"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "sabbat-of-the-witch",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "sabbat-of-the-witch"
+    ]
+  },
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "spatialstudio-sabbat-of-the-witch.desktop",
+      "summary": "以校园奇幻故事为主题的恋爱视觉小说。",
+      "description": "由YUZUSOFT开发的视觉小说，通过阅读剧情和选择对话推进故事，体验不同角色的剧情路线。",
+      "usageInstructions": "",
+      "softwareVersions": {
+        "2023.07.21-1": "2023.07.21"
+      },
+      "attributes": {
+        "windowResize": {
+          "enabled": true,
+          "waylandAppId": "sabbatofthewitch_start.exe"
+        },
+        "launchNotice": {
+          "enabled": true,
+          "text": "该应用启动等待时间较长，请耐心等待，窗口出现前请勿重复点击。"
+        },
+        "resourceIntensive": true,
+        "categories": [
+          "Game"
+        ],
+        "installationRequirements": {
+          "enabled": true,
+          "prerequisites": [
+            {
+              "capability": "wine",
+              "minVersion": "261202-2"
+            }
+          ]
+        },
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/local/bin/spatial-wine",
+            "--dxvk-d3d9-32",
+            "/opt/spatial-apps/sabbat-of-the-witch/SabbatOfTheWitch_start.exe"
+          ],
+          "windowComment": "以校园奇幻故事为主题的恋爱视觉小说。",
+          "guestIcon": "sabbat-of-the-witch"
+        },
+        "openFromCenter": true,
+        "communityClient": false,
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "魔女的夜宴",
+      "iconResource": "store_sabbat_of_the_witch",
+      "translations": {
+        "en": {
+          "launchNotice": "This app can take longer to start. Please wait and avoid opening it again before its window appears.",
+          "name": "Sabbat of the Witch",
+          "summary": "A school fantasy romance visual novel.",
+          "description": "A visual novel by YUZUSOFT with branching story paths and dialogue choices."
+        }
+      },
+      "descriptionSources": [
+        "https://store.steampowered.com/app/888790/Sabbat_of_the_Witch/"
+      ]
+    }
+  ]
+}

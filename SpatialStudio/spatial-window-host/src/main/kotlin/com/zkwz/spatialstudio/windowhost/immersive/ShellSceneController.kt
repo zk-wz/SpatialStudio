@@ -73,20 +73,28 @@ internal class ShellSpanDraft(
 }
 
 /** One Stage adapter: pure desktop state survives it; its endpoints, clocks and leases do not. */
-internal class ShellSceneController(private val scene: ImmersiveScene) : AutoCloseable, ShellTransitionPort, ShellResidencyPort {
-    val desktop = scene.host.workspace.desktop
+internal class ShellSceneController(private val scene: ImmersiveScene, private var lessonReference: ShellPose? = null,private val lessonMode:ShellDesktopMode?=null) : AutoCloseable, ShellTransitionPort, ShellResidencyPort {
+    private val teaching = lessonReference != null
+    val desktop = if(teaching) ShellDesktop { scene.onboarding.isDemo(it) } else scene.host.workspace.desktop
     private val metadata = scene.host.workspace.metadata
     private val provider get() = scene.activity.applicationContext as SpatialWindowHostProvider
+    private val lessonPreferences = if(teaching) DesktopPreferences(distanceM=if(lessonMode==ShellDesktopMode.TILED)DesktopPreferences.DEFAULT_DISTANCE_M else 5f,canopyDistanceM=5f,
+        reducedMotion=provider.desktopPreferences.reducedMotion,snapFreeWindows=true) else null
+    private val preferences get() = lessonPreferences ?: provider.desktopPreferences
     val transitions = ShellTransitionCoordinator(desktop, metadata, this)
     val controller = ShellDesktopController(desktop, metadata, ::allFacts,
         {centralReference()},
-        { provider.desktopPreferences }, transitions,{!geometryDirty},
-        {scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}}, ::recallPose)
+        { preferences }, transitions,{!geometryDirty},
+        {scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}}, ::recallPose,
+        { scene.placementPose()?.let { head ->
+            ShellPose(scene.owner.convertPositionFrom(head.position, null),
+                scene.owner.convertRotationFrom(head.rotation, null))
+        } })
     val residency = ShellResidency(this)
-    private val accessoryMotion = ShellAccessoryMotion(scene)
+    private val accessoryMotion = if(teaching)null else ShellAccessoryMotion(scene)
     private var anchor: ShellPose? = null
     private var plan: ShellDesktopPlan? = null
-    private var appliedPreferences = provider.desktopPreferences
+    private var appliedPreferences = preferences
     /**
      * Debug surface panel: a preference change applies immediately instead of waiting in a preview.
      * The settings page keeps the existing preview/Apply contract.
@@ -236,7 +244,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 desktop.state.value.mode == ShellDesktopMode.TILED
             }
             is ShellDesktopCommand.Move ->command.ids.firstOrNull().takeUnless {
-                (command.destination as? ShellDestination.Canopy)?.workspace != null
+                command.overviewMove
             }
             is ShellDesktopCommand.Remove ->null
             is ShellDesktopCommand.CreateTask ->command.ids.firstOrNull()
@@ -251,7 +259,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 else command.ids.singleOrNull()?.takeIf { scene.windows[it]?.minimized == false }
                     ?.let(ShellTargetId::Window) ?: scene.region.target
             is ShellDesktopCommand.Apply -> previewFocus
-            is ShellDesktopCommand.Move -> if ((command.destination as? ShellDestination.Canopy)?.workspace != null)
+            is ShellDesktopCommand.Move -> if (command.overviewMove)
                 scene.region.target else windowFocus?.let(ShellTargetId::Window)
             else -> windowFocus?.let(ShellTargetId::Window)
         }
@@ -389,7 +397,13 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     }
 
     /** Same central origin/eye-height as the environment; never resampled from a mode click. */
+    internal fun retargetLessonReference(value: ShellPose) {
+        lessonReference=value
+        anchor=value
+    }
+
     private fun centralReference(): ShellPose? {
+        if(teaching)return anchor ?: lessonReference
         val eyeHeight = scene.environmentEyeHeight ?: return null
         return provider.desktopPreferences.forMode(desktop.state.value.mode).centralReference(eyeHeight)
     }
@@ -426,8 +440,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         if (window != null) scene.windowSnap.addBounds(window, ::include)
         return ShellWindowFacts(id,sizing,ppm,pose,options?.minimized ?: false,
             record.contentReady && window?.currentContentPrepared == true,
-            manageable = record.contentSource.independentlyManaged && record.parentId == PARENT_ID_MAIN && (window?.placed != false),
-            modal = scene.panels.modal(id), captured = accessoryMotion.blocksOwner(id) ||
+            manageable = (record.contentSource.independentlyManaged || teaching && scene.onboarding.isDemo(id)) && record.parentId == PARENT_ID_MAIN && (window?.placed != false),
+            modal = scene.panels.modal(id), captured = accessoryMotion?.blocksOwner(id)==true ||
                 (scene.interactions.capture?.window == id && grabbed?.window?.id != id),
             guestDrag = scene.sink.hasActiveGuestDrag(id),
             resizing = (window?.resizeMotion?.busy == true && window.managedSpanDrafting != true) || spanEdit?.id == id,
@@ -440,7 +454,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             freeDistanceScaleBase=window?.freeDistanceScaleBase ?: memory?.distanceScaleBase)
     }
     private fun allFacts(): Map<WindowId,ShellWindowFacts> {
-        val ids=scene.host.registry.windows.value.keys
+        val ids=scene.host.registry.windows.value.keys.let {if(teaching)it.filterTo(hashSetOf(),scene.onboarding::isDemo) else it}
         val cache=HashMap<WindowId,ShellWindowFacts?>()
         return object: AbstractMap<WindowId,ShellWindowFacts>() {
             private var materialized: Set<Map.Entry<WindowId,ShellWindowFacts>>?=null
@@ -541,8 +555,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             restorePlanned = true
             if (desktop.state.value.mode != ShellDesktopMode.FREEFORM) replan()
         }
-        if (provider.desktopPreferences != appliedPreferences && !transitions.preparing && preview == null && anchor!=null) {
-            val preferences=provider.desktopPreferences
+        if (preferences != appliedPreferences && !transitions.preparing && preview == null && anchor!=null) {
+            val preferences=this.preferences
             val current=checkNotNull(anchor)
             val reference=preferences.forMode(desktop.state.value.mode).centralReference(current.position.y)
             val layoutChanged = preferences.copy(snapFreeWindows = appliedPreferences.snapFreeWindows) != appliedPreferences
@@ -566,19 +580,19 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         transitions.tick(time)
         updateSpanPreview()
         if(geometryDirty && !moving && !transitions.preparing && preview==null && grabbed==null && scene.interactions.capture==null &&
-            scene.windows.values.none {window ->window.managed && (window.resizeMotion.busy || scene.panels.modal(window.id) ||
-                scene.hasDependentWindow(window.id) || scene.sink.hasActiveGuestDrag(window.id) || accessoryMotion.blocksOwner(window.id))}) {
+            scene.windows.values.none {window ->(!teaching || scene.onboarding.isDemo(window.id)) && window.managed && (window.resizeMotion.busy || scene.panels.modal(window.id) ||
+                scene.hasDependentWindow(window.id) || scene.sink.hasActiveGuestDrag(window.id) || accessoryMotion?.blocksOwner(window.id)==true)}) {
             geometryDirty=false
             if(desktop.state.value.mode!=ShellDesktopMode.FREEFORM)replan()
         }
         finishFocus()
         if (scene.interactions.capture == null && grabbed == null && spanEdit == null && !scene.modelDragActive)
             navigationPress.reset()
-        accessoryMotion.beforeFrame()
+        accessoryMotion?.beforeFrame()
     }
     fun afterFrame(time: Long) {
         updateFreeWindowSnap()
-        scene.frozenFrames.tick()
+        if(!teaching)scene.frozenFrames.tick()
         hiddenReveal?.let {targets ->
             if(targets.none {scene.scheduler.moving(it.id)}) {
                 hiddenReveal=null;revealing.clear()
@@ -607,7 +621,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         }
         var changes: MutableList<Pair<WindowId,Boolean>>?=null
         for((id,window) in scene.windows) {
-            if(window.persistent)continue
+            if(window.persistent || teaching && !scene.onboarding.isDemo(id))continue
             if(id !in outgoing && !window.minimized && !scene.scheduler.moving(window.poseTarget))
                 window.minimizeRestPose=null
             val shown=window.placed && !window.minimized && window.desktopAlpha>.001f && window.committedPresentationSize!=null
@@ -617,10 +631,12 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 changes.add(id to shown)
             }
         }
-        changes?.forEach {(id,shown) ->accessoryMotion.presentationChanged(id,shown)}
-        accessoryMotion.afterFrame()
-        scene.windowSnap.tick()
-        scene.windowFocus.tick()
+        changes?.forEach {(id,shown) ->accessoryMotion?.presentationChanged(id,shown)}
+        accessoryMotion?.afterFrame()
+        if(!teaching) {
+            scene.windowSnap.tick()
+            scene.windowFocus.tick()
+        }
         scene.components.tick()
         dragFeedback?.let { feedback ->
             // An applied drag keeps its landing ghosts until the transaction is idle again: the real
@@ -629,7 +645,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 (transitions.phase == ShellTransitionPhase.IDLE || transitions.phase == ShellTransitionPhase.FAILED))
                 dragFeedback = null
         }
-        residency.tick(parkBudget=cleanupBudget)
+        // The bounded classroom preloads its other desktops; keep these few endpoints warm until lesson exit.
+        residency.tick(parkBudget=if(teaching && lessonMode==ShellDesktopMode.CANOPY)0 else cleanupBudget)
     }
     private fun replan() {
         val state = desktop.state.value
@@ -644,7 +661,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 before.width == fact.sizing.width && before.height == fact.sizing.height) member
             else member.copy(width = ShellCanopyLayout.span(fact.widthM),height = ShellCanopyLayout.span(fact.heightM))
         }) else state
-        val input = ShellLayoutInput(state,target,metadata.revision,actual,reference,provider.desktopPreferences.forMode(state.mode),
+        val input = ShellLayoutInput(state,target,metadata.revision,actual,reference,preferences.forMode(state.mode),
             allowResize = state.mode != ShellDesktopMode.CANOPY)
         val result = when (state.mode) {
             ShellDesktopMode.TILED -> ShellTilingLayout().plan(input)
@@ -659,7 +676,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         } else if(result is ShellPlanResult.Rejected)this.result=ShellCommandResult.Rejected(result.reason,result.windows)
     }
     override fun ensurePresentation(id: WindowId): Boolean {
-        accessoryMotion.retired(id)
+        accessoryMotion?.retired(id)
         var window=scene.windows[id]
         if(window==null) {
             preparedHidden+=id
@@ -722,7 +739,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             handoff=plan
             faded=leaving
             for(id in leaving)scene.windows[id]?.let {window ->
-                accessoryMotion.retired(id);scene.windowSnap.retired(id);window.interruptMotion()
+                accessoryMotion?.retired(id);scene.windowSnap.retired(id);window.interruptMotion()
                 check(scene.scheduler.fade(window.poseTarget,0f))
             }
         }
@@ -731,7 +748,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     override fun publish(plan: ShellDesktopPlan) {
         scene.windowSnap.environmentJoined(plan.topology.membership.keys)
         scene.windowFocus.environmentJoined(plan.topology.membership.keys)
-        scene.frozenFrames.publish(plan)
+        if(!teaching)scene.frozenFrames.publish(plan)
         val previous = this.plan
         this.plan = plan; anchor = plan.reference
         val stagedIds=faded
@@ -745,7 +762,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val canopyPage = if (canopyOrbit != null)
             scene.scheduler.canopyPagePosition(canopyOrbit,checkNotNull(previous).topology.activeCanopy) else 0f
         if (canopyOrbit != null) scene.desktopPresentation.hideCanopyGridForSwitch()
-        else if (plan.topology.mode != ShellDesktopMode.CANOPY || reduced) scene.scheduler.finishCanopyOrbit()
+        else if (!teaching && (plan.topology.mode != ShellDesktopMode.CANOPY || reduced)) scene.scheduler.finishCanopyOrbit()
         // Ordinary layout navigation has its own motion. Only a committed change to the
         // user-minimized option selects the backward hinge, not a hidden background row.
         val minimizeChanges = plan.metadata.filterIsInstance<WindowMetadataMutation.Put<*>>()
@@ -787,11 +804,13 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             .mapTo(HashSet()) { (it.id as ShellTargetId.Window).id }
         // A new transaction owns every row it actually touches. Cancel only those rigid tracks;
         // unaffected rows keep playing, and the row targets below reacquire their own leases.
-        if (previous != null && previous.topology.mode != plan.topology.mode) scene.scheduler.cancelRowMotion()
-        else scene.scheduler.cancelRowMotion(plan.affected.mapNotNullTo(HashSet()) {
-            (plan.topology.membership[it] as? ShellMembership.Tiled)?.workspace
-        })
-        scene.scheduler.cancelTrackMotion()
+        if(!teaching || lessonMode==ShellDesktopMode.TILED) {
+            if (previous != null && previous.topology.mode != plan.topology.mode) scene.scheduler.cancelRowMotion()
+            else scene.scheduler.cancelRowMotion(plan.affected.mapNotNullTo(HashSet()) {
+                (plan.topology.membership[it] as? ShellMembership.Tiled)?.workspace
+            })
+            scene.scheduler.cancelTrackMotion()
+        }
         for (id in plan.affected) {
             val target=plan.windows[id]?:continue
             val window = scene.windows[id] ?: continue
@@ -1170,7 +1189,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     }
     fun removed(id: WindowId) {
         if(spanEdit?.id==id)endSpanEdit(true)
-        contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};residency.closed(id);accessoryMotion.retired(id);outgoing.remove(id);preparedHidden.remove(id);presented.remove(id)
+        contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};residency.closed(id);accessoryMotion?.retired(id);outgoing.remove(id);preparedHidden.remove(id);presented.remove(id)
         desktop.remove(id)
         if(grabbed?.window?.id==id)cancelManipulation()
         if(dragFeedback?.let {id in it.ghosts}==true) {
@@ -1180,7 +1199,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             plan=null;transitions.adopt(null);controller.request(ShellDesktopCommand.Cancel);preview=null
         } else geometryDirty=true
     }
-    fun retired(id: WindowId) { if(spanEdit?.id==id)endSpanEdit(true);contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};accessoryMotion.retired(id);presented.remove(id)
+    fun retired(id: WindowId) { if(spanEdit?.id==id)endSpanEdit(true);contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};accessoryMotion?.retired(id);presented.remove(id)
         if (grabbed?.window?.id == id) clearFreeWindowSnap()
         if(dragFeedback?.let {id in it.ghosts}==true) {
             dragFeedback=null;previewMoved=emptySet()
@@ -1295,10 +1314,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             val originCoordinates=surface.coordinates(origin,(slot.x+slot.width/2)*surface.step to
                 (slot.y+slot.height/2)*surface.step)
             val coordinates=surface.coordinates(point,near)
-            val x=round(slot.x+(coordinates.first-originCoordinates.first)/surface.step)
+            var x=round(slot.x+(coordinates.first-originCoordinates.first)/surface.step)
                 .coerceIn(ShellCanopyBounds.LEFT.toDouble(),ShellCanopyBounds.RIGHT-slot.width)
-            val y=round(slot.y+(coordinates.second-originCoordinates.second)/surface.step)
+            var y=round(slot.y+(coordinates.second-originCoordinates.second)/surface.step)
                 .coerceIn(ShellCanopyBounds.BOTTOM.toDouble(),ShellCanopyBounds.TOP-slot.height)
+            if(teaching)scene.onboarding.canopyMoveTarget(hit.window.id,x,y)?.let {x=it.x;y=it.y}
             if(focusCandidate && focusX==x && focusY==y)return
             focusCandidate=true;focusX=x;focusY=y
             val value=execute(ShellDesktopCommand.EditCanopyMember(hit.window.id,x,y,
@@ -1352,14 +1372,18 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     }
 
     private fun freeWindowDestination(window: ModelWindow): ShellDestination? {
-        if (!provider.desktopPreferences.snapFreeWindows || scene.windows[window.id] !== window ||
+        if (!preferences.snapFreeWindows || scene.windows[window.id] !== window ||
             !window.placed || window.minimized || !scene.canJoinEnvironment(window.id)) return null
         val source = plan?.takeIf { it.topology.mode == desktop.state.value.mode } ?: return null
         val viewer = scene.placementPose()?.position?.let { scene.owner.convertPositionFrom(it, null) }
         val body = (window.prop.raw ?: window.shellPose()).compose(ShellPose(window.contentOffset))
         val geometry = window.contentGeometry
-        return shellFreeWindowSnapDestination(source, viewer, body, geometry.widthM, geometry.heightM,
+        val candidate=shellFreeWindowSnapDestination(source, viewer, body, geometry.widthM, geometry.heightM,
             freeWindowSnap?.destination)
+        return if(teaching) {
+            if(source.topology.mode==ShellDesktopMode.TILED)scene.onboarding.trackJoinDestination(window.id,candidate,body)
+            else scene.onboarding.canopyJoinDestination(window.id,candidate)
+        } else candidate
     }
 
     /** Teaching uses the same real title grab and snap candidate; no desktop-layout transaction. */
@@ -1554,7 +1578,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                     if (focusDrop != null) scene.windowFocus.transfer(focusDrop, applied.id)
                     if (snapPlacement != null) scene.windowSnap.transfer(hit.window, snapPlacement, applied.id)
                 } else cancelPreview()
-            } else if(cancelled || preview==null)cancelPreview()else applyPreview()
+            } else if(cancelled || preview==null || teaching && !scene.onboarding.canopyMoveCommitAllowed(hit.window.id,preview?.second,focusX,focusY))
+                cancelPreview() else applyPreview()
         } else if (hit.control.isMove && hit.window.snapEdge != null) {
             scene.windowSnap.finishMemberMove(hit.window, snapPlacement)
             clearFreeWindowSnap()
@@ -1567,7 +1592,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             hit.window.prop.finish(cancelled,snapped)
             if (!snapped && !hit.window.finishingTitleDepth) adoptPose(hit.window.id)
         }
-        accessoryMotion.released(hit.window.id);candidate=null
+        accessoryMotion?.released(hit.window.id);candidate=null
     }
     fun cancelManipulation() {grabbed?.window?.cancel();endManipulation(true)}
     val spanEditActive get() = spanEdit != null
@@ -1934,7 +1959,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         cancelSpanEdit()
         clearFreeWindowSnap()
         editLease?.close();editLease=null
-        transitions.close();accessoryMotion.close();residency.clear()
+        transitions.close();accessoryMotion?.close();residency.clear()
         contexts.clear();presented.clear();occupyingPanels.clear()
         handoff=null;hiddenReveal=null;revealing.clear();preparedHidden.clear();outgoing.clear()
         pendingFocus=null;pendingFocusTransition=null;grabbed=null;dragPoint=null;managedPointer=null

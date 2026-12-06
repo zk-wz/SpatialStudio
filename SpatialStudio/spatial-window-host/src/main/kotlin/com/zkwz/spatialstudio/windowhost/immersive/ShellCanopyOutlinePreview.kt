@@ -64,6 +64,14 @@ internal class ShellCanopyOutlinePreview(scene: ImmersiveScene) : AutoCloseable 
         }
     }
 
+    /** A fixed tutorial region uses the same curved mesh as the actual landing preview. */
+    fun showLesson(value: ShellCanopyOutline?, opacity: Float) {
+        if(value==null || opacity<=0f) {mesh.updateOpacity(0f);return}
+        mesh.update(value.preferences.canopyGeometryKey to value.member,value.reference,opacity) {
+            value.preferences.canopySurface.previewFace(value.member)
+        }
+    }
+
     fun clear() {
         active = false
         retained = null

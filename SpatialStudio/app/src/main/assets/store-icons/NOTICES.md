@@ -20,6 +20,8 @@ GPL、MPL 与 Chromium 的完整许可/版权声明随本目录分发。imv 当�
 
 - QQ：Tencent，图标来自锁定的官方ARM64包，512×512 PNG原样保留，仅用于识别QQ；专有软件LicenseRef-QQ，来源及hash见sources.json。
 
+- SpatialStudio文件管理器：项目原创SVG，深蓝圆角实底与实心金色文件夹，按项目许可证分发；SVG源与512×512 PNG摘要见sources.json。
+
 - SpatialStudio播放器：项目原创SVG，蓝绿色底、播放键及两层窗口轮廓；2026-10-14管理员审核通过，按项目许可证分发，SVG源与512×512 PNG摘要见sources.json。
 
 - 微信：Tencent，图标来自锁定的官方ARM64 Deb，512×512 PNG原样保留，仅用于识别微信；专有软件LicenseRef-WeChat，来源及hash见sources.json。
@@ -39,3 +41,5 @@ GPL、MPL 与 Chromium 的完整许可/版权声明随本目录分发。imv 当�
 - osu!：固定官方源码标签2026.1005.0-lazer中的assets/lazer.png，1024×1024原始PNG字节保留，仅用于识别osu!；标志及商标归ppy Pty Ltd，不将代码MIT许可扩展到品牌素材，来源和摘要见sources.json。
 
 - Adwaita 通用文本文件图标（text-x-generic）：GNOME Project，Adwaita 48.0，按 GNU LGPL v3 分发；项目官方来源 https://github.com/GNOME/adwaita-icon-theme/tree/48.0 ，上游许可 https://github.com/GNOME/adwaita-icon-theme/blob/48.0/COPYING ，原SVG、固定URL及摘要见 sources.json，完整许可见 LGPL-3.0.txt。
+
+- 魔女的夜宴：从用户提供的SabbatOfTheWitch_start.exe提取原始PE图标，保留最大256×256图像，不重绘；仅用于识别软件，版权归YUZUSOFT及原权利人，来源及摘要见sources.json。

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -73,7 +74,8 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
         else -> NavigationFace.Root(page)
     }
     val shown = bar.operationOpen || bar.operationProgress > 0f
-    val enabled = bar.operationInputEnabled && scene.acceptsInput
+    val tutorial=scene.onboarding.active
+    val enabled = bar.operationInputEnabled && (scene.acceptsInput || scene.onboarding.managedModeInput)
     val reducedMotion = provider.desktopPreferences.reducedMotion
     val duration = if (reducedMotion) 100 else 280
     LaunchedEffect(bar.operationOpen, page) {
@@ -142,7 +144,7 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                                 }
                             }
                             is NavigationFace.Root -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                NavigationOperationHeader(bar::closeOperation, active, reducedMotion)
+                                NavigationOperationHeader(bar::closeOperation, active && !tutorial, reducedMotion)
                                 if (target.page == NavigationOperationPage.EXIT_WORKSPACE) {
                                     Text(exitPrompt.title, color = Color.White, style = PicoTheme.typography.titleSmall)
                                     Text(exitPrompt.warning, color = Color.White, style = PicoTheme.typography.bodyMedium)
@@ -168,9 +170,14 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                                             ShellDesktopMode.CANOPY to R.drawable.ic_space_mode_canopy,
                                             ShellDesktopMode.TILED to R.drawable.ic_space_mode_multitrack,
                                         ).forEach { (mode, icon) ->
+                                            val lessonMode=tutorial && mode==scene.onboarding.page.managedMode
+                                            val modifier=Modifier.weight(1f).fillMaxHeight().then(
+                                                if(lessonMode)Modifier.onGloballyPositioned {scene.onboarding.recordManagedModeBounds(it.boundsInRoot())}
+                                                else Modifier)
                                             NavigationOperationButton(stringResource(mode.productNameRes()), icon, state.mode == mode,
-                                                active, reducedMotion, Modifier.weight(1f).fillMaxHeight()) {
-                                                if (mode == ShellDesktopMode.FREEFORM) {
+                                                active && (!tutorial || lessonMode), reducedMotion, modifier) {
+                                                if(lessonMode)scene.onboarding.enterManagedLesson()
+                                                else if (mode == ShellDesktopMode.FREEFORM) {
                                                     if (state.mode == mode) bar.closeOperation() else leaveManaged = true
                                                 } else {
                                                     scene.shell.cancelPreview()

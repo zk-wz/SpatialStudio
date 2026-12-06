@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.assertEquals
@@ -39,6 +40,7 @@ class ShellDesktopControllerTest {
         reference: () -> ShellPose? = { ShellPose(Vector3.ZERO) },
         preferences: DesktopPreferences = DesktopPreferences(),
         recallPose: (ShellWindowFacts) -> ShellPose? = { null },
+        viewerFrame: () -> ShellPose? = { null },
     ) {
         var factsById = facts.associateBy { it.id }
         var factReads = 0
@@ -47,7 +49,7 @@ class ShellDesktopControllerTest {
         val port = ControllerPort(factsById)
         val transitions = ShellTransitionCoordinator(desktop, metadata, port)
         val controller = ShellDesktopController(desktop, metadata, { factReads++; factsById }, reference,
-            { preferences }, transitions, recallPose = recallPose)
+            { preferences }, transitions, recallPose = recallPose, viewerFrame = viewerFrame)
     }
 
     private fun tiled(vararg rows: ShellDesktopRow, active: Long, selected: WindowId): ShellDesktopSnapshot =
@@ -59,6 +61,55 @@ class ShellDesktopControllerTest {
         val result = ShellTilingLayout().plan(ShellLayoutInput(state, state, 0, rig.factsById,
             ShellPose(Vector3.ZERO), DesktopPreferences()))
         return (result as ShellPlanResult.Success).plan
+    }
+
+    @Test fun instructionalTrackLandingIsTheRealJoinWithoutPublishingItsPreview() {
+        val rig=Rig(desktopFact(a),desktopFact(b),desktopFact(c))
+        var now=0L
+        fun commit(result:ShellCommandResult.Preview):ShellDesktopPlan {
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(result.id)) is ShellCommandResult.Accepted)
+            repeat(20) {now+=16_000_000L;rig.transitions.tick(now)}
+            return rig.port.published!!
+        }
+        var base=commit(rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED)) as ShellCommandResult.Preview)
+        val central=base.topology.activeRow!!
+        val destinations=listOf(ShellDestination.Workspace(central,0),ShellDestination.Workspace(central,1),
+            ShellDestination.WorkspaceEdge(central,true))
+        for((id,destination) in listOf(a,b,c).zip(destinations)) {
+            val old=rig.desktop.state.value
+            val hypothetical=rig.controller.lessonTiledJoinPlan(id,destination,base)!!
+            assertSame(old,rig.desktop.state.value)
+            assertNull(rig.controller.pendingPreview)
+            val real=rig.controller.request(ShellDesktopCommand.Join(listOf(id),destination,keepViewport=true)) as ShellCommandResult.Preview
+            assertEquals(hypothetical.windows.getValue(id).pose,real.plan.windows.getValue(id).pose)
+            assertEquals(hypothetical.windows.getValue(id).size,real.plan.windows.getValue(id).size)
+            base=commit(real)
+        }
+        assertEquals(central,base.topology.activeRow)
+        assertEquals(listOf(c),base.topology.rows.first().columns.map {it.slot.id})
+        assertEquals(listOf(a,b),base.topology.rows.last().columns.map {it.slot.id})
+    }
+
+    @Test fun centeredSeedRowKeepsTheActiveReadingTrack() {
+        val added=(1..5).map {WindowId("seed-$it")}
+        val rig=Rig(*(listOf(a)+added).map {desktopFact(it)}.toTypedArray())
+        var now=0L
+        fun commit(result:ShellCommandResult.Preview):ShellDesktopPlan {
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(result.id)) is ShellCommandResult.Accepted)
+            repeat(30) {now+=16_000_000L;rig.transitions.tick(now)}
+            return rig.port.published!!
+        }
+        val start=commit(rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED,listOf(a))) as ShellCommandResult.Preview)
+        val central=start.topology.activeRow!!
+        val joined=rig.controller.request(ShellDesktopCommand.Join(added,
+            ShellDestination.WorkspaceEdge(central,false,centerOnDrop=true),keepViewport=true)) as ShellCommandResult.Preview
+        assertEquals(central,joined.plan.topology.activeRow)
+        val row=joined.plan.topology.rows.last()
+        assertEquals(5,row.columns.size)
+        val data=joined.plan.tiledGeometry!!.rows.getValue(row.id)
+        val index=data.arcs.indices.minByOrNull {kotlin.math.abs(data.arcs[it]-row.focusU)}
+        assertEquals(2,index)
+        assertTrue(added.all {it in joined.plan.affected})
     }
 
     @Test fun independentPaperWithoutSideControlsCanEnterBothEnvironmentLayouts() {
@@ -299,6 +350,29 @@ class ShellDesktopControllerTest {
         assertNotNull(returned.windows.getValue(a).pose)
         assertEquals(size,returned.windows.getValue(a).size)
         assertEquals(untouched,returned.topology.canopy.first { it.id == b })
+    }
+
+    @Test fun trackOverviewMovesDirectlyToExistingAndVirtualTracksWithoutSwitchingCenter() {
+        for (edge in listOf(null,true,false)) {
+            val rig=Rig(desktopFact(a),desktopFact(b),desktopFact(c))
+            val row=desktopRow(1,desktopColumn(1,desktopSlot(a),width=28),desktopColumn(2,desktopSlot(b),width=28))
+            val other=desktopRow(2,desktopColumn(3,desktopSlot(c),width=28))
+            assertTrue(rig.desktop.commit(0,tiled(row,other,active=1,selected=a)))
+            val original=committed(rig)
+            rig.transitions.adopt(original)
+            val destination=if(edge==null) ShellDestination.Workspace(other.id)
+                else ShellDestination.WorkspaceEdge(if(edge)row.id else other.id,edge)
+            val result=rig.controller.request(ShellDesktopCommand.Move(listOf(a),destination,keepViewport=true,fromOverview=true))
+            assertTrue(result is ShellCommandResult.Accepted)
+            repeat(12) {rig.transitions.tick(it.toLong())}
+            val applied=rig.transitions.applied!!
+            val owner=applied.topology.membership.getValue(a) as ShellMembership.Tiled
+            assertEquals(row.id,applied.topology.activeRow)
+            assertEquals(b,applied.topology.selected)
+            assertEquals(original.windows.getValue(a).size,applied.windows.getValue(a).size)
+            if(edge==null) assertEquals(other.id,owner.workspace)
+            else assertEquals(if(edge)0 else 2,applied.topology.topology.rowPositions[owner.workspace])
+        }
     }
 
     @Test fun threeCanopiesKeepIndependentSlotsAndRecallTheirOwner() {
@@ -666,6 +740,29 @@ class ShellDesktopControllerTest {
         assertNull(plan.windows.getValue(b).pose)
         assertEquals(ShellDesktopMode.TILED, rig.desktop.state.value.mode)
         assertNull(rig.transitions.applied)
+    }
+
+    @Test fun exitingCanopyStartsWithSelectedWindowAtCurrentViewNotContainerPlane() {
+        val eye = ShellPose(Vector3(2f, 1.8f, 1f), Quat(Vector3(0f, 1f, 0f), .8f))
+        val far = ShellPose(Vector3(0f, 1.6f, -9f))
+        val rig = Rig(desktopFact(a, pose = far), desktopFact(b, pose = far),
+            desktopFact(c, minimized = true), viewerFrame = { eye })
+        val source = ShellDesktopSnapshot(mode = ShellDesktopMode.CANOPY).withTopology(canopy = listOf(
+            ShellCanopyMember(a, -20.0, 0.0, 10.0, 5.0),
+            ShellCanopyMember(b, 0.0, 0.0, 10.0, 5.0),
+            ShellCanopyMember(c, 0.0, 0.0, 10.0, 5.0, ShellCanopyWorkspace.SECOND)))
+            .copy(selected = b)
+        assertTrue(rig.desktop.commit(0, source))
+        val plan = (rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FREEFORM))
+            as ShellCommandResult.Preview).plan
+        val expected = ModelWindowPlacement.position(eye.position, eye.rotation.rotateVector(Vector3(0f, 0f, -1f)))
+        val first = plan.windows.getValue(b).pose!!
+        assertEquals(expected.x, first.position.x, 1e-5f)
+        assertEquals(expected.y, first.position.y, 1e-5f)
+        assertEquals(expected.z, first.position.z, 1e-5f)
+        assertNotEquals(first.position, plan.windows.getValue(a).pose!!.position)
+        assertNull(plan.windows.getValue(c).pose)
+        assertEquals(ShellDesktopMode.CANOPY, rig.desktop.state.value.mode)
     }
 
     @Test fun enteringManagementKeepsTheOriginalFreeSizePreference() {

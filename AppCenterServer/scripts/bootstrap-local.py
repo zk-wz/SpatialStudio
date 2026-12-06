@@ -55,7 +55,7 @@ def load_manifest(path):
         name = row['filename']
         if not NAME.fullmatch(name) or '..' in name or not name.endswith('.tar.gz') or name in names:
             raise ValueError('制品文件名非法或重复')
-        if row['packageName'] in packages or type(row['size']) is not int or not 1 <= row['size'] <= 4 * 1024**3:
+        if row['packageName'] in packages or type(row['size']) is not int or not 1 <= row['size'] <= 16 * 1024**3:
             raise ValueError('制品身份或大小非法')
         pass
         if 'parts' in row: validate_artifact(row, allow_extra_fields=True)

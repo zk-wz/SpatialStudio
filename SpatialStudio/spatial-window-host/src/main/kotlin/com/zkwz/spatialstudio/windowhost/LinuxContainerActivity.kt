@@ -98,14 +98,7 @@ class LinuxContainerActivity : ComponentActivity() {
     private var touchLeftPressed = false
     internal var dragScrollEnabled by mutableStateOf(false)
         private set
-    internal var dragScrollAvailable by mutableStateOf(false)
-        private set
     private val dragScroll = DragScrollGesture()
-    private var dragScrollPreferences = DragScrollPreferences()
-    private var dragScrollPreferencesReady = false
-    private var dragScrollStartupAppId: String? = null
-    private var dragScrollRestored = false
-    private var dragScrollUserChosen = false
     private val spatialContacts = linkedMapOf<DragScrollGesture.Channel, DragScrollGesture.Stream>()
     private val touchpadScroll = TouchpadScrollTracker()
     private var touchpadScrollPercent = TouchpadScrollSpeed.DEFAULT
@@ -148,9 +141,6 @@ class LinuxContainerActivity : ComponentActivity() {
         val contentCornerRadiusPx = bundle?.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0)
             ?.coerceAtLeast(0) ?: 0
         windowId = id
-        dragScrollEnabled = savedInstanceState?.getString("scrollWindowId") == id.raw &&
-            savedInstanceState.getBoolean("dragScrollEnabled", false)
-        dragScrollRestored = savedInstanceState?.getString("scrollWindowId") == id.raw
         platformBackCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 dispatchPlatformBack()
@@ -333,13 +323,7 @@ class LinuxContainerActivity : ComponentActivity() {
         sink()?.attachIme(id, ime)
         val provider = applicationContext as SpatialWindowHostProvider
         imeSettingsScope.launch {
-            provider.dragScrollPreferences.collect { preferences ->
-                dragScrollPreferences = preferences
-                dragScrollPreferencesReady = true
-                dragScrollAvailable = preferences.provided
-                if (!preferences.provided) updateDragScrollMode(false)
-                applyDragScrollStartupMode()
-            }
+            provider.windowDragScroll.collect { updateDragScrollMode(it) }
         }
         imeSettingsScope.launch {
             provider.linuxTouchpadScrollPercent.collect { touchpadScrollPercent = it }
@@ -404,7 +388,6 @@ class LinuxContainerActivity : ComponentActivity() {
             windowHost(this@LinuxContainerActivity).registry.windows.distinctUntilChangedBy { it[id] }.collect { windows ->
                 val record = windows[id] ?: return@collect
                 if (record.generation != windowGeneration || record.presentationRevision != windowPresentationRevision) return@collect
-                applyDragScrollStartupMode()
                 val next = if (record.contentReady) android.view.View.GONE else android.view.View.VISIBLE
                 if (loading.visibility != next) {
                     loading.visibility = next
@@ -497,7 +480,7 @@ class LinuxContainerActivity : ComponentActivity() {
             screenshotSave.notice.Content()
             ScreenshotSavePanel(screenshotSave, owner=windowId)
             val protection by (applicationContext as SpatialWindowHostProvider).windowHandProtection.collectAsState<Boolean, Boolean?>(null)
-            val defaultLocked by (applicationContext as SpatialWindowHostProvider).windowHandProtectionDefaultLocked.collectAsState<Boolean, Boolean?>(null)
+
             val editor=imeView
             val cursor=editor?.candidateCursor
             val editorEpoch=editor?.editorEpoch
@@ -506,16 +489,12 @@ class LinuxContainerActivity : ComponentActivity() {
             WindowSideControls(protection,beforeOpenBuiltinKeyboard=::hideSystemKeyboard,
                 onKeyboardAttach = {sidebarKeyboardShortcut=it as FullKeyboardShortcut},
                 onKeyboardDetach = {if(sidebarKeyboardShortcut===it)sidebarKeyboardShortcut=null},
-                windowKey = windowId?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
-                scrollEnabled = if (dragScrollAvailable) dragScrollEnabled else null,
+                windowKey = windowId?.raw.orEmpty(), onLockedChanged = { handLocked = it },
+                scrollEnabled = dragScrollEnabled,
                 translationState = screenshot?.translationState,
                 onOpenTranslation = screenshot?.let { it::openTranslation },
                 onScrollChanged = { enabled ->
-                    if (dragScrollAvailable) {
-                        dragScrollUserChosen = true
-                        updateDragScrollMode(enabled)
-                        rememberDragScrollChoice()
-                    }
+                    (applicationContext as SpatialWindowHostProvider).setWindowDragScrollEnabled(enabled)
                 })
             androidx.compose.runtime.SideEffect {
                 if(windowInputFocused && cursor!=null)
@@ -884,8 +863,8 @@ class LinuxContainerActivity : ComponentActivity() {
         id: WindowId, x: Float, y: Float): Boolean {
         val stream = scrollStream(ev, channel)
         val starts = ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_BUTTON_PRESS
-        if (!dragScroll.owns(stream) && !(dragScrollAvailable && dragScrollEnabled && starts && isSpatialContact(ev))) return false
-        if (starts && (!dragScrollAvailable || !dragScrollEnabled)) return true
+        if (!dragScroll.owns(stream) && !(dragScrollEnabled && starts && isSpatialContact(ev))) return false
+        if (starts && !dragScrollEnabled) return true
         val t = ev.eventTime
         if (starts) {
             val scale = maxOf(lastSurfaceWidth.toFloat() / surfaceView.width.coerceAtLeast(1),
@@ -938,7 +917,6 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     private fun updateDragScrollMode(enabled: Boolean) {
-        if (enabled && !dragScrollAvailable) return
         if (dragScrollEnabled == enabled) return
         val spatialPressed = spatialContacts.isNotEmpty()
         cancelDragScroll()
@@ -948,30 +926,6 @@ class LinuxContainerActivity : ComponentActivity() {
             touchLeftPressed = false
         } }
         dragScrollEnabled = enabled
-    }
-
-    private fun dragScrollAppId(): String? = windowId?.let { windowHost(this).registry.windows.value[it]?.appId }
-        ?.takeIf(DragScrollPreferences::validAppId)
-
-    private fun applyDragScrollStartupMode() {
-        if (!dragScrollPreferencesReady) return
-        val appId = dragScrollAppId() ?: return
-        if (dragScrollStartupAppId == appId) return
-        dragScrollStartupAppId = appId
-        if (!dragScrollRestored && !dragScrollUserChosen) updateDragScrollMode(dragScrollPreferences.initialMode(appId))
-        if (dragScrollUserChosen) rememberDragScrollChoice()
-    }
-
-    private fun rememberDragScrollChoice() {
-        if (!dragScrollPreferences.rememberApplications) return
-        val appId = dragScrollAppId() ?: return
-        (applicationContext as SpatialWindowHostProvider).rememberApplicationDragScrollMode(appId, dragScrollEnabled)
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString("scrollWindowId", windowId?.raw)
-        outState.putBoolean("dragScrollEnabled", dragScrollEnabled)
-        super.onSaveInstanceState(outState)
     }
 
     private fun pointerAxis(ev: MotionEvent, historyIndex: Int): PointerAxisDelta? {

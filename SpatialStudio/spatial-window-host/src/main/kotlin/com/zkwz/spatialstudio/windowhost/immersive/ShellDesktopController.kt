@@ -17,6 +17,7 @@ internal class ShellDesktopController(
     private val reuseGeometry: ()->Boolean = {false},
     private val viewer: ()->com.pico.spatial.core.math.Vector3? = {null},
     private val recallPose: (ShellWindowFacts) -> ShellPose? = { null },
+    private val viewerFrame: () -> ShellPose? = { null },
 ) {
     private val tiled = ShellTilingLayout()
     private val focus = ShellFocusLayout()
@@ -174,26 +175,13 @@ internal class ShellDesktopController(
                 manageable(ids)?.let { return it }
                 if (source.mode == ShellDesktopMode.FREEFORM) return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, ids)
                 if (ids.any { it in source.membership }) return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, ids)
-                target = insert(source, ids, command.destination, actual, anchor, sourceColumns = emptyMap())
+                val joined=joinLayout(source,ids,command.destination,command.keepViewport,actual,anchor)
                     ?: return rejected(if(command.destination is ShellDestination.Canopy)ShellPlanRejection.NO_FEASIBLE_LAYOUT
                         else ShellPlanRejection.UNKNOWN_WINDOW, ids)
-                if (command.keepViewport) target = target.copy(activeRow = source.activeRow)
-                val receiver = command.destination as? ShellDestination.Workspace
-                val occupiedRow = receiver?.id?.let { id -> source.rows.firstOrNull { it.id == id } }
-                    ?.columns?.isNotEmpty() == true
-                if (receiver?.centerOnDrop == true) {
-                    navigation = ShellNavigation(center = ids.first())
-                } else if (target.mode == ShellDesktopMode.TILED && !occupiedRow &&
-                    (!command.keepViewport || receiver != null)) {
-                    val rowId = receiver?.id ?: target.activeRow
-                    val center = initialTiledWindow(target.rows.firstOrNull { it.id == rowId }, actual)
-                    if (center != null) {
-                        target = target.copy(selected = center)
-                        navigation = ShellNavigation(center = center)
-                    }
-                } else if (!command.keepViewport && target.mode != ShellDesktopMode.TILED) {
-                    navigation = ShellNavigation(center = ids.first())
-                }
+                target=joined.first
+                navigation=joined.second
+                // A newly managed resident free window must be hidden even when its new row is cold.
+                forced=ids.toSet()
             }
             is ShellDesktopCommand.Move -> {
                 val ids = command.ids.distinct()
@@ -227,8 +215,8 @@ internal class ShellDesktopController(
                 if ((command.destination as? ShellDestination.Workspace)?.centerOnDrop == true) {
                     navigation = ShellNavigation(center = ids.first())
                 }
-                if ((command.destination as? ShellDestination.Canopy)?.workspace != null) {
-                    // Overview moves keep the desktop the user is working on, not the moved body's owner.
+                if (command.overviewMove) {
+                    // Overview moves keep the workspace the user is working on, not the moved body's owner.
                     target = target.copy(selected = source.selected?.takeIf { it in target.activeMembers() }
                         ?: target.activeMembers().firstOrNull { actual[it]?.minimized != true })
                     forced = ids.toSet()
@@ -506,8 +494,15 @@ internal class ShellDesktopController(
                     prefs.distanceM / anchor.scale))).position
                 ShellDetachedLayout.plan(freeVisible, freeMinimized, workingFacts, memories, base!!, eye,
                     releaseInPlace = command is ShellDesktopCommand.Remove)
-            } else ShellFreeLayout.plan(freeVisible, freeMinimized, workingFacts, memories, anchor, prefs, freeReflow,
-                if (target.mode == ShellDesktopMode.FREEFORM) 0.0 else ShellDesktopDefaults.FREE_DEPTH_M)
+            } else {
+                val occupied = if (freeReflow) sourceFacts.values.filter {
+                    it.id !in source.membership && it.id !in all && !it.minimized
+                } else emptyList()
+                val ordered = if (freeReflow && source.selected in freeVisible)
+                    listOfNotNull(source.selected) + freeVisible.filter { it != source.selected } else freeVisible
+                ShellFreeLayout.plan(ordered, freeMinimized, workingFacts, memories, anchor, prefs, freeReflow,
+                    if (freeReflow) viewerFrame() else null, occupied)
+            }
         } else null
         if (freeResult != null && freeResult.rejected.isNotEmpty())
             return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, freeResult.rejected)
@@ -846,13 +841,46 @@ internal class ShellDesktopController(
         }
     }
 
+    /** One Join intent for the production transaction and its read-only tutorial landing guide. */
+    private fun joinLayout(source:ShellDesktopSnapshot,ids:List<WindowId>,destination:ShellDestination,
+        keepViewport:Boolean,actual:Map<WindowId,ShellWindowFacts>,anchor:ShellPose,
+        hypothetical:Boolean=false):Pair<ShellDesktopSnapshot,ShellNavigation?>? {
+        var nextId=-1L
+        var target=insert(source,ids,destination,actual,anchor,emptyMap(),
+            newColumnId=if(hypothetical)({ShellColumnId(nextId--)}) else desktop::columnId,
+            newWorkspaceId=if(hypothetical)({ShellWorkspaceId(nextId--)}) else ({freshWorkspaceId(source)})) ?: return null
+        if(keepViewport)target=target.copy(activeRow=source.activeRow)
+        val receiver=destination as? ShellDestination.Workspace
+        val edge=destination as? ShellDestination.WorkspaceEdge
+        val occupied=receiver?.id?.let {id ->source.rows.firstOrNull {it.id==id}}?.columns?.isNotEmpty()==true
+        var navigation:ShellNavigation?=null
+        if(receiver?.centerOnDrop==true)navigation=ShellNavigation(center=ids.first())
+        else if(target.mode==ShellDesktopMode.TILED && !occupied && (!keepViewport || receiver!=null || edge?.centerOnDrop==true)) {
+            val rowId=if(edge?.centerOnDrop==true)(target.membership[ids.first()] as? ShellMembership.Tiled)?.workspace
+                else receiver?.id ?: target.activeRow
+            val center=initialTiledWindow(target.rows.firstOrNull {it.id==rowId},actual)
+            if(center!=null) {target=target.copy(selected=center);navigation=ShellNavigation(center=center)}
+        } else if(!keepViewport && target.mode!=ShellDesktopMode.TILED)navigation=ShellNavigation(center=ids.first())
+        return target to navigation
+    }
+
+    /** No preview publication, metadata write or stable-ID allocation for an instructional highlight. */
+    fun lessonTiledJoinPlan(id:WindowId,destination:ShellDestination,base:ShellDesktopPlan):ShellDesktopPlan? {
+        val source=desktop.state.value
+        val actual=facts()
+        val (target,navigation)=joinLayout(source,listOf(id),destination,true,actual,base.reference,hypothetical=true) ?: return null
+        return (tiled.plan(ShellLayoutInput(source,target,metadata.revision,actual,base.reference,base.preferences,
+            navigation=navigation,geometrySource=base,reuseGeometry=reuseGeometry())) as? ShellPlanResult.Success)?.plan
+    }
+
     private fun insert(source: ShellDesktopSnapshot, ids: List<WindowId>, destination: ShellDestination,
         facts: Map<WindowId, ShellWindowFacts>, anchor: ShellPose,
-        sourceColumns: Map<WindowId, Pair<ShellWorkspaceId, ShellColumn>>): ShellDesktopSnapshot? {
+        sourceColumns: Map<WindowId, Pair<ShellWorkspaceId, ShellColumn>>,
+        newColumnId:()->ShellColumnId=desktop::columnId,newWorkspaceId:()->ShellWorkspaceId={freshWorkspaceId(source)}): ShellDesktopSnapshot? {
         fun column(id: WindowId, workspace: ShellWorkspaceId? = null): ShellColumn {
             val previous = sourceColumns[id]
             if (previous != null && previous.first == workspace) return previous.second
-            return ShellColumn(desktop.columnId(), previous?.second?.slot ?: ShellSlot(id, 0))
+            return ShellColumn(newColumnId(), previous?.second?.slot ?: ShellSlot(id, 0))
         }
         return when (destination) {
             is ShellDestination.Canopy -> {
@@ -875,7 +903,7 @@ internal class ShellDesktopController(
                     val columns = tiledReadingOrder(entries(ids, facts, anchor)).map { id ->
                         column(id)
                     }
-                    val row = ShellDesktopRow(freshWorkspaceId(source), columns)
+                    val row = ShellDesktopRow(newWorkspaceId(), columns)
                     val activeIndex = source.activeRow?.let { source.topology.rowPositions[it] }
                     val at = ((activeIndex ?: (source.rows.size - 1)) + 1).coerceIn(0, source.rows.size)
                     val rows = source.rows.toMutableList().apply { add(at, row) }
@@ -897,7 +925,7 @@ internal class ShellDesktopController(
                 if (source.mode == ShellDesktopMode.FOCUS) return null
                 val edge=source.topology.rowPositions[destination.workspace] ?: return null
                 val columns=tiledReadingOrder(entries(ids, facts, anchor)).map { id -> column(id) }
-                val row=ShellDesktopRow(freshWorkspaceId(source),columns)
+                val row=ShellDesktopRow(newWorkspaceId(),columns)
                 val rows=source.rows.toMutableList().apply {add(edge+(if(destination.above)0 else 1),row)}
                     .filter {it.columns.isNotEmpty()}
                 source.withTopology(rows,emptyList()).copy(mode=ShellDesktopMode.TILED,

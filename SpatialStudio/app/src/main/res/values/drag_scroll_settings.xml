@@ -1,7 +1,4 @@
 <resources>
-    <string name="drag_scroll_settings_title">Drag to scroll</string>
-    <string name="drag_scroll_settings_enabled">Provide drag to scroll</string>
-    <string name="drag_scroll_settings_default">Start applications in scroll mode</string>
-    <string name="drag_scroll_settings_remember">Remember scroll mode per application</string>
-    <string name="drag_scroll_settings_description">Scroll by dragging with hands, controllers or a mouse. Remembered application choices take priority.</string>
+    <string name="drag_scroll_settings_enabled">Drag scroll mode</string>
+    <string name="drag_scroll_settings_help">When enabled, sliding up or down on a window with eye-hand input scrolls its content vertically.</string>
 </resources>

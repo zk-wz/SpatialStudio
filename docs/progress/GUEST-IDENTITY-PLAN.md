@@ -29,3 +29,9 @@
 用户实测反馈介绍结束、文件系统仍在准备时主窗口空白。依据[首次使用设计](../design/GUEST-IDENTITY.md#首次使用)，在最终页未就绪且未失败的现有状态分支补充中英文等待标题及说明，复用介绍页字号和底部面板测量避让，不改动初始化事务、校验、成功和失败判定。静态样式检查、Debug 构建、模块边界及仅安装交付；实际等待和切换效果交用户手测。
 
 最终页等待分支已补齐，沿用原主标题 52sp、说明 28sp 和已测量的底部进度面板高度；原就绪及失败内容未改动。差异静态检查、定向样式（0 错误/0 警告）、Debug 构建及模块边界 316 项任务通过。部署前只读确认用户本次初始化 rootfs READY、进度 24/24 DONE，保留数据仅安装成功；未启动应用、未清数据、未执行新版动态测试。
+
+## 2026-12-04 首次使用的文件访问询问
+
+依据[首次使用设计](../design/GUEST-IDENTITY.md#首次使用)，移除欢迎页的独立授权按钮和缓存状态对开始按钮的前置限制。在真实首次安装时，由开始操作复用同一系统授权页面，返回后重新读取权限并进入账户页；授权页面不可用也进入账户页。基础环境与补丁成功提交后，复用现有下载器释放未授权首装所用的私有传输归档。交付按 Debug 编译、静态检查及保留数据仅安装执行。手动验收覆盖允许、直接返回、已有权限及安装后的缓存行为。[Android 所有文件访问](https://developer.android.com/training/data-storage/manage-all-files) · [Activity Result API](https://developer.android.com/training/basics/intents/result) · [PICO WindowContainer](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.dsl/-window-container.html)
+
+当前锁定 SDK 6.2.8 的空间窗口 Activity 支持 AndroidX Activity Result Registry，返回后查询系统的实际权限。定向样式检查 0 错误及 0 警告，Debug 编译、模块边界检查及保留数据仅安装通过。实际授权返回、首次安装和缓存释放待用户手测。

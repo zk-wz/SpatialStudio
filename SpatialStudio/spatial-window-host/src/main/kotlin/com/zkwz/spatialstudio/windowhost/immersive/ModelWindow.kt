@@ -131,7 +131,7 @@ internal class ModelWindow(
     }
     /** Host-side only: read by the raster effect each frame, never captured by composition. */
     internal var desktopEdgeFade: ModelEdgeFade? = null; private set
-    internal val managed get() = id in scene.host.workspace.desktop.state.value.membership
+    internal val managed get() = id in scene.shellForWindow(id).desktop.state.value.membership
     internal val isNavigationBar get() = id == ShellNavigationBar.Window
     internal val hasWindowFrame get() = !isNavigationBar && bindPlacement == null
     private var attachedPlacement: AutoCloseable? = null
@@ -141,12 +141,9 @@ internal class ModelWindow(
     val plane = Entity()
     private val bodyVisual=Entity()
     val frame=ShellWindowFrame(this)
-    var sideHandLocked by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
-    var sideScrollChoice by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
-    var sideScrollEnabled by androidx.compose.runtime.mutableStateOf(false)
+    var sideHandLocked by androidx.compose.runtime.mutableStateOf(scene.defaultHandLock(id))
     private val sideControlsOwner get() = scene.windowSnap.owner(id)?.let(scene.windows::get) ?: this
-    val effectiveSideHandLocked get() = sideControlsOwner.sideHandLocked == true
-    val effectiveSideScrollEnabled get() = sideControlsOwner.sideScrollEnabled
+    val effectiveSideHandLocked get() = sideControlsOwner.sideHandLocked
     internal val dragHandleEntity get()=frame.dragHandleEntity
     private val sink get() = scene.sink
     private val savedPlacement=scene.host.workspace.presentation(id)?.takeIf {slot>=0 || persistent}
@@ -429,7 +426,7 @@ internal class ModelWindow(
         // Central role policy owns both real input and effect leases; NONE retires them, never fakes input.
         bodyComponentLease=scene.components.register(ShellComponentSpec(
             "body-component-${id.raw}",poseTarget,ShellComponentKind.BODY,
-            {scene.shell.componentContext(this)},
+            {scene.shellForWindow(id).componentContext(this)},
         ) {applyBodyExposure(it)})
         if(bodyExposure!=ShellComponentExposure.NONE)registerBodyLeases()
         scene.occlusion.setPinned(id,pinned)
@@ -803,7 +800,7 @@ internal class ModelWindow(
                 requestedGeometry=null
                 draftSpan=false
                 spanGeometry=null
-                if (snapEdge != null) scene.shell.geometryChanged(id)
+                if (snapEdge != null) scene.shellForWindow(id).geometryChanged(id)
             }
             // Cold restore reopens the attachment at the last really committed logical geometry.
             if(!persistent)scene.host.rememberHostSize(id,geometry.widthPx,geometry.heightPx)
@@ -814,14 +811,14 @@ internal class ModelWindow(
         }
         // Actual frame completion can still finish a pending resize even when its dimensions match.
         revealFrame()
-        if(geometryChanged)scene.shell.contentCommitted(id)
+        if(geometryChanged)scene.shellForWindow(id).contentCommitted(id)
     }
     /** Linux targets carry logical pixels directly; only a framed target defines the committed boundary. */
     private fun promoteCommitted(target: Target) {
         val fixed=isFixedLinuxTarget(target)
         val size=if(fixed)ShellContentSize(geometry.widthPx,geometry.heightPx)
             else ShellContentSize(target.geometry.widthPx,target.geometry.heightPx)
-        if (snapEdge != null && committedContent != size) scene.shell.geometryChanged(id)
+        if (snapEdge != null && committedContent != size) scene.shellForWindow(id).geometryChanged(id)
         committedContent=size
         committedViewportValue=committedViewport
         committedGeometry=geometry
@@ -1069,7 +1066,7 @@ internal class ModelWindow(
             titleDepthMotion=null
             draggingCollapsedHandle=false
             releasePoseLease()
-            scene.shell.adoptPose(id)
+            scene.shellForWindow(id).adoptPose(id)
         }
     }
     internal fun previewResize(width: Int,height: Int): Boolean {

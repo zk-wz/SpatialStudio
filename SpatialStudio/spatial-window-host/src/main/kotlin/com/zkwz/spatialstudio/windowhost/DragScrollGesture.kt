@@ -2,6 +2,9 @@ package com.zkwz.spatialstudio.windowhost
 
 import kotlin.math.hypot
 
+/** Content displacement per unit of primary-drag movement; wheel and touchpad paths are separate. */
+internal const val DRAG_SCROLL_DISTANCE_FACTOR = 0.5f
+
 /** A spatial primary contact is either a deferred click or a continuous scroll, never both. */
 internal class DragScrollGesture {
     enum class Channel { TOUCH, BUTTON }
@@ -50,7 +53,7 @@ internal class DragScrollGesture {
         current.lastX = x
         current.lastY = y
         return if (dx == 0f && dy == 0f) emptyList()
-        else listOf(Output.Scroll(current.x, current.y, dy, dx))
+        else listOf(Output.Scroll(current.x, current.y, dy * DRAG_SCROLL_DISTANCE_FACTOR, dx * DRAG_SCROLL_DISTANCE_FACTOR))
     }
 
     fun end(stream: Stream, x: Float, y: Float): List<Output> {

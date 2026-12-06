@@ -12,9 +12,7 @@ import androidx.compose.runtime.setValue
 enum class ManagementTab(val labelResource: Int) {
     HOME(com.zkwz.spatialstudio.R.string.management_home),
     APPS(com.zkwz.spatialstudio.R.string.management_apps),
-    WIDGETS(com.zkwz.spatialstudio.R.string.management_widgets),
     WINDOWS(com.zkwz.spatialstudio.R.string.management_windows),
-    UPDATES(com.zkwz.spatialstudio.R.string.management_updates),
     SETTINGS(com.zkwz.spatialstudio.R.string.management_settings)
 }
 
@@ -28,7 +26,8 @@ data class ManagementRoute(val tab: ManagementTab = ManagementTab.HOME, val deta
         fun restore(saved: Any?): ManagementRoute {
             val fields = saved as? List<*> ?: return ManagementRoute()
             if (fields.size != 3 || fields[0] != "3") return ManagementRoute()
-            val tab = ManagementTab.entries.firstOrNull { it.name == fields[1] } ?: return ManagementRoute()
+            val tab = if (fields[1] == "UPDATES") ManagementTab.APPS
+                else ManagementTab.entries.firstOrNull { it.name == fields[1] } ?: return ManagementRoute()
             val id = fields[2] as? String ?: return ManagementRoute()
             if (id.isNotEmpty() && (tab != ManagementTab.APPS || id.isBlank())) return ManagementRoute()
             return ManagementRoute(tab, id.takeIf(String::isNotEmpty))
@@ -71,6 +70,12 @@ internal data class SettingsRoute(val section: SettingsSection = SettingsSection
 internal class SettingsNavigator(initial: SettingsRoute = SettingsRoute()) {
     var route by mutableStateOf(initial)
         private set
+    var gestureEntryRevision by mutableStateOf(0)
+        private set
+    fun openGestures() {
+        select(SettingsSection.KEYBOARD)
+        gestureEntryRevision++
+    }
     fun select(section: SettingsSection) { route = route.select(section) }
     fun openAdvanced() { route = route.openAdvanced() }
     fun back(): Boolean {
