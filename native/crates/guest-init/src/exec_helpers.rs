@@ -114,6 +114,10 @@ pub fn to_c(
         ("LOGNAME", "root"),
         ("LANG", "C.UTF-8"),
         ("TERM", "xterm-256color"),
+        // Explicitly naming libpulse's normal local socket disables its automatic
+        // daemon spawn (even if the PipeWire payload is unavailable). We never
+        // listen here: Pulse-only clients fail rather than creating a second graph.
+        ("PULSE_SERVER", "unix:/run/spatialdesktop/pulse/native"),
     ];
     let mut merged = std::collections::BTreeMap::new();
     for (k, v) in defaults {

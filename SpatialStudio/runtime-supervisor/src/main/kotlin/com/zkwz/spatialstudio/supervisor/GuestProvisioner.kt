@@ -106,11 +106,7 @@ class GuestProvisioner(
                     }
                     report("ok")
                 }
-                if (patchId == "wine-$WINE_AUDIO_VERSION" && step == "wine-runtime") {
-                    // The immutable patch installs its original launcher. Switch the public entry
-                    // after its own verification, before a caller can commit/launch the new capability.
-                    supervisor.prepareAudioComponent(installingWine = target)
-                }
+                if (patchId.startsWith("wine-") && step == "wine-runtime") refreshManagedWineLauncher()
                 true
             } catch (cancelled: CancellationException) { report("error", "cancelled"); throw cancelled
             } catch (failure: Exception) { report("error", failure.javaClass.simpleName); throw failure }
@@ -554,11 +550,17 @@ class GuestProvisioner(
                 stageGuestExecutable(bin,bytes)
             }
         }
-        val wine = File(binDir, "spatial-wine")
-        if (wine.isFile && !java.nio.file.Files.isSymbolicLink(wine.toPath()) && wineLauncherHeader(wine).startsWith(WINE_MANAGED_HEADER)) {
+        refreshManagedWineLauncher()
+        stageGuiCompat()
+    }
+
+    /** Ordinary provisioning and a newly verified patch install the same public entry. */
+    private fun refreshManagedWineLauncher() {
+        val root = rootfsBase.canonicalFile
+        val wine = File(root, "usr/local/bin/spatial-wine")
+        if (wine.isFile && wine.canonicalFile == wine && wineLauncherHeader(wine).startsWith(WINE_MANAGED_HEADER)) {
             readTestClient("spatial-wine")?.let { stageGuestExecutable(wine, it) }
         }
-        stageGuiCompat()
     }
 
     /** Old Wine artifacts remain immutable; only their explicitly managed entry is refreshed by the APK. */

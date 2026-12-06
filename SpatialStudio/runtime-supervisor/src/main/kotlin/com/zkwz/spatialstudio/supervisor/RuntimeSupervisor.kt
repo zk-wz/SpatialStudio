@@ -8,8 +8,6 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.rootfs.RootfsManager
-import com.zkwz.spatialstudio.rootfs.EnvironmentCapability
-import com.zkwz.spatialstudio.rootfs.EnvironmentLedger
 import com.zkwz.spatialstudio.rootfs.RootfsPaths
 import com.zkwz.spatialstudio.rootfs.RootfsState
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
@@ -91,18 +89,20 @@ class RuntimeSupervisor internal constructor(
     @Volatile private var sessionAccount: com.zkwz.spatialstudio.runtime.api.GuestAccount? = null
     fun account() = sessionAccount.takeIf { stateFlow.value == SessionState.RUNNING } ?: rootfs.currentAccount()
 
-    private val audioFiles = Mutex()
+    /** Describe the APK payload without delaying D-Bus activation on extraction or daemon readiness. */
+    internal fun guestAudioComponent(): GuestAudioComponent? {
+        val files = try { context.assets.list("guest-audio") } catch (_: java.io.IOException) { return null }
+        val revision = files?.singleOrNull()?.removeSuffix(".zip") ?: return null
+        val guest = paths.rootfsDir(rootfs.installedVersion())
+        return GuestAudioComponent(revision,
+            useBundledClient = !File(guest, "usr/lib/pipewire-0.3/libpipewire-module-protocol-native.so").isFile)
+    }
 
     /** Called inside the launcher's runtime-use lease, not inside the lifecycle actor. */
-    internal suspend fun prepareAudioComponent(installingWine: String? = null): GuestAudioComponent = withContext(Dispatchers.IO) {
-        audioFiles.withLock {
-            val guest = paths.rootfsDir(rootfs.installedVersion())
-            val component = prepareGuestAudio(context.assets, paths.runtime)
-            val wine = installingWine ?: EnvironmentLedger(File(context.filesDir, "wine-version.json"), guest, EnvironmentCapability.WINE).inspect().version
-            if (wine == WINE_AUDIO_VERSION) installWineAudioEntry(guest, component)
-            GuestAudioComponent("/run/spatialdesktop/guest-audio/${component.name}",
-                useBundledClient = !File(guest, "usr/lib/pipewire-0.3/libpipewire-module-protocol-native.so").isFile)
-        }
+    internal suspend fun prepareAudioComponent(): GuestAudioComponent = withContext(Dispatchers.IO) {
+        val component = guestAudioComponent() ?: throw java.io.IOException("missing audio component")
+        prepareGuestAudio(context.assets, paths.runtime, component.revision)
+        component
     }
 
     /** Private, per-observer executable; unlink after the worker connects, never overwrite a live ELF. */

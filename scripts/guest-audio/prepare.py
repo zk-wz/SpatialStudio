@@ -69,6 +69,10 @@ def runpath(dest, prefix):
         return path + ':' + prefix + '/policy-lib'
     if dest == 'modules/libpipewire-module-protocol-native.so':
         return path + ':' + prefix + '/protocol-lib'
+    # Some released launchers (e.g. osu!) replace LD_LIBRARY_PATH. dlopen of
+    # the default PCM must still resolve its PipeWire client, not a Pulse PCM.
+    if dest.startswith('bin/client/') or (dest.startswith(('alsa/', 'gstreamer-1.0/')) and dest.endswith('.so')):
+        return '/usr/lib:' + path
     if dest == 'bin/pipewire' or dest.startswith('modules/'):
         return path
     return None

@@ -1,12 +1,9 @@
 """Private amd64 client for the released Wine 11.21 WoW64 Unix ABI; no new Wine tree."""
 import json
 from pathlib import Path
-import subprocess
 
 HERE = Path(__file__).resolve().parent
-LAUNCHER = HERE.parents[1] / 'environment-patches/wine-261112-3/launcher.py'
-RECIPES = (HERE / 'prepare.py', HERE / 'packages.json', HERE / 'alsa.conf',
-           HERE / 'audio.inf', HERE / 'launcher.patch', LAUNCHER)
+RECIPES = (HERE / 'prepare.py', HERE / 'packages.json', HERE / 'alsa.conf', HERE / 'audio.inf')
 LIB = 'usr/lib/x86_64-linux-gnu/'
 MODULES = ('protocol-native', 'client-node', 'adapter', 'metadata', 'session-manager')
 SPA = ('support/libspa-support', 'audioconvert/libspa-audioconvert')
@@ -37,6 +34,3 @@ def add_files(put, prefix, deb_archive):
     put('wine/packages.json', (HERE / 'packages.json').read_bytes())
     put('wine/audio.inf', (HERE / 'audio.inf').read_bytes())
     put('wine/alsa.conf', (HERE / 'alsa.conf').read_bytes().replace(b'@PREFIX@', prefix.encode()))
-    launcher = subprocess.check_output(['patch', '--batch', '--fuzz=0', '--silent', '--output=-',
-                                        LAUNCHER, HERE / 'launcher.patch'])
-    put('bin/spatial-wine', launcher.replace(b'@PREFIX@', prefix.encode()))

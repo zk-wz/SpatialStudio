@@ -10,7 +10,7 @@
 
 ## 安装与启动约定
 
-安装包相对固定20260815 rootfs及261105环境基线求解完整递归依赖，包含alsa-plugins和pulseaudio-alsa 1:1.2.12-6，ALSA客户端使用现有共享Pulse服务。程序安装于/usr/lib/osu-lazer，启动器仅为该进程设置同目录LD_LIBRARY_PATH；不修改系统图形驱动、Pulse服务或用户音量。首次framework.ini不存在时创建Windowed、1366×768和Limit2x默认值，已有设置不覆盖。
+安装包相对固定 20260815 rootfs 及 261105 环境基线求解完整递归依赖，已发布归档中包含 alsa-plugins 和 pulseaudio-alsa 1:1.2.12-6，保持原字节。游戏的 BASS 使用 ALSA 默认 PCM；当前会话将它接入 PipeWire，不需要运行 PulseAudio。程序安装于 /usr/lib/osu-lazer，启动器仅为该进程设置同目录 LD_LIBRARY_PATH，不修改系统图形驱动、音频服务或用户音量。首次 framework.ini 不存在时创建 Windowed、1366×768 和 Limit2x 默认值，已有设置不覆盖。
 
 继续使用精确desktop ID osu-arm64-trial.desktop，以保留已确认的游戏分类和官方图标映射；该ID只是内部兼容身份，显示名称为osu! lazer。原本机受管试用快捷方式在内容精确匹配后移到备份目录，旧试用程序和用户游戏目录不删除；新包使用标准/usr/share/applications入口。应用中心安装目标为osu-lazer及共享入口包，普通卸载目标仅为osu-lazer，不提供数据清除功能。
 

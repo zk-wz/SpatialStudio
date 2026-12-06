@@ -34,7 +34,6 @@ val prepareGuestAudio = tasks.register<Exec>("prepareGuestAudio") {
     commandLine("bash", "scripts/guest-audio/build.sh")
     inputs.dir(rootProject.file("../scripts/guest-audio"))
     inputs.dir(rootProject.file("../scripts/wine-audio"))
-    inputs.file(rootProject.file("../environment-patches/wine-261112-3/launcher.py"))
     outputs.dir(layout.buildDirectory.dir("generated/guest-audio"))
 }
 tasks.named("preBuild").configure { dependsOn(prepareGuestAudio) }

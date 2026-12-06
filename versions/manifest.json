@@ -133,6 +133,13 @@
       "license": "GPL-3.0 (see source LICENSE)",
       "linkage": "static"
     },
+    "guestAudio": {
+      "buildScript": "scripts/guest-audio/build.sh",
+      "arm64Packages": "scripts/guest-audio/packages.json",
+      "wineAmd64Packages": "scripts/wine-audio/packages.json",
+      "playback": "Guest PipeWire native or ALSA plugin, one mixed PCM FIFO to Android AudioTrack",
+      "mediaControl": "MPRIS on the Guest session D-Bus"
+    },
     "libmpvAndroid": {
       "status": "source-locked",
       "version": "0.41.0",

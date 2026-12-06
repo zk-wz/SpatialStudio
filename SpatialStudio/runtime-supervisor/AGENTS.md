@@ -33,6 +33,8 @@ LD_LIBRARY_PATH）。
 诊断用 Wayland/GPU/SHM 探针走命名明确的 probe 入口，不触发普通应用的音频前置条件。
 音频属于单次 PRoot 会话。APK 分发[版本锁定的客户端、核心及图策略](../../scripts/guest-audio/packages.json)，无需更新固定 rootfs。原生应用通过 `pipewire-0`，ALSA 应用经 PipeWire PCM 插件接入 `spatial`；不运行 Pulse 守护进程、协议模块或系统硬件探测。普通应用只在 Guest 没有自身原生模块时补充独立的客户端库目录，不向整个 Guest 注入服务端依赖。旧会话结束后只清理自有端点和锁，保留 Host 的 `audio.pcm`。
 
+Wine 全版本共用 APK 的 `guest-bin/spatial-wine`；普通供给与 Wine 归档完成自身安装和检查后都刷新同一受管入口，不通过音频归档打第二份启动器。新、旧前缀只在没有显式选择时提供 ALSA 默认值。QEMU 只向被仿真的 amd64 loader 传入独立音频库。Guest 的 `PULSE_SERVER` 显式指定未监听的标准本地地址，是 [libpulse 禁用自动拉起旧服务的契约](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/pulse/client-conf.c)，不是服务地址声明或就绪证据。
+
 普通GUI与终端共用受监管的UID1000会话D-Bus，地址固定于本次runtime；独立应用启动及其子进程继承同一地址，GTK wrapper不另建私有总线。启动准入同时核对真实Started登记和有界认证Ping，未知或取消的创建不重发第二个daemon；失败明确返回session_bus_unavailable，不靠删用户profile锁、另建profile或关闭保护恢复单实例调用。只有确认旧PRoot退出后才清理平台自己的session-bus.sock；非预期目录拒绝删除，进程退出后的恢复由新会话承担。daemon激活日志可能包含登录argv，不能写入Guest输出，状态和失败通过监督结果与Ping记录。
 
 D-Bus、音频及密钥助手使用常驻服务提交句柄：有效 Started 登记解锁服务就绪流程，Exit 终态仍由同一 pending 登记完成。D-Bus 等待原预算内的认证 Ping；音频等待相同实例的原生注册表发布名为 `spatial` 的 `Audio/Sink`。核心或策略退出时另一端退出，音频失败仍是非阻断降级。密钥助手保留同 UID 握手与登记检查。普通命令、保护供给与退出等待接口不变，见[静默准备](../../docs/progress/LINUX-STARTUP-WARMUP-PLAN.md#公共服务真实就绪优化)。

@@ -22,6 +22,10 @@
 
 同根 PRoot 路径修正后，用户已能枚举到 `Spatial Audio` 与 `Dummy-Driver`（[记录](../research/device-validation-phase6.md#原生-pipewire-注册表查询挂起)）；浏览器、ALSA 和 Wine 分别出声及 MPRIS 控制仍分开验收。试听材料为 `~/Music/Tidal Orbit.mp3`。
 
+按 §4 验收合并后的音频切换：APK 普通启动和 Wine 补丁安装完成后均只供给同一份支持准备/恢复的 Wine 入口；私有 amd64 音频库不进入 ARM 搜索路径。分别用原有和新建 Wine 前缀、浏览器、ALSA 与原生 PipeWire 客户端出声，检查 `spatial` 的播放流且无 `pulseaudio` 或 `pipewire-pulse` 进程；再用真正提供 `org.mpris.MediaPlayer2.*` 的播放器检查发现、暂停、定位与退出后清空。既有节点枚举及旧版出声不计作本次通过。
+
+只读检查已发布归档（未运行 Guest）：通用 [261125](../../environment-patches/261125/artifact.json) 的 `payload/guest-base-manifest.json` 仍列 `pulseaudio`；[Wine 261204](../../environment-patches/wine-261204/artifact.json) 的原始入口还搜索 `pulseaudio` 子目录，其 `payload/runtime-files.json` 同时列出 `x86_64-unix/winealsa.so`（119272 字节）和 `winepulse.so`（98176 字节）。归档有库不等于实际加载：APK 在确认归档安装完成后和日常供给时刷新同一个受管入口；即使客户端覆盖 `LD_LIBRARY_PATH`，普通 ALSA 插件也自带到 PipeWire 客户端库的查找路径。
+
 按设计 [§4 声环](../design/SPATIAL-SHELL-OBJECTS.md#音频可视化怎样使用)将原有两端色相扩展为逐端 HSV，色相按短弧过渡，保留已选色相、振幅、环数和分段。控制卡按端点保存、立即预览；频谱、PipeWire 和 MPRIS 不变。V 限制该处可达亮度，只由该方位频带在当前环所取延迟上的能量峰触发亮芯与近晕，不加场景后处理。
 
 验收时将两端设为同色同高 V：静音且余波散尽后，环线暗、没有峰值光晕；有频带峰时，对应方位由内到外依次局部亮起，不能整盘同时均匀泛光。再只改变一端的 S 和 V，对照另一端、峰值亮度、暗段、环间空隙与背景；两端色相分列 0° 两侧时应经过 0° 附近而非绕遍色环。关闭重开与再次放置均沿用偏好，调密度和菜单收放沿原行为验收。

@@ -8,7 +8,8 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.zip.ZipInputStream
 
 /** The supervised core always uses its matching modules. A distribution client keeps its own ABI. */
-internal class GuestAudioComponent(val prefix: String, private val useBundledClient: Boolean) {
+internal class GuestAudioComponent(val revision: String, private val useBundledClient: Boolean) {
+    private val prefix = "/run/spatialdesktop/guest-audio/$revision"
     val serviceCommand = listOf("/usr/bin/bash", "$prefix/session.sh")
     val probeCommand = listOf("/usr/bin/timeout", "--kill-after=1s", "2s", "$prefix/bin/spatial-audio-ready")
     private val socketEnvironment = mapOf(
@@ -27,6 +28,7 @@ internal class GuestAudioComponent(val prefix: String, private val useBundledCli
         if (useBundledClient) {
             env["LD_LIBRARY_PATH"] = listOfNotNull(env["LD_LIBRARY_PATH"], "$prefix/client-lib").joinToString(":")
         }
+        env["SPATIAL_AUDIO_COMPONENT"] = prefix
         env["ALSA_CONFIG_PATH"] = "$prefix/alsa.conf"
         env["SDL_AUDIODRIVER"] = "pipewire,alsa"
         env["SDL_AUDIO_DRIVER"] = "pipewire,alsa"
@@ -37,38 +39,15 @@ internal class GuestAudioComponent(val prefix: String, private val useBundledCli
     }
 }
 
-internal const val WINE_AUDIO_VERSION = "261112-3"
-
-/** Replace only the Wine recipe's managed entry, never its verified runtime or a custom launcher. */
-internal fun installWineAudioEntry(root: File, component: File) {
-    val relative = "usr/local/bin/spatial-wine"
-    val entry = File(root, relative)
-    if (!entry.isFile || entry.canonicalFile != File(root.canonicalFile, relative)) return
-    val owner = "#!/usr/bin/python3\n# SpatialStudio-managed Wine launcher v1\n".toByteArray()
-    if (!entry.inputStream().use { it.readNBytes(owner.size).contentEquals(owner) }) return
-    val launcher = File(component, "bin/spatial-wine").readBytes()
-    if (entry.length() == launcher.size.toLong() && entry.readBytes().contentEquals(launcher)) return
-    val staged = File.createTempFile(".spatial-wine-", null, entry.parentFile)
-    try {
-        staged.writeBytes(launcher)
-        if (!staged.setReadable(true, false) || !staged.setExecutable(true, false)) throw IOException("cannot stage Wine launcher")
-        Files.move(staged.toPath(), entry.toPath(), ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-    } finally {
-        staged.delete()
-    }
-}
-
 /** APK-owned component under the existing runtime bind, never an ALPM installation or rootfs overlay. */
-internal fun prepareGuestAudio(assets: AssetManager, runtime: File): File {
-    val name = assets.list("guest-audio")?.singleOrNull() ?: throw IOException("missing audio component")
-    val revision = name.removeSuffix(".zip")
+internal fun prepareGuestAudio(assets: AssetManager, runtime: File, revision: String) {
     val root = File(runtime, "guest-audio")
     val component = File(root, revision)
     if (!component.isDirectory) {
         Files.createDirectories(root.toPath())
         val staging = Files.createTempDirectory(root.toPath(), "stage-").toFile()
         try {
-            assets.open("guest-audio/$name").use { raw -> ZipInputStream(raw).use { zip ->
+            assets.open("guest-audio/$revision.zip").use { raw -> ZipInputStream(raw).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val target = File(staging, entry.name)
@@ -89,5 +68,4 @@ internal fun prepareGuestAudio(assets: AssetManager, runtime: File): File {
             if (staging.exists()) staging.deleteRecursively()
         }
     }
-    return component
 }

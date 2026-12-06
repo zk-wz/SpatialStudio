@@ -69,7 +69,17 @@ def prepare_tahoma_font_link(prefix, command, env, reinitialize):
     except (subprocess.CalledProcessError, OSError, ValueError):
         print("spatial-wine: could not prepare Tahoma font fallback", file=sys.stderr)
 
-def prepare_prefix(prefix, legacy, runtime, version, command, env, reinitialize, dxvk_d3d9_32):
+def offer_audio_default(command, env, client):
+    # SetupAPI's NOCLOBBER preserves an existing user choice (including no audio).
+    # InstallHinfSection returns void; only remember the offer once the value exists.
+    inf = 'Z:' + str(client / 'audio.inf').replace('/', '\\')
+    result = subprocess.run(command + ['rundll32.exe', 'setupapi.dll,InstallHinfSection',
+                            'DefaultInstall', '128', inf], env=env)
+    return not result.returncode and not subprocess.run(command + [
+        'reg.exe', 'query', r'HKCU\Software\Wine\Drivers', '/v', 'Audio'],
+        env=env, stdout=subprocess.DEVNULL).returncode
+
+def prepare_prefix(prefix, legacy, runtime, version, command, env, reinitialize, dxvk_d3d9_32, audio_client):
     pending = prefix.parent / (prefix.name + ".spatialstudio-initializing")
     created = not (prefix / "system.reg").is_file()
     existing = prefix.exists()
@@ -115,6 +125,8 @@ def prepare_prefix(prefix, legacy, runtime, version, command, env, reinitialize,
             subprocess.run(command + ["reg.exe", "add", r"HKCU\Software\Wine\Drivers", "/v", "Graphics", "/d", "wayland", "/f"], env=setup, check=True)
         stage = "dxvk"
         installed = dict(previous)
+        if (created or reinitialize or not previous.get('audioDefaultOffered')) and audio_client:
+            installed['audioDefaultOffered'] = offer_audio_default(command, setup, audio_client)
         for system_dir, _, dxvk_arch, dll in dlls:
             key = system_dir + "/" + dll
             source = runtime / "dxvk" / dxvk_arch / dll
@@ -169,6 +181,7 @@ def main():
     prefix = legacy if args.prefix_name == 'default' and (legacy / 'system.reg').is_file() else home / '.local/share/spatialstudio/wine/prefixes' / args.prefix_name
     prefix.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
+    component = env.pop('SPATIAL_AUDIO_COMPONENT', None)
     for key in list(env):
         if key.startswith(('QEMU_', 'SPATIAL_VK_', 'SPATIAL_AUDIO_', 'SPATIAL_RPC_')) or key in (
                 'LD_PRELOAD', 'VK_INSTANCE_LAYERS', 'VK_LAYER_PATH', 'VK_ADD_LAYER_PATH',
@@ -178,12 +191,20 @@ def main():
     env.update(QEMU_CPU='max,erms=off', WINEPREFIX=str(prefix), WINELOADER=str(wine),
         WINESERVER=str(wine.parent / 'wineserver'), WINEDEBUG='-all', WINEDLLOVERRIDES=dll_overrides,
         VK_DRIVER_FILES=str(runtime / 'gpu/turnip.json'), DXVK_LOG_LEVEL='none', DXVK_LOG_PATH='none')
-    libraries = ':'.join(str(runtime / p) for p in ('x86/usr/lib/x86_64-linux-gnu', 'x86/usr/lib/x86_64-linux-gnu/pulseaudio'))
+    libraries = str(runtime / 'x86/usr/lib/x86_64-linux-gnu')
+    audio_client = Path(component) / 'wine' if component else None
+    if audio_client:
+        env.update(ALSA_CONFIG_PATH=str(audio_client / 'alsa.conf'),
+                   PIPEWIRE_CONFIG_DIR=component, PIPEWIRE_CONFIG_NAME='client.conf',
+                   PIPEWIRE_MODULE_DIR=str(audio_client / 'modules'), SPA_PLUGIN_DIR=str(audio_client / 'spa'))
+        # The Unix audio driver is amd64 for both 32- and 64-bit PE. The emulated
+        # loader gets this search path via QEMU -E, not the ARM process environment.
+        libraries = str(audio_client / 'lib') + ':' + libraries
     command = [str(runtime / 'qemu-x86_64'), '-L', str(runtime / 'x86'), '-E', 'LD_LIBRARY_PATH=' + libraries, str(wine)]
     with (prefix.parent / (prefix.name + '.spatialstudio.lock')).open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            prepare_prefix(prefix, legacy, runtime, lines[0], command, env, args.reinitialize, args.dxvk_d3d9_32)
+            prepare_prefix(prefix, legacy, runtime, lines[0], command, env, args.reinitialize, args.dxvk_d3d9_32, audio_client)
             prepare_tahoma_font_link(prefix, command, env, args.reinitialize)
         except InitializationFailed:
             return INITIALIZATION_FAILED

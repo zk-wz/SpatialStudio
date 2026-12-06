@@ -6,4 +6,4 @@
 
 共享Host Codec桥负责真实Android硬件解码，浏览器媒体层负责消费v2协议、背压、EOS、seek/generation及CPU VideoFrame。不修改Skia/Viz/Blink绘制，不改变空间窗口架构；仅保留硬解消费合同与必要编译修复。硬编码、通用VA-API/V4L2设备、零拷贝、稳定60fps及Release验收不属于本配方的完成声明。
 
-Linux ARM64 构建保留 [ALSA 音频后端](https://chromium.googlesource.com/chromium/src/+/main/media/media_options.gni)。在未运行 Pulse 服务时，[AudioManager](https://chromium.googlesource.com/chromium/src/+/main/media/audio/linux/audio_manager_linux.cc) 选择 ALSA；共享会话的默认 PCM 经 PipeWire 插件播放。`rtc_use_pipewire` 是桌面捕获的编译开关，不用于选择音频输出。此路线适用于实际编入 ALSA 的 Chromium 客户端，不是对任意 Electron 或私有浏览器构建的保证。
+Linux ARM64 源码构建显式选择 [ALSA、关闭 Pulse 后端](https://chromium.googlesource.com/chromium/src/+/main/media/media_options.gni)。已发布双后端包不重制；其中 [AudioManager](https://chromium.googlesource.com/chromium/src/+/main/media/audio/linux/audio_manager_linux.cc) 在 Pulse 连接失败后选择 ALSA。两者的默认 PCM 均经 PipeWire 插件播放。`rtc_use_pipewire` 是桌面捕获开关，不选择音频输出；不对只编入 Pulse 的第三方 Electron 包承诺出声。
