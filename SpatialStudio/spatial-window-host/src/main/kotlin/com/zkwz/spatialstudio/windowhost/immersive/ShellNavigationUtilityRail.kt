@@ -154,7 +154,7 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
                             Modifier.absoluteOffset(slot.left.dp, slot.top.dp).size(slot.width.dp),
                             enabled && (!tutorial || index==scene.onboarding.tutorialUtilityIndex) && (action != NavigationQuickAction.GAZE_CURSOR || quickState.gazeEditable) &&
                             (action!=NavigationQuickAction.DRAG_SCROLL || scrollPrefs.provided && scrollTarget!=null), selected, alpha, reducedMotion) {
-                            if(tutorial) {when(index) {0->scene.onboarding.openAppCenterLesson();1->scene.onboarding.openEnvironmentLesson()};return@NavigationRailButton}
+                            if(tutorial) {if(scene.onboarding.managedManagementInput)scene.onboarding.openManagedManagement() else when(index) {0->scene.onboarding.openAppCenterLesson();1->scene.onboarding.openEnvironmentLesson()};return@NavigationRailButton}
                             when (item) {
                                 is NavigationUtilityItem.Panel -> when (item.action) {
                                     NavigationPanelAction.APPS -> scene.host.openImmersiveAppCenter()

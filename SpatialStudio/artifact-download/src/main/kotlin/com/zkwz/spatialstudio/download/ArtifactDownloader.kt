@@ -222,6 +222,8 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         urlPolicy(url)
         var uri = trace.initialUri
         var connection: HttpURLConnection? = null
+        // A real network attempt is already downloading even before the first response bytes.
+        progress(0)
         try {
             for (redirect in 0..5) {
                 active()
@@ -270,6 +272,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
             trace.phase = "cache_metadata"
             if (etag.length <= 2048 && !etag.contains('\n') && !etag.contains('\r')) etagFile.writeText(etag)
             trace.phase = "read"
+            progress(count)
             c.inputStream.use { input ->
                 trace.phase = "cache_open"
                 FileOutputStream(temporary, append).use { output ->

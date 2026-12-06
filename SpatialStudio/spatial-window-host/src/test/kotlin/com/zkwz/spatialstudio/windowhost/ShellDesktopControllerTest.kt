@@ -61,6 +61,55 @@ class ShellDesktopControllerTest {
         return (result as ShellPlanResult.Success).plan
     }
 
+    @Test fun instructionalTrackLandingIsTheRealJoinWithoutPublishingItsPreview() {
+        val rig=Rig(desktopFact(a),desktopFact(b),desktopFact(c))
+        var now=0L
+        fun commit(result:ShellCommandResult.Preview):ShellDesktopPlan {
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(result.id)) is ShellCommandResult.Accepted)
+            repeat(20) {now+=16_000_000L;rig.transitions.tick(now)}
+            return rig.port.published!!
+        }
+        var base=commit(rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED)) as ShellCommandResult.Preview)
+        val central=base.topology.activeRow!!
+        val destinations=listOf(ShellDestination.Workspace(central,0),ShellDestination.Workspace(central,1),
+            ShellDestination.WorkspaceEdge(central,true))
+        for((id,destination) in listOf(a,b,c).zip(destinations)) {
+            val old=rig.desktop.state.value
+            val hypothetical=rig.controller.lessonTiledJoinPlan(id,destination,base)!!
+            assertSame(old,rig.desktop.state.value)
+            assertNull(rig.controller.pendingPreview)
+            val real=rig.controller.request(ShellDesktopCommand.Join(listOf(id),destination,keepViewport=true)) as ShellCommandResult.Preview
+            assertEquals(hypothetical.windows.getValue(id).pose,real.plan.windows.getValue(id).pose)
+            assertEquals(hypothetical.windows.getValue(id).size,real.plan.windows.getValue(id).size)
+            base=commit(real)
+        }
+        assertEquals(central,base.topology.activeRow)
+        assertEquals(listOf(c),base.topology.rows.first().columns.map {it.slot.id})
+        assertEquals(listOf(a,b),base.topology.rows.last().columns.map {it.slot.id})
+    }
+
+    @Test fun centeredSeedRowKeepsTheActiveReadingTrack() {
+        val added=(1..5).map {WindowId("seed-$it")}
+        val rig=Rig(*(listOf(a)+added).map {desktopFact(it)}.toTypedArray())
+        var now=0L
+        fun commit(result:ShellCommandResult.Preview):ShellDesktopPlan {
+            assertTrue(rig.controller.request(ShellDesktopCommand.Apply(result.id)) is ShellCommandResult.Accepted)
+            repeat(30) {now+=16_000_000L;rig.transitions.tick(now)}
+            return rig.port.published!!
+        }
+        val start=commit(rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED,listOf(a))) as ShellCommandResult.Preview)
+        val central=start.topology.activeRow!!
+        val joined=rig.controller.request(ShellDesktopCommand.Join(added,
+            ShellDestination.WorkspaceEdge(central,false,centerOnDrop=true),keepViewport=true)) as ShellCommandResult.Preview
+        assertEquals(central,joined.plan.topology.activeRow)
+        val row=joined.plan.topology.rows.last()
+        assertEquals(5,row.columns.size)
+        val data=joined.plan.tiledGeometry!!.rows.getValue(row.id)
+        val index=data.arcs.indices.minByOrNull {kotlin.math.abs(data.arcs[it]-row.focusU)}
+        assertEquals(2,index)
+        assertTrue(added.all {it in joined.plan.affected})
+    }
+
     @Test fun independentPaperWithoutSideControlsCanEnterBothEnvironmentLayouts() {
         val source = WindowContentSource.HOST_NOTE_PAPER
         val paper = desktopFact(a).copy(
@@ -299,6 +348,29 @@ class ShellDesktopControllerTest {
         assertNotNull(returned.windows.getValue(a).pose)
         assertEquals(size,returned.windows.getValue(a).size)
         assertEquals(untouched,returned.topology.canopy.first { it.id == b })
+    }
+
+    @Test fun trackOverviewMovesDirectlyToExistingAndVirtualTracksWithoutSwitchingCenter() {
+        for (edge in listOf(null,true,false)) {
+            val rig=Rig(desktopFact(a),desktopFact(b),desktopFact(c))
+            val row=desktopRow(1,desktopColumn(1,desktopSlot(a),width=28),desktopColumn(2,desktopSlot(b),width=28))
+            val other=desktopRow(2,desktopColumn(3,desktopSlot(c),width=28))
+            assertTrue(rig.desktop.commit(0,tiled(row,other,active=1,selected=a)))
+            val original=committed(rig)
+            rig.transitions.adopt(original)
+            val destination=if(edge==null) ShellDestination.Workspace(other.id)
+                else ShellDestination.WorkspaceEdge(if(edge)row.id else other.id,edge)
+            val result=rig.controller.request(ShellDesktopCommand.Move(listOf(a),destination,keepViewport=true,fromOverview=true))
+            assertTrue(result is ShellCommandResult.Accepted)
+            repeat(12) {rig.transitions.tick(it.toLong())}
+            val applied=rig.transitions.applied!!
+            val owner=applied.topology.membership.getValue(a) as ShellMembership.Tiled
+            assertEquals(row.id,applied.topology.activeRow)
+            assertEquals(b,applied.topology.selected)
+            assertEquals(original.windows.getValue(a).size,applied.windows.getValue(a).size)
+            if(edge==null) assertEquals(other.id,owner.workspace)
+            else assertEquals(if(edge)0 else 2,applied.topology.topology.rowPositions[owner.workspace])
+        }
     }
 
     @Test fun threeCanopiesKeepIndependentSlotsAndRecallTheirOwner() {

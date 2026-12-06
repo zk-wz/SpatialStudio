@@ -62,11 +62,12 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
     val enabled=!modal && !switching && !scene.onboarding.active
     val minimizeEnabled=!modal && !switching && (enabled || scene.onboarding.canMinimizeDemo(window.id))
     val detachEnabled=!modal && !switching && (!scene.onboarding.active || scene.onboarding.canDetachSnap(window.id))
+    val removeEnabled=!modal && !switching && (!scene.onboarding.active || scene.onboarding.canRemoveManaged(window.id))
     val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val managed=window.id in desktop.membership
     val reducedMotion=(scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
-        ModelPresentationFrame(minimizeEnabled,detachEnabled)
+        ModelPresentationFrame(minimizeEnabled,detachEnabled,removeEnabled)
         val titlePadding=if(part==ModelChromePart.TITLE) 8.dp else 0.dp
         // Read reveal progress in the draw phase to avoid recomposition on every frame.
         val modifier=Modifier.fillMaxSize().graphicsLayer {alpha=window.chromeProgress}
@@ -84,7 +85,7 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
                         modifier=Modifier.graphicsLayer {alpha=scene.onboarding.detachControlAlpha(window.id)},windowChrome=true,reducedMotion=reducedMotion) {
                         if(scene.onboarding.active)scene.onboarding.detachPractice(window.id) else scene.windowSnap.detach(window.id)
                     }
-                } else if(managed) ChromeButton(R.drawable.ic_translation_detach,stringResource(R.string.desktop_remove_free),enabled,windowChrome=true,reducedMotion=reducedMotion) {
+                } else if(managed) ChromeButton(R.drawable.ic_translation_detach,stringResource(R.string.desktop_remove_free),removeEnabled,windowChrome=true,reducedMotion=reducedMotion) {
                     val outcome=scene.shell.request(ShellDesktopCommand.Remove(listOf(window.id)))
                     if(outcome is ShellCommandResult.Preview)scene.shell.applyPreview()
                 } else ChromeButton(R.drawable.ic_workspace_pin,

@@ -31,7 +31,7 @@ internal fun ImmersiveSettingsWindow(graph: AppGraph, windowId: WindowId) {
         val route = graph.windowHost.bindHostSettingsDestinationHandler(windowId) { destination ->
             when (destination) {
                 HostSettingsDestination.ADVANCED -> navigator.openAdvanced()
-                HostSettingsDestination.GESTURES -> navigator.select(SettingsSection.KEYBOARD)
+                HostSettingsDestination.GESTURES -> navigator.openGestures()
             }
         }
         val back = graph.windowHost.bindHostBackHandler(windowId, navigator::back)

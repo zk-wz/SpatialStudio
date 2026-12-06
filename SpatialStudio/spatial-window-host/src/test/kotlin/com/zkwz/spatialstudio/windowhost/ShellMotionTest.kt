@@ -71,6 +71,31 @@ class ShellMotionTest {
         scheduler.close()
     }
 
+    @Test fun emptyCanopyPagesAdvanceAndReverseWithoutWindowTargets() {
+        val scheduler=ShellFrameScheduler()
+        val orbit=ShellCanopyOrbit(Vector3.ZERO,Vector3(0f,1f,0f),kotlin.math.PI.toFloat())
+        val base=ShellPose(Vector3(0f,0f,-9f))
+        scheduler.tick(0)
+        scheduler.submitCanopyOrbit(orbit,ShellCanopyWorkspace.FIRST,ShellCanopyWorkspace.SECOND,emptyList())
+        assertTrue(scheduler.canopyMoving)
+        assertEquals(base,scheduler.canopyPagePresentation(ShellCanopyWorkspace.FIRST,base)?.first)
+        assertEquals(0f,scheduler.canopyPagePresentation(ShellCanopyWorkspace.SECOND,base)!!.second,0f)
+        scheduler.tick(100_000_000)
+        val progress=scheduler.canopyPagePosition(orbit,ShellCanopyWorkspace.FIRST)
+        assertTrue(progress>0f && progress<1f)
+        val outgoing=scheduler.canopyPagePresentation(ShellCanopyWorkspace.FIRST,base)
+        val incoming=scheduler.canopyPagePresentation(ShellCanopyWorkspace.SECOND,base)
+        assertEquals(orbit.pose(base,progress),outgoing?.first)
+        assertEquals(orbit.pose(base,progress-1f),incoming?.first)
+        scheduler.submitCanopyOrbit(orbit,ShellCanopyWorkspace.SECOND,ShellCanopyWorkspace.FIRST,emptyList())
+        assertEquals(outgoing,scheduler.canopyPagePresentation(ShellCanopyWorkspace.FIRST,base))
+        assertEquals(incoming,scheduler.canopyPagePresentation(ShellCanopyWorkspace.SECOND,base))
+        scheduler.tick(3_000_000_000)
+        assertFalse(scheduler.canopyMoving)
+        assertNull(scheduler.canopyPagePresentation(ShellCanopyWorkspace.FIRST,base))
+        scheduler.close()
+    }
+
     @Test fun canopyOrbitUsesExistingLeaseAndReduceMotionContract() {
         val scheduler = ShellFrameScheduler()
         val orbit = ShellCanopyOrbit(Vector3.ZERO,Vector3(0f,1f,0f),kotlin.math.PI.toFloat())

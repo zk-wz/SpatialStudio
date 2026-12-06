@@ -886,13 +886,13 @@ class SpatialWindowHost(
     internal fun screenshotPinSource(id: WindowId): java.io.File? = screenshotPins[id]
 
     /** Transient Host task for the Full Space guide; no guest or catalog entry. */
-    internal fun openOnboardingDemo(kind: OnboardingDemoKind=OnboardingDemoKind.TEST_APP): WindowId {
+    internal fun openOnboardingDemo(kind: OnboardingDemoKind=OnboardingDemoKind.TEST_APP,title:String?=null): WindowId {
         val id=Ids.newWindowId()
         val tag=containerTag(sessionId.raw,id.raw)
         val name="onboarding-demo"
         val size=WindowContainerSpecs.fullHostInitialPixels(WindowContainerSpecs.IMMERSIVE_SETTINGS,spatialDensity)
         registry.onOpenRequested(id,WindowContentSource.HOST_ONBOARDING_DEMO,name,tag,PARENT_ID_MAIN,
-            title=context.getString(kind.titleRes),recallInFullSpace=false,onboardingDemoKind=kind,onboardingOwned=true)
+            title=title?:context.getString(kind.titleRes),recallInFullSpace=false,onboardingDemoKind=kind,onboardingOwned=true)
         val bundle=Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID,id.raw);putString(BUNDLE_KEY_PARENT_ID,PARENT_ID_MAIN)
             putInt(BUNDLE_KEY_WINDOW_WIDTH,if(kind.isPractice)(size.width*.84f).toInt() else size.width)
@@ -1202,7 +1202,10 @@ class SpatialWindowHost(
                     }
                 }
                 WindowContentSource.HOST_ONBOARDING_DEMO -> presenter.openHost(id,sizing) {
-                    contentSessions.Content(id) {OnboardingDemoContent(registry.windows.value[id]?.title)}
+                    contentSessions.Content(id) {
+                        val record=registry.windows.value[id]
+                        OnboardingDemoContent(record?.title,record?.onboardingDemoKind)
+                    }
                 }
                 WindowContentSource.HOST_FILES -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedFileManager(id, bundle.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "~")}}
                 WindowContentSource.HOST_MEDIA -> presenter.openHost(id, sizing) {contentSessions.Content(id) {

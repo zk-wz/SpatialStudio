@@ -43,6 +43,16 @@ class ManagementNavigationTest {
         assertFalse(ManagementTab.entries.any { it.name == "ADVANCED" })
     }
 
+    @Test fun gestureShortcutRequestsInputTopAgainEvenWhenAlreadySelected() {
+        val navigator=SettingsNavigator(SettingsRoute(SettingsSection.VERSION,advanced=true))
+        navigator.openGestures()
+        assertEquals(SettingsRoute(SettingsSection.KEYBOARD),navigator.route)
+        assertEquals(1,navigator.gestureEntryRevision)
+        navigator.openGestures()
+        assertEquals(SettingsRoute(SettingsSection.KEYBOARD),navigator.route)
+        assertEquals(2,navigator.gestureEntryRevision)
+    }
+
     @Test fun selectingASettingsCategoryLeavesTheAdvancedChild() {
         val settings = SettingsNavigator(SettingsRoute(SettingsSection.VERSION, advanced = true))
         settings.select(SettingsSection.FILES)

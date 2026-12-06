@@ -229,7 +229,7 @@ internal class ShellNavigationBar {
         window.root.addChild(sphere)
         val orbCenter = NavigationCardGeometry.local(OrbCenterPoint)
         if(scene.onboarding.active)scene.onboarding.initialNavigationPose(orbCenter)?.let {
-            if(window.presentImmediate(it))window.adoptDistanceBaseline()
+            scene.presentOnboardingNavigation(window,it)
         }
         sphere.components.get<TransformComponent>()!!.position = orbCenter
         scene.targets[sphere] = ModelHit(window, ModelControl.DRAG)

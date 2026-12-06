@@ -250,7 +250,7 @@ internal sealed interface ShellDestination {
         val workspace: ShellCanopyWorkspace? = null) : ShellDestination
     data class Workspace(val id: ShellWorkspaceId?, val index: Int = Int.MAX_VALUE,
         val centerOnDrop: Boolean = false) : ShellDestination
-    data class WorkspaceEdge(val workspace: ShellWorkspaceId, val above: Boolean) : ShellDestination
+    data class WorkspaceEdge(val workspace: ShellWorkspaceId, val above: Boolean, val centerOnDrop:Boolean=false) : ShellDestination
     data class Task(val id: ShellTaskId?, val index: Int = Int.MAX_VALUE) : ShellDestination
 }
 internal sealed interface ShellDesktopCommand {
@@ -262,7 +262,10 @@ internal sealed interface ShellDesktopCommand {
     data class Remove(val ids: List<WindowId>, val retainPlacement: Boolean = false) : ShellDesktopCommand
     data class CreateTask(val ids: List<WindowId>) : ShellDesktopCommand
     data class MergeTask(val ids: List<WindowId>, val task: ShellTaskId) : ShellDesktopCommand
-    data class Move(val ids: List<WindowId>, val destination: ShellDestination, val keepViewport: Boolean = false) : ShellDesktopCommand
+    data class Move(val ids: List<WindowId>, val destination: ShellDestination, val keepViewport: Boolean = false,
+        val fromOverview: Boolean = false) : ShellDesktopCommand {
+        val overviewMove get() = fromOverview || (destination as? ShellDestination.Canopy)?.workspace != null
+    }
     /** Horizontal TILED exchange of two columns. */
     /** A drag candidate that moves the reading centre at most one column towards this member. */
     /** Joint width and height edit for one tiled window. */

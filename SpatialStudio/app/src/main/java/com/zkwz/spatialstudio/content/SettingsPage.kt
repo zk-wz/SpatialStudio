@@ -102,12 +102,12 @@ internal fun SettingsPageHeading(navigator: SettingsNavigator) {
 internal fun SettingsPage(graph: AppGraph, navigator: SettingsNavigator) {
     ManagementPageTransition(true.takeIf { navigator.route.advanced }, label = "settings-advanced-page") { advanced ->
         if (advanced == true) AdvancedPage()
-        else SettingsSectionContent(graph, navigator.route.section, navigator::openAdvanced)
+        else SettingsSectionContent(graph, navigator.route.section, navigator.gestureEntryRevision, navigator::openAdvanced)
     }
 }
 
 @Composable
-private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, onOpenAdvanced: () -> Unit) {
+private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, gestureEntryRevision:Int, onOpenAdvanced: () -> Unit) {
     val preferences by graph.settings.snapshot.collectAsState()
     val workspace by graph.windowHost.workspace.state.collectAsState()
     AnimatedContent(targetState = selected, modifier = Modifier.fillMaxSize(), label = "settings-section",
@@ -117,6 +117,11 @@ private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, o
         }) { section ->
         key(section) {
             val contentScroll = rememberScrollState()
+            LaunchedEffect(section,gestureEntryRevision) {
+                // The recording controls are the first section of Input. A repeated shortcut
+                // must also bring an already-open, scrolled Settings window back to them.
+                if(section==SettingsSection.KEYBOARD && gestureEntryRevision>0)contentScroll.scrollTo(0)
+            }
             Column(Modifier.fillMaxSize().workspaceScrollMotion(contentScroll).managementScrollbar(contentScroll).verticalScroll(contentScroll).padding(end = 12.dp)) {
                 when (section) {
                     SettingsSection.GENERAL -> GeneralSetting(graph)

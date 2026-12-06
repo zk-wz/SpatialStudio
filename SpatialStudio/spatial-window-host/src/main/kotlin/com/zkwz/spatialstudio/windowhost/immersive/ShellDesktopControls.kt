@@ -113,7 +113,7 @@ internal fun shellRegionOperations(mode: ShellDesktopMode): List<ShellOperation>
 internal fun ShellDirectionalOperations(scene: ImmersiveScene, state: ShellDesktopSnapshot, reducedMotion: Boolean) {
     val canopy = state.mode == ShellDesktopMode.CANOPY
     val operations = shellRegionOperations(state.mode)
-    @Composable fun Direction(operation: ShellOperation) {
+    @Composable fun Direction(operation: ShellOperation, modifier: Modifier = Modifier) {
         val rotation = when (operation) {
             ShellOperation.ROTATE_LEFT -> 0f
             ShellOperation.ROTATE_RIGHT -> 180f
@@ -127,23 +127,34 @@ internal fun ShellDirectionalOperations(scene: ImmersiveScene, state: ShellDeskt
         val action = if (canopy) {
             if (left) DesktopAction.PREVIOUS_CONTEXT else DesktopAction.NEXT_CONTEXT
         } else operation.action
-        val enabled = scene.acceptsInput && (!canopy || state.activeCanopy.adjacent(if (left) -1 else 1) != null)
+        val lessonNext=scene.onboarding.managedOperationInput(operation)
+        val enabled = (scene.acceptsInput || lessonNext) && (!canopy || state.activeCanopy.adjacent(if (left) -1 else 1) != null)
+        val targetModifier=if(scene.onboarding.active)modifier.onGloballyPositioned {
+            scene.onboarding.recordManagedDirectionBounds(operation,it.boundsInRoot())
+        } else modifier
         NavigationRailButton(stringResource(label), R.drawable.ic_workspace_back,
-            Modifier.size(42.dp).rotate(rotation), enabled, null, if (enabled) 1f else .42f, reducedMotion) {
-            scene.shell.request(ShellDesktopCommand.Navigate(action))
+            targetModifier.size(if(canopy) 42.dp else 36.dp).rotate(rotation), enabled, null,
+            if (enabled) 1f else .42f, reducedMotion, if(canopy) 26.dp else 24.dp) {
+            if(scene.onboarding.active)scene.onboarding.clickManagedOperation(operation) else scene.shell.request(ShellDesktopCommand.Navigate(action))
         }
     }
-    Column(Modifier.fillMaxWidth().onGloballyPositioned {
-        if (!canopy) scene.region.setNavigationBand(it.boundsInRoot())
-    }, horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (ShellOperation.MOVE_UP in operations) Direction(ShellOperation.MOVE_UP)
-        Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Direction(ShellOperation.ROTATE_LEFT)
-            if (canopy) Text("${state.activeCanopy.ordinal + 1}/${ShellCanopyWorkspace.entries.size}",
-                style = PicoTheme.typography.bodyMedium, color = Color.White)
-            Direction(ShellOperation.ROTATE_RIGHT)
+    if (ShellOperation.MOVE_UP in operations) {
+        // Equal 36dp centre-to-centre offsets on both axes, with non-overlapping button bounds.
+        Box(Modifier.fillMaxWidth().onGloballyPositioned {
+            scene.region.setNavigationBand(it.boundsInRoot())
+        }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(108.dp)) {
+                Direction(ShellOperation.MOVE_UP, Modifier.align(Alignment.TopCenter))
+                Direction(ShellOperation.ROTATE_LEFT, Modifier.align(Alignment.CenterStart))
+                Direction(ShellOperation.ROTATE_RIGHT, Modifier.align(Alignment.CenterEnd))
+                Direction(ShellOperation.MOVE_DOWN, Modifier.align(Alignment.BottomCenter))
+            }
         }
-        if (ShellOperation.MOVE_DOWN in operations) Direction(ShellOperation.MOVE_DOWN)
+    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        Direction(ShellOperation.ROTATE_LEFT)
+        Text("${state.activeCanopy.ordinal + 1}/${ShellCanopyWorkspace.entries.size}",
+            style = PicoTheme.typography.bodyMedium, color = Color.White)
+        Direction(ShellOperation.ROTATE_RIGHT)
     }
 }

@@ -86,11 +86,11 @@ internal class HandGestureSession(private val tracking: ShellHandTracking, val t
         mutable.value = HandGestureDebugState(modelAvailable = modelId != null)
     }
     fun tick(now: Long, debugVisible: Boolean, mode: ShellDesktopMode, head: com.pico.spatial.tracking.hmd.HMDPose?,
-        spatialManipulation: Boolean = false) {
+        spatialManipulation: Boolean = false, tutorialNavigation:Boolean=false) {
         if (!debugVisible && recordingMode == HandTraceMode.GUIDED) stopDiagnostic("hidden")
         if (recordingMode != null && traces?.state?.value?.active == null) { tracking.traceSink = null; recordingMode = null }
         val profile = profiles.state.value
-        val desired = HandGestureActivation.resolve(mode, profile.enabled, debugVisible)
+        val desired = HandGestureActivation.resolve(mode, profile.enabled || tutorialNavigation, debugVisible)
         val recalibrated = parameters != profile.parameters
         if (recalibrated) {
             parameters = profile.parameters

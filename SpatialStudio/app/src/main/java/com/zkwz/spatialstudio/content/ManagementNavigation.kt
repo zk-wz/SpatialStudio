@@ -71,6 +71,12 @@ internal data class SettingsRoute(val section: SettingsSection = SettingsSection
 internal class SettingsNavigator(initial: SettingsRoute = SettingsRoute()) {
     var route by mutableStateOf(initial)
         private set
+    var gestureEntryRevision by mutableStateOf(0)
+        private set
+    fun openGestures() {
+        select(SettingsSection.KEYBOARD)
+        gestureEntryRevision++
+    }
     fun select(section: SettingsSection) { route = route.select(section) }
     fun openAdvanced() { route = route.openAdvanced() }
     fun back(): Boolean {

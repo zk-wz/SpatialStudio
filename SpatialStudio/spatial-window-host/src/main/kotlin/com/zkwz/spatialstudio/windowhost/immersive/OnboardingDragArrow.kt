@@ -18,7 +18,7 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
 import kotlin.math.floor
 
-/** All dimensions are Stage metres, not the changing visual scale of the dragged window. */
+/** Dimensions and flow speed at the ordinary window reference distance. */
 internal object OnboardingDragAppearance {
     const val DashLength=.034f
     const val DashGap=.034f
@@ -27,7 +27,7 @@ internal object OnboardingDragAppearance {
     const val DashTextureHeight=.030f
     const val HeadSize=.076f
     const val HeadReserve=.068f
-    const val TravelSpeed=.045f // Stage metres per second, independent of route length.
+    const val TravelSpeed=.045f // Reference metres per second, independent of route length.
     const val EdgeFade=.022f
     val pitch get()=DashLength+DashGap
 
@@ -60,13 +60,9 @@ internal class OnboardingGuideCurve(val start: Vector3,val end: Vector3,normal: 
     private val amplitude=minOf(chord.length()*.31f,.32f)
     private val first=start+chord/3f+(lateral+auxiliary*.65f)*amplitude
     private val second=start+chord*(2f/3f)+(lateral+auxiliary)*amplitude
+    private val points=Array(Steps+1) {position(it.toFloat()/Steps)}
     private val cumulative=FloatArray(Steps+1).also {table ->
-        var previous=start
-        for(i in 1..Steps) {
-            val point=position(i.toFloat()/Steps)
-            table[i]=table[i-1]+(point-previous).length()
-            previous=point
-        }
+        for(i in 1..Steps)table[i]=table[i-1]+(points[i]-points[i-1]).length()
     }
     val length get()=cumulative.last()
 
@@ -85,6 +81,31 @@ internal class OnboardingGuideCurve(val start: Vector3,val end: Vector3,normal: 
         val tangent=((first-start)*(3f*u*u)+(second-first)*(6f*u*t)+(end-second)*(3f*t*t)).normalize()
         return GuideCurveSample(position(t),tangent)
     }
+
+    /** Arc length in ordinary-window reference units. Integrating 1/ADSR along the
+     * physical curve preserves visual dash proportions and spacing at varying depths. */
+    inner class DistanceMetric(private val viewer:Vector3) {
+        private val normalized=FloatArray(Steps+1).also {table ->
+            var previous=1f/scaleAt(points[0])
+            for(i in 1..Steps) {
+                val next=1f/scaleAt(points[i])
+                table[i]=table[i-1]+(cumulative[i]-cumulative[i-1])*(previous+next)*.5f
+                previous=next
+            }
+        }
+        val length get()=normalized.last()
+        fun scaleAt(position:Vector3)=ModelWindowPlacement.poseScale((position-viewer).length())
+        fun sample(distance:Float):GuideCurveSample {
+            val arc=distance.coerceIn(0f,length)
+            val found=normalized.binarySearch(arc)
+            val upper=(if(found>=0)found else -found-1).coerceIn(1,Steps)
+            val fraction=(arc-normalized[upper-1])/(normalized[upper]-normalized[upper-1])
+            return this@OnboardingGuideCurve.sample(cumulative[upper-1]+
+                (cumulative[upper]-cumulative[upper-1])*fraction)
+        }
+    }
+
+    fun distanceMetric(viewer:Vector3)=DistanceMetric(viewer)
 }
 
 private fun perpendicular(direction: Vector3,normal: Vector3): Vector3 {
@@ -97,7 +118,7 @@ private fun perpendicular(direction: Vector3,normal: Vector3): Vector3 {
 }
 
 /** The shared surface mesh and two immutable glow textures are reused by a variable number
- * of input-free leaves. Dragging updates transforms, never rebuilds/stretches a dash mesh. */
+ * of input-free leaves. Distance compensation updates transforms, never stretches a whole route. */
 internal class OnboardingDragArrow(private val scene: ImmersiveScene) : AutoCloseable {
     private val dashTexture=directionTexture(false)
     private val headTexture=directionTexture(true)
@@ -110,7 +131,7 @@ internal class OnboardingDragArrow(private val scene: ImmersiveScene) : AutoClos
     private val dashMaterial=material(dashTexture)
     private val headMaterial=material(headTexture)
 
-    private inner class Leaf(material: Material,width: Float,height: Float) : AutoCloseable {
+    private inner class Leaf(material: Material,private val width: Float,private val height: Float) : AutoCloseable {
         val transform=TransformComponent().apply {scaleVector=Vector3(width,height,1f)}
         val alpha=OpacityControllerComponent(0f)
         val entity=Entity().also {
@@ -123,7 +144,7 @@ internal class OnboardingDragArrow(private val scene: ImmersiveScene) : AutoClos
         // Independent top-most glyphs do not create one enormous family depth span.
         val draw=scene.drawLayers.register(entity,entity,alwaysOnTop=true) {0L}
 
-        fun present(position: Vector3,tangent: Vector3,viewer: Vector3,opacity: Float) {
+        fun present(position: Vector3,tangent: Vector3,viewer: Vector3,scale:Float,opacity: Float) {
             val toward=viewer-position
             val projected=toward-tangent*Vector3.dot(toward,tangent)
             val y=if(projected.length()>.001f)Vector3.cross(projected.normalize(),tangent)
@@ -132,6 +153,8 @@ internal class OnboardingDragArrow(private val scene: ImmersiveScene) : AutoClos
             val rotation=ModelSpatialDrag.rotationFromBasis(tangent,y,z)
             if(transform.position!=position)transform.position=position
             if(transform.quaternion!=rotation)transform.quaternion=rotation
+            val visualSize=Vector3(width*scale,height*scale,1f)
+            if(transform.scaleVector!=visualSize)transform.scaleVector=visualSize
             if(alpha.opacity!=opacity)alpha.opacity=opacity
             if(entity.enabled!=(opacity>0f))entity.enabled=opacity>0f
         }
@@ -143,24 +166,32 @@ internal class OnboardingDragArrow(private val scene: ImmersiveScene) : AutoClos
     private data class Route(val curve: OnboardingGuideCurve,val tip: GuideCurveSample)
     private var routeKey: CurveKey?=null
     private var route: Route?=null
+    private var metricViewer: Vector3?=null
+    private var metric: OnboardingGuideCurve.DistanceMetric?=null
     private val dashes=ArrayList<Leaf>()
     private val head=Leaf(headMaterial,OnboardingDragAppearance.HeadSize,OnboardingDragAppearance.HeadSize)
 
     fun show(start: Vector3,end: Vector3,normal: Vector3,up: Vector3,viewer: Vector3,opacity: Float,phase: Float?,motionTimeNanos: Long?) {
         val appearance=OnboardingDragAppearance
-        if((end-start).length()<=appearance.HeadReserve) {hide();return}
+        val headScale=ModelWindowPlacement.poseScale((end-viewer).length())
+        if((end-start).length()<=appearance.HeadReserve*headScale) {hide();return}
         val key=CurveKey(start,end,normal,up)
         if(key!=routeKey) {
             val curve=OnboardingGuideCurve(start,end,normal,up)
             route=Route(curve,curve.sample(curve.length))
             routeKey=key
-            // Prepare the initial path during the existing cue-reading delay; no per-frame allocation
-            // of entities unless the required number of fixed-length dashes actually grows.
-            while(dashes.size<appearance.dashCount(curve.length))dashes+=Leaf(dashMaterial,appearance.DashTextureWidth,appearance.DashTextureHeight)
+            metric=null
         }
         val active=checkNotNull(route)
-        if(opacity<=0f) {hide();return}
-        val length=active.curve.length
+        if(metric==null || metricViewer!=viewer) {
+            metric=active.curve.distanceMetric(viewer)
+            metricViewer=viewer
+        }
+        val compensated=checkNotNull(metric)
+        val length=compensated.length
+        // Prepare the shared pool before cue reveal; only grow if the compensated arc needs it.
+        while(dashes.size<appearance.dashCount(length))dashes+=Leaf(dashMaterial,appearance.DashTextureWidth,appearance.DashTextureHeight)
+        if(opacity<=0f || length<=appearance.HeadReserve) {hide();return}
         val offset=motionTimeNanos?.let(appearance::travelOffset) ?: 0f
         val count=appearance.dashCount(length,offset)
         fun flow(distance: Float): Float {
@@ -170,21 +201,21 @@ internal class OnboardingDragArrow(private val scene: ImmersiveScene) : AutoClos
             return crest*crest*wave
         }
         for(index in 0 until count) {
-            // Continuous arc-length translation; the immutable glyphs retain their physical width.
-            // A complete segment fades in at the source and fades out before reaching the tip.
+            // Continuous translation in reference arc units. Every glyph uses its own
+            // physical viewing distance rather than the dragged window or total route length.
             val distance=appearance.dashCenter(index,offset)
-            val sample=active.curve.sample(distance)
+            val sample=compensated.sample(distance)
             val remaining=length-appearance.HeadReserve-distance-appearance.DashLength/2f
             val endFade=(remaining/appearance.EdgeFade).coerceIn(0f,1f)
             val startFade=if(motionTimeNanos==null)1f else
                 ((distance-appearance.DashLength/2f)/appearance.EdgeFade).coerceIn(0f,1f)
-            dashes[index].present(sample.position,sample.tangent,viewer,
+            dashes[index].present(sample.position,sample.tangent,viewer,compensated.scaleAt(sample.position),
                 opacity*minOf(startFade,endFade)*(.54f+.46f*flow(distance)))
         }
         for(i in count until dashes.size)dashes[i].hide()
         // The front chevron's actual tip, not the centre of its texture, lies at the destination.
-        val headCenter=active.tip.position-active.tip.tangent*((.5f-guideLeadChevron.tip)*appearance.HeadSize)
-        head.present(headCenter,active.tip.tangent,viewer,opacity*(.88f+.12f*flow(length*.94f)))
+        val headCenter=active.tip.position-active.tip.tangent*((.5f-guideLeadChevron.tip)*appearance.HeadSize*headScale)
+        head.present(headCenter,active.tip.tangent,viewer,headScale,opacity*(.88f+.12f*flow(length*.94f)))
     }
 
     fun hide() {dashes.forEach {it.hide()};head.hide()}

@@ -35,7 +35,10 @@ enum class OnboardingDemoKind(internal val titleRes: Int,internal val isPractice
     TEST_APP(R.string.full_onboarding_demo,false),
     PRACTICE_ONE(R.string.full_onboarding_practice_one,true),
     PRACTICE_TWO(R.string.full_onboarding_practice_two,true),
-    PRACTICE_THREE(R.string.full_onboarding_practice_three,true)
+    PRACTICE_THREE(R.string.full_onboarding_practice_three,true),
+    CANOPY_DESKTOP_TWO(R.string.full_onboarding_canopy_desktop_two,true),
+    CANOPY_DESKTOP_THREE(R.string.full_onboarding_canopy_desktop_three,true),
+    TRACK_DEMO(R.string.full_onboarding_tracks_demo,true)
 }
 
 data class WindowRecord(

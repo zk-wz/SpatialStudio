@@ -15,10 +15,55 @@ import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.*
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Vector2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.ln
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 internal data class OnboardingHighlightTarget(val pose: ShellPose,val widthM: Float,val heightM: Float,
     val region: Boolean=false)
+
+/** The existing circle artwork has a centreline at .402 of its texture diameter.
+ * Keep that projected radius tied to the button, and scale only radial ink/halo. */
+internal object OnboardingRingAppearance {
+    const val TextureRadius=.402f
+    const val ReferenceDiameter=.10f
+    fun strokeRatio(worldDiameter:Float,distance:Float)=
+        ReferenceDiameter*ModelWindowPlacement.poseScale(distance)/worldDiameter
+    fun radialPosition(textureRadius:Float,strokeRatio:Float)=
+        (TextureRadius+(textureRadius-TextureRadius)*strokeRatio).coerceAtLeast(0f)
+    // Render mesh buckets differ by ~3.2% (less than 1.6% rounding error), avoiding GPU uploads for sub-pixel head jitter.
+    fun meshRatio(ratio:Float)=exp((ln(ratio)*32f).roundToInt()/32f)
+}
+
+/** Sample one immutable texture on three concentric vertex rows. The middle row stays
+ * at the actual target radius; the inner/outer rows vary radially, preserving stroke
+ * shape and optical width without resizing the target or regenerating a bitmap. */
+private fun onboardingRingMesh(ratio:Float):MeshModel {
+    val segments=96
+    val center=OnboardingRingAppearance.TextureRadius
+    val radii=floatArrayOf(maxOf(.26f,center-center/ratio),center,.5f)
+    val positions=ArrayList<Vector3>((segments+1)*radii.size)
+    val uv=ArrayList<Vector2>((segments+1)*radii.size)
+    val indices=ArrayList<Int>(segments*(radii.size-1)*6)
+    for(i in 0..segments) {
+        val angle=i*(2.0*Math.PI/segments)
+        val x=cos(angle).toFloat();val y=sin(angle).toFloat()
+        for(r in radii) {
+            val actual=OnboardingRingAppearance.radialPosition(r,ratio)
+            positions+=Vector3(x*actual,y*actual,0f)
+            uv+=Vector2(.5f+x*r,.5f-y*r)
+        }
+        if(i>0)for(j in 0 until radii.lastIndex) {
+            val a=(i-1)*radii.size+j;val b=i*radii.size+j
+            indices.add(a);indices.add(b);indices.add(a+1)
+            indices.add(a+1);indices.add(b);indices.add(b+1)
+        }
+    }
+    return MeshModel(positions,indices,uv0=uv)
+}
 
 /** Two co-planar, input-free leaves: the stationary reticle and its circular traveling highlight. */
 internal class OnboardingTargetHighlight(private val scene: ImmersiveScene): AutoCloseable {
@@ -31,6 +76,7 @@ internal class OnboardingTargetHighlight(private val scene: ImmersiveScene): Aut
         setDepthWrite(false);setDepthTest(false);toGlobal()
     }
     private inner class Leaf(private var material: Material,order: Long): AutoCloseable {
+        private var mesh=scene.resources.surfaceMesh
         private val transform=TransformComponent()
         private val alpha=OpacityControllerComponent(0f)
         private val entity=Entity().also {
@@ -41,10 +87,14 @@ internal class OnboardingTargetHighlight(private val scene: ImmersiveScene): Aut
             it.enabled=false
         }
         private val draw=scene.drawLayers.register(entity,entity,alwaysOnTop=true){order}
-        fun setMaterial(value: Material) {
-            if(material===value)return
-            material=value
-            entity.components.set(ModelComponent(scene.resources.surfaceMesh,value))
+        fun setVisual(value: Material,geometry:MeshResource=scene.resources.surfaceMesh) {
+            if(material===value && mesh===geometry)return
+            material=value;mesh=geometry
+            entity.components.set(ModelComponent(geometry,value))
+            scene.drawLayers.refresh(entity)
+        }
+        fun refreshGeometry() {
+            entity.components.get<ModelComponent>()?.mesh=mesh
             scene.drawLayers.refresh(entity)
         }
         fun present(target: OnboardingHighlightTarget,rotation: Quat,opacity: Float) {
@@ -69,6 +119,30 @@ internal class OnboardingTargetHighlight(private val scene: ImmersiveScene): Aut
     private val frames=mutableMapOf<Int,Frame>()
     private val base=Leaf(ring,1L)
     private val light=Leaf(sweep,2L)
+    private var ringMesh:MeshResource?=null
+    private var ringRatio:Float?=null
+
+    private fun updateRingGeometry(target:OnboardingHighlightTarget):MeshResource {
+        val viewer=scene.smallContainerViewer()
+        val diameter=target.widthM*target.pose.scale
+        val ratio=viewer?.let {OnboardingRingAppearance.meshRatio(
+            OnboardingRingAppearance.strokeRatio(diameter,(target.pose.position-it).length()))}
+            ?: ringRatio ?: 1f
+        if(ratio!=ringRatio) {
+            val model=onboardingRingMesh(ratio)
+            val old=ringMesh
+            if(old!=null && old.replaceWithMeshModel(model)) {
+                base.refreshGeometry();light.refreshGeometry()
+            } else {
+                ringMesh=MeshResource.createWithMeshModel(model,name="onboarding-reticle").also {it.toGlobal()}
+                // Transfer both leaves before releasing the old shared mesh.
+                base.setVisual(ring,checkNotNull(ringMesh));light.setVisual(sweep,checkNotNull(ringMesh))
+                old?.close()
+            }
+            ringRatio=ratio
+        }
+        return checkNotNull(ringMesh)
+    }
 
     fun show(value: OnboardingHighlightTarget?,opacity: Float,time: Long=0L,reduced: Boolean=false) {
         if(value==null || opacity<=0f) {base.hide();light.hide();return}
@@ -79,18 +153,20 @@ internal class OnboardingTargetHighlight(private val scene: ImmersiveScene): Aut
                 val texture=frameTexture(aspect/20f)
                 Frame(texture,material(texture))
             }
-            base.setMaterial(frame.material)
+            base.setVisual(frame.material)
             base.present(value,pose.rotation,opacity)
             light.hide()
         } else {
-            base.setMaterial(ring)
+            val geometry=updateRingGeometry(value)
+            base.setVisual(ring,geometry)
+            light.setVisual(sweep,geometry)
             base.present(value,pose.rotation,opacity)
             val angle=if(reduced)0f else ((time%4_600_000_000L)/4_600_000_000.0*2.0*Math.PI).toFloat()
             light.present(value,pose.rotation.times(Quat(Vector3(0f,0f,1f),angle)).normalize(),opacity)
         }
     }
     override fun close() {
-        light.close();base.close()
+        light.close();base.close();ringMesh?.close();ringMesh=null
         frames.values.forEach {it.material.close();it.texture.close()}
         frames.clear();ring.close();sweep.close();ringTexture.close();sweepTexture.close()
     }
@@ -120,7 +196,7 @@ private fun ringTexture(traveling: Boolean): TextureResource {
         paint.maskFilter=if(blur>0f)BlurMaskFilter(blur,BlurMaskFilter.Blur.NORMAL)else null
         canvas.drawArc(RectF(center-radius,center-radius,center+radius,center+radius),start,length,false,paint)
     }
-    val radius=size*.402f
+    val radius=size*OnboardingRingAppearance.TextureRadius
     if(traveling) {
         arc(radius,-32f,64f,guidePointerAccent.copy(alpha=.87f),13f,12f)
         paint.maskFilter=null

@@ -31,6 +31,12 @@ data class WorkspaceEnvironmentState(
     val photoLibraryReady: Boolean = false,
     val pendingPhoto: WorkspacePendingPhoto? = null,
 ) {
+    /** Only actual network transfer contributes to a determinate download indicator. */
+    val downloadFraction: Float? get() = if(pendingId!=null && stage=="Downloading" && total>0)
+        (bytes.toDouble()/total).toFloat().coerceIn(0f,1f) else null
+
+    /** Selection result is the real displayed and durable identity, not unrelated library status. */
+    fun selectionCommitted(id: String?): Boolean = activeId == id && selectedId == id && pendingId == null
     val selectionEnabled get() = ready && stage != "Saving"
     val passthroughCurrent get() = ready && selectedId == null && activeId == null && pendingId == null && stage == "Idle"
     fun canSelect(id: String?) = selectionEnabled && if (id == null) !passthroughCurrent || error != null

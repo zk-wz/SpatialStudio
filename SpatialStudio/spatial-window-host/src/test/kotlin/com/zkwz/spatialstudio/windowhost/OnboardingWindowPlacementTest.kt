@@ -73,4 +73,14 @@ class OnboardingWindowPlacementTest {
         assertEquals(gap,extent(right,childSize).start-extent(main,mainSize).endInclusive,1e-5)
         assertEquals(gap,extent(left,childSize).start-extent(laterLeft,childSize).endInclusive,1e-5)
     }
+    @Test fun compactNavigationKeepsOrbCenterWhenReturningToNormalScale() {
+        val title=ShellPose(Vector3(0f,.2f,-1.65f))
+        val local=Vector3(0f,-.31f,0f)
+        val compact=onboardingNavigationRoot(title,local,FullSpaceOnboarding.NavigationTitleOffset,FullSpaceOnboarding.NavigationLessonScale)
+        val center=compact.compose(ShellPose(local)).position
+        assertEquals(title.position.y-FullSpaceOnboarding.NavigationTitleOffset*FullSpaceOnboarding.NavigationLessonScale,center.y,1e-5f)
+        val restored=onboardingNavigationRescale(compact,local,1f)
+        assertTrue(length(restored.compose(ShellPose(local)).position-center)<1e-5f)
+        assertEquals(1f,restored.scale,1e-5f)
+    }
 }

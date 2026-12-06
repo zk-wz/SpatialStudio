@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,11 +23,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.LinearProgressIndicator
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.tracking.hmd.HMDPose
 import kotlin.math.cos
@@ -63,7 +67,7 @@ internal enum class ShellNotificationPhase { WAITING_FRAME, ENTERING, VISIBLE, R
 
 /** The caller owns the lease; the Stage frame clock owns pose, lifetime and visual opacity. */
 internal class ShellNotification(val key: ShellNotificationKey, val slot: Int, val title: String,
-    val message: String?, val durationMillis: Long?) {
+    val message: String?, val durationMillis: Long?, val sceneDownload: State<Float?>? = null) {
     var pose by mutableStateOf<ShellPose?>(null)
     var shownAt: Long? = null
     var outsideSince: Long? = null
@@ -91,9 +95,10 @@ internal class ShellNotifications(private val scene: ImmersiveScene) : AutoClose
     val entries = mutableStateListOf<ShellNotification>()
     private var serial = 0L
 
-    fun show(title: String, message: String? = null, durationMillis: Long? = null): AutoCloseable {
+    fun show(title: String, message: String? = null, durationMillis: Long? = null,
+        sceneDownload: State<Float?>? = null): AutoCloseable {
         val slot = generateSequence(0) { it + 1 }.first { candidate -> entries.none { it.slot == candidate } }
-        val item = ShellNotification(ShellNotificationKey(++serial), slot, title, message, durationMillis)
+        val item = ShellNotification(ShellNotificationKey(++serial), slot, title, message, durationMillis,sceneDownload)
         entries.add(item)
         return AutoCloseable { item.dismissRequested = true }
     }
@@ -188,18 +193,21 @@ private object ShellNotificationColors {
 internal fun ShellNotificationSurface(scene: ImmersiveScene, notification: ShellNotification) {
     val raster = rememberModelHostRaster(scene, notification.key, null, inputEnabled = false)
     val visual = remember { ModelOcclusionVisual() }
+    val download=notification.sceneDownload?.value
     ModelRasterScope(raster) {
+        ModelPresentationFrame(download)
         Row(Modifier.fillMaxSize().modelOcclusionLayer(visual, raster) { notification.alpha }
             .workspaceClearGlassBackground(34.dp, style = WorkspaceGlassStyle.NOTICE)
             .padding(horizontal = 18.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(9.dp).background(ShellNotificationColors.Accent, CircleShape))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Text(notification.title, color = ShellNotificationColors.Title, fontSize = 16.sp,
+                Text(if(download!=null)stringResource(R.string.system_scene_downloading,(download*100).toInt()) else notification.title, color = ShellNotificationColors.Title, fontSize = 16.sp,
                     style = PicoTheme.typography.titleSmall.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)),
                     lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis)
-                notification.message?.let {
+                if(download!=null)LinearProgressIndicator(progress={download},modifier=Modifier.fillMaxWidth().padding(top=5.dp))
+                else notification.message?.let {
                     Text(it, color = ShellNotificationColors.Message, fontSize = 13.sp, lineHeight = 17.sp,
                         style = PicoTheme.typography.bodyMedium.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
