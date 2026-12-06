@@ -883,16 +883,4 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             ),
         )
     }
-
-    @Volatile
-    var rootfsAssetStartOffset: Long = 0L
-        private set
-
-    @Volatile
-    var guestBaseAssetStartOffset: Long = 0L
-        private set
-
-    @Volatile
-    var guestBaseAssetBytes: Long = 0L
-        private set
 }

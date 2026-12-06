@@ -1,5 +1,8 @@
 package com.zkwz.spatialstudio.content.onboarding
 
+import android.content.Intent
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -24,12 +27,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -38,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
@@ -57,6 +63,9 @@ import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.rootfs.RootfsState
+import com.zkwz.spatialstudio.storage.fileAccessActivityResults
+import com.zkwz.spatialstudio.storage.openFileAccessSettings
+import java.util.UUID
 import kotlinx.coroutines.delay
 
 private const val WELCOME = 0
@@ -94,6 +103,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     }
 
     var createAccount by rememberSaveable { mutableStateOf(false) }
+    var requestingFileAccess by rememberSaveable { mutableStateOf(false) }
 
     fun begin() {
         if (started) return
@@ -115,6 +125,51 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
             }
             else -> Unit
         }
+    }
+
+    fun continueFromWelcome() {
+        if (started || createAccount) return
+        if (rootfs.state == RootfsState.READY) begin() else createAccount = true
+    }
+
+    val context = LocalContext.current
+    val fileAccessRegistry = remember(context) { context.fileAccessActivityResults() }
+    val fileAccessRequestKey = rememberSaveable { "onboarding-file-access:${UUID.randomUUID()}" }
+    var fileAccessLauncher by remember { mutableStateOf<ActivityResultLauncher<Intent>?>(null) }
+    val onFileAccessReturn by rememberUpdatedState<() -> Unit> {
+        if (requestingFileAccess) {
+            requestingFileAccess = false
+            graph.fileAccess.refresh()
+            continueFromWelcome()
+        }
+    }
+    DisposableEffect(fileAccessRegistry, fileAccessRequestKey) {
+        val launcher = fileAccessRegistry?.register(fileAccessRequestKey, ActivityResultContracts.StartActivityForResult()) {
+            onFileAccessReturn()
+        }
+        fileAccessLauncher = launcher
+        onDispose {
+            launcher?.unregister()
+            fileAccessLauncher = null
+        }
+    }
+
+    fun startWelcome() {
+        if (started || createAccount || requestingFileAccess) return
+        if (rootfs.state == RootfsState.ABSENT) {
+            graph.fileAccess.refresh()
+            if (!graph.fileAccess.snapshot.value.granted) {
+                val launcher = fileAccessLauncher
+                if (launcher == null) {
+                    graph.fileAccess.requestAccess()
+                } else {
+                    requestingFileAccess = true
+                    if (openFileAccessSettings(context.packageName) { launcher.launch(it) }) return
+                    requestingFileAccess = false
+                }
+            }
+        }
+        continueFromWelcome()
     }
 
     fun retry() {
@@ -167,7 +222,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                 label = "onboarding-page-slide",
             ) { page ->
                 when (page) {
-                    WELCOME -> WelcomeScreen(onStart = { if (rootfs.state == RootfsState.READY) begin() else createAccount = true }, cache = graph.resourceCache)
+                    WELCOME -> WelcomeScreen(startEnabled = !requestingFileAccess, onStart = ::startWelcome)
                     ACCOUNT -> GuestAccountPage(onBack = { createAccount = false }, onConfirm = { account ->
                         graph.rootfsManager.prepareNewAccount(account)
                         createAccount = false
@@ -237,9 +292,7 @@ internal fun OnboardingActionButton(label: String, enabled: Boolean = true, onCl
 }
 
 @Composable
-private fun WelcomeScreen(onStart: () -> Unit, cache: com.zkwz.spatialstudio.resourcecache.ResourceCacheController) {
-    val cacheState by cache.state.collectAsStateWithLifecycle()
-    LaunchedEffect(cache) { cache.refresh() }
+private fun WelcomeScreen(startEnabled: Boolean, onStart: () -> Unit) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Column(
         modifier = Modifier
@@ -272,9 +325,7 @@ private fun WelcomeScreen(onStart: () -> Unit, cache: com.zkwz.spatialstudio.res
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(30.dp))
-        WelcomeResourceCacheChoice(cache, cacheState)
-        Spacer(Modifier.height(16.dp))
-        OnboardingActionButton(stringResource(R.string.onboarding_start), enabled = cacheState.ready && !cacheState.working, onClick = onStart)
+        OnboardingActionButton(stringResource(R.string.onboarding_start), enabled = startEnabled, onClick = onStart)
     }
 }
 

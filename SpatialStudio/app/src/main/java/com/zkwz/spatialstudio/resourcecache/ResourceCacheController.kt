@@ -28,7 +28,7 @@ data class ResourceCacheEntry(val digest: String, val name: String, val category
     val releasableBytes get() = privateBytes + sharedBytes
 }
 data class ResourceRelease(val request: Long, val count: Int, val bytes: Long, val scope: ResourceReleaseScope)
-data class ResourceCacheState(val ready: Boolean = false, val working: Boolean = false, val fileAccessGranted: Boolean = false,
+data class ResourceCacheState(val working: Boolean = false,
     val sharingEnabled: Boolean = true, val sharedAvailable: Boolean = false, val entries: List<ResourceCacheEntry> = emptyList(),
     val confirmation: ResourceRelease? = null, val message: String? = null, val transferred: Long = 0,
     val transferTotal: Long = 0, val folderLabel: String? = null, val preloadAvailable: Boolean = false, val sharing: Boolean = false)
@@ -44,7 +44,6 @@ class ResourceCacheController(private val context: Context, private val scope: C
     }
     private val legacy by lazy { LegacyDocumentArtifactCache(context) }
     private var settings: SettingsRepository? = null
-    private var fileAccess: FileAccessController? = null
     private val mutable = MutableStateFlow(ResourceCacheState())
     val state = mutable.asStateFlow()
     private val access = ArtifactCacheAccess()
@@ -69,13 +68,12 @@ class ResourceCacheController(private val context: Context, private val scope: C
     fun bind(fileAccess: FileAccessController, settings: SettingsRepository) {
         check(this.settings == null)
         this.settings = settings
-        this.fileAccess = fileAccess
         scope.launch(Dispatchers.IO) {
             combine(fileAccess.snapshot.map { it.granted }.distinctUntilChanged(),
                 settings.snapshot.filter { it.ready }.map { it.values.resourceCacheEnabled }.distinctUntilChanged()) { granted, enabled -> granted to enabled }
                 .collect { (granted, enabled) ->
                     startupCheckRequired.set(true)
-                    mutable.update { it.copy(fileAccessGranted = granted, sharingEnabled = enabled) }
+                    mutable.update { it.copy(sharingEnabled = enabled) }
                     if (!granted || !enabled) {
                         cancelSharing()
                         pending = null
@@ -113,7 +111,6 @@ class ResourceCacheController(private val context: Context, private val scope: C
         } catch (failure: Exception) { report("write_failed", failure); mutable.update { it.copy(message = "write_failed") } }
     }
 
-    fun requestFileAccess() { fileAccess?.requestAccess() }
     fun refresh() = runOperation { refreshNow() }
 
     private fun start(): Boolean {
@@ -185,7 +182,7 @@ class ResourceCacheController(private val context: Context, private val scope: C
                 files.filterNot { it.bundle && digest in retained }.sumOf { it.size }, shared.filter { it.digest == digest }.sumOf { it.bytes },
                 files.filter { it.bundle && digest in retained }.sumOf { it.size })
         }.sortedWith(compareBy({ it.category.ordinal }, { it.name }))
-        mutable.update { it.copy(ready = true, entries = entries, fileAccessGranted = granted, sharingEnabled = enabled(), sharedAvailable = available,
+        mutable.update { it.copy(entries = entries, sharingEnabled = enabled(), sharedAvailable = available,
             folderLabel = if (granted) store.root.path else null, preloadAvailable = SharedEnvironmentArtifacts.available(context),
             message = message ?: if (granted && enabled() && !available) "folder_unavailable" else it.message) }
     }

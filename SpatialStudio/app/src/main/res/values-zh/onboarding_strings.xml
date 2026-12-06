@@ -2,9 +2,8 @@
 <resources>
     <string name="onboarding_welcome_title">欢迎来到 SpatialStudio</string>
     <string name="onboarding_welcome_subtitle">把 Linux 应用带进你的空间</string>
-    <string name="onboarding_welcome_note">首次使用需要在本机准备运行环境，确认设置后才会开始。</string>
+    <string name="onboarding_welcome_note">首次使用需要在本机准备运行环境。文件访问授权可选，用于缓存已下载的资源。</string>
     <string name="onboarding_start">开始</string>
-    <string name="onboarding_preparing">正在准备运行环境</string>
     <string name="onboarding_ready">运行环境已就绪</string>
     <string name="onboarding_page_apps_title">应用，就在你的空间里</string>
     <string name="onboarding_page_apps_body">Linux 应用会以空间窗口打开，可以移动和缩放，与周围环境并存。</string>
@@ -18,7 +17,6 @@
     <string name="onboarding_final_done_body">引导已经完成，运行环境也已准备好。</string>
     <string name="onboarding_final_wait_title">正在准备运行环境</string>
     <string name="onboarding_final_wait_body">使用引导已完成，正在准备文件系统及运行环境，请稍候。</string>
-    <string name="onboarding_final_ready_body">运行环境已准备完毕。</string>
     <string name="onboarding_start_using">开始使用 SpatialStudio</string>
     <string name="onboarding_failed">运行环境准备失败。</string>
     <string name="onboarding_retry">重试</string>
