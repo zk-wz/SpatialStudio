@@ -1,0 +1,7 @@
+[Unit]
+Description=Renew SpatialStudio OTA HTTPS certificate
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/acme.sh --cron --home /opt/spatialstudio-ota/.secrets/acme --config-home /opt/spatialstudio-ota/.secrets/acme

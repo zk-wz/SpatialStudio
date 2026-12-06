@@ -14,7 +14,6 @@ enum class ManagementTab(val labelResource: Int) {
     APPS(com.zkwz.spatialstudio.R.string.management_apps),
     WIDGETS(com.zkwz.spatialstudio.R.string.management_widgets),
     WINDOWS(com.zkwz.spatialstudio.R.string.management_windows),
-    UPDATES(com.zkwz.spatialstudio.R.string.management_updates),
     SETTINGS(com.zkwz.spatialstudio.R.string.management_settings)
 }
 
@@ -28,7 +27,8 @@ data class ManagementRoute(val tab: ManagementTab = ManagementTab.HOME, val deta
         fun restore(saved: Any?): ManagementRoute {
             val fields = saved as? List<*> ?: return ManagementRoute()
             if (fields.size != 3 || fields[0] != "3") return ManagementRoute()
-            val tab = ManagementTab.entries.firstOrNull { it.name == fields[1] } ?: return ManagementRoute()
+            val tab = if (fields[1] == "UPDATES") ManagementTab.APPS
+                else ManagementTab.entries.firstOrNull { it.name == fields[1] } ?: return ManagementRoute()
             val id = fields[2] as? String ?: return ManagementRoute()
             if (id.isNotEmpty() && (tab != ManagementTab.APPS || id.isBlank())) return ManagementRoute()
             return ManagementRoute(tab, id.takeIf(String::isNotEmpty))

@@ -650,6 +650,7 @@ class DeviceDebugProvider : ContentProvider() {
                         val state=controller.tx.value
                         val catalog=graph.catalog.store.value
                         body.put("clientVersion", catalog.clientVersion)
+                        body.put("catalogVersion", catalog.catalogVersion)
                             .put("recommendationOrder", JSONArray(catalog.recommendationOrder))
                             .put("libraryItems", JSONArray(com.zkwz.spatialstudio.catalog.StoreLibrary.items(catalog).map { item ->
                                 JSONObject().put("desktopId", item.desktopId).put("id", item.id)

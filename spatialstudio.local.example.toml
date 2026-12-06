@@ -41,6 +41,10 @@ device_base_url = "http://127.0.0.1:14221"
 data_dir = "downloads/appcenter/catalog"
 release_id = "gitcode-app-dev"
 
+# 可选，Debug APK 只编入公开分发 origin。
+# [appcenter_ota]
+# device_base_url = "https://shop.v50to.cc"
+
 # 仅本地测试使用；生产目录服务不部署这个文件进程或安装包。
 [appcenter_files]
 listen_host = "127.0.0.1"

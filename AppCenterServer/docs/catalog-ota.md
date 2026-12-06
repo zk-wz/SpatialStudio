@@ -1,0 +1,42 @@
+# 应用中心目录 OTA 服务
+
+OTA 服务实现位于 [ota 目录](../ota/)。用户通过应用中心发出条件请求，目录变化时在同一响应取得完整目录，核对完整性并确认后应用。发布方通过一条带密码头的 HTTPS 请求上传完整 JSON，替换当前目录。服务保存一份当前快照，GitCode 或其他独立 HTTPS 文件源传输安装归档。 [服务设计](plan.md#应用中心目录-ota)
+
+## 端口与部署准备
+
+公网使用 HTTPS 默认 TCP 443，分发和上传分别使用独立域名。现有媒体 TCP 入口通过 SNI 选择 OTA 对应的回环端口 18443 或 18444，其余连接继续交原媒体后端。保留既有 PROXY Protocol，两个 OTA HTTPS 回环监听消费该头。Gunicorn 通过同一 Unix socket 提供响应。证书可通过 TLS-ALPN-01 申请，专属域名的 `acme-tls/1` 转入回环 ACME 监听。 [Nginx SNI 模块](https://nginx.org/en/docs/stream/ngx_stream_ssl_preread_module.html) · [Let's Encrypt 验证方式](https://letsencrypt.org/docs/challenge-types/)
+
+安装 Ubuntu 的 `gunicorn` 和证书申请工具 `acme.sh`，将 `server.py` 部署到 `/opt/spatialstudio-ota`。`spatialstudio-ota.service` 由 systemd 创建 socket 和状态目录。将 `nginx-stream.conf.example` 的域名替换后放入 stream 配置目录，使用 `attach_stream.py` 仅接入现有 443 转发。通过 ACME 的独立配置目录申请双域名证书并安装到私密 `tls` 目录。将 `nginx.conf.example` 填入实际域名，在 HTTP 配置区段启用。每次先通过 `nginx -t` 再重载。 [Gunicorn 部署文档](https://docs.gunicorn.org/en/stable/deploy.html)
+
+通过 `acme.sh --install-cert` 安装完整证书链和私钥，配置成功续期时执行 `/usr/sbin/nginx -t && /usr/bin/systemctl reload nginx`。`spatialstudio-ota-renew.timer` 每天使用 OTA 独立 ACME 账户及回环挑战入口检查续期。 [acme.sh 证书安装](https://github.com/acmesh-official/acme.sh)
+
+上传密码保存在本机 Git 忽略的 `.secrets/spatialstudio-ota/upload-password`，服务器对应文件在 `/opt/spatialstudio-ota/.secrets/upload-password`。目录权限为 `0700`、密码文件为 `0600`。systemd 通过 `LoadCredential` 将密码提供给 OTA 进程。更新密码文件后重启该 OTA 服务生效。上传请求的 `X-OTA-Password` 必须匹配，公开读取可匿名访问。 [systemd 凭据](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#LoadCredential=ID:PATH)
+
+## 上传与分发接口
+
+项目内 Agent 发布操作使用 [OTA 目录发布 skill](../../.agents/skills/spatialstudio-ota-publish/SKILL.md)，发布时指定显示版本和完整目录。
+
+| 公网入口 | 用途 | 方法和路径 | 响应 |
+|---|---|---|---|
+| 分发域名 | 检查及下载目录 | `GET /v1/store/catalog.json` | `If-None-Match` 匹配当前正文 SHA-256 时返回 `304`。否则返回 `200`、完整目录及 `Content-Digest`。 |
+| 上传域名 | 上传目录 | `PUT /v1/store/upload` | 请求头携带 `X-OTA-Password`，请求体是完整目录 JSON。成功后返回已发布的 `catalogRevision`。 |
+
+发布前公开接口返回 `404 catalog_unpublished`。发布时将新目录原子替换到 `/var/lib/spatialstudio-ota/catalog.json`。目录修订值按 JSON 内容生成，上传同样的内容复用同一修订值。客户端确认的是这次检查收到并核对过的目录，服务在随后发生替换时由下一次检查取回。发布方可自行保管旧目录副本，回退时重新上传。
+
+用 curl 从权限受限的文件生成请求头，发送一次上传请求。目前正式分发域名为 `shop.v50to.cc`，上传域名为 `upshop.v50to.cc`。以下为实际上传入口。
+
+```bash
+{ printf 'X-OTA-Password: '; cat .secrets/spatialstudio-ota/upload-password; } | curl --fail-with-body --header @- --request PUT --header 'Content-Type: application/json' --data-binary @catalog.json https://upshop.v50to.cc/v1/store/upload
+```
+
+## 上传文件
+
+提供 UTF-8 JSON 对象。目录用 `releaseId` 标识包仓发布。`apps` 是渠道内全部可下载入口，`files` 是关联安装归档。`catalogVersion` 由发布者指定（例如 `1.0.59-debug`），客户端确认应用后直接显示该值；不比较版本号。`catalogRevision` 由服务填写，`schemaVersion` 缺省使用 `1`。是否更新始终只看正文 SHA-256。
+
+| 位置 | 字段 |
+|---|---|
+| `apps[]` | `appId`、`desktopId`、`packageName`、`version`，以及名称、简介、描述、分类、翻译等应用中心展示字段。 |
+| `files[]` | `packageName`、`version`、`filename`、`size`、`sha256`，以及单文件 `url` 或有序 `parts`。相同软件包的套件入口共用一条归档记录。 |
+| `files[].parts[]` | `index`、`offset`、`fileName`、`size`、`sha256`、`urls`。 |
+
+应用展示来自 `apps/<应用>/app.json`。使用 `ota/prepare_catalog.py <manifest> <output> --catalog-version 1.0.59-debug` 生成指定显示版本的目录。归档记录可复用 `bootstrap/` 中 GitCode 恢复清单的 `bundles`，只加入已经公开供给的发布字节及其摘要。OTA 元数据发布与应用包构建、下载后校验、执行策略各自沿用现有流程。 [下载归档规则](../../docs/guides/GITCODE.md#分卷与下载清单)

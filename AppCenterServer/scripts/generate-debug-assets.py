@@ -31,6 +31,12 @@ else:
     for legacy in ('catalog-public.der','repository.asc'):
         (output/legacy).unlink(missing_ok=True)
 
+ota_origin = output / 'ota-origin.txt'
+if 'appcenter_ota' in cfg.data:
+    write_changed(ota_origin, cfg.get('appcenter_ota.device_base_url').rstrip('/').encode())
+else:
+    ota_origin.unlink(missing_ok=True)
+
 # TLS 公钥只进入 Debug 指定下载域；没有 files 配置时维持系统 HTTPS 信任。
 res=ROOT/'SpatialStudio/app/build/generated/appcenter-res'
 xml=res/'xml';xml.mkdir(parents=True,exist_ok=True)

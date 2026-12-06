@@ -1,5 +1,17 @@
 # 真机验证索引
 
+2026-12-06 Swan 6.3.1 Debug，切回 HTTPS 并关闭临时 HTTP 分发后实际检查收到 304，显示已是最新版本，保留已应用目录。[真机记录](device-validation-phase6.md#应用中心目录-ota-https-切换)
+
+2026-12-06 Swan 6.3.1 Debug，用户完成备案接入后真机 HTTP OTA 成功保存 28 个入口的目录，关于页显示 1.0.59-debug，条件检查 304 与已是最新版本弹窗通过；公网可信 HTTPS 主机检查亦通过。[真机记录](device-validation-phase6.md#应用中心目录-ota-备案接入后复验)
+
+2026-12-05 Swan 6.3.1 Debug，新增目录显示版本后重新检查，公网 HTTP 返回 403 而服务器内部 200，弹窗更新失败。版本显示实际替换待复验。[真机记录](device-validation-phase6.md#应用中心目录-ota-显示版本复验)
+
+2026-12-05 Swan 6.3.1 Debug，HTTP 目录分发实际检查、确认更新、缓存 28 条目录字节/摘要与服务一致、再次检查真实 304 及已是最新版本弹窗通过；HTTPS 公网问题仍待排查。[真机记录](device-validation-phase6.md#应用中心目录-ota-http-分发验证)
+
+2026-12-05 Swan 6.3.1 Debug，公网 OTA 检查失败，后续 Debug 按钮保持原样且一分钟内重复网络检查通过；公网 TCP 收到 TLS ClientHello 后接收外部方向 RST，HTTP 未到服务。目录实际替换待复验。[真机记录](device-validation-phase6.md#应用中心目录-ota-公网域名部署与真机检查)
+
+2026-12-04 Swan 6.3.0 Debug，应用中心目录 OTA 手动响应一次，客户端由 29 条更新到 30 条，「全部」包含演示入口。成功文案与新卡片的头显目视待确认。 [真机记录](device-validation-phase6.md#应用中心目录-ota-无服务器手测)
+
 用户复验独立便签页出现正文贴蓝线和缩放越界；认可导航球的局部泛光，要求恢复流动。[原反馈](device-validation-phase6.md#便签玻璃通透抓取朝向与自动翻盖)。
 
 用户复验：新便签放置时有角度、拖动后丢失；填写面与控件过大，最后能输入但确定后提示失败。现有 Debug 事件定位到撕页播放控制器无效。磨砂跟随滞后已不明显，背景仍闪烁；尚无 GPU 测量。[连续头显反馈及故障证据](device-validation-phase6.md#便签玻璃通透抓取朝向与自动翻盖)。

@@ -23,6 +23,9 @@ class ManagementNavigationTest {
             assertEquals(route, ManagementRoute.restore(route.save()))
         }
     }
+    @Test fun restoresTheRetiredUpdatesTabIntoAppCenter() {
+        assertEquals(ManagementRoute(ManagementTab.APPS), ManagementRoute.restore(listOf("3", "UPDATES", "")))
+    }
     @Test fun invalidStateFallsBackToHome() {
         for (value in listOf(null, listOf("3", "HOME", "launcher:x"), listOf("3", "APPS", " "),
             listOf("3", "UNKNOWN", ""), listOf("1", "DISCOVER", "", "0"))) {

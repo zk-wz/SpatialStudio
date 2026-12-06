@@ -184,6 +184,11 @@ def validate_data(data: dict[str, Any]) -> None:
         for key in ("source_release",):
             if not _resolve_path(_require_text(data, "appcenter_build." + key)).is_relative_to(REPO_ROOT):
                 _fail("appcenter_build路径必须留在仓库内")
+    if "appcenter_ota" in data:
+        from urllib.parse import urlsplit
+        url = urlsplit(_require_text(data, "appcenter_ota.device_base_url"))
+        if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment or url.path not in ("", "/"):
+            _fail("appcenter_ota.device_base_url 必须为 HTTPS origin")
     if "gitcode" in data:
         if not isinstance(data["gitcode"], dict) or set(data["gitcode"]) != {"owner", "repo", "token_file"}:
             _fail("gitcode 仅支持 owner/repo/token_file")

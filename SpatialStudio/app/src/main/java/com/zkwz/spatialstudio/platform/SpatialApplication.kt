@@ -684,6 +684,18 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 catalog = catalog,
                 packageClient = packageClient,
                 storeController = storeController,
+                storeDirectoryUpdate = assets.list("appcenter")?.takeIf { "ota-origin.txt" in it }?.let {
+                    val origin = assets.open("appcenter/ota-origin.txt").bufferedReader().use { it.readText().trim() }
+                    val preferences = getSharedPreferences("store-directory-update", MODE_PRIVATE)
+                    com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate(
+                        nextCheckAt = preferences.getLong("nextCheckAt", 0),
+                        saveNextCheckAt = { preferences.edit().putLong("nextCheckAt", it).apply() },
+                        scope = appScope,
+                        source = com.zkwz.spatialstudio.content.store.StoreDirectoryRepository(origin, File(filesDir, "appcenter-ota.catalog")),
+                        applyDirectory = catalog::replaceDownloadDirectory,
+                        checkIntervalMillis = if (BuildConfig.DEBUG) 0L else 5 * 60 * 1000L,
+                    )
+                },
                 benchmarkKitDeployer = benchmarkKitDeployer,
                 mediaLibrary = mediaLibrary,
                 tools = com.zkwz.spatialstudio.content.tools.RuntimeTools(

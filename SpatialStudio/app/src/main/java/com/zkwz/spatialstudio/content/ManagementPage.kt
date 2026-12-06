@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,7 +83,6 @@ private val ManagementTab.tabLabelResource: Int
         ManagementTab.APPS -> R.string.management_tab_apps
         ManagementTab.WIDGETS -> R.string.management_widgets
         ManagementTab.WINDOWS -> R.string.management_tab_windows
-        ManagementTab.UPDATES -> R.string.management_tab_updates
         ManagementTab.SETTINGS -> R.string.management_tab_settings
     }
 
@@ -95,7 +92,6 @@ private val ManagementTab.iconResource: Int
         ManagementTab.APPS -> R.drawable.ic_tab_apps
         ManagementTab.WIDGETS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_widgets
         ManagementTab.WINDOWS -> R.drawable.ic_tab_windows
-        ManagementTab.UPDATES -> R.drawable.ic_tab_updates
         ManagementTab.SETTINGS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_settings
     }
 
@@ -122,7 +118,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
                     if (route.tab == ManagementTab.SETTINGS) SettingsPageHeading(settingsNavigator)
                     else ManagementPageHeading(stringResource(route.tab.labelResource))
                     if (listVisible) {
-                        StoreListControls(controller, installedOnly, query) { query = it }
+                        StoreListControls(controller, installedOnly, query, directoryUpdate = graph.storeDirectoryUpdate) { query = it }
                     }
                     if (route.tab == ManagementTab.HOME) {
                         Spacer(Modifier.weight(1f))
@@ -138,12 +134,6 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
                         grid, route.detailDesktopId, navigator::showDetail, navigator::back)
                     ManagementTab.WIDGETS -> WidgetsPage(graph)
                     ManagementTab.WINDOWS -> RunningPage(graph, windows.values, store.installed)
-                    ManagementTab.UPDATES -> {
-                        val scroll = rememberScrollState()
-                        Column(Modifier.fillMaxSize().workspaceScrollMotion(scroll).managementScrollbar(scroll).verticalScroll(scroll).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            ManagementBody(stringResource(R.string.management_locked))
-                        }
-                    }
                     ManagementTab.SETTINGS -> if (preferences.ready || settingsNavigator.route.advanced) SettingsPage(graph, settingsNavigator) else Text(stringResource(R.string.management_loading_settings))
                 }
             }

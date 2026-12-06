@@ -1,0 +1,40 @@
+upstream spatialstudio_ota {
+    server unix:/run/spatialstudio-ota/http.sock;
+}
+
+server {
+    listen 127.0.0.1:18443 ssl proxy_protocol;
+    server_name shop.example.com;
+
+    ssl_certificate /opt/spatialstudio-ota/.secrets/tls/shop.example.com.crt;
+    ssl_certificate_key /opt/spatialstudio-ota/.secrets/tls/shop.example.com.key;
+
+    proxy_cache off;
+    gzip off;
+
+    location = /v1/store/catalog.json {
+        proxy_pass http://spatialstudio_ota;
+    }
+
+    location / {
+        return 404;
+    }
+}
+
+server {
+    listen 127.0.0.1:18444 ssl proxy_protocol;
+    server_name upshop.example.com;
+
+    ssl_certificate /opt/spatialstudio-ota/.secrets/tls/shop.example.com.crt;
+    ssl_certificate_key /opt/spatialstudio-ota/.secrets/tls/shop.example.com.key;
+
+    proxy_cache off;
+
+    location = /v1/store/upload {
+        proxy_pass http://spatialstudio_ota;
+    }
+
+    location / {
+        return 404;
+    }
+}

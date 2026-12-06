@@ -447,7 +447,7 @@ private fun VersionSetting(graph: AppGraph, onOpenAdvanced: () -> Unit) {
         ManagementBody(stringResource(R.string.management_version_help))
         Spacer(Modifier.height(8.dp))
         ManagementBody(stringResource(R.string.management_app_version, BuildConfig.VERSION_NAME))
-        ManagementBody(stringResource(R.string.management_center_version, store.clientVersion.ifBlank { "—" }))
+        ManagementBody(stringResource(R.string.management_center_version, store.catalogVersion.ifBlank { "—" }))
         Spacer(Modifier.height(16.dp))
         ManagementButton(onClick = onOpenAdvanced) { Text(stringResource(R.string.management_advanced)) }
     }

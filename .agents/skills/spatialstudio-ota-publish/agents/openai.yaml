@@ -1,0 +1,4 @@
+interface:
+  display_name: "SpatialStudio OTA 目录发布"
+  short_description: "从已发布应用清单生成目录，通过 HTTPS 密码头上传，并核对版本和摘要"
+  default_prompt: "使用 $spatialstudio-ota-publish 准备指定版本的完整应用目录；我明确要求发布时再上传并验证。"

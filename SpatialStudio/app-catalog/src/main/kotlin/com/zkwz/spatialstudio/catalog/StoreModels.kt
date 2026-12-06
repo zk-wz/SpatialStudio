@@ -226,6 +226,7 @@ data class StoreCatalogSnapshot(
     val catalogError: String?,
     val clientVersion: String = "",
     val recommendationOrder: List<String> = emptyList(),
+    val catalogVersion: String = clientVersion,
 ) {
     companion object {
         val EMPTY = StoreCatalogSnapshot(

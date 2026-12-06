@@ -1,7 +1,5 @@
 package com.zkwz.spatialstudio.content
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -39,6 +36,7 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
+import com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate
 
 @Composable
 internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openAdvanced: () -> Unit,onboarding: AppCenterOnboarding?=null) {
@@ -100,6 +98,7 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
                     }
                     ManagementPageHeading(stringResource(R.string.management_apps))
                     if (page == null) StoreListControls(controller, installedOnly, query,onboarding,
+                        directoryUpdate = graph.storeDirectoryUpdate.takeIf { onboarding == null },
                         onInstalled={lessonInstalled=it;onboarding?.installedSelected()}) { query = it }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -114,10 +113,8 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
 /** List header shared by the Shared Space app center and its Full Space system window. */
 @Composable
 internal fun RowScope.StoreListControls(controller: StoreController, installedOnly: Boolean, query: String,
-    onboarding: AppCenterOnboarding?=null,onInstalled: (Boolean)->Unit=controller::setInstalledOnly,onQuery: (String) -> Unit) {
-    var refreshTick by remember { mutableIntStateOf(0) }
-    val rotation by animateFloatAsState(refreshTick * 360f, tween(600), label = "refresh-rotation")
-    ModelPresentationFrame(rotation)
+    onboarding: AppCenterOnboarding?=null, directoryUpdate: StoreDirectoryUpdate? = null,
+    onInstalled: (Boolean)->Unit=controller::setInstalledOnly,onQuery: (String) -> Unit) {
     Spacer(Modifier.weight(1f))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         ManagementBody(stringResource(R.string.management_installed))
@@ -129,13 +126,9 @@ internal fun RowScope.StoreListControls(controller: StoreController, installedOn
     if(onboarding==null)StoreSearchField(query, { onQuery(it.take(80)) }, stringResource(R.string.management_search_apps), Modifier.width(240.dp))
     else Box(Modifier.width(240.dp).height(44.dp).background(ManagementSurface,RoundedCornerShape(10.dp)).padding(horizontal=12.dp),
         contentAlignment=Alignment.CenterStart) {ManagementBody(stringResource(R.string.management_search_apps))}
-    Spacer(Modifier.width(8.dp))
-    WorkspaceIconButton(onClick = { refreshTick++; controller.refreshCatalog() },enabled=onboarding==null,
-        modifier = Modifier.size(44.dp),
-        colors = IconButtonDefaults.iconButtonColors(containerColor = workspaceComponentColors().fillTertiary,
-            contentColor = workspaceComponentColors().labelPrimary)) {
-        Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.management_refresh),
-            modifier = Modifier.size(20.dp).rotate(rotation))
+    if (directoryUpdate != null) {
+        Spacer(Modifier.width(8.dp))
+        StoreDirectoryUpdateContent(directoryUpdate)
     }
 }
 
