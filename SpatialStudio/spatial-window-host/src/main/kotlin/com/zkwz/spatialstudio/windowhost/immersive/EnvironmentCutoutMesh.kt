@@ -51,8 +51,8 @@ internal data class EnvironmentCutoutOpening(
     val halfWidth get() = tan(widthDegrees * PI / 360).toFloat() * distance
     val halfHeight get() = tan(heightDegrees * PI / 360).toFloat() * distance
     private val controlOutline get() = polygon?.outline ?: UNIT_RECTANGLE
-    private val pivot get() = (polygon?.center ?: Vector3.ZERO).let(::localPoint)
-    private val roundedOutline by lazy {
+    val pivot get() = (polygon?.center ?: Vector3.ZERO).let(::localPoint)
+    val roundedOutline by lazy {
         // A large physical radius, independent of the angular aspect ratio.
         roundedConvexOutline(controlOutline.map(::localPoint), minOf(halfWidth, halfHeight) * .60f)
     }
@@ -61,6 +61,8 @@ internal data class EnvironmentCutoutOpening(
         roundedOutline.map { center + (it - center) * presentationScale }
     }
     val outline get() = localOutline.map { Vector3(it.x / halfWidth, it.y / halfHeight, 0f) }
+
+    val featherWidth get() = minOf(.024f, .16f * minOf(halfWidth, halfHeight))
 
     fun worldRim(margin: Float): List<Vector3> =
         offsetBoundary(localOutline, margin * presentationScale).map(::worldPoint)
@@ -141,7 +143,7 @@ private fun sampleClosedOutline(points: List<Vector3>, count: Int): List<Vector3
     }
 }
 
-private fun offsetBoundary(points: List<Vector3>, margin: Float): List<Vector3> {
+internal fun offsetBoundary(points: List<Vector3>, margin: Float): List<Vector3> {
     val normals = points.indices.map { index ->
         val edge = points[(index + 1) % points.size] - points[index]
         unit(Vector3(edge.y, -edge.x, 0f))

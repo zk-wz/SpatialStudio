@@ -1,0 +1,52 @@
+#usda 1.0
+(
+    defaultPrim = "Root"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Root" {
+    def Material "Coverage" (
+        customData = {
+            string materialType = "SHADER_GRAPH"
+            string blendingMode = "TRANSPARENT"
+            string cullingMode = "NONE"
+            bool depthTest = 0
+            bool depthWrite = 0
+            bool applyToneMapping = 0
+        }
+    ) {
+        token outputs:mtlx:surface.connect = </Root/Coverage/Surface.outputs:out>
+        def Shader "UV" {
+            uniform token info:id = "ND_texcoord_vector2"
+            int inputs:index = 0
+            float2 outputs:out
+        }
+        def Shader "Band" {
+            uniform token info:id = "ND_separate2_vector2"
+            float2 inputs:in.connect = </Root/Coverage/UV.outputs:out>
+            float outputs:outx
+        }
+        def Shader "Feather" {
+            uniform token info:id = "ND_smoothstep_float"
+            float inputs:in.connect = </Root/Coverage/Band.outputs:outx>
+            float inputs:low = 0
+            float inputs:high = 1
+            float outputs:out
+        }
+        def Shader "Surface" {
+            uniform token info:id = "ND_UsdPreviewSurface_surfaceshader"
+            color3f inputs:diffuseColor = (0, 0, 0)
+            float inputs:opacity.connect = </Root/Coverage/Feather.outputs:out>
+            token outputs:out
+        }
+    }
+    def Mesh "Band" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+        rel material:binding = </Root/Coverage>
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 0)] (interpolation = "vertex")
+        uniform token subdivisionScheme = "none"
+    }
+}

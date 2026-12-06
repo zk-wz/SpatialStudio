@@ -395,6 +395,27 @@ class PassthroughOutlineShapeTest {
         }
     }
 
+    @Test fun featherBandCoversOnlyTheTransitionAndShrinksWithTheRealOpening() {
+        for (scale in listOf(1f, .4f)) {
+            val opening = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f),
+                .5f, 30f, 26f, presentationScale = scale)
+            val mesh = environmentFeatherBand(listOf(opening))
+            val uv = checkNotNull(mesh.uv0)
+            val w = opening.halfWidth * scale
+            val feather = minOf(.024f, .16f * minOf(opening.halfWidth, opening.halfHeight)) * scale
+            for (right in listOf(false, true)) {
+                val eye = opening.creationStereoView.eye(right)
+                fun at(x: Float) = hitsMask(mesh, Vector3(x, 0f, -opening.distance) - eye, eye)
+                assertFalse(at(w * .9f))
+                assertTrue(at(w + feather * .5f))
+                assertFalse(at(w + feather * 1.5f))
+            }
+            val edge = mesh.positions.indices.maxBy { mesh.positions[it].x }
+            assertEquals(0f, uv[edge].x, 0f) // Outermost pixels leave the original scenery untouched.
+            opening.worldOutline().forEach { assertEquals(1f, uv[mesh.positions.indexOf(it)].x, 0f) }
+        }
+    }
+
     @Test fun directPhotoVstMeshUsesFixedWorldRimsAndShrinksOnlyTheDeletedRegion() {
         val first = EnvironmentCutoutOpening(Vector3.ZERO, EnvironmentCutoutDirection(0f, 0f), .5f, 20f, 20f)
         val second = first.copy(origin = Vector3(.15f, .2f, .1f), distance = .75f,

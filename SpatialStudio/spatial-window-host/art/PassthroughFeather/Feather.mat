@@ -1,0 +1,23 @@
+material {
+    // Supplied verbatim by pack.py from spatialbundle's MaterialCache.
+    ${GRAPH_IDENTITY}
+    ${GRAPH_PARAMETERS}
+    shadingModel : unlit,
+    requires : [uv0],
+    blending : transparent,
+    blend : {
+        srcColor : zero, dstColor : oneMinusSrcAlpha,
+        srcAlpha : zero, dstAlpha : oneMinusSrcAlpha
+    },
+    culling : none,
+    depthWrite : false,
+    depthCulling : false
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float coverage = smoothstep(materialParams.Feather_low, materialParams.Feather_high, getUV0().x);
+        material.baseColor = vec4(0.0, 0.0, 0.0, coverage);
+    }
+}

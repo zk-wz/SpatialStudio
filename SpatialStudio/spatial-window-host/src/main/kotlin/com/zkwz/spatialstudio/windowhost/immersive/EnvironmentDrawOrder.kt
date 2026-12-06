@@ -8,17 +8,19 @@ import com.pico.spatial.core.ecs.OpacityControllerComponent
 import com.pico.spatial.core.ecs.SortAsUIElementComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Vector3
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /** Background groups use an invisible sort reference; the visible scenery never moves. */
 internal class EnvironmentDrawOrder(private val scene: ImmersiveScene, private val root: Entity,
-    renderables: List<Entity>) : AutoCloseable {
+    renderables: List<Entity>, private val featherBand: Boolean = false) : AutoCloseable {
     private data class Member(val entity: Entity, val order: Int)
     private data class Anchor(val transform: TransformComponent, val reference: Vector3)
     private val anchors = mutableListOf<Anchor>()
     private var registration: AutoCloseable? = null
     private var lastViewer: Vector3? = null
     private var minimumDistance = 0f
+    private var lastForeground = 0f
     private var closed = false
 
     init {
@@ -61,10 +63,18 @@ internal class EnvironmentDrawOrder(private val scene: ImmersiveScene, private v
         // Reverse triangle inequality guarantees that every existing anchor is still beyond
         // every window. Ordinary head movement needs no per-model transform writes.
         val previous = lastViewer
-        if (previous != null && minimumDistance - distance(localViewer, previous) > windowDistance + 5f) return
+        val foreground = maxOf(windowDistance, ModelWindowLimits.MAX_DISTANCE_M)
+        if (previous != null) {
+            val motion = distance(localViewer, previous)
+            if (featherBand) {
+                if (motion + abs(foreground - lastForeground) < 2f) return
+            } else if (minimumDistance - motion > foreground + 10f) return
+        }
+        lastForeground = foreground
         var minimum = Float.POSITIVE_INFINITY
         anchors.forEach { anchor ->
-            val target = windowDistance + 20f + distance(localViewer, anchor.reference)
+            // Keep the coverage band between scenery (>10 m of margin) and workspace objects.
+            val target = if (featherBand) foreground + 6f else foreground + 20f + distance(localViewer, anchor.reference)
             anchor.transform.position = localViewer + Vector3(0f, 0f, -target)
             minimum = minOf(minimum, target)
         }
