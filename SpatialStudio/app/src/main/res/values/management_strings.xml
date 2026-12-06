@@ -79,7 +79,6 @@
     <string name="management_store_update_title">App catalog update</string>
     <string name="management_store_update_checking">Checking…</string>
     <string name="management_store_update_fetching">Updating…</string>
-    <string name="management_store_update_cooldown">Checks are too frequent. Please try again later.</string>
     <string name="management_store_update_available">A new app catalog is available. Update now?</string>
     <string name="management_store_update_current">The app catalog is up to date</string>
     <string name="management_store_update_confirm">Update</string>

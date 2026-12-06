@@ -38,28 +38,37 @@ class StoreDirectoryUpdateTest {
         assertEquals(StoreDirectoryUpdateStage.CURRENT, update.state.value.stage)
         update.dismiss(update.state.value)
         update.request()
-        assertEquals(StoreDirectoryUpdateStage.TOO_SOON, update.state.value.stage)
+        assertEquals(StoreDirectoryUpdateStage.IDLE, update.state.value.stage)
+        assertEquals(1, source.checkCount)
 
         val restarted = create()
         now += 299_999
         restarted.request()
         assertEquals(1L, restarted.remainingMillis())
-        assertEquals(StoreDirectoryUpdateStage.TOO_SOON, restarted.state.value.stage)
-        restarted.dismiss(restarted.state.value)
+        assertEquals(StoreDirectoryUpdateStage.IDLE, restarted.state.value.stage)
+        assertEquals(1, source.checkCount)
         now++
         restarted.request()
         assertEquals(StoreDirectoryUpdateStage.CHECKING, restarted.state.value.stage)
     }
 
-    @Test fun debugChecksIgnorePersistedDeadlineAndCanRepeat() = runTest {
-        val source = Source()
-        val update = StoreDirectoryUpdate(Long.MAX_VALUE, {}, this, source, { _, _ -> }, checkIntervalMillis = 0L)
-        repeat(2) {
-            update.request()
-            advanceUntilIdle()
-            assertEquals(StoreDirectoryUpdateStage.CURRENT, update.state.value.stage)
-            update.dismiss(update.state.value)
-        }
+    @Test fun cancellationRetainsCooldownUntilExactDeadline() = runTest {
+        var now = 1_000L
+        val source = Source(result = StoreDirectorySnapshot("new", byteArrayOf(), emptyList(), "1.0.60"))
+        val update = StoreDirectoryUpdate(0, {}, this, source, { _, _ -> }, now = { now })
+        update.request()
+        advanceUntilIdle()
+        assertEquals(StoreDirectoryUpdateStage.AVAILABLE, update.state.value.stage)
+        update.dismiss(update.state.value)
+        assertEquals(300_000L, update.remainingMillis())
+        update.request()
+        advanceUntilIdle()
+        assertEquals(1, source.checkCount)
+        now += 300_000L
+        assertEquals(0L, update.remainingMillis())
+        update.request()
+        advanceUntilIdle()
+        assertEquals(2, source.checkCount)
     }
 
     @Test fun displayVersionIsAppliedVerbatimRegardlessOfOrdering() = runTest {
@@ -83,9 +92,11 @@ class StoreDirectoryUpdateTest {
         private val result: StoreDirectorySnapshot? = null,
     ) : StoreDirectorySource {
         var checkedHash: String? = null
+        var checkCount = 0
         override fun restore() = stored
         override fun check(currentHash: String?): StoreDirectorySnapshot? {
             checkedHash = currentHash
+            checkCount++
             return result
         }
 

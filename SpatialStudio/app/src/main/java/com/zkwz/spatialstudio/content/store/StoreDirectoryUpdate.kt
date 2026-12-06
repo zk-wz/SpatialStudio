@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-internal enum class StoreDirectoryUpdateStage { IDLE, CHECKING, AVAILABLE, CURRENT, APPLYING, UPDATED, FAILED, TOO_SOON }
+internal enum class StoreDirectoryUpdateStage { IDLE, CHECKING, AVAILABLE, CURRENT, APPLYING, UPDATED, FAILED }
 
 internal data class StoreDirectoryUpdateState(
     val stage: StoreDirectoryUpdateStage = StoreDirectoryUpdateStage.IDLE,
@@ -26,9 +26,8 @@ class StoreDirectoryUpdate internal constructor(
     private val source: StoreDirectorySource,
     private val applyDirectory: (List<StoreDirectoryEntry>, String?) -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
-    private val checkIntervalMillis: Long = CHECK_INTERVAL_MILLIS,
 ) {
-    private val mutable = MutableStateFlow(StoreDirectoryUpdateState(nextCheckAt = if (checkIntervalMillis == 0L) 0L else nextCheckAt))
+    private val mutable = MutableStateFlow(StoreDirectoryUpdateState(nextCheckAt = nextCheckAt))
     internal val state = mutable.asStateFlow()
     private var activeHash: String? = null
     private var pending: StoreDirectorySnapshot? = null
@@ -46,12 +45,8 @@ class StoreDirectoryUpdate internal constructor(
 
     @Synchronized
     internal fun request() {
-        if (state.value.stage != StoreDirectoryUpdateStage.IDLE) return
-        if (remainingMillis() > 0) {
-            mutable.value = state.value.copy(stage = StoreDirectoryUpdateStage.TOO_SOON)
-            return
-        }
-        val deadline = if (checkIntervalMillis == 0L) 0L else now() + checkIntervalMillis
+        if (state.value.stage != StoreDirectoryUpdateStage.IDLE || remainingMillis() > 0) return
+        val deadline = now() + CHECK_INTERVAL_MILLIS
         saveNextCheckAt(deadline)
         mutable.value = StoreDirectoryUpdateState(StoreDirectoryUpdateStage.CHECKING, deadline)
         scope.launch {

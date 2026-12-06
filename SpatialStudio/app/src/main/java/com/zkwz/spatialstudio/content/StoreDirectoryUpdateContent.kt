@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -15,11 +19,22 @@ import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate
 import com.zkwz.spatialstudio.content.store.StoreDirectoryUpdateStage
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun StoreDirectoryUpdateContent(update: StoreDirectoryUpdate) {
     val state by update.state.collectAsStateWithLifecycle()
-    ManagementButton(onClick = update::request) {
+    var cooldownComplete by remember(update, state.nextCheckAt) { mutableStateOf(update.remainingMillis() == 0L) }
+    LaunchedEffect(update, state.nextCheckAt) {
+        var remaining = update.remainingMillis()
+        cooldownComplete = remaining == 0L
+        while (remaining > 0) {
+            delay(remaining)
+            remaining = update.remainingMillis()
+        }
+        cooldownComplete = true
+    }
+    ManagementButton(onClick = update::request, enabled = cooldownComplete && state.stage == StoreDirectoryUpdateStage.IDLE) {
         ManagementControlText(stringResource(R.string.management_check_store_update))
     }
 
@@ -29,7 +44,6 @@ internal fun StoreDirectoryUpdateContent(update: StoreDirectoryUpdate) {
         StoreDirectoryUpdateStage.CURRENT -> stringResource(R.string.management_store_update_current)
         StoreDirectoryUpdateStage.UPDATED -> stringResource(R.string.management_store_update_applied)
         StoreDirectoryUpdateStage.FAILED -> stringResource(R.string.management_store_update_failed)
-        StoreDirectoryUpdateStage.TOO_SOON -> stringResource(R.string.management_store_update_cooldown)
         else -> return
     }
     val shown = state

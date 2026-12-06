@@ -693,7 +693,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                         scope = appScope,
                         source = com.zkwz.spatialstudio.content.store.StoreDirectoryRepository(origin, File(filesDir, "appcenter-ota.catalog")),
                         applyDirectory = catalog::replaceDownloadDirectory,
-                        checkIntervalMillis = if (BuildConfig.DEBUG) 0L else 5 * 60 * 1000L,
                     )
                 },
                 benchmarkKitDeployer = benchmarkKitDeployer,
