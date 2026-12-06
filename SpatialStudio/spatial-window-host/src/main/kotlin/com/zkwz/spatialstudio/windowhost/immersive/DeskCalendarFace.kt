@@ -20,7 +20,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
 
 /** Use the two separately bound editions. The canonical USD variant alone binds only Forward. */
-internal class DeskCalendarAssets(private val context: Context, private val months: CalendarWidgetMonths, bundle: AssetBundle) :
+internal class DeskCalendarAssets(private val context: Context, private val months: CalendarWidgetMonths, bundle: AssetBundle,
+    private val aperture: WidgetApertureMaterials) :
     DeskTimeWidgetAssets(bundle, NEXT, PREVIOUS) {
     private val life = SupervisorJob()
     private val press = DeskCalendarPrint(context)
@@ -176,14 +177,14 @@ internal class DeskCalendarAssets(private val context: Context, private val mont
                 setBaseColor(donor.getBaseColor()); setRoughness(donor.getRoughness()); setMetallic(donor.getMetallic())
                 setAmbientOcclusion(donor.getAmbientOcclusion()); setEmissiveColor(donor.getEmissiveColor())
                 val ink = donor.getBaseColorTextureParameter()
-                setBaseColorTextureParameter(MaterialTextureParameter(press.blank(stand), ink.sampler, ink.uvIndex))
+                aperture.setBaseMap(this, MaterialTextureParameter(press.blank(stand), ink.sampler, ink.uvIndex))
                 toGlobal()
             }
         }
         private fun reink(slot: CalendarInk, texture: TextureResource) {
             val mat = stock.getValue(slot)
             val parameter = mat.getBaseColorTextureParameter()
-            mat.setBaseColorTextureParameter(MaterialTextureParameter(texture, parameter.sampler, parameter.uvIndex))
+            aperture.setBaseMap(mat, MaterialTextureParameter(texture, parameter.sampler, parameter.uvIndex))
         }
         fun request() {
             if (turning != null) return // finish the physical sheet already in motion, then consume the latest cursor
@@ -279,7 +280,8 @@ internal class DeskCalendarAssets(private val context: Context, private val mont
         fun releaseIfEmpty() {
             if (faces.isNotEmpty()) return
             groups.remove(id, this); scope.cancel()
-            stock.values.forEach { it.close() }; stock.clear(); leases.keys.forEach(press::release); leases.clear()
+            stock.values.forEach { aperture.forgetBaseMap(it); it.close() }
+            stock.clear(); leases.keys.forEach(press::release); leases.clear()
             if (groups.isEmpty()) { context.unregisterReceiver(localeChanges); press.closeUploads() }
         }
     }

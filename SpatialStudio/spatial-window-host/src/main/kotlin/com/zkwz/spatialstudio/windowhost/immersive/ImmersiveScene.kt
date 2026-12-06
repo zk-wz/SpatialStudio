@@ -1204,9 +1204,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         val openings = displayed
         try {
-            val ready = backdrop?.updateOpenings(openings) != false
+            val environmentReady = backdrop?.updateOpenings(openings) != false
+            val modelsReady = modelPlacement.syncPassthroughVisuals(backdrop?.passthroughModelOwners.orEmpty(), backdrop?.widgetOpenings.orEmpty())
+            val ready = environmentReady && modelsReady
             if (ready) passthroughMaskHidden.value = openings.isEmpty()
-            modelPlacement.syncPassthroughVisuals(backdrop?.passthroughModelOwners.orEmpty())
             passthroughApertures.filter { it.retired }.forEach(::closePassthroughRegion)
             if (drawnReadyId != null && ready) {
                 StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "passthrough_window",

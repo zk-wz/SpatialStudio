@@ -1,0 +1,141 @@
+package com.zkwz.spatialstudio.windowhost
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import com.pico.spatial.core.ecs.resource.TextureColorSpace
+import com.pico.spatial.core.ecs.resource.TextureCreateOption
+import com.pico.spatial.core.ecs.resource.TextureEncoding
+import com.pico.spatial.core.ecs.resource.TextureMipmapMode
+import com.pico.spatial.core.ecs.resource.TextureResource
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Vector4
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+internal data class WidgetApertureProjection(val plane: Vector4, val u: Vector4, val v: Vector4)
+
+/** Stage and portal instances sample the same measured apertures. Head motion does not upload anything. */
+internal class WidgetApertureMaps(private val materials: WidgetApertureMaterials) : AutoCloseable {
+    private var shown = emptyList<EnvironmentCutoutOpening>()
+    private var tiles = emptyList<Tile>()
+    private var planes: TextureResource? = null
+    private var coverage: TextureResource? = null
+    private val raw = TextureCreateOption().apply {
+        colorSpace = TextureColorSpace.RAW
+        textureEncoding = TextureEncoding.LINEAR
+        mipmapMode = TextureMipmapMode.NONE
+    }
+
+    private class Tile(opening: EnvironmentCutoutOpening) {
+        val inner = opening.roundedOutline
+        val outer = offsetBoundary(inner, opening.featherWidth)
+        val left = outer.minOf { it.x }
+        val bottom = outer.minOf { it.y }
+        val width = outer.maxOf { it.x } - left
+        val height = outer.maxOf { it.y } - bottom
+
+        fun paint(canvas: Canvas, column: Int, row: Int, path: Path, ink: Paint) {
+            val span = (TILE - 1).toFloat()
+            val x = column * TILE + .5f
+            val y = row * TILE + .5f
+            // Follow the same inner/outer vertex pairs as the environment's GPU band. The atlas is
+            // rasterised only when shape membership changes; animate the plane transform instead.
+            for (step in 0..32) {
+                val t = step / 32f
+                val grey = (255f * t * t * (3f - 2f * t)).roundToInt()
+                ink.color = Color.rgb(grey, grey, grey)
+                path.rewind()
+                for (i in inner.indices) {
+                    val a = outer[i]; val b = inner[i]
+                    val px = x + (a.x + (b.x - a.x) * t - left) / width * span
+                    val py = y + (a.y + (b.y - a.y) * t - bottom) / height * span
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close(); canvas.drawPath(path, ink)
+            }
+        }
+    }
+
+    fun present(openings: List<EnvironmentCutoutOpening>) {
+        if (shown == openings) return
+        if (openings.isEmpty()) {
+            materials.update(0, null, null, null)
+            close()
+            return
+        }
+        val rebuild = shown.size != openings.size || openings.indices.any { i ->
+            val a = shown[i]; val b = openings[i]
+            a.polygon != b.polygon || a.distance != b.distance || a.widthDegrees != b.widthDegrees || a.heightDegrees != b.heightDegrees
+        }
+        val nextTiles = if (rebuild) openings.map(::Tile) else tiles
+        val atlas = if (rebuild) atlas(nextTiles) else coverage!!
+        var next: TextureResource? = null
+        try {
+            val first = projection(openings.first(), nextTiles.first())
+            if (openings.size > 1) next = descriptors(openings, nextTiles)
+            materials.update(openings.size, next ?: atlas, atlas, first)
+        } catch (failure: Throwable) {
+            next?.close()
+            if (rebuild) atlas.close()
+            throw failure
+        }
+        planes?.close(); planes = next
+        if (rebuild) { coverage?.close(); coverage = atlas; tiles = nextTiles }
+        shown = openings
+    }
+
+    private fun atlas(tiles: List<Tile>): TextureResource {
+        val cols = ceil(sqrt(tiles.size.toDouble())).toInt()
+        val image = Bitmap.createBitmap(cols * TILE, (tiles.size + cols - 1) / cols * TILE, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(image)
+            canvas.drawColor(Color.BLACK)
+            val path = Path(); val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+            tiles.forEachIndexed { i, tile -> tile.paint(canvas, i % cols, i / cols, path, ink) }
+            return upload(image)
+        } finally { image.recycle() }
+    }
+
+    /** Plane equation and two affine projections, all in SDK user-world metres. */
+    private fun projection(o: EnvironmentCutoutOpening, tile: Tile): WidgetApertureProjection {
+        val scale = o.presentationScale
+        val pivot = o.pivot
+        fun row(axis: Vector3, min: Float = 0f, size: Float = 1f): Vector4 {
+            val c = o.center
+            return Vector4(axis.x / size, axis.y / size, axis.z / size,
+                -(axis.x * c.x + axis.y * c.y + axis.z * c.z + min) / size)
+        }
+        return WidgetApertureProjection(row(o.forward),
+            row(o.rotation.rotateVector(Vector3(1f, 0f, 0f)), pivot.x + (tile.left - pivot.x) * scale, tile.width * scale),
+            row(o.rotation.rotateVector(Vector3(0f, 1f, 0f)), pivot.y + (tile.bottom - pivot.y) * scale, tile.height * scale))
+    }
+
+    private fun descriptors(openings: List<EnvironmentCutoutOpening>, tiles: List<Tile>): TextureResource {
+        val words = IntArray(16 * openings.size)
+        // Row zero comes directly from uniforms: the common single-window case needs no data fetch.
+        for (i in 1 until openings.size) {
+            val p = projection(openings[i], tiles[i])
+            fun put(slot: Int, value: Float) { words[16 * i + slot] = (0xff shl 24) or (value.toRawBits() ushr 8) }
+            fun row(slot: Int, v: Vector4) {
+                put(slot, v.x); put(slot + 1, v.y); put(slot + 2, v.z); put(slot + 3, v.w)
+            }
+            row(0, p.plane); row(4, p.u); row(8, p.v)
+        }
+        val image = Bitmap.createBitmap(words, 16, openings.size, Bitmap.Config.ARGB_8888)
+        return try { upload(image) } finally { image.recycle() }
+    }
+
+    private fun upload(image: Bitmap) = TextureResource.create(image, raw).also { it.toGlobal() }
+
+    override fun close() {
+        planes?.close(); planes = null
+        coverage?.close(); coverage = null
+        shown = emptyList(); tiles = emptyList()
+    }
+
+    private companion object { const val TILE = 128 }
+}

@@ -16,7 +16,8 @@ internal interface DeskWidgetAssets : AutoCloseable {
     fun bind(root: Entity, widgetId: String, wake: () -> Unit): DeskWidgetFace
 
     companion object {
-        suspend fun load(kind: DeskWidgetKind, context: Context, months: CalendarWidgetMonths): DeskWidgetAssets {
+        suspend fun load(kind: DeskWidgetKind, context: Context, months: CalendarWidgetMonths,
+            aperture: WidgetApertureMaterials): DeskWidgetAssets {
             // Cancellation on the return from IO must not strand a fully preloaded native bundle.
             var pending: AssetBundle? = null
             var prepared: DeskWidgetAssets? = null
@@ -28,7 +29,7 @@ internal interface DeskWidgetAssets : AutoCloseable {
                             val bundle = AssetBundle.load("asset://models/Calendar/Calendar.bundle").also { pending = it }
                             bundle.preloadModel(DeskCalendarAssets.NEXT)
                             bundle.preloadModel(DeskCalendarAssets.PREVIOUS)
-                            DeskCalendarAssets(app, months, bundle)
+                            DeskCalendarAssets(app, months, bundle, aperture)
                         }
                         DeskWidgetKind.CLOCK -> {
                             val bundle = AssetBundle.load("asset://models/Clock/Clock.bundle").also { pending = it }
@@ -36,7 +37,7 @@ internal interface DeskWidgetAssets : AutoCloseable {
                             DeskClockAssets(app, bundle, ClockGlyphBook.read(app))
                         }
                         DeskWidgetKind.AUDIO_VISUALIZER -> (app as SpatialWindowHostProvider).let {
-                            AudioDiscAssets(it.guestSpectrum, it.windowHost.audioDiscSettings)
+                            AudioDiscAssets(it.guestSpectrum, it.windowHost.audioDiscSettings, aperture)
                         }
                         DeskWidgetKind.NOTEBOOK -> error("The notebook owns its separate paper rig")
                     }.also { prepared = it; pending = null }

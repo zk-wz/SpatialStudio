@@ -130,6 +130,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     val animating get() = movingWidgets.isNotEmpty()
     private val reduced get() = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     private var passthroughOwners: List<Entity> = emptyList()
+    private val apertureMaterials = WidgetApertureMaterials()
+    private val apertureMaps = WidgetApertureMaps(apertureMaterials)
     private var passthroughSyncPending = false
     private val physics = lazy { PhysicsMaterialResource().also { it.toGlobal() } }
     private val selectionVisual = lazy(::SelectionVisual)
@@ -351,7 +353,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         is PlacementModel.Widget -> when (model.kind) {
             DeskWidgetKind.NOTEBOOK -> (deskAssets ?: WidgetDeskNoteAssets.load().also { deskAssets = it }).create()
             DeskWidgetKind.CALENDAR, DeskWidgetKind.CLOCK, DeskWidgetKind.AUDIO_VISUALIZER -> faceAssets.getOrPut(model.kind) {
-                DeskWidgetAssets.load(model.kind, scene.activity, scene.host.calendarWidgetMonths).also {
+                DeskWidgetAssets.load(model.kind, scene.activity, scene.host.calendarWidgetMonths, apertureMaterials).also {
                     if (it is AudioDiscAssets) it.setVisible(stageVisible && !onboardingSuspended)
                 }
             }.create()
@@ -577,14 +579,18 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         return true
     }
 
-    fun syncPassthroughVisuals(owners: List<Entity>) {
-        if (passthroughOwners == owners && !passthroughSyncPending) return
+    fun syncPassthroughVisuals(owners: List<Entity>, openings: List<EnvironmentCutoutOpening>): Boolean {
+        val active = if (widgets.isEmpty()) emptyList() else openings
+        if (active.isNotEmpty() && !apertureMaterials.prepare(scope)) return false
+        apertureMaps.present(active)
+        if (passthroughOwners == owners && !passthroughSyncPending) return true
         passthroughOwners = owners
         passthroughSyncPending = false
         instances.values.forEach {
             try { it.presentInPassthrough(owners) }
             catch (failure: Exception) { if (it.widgetId == null) throw failure else widgetFailure(it.model, failure) }
         }
+        return true
     }
 
     private fun createInstance(model: PlacementModel, loaded: Entity, savedPropId: String?, poseFor: (Vector3) -> ShellPose): Instance {
@@ -1200,8 +1206,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     private data class PortalVisual(val root: Entity, val visual: Entity, val rig: WidgetDeskNoteRig?,
-        val face: DeskWidgetFace?) : AutoCloseable {
-        override fun close() { face?.close(); rig?.close(); root.destroy() }
+        val face: DeskWidgetFace?, val mask: AutoCloseable?) : AutoCloseable {
+        override fun close() { mask?.close(); face?.close(); rig?.close(); root.destroy() }
     }
 
     private inner class Instance(
@@ -1213,6 +1219,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         private val visualTransform = visual.components.get<TransformComponent>()!!
         private var bodyShape: PlacementHitShape? = null
         private val portalVisuals = linkedMapOf<Entity, PortalVisual>()
+        private var stageMask: AutoCloseable? = null
         val widget = model as? PlacementModel.Widget
         val widgetId = widget?.widgetId
         val deskProp = (model as? PlacementModel.Prop)?.let { PlacedDeskProp(checkNotNull(propId),it.kind) }
@@ -1407,6 +1414,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
 
         fun presentInPassthrough(owners: List<Entity>) {
+            if (widget != null) {
+                if (owners.isNotEmpty() && stageMask == null) stageMask = apertureMaterials.bind(visual)
+                else if (owners.isEmpty()) { stageMask?.close(); stageMask = null }
+            }
             for (owner in portalVisuals.keys.filterNot { it in owners }) {
                 portalVisuals.remove(owner)?.close()
             }
@@ -1450,7 +1461,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     scaleVector = visualTransform.scaleVector
                 }
                 replica.enabled = root.enabled
-                return PortalVisual(replica, copy, mirror, timeMirror)
+                return PortalVisual(replica, copy, mirror, timeMirror, widget?.let { apertureMaterials.bind(copy) })
             } catch (failure: Exception) {
                 mirror?.close()
                 timeMirror?.close()
@@ -1506,6 +1517,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 props.remove(prop.id)
                 state = state.copy(placedProps = state.placedProps - prop)
             }
+            presentInPassthrough(emptyList())
             face?.close()
             rig?.close()
             widgetId?.takeIf { widgets[it] === this }?.let { id ->
@@ -1514,7 +1526,6 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 scene.content?.clearAccessibilityActions(root)
                 closeMenu(id)
             }
-            presentInPassthrough(emptyList())
             root.destroy()
             bodyShape?.close()
         }
@@ -1685,6 +1696,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         if (toolbar.isInitialized()) toolbar.value.destroy()
         instances.values.forEach(Instance::close)
         instances.clear()
+        apertureMaterials.close()
+        apertureMaps.close()
         if (selectionVisual.isInitialized()) selectionVisual.value.close()
         deskAssets?.close()
         deskAssets = null

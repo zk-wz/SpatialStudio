@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /** Full instances and portals share one reader, visibility lease and motion. */
-internal class AudioDiscAssets(private val source: GuestSpectrum, private val settings: AudioDiscSettings) : DeskWidgetAssets {
+internal class AudioDiscAssets(private val source: GuestSpectrum, private val settings: AudioDiscSettings,
+    private val aperture: WidgetApertureMaterials) : DeskWidgetAssets {
     private val main = Handler(Looper.getMainLooper())
     private val faces = ArrayList<Face>()
     private var graphics: AudioDiscGeometry? = null
@@ -93,7 +94,7 @@ internal class AudioDiscAssets(private val source: GuestSpectrum, private val se
     override fun create() = Entity()
     override fun bind(root: Entity, widgetId: String, wake: () -> Unit): DeskWidgetFace {
         applyStyle(settings.state.value)
-        val geometry = graphics ?: AudioDiscGeometry().also {
+        val geometry = graphics ?: AudioDiscGeometry(aperture).also {
             try { it.prepare(style) } catch (failure: Throwable) { it.close(); throw failure }
             graphics = it
         }

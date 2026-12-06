@@ -83,3 +83,15 @@
 2026-11-26：用户实测确认恢复后的内置开口位置正确，但移动头部仍观察到额外遮挡。静态分析窄肩退距及远处扇形连接面可能阻挡经过真实边缘的离轴射线，改为通过每条实测边界的外张侧平面，按冻结双眼和静态20cm横纵、至多10cm轴向平移包络计算斜率，裁剪真实侧面与远壳的开口体积并集，并合并共享顶点。无实时头动输入或额外渲染通道；自然透视及包络外仍可能遮挡，扩大几何近处影响范围须复验独立模型。静态、编译、仅安装通过，实际表现待手测。
 
 2026-11-26：用户新主Stage直接照片路径实测报告，原逐眼视频遮罩黑孔且普通窗口消失。静态确认常态全幅VST球禁用导致透明开口在最大沉浸度露黑；开口启用时由原Model切换VideoComponent，窗口遮挡与此切换相关，未证明具体引擎排序缺陷。旧Portal内部逐眼羽化经验不外推至新直接Stage。按用户允许采用固定硬边，移除该专用RGBA双纹理/删除差值路线，保留直接照片Model、外缘连续Alpha及原生系统沉浸度，新增仅实测轮廓局部PASSTHROUGH Portal及对应真实世界模型视觉副本，与照片同背景排序组；固定几何无头动重算。已核对SDK6.1.9 [VideoComponent](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-video-component/index.html)、[PortalComponent](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-portal-component/index.html)。静态和编译交付不证明实际局部合成，待用户测试。
+
+## 6.2.8 在虚拟颜色层做连续擦除
+
+Editor 6.2 的 `matc` 已将项目自有材质编译为 Android Vulkan 的 SMOL-V/SPIR-V 程序，颜色和 Alpha 的混合因子均为 `ZERO, ONE_MINUS_SRC_ALPHA`，不是普通透明材质的源覆盖。用同一输入分别指定 Vulkan、OpenGL 和两者时，产出的程序与变体区逐字节一致，不能据此宣称另有已验证的 GLES 后端。输入来自开口同一世界平面上两圈顶点的 UV，`smoothstep` 得到擦除权重；源颜色不会画到虚拟环境上。通过公开的 [AssetBundle.loadMaterial](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs.resource/-asset-bundle/load-material.html) 装入。该途径不要求原生 Portal 提供逐像素可写 Alpha，也不要求能读相机或主视图颜色。
+
+擦除后由系统透视合成真实画面。公开的 [PortalComponent](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-portal-component/index.html) 并未承诺每个中间目标如何保留透明度；二进制混合状态能证明虚拟像素的计算方式，不能证明最终头显插值正确，更不能证明帧耗。需要在最高沉浸度、两类环境和独立前景下分别验收带内、带外和静止/移头的画面。
+
+## 小组件在窗前和窗后的区别
+
+6.2.8 的 [ModelComponent](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-model-component/index.html) 可分别绑定模型材质槽，但没有只裁某个实体子树的片元开关。给开口写主 Stage 深度会连带影响其他深度测试对象，不能用于「只裁小组件」。[ShaderGraphMaterial 的官方用法](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_渲染_shadergraphmaterial.md)支持从同一模板加载独立实例和设置已声明的纹理、向量参数；不是给任意内置材质动态追加代码。
+
+实现只在便签、日历、时钟和声环的材质中测试观察眼到变形后表面的线段。首窗用三个向量描述平面和局部 UV；只有交点位于眼与表面之间且落进边界框时才读取覆盖图。多个窗取最大覆盖，不相乘。主 Stage 和两个既有目标世界共享数据，实测轮廓与环境羽化带同源；不采集相机、不读回画面。边带对不透明和发光部件使用一致的空间覆盖，而非仅调低可能被不透明材质忽略的 Alpha。实际双眼边缘、发光残留、额外 GPU 时间及固件是否提前写深度均须头显取证。

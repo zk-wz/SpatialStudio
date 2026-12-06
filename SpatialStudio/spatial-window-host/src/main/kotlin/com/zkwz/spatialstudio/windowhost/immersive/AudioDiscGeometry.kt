@@ -66,7 +66,7 @@ internal object AudioDiscPalette {
 }
 
 /** Native resources shared by the Full stage and its portal draws. */
-internal class AudioDiscGeometry : AutoCloseable {
+internal class AudioDiscGeometry(private val aperture: WidgetApertureMaterials) : AutoCloseable {
     private val paints = ArrayList<UnlitMaterial>(2)
     private var strip: TextureResource? = null
     lateinit var wires: AudioDiscFilaments; private set
@@ -95,9 +95,9 @@ internal class AudioDiscGeometry : AutoCloseable {
         val previous = strip!!
         val next = texture(style)
         try {
-            paints.forEach { it.setBaseColorTexture(next) }
+            paints.forEach { aperture.setBaseMap(it, next) }
         } catch (failure: Throwable) {
-            try { paints.forEach { it.setBaseColorTexture(previous) } } finally { next.close() }
+            try { paints.forEach { aperture.setBaseMap(it, previous) } } finally { next.close() }
             throw failure
         }
         strip = next
