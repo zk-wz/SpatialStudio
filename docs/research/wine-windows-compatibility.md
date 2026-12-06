@@ -24,4 +24,4 @@ Wine/preloader/wineserver均由受控QEMU入口执行，保留原始加载合同
 
 用户于2026-11-12确认普通SpatialStudio Debug的Wine261112-3和融合版4.1-1完整验证通过，该组合在客户端标verified；Release、其他Windows应用、长期稳定及完整中断矩阵不外推通过。Wine初始配置窗问题由上述TLS ABI修订解决，配置程序自然结束，未隐藏或强关窗口。完整安装、用户确认和存档恢复事实见[Wine供给记录](wine-capability-delivery.md)及[Phase8真机分册](device-validation-phase8.md#wine独立实例干净安装及配置窗abi修订复验)。
 
-运行能力制作仅维护[当前Wine配方](../../environment-patches/wine-261112-3/README.md)与[融合版配方](../../AppCenterServer/apps/pvz-fusion/app.json)。APK只消费固定成品清单，不要求制作缓存；既有发布成品与已通过的设备环境不因源码整理重制、重装或重置。
+[Wine261204](../../environment-patches/wine-261204/README.md)为APK默认发布制品，沿用261202-2的QEMU WoW64模式切换与译码修复。全新安装和历史来源统一使用配方声明的来源检查。魔女的夜宴在6.3.0的本地Debug环境使用261202-2、原地更新的Prefix及32位DXVK通过主菜单和原生中文显示复验。261204的公开GitCode附件已匿名完整核验，设备全新安装由用户复验。见[冷安装记录](wine-capability-delivery.md#wine261202-2冷安装来源版本错误)及[融合版配方](../../AppCenterServer/apps/pvz-fusion/app.json)。

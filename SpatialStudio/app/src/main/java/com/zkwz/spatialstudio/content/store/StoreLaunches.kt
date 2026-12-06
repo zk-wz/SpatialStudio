@@ -25,6 +25,14 @@ sealed interface StoreLaunchResult {
 data class StoreLaunchFeedback(val request: Long, val message: String, val running: Boolean = false,
                                val dismissAfterMillis: Long? = 3500)
 
+data class StoreWineRecovery(val request: Long, val phase: Phase) {
+    enum class Phase { CONFIRMATION, RUNNING, FAILED }
+}
+
+internal fun StoreLaunchResult.needsWineReinitialization(): Boolean =
+    this is StoreLaunchResult.Command && (outcome as? LaunchOutcome.Failed)?.errorCode ==
+        com.zkwz.spatialstudio.runtime.api.ErrorCode.WINE_INITIALIZATION_FAILED
+
 private const val LAUNCH_NOTICE_MILLIS = 5_000L
 
 /** Per-call results survive concurrent clicks; only the latest click owns the UI feedback. */
@@ -33,12 +41,16 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
     private val state = MutableStateFlow<StoreLaunchFeedback?>(null)
     val feedback = state.asStateFlow()
     private val gate = Any()
+    private val recoveries = MutableStateFlow<StoreWineRecovery?>(null)
+    val wineRecovery = recoveries.asStateFlow()
+    private var recoveryAction: (() -> Deferred<StoreLaunchResult>)? = null
     private val busy = MutableStateFlow<Set<String>>(emptySet())
     val starting = busy.asStateFlow()
 
     fun submit(key: String? = null, lease: AutoCloseable? = null, launchNotice: String = "",
+               reinitializingWine: Boolean = false, retryWine: (() -> Deferred<StoreLaunchResult>)? = null,
                operation: suspend ((String) -> Unit) -> StoreLaunchResult): Deferred<StoreLaunchResult> {
-        synchronized(gate) {
+        val token = synchronized(gate) {
             if (key != null) {
                 if (key in busy.value) {
                     lease?.close()
@@ -46,10 +58,14 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
                 }
                 busy.value = busy.value + key
             }
+            val request = serial.incrementAndGet()
+            recoveryAction = null
+            recoveries.value = if (reinitializingWine) StoreWineRecovery(request, StoreWineRecovery.Phase.RUNNING) else null
+            request
         }
-        val token = serial.incrementAndGet()
         var noticeExpiry: kotlinx.coroutines.Job? = null
         fun showNotice(message: String) {
+            if (reinitializingWine) return
             val notice = message.trim()
             if (notice.isEmpty() || serial.get() != token) return
             state.update {
@@ -61,7 +77,9 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
                 state.update { if (it?.request == token && it.dismissAfterMillis == null) null else it }
             }
         }
-        if (launchNotice.isBlank()) {
+        if (reinitializingWine) {
+            state.update { if (serial.get() == token) StoreLaunchFeedback(token, "正在重新初始化 Wine…", running = true, dismissAfterMillis = null) else it }
+        } else if (launchNotice.isBlank()) {
             state.update { if (serial.get() == token) StoreLaunchFeedback(token, "正在准备启动…", running = true) else it }
         } else showNotice(launchNotice)
         return scope.async {
@@ -69,6 +87,16 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
             catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) { StoreLaunchResult.Rejected(StoreLaunchResult.Reason.UNAVAILABLE) }
+            synchronized(gate) {
+                if (serial.get() == token || recoveries.value?.request == token) {
+                    if (result.needsWineReinitialization() && retryWine != null) {
+                        recoveryAction = retryWine
+                        recoveries.value = StoreWineRecovery(token, if (reinitializingWine) StoreWineRecovery.Phase.FAILED else StoreWineRecovery.Phase.CONFIRMATION)
+                    } else {
+                        recoveries.value = null
+                    }
+                }
+            }
             val hasNotice = noticeExpiry != null
             val message = result.message(showAcknowledgement = !hasNotice)
             if (message == null) {
@@ -91,6 +119,9 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
                 if (cause is CancellationException) {
                     noticeExpiry?.cancel()
                     dismiss(token)
+                    synchronized(gate) {
+                        if (recoveries.value?.request == token) { recoveries.value = null; recoveryAction = null }
+                    }
                 }
             }
         }
@@ -102,6 +133,35 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
     }
 
     fun dismiss(request: Long) { state.update { if (it?.request == request) null else it } }
+
+    fun dismissWineRecovery(request: Long) = synchronized(gate) {
+        if (recoveries.value?.request == request && recoveries.value?.phase != StoreWineRecovery.Phase.RUNNING) {
+            recoveries.value = null
+            recoveryAction = null
+            dismiss(request)
+        }
+    }
+
+    fun confirmWineRecovery(request: Long) {
+        val action = synchronized(gate) {
+            val recovery = recoveries.value
+            if (recovery?.request != request || recovery.phase == StoreWineRecovery.Phase.RUNNING) return
+            val retry = recoveryAction ?: return
+            recoveries.value = recovery.copy(phase = StoreWineRecovery.Phase.RUNNING)
+            retry
+        }
+        scope.launch {
+            try { action().await() }
+            finally {
+                synchronized(gate) {
+                    // Submission rejected before a new request took ownership (e.g. maintenance).
+                    if (recoveries.value?.request == request) {
+                        recoveries.value = StoreWineRecovery(request, StoreWineRecovery.Phase.FAILED)
+                    }
+                }
+            }
+        }
+    }
 }
 
 internal suspend fun prepareStoreLaunch(
@@ -135,7 +195,8 @@ private fun StoreLaunchResult.message(showAcknowledgement: Boolean): String? = w
             "启动命令已结束，请在运行中确认窗口".takeIf { showAcknowledgement } else "启动命令异常退出，请检查运行时状态"
         is LaunchOutcome.SessionClosed -> "启动期间 Linux 会话已关闭"
         LaunchOutcome.NotRunning -> "Linux 会话未运行，请重试"
-        is LaunchOutcome.Failed -> if (result.environmentPart != null)
+        is LaunchOutcome.Failed -> if (result.errorCode == com.zkwz.spatialstudio.runtime.api.ErrorCode.WINE_INITIALIZATION_FAILED)
+            "Wine 初始化失败（4013）" else if (result.environmentPart != null)
             "无法准备应用运行环境，请重试" else "无法发送启动请求，请检查运行时状态"
     }
 }

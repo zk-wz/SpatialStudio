@@ -361,6 +361,23 @@
         512,
         512
       ]
+    },
+    {
+      "name": "sabbat-of-the-witch",
+      "source": "User-provided Sabbat of the Witch archive",
+      "package": "sanoba-witch.zip",
+      "packageSha256": "886843768054b32ec8f98664803742983a975a16d8f5adaac15e78981aeb149b",
+      "member": "sanoba witch/SabbatOfTheWitch_start.exe:RT_GROUP_ICON",
+      "sourceSha256": "7eabef00300ba2593e3a6d229f65b6deaa5b49619d0330c9c96d567ff32a31a3",
+      "executableSha256": "dce3f8501c3f9cacd50cf39eb090a44207aedd8754f0aee1aa88c95c200fc2ba",
+      "license": "LicenseRef-SabbatOfTheWitch",
+      "author": "YUZUSOFT and original asset rights holders",
+      "transformation": "Original PE icon extracted; largest embedded 256×256 image decoded to PNG without scaling",
+      "pngSha256": "595219f52df68e472a1686da99b8524c8caa903ed74b3ecd4bb64501f92d1ad8",
+      "dimensions": [
+        256,
+        256
+      ]
     }
   ],
   "localVectors": [

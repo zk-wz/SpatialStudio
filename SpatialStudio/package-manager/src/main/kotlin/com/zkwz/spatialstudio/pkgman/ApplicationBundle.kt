@@ -55,7 +55,7 @@ internal object ApplicationBundle {
                     val (name, size) = header() ?: break
                     val row = checkNotNull(expected[name])
                     require(seen.add(name) && size == row.getLong("size"))
-                    total += size; require(total <= 4L * 1024 * 1024 * 1024)
+                    total += size; require(total <= 16L * 1024 * 1024 * 1024)
                     val target = File(staging, name)
                     require(target.canonicalFile.parentFile == staging.canonicalFile && !target.exists())
                     target.outputStream().use { out ->

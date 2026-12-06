@@ -1,0 +1,26 @@
+diff --git a/linux-user/x86_64/target_syscall.h b/linux-user/x86_64/target_syscall.h
+--- a/linux-user/x86_64/target_syscall.h
++++ b/linux-user/x86_64/target_syscall.h
+@@ -1,6 +1,7 @@
+ #ifndef X86_64_TARGET_SYSCALL_H
+ #define X86_64_TARGET_SYSCALL_H
+ 
++#define __USER32_CS	(0x23)
+ #define __USER_CS	(0x33)
+ #define __USER_DS	(0x2B)
+ 
+diff --git a/linux-user/i386/cpu_loop.c b/linux-user/i386/cpu_loop.c
+--- a/linux-user/i386/cpu_loop.c
++++ b/linux-user/i386/cpu_loop.c
+@@ -443,6 +443,11 @@
+                  DESC_G_MASK | DESC_B_MASK | DESC_P_MASK | DESC_S_MASK |
+                  (3 << DESC_DPL_SHIFT) | (0xa << DESC_TYPE_SHIFT));
+ #else
++        /* Linux x86-64 places the ring-3 compatibility code segment at 0x23. */
++        write_dt(&gdt_table[__USER32_CS >> 3], 0, 0xfffff,
++                 DESC_G_MASK | DESC_B_MASK | DESC_P_MASK | DESC_S_MASK |
++                 (3 << DESC_DPL_SHIFT) | (0xa << DESC_TYPE_SHIFT));
++
+         /* 64 bit code segment */
+         write_dt(&gdt_table[__USER_CS >> 3], 0, 0xfffff,
+                  DESC_G_MASK | DESC_B_MASK | DESC_P_MASK | DESC_S_MASK |

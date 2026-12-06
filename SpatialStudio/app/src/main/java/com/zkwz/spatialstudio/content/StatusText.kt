@@ -56,6 +56,8 @@ private val statusResources = mapOf(
     "启动请求已发送，请在运行中查看窗口" to R.string.status_launch_sent,
     "启动命令已结束，请在运行中确认窗口" to R.string.status_launch_finished,
     "启动命令异常退出，请检查运行时状态" to R.string.status_launch_abnormal,
+    "Wine 初始化失败（4013）" to R.string.status_wine_initialization_failed,
+    "正在重新初始化 Wine…" to R.string.management_wine_recovery_running,
     "启动期间 Linux 会话已关闭" to R.string.status_session_closed,
     "Linux 会话未运行，请重试" to R.string.status_not_running,
     "无法发送启动请求，请检查运行时状态" to R.string.status_launch_send_failed,
@@ -100,6 +102,8 @@ private val statusResources = mapOf(
     "安装体积未知" to R.string.status_installed_size_unknown,
     "正在下载" to R.string.status_downloading,
     "正在校验" to R.string.status_verifying,
+    "正在读取安装包" to R.string.status_loading_package,
+    "正在准备安装" to R.string.status_preparing_install,
     "正在卸载" to R.string.status_uninstalling,
     "正在安装" to R.string.status_installing,
     "正在重建目录" to R.string.status_rebuilding,
@@ -119,7 +123,7 @@ internal fun statusText(message: String): String {
     val context = LocalContext.current
     fun resolve(part: String): String {
         statusResources[part]?.let { return context.getString(it) }
-        val packageStep = listOf("正在下载", "正在校验", "正在卸载", "正在安装", "正在重建目录", "处理中")
+        val packageStep = listOf("正在下载", "正在校验", "正在读取安装包", "正在准备安装", "正在卸载", "正在安装", "正在重建目录", "处理中")
             .firstOrNull { part.startsWith("$it ") }
         if (packageStep != null) return context.getString(checkNotNull(statusResources[packageStep])) + part.removePrefix(packageStep)
         val code = part.substringBefore(": ")

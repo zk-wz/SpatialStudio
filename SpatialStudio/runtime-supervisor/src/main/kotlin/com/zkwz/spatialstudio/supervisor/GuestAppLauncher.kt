@@ -47,6 +47,7 @@ class GuestAppLauncher(
     private val languageEnvironment: suspend () -> Map<String, String> = { emptyMap() },
     private val codecEnvironment: suspend () -> Map<String, String> = { emptyMap() },
     private val ensureCredentials: suspend () -> CredentialReadiness = { CredentialReadiness.READY },
+    private val managedWineLauncher: () -> Boolean = { false },
     private val fontEnvironment: suspend () -> Map<String, String> = { emptyMap() },
 ) {
 
@@ -84,13 +85,6 @@ class GuestAppLauncher(
     )
     private val names = MutableStateFlow<Map<LaunchId, GuestApplicationName>>(emptyMap())
     val applicationNames: StateFlow<Map<LaunchId, GuestApplicationName>> = names.asStateFlow()
-
-    /**
-     * Whether any foot process is currently in the guest registry.
-     * Launch is NOT single-flight: every click allocates a new launchId.
-     */
-    val isTerminalRunning: Boolean
-        get() = supervisor.guests.value.any { it.argv.firstOrNull() == "/usr/bin/foot" }
 
     private val waylandEnv = mapOf(
         "WAYLAND_DISPLAY" to "wayland-0",
@@ -131,11 +125,13 @@ class GuestAppLauncher(
     suspend fun launchApp(argv: List<String>, extraEnv: Map<String, String> = emptyMap()): LaunchId? =
         (launchAppResult(argv, extraEnv) as? LaunchOutcome.TimedOut)?.launchId
 
-    suspend fun launchAppResult(argv: List<String>, extraEnv: Map<String, String> = emptyMap(), applicationName: GuestApplicationName? = null): LaunchOutcome {
+    suspend fun launchAppResult(argv: List<String>, extraEnv: Map<String, String> = emptyMap(), applicationName: GuestApplicationName? = null,
+        reinitializeWine: Boolean = false): LaunchOutcome {
         if (argv.isEmpty()) return LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "empty argv")
         return rememberName(applicationName, launchUserApplication(
             argv = argv,
             extraEnv = extraEnv,
+            reinitializeWine = reinitializeWine,
         ))
     }
 
@@ -192,6 +188,7 @@ class GuestAppLauncher(
         argv: List<String>,
         extraEnv: Map<String, String> = emptyMap(),
         requireCredentials: Boolean = true,
+        reinitializeWine: Boolean = false,
     ): LaunchOutcome = supervisor.withRuntimeUse {
         launchAfterAudioStartAttempt(
             ensureAudio = ::ensureAudioSidecar,
@@ -236,9 +233,27 @@ class GuestAppLauncher(
                     )
                     return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, reason, preparing)
                 }
+                val env = waylandEnv + environment + extraEnv + mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS)
+                if (argv.firstOrNull() == "/usr/local/bin/spatial-wine" && managedWineLauncher()) {
+                    val prepare = listOf(argv.first(), "--prepare-only") +
+                        (if (reinitializeWine) listOf("--reinitialize") else emptyList()) + argv.drop(1)
+                    val outcome = preserveLaunchOutcome {
+                        supervisor.launchCommand(prepare, env, uid = GuestIdentity.USER_UID,
+                            gid = GuestIdentity.USER_GID, timeoutMs = Long.MAX_VALUE)
+                    }
+                    if (outcome !is LaunchOutcome.Completed || outcome.exit.exitCode != 0 || outcome.exit.signal != null) {
+                        val result = if (outcome is LaunchOutcome.Completed && outcome.exit.exitCode == 78 && outcome.exit.signal == null)
+                            LaunchOutcome.Failed(ErrorCode.WINE_INITIALIZATION_FAILED, "wine_initialization_failed") else outcome
+                        if (result is LaunchOutcome.Failed && result.errorCode == ErrorCode.WINE_INITIALIZATION_FAILED) {
+                            StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                                errorCode = result.errorCode, result = "error", fields = mapOf("reason" to result.detail))
+                        }
+                        return@userLaunch result
+                    }
+                }
                 launchArgvResult(
                     argv = argv,
-                    env = waylandEnv + environment + extraEnv + mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS),
+                    env = env,
                     uid = GuestIdentity.USER_UID,
                     gid = GuestIdentity.USER_GID,
                 )

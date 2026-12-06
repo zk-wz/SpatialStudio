@@ -583,6 +583,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor,
                 languageEnvironment = guestLocale::environment,
                 codecEnvironment = { codecBroker.environment() },
+                managedWineLauncher = provisioner::managedWineLauncherAvailable,
                 ensureCredentials = credentialSession::ensureReady) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }

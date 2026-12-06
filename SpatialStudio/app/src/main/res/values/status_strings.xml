@@ -17,6 +17,7 @@
     <string name="status_launch_sent">Launch requested. Check the Windows page.</string>
     <string name="status_launch_finished">Launch command finished. Check the Windows page.</string>
     <string name="status_launch_abnormal">Launch command failed. Check runtime status.</string>
+    <string name="status_wine_initialization_failed">Wine initialization failed (4013)</string>
     <string name="status_session_closed">The Linux session closed during launch.</string>
     <string name="status_not_running">The Linux session is not running. Try again.</string>
     <string name="status_launch_send_failed">Could not send the launch request. Check runtime status.</string>
@@ -61,6 +62,8 @@
     <string name="status_installed_size_unknown">Installed size unknown</string>
     <string name="status_downloading">Downloading</string>
     <string name="status_verifying">Verifying</string>
+    <string name="status_loading_package">Reading package</string>
+    <string name="status_preparing_install">Preparing installation</string>
     <string name="status_uninstalling">Uninstalling</string>
     <string name="status_installing">Installing</string>
     <string name="status_rebuilding">Rebuilding catalog</string>

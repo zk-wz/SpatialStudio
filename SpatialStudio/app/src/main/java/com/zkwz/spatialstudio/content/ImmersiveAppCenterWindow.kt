@@ -171,8 +171,10 @@ internal fun StoreManagementFeedback(graph: AppGraph, openAdvanced: () -> Unit) 
     val controller = graph.storeController
     val tx by controller.tx.collectAsStateWithLifecycle()
     val feedback by controller.launchFeedback.collectAsStateWithLifecycle()
+    val wineRecovery by controller.wineRecovery.collectAsStateWithLifecycle()
     ModelPresentationFrame(tx, feedback)
     StoreSnackbar(tx, feedback, controller)
+    StoreWineRecoveryPrompt(wineRecovery, controller)
     AdditionalCapabilityPrompt(controller)
     ChildProcessLimitPrompt(controller, openAdvanced)
     com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt(graph, dialog = { dismiss, content ->

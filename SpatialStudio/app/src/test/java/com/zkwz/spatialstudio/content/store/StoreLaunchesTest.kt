@@ -13,6 +13,33 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class StoreLaunchesTest {
+    @Test fun wineInitializationFailureNeedsExplicitConfirmationAndRetriesOnce() = runTest {
+        val launches = StoreLaunches(this)
+        val failure = StoreLaunchResult.Command(LaunchOutcome.Failed(
+            com.zkwz.spatialstudio.runtime.api.ErrorCode.WINE_INITIALIZATION_FAILED, "wine_initialization_failed"))
+        var retries = 0
+        val completed = StoreLaunchResult.Command(LaunchOutcome.TimedOut(LaunchId("wine-app")))
+        launches.submit(key = "wine.desktop", retryWine = {
+            launches.submit(key = "wine.desktop", reinitializingWine = true) { retries++; completed }
+        }) { failure }.await()
+        val request = launches.wineRecovery.value!!
+        assertEquals(StoreWineRecovery.Phase.CONFIRMATION, request.phase)
+        assertEquals(0, retries)
+        launches.confirmWineRecovery(request.request)
+        launches.confirmWineRecovery(request.request)
+        runCurrent()
+        assertEquals(1, retries)
+        assertNull(launches.wineRecovery.value)
+    }
+
+    @Test fun normalLaunchFailureNeverOffersWineReinitialization() = runTest {
+        val launches = StoreLaunches(this)
+        launches.submit(retryWine = { error("must not retry") }) {
+            StoreLaunchResult.Command(LaunchOutcome.Failed(com.zkwz.spatialstudio.runtime.api.ErrorCode.GUEST_CMD_LAUNCH_FAILED, "generic"))
+        }.await()
+        assertNull(launches.wineRecovery.value)
+    }
+
     @Test fun configuredNoticeExpiresWhileLaunchKeepsRunning() = runTest {
         val launches = StoreLaunches(this)
         val response = CompletableDeferred<StoreLaunchResult>()

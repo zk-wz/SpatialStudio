@@ -49,7 +49,7 @@ def load_release(folder, public_key):
             url = urlsplit(entry['url'])
             if url.scheme != 'https' or not url.hostname or url.username or url.password or url.fragment or len(entry['url']) > 4096:
                 raise ValueError('包直链必须为HTTPS')
-        if type(entry['size']) is not int or not 1 <= entry['size'] <= 4 * 1024 ** 3:
+        if type(entry['size']) is not int or not 1 <= entry['size'] <= 16 * 1024 ** 3:
             raise ValueError('包文件元信息无效')
     # 不访问任何安装包路径，也不通过 HTTP 代理直链。
     files = {}

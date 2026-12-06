@@ -219,7 +219,7 @@ class ProjectRepository(configBytes: ByteArray) {
         if (bundle) require(name.endsWith(".tar.gz")) else require(name.length <= 100 &&
             (name in setOf("spatial.db", "spatial.db.sig") || name.endsWith(".pkg.tar.xz") || name.endsWith(".pkg.tar.xz.sig") ||
                 name.endsWith(".pkg.tar.zst") || name.endsWith(".pkg.tar.zst.sig")))
-        require(integer(row, "size") in 1..4L * 1024 * 1024 * 1024)
+        require(integer(row, "size") in 1..16L * 1024 * 1024 * 1024)
     }
 
     private fun parseManifest(bytes: ByteArray): JSONObject {
@@ -234,7 +234,7 @@ class ProjectRepository(configBytes: ByteArray) {
             require(names.add(row.getString("filename")))
             total += integer(row, "size")
         }
-        require(total <= 4L * 1024 * 1024 * 1024 && names.contains("spatial.db"))
+        require(total <= 16L * 1024 * 1024 * 1024 && names.contains("spatial.db"))
         val rows = manifest.getJSONArray("packages"); require(rows.length() in 1..1023)
         val packageNames = HashSet<String>(); val packageFiles = HashSet<String>()
         for (i in 0 until rows.length()) {

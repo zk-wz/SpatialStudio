@@ -60,6 +60,7 @@ impl ErrorCode {
     pub const SUPERVISOR_STALE_STATE_RECOVERED: ErrorCode = ErrorCode(4010);
     pub const GUEST_INIT_VERSION_MISMATCH: ErrorCode = ErrorCode(4011);
     pub const ROOTFS_INSTALL_IN_PROGRESS: ErrorCode = ErrorCode(4012);
+    pub const WINE_INITIALIZATION_FAILED: ErrorCode = ErrorCode(4013);
 
     // Compositor host (5000)
     pub const COMPOSITOR_START_FAILED: ErrorCode = ErrorCode(5001);

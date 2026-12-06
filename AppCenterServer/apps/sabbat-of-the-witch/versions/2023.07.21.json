@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "version": "2023.07.21",
+  "mode": "windows",
+  "packageVersion": "2023.07.21-1",
+  "package": {
+    "name": "sabbat-of-the-witch",
+    "architecture": "aarch64",
+    "filename": "sabbat-of-the-witch-2023.07.21-1-aarch64.pkg.tar.xz",
+    "version": "2023.07.21-1",
+    "license": [
+      "LicenseRef-SabbatOfTheWitch"
+    ]
+  },
+  "source": {
+    "format": "user-zip",
+    "filename": "sanoba-witch.zip",
+    "sha256": "886843768054b32ec8f98664803742983a975a16d8f5adaac15e78981aeb149b",
+    "size": 7221146345,
+    "provenance": "user-provided"
+  },
+  "build": {
+    "archiveRoot": "sanoba witch",
+    "windowsArchitecture": "x86",
+    "executable": "SabbatOfTheWitch_start.exe",
+    "executableSha256": "dce3f8501c3f9cacd50cf39eb090a44207aedd8754f0aee1aa88c95c200fc2ba",
+    "arguments": [],
+    "excludeDirectories": [
+      "savedata",
+      "╚½CG┤µ╡╡"
+    ],
+    "buildDate": 1796169600,
+    "parallelCompression": true
+  },
+  "patches": []
+}
