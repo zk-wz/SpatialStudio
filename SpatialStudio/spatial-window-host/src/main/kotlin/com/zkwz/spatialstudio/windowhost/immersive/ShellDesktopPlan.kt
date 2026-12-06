@@ -3,7 +3,11 @@ package com.zkwz.spatialstudio.windowhost
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.max
-import kotlin.math.tan
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 /**
  * Real constraints of one business window. Content pixels are joined to meters only through this
@@ -125,9 +129,6 @@ internal object ShellDesktopDefaults {
     const val DEFAULT_COLUMN_CELLS = 28
     const val FOCUS_WIDTH_M = 2.0
     const val FOCUS_HEIGHT_M = 1.05
-    const val SAFE_YAW_DEGREES = 55.0
-    const val SAFE_PITCH_DEGREES = 35.0
-    const val FREE_DEPTH_M = .12
     /** Outboard resize corners: their hit size and outset are the only lateral controls. */
     val FREE_SIDE_M = (ShellFrameLayout.FRAME_OUTSET + ShellFrameLayout.CORNER_HIT_SIZE / 2f).toDouble()
     /** Real lower toolbar edge: GAP_M is the centre offset, so only half the toolbar follows it. */
@@ -166,8 +167,8 @@ internal data class ShellFreePlanResult(
 )
 
 /**
- * Bounded, non-overlapping free expansion in the reference frame. Order comes from the caller's
- * reading order; no hash iteration, no NaN sentinel and no silent loss when the safe domain ends.
+ * Free expansion starts in the current view, at the ordinary window radius. Each independent
+ * body has its own facing pose; angular footprints include the actual chrome and accessories.
  */
 internal object ShellFreeLayout {
     /** Everything that leaves the body on a free window; the next row never shares this band. */
@@ -176,7 +177,6 @@ internal object ShellFreeLayout {
         val height get() = top + bottom
         val offsetX get() = (right - left) / 2
         val offsetY get() = (top - bottom) / 2
-        fun scaled(scale: Double) = Insets(left * scale, right * scale, top * scale, bottom * scale)
     }
 
     private fun insets(fact: ShellWindowFacts,widthM: Double): Insets {
@@ -203,78 +203,60 @@ internal object ShellFreeLayout {
     fun plan(
         visible: List<WindowId>, minimized: Set<WindowId>, facts: Map<WindowId, ShellWindowFacts>,
         memories: Map<WindowId, ShellFreeLayoutMemory?>, reference: ShellPose, preferences: DesktopPreferences,
-        reflow: Boolean, depthM: Double = 0.0,
+        reflow: Boolean, view: ShellPose? = null, occupied: List<ShellWindowFacts> = emptyList(),
     ): ShellFreePlanResult {
         val windows = LinkedHashMap<WindowId, ShellPlannedWindow>()
         val limited = LinkedHashMap<WindowId, ShellPlanRejection>()
         val rejected = ArrayList<WindowId>()
         if (!preferences.valid()) return ShellFreePlanResult(windows, limited, (visible + minimized).distinct())
-        val distance = preferences.distanceM.toDouble() / reference.scale
-        val halfWidth = distance * tan(ShellDesktopDefaults.SAFE_YAW_DEGREES * Math.PI / 180)
-        val halfHeight = distance * tan(ShellDesktopDefaults.SAFE_PITCH_DEGREES * Math.PI / 180)
-        var cursorX = -halfWidth
-        var cursorTop = halfHeight
-        var rowHeight = 0.0
-        fun localScale(id: WindowId): Float {
-            val memory = memories[id]
-            return ModelDistanceScale(memory?.referenceDistance ?: ModelWindowPlacement.DISTANCE_M,
-                memory?.baseScale ?: 1f).factor(preferences.distanceM) / reference.scale
-        }
-        fun preserved(id: WindowId, fact: ShellWindowFacts, size: ShellContentSize) {
-            val local = reference.relative(fact.pose)
-            val insets = insets(fact, size.width.toDouble() / fact.pixelsPerMeter).scaled(local.scale.toDouble())
-            val bodyX = local.position.x.toDouble()
-            val bodyY = local.position.y.toDouble()
-            windows[id] = ShellPlannedWindow(id,
-                ShellRect(bodyX + insets.offsetX, bodyY + insets.offsetY,
-                    size.width / fact.pixelsPerMeter * local.scale + insets.width,
-                    size.height / fact.pixelsPerMeter * local.scale + insets.height),
-                size, fact.pose, true)
+        // The central container reference is only a fallback when no current head sample exists.
+        val eye = view ?: ShellPose(reference.compose(ShellPose(Vector3(0f, 0f,
+            preferences.distanceM / reference.scale))).position, reference.rotation)
+        val radius = ModelWindowPlacement.DISTANCE_M
+        val forward = eye.rotation.rotateVector(Vector3(0f, 0f, -1f))
+        val up = eye.rotation.rotateVector(Vector3(0f, 1f, 0f))
+        val space = occupied.mapTo(ArrayList()) { fact ->
+            angularBounds(eye, fact.pose, envelope(fact, ShellContentSize(fact.sizing.width, fact.sizing.height)))
         }
         for (id in visible) {
             val fact = facts[id]
-            if(fact==null) {rejected+=id;continue}
-            if (!fact.usable) { rejected += id; continue }
-            val size = restoredSize(fact, memories[fact.id])
-            val scale = localScale(id)
-            val insets = insets(fact,size.width.toDouble()/fact.pixelsPerMeter).scaled(scale.toDouble())
-            val width = size.width.toDouble() / fact.pixelsPerMeter * scale
-            val height = size.height.toDouble() / fact.pixelsPerMeter * scale
-            val envelopeWidth = width + insets.width
-            val envelopeHeight = height + insets.height
-            val fitsRow = envelopeWidth <= halfWidth * 2 && envelopeHeight <= halfHeight * 2
-            val kept = !reflow && legal(fact.pose)
-            if (!fitsRow || kept) {
-                if (kept) {
-                    preserved(id, fact, size)
-                    if (!fitsRow) limited[id] = ShellPlanRejection.NO_FEASIBLE_LAYOUT
-                } else if (legal(fact.pose)) {
-                    preserved(id, fact, size)
-                    limited[id] = ShellPlanRejection.NO_FEASIBLE_LAYOUT
-                } else rejected += id
-                continue
+            if (fact == null || !fact.usable) { rejected += id; continue }
+            val size = restoredSize(fact, memories[id])
+            val footprint = envelope(fact, size)
+            val memory = memories[id]
+            val scale = ModelDistanceScale(memory?.referenceDistance ?: ModelWindowPlacement.DISTANCE_M,
+                memory?.baseScale ?: 1f).factor(radius)
+            val pose = if (!reflow && legal(fact.pose)) fact.pose else {
+                fun candidateAt(yaw: Double, pitch: Double): ShellPose {
+                    val direction = Vector3((sin(yaw)*cos(pitch)).toFloat(), sin(pitch).toFloat(),
+                        (-cos(yaw)*cos(pitch)).toFloat())
+                    val position = eye.position + eye.rotation.rotateVector(direction * radius)
+                    val rotation = ModelSpatialDrag.facing(position, eye.position, forward, up)
+                        ?: shellFacingViewer(position, eye.position)
+                    return ShellPose(position, rotation, scale)
+                }
+                var best = candidateAt(0.0, 0.0)
+                var bestBounds = angularBounds(eye, best, footprint)
+                var bestOverlap = space.sumOf { overlap(bestBounds, it) }
+                for ((yaw, pitch) in directions) {
+                    if (bestOverlap == 0.0) break
+                    val candidate = candidateAt(yaw, pitch)
+                    val bounds = angularBounds(eye, candidate, footprint)
+                    val overlap = space.sumOf { overlap(bounds, it) }
+                    if (overlap < bestOverlap) {
+                        best = candidate
+                        bestBounds = bounds
+                        bestOverlap = overlap
+                    }
+                }
+                space += bestBounds
+                best
             }
-            if (cursorX > -halfWidth && cursorX + envelopeWidth > halfWidth + 1e-7) {
-                cursorX = -halfWidth
-                cursorTop -= rowHeight + ShellDesktopDefaults.GAP_M
-                rowHeight = 0.0
-            }
-            if (cursorTop - envelopeHeight < -halfHeight - 1e-7) {
-                if (legal(fact.pose)) {
-                    preserved(id, fact, size)
-                    limited[id] = ShellPlanRejection.NO_FEASIBLE_LAYOUT
-                } else rejected += id
-                continue
-            }
-            val envelopeX = cursorX + envelopeWidth / 2
-            val envelopeY = cursorTop - envelopeHeight / 2
-            val x = envelopeX - insets.offsetX
-            val y = envelopeY - insets.offsetY
-            windows[id] = ShellPlannedWindow(id, ShellRect(envelopeX, envelopeY, envelopeWidth, envelopeHeight), size,
-                reference.compose(ShellPose(Vector3(x.toFloat(), y.toFloat(), (depthM / reference.scale).toFloat()),
-                    scale = scale)), true)
-            cursorX += envelopeWidth + ShellDesktopDefaults.GAP_M
-            rowHeight = max(rowHeight, envelopeHeight)
+            val local = reference.relative(pose)
+            val localScale = local.scale.toDouble()
+            windows[id] = ShellPlannedWindow(id, ShellRect(
+                local.position.x + footprint.x * localScale, local.position.y + footprint.y * localScale,
+                footprint.width * localScale, footprint.height * localScale), size, pose, true)
         }
         for (id in minimized) {
             val fact = facts[id]
@@ -285,6 +267,53 @@ internal object ShellFreeLayout {
                 size.height.toDouble() / fact.pixelsPerMeter), size, null, false)
         }
         return ShellFreePlanResult(windows, limited, rejected)
+    }
+
+    // Prefer centre, then neighbouring horizontal positions, then higher/lower rows. Wider
+    // peripheral positions are considered before accepting overlap in a crowded front sector.
+    private val directions = (-85..85 step 5).flatMap { yaw ->
+        (-55..55 step 5).map { pitch -> yaw to pitch }
+    }.sortedWith(compareBy<Pair<Int,Int>> { (yaw, pitch) ->
+        when {
+            pitch == 0 && abs(yaw) <= 55 -> 0
+            abs(yaw) <= 55 && abs(pitch) <= 35 -> 1
+            else -> 2
+        }
+    }.thenBy { (yaw, pitch) -> yaw*yaw + 2*pitch*pitch })
+        .drop(1).map { (yaw, pitch) -> Math.toRadians(yaw.toDouble()) to Math.toRadians(pitch.toDouble()) }
+
+    /** Project the footprint corners and edge midpoints, including differently oriented windows. */
+    internal fun angularBounds(eye: ShellPose, pose: ShellPose, footprint: ShellRect): ShellRect {
+        val inverse = eye.rotation.conjugate()
+        fun angle(point: Vector3): Pair<Double, Double> {
+            val local = inverse.rotateVector(point - eye.position)
+            return atan2(local.x.toDouble(), -local.z.toDouble()) to
+                atan2(local.y.toDouble(), hypot(local.x.toDouble(), local.z.toDouble()))
+        }
+        val centre = angle(pose.position).first
+        val corners = listOf(footprint.left, footprint.x, footprint.right).flatMap { x ->
+            listOf(footprint.bottom, footprint.y, footprint.top).map { y ->
+                val (yaw, pitch) = angle(pose.position + pose.rotation.rotateVector(Vector3(x.toFloat(), y.toFloat(), 0f) * pose.scale))
+                val delta = yaw - centre
+                centre + atan2(sin(delta), cos(delta)) to pitch
+            }
+        }
+        val left = corners.minOf { it.first }
+        val right = corners.maxOf { it.first }
+        val bottom = corners.minOf { it.second }
+        val top = corners.maxOf { it.second }
+        return ShellRect((left+right)/2, (bottom+top)/2, right-left, top-bottom)
+    }
+
+    private val angularGap = atan2(ShellDesktopDefaults.GAP_M, ModelWindowPlacement.DISTANCE_M.toDouble())
+
+    private fun overlap(a: ShellRect, b: ShellRect): Double {
+        val height = (minOf(a.top, b.top) - maxOf(a.bottom, b.bottom) + angularGap).coerceAtLeast(0.0)
+        val delta = a.x-b.x
+        val distance = abs(atan2(sin(delta), cos(delta)))
+        val width = minOf(a.width + angularGap, b.width + angularGap,
+            (a.width+b.width)/2 - distance + angularGap).coerceAtLeast(0.0)
+        return width * height
     }
 
     private fun legal(pose: ShellPose): Boolean =

@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.assertEquals
@@ -39,6 +40,7 @@ class ShellDesktopControllerTest {
         reference: () -> ShellPose? = { ShellPose(Vector3.ZERO) },
         preferences: DesktopPreferences = DesktopPreferences(),
         recallPose: (ShellWindowFacts) -> ShellPose? = { null },
+        viewerFrame: () -> ShellPose? = { null },
     ) {
         var factsById = facts.associateBy { it.id }
         var factReads = 0
@@ -47,7 +49,7 @@ class ShellDesktopControllerTest {
         val port = ControllerPort(factsById)
         val transitions = ShellTransitionCoordinator(desktop, metadata, port)
         val controller = ShellDesktopController(desktop, metadata, { factReads++; factsById }, reference,
-            { preferences }, transitions, recallPose = recallPose)
+            { preferences }, transitions, recallPose = recallPose, viewerFrame = viewerFrame)
     }
 
     private fun tiled(vararg rows: ShellDesktopRow, active: Long, selected: WindowId): ShellDesktopSnapshot =
@@ -738,6 +740,29 @@ class ShellDesktopControllerTest {
         assertNull(plan.windows.getValue(b).pose)
         assertEquals(ShellDesktopMode.TILED, rig.desktop.state.value.mode)
         assertNull(rig.transitions.applied)
+    }
+
+    @Test fun exitingCanopyStartsWithSelectedWindowAtCurrentViewNotContainerPlane() {
+        val eye = ShellPose(Vector3(2f, 1.8f, 1f), Quat(Vector3(0f, 1f, 0f), .8f))
+        val far = ShellPose(Vector3(0f, 1.6f, -9f))
+        val rig = Rig(desktopFact(a, pose = far), desktopFact(b, pose = far),
+            desktopFact(c, minimized = true), viewerFrame = { eye })
+        val source = ShellDesktopSnapshot(mode = ShellDesktopMode.CANOPY).withTopology(canopy = listOf(
+            ShellCanopyMember(a, -20.0, 0.0, 10.0, 5.0),
+            ShellCanopyMember(b, 0.0, 0.0, 10.0, 5.0),
+            ShellCanopyMember(c, 0.0, 0.0, 10.0, 5.0, ShellCanopyWorkspace.SECOND)))
+            .copy(selected = b)
+        assertTrue(rig.desktop.commit(0, source))
+        val plan = (rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FREEFORM))
+            as ShellCommandResult.Preview).plan
+        val expected = ModelWindowPlacement.position(eye.position, eye.rotation.rotateVector(Vector3(0f, 0f, -1f)))
+        val first = plan.windows.getValue(b).pose!!
+        assertEquals(expected.x, first.position.x, 1e-5f)
+        assertEquals(expected.y, first.position.y, 1e-5f)
+        assertEquals(expected.z, first.position.z, 1e-5f)
+        assertNotEquals(first.position, plan.windows.getValue(a).pose!!.position)
+        assertNull(plan.windows.getValue(c).pose)
+        assertEquals(ShellDesktopMode.CANOPY, rig.desktop.state.value.mode)
     }
 
     @Test fun enteringManagementKeepsTheOriginalFreeSizePreference() {

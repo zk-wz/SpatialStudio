@@ -85,7 +85,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
     val controller = ShellDesktopController(desktop, metadata, ::allFacts,
         {centralReference()},
         { preferences }, transitions,{!geometryDirty},
-        {scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}}, ::recallPose)
+        {scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}}, ::recallPose,
+        { scene.placementPose()?.let { head ->
+            ShellPose(scene.owner.convertPositionFrom(head.position, null),
+                scene.owner.convertRotationFrom(head.rotation, null))
+        } })
     val residency = ShellResidency(this)
     private val accessoryMotion = if(teaching)null else ShellAccessoryMotion(scene)
     private var anchor: ShellPose? = null

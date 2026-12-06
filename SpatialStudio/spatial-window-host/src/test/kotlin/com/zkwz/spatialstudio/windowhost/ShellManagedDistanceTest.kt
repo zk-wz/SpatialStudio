@@ -78,7 +78,7 @@ class ShellManagedDistanceTest {
             prefs.centralReference(1.6f), prefs, reflow = true)
         assertTrue(result.rejected.isEmpty())
         val window = result.windows.getValue(id)
-        assertEquals(ModelDistanceScale(2f, .75f).factor(9f), window.pose!!.scale, 1e-5f)
+        assertEquals(ModelDistanceScale(2f, .75f).factor(ModelWindowPlacement.DISTANCE_M), window.pose!!.scale, 1e-5f)
         assertEquals(ShellContentSize(480, 160), window.size)
     }
 }

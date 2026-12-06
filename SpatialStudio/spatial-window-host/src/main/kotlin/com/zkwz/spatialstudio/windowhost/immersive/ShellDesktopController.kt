@@ -17,6 +17,7 @@ internal class ShellDesktopController(
     private val reuseGeometry: ()->Boolean = {false},
     private val viewer: ()->com.pico.spatial.core.math.Vector3? = {null},
     private val recallPose: (ShellWindowFacts) -> ShellPose? = { null },
+    private val viewerFrame: () -> ShellPose? = { null },
 ) {
     private val tiled = ShellTilingLayout()
     private val focus = ShellFocusLayout()
@@ -493,8 +494,15 @@ internal class ShellDesktopController(
                     prefs.distanceM / anchor.scale))).position
                 ShellDetachedLayout.plan(freeVisible, freeMinimized, workingFacts, memories, base!!, eye,
                     releaseInPlace = command is ShellDesktopCommand.Remove)
-            } else ShellFreeLayout.plan(freeVisible, freeMinimized, workingFacts, memories, anchor, prefs, freeReflow,
-                if (target.mode == ShellDesktopMode.FREEFORM) 0.0 else ShellDesktopDefaults.FREE_DEPTH_M)
+            } else {
+                val occupied = if (freeReflow) sourceFacts.values.filter {
+                    it.id !in source.membership && it.id !in all && !it.minimized
+                } else emptyList()
+                val ordered = if (freeReflow && source.selected in freeVisible)
+                    listOfNotNull(source.selected) + freeVisible.filter { it != source.selected } else freeVisible
+                ShellFreeLayout.plan(ordered, freeMinimized, workingFacts, memories, anchor, prefs, freeReflow,
+                    if (freeReflow) viewerFrame() else null, occupied)
+            }
         } else null
         if (freeResult != null && freeResult.rejected.isNotEmpty())
             return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, freeResult.rejected)
