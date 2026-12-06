@@ -32,8 +32,8 @@ fun WorkspaceModeButton(graph: AppGraph) {
     val switch = workspaceSwitchAction(graph, target)
     ManagementButton(modifier=Modifier.workspaceInputSource(workspace),enabled=!snapshot.switching && !tx.inFlight && starting.isEmpty(),
         onClick={confirming=true}) {
-        Text(if (snapshot.switching) stringResource(R.string.workspace_switching) else
-            stringResource(if (target == WorkspaceMode.IMMERSIVE) R.string.workspace_enter_full else R.string.workspace_enter_shared))
+        Text(stringResource(if (snapshot.switching) R.string.workspace_switching
+            else if (target == WorkspaceMode.IMMERSIVE) R.string.workspace_enter_full else R.string.workspace_enter_shared))
     }
     if(snapshot.error)ManagementBody(stringResource(R.string.workspace_switch_failed))
     if(confirming) {

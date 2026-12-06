@@ -106,6 +106,11 @@ class GuestProvisioner(
                     }
                     report("ok")
                 }
+                if (patchId == "wine-$WINE_AUDIO_VERSION" && step == "wine-runtime") {
+                    // The immutable patch installs its original launcher. Switch the public entry
+                    // after its own verification, before a caller can commit/launch the new capability.
+                    supervisor.prepareAudioComponent(installingWine = target)
+                }
                 true
             } catch (cancelled: CancellationException) { report("error", "cancelled"); throw cancelled
             } catch (failure: Exception) { report("error", failure.javaClass.simpleName); throw failure }

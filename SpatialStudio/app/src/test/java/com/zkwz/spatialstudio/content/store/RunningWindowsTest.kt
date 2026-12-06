@@ -34,6 +34,25 @@ class RunningWindowsTest {
     }
 
     @Test
+    fun `issued paper is independently managed but its notebook editing panels are not`() {
+        val paper = record("paper", WindowContentSource.HOST_NOTE_PAPER, title = "便签")
+        val editor = record("editor", WindowContentSource.HOST_WIDGET_MENU)
+        val clipboard = record("clipboard", WindowContentSource.HOST_WIDGET_MENU)
+        val items = runningWindowItems(listOf(editor, clipboard, paper), emptyList())
+        assertEquals(listOf(paper.windowId), items.map { it.windowId })
+        assertEquals("便签 · 已打开", items.single().description)
+    }
+
+    @Test
+    fun `placed objects and saved notes remain separately recallable windows`() {
+        val notes = record("notes", WindowContentSource.HOST_WIDGETS)
+        val props = record("props", WindowContentSource.HOST_PLACED_PROPS)
+        val items = runningWindowItems(listOf(notes, props), emptyList()).associateBy { it.windowId }
+        assertEquals("已保存的便签", items.getValue(notes.windowId).name)
+        assertEquals("已放置的空间物体", items.getValue(props.windowId).name)
+    }
+
+    @Test
     fun `ambiguous app id and missing titles use safe presentation fallbacks`() {
         val linux = record("linux", WindowContentSource.LINUX, title = "Specific window")
         val media = record("media", WindowContentSource.HOST_MEDIA, title = " ")

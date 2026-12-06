@@ -1,0 +1,20 @@
+{
+  "source": "https://snapshot.debian.org/file/",
+  "architecture": "arm64",
+  "packages": {
+    "pipewire-bin_1.6.9-2~bpo13+1_arm64.deb": "5118bad220550e8c856d65607322e3e8e67be0bd",
+    "libpipewire-0.3-0t64_1.6.9-2~bpo13+1_arm64.deb": "dff71fa6516d72b032c5b8569ae9e89eadb7b269",
+    "libpipewire-0.3-modules_1.6.9-2~bpo13+1_arm64.deb": "c5ce1fa7c2406bfaa9365386232238e23826fd33",
+    "libspa-0.2-modules_1.6.9-2~bpo13+1_arm64.deb": "ced4e9b4e052aa216aa80b68707c150cc3922cc8",
+    "pipewire-media-session_0.4.2-3_arm64.deb": "45330b45adb6f67accf774209b8633a9fdd95fdb",
+    "pipewire-alsa_1.6.9-2~bpo13+1_arm64.deb": "d00b26f290bb2517a2ac395458752b08cb300b79",
+    "gstreamer1.0-pipewire_1.6.9-2~bpo13+1_arm64.deb": "4ea101710573cecb95cf3a6b6cad762ebd4ce2f9",
+    "libasound2t64_1.2.14-1+deb13u1_arm64.deb": "9b16e57d57f2162a326a2d3dcb3168fdbc754a3b",
+    "libselinux1_3.8.1-1_arm64.deb": "fb4a4673feba6e9418143e9bf3f43743f94bb494",
+    "base-files_13.8+deb13u8_arm64.deb": "f67a9f240116999521efd14390709d6589869355"
+  },
+  "headers": {
+    "libpipewire-0.3-dev_1.6.9-2~bpo13+1_arm64.deb": "61426cac772ea670f853579a6611fd68d071b571",
+    "libspa-0.2-dev_1.6.9-2~bpo13+1_arm64.deb": "36235927fcbdff36fb29249ba8b702ad43344084"
+  }
+}

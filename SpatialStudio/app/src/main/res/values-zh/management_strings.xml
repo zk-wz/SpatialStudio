@@ -5,9 +5,13 @@
     <string name="status_store_hash_missing">下载信息缺少有效 SHA-256，已停止安装</string>
     <string name="management_home">首页</string>
     <string name="management_apps">应用中心</string>
+    <string name="desk_widgets_heading">小组件</string>
+    <string name="desk_props_heading">空间物体</string>
+    <string name="desk_props_empty">还没有放置空间物体。可在「空间组件」中选择物体放置。</string>
+    <string name="desk_prop_instance">%1$s %2$d</string>
+    <string name="desk_prop_remove">移除%1$s</string>
     <string name="widgets_notebook">便签本</string>
-    <string name="widgets_place">放置便签本</string>
-    <string name="widgets_saved">已保存的便签</string>
+    <string name="widgets_place">放置%1$s</string>
     <string name="widgets_empty">从便签本撕下的便签会收在这里。</string>
     <string name="widgets_untitled">无标题便签</string>
     <string name="widgets_relocate">在此重新摆放</string>

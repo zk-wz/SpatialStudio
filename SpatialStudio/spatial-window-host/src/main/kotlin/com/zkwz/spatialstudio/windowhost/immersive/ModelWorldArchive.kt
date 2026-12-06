@@ -80,18 +80,16 @@ internal object ModelWorldCodec {
         return List(worlds.length()) { i ->
             val world = worlds.getJSONObject(i)
             val models = world.getJSONArray("models")
+            val objects = List(models.length()) { j -> decodeObject(models.getJSONObject(j)) }
             ModelWorldRecord(world.getString("id"), world.getString("name"),
                 if (world.isNull("environmentId")) null else world.getString("environmentId"),
-                List(models.length()) { j -> decodeObject(models.getJSONObject(j)) },
+                objects,
                 world.optJSONArray("passthroughRegions")?.let { regions ->
                     List(regions.length()) { index -> decodeRegion(regions.getJSONObject(index)) }
                 }.orEmpty(), world.optJSONObject("propBindings")?.let { entries ->
+                    val reader = BindingReader(objects)
                     buildMap {
-                        for (key in entries.keys()) {
-                            val binding = entries.getJSONObject(key)
-                            put(key, PropBinding(binding.getString("propId"),CuboidFace.valueOf(binding.getString("face")),
-                                decodePose(binding),binding.getDouble("backZ").toFloat()))
-                        }
+                        for (key in entries.keys()) put(key, reader.decode(key,entries.getJSONObject(key)))
                     }
                 }.orEmpty())
         }
@@ -105,19 +103,56 @@ internal object ModelWorldCodec {
             val regions = JSONArray()
             world.passthroughRegions.forEach { regions.put(encodeRegion(it)) }
             val bindings = JSONObject()
-            for ((key,binding) in world.propBindings) bindings.put(key,JSONObject().put("propId",binding.propId)
-                .put("face",binding.face.name).put("backZ",binding.backZ.toDouble()).putPose(binding.relative))
+            for ((key,binding) in world.propBindings) bindings.put(key,encodeBinding(binding))
             worlds.put(JSONObject().put("id", world.id).put("name", world.name)
                 .put("environmentId", world.environmentId ?: JSONObject.NULL).put("models", models)
                 .put("passthroughRegions", regions).put("propBindings",bindings))
         }
-        return JSONObject().put("schemaVersion", 5).put("worlds", worlds).toString()
+        return JSONObject().put("schemaVersion", 8).put("worlds", worlds).toString()
+    }
+
+    // Active desktop preferences are updated one item at a time, so the pivot revision travels with each row.
+    private const val BOARD_PIVOT = "hangingBoardPivot"
+
+    fun encodeBinding(binding: PropBinding) = JSONObject().put("propId",binding.propId)
+        .put(BOARD_PIVOT,true)
+        .put("face",binding.face.name).put("anchor", JSONArray(listOf(binding.anchor.x,binding.anchor.y,binding.anchor.z)))
+        .putPose(binding.relative)
+
+    class BindingReader(objects: List<ModelWorldObject>) {
+        private val boards = objects.mapNotNullTo(mutableSetOf()) { obj ->
+            obj.propId.takeIf { (obj.model as? PlacementModel.Prop)?.kind == DeskPropKind.BLACKBOARD }
+        }
+
+        fun decode(key: String, json: JSONObject): PropBinding {
+            val id = json.getString("propId")
+            val face = CuboidFace.valueOf(json.getString("face"))
+            var anchor = json.optJSONArray("anchor")?.let { Vector3(it.getDouble(0).toFloat(),it.getDouble(1).toFloat(),it.getDouble(2).toFloat()) }
+                ?: Vector3(0f,0f,json.getDouble("backZ").toFloat())
+            var relative = decodePose(json)
+            if (!json.optBoolean(BOARD_PIVOT)) {
+                val shift = BlackboardGeometry.centerShift
+                // Keep a child's contact at exactly the same point on the writing surface.
+                if (id in boards) relative = relative.copy(position = relative.position - shift)
+                if (key.startsWith("prop:") && key.removePrefix("prop:") in boards) {
+                    // A mounted board now rests on its frame edge, or hangs flush at the rear pin.
+                    // Keep its original in-plane contact coordinates rather than centering it on the host.
+                    val p = anchor - shift
+                    anchor = if (face == CuboidFace.TOP)
+                        Vector3(p.x,BlackboardGeometry.bottom.min.y-BlackboardGeometry.center.y,p.z)
+                    else Vector3(p.x,p.y,BlackboardGeometry.BACK_Z-BlackboardGeometry.center.z)
+                }
+            }
+            return PropBinding(id,face,relative,anchor)
+        }
     }
 
     fun encodeObject(obj: ModelWorldObject): JSONObject {
         return when (val model = obj.model) {
             PlacementModel.CUBOID -> JSONObject().put("model", "CUBOID").put("propId",obj.propId)
-            is PlacementModel.DeskNote -> JSONObject().put("model", "DESK_NOTE").put("widgetId", model.widgetId)
+            is PlacementModel.Prop -> JSONObject().put("model", "PROP").put("kind",model.kind.name).put("propId",obj.propId)
+                .also { if (model.kind == DeskPropKind.BLACKBOARD) it.put(BOARD_PIVOT,true) }
+            is PlacementModel.Widget -> JSONObject().put("model", "WIDGET").put("kind", model.kind.name).put("widgetId", model.widgetId)
             is PlacementModel.Imported -> JSONObject().put("model", "IMPORTED").put("modelId", model.id)
                 .put("modelTitle", model.title).put("format", model.format.name)
         }.putPose(ShellPose(obj.position,obj.rotation,obj.scale))
@@ -126,13 +161,17 @@ internal object ModelWorldCodec {
     fun decodeObject(obj: JSONObject): ModelWorldObject {
         val model = when (val type = obj.getString("model")) {
             "CUBOID" -> PlacementModel.CUBOID
-            "DESK_NOTE" -> PlacementModel.DeskNote(obj.getString("widgetId"))
+            "PROP" -> PlacementModel.Prop(DeskPropKind.valueOf(obj.getString("kind")))
+            "DESK_NOTE" -> PlacementModel.Widget(DeskWidgetKind.NOTEBOOK, obj.getString("widgetId"))
+            "WIDGET" -> PlacementModel.Widget(DeskWidgetKind.valueOf(obj.getString("kind")), obj.getString("widgetId"))
             "IMPORTED" -> PlacementModel.Imported(obj.getString("modelId"), obj.getString("modelTitle"),
                 PlacementFileFormat.valueOf(obj.getString("format")))
             else -> throw IllegalArgumentException("Unknown placement model: $type")
         }
         val pose = decodePose(obj)
-        return ModelWorldObject(model, pose.position, pose.rotation, pose.scale,
+        val position = if (model is PlacementModel.Prop && model.kind == DeskPropKind.BLACKBOARD && !obj.optBoolean(BOARD_PIVOT))
+            pose.position + pose.rotation.rotateVector(BlackboardGeometry.centerShift * pose.scale) else pose.position
+        return ModelWorldObject(model, position, pose.rotation, pose.scale,
             if (obj.isNull("propId")) null else obj.getString("propId"))
     }
 

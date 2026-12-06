@@ -35,7 +35,7 @@ internal data class WindowResizePolicy(
             val rounded = ratio.scaled(if (w >= h) width / w else height / h)
             if (rounded.width == width && rounded.height == height) return rounded
         }
-        val scale = if (drag) (width * w + height * h) / (w * w + h * h) else minOf(width / w, height / h)
+        val scale = if (drag) projectedSpanRatio(w, h, width.toDouble(), height.toDouble()) else minOf(width / w, height / h)
         return ratio.scaled(scale.coerceIn(minimum, maximum))
     }
 
@@ -77,6 +77,11 @@ internal data class WindowResizePolicy(
         val Default = WindowResizePolicy()
     }
 }
+
+/** Component of a requested span along its reference diagonal. Flat content has no depth. */
+internal fun projectedSpanRatio(x: Double, y: Double, requestX: Double, requestY: Double,
+    z: Double = 0.0, requestZ: Double = 0.0): Double =
+    (requestX * x + requestY * y + requestZ * z) / (x * x + y * y + z * z)
 
 internal fun IntSize.fitInside(width: Int, height: Int): IntSize =
     scaled(minOf(1.0, width.toDouble() / this.width, height.toDouble() / this.height))

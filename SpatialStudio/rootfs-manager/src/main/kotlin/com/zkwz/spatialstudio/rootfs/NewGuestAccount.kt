@@ -61,6 +61,8 @@ class NewGuestAccount private constructor(val name: String, private val userHash
         val home = account.hostHome(root, homes)
         home.mkdirs()
         File(etc, "skel").takeIf(File::isDirectory)?.copyRecursively(home, overwrite = false)
+        for (directory in listOf("Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Projects"))
+            File(home, directory).mkdirs()
     }
 
     private fun rewrite(file: File, lines: List<String>) {

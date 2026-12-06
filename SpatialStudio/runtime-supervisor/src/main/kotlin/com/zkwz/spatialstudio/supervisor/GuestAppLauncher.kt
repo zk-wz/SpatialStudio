@@ -54,6 +54,7 @@ class GuestAppLauncher(
     private val packageServiceMutex = Mutex()
     private val audioSidecarMutex = Mutex()
     private var audioSession: String? = null
+    @Volatile private var audioComponent: GuestAudioComponent? = null
     private var audioLaunch: GuestServiceLaunch? = null
     private var readyAudio: GuestProcess? = null
     private val sessionBus = GuestSessionBus(
@@ -92,7 +93,6 @@ class GuestAppLauncher(
         "XDG_SESSION_TYPE" to "wayland",
         "DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS,
         "XDG_DATA_DIRS" to "${com.zkwz.spatialstudio.rootfs.HostApplications.DATA_DIRECTORY}:/usr/local/share:/usr/share",
-        "PULSE_SERVER" to "unix:/run/spatialdesktop/pulse.sock",
         "GDK_BACKEND" to "wayland",
         "QT_QPA_PLATFORM" to "wayland",
         "SDL_VIDEODRIVER" to "wayland",
@@ -233,7 +233,13 @@ class GuestAppLauncher(
                     )
                     return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, reason, preparing)
                 }
-                val env = waylandEnv + environment + extraEnv + mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS)
+                val env = buildMap {
+                    putAll(waylandEnv)
+                    putAll(environment)
+                    putAll(extraEnv)
+                    audioComponent?.configureClient(this)
+                    put("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS_ADDRESS)
+                }
                 if (argv.firstOrNull() == "/usr/local/bin/spatial-wine" && managedWineLauncher()) {
                     val prepare = listOf(argv.first(), "--prepare-only") +
                         (if (reinitializeWine) listOf("--reinitialize") else emptyList()) + argv.drop(1)
@@ -276,27 +282,30 @@ class GuestAppLauncher(
         val session = supervisor.runningSessionIdentity() ?: return@withLock false
         if (audioSession != session) {
             audioSession = session
+            audioComponent = null
             audioLaunch = null
             readyAudio = null
         }
-        fun registeredAudio() = supervisor.guests.value.firstOrNull { it.argv.firstOrNull() == "/usr/bin/pulseaudio" }
+        val component = audioComponent ?: try {
+            supervisor.prepareAudioComponent().also { audioComponent = it }
+        } catch (_: java.io.IOException) {
+            return@withLock false
+        }
+        fun registeredAudio() = supervisor.guests.value.firstOrNull { it.argv == component.serviceCommand }
         val existing = registeredAudio()
         if (existing != null && existing == readyAudio) return@withLock true
 
         val ready = if (existing != null) {
             // An existing daemon that was not confirmed previously gets a single query, not another startup wait.
-            if (probeAudio() && registeredAudio() == existing) existing else null
+            if (probeAudio(component) && registeredAudio() == existing) existing else null
         } else {
             if (audioLaunch?.ended != false) {
                 // Publish the submitted handle before cancellation can allow another caller into the mutex.
                 currentCoroutineContext().ensureActive()
                 withContext(NonCancellable) {
                     audioLaunch = supervisor.launchService(
-                        argv = listOf(
-                            "/usr/bin/pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1",
-                            "--use-pid-file=no", "-F", "/etc/spatialdesktop/pulse.pa",
-                        ),
-                        env = mapOf("XDG_RUNTIME_DIR" to "/run/spatialdesktop"),
+                        argv = component.serviceCommand,
+                        env = component.serviceEnvironment,
                         uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID,
                     )
                 }
@@ -305,7 +314,7 @@ class GuestAppLauncher(
             withTimeoutOrNull(SESSION_SERVICE_START_MS) {
                 if (!service.awaitStarted(SESSION_SERVICE_START_MS)) return@withTimeoutOrNull null
                 val expected = registeredAudio()?.takeIf { it.launchId == service.launchId } ?: return@withTimeoutOrNull null
-                expected.takeIf { awaitServiceReady({ registeredAudio() == expected }, ::probeAudio) }
+                expected.takeIf { awaitServiceReady({ registeredAudio() == expected }, { probeAudio(component) }) }
             }
         }
         readyAudio = ready
@@ -315,13 +324,11 @@ class GuestAppLauncher(
         ready != null
     }
 
-    /** Query the actual server, without `pactl info` output (which includes its authentication cookie). */
-    private suspend fun probeAudio(): Boolean {
+    /** Registration alone does not imply the native registry has published our output node. */
+    private suspend fun probeAudio(component: GuestAudioComponent): Boolean {
         val outcome = supervisor.launchCommand(
-            // The explicit --server disables libpulse autospawn; never create a competing daemon.
-            argv = listOf("/usr/bin/timeout", "--kill-after=1s", "2s", "/usr/bin/pactl",
-                "--server=unix:/run/spatialdesktop/pulse.sock", "get-default-sink"),
-            env = emptyMap(),
+            argv = component.probeCommand,
+            env = component.serviceEnvironment,
             uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID, timeoutMs = 5_000,
         )
         if (outcome is LaunchOutcome.TimedOut) supervisor.stopLaunch(outcome.launchId)

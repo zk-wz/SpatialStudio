@@ -1,0 +1,19 @@
+diff --git a/src/path/proc.c b/src/path/proc.c
+--- a/src/path/proc.c
++++ b/src/path/proc.c
+@@ -129,6 +129,15 @@ Action readlink_proc(const Tracee *tracee, char result[PATH_MAX],
+ 		 * of tracee->???.  */
+ 		SUBSTITUTE(exe, known_tracee->exe);
+ 		SUBSTITUTE(cwd, known_tracee->fs->cwd);
++		/* CANONICALIZE takes a guest path, not the host spelling of
++		 * the root binding. Only substitute "/" when both tracees
++		 * actually have the same root. */
++		if (strcmp(component, "root") == 0 &&
++		    strcmp(get_root(tracee), get_root(known_tracee)) == 0) {
++			strcpy(result, "/");
++			return CANONICALIZE;
++		}
++
+ 		SUBSTITUTE(root, get_root(known_tracee));
+ #undef SUBSTITUTE
+ 		return DEFAULT;

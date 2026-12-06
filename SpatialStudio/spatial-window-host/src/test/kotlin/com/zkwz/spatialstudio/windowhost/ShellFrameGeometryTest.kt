@@ -1,5 +1,8 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.core.math.EulerAngles
+import com.pico.spatial.core.math.Vector3
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -168,6 +171,40 @@ class ShellFrameGeometryTest {
             val previewY=control.resizeY*nextH/2+shift.y
             assertTrue("$control still resizes",absDiff(movedX,previewX)>eps || absDiff(movedY,previewY)>eps)
         }
+    }
+
+    @Test fun rotatingAWidgetDoesNotChangeWhichVertexAResizePins() {
+        val start = ShellPose(Vector3(.2f, .4f, -1.3f), EulerAngles(yaw = 30f).toQuat(), .8f)
+        val half = Vector3(.14f, .1f, .035f)
+        for (x in listOf(-1f, 1f)) for (y in listOf(-1f, 1f)) for (z in listOf(-1f, 1f)) {
+            val sign = Vector3(x, y, z)
+            val unit = start.rotation.rotateVector(Vector3(x * half.x, y * half.y, z * half.z) * MODEL_SELECTION_PADDING)
+            val hit = start.position + unit * start.scale
+            val fixed = start.position - unit * start.scale
+            val drag = ModelCornerResize(start, half, sign, hit, null)
+            val delta = Vector3(unit.x * .8f - unit.z, unit.y * .8f, unit.z * .8f + unit.x)
+            val next = drag.move(delta, null)
+            val anchor = next.position - unit * next.scale
+            assertTrue(next.scale > start.scale)
+            assertEquals(fixed.x, anchor.x, eps)
+            assertEquals(fixed.y, anchor.y, eps)
+            assertEquals(fixed.z, anchor.z, eps)
+            val back = drag.move(delta * -1f, null)
+            assertEquals(start.scale, back.scale, eps)
+        }
+    }
+
+    @Test fun changingOnlyTheMouseHitDepthCannotResizeAWidget() {
+        val start = ShellPose(Vector3(0f, .1f, -1f))
+        val sign = Vector3(1f, 1f, 1f)
+        val half = Vector3(.2f, .1f, .03f)
+        val eye = Vector3.ZERO
+        val hit = start.position + half * MODEL_SELECTION_PADDING
+        val drag = ModelCornerResize(start, half, sign, hit, eye)
+        val unchanged = drag.move((hit - eye) * .7f, eye)
+        assertEquals(start.scale, unchanged.scale, eps)
+        val wider = drag.move(Vector3(.15f, 0f, 0f), eye)
+        assertTrue(wider.scale > unchanged.scale)
     }
 
     @Test fun contentOffsetKeepsTheAnchoredEdgeForEveryCorner() {

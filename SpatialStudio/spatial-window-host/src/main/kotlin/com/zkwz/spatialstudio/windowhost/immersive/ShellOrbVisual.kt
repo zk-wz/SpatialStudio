@@ -27,12 +27,12 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-private val shellSmoke = Color(0xFF294468) // design-style: fixed-figma-color navigation orb smoke-blue glass
-private val shellHighlight = Color(0xFFD8ECFF) // design-style: fixed-figma-color navigation orb cool reflection
-private val frontHalo = Color(0xFF19CDE9) // design-style: fixed-figma-color navigation orb cyan halo
-private val frontCore = Color(0xFFD2FFF5) // design-style: fixed-figma-color navigation orb pale cyan core
-private val rearHalo = Color(0xFF7852FF) // design-style: fixed-figma-color navigation orb indigo halo
-private val rearCore = Color(0xFFF4A7FF) // design-style: fixed-figma-color navigation orb orchid core
+internal val shellSmoke = Color(0xFF294468) // design-style: fixed-figma-color navigation orb smoke-blue glass
+internal val shellHighlight = Color(0xFFD8ECFF) // design-style: fixed-figma-color navigation orb cool reflection
+internal val frontHalo = Color(0xFF19CDE9) // design-style: fixed-figma-color navigation orb cyan halo
+internal val frontCore = Color(0xFFD2FFF5) // design-style: fixed-figma-color navigation orb pale cyan core
+internal val rearHalo = Color(0xFF7852FF) // design-style: fixed-figma-color navigation orb indigo halo
+internal val rearCore = Color(0xFFF4A7FF) // design-style: fixed-figma-color navigation orb orchid core
 
 /** Builds the navigation orb's layers and aligns its halo to the viewer. */
 private class ShellNavigationOrbLayers(scene: ImmersiveScene, root: Entity, center: Vector3, diameter: Float) : AutoCloseable {
@@ -75,7 +75,7 @@ private class ShellNavigationOrbLayers(scene: ImmersiveScene, root: Entity, cent
     val rear = Arc(scene, scene.resources.orb.rear, front = false)
     val front = Arc(scene, scene.resources.orb.front, front = true)
     private val shell = ShellOrbSurface(scene, visual, mesh, materials.shell, family, 3L, bounds(2f * orbRadius))
-    val halo = ShellOrbSurface(scene, visual, scene.resources.surfaceMesh, materials.halo, family, 8L, bounds(1f))
+    val halo = ShellOrbSurface(scene, visual, scene.resources.surfaceMesh, scene.resources.orb.navigationHalo, family, 8L, bounds(1f))
 
     init {
         root.addChild(visual)
@@ -206,10 +206,20 @@ internal class ShellNavigationOrb(scene: ImmersiveScene, root: Entity, center: V
 }
 
 internal class ShellOrbMaterials(val rearArc: UnlitMaterial, val shell: UnlitMaterial,
-    val frontArc: UnlitMaterial, val spill: UnlitMaterial, val halo: UnlitMaterial)
+    val frontArc: UnlitMaterial, val spill: UnlitMaterial)
+
+/** Local light only: black texels add nothing. World-space emitters still obey opaque depth. */
+internal fun localLightSpill(texture: TextureResource, depthTest: Boolean) = UnlitMaterial.create(BlendingMode.ADD).apply {
+    setBaseColorTexture(texture)
+    setCullingMode(MaterialCullingMode.NONE)
+    setDepthTest(depthTest)
+    setDepthWrite(false)
+    setApplyToneMapping(false)
+    toGlobal()
+}
 
 /** Stage-owned meshes and materials; each ink uses its original spherical UV face. */
-internal class ShellOrbResources : AutoCloseable {
+internal class ShellOrbResources(private val latitudes: Int = 32, private val longitudes: Int = 56) : AutoCloseable {
     private val meshes = mutableMapOf<Float, MeshResource>()
     private val textures = mutableListOf<TextureResource>()
     private val materials = mutableListOf<UnlitMaterial>()
@@ -217,19 +227,26 @@ internal class ShellOrbResources : AutoCloseable {
     private val rearArc = lazy { ShellOrbArc(front = false) }
     val front by frontArc
     val rear by rearArc
-    val navigation: ShellOrbMaterials by lazy {
-        ShellOrbMaterials(
-            rearArc = material(MaterialCullingMode.FRONT, texture(createTexture { u, v ->
-                arcColor(u, v, .76f, .34f, .55f, -.22f, rearHalo, rearCore)
-            })),
-            shell = material(MaterialCullingMode.BACK, texture(createTexture(::shellColor))),
-            frontArc = material(MaterialCullingMode.BACK, texture(createTexture { u, v ->
-                arcColor(u, v, .25f, .40f, .49f, .25f, frontHalo, frontCore)
-            })),
-            spill = material(MaterialCullingMode.NONE, texture(arcGlowAtlas()), BlendingMode.ADD),
-            halo = material(MaterialCullingMode.NONE, texture(createTexture(::haloColor))),
-        )
+    private class Inks(val rear: TextureResource, val glass: TextureResource, val front: TextureResource)
+    private val navigationInks = lazy { inks(256, 192) }
+    private val spillTexture by lazy { texture(arcGlowAtlas()) }
+    val navigation by lazy { surfaces(navigationInks.value, depthTest = false) }
+    val navigationHalo by lazy {
+        material(MaterialCullingMode.NONE, texture(createTexture(256, 192, ::haloColor)), depthTest = false)
     }
+
+    private fun inks(width: Int, height: Int) = Inks(
+        texture(createTexture(width, height) { u, v -> arcColor(u, v, .76f, .34f, .55f, -.22f, rearHalo, rearCore) }),
+        texture(createTexture(width, height, ::shellColor)),
+        texture(createTexture(width, height) { u, v -> arcColor(u, v, .25f, .40f, .49f, .25f, frontHalo, frontCore) }),
+    )
+
+    private fun surfaces(inks: Inks, depthTest: Boolean) = ShellOrbMaterials(
+        rearArc = material(MaterialCullingMode.FRONT, inks.rear, depthTest),
+        shell = material(MaterialCullingMode.BACK, inks.glass, depthTest),
+        frontArc = material(MaterialCullingMode.BACK, inks.front, depthTest),
+        spill = localLightSpill(spillTexture, depthTest).also(materials::add),
+    )
 
     fun mesh(radius: Float): MeshResource = meshes.getOrPut(radius) { createMesh(radius).also { it.toGlobal() } }
 
@@ -237,11 +254,11 @@ internal class ShellOrbResources : AutoCloseable {
         TextureResource.create(bitmap).also { it.toGlobal(); textures.add(it) }
     } finally { bitmap.recycle() }
 
-    private fun material(culling: MaterialCullingMode, texture: TextureResource, blend: BlendingMode = BlendingMode.TRANSPARENT) =
-        UnlitMaterial.create(blend).apply {
+    private fun material(culling: MaterialCullingMode, texture: TextureResource, depthTest: Boolean) =
+        UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColorTexture(texture)
             setCullingMode(culling)
-            setDepthTest(false)
+            setDepthTest(depthTest)
             setDepthWrite(false)
             setApplyToneMapping(false)
             toGlobal()
@@ -257,8 +274,6 @@ internal class ShellOrbResources : AutoCloseable {
     }
 
     private fun createMesh(radius: Float): MeshResource {
-        val latitudes = 32
-        val longitudes = 56
         val positions = ArrayList<Vector3>()
         val uv = ArrayList<Vector2>()
         for (row in 0..latitudes) {
@@ -298,9 +313,7 @@ internal class ShellOrbResources : AutoCloseable {
         return MeshResource.createWithMeshModel(MeshModel(positions, triangles, uv0 = uv), name = "shell-orb")
     }
 
-    private fun createTexture(color: (Float, Float) -> Color): Bitmap {
-        val width = 256
-        val height = 192
+    private fun createTexture(width: Int, height: Int, color: (Float, Float) -> Color): Bitmap {
         val pixels = IntArray(width * height) { index ->
             val u = (index % width).toFloat() / (width - 1)
             val v = (index / width).toFloat() / (height - 1)

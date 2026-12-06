@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_paper_month_pattern">yyyy 年 M 月</string>
+    <string-array name="widget_clock_weekdays"><item>周一</item><item>周二</item><item>周三</item><item>周四</item><item>周五</item><item>周六</item><item>周日</item></string-array>
+    <string-array name="widget_paper_weekdays"><item>一</item><item>二</item><item>三</item><item>四</item><item>五</item><item>六</item><item>日</item></string-array>
+</resources>

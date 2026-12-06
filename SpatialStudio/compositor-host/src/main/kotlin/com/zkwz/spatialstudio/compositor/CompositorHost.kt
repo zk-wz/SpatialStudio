@@ -56,8 +56,6 @@ class CompositorHost(
     private val launchLookup: (Int) -> String? = { null },
     /** Escalation terminus: stop a launch by id (idempotent in the supervisor). */
     private val stopLaunch: (String) -> Unit = {},
-    /** Wayland → Android clipboard (text only). Caller must set origin extras. */
-    private val applyClipboard: (String) -> Unit = {},
     /** Explicit app capability; unknown app_ids retain the PICO system fallback. */
     private val fixedWindowResizeLookup: (String) -> Boolean = { false },
 ) : LinuxSurfaceSink {
@@ -105,6 +103,8 @@ class CompositorHost(
     private val pointerButtons = PointerButtonOwnership()
     private val guestDrag = GuestDragState()
     private var audioSink: AudioSink? = null
+    private val outputSpectrum = OutputSpectrum()
+    val guestSpectrum: com.zkwz.spatialstudio.runtime.api.GuestSpectrum get() = outputSpectrum
     private val listener = object : CompositorNative.CompositorListener {
         override fun onWindowRequest(
             windowId: String,
@@ -308,18 +308,12 @@ class CompositorHost(
             }
         }
 
-        override fun onClipboardText(text: String) {
-            mainHandler.post {
-                if (focusedWindows.isEmpty()) return@post
-                applyClipboard(text)
-                StructuredLog.event(
-                    LogLevel.INFO, Component.NATIVE_BRIDGE, Events.ACTIVITY_LIFECYCLE,
-                    fields = mapOf(
-                        "clipboard" to "from-wayland",
-                        "mime" to "text/plain",
-                        "bytes" to text.length.toString(),
-                    ),
-                )
+        override fun onNoteCopy(bytes: ByteArray, mime: String, copiedAt: Long) {
+            if (focusedWindows.isEmpty()) return
+            // Called only by a bounded native pipe worker. Keep its lease until the private copy finishes;
+            // never accumulate an unbounded main-handler queue of 16 MiB arrays.
+            kotlinx.coroutines.runBlocking(Dispatchers.Main.immediate) {
+                if (focusedWindows.isNotEmpty()) windowHost.noteClipboard.guestCopy(bytes, mime, copiedAt)
             }
         }
 
@@ -460,7 +454,7 @@ class CompositorHost(
                 if (ok) {
                     _state.value = CompositorState.Running
                     val fifo = java.io.File(config.socketDir, "audio.pcm")
-                    audioSink = AudioSink(fifo).also { it.start() }
+                    audioSink = AudioSink(fifo, outputSpectrum).also { it.start() }
                     StructuredLog.event(
                         LogLevel.INFO, Component.NATIVE_BRIDGE, Events.COMPOSITOR_START,
                         result = "ok", fields = mapOf("call" to "compositorStart"),
@@ -862,8 +856,8 @@ class CompositorHost(
         CompositorNative.nativeImeDelete(before, after)
     }
 
-    override fun clipboardSet(text: String) {
-        CompositorNative.nativeClipboardSet(text)
+    override fun clipboardSet(text: String, copiedAt: Long) {
+        CompositorNative.nativeClipboardSet(text, copiedAt)
     }
 
     override suspend fun selectedText(windowId: WindowId): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

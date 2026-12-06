@@ -18,7 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 internal fun noteWindowSizing(spec: WindowContainerSpec, density: Float): LinuxWindowSizing {
-    val fixed = spec == WindowContainerSpecs.NOTE_EDITOR
+    val fixed = spec != WindowContainerSpecs.NOTE_PAPER
     val initial = if (fixed) expectedPx(spec.widthDp, spec.heightDp, density)
         else WindowContainerSpecs.fullHostInitialPixels(spec, density)
     val minimum = if (fixed) initial else expectedPx(280, 280, density)
@@ -29,6 +29,7 @@ internal fun noteWindowSizing(spec: WindowContainerSpec, density: Float): LinuxW
 internal class NoteDraft {
     val id = UUID.randomUUID().toString()
     val text = TextFieldState()
+    val editing = NoteEditingState(text)
     var saving by mutableStateOf(false)
     var failed by mutableStateOf(false)
 }
@@ -37,7 +38,7 @@ internal class NoteDraft {
 internal class NoteWindows(private val host: SpatialWindowHost, private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store by lazy { NoteStore(File(context.noBackupFilesDir, "desk-notes"), scope) }
-    private class Editor(val book: String, val scene: ImmersiveScene, val draft: NoteDraft)
+    private class Editor(val book: String, val scene: ImmersiveScene, val draft: NoteDraft, val clipboard: WindowId = Ids.newWindowId())
     private class Tear(val id: String, val scene: ImmersiveScene)
     private val drafts = mutableMapOf<String, NoteDraft>()
     private val editors = mutableMapOf<WindowId, Editor>()
@@ -50,68 +51,88 @@ internal class NoteWindows(private val host: SpatialWindowHost, private val cont
         if (!active(scene) || book in tearing) return false
         editors.entries.firstOrNull { it.value.book == book }?.let { (id, editor) ->
             if (editor.draft.saving || host.registry.windows.value[id]?.state == WindowState.CLOSING) return false
-            drafts.remove(book, editor.draft)
-            host.closeWindow(id)
+            discardDraft(book)
+            closeEditor(id, editor)
             return true
         }
         val id = Ids.newWindowId()
         val editor = Editor(book, scene, drafts.getOrPut(book, ::NoteDraft))
         editors[id] = editor
-        if (host.registerNoteWindow(id, null, book, scene)) {
-            scene.modelPlacement.setDeskNoteEditing(book, true)
-            return true
-        }
+        val target = WidgetMenuTarget(book, DeskWidgetKind.NOTEBOOK)
+        if (host.registerWidgetMenu(id, target, scene) &&
+            host.registerWidgetMenu(editor.clipboard, target.copy(clipboardFor = id), scene)) return true
         editors.remove(id)
+        closeEditor(id, editor)
         notice(R.string.note_editor_unavailable)
         return false
     }
 
     fun draft(window: WindowId): NoteDraft? = editors[window]?.draft
 
-    fun editorBook(window: WindowId): String = editors.getValue(window).book
+    fun discardDraft(book: String) {
+        val draft = drafts[book] ?: return
+        if (!draft.saving && drafts.remove(book, draft)) draft.editing.discard { store.discardDraft(draft.id) }
+    }
+
+    private fun closeIfOpen(window: WindowId) {
+        if (host.registry.windows.value[window]?.state == WindowState.OPEN) host.closeWindow(window)
+    }
+
+    private fun closeEditor(window: WindowId, editor: Editor) {
+        closeIfOpen(editor.clipboard)
+        closeIfOpen(window)
+    }
 
     fun windowClosed(window: WindowId) {
-        editors.remove(window)?.let { it.scene.modelPlacement.setDeskNoteEditing(it.book, false) }
+        val primary = editors.remove(window)
+        if (primary != null) closeIfOpen(primary.clipboard)
+        else editors.entries.firstOrNull { it.value.clipboard == window }?.key?.let(::closeIfOpen)
     }
 
     fun bookUnbound(scene: ImmersiveScene, book: String) {
         tearing[book]?.takeIf { it.scene === scene }?.let { tearing.remove(book) }
-        val window = editors.entries.firstOrNull { it.value.scene === scene && it.value.book == book }?.key ?: return
-        editors.remove(window)
-        if (host.registry.windows.value[window]?.state == WindowState.OPEN) host.closeWindow(window)
+        val (window, editor) = editors.entries.firstOrNull { it.value.scene === scene && it.value.book == book } ?: return
+        closeEditor(window, editor)
     }
 
     fun confirm(window: WindowId) {
         val editor = editors[window] ?: return
         val draft = editor.draft
-        if (draft.saving || host.registry.windows.value[window]?.state != WindowState.OPEN) return
+        if (host.registry.windows.value[window]?.state != WindowState.OPEN) return
+        if (draft.saving || draft.editing.attaching) return
         draft.saving = true
         draft.failed = false
         val body = draft.text.text.toString()
         scope.launch {
             try { store.save(draft.id, body, create = true) }
-            catch (_: Exception) { draft.failed = true; draft.saving = false; return@launch }
-            drafts.remove(editor.book, draft)
-            // Neither a stale Stage callback nor a second click may recreate an editor/tear.
-            val liveEditor = editors.entries.firstOrNull { it.value.draft === draft }
-            val issue = liveEditor?.key == window && active(editor.scene) && host.registry.windows.value[window]?.state == WindowState.OPEN
-            if (liveEditor != null && host.registry.windows.value[liveEditor.key]?.state == WindowState.OPEN) host.closeWindow(liveEditor.key)
-            if (!issue) return@launch  // Stored; explicitly recoverable even when the originating Stage disappeared.
-            val tear = Tear(draft.id, editor.scene)
-            tearing[editor.book] = tear
-            val started = try {
-                editor.scene.modelPlacement.tearDeskNote(editor.book) {
-                    if (tearing.remove(editor.book, tear) && active(editor.scene) && store.notes.value.any { it.id == tear.id }) {
-                        if (paper(tear.id, editor.scene, editor.book) == null) notice(R.string.note_saved_not_shown)
-                    }
-                }
-            } catch (failure: Exception) {
-                StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, "note_tear", windowId = window.raw,
-                    result = "error", fields = mapOf("reason" to failure.javaClass.simpleName))
-                false
+            catch (_: Exception) {
+                draft.failed = true; draft.saving = false
+                return@launch
             }
-            if (!started && tearing.remove(editor.book, tear)) notice(R.string.note_saved_not_shown)
+            issueFromStage(editor, window)
         }
+    }
+
+    private fun issueFromStage(editor: Editor, window: WindowId) {
+        drafts.remove(editor.book, editor.draft)
+        val liveEditor = editors.entries.firstOrNull { it.value.draft === editor.draft }
+        val issue = liveEditor?.key == window && active(editor.scene) && host.registry.windows.value[window]?.state == WindowState.OPEN
+        if (liveEditor != null) closeEditor(liveEditor.key, liveEditor.value)
+        if (!issue) return  // Stored; recoverable even when the originating Stage disappeared.
+        val tear = Tear(editor.draft.id, editor.scene)
+        tearing[editor.book] = tear
+        val started = try {
+            editor.scene.modelPlacement.tearDeskNote(editor.book) {
+                if (tearing.remove(editor.book, tear) && active(editor.scene) && store.notes.value.any { it.id == tear.id }) {
+                    if (paper(tear.id, editor.scene, editor.book) == null) notice(R.string.note_saved_not_shown)
+                }
+            }
+        } catch (failure: Exception) {
+            StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, "note_tear", windowId = window.raw,
+                result = "error", fields = mapOf("reason" to failure.javaClass.simpleName))
+            false
+        }
+        if (!started && tearing.remove(editor.book, tear)) notice(R.string.note_saved_not_shown)
     }
 
     fun reopen(entryId: String): WindowId? {
@@ -129,7 +150,7 @@ internal class NoteWindows(private val host: SpatialWindowHost, private val cont
             return it.windowId.takeIf { id -> it.state != WindowState.CLOSING && host.restoreWindow(id) }
         }
         val id = Ids.newWindowId()
-        return id.takeIf { host.registerNoteWindow(id, entryId, book, scene) }
+        return id.takeIf { host.registerNotePaper(id, entryId, book, scene) }
     }
 
     /** Accepted writes are owned by the app, not by a soon-to-be-parked/deleted paper composition. */

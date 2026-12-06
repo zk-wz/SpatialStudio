@@ -133,6 +133,8 @@ internal class PassthroughDrawing(private val scene: ImmersiveScene) : AutoClose
 
     fun beginPlacement(aperture: PassthroughAperture) {
         this.aperture = aperture
+        StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "passthrough_placement",
+            result = "submitted", fields = mapOf("region_id" to aperture.id.toString()))
         // A real placement transaction owns the notice until its mask is ready or cancelled.
         creationNotice = scene.notifications.show(
             scene.activity.getString(R.string.model_environment_passthrough_creating),

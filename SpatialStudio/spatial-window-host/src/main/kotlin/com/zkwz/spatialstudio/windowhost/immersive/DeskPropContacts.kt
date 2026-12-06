@@ -1,0 +1,116 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.pico.spatial.core.math.Vector3
+
+/** A source face in its own tangent coordinates: +Z points from the contact into the body. */
+internal class MountContact(val bounds: ContactBounds, private val bottom: Boolean = false, val roundFoot: Boolean = false) {
+    private val offset = (bounds.min + bounds.max) * .5f
+    val anchor = Vector3(offset.x, offset.y, bounds.min.z).let { if (bottom) baseTurn.rotateVector(it) else it }
+    fun surface(body: ShellPose) = if (bottom) body.copy(rotation = body.rotation.times(baseTurn)) else body
+    fun body(surface: ShellPose) = if (bottom) surface.copy(rotation = surface.rotation.times(baseInverse).normalize()) else surface
+
+    companion object {
+        // Canonical surface XY maps to body X/-Z, so its contact plane is the model's bottom Y.
+        private val baseTurn = ModelSpatialDrag.rotationFromBasis(Vector3(1f,0f,0f), Vector3(0f,0f,-1f), Vector3(0f,1f,0f))
+        private val baseInverse = baseTurn.conjugate()
+        fun bottom(box: ContactBounds, round: Boolean = false) = MountContact(ContactBounds(Vector3(box.min.x,-box.max.z,box.min.y),
+            Vector3(box.max.x,-box.min.z,box.min.y)), bottom = true, roundFoot = round)
+    }
+}
+
+/** Board coordinates in the original Y-up exchange; removing Stand did not translate either remaining mesh. */
+internal object BlackboardGeometry {
+    val bottom = ContactBounds(Vector3(-.43325f,.89534426f,-.02934522f), Vector3(.43325f,.89534426f,-.00315478f))
+    val center = Vector3(0f,1.3583539f,.003654473f)
+    val centerShift = center - Vector3(.000000868f,.9106818f,-.01545402f)
+    const val BACK_Z = -.04429379f // Back of the hanging pin.
+    const val WRITING_Z = -.0177042875f
+}
+
+/** Furniture/contact roles are independent of widget identity and of the furniture's collision box. */
+internal class MountBody(private val wall: MountContact?, private val base: MountContact?,
+    private val board: MountContact?, private val baseOnBlock: Boolean = false) {
+    fun contact(target: DeskPropKind?, side: CuboidFace) = when (target) {
+        DeskPropKind.TABLE -> base
+        DeskPropKind.BLACKBOARD -> board
+        null -> if (baseOnBlock && side == CuboidFace.TOP) base else wall
+    }
+
+    companion object {
+        fun panel(bounds: ContactBounds, paper: Boolean) = MountContact(bounds).let { MountBody(it,null,if (paper) it else null) }
+        fun model(model: PlacementModel, half: Vector3, center: Vector3, rigidBack: ContactBounds?): MountBody? {
+            val box = ContactBounds(half * -1f, half)
+            return when (model) {
+                is PlacementModel.Widget -> {
+                    val back = if (model.kind == DeskWidgetKind.AUDIO_VISUALIZER) null else MountContact(rigidBack ?: box)
+                    MountBody(back, MountContact.bottom(box), if (model.kind == DeskWidgetKind.NOTEBOOK) back else null)
+                }
+                is PlacementModel.Prop -> {
+                    // Use the pedestal disk or the board's lower frame edge, not its projecting chalk tray.
+                    val foot = when (model.kind) {
+                        DeskPropKind.TABLE -> ContactBounds(Vector3(-.214864f,0f,-.214864f), Vector3(.214864f,0f,.214864f))
+                        DeskPropKind.BLACKBOARD -> BlackboardGeometry.bottom
+                    }
+                    val back = MountContact(box)
+                    MountBody(back, MountContact.bottom(ContactBounds(foot.min-center, foot.max-center),round = model.kind == DeskPropKind.TABLE),
+                        back, baseOnBlock = true)
+                }
+                PlacementModel.CUBOID -> MountBody(null, MountContact.bottom(box), MountContact(box))
+                is PlacementModel.Imported -> null
+            }
+        }
+    }
+}
+
+/** Measured in each authored prop's space; the Stage instance is visually centered. */
+internal class DeskPropPatch(val kind: DeskPropKind, private val visualCenter: Vector3) {
+    val side = if (kind == DeskPropKind.TABLE) CuboidFace.TOP else CuboidFace.FRONT
+    // The paper lies 0.7 mm in front of the measured writing plane; coplanar triangles flicker in stereo.
+    val depth = if (kind == DeskPropKind.TABLE) .790f - visualCenter.y else BlackboardGeometry.WRITING_Z + .0007f - visualCenter.z
+    fun contains(p: Vector3, radius: Float = 0f): Boolean {
+        val x = p.x + visualCenter.x
+        return when (kind) {
+            DeskPropKind.TABLE -> {
+                val z = p.z + visualCenter.z
+                val inset = TABLE_RADIUS - radius
+                inset >= 0f && x*x + z*z <= inset*inset
+            }
+            DeskPropKind.BLACKBOARD -> x in -BOARD_HALF_WIDTH..BOARD_HALF_WIDTH && p.y + visualCenter.y in BOARD_BOTTOM..BOARD_TOP
+        }
+    }
+
+    /** Overlap stops an inward push; only full containment is eligible for attachment. The
+     * supplied footprint is aligned to our plane, so its X/Y are orthogonal tangents. */
+    fun overlaps(surface: ShellPose, mount: MountContact): Boolean {
+        val bounds = mount.bounds
+        val origin = surface.position + visualCenter
+        val scale = surface.scale
+        if (kind == DeskPropKind.BLACKBOARD) {
+            // The writing face aligns the paper's tangents with board-local +X/+Y.
+            return origin.x + bounds.min.x * scale <= BOARD_HALF_WIDTH && origin.x + bounds.max.x * scale >= -BOARD_HALF_WIDTH &&
+                origin.y + bounds.min.y * scale <= BOARD_TOP && origin.y + bounds.max.y * scale >= BOARD_BOTTOM
+        }
+        // Transform the cloth center into the foot's tangent frame; a rotated rectangular foot
+        // meets the disk exactly when its closest point is within the cloth radius.
+        val center = surface.rotation.conjugate().rotateVector(Vector3(-origin.x,0f,-origin.z)) * (1f / scale)
+        var radius = TABLE_RADIUS / scale
+        val dx: Float
+        val dy: Float
+        if (mount.roundFoot) {
+            dx = center.x - (bounds.min.x + bounds.max.x) * .5f
+            dy = center.y - (bounds.min.y + bounds.max.y) * .5f
+            radius += (bounds.max.x - bounds.min.x) * .5f
+        } else {
+            dx = center.x - center.x.coerceIn(bounds.min.x,bounds.max.x)
+            dy = center.y - center.y.coerceIn(bounds.min.y,bounds.max.y)
+        }
+        return dx*dx + dy*dy <= radius*radius
+    }
+
+    private companion object {
+        const val TABLE_RADIUS = .39f
+        const val BOARD_HALF_WIDTH = .46f
+        const val BOARD_BOTTOM = .933f
+        const val BOARD_TOP = 1.61f
+    }
+}

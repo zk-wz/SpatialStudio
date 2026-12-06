@@ -104,12 +104,19 @@ class HostImageDecoder(
     }
 
     /** IO-thread call. Borrowed input is immutable; returned output belongs to the caller. */
-    @Synchronized
     fun decode(input: ParcelFileDescriptor, kind: Int, width: Int = 0, height: Int = 0): DecodedImage {
+        check(kind == 1 || kind == 2) { "decoder format rejected" }
+        return request(input, kind, width, height)
+    }
+
+    /** Host clipboard only. The guest socket cannot select platform raster codecs. */
+    fun decodeClipboardRaster(input: ParcelFileDescriptor): DecodedImage = request(input, 3, 0, 0)
+
+    @Synchronized
+    private fun request(input: ParcelFileDescriptor, kind: Int, width: Int, height: Int): DecodedImage {
         check(!closed) { "decoder closed" }
         val inputLength = validate(input.fd, 0, 0, 0)
         check(inputLength in 1..(32 * 1024 * 1024)) { "decoder input rejected" }
-        check(kind == 1 || kind == 2) { "decoder format rejected" }
         check((width == 0 && height == 0) || (width in 1..8192 && height in 1..8192)) { "decoder size rejected" }
         val key = requestKey(input, inputLength, kind, width, height)
         rejections.find(key)?.let {

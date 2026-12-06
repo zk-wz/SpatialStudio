@@ -170,6 +170,7 @@ pub enum ControlMsg {
     /// Android clipboard → Wayland (bounded inline text).
     ClipboardSet {
         text: String,
+        copied_at: i64,
     },
     /// Explicit host window screenshot → Wayland. Never logged as content.
     ClipboardSetImage {

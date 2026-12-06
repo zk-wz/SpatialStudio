@@ -214,14 +214,14 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
         val callback=object: Window.Callback by previous {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 val handled=scene.uiInput.dispatchWindowPointer(event) || previous.dispatchTouchEvent(event)
-                scene.finishTitleWheel(event)
+                scene.finishGripPacket(event)
                 if(event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL)
                     activity.window.decorView.post {scene.focusHardwareKeyboard()}
                 return handled
             }
             override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
                 val handled=scene.uiInput.dispatchWindowPointer(event) || previous.dispatchGenericMotionEvent(event)
-                scene.finishTitleWheel(event)
+                scene.finishGripPacket(event)
                 if(event.actionMasked==MotionEvent.ACTION_BUTTON_RELEASE || event.actionMasked==MotionEvent.ACTION_CANCEL)
                     activity.window.decorView.post {scene.focusHardwareKeyboard()}
                 return handled

@@ -10,6 +10,33 @@ class ModelMouseDragVelocityTest {
     private val center=Vector3(0f,0f,-2f)
     private val point=Vector3(.2f,0f,-2f)
 
+    @Test fun changingOnlyTheSurfaceUnderTheMouseDoesNotPushTheWindowOrStartAThrow() {
+        val display=ModelSpatialDrag(center,center,1f)
+        val input=ModelMouseDragInput(display,center,0)
+        for ((i, depth) in listOf(12f,.3f,8f).withIndex()) {
+            assertTrue(input.record(Vector3(0f,0f,-depth),10L*(i+1),false,1f,.01f) {viewer})
+            input.present(viewer,1f,.01f)
+            assertEquals(center,display.position)
+        }
+        assertEquals(Vector3.ZERO,input.releaseVelocity())
+        // Changing the direction still moves the window; its new hit may be far behind it.
+        input.record(Vector3(4f,0f,-8f),40L,false,1f,.01f) {viewer}
+        input.present(viewer,1f,.01f)
+        assertTrue(display.position.x>0f)
+        assertEquals(2f,display.inputPoint.length(),.00001f)
+        assertTrue(input.releaseVelocity().x>0f)
+    }
+
+    @Test fun leaningTowardsAMouseGripDoesNotMoveItBackToItsOldEyeDistance() {
+        val display=ModelSpatialDrag(center,center,1f)
+        val input=ModelMouseDragInput(display,center,0)
+        val eye=Vector3(0f,0f,-.4f)
+        input.record(Vector3(0f,0f,-9f),10,false,1f,.01f) {eye}
+        input.present(eye,1f,.01f)
+        assertEquals(center.z,display.position.z,.00001f)
+        assertEquals(1.6f,(display.inputPoint-eye).length(),.00001f)
+    }
+
     @Test fun extraDisplayCatchupCannotEraseTheMeasuredThrow() {
         val input=ModelMouseDragVelocity(ModelSpatialDrag(center,center,1f),100L)
         input.sample(point,viewer,1f,120L)

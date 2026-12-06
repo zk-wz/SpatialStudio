@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.pico.spatial.sense.world.WorldTrackingManager
 import com.pico.spatial.sense.world.WorldTrackingResult
@@ -14,7 +15,6 @@ import java.util.UUID
 /** Passthrough opening measurement is the only remaining consumer of live room data. */
 internal class RoomSensing(private val scene: ImmersiveScene) : AutoCloseable {
     private val mesh = PassthroughRoomDepth()
-    var sensingVisible = true; private set
     private var retirement: Job? = null
     private val legacy = scene.activity.getSharedPreferences("room-anchor-bindings",Context.MODE_PRIVATE)
 
@@ -43,15 +43,17 @@ internal class RoomSensing(private val scene: ImmersiveScene) : AutoCloseable {
             }
         }
     }
+    // Stage visibility owns frame dispatch. Activity resume and permission only own the scan.
+    fun canMeasure() = scene.activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+        ContextCompat.checkSelfPermission(scene.activity, PERMISSION) == PackageManager.PERMISSION_GRANTED
+
     suspend fun measure(query: PassthroughDepthQuery): Float? {
-        // Drawing entry owns the optional permission UI; measurement never awaits a dialog.
-        if (ContextCompat.checkSelfPermission(scene.activity,PERMISSION)!=PackageManager.PERMISSION_GRANTED || !sensingVisible) return null
         retireAnchors()
         return mesh.measure(query)
     }
     fun stopMeasurement() { runCatching(mesh::stop) }
-    fun resume() { sensingVisible = true; retireAnchors() }
-    fun pause() { sensingVisible = false; stopMeasurement(); retirement?.cancel(); retirement = null }
+    fun resume() { retireAnchors() }
+    fun pause() { stopMeasurement(); retirement?.cancel(); retirement = null }
     override fun close() = pause()
 
     companion object {

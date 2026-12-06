@@ -18,6 +18,7 @@ kotlin {
 tasks.named("compileKotlin") { dependsOn(rootProject.tasks.named("generateAppCenterClient")) }
 
 dependencies {
+    api(libs.kotlinx.coroutines.core)
     // org.json: platform-provided at runtime on Android; Maven artifact backs tests
     compileOnly(libs.orgjson)
     testImplementation(libs.orgjson)

@@ -83,9 +83,8 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
     /// corresponding buffer size. No text is included.
     fn on_ime_cursor(&self, window_id: String, bounds: [i32; 6]);
 
-    /// Guest clipboard offer (text only, never log the body on the Kotlin side
-    /// beyond MIME/byte counts). Empty string is a valid clear.
-    fn on_clipboard_text(&self, text: String);
+    /// Non-sensitive client copy dispatched by a bounded pipe worker, never a system clipboard write.
+    fn on_note_copy(&self, bytes: Vec<u8>, mime: &'static str, copied_at: i64);
     fn on_drag_started(&self, drag_id: String, window_id: String, button: u32);
     fn on_drag_ended(&self, drag_id: String, accepted: bool);
     /// Bounded premultiplied RGBA icon, never logged or persisted.

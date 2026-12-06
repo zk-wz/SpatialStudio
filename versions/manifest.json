@@ -98,6 +98,11 @@
           "file": "upstream/patches/proot/0013-reap-tracees-on-tracer-exit.patch",
           "sha256": "f42df88eae025ed380d768fe56c138f77f95a805a5e5f91d995ce6d0104e056f",
           "note": "沿用现有kill-on-exit选项，在tracer异常退出时由内核结束仍被跟踪的客体进程。"
+        },
+        {
+          "file": "upstream/patches/proot/0014-resolve-shared-proc-root-in-guest.patch",
+          "sha256": "023e886fd7efd2a163197ce6d1d2319860f029c143c1d29171b8122f1a90dc40",
+          "note": "同一PRoot中共享根目录的进程将/proc/<pid>/root解析成Guest的/，不将Android宿主路径当作客体路径；不同根和未知进程沿用原处理。"
         }
       ],
       "artifacts": {
@@ -338,6 +343,11 @@
           "file": "upstream/patches/smithay/0005-gles-strided-memory-import.patch",
           "sha256": "83c692c6395e0c3c463e7074e871a67d5b8639b7aeffd19f0c1348318ccb8696",
           "note": "Use pixel row length on the first GLES upload of an aligned padded buffer; retain original texture size, fourcc and fence semantics"
+        },
+        {
+          "file": "upstream/patches/smithay/0006-selection-source-lifetime.patch",
+          "sha256": "e25be4a80865f8baad3b1e22192a736cd535e68bbcfa3662d9271f15b6643956",
+          "note": "Query whether a Guest selection source is still live before arbitrating an explicit paste"
         }
       ]
     },
@@ -386,7 +396,7 @@
         "wqy-microhei",
         "git",
         "base-devel",
-        "pulseaudio",
+        "alsa-lib",
         "archlinux-appstream-data"
       ],
       "note": "Default APK builds consume fixed compiled inputs from the selected initial-software patch on GitCode. Repository and yay source settings are maintenance inputs for a new patch revision only. Keep original package signatures; never resolve rolling repositories when assembling the published patch. Existing environments require targeted in-place patches, not a replacement clean rootfs.",

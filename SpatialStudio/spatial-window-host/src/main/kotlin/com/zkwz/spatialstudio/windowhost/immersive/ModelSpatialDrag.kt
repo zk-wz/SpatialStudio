@@ -9,13 +9,13 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
     private val minimumDistance: Float=ModelWindowLimits.MIN_DISTANCE_M,
     private val maximumDistance: Float=ModelWindowLimits.MAX_DISTANCE_M) {
     var position=initialPosition; private set
-    private var previousInput=grabPoint
     private var runtimePoint=grabPoint
     val inputPoint get()=runtimePoint
     private var depth=depthSample?.let {ModelSpatialDepth(grabPoint,it,maximumDistance)}
     private var target=grabPoint
+    val targetPoint get()=target
     private var filtered=grabPoint
-    val followedGrabPoint get()=filtered
+    val displayedGrab get() = filtered
     private val anchor=(initialPosition-grabPoint)/initialScale
     private var direction=Vector3.ZERO
     private var speed=0f
@@ -28,15 +28,38 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
     private var released=false
     var settled=false; private set
 
+    /** Position is solved once by the grip. Turning the displayed front must not translate it. */
+    inline fun alignedPose(current: ShellPose, scale: Float, designTurn: Quat? = null,
+        facing: (Vector3) -> Quat?): ShellPose {
+        val base = facing(position)
+        val rotation = if (base == null) current.rotation else designTurn?.let { base.times(it).normalize() } ?: base
+        return ShellPose(position, rotation, scale)
+    }
+
     /** One real mouse packet, including unchanged positions which the SDK drag detector filters out. */
     fun point(value: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float,followWeight: Float=.3f) {
         move(value-runtimePoint,viewer,scale,frameSeconds,followWeight=followWeight)
     }
 
+    /** Use detector reach from its own stream. Its absolute start includes travel since pointer Down. */
+    fun beginHandGesture(current: Vector3?,sample: ModelSpatialDepth.Sample?,frameSeconds: Float): Vector3? {
+        observeHand(sample,frameSeconds)
+        return current?.minus(runtimePoint)
+    }
+
+    /** A detector packet below click slop still belongs to the hand stream, not to pointer Down. */
+    fun observeHand(sample: ModelSpatialDepth.Sample?,frameSeconds: Float) {
+        if(depth==null && sample!=null)depth=ModelSpatialDepth(target,sample,maximumDistance)
+        val radial=depth ?: return
+        val previous=radial.pivot
+        radial.observe(sample,frameSeconds)
+        if(radial.pivot!=previous)filtered+=radial.pivot-previous
+    }
+
     /** Native next-step displacement from the CURRENT displayed state; does not advance the follow filter. */
     fun velocityForMousePoint(value: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float): Vector3 {
         if(released || !finite(value) || !finite(viewer) || !scale.isFinite() || scale<=0f || frameSeconds<=0f || !frameSeconds.isFinite())return Vector3.ZERO
-        val nextTarget=correctedTarget(value,value-previousInput,viewer,scale)?:return Vector3.ZERO
+        val nextTarget=correctedTarget(value,value-runtimePoint,viewer,scale)?:return Vector3.ZERO
         val next=bounded(filtered+(nextTarget-filtered)*.3f+anchor*scale,viewer)
         return (next-position)/frameSeconds
     }
@@ -47,13 +70,31 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         val raw=runtimePoint+delta
         if(!finite(raw))return
         runtimePoint=raw
-        if(depth==null && depthSample!=null)depth=ModelSpatialDepth(previousInput,depthSample,maximumDistance)
-        val input=depth?.map(raw,depthSample,frameSeconds)?:raw
-        if(!finite(input))return
-        val inputDelta=input-previousInput
-        previousInput=input
-        target=correctedTarget(input,inputDelta,viewer,scale)?:return
+        if(depth==null && depthSample!=null)depth=ModelSpatialDepth(target,depthSample,maximumDistance)
         val offset=anchor*scale
+        val radial=depth
+        target=if(radial==null) correctedTarget(raw,delta,viewer,scale) ?: return else {
+            // Physical reach already supplies the absolute grab radius; do not re-integrate it.
+            val previousPivot=radial.pivot
+            val input=radial.map(raw,depthSample,frameSeconds)
+            if(!finite(input))return
+            // Follow the relative grab, not the motion of the observer's coordinate frame.
+            if(radial.pivot!=previousPivot)filtered+=radial.pivot-previousPivot
+            bounded(input+offset,viewer)-offset
+        }
+        follow(offset,viewer,frameSeconds,followWeight)
+    }
+
+    /** A captured ray with an explicit wheel depth is already a target; do not amplify it again. */
+    fun followPoint(grab: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float) {
+        if(released || !finite(grab) || !finite(viewer) || !scale.isFinite() || scale<=0f)return
+        runtimePoint=grab
+        val offset=anchor*scale
+        target=bounded(grab+offset,viewer)-offset
+        follow(offset,viewer,frameSeconds,.3f)
+    }
+
+    private fun follow(offset: Vector3,viewer: Vector3,frameSeconds: Float,followWeight: Float) {
         filtered+=(target-filtered)*followWeight.coerceIn(0f,1f)
         val next=bounded(filtered+offset,viewer)
         val movement=next-position
@@ -119,9 +160,16 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         val distance=length(offset)
         if(distance<.00001f)return position
         if(distance>=minimumDistance && distance<=maximumDistance)return point
-        return viewer+offset*(distance.coerceIn(minimumDistance,maximumDistance)/distance)
+        // Leaning toward an idle object can put it inside the near limit before pickup.
+        // Permit recovery toward the legal interval, never teleport away on the first inward step.
+        val current=length(position-viewer)
+        val limited=distance.coerceIn(minOf(minimumDistance,current),maxOf(maximumDistance,current))
+        return viewer+offset*(limited/distance)
     }
     companion object {
+        /** Raw pointer Down provides hit geometry only. Only the detector can establish hand reach. */
+        fun fromPointerHit(position: Vector3, hit: Vector3, scale: Float, pivot: Vector3?) =
+            ModelSpatialDrag(position,hit,scale,pivot?.let { ModelSpatialDepth.Sample(null,it) })
         private fun finite(v: Vector3)=v.x.isFinite() && v.y.isFinite() && v.z.isFinite()
         private fun length(v: Vector3)=sqrt(dot(v,v))
         private fun dot(a: Vector3,b: Vector3)=a.x*b.x+a.y*b.y+a.z*b.z
@@ -131,10 +179,12 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         /** Native planar pitch/roll weighting is spatial, with no extra rotation delay. */
         private val defaultPitch=listOf(-30f,-10f,15f,30f)
         fun facing(position: Vector3,viewer: Vector3,headForward: Vector3,headUp: Vector3,
-            pitchDegrees: List<Float> = defaultPitch): Quat? {
+            pitchDegrees: List<Float> = defaultPitch, standardUp: Boolean = false): Quat? {
             val direction=unit(position-viewer)?:return null
-            val horizontal=unit(Vector3(direction.x,0f,direction.z))?:return null
-            val headHorizontal=unit(Vector3(headForward.x,0f,headForward.z))?:return null
+            val heading=unit(Vector3(headForward.x,0f,headForward.z))
+            val horizontal=unit(Vector3(direction.x,0f,direction.z))
+                ?: if(standardUp) heading ?: Vector3(0f,0f,-1f) else return null
+            val headHorizontal=heading ?: if(standardUp) horizontal else return null
             val upAngle=acos(direction.y.coerceIn(-1f,1f))*180f/PI.toFloat()
             val behind=dot(direction,headHorizontal)<0f
             val pitch=if(behind) {if(upAngle<90f)upAngle+90f else upAngle-270f}else 90f-upAngle
@@ -144,8 +194,11 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
                 else -> 0f
             }
             val forward=unit(slerp(horizontal,direction,weight(pitchDegrees[0],pitchDegrees[1],pitchDegrees[2],pitchDegrees[3])))?:return null
-            val up=unit(slerp(Vector3(0f,1f,0f),unit(headUp)?:Vector3(0f,1f,0f),weight(-70f,-40f,30f,50f)))?:return null
-            val right=unit(cross(forward,up))?:return null
+            val worldUp=Vector3(0f,1f,0f)
+            val right=if(standardUp) unit(cross(horizontal,worldUp))?:return null else {
+                val up=unit(slerp(worldUp,unit(headUp)?:worldUp,weight(-70f,-40f,30f,50f)))?:return null
+                unit(cross(forward,up))?:return null
+            }
             val y=cross(right,forward)
             val z=forward*-1f
             return rotationFromBasis(right,y,z)

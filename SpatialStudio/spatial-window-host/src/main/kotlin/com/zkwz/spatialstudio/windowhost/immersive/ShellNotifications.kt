@@ -183,7 +183,7 @@ internal class ShellNotifications(private val scene: ImmersiveScene) : AutoClose
     }
 }
 
-private object ShellNotificationColors {
+internal object ShellNotificationColors {
     val Accent = Color(0xFF8CD9FF) // design-style: fixed-figma-color system-notice-accent
     val Title = Color(0xFFF4F8FA) // design-style: fixed-figma-color system-notice-title
     val Message = Color(0xFFE1EDF4) // design-style: fixed-figma-color system-notice-message

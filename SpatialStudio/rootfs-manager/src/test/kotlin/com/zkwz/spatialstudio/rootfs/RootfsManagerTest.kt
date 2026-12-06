@@ -570,7 +570,7 @@ class RootfsManagerTest {
         }
         val mpv = File(File(paths.home, "Tester42"), ".config/mpv/mpv.conf").apply {
             requireNotNull(parentFile).mkdirs()
-            writeText("profile=high-quality\n")
+            writeText("# SpatialStudio-managed\nprofile=high-quality\n")
         }
         val chromium = File(File(paths.home, "Tester42"), ".config/chromium-flags.conf").apply {
             requireNotNull(parentFile).mkdirs()
@@ -589,7 +589,7 @@ class RootfsManagerTest {
         assertEquals("(dock-window-hint normal)\n", gimpConfig.readText())
         assertEquals("(dock-window-hint utility)\n", gimpUserConfig.readText())
         assertEquals("[main]\nfont=User Font:size=12\n", foot.readText())
-        assertEquals("profile=high-quality\n", mpv.readText())
+        assertEquals("# SpatialStudio-managed\nprofile=high-quality\n", mpv.readText())
         assertEquals("--user-data-dir=/tmp/custom\n", chromium.readText())
         assertEquals("#!/bin/sh\nexec /opt/custom-mpv \"\$@\"\n", mpvWrapper.readText())
     }

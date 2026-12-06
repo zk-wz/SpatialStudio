@@ -7,7 +7,23 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /** Both positions use the same Stage owner coordinates. */
-internal data class ModelTitleCursorRay(val eye: Vector3, val point: Vector3)
+internal data class ModelTitleCursorRay(val eye: Vector3, val point: Vector3) {
+    /** A new surface under a held mouse changes its direction, never the grip's depth. */
+    fun atRadius(radius: Float): Vector3? {
+        val ray = point - eye
+        val length = ray.length()
+        return if (length > .00001f) eye + ray * (radius / length) else null
+    }
+}
+
+/** Physical mouse axes expressed in Stage metres, shared by title and solid handle captures. */
+internal class ModelMousePlane(val right: Vector3, val up: Vector3) {
+    fun relativeAim(direction: Vector3, depth: Float, pixels: Offset): Vector3? {
+        val aim = direction * depth + (right * pixels.x + up * pixels.y)
+        val size = sqrt(aim.x * aim.x + aim.y * aim.y + aim.z * aim.z)
+        return if (size > .00001f && size.isFinite()) aim / size else null
+    }
+}
 
 /** Shared held-pointer depth operations; a target need not be a business window. */
 internal interface ModelTitleDepthTarget {
@@ -23,8 +39,7 @@ internal class ModelTitleDepthMotion private constructor(
     initialPose: ShellPose,
     private val eye: Vector3,
     viewRotation: Quat,
-    private val metresPerPixelRight: Vector3,
-    private val metresPerPixelUp: Vector3,
+    private val mousePlane: ModelMousePlane,
     private val localPivot: Vector3,
     initialGrab: Vector3,
     initialDistance: Float,
@@ -43,6 +58,8 @@ internal class ModelTitleDepthMotion private constructor(
     private var observedRay: ModelTitleCursorRay? = null
     private var hasRelativeMotion = false
     private var targetGrab = initialGrab
+    fun traceSample(trace: ModelDragTrace, observer: Vector3, center: Vector3) =
+        trace.solve(observer, previousInput, targetGrab, center)
     private var displayedGrab = initialGrab
     private var pose = initialPose
     private var followsPointer = false
@@ -76,8 +93,7 @@ internal class ModelTitleDepthMotion private constructor(
     }
 
     private fun directionFromRelative(pixels: Offset, cursor: ModelTitleCursorRay?): Vector3? {
-        val movement = metresPerPixelRight * pixels.x + metresPerPixelUp * pixels.y
-        val relativeAim = unit(pointerDirection * inputPlaneDepth + movement) ?: return null
+        val relativeAim = mousePlane.relativeAim(pointerDirection, inputPlaneDepth, pixels) ?: return null
         val cursorAim = cursor?.let(::cursorDirection) ?: return relativeAim
         val correction = cursorAim - relativeAim
         val correctionSize = length(correction)
@@ -107,7 +123,7 @@ internal class ModelTitleDepthMotion private constructor(
     }
 
     fun queue(wheelUnits: Float): Boolean {
-        val depth = (pointerDepth + wheelUnits * WHEEL_DEPTH_METRES).coerceAtLeast(0f)
+        val depth = wheelInputDepth(pointerDepth, wheelUnits)
         return retarget(pointerDirection, depth, minimumDistance, adjustsDepth = true)
     }
 
@@ -115,7 +131,7 @@ internal class ModelTitleDepthMotion private constructor(
         val input = eye + direction * depth
         val targetDepth = length(targetGrab - eye)
         // WorldSpace extends the delta by the current target range, then projects it onto the new ray.
-        val proposedDepth = if (adjustsDepth) targetDepth * (1f + depth - pointerDepth)
+        val proposedDepth = if (adjustsDepth) wheelTargetDepth(targetDepth, pointerDepth, depth)
             else length(targetGrab - eye + (input - previousInput) * targetDepth)
         val near = grabDepthAtWindowDistance(direction, pose.rotation, minimumDistance)
         val far = grabDepthAtWindowDistance(direction, pose.rotation, maximumDistance)
@@ -165,17 +181,21 @@ internal class ModelTitleDepthMotion private constructor(
     private fun grabDepthAtWindowDistance(ray: Vector3, rotation: Quat, radius: Float): Float =
         grabRayDistance(ray, rotation.rotateVector(localPivot * scale.factor(radius)), radius)
 
-    private fun grabRayDistance(ray: Vector3, offset: Vector3, distance: Float): Float {
-        val along = dot(ray, offset)
-        val perpendicular = offset - ray * along
-        return along + sqrt((distance * distance - dot(perpendicular, perpendicular)).coerceAtLeast(0f))
-    }
-
     companion object {
         private const val FOLLOW_WEIGHT = .3f
         private const val WHEEL_DEPTH_METRES = .06f
         private const val CURSOR_CORRECTION_FRACTION = .5f
         private const val DIRECTION_EPSILON_SQUARED = 1e-8f
+
+        fun wheelUnits(scroll: Float) = -scroll.coerceIn(-4f, 4f)
+        fun wheelInputDepth(before: Float, units: Float) = (before + units * WHEEL_DEPTH_METRES).coerceAtLeast(0f)
+        fun wheelTargetDepth(target: Float, before: Float, after: Float) = target * (1f + after - before)
+
+        fun grabRayDistance(ray: Vector3, offset: Vector3, distance: Float): Float {
+            val along = dot(ray, offset)
+            val perpendicular = offset - ray * along
+            return along + sqrt((distance * distance - dot(perpendicular, perpendicular)).coerceAtLeast(0f))
+        }
 
         fun localPivot(pose: ShellPose, eye: Vector3, pointer: Vector3, planeZ: Float): Vector3? {
             val plane = pose.compose(ShellPose(Vector3(0f, 0f, planeZ))).position
@@ -189,14 +209,13 @@ internal class ModelTitleDepthMotion private constructor(
             eye: Vector3,
             localPivot: Vector3,
             viewRotation: Quat = Quat(),
-            metresPerPixelRight: Vector3 = Vector3(1f, 0f, 0f),
-            metresPerPixelUp: Vector3 = Vector3(0f, 1f, 0f),
+            mousePlane: ModelMousePlane = ModelMousePlane(Vector3(1f, 0f, 0f), Vector3(0f, 1f, 0f)),
             minimumDistance: Float = ModelWindowLimits.MIN_DISTANCE_M,
             maximumDistance: Float = ModelWindowLimits.MAX_DISTANCE_M,
         ): ModelTitleDepthMotion? {
             val grab = pose.compose(ShellPose(localPivot)).position
             if (unit(grab - eye) == null) return null
-            return ModelTitleDepthMotion(pose, eye, viewRotation, metresPerPixelRight, metresPerPixelUp, localPivot, grab,
+            return ModelTitleDepthMotion(pose, eye, viewRotation, mousePlane, localPivot, grab,
                 length(pose.position - eye), minimumDistance, maximumDistance)
         }
 

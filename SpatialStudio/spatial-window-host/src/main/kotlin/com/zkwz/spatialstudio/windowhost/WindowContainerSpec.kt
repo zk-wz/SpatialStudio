@@ -65,7 +65,11 @@ object WindowContainerSpecs {
     )
     internal val IMMERSIVE_MODEL_PLACEMENT = IMMERSIVE_SETTINGS.copy(containerName = "immersive-model-placement")
     internal val IMMERSIVE_WIDGETS = IMMERSIVE_SETTINGS.copy(containerName = "immersive-widgets")
-    internal val NOTE_EDITOR = IMMERSIVE_SETTINGS.copy(containerName = "note-editor", widthDp = 320, heightDp = 224)
+    internal val NOTE_EDITOR = IMMERSIVE_SETTINGS.copy(containerName = "note-editor", widthDp = 520, heightDp = 440)
+    internal val NOTE_CLIPBOARD = NOTE_EDITOR.copy(containerName = "note-clipboard", widthDp = 332)
+    internal val WIDGET_TOOLS = IMMERSIVE_SETTINGS.copy(containerName = "widget-tools", widthDp = 480, heightDp = 440)
+    internal val AUDIO_PLAYER = WIDGET_TOOLS.copy(heightDp = 244)
+    internal val AUDIO_SETTINGS = AUDIO_PLAYER.copy(heightDp = 554)
     internal val NOTE_PAPER = IMMERSIVE_SETTINGS.copy(containerName = "note-paper", widthDp = 300, heightDp = 440)
     // Preserve the compact raster budget and original 880×600dp logical layout.
     // Spatial size comes from the common logical-unit and distance conversion.

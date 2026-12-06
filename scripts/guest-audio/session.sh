@@ -1,0 +1,23 @@
+#!/usr/bin/bash
+# Keep the core and policy in this PRoot process tree. Their DSOs have private RUNPATHs.
+set -e
+prefix=${BASH_SOURCE[0]%/*}
+export PIPEWIRE_MODULE_DIR="$prefix/modules" SPA_PLUGIN_DIR="$prefix/spa"
+export PIPEWIRE_CONFIG_DIR="$prefix" MEDIA_SESSION_CONFIG_DIR="$prefix"
+core= policy=
+finish() {
+    trap - EXIT HUP INT TERM
+    if [[ -n $policy ]]; then kill "$policy" 2>/dev/null || :; fi
+    if [[ -n $core ]]; then kill "$core" 2>/dev/null || :; fi
+    wait || :
+}
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+# Upstream writes the bound native socket path to this FD. No stale-path polling or startup sleep.
+coproc CORE { export PIPEWIRE_NOTIFICATION_FD=3 PIPEWIRE_DEBUG="${PIPEWIRE_DEBUG:-W,mod.access:I}"; exec "$prefix/bin/pipewire" -c pipewire.conf 3>&1 >&2; }
+core=$!
+IFS= read -r _ <&"${CORE[0]}"
+"$prefix/bin/pipewire-media-session" &
+policy=$!
+# Retire the core on policy failure instead of leaving a graph that cannot link streams.
+wait -n "$core" "$policy"

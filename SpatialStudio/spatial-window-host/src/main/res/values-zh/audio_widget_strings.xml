@@ -1,0 +1,35 @@
+<resources>
+    <string name="audio_widget_no_player">未发现 Guest 播放器</string>
+    <string name="audio_widget_no_player_hint">请在 Linux 中打开支持媒体控制的播放器。</string>
+    <string name="audio_widget_no_title">暂无曲名</string>
+    <string name="audio_widget_no_artist">暂无歌手或作者信息</string>
+    <string name="audio_widget_read_only">%1$s · 不支持控制</string>
+    <string name="audio_widget_change_player">切换播放器 · %1$s</string>
+    <string name="audio_widget_unknown_time">–:––</string>
+    <string name="audio_widget_time_pair">%1$s / %2$s</string>
+    <string name="audio_widget_seek">播放进度</string>
+    <string name="audio_widget_mode_list">顺序播放</string>
+    <string name="audio_widget_mode_track">单曲循环</string>
+    <string name="audio_widget_mode_playlist">列表循环</string>
+    <string name="audio_widget_mode_shuffle">随机播放</string>
+    <string name="audio_widget_mode_unavailable">模式不可用</string>
+    <string name="audio_widget_change_mode">播放模式：%1$s</string>
+    <string name="audio_widget_previous">上一首</string>
+    <string name="audio_widget_play">播放</string>
+    <string name="audio_widget_pause">暂停</string>
+    <string name="audio_widget_next">下一首</string>
+    <string name="audio_widget_settings">声环设置</string>
+    <string name="audio_widget_expanded">已展开</string>
+    <string name="audio_widget_collapsed">已收起</string>
+    <string name="audio_widget_start_color">起点颜色</string>
+    <string name="audio_widget_end_color">终点颜色</string>
+    <string name="audio_widget_hue">色相</string>
+    <string name="audio_widget_saturation">饱和度</string>
+    <string name="audio_widget_value">明度</string>
+    <string name="audio_widget_hue_value">%1$d°</string>
+    <string name="audio_widget_amplitude">振幅</string>
+    <string name="audio_widget_percent">%1$d%%</string>
+    <string name="audio_widget_rings">环数</string>
+    <string name="audio_widget_segments">频谱段数</string>
+    <string name="audio_widget_count_choice">%1$s：%2$d</string>
+</resources>

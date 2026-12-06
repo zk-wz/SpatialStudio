@@ -7,6 +7,10 @@ use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::OnceLock;
 
+#[cfg(target_os = "android")]
+#[path = "clipboard_raster.rs"]
+mod clipboard_raster;
+
 const SEALS: i32 = libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
 
 fn sealed_file(fd: i32, maximum: usize) -> Option<std::fs::File> {
@@ -187,7 +191,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageDecod
             } else {
                 return Err(-18_i64);
             };
-            let frame = image_decoder::decode(&bytes, kind as u32, scale, &[]).map_err(
+            let decode_standard = || image_decoder::decode(&bytes, kind as u32, scale, &[]).map_err(
                 |error| match error {
                     image_decoder::Error::InputLimit => -13_i64,
                     image_decoder::Error::InvalidImage => -14,
@@ -196,7 +200,11 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageDecod
                     image_decoder::Error::MissingFont => -17,
                     image_decoder::Error::OutputLimit => -18,
                 },
-            )?;
+            );
+            #[cfg(target_os = "android")]
+            let frame = if kind == 3 && scale.is_none() { clipboard_raster::decode(&bytes) } else { decode_standard() }?;
+            #[cfg(not(target_os = "android"))]
+            let frame = decode_standard()?;
             let output = make_sealed(&frame.rgba).ok_or(-19_i64)?;
             Ok((output, frame.width, frame.height))
         })();

@@ -3,21 +3,26 @@ package com.zkwz.spatialstudio.compositor
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import java.io.File
-import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Pulse pipe-sink (s16le/48kHz/stereo) → AudioTrack low-latency.
+ * Guest mix (s16le/48kHz/stereo) → AudioTrack low-latency.
  * Never logs PCM. Microphone is out of scope.
  */
-class AudioSink(private val fifo: File) {
+internal class AudioSink(private val fifo: File, private val spectrum: OutputSpectrum) {
     private val stopped = AtomicBoolean(false)
+    // Closing the write end wakes poll even when no Guest ever opened the audio FIFO.
+    private val cancel = ParcelFileDescriptor.createPipe()
     private var thread: Thread? = null
 
     fun start() {
@@ -53,19 +58,30 @@ class AudioSink(private val fifo: File) {
                     LogLevel.INFO, Component.NATIVE_BRIDGE, Events.COMPOSITOR_START,
                     result = "ok", fields = mapOf("audio" to "started"),
                 )
+                val buf = ByteArray(1920)
+                val wake = StructPollfd().apply { fd = cancel[0].fileDescriptor; events = OsConstants.POLLIN.toShort() }
+                val audio = StructPollfd().apply { events = OsConstants.POLLIN.toShort() }
+                val waitFifo = arrayOf(wake)
+                val waitAudio = arrayOf(wake, audio)
                 while (!stopped.get()) {
-                    if (!fifo.exists()) {
-                        Thread.sleep(250)
-                        continue
-                    }
-                    FileInputStream(fifo).use { ins ->
-                        val buf = ByteArray(1920)
+                    if (!fifo.exists()) { Os.poll(waitFifo, 250); continue }
+                    val reader = Os.open(fifo.absolutePath, OsConstants.O_RDONLY or OsConstants.O_NONBLOCK, 0)
+                    try {
+                        audio.fd = reader
                         while (!stopped.get()) {
-                            val n = ins.read(buf)
-                            if (n > 0) track.write(buf, 0, n)
-                            else if (n < 0) break
+                            Os.poll(waitAudio, -1)
+                            if (wake.revents.toInt() != 0 || audio.revents.toInt() and OsConstants.POLLIN == 0) break
+                            val n = Os.read(reader, buf, 0, buf.size)
+                            if (n == 0) break
+                            var offset = 0
+                            while (offset < n) {
+                                val written = track.write(buf, offset, n - offset)
+                                if (written <= 0) throw java.io.IOException("AudioTrack.write: $written")
+                                offset += written
+                            }
+                            spectrum.offer(buf, n)
                         }
-                    }
+                    } finally { Os.close(reader) }
                 }
             } catch (e: Exception) {
                 if (!stopped.get()) {
@@ -76,6 +92,7 @@ class AudioSink(private val fifo: File) {
                     )
                 }
             } finally {
+                cancel[0].close(); cancel[1].close()
                 runCatching { track?.stop() }
                 runCatching { track?.release() }
             }
@@ -84,7 +101,7 @@ class AudioSink(private val fifo: File) {
 
     fun stop() {
         stopped.set(true)
-        thread?.interrupt()
+        cancel[1].close()
         thread = null
     }
 }

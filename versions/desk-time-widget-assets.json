@@ -1,0 +1,37 @@
+{
+  "source": "用户提供的 SpatialStudio Blender 工程；下列路径相对于创作目录。SHA-256 仅标识来源，不参与 APK 或运行时准入。",
+  "editor": "Spatial Editor 6.2.7，Bundle export 6.3.0 / minCompatibleVersion 6.1.0；场景键读取成品 AssetInfo 资源表内的 scene 名，不由旧 scenes.json 的 sourcePath 推断。",
+  "calendar": {
+    "sources": {
+      "Calendar/Blender/Calendar.blend": "d5e364c575bb8f26e1277691c61dfd63696abc544d9ab9e440041d25105ddd95",
+      "Calendar/Delivery/Calendar.bundle": "ad9eafb003f55f09a3fc9d61bd9fba2711930b714963a77ec8c092968e681e24",
+      "Calendar/Delivery/Calendar.scenes.json": "a6042f7d22e3ef8fe88a5f54122a16a70c2e69572faaab2f4097f75f843ba359",
+      "Calendar/Exchange/Calendar.usdz": "fc0329a1ad81311418c463ee9ca5e823e7ab0dc28919cdffc605ada7e86b2428",
+      "Calendar/Exchange/Calendar_Forward.usdz": "69cda2d3bf30f8a44977caf5682fc36cd2167adc02147bcd4a2ea542de054d5e",
+      "Calendar/Exchange/Calendar_Backward.usdz": "fe087273f27e0620169cd451e9288662e08eb514b95aeaa338d30a8cef3236a6",
+      "Calendar/Blender/Textures/Paper_Outer.png": "9a83a358f8e0420c29504642894564440c4df43afcae488c804a168f106afa3f",
+      "Calendar/Blender/Textures/Paper_Inner.png": "9a83a358f8e0420c29504642894564440c4df43afcae488c804a168f106afa3f",
+      "Calendar/Blender/Textures/Stand_Donor.png": "92922ed51b8fd46c30afc50e7ef0633a85198c1ba7b24345504eb6553d407364"
+    },
+    "delivery": {
+      "Calendar/Delivery/PrintNormalsLossless/Calendar.bundle": "8bb5f19981912472c36af4f0c823bc614d7a29d1085a4ca49f653c040ffcaf65",
+      "Calendar/Delivery/PrintNormalsLossless/Calendar.scenes.json": "680793e1d5fccae693c1b51464b621ceb494d8334a798d9345ca2e7e042dbba8"
+    },
+    "underlay": "scripts/prepare-calendar-print-normals.py 从 Exchange 原件生成 Editor/Sources/AI-Asset 下的三份 USDZ，只在 Front_Stack/Plane_005 的 Underlay_Next 面组内平均三角面积法线，不与纸堆侧壁或孔壁共享着色法线。以 Editor/Sources 为根按原三场景使用 spatialbundle pack，不启用 ASTC；原 .blend、交换包、材质、印面纹理和翻页动画不变。",
+    "sceneKeys": ["Scenes/Calendar", "Scenes/NextMonth", "Scenes/PreviousMonth"],
+    "stand": "NextMonth 与 PreviousMonth 的 Stand/Plane_028 都有两个槽。正反向 USDZ 中 Material_006 的 DonorPaint 读取同一张 2048×32 RGB Stand_Donor.png（沿 U 方向有重复的蓝色渐变条纹），Rear_Register 读取独立的月份印面。两槽在 USD 中的 opacity 均为 0.32727，成品也导出为 TRANSPARENT；宿主按原 UV 与采样器使用原图和对应印面，均以不透明 PBR、opacity=1、写深度绘制，不采样背景。",
+    "binding": "NextMonth/PreviousMonth 的同一 CalendarRig 分别绑定 FlipForward/FlipBackward，0–72 帧，60 fps；保留各自绑定的骨骼与两张有正反面的蒙皮。Editor 已将 Z-up 原稿绕 X 转 −90°，+Y 向上，+Z 是当前月正面。",
+    "print": "复用 Calendar/Blender/Authoring/PrintMonths.ps1 的排版、镜像与支架印区。内外两张未印纸底像素完全相同，仅随包提供 Paper_Outer.png 一份；蓝条与非印区来自原稿。"
+  },
+  "clock": {
+    "sources": {
+      "Clock/Blender/Clock.blend": "64611cf857bcbb347732451f3310d75668bea465a17a8691835fdc4e23c2a360",
+      "Clock/Delivery/Clock.bundle": "7b6e6328fdd519cb20c89296d3577b83e1673c3f66f2e5d2093383370d024721",
+      "Clock/Delivery/Clock.scenes.json": "37b9aaa4db0bd2d04805438a753cba43265489b07dc4b8a62287bc6cae30576d",
+      "Clock/Exchange/Clock_Display.usdz": "18220744c0b7ac3a6a7b91eeed3a0584ea6349ef7788c1f39012f886b727ef42"
+    },
+    "sceneKey": "Scenes/Clock",
+    "type": "scripts/export-clock-widget-glyphs.py 在未写回的 Clock.blend 上求值 Cube.010 的四条原生填充/挤出文字链和分隔线；字模使用底中心枢轴、0.06 比例、场景米制坐标（+Y 上、+Z 面向用户）。保留 SolidWhiteType 字芯；scripts/bake-clock-digit-spill.py 从 glyphs.bin 的时分轮廓烘焙 DigitSpill.png，加法材质与导航球光弧共用，按分钟更换同一批次的五个字形光晕，不扩散日期或分隔线。",
+    "optics": "DeskClock/Cube_008/Cube_001 与 DeskClock/Cube_011/Cube_003 的四个 CrystalEdge_ / Crystal_ 槽共用透明非金属 PBR，保留低粗糙度高光；不采样、模糊或折射背景。同网格的 HousingEnamel、蓝条和金属仍用原材质。"
+  }
+}

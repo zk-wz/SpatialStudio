@@ -21,6 +21,7 @@ import com.zkwz.spatialstudio.media.MediaBenchmarkDecode
 import com.zkwz.spatialstudio.media.MediaCommand
 import com.zkwz.spatialstudio.media.MediaPlaybackSnapshot
 import com.pico.spatial.core.container.SpatialContainerManager
+import com.pico.spatial.ui.platform.containers.openWindowContainer
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.PicoTheme
 import com.zkwz.spatialstudio.diagnostics.Component
@@ -75,6 +76,9 @@ class SpatialWindowHost(
     internal val environmentPreparation = EnvironmentPreparation()
     internal val modelWorldArchive = ModelWorldArchive(java.io.File(context.filesDir, "model-worlds.json"))
     internal val noteWindows = NoteWindows(this, context)
+    val noteClipboard = NoteClipboard(context.applicationContext as android.app.Application)
+    internal val calendarWidgetMonths by lazy { CalendarWidgetMonths(context.applicationContext) }
+    internal val audioDiscSettings by lazy { AudioDiscSettings(context.applicationContext) }
     val savedNotes get() = noteWindows.store.notes
     val savedNotesLoadFailed get() = noteWindows.store.loadFailed
     fun reloadSavedNotes() = noteWindows.store.reload()
@@ -941,9 +945,8 @@ class SpatialWindowHost(
             minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity),onboardingOwned=onboardingOwned)
     }
 
-    internal fun openImmersiveWidgets() {
-        openImmersiveManagementPanel(WindowContentSource.HOST_WIDGETS, WindowContainerSpecs.IMMERSIVE_WIDGETS,
-            context.getString(R.string.full_navigation_saved_notes))
+    internal fun openComponentList(list: SpatialComponentList) {
+        openImmersiveManagementPanel(list.source, WindowContainerSpecs.IMMERSIVE_WIDGETS, context.getString(list.titleRes))
     }
 
     fun bindHostBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable =
@@ -996,27 +999,38 @@ class SpatialWindowHost(
         return id
     }
 
-    /** Only issued papers have an independent initial pose; the book drives its editor while mounted. */
-    internal fun registerNoteWindow(id: WindowId, entryId: String?, besideBook: String?, scene: ImmersiveScene): Boolean {
-        val editor = entryId == null
-        val spec = if (editor) WindowContainerSpecs.NOTE_EDITOR else WindowContainerSpecs.NOTE_PAPER
-        val source = if (editor) WindowContentSource.HOST_NOTE_EDITOR else WindowContentSource.HOST_NOTE_PAPER
+    internal fun registerWidgetMenu(id: WindowId, menu: WidgetMenuTarget, scene: ImmersiveScene) =
+        registerWidgetWindow(id, menu, null, null, scene)
+
+    internal fun registerNotePaper(id: WindowId, entryId: String, besideBook: String?, scene: ImmersiveScene) =
+        registerWidgetWindow(id, null, entryId, besideBook, scene)
+
+    private fun Bundle.putWidgetSize(size: LinuxWindowSizing) {
+        putInt(BUNDLE_KEY_WINDOW_WIDTH, size.width)
+        putInt(BUNDLE_KEY_WINDOW_HEIGHT, size.height)
+        putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, size.minWidth)
+        putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, size.minHeight)
+        putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, size.maxWidth)
+        putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, size.maxHeight)
+    }
+
+    /** Only issued paper gets an independent stage pose. A widget owns its tool surface's placement. */
+    private fun registerWidgetWindow(id: WindowId, menu: WidgetMenuTarget?, entryId: String?, besideBook: String?,
+        scene: ImmersiveScene): Boolean {
+        val spec = menu?.menuSpec() ?: WindowContainerSpecs.NOTE_PAPER
+        val source = if (menu != null) WindowContentSource.HOST_WIDGET_MENU else WindowContentSource.HOST_NOTE_PAPER
         val tag = containerTag(sessionId.raw, id.raw)
         val size = noteWindowSizing(spec, spatialDensity)
         return try {
-            val seed = if (editor) null else besideBook?.let { scene.notePaperPlacement(it, size, spatialDensity) ?: return false }
+            val seed = besideBook?.let { scene.notePaperPlacement(it, size, spatialDensity) ?: return false }
             registry.onOpenRequested(id, source, spec.containerName, tag, PARENT_ID_MAIN,
-                title = context.getString(if (editor) R.string.note_editor_title else R.string.note_paper_title), noteEntryId = entryId, recallInFullSpace = !editor)
+                title = context.getString(if (menu?.clipboardFor != null) R.string.note_page_clipboard else menu?.kind?.menuTitle ?: R.string.note_paper_title), noteEntryId = entryId,
+                recallInFullSpace = menu == null, widgetMenu = menu)
             if (seed != null) check(workspace.rememberPresentation(id, seed))
             val bundle = Bundle().apply {
                 putString(BUNDLE_KEY_WINDOW_ID, id.raw)
                 putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
-                putInt(BUNDLE_KEY_WINDOW_WIDTH, size.width)
-                putInt(BUNDLE_KEY_WINDOW_HEIGHT, size.height)
-                putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, size.minWidth)
-                putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, size.minHeight)
-                putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, size.maxWidth)
-                putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, size.maxHeight)
+                putWidgetSize(size)
             }
             openTaggedContainer(id, spec.containerName, tag, bundle)
             registry.onContainerOpened(id)
@@ -1167,7 +1181,7 @@ class SpatialWindowHost(
             val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = fallback.width, defaultHeight = fallback.height))
             when (source) {
                 WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT,
-                WindowContentSource.HOST_APP_CENTER, WindowContentSource.HOST_WIDGETS -> {
+                WindowContentSource.HOST_APP_CENTER, WindowContentSource.HOST_WIDGETS, WindowContentSource.HOST_PLACED_PROPS -> {
                     val provider = context.applicationContext as SpatialWindowHostProvider
                     presenter.openHost(id, sizing, initialStageOffset) {
                         contentSessions.Content(id) {
@@ -1180,13 +1194,15 @@ class SpatialWindowHost(
                                             (presenter as? ImmersiveScene)?.onboarding?.appCenterLesson?.takeIf {registry.windows.value[id]?.onboardingOwned==true})
                                     } else if (source == WindowContentSource.HOST_WIDGETS) {
                                         provider.ImmersiveWidgetsContent(id)
+                                    } else if (source == WindowContentSource.HOST_PLACED_PROPS) {
+                                        provider.ImmersivePlacedPropsContent(id, presenter.modelPlacement.state.placedProps)
                                     } else {
                                         val placement = presenter.modelPlacement
                                         val passthrough = presenter.passthroughRegionUpdates.collectAsState().value
                                         ModelPresentationFrame(placement.state, passthrough)
                                         val lesson=(presenter as? ImmersiveScene)?.onboarding?.environmentLesson?.takeIf {registry.windows.value[id]?.onboardingOwned==true}
                                         provider.ImmersiveModelPlacementContent(id, placement.state,
-                                            { if(lesson!=null)placement.placeLesson(id,it) else placement.place(id, it) }, placement::importModel, placement::deleteImportedModel, placement::saveWorld, placement::importWorld, placement::toggleWorldDeleteMode, placement::deleteWorld,
+                                            { placement.placePracticeCuboid(id) }, placement::saveWorld, placement::importWorld, placement::toggleWorldDeleteMode, placement::deleteWorld,
                                             passthrough, presenter::togglePassthroughDrawing,
                                             presenter::identifyPassthroughRegion, presenter::deletePassthroughRegion,lesson)
                                     }
@@ -1212,10 +1228,24 @@ class SpatialWindowHost(
                     HostedMedia(this, id, bundle.getString(BUNDLE_KEY_MEDIA_PATH), bundle.getString(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE)?.let { MediaBenchmarkDecode.valueOf(it) })
                 }}
                 WindowContentSource.HOST_IMAGE -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedImage(checkNotNull(screenshotPins[id]))}}
-                WindowContentSource.HOST_NOTE_EDITOR -> {
-                    val book = noteWindows.editorBook(id)
-                    presenter.openHost(id, sizing, bindPlacement = { presenter.modelPlacement.bindNoteEditor(book, it) }) {
-                        HostedNoteEditor(this, id)
+                WindowContentSource.HOST_WIDGET_MENU -> {
+                    val menu = checkNotNull(registry.windows.value[id]?.widgetMenu)
+                    var audioExpanded by androidx.compose.runtime.mutableStateOf(menu.kind == DeskWidgetKind.AUDIO_VISUALIZER &&
+                        sizing.minHeight == noteWindowSizing(WindowContainerSpecs.AUDIO_SETTINGS, spatialDensity).minHeight)
+                    presenter.openHost(id, sizing, bindPlacement = { presenter.modelPlacement.bindWidgetMenu(menu, it) }) {
+                        val remove = { presenter.modelPlacement.removeWidget(menu.widgetId) }
+                        if (menu.clipboardFor != null) HostedNoteClipboard(this, menu.clipboardFor)
+                        else if (menu.kind == DeskWidgetKind.NOTEBOOK) HostedNotebookMenu(this, id, remove)
+                        else DeskWidgetMenu(menu, presenter.modelPlacement::removeWidget, audioExpanded, {
+                            val next = !audioExpanded
+                            val nextSize = noteWindowSizing(menu.menuSpec(next), spatialDensity)
+                            if (presenter.resize(id, nextSize)) {
+                                windowBundles.getValue(id).putWidgetSize(nextSize)
+                                audioExpanded = next
+                            }
+                        }) {
+                            contentSessions.Content(id) { menu.ToolContent(audioExpanded) }
+                        }
                     }
                 }
                 WindowContentSource.HOST_NOTE_PAPER -> {
@@ -1227,7 +1257,7 @@ class SpatialWindowHost(
             }
             return
         }
-        SpatialContainerManager.openWindowContainer(context, name, tag, bundle)
+        context.openWindowContainer(name, tag, bundle)
     }
 
     /** Shared Space uses one Android task per container; Stage-only SDK hide is unsuitable. */

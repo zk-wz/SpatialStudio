@@ -7,7 +7,7 @@
     <string name="debug_warmup_session_failed">PRoot startup failed</string>
     <string name="debug_warmup_provision">Base environment prepared</string>
     <string name="debug_warmup_provision_failed">Base preparation failed</string>
-    <string name="debug_warmup_audio">PulseAudio ready</string>
+    <string name="debug_warmup_audio">PipeWire output ready</string>
     <string name="debug_warmup_audio_failed">Audio startup degraded</string>
     <string name="debug_warmup_dbus">D-Bus ready</string>
     <string name="debug_warmup_dbus_failed">D-Bus unavailable</string>

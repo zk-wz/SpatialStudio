@@ -8,39 +8,47 @@ import kotlin.math.sqrt
 /** Replaces Stage trajectory depth with the firmware's spherical push/pull profile. */
 internal class ModelSpatialDepth(grab: Vector3,initial: Sample,
     private val maximumDistance: Float=ModelWindowLimits.MAX_DISTANCE_M) {
-    data class Sample(val hand: Vector3,val pivot: Vector3)
-    private var filteredHand=initial.hand
-    private var filteredDelta=Vector3.ZERO
-    private var previousHandRadius=length(initial.hand-initial.pivot)
+    data class Sample(val hand: Vector3?, val pivot: Vector3)
+    private var reach=initial.hand?.let { length(it-initial.pivot) } ?: 0f
+    private var filteredDelta=0f
     private var radius=length(grab-initial.pivot)
-    private var pivot=initial.pivot
-    private var interrupted=false
+    var pivot=initial.pivot
+        private set
+    private var tracking=initial.hand!=null
+    // A ray can acquire an object nearer than the hand. Its first sample must not push it out to the palm.
+    private var handLead=maxOf(0f,reach-radius)
 
     /** Keep SDK angular targeting; discard its already-amplified depth instead of amplifying it twice. */
     fun map(runtimePoint: Vector3,sample: Sample?,frameSeconds: Float): Vector3 {
-        if(sample==null || !finite(sample.hand) || !finite(sample.pivot) || frameSeconds<=0f || !frameSeconds.isFinite()) {
-            interrupted=true
-        }else {
-            if(interrupted) {
-                // Reacquisition starts a new physical baseline, never integrates the tracking gap.
-                filteredHand=sample.hand;filteredDelta=Vector3.ZERO
-                previousHandRadius=length(sample.hand-sample.pivot)
-                interrupted=false
-            }else {
-                val h=20f*frameSeconds
-                filteredDelta+=(sample.hand-filteredHand-filteredDelta)*alpha(.5f,h)
-                filteredHand+=(sample.hand-filteredHand)*alpha(.01f+3f*length(filteredDelta),h)
-                val handRadius=length(filteredHand-sample.pivot)
-                val delta=handRadius-previousHandRadius
-                radius=(radius+delta*distanceGain(radius)*speedGain(abs(delta)/frameSeconds))
-                    .coerceIn(minOf(handRadius,maximumDistance),maximumDistance)
-                previousHandRadius=handRadius
-            }
-            pivot=sample.pivot
-        }
+        observe(sample,frameSeconds)
         val ray=runtimePoint-pivot
         val distance=length(ray)
         return if(distance>.00001f && distance.isFinite())pivot+ray*(radius/distance)else runtimePoint
+    }
+
+    fun observe(sample: Sample?,frameSeconds: Float) {
+        val tracked=sample?.takeIf { finite(it.pivot) }
+        val hand=tracked?.hand
+        if(tracked!=null) pivot=tracked.pivot
+        if(hand==null || !finite(hand) || frameSeconds<=0f || !frameSeconds.isFinite()) {
+            tracking=false
+        } else {
+            val nextReach=length(hand-pivot)
+            if(tracking) {
+                // Filter physical extension, not a lagged world-space hand against a live head.
+                val error=nextReach-reach
+                val h=20f*frameSeconds
+                filteredDelta+=(error-filteredDelta)*alpha(.5f,h)
+                val delta=error*alpha(.01f+3f*abs(filteredDelta),h)
+                reach+=delta
+                val floor=(reach-handLead).coerceIn(0f,maximumDistance)
+                radius=(radius+delta*distanceGain(radius)*speedGain(abs(delta)/frameSeconds)).coerceIn(floor,maximumDistance)
+                handLead=minOf(handLead,maxOf(0f,reach-radius))
+            } else {
+                reach=nextReach;filteredDelta=0f;handLead=maxOf(0f,reach-radius)
+                tracking=true
+            }
+        }
     }
 
     companion object {

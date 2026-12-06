@@ -38,15 +38,17 @@ internal class ModelTitleMouseContact(private val downTime: Long) {
     fun releaseExpired(time: Long): Boolean =
         deferredReleaseAt?.let { time - it >= WHEEL_CONTINUATION_MS } == true
 
+    fun allowsMotion(action: Int, primaryHeld: Boolean, time: Long) = when (action) {
+        MotionEvent.ACTION_MOVE, MotionEvent.ACTION_SCROLL -> true
+        MotionEvent.ACTION_HOVER_MOVE -> primaryHeld || cancelled &&
+            lastWheelAt?.let { time - it in 0 until WHEEL_CONTINUATION_MS } == true
+        else -> false
+    }
+
     /** Window and Stage may carry the same motion, and a wheel report may also carry a mouse delta. */
     fun takeMotion(action: Int, primaryHeld: Boolean, time: Long, timeNanos: Long): Boolean {
         if (timeNanos <= motionTimeNanos) return false
-        val accepted = when (action) {
-            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_SCROLL -> true
-            MotionEvent.ACTION_HOVER_MOVE -> primaryHeld || cancelled &&
-                lastWheelAt?.let { time - it in 0 until WHEEL_CONTINUATION_MS } == true
-            else -> false
-        }
+        val accepted = allowsMotion(action, primaryHeld, time)
         if (accepted) motionTimeNanos = timeNanos
         return accepted
     }

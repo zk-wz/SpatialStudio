@@ -1,0 +1,12 @@
+{
+  "source": "https://snapshot.debian.org/file/",
+  "packages": {
+    "pipewire-alsa_1.6.9-2~bpo13+1_amd64.deb": "ec9349f37f757803dd8d4bdbf5e23bd6fdef029e",
+    "libpipewire-0.3-0t64_1.6.9-2~bpo13+1_amd64.deb": "a091994a77cdf6097f9691ab819def7c03b5f335",
+    "libpipewire-0.3-modules_1.6.9-2~bpo13+1_amd64.deb": "a5e9bcbb52b1b9ad6aa562c30ec64adde1e7c138",
+    "libspa-0.2-modules_1.6.9-2~bpo13+1_amd64.deb": "08a68ea7bb3494ec0f553512e371c6a2128ea5e7",
+    "libasound2t64_1.2.14-2_amd64.deb": "e3eb594138a97f57b9b0572815c914953fff1c1a",
+    "libselinux1_3.8.1-1_amd64.deb": "44b247687c034c8a4142204f0827f7286614b354",
+    "libpcre2-8-0_10.46-1~deb13u1_amd64.deb": "1594986c3db12e53c6d738df0926766b852e8e9d"
+  }
+}

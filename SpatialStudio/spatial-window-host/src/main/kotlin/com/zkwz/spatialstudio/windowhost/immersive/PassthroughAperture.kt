@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** A fixed environment opening. It owns no window chrome, input target or drag lease. */
@@ -33,35 +34,14 @@ internal class PassthroughAperture(
     var retiring by mutableStateOf(false)
         private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var measurement: Job? = null
-    private var measurementPending = !restored
-    private var draft = if (restored) null else initialPlacement
-    private var opening: EnvironmentCutoutOpening? = if (restored) initialPlacement else null
+    private val placement = PassthroughPlacement(id, initialPlacement, restored, scope,
+        scene.roomSensing::canMeasure, ::estimateDistance) { scene.passthroughView()?.stereo }
     private val motion = PassthroughOpeningMotion()
     var retired = false
         private set
-    val savedPlacement get() = opening?.takeUnless { preparing || retiring }
+    val savedPlacement get() = placement.opening?.takeUnless { preparing || retiring }
     val openingAnimationRunning get() = motion.running
     private val highlight = lazy { PassthroughRegionHighlight(scene, this) }
-
-    private fun measureDistance(current: EnvironmentCutoutOpening) {
-        measurementPending = false
-        measurement = scope.launch {
-            val distance = try {
-                estimateDistance(current)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
-            }
-            StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,"passthrough_measurement",
-                result=if(distance!=null)"measured" else "fallback")
-            // Freeze both the measured plane and the creation-time viewpoint; no live correction.
-            opening = current.copy(distance = distance ?: current.distance,
-                stereoView = scene.passthroughView()?.stereo ?: current.creationStereoView)
-            draft = null
-        }
-    }
 
     private suspend fun estimateDistance(current: EnvironmentCutoutOpening): Float? {
         val origin = scene.owner.convertPositionTo(current.origin, null)
@@ -73,11 +53,7 @@ internal class PassthroughAperture(
     }
 
     fun pauseMeasurement() {
-        if (measurement?.isActive == true) {
-            measurement?.cancel()
-            measurement = null
-            measurementPending = true
-        }
+        placement.pause()
         clearHighlight()
     }
 
@@ -97,12 +73,7 @@ internal class PassthroughAperture(
     }
 
     fun present(time: Long, reducedMotion: Boolean, concealed: Boolean): EnvironmentCutoutOpening? {
-        val current = opening
-        if (current == null) {
-            val pending = draft ?: return null
-            if (measurementPending && scene.roomSensing.sensingVisible) measureDistance(pending)
-            return null
-        }
+        val current = placement.present() ?: return null
         motion.setVisible(!retiring && !concealed)
         val scale = motion.advance(time, reducedMotion)
         if (scale <= .001f) {
@@ -125,6 +96,49 @@ internal class PassthroughAperture(
         const val MIN_ANGLE_DEGREES = 4f
         private const val AUTO_DISTANCE_CAP_M = .75f
         private const val SURFACE_GAP_M = .10f
+    }
+}
+
+/** A visible frame resolves an accepted stroke even when optional room sensing is unavailable. */
+internal class PassthroughPlacement(
+    private val id: Long,
+    initial: EnvironmentCutoutOpening,
+    restored: Boolean,
+    private val scope: CoroutineScope,
+    private val canMeasure: () -> Boolean,
+    private val estimate: suspend (EnvironmentCutoutOpening) -> Float?,
+    private val stereo: () -> PassthroughStereoView?,
+) {
+    private var draft = initial.takeUnless { restored }
+    var opening = initial.takeIf { restored }
+        private set
+    private var measurement: Job? = null
+
+    fun present(): EnvironmentCutoutOpening? {
+        val current = draft ?: return opening
+        if (measurement == null) measurement = scope.launch {
+            val canScan = canMeasure()
+            val fields = mapOf("region_id" to id.toString(), "scan_available" to canScan.toString())
+            val distance = if (canScan) {
+                StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "passthrough_measurement",
+                    result = "started", fields = fields)
+                try { estimate(current) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { null }
+            } else null
+            // A paused/cancelled scan must not publish a late SDK result.
+            ensureActive()
+            opening = current.copy(distance = distance ?: current.distance, stereoView = stereo() ?: current.creationStereoView)
+            draft = null
+            StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "passthrough_measurement",
+                result = if (distance == null) "fallback" else "measured", fields = fields)
+        }
+        return opening
+    }
+
+    fun pause() {
+        measurement?.cancel()
+        measurement = null
     }
 }
 

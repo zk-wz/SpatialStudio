@@ -38,7 +38,8 @@ internal object ModelContours {
     }
     fun corner(side: Int): List<List<Pair<Float,Float>>> {
         val vertex=ShellFrameLayout.CORNER_VERTEX_OFFSET
-        val radius=.018f;val leg=.017f;val halfStroke=ShellWindowControlAppearance.cornerHalfStroke
+        val radius=ShellWindowControlAppearance.cornerRadius;val leg=ShellWindowControlAppearance.cornerLeg
+        val halfStroke=ShellWindowControlAppearance.cornerHalfStroke
         val cx=vertex-radius;val cy=-vertex+radius
         val start=cx-leg;val end=cy+leg
         val points=ArrayList<Pair<Float,Float>>(48)

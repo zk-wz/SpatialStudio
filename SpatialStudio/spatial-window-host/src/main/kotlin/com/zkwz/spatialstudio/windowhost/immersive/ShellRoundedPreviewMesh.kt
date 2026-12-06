@@ -39,7 +39,7 @@ internal class ShellRoundedPreviewMesh : AutoCloseable {
 
 /** Remap the rounded silhouette onto the rectangular texture rim. Every rounded corner has
  * an explicit vertex at the corresponding square UV corner, so no perimeter triangle cuts
- * diagonally across the rim texture. Mirror the same canonical arc for exactly symmetric corners. */
+ * diagonally across the rim texture. The preview scales the mesh from unit bounds. */
 internal fun roundedPreviewModel(width: Float,height: Float,radius: Float): MeshModel {
     val hw=width/2f;val hh=height/2f
     val r=radius.coerceIn(0f,min(hw,hh))

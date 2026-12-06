@@ -105,7 +105,7 @@
       "gpu-api=vulkan",
       "gpu-context=waylandvk",
       "profile=fast",
-      "ao=pulse",
+      "ao=pipewire,alsa",
       "hwdec=no"
     ]
   }

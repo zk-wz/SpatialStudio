@@ -132,6 +132,13 @@ class WindowHostPureTest {
             assertEquals((280 * density).toInt(), raster.minHeight)
             assertFalse(raster.isFullyFixed)
             assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_EDITOR, density).isFullyFixed)
+            assertTrue(noteWindowSizing(WindowContainerSpecs.WIDGET_TOOLS, density).isFullyFixed)
+            val player = WidgetMenuTarget("disc", DeskWidgetKind.AUDIO_VISUALIZER)
+            val folded = noteWindowSizing(player.menuSpec(), density)
+            val expanded = noteWindowSizing(player.menuSpec(true), density)
+            assertTrue(folded.isFullyFixed && expanded.isFullyFixed)
+            assertEquals(folded.width, expanded.width)
+            assertTrue(expanded.height > folded.maxHeight)
         }
         assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
         assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)
@@ -208,19 +215,19 @@ class WindowHostPureTest {
     @Test
     fun nativeManagementWindowsShareOrdinarySideControls() {
         val native=listOf(WindowContentSource.HOST_SETTINGS,WindowContentSource.HOST_MODEL_PLACEMENT,
-            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,
+            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,WindowContentSource.HOST_PLACED_PROPS,
             WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
         assertTrue(WindowContentSource.LINUX.hasSideControls)
         assertTrue(native.all { it.hasSideControls })
         assertFalse(WindowContentSource.HOST_TRANSLATION.hasSideControls)
         assertFalse(WindowContentSource.HOST_IMAGE.hasSideControls)
-        assertFalse(WindowContentSource.HOST_NOTE_EDITOR.hasSideControls)
+        assertFalse(WindowContentSource.HOST_WIDGET_MENU.hasSideControls)
     }
 
     @Test
     fun notePaperIsIndependentlyManagedWithoutSideControls() {
         val paper = WindowContentSource.HOST_NOTE_PAPER
-        val editor = WindowContentSource.HOST_NOTE_EDITOR
+        val editor = WindowContentSource.HOST_WIDGET_MENU
         assertTrue(paper.ordinaryHostUi)
         assertTrue(paper.independentlyManaged)
         assertFalse(paper.hasSideControls)

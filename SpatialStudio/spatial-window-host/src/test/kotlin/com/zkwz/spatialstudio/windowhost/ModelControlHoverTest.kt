@@ -1,5 +1,9 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.controller.ControllerPose
+import com.pico.spatial.tracking.controller.ControllerTrackingData
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,6 +31,44 @@ class ModelControlHoverTest {
             assertEquals(corner,hover.update(input,listOf(approach(.04f)))?.control)
             assertNull(hover.update(input,listOf(approach(.11f))))
         }
+    }
+
+    @Test fun missingControllerOrInterruptedStreamCannotKeepAnOldRayAlive() {
+        val samples=ModelControllerHoverSamples()
+        val aim=ControllerPose(Vector3(0f,.5f,0f),Quat())
+        val left=ControllerTrackingData(aim,null,0L)
+        samples.received(left,1L)
+        assertSame(aim,samples.current(200_000_001L)?.left)
+        assertNull(samples.current(300_000_001L))
+        samples.received(ControllerTrackingData(null,aim,0L),400_000_001L)
+        assertNull(samples.current(400_000_002L)?.left)
+        assertSame(aim,samples.current(400_000_002L)?.right)
+    }
+
+    @Test fun controllerHandleOpensAndActionHitsHoldUntilBothRaysLeave() {
+        val hover=ModelControlHover()
+        val handle=ModelControlHover.Candidate(WindowId("first"),ModelControl.DRAG,0f)
+        val action=handle.copy(control=null)
+        val neighbour=ModelControlHover.Candidate(WindowId("other"),ModelControl.DRAG,0f)
+        assertEquals(handle,hover.updateController(handle,null))
+        assertEquals(action,hover.updateController(action,neighbour))
+        assertEquals(action,hover.updateController(null,action))
+        assertEquals(neighbour,hover.updateController(neighbour,null))
+        assertNull(hover.updateController(null,null))
+        assertNull(hover.clickedOwner)
+    }
+
+    @Test fun controllerDoesNotInheritMouseClickOrKeepChromeAfterGazeTakesOver() {
+        val hover=ModelControlHover()
+        val old=WindowId("clicked")
+        val title=ModelControlHover.Candidate(WindowId("aimed"),ModelControl.DRAG,0f)
+        hover.pointerClicked(old)
+        assertEquals(title,hover.updateController(null,title))
+        assertNull(hover.clickedOwner)
+        assertNull(hover.update(WorkspaceInputSource.SPATIAL,emptyList()))
+        hover.pointerClicked(old)
+        assertEquals(old,hover.clickedOwner)
+        assertNull(hover.selected)
     }
 
     @Test fun movingFromCornerAcrossTitleAndButtonsKeepsChromeUntilThePointerLeaves() {

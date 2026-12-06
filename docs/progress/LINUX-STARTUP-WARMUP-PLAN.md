@@ -17,9 +17,9 @@
 
 ## 公共服务真实就绪优化
 
-用户要求按诊断继续优化，范围为公共服务等待，不重写浏览器、PRoot或窗口渲染。依据上述[架构合同](../design/SPATIAL-SHELL.md#首次进入-spatialstudio-的静默运行时准备)及19:50的实际5.556秒准备记录。复用控制协议现有Started登记与Exit终态，不变更IPC版本或普通命令结果。D-Bus 按[上游文档](https://dbus.freedesktop.org/doc/dbus-daemon.1.html)的常驻会话机制，先等待受管进程登记再有界Ping；PulseAudio按[上游客户端查询](https://www.freedesktop.org/software/pulseaudio/doxygen/introspect.html)确认默认输出端点（只取查询成功、不记录服务统计/密钥），目标设备已只读核实pactl存在；凭据服务在原安全握手后等待真实登记而非一秒Exit超时。保持音频降级及D-Bus/凭据现有拒绝条件，未知启动归属保留，普通应用仍按实际入口启动。补齐规格测试源码，编译与模块边界、Debug仅安装，真实准备阶段时长、声音、登录服务及首应用由用户手动复验。
+公共服务复用控制协议的 Started 登记与 Exit 终态，不变更 IPC 或普通命令结果。D-Bus 按[上游文档](https://dbus.freedesktop.org/doc/dbus-daemon.1.html)先等登记再有界 Ping；音频单飞在同一预算内连接原生 PipeWire 注册表，确认 `spatial` 输出节点；凭据服务在原握手后等待真实登记。保留现有拒绝条件、音频非阻断降级与普通入口。[静默准备合同](../design/SPATIAL-SHELL.md#首次进入-spatialstudio-的静默运行时准备)
 
-已实现 `RuntimeSupervisor.launchService`：复用原注册/写入路径，按合法Started独立完成登记应答，退出、会话关闭仍完成同一终态，不把登记当exec成功；D-Bus首启在原3秒启动加5秒Ping总上限内重试认证应答，后续保留每次Ping；音频单飞持有未终态请求并经显式 `pactl --server=unix:/run/spatialdesktop/pulse.sock get-default-sink` 查询真实服务，成功身份复用、失败非阻断降级，显式服务地址禁用[libpulse自动spawn](https://raw.githubusercontent.com/pulseaudio/pulseaudio/master/src/pulse/context.c)。凭据保留全部原安全检查，去掉常驻助手退出等待，失败只清理本次提交。新增 `guest_service_start`/`guest_service_ready` 与原阶段耗时互相印证；音频Debug文案改为真实就绪。已补齐登记早于终态、迟到登记、先终态及D-Bus延迟响应/死亡规格源码。
+此前的 `RuntimeSupervisor.launchService` 将登记应答与退出等待分离：D-Bus 在原启动与 Ping 总上限内重试真实应答，凭据保留同 UID 与握手，失败只清理本次助手。`guest_service_start` 与 `guest_service_ready` 分开记录登记和实际就绪。下列交付记录属于当时的音频后端，不是原生 PipeWire 的真机验证。
 
 2026-11-28 最终 `:app:assembleDebug :runtime-supervisor:compileDebugUnitTestKotlin checkModuleBoundaries` 及差异检查通过，保留数据 `--no-launch` 安装成功（设备显示Debug、更新20:09:54）。未运行JVM测试、未启动或执行真机测试。实际节省量、D-Bus应用转交、音频、密钥与首应用体验待用户手测；不将先前5.556秒或2.829/1.952秒当作此版本结果，不新增其它校验或变更普通命令终态合同。
 

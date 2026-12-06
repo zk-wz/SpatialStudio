@@ -8,6 +8,9 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.ui.foundation.gesture.SpatialDragValue
+import com.pico.spatial.ui.foundation.gesture.data.InputDevicePose
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.pico.spatial.ui.input.pointer.InteractionKindExtra
 import com.pico.spatial.ui.input.pointer.readInteractionKindExtra
@@ -22,6 +25,11 @@ internal fun isFrameGrabInput(kind: InteractionKind): Boolean = when(kind) {
     InteractionKind.DirectPinch,InteractionKind.GazePinch,InteractionKind.RayBasedPinch,InteractionKind.Pointer -> true
     InteractionKind.Poke,InteractionKind.Unknown -> false
 }
+
+/** SDK 6.2.8 can deliver start(current position) and move(current − previous) for one packet.
+ * Those callbacks share the packet's pose object; a later, numerically equal pose is a new sample. */
+internal fun SpatialDragValue.displacementAfter(positioned: InputDevicePose?): Vector3 =
+    if (inputDevicePose === positioned) Vector3.ZERO else Vector3(dragAmount.x,dragAmount.y,dragAmount.z)
 
 /** Positive spatial metadata wins over Android's shared SOURCE_MOUSE encoding. */
 internal fun PointerEvent.isWorkspacePointerInput(): Boolean {

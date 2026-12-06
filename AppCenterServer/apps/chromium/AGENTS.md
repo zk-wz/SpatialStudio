@@ -5,3 +5,5 @@
 使用原生Wayland、ANGLE/GLES及明确接受的`--no-sandbox`。当前UID没有可用user/PID namespace，浏览器内部沙箱关闭，Android UID/SELinux隔离保持。该支持边界不得写成完整浏览器隔离；不通过伪造DRM/GBM或驱动枚举宣称浏览器GPU合成。
 
 共享Host Codec桥负责真实Android硬件解码，浏览器媒体层负责消费v2协议、背压、EOS、seek/generation及CPU VideoFrame。不修改Skia/Viz/Blink绘制，不改变空间窗口架构；仅保留硬解消费合同与必要编译修复。硬编码、通用VA-API/V4L2设备、零拷贝、稳定60fps及Release验收不属于本配方的完成声明。
+
+Linux ARM64 构建保留 [ALSA 音频后端](https://chromium.googlesource.com/chromium/src/+/main/media/media_options.gni)。在未运行 Pulse 服务时，[AudioManager](https://chromium.googlesource.com/chromium/src/+/main/media/audio/linux/audio_manager_linux.cc) 选择 ALSA；共享会话的默认 PCM 经 PipeWire 插件播放。`rtc_use_pipewire` 是桌面捕获的编译开关，不用于选择音频输出。此路线适用于实际编入 ALSA 的 Chromium 客户端，不是对任意 Electron 或私有浏览器构建的保证。

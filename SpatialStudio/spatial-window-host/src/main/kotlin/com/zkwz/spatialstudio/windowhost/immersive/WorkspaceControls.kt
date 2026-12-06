@@ -5,12 +5,17 @@ package com.zkwz.spatialstudio.windowhost
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.*
 import com.pico.spatial.ui.foundation.vibrant.isPureVibrant
 import com.pico.spatial.ui.foundation.vibrant.containsVibrant
@@ -56,6 +61,18 @@ fun WorkspaceIconButton(onClick: ()->Unit,modifier: Modifier=Modifier,
     }
 }
 
+/** Shared list/widget header action; only the glyph (not its hit target) may animate. */
+@Composable
+fun WorkspaceToolbarIconButton(painter: Painter, contentDescription: String, onClick: () -> Unit,
+    enabled: Boolean = true, iconModifier: Modifier = Modifier) {
+    val palette = workspaceComponentColors()
+    WorkspaceIconButton(onClick = onClick, modifier = Modifier.size(44.dp), enabled = enabled,
+        colors = IconButtonDefaults.iconButtonColors(containerColor = palette.fillTertiary,
+            contentColor = if (LocalWidgetGlass.current) WidgetGlass.ink else palette.labelPrimary)) {
+        Icon(painter, contentDescription, modifier = Modifier.size(20.dp).then(iconModifier))
+    }
+}
+
 @Composable
 fun WorkspaceSwitch(checked: Boolean,onCheckedChange: ((Boolean)->Unit)?,modifier: Modifier=Modifier,
     enabled: Boolean=true,colors: SwitchColors=SwitchDefaults.switchColors(),
@@ -85,10 +102,19 @@ fun WorkspaceSlider(value: Float,onValueChange: (Float)->Unit,modifier: Modifier
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,onValueChangeFinished: (()->Unit)?=null,
     enabled: Boolean=true,sliderSpec: SliderSpec=SliderDefaults.Regular,colors: SliderColors=SliderDefaults.sliderColors()) {
     val palette=workspaceComponentColors()
-    val resolved=if(workspaceUsesRaster())colors.copy(trackColor=colors.trackColor.rasterColor(palette.fillTertiary),
-        progressColor=colors.progressColor.rasterColor(palette.fillSecondary),progressHighColor=colors.progressHighColor.rasterColor(palette.lightenPressed),
+    val region = if (workspaceUsesRaster()) rememberModelHoverRegion() else null
+    val hovered = enabled && region?.hovered == true
+    // Shared uses the SDK's clipped progress and thumb. In Full tint the same slider parts;
+    // the larger row still handles drags and gaze, but is never painted as a hover rectangle.
+    val resolved=if(region != null) {
+        ModelPresentationFrame(hovered)
+        val track = colors.trackColor.rasterColor(palette.fillTertiary)
+        val progress = if (hovered) colors.progressHighColor else colors.progressColor
+        colors.copy(trackColor=if (hovered) palette.lightenHover.compositeOver(track) else track,
+        progressColor=progress.rasterColor(palette.fillSecondary),progressHighColor=colors.progressHighColor.rasterColor(palette.lightenPressed),
         thumbColor=colors.thumbColor.rasterColor(palette.labelPrimaryLight),thumbHighColor=colors.thumbHighColor.rasterColor(palette.labelPrimaryLight),
-        segmentDotColor=colors.segmentDotColor.rasterColor(palette.labelPrimaryLight),symbolColor=colors.symbolColor.rasterColor(palette.labelPrimary))else colors
-    Slider(value=value,onValueChange=onValueChange,modifier=modifier.workspaceControlFeedback(enabled),valueRange=valueRange,
+        segmentDotColor=colors.segmentDotColor.rasterColor(palette.labelPrimaryLight),symbolColor=colors.symbolColor.rasterColor(palette.labelPrimary))
+    } else colors
+    Slider(value=value,onValueChange=onValueChange,modifier=if (region != null) modifier.onGloballyPositioned(region::update) else modifier,valueRange=valueRange,
         onValueChangeFinished=onValueChangeFinished,enabled=enabled,sliderSpec=sliderSpec,colors=resolved)
 }

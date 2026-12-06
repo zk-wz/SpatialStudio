@@ -3,6 +3,11 @@ package com.zkwz.spatialstudio.windowhost
 import androidx.compose.runtime.Composable
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
+enum class SpatialComponentList(internal val source: WindowContentSource, val titleRes: Int) {
+    NOTES(WindowContentSource.HOST_WIDGETS, R.string.full_navigation_saved_notes),
+    PROPS(WindowContentSource.HOST_PLACED_PROPS, R.string.full_navigation_placed_props),
+}
+
 /**
  * App-level accessor for Activities/receivers that cannot receive the
  * composition-root graph directly. Implemented by `SpatialApplication`.
@@ -10,6 +15,8 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 interface SpatialWindowHostProvider {
     val guestHomePath: String get() = "/home"
     val guestHomeDirectory: java.io.File? get() = null
+    val guestSpectrum: com.zkwz.spatialstudio.runtime.api.GuestSpectrum
+    val guestMedia: com.zkwz.spatialstudio.runtime.api.GuestMedia
     val immersiveEnvironments: WorkspaceEnvironmentSource? get() = null
 
     @Composable
@@ -19,7 +26,7 @@ interface SpatialWindowHostProvider {
     fun NavigationOnboardingShortcut(enabled: Boolean, reducedMotion: Boolean, iconBounds: (androidx.compose.ui.geometry.Rect) -> Unit, openDemo: () -> Unit)
 
     @Composable
-    fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean)
+    fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean, listEntry: @Composable (SpatialComponentList) -> Unit)
 
     @Composable
     fun ImmersiveSettingsContent(windowId: WindowId)
@@ -31,9 +38,11 @@ interface SpatialWindowHostProvider {
     fun ImmersiveWidgetsContent(windowId: WindowId)
 
     @Composable
+    fun ImmersivePlacedPropsContent(windowId: WindowId, props: List<PlacedDeskProp>)
+
+    @Composable
     fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,
-        place: (PlacementModel) -> Unit, importModel: (java.io.File, PlacementFileFormat) -> Unit,
-        deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
+        placePracticeCuboid: () -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
         passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
         identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit, onboarding: EnvironmentOnboarding?)
 
@@ -51,6 +60,8 @@ interface SpatialWindowHostProvider {
 
     /** Explicit image paste only; the app supplies its shared isolated decoder. */
     fun decodeScreenshotClipboardImage(bytes: ByteArray): android.graphics.Bitmap? = null
+    /** A granted Android image is decoded by the app's isolated raster worker, never on a UI thread. */
+    fun decodeNoteClipboardImage(bytes: ByteArray): android.graphics.Bitmap?
 
     /** Open a file through the user's normal desktop association. The path is the shared browser namespace. */
     fun openManagedFile(path: String, complete: (Boolean) -> Unit) { complete(false) }

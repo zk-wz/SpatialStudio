@@ -33,7 +33,7 @@ class ManagementNavigationTest {
     }
     @Test fun invalidStateFallsBackToHome() {
         for (value in listOf(null, listOf("3", "HOME", "launcher:x"), listOf("3", "APPS", " "),
-            listOf("3", "UNKNOWN", ""), listOf("1", "DISCOVER", "", "0"))) {
+            listOf("3", "WIDGETS", ""), listOf("3", "UNKNOWN", ""), listOf("1", "DISCOVER", "", "0"))) {
             assertEquals(ManagementRoute(), ManagementRoute.restore(value))
         }
     }

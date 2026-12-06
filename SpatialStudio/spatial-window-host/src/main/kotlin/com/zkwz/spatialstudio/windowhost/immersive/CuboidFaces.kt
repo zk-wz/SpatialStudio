@@ -14,10 +14,11 @@ internal enum class CuboidFace(val normal: Vector3) {
     FRONT(Vector3(0f,0f,1f)), BACK(Vector3(0f,0f,-1f));
 
     private fun depth(half: Vector3) = abs(Vector3.dot(normal,half))
-    fun gap(pose: ShellPose, bounds: ContactBounds, half: Vector3) =
-        Vector3.dot(normal,pose.position) - depth(half) + bounds.min.z * pose.scale
+    fun gap(pose: ShellPose, bounds: ContactBounds, half: Vector3, patch: DeskPropPatch?) =
+        Vector3.dot(normal,pose.position) - (patch?.depth ?: depth(half)) + bounds.min.z * pose.scale
 
-    fun project(free: ShellPose, bounds: ContactBounds, half: Vector3, gap: Float): ShellPose? {
+    fun project(free: ShellPose, mount: MountContact, half: Vector3, gap: Float, patch: DeskPropPatch?,
+        allowOverhang: Boolean = false): ShellPose? {
         val right = if (normal.y == 0f) Vector3.cross(UP,normal) else {
             val previous = free.rotation.rotateVector(X)
             val tangent = previous - normal * Vector3.dot(normal,previous)
@@ -25,26 +26,37 @@ internal enum class CuboidFace(val normal: Vector3) {
         }
         val top = Vector3.cross(normal,right)
         val local = ShellPose(free.position - normal * gap,ModelSpatialDrag.rotationFromBasis(right,top,normal),free.scale)
-        return local.takeIf { supports(it,bounds,half,1e-5f) }
+        return local.takeIf { if (allowOverhang && patch != null) patch.overlaps(it,mount) else supportFailure(it,mount,half,1e-5f,patch) == null }
     }
 
-    fun supports(local: ShellPose, bounds: ContactBounds, half: Vector3, tolerance: Float): Boolean {
+    fun supportFailure(local: ShellPose, mount: MountContact, half: Vector3, tolerance: Float, patch: DeskPropPatch?): PropDrop? {
+        val bounds = mount.bounds
         val x = local.rotation.rotateVector(X) * local.scale
         val y = local.rotation.rotateVector(UP) * local.scale
         val back = local.position + local.rotation.rotateVector(Z) * (bounds.min.z * local.scale)
+        if (mount.roundFoot && patch?.kind == DeskPropKind.TABLE) {
+            val radius = .5f * (bounds.max.x - bounds.min.x)
+            val center = back + x * (.5f*(bounds.min.x+bounds.max.x)) + y * (.5f*(bounds.min.y+bounds.max.y))
+            val tilt = kotlin.math.hypot(Vector3.dot(normal,x),Vector3.dot(normal,y))
+            return when {
+                !(abs(Vector3.dot(normal,center)-patch.depth) + tilt*radius <= tolerance) -> PropDrop.OFF_FACE
+                !patch.contains(center,radius*local.scale) -> PropDrop.EDGE_UNBOUND
+                else -> null
+            }
+        }
         // All six patches are convex: containment of the four actual back corners is sufficient.
         for (i in 0..3) {
             val p = back + x * (if (i and 1 == 0) bounds.min.x else bounds.max.x) +
                 y * (if (i and 2 == 0) bounds.min.y else bounds.max.y)
-            if (abs(Vector3.dot(normal,p) - depth(half)) > tolerance) return false
-            val inside = when (this) {
+            if (abs(Vector3.dot(normal,p) - (patch?.depth ?: depth(half))) > tolerance) return PropDrop.OFF_FACE
+            val inside = patch?.contains(p) ?: when (this) {
                 RIGHT, LEFT -> abs(p.y) <= half.y * .75f && abs(p.z) <= half.z * FLAT_DEPTH
                 TOP, BOTTOM -> abs(p.x) <= half.x * .875f && abs(p.z) <= half.z * FLAT_DEPTH
                 FRONT, BACK -> onBroadFace(abs(p.x) / half.x, abs(p.y) / half.y)
             }
-            if (!inside) return false
+            if (!inside) return PropDrop.EDGE_UNBOUND
         }
-        return true
+        return null
     }
 
     companion object {

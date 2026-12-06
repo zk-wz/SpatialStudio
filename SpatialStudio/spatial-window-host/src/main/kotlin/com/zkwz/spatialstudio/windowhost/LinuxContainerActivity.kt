@@ -177,7 +177,6 @@ class LinuxContainerActivity : ComponentActivity() {
                             sink()?.onFocus(id, true)
                         }
                         recomputeVisibility(id)
-                        offerAndroidClipboard()
                     }
                     Lifecycle.Event.ON_PAUSE -> {
                         releasePressedInput(id)
@@ -607,8 +606,9 @@ class LinuxContainerActivity : ComponentActivity() {
         if (!hasWindowFocus() && !sharedKeyboard.hasInputWindowFocus(builtinTarget)) return
         runCatching {
             val clip = getSystemService(android.content.ClipboardManager::class.java) ?: return
-            val text = ClipboardBridge.textForGuest(clip.primaryClip) ?: return
-            sink()?.clipboardSet(text)
+            val data = clip.primaryClip ?: return
+            val text = ClipboardBridge.textForGuest(data) ?: return
+            sink()?.clipboardSet(text, data.description.timestamp)
             StructuredLog.event(
                 LogLevel.INFO, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
                 fields = mapOf(
@@ -652,7 +652,6 @@ class LinuxContainerActivity : ComponentActivity() {
         if (hasFocus) {
             picoWindowSizing?.onContainerInteractive()
             sink()?.onFocus(id, true)
-            offerAndroidClipboard()
             if (pendingKeyboardOpen) {
                 pendingKeyboardOpen = false
                 if (android.os.SystemClock.uptimeMillis() <= keyboardOpenDeadline) openFullKeyboard()

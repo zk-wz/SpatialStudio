@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the offline guest-base overlay (foot, fonts, git, base-devel, pulseaudio,
+# Build the offline guest-base overlay (foot, fonts, git, base-devel and
 # yay) for the Arch ARM guest. Runs inside WSL2 archlinux or an aarch64
 # container. Never runs on the headset.
 #
@@ -100,13 +100,6 @@ cat > "$ROOT/etc/xdg/foot/foot.ini" <<'EOF'
 [main]
 font=DejaVu Sans Mono:size=14,WenQuanYi Micro Hei:size=14
 dpi-aware=no
-EOF
-
-mkdir -p "$ROOT/etc/spatialdesktop"
-cat > "$ROOT/etc/spatialdesktop/pulse.pa" <<'EOF'
-load-module module-native-protocol-unix auth-anonymous=1 socket=/run/spatialdesktop/pulse.sock
-load-module module-pipe-sink sink_name=spatial file=/run/spatialdesktop/audio.pcm format=s16le rate=48000 channels=2
-set-default-sink spatial
 EOF
 
 # yay aarch64 official binary (GPL-3.0). Not an ALPM package: lives next to

@@ -193,7 +193,7 @@ class ModelTitleDepthMotionTest {
     private fun distanceFromEye(pose: ShellPose) = length(pose.position - eye)
 
     private fun calibratedMotion() = checkNotNull(ModelTitleDepthMotion.begin(start, eye, pivot,
-        metresPerPixelRight = Vector3(.01f, 0f, 0f), metresPerPixelUp = Vector3(0f, .01f, 0f)))
+        mousePlane = ModelMousePlane(Vector3(.01f, 0f, 0f), Vector3(0f, .01f, 0f))))
 
     private fun aimAfter(pixels: Offset): Vector3 {
         val ray = grabbed - eye

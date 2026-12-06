@@ -43,10 +43,7 @@
       "osu-lazer"
     ]
   },
-  "extraPackages": [
-    "alsa-plugins",
-    "pulseaudio-alsa"
-  ],
+  "extraPackages": [],
   "display": [
     {
       "desktopId": "osu-arm64-trial.desktop",

@@ -13,12 +13,13 @@ internal class PropWindowPlacement(private val window: ModelWindow) : AutoClosea
     private val record = scene.host.registry.windows.value[window.id]
     private val key = record?.noteEntryId?.let { "paper:$it" } ?: "window:${window.id.raw}"
     private val available get() = !window.persistent && !window.managed && record != null &&
-        record.contentSource != WindowContentSource.HOST_NOTE_EDITOR && scene.canJoinEnvironment(window.id) &&
+        record.contentSource != WindowContentSource.HOST_WIDGET_MENU && scene.canJoinEnvironment(window.id) &&
         scene.host.workspace.accessories.binding(window.id)?.policy?.driven != true
     private var watch: AutoCloseable? = null
     val bound get() = props.bound(key)
     private var start: ShellPose? = null
-    private var bounds: ContactBounds? = null
+    private var lastPresented: ShellPose? = null
+    private var bounds: MountBody? = null
     private var overriding = false
     private var resizing = false
     private var sizeCommitted = false
@@ -41,12 +42,13 @@ internal class PropWindowPlacement(private val window: ModelWindow) : AutoClosea
         if (!available) return
         watch?.close(); watch = null; deferred = null
         bounds = bodyBounds(); start = window.shellPose(); raw = start
-        props.clearPreview()
+        lastPresented = start
+        props.begin(key)
     }
-    private fun bodyBounds(): ContactBounds {
+    private fun bodyBounds(): MountBody {
         val center = window.contentOffset; val geometry = window.contentGeometry
         val half = Vector3(geometry.widthM*.5f,geometry.heightM*.5f,0f)
-        return ContactBounds(center-half,center+half)
+        return MountBody.panel(ContactBounds(center-half,center+half), paper = record?.noteEntryId != null)
     }
     fun beginResize() {
         if (!bound) return
@@ -62,8 +64,9 @@ internal class PropWindowPlacement(private val window: ModelWindow) : AutoClosea
     fun record(pose: ShellPose) { if (start != null) { raw = pose; overriding = false } }
     fun preview(allowed: Boolean) {
         val free = raw ?: return
-        val display = if (allowed) props.preview(free,checkNotNull(bounds)) else { props.clearPreview(); free }
+        val display = if (allowed) props.preview(key,free,checkNotNull(bounds),lastPresented) else { props.clearPreview(); free }
         if (display !== free || overriding) window.presentGesturePose(display)
+        lastPresented = window.shellPose()
         overriding = display !== free
     }
     fun finish(cancelled: Boolean, otherReceiver: Boolean) {
@@ -78,14 +81,14 @@ internal class PropWindowPlacement(private val window: ModelWindow) : AutoClosea
             otherReceiver -> { props.clearPreview(); detach() }
             else -> {
                 val body = checkNotNull(bounds)
-                val display = props.preview(free,body)
+                val display = props.preview(key,free,body,lastPresented)
                 if (props.contacting) { window.interruptMotion(); window.presentImmediate(display) }
                 else if (hadPreview) window.presentGesturePose(free)
                 props.finish(key,display,body)
                 restore()
             }
         }
-        start = null; raw = null; bounds = null; overriding = false
+        start = null; raw = null; lastPresented = null; bounds = null; overriding = false
     }
     fun relinquish() { if (watch != null || bound || resizing) detach() }
     fun detach() {

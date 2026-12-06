@@ -66,7 +66,7 @@ struct JniCompositorCallbacks {
     on_ime_enable: jni::objects::JMethodID,
     on_ime_disable: jni::objects::JMethodID,
     on_ime_cursor: jni::objects::JMethodID,
-    on_clipboard_text: jni::objects::JMethodID,
+    on_note_copy: jni::objects::JMethodID,
     on_drag_started: jni::objects::JMethodID,
     on_drag_ended: jni::objects::JMethodID,
     on_drag_icon: jni::objects::JMethodID,
@@ -421,20 +421,22 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         });
     }
 
-    fn on_clipboard_text(&self, text: String) {
+    fn on_note_copy(&self, bytes: Vec<u8>, mime: &'static str, copied_at: i64) {
         let _ = with_env(|env| {
-            let t = env.new_string(text)?;
-            let t_obj: JObject = t.into();
-            let args = [JValue::Object(&t_obj).as_jni()];
-            unsafe {
-                env.call_method_unchecked(
-                    &self.listener,
-                    self.on_clipboard_text,
-                    ReturnType::Primitive(Primitive::Void),
-                    &args,
-                )
-                .map(|_| ())
-            }
+            env.with_local_frame(2, |env| {
+                let array: JObject = env.byte_array_from_slice(&bytes)?.into();
+                drop(bytes);
+                let mime: JObject = env.new_string(mime)?.into();
+                let args = [
+                    JValue::Object(&array).as_jni(),
+                    JValue::Object(&mime).as_jni(),
+                    JValue::Long(copied_at).as_jni(),
+                ];
+                unsafe {
+                    env.call_method_unchecked(&self.listener, self.on_note_copy,
+                        ReturnType::Primitive(Primitive::Void), &args).map(|_| ())
+                }
+            })
         });
     }
 
@@ -579,7 +581,7 @@ fn load_methods(
             .ok()?,
         env.get_method_id(class, "onImeDisable", "(Ljava/lang/String;)V")
             .ok()?,
-        env.get_method_id(class, "onClipboardText", "(Ljava/lang/String;)V")
+        env.get_method_id(class, "onNoteCopy", "([BLjava/lang/String;J)V")
             .ok()?,
     ))
 }
@@ -634,7 +636,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_window_rejected,
         on_ime_enable,
         on_ime_disable,
-        on_clipboard_text,
+        on_note_copy,
     )) = load_methods(&mut env, &class)
     else {
         return to_jstring(&mut env, &err_json(5001, "listener methods missing"));
@@ -668,7 +670,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_window_rejected,
         on_ime_enable,
         on_ime_disable,
-        on_clipboard_text,
+        on_note_copy,
         on_window_presentation_changed: match env.get_method_id(
             &class,
             "onWindowPresentationChanged",
@@ -1576,6 +1578,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     mut env: JNIEnv,
     _this: JObject,
     text: JString,
+    copied_at: jlong,
 ) {
     let Ok(j) = env.get_string(&text) else {
         return;
@@ -1583,7 +1586,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let text: String = j.into();
     let lock = compositor_lock().lock().unwrap();
     if let Some(compositor) = lock.as_ref() {
-        compositor.send(ControlMsg::ClipboardSet { text });
+        compositor.send(ControlMsg::ClipboardSet { text, copied_at });
     }
 }
 

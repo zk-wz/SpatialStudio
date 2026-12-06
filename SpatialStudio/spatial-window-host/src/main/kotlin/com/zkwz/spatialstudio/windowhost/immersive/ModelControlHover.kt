@@ -1,5 +1,15 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.tracking.controller.ControllerTrackingData
+
+/** One tracking session's latest callback, never reused after its provider has stopped. */
+internal class ModelControllerHoverSamples {
+    @Volatile private var latest: ControllerTrackingData?=null
+    @Volatile private var receivedAt=0L
+    fun received(data: ControllerTrackingData, now: Long) {latest=data;receivedAt=now}
+    fun current(now: Long)=if(now-receivedAt<=250_000_000L)latest else null
+}
+
 /** Scene-local approach ownership. Retains IDs only, never a history of eye/pointer positions. */
 internal class ModelControlHover {
     // A null control is an opened toolbar action zone: keep chrome, without making it draggable.
@@ -28,6 +38,17 @@ internal class ModelControlHover {
         approach = owner
         selected = null
         resizeApproach = null
+    }
+
+    /** Both controllers may be tracked. Keep the current bar while either ray still hits it. */
+    fun updateController(left: Candidate?, right: Candidate?): Candidate? {
+        val hit=if(source==WorkspaceInputSource.SPATIAL && left!=null && left.owner==selected?.owner)left else right?:left
+        source=WorkspaceInputSource.SPATIAL
+        clickedOwner=null
+        resizeApproach=null
+        approach=hit?.owner
+        selected=hit
+        return hit
     }
 
     // Samples arrive in front-to-back order, used only to break equal-distance ties.

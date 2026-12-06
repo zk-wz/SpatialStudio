@@ -1,0 +1,731 @@
+{
+  "activeScenePath": "Sources/Scenes/Table.usda",
+  "detail": "full",
+  "scenes": [
+    {
+      "bundlePath": "Sources/Scenes/Table.usda",
+      "container": {
+        "appContainer": "Stage",
+        "bounded": false,
+        "contentHost": null,
+        "coordinateSystem": "right-handed, meters",
+        "editorType": "Stage",
+        "isDefault": false,
+        "showUISample": false,
+        "sizeDp": null,
+        "sizeMeters": null,
+        "source": "editor-viewport-container-settings",
+        "spaceRequirement": "FullSpace",
+        "unit": "DevicePoint",
+        "usageHint": "Use Stage for immersive unbounded 3D content."
+      },
+      "entities": [
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table",
+          "name": "Table",
+          "parentPath": "Root",
+          "path": "Root/Table",
+          "protocolEntityId": "entity_78200788840611890",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              -0.7071067690849304,
+              0,
+              0,
+              0.7071067690849304
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/PedestalTable",
+          "name": "PedestalTable",
+          "parentPath": "Root/Table",
+          "path": "Root/Table/PedestalTable",
+          "protocolEntityId": "entity_78200788840611891",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              -0.0013393079861998558
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              2,
+              2,
+              2
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/PedestalTable/PedestalTableMesh",
+          "name": "PedestalTableMesh",
+          "parentPath": "Root/Table/PedestalTable",
+          "path": "Root/Table/PedestalTable/PedestalTableMesh",
+          "protocolEntityId": "entity_78200788840611892",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_ClockMetal",
+          "name": "PedestalTable_ClockMetal",
+          "parentPath": "Root/Table/PedestalTable/PedestalTableMesh",
+          "path": "Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_ClockMetal",
+          "protocolEntityId": "entity_78200788840611893",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_FrostedAcrylic",
+          "name": "PedestalTable_FrostedAcrylic",
+          "parentPath": "Root/Table/PedestalTable/PedestalTableMesh",
+          "path": "Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_FrostedAcrylic",
+          "protocolEntityId": "entity_78200788840611894",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/_materials",
+          "name": "_materials",
+          "parentPath": "Root/Table",
+          "path": "Root/Table/_materials",
+          "protocolEntityId": "entity_78200788840611895",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/_materials/PedestalTable_ClockMetal",
+          "name": "PedestalTable_ClockMetal",
+          "parentPath": "Root/Table/_materials",
+          "path": "Root/Table/_materials/PedestalTable_ClockMetal",
+          "protocolEntityId": "entity_78200788840611896",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/_materials/PedestalTable_FrostedAcrylic",
+          "name": "PedestalTable_FrostedAcrylic",
+          "parentPath": "Root/Table/_materials",
+          "path": "Root/Table/_materials/PedestalTable_FrostedAcrylic",
+          "protocolEntityId": "entity_78200788840611897",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/_materials/Tablecloth_Finish",
+          "name": "Tablecloth_Finish",
+          "parentPath": "Root/Table/_materials",
+          "path": "Root/Table/_materials/Tablecloth_Finish",
+          "protocolEntityId": "entity_78200788840611898",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/Tablecloth",
+          "name": "Tablecloth",
+          "parentPath": "Root/Table",
+          "path": "Root/Table/Tablecloth",
+          "protocolEntityId": "entity_78200788840611899",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              1.0262033939361572
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              2,
+              2,
+              2
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/Tablecloth/TableclothMesh",
+          "name": "TableclothMesh",
+          "parentPath": "Root/Table/Tablecloth",
+          "path": "Root/Table/Tablecloth/TableclothMesh",
+          "protocolEntityId": "entity_78200788840611900",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:table:Root/Table/PedestalTable_Glass",
+          "name": "PedestalTable_Glass",
+          "parentPath": "Root/Table",
+          "path": "Root/Table/PedestalTable_Glass",
+          "protocolEntityId": "entity_78200788840611901",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        }
+      ],
+      "entityCount": 12,
+      "guid": "2a2167e0-931b-41f0-a99b-40b038bbf950",
+      "hierarchy": [
+        {
+          "active": true,
+          "children": [
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:table:Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_ClockMetal",
+                      "name": "PedestalTable_ClockMetal",
+                      "path": "Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_ClockMetal",
+                      "protocolEntityId": "entity_78200788840611893",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    },
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:table:Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_FrostedAcrylic",
+                      "name": "PedestalTable_FrostedAcrylic",
+                      "path": "Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_FrostedAcrylic",
+                      "protocolEntityId": "entity_78200788840611894",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    }
+                  ],
+                  "entityId": "scene:table:Root/Table/PedestalTable/PedestalTableMesh",
+                  "name": "PedestalTableMesh",
+                  "path": "Root/Table/PedestalTable/PedestalTableMesh",
+                  "protocolEntityId": "entity_78200788840611892",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:table:Root/Table/PedestalTable",
+              "name": "PedestalTable",
+              "path": "Root/Table/PedestalTable",
+              "protocolEntityId": "entity_78200788840611891",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  -0.0013393079861998558
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  2,
+                  2,
+                  2
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:table:Root/Table/_materials/PedestalTable_ClockMetal",
+                  "name": "PedestalTable_ClockMetal",
+                  "path": "Root/Table/_materials/PedestalTable_ClockMetal",
+                  "protocolEntityId": "entity_78200788840611896",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:table:Root/Table/_materials/PedestalTable_FrostedAcrylic",
+                  "name": "PedestalTable_FrostedAcrylic",
+                  "path": "Root/Table/_materials/PedestalTable_FrostedAcrylic",
+                  "protocolEntityId": "entity_78200788840611897",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:table:Root/Table/_materials/Tablecloth_Finish",
+                  "name": "Tablecloth_Finish",
+                  "path": "Root/Table/_materials/Tablecloth_Finish",
+                  "protocolEntityId": "entity_78200788840611898",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:table:Root/Table/_materials",
+              "name": "_materials",
+              "path": "Root/Table/_materials",
+              "protocolEntityId": "entity_78200788840611895",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:table:Root/Table/Tablecloth/TableclothMesh",
+                  "name": "TableclothMesh",
+                  "path": "Root/Table/Tablecloth/TableclothMesh",
+                  "protocolEntityId": "entity_78200788840611900",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:table:Root/Table/Tablecloth",
+              "name": "Tablecloth",
+              "path": "Root/Table/Tablecloth",
+              "protocolEntityId": "entity_78200788840611899",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  1.0262033939361572
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  2,
+                  2,
+                  2
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [],
+              "entityId": "scene:table:Root/Table/PedestalTable_Glass",
+              "name": "PedestalTable_Glass",
+              "path": "Root/Table/PedestalTable_Glass",
+              "protocolEntityId": "entity_78200788840611901",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            }
+          ],
+          "entityId": "scene:table:Root/Table",
+          "name": "Table",
+          "path": "Root/Table",
+          "protocolEntityId": "entity_78200788840611890",
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              -0.7071067690849304,
+              0,
+              0,
+              0.7071067690849304
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        }
+      ],
+      "id": "scene:table",
+      "name": "Table",
+      "rootCount": 1,
+      "sourcePath": "Sources/Scenes/Table.usda",
+      "warnings": [],
+      "runtimeSceneKey": "Scenes/Table"
+    }
+  ],
+  "schemaVersion": "0.1",
+  "scope": "bundle_scenes",
+  "source": "pack_editor_bundle",
+  "sourceTool": "export_bundle_scene_manifest",
+  "warnings": [],
+  "runtimeSceneRoot": "Sources"
+}

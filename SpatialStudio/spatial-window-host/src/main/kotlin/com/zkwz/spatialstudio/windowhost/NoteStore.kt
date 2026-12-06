@@ -2,8 +2,12 @@ package com.zkwz.spatialstudio.windowhost
 
 import android.system.Os
 import android.system.OsConstants
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CoroutineScope
@@ -16,7 +20,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Only this application reads these entries. Body never becomes a window label, Bundle, or log field. */
-class SavedNote internal constructor(val id: String, val body: String, val updatedAtMillis: Long)
+class SavedNote internal constructor(val id: String, internal val source: NoteSource, val updatedAtMillis: Long) {
+    /** The library summary is readable text, never serialized Markdown. */
+    val body: String get() = source.document.text
+}
 
 /** One private file per entry. Creation and later edits publish a fully synced replacement, never a partial body. */
 internal class NoteStore(private val directory: File, private val scope: CoroutineScope) {
@@ -39,7 +46,8 @@ internal class NoteStore(private val directory: File, private val scope: Corouti
         Files.createDirectories(directory.toPath())
         entries.value = Files.newDirectoryStream(directory.toPath(), "*.note").use { files ->
             files.map { path ->
-                SavedNote(path.fileName.toString().removeSuffix(".note"), path.toFile().readText(), Files.getLastModifiedTime(path).toMillis())
+                SavedNote(path.fileName.toString().removeSuffix(".note"), path.toFile().inputStream().use(::readNoteSource),
+                    Files.getLastModifiedTime(path).toMillis())
             }.sortedByDescending { it.updatedAtMillis }
         }
         failed.value = false
@@ -63,9 +71,7 @@ internal class NoteStore(private val directory: File, private val scope: Corouti
                 val pending = File(directory, ".writing")
                 try {
                     FileOutputStream(pending).use { out ->
-                        val writer = out.bufferedWriter(Charsets.UTF_8)
-                        writer.write(body)
-                        writer.flush()
+                        writeNoteSource(out, body)
                         out.fd.sync()
                     }
                     Files.move(pending.toPath(), path.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
@@ -73,8 +79,10 @@ internal class NoteStore(private val directory: File, private val scope: Corouti
             }
             syncDirectory()
             // A retry after rename but before acknowledgement reuses the first confirmed body and ID.
-            val saved = SavedNote(id, if (alreadyCommitted) path.readText() else body, Files.getLastModifiedTime(path.toPath()).toMillis())
+            val source = if (alreadyCommitted) path.inputStream().use(::readNoteSource) else NoteSource(body, rich = true)
+            val saved = SavedNote(id, source, Files.getLastModifiedTime(path.toPath()).toMillis())
             entries.value = listOf(saved) + current.filterNot { it.id == id }
+            cleanImages(id, source.document.images.mapTo(mutableSetOf()) { it.id })
         }
     }
 
@@ -86,6 +94,23 @@ internal class NoteStore(private val directory: File, private val scope: Corouti
             Files.deleteIfExists(File(directory, "${entry.id}.note").toPath())
             syncDirectory()
             entries.value = current.filterNot { it.id == id }
+            cleanImages(id, emptySet())
+        }
+    }
+
+    fun discardDraft(id: String) {
+        scope.launch(Dispatchers.IO) {
+            lock.withLock {
+                if (!File(directory, "$id.note").exists()) cleanImages(id, emptySet())
+            }
+        }
+    }
+
+    // Attachment collection is after commit: failing to unlink unused bytes must not turn a saved note into a failed write.
+    private fun cleanImages(id: String, keep: Set<String>) {
+        try { pruneNoteImages(directory.parentFile!!, id, keep) }
+        catch (_: IOException) {
+            StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "note_attachment_cleanup", result = "io_error")
         }
     }
 }

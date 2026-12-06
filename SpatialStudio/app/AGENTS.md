@@ -7,7 +7,7 @@
 - WorkspaceStageStyle在目录就绪后统一打开Progressive100、范围0～100；入口只预约透视Portal，保存场景在Full内透视下异步准备。返回透视时自动恢复系统当前沉浸度100%仍是未实现的I09；default=100只定义打开时的初值，不能以本地状态或重建Stage冒充原地写入。[6.1.9调查记录](../../docs/research/full-stage-environment-mode.md)不等于当前SDK版本。两个入口共用同一路径，原返回/关闭确认与窗口销毁事务保持。
 
 - SpatialEnvironmentController 在 Application 作用域持有 APK 固定场景目录、下载大小、共享缓存及选择记忆；通过 SpatialWindowHostProvider 交付文件。空间场景摘要可标识缓存，不设下载摘要门槛；资源写回及释放统一由 resourcecache 管理，不改写已安装资源 APK。Stage 退出通知来源解除当前场景缓存保护。
-主窗口 Compose UI（Shared 管理页：首页、应用中心、窗口管理、设置；Full 独立应用中心与环境、设置同级，小组件从导航球右侧第二页放置；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
+主窗口 Compose UI（Shared 管理页：首页、应用中心、窗口管理、设置。Full 独立应用中心与环境、设置同级；小组件、已存便签及空间物体只从 Full 导航球右侧第二页进入，不在 Shared 注册对应入口、模型窗、附属面或纸窗。移除 Shared 专属状态不重置 Full 使用的业务数据或偏好；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
 既有 Linux 运行时服务仍由内部服务调用；商店事务与启动走 `StoreController` + `appScope`，
 目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
 `DefaultWindowContainer`入口由`mainApp`呈现ManagementPage；组合根AppGraph由
@@ -60,7 +60,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - manifest 必须含 `android.permission.INTERNET`（无它 guest socket 被 paranoid networking 拒绝——device-validation-early.md）。
 - 本机文件管理声明 MANAGE_EXTERNAL_STORAGE，设置“本机文件访问”复用 Application 级 FileAccessController；系统授权及每次 Activity 恢复重新查询，不持久化授权布尔值，不自动重启/停止会话。PRoot 固定入口由 runtime-supervisor 提供，具体约定见 storage/AGENTS.md。
 - 普通用户终端/GUI 应用只能走 `GuestAppLauncher.launchTerminal/launchApp`；共享音频前置条件
-  由 launcher 统一保证，app/debug 调用方不得自行启动 PulseAudio。root 命令与命名明确的
+  由 launcher 统一保证，app/debug 调用方不得自行启动音频服务。root 命令与命名明确的
   diagnostic probe 入口不属于用户应用。
 
 ## 测试
@@ -76,7 +76,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   OPEN 可点关闭；Host 媒体不匹配 pacman 应用名称或计入 Linux 卡片运行数。列表按
   WindowId 使用 LazyColumn，重复 appId 不取首项冒认名称；不把列表资格当布局迁移能力。
 
-- 管理页由组合持有ManagementNavigator；首页为新建默认页，五个标签明确分开。
+- 管理页由组合持有 ManagementNavigator；首页为新建默认页，四个标签明确分开。
   AppCenter只呈现搜索、分类与应用卡片，详情由管理页承载；切页清详情，返回详情只回应用列表；安装状态变化按desktopId更新详情，不退出页面。
   离线卸载后保留APK固定条目、文案与安装动作，不保留已失效的启动/卸载资格。
   Saver v3仅保存标签与详情desktopId，不存目录/事务，不使用全局单例。
@@ -96,7 +96,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - Linux界面大小在既有设置提供大150%/中125%/小100%，linux.fontSize存储键和旧值兼容保留；公共launcher消费快照及子进程继承。Debug font_settings操作同一Repository，非Release IPC。统一Wayland呈现整体缩放并按应用管理中心默认主窗口参考首窗限幅；头显/工具包验收以实际证据为准，不用设置值冒称像素已通过。
 
-- 管理页只保留产品需要的一级标签；“下载更新”当前显示待开放状态，不启动系统升级事务。
+- 管理页不提供独立下载更新标签；目录 OTA 由 Shared 和 Full 的应用中心列表顶部「检查更新」进入，按[目录更新设计](../../docs/design/APP-CENTER-OTA.md)处理检查、冷却和确认，不启动系统升级事务。
   应用中心左侧提供搜索、全部、办公、图像、影音、工具、社交、开发分类；全部按清单顺序展示所有
   软件，首次默认全部。每个入口必须至少归属一个具体分类，全部不计入归属；未知入口归工具，社交位于开发上方。分类条目为带主题矢量图标的透明圆角行；仅选中项显示浅色底和
   深色文字/图标，以选中语义表达状态，不使用前缀箭头。窗口管理仍直接消费窗口注册表并提供显示、正常关闭和强制退出；操作间保留12dp间距。
@@ -167,7 +167,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - app组合根延迟持有HostCodecBroker，GuestAppLauncher注入实际codec环境；STOPPING/STOPPED/FAILED时关闭所有codec连接，隔离图像进程不初始化服务。协议、硬件codec、YUV plane和线程预算归codec-bridge，app不以日志回执冒充解码或视频出图。
 
-应用中心浏览与刷新只读取APK固定列表及本地入口，安装时才取得服务下载链接。APK、目录和合集不作环境/系统/应用版本、启动契约、时效、签名或哈希准入；服务提供的版本用于其下载路由，真实依赖交固定包服务处理。网络不可达、目标不存在及JSON/归档解析失败分别报告，不移除卡片；新增校验必须先取得用户明确确认。
+应用中心浏览和搜索离线使用本地生效目录及本地入口，首次可用 APK 自带目录；显式检查 OTA 时核对响应正文摘要，有变化且用户确认才替换。目录检查与安装供给、包事务分别处理。下载应用沿既有来源、归档摘要和事务合同执行；网络不可达、目标不存在及 JSON/归档解析失败分别报告，不因安装失败移除卡片。目录显示版本不作安装准入，新增校验必须先取得用户明确确认。
 
 - 设置的“输入”沿用KEYBOARD导航身份，包含软键盘及触控板滚动速度；减慢/加快每次10%、范围10%～200%，默认/恢复100%。状态来自SettingsRepository，写入成功立即用于所有Linux窗口，不要求重启；保存中、只读及边界禁用相应按钮。中英文资源一起维护。
 

@@ -146,9 +146,7 @@
     <string name="desktop_rotate_left">左旋转</string>
     <string name="desktop_rotate_right">右旋转</string>
     <string name="full_navigation_library">环境</string>
-    <string name="model_import_hint">支持 GLB、USDZ、STL 单文件模型</string>
-    <string name="model_import_choose">选择3D模型</string>
-    <string name="model_placement_cuboid">长方体</string>
+    <string name="full_onboarding_practice_cuboid">练习长方体</string>
     <string name="model_placement_left">左转</string>
     <string name="model_placement_right">右转</string>
     <string name="model_placement_delete">删除</string>
@@ -156,8 +154,11 @@
     <string name="model_placement_load_failed">模型操作失败，请重试。</string>
     <string name="full_navigation_apps">应用中心</string>
     <string name="full_navigation_quick_launch">快捷启动</string>
-    <string name="full_navigation_widgets">小组件</string>
+    <string name="full_navigation_widgets">空间组件</string>
+    <string name="desk_prop_table">桌子</string>
+    <string name="desk_prop_blackboard">黑板</string>
     <string name="full_navigation_saved_notes">已保存的便签</string>
+    <string name="full_navigation_placed_props">已放置的空间物体</string>
     <string name="full_navigation_quick_add">添加</string>
     <string name="full_navigation_input_settings">输入设置</string>
     <string name="full_navigation_keyboard">虚拟键盘</string>
@@ -186,12 +187,9 @@
     <string name="model_world_imported">环境已加载。</string>
     <string name="model_world_failed">读取、保存、加载或删除环境失败。</string>
     <string name="environment_scene_selection">场景选择</string>
-    <string name="environment_scene_objects">场景物体</string>
     <string name="environment_add_panorama">上传全景图片</string>
     <string name="environment_generate_panorama">上传2D转全景</string>
-    <string name="environment_add_object">导入3D物体</string>
     <string name="environment_delete_scene">删除场景</string>
-    <string name="environment_delete_object">删除物体</string>
     <string name="photo_environment_generating">正在生成立体环境，请耐心等候</string>
     <string name="panorama_library_description">直接显示180°全景图片，无需推理</string>
     <string name="panorama_library_add_hint">建议选择高分辨率的180°全景图片</string>
@@ -261,7 +259,7 @@
     <string name="full_onboarding_env_default_hint">在场景选择中切换环境背景</string>
     <string name="full_onboarding_env_panorama_entry_hint">可以导入自己的180度全景图片作为环境</string>
     <string name="full_onboarding_env_photo_entry_hint">也可以将2d图片转为全景环境</string>
-    <string name="full_onboarding_env_object_place_hint">点击示例物体，添加到环境中</string>
+    <string name="full_onboarding_env_object_place_hint">点击「练习长方体」，放置本课的示例物体</string>
     <string name="full_onboarding_env_object_select_hint">看向物体并捏合，选中物体</string>
     <string name="full_onboarding_env_object_rotate_hint">长按旋转按钮，松手完成旋转</string>
     <string name="full_onboarding_env_draw_entry_hint">点击添加透视窗口，露出真实环境</string>

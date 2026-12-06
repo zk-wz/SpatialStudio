@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -31,6 +32,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,9 +45,13 @@ import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.catalog.*
 import com.zkwz.spatialstudio.content.StoreCatalogRefresh
+import com.zkwz.spatialstudio.content.DeskShortcut
+import com.zkwz.spatialstudio.content.propShortcuts
+import com.zkwz.spatialstudio.content.widgetShortcuts
 import com.zkwz.spatialstudio.content.tools.CapabilityInstallPhase
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
+import com.zkwz.spatialstudio.windowhost.SpatialComponentList
 import com.zkwz.spatialstudio.windowhost.rememberWorkspaceCardMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -258,16 +265,34 @@ internal fun NavigationOnboardingShortcut(enabled: Boolean,reducedMotion: Boolea
 }
 
 @Composable
-internal fun NavigationWidgetShortcuts(graph: AppGraph, enabled: Boolean, reducedMotion: Boolean) {
-    Box(Modifier.fillMaxSize().padding(10.dp).clip(RoundedCornerShape(8.dp))) {
-        ShortcutGrid(rememberLazyGridState(), enabled) {
-            item(key = "notepad") {
-                ShortcutAction(stringResource(R.string.widgets_notebook), enabled, reducedMotion,
-                    actionLabel = stringResource(R.string.widgets_place), onClick = graph.windowHost.workspace::placeDeskNote) {
-                    Image(painterResource(R.drawable.ic_widget_notepad), contentDescription = null, modifier = Modifier.size(32.dp))
-                }
-            }
+internal fun NavigationWidgetShortcuts(graph: AppGraph, enabled: Boolean, reducedMotion: Boolean, listEntry: @Composable (SpatialComponentList) -> Unit) {
+    LazyVerticalGrid(GridCells.Fixed(2), modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 2.dp),
+        userScrollEnabled = enabled, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        item(key = "widgets", span = { GridItemSpan(maxLineSpan) }) { ShortcutHeading(R.string.desk_widgets_heading) }
+        items(widgetShortcuts, key = { it.kind.name }) { widget ->
+            ComponentShortcut(widget, enabled, reducedMotion) { graph.windowHost.workspace.placeWidget(widget.kind) }
         }
+        item(key = "notes", span = { GridItemSpan(maxLineSpan) }) { listEntry(SpatialComponentList.NOTES) }
+        item(key = "props", span = { GridItemSpan(maxLineSpan) }) { ShortcutHeading(R.string.desk_props_heading) }
+        for (prop in propShortcuts.values) item(key = prop.kind.name) {
+            ComponentShortcut(prop, enabled, reducedMotion) { graph.windowHost.workspace.placeProp(prop.kind) }
+        }
+        item(key = "placed-props", span = { GridItemSpan(maxLineSpan) }) { listEntry(SpatialComponentList.PROPS) }
+    }
+}
+
+@Composable
+private fun ShortcutHeading(title: Int) {
+    Text(stringResource(title), modifier = Modifier.semantics { heading() }, color = Color.White,
+        style = PicoTheme.typography.bodySmall.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)))
+}
+
+@Composable
+private fun ComponentShortcut(item: DeskShortcut<*>, enabled: Boolean, reducedMotion: Boolean, place: () -> Unit) {
+    val title = stringResource(item.title)
+    ShortcutAction(title, enabled, reducedMotion, compact = true, actionLabel = stringResource(R.string.widgets_place, title), onClick = place) {
+        Image(painterResource(item.icon), null, Modifier.size(28.dp))
     }
 }
 
@@ -280,7 +305,7 @@ private fun ShortcutGrid(state: LazyGridState, scrollEnabled: Boolean, content: 
 
 @Composable
 private fun ShortcutAction(name: String, enabled: Boolean, reducedMotion: Boolean, modifier: Modifier = Modifier,
-    available: Boolean = true, dragging: Boolean = false, actionLabel: String? = null,
+    available: Boolean = true, dragging: Boolean = false, compact: Boolean = false, actionLabel: String? = null,
     onClick: () -> Unit, icon: @Composable () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val motion = rememberWorkspaceCardMotion(interactions, enabled && available && !dragging)
@@ -289,13 +314,13 @@ private fun ShortcutAction(name: String, enabled: Boolean, reducedMotion: Boolea
         available, motion.transform(hoverScale = if (reducedMotion) .04f else .18f,
             hoverLift = if (reducedMotion) 0.dp else 5.dp, pressScale = .10f),
         motion.transform(hoverScale = if (reducedMotion) .025f else .08f,
-            hoverLift = if (reducedMotion) 0.dp else 2.dp, pressScale = .05f), icon)
+            hoverLift = if (reducedMotion) 0.dp else 2.dp, pressScale = .05f), compact, icon)
 }
 
 @Composable
 private fun ShortcutTile(name: String, modifier: Modifier, launchable: Boolean = true,
-    iconFeedback: Modifier = Modifier, nameFeedback: Modifier = Modifier, icon: @Composable () -> Unit) {
-    Column(modifier.height(82.dp).padding(horizontal = 3.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    iconFeedback: Modifier = Modifier, nameFeedback: Modifier = Modifier, compact: Boolean = false, icon: @Composable () -> Unit) {
+    Column(modifier.height(if (compact) 58.dp else 82.dp).padding(horizontal = 3.dp, vertical = if (compact) 1.dp else 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
         Box(iconFeedback.graphicsLayer { alpha = if (launchable) 1f else .5f }) {
             icon()

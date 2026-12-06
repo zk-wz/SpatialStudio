@@ -147,7 +147,7 @@ object CompositorNative {
         fun onImeEnable(windowId: String, purpose: Int, hint: Int)
         fun onImeDisable(windowId: String)
         fun onImeCursor(windowId: String, x: Int, y: Int, width: Int, height: Int, bufferWidth: Int, bufferHeight: Int)
-        fun onClipboardText(text: String)
+        fun onNoteCopy(bytes: ByteArray, mime: String, copiedAt: Long)
         fun onDragStarted(dragId: String, windowId: String, button: Int)
         fun onDragEnded(dragId: String, accepted: Boolean)
         fun onDragIcon(dragId: String, width: Int, height: Int, rgba: ByteArray)
@@ -156,7 +156,7 @@ object CompositorNative {
     external fun nativeImePreedit(text: String, cursorBegin: Int, cursorEnd: Int)
     external fun nativeImeCommit(text: String)
     external fun nativeImeDelete(before: Int, after: Int)
-    external fun nativeClipboardSet(text: String)
+    external fun nativeClipboardSet(text: String, copiedAt: Long)
     external fun nativeReadPrimarySelection(windowId: String): String?
     external fun nativeClipboardSetImage(png: ByteArray)
 }

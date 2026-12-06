@@ -20,21 +20,32 @@ class ModelWorldArchiveTest {
         val record = ModelWorldRecord("saved", "环境-1", null, listOf(objectRecord))
         val restored = ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(record))).single()
         assertEquals(asset, restored.objects.single().model)
+        // Existing installations keep asset bytes by ID, not by the editable display name.
+        val root = java.io.File("placement-models")
+        assertEquals(java.io.File(root, "asset-identity/model.glb"),
+            PlacementModelLibrary(root).file(restored.objects.single().model as PlacementModel.Imported))
         assertEquals(.5f, restored.objects.single().scale, 0f)
     }
 
-    @Test fun sameNotebookAssetRetainsDistinctWidgetIdentities() {
-        val a = ModelWorldObject(PlacementModel.DeskNote("first"), Vector3.ZERO, EulerAngles(yaw = 10f).toQuat(), 1f)
-        val b = a.copy(model = PlacementModel.DeskNote("second"), position = Vector3(1f, 0f, -1f))
-        val world = ModelWorldRecord("world", "desktop", null, listOf(a, b))
-        assertEquals(listOf(a.model, b.model), ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world)))
+    @Test fun widgetsRetainTheirOwnKindsAndIdentitiesAcrossWorldImports() {
+        val a = ModelWorldObject(PlacementModel.Widget(DeskWidgetKind.NOTEBOOK, "first"), Vector3.ZERO, EulerAngles(yaw = 10f).toQuat(), 1f)
+        val items = listOf(a) + DeskWidgetKind.entries.map { kind -> a.copy(model = PlacementModel.Widget(kind, "second-$kind")) }
+        val world = ModelWorldRecord("world", "desktop", null, items)
+        assertEquals(items.map { it.model }, ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world)))
             .single().objects.map { it.model })
+    }
+
+    @Test fun legacyDeskNoteKeepsItsWidgetIdAndPose() {
+        val item = ModelWorldCodec.decodeObject(org.json.JSONObject("""{"model":"DESK_NOTE","widgetId":"original","position":[1,2,3],"rotation":[0,0,0,1],"scale":0.5}"""))
+        assertEquals(PlacementModel.Widget(DeskWidgetKind.NOTEBOOK, "original"), item.model)
+        assertEquals(Vector3(1f, 2f, 3f), item.position)
+        assertEquals(.5f, item.scale, 0f)
     }
 
     @Test fun savedAttachmentsAddressAnInstanceNotItsAssetAndKeepTheirOwnScale() {
         val target = ModelWorldObject(PlacementModel.CUBOID,Vector3.ZERO,EulerAngles(yaw = 0f).toQuat(),1f,"second")
         val binding = PropBinding.at("second",CuboidFace.FRONT,ShellPose(Vector3.ZERO),
-            ShellPose(Vector3(.25f,0f,.55f),scale = .5f),-.1f)
+            ShellPose(Vector3(.25f,0f,.55f),scale = .5f),Vector3(0f,0f,-.1f))
         val world = ModelWorldRecord("scene","Desk",null,listOf(target.copy(propId = "first"),target),
             propBindings = mapOf("paper:entry" to binding))
         val restored = ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world))).single()
@@ -61,25 +72,17 @@ class ModelWorldArchiveTest {
         val props = PropSurfaces()
         val half = Vector3(2f,1f,1f/3f)
         props.add("cube",half,ShellPose(Vector3.ZERO))
-        val body = ContactBounds(Vector3(-.02f,-.02f,-.01f),Vector3(.02f,.02f,.01f))
+        val body = MountBody.panel(ContactBounds(Vector3(-.02f,-.02f,-.01f),Vector3(.02f,.02f,.01f)),paper = false)
         for (side in CuboidFace.entries) {
             val support = side.normal * kotlin.math.abs(Vector3.dot(side.normal,half))
-            val placed = props.preview(ShellPose(support + side.normal * .03f),body)
+            val placed = props.preview("book:one",ShellPose(support + side.normal * .03f),body)
             props.finish("book:one",placed,body)
             assertEquals(side,props.snapshot()["book:one"]?.face)
             val back = placed.position + placed.rotation.rotateVector(Vector3(0f,0f,-.01f))
             assertEquals(0f,(back - support).length(),.00001f)
         }
         val bevel = ShellPose(Vector3(1.95f,.95f,half.z + .02f))
-        assertEquals(bevel,props.preview(bevel,body))
-    }
-
-    @Test fun pickerUsesOnlySupportedSingleFileSuffixes() {
-        assertEquals(PlacementFileFormat.GLB, PlacementFileFormat.fromName("example.GLB"))
-        assertEquals(PlacementFileFormat.USDZ, PlacementFileFormat.fromName("example.usdz"))
-        assertEquals(PlacementFileFormat.STL, PlacementFileFormat.fromName("example.stl"))
-        assertNull(PlacementFileFormat.fromName("example.fbx"))
-        assertNull(PlacementFileFormat.fromName("example.glb.txt"))
+        assertEquals(bevel,props.preview("book:one",bevel,body))
     }
 
     @Test fun archiveRetainsAllTransformsAndBothEnvironmentKinds() {

@@ -10,6 +10,7 @@ import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.video.VideoDimensionMode
 import com.pico.spatial.core.ecs.resource.*
 import com.pico.spatial.core.math.*
+import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
@@ -332,6 +333,9 @@ internal class ModelWindow(
     fun isCollapsedHandle(entity: Entity?)=hasWindowFrame && entity===dragHandleEntity && chromeProgress==0f
     private var mouseDragInput: ModelMouseDragInput?=null
     private var spatialDrag: ModelSpatialDrag?=null
+    internal var dragTrace: ModelDragTrace?=null
+        private set
+    private fun finishTrace(phase: String) {dragTrace?.mark(phase);dragTrace=null}
     private var titleDepthMotion: ModelTitleDepthMotion?=null
     private var titleDepthSubmitted=false
     internal var mouseTitlePivot: Vector3?=null
@@ -944,8 +948,9 @@ internal class ModelWindow(
         if(closed || persistent || pinned==value)return
         pinned=value;scene.occlusion.setPinned(id,value);scene.invalidateMasks()
     }
-    fun begin(control: ModelControl,pointerStart: Vector3?=null,mouse: Boolean=false,hand: Vector3?=null,collapsedHandle: Boolean=false,
-        inputTimeMillis: Long=android.os.SystemClock.uptimeMillis(),preservePose: Boolean=false,pressedTitlePivot: Vector3?=null): Boolean {
+    fun begin(control: ModelControl,pointerStart: Vector3?=null,mouse: Boolean=false,depth: ModelSpatialDepth.Sample?=null,collapsedHandle: Boolean=false,
+        inputTimeMillis: Long=android.os.SystemClock.uptimeMillis(),preservePose: Boolean=false,pressedTitlePivot: Vector3?=null,
+        traceKind: InteractionKind?=null): Boolean {
         if(control==ModelControl.CONTENT || dragging || (!control.isMove && !canResize))return false
         val viewer=viewerPosition()
         if((mouse || control.isMove) && (pointerStart==null || viewer==null))return false
@@ -976,7 +981,9 @@ internal class ModelWindow(
             pressedTitlePivot?:titlePivot(pointerStart,viewer,collapsedHandle) else null
         mouseDragInput=null
         spatialDrag=if(control.isMove && pointerStart!=null) {
-            ModelSpatialDrag(transform.position,pointerStart,visualScale,if(mouse)null else scene.dragDepthSample(hand)).also {
+            if(traceKind!=null && viewer!=null)dragTrace=ModelDragTrace.start(traceKind,if(isNavigationBar)"orb" else "window",
+                viewer,pointerStart,shellPose(),depth?.hand)
+            ModelSpatialDrag(transform.position,pointerStart,visualScale,depth).also {
                 if(mouseDragging)mouseDragInput=ModelMouseDragInput(it,pointerStart,inputTimeMillis)
             }
         } else null
@@ -996,21 +1003,21 @@ internal class ModelWindow(
         }
         return true
     }
-    fun drag(control: ModelControl, delta: Vector3,hand: Vector3?=null) {
+    fun drag(control: ModelControl, delta: Vector3, depth: ModelSpatialDepth.Sample?, contact: Vector3?) {
         if(!dragging)return
         // raw() owns mouse samples; this SDK callback must not repeat conversion or mask invalidation.
         if(control.isMove && mouseDragging)return
-        var parentDelta=scene.dragDisplacement(delta)
-        gesturePlane?.let {plane ->viewerPosition()?.let {viewer ->parentDelta=plane.move(parentDelta,viewer)}}
         if(control.isMove) {
-            // Mouse absolute samples are submitted by raw(); never add the SDK's same-packet delta.
-            if(!mouseDragging)spatialDrag?.let {motion ->viewerPosition()?.let {
-                motion.move(parentDelta,it,visualScale,presentationDelta,scene.dragDepthSample(hand))
-                presentSpatialDrag(motion,it)
+            spatialDrag?.let {motion ->viewerPosition()?.let {
+                if(contact!=null)motion.followPoint(contact,it,visualScale,presentationDelta)
+                else motion.move(scene.dragDisplacement(delta),it,visualScale,presentationDelta,depth)
+                presentSpatialDrag(motion,it,depth)
             }}
         } else {
             val start=resizeStart?:return
             val corner=resizeControl?:return
+            var parentDelta=scene.dragDisplacement(delta)
+            gesturePlane?.let {plane -> viewerPosition()?.let { parentDelta=plane.move(parentDelta,it) }}
             resizeDelta+=root.convertPositionFrom(parentDelta,scene.owner)-root.convertPositionFrom(Vector3.ZERO,scene.owner)
             val delta = resizeSnapEdge?.resizeDelta(resizeDelta) ?: resizeDelta
             previewResize((start.first.widthPx+corner.resizeX*delta.x*pixelsPerMeter).toInt(),
@@ -1020,6 +1027,7 @@ internal class ModelWindow(
     }
     fun mousePoint(value: Vector3,timeMillis: Long,released: Boolean=false) {
         if(!dragging || !mouseDragging || titleDepthMotion!=null)return
+        dragTrace?.let { trace -> viewerPosition()?.let { trace.mouse(it,value,null,null) } }
         if(mouseDragInput?.record(value,timeMillis,released,visualScale,presentationDelta,::viewerPosition)==true)
             ModelRenderTrace.counter("ss.drag.mouse.follow_settled",0L)
     }
@@ -1043,7 +1051,7 @@ internal class ModelWindow(
                 mouseDragInput=null
             }?:return null
         }
-        return motion.queue(wheelUnits)
+        return motion.queue(wheelUnits).also { dragTrace?.wheel(wheelUnits,it) }
     }
     override fun moveTitleDepth(relative: Offset, cursorRay: () -> ModelTitleCursorRay?): Boolean =
         titleDepthMotion?.pointerMove(relative,cursorRay)==true
@@ -1057,6 +1065,7 @@ internal class ModelWindow(
         if(!motion.settled && presentationDelta>0f) {
             val pose=motion.advance(presentationDelta)
             prop.record(pose)
+            dragTrace?.let { trace -> viewerPosition()?.let { motion.traceSample(trace,it,pose.position) } }
             if(presentOwned(pose.position,pose.rotation,pose.scale) && !titleDepthSubmitted) {
                 titleDepthSubmitted=true
                 StructuredLog.event(LogLevel.DEBUG,Component.WINDOW_HOST,"title_wheel_pose_submitted",windowId=id.raw)
@@ -1177,6 +1186,10 @@ internal class ModelWindow(
             }
             if(!dragging && motion.settled) {spatialDrag=null;releasePoseLease()}
         }
+        dragTrace?.let { trace ->
+            if(observer!=null)trace.root(observer,shellPose(),visualScale)
+            if(!dragging && spatialDrag==null && titleDepthMotion==null)finishTrace("settled")
+        }
         if(gesturePlane!=null || mouseDragging)updateCursor()
         prop.settleResize()
         if(!resizeMotion.busy && retired.isEmpty() && proposed==null && queuedSizing==null && !draftSpan)return
@@ -1270,6 +1283,7 @@ internal class ModelWindow(
             if(userResize)userResizeIntent=ShellContentSize(geometry.widthPx,geometry.heightPx)
             resizeMotion.release()
         }
+        dragTrace?.mark(if(resizeCancelled)"cancel" else "release")
         dragging=false
         activeControl=null
         mouseTitlePivot=null
@@ -1291,13 +1305,17 @@ internal class ModelWindow(
     fun clearGazeProximity() {
         if(chromeGazeNear || chromeHeldByGaze) {
             chromeNear=false;chromeLastNear=0L
-            if(!dragging && !scene.uiInput.capturesChrome(id)) {chromeMotion.reset();chromeProgress=0f}
+            if(!dragging && !scene.uiInput.capturesChrome(id)) {
+                val wasVisible=chromeVisible
+                chromeMotion.reset();chromeProgress=0f
+                if(wasVisible)layout()
+            }
         }
         chromeGazeNear=false;chromeHeldByGaze=false
         frame.targeted(null,null)
         scene.invalidateMasks()
     }
-    fun pauseMotion() {releasePoseLease();chromeMotion.reset();spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;draggingCollapsedHandle=false;mouseDragInput=null;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L;chromeProgress=0f}
+    fun pauseMotion() {finishTrace("paused");releasePoseLease();chromeMotion.reset();spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;draggingCollapsedHandle=false;mouseDragInput=null;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L;chromeProgress=0f}
     private fun distance(a: Vector3,b: Vector3): Float {
         val d=a-b
         return sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
@@ -1547,6 +1565,7 @@ internal class ModelWindow(
      * transaction is released at the last preview and the root keeps its current pose.
      */
     fun interruptMotion() {
+        finishTrace("interrupted")
         pendingReleasePose=null
         spatialDrag=null;titleDepthMotion=null;mouseTitlePivot=null;mouseDragInput=null;presentationTime=null;presentationDelta=0f
         draggingCollapsedHandle=false
@@ -1564,12 +1583,11 @@ internal class ModelWindow(
     }
 
     private fun viewerPosition()=scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}
-    private fun presentSpatialDrag(motion: ModelSpatialDrag,viewer: Vector3) {
-        val position=motion.position
-        val rotation=scene.spatialFacing(position,viewer)?:shellPose().rotation
-        val scale=scaleAt(position,viewer)
-        if (prop.raw!=null) prop.record(ShellPose(position,rotation,scale))
-        presentOwned(position,rotation,scale)
+    private fun presentSpatialDrag(motion: ModelSpatialDrag,viewer: Vector3,depth: ModelSpatialDepth.Sample?=null) {
+        val pose=motion.alignedPose(shellPose(),scaleAt(motion.position,viewer)) {scene.spatialFacing(it,viewer)}
+        dragTrace?.solve(viewer,motion.inputPoint,motion.targetPoint,pose.position,depth)
+        if (prop.raw!=null) prop.record(pose)
+        presentOwned(pose.position,pose.rotation,pose.scale)
     }
     private fun updateCursor() {
         if(mouseDragging && titleDepthMotion!=null) {
@@ -1590,6 +1608,7 @@ internal class ModelWindow(
     }
     override fun close() {
         if(closed)return
+        finishTrace("closed")
         closed=true;scene.releaseInput(this);if(hostContent==null)sink.onSurfaceGone(id)
         prop.close()
         attachedPlacement?.close()

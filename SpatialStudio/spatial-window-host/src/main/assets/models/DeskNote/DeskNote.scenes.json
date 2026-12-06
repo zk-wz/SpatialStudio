@@ -28,7 +28,7 @@
           "name": "DeskNoteGlass",
           "parentPath": "Root",
           "path": "Root/DeskNoteGlass",
-          "protocolEntityId": "entity_37650417756143717",
+          "protocolEntityId": "entity_157117561614368865",
           "resources": {},
           "transform": {
             "position": [
@@ -58,7 +58,7 @@
           "name": "DeskNoteRig",
           "parentPath": "Root",
           "path": "Root/DeskNoteRig",
-          "protocolEntityId": "entity_37650417756143718",
+          "protocolEntityId": "entity_157117561614368866",
           "resources": {},
           "transform": {
             "position": [
@@ -88,7 +88,7 @@
           "name": "Materials",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/Materials",
-          "protocolEntityId": "entity_37650417756143719",
+          "protocolEntityId": "entity_157117561614368867",
           "resources": {},
           "transform": {
             "position": [
@@ -118,7 +118,7 @@
           "name": "Notepaper",
           "parentPath": "Root/DeskNoteRig/Materials",
           "path": "Root/DeskNoteRig/Materials/Notepaper",
-          "protocolEntityId": "entity_37650417756143720",
+          "protocolEntityId": "entity_157117561614368868",
           "resources": {},
           "transform": {
             "position": [
@@ -148,7 +148,7 @@
           "name": "FrostedCover",
           "parentPath": "Root/DeskNoteRig/Materials",
           "path": "Root/DeskNoteRig/Materials/FrostedCover",
-          "protocolEntityId": "entity_37650417756143721",
+          "protocolEntityId": "entity_157117561614368869",
           "resources": {},
           "transform": {
             "position": [
@@ -178,7 +178,7 @@
           "name": "iron",
           "parentPath": "Root/DeskNoteRig/Materials",
           "path": "Root/DeskNoteRig/Materials/iron",
-          "protocolEntityId": "entity_37650417756143722",
+          "protocolEntityId": "entity_157117561614368870",
           "resources": {},
           "transform": {
             "position": [
@@ -208,7 +208,7 @@
           "name": "TearOff_ActivePaper",
           "parentPath": "Root/DeskNoteRig/Materials",
           "path": "Root/DeskNoteRig/Materials/TearOff_ActivePaper",
-          "protocolEntityId": "entity_37650417756143723",
+          "protocolEntityId": "entity_157117561614368871",
           "resources": {},
           "transform": {
             "position": [
@@ -238,7 +238,7 @@
           "name": "ActivePaper",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/ActivePaper",
-          "protocolEntityId": "entity_37650417756143713",
+          "protocolEntityId": "entity_157117561614368861",
           "resources": {},
           "transform": {
             "position": [
@@ -268,7 +268,7 @@
           "name": "Skeleton",
           "parentPath": "Root/DeskNoteRig/ActivePaper",
           "path": "Root/DeskNoteRig/ActivePaper/Skeleton",
-          "protocolEntityId": "entity_37650417756143724",
+          "protocolEntityId": "entity_157117561614368872",
           "resources": {},
           "transform": {
             "position": [
@@ -298,7 +298,7 @@
           "name": "HoverOpen",
           "parentPath": "Root/DeskNoteRig/ActivePaper/Skeleton",
           "path": "Root/DeskNoteRig/ActivePaper/Skeleton/HoverOpen",
-          "protocolEntityId": "entity_37650417756143725",
+          "protocolEntityId": "entity_157117561614368873",
           "resources": {},
           "transform": {
             "position": [
@@ -328,7 +328,7 @@
           "name": "TearOff",
           "parentPath": "Root/DeskNoteRig/ActivePaper/Skeleton",
           "path": "Root/DeskNoteRig/ActivePaper/Skeleton/TearOff",
-          "protocolEntityId": "entity_37650417756143726",
+          "protocolEntityId": "entity_157117561614368874",
           "resources": {},
           "transform": {
             "position": [
@@ -358,7 +358,7 @@
           "name": "BookPlayback",
           "parentPath": "Root/DeskNoteRig/ActivePaper/Skeleton",
           "path": "Root/DeskNoteRig/ActivePaper/Skeleton/BookPlayback",
-          "protocolEntityId": "entity_37650417756143727",
+          "protocolEntityId": "entity_157117561614368875",
           "resources": {},
           "transform": {
             "position": [
@@ -388,7 +388,7 @@
           "name": "Mesh",
           "parentPath": "Root/DeskNoteRig/ActivePaper",
           "path": "Root/DeskNoteRig/ActivePaper/Mesh",
-          "protocolEntityId": "entity_37650417756143711",
+          "protocolEntityId": "entity_157117561614368859",
           "resources": {},
           "transform": {
             "position": [
@@ -418,7 +418,7 @@
           "name": "ActivePaperMesh",
           "parentPath": "Root/DeskNoteRig/ActivePaper/Mesh",
           "path": "Root/DeskNoteRig/ActivePaper/Mesh/ActivePaperMesh",
-          "protocolEntityId": "entity_37650417756143728",
+          "protocolEntityId": "entity_157117561614368876",
           "resources": {},
           "transform": {
             "position": [
@@ -448,7 +448,7 @@
           "name": "BackPanel",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/BackPanel",
-          "protocolEntityId": "entity_37650417756143729",
+          "protocolEntityId": "entity_157117561614368877",
           "resources": {},
           "transform": {
             "position": [
@@ -478,7 +478,7 @@
           "name": "BackPanelMesh",
           "parentPath": "Root/DeskNoteRig/BackPanel",
           "path": "Root/DeskNoteRig/BackPanel/BackPanelMesh",
-          "protocolEntityId": "entity_37650417756143730",
+          "protocolEntityId": "entity_157117561614368878",
           "resources": {},
           "transform": {
             "position": [
@@ -508,7 +508,7 @@
           "name": "Cover",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/Cover",
-          "protocolEntityId": "entity_37650417756143714",
+          "protocolEntityId": "entity_157117561614368862",
           "resources": {},
           "transform": {
             "position": [
@@ -538,7 +538,7 @@
           "name": "Skeleton",
           "parentPath": "Root/DeskNoteRig/Cover",
           "path": "Root/DeskNoteRig/Cover/Skeleton",
-          "protocolEntityId": "entity_37650417756143731",
+          "protocolEntityId": "entity_157117561614368879",
           "resources": {},
           "transform": {
             "position": [
@@ -568,7 +568,7 @@
           "name": "HoverOpen",
           "parentPath": "Root/DeskNoteRig/Cover/Skeleton",
           "path": "Root/DeskNoteRig/Cover/Skeleton/HoverOpen",
-          "protocolEntityId": "entity_37650417756143732",
+          "protocolEntityId": "entity_157117561614368880",
           "resources": {},
           "transform": {
             "position": [
@@ -598,7 +598,7 @@
           "name": "TearOff",
           "parentPath": "Root/DeskNoteRig/Cover/Skeleton",
           "path": "Root/DeskNoteRig/Cover/Skeleton/TearOff",
-          "protocolEntityId": "entity_37650417756143733",
+          "protocolEntityId": "entity_157117561614368881",
           "resources": {},
           "transform": {
             "position": [
@@ -628,7 +628,7 @@
           "name": "BookPlayback",
           "parentPath": "Root/DeskNoteRig/Cover/Skeleton",
           "path": "Root/DeskNoteRig/Cover/Skeleton/BookPlayback",
-          "protocolEntityId": "entity_37650417756143734",
+          "protocolEntityId": "entity_157117561614368882",
           "resources": {},
           "transform": {
             "position": [
@@ -658,7 +658,7 @@
           "name": "Mesh",
           "parentPath": "Root/DeskNoteRig/Cover",
           "path": "Root/DeskNoteRig/Cover/Mesh",
-          "protocolEntityId": "entity_37650417756143712",
+          "protocolEntityId": "entity_157117561614368860",
           "resources": {},
           "transform": {
             "position": [
@@ -688,7 +688,7 @@
           "name": "CoverMesh",
           "parentPath": "Root/DeskNoteRig/Cover/Mesh",
           "path": "Root/DeskNoteRig/Cover/Mesh/CoverMesh",
-          "protocolEntityId": "entity_37650417756143735",
+          "protocolEntityId": "entity_157117561614368883",
           "resources": {},
           "transform": {
             "position": [
@@ -718,7 +718,7 @@
           "name": "PageStack_01",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/PageStack_01",
-          "protocolEntityId": "entity_37650417756143736",
+          "protocolEntityId": "entity_157117561614368884",
           "resources": {},
           "transform": {
             "position": [
@@ -748,7 +748,7 @@
           "name": "PageStack_01Mesh",
           "parentPath": "Root/DeskNoteRig/PageStack_01",
           "path": "Root/DeskNoteRig/PageStack_01/PageStack_01Mesh",
-          "protocolEntityId": "entity_37650417756143737",
+          "protocolEntityId": "entity_157117561614368885",
           "resources": {},
           "transform": {
             "position": [
@@ -778,7 +778,7 @@
           "name": "PageStack_02",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/PageStack_02",
-          "protocolEntityId": "entity_37650417756143738",
+          "protocolEntityId": "entity_157117561614368886",
           "resources": {},
           "transform": {
             "position": [
@@ -808,7 +808,7 @@
           "name": "PageStack_02Mesh",
           "parentPath": "Root/DeskNoteRig/PageStack_02",
           "path": "Root/DeskNoteRig/PageStack_02/PageStack_02Mesh",
-          "protocolEntityId": "entity_37650417756143739",
+          "protocolEntityId": "entity_157117561614368887",
           "resources": {},
           "transform": {
             "position": [
@@ -838,7 +838,7 @@
           "name": "PageStack_03",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/PageStack_03",
-          "protocolEntityId": "entity_37650417756143740",
+          "protocolEntityId": "entity_157117561614368888",
           "resources": {},
           "transform": {
             "position": [
@@ -868,7 +868,7 @@
           "name": "PageStack_03Mesh",
           "parentPath": "Root/DeskNoteRig/PageStack_03",
           "path": "Root/DeskNoteRig/PageStack_03/PageStack_03Mesh",
-          "protocolEntityId": "entity_37650417756143741",
+          "protocolEntityId": "entity_157117561614368889",
           "resources": {},
           "transform": {
             "position": [
@@ -898,7 +898,7 @@
           "name": "RingBinding",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/RingBinding",
-          "protocolEntityId": "entity_37650417756143742",
+          "protocolEntityId": "entity_157117561614368890",
           "resources": {},
           "transform": {
             "position": [
@@ -928,7 +928,7 @@
           "name": "TwinBindingRings",
           "parentPath": "Root/DeskNoteRig/RingBinding",
           "path": "Root/DeskNoteRig/RingBinding/TwinBindingRings",
-          "protocolEntityId": "entity_37650417756143743",
+          "protocolEntityId": "entity_157117561614368891",
           "resources": {},
           "transform": {
             "position": [
@@ -958,7 +958,7 @@
           "name": "CoverHinge",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/CoverHinge",
-          "protocolEntityId": "entity_37650417756143744",
+          "protocolEntityId": "entity_157117561614368892",
           "resources": {},
           "transform": {
             "position": [
@@ -988,7 +988,7 @@
           "name": "SheetCurl_01",
           "parentPath": "Root/DeskNoteRig",
           "path": "Root/DeskNoteRig/SheetCurl_01",
-          "protocolEntityId": "entity_37650417756143745",
+          "protocolEntityId": "entity_157117561614368893",
           "resources": {},
           "transform": {
             "position": [
@@ -1018,7 +1018,7 @@
           "name": "SheetCurl_02",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02",
-          "protocolEntityId": "entity_37650417756143746",
+          "protocolEntityId": "entity_157117561614368894",
           "resources": {},
           "transform": {
             "position": [
@@ -1048,7 +1048,7 @@
           "name": "SheetCurl_03",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03",
-          "protocolEntityId": "entity_37650417756143747",
+          "protocolEntityId": "entity_157117561614368895",
           "resources": {},
           "transform": {
             "position": [
@@ -1078,7 +1078,7 @@
           "name": "SheetCurl_04",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04",
-          "protocolEntityId": "entity_37650417756143748",
+          "protocolEntityId": "entity_157117561614368896",
           "resources": {},
           "transform": {
             "position": [
@@ -1108,7 +1108,7 @@
           "name": "SheetCurl_05",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05",
-          "protocolEntityId": "entity_37650417756143749",
+          "protocolEntityId": "entity_157117561614368897",
           "resources": {},
           "transform": {
             "position": [
@@ -1138,7 +1138,7 @@
           "name": "SheetCurl_06",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06",
-          "protocolEntityId": "entity_37650417756143750",
+          "protocolEntityId": "entity_157117561614368898",
           "resources": {},
           "transform": {
             "position": [
@@ -1168,7 +1168,7 @@
           "name": "SheetCurl_07",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07",
-          "protocolEntityId": "entity_37650417756143751",
+          "protocolEntityId": "entity_157117561614368899",
           "resources": {},
           "transform": {
             "position": [
@@ -1198,7 +1198,7 @@
           "name": "SheetCurl_08",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08",
-          "protocolEntityId": "entity_37650417756143752",
+          "protocolEntityId": "entity_157117561614368900",
           "resources": {},
           "transform": {
             "position": [
@@ -1228,7 +1228,7 @@
           "name": "SheetCurl_09",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09",
-          "protocolEntityId": "entity_37650417756143753",
+          "protocolEntityId": "entity_157117561614368901",
           "resources": {},
           "transform": {
             "position": [
@@ -1258,7 +1258,7 @@
           "name": "SheetCurl_10",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10",
-          "protocolEntityId": "entity_37650417756143754",
+          "protocolEntityId": "entity_157117561614368902",
           "resources": {},
           "transform": {
             "position": [
@@ -1288,7 +1288,7 @@
           "name": "SheetCurl_11",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11",
-          "protocolEntityId": "entity_37650417756143755",
+          "protocolEntityId": "entity_157117561614368903",
           "resources": {},
           "transform": {
             "position": [
@@ -1318,7 +1318,7 @@
           "name": "SheetCurl_12",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12",
-          "protocolEntityId": "entity_37650417756143756",
+          "protocolEntityId": "entity_157117561614368904",
           "resources": {},
           "transform": {
             "position": [
@@ -1348,7 +1348,7 @@
           "name": "SheetCurl_13",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13",
-          "protocolEntityId": "entity_37650417756143757",
+          "protocolEntityId": "entity_157117561614368905",
           "resources": {},
           "transform": {
             "position": [
@@ -1378,7 +1378,7 @@
           "name": "SheetCurl_14",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14",
-          "protocolEntityId": "entity_37650417756143758",
+          "protocolEntityId": "entity_157117561614368906",
           "resources": {},
           "transform": {
             "position": [
@@ -1408,7 +1408,7 @@
           "name": "SheetCurl_15",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15",
-          "protocolEntityId": "entity_37650417756143759",
+          "protocolEntityId": "entity_157117561614368907",
           "resources": {},
           "transform": {
             "position": [
@@ -1438,7 +1438,7 @@
           "name": "SheetCurl_16",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16",
-          "protocolEntityId": "entity_37650417756143760",
+          "protocolEntityId": "entity_157117561614368908",
           "resources": {},
           "transform": {
             "position": [
@@ -1468,7 +1468,7 @@
           "name": "SheetCurl_17",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17",
-          "protocolEntityId": "entity_37650417756143761",
+          "protocolEntityId": "entity_157117561614368909",
           "resources": {},
           "transform": {
             "position": [
@@ -1498,7 +1498,7 @@
           "name": "SheetCurl_18",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18",
-          "protocolEntityId": "entity_37650417756143762",
+          "protocolEntityId": "entity_157117561614368910",
           "resources": {},
           "transform": {
             "position": [
@@ -1528,7 +1528,7 @@
           "name": "SheetCurl_19",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19",
-          "protocolEntityId": "entity_37650417756143763",
+          "protocolEntityId": "entity_157117561614368911",
           "resources": {},
           "transform": {
             "position": [
@@ -1558,7 +1558,7 @@
           "name": "SheetCurl_20",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20",
-          "protocolEntityId": "entity_37650417756143764",
+          "protocolEntityId": "entity_157117561614368912",
           "resources": {},
           "transform": {
             "position": [
@@ -1588,7 +1588,7 @@
           "name": "SheetCurl_21",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21",
-          "protocolEntityId": "entity_37650417756143765",
+          "protocolEntityId": "entity_157117561614368913",
           "resources": {},
           "transform": {
             "position": [
@@ -1618,7 +1618,7 @@
           "name": "SheetCurl_22",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22",
-          "protocolEntityId": "entity_37650417756143766",
+          "protocolEntityId": "entity_157117561614368914",
           "resources": {},
           "transform": {
             "position": [
@@ -1648,7 +1648,7 @@
           "name": "SheetCurl_23",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23",
-          "protocolEntityId": "entity_37650417756143767",
+          "protocolEntityId": "entity_157117561614368915",
           "resources": {},
           "transform": {
             "position": [
@@ -1678,7 +1678,7 @@
           "name": "SheetCurl_24",
           "parentPath": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23",
           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23/SheetCurl_24",
-          "protocolEntityId": "entity_37650417756143768",
+          "protocolEntityId": "entity_157117561614368916",
           "resources": {},
           "transform": {
             "position": [
@@ -1708,7 +1708,7 @@
           "name": "DeskNote_TearOffPaper",
           "parentPath": "Root",
           "path": "Root/DeskNote_TearOffPaper",
-          "protocolEntityId": "entity_37650417756143769",
+          "protocolEntityId": "entity_157117561614368917",
           "resources": {},
           "transform": {
             "position": [
@@ -1732,7 +1732,7 @@
         }
       ],
       "entityCount": 57,
-      "guid": "019fc043-358b-4edb-a72b-5d2af7f7455a",
+      "guid": "61caf8c3-40be-4561-8964-077cd9ff46ed",
       "hierarchy": [
         {
           "active": true,
@@ -1740,7 +1740,7 @@
           "entityId": "scene:desknote:Root/DeskNoteGlass",
           "name": "DeskNoteGlass",
           "path": "Root/DeskNoteGlass",
-          "protocolEntityId": "entity_37650417756143717",
+          "protocolEntityId": "entity_157117561614368865",
           "transform": {
             "position": [
               0,
@@ -1773,7 +1773,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/Materials/Notepaper",
                   "name": "Notepaper",
                   "path": "Root/DeskNoteRig/Materials/Notepaper",
-                  "protocolEntityId": "entity_37650417756143720",
+                  "protocolEntityId": "entity_157117561614368868",
                   "transform": {
                     "position": [
                       0,
@@ -1800,7 +1800,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/Materials/FrostedCover",
                   "name": "FrostedCover",
                   "path": "Root/DeskNoteRig/Materials/FrostedCover",
-                  "protocolEntityId": "entity_37650417756143721",
+                  "protocolEntityId": "entity_157117561614368869",
                   "transform": {
                     "position": [
                       0,
@@ -1827,7 +1827,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/Materials/iron",
                   "name": "iron",
                   "path": "Root/DeskNoteRig/Materials/iron",
-                  "protocolEntityId": "entity_37650417756143722",
+                  "protocolEntityId": "entity_157117561614368870",
                   "transform": {
                     "position": [
                       0,
@@ -1854,7 +1854,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/Materials/TearOff_ActivePaper",
                   "name": "TearOff_ActivePaper",
                   "path": "Root/DeskNoteRig/Materials/TearOff_ActivePaper",
-                  "protocolEntityId": "entity_37650417756143723",
+                  "protocolEntityId": "entity_157117561614368871",
                   "transform": {
                     "position": [
                       0,
@@ -1879,7 +1879,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/Materials",
               "name": "Materials",
               "path": "Root/DeskNoteRig/Materials",
-              "protocolEntityId": "entity_37650417756143719",
+              "protocolEntityId": "entity_157117561614368867",
               "transform": {
                 "position": [
                   0,
@@ -1912,7 +1912,7 @@
                       "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton/HoverOpen",
                       "name": "HoverOpen",
                       "path": "Root/DeskNoteRig/ActivePaper/Skeleton/HoverOpen",
-                      "protocolEntityId": "entity_37650417756143725",
+                      "protocolEntityId": "entity_157117561614368873",
                       "transform": {
                         "position": [
                           0,
@@ -1939,7 +1939,7 @@
                       "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton/TearOff",
                       "name": "TearOff",
                       "path": "Root/DeskNoteRig/ActivePaper/Skeleton/TearOff",
-                      "protocolEntityId": "entity_37650417756143726",
+                      "protocolEntityId": "entity_157117561614368874",
                       "transform": {
                         "position": [
                           0,
@@ -1966,7 +1966,7 @@
                       "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton/BookPlayback",
                       "name": "BookPlayback",
                       "path": "Root/DeskNoteRig/ActivePaper/Skeleton/BookPlayback",
-                      "protocolEntityId": "entity_37650417756143727",
+                      "protocolEntityId": "entity_157117561614368875",
                       "transform": {
                         "position": [
                           0,
@@ -1991,7 +1991,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Skeleton",
                   "name": "Skeleton",
                   "path": "Root/DeskNoteRig/ActivePaper/Skeleton",
-                  "protocolEntityId": "entity_37650417756143724",
+                  "protocolEntityId": "entity_157117561614368872",
                   "transform": {
                     "position": [
                       0,
@@ -2021,7 +2021,7 @@
                       "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Mesh/ActivePaperMesh",
                       "name": "ActivePaperMesh",
                       "path": "Root/DeskNoteRig/ActivePaper/Mesh/ActivePaperMesh",
-                      "protocolEntityId": "entity_37650417756143728",
+                      "protocolEntityId": "entity_157117561614368876",
                       "transform": {
                         "position": [
                           0,
@@ -2046,7 +2046,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper/Mesh",
                   "name": "Mesh",
                   "path": "Root/DeskNoteRig/ActivePaper/Mesh",
-                  "protocolEntityId": "entity_37650417756143711",
+                  "protocolEntityId": "entity_157117561614368859",
                   "transform": {
                     "position": [
                       0,
@@ -2071,7 +2071,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/ActivePaper",
               "name": "ActivePaper",
               "path": "Root/DeskNoteRig/ActivePaper",
-              "protocolEntityId": "entity_37650417756143713",
+              "protocolEntityId": "entity_157117561614368861",
               "transform": {
                 "position": [
                   0,
@@ -2101,7 +2101,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/BackPanel/BackPanelMesh",
                   "name": "BackPanelMesh",
                   "path": "Root/DeskNoteRig/BackPanel/BackPanelMesh",
-                  "protocolEntityId": "entity_37650417756143730",
+                  "protocolEntityId": "entity_157117561614368878",
                   "transform": {
                     "position": [
                       0,
@@ -2126,7 +2126,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/BackPanel",
               "name": "BackPanel",
               "path": "Root/DeskNoteRig/BackPanel",
-              "protocolEntityId": "entity_37650417756143729",
+              "protocolEntityId": "entity_157117561614368877",
               "transform": {
                 "position": [
                   -0.0037358328700065613,
@@ -2159,7 +2159,7 @@
                       "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton/HoverOpen",
                       "name": "HoverOpen",
                       "path": "Root/DeskNoteRig/Cover/Skeleton/HoverOpen",
-                      "protocolEntityId": "entity_37650417756143732",
+                      "protocolEntityId": "entity_157117561614368880",
                       "transform": {
                         "position": [
                           0,
@@ -2186,7 +2186,7 @@
                       "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton/TearOff",
                       "name": "TearOff",
                       "path": "Root/DeskNoteRig/Cover/Skeleton/TearOff",
-                      "protocolEntityId": "entity_37650417756143733",
+                      "protocolEntityId": "entity_157117561614368881",
                       "transform": {
                         "position": [
                           0,
@@ -2213,7 +2213,7 @@
                       "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton/BookPlayback",
                       "name": "BookPlayback",
                       "path": "Root/DeskNoteRig/Cover/Skeleton/BookPlayback",
-                      "protocolEntityId": "entity_37650417756143734",
+                      "protocolEntityId": "entity_157117561614368882",
                       "transform": {
                         "position": [
                           0,
@@ -2238,7 +2238,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Skeleton",
                   "name": "Skeleton",
                   "path": "Root/DeskNoteRig/Cover/Skeleton",
-                  "protocolEntityId": "entity_37650417756143731",
+                  "protocolEntityId": "entity_157117561614368879",
                   "transform": {
                     "position": [
                       0,
@@ -2268,7 +2268,7 @@
                       "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Mesh/CoverMesh",
                       "name": "CoverMesh",
                       "path": "Root/DeskNoteRig/Cover/Mesh/CoverMesh",
-                      "protocolEntityId": "entity_37650417756143735",
+                      "protocolEntityId": "entity_157117561614368883",
                       "transform": {
                         "position": [
                           0,
@@ -2293,7 +2293,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/Cover/Mesh",
                   "name": "Mesh",
                   "path": "Root/DeskNoteRig/Cover/Mesh",
-                  "protocolEntityId": "entity_37650417756143712",
+                  "protocolEntityId": "entity_157117561614368860",
                   "transform": {
                     "position": [
                       0,
@@ -2318,7 +2318,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/Cover",
               "name": "Cover",
               "path": "Root/DeskNoteRig/Cover",
-              "protocolEntityId": "entity_37650417756143714",
+              "protocolEntityId": "entity_157117561614368862",
               "transform": {
                 "position": [
                   0,
@@ -2348,7 +2348,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_01/PageStack_01Mesh",
                   "name": "PageStack_01Mesh",
                   "path": "Root/DeskNoteRig/PageStack_01/PageStack_01Mesh",
-                  "protocolEntityId": "entity_37650417756143737",
+                  "protocolEntityId": "entity_157117561614368885",
                   "transform": {
                     "position": [
                       0,
@@ -2373,7 +2373,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_01",
               "name": "PageStack_01",
               "path": "Root/DeskNoteRig/PageStack_01",
-              "protocolEntityId": "entity_37650417756143736",
+              "protocolEntityId": "entity_157117561614368884",
               "transform": {
                 "position": [
                   -0.003735855221748352,
@@ -2403,7 +2403,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_02/PageStack_02Mesh",
                   "name": "PageStack_02Mesh",
                   "path": "Root/DeskNoteRig/PageStack_02/PageStack_02Mesh",
-                  "protocolEntityId": "entity_37650417756143739",
+                  "protocolEntityId": "entity_157117561614368887",
                   "transform": {
                     "position": [
                       0,
@@ -2428,7 +2428,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_02",
               "name": "PageStack_02",
               "path": "Root/DeskNoteRig/PageStack_02",
-              "protocolEntityId": "entity_37650417756143738",
+              "protocolEntityId": "entity_157117561614368886",
               "transform": {
                 "position": [
                   -0.003735855221748352,
@@ -2458,7 +2458,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_03/PageStack_03Mesh",
                   "name": "PageStack_03Mesh",
                   "path": "Root/DeskNoteRig/PageStack_03/PageStack_03Mesh",
-                  "protocolEntityId": "entity_37650417756143741",
+                  "protocolEntityId": "entity_157117561614368889",
                   "transform": {
                     "position": [
                       0,
@@ -2483,7 +2483,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/PageStack_03",
               "name": "PageStack_03",
               "path": "Root/DeskNoteRig/PageStack_03",
-              "protocolEntityId": "entity_37650417756143740",
+              "protocolEntityId": "entity_157117561614368888",
               "transform": {
                 "position": [
                   -0.003735855221748352,
@@ -2513,7 +2513,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/RingBinding/TwinBindingRings",
                   "name": "TwinBindingRings",
                   "path": "Root/DeskNoteRig/RingBinding/TwinBindingRings",
-                  "protocolEntityId": "entity_37650417756143743",
+                  "protocolEntityId": "entity_157117561614368891",
                   "transform": {
                     "position": [
                       0,
@@ -2538,7 +2538,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/RingBinding",
               "name": "RingBinding",
               "path": "Root/DeskNoteRig/RingBinding",
-              "protocolEntityId": "entity_37650417756143742",
+              "protocolEntityId": "entity_157117561614368890",
               "transform": {
                 "position": [
                   -0.16739189624786377,
@@ -2565,7 +2565,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/CoverHinge",
               "name": "CoverHinge",
               "path": "Root/DeskNoteRig/CoverHinge",
-              "protocolEntityId": "entity_37650417756143744",
+              "protocolEntityId": "entity_157117561614368892",
               "transform": {
                 "position": [
                   -0.16739189624786377,
@@ -2661,7 +2661,7 @@
                                                                                                           "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23/SheetCurl_24",
                                                                                                           "name": "SheetCurl_24",
                                                                                                           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23/SheetCurl_24",
-                                                                                                          "protocolEntityId": "entity_37650417756143768",
+                                                                                                          "protocolEntityId": "entity_157117561614368916",
                                                                                                           "transform": {
                                                                                                             "position": [
                                                                                                               1.032571361747614e-8,
@@ -2686,7 +2686,7 @@
                                                                                                       "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23",
                                                                                                       "name": "SheetCurl_23",
                                                                                                       "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22/SheetCurl_23",
-                                                                                                      "protocolEntityId": "entity_37650417756143767",
+                                                                                                      "protocolEntityId": "entity_157117561614368915",
                                                                                                       "transform": {
                                                                                                         "position": [
                                                                                                           -1.3297485779162344e-8,
@@ -2711,7 +2711,7 @@
                                                                                                   "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22",
                                                                                                   "name": "SheetCurl_22",
                                                                                                   "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21/SheetCurl_22",
-                                                                                                  "protocolEntityId": "entity_37650417756143766",
+                                                                                                  "protocolEntityId": "entity_157117561614368914",
                                                                                                   "transform": {
                                                                                                     "position": [
                                                                                                       7.782793076671624e-9,
@@ -2736,7 +2736,7 @@
                                                                                               "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21",
                                                                                               "name": "SheetCurl_21",
                                                                                               "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20/SheetCurl_21",
-                                                                                              "protocolEntityId": "entity_37650417756143765",
+                                                                                              "protocolEntityId": "entity_157117561614368913",
                                                                                               "transform": {
                                                                                                 "position": [
                                                                                                   -9.392664424012764e-10,
@@ -2761,7 +2761,7 @@
                                                                                           "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20",
                                                                                           "name": "SheetCurl_20",
                                                                                           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19/SheetCurl_20",
-                                                                                          "protocolEntityId": "entity_37650417756143764",
+                                                                                          "protocolEntityId": "entity_157117561614368912",
                                                                                           "transform": {
                                                                                             "position": [
                                                                                               5.2398689831534284e-9,
@@ -2786,7 +2786,7 @@
                                                                                       "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19",
                                                                                       "name": "SheetCurl_19",
                                                                                       "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18/SheetCurl_19",
-                                                                                      "protocolEntityId": "entity_37650417756143763",
+                                                                                      "protocolEntityId": "entity_157117561614368911",
                                                                                       "transform": {
                                                                                         "position": [
                                                                                           -3.482174548707917e-9,
@@ -2811,7 +2811,7 @@
                                                                                   "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18",
                                                                                   "name": "SheetCurl_18",
                                                                                   "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17/SheetCurl_18",
-                                                                                  "protocolEntityId": "entity_37650417756143762",
+                                                                                  "protocolEntityId": "entity_157117561614368910",
                                                                                   "transform": {
                                                                                     "position": [
                                                                                       -1.2204235844137656e-8,
@@ -2836,7 +2836,7 @@
                                                                               "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17",
                                                                               "name": "SheetCurl_17",
                                                                               "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16/SheetCurl_17",
-                                                                              "protocolEntityId": "entity_37650417756143761",
+                                                                              "protocolEntityId": "entity_157117561614368909",
                                                                               "transform": {
                                                                                 "position": [
                                                                                   8.87604301169631e-9,
@@ -2861,7 +2861,7 @@
                                                                           "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16",
                                                                           "name": "SheetCurl_16",
                                                                           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15/SheetCurl_16",
-                                                                          "protocolEntityId": "entity_37650417756143760",
+                                                                          "protocolEntityId": "entity_157117561614368908",
                                                                           "transform": {
                                                                             "position": [
                                                                               1.5400303254864411e-10,
@@ -2886,7 +2886,7 @@
                                                                       "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15",
                                                                       "name": "SheetCurl_15",
                                                                       "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14/SheetCurl_15",
-                                                                      "protocolEntityId": "entity_37650417756143759",
+                                                                      "protocolEntityId": "entity_157117561614368907",
                                                                       "transform": {
                                                                         "position": [
                                                                           6.333102930966561e-9,
@@ -2911,7 +2911,7 @@
                                                                   "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14",
                                                                   "name": "SheetCurl_14",
                                                                   "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13/SheetCurl_14",
-                                                                  "protocolEntityId": "entity_37650417756143758",
+                                                                  "protocolEntityId": "entity_157117561614368906",
                                                                   "transform": {
                                                                     "position": [
                                                                       -2.388880204762245e-9,
@@ -2936,7 +2936,7 @@
                                                               "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13",
                                                               "name": "SheetCurl_13",
                                                               "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12/SheetCurl_13",
-                                                              "protocolEntityId": "entity_37650417756143757",
+                                                              "protocolEntityId": "entity_157117561614368905",
                                                               "transform": {
                                                                 "position": [
                                                                   -1.1110898867627839e-8,
@@ -2961,7 +2961,7 @@
                                                           "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12",
                                                           "name": "SheetCurl_12",
                                                           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11/SheetCurl_12",
-                                                          "protocolEntityId": "entity_37650417756143756",
+                                                          "protocolEntityId": "entity_157117561614368904",
                                                           "transform": {
                                                             "position": [
                                                               9.969305381218874e-9,
@@ -2986,7 +2986,7 @@
                                                       "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11",
                                                       "name": "SheetCurl_11",
                                                       "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10/SheetCurl_11",
-                                                      "protocolEntityId": "entity_37650417756143755",
+                                                      "protocolEntityId": "entity_157117561614368903",
                                                       "transform": {
                                                         "position": [
                                                           1.2472440857891343e-9,
@@ -3011,7 +3011,7 @@
                                                   "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10",
                                                   "name": "SheetCurl_10",
                                                   "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09/SheetCurl_10",
-                                                  "protocolEntityId": "entity_37650417756143754",
+                                                  "protocolEntityId": "entity_157117561614368902",
                                                   "transform": {
                                                     "position": [
                                                       7.426393722198554e-9,
@@ -3036,7 +3036,7 @@
                                               "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09",
                                               "name": "SheetCurl_09",
                                               "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08/SheetCurl_09",
-                                              "protocolEntityId": "entity_37650417756143753",
+                                              "protocolEntityId": "entity_157117561614368901",
                                               "transform": {
                                                 "position": [
                                                   -1.2956533623764699e-9,
@@ -3061,7 +3061,7 @@
                                           "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08",
                                           "name": "SheetCurl_08",
                                           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07/SheetCurl_08",
-                                          "protocolEntityId": "entity_37650417756143752",
+                                          "protocolEntityId": "entity_157117561614368900",
                                           "transform": {
                                             "position": [
                                               -1.0017757290370355e-8,
@@ -3086,7 +3086,7 @@
                                       "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07",
                                       "name": "SheetCurl_07",
                                       "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06/SheetCurl_07",
-                                      "protocolEntityId": "entity_37650417756143751",
+                                      "protocolEntityId": "entity_157117561614368899",
                                       "transform": {
                                         "position": [
                                           1.1062518012749933e-8,
@@ -3111,7 +3111,7 @@
                                   "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06",
                                   "name": "SheetCurl_06",
                                   "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05/SheetCurl_06",
-                                  "protocolEntityId": "entity_37650417756143750",
+                                  "protocolEntityId": "entity_157117561614368898",
                                   "transform": {
                                     "position": [
                                       -1.2560690265672747e-8,
@@ -3136,7 +3136,7 @@
                               "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05",
                               "name": "SheetCurl_05",
                               "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04/SheetCurl_05",
-                              "protocolEntityId": "entity_37650417756143749",
+                              "protocolEntityId": "entity_157117561614368897",
                               "transform": {
                                 "position": [
                                   8.519663197148475e-9,
@@ -3161,7 +3161,7 @@
                           "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04",
                           "name": "SheetCurl_04",
                           "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03/SheetCurl_04",
-                          "protocolEntityId": "entity_37650417756143748",
+                          "protocolEntityId": "entity_157117561614368896",
                           "transform": {
                             "position": [
                               -2.021636191784637e-10,
@@ -3186,7 +3186,7 @@
                       "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03",
                       "name": "SheetCurl_03",
                       "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02/SheetCurl_03",
-                      "protocolEntityId": "entity_37650417756143747",
+                      "protocolEntityId": "entity_157117561614368895",
                       "transform": {
                         "position": [
                           5.976403372187633e-9,
@@ -3211,7 +3211,7 @@
                   "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01/SheetCurl_02",
                   "name": "SheetCurl_02",
                   "path": "Root/DeskNoteRig/SheetCurl_01/SheetCurl_02",
-                  "protocolEntityId": "entity_37650417756143746",
+                  "protocolEntityId": "entity_157117561614368894",
                   "transform": {
                     "position": [
                       -2.7452244921732927e-9,
@@ -3236,7 +3236,7 @@
               "entityId": "scene:desknote:Root/DeskNoteRig/SheetCurl_01",
               "name": "SheetCurl_01",
               "path": "Root/DeskNoteRig/SheetCurl_01",
-              "protocolEntityId": "entity_37650417756143745",
+              "protocolEntityId": "entity_157117561614368893",
               "transform": {
                 "position": [
                   0,
@@ -3261,7 +3261,7 @@
           "entityId": "scene:desknote:Root/DeskNoteRig",
           "name": "DeskNoteRig",
           "path": "Root/DeskNoteRig",
-          "protocolEntityId": "entity_37650417756143718",
+          "protocolEntityId": "entity_157117561614368866",
           "transform": {
             "position": [
               0,
@@ -3288,7 +3288,7 @@
           "entityId": "scene:desknote:Root/DeskNote_TearOffPaper",
           "name": "DeskNote_TearOffPaper",
           "path": "Root/DeskNote_TearOffPaper",
-          "protocolEntityId": "entity_37650417756143769",
+          "protocolEntityId": "entity_157117561614368917",
           "transform": {
             "position": [
               0,
@@ -3343,7 +3343,7 @@
           "name": "IssuedPaper",
           "parentPath": "Root",
           "path": "Root/IssuedPaper",
-          "protocolEntityId": "entity_37650417756143785",
+          "protocolEntityId": "entity_157117561614368933",
           "resources": {},
           "transform": {
             "position": [
@@ -3373,7 +3373,7 @@
           "name": "Materials",
           "parentPath": "Root/IssuedPaper",
           "path": "Root/IssuedPaper/Materials",
-          "protocolEntityId": "entity_37650417756143786",
+          "protocolEntityId": "entity_157117561614368934",
           "resources": {},
           "transform": {
             "position": [
@@ -3403,7 +3403,7 @@
           "name": "IssuedPaper",
           "parentPath": "Root/IssuedPaper/Materials",
           "path": "Root/IssuedPaper/Materials/IssuedPaper",
-          "protocolEntityId": "entity_37650417756143787",
+          "protocolEntityId": "entity_157117561614368935",
           "resources": {},
           "transform": {
             "position": [
@@ -3433,7 +3433,7 @@
           "name": "StaticPageMesh",
           "parentPath": "Root/IssuedPaper",
           "path": "Root/IssuedPaper/StaticPageMesh",
-          "protocolEntityId": "entity_37650417756143788",
+          "protocolEntityId": "entity_157117561614368936",
           "resources": {},
           "transform": {
             "position": [
@@ -3457,7 +3457,7 @@
         }
       ],
       "entityCount": 4,
-      "guid": "6b0a5ecb-92be-4091-8ff0-4d6ab4225f58",
+      "guid": "14f91f5d-8544-421e-a9df-1fe12fe2b84a",
       "hierarchy": [
         {
           "active": true,
@@ -3471,7 +3471,7 @@
                   "entityId": "scene:issuedsheet:Root/IssuedPaper/Materials/IssuedPaper",
                   "name": "IssuedPaper",
                   "path": "Root/IssuedPaper/Materials/IssuedPaper",
-                  "protocolEntityId": "entity_37650417756143787",
+                  "protocolEntityId": "entity_157117561614368935",
                   "transform": {
                     "position": [
                       0,
@@ -3496,7 +3496,7 @@
               "entityId": "scene:issuedsheet:Root/IssuedPaper/Materials",
               "name": "Materials",
               "path": "Root/IssuedPaper/Materials",
-              "protocolEntityId": "entity_37650417756143786",
+              "protocolEntityId": "entity_157117561614368934",
               "transform": {
                 "position": [
                   0,
@@ -3523,7 +3523,7 @@
               "entityId": "scene:issuedsheet:Root/IssuedPaper/StaticPageMesh",
               "name": "StaticPageMesh",
               "path": "Root/IssuedPaper/StaticPageMesh",
-              "protocolEntityId": "entity_37650417756143788",
+              "protocolEntityId": "entity_157117561614368936",
               "transform": {
                 "position": [
                   0,
@@ -3548,7 +3548,7 @@
           "entityId": "scene:issuedsheet:Root/IssuedPaper",
           "name": "IssuedPaper",
           "path": "Root/IssuedPaper",
-          "protocolEntityId": "entity_37650417756143785",
+          "protocolEntityId": "entity_157117561614368933",
           "transform": {
             "position": [
               0,

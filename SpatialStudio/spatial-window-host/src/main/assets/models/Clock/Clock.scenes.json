@@ -1,0 +1,1933 @@
+{
+  "activeScenePath": "Sources/Scenes/Clock.usda",
+  "detail": "full",
+  "scenes": [
+    {
+      "bundlePath": "Sources/Scenes/Clock.usda",
+      "container": {
+        "appContainer": "Stage",
+        "bounded": false,
+        "contentHost": null,
+        "coordinateSystem": "right-handed, meters",
+        "editorType": "Stage",
+        "isDefault": false,
+        "showUISample": false,
+        "sizeDp": null,
+        "sizeMeters": null,
+        "source": "editor-viewport-container-settings",
+        "spaceRequirement": "FullSpace",
+        "unit": "DevicePoint",
+        "usageHint": "Use Stage for immersive unbounded 3D content."
+      },
+      "entities": [
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock",
+          "name": "DeskClock",
+          "parentPath": "Root",
+          "path": "Root/DeskClock",
+          "protocolEntityId": "entity_161833066338189404",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              -0.7071067094802856,
+              0,
+              0,
+              0.7071068286895752
+            ],
+            "scale": [
+              1,
+              0.9999999403953552,
+              0.9999999403953552
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_009",
+          "name": "Cube_009",
+          "parentPath": "Root/DeskClock",
+          "path": "Root/DeskClock/Cube_009",
+          "protocolEntityId": "entity_161833066338189405",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_009/Cube_002",
+          "name": "Cube_002",
+          "parentPath": "Root/DeskClock/Cube_009",
+          "path": "Root/DeskClock/Cube_009/Cube_002",
+          "protocolEntityId": "entity_161833066338189406",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials",
+          "name": "_materials",
+          "parentPath": "Root/DeskClock",
+          "path": "Root/DeskClock/_materials",
+          "protocolEntityId": "entity_161833066338189407",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/BlueTrim",
+          "name": "BlueTrim",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/BlueTrim",
+          "protocolEntityId": "entity_161833066338189408",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/Unassigned",
+          "name": "Unassigned",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/Unassigned",
+          "protocolEntityId": "entity_161833066338189409",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/HousingEnamel",
+          "name": "HousingEnamel",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/HousingEnamel",
+          "protocolEntityId": "entity_161833066338189410",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/CrystalEdge_Cube_008",
+          "name": "CrystalEdge_Cube_008",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/CrystalEdge_Cube_008",
+          "protocolEntityId": "entity_161833066338189411",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/Crystal_Cube_008",
+          "name": "Crystal_Cube_008",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/Crystal_Cube_008",
+          "protocolEntityId": "entity_161833066338189412",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/BlueSpindle",
+          "name": "BlueSpindle",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/BlueSpindle",
+          "protocolEntityId": "entity_161833066338189413",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/SolidWhiteType",
+          "name": "SolidWhiteType",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/SolidWhiteType",
+          "protocolEntityId": "entity_161833066338189414",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/Iron",
+          "name": "Iron",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/Iron",
+          "protocolEntityId": "entity_161833066338189415",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/CrystalEdge_Cube_011",
+          "name": "CrystalEdge_Cube_011",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/CrystalEdge_Cube_011",
+          "protocolEntityId": "entity_161833066338189416",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/_materials/Crystal_Cube_011",
+          "name": "Crystal_Cube_011",
+          "parentPath": "Root/DeskClock/_materials",
+          "path": "Root/DeskClock/_materials/Crystal_Cube_011",
+          "protocolEntityId": "entity_161833066338189417",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cylinder_009",
+          "name": "Cylinder_009",
+          "parentPath": "Root/DeskClock",
+          "path": "Root/DeskClock/Cylinder_009",
+          "protocolEntityId": "entity_161833066338189418",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cylinder_009/Cylinder_003",
+          "name": "Cylinder_003",
+          "parentPath": "Root/DeskClock/Cylinder_009",
+          "path": "Root/DeskClock/Cylinder_009/Cylinder_003",
+          "protocolEntityId": "entity_161833066338189419",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_008",
+          "name": "Cube_008",
+          "parentPath": "Root/DeskClock",
+          "path": "Root/DeskClock/Cube_008",
+          "protocolEntityId": "entity_161833066338189420",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_008/Cube_001",
+          "name": "Cube_001",
+          "parentPath": "Root/DeskClock/Cube_008",
+          "path": "Root/DeskClock/Cube_008/Cube_001",
+          "protocolEntityId": "entity_161833066338189421",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_008/Cube_001/HousingEnamel",
+          "name": "HousingEnamel",
+          "parentPath": "Root/DeskClock/Cube_008/Cube_001",
+          "path": "Root/DeskClock/Cube_008/Cube_001/HousingEnamel",
+          "protocolEntityId": "entity_161833066338189422",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_008/Cube_001/CrystalEdge_Cube_008",
+          "name": "CrystalEdge_Cube_008",
+          "parentPath": "Root/DeskClock/Cube_008/Cube_001",
+          "path": "Root/DeskClock/Cube_008/Cube_001/CrystalEdge_Cube_008",
+          "protocolEntityId": "entity_161833066338189423",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_008/Cube_001/Crystal_Cube_008",
+          "name": "Crystal_Cube_008",
+          "parentPath": "Root/DeskClock/Cube_008/Cube_001",
+          "path": "Root/DeskClock/Cube_008/Cube_001/Crystal_Cube_008",
+          "protocolEntityId": "entity_161833066338189424",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cylinder_005",
+          "name": "Cylinder_005",
+          "parentPath": "Root/DeskClock",
+          "path": "Root/DeskClock/Cylinder_005",
+          "protocolEntityId": "entity_161833066338189425",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cylinder_005/Cylinder_001",
+          "name": "Cylinder_001",
+          "parentPath": "Root/DeskClock/Cylinder_005",
+          "path": "Root/DeskClock/Cylinder_005/Cylinder_001",
+          "protocolEntityId": "entity_161833066338189426",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_010",
+          "name": "Cube_010",
+          "parentPath": "Root/DeskClock",
+          "path": "Root/DeskClock/Cube_010",
+          "protocolEntityId": "entity_161833066338189427",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_010/Mesh",
+          "name": "Mesh",
+          "parentPath": "Root/DeskClock/Cube_010",
+          "path": "Root/DeskClock/Cube_010/Mesh",
+          "protocolEntityId": "entity_161833066338189428",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cylinder_010",
+          "name": "Cylinder_010",
+          "parentPath": "Root/DeskClock",
+          "path": "Root/DeskClock/Cylinder_010",
+          "protocolEntityId": "entity_161833066338189429",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cylinder_010/Cylinder_004",
+          "name": "Cylinder_004",
+          "parentPath": "Root/DeskClock/Cylinder_010",
+          "path": "Root/DeskClock/Cylinder_010/Cylinder_004",
+          "protocolEntityId": "entity_161833066338189430",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_011",
+          "name": "Cube_011",
+          "parentPath": "Root/DeskClock",
+          "path": "Root/DeskClock/Cube_011",
+          "protocolEntityId": "entity_161833066338189431",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_011/Cube_003",
+          "name": "Cube_003",
+          "parentPath": "Root/DeskClock/Cube_011",
+          "path": "Root/DeskClock/Cube_011/Cube_003",
+          "protocolEntityId": "entity_161833066338189432",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_011/Cube_003/CrystalEdge_Cube_011",
+          "name": "CrystalEdge_Cube_011",
+          "parentPath": "Root/DeskClock/Cube_011/Cube_003",
+          "path": "Root/DeskClock/Cube_011/Cube_003/CrystalEdge_Cube_011",
+          "protocolEntityId": "entity_161833066338189433",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cube_011/Cube_003/Crystal_Cube_011",
+          "name": "Crystal_Cube_011",
+          "parentPath": "Root/DeskClock/Cube_011/Cube_003",
+          "path": "Root/DeskClock/Cube_011/Cube_003/Crystal_Cube_011",
+          "protocolEntityId": "entity_161833066338189434",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cylinder_008",
+          "name": "Cylinder_008",
+          "parentPath": "Root/DeskClock",
+          "path": "Root/DeskClock/Cylinder_008",
+          "protocolEntityId": "entity_161833066338189435",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        },
+        {
+          "active": true,
+          "bounds": null,
+          "components": [],
+          "entityId": "scene:clock:Root/DeskClock/Cylinder_008/Cylinder_002",
+          "name": "Cylinder_002",
+          "parentPath": "Root/DeskClock/Cylinder_008",
+          "path": "Root/DeskClock/Cylinder_008/Cylinder_002",
+          "protocolEntityId": "entity_161833066338189436",
+          "resources": {},
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "type": "Entity"
+        }
+      ],
+      "entityCount": 33,
+      "guid": "9a4e578f-5cd6-4b5d-a0bf-0e0a8b255a22",
+      "hierarchy": [
+        {
+          "active": true,
+          "children": [
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/Cube_009/Cube_002",
+                  "name": "Cube_002",
+                  "path": "Root/DeskClock/Cube_009/Cube_002",
+                  "protocolEntityId": "entity_161833066338189406",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:clock:Root/DeskClock/Cube_009",
+              "name": "Cube_009",
+              "path": "Root/DeskClock/Cube_009",
+              "protocolEntityId": "entity_161833066338189405",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/BlueTrim",
+                  "name": "BlueTrim",
+                  "path": "Root/DeskClock/_materials/BlueTrim",
+                  "protocolEntityId": "entity_161833066338189408",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/Unassigned",
+                  "name": "Unassigned",
+                  "path": "Root/DeskClock/_materials/Unassigned",
+                  "protocolEntityId": "entity_161833066338189409",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/HousingEnamel",
+                  "name": "HousingEnamel",
+                  "path": "Root/DeskClock/_materials/HousingEnamel",
+                  "protocolEntityId": "entity_161833066338189410",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/CrystalEdge_Cube_008",
+                  "name": "CrystalEdge_Cube_008",
+                  "path": "Root/DeskClock/_materials/CrystalEdge_Cube_008",
+                  "protocolEntityId": "entity_161833066338189411",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/Crystal_Cube_008",
+                  "name": "Crystal_Cube_008",
+                  "path": "Root/DeskClock/_materials/Crystal_Cube_008",
+                  "protocolEntityId": "entity_161833066338189412",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/BlueSpindle",
+                  "name": "BlueSpindle",
+                  "path": "Root/DeskClock/_materials/BlueSpindle",
+                  "protocolEntityId": "entity_161833066338189413",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/SolidWhiteType",
+                  "name": "SolidWhiteType",
+                  "path": "Root/DeskClock/_materials/SolidWhiteType",
+                  "protocolEntityId": "entity_161833066338189414",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/Iron",
+                  "name": "Iron",
+                  "path": "Root/DeskClock/_materials/Iron",
+                  "protocolEntityId": "entity_161833066338189415",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/CrystalEdge_Cube_011",
+                  "name": "CrystalEdge_Cube_011",
+                  "path": "Root/DeskClock/_materials/CrystalEdge_Cube_011",
+                  "protocolEntityId": "entity_161833066338189416",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                },
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/_materials/Crystal_Cube_011",
+                  "name": "Crystal_Cube_011",
+                  "path": "Root/DeskClock/_materials/Crystal_Cube_011",
+                  "protocolEntityId": "entity_161833066338189417",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:clock:Root/DeskClock/_materials",
+              "name": "_materials",
+              "path": "Root/DeskClock/_materials",
+              "protocolEntityId": "entity_161833066338189407",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/Cylinder_009/Cylinder_003",
+                  "name": "Cylinder_003",
+                  "path": "Root/DeskClock/Cylinder_009/Cylinder_003",
+                  "protocolEntityId": "entity_161833066338189419",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:clock:Root/DeskClock/Cylinder_009",
+              "name": "Cylinder_009",
+              "path": "Root/DeskClock/Cylinder_009",
+              "protocolEntityId": "entity_161833066338189418",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:clock:Root/DeskClock/Cube_008/Cube_001/HousingEnamel",
+                      "name": "HousingEnamel",
+                      "path": "Root/DeskClock/Cube_008/Cube_001/HousingEnamel",
+                      "protocolEntityId": "entity_161833066338189422",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    },
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:clock:Root/DeskClock/Cube_008/Cube_001/CrystalEdge_Cube_008",
+                      "name": "CrystalEdge_Cube_008",
+                      "path": "Root/DeskClock/Cube_008/Cube_001/CrystalEdge_Cube_008",
+                      "protocolEntityId": "entity_161833066338189423",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    },
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:clock:Root/DeskClock/Cube_008/Cube_001/Crystal_Cube_008",
+                      "name": "Crystal_Cube_008",
+                      "path": "Root/DeskClock/Cube_008/Cube_001/Crystal_Cube_008",
+                      "protocolEntityId": "entity_161833066338189424",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    }
+                  ],
+                  "entityId": "scene:clock:Root/DeskClock/Cube_008/Cube_001",
+                  "name": "Cube_001",
+                  "path": "Root/DeskClock/Cube_008/Cube_001",
+                  "protocolEntityId": "entity_161833066338189421",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:clock:Root/DeskClock/Cube_008",
+              "name": "Cube_008",
+              "path": "Root/DeskClock/Cube_008",
+              "protocolEntityId": "entity_161833066338189420",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/Cylinder_005/Cylinder_001",
+                  "name": "Cylinder_001",
+                  "path": "Root/DeskClock/Cylinder_005/Cylinder_001",
+                  "protocolEntityId": "entity_161833066338189426",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:clock:Root/DeskClock/Cylinder_005",
+              "name": "Cylinder_005",
+              "path": "Root/DeskClock/Cylinder_005",
+              "protocolEntityId": "entity_161833066338189425",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/Cube_010/Mesh",
+                  "name": "Mesh",
+                  "path": "Root/DeskClock/Cube_010/Mesh",
+                  "protocolEntityId": "entity_161833066338189428",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:clock:Root/DeskClock/Cube_010",
+              "name": "Cube_010",
+              "path": "Root/DeskClock/Cube_010",
+              "protocolEntityId": "entity_161833066338189427",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/Cylinder_010/Cylinder_004",
+                  "name": "Cylinder_004",
+                  "path": "Root/DeskClock/Cylinder_010/Cylinder_004",
+                  "protocolEntityId": "entity_161833066338189430",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:clock:Root/DeskClock/Cylinder_010",
+              "name": "Cylinder_010",
+              "path": "Root/DeskClock/Cylinder_010",
+              "protocolEntityId": "entity_161833066338189429",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:clock:Root/DeskClock/Cube_011/Cube_003/CrystalEdge_Cube_011",
+                      "name": "CrystalEdge_Cube_011",
+                      "path": "Root/DeskClock/Cube_011/Cube_003/CrystalEdge_Cube_011",
+                      "protocolEntityId": "entity_161833066338189433",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    },
+                    {
+                      "active": true,
+                      "children": [],
+                      "entityId": "scene:clock:Root/DeskClock/Cube_011/Cube_003/Crystal_Cube_011",
+                      "name": "Crystal_Cube_011",
+                      "path": "Root/DeskClock/Cube_011/Cube_003/Crystal_Cube_011",
+                      "protocolEntityId": "entity_161833066338189434",
+                      "transform": {
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "rotation": [
+                          0,
+                          0,
+                          0,
+                          1
+                        ],
+                        "scale": [
+                          1,
+                          1,
+                          1
+                        ]
+                      },
+                      "type": "Entity"
+                    }
+                  ],
+                  "entityId": "scene:clock:Root/DeskClock/Cube_011/Cube_003",
+                  "name": "Cube_003",
+                  "path": "Root/DeskClock/Cube_011/Cube_003",
+                  "protocolEntityId": "entity_161833066338189432",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:clock:Root/DeskClock/Cube_011",
+              "name": "Cube_011",
+              "path": "Root/DeskClock/Cube_011",
+              "protocolEntityId": "entity_161833066338189431",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            },
+            {
+              "active": true,
+              "children": [
+                {
+                  "active": true,
+                  "children": [],
+                  "entityId": "scene:clock:Root/DeskClock/Cylinder_008/Cylinder_002",
+                  "name": "Cylinder_002",
+                  "path": "Root/DeskClock/Cylinder_008/Cylinder_002",
+                  "protocolEntityId": "entity_161833066338189436",
+                  "transform": {
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0,
+                      1
+                    ],
+                    "scale": [
+                      1,
+                      1,
+                      1
+                    ]
+                  },
+                  "type": "Entity"
+                }
+              ],
+              "entityId": "scene:clock:Root/DeskClock/Cylinder_008",
+              "name": "Cylinder_008",
+              "path": "Root/DeskClock/Cylinder_008",
+              "protocolEntityId": "entity_161833066338189435",
+              "transform": {
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "type": "Entity"
+            }
+          ],
+          "entityId": "scene:clock:Root/DeskClock",
+          "name": "DeskClock",
+          "path": "Root/DeskClock",
+          "protocolEntityId": "entity_161833066338189404",
+          "transform": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              -0.7071067094802856,
+              0,
+              0,
+              0.7071068286895752
+            ],
+            "scale": [
+              1,
+              0.9999999403953552,
+              0.9999999403953552
+            ]
+          },
+          "type": "Entity"
+        }
+      ],
+      "id": "scene:clock",
+      "name": "Clock",
+      "rootCount": 1,
+      "sourcePath": "Sources/Scenes/Clock.usda",
+      "warnings": []
+    }
+  ],
+  "schemaVersion": "0.1",
+  "scope": "bundle_scenes",
+  "source": "pack_editor_bundle",
+  "sourceTool": "export_bundle_scene_manifest",
+  "warnings": []
+}

@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_paper_month_pattern">MMMM yyyy</string>
+    <string-array name="widget_clock_weekdays"><item>Mon</item><item>Tue</item><item>Wed</item><item>Thu</item><item>Fri</item><item>Sat</item><item>Sun</item></string-array>
+    <string-array name="widget_paper_weekdays"><item>MON</item><item>TUE</item><item>WED</item><item>THU</item><item>FRI</item><item>SAT</item><item>SUN</item></string-array>
+</resources>

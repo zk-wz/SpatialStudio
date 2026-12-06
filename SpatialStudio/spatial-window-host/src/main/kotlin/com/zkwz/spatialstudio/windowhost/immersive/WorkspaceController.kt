@@ -77,8 +77,10 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     /** True only after the current producer has presented its actual entry frame (guide or navigation). */
     fun isReady() = presenter!=null && ready.value
 
-    fun placeDeskNote() { presenter?.modelPlacement?.placeDeskNote(null) }
     fun openOnboarding() { presenter?.openOnboarding() }
+    fun placeWidget(kind: DeskWidgetKind) { presenter?.modelPlacement?.placeWidget(kind) }
+    fun placeProp(kind: DeskPropKind) { presenter?.modelPlacement?.placeProp(kind) }
+    fun removeProp(id: String) { presenter?.modelPlacement?.removeProp(id) }
 
     internal fun bind(value: ImmersiveWindowPresenter): AutoCloseable {
         if (presenter !== value) {

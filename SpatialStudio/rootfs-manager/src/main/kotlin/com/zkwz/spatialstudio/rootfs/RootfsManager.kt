@@ -21,6 +21,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -86,10 +87,11 @@ class RootfsManager internal constructor(
                 "font=DejaVu Sans Mono:size=14,WenQuanYi Micro Hei:size=14\n" +
                 "dpi-aware=no\n"
 
-        private val MPV_CONF_BODY =
-            "# SpatialStudio-managed\n" +
-                "# Guest has no VAAPI, v4l2 decoder, or MediaCodec; hwdec=no records that fact.\n" +
-                GuestApplicationDefaults.mpvOptions.joinToString("\n", postfix = "\n")
+        private const val MPV_HEADER = "# SpatialStudio-managed\n" +
+            "# Guest has no VAAPI, v4l2 decoder, or MediaCodec; hwdec=no records that fact.\n"
+        private val MPV_CONF_BODY = MPV_HEADER + GuestApplicationDefaults.mpvOptions.joinToString("\n", postfix = "\n")
+        private const val LEGACY_MPV_CONF = MPV_HEADER +
+            "vo=gpu-next\ngpu-api=vulkan\ngpu-context=waylandvk\nprofile=fast\nao=pulse\nhwdec=no\n"
 
 
         /** Composition root builds instances; no static singleton is kept. */
@@ -426,7 +428,7 @@ class RootfsManager internal constructor(
     }
 
     /**
-     * Host-side guest-base overlay (foot/yay/fonts/base-devel/pulse). Skipped
+     * Host-side guest-base overlay (foot/yay/fonts/base-devel). Skipped
      * when [openOverlayAsset] returns -1 (unit tests / asset-less builds).
      * Failures during install are fatal: a rootfs without the overlay would
      * fall back to on-device pacman -Syu, which Phase 6 forbids.
@@ -623,10 +625,23 @@ class RootfsManager internal constructor(
         if (!managedUpdatesAllowed(rootfsDir)) return
         TerminalDefaults.ensureInstalled(rootfsDir, homeDirectory(rootfsDir))
         prepareDesktopIntegration(rootfsDir)
+        runCatching { ensureFirefoxAudioDefault(rootfsDir) }
+            .onFailure { logIdentityWarn("firefox-audio-default", it) }
         runCatching { ensureGimpSessionDefaults(rootfsDir) }
             .onFailure { logIdentityWarn("gimp-session-default", it) }
         runCatching { ensureGimpWindowDefaults(rootfsDir) }
             .onFailure { logIdentityWarn("gimp-window-default", it) }
+    }
+
+    /** Gecko reads this directory before profile preferences; no profile or policy is rewritten. */
+    private fun ensureFirefoxAudioDefault(rootfsDir: File) {
+        val root = rootfsDir.canonicalFile
+        val dir = File(root, "usr/lib/firefox/defaults/pref")
+        if (!dir.isDirectory || dir.canonicalFile != dir) return
+        val file = File(dir, "spatialstudio-audio.js").toPath()
+        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            Files.write(file, "// SpatialStudio-managed\npref(\"media.cubeb.backend\", \"alsa\");\n".toByteArray(), StandardOpenOption.CREATE_NEW)
+        }
     }
 
     /** Upstream GIMP declares known dialog parents before mapping with this policy. */
@@ -674,7 +689,15 @@ class RootfsManager internal constructor(
     }
 
     private fun ensureMpvConf(rootfsDir: File) {
-        writeManaged(File(homeDirectory(rootfsDir), ".config/mpv/mpv.conf"), MPV_CONF_BODY)
+        val file = File(homeDirectory(rootfsDir), ".config/mpv/mpv.conf")
+        if (Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) return
+            // Migrate only the exact former generated file, including its header.
+            // A user may have edited even a file that still has our original marker.
+            if (file.length() != LEGACY_MPV_CONF.length.toLong() || file.readText() != LEGACY_MPV_CONF) return
+        }
+        file.parentFile?.mkdirs()
+        publishApplicationDefault(file, MPV_CONF_BODY)
     }
 
     /**

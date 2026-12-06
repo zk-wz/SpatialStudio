@@ -69,9 +69,9 @@ Java、Android、XDG 与全局 skill 保持其标准用户配置，不重定向 
 
 ## 2. 宿主准备
 
-预先提供 `bash`、`curl`、`unzip`、`tar`、`zstd`、`sha256sum`、`md5sum`、`gcc`、`make`、`git`、`gpg`、`bison`、`m4`、`pkg-config`、`python3`、`rustup`、`java`、`javac`、`meson`、`ninja`、`autoconf`、`automake`、`libtoolize` 与 `flock`。两发行版均从锁定源码构建项目 PRoot/talloc，不再使用 Ubuntu 的 apt/dpkg 特殊流程，也不请求 sudo。
+预先提供 `bash`、`curl`、`unzip`、`tar`、`zstd`、`sha256sum`、`md5sum`、`gcc`、`make`、`git`、`gpg`、`bison`、`m4`、`pkg-config`、`python3`、`rustup`、`java`、`javac`、`meson`、`ninja`、`autoconf`、`automake`、`libtoolize` 与 `flock`。打包 Guest 音频组件还需 GNU `ar`、`patch` 和 `patchelf`；这些工具不在头显上运行。两发行版均从锁定源码构建项目 PRoot/talloc，不请求 sudo。
 
-Arch 还需全局 `aarch64-linux-gnu-gcc/g++`、`glslangValidator`、`flex`、`patchelf`、`wayland-scanner`、Wayland 协议 XML 与 Python `mako`、`yaml`、`packaging`。有全局 pacman 时不再下载或升级第二套宿主工具链；ARM 目标依赖保持包签名验证，安装在项目 sysroot。Ubuntu 的宿主包安装仍限定在固定隔离域中。
+Arch 还需全局 `aarch64-linux-gnu-gcc/g++`、`glslangValidator`、`flex`、`wayland-scanner`、Wayland 协议 XML 与 Python `mako`、`yaml`、`packaging`。有全局 pacman 时不再下载或升级第二套宿主工具链；ARM 目标依赖保持包签名验证，安装在项目 sysroot。Ubuntu 的宿主包安装仍限定在固定隔离域中。
 
 Android SDK 需安装 Platform 36、可用 Build Tools 和 NDK；缺包由 bootstrap 报出全局 `android sdk install` 命令，不下载安装第二份 SDK。JDK 以项目 AGP 兼容范围为准，当前使用 JDK 21。项目固定 Rust 1.88.0 toolchain/targets 在全局 rustup 中按需补齐，缺少的 cargo-ndk/cargo-zigbuild 安装到全局 Cargo home，已有工具不强制替换。
 

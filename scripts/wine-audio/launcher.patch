@@ -1,0 +1,29 @@
+--- launcher.py
++++ spatial-wine
+@@ -40 +40,9 @@
+-    libraries = ':'.join(str(runtime / p) for p in ('x86/usr/lib/x86_64-linux-gnu', 'x86/usr/lib/x86_64-linux-gnu/pulseaudio'))
++    component = '@PREFIX@'
++    client = component + '/wine'
++    env.update(ALSA_CONFIG_PATH=client + '/alsa.conf',
++        PIPEWIRE_CONFIG_DIR=component, PIPEWIRE_CONFIG_NAME='client.conf',
++        PIPEWIRE_MODULE_DIR=client + '/modules', SPA_PLUGIN_DIR=client + '/spa',
++        PIPEWIRE_RUNTIME_DIR='/run/spatialdesktop', PIPEWIRE_REMOTE='pipewire-0')
++    # Pass the amd64 libraries to Wine, never to ARM QEMU or the guest shell.
++    # Both PE architectures use the release's x86_64-unix/winealsa.so.
++    libraries = client + '/lib:' + str(runtime / 'x86/usr/lib/x86_64-linux-gnu')
+@@ -52,2 +60,15 @@
+         installed = dict(runtimeVersion=lines[0])
++        if previous.get('audioDefaultOffered'):
++            installed['audioDefaultOffered'] = True
++        else:
++            # Official SetupAPI adds the default only when absent, including in legacy
++            # prefixes. Never edit a registry hive, guess a language or overwrite a value.
++            inf = 'Z:' + (client + '/audio.inf').replace('/', '\\')
++            install = subprocess.run(command + ['rundll32.exe', 'setupapi.dll,InstallHinfSection',
++                'DefaultInstall', '128', inf], env=env)
++            # InstallHinfSection returns void. Only record a completed migration if Wine
++            # sees the value; an audio failure must not turn into a new game-launch gate.
++            if not install.returncode and not subprocess.run(command + ['reg.exe', 'query',
++                    r'HKCU\Software\Wine\Drivers', '/v', 'Audio'], env=env, stdout=subprocess.DEVNULL).returncode:
++                installed['audioDefaultOffered'] = True
+         for dll in ('dxgi.dll', 'd3d11.dll'):

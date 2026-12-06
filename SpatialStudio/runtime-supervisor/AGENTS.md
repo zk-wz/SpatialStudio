@@ -20,7 +20,7 @@ marker，GPU/keyring 共享非排队准入，失败不阻塞 L0 线**；**GPU pr
 app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖 GPU provision
 完成；catalog GUI 必须等 GPU marker 成功后才 launch）、`GuestAppLauncher`（**每次点击新 launchId**，禁止 foot 单飞拒发；
 `ensurePackageService` 只启 package-service（root）；普通用户终端/应用统一在
-`GuestAppLauncher` 内先单飞尝试确保 pulseaudio；失败只记录可观测降级，绝不能阻止应用启动，
+`GuestAppLauncher` 内先单飞准备同 UID 的原生 PipeWire 音频；失败只记录可观测降级，绝不能阻止应用启动，
 调用方不得自行编排或绕过；launch 带
 Turnip ICD + `XDG_SESSION_TYPE=wayland` + `MESA_LOADER_DRIVER_OVERRIDE=zink`
 （子进程继承；不设 `DISPLAY`）。Zink override 是 fd-less Kopper
@@ -31,13 +31,11 @@ real-app 附 `MESA_LOADER_DRIVER_OVERRIDE=zink`（fd-less Kopper 入口；**禁�
 LIBGL_ALWAYS_SOFTWARE**——zink 会强制 CPU pdev 并失败），不设
 LD_LIBRARY_PATH）。
 诊断用 Wayland/GPU/SHM 探针走命名明确的 probe 入口，不触发普通应用的音频前置条件。
-Pulse 运行态属于单次 PRoot session：新 session 必须删除 `runtime/pulse.sock` 与
-`runtime/pulse/pid`，daemon 使用 `--use-pid-file=no`，禁止让旧 PID/socket 使 Chromium
-静默回退到不可用的 ALSA。
+音频属于单次 PRoot 会话。APK 分发[版本锁定的客户端、核心及图策略](../../scripts/guest-audio/packages.json)，无需更新固定 rootfs。原生应用通过 `pipewire-0`，ALSA 应用经 PipeWire PCM 插件接入 `spatial`；不运行 Pulse 守护进程、协议模块或系统硬件探测。普通应用只在 Guest 没有自身原生模块时补充独立的客户端库目录，不向整个 Guest 注入服务端依赖。旧会话结束后只清理自有端点和锁，保留 Host 的 `audio.pcm`。
 
 普通GUI与终端共用受监管的UID1000会话D-Bus，地址固定于本次runtime；独立应用启动及其子进程继承同一地址，GTK wrapper不另建私有总线。启动准入同时核对真实Started登记和有界认证Ping，未知或取消的创建不重发第二个daemon；失败明确返回session_bus_unavailable，不靠删用户profile锁、另建profile或关闭保护恢复单实例调用。只有确认旧PRoot退出后才清理平台自己的session-bus.sock；非预期目录拒绝删除，进程退出后的恢复由新会话承担。daemon激活日志可能包含登录argv，不能写入Guest输出，状态和失败通过监督结果与Ping记录。
 
-D-Bus、PulseAudio及密钥助手使用常驻服务提交句柄：有效Started登记解锁服务就绪流程，Exit终态仍由同一pending登记完成。D-Bus新启动在原启动及Ping总预算内以实际认证应答继续；Pulse显式指定受管server查询默认输出（避免自动spawn及输出服务cookie），失败仍非阻断降级，已就绪身份复用且结束后可重启。密钥助手保留同UID握手及会话/登记检查并只停止本次失败助手。普通命令、保护供给与退出等待接口保持，见[静默准备设计与Plan](../../docs/progress/LINUX-STARTUP-WARMUP-PLAN.md#公共服务真实就绪优化)。
+D-Bus、音频及密钥助手使用常驻服务提交句柄：有效 Started 登记解锁服务就绪流程，Exit 终态仍由同一 pending 登记完成。D-Bus 等待原预算内的认证 Ping；音频等待相同实例的原生注册表发布名为 `spatial` 的 `Audio/Sink`。核心或策略退出时另一端退出，音频失败仍是非阻断降级。密钥助手保留同 UID 握手与登记检查。普通命令、保护供给与退出等待接口不变，见[静默准备](../../docs/progress/LINUX-STARTUP-WARMUP-PLAN.md#公共服务真实就绪优化)。
 ## 并发模型（不可回退）
 单 actor 线程（`IO.limitedParallelism(1)`）+ `Mutex` 门；socket 阻塞读在独立 IO 协程，消息经
 Channel 交 actor。严格握手：连接后 5s 内 hello 且 **v==7** 才 ack/RUNNING；v 不匹配 → err 4011 +

@@ -101,6 +101,12 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val native=event.motionEvent
         val pointer=event.isWorkspacePointerInput()
         native?.let(scene::observeTitleContactCancel)
+        if (pointer && native != null && scene.modelPlacement.hasGrab && !scene.nativeWidgetMousePress &&
+            native.pointerCount > 0 && native.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) {
+            event.changes.firstOrNull { it.type == PointerType.Mouse && it.pressed }?.let {
+                scene.confirmWidgetMousePress(it.id.value, native)
+            }
+        }
         if(scene.titleWheel(event)) {
             ignoresSourceSample=true
             return true
@@ -124,9 +130,9 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         if(selection || capture==null && !scene.modelDragActive && !scene.modelPlacement.hasGrab && !scene.guestPointerCaptured)
             event.workspaceInputSource()?.let(::selectInputSource)
         if(pointer && native!=null) {
-            fun point()=event.changes.firstOrNull()?.position3d()
+            fun point()=event.changes.firstOrNull()?.takeIf {it.extra!=null}?.position3d()
             scene.observeTitlePress(native,ViewCoordinateSpace.Local,::point)
-            scene.observeTitleMove(native,ViewCoordinateSpace.Local,::point)
+            scene.observeGripMove(native,ViewCoordinateSpace.Local,::point)
         } else if(pointer)scene.observeTitleMove(event)
         if(native!=null && scene.ownsKeyboardTitlePacket(native)) {
             ignoresSourceSample=true
@@ -183,7 +189,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             input?.pointers?.firstOrNull()?.extra?.positionOnScreen3d
         scene.observeTitlePress(native,ViewCoordinateSpace.Global,::point)
         if(scene.titleWheel(native,position=::point))return true
-        scene.observeTitleMove(native,ViewCoordinateSpace.Global,::point)
+        scene.observeGripMove(native,ViewCoordinateSpace.Global,::point)
         if(scene.ownsKeyboardTitlePacket(native))return true
         // Owned managed title and corner drags need the actual global pointer after leaving their
         // original hit path. Transport position only; SDK capture/Up/Cancel stay the owner.
@@ -349,10 +355,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val point=if(content!=null && info.x.isFinite() && info.y.isFinite() && info.z.isFinite())
             content.convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,scene.owner)else null
         val hand=if(info.kind==InteractionKind.DirectPinch)null else scene.handPosition(info.inputDevicePose.rawPosition)
-        keyboardDepth=hand?.let {
-            scene.placementPose()?.let {head ->ModelSpatialDepth.Sample(hand,
-                scene.owner.convertPositionFrom(head.position+head.rotation.rotateVector(Vector3(0f,-.02f,.08f)),null))}
-        }
+        keyboardDepth=scene.dragDepthSample(info.kind,hand)
         fun eye()=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}
         val rayOrigin=if(info.kind==InteractionKind.GazePinch || info.kind==InteractionKind.RayBasedPinch)
             (hand.takeIf {info.kind==InteractionKind.RayBasedPinch}?:eye()) else null

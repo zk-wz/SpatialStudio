@@ -1,7 +1,22 @@
 <resources>
     <string name="note_editor_title">填写便签</string>
+    <string name="note_content_editing">内容编辑</string>
     <string name="note_paper_title">便签</string>
     <string name="note_body">便签正文</string>
+    <string name="note_page_markdown">Markdown</string>
+    <string name="note_page_rich">富文本</string>
+    <string name="note_page_preview">预览</string>
+    <string name="note_page_clipboard">剪贴板</string>
+    <string name="note_format_heading">标题</string>
+    <string name="note_format_bold">加粗</string>
+    <string name="note_format_list">列表</string>
+    <string name="note_preview_empty">排好版的便签会显示在这里。</string>
+    <string name="note_history_clear">清空历史</string>
+    <string name="note_history_empty">复制的文字和图片会显示在这里，点选即可插入这本便签。</string>
+    <string name="note_image">图片</string>
+    <string name="note_image_count">含 %1$d 张图片</string>
+    <string name="note_image_insert_failed">未能插入这张图片。</string>
+    <string name="note_history_insert">插入便签</string>
     <string name="note_cancel">取消</string>
     <string name="note_confirm">确定</string>
     <string name="note_save">保存</string>
@@ -13,5 +28,5 @@
     <string name="note_not_found">暂无这条便签。</string>
     <string name="note_editor_unavailable">未能在便签本旁打开编辑窗。</string>
     <string name="note_tearing">正在撕下这张便签。</string>
-    <string name="note_saved_not_shown">便签已保存，可在「小组件」中重新打开。</string>
+    <string name="note_saved_not_shown">便签已保存，可在「空间组件」中重新打开。</string>
 </resources>

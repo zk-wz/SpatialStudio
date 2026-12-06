@@ -43,6 +43,7 @@ use smithay::wayland::shell::xdg::{
     XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::wayland::text_input::TextInputSeat;
 
 use tracing::{info, warn};
 use window_model::{
@@ -593,20 +594,12 @@ impl DataDeviceHandler for CoreState {
 fn clipboard_pipe() -> Option<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
     use std::os::fd::{FromRawFd, OwnedFd};
     let mut fds = [0i32; 2];
-    let rc = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) };
+    let rc = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
     if rc != 0 {
         return None;
     }
     // SAFETY: freshly created pipe fds, exclusive ownership.
     unsafe { Some((OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1]))) }
-}
-
-fn pick_clipboard_mime(mimes: &[String]) -> Option<String> {
-    const PREFERRED: [&str; 3] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"];
-    PREFERRED
-        .iter()
-        .find(|m| mimes.iter().any(|have| have == *m))
-        .map(|m| (*m).to_string())
 }
 
 impl SelectionHandler for CoreState {
@@ -629,24 +622,39 @@ impl SelectionHandler for CoreState {
             }
             return;
         }
-        self.pending_clipboard = None;
+        // Android's ClipDescription timestamp is Unix epoch milliseconds, not event uptime.
+        let copied_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default().as_millis() as i64;
+        self.guest_selection = source.clone().map(|s| (s, copied_at));
         let Some(source) = source else {
             return;
         };
-        let Some(mime) = pick_clipboard_mime(&source.mime_types()) else {
-            info!(name: "clipboard_offer", result = "no_text_mime");
+        let mimes = source.mime_types();
+        if crate::clipboard::is_private_offer(&mimes, self.seat.text_input().ime_state()) {
+            return;
+        }
+        let Some(mime) = crate::clipboard::offered_format(&mimes) else {
             return;
         };
         let Some((rx, tx)) = clipboard_pipe() else {
             return;
         };
-        source.send(mime.clone(), tx);
-        info!(name: "clipboard_offer", mime = mime.as_str());
-        self.pending_clipboard = Some(crate::state::PendingClipboard {
-            fd: rx,
-            buf: Vec::new(),
-            _source: source,
-        });
+        use std::sync::atomic::Ordering;
+        let readers = self.clipboard_readers.clone();
+        if readers.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < 4).then_some(n + 1)).is_err() {
+            return;
+        }
+        let callbacks = self.callbacks.clone();
+        if std::thread::Builder::new().name("note-clipboard".into()).spawn(move || {
+            if let Some(bytes) = crate::clipboard::read_copy(rx, mime) {
+                callbacks.on_note_copy(bytes, mime, copied_at);
+            }
+            readers.fetch_sub(1, Ordering::AcqRel);
+        }).is_ok() {
+            source.send(mime.to_owned(), tx);
+        } else {
+            self.clipboard_readers.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 
     fn send_selection(

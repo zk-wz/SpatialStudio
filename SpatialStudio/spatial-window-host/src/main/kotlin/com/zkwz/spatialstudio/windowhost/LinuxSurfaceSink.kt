@@ -98,7 +98,7 @@ interface LinuxSurfaceSink {
     fun imeCommit(text: String)
     fun imeCommitDirect(text: String) = imeCommit(text)
     fun imeDelete(before: Int, after: Int)
-    fun clipboardSet(text: String)
+    fun clipboardSet(text: String, copiedAt: Long)
     /** Explicit PRIMARY read for this window, without replacing the user's clipboard. */
     suspend fun selectedText(windowId: WindowId): String? = null
     /** Bounded PNG from the host's explicit window screenshot action. */

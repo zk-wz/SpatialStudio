@@ -9,14 +9,15 @@ import android.provider.Settings
 /** Target OS 6.2 WorldSpace/SpatialRuntimeService contract; an unknown mode never enables gaze. */
 internal enum class WorkspaceInteractionMode(val allowsGaze: Boolean,val source: WorkspaceInputSource?) {
     UNKNOWN(false,null),EYE_HAND(true,WorkspaceInputSource.SPATIAL),
-    POINTER(false,WorkspaceInputSource.POINTER),SPATIAL(false,WorkspaceInputSource.SPATIAL);
+    POINTER(false,WorkspaceInputSource.POINTER),CONTROLLER(false,WorkspaceInputSource.SPATIAL),SPATIAL(false,WorkspaceInputSource.SPATIAL);
 
     fun inputSource(eventSource: WorkspaceInputSource)=source?:eventSource
     companion object {
         fun fromSystemValue(value: Int)=when(value) {
             3 -> EYE_HAND // gaze_pinch
             6 -> POINTER // mouse, including the system pointer/trackpad mode
-            1,2,4,5,7 -> SPATIAL // hmd, gaze_controller, controller, hand, hmd_pinch
+            4 -> CONTROLLER // tracked controller ray, not gaze_controller
+            1,2,5,7 -> SPATIAL // hmd, gaze_controller, hand, hmd_pinch
             else -> UNKNOWN
         }
     }

@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp" android:height="100dp" android:viewportWidth="100" android:viewportHeight="100">
+    <!-- Twelve major graduations. The compact city dial uses these alone. -->
+    <path android:strokeColor="#FF000000" android:strokeAlpha="0.84" android:strokeWidth="1.8" android:strokeLineCap="round"
+        android:pathData="M50.00,11.50 L50.00,6.00 M69.25,16.66 L72.00,11.89 M83.34,30.75 L88.11,28.00 M88.50,50.00 L94.00,50.00 M83.34,69.25 L88.11,72.00 M69.25,83.34 L72.00,88.11 M50.00,88.50 L50.00,94.00 M30.75,83.34 L28.00,88.11 M16.66,69.25 L11.89,72.00 M11.50,50.00 L6.00,50.00 M16.66,30.75 L11.89,28.00 M30.75,16.66 L28.00,11.89" />
+</vector>

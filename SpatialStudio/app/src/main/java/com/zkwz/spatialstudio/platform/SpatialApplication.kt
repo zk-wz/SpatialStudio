@@ -38,12 +38,13 @@ import com.zkwz.spatialstudio.content.store.StoreController
 import com.zkwz.spatialstudio.content.store.StoreIconDecoder
 import com.zkwz.spatialstudio.content.ImmersiveAppCenterWindow
 import com.zkwz.spatialstudio.content.ImmersiveWidgetsWindow
+import com.zkwz.spatialstudio.content.ImmersivePlacedPropsWindow
 import com.zkwz.spatialstudio.content.ImmersiveSettingsWindow
 import com.zkwz.spatialstudio.content.ImmersiveModelPlacementWindow
 import com.zkwz.spatialstudio.windowhost.PassthroughRegionControlState
 import com.zkwz.spatialstudio.windowhost.ModelPlacementState
-import com.zkwz.spatialstudio.windowhost.PlacementModel
-import com.zkwz.spatialstudio.windowhost.PlacementFileFormat
+import com.zkwz.spatialstudio.windowhost.PlacedDeskProp
+import com.zkwz.spatialstudio.windowhost.SpatialComponentList
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,8 +73,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     }
 
     @Composable
-    override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean) {
-        com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion)
+    override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean, listEntry: @Composable (SpatialComponentList) -> Unit) {
+        com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion, listEntry)
     }
 
     @Composable
@@ -87,16 +88,20 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     }
 
     @Composable
+    override fun ImmersivePlacedPropsContent(windowId: WindowId, props: List<PlacedDeskProp>) {
+        ImmersivePlacedPropsWindow(graph, windowId, props)
+    }
+
+    @Composable
     override fun ImmersiveSettingsContent(windowId: WindowId) {
         ImmersiveSettingsWindow(graph, windowId)
     }
 
     @Composable
     override fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,
-        place: (PlacementModel) -> Unit, importModel: (java.io.File, PlacementFileFormat) -> Unit,
-        deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit, passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
+        placePracticeCuboid: () -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit, passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
         identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit, onboarding: com.zkwz.spatialstudio.windowhost.EnvironmentOnboarding?) {
-        ImmersiveModelPlacementWindow(graph, windowId, state, immersiveEnvironments, place, importModel, deleteModel, saveWorld, importWorld, toggleWorldDeleteMode, deleteWorld, passthroughState, togglePassthrough, identifyPassthrough, deletePassthrough,onboarding)
+        ImmersiveModelPlacementWindow(graph, windowId, state, immersiveEnvironments, placePracticeCuboid, saveWorld, importWorld, toggleWorldDeleteMode, deleteWorld, passthroughState, togglePassthrough, identifyPassthrough, deletePassthrough,onboarding)
     }
 
     override val translationService by lazy { com.zkwz.spatialstudio.translation.TranslationService(com.zkwz.spatialstudio.translation.TranslationCredentials(this)) }
@@ -226,6 +231,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
     override val guestHomePath: String get() = if (::graph.isInitialized) graph.supervisor.account()?.home ?: "/home" else "/home"
     override val guestHomeDirectory: File? get() = if (::graph.isInitialized) graph.rootfsManager.homeDirectory(graph.supervisor.account()) else null
+    override val guestSpectrum get() = graph.compositorHost.guestSpectrum
+    override val guestMedia by lazy { com.zkwz.spatialstudio.supervisor.GuestMprisMedia(graph.supervisor, appScope, ::decodeNoteClipboardImage) }
     lateinit var graph: AppGraph
         private set
 
@@ -237,10 +244,16 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
         graph.settings.saveDesktopPreferences(value)
     }
 
-    override fun decodeScreenshotClipboardImage(bytes: ByteArray): android.graphics.Bitmap? {
-        if (bytes.size !in 8..(16 * 1024 * 1024) || !bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(-119,80,78,71,13,10,26,10))) return null
+    private val clipboardPng = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+    override fun decodeScreenshotClipboardImage(bytes: ByteArray) = decodeClipboardPixels(bytes, pngOnly = true)
+    override fun decodeNoteClipboardImage(bytes: ByteArray) = decodeClipboardPixels(bytes, pngOnly = false)
+
+    private fun decodeClipboardPixels(bytes: ByteArray, pngOnly: Boolean): android.graphics.Bitmap? {
+        if (bytes.size !in 8..(16 * 1024 * 1024)) return null
+        val png = clipboardPng.indices.all { bytes[it] == clipboardPng[it] }
+        if (pngOnly && !png) return null
         return android.os.ParcelFileDescriptor.adoptFd(NativeBridge.nativeImageCreateInput(bytes)).use { encoded ->
-            imageDecoder.decode(encoded, 1).use { decoded ->
+            (if (png) imageDecoder.decode(encoded, 1) else imageDecoder.decodeClipboardRaster(encoded)).use { decoded ->
                 check(decoded.width.toLong() * decoded.height <= 20_000_000L)
                 android.graphics.Bitmap.createBitmap(decoded.width, decoded.height, android.graphics.Bitmap.Config.ARGB_8888).also { bitmap ->
                     check(bitmap.rowBytes == decoded.stride)
@@ -522,7 +535,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                         supervisor.stopLaunch(com.zkwz.spatialstudio.runtime.api.LaunchId(launchId))
                     }
                 },
-                applyClipboard = { text -> applyLinuxClipboard(text) },
                 fixedWindowResizeLookup = catalog::usesFixedWindowResize,
             )
             val packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
@@ -856,28 +868,4 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     private fun openMesaAsset(): java.io.InputStream? = try {
         remoteEnvironment.payload.open("gpu-mesa.tar.zst")
     } catch (_: Exception) { null }
-
-    /**
-     * Wayland → Android clipboard. Origin extra prevents the Linux window
-     * from echoing the same text back (and never logs the body).
-     */
-    private fun applyLinuxClipboard(text: String) {
-        val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return
-        val clip = android.content.ClipData.newPlainText("linux", text)
-        val extras = android.os.PersistableBundle()
-        extras.putBoolean(
-            com.zkwz.spatialstudio.windowhost.ClipboardBridge.ORIGIN_EXTRA,
-            true,
-        )
-        clip.description.extras = extras
-        cm.setPrimaryClip(clip)
-        StructuredLog.event(
-            LogLevel.INFO, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
-            fields = mapOf(
-                "clipboard" to "set-android",
-                "mime" to "text/plain",
-                "bytes" to text.length.toString(),
-            ),
-        )
-    }
 }

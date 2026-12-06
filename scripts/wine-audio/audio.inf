@@ -1,0 +1,9 @@
+[Version]
+Signature="$Chicago$"
+
+[DefaultInstall]
+AddReg=AudioDefaults
+
+[AudioDefaults]
+; FLG_ADDREG_NOCLOBBER: a custom driver list (including an empty value) wins.
+HKCU,"Software\Wine\Drivers","Audio",0x00000002,"alsa"

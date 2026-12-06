@@ -1,0 +1,4 @@
+<resources>
+    <string name="placement_widget_menu">打开或关闭小组件菜单</string>
+    <string name="placement_widget_remove">移除小组件</string>
+</resources>

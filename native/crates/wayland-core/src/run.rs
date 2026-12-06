@@ -362,7 +362,8 @@ pub fn run(
         last_ime_cursor: None,
         last_ime_generation: 0,
         clipboard_transfers: Arc::default(),
-        pending_clipboard: None,
+        clipboard_readers: Arc::default(),
+        guest_selection: None,
         primary_selection: None,
         client_drag: None,
         last_input_time_ms: 0,
@@ -641,7 +642,7 @@ pub fn run(
             } => state.handle_ime_preedit(text, cursor_begin, cursor_end),
             ControlMsg::ImeCommit { text } => state.handle_ime_commit(text),
             ControlMsg::ImeDelete { before, after } => state.handle_ime_delete(before, after),
-            ControlMsg::ClipboardSet { text } => state.handle_clipboard_set(text),
+            ControlMsg::ClipboardSet { text, copied_at } => state.handle_clipboard_set(text, copied_at),
             ControlMsg::ClipboardSetImage { png } => state.handle_clipboard_image(png),
             ControlMsg::ReadPrimarySelection { window_id, reply } => {
                 state.read_primary_selection(window_id, reply)

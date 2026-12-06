@@ -3,74 +3,64 @@ package com.zkwz.spatialstudio.windowhost
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
-import com.zkwz.spatialstudio.runtime.api.WindowId
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.asin
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
-import kotlin.math.tan
 
-internal const val MODEL_TURN_STEP_DEGREES = 15f
 internal const val NOTE_GAP_M = .035f
-internal const val BOOK_RIGHT_TURN = 2f * MODEL_TURN_STEP_DEGREES
-private val editorCounterTurn = EulerAngles(yaw = -BOOK_RIGHT_TURN).toQuat()
 
-/** The edge gap and panel width are physical lengths, independent of the book's press and resize scales. */
-internal fun noteEditorPose(book: ShellPose, half: Vector3, panelHalfWidth: Float): ShellPose {
-    val neutral = book.rotation.times(editorCounterTurn)
-    val rightEdge = book.position + book.rotation.rotateVector(Vector3(half.x * book.scale + NOTE_GAP_M, 0f, half.z * book.scale))
-    return ShellPose(rightEdge + neutral.rotateVector(Vector3(panelHalfWidth, 0f, 0f)), neutral)
+/** Both notebook leaves fill the open book's two body heights; the first leaf begins at the binding's right edge. */
+internal fun WidgetMenuTarget.menuPose(body: ShellPose, half: Vector3, width: Float, height: Float,
+    precedingAspect: Float? = null, contact: DeskPropKind? = null): ShellPose {
+    val neutral = if (contact == DeskPropKind.BLACKBOARD) body.rotation
+        else kind.menuCounterTurn?.let { body.rotation.times(it) } ?: body.rotation
+    val notebook = kind == DeskWidgetKind.NOTEBOOK
+    val followsScale = notebook || kind == DeskWidgetKind.AUDIO_VISUALIZER
+    val gap = NOTE_GAP_M * if (followsScale) body.scale else 1f
+    val openHeight = 4f * half.y * body.scale
+    val scale = when { notebook -> openHeight / height; followsScale -> body.scale; else -> 1f }
+    val edge = body.position + body.rotation.rotateVector(Vector3(half.x * body.scale + gap,
+        if (notebook) half.y * body.scale else 0f, half.z * body.scale))
+    val precedingWidth = precedingAspect?.let { openHeight * it + gap } ?: 0f
+    return ShellPose(edge + neutral.rotateVector(Vector3(precedingWidth + width * scale * .5f, 0f, 0f)), neutral, scale)
 }
 
-/** Horizontal bearings in owner space, increasing to the observer's right. */
-internal class NoteView(private val eye: Vector3, private val forward: Vector3) {
-    private val right = Vector3(-forward.z, 0f, forward.x)
-    fun lateral(point: Vector3) = (point.x - eye.x) * right.x + (point.z - eye.z) * right.z
-    fun bearing(point: Vector3) = atan2(lateral(point), (point.x - eye.x) * forward.x + (point.z - eye.z) * forward.z)
-
-    fun newBookCenter(bookRadius: Float, panelRadius: Float, windows: List<ClosedFloatingPointRange<Float>>, left: Float): Vector3 {
-        // Reserve a left-hand lane for the book and the attached editor together.
-        val depth = maxOf(.94f, 2f * (bookRadius + panelRadius + NOTE_GAP_M))
-        var x = minOf(left, -depth * tan((BOOK_RIGHT_TURN * PI / 180).toFloat()))
-        for (window in windows.asReversed()) {
-            val range = hypot(x, depth)
-            val book = asin(bookRadius / range)
-            val editor = asin(panelRadius / range)
-            val gap = atan2(NOTE_GAP_M, range)
-            val angle = atan2(x, depth)
-            if (angle - book >= window.endInclusive || angle + book + 2f * (gap + editor) <= window.start) continue
-            // Keep the entire book + editor sector outside the left-edge sightline, not just outside the window's metre width.
-            if (abs(window.start) < PI / 2) x = minOf(x,
-                (depth * sin(window.start) - bookRadius - 2f * (panelRadius + NOTE_GAP_M)) / cos(window.start))
-        }
-        return eye + right * x + forward * depth + Vector3(0f, -.12f, 0f)
-    }
-
-    fun uprightFacing(center: Vector3): Quat = shellFacingViewer(center, Vector3(eye.x, center.y, eye.z))
-}
-
-/** Reserve space at summon; never move an open editor away from its book to dodge a window. */
-internal fun ImmersiveScene.noteObstacles(view: NoteView, source: WindowId?): List<ClosedFloatingPointRange<Float>> =
-    windows.values.mapNotNull { window ->
-        if (window.minimized || !window.root.enabled || window.desktopAlpha <= 0f || (window.id != source &&
-                host.registry.windows.value[window.id]?.contentSource != WindowContentSource.HOST_WIDGETS)) return@mapNotNull null
-        val middle = view.bearing(window.root.convertPositionTo(Vector3.ZERO, owner))
-        var left = middle
-        var right = middle
-        for (corner in window.presentedGeometry.corners()) {
-            val delta = view.bearing(window.root.convertPositionTo(corner, owner)) - middle
-            val angle = middle + atan2(sin(delta), cos(delta))
-            left = minOf(left, angle)
-            right = maxOf(right, angle)
-        }
-        left..right
-    }.sortedBy { it.start }
+/** Snapshot the head ray once at summon. Only the object, not its position, stays upright. */
+internal fun DeskWidgetKind.summonPose(eye: Vector3, headRotation: Quat): ShellPose = ShellPose(
+    eye + headRotation.rotateVector(Vector3(0f, 0f, -.94f)),
+    EulerAngles(yaw = headRotation.toEulerAngles().yaw + presentationYaw).toQuat(),
+)
 
 internal fun ImmersiveScene.openDeskNoteEditor(widgetId: String) = host.noteWindows.edit(this, widgetId)
 internal fun ImmersiveScene.closeDeskNoteEditor(widgetId: String) = host.noteWindows.bookUnbound(this, widgetId)
+
+internal fun WidgetMenuTarget.menuSpec(audioSettingsExpanded: Boolean = false) = when {
+    clipboardFor != null -> WindowContainerSpecs.NOTE_CLIPBOARD
+    kind == DeskWidgetKind.NOTEBOOK -> WindowContainerSpecs.NOTE_EDITOR
+    kind == DeskWidgetKind.AUDIO_VISUALIZER -> if (audioSettingsExpanded) WindowContainerSpecs.AUDIO_SETTINGS else WindowContainerSpecs.AUDIO_PLAYER
+    else -> WindowContainerSpecs.WIDGET_TOOLS
+}
+
+internal val DeskWidgetKind.menuTitle get() = when (this) {
+    DeskWidgetKind.NOTEBOOK -> R.string.note_editor_title
+    DeskWidgetKind.CALENDAR -> R.string.desk_widget_calendar
+    DeskWidgetKind.CLOCK -> R.string.desk_widget_clock
+    DeskWidgetKind.AUDIO_VISUALIZER -> R.string.desk_widget_audio
+}
+
+private fun ImmersiveScene.menuFor(widgetId: String) =
+    host.registry.windows.value.values.firstOrNull { it.widgetMenu?.widgetId == widgetId }
+
+internal fun ImmersiveScene.openWidgetMenu(widgetId: String, kind: DeskWidgetKind): Boolean {
+    val existing = menuFor(widgetId)
+    if (existing != null) {
+        if (existing.state == WindowState.OPEN) host.closeWindow(existing.windowId)
+        return true
+    }
+    return host.registerWidgetMenu(com.zkwz.spatialstudio.runtime.api.Ids.newWindowId(), WidgetMenuTarget(widgetId, kind), this)
+}
+
+internal fun ImmersiveScene.closeWidgetMenu(widgetId: String) {
+    val record = menuFor(widgetId) ?: return
+    if (record.state == WindowState.OPEN) host.closeWindow(record.windowId)
+}
 
 /** The issued paper is independent from the moment it appears. */
 internal fun ImmersiveScene.notePaperPlacement(book: String, size: LinuxWindowSizing, density: Float): ShellPresentationMemory? {

@@ -1,0 +1,4 @@
+<resources>
+    <string name="placement_widget_menu">Open or close the widget menu</string>
+    <string name="placement_widget_remove">Remove widget</string>
+</resources>

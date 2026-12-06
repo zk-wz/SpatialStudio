@@ -7,7 +7,7 @@
     <string name="debug_warmup_session_failed">PRoot 启动失败</string>
     <string name="debug_warmup_provision">基础运行环境已准备</string>
     <string name="debug_warmup_provision_failed">基础环境准备失败</string>
-    <string name="debug_warmup_audio">PulseAudio 已就绪</string>
+    <string name="debug_warmup_audio">PipeWire 音频输出已就绪</string>
     <string name="debug_warmup_audio_failed">音频启动降级</string>
     <string name="debug_warmup_dbus">D-Bus 会话总线已就绪</string>
     <string name="debug_warmup_dbus_failed">D-Bus 不可用</string>

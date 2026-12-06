@@ -292,7 +292,8 @@ pub struct CoreState {
     pub(crate) last_ime_cursor: Option<[i32; 6]>,
     pub(crate) last_ime_generation: u64,
     pub(crate) clipboard_transfers: Arc<std::sync::atomic::AtomicUsize>,
-    pub(crate) pending_clipboard: Option<PendingClipboard>,
+    pub(crate) clipboard_readers: Arc<std::sync::atomic::AtomicUsize>,
+    pub(crate) guest_selection: Option<(smithay::wayland::selection::SelectionSource, i64)>,
     pub(crate) primary_selection: Option<(WindowId, smithay::wayland::selection::SelectionSource)>,
     pub(crate) client_drag: Option<crate::dnd::ClientDrag>,
     pub(crate) last_input_time_ms: u32,
@@ -300,13 +301,6 @@ pub struct CoreState {
     pub fatal: Option<(i32, String)>,
 }
 
-/// In-flight guest → host clipboard read (pipe is O_NONBLOCK).
-pub(crate) struct PendingClipboard {
-    pub(crate) fd: std::os::fd::OwnedFd,
-    pub(crate) buf: Vec<u8>,
-    /// Keep the Wayland source alive until EOF (client writes asynchronously).
-    pub(crate) _source: smithay::wayland::selection::SelectionSource,
-}
 
 fn key_is_modifier(scan_code: i32) -> bool {
     matches!(scan_code, 29 | 42 | 54 | 56 | 58 | 97 | 100 | 125 | 126)
@@ -2462,7 +2456,6 @@ impl CoreState {
             info!(name: "popup_grab_ended", reason = "timer_cleanup");
         }
         self.poll_ime();
-        self.poll_clipboard();
         // flush server-initiated events even when no client data is inbound
         let _ = self.dh.flush_clients();
         let now = Instant::now();
@@ -2648,9 +2641,13 @@ impl CoreState {
         let _ = self.dh.flush_clients();
     }
 
-    pub(crate) fn handle_clipboard_set(&mut self, text: String) {
+    pub(crate) fn handle_clipboard_set(&mut self, text: String, copied_at: i64) {
+        use smithay::utils::IsAlive;
         use smithay::wayland::selection::data_device::set_data_device_selection;
-        self.pending_clipboard = None;
+        if self.guest_selection.as_ref().is_some_and(|(source, time)| source.alive() && *time >= copied_at) {
+            return;
+        }
+        self.guest_selection = None;
         info!(name: "clipboard_set", mime = "text/plain", bytes = text.len() as u32);
         let offer = crate::clipboard::ClipboardOffer::text(text, self.clipboard_transfers.clone());
         set_data_device_selection::<CoreState>(&self.dh, &self.seat, offer.mimes(), offer);
@@ -2663,58 +2660,11 @@ impl CoreState {
         else {
             return;
         };
-        self.pending_clipboard = None;
+        self.guest_selection = None;
         info!(name: "clipboard_set", mime = "image/png");
         set_data_device_selection::<CoreState>(&self.dh, &self.seat, offer.mimes(), offer);
     }
 
-    fn poll_clipboard(&mut self) {
-        use std::os::fd::AsRawFd;
-        let Some(pending) = self.pending_clipboard.as_mut() else {
-            return;
-        };
-        let mut tmp = [0u8; 4096];
-        loop {
-            let n = unsafe {
-                libc::read(
-                    pending.fd.as_raw_fd(),
-                    tmp.as_mut_ptr() as *mut libc::c_void,
-                    tmp.len(),
-                )
-            };
-            if n > 0 {
-                let n = n as usize;
-                if pending.buf.len() + n > 256 * 1024 {
-                    info!(name: "clipboard_offer", result = "too_large");
-                    self.pending_clipboard = None;
-                    return;
-                }
-                pending.buf.extend_from_slice(&tmp[..n]);
-                continue;
-            }
-            if n == 0 {
-                let pending = self.pending_clipboard.take().expect("eof after take");
-                let text = String::from_utf8_lossy(&pending.buf).into_owned();
-                info!(
-                    name: "clipboard_offer",
-                    mime = "text/plain",
-                    bytes = text.len() as u32
-                );
-                self.callbacks.on_clipboard_text(text);
-                return;
-            }
-            let err = std::io::Error::last_os_error();
-            match err.kind() {
-                std::io::ErrorKind::WouldBlock => return,
-                std::io::ErrorKind::Interrupted => continue,
-                _ => {
-                    info!(name: "clipboard_offer", result = "read_error");
-                    self.pending_clipboard = None;
-                    return;
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]

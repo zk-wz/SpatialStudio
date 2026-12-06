@@ -15,6 +15,11 @@ class WorkspaceInteractionModeTest {
         assertTrue(mode.allowsGaze)
         assertEquals(WorkspaceInputSource.SPATIAL,mode.inputSource(WorkspaceInputSource.POINTER))
     }
+    @Test fun trackedControllerHoverIsExclusiveToTheRayControllerMode() {
+        assertEquals(WorkspaceInteractionMode.CONTROLLER,WorkspaceInteractionMode.fromSystemValue(4))
+        for(value in listOf(-1,1,2,3,5,6,7))
+            assertNotEquals(WorkspaceInteractionMode.CONTROLLER,WorkspaceInteractionMode.fromSystemValue(value))
+    }
     @Test fun otherSystemModesNeverBorrowTheEyeHandPermission() {
         for(value in listOf(1,2,4,5,7)) {
             val mode=WorkspaceInteractionMode.fromSystemValue(value)

@@ -26,6 +26,8 @@ class NewGuestAccountTest {
         val account = requireNotNull(GuestAccount.read(root))
         assertEquals(GuestAccount("Custom42",1000,1000,"/home/Custom42","/bin/bash"),account)
         assertTrue(File(homes,"Custom42/.bashrc").isFile)
+        for (folder in listOf("Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Projects"))
+            assertTrue(File(homes, "Custom42/$folder").isDirectory)
         assertFalse(File(etc,"passwd").readText().contains("alarm:"))
         assertTrue(File(etc,"group").readText().contains("video:x:985:Custom42"))
         val hashes = File(etc,"shadow").readLines().associate { it.substringBefore(':') to it.split(':')[1] }

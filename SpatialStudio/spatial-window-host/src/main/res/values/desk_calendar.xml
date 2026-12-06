@@ -1,0 +1,18 @@
+<resources>
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_today">Today</string>
+    <string name="calendar_today_date">Today: %1$s</string>
+    <string name="calendar_lunar_detail">Chinese lunar calendar: %1$d · %2$s</string>
+    <string name="calendar_leap_month">Leap %1$s</string>
+    <string name="calendar_lunar_month_day">%1$s/%2$s</string>
+    <string-array name="calendar_lunar_months">
+        <item>M1</item><item>M2</item><item>M3</item><item>M4</item><item>M5</item><item>M6</item>
+        <item>M7</item><item>M8</item><item>M9</item><item>M10</item><item>M11</item><item>M12</item>
+    </string-array>
+    <string-array name="calendar_lunar_days">
+        <item>1</item><item>2</item><item>3</item><item>4</item><item>5</item><item>6</item><item>7</item><item>8</item><item>9</item><item>10</item>
+        <item>11</item><item>12</item><item>13</item><item>14</item><item>15</item><item>16</item><item>17</item><item>18</item><item>19</item><item>20</item>
+        <item>21</item><item>22</item><item>23</item><item>24</item><item>25</item><item>26</item><item>27</item><item>28</item><item>29</item><item>30</item>
+    </string-array>
+</resources>

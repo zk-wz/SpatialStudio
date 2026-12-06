@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp" android:height="100dp" android:viewportWidth="100" android:viewportHeight="100">
+    <!-- One-minute sweep with a tapered tip, central bearing and counterweight. -->
+    <path android:fillColor="#FF000000" android:pathData="M49.5,8 Q50,6.5 50.5,8 L51.3,48 Q53.3,49 52.8,51.2 L51.5,54 L51.8,61 Q50,64 48.2,61 L48.5,54 L47.2,51.2 Q46.7,49 48.7,48 Z" />
+</vector>

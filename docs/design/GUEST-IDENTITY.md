@@ -14,4 +14,6 @@
 
 账户权威来源为 /etc/passwd、/etc/group、/etc/shadow。Host 与 Guest 统一按 UID 1000 查询姓名、GID、HOME、Shell；会话使用同一快照，用户在终端更名或修改 HOME 后于下一会话重新读取。持久 home 目录承载 /home 树，允许同树内目录迁移；Host 文件浏览、应用目录、快捷方式、截图及媒体路径使用账户实际 HOME。密码修改与 Linux 数据库保持一致，不从 APK 复制旧密码。PRoot 模拟身份不是 Android 安全隔离。
 
+首次建户在实际 HOME 下准备 `Desktop`、`Documents`、`Downloads`、`Music`、`Pictures`、`Videos` 和 `Projects`。目录中的文件归用户；会话启动不因空目录或用户删除文件而反复填入示例。
+
 历史源码和发布归档保持来源记录；新制品中的安装策略按 UID 查询普通用户，使用实际 HOME，不传递密码。首次环境补丁中的受影响初始应用与独立应用合集均本地重新制作，先使用 Debug 本地供给验证，不上传。无旧用户升级迁移；本轮实现完成并构建后才按明确授权清除测试设备应用数据。基础 rootfs 原始归档不变。

@@ -8,6 +8,8 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.rootfs.RootfsManager
+import com.zkwz.spatialstudio.rootfs.EnvironmentCapability
+import com.zkwz.spatialstudio.rootfs.EnvironmentLedger
 import com.zkwz.spatialstudio.rootfs.RootfsPaths
 import com.zkwz.spatialstudio.rootfs.RootfsState
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
@@ -88,6 +90,33 @@ class RuntimeSupervisor internal constructor(
 
     @Volatile private var sessionAccount: com.zkwz.spatialstudio.runtime.api.GuestAccount? = null
     fun account() = sessionAccount.takeIf { stateFlow.value == SessionState.RUNNING } ?: rootfs.currentAccount()
+
+    private val audioFiles = Mutex()
+
+    /** Called inside the launcher's runtime-use lease, not inside the lifecycle actor. */
+    internal suspend fun prepareAudioComponent(installingWine: String? = null): GuestAudioComponent = withContext(Dispatchers.IO) {
+        audioFiles.withLock {
+            val guest = paths.rootfsDir(rootfs.installedVersion())
+            val component = prepareGuestAudio(context.assets, paths.runtime)
+            val wine = installingWine ?: EnvironmentLedger(File(context.filesDir, "wine-version.json"), guest, EnvironmentCapability.WINE).inspect().version
+            if (wine == WINE_AUDIO_VERSION) installWineAudioEntry(guest, component)
+            GuestAudioComponent("/run/spatialdesktop/guest-audio/${component.name}",
+                useBundledClient = !File(guest, "usr/lib/pipewire-0.3/libpipewire-module-protocol-native.so").isFile)
+        }
+    }
+
+    /** Private, per-observer executable; unlink after the worker connects, never overwrite a live ELF. */
+    internal fun stageMprisObserver(): File {
+        val binary = File.createTempFile("guest-mpris-", ".bin", context.cacheDir)
+        try {
+            context.assets.open("guest-tools/mpris").use { input -> binary.outputStream().use(input::copyTo) }
+            check(binary.setExecutable(true, true))
+            return binary
+        } catch (failure: Throwable) {
+            binary.delete()
+            throw failure
+        }
+    }
 
     companion object {
         const val STATE_FILE_SCHEMA = 1
@@ -343,8 +372,8 @@ class RuntimeSupervisor internal constructor(
             failSessionLocked(ErrorCode.SESSION_START_FAILED, "stale session bus cleanup failed")
             return null
         }
-        if (!cleanupStalePulseRuntime(paths.runtime)) {
-            failSessionLocked(ErrorCode.SESSION_START_FAILED, "stale Pulse runtime cleanup failed")
+        if (!cleanupStalePipeWireRuntime(paths.runtime)) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "stale audio endpoint cleanup failed")
             return null
         }
         val audioFifo = File(paths.runtime, "audio.pcm")

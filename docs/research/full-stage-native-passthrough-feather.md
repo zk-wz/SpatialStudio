@@ -17,7 +17,7 @@
 
 ## 公开 SDK 核对
 
-项目 [BOM](../../SpatialStudio/gradle/libs.versions.toml) 为 6.1.9。已逐项查看本机七个对应版本 AAR 的 classes.jar，未发现公开 SpaceMask、SeeThroughControllerComponent 或上述渲染控制入口；对照 6.2.8 公开 ECS 与 Portal API，并未找到任意局部透视连续 alpha 的公开接口。
+2026-11-25 调研时项目 BOM 为 6.1.9。当时逐项查看七个对应版本 AAR 的 classes.jar，未发现公开 SpaceMask、SeeThroughControllerComponent 或上述渲染控制入口；当时对照的 6.2.8 公开 ECS 与 Portal API 也未提供任意局部透视连续 alpha 的入口。当前 [BOM](../../SpatialStudio/gradle/libs.versions.toml) 为 6.2.8，本轮复核见下。
 
 | 入口 | 支持与不足 |
 |---|---|
@@ -27,6 +27,12 @@
 | [PICO Unity OpenXR projected passthrough](https://developer.picoxr.com/document/unity-openxr/passthrough/) | 可指定投影透视网格和透视层整体不透明度；属于 Unity/OpenXR 会话，不能直接移植到当前 Kotlin Spatial SDK Stage，文档也没说明提供任意轮廓连续 feather。 |
 | [ShaderGraphMaterial 6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs.resource/-shader-graph-material/index.html) | 公开普通材质混合与纹理/矩阵/向量等参数，可研究由着色器计算连续遮罩，再由底层原生 VST 合成；不等同于为 PortalMaterial 添加 alpha。对单一全景图材质较合适，需另行验证复杂 3D 场景原材质、深度与两个眼睛是否正确。 |
 | [SceneCaptureComponent 6.2.8](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-scene-capture-component/index.html) 及 [CameraPoseMode](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-scene-capture-camera-pose-mode/index.html) | 新版可将指定实体渲染到 GPU 颜色/深度纹理，支持左右眼跟随模式，可能用于环境层独立合成；当前 6.1.9 未提供，不是原生遮罩直接调用，也没验证双眼同步、深度合成及额外渲染成本。考虑已发生性能问题，不默认采用。 |
+
+### 6.2.8：编译材质图能否替代原生遮罩
+
+2026-12-06，按项目锁定的 6.2.8 核对官方 [PortalMaterial](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs.resource/-portal-material/index.html)、[PortalComponent](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-portal-component/index.html) 和 [ShaderGraphMaterial](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs.resource/-shader-graph-material/index.html)。Portal 要求同实体上的网格使用专用材质，组件选择目标世界及 PASSTHROUGH 背景；公开 API 不接收局部透视的连续 Alpha 纹理或边缘宽度。Editor 可以编译普通材质图，运行时可调整图的参数与混合；它并未因此获得原生透视合成器的局部遮罩输入。普通材质的透明度、照片外缘羽化、开口的放大/收合，都不是任意世界轮廓的原生羽化。
+
+此前真机反馈分别是微几何导致卡顿、Portal 顶点 Alpha 未见羽化、主 Stage 照片的旧逐眼视频遮罩出现黑孔并遮挡普通窗口。没有这些路径的 GPU 帧耗对照，也没有证据表明缺一个编译好的 Shader。维持现有硬边 Portal，不为修复收笔后未建窗而运行 Editor 或引入替代材质；先分清那次笔迹是否进入测距、创建及呈现。[收笔反馈](device-validation-phase6.md#手绘透视窗收笔后没有新窗口)
 
 ## 失败原因及建议
 

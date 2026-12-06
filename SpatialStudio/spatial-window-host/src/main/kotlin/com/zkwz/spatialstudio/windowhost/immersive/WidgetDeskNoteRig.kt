@@ -1,7 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.animation.AnimationPlaybackController
 import com.pico.spatial.core.ecs.resource.AnimationResource
 import com.pico.spatial.core.ecs.resource.AssetBundle
@@ -11,30 +10,22 @@ import kotlinx.coroutines.withContext
 /** Both actions belong to the visible skeleton's one bound clip. */
 internal class WidgetDeskNoteAssets private constructor(private val bundle: AssetBundle) : AutoCloseable {
     fun create(): Entity = bundle.loadModel(SCENE)
-    private var coverMesh: DeskNoteCoverTriangles? = null
-    fun coverHit(rig: Entity): DeskNoteCoverHit {
-        val cover = rig.getChildren().single { it.getName() == "Cover" }
-        val skin = cover.findSkinnedMeshEntity(true).single()
-        val geometry = coverMesh ?: skin.components.get<ModelComponent>()!!.mesh.let {
-            DeskNoteCoverTriangles(it.getPositions(), it.getTriangleIndices()).also { triangles -> coverMesh = triangles }
-        }
-        return DeskNoteCoverHit(skin, geometry)
-    }
     override fun close() {
         try { bundle.releaseModel(SCENE) } finally { bundle.close() }
     }
 
     companion object {
         private const val SCENE = "Scenes/DeskNote"
-        suspend fun load(): WidgetDeskNoteAssets = withContext(Dispatchers.IO) {
-            val bundle = AssetBundle.load("asset://models/DeskNote/DeskNote.bundle")
-            try {
-                bundle.preloadModel(SCENE)
-                WidgetDeskNoteAssets(bundle)
-            } catch (failure: Throwable) {
-                bundle.close()
-                throw failure
-            }
+        suspend fun load(): WidgetDeskNoteAssets {
+            var pending: AssetBundle? = null
+            var prepared: WidgetDeskNoteAssets? = null
+            return try {
+                withContext(Dispatchers.IO) {
+                    val bundle = AssetBundle.load("asset://models/DeskNote/DeskNote.bundle").also { pending = it }
+                    bundle.preloadModel(SCENE)
+                    WidgetDeskNoteAssets(bundle).also { prepared = it; pending = null }
+                }.also { prepared = null }
+            } finally { prepared?.close(); pending?.close() }
         }
     }
 }
@@ -44,13 +35,11 @@ private fun Array<AnimationResource>.boundClip(name: String): AnimationResource?
     firstOrNull { it.getName() == name } ?: singleOrNull()
 
 /** Live rendered skin; the logical collider never inherits the spring or animated bounds. */
-internal class WidgetDeskNoteRig private constructor(val back: Entity, private val tracks: List<Track>,
-    private val glass: AutoCloseable, val coverHit: DeskNoteCoverHit?) : AutoCloseable {
+internal class WidgetDeskNoteRig private constructor(val back: Entity, private val tracks: List<Track>) : AutoCloseable {
     private class Track(private val target: Entity, playback: AnimationResource) {
         private val once = lazy(LazyThreadSafetyMode.NONE) { playback.repeat(0) }
         private var player: AnimationPlaybackController? = null
-        var sectionSeconds = 0f
-            private set
+        private var sectionSeconds = 0f
 
         fun sample(isTear: Boolean, phase: Float) {
             val controller = player ?: target.playAnimation(once.value).also {
@@ -71,12 +60,11 @@ internal class WidgetDeskNoteRig private constructor(val back: Entity, private v
         fun release() { stop(); if (once.isInitialized()) once.value.close() }
     }
 
-    val hoverSeconds get() = tracks.maxOf { it.sectionSeconds }
     fun sample(tear: Boolean, phase: Float) { tracks.forEach { it.sample(tear, phase) } }
-    override fun close() { tracks.forEach { it.release() }; glass.close() }
+    override fun close() { tracks.forEach { it.release() } }
 
     companion object {
-        fun bind(loaded: Entity, assets: WidgetDeskNoteAssets, glass: DeskNoteGlass, pickCover: Boolean = false): WidgetDeskNoteRig {
+        fun bind(loaded: Entity): WidgetDeskNoteRig {
             val scope = loaded.getChildren().single()
             val roots = scope.getChildren()
             check(roots.size == 3 && roots.map { it.getName() }.toSet() ==
@@ -88,8 +76,7 @@ internal class WidgetDeskNoteRig private constructor(val back: Entity, private v
                     ?: error("DeskNote bound BookPlayback animation unavailable"))
             }
             check(tracks.isNotEmpty())
-            val cover = if (pickCover) assets.coverHit(rig) else null
-            val result = WidgetDeskNoteRig(back, tracks, glass.bind(loaded), cover)
+            val result = WidgetDeskNoteRig(back, tracks)
             try { result.sample(false, 0f); return result }
             catch (failure: Throwable) { result.close(); throw failure }
         }

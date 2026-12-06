@@ -20,9 +20,10 @@ enum class WindowContentSource(internal val hasSideControls: Boolean = false,
     HOST_MODEL_PLACEMENT(true, dpLayout = true),
     HOST_APP_CENTER(true, dpLayout = true),
     HOST_WIDGETS(true, dpLayout = true),
+    HOST_PLACED_PROPS(true, dpLayout = true),
     // Independent paper remains layout-manageable without a window-side tool attachment.
     HOST_NOTE_PAPER(dpLayout = true, independentlyManaged = true),
-    HOST_NOTE_EDITOR(dpLayout = true, independentlyManaged = false);
+    HOST_WIDGET_MENU(dpLayout = true, independentlyManaged = false);
 
     /** Diagnostic and pixel-authored endpoints retain their explicit scale. */
     internal val ordinaryHostUi get() = dpLayout && this != HOST_GESTURE_DEBUG
@@ -40,6 +41,9 @@ enum class OnboardingDemoKind(internal val titleRes: Int,internal val isPractice
     CANOPY_DESKTOP_THREE(R.string.full_onboarding_canopy_desktop_three,true),
     TRACK_DEMO(R.string.full_onboarding_tracks_demo,true)
 }
+
+/** A transient tool surface belongs to one placed object, not to a saved paper or a desktop slot. */
+data class WidgetMenuTarget(val widgetId: String, val kind: DeskWidgetKind, val clipboardFor: WindowId? = null)
 
 data class WindowRecord(
     val windowId: WindowId,
@@ -64,6 +68,7 @@ data class WindowRecord(
     val noteEntryId: String? = null,
     val onboardingDemoKind: OnboardingDemoKind? = null,
     val onboardingOwned: Boolean = false,
+    val widgetMenu: WidgetMenuTarget? = null,
 )
 
 /**
@@ -93,6 +98,7 @@ class WindowContainerRegistry {
         noteEntryId: String? = null,
         onboardingDemoKind: OnboardingDemoKind? = null,
         onboardingOwned: Boolean = false,
+        widgetMenu: WidgetMenuTarget? = null,
     ) {
         _windows.update { m ->
             m + (windowId to WindowRecord(
@@ -109,6 +115,7 @@ class WindowContainerRegistry {
                 noteEntryId = noteEntryId,
                 onboardingDemoKind = onboardingDemoKind,
                 onboardingOwned = onboardingOwned,
+                widgetMenu = widgetMenu,
             ))
         }
         relationships.incrementAndGet()

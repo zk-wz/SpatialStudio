@@ -10,11 +10,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -35,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
@@ -42,31 +42,35 @@ import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.roundToInt
 
-private val PaperInk = Color(0xFF17283B) // Dark ink on the artist's fixed light-blue stock.
+private val PaperInk = Color(0xFF17283B) // design-style: fixed-figma-color — ink paired with the artist's desk_note_paper image, not the window theme.
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HostedNoteEditor(host: SpatialWindowHost, window: WindowId) {
-    val draft = host.noteWindows.draft(window) ?: return
-    NoteSurface {
-        Text(stringResource(R.string.note_editor_title), color = workspaceComponentColors().labelPrimary)
-        val focus = remember(window) { FocusRequester() }
-        NoteInput(draft.text, !draft.saving, Modifier.fillMaxWidth().weight(1f).focusRequester(focus), showHint = true)
-        val editor = LocalHostEditor.current
-        // Stage activation and attachment composition can occur in either order. A real reacquisition
-        // of this window's focus is an editing intent; typing and pose changes do not rerun the effect.
-        val readyForFocus = editor?.preserveWindowFocus == true && !draft.saving
-        LaunchedEffect(window, readyForFocus) {
-            if (readyForFocus) focus.requestFocus()
+internal fun HostedNotebookMenu(host: SpatialWindowHost, editorWindow: WindowId, remove: () -> Unit) {
+    val draft = host.noteWindows.draft(editorWindow) ?: return
+    DeskWidgetMenuFrame(remove, {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.note_content_editing), Modifier.align(Alignment.CenterVertically),
+                style = PicoTheme.typography.titleMedium.onWidgetGlass(), color = WidgetGlass.ink)
+            NoteModes(draft.editing, Modifier.align(Alignment.CenterVertically))
         }
-        if (draft.failed) NoteError(R.string.note_save_failed)
-        NoteButton(R.string.note_confirm, !draft.saving, primary = true) { host.noteWindows.confirm(window) }
-        ModelPresentationFrame(draft.saving, draft.failed)
+    }) {
+        Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val editor = LocalHostEditor.current
+            val enabled = !draft.saving && !draft.editing.attaching
+            if (draft.failed) NoteError(R.string.note_save_failed)
+            NoteComposer(host, draft.id, draft.editing, enabled, acquireFocus = editor?.preserveWindowFocus == true) {
+                NoteButton(R.string.note_confirm, enabled, primary = true) { host.noteWindows.confirm(editorWindow) }
+            }
+            ModelPresentationFrame(draft.saving, draft.editing.attaching, draft.failed)
+        }
     }
 }
 
 @Composable
 internal fun HostedNotePaper(host: SpatialWindowHost, window: WindowId, entryId: String) {
-    NoteDetail(host, entryId, window)
+    key(entryId) { NoteDetail(host, entryId, window) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -74,7 +78,7 @@ internal fun HostedNotePaper(host: SpatialWindowHost, window: WindowId, entryId:
 private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowId) {
     val entries by host.savedNotes.collectAsStateWithLifecycle()
     val entry = entries.firstOrNull { it.id == entryId }
-    var edit by remember(entryId) { mutableStateOf<TextFieldState?>(null) }
+    var edit by remember(entryId) { mutableStateOf<NoteEditingState?>(null) }
     var deleting by remember(entryId) { mutableStateOf(false) }
     var saving by remember(entryId) { mutableStateOf(false) }
     var failed by remember(entryId) { mutableStateOf(false) }
@@ -92,20 +96,23 @@ private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowI
     }
     var mounted by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { mounted = true; onDispose { mounted = false } }
-    NoteSurface(paper = true) {
+    NotePaperSurface {
         ModelPresentationFrame(entry, edit, deleting, saving, failed)
         if (entry == null) {
             Text(stringResource(R.string.note_not_found), color = PaperInk)
-            return@NoteSurface
+            return@NotePaperSurface
         }
         val input = edit
         when {
             deleting -> Text(stringResource(R.string.note_delete_prompt), modifier = Modifier.weight(1f), color = PaperInk)
-            input != null -> NoteInput(input, !saving, Modifier.fillMaxWidth().weight(1f), PaperInk)
+            input != null -> {
+                NoteModes(input, ink = PaperInk)
+                NoteComposer(host, entryId, input, !saving, PaperInk)
+            }
             else -> {
                 val scroll = rememberScrollState()
                 Box(Modifier.fillMaxWidth().weight(1f).workspaceScrollMotion(scroll).verticalScroll(scroll)) {
-                    Text(entry.body, softWrap = true, style = PicoTheme.typography.bodyMedium, color = PaperInk)
+                    NoteRichText(entry.source.document, PaperInk, host.noteClipboard, entryId, scroll = scroll)
                 }
             }
         }
@@ -117,7 +124,7 @@ private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowI
                     if (!saving) {
                         saving = true; failed = false
                         val removing = deleting
-                        host.noteWindows.change(entryId, if (removing) null else input!!.text.toString()) { ok ->
+                        host.noteWindows.change(entryId, if (removing) null else input!!.text.text.toString()) { ok ->
                             if (mounted) {
                                 saving = false; failed = !ok
                                 if (ok) cancel()
@@ -126,7 +133,10 @@ private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowI
                     }
                 }
             } else {
-                NoteButton(R.string.note_edit, primary = true) { edit = TextFieldState(entry.body, TextRange(entry.body.length)) }
+                NoteButton(R.string.note_edit, primary = true) {
+                    val source = entry.source.forEditing()
+                    edit = NoteEditingState(TextFieldState(source, TextRange(source.length)))
+                }
                 NoteButton(R.string.note_delete) { deleting = true }
             }
         }
@@ -134,10 +144,9 @@ private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowI
 }
 
 @Composable
-private fun NoteSurface(paper: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+private fun NotePaperSurface(content: @Composable ColumnScope.() -> Unit) {
     PicoTheme {
-        val surface = if (paper) issuedPaperSurface() else Modifier.workspaceManagementPanelBackground().padding(16.dp)
-        Column(Modifier.fillMaxSize().then(surface), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Column(Modifier.fillMaxSize().then(issuedPaperSurface()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 
@@ -172,65 +181,70 @@ private fun issuedPaperSurface(): Modifier {
 }
 
 @Composable
-private fun NoteButton(label: Int, enabled: Boolean = true, primary: Boolean = false, click: () -> Unit) {
-    WorkspaceButton(onClick = click, enabled = enabled, size = ButtonDefaults.Small, colors = shellControlSelectedColors(primary),
+internal fun NoteButton(label: Int, enabled: Boolean = true, primary: Boolean = false, click: () -> Unit) {
+    WorkspaceButton(onClick = click, enabled = enabled, size = ButtonDefaults.Small,
+        colors = if (LocalWidgetGlass.current) widgetGlassButtonColors(primary) else shellControlSelectedColors(primary),
         contentPadding = PaddingValues(horizontal = 9.dp)) { Text(stringResource(label)) }
 }
 
 @Composable
-private fun NoteError(message: Int, ink: Color = workspaceComponentColors().labelPrimary) =
-    Text(stringResource(message), style = PicoTheme.typography.bodySmall, color = ink)
+private fun NoteError(message: Int, ink: Color = WidgetGlass.ink) =
+    Text(stringResource(message), style = PicoTheme.typography.bodySmall.onWidgetGlass(), color = ink)
 
-/** The Shared launcher uses its real platform IME, not a made-up registered WindowId. */
-@Composable
-private fun NoteInputOwner(content: @Composable () -> Unit) {
-    if (LocalHostEditorWindow.current == null && LocalHostEditor.current == null) content()
-    else SharedHostEditorContent(content)
-}
 
 /** Same real Host InputConnection, PC keyboard, caret and candidate path as other Host text editors. */
 @Composable
-private fun NoteInput(value: TextFieldState, enabled: Boolean, modifier: Modifier,
-    ink: Color = workspaceComponentColors().labelPrimary, showHint: Boolean = false) {
-    NoteInputOwner {
-        HostPcComposeInput {
-            val editor = LocalHostEditor.current
-            val label = stringResource(R.string.note_body)
-            val scroll = rememberScrollState()
-            var focused by remember { mutableStateOf(false) }
-            DisposableEffect(editor) {
-                if (editor != null && focused) editor.input.fieldFocus(editor, true)
-                onDispose { if (editor != null) editor.input.fieldFocus(editor, false) }
-            }
-            var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-            var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-            if (focused && editor != null) {
-                val field = coordinates
-                val caret = layout?.let { it.getCursorRect(value.selection.end.coerceIn(0, it.layoutInput.text.length)).translate(Offset(0f, -scroll.value.toFloat())) }
-                SideEffect { editor.cursor(field, caret) }
-            }
-            ModelPresentationFrame(value.text, value.selection, scroll.value, focused)
-            // Foundational editor exposes the actual caret/scroll geometry needed by the Shell IME.
-            BasicTextField(state = value, enabled = enabled, scrollState = scroll,
-                modifier = modifier.semantics { contentDescription = label }.onFocusChanged {
-                    focused = it.isFocused
-                    if (editor != null) editor.input.fieldFocus(editor, it.isFocused)
-                }
-                    .onInterceptKeyBeforeSoftKeyboard { event -> editor?.let { it.input.physicalKey(it, event.nativeKeyEvent) }; false }
-                    .onPreviewKeyEvent { editor?.input?.previewKey(it.nativeKeyEvent) == true }
-                    .pointerInput(editor) { awaitPointerEventScope { while (true) {
-                        if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed && !it.previousPressed }) editor?.let { it.input.placeCursor(it) }
-                    } } }.onGloballyPositioned { coordinates = it },
-                textStyle = PicoTheme.typography.bodyMedium.copy(color = ink), cursorBrush = SolidColor(ink),
-                keyboardOptions = KeyboardOptions(showKeyboardOnFocus = editor?.let { !it.systemKeyboard || it.autoShowKeyboard } ?: true),
-                onTextLayout = { result -> layout = result() },
-                decorator = { inner ->
-                    Box {
-                        if (showHint && value.text.isEmpty()) Text(label, style = PicoTheme.typography.bodyMedium,
-                            color = workspaceComponentColors().labelSecondary)
-                        inner()
-                    }
-                })
+internal fun NoteInput(editing: NoteEditingState, clipboard: NoteClipboard, noteId: String, enabled: Boolean, modifier: Modifier, ink: Color) {
+    val value = editing.text
+    val rich = editing.mode == NoteMode.Rich
+    val projection = if (rich) editing.projection(value.text.toString()) else null
+    val output = if (rich) noteRichOutput(editing) else null
+    HostPcComposeInput {
+        val editor = LocalHostEditor.current
+        val label = stringResource(R.string.note_body)
+        val scroll = rememberScrollState()
+        var focused by remember { mutableStateOf(false) }
+        DisposableEffect(editor) {
+            if (editor != null && focused) editor.input.fieldFocus(editor, true)
+            onDispose { if (editor != null) editor.input.fieldFocus(editor, false) }
         }
+        var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+        if (focused && editor != null) {
+            val field = coordinates
+            val displayCaret = projection?.displayOffset(value.selection.end) ?: value.selection.end
+            val caret = layout?.let { it.getCursorRect(displayCaret.coerceIn(0, it.layoutInput.text.length)).translate(Offset(0f, -scroll.value.toFloat())) }
+            SideEffect { editor.cursor(field, caret) }
+        }
+        // Remember the last editing selection; Compose may collapse it when a page control takes focus.
+        if (focused && enabled) {
+            val selection = value.selection
+            SideEffect { editing.bookmark = selection }
+        }
+        ModelPresentationFrame(value.text, value.selection, scroll.value, focused)
+        // Foundational editor exposes the actual caret/scroll geometry needed by the Shell IME.
+        BasicTextField(state = value, enabled = enabled, scrollState = scroll,
+            inputTransformation = if (rich) editing.richInput else null, outputTransformation = output,
+            modifier = modifier.clipToBounds().noteImages(projection?.document?.images.orEmpty(), clipboard, noteId, ink, scroll,
+                field = true) { layout }.semantics { contentDescription = label }.onFocusChanged {
+                focused = it.isFocused
+                if (editor != null) editor.input.fieldFocus(editor, it.isFocused)
+            }
+                .onInterceptKeyBeforeSoftKeyboard { event -> editor?.let { it.input.physicalKey(it, event.nativeKeyEvent) }; false }
+                .onPreviewKeyEvent { editor?.input?.previewKey(it.nativeKeyEvent) == true }
+                .pointerInput(editor) { awaitPointerEventScope { while (true) {
+                    if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed && !it.previousPressed }) editor?.let { it.input.placeCursor(it) }
+                } } }.onGloballyPositioned { coordinates = it },
+            textStyle = PicoTheme.typography.bodyMedium.onWidgetGlass().copy(color = ink, lineHeight = if (projection?.document?.images.isNullOrEmpty())
+                PicoTheme.typography.bodyMedium.lineHeight else TextUnit.Unspecified), cursorBrush = SolidColor(ink),
+            keyboardOptions = KeyboardOptions(showKeyboardOnFocus = editor?.let { !it.systemKeyboard || it.autoShowKeyboard } ?: true),
+            onTextLayout = { result -> layout = result() },
+            decorator = { inner ->
+                Box {
+                    if (value.text.isEmpty()) Text(label, style = PicoTheme.typography.bodyMedium.onWidgetGlass(),
+                        color = if (LocalWidgetGlass.current) WidgetGlass.caption else workspaceComponentColors().labelSecondary)
+                    inner()
+                }
+            })
     }
 }

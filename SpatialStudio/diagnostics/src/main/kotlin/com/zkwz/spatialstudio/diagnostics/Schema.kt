@@ -30,6 +30,7 @@ enum class Component(val id: String) {
 object Events {
     const val SPATIAL_ENVIRONMENT = "spatial_environment"
     const val WORKSPACE_PRESENTATION = "workspace_presentation"
+    const val DESKTOP_DRAG_TRACE = "desktop_drag_trace"
     const val DESKTOP_TRANSITION_REPAIR = "desktop_transition_repair"
     const val DESKTOP_CONTENT_PREPARATION = "desktop_content_preparation"
     const val SETTINGS_STATE = "settings_state"

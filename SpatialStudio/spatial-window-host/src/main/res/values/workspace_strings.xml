@@ -146,9 +146,7 @@
     <string name="desktop_rotate_left">Rotate left</string>
     <string name="desktop_rotate_right">Rotate right</string>
     <string name="full_navigation_library">Environment</string>
-    <string name="model_import_hint">Supported single-file models: GLB, USDZ, STL</string>
-    <string name="model_import_choose">Choose a 3D model</string>
-    <string name="model_placement_cuboid">Cuboid</string>
+    <string name="full_onboarding_practice_cuboid">Practice cuboid</string>
     <string name="model_placement_left">Turn left</string>
     <string name="model_placement_right">Turn right</string>
     <string name="model_placement_delete">Delete</string>
@@ -156,8 +154,11 @@
     <string name="model_placement_load_failed">Model operation failed. Please try again.</string>
     <string name="full_navigation_apps">App Center</string>
     <string name="full_navigation_quick_launch">Quick launch</string>
-    <string name="full_navigation_widgets">Widgets</string>
+    <string name="full_navigation_widgets">Spatial components</string>
+    <string name="desk_prop_table">Table</string>
+    <string name="desk_prop_blackboard">Blackboard</string>
     <string name="full_navigation_saved_notes">Saved notes</string>
+    <string name="full_navigation_placed_props">Placed spatial objects</string>
     <string name="full_navigation_quick_add">Add</string>
     <string name="full_navigation_input_settings">Input settings</string>
     <string name="full_navigation_keyboard">Virtual keyboard</string>
@@ -186,12 +187,9 @@
     <string name="model_world_imported">Environment loaded.</string>
     <string name="model_world_failed">Could not read, save, load or delete the environment.</string>
     <string name="environment_scene_selection">Scene selection</string>
-    <string name="environment_scene_objects">Scene objects</string>
     <string name="environment_add_panorama">Upload panorama</string>
     <string name="environment_generate_panorama">Upload 2D to panorama</string>
-    <string name="environment_add_object">Import 3D object</string>
     <string name="environment_delete_scene">Delete scenes</string>
-    <string name="environment_delete_object">Delete objects</string>
     <string name="photo_environment_generating">Generating 3D environment…</string>
     <string name="panorama_library_description">Display 180° panoramas directly, no inference</string>
     <string name="panorama_library_add_hint">Prefer high-resolution 180° panoramas</string>
@@ -261,7 +259,7 @@
     <string name="full_onboarding_env_default_hint">Switch the environment background in Scene selection.</string>
     <string name="full_onboarding_env_panorama_entry_hint">Import your own 180-degree panoramic photos as environments.</string>
     <string name="full_onboarding_env_photo_entry_hint">You can also turn 2D images into panoramic environments.</string>
-    <string name="full_onboarding_env_object_place_hint">Click the sample object to add it to your environment.</string>
+    <string name="full_onboarding_env_object_place_hint">Select the practice cuboid to place it for this lesson.</string>
     <string name="full_onboarding_env_object_select_hint">Look at the object and pinch to select it.</string>
     <string name="full_onboarding_env_object_rotate_hint">Hold the rotation button, then release to confirm.</string>
     <string name="full_onboarding_env_draw_entry_hint">Add a passthrough window to reveal your surroundings.</string>

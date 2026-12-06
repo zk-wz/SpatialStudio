@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
@@ -176,6 +177,7 @@ internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, reques
             record == null -> R.drawable.store_generic
             record.contentSource == WindowContentSource.HOST_APP_CENTER -> R.drawable.ic_tab_apps
             record.contentSource == WindowContentSource.HOST_WIDGETS -> R.drawable.ic_widget_notepad
+            record.contentSource == WindowContentSource.HOST_PLACED_PROPS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_list_checks
             record.contentSource == WindowContentSource.HOST_SETTINGS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_settings
             record.contentSource == WindowContentSource.HOST_MODEL_PLACEMENT -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_environment
             else -> id?.let { bundledStoreIcon("$it.desktop") } ?: R.drawable.store_generic
@@ -236,6 +238,24 @@ fun StoreAppIcon(
     }
 }
 
+/** Shared launch cards use exactly the catalog surface and pointer feedback, without a synthetic store item. */
+@Composable
+internal fun Modifier.managementCatalogCard(enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    val raster = workspaceUsesRaster()
+    val hover = if (raster) Modifier else Modifier.spatialHoverEffect { context ->
+        animation(spring(dampingRatio = 0.65f, stiffness = 400f)) {
+            scale(if (context.isActive) 1.015f else 1f)
+            offset(x = 0.dp, y = if (context.isActive) (-2).dp else 0.dp)
+        }
+    }
+    val feedback = if (raster) {
+        val interaction = remember { MutableInteractionSource() }
+        Modifier.workspaceCardFeedback(interaction, scaleContent = false)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+    } else Modifier.clickable(enabled = enabled, onClick = onClick)
+    return then(hover).clip(CardShape).background(StoreCardFill).then(feedback).padding(16.dp)
+}
+
 @Composable
 internal fun StoreAppCard(
     item: StoreItemSnapshot,
@@ -249,29 +269,7 @@ internal fun StoreAppCard(
     val fileTarget=item.desktopId=="spatialstudio-files.desktop" && item.source==com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN
     val enabled = item.action != StoreAction.NONE && item.disabledReason == null && !starting &&
         (onboarding==null || fileTarget && onboarding.ready && onboarding.step==AppCenterLessonStep.OPEN)
-    val modelHosted = workspaceUsesRaster()
-    // Stage pixels have their own hit/feedback route. Do not create native spatial
-    // hover groups or an independent pointerInput press listener for each lazy cell.
-    // Shared uses a single native card animation; Full uses one raster-drawn feedback.
-    // The icon is part of the card and no longer creates a second native hover group.
-    val hover = if (modelHosted) Modifier else Modifier.spatialHoverEffect { context ->
-        animation(spring(dampingRatio = 0.65f, stiffness = 400f)) {
-            scale(if (context.isActive) 1.015f else 1f)
-            offset(x = 0.dp, y = if (context.isActive) (-2).dp else 0.dp)
-        }
-    }
-    val feedback = if (modelHosted) {
-        val cardInteraction = remember { MutableInteractionSource() }
-        Modifier.workspaceCardFeedback(cardInteraction, scaleContent = false)
-            .clickable(interactionSource = cardInteraction, indication = null, enabled=onboarding==null, onClick = onOpenDetail)
-    } else Modifier.clickable(enabled=onboarding==null,onClick = onOpenDetail)
-    Column(
-        modifier.then(hover)
-            .clip(CardShape)
-            .background(StoreCardFill)
-            .then(feedback)
-            .padding(16.dp),
-    ) {
+    Column(modifier.managementCatalogCard(enabled = onboarding == null, onClick = onOpenDetail)) {
         Row(verticalAlignment = Alignment.Top) {
             StoreAppIcon(item, controller)
             Spacer(Modifier.width(12.dp))
@@ -361,32 +359,40 @@ internal fun StoreAppGrid(
     }
     val startingApps by controller.startingApps.collectAsStateWithLifecycle()
     ModelPresentationFrame(startingApps)
+    ManagementCatalogGrid(gridState) {
+        items(items, key = { it.id }) { item ->
+            StoreAppCard(
+                item = item,
+                controller = controller,
+                onOpenDetail = { onOpenDetail(item) },
+                runningCount = runningCounts[item.appId] ?: 0,
+                starting = item.action == StoreAction.OPEN && item.desktopId in startingApps,
+                modifier = Modifier.fillMaxWidth(),
+                onboarding = onboarding,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ManagementCatalogGrid(
+    state: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
+    content: LazyStaggeredGridScope.() -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxCardWidth = 360.dp
         val spacing = 16.dp
         val endPadding = 12.dp
-        // Add a lane before cards exceed their maximum width; each lane stays equal-width.
         val columns = ceil((maxWidth - endPadding + spacing) / (maxCardWidth + spacing)).toInt().coerceAtLeast(1)
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Fixed(columns),
-            state = gridState,
-            modifier = Modifier.fillMaxSize().workspaceScrollMotion(gridState).managementScrollbar(gridState, columns),
+            state = state,
+            modifier = Modifier.fillMaxSize().workspaceScrollMotion(state).managementScrollbar(state, columns),
             contentPadding = PaddingValues(end = endPadding, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(spacing),
             verticalItemSpacing = spacing,
-        ) {
-            items(items, key = { it.id }) { item ->
-                StoreAppCard(
-                    item = item,
-                    controller = controller,
-                    onOpenDetail = { onOpenDetail(item) },
-                    runningCount = runningCounts[item.appId] ?: 0,
-                    starting = item.action == StoreAction.OPEN && item.desktopId in startingApps,
-                    modifier = Modifier.fillMaxWidth(),
-                    onboarding=onboarding,
-                )
-            }
-        }
+            content = content,
+        )
     }
 }
 

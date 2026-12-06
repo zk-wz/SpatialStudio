@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
+import kotlin.math.exp
 
 /** A resize gesture keeps its original plane even when the system ray hits a different window. */
 internal class ModelGesturePlane(private val origin: Vector3,private val normal: Vector3,start: Vector3,viewer: Vector3) {
@@ -23,5 +24,23 @@ internal class ModelGesturePlane(private val origin: Vector3,private val normal:
             return (viewer+ray*t).takeIf {it.x.isFinite() && it.y.isFinite() && it.z.isFinite()}
         }
         private fun dot(a: Vector3,b: Vector3)=a.x*b.x+a.y*b.y+a.z*b.z
+    }
+}
+
+/** The opposite 3-D vertex stays fixed. Unlike a planar content resize this changes all axes together. */
+internal class ModelCornerResize(private val start: ShellPose, half: Vector3, sign: Vector3,
+    hit: Vector3, mouseEye: Vector3?) {
+    private val offset = start.rotation.rotateVector(
+        Vector3(sign.x * half.x, sign.y * half.y, sign.z * half.z) * (start.scale * MODEL_SELECTION_PADDING))
+    private val plane = mouseEye?.let { ModelGesturePlane(hit, start.rotation.rotateVector(Vector3(0f, 0f, 1f)), hit, it) }
+    private var travel = Vector3.ZERO
+
+    fun move(delta: Vector3, eye: Vector3?): ShellPose {
+        travel += if (plane != null && eye != null) plane.move(delta, eye) else delta
+        val along = projectedSpanRatio(offset.x.toDouble(), offset.y.toDouble(), travel.x.toDouble(),
+            travel.y.toDouble(), offset.z.toDouble(), travel.z.toDouble())
+        // Model scale has no pixel bounds; retain positive, reversible sizing through the fixed vertex.
+        val ratio = exp(.5 * along).toFloat()
+        return start.copy(position = start.position + offset * (ratio - 1f), scale = start.scale * ratio)
     }
 }
