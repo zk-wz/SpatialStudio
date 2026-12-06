@@ -11,6 +11,11 @@ data class WorkspaceEnvironmentChoice(
 )
 data class WorkspaceEnvironmentCandidate(val ticket: Long, val choice: WorkspaceEnvironmentChoice, val file: File)
 enum class WorkspacePhotoKind { PHOTO, PANORAMA }
+enum class WorkspacePhotoCapabilityStage { CHECKING, REQUIRED, DOWNLOADING, INSTALLING, READY, FAILED }
+
+data class WorkspacePhotoCapability(val stage: WorkspacePhotoCapabilityStage = WorkspacePhotoCapabilityStage.CHECKING,
+    val downloadBytes: Long = 0, val percent: Int = 0)
+
 data class WorkspacePhotoImage(val id: String, val name: String, val file: File, val builtInIndex: Int? = null,
     val kind: WorkspacePhotoKind = WorkspacePhotoKind.PHOTO)
 data class WorkspacePendingPhoto(val id: String, val name: String, val preview: File,
@@ -33,6 +38,8 @@ data class WorkspaceEnvironmentState(
 }
 interface WorkspaceEnvironmentSource {
     val state: StateFlow<WorkspaceEnvironmentState>
+    val photoCapability: StateFlow<WorkspacePhotoCapability>
+    fun acquirePhotoCapability()
     fun activate(restoreSaved: Boolean = true)
     fun deactivate() {}
     fun generatePhoto(image: WorkspacePhotoImage, longEdge: Int) {}

@@ -13,6 +13,7 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentCandidate
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentChoice
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentState
+import com.zkwz.spatialstudio.windowhost.WorkspacePhotoCapabilityStage
 import com.zkwz.spatialstudio.windowhost.WorkspacePhotoImage
 import com.zkwz.spatialstudio.windowhost.WorkspacePhotoKind
 import com.zkwz.spatialstudio.windowhost.WorkspacePendingPhoto
@@ -47,7 +48,9 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     private val artifacts = mutableMapOf<String, Artifact>()
     private val photoRoot = File(context.filesDir, "photo-environments")
     private val photos = mutableMapOf<String, WorkspaceEnvironmentChoice>()
-    private val photoGenerator = PhotoEnvironmentGenerator(context)
+    private val photoModel = PhotoDepthModel(context, scope) { report("photo_model_failed", reason = it.javaClass.simpleName) }
+    override val photoCapability = photoModel.state
+    private val photoGenerator = PhotoEnvironmentGenerator()
     private val photoLibraries = WorkspacePhotoKind.entries.associateWith { PhotoImageLibrary(context, it) }
     private val cache = File(context.filesDir, "spatial-environments")
     private val downloader = ArtifactDownloader(cache, allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
@@ -234,10 +237,13 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         }
     } }
 
+    override fun acquirePhotoCapability() = photoModel.acquire()
+
     override fun generatePhoto(image: WorkspacePhotoImage, longEdge: Int) { scope.launch(Dispatchers.Main.immediate) {
         initialized.await()
         state.first { it.stage != "Saving" }
         val isPanorama = image.kind == WorkspacePhotoKind.PANORAMA
+        if (!isPanorama && photoCapability.value.stage != WorkspacePhotoCapabilityStage.READY) return@launch
         val id = (if (isPanorama) "Panorama-" else "Photo-") + java.util.UUID.randomUUID().toString()
         val ticket = generation.incrementAndGet()
         val existing = mutable.value.choices.mapNotNull { it.photoDirectory }
@@ -268,7 +274,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
                     return@launch
                 }
                 if (isPanorama) photoGenerator.importPanorama(image.file, directory, image.name, sha)
-                else photoGenerator.generate(image.file, directory, image.name, key)
+                else photoGenerator.generate(image.file, directory, image.name, key, photoModel.modelFile())
                 currentCoroutineContext().ensureActive()
                 val choice = checkNotNull(readPhotoChoice(directory))
                 withContext(Dispatchers.Main.immediate) {

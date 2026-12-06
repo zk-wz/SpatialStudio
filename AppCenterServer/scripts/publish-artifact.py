@@ -25,7 +25,13 @@ def main():
     args.descriptor=args.descriptor.resolve()
     for p in (args.file,args.descriptor):
         if not p.resolve().is_relative_to(ROOT): raise ValueError('Paths must stay in the project')
-    if not args.tag.startswith(('patches-','apps-','rootfs-','scenes-')): raise ValueError('Invalid final artifact category')
+    if not args.tag.startswith(('patches-','apps-','rootfs-','scenes-','models-')): raise ValueError('Invalid final artifact category')
+    is_photo_model = args.tag.startswith('models-')
+    if is_photo_model:
+        import re
+        match = re.fullmatch(r'models-photo-depth-da3-([a-f0-9]{40})', args.tag)
+        if not match or args.file.name != f'photo-depth-da3-{match[1]}.zip' or args.patch_version:
+            raise ValueError('Photo depth model tag and ZIP must use the pinned ONNX revision')
     if args.tag.startswith('scenes-'):
         import re
         import datetime
@@ -49,23 +55,25 @@ def main():
         existing=[row for row in release.get('assets',[]) if row.get('name')==part['fileName']]
         if not existing: api.upload(args.tag,output/part['fileName'])
         url=module.public_asset(api.release(args.tag),part['fileName'],api.owner,api.repo,args.tag)
-        if args.patch_version:
-            if module.remote_digest(url,part['size']) != (part['size'],part['sha256']): raise ValueError('Published patch volume differs')
+        if args.patch_version or is_photo_model:
+            if module.remote_digest(url,part['size']) != (part['size'],part['sha256']): raise ValueError('Published volume differs')
         else: module.anonymous_range(url, part['size'])
         part['urls']=[url]
         print('Published final volume:',part['index'],part['size'],flush=True)
     validate(body)
     import subprocess,urllib.parse
-    kind='scenes' if args.scene_id else 'patches' if args.patch_version else 'rootfs' if args.tag.startswith('rootfs-') else 'apps'
+    kind='models' if is_photo_model else 'scenes' if args.scene_id else 'patches' if args.patch_version else 'rootfs' if args.tag.startswith('rootfs-') else 'apps'
     title=(('Wine能力补丁｜Wine '+args.patch_version.removeprefix('wine-') if args.patch_version.startswith('wine-') else '环境补丁｜环境 '+args.patch_version)+'｜'+args.tag) if args.patch_version else '最终成品｜'+args.tag
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     lines=[f'类别：{kind}',f'批次：{args.tag}',f'源码基准commit：{revision}',f'使用者：{args.descriptor.relative_to(ROOT)}',
         f'完整成品：{body["fileName"]} | {body["size"]} bytes | SHA-256 {body["sha256"]}','保留状态：使用中',
-        ('许可证与来源：空间环境为PICO固件原始资源，版权归PICO及原权利人。' if args.scene_id else
+        ('许可证与来源：Depth Anything 3 Small，Apache-2.0；ZIP内LICENSE及NOTICE记录上游模型和固定ONNX导出。' if is_photo_model else
+         '许可证与来源：空间环境为PICO固件原始资源，版权归PICO及原权利人。' if args.scene_id else
          '许可证与来源：成品内保留各软件包和组件的许可证及来源信息。')]
     lines += [f'附件 {p["index"]}：{p["fileName"]} | {p["size"]} bytes | SHA-256 {p["sha256"]} | '+p['urls'][0] for p in body['parts']]
     api.api('PATCH','/'+urllib.parse.quote(args.tag,safe=''),body=dict(tag_name=args.tag,name=title,body='\n'.join(lines)))
     body.update(format='spatial-bundle' if args.scene_id else 'tar' if args.file.name.endswith('.tar') else 'tar.zst' if args.file.name.endswith('.tar.zst') else 'tar.gz')
+    if is_photo_model: body.update(format='zip', id='photo-depth-da3', version=match[1])
     if args.scene_id: body.update(id=args.scene_id,version=args.scene_version)
     if args.patch_version:
         local=json.loads((args.file.parent/'artifact-local.json').read_text())

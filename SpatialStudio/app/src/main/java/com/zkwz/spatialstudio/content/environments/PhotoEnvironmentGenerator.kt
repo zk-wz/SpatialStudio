@@ -3,7 +3,6 @@ package com.zkwz.spatialstudio.content.environments
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.zkwz.spatialstudio.windowhost.PhotoPanorama
@@ -20,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /** Single-photo local inference; no source image is sent to any service. Color and depth stay independent. */
-internal class PhotoEnvironmentGenerator(private val context: Context) {
+internal class PhotoEnvironmentGenerator {
     private val inference = Mutex()
     private fun decodeSource(input: File): Bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(input)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -54,7 +53,7 @@ internal class PhotoEnvironmentGenerator(private val context: Context) {
         null
     }
 
-    suspend fun generate(input: File, target: File, name: String, key: PhotoConversionKey) = inference.withLock {
+    suspend fun generate(input: File, target: File, name: String, key: PhotoConversionKey, model: File) = inference.withLock {
         val source = decodeSource(input)
         val longEdge = key.longEdge
         try {
@@ -73,7 +72,6 @@ internal class PhotoEnvironmentGenerator(private val context: Context) {
                 values[pixels.size * 2 + i] = ((pixel and 255) / 255f - .406f) / .225f
             }
             val env = OrtEnvironment.getEnvironment()
-            val model = modelFile()
             val depth = OrtSession.SessionOptions().use { options ->
                 options.setIntraOpNumThreads(4)
                 options.setInterOpNumThreads(1)
@@ -180,17 +178,4 @@ internal class PhotoEnvironmentGenerator(private val context: Context) {
         } finally { panorama.recycle(); partial.delete() }
     }
 
-    /** ORT opens external weights relative to the graph. Extract once, outside the Java heap. */
-    private fun modelFile(): File {
-        val dir = File(context.filesDir, "photo-depth-da3-0b6a7f3").apply { mkdirs() }
-        for (name in listOf("model.onnx", "model.onnx_data")) {
-            val file = File(dir, name)
-            if (!file.exists()) {
-                val partial = File(dir, "$name.part")
-                context.assets.open(name).use { input -> partial.outputStream().use { input.copyTo(it) } }
-                java.nio.file.Files.move(partial.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            }
-        }
-        return File(dir, "model.onnx")
-    }
 }

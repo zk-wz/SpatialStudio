@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content
 
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,7 +23,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.LinearProgressIndicator
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.zkwz.spatialstudio.content.environments.PhotoImageFormats
@@ -36,6 +39,8 @@ import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
 import com.zkwz.spatialstudio.windowhost.R
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentState
+import com.zkwz.spatialstudio.windowhost.WorkspacePhotoCapability
+import com.zkwz.spatialstudio.windowhost.WorkspacePhotoCapabilityStage
 import com.zkwz.spatialstudio.windowhost.WorkspacePhotoKind
 import com.zkwz.spatialstudio.windowhost.androidFileRepository
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
@@ -61,8 +66,10 @@ internal fun PhotoImageLibraryPage(environments: WorkspaceEnvironmentSource, sta
     var deleteMode by remember { mutableStateOf(false) }
     var directory by remember { mutableStateOf("/mnt/shared/DCIM") }
     val busy = state.pendingId != null || state.stage == "Saving"
+    val capability = if (isPanorama) null else environments.photoCapability.collectAsStateWithLifecycle().value
+    val canInteract = !busy && (capability == null || capability.stage == WorkspacePhotoCapabilityStage.READY)
     val scroll = rememberScrollState()
-    ModelPresentationFrame(state.photoImages, state.photoLibraryReady, state.pendingId, longEdge, browse, directory, deleteMode)
+    ModelPresentationFrame(state.photoImages, state.photoLibraryReady, state.pendingId, longEdge, browse, directory, deleteMode, capability)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             WorkspaceIconButton(onClick = onBack, modifier = Modifier.size(42.dp),
@@ -72,6 +79,7 @@ internal fun PhotoImageLibraryPage(environments: WorkspaceEnvironmentSource, sta
             }
             ManagementPageHeading(stringResource(if (isPanorama) R.string.environment_add_panorama else R.string.environment_generate_panorama))
         }
+        if (capability != null) PhotoCapabilityStatus(capability, environments::acquirePhotoCapability)
         Column(Modifier.weight(1f).fillMaxWidth().workspaceScrollMotion(scroll).verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (isPanorama) {
@@ -82,7 +90,7 @@ internal fun PhotoImageLibraryPage(environments: WorkspaceEnvironmentSource, sta
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (preset in PhotoQualityPreset.entries) {
                         val size = preset.longEdge; val label = preset.label
-                        ManagementButton(onClick = { setLongEdge(size) }, modifier = Modifier.weight(1f), enabled = !busy,
+                        ManagementButton(onClick = { setLongEdge(size) }, modifier = Modifier.weight(1f), enabled = canInteract,
                             tone = if (longEdge == size) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY) {
                             ManagementControlText(stringResource(label))
                         }
@@ -95,19 +103,19 @@ internal fun PhotoImageLibraryPage(environments: WorkspaceEnvironmentSource, sta
                 for (image in state.photoImages.filter { it.kind == kind }) {
                     val builtIn = image.builtInIndex != null
                     val title = image.builtInIndex?.let { stringResource(R.string.photo_library_sample, it) } ?: image.name
-                    add(EnvironmentCard(title, previewFile = image.file, enabled = !busy && (!deleteMode || !builtIn),
+                    add(EnvironmentCard(title, previewFile = image.file, enabled = canInteract && (!deleteMode || !builtIn),
                         deletion = deleteMode && !builtIn, nonDeletable = deleteMode && builtIn,
                         onClick = {
                             if (deleteMode) environments.deletePhotoImage(image.id)
                             else { environments.generatePhoto(image, longEdge); onBack() }
                         }))
                 }
-                add(EnvironmentCard(stringResource(R.string.photo_library_add), actionIcon = R.drawable.ic_environment_photo_add, enabled = state.photoLibraryReady && !busy && !deleteMode,
+                add(EnvironmentCard(stringResource(R.string.photo_library_add), actionIcon = R.drawable.ic_environment_photo_add, enabled = state.photoLibraryReady && canInteract && !deleteMode,
                     onClick = {
                         scope.launch { snackbar.show(addHint, duration = WorkspaceSnackbarDuration.custom(7000)) }
                         browse = true
                     }))
-                add(deleteModeCard(R.string.photo_library_delete, deleteMode, enabled = state.photoLibraryReady && !busy) { deleteMode = !deleteMode })
+                add(deleteModeCard(R.string.photo_library_delete, deleteMode, enabled = state.photoLibraryReady && canInteract) { deleteMode = !deleteMode })
             })
         }
     }
@@ -122,5 +130,33 @@ internal fun PhotoImageLibraryPage(environments: WorkspaceEnvironmentSource, sta
                     scope.launch { snackbar.show(unsupported, duration = WorkspaceSnackbarDuration.custom(3500)) }
                 }
             }, close = { browse = false })
+    }
+}
+
+@Composable
+private fun PhotoCapabilityStatus(capability: WorkspacePhotoCapability, acquire: () -> Unit) {
+    when (capability.stage) {
+        WorkspacePhotoCapabilityStage.READY -> Unit
+        WorkspacePhotoCapabilityStage.CHECKING -> ManagementBody(stringResource(R.string.photo_capability_checking))
+        WorkspacePhotoCapabilityStage.REQUIRED, WorkspacePhotoCapabilityStage.FAILED -> {
+            val failed = capability.stage == WorkspacePhotoCapabilityStage.FAILED
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val message = if (failed) stringResource(R.string.photo_capability_failed) else
+                    stringResource(R.string.photo_capability_required, Formatter.formatShortFileSize(LocalContext.current, capability.downloadBytes))
+                Column(Modifier.weight(1f)) { ManagementBody(message) }
+                ManagementButton(onClick = acquire, tone = ManagementButtonTone.PRIMARY) {
+                    ManagementControlText(stringResource(if (failed) R.string.photo_capability_retry else R.string.photo_capability_acquire))
+                }
+            }
+        }
+        WorkspacePhotoCapabilityStage.DOWNLOADING, WorkspacePhotoCapabilityStage.INSTALLING -> {
+            val installing = capability.stage == WorkspacePhotoCapabilityStage.INSTALLING
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ManagementBody(if (installing) stringResource(R.string.photo_capability_installing) else
+                    stringResource(R.string.photo_capability_downloading, capability.percent))
+                LinearProgressIndicator(progress = { if (installing) 1f else capability.percent / 100f }, modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 }

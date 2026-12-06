@@ -160,6 +160,13 @@
     <string name="panorama_environment_pending">Loading · tap to cancel</string>
     <string name="photo_library_back">Back</string>
     <string name="photo_library_description">Local CPU inference, preserving original 4K image detail</string>
+    <string name="photo_capability_checking">Checking conversion capability…</string>
+    <string name="photo_capability_required">Download the conversion model to use this feature (%1$s).</string>
+    <string name="photo_capability_acquire">Get capability</string>
+    <string name="photo_capability_downloading">Downloading conversion model · %1$d%%</string>
+    <string name="photo_capability_installing">Installing conversion model…</string>
+    <string name="photo_capability_failed">Couldn’t prepare the conversion model.</string>
+    <string name="photo_capability_retry">Retry</string>
     <string name="photo_library_title">Images</string>
     <string name="photo_library_loading">Loading images…</string>
     <string name="photo_library_sample">Sample %1$d</string>

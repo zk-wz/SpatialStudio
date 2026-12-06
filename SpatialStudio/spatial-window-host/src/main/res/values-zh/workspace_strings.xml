@@ -160,6 +160,13 @@
     <string name="panorama_environment_pending">加载中 · 点击取消</string>
     <string name="photo_library_back">返回</string>
     <string name="photo_library_description">本地CPU推理，保留原始4K图片细节</string>
+    <string name="photo_capability_checking">正在检查转换能力…</string>
+    <string name="photo_capability_required">首次转换需获取能力（%1$s）。</string>
+    <string name="photo_capability_acquire">获取能力</string>
+    <string name="photo_capability_downloading">正在下载转换模型 · %1$d%%</string>
+    <string name="photo_capability_installing">正在安装转换模型…</string>
+    <string name="photo_capability_failed">获取转换能力失败。</string>
+    <string name="photo_capability_retry">重试</string>
     <string name="photo_library_title">图片</string>
     <string name="photo_library_loading">正在加载图片…</string>
     <string name="photo_library_sample">示例 %1$d</string>
