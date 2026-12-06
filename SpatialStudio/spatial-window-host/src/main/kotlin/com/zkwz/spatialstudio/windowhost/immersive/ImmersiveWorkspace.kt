@@ -187,6 +187,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     LaunchedEffect(scene,touchpadSpeed) {scene.touchpadScrollPercent=touchpadSpeed}
     val gazeCursor by provider.immersiveGazeCursorEnabled.collectAsState(false)
     LaunchedEffect(scene,gazeCursor) {scene.gazeCursorEnabled=gazeCursor}
+    LaunchedEffect(scene,provider) {
+        provider.windowDragScroll.collect {scene.updateDragScrollMode(it)}
+    }
+    LaunchedEffect(scene,provider) {
+        provider.windowHandProtection.collect {scene.updateHandProtectionMode(it)}
+    }
     environments?.let { ImmersiveEnvironment(scene, it) }
     LaunchedEffect(scene, environments) {
         if (environments == null) awaitEntryBackdropFrame(scene)
@@ -470,7 +476,7 @@ private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
         scene.host.registry.windows.map {it[window.id]}.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue=scene.host.registry.windows.value[window.id])
     val source=record?.contentSource
-    if(source?.hasSideControls==true && (record?.onboardingOwned!=true || source==WindowContentSource.HOST_ONBOARDING_DEMO && scene.onboarding.showDemoSideControls && window.id==scene.onboarding.demoId))FullWindowSideControls(scene,window,record?.appId,source)
+    if(source?.hasSideControls==true && (record?.onboardingOwned!=true || source==WindowContentSource.HOST_ONBOARDING_DEMO && scene.onboarding.showDemoSideControls && window.id==scene.onboarding.demoId))FullWindowSideControls(scene,window,source)
     if(source==WindowContentSource.HOST_TRANSLATION)return
     val tool=scene.translationTool(window.id)?:return
     val density=androidx.compose.ui.platform.LocalDensity.current

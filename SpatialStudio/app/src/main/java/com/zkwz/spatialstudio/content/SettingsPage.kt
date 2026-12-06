@@ -125,13 +125,9 @@ private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, g
             Column(Modifier.fillMaxSize().workspaceScrollMotion(contentScroll).managementScrollbar(contentScroll).verticalScroll(contentScroll).padding(end = 12.dp)) {
                 when (section) {
                     SettingsSection.GENERAL -> GeneralSetting(graph)
-                    SettingsSection.ONBOARDING -> OnboardingSetting(graph)
+                    SettingsSection.ONBOARDING -> OnboardingSetting(graph, workspace.mode == WorkspaceMode.IMMERSIVE)
                     SettingsSection.FEATURES -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                        if (workspace.mode == WorkspaceMode.IMMERSIVE) {
-                            GazeCursorSetting(graph)
-                            DesktopSetting(graph)
-                        }
-                        DragScrollSetting(graph)
+                        EyeHandControlSetting(graph, workspace.mode == WorkspaceMode.IMMERSIVE)
                         ScreenshotSetting(graph)
                         TranslationSetting(graph)
                     }
@@ -147,44 +143,54 @@ private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, g
 
 
 @Composable
-private fun GazeCursorSetting(graph: AppGraph) {
+private fun EyeHandControlSetting(graph: AppGraph, full: Boolean) {
     val preferences by graph.settings.snapshot.collectAsState()
-    val saving by graph.settings.immersiveGazeCursorSaving.collectAsState()
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    val gazeSaving by graph.settings.immersiveGazeCursorSaving.collectAsState()
+    val handSaving by graph.settings.handProtectionSaving.collectAsState()
+    val scrollSaving by graph.settings.dragScrollSaving.collectAsState()
+    val values = preferences.values
+    val enabled = preferences.ready && preferences.writable
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(values.immersiveGazeCursorEnabled,
+        values.windowHandProtection, values.windowDragScroll,
+        gazeSaving, handSaving, scrollSaving)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementSectionHeading(stringResource(R.string.shell_interaction_settings_title))
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ManagementBody(stringResource(R.string.shell_gaze_cursor_settings_enabled))
-            Switch(checked = preferences.values.immersiveGazeCursorEnabled,
-                enabled = preferences.ready && preferences.writable && !saving,
-                onCheckedChange = { graph.settings.saveImmersiveGazeCursorEnabled(it) })
+        if (full) {
+            EyeHandOption(stringResource(R.string.shell_gaze_cursor_settings_enabled), values.immersiveGazeCursorEnabled,
+                enabled && !gazeSaving) { graph.settings.saveImmersiveGazeCursorEnabled(it) }
         }
-        ManagementBody(stringResource(R.string.shell_gaze_cursor_settings_description))
+        EyeHandOption(stringResource(R.string.management_hand_protection), values.windowHandProtection,
+            enabled && !handSaving, stringResource(R.string.management_hand_protection_help)) { graph.settings.saveWindowHandProtection(it) }
+        EyeHandOption(stringResource(R.string.drag_scroll_settings_enabled), values.windowDragScroll,
+            enabled && !scrollSaving, stringResource(R.string.drag_scroll_settings_help)) { graph.settings.saveWindowDragScroll(it) }
     }
 }
 
 @Composable
-private fun DragScrollSetting(graph: AppGraph) {
-    val preferences by graph.settings.snapshot.collectAsState()
-    val saving by graph.settings.dragScrollSaving.collectAsState()
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        ManagementSectionHeading(stringResource(R.string.drag_scroll_settings_title))
-        val enabled = preferences.ready && preferences.writable && !saving
-        DragScrollOption(stringResource(R.string.drag_scroll_settings_enabled), preferences.values.windowDragScroll, enabled) {
-            graph.settings.saveWindowDragScroll(it)
-        }
-        DragScrollOption(stringResource(R.string.drag_scroll_settings_default), preferences.values.windowDragScrollDefaultEnabled,
-            enabled && preferences.values.windowDragScroll) { graph.settings.saveWindowDragScrollDefaultEnabled(it) }
-        DragScrollOption(stringResource(R.string.drag_scroll_settings_remember), preferences.values.windowDragScrollRememberApplications,
-            enabled && preferences.values.windowDragScroll) { graph.settings.saveWindowDragScrollRememberApplications(it) }
-        ManagementBody(stringResource(R.string.drag_scroll_settings_description))
-    }
-}
-
-@Composable
-private fun DragScrollOption(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+private fun EyeHandOption(label: String, checked: Boolean, enabled: Boolean, help: String? = null, onChange: (Boolean) -> Unit) {
+    var helpOpen by remember { mutableStateOf(false) }
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(helpOpen)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementBody(label)
         Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+        if (help != null) WorkspaceIconButton(
+            onClick = { helpOpen = true },
+            modifier = Modifier.size(36.dp),
+            colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Transparent,
+                contentColor = workspaceComponentColors().labelPrimary),
+        ) {
+            Icon(painterResource(R.drawable.ic_settings_info), stringResource(R.string.management_mode_help, label),
+                modifier = Modifier.size(22.dp))
+        }
+    }
+    if (helpOpen && help != null) {
+        BasicAlertDialog(onDismissRequest = { helpOpen = false }) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ManagementSubheading(label)
+                ManagementBody(help)
+                ManagementButton(onClick = { helpOpen = false }) { Text(stringResource(R.string.management_close)) }
+            }
+        }
     }
 }
 
@@ -198,14 +204,14 @@ private fun GeneralSetting(graph: AppGraph) {
 }
 
 @Composable
-private fun OnboardingSetting(graph: AppGraph) {
+private fun OnboardingSetting(graph: AppGraph, full: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_onboarding))
         ManagementBody(stringResource(R.string.management_onboarding_help))
-        ManagementButton(onClick = { graph.onboarding.reset() }) {
+        ManagementButton(onClick = { if (full) graph.windowHost.workspace.openOnboarding() else graph.onboarding.reset() }) {
             Text(stringResource(R.string.management_replay_onboarding))
         }
-        ManagementBody(stringResource(R.string.management_replay_onboarding_help))
+        ManagementBody(stringResource(if (full) R.string.management_replay_full_onboarding_help else R.string.management_replay_onboarding_help))
     }
 }
 
@@ -214,6 +220,7 @@ private fun AndroidSettingsShortcut() {
     val context = LocalContext.current
     var openFailed by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ManagementSectionHeading(stringResource(R.string.management_system_settings))
         ManagementButton(onClick = {
             val intent = Intent(Settings.ACTION_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -271,23 +278,7 @@ private fun KeyboardSetting(graph: AppGraph) {
         InputMethodSetting(graph, preferences, saving)
         Spacer(Modifier.height(12.dp))
         TouchpadSetting(graph, preferences)
-        Spacer(Modifier.height(12.dp))
-        val handSaving by graph.settings.handProtectionSaving.collectAsState()
-        ManagementSectionHeading(stringResource(R.string.management_protection))
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            ManagementBody(stringResource(R.string.management_hand_protection))
-            Switch(checked = preferences.values.windowHandProtection,
-                enabled = preferences.ready && preferences.writable && !handSaving,
-                onCheckedChange = { graph.settings.saveWindowHandProtection(it) })
-        }
-        if (preferences.values.windowHandProtection) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                ManagementBody(stringResource(R.string.management_hand_default_locked))
-                Switch(checked = preferences.values.windowHandProtectionDefaultLocked,
-                    enabled = preferences.ready && preferences.writable && !handSaving,
-                    onCheckedChange = { graph.settings.saveWindowHandProtectionDefaultLocked(it) })
-            }
-        }
+
     }
     if (unsupported) {
         BasicAlertDialog(onDismissRequest = graph.settings::dismissKeyboardUnsupported) {
@@ -374,6 +365,8 @@ private fun FontSizeSetting(graph: AppGraph) {
     val saving by graph.settings.fontSaving.collectAsState()
     val restart = graph.storeController.applicationRestart
     val restartState by restart.snapshot.collectAsState()
+    val restartRequired by graph.settings.fontRestartRequired.collectAsState()
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(preferences.values.linuxFontSize, saving, restartRequired, restartState)
     val enabled = preferences.ready && preferences.writable && !saving && !restartState.running
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_font_size))
@@ -388,11 +381,13 @@ private fun FontSizeSetting(graph: AppGraph) {
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
-        ManagementButton(enabled = enabled, onClick = restart::request) { Text(stringResource(R.string.management_restart)) }
-        ManagementBody(stringResource(R.string.management_restart_help))
-        if (restartState.phase == ApplicationRestartPhase.FAILED) {
-            ManagementBody(restartMessage(restartState.result))
+        if (restartRequired) {
+            Spacer(Modifier.height(4.dp))
+            ManagementButton(enabled = enabled, onClick = restart::request) { Text(stringResource(R.string.management_restart)) }
+            ManagementBody(stringResource(R.string.management_restart_help))
+            if (restartState.phase == ApplicationRestartPhase.FAILED) {
+                ManagementBody(restartMessage(restartState.result))
+            }
         }
     }
     if (restartState.phase == ApplicationRestartPhase.CONFIRMATION || restartState.running) {

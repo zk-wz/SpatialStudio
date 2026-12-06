@@ -39,26 +39,13 @@ internal const val SIDE_CONTROL_GAP_DP = 8f
 private const val REVEAL_MS = 220
 
 @Composable
-internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, appId: String?, source: WindowContentSource) {
+internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, source: WindowContentSource) {
     val provider = scene.activity.applicationContext as SpatialWindowHostProvider
-    val protection by provider.windowHandProtection.collectAsStateWithLifecycle(initialValue = null)
-    val defaultLocked by provider.windowHandProtectionDefaultLocked.collectAsStateWithLifecycle(initialValue = null)
-    val scrollPreferences by provider.dragScrollPreferences.collectAsStateWithLifecycle(initialValue = null)
+    val protection = scene.handProtectionEnabled
     val translationSettings by provider.translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
-    val scrollAppId = source.sideControlsAppId ?: appId
     val tutorial=source==WindowContentSource.HOST_ONBOARDING_DEMO && scene.onboarding.active
     val keyboardOpen = scene.keyboard.visible
     val translation = scene.panels.attachedTranslation(window.id)
-    SideEffect {
-        if(tutorial)window.sideHandLocked=false
-        else if (protection != null && defaultLocked != null) {
-            if (protection == false) window.sideHandLocked = false
-            else if (window.sideHandLocked == null) window.sideHandLocked = defaultLocked
-        }
-        scene.applySideScroll(window, scrollPreferences?.let { settings ->
-            settings.provided && (window.sideScrollChoice ?: settings.initialMode(scrollAppId))
-        } == true)
-    }
     val managed by remember(scene, window.id) {
         scene.shell.desktop.state.map { window.id in it.membership }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = window.managed)
@@ -80,8 +67,8 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
                     },
                 )
             } else {
-                val controls = windowSideButtons(protection == true, window.sideHandLocked == true, null, true, keyboardOpen,
-                    onLock = { window.sideHandLocked = window.sideHandLocked != true },
+                val controls = windowSideButtons(protection, window.sideHandLocked, null, true, keyboardOpen,
+                    onLock = { window.sideHandLocked = !window.sideHandLocked },
                     onScroll = {},
                     onKeyboard = { if (scene.keyboard.visible) scene.keyboard.close() else scene.openKeyboard() },
                     translationOpen = translation?.retiring == false,

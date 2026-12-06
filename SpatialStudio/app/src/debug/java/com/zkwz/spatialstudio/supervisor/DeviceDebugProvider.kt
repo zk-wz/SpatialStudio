@@ -359,16 +359,10 @@ class DeviceDebugProvider : ContentProvider() {
                 graph.appScope.launch(Dispatchers.IO) {
                     fun boolean(key: String): Boolean? = extras?.getString(key)?.let { require(it == "true" || it == "false"); it == "true" }
                     boolean("provided")?.let { check(graph.settings.saveWindowDragScroll(it).await()) }
-                    boolean("default_enabled")?.let { check(graph.settings.saveWindowDragScrollDefaultEnabled(it).await()) }
-                    boolean("remember")?.let { check(graph.settings.saveWindowDragScrollRememberApplications(it).await()) }
-                    extras?.getString("forget_app")?.let { check(graph.settings.forgetApplicationDragScrollMode(it).await()) }
                     if (extras?.getString("reload") == "true") graph.settings.reload()
                     val values = graph.settings.preferences()
                     writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION).put("operation", method)
-                        .put("requestId", requestId).put("result", "ok").put("enabled", values.windowDragScroll)
-                        .put("defaultEnabled", values.windowDragScrollDefaultEnabled)
-                        .put("rememberApplications", values.windowDragScrollRememberApplications)
-                        .put("applicationModes", JSONObject(values.windowDragScrollApplicationModes)))
+                        .put("requestId", requestId).put("result", "ok").put("enabled", values.windowDragScroll))
                 }
             }
             "side_panel_capture" -> {
@@ -458,12 +452,10 @@ class DeviceDebugProvider : ContentProvider() {
                 } }
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 graph.appScope.launch(Dispatchers.IO) {
-                    val defaultLocked = extras?.getString("default_locked")?.let { when (it) { "true" -> true; "false" -> false; else -> error("invalid default lock") } }
-                    val saved = (enabled == null || graph.settings.saveWindowHandProtection(enabled).await()) &&
-                        (defaultLocked == null || graph.settings.saveWindowHandProtectionDefaultLocked(defaultLocked).await())
+                    val saved = enabled == null || graph.settings.saveWindowHandProtection(enabled).await()
                     val prefs = graph.settings.preferences()
                     writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION).put("operation", method)
-                        .put("requestId", requestId).put("result", if (saved) "ok" else "error").put("enabled", prefs.windowHandProtection).put("defaultLocked", prefs.windowHandProtectionDefaultLocked))
+                        .put("requestId", requestId).put("result", if (saved) "ok" else "error").put("enabled", prefs.windowHandProtection))
                 }
             }
             "keyboard_settings" -> {

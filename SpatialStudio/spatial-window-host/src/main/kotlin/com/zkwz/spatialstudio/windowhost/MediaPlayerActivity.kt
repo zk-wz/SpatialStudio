@@ -199,10 +199,10 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     @Composable
     internal fun PlayerContent() {
         val protection by (applicationContext as SpatialWindowHostProvider).windowHandProtection.collectAsState<Boolean, Boolean?>(null)
-        val defaultLocked by (applicationContext as SpatialWindowHostProvider).windowHandProtectionDefaultLocked.collectAsState<Boolean, Boolean?>(null)
+
         var handLocked by androidx.compose.runtime.remember { mutableStateOf(false) }
         val keyboardMode by (applicationContext as SpatialWindowHostProvider).linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
-        val dragScroll = rememberHostDragScrollMode(windowId?.raw.orEmpty(), "com.zkwz.spatialstudio.player")
+        val dragScroll by (applicationContext as SpatialWindowHostProvider).windowDragScroll.collectAsState(false)
         val normalSoftInputMode = androidx.compose.runtime.remember { window.attributes.softInputMode }
         androidx.compose.runtime.LaunchedEffect(keyboardMode) {
             window.setSoftInputMode(if (keyboardMode == LinuxKeyboardMode.FULL)
@@ -213,12 +213,12 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         androidx.compose.runtime.DisposableEffect(keyboard) { hostKeyboard = keyboard; onDispose { if (hostKeyboard === keyboard) hostKeyboard = null } }
         WindowSideControls(protection,beforeOpenBuiltinKeyboard=keyboard::closeSystemKeyboard,
             onKeyboardAttach = { keyboard.shortcut = it }, onKeyboardDetach = { if (keyboard.shortcut === it) keyboard.shortcut = null },
-            windowKey = windowId?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
-            scrollEnabled = dragScroll.enabled.takeIf { dragScroll.available }, onScrollChanged = dragScroll.change,
+            windowKey = windowId?.raw.orEmpty(), onLockedChanged = { handLocked = it },
+            scrollEnabled = dragScroll, onScrollChanged = (applicationContext as SpatialWindowHostProvider)::setWindowDragScrollEnabled,
             translationState = screenshot?.translationState,
             onOpenTranslation = { screenshotController()?.openTranslation() })
         HostPcKeyboardContent(keyboard, keyboardMode == LinuxKeyboardMode.FULL, owner=windowId,builtin=keyboardMode==LinuxKeyboardMode.BUILTIN) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll.enabled) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll) {
         MediaPlayerContent(filesDir, sourceFile, uiSnapshot,
             videoView = { buildView(sourceFile?.name.orEmpty()) },
             chooseFile = ::selectFile,

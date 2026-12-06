@@ -5,9 +5,7 @@
     <string name="status_store_hash_missing">下载信息缺少有效 SHA-256，已停止安装</string>
     <string name="management_home">首页</string>
     <string name="management_apps">应用中心</string>
-    <string name="management_widgets">小组件</string>
     <string name="widgets_notebook">便签本</string>
-    <string name="widgets_notebook_hint">把便签本放进空间，指向封面，轻捏并松开即可写便签。</string>
     <string name="widgets_place">放置便签本</string>
     <string name="widgets_saved">已保存的便签</string>
     <string name="widgets_empty">从便签本撕下的便签会收在这里。</string>
@@ -170,6 +168,7 @@
     <string name="management_onboarding">引导</string>
     <string name="management_onboarding_help">重新查看使用引导。</string>
     <string name="management_replay_onboarding">重新播放引导</string>
+    <string name="management_replay_full_onboarding_help">重新播放沉浸模式引导，保留当前工作区。</string>
     <string name="management_replay_onboarding_help">只重置引导标记，不会删除应用、设置或运行环境。</string>
     <string name="management_subprocess_limit_title">建议关闭子进程限制</string>
     <string name="management_subprocess_limit_intro">建议高级用户开启「停止限制子进程」，减少系统提前清理 Linux 会话造成的中断。</string>
@@ -177,6 +176,7 @@
     <string name="management_subprocess_limit_find_developer">在原生设置的「关于本机」中，连续点击「设备标识符」一栏的「Build 号」，启用 Android 开发者选项。</string>
     <string name="management_subprocess_limit_change">进入「系统 → 开发者选项」，下滑到「应用」一栏，开启「停止限制子进程」。</string>
     <string name="management_subprocess_limit_scope">此开关影响整台头显，可在同一位置关闭。</string>
+    <string name="management_system_settings">系统设置</string>
     <string name="management_subprocess_limit_open_settings">打开 Android 原生设置</string>
     <string name="management_subprocess_limit_open_failed">当前系统无法打开 Android 原生设置。</string>
     <string name="management_subprocess_limit_reminder">%1$s 开销较大。系统当前仍限制子进程数量，关闭限制可减少 Linux 会话被提前清理造成的中断。操作步骤见「高级」。</string>
@@ -199,9 +199,9 @@
     <string name="management_input_larger">放大</string>
     <string name="management_reset_default">恢复默认</string>
     <string name="management_font_restart_notice">重启应用后生效</string>
-    <string name="management_protection">防误触</string>
+    <string name="management_hand_protection_help">开启后禁用眼手点击窗口内容。</string>
+    <string name="management_mode_help">%1$s说明</string>
     <string name="management_hand_protection">防误触模式</string>
-    <string name="management_hand_default_locked">默认上锁</string>
     <string name="management_capability_question">安装扩展</string>
     <string name="management_capability_installing">安装中</string>
     <string name="management_capability_failed">额外能力安装未完成</string>

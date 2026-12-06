@@ -206,17 +206,12 @@ class WindowHostPureTest {
     }
 
     @Test
-    fun nativeManagementWindowsShareOrdinarySideControlsAndIndependentScrollIdentity() {
+    fun nativeManagementWindowsShareOrdinarySideControls() {
         val native=listOf(WindowContentSource.HOST_SETTINGS,WindowContentSource.HOST_MODEL_PLACEMENT,
             WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,
             WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
         assertTrue(WindowContentSource.LINUX.hasSideControls)
-        assertTrue(native.all { it.hasSideControls && DragScrollPreferences.validAppId(it.sideControlsAppId) })
-        assertEquals(native.size,native.map { it.sideControlsAppId }.distinct().size)
-        val preferences=DragScrollPreferences(rememberApplications=true,
-            applicationModes=mapOf(checkNotNull(WindowContentSource.HOST_APP_CENTER.sideControlsAppId) to true))
-        assertTrue(preferences.initialMode(WindowContentSource.HOST_APP_CENTER.sideControlsAppId))
-        assertFalse(preferences.initialMode(WindowContentSource.HOST_SETTINGS.sideControlsAppId))
+        assertTrue(native.all { it.hasSideControls })
         assertFalse(WindowContentSource.HOST_TRANSLATION.hasSideControls)
         assertFalse(WindowContentSource.HOST_IMAGE.hasSideControls)
         assertFalse(WindowContentSource.HOST_NOTE_EDITOR.hasSideControls)
@@ -229,7 +224,6 @@ class WindowHostPureTest {
         assertTrue(paper.ordinaryHostUi)
         assertTrue(paper.independentlyManaged)
         assertFalse(paper.hasSideControls)
-        assertNull(paper.sideControlsAppId)
         assertFalse(editor.independentlyManaged)
         assertFalse(editor.hasSideControls)
     }

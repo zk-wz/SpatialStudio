@@ -115,50 +115,34 @@ class SettingsRepositoryTest {
         assertFalse(reopened.editFileQuickAccess("/home/../untrusted", true).await())
     }
 
-    @Test fun applicationScrollModesPersistIndependentlyAndHonorTheRememberSwitch() = runTest {
-        val storage = MemoryStorage("""{"schemaVersion":1,"future":17}""")
+    @Test fun obsoleteApplicationScrollSettingsAreIgnoredAndRemovedOnNextSuccessfulSave() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"window.dragScroll":true,"window.dragScroll.defaultEnabled":true,"window.dragScroll.rememberApplications":true,"window.dragScroll.applicationModes":{"org.example.app":true},"future":17}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertFalse(repo.saveApplicationDragScrollMode("org.example.app", true).await())
-        assertTrue(repo.saveWindowDragScrollDefaultEnabled(true).await())
-        assertTrue(repo.saveWindowDragScrollRememberApplications(true).await())
-        assertTrue(repo.saveApplicationDragScrollMode("org.example.app", false).await())
-        assertTrue(repo.saveApplicationDragScrollMode("org.example.other", true).await())
-        val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences()
-        assertFalse(reopened.dragScroll.initialMode("org.example.app"))
-        assertTrue(reopened.dragScroll.initialMode("org.example.other"))
-        assertTrue(reopened.dragScroll.initialMode("org.example.fresh"))
-        assertEquals(17, JSONObject(storage.text!!).getInt("future"))
-        assertTrue(repo.saveWindowDragScrollRememberApplications(false).await())
-        assertFalse(repo.saveApplicationDragScrollMode("org.example.other", false).await())
-        assertTrue(repo.preferences().windowDragScrollApplicationModes.getValue("org.example.other"))
-        assertTrue(repo.forgetApplicationDragScrollMode("org.example.other").await())
-        assertFalse("org.example.other" in repo.preferences().windowDragScrollApplicationModes)
-        assertTrue("org.example.app" in repo.preferences().windowDragScrollApplicationModes)
-    }
-
-    @Test fun rapidModeChangesCannotPersistAnOlderChoiceAndFailedWritesKeepPreviousRecords() = runTest {
-        val storage = MemoryStorage()
-        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertTrue(repo.saveWindowDragScrollRememberApplications(true).await())
-        val first = repo.saveApplicationDragScrollMode("org.example.app", true)
-        val last = repo.saveApplicationDragScrollMode("org.example.app", false)
-        first.await(); last.await()
-        assertFalse(repo.preferences().windowDragScrollApplicationModes.getValue("org.example.app"))
+        assertFalse(repo.preferences().windowDragScroll)
+        assertEquals(0, storage.writes)
         val before = storage.text
         storage.failWrite = true
-        assertFalse(repo.saveApplicationDragScrollMode("org.example.app", true).await())
+        assertFalse(repo.saveWindowDragScroll(true).await())
         assertEquals(before, storage.text)
-        assertFalse(repo.preferences().windowDragScrollApplicationModes.getValue("org.example.app"))
-        assertFalse(repo.saveApplicationDragScrollMode("../file", true).await())
+        assertFalse(repo.preferences().windowDragScroll)
+        storage.failWrite = false
+        assertTrue(repo.saveWindowDragScroll(true).await())
+        val document = JSONObject(storage.text!!)
+        assertTrue(document.getBoolean("window.dragScrollMode"))
+        assertFalse(document.has("window.dragScroll"))
+        assertFalse(document.has("window.dragScroll.defaultEnabled"))
+        assertFalse(document.has("window.dragScroll.rememberApplications"))
+        assertFalse(document.has("window.dragScroll.applicationModes"))
+        assertEquals(17, document.getInt("future"))
+        repo.reload()
+        assertTrue(repo.preferences().windowDragScroll)
     }
 
-    @Test fun dragScrollProvisionDefaultsOnAndModeDefaultsOffWithoutChangingOtherSettings() = runTest {
+    @Test fun dragScrollModeDefaultsOffAndOnlyExplicitSelectionPersists() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"future":17}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         val before = repo.preferences()
-        assertTrue(before.windowDragScroll)
-        assertFalse(before.windowDragScrollDefaultEnabled)
-        assertFalse(before.windowDragScrollRememberApplications)
+        assertFalse(before.windowDragScroll)
         assertEquals(0, storage.writes)
         assertTrue(repo.saveWindowDragScroll(true).await())
         assertEquals(before.copy(windowDragScroll = true), repo.preferences())
@@ -168,7 +152,7 @@ class SettingsRepositoryTest {
         repo.reload()
         assertFalse(repo.preferences().windowDragScroll)
         for (value in listOf("\"true\"", "1", "null", "[]")) {
-            assertTrue(SettingsCodec.decode("""{"schemaVersion":1,"window.dragScroll":$value}""").values.windowDragScroll)
+            assertFalse(SettingsCodec.decode("""{"schemaVersion":1,"window.dragScrollMode":$value}""").values.windowDragScroll)
         }
     }
 
@@ -214,20 +198,18 @@ class SettingsRepositoryTest {
         assertEquals(com.zkwz.spatialstudio.windowhost.KeyboardShortcut(29,6),repo.preferences().screenshot.capture)
     }
 
-    @Test fun defaultLockIsSeparatePersistentAndDoesNotEnableProtection() = runTest {
-        val storage = MemoryStorage()
+    @Test fun formerProtectionAvailabilityDoesNotUnexpectedlyLockWindows() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"window.handProtection":true,"window.handProtectionDefaultLocked":false,"future":17}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertFalse(repo.preferences().windowHandProtectionDefaultLocked)
-        assertTrue(repo.saveWindowHandProtectionDefaultLocked(true).await())
         assertFalse(repo.preferences().windowHandProtection)
-        assertTrue(repo.preferences().windowHandProtectionDefaultLocked)
+        assertEquals(0, storage.writes)
         assertTrue(repo.saveWindowHandProtection(true).await())
-        assertTrue(repo.saveWindowHandProtection(false).await())
-        repo.reload()
-        assertTrue(repo.preferences().windowHandProtectionDefaultLocked)
-        storage.failWrite = true
-        assertFalse(repo.saveWindowHandProtectionDefaultLocked(false).await())
-        assertTrue(repo.preferences().windowHandProtectionDefaultLocked)
+        val document = JSONObject(storage.text!!)
+        assertTrue(document.getBoolean("window.handProtectionMode"))
+        assertFalse(document.has("window.handProtection"))
+        assertFalse(document.has("window.handProtectionDefaultLocked"))
+        assertEquals(17, document.getInt("future"))
+        assertTrue(SettingsCodec.decode("""{"schemaVersion":1,"window.handProtection":true,"window.handProtectionDefaultLocked":true}""").values.windowHandProtection)
     }
 
     @Test fun handProtectionIsOptInIndependentAndSurvivesReload() = runTest {
@@ -235,7 +217,7 @@ class SettingsRepositoryTest {
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         assertFalse(repo.preferences().windowHandProtection)
         assertTrue(repo.saveWindowHandProtection(true).await())
-        assertTrue(JSONObject(storage.text!!).getBoolean("window.handProtection"))
+        assertTrue(JSONObject(storage.text!!).getBoolean("window.handProtectionMode"))
         assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.STANDARD).await())
         assertTrue(repo.preferences().windowHandProtection)
         repo.reload()
@@ -245,7 +227,7 @@ class SettingsRepositoryTest {
         assertFalse(repo.saveWindowHandProtection(false).await())
         assertTrue(repo.preferences().windowHandProtection)
         assertEquals(before, storage.text)
-        assertFalse(SettingsCodec.decode("""{"schemaVersion":1,"window.handProtection":"true"}""").values.windowHandProtection)
+        assertFalse(SettingsCodec.decode("""{"schemaVersion":1,"window.handProtectionMode":"true"}""").values.windowHandProtection)
     }
 
     @Test fun successfulSettingsStayQuietAndOnlyActualFontChangesEmitTransientNotice() = runTest {
@@ -274,6 +256,27 @@ class SettingsRepositoryTest {
         repo.reload()
         assertEquals(2, notices)
         assertTrue(repo.fontSizeChanges.replayCache.isEmpty())
+    }
+
+    @Test fun onlyCommittedFontChangesRequireRestartUntilSuccessfulRestart() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        repo.preferences()
+        assertFalse(repo.fontRestartRequired.value)
+        assertTrue(repo.saveLinuxFontSize(GuestFontSize.MEDIUM).await())
+        assertFalse(repo.fontRestartRequired.value)
+        storage.failWrite = true
+        assertFalse(repo.saveLinuxFontSize(GuestFontSize.LARGE).await())
+        assertFalse(repo.fontRestartRequired.value)
+        storage.failWrite = false
+        assertTrue(repo.saveLinuxFontSize(GuestFontSize.LARGE).await())
+        assertTrue(repo.fontRestartRequired.value)
+        repo.reload()
+        assertTrue(repo.fontRestartRequired.value)
+        repo.markFontRestarted()
+        assertFalse(repo.fontRestartRequired.value)
+        assertTrue(repo.saveLinuxFontSize(GuestFontSize.SMALL).await())
+        assertTrue(repo.fontRestartRequired.value)
     }
 
     @Test fun standardKeyboardLoadsOnlySystemInputWithoutRewritingOldPreferences() = runTest {

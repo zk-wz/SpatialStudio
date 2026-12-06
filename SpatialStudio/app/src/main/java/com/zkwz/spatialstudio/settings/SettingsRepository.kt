@@ -8,7 +8,6 @@ import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
 import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
 import com.zkwz.spatialstudio.windowhost.InputMethodSettings
-import com.zkwz.spatialstudio.windowhost.DragScrollPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
@@ -44,11 +43,7 @@ data class AppPreferences(
     val translation: TranslationPreferences = TranslationPreferences(),
     val desktop: com.zkwz.spatialstudio.windowhost.DesktopPreferences = com.zkwz.spatialstudio.windowhost.DesktopPreferences(),
     val windowHandProtection: Boolean = false,
-    val windowHandProtectionDefaultLocked: Boolean = false,
-    val windowDragScroll: Boolean = true,
-    val windowDragScrollDefaultEnabled: Boolean = false,
-    val windowDragScrollRememberApplications: Boolean = false,
-    val windowDragScrollApplicationModes: Map<String, Boolean> = emptyMap(),
+    val windowDragScroll: Boolean = false,
     val fileBrowser: com.zkwz.spatialstudio.windowhost.FileBrowserPreferences = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(),
     val resourceCacheEnabled: Boolean = true,
     val immersiveGazeCursorEnabled: Boolean = false,
@@ -56,8 +51,6 @@ data class AppPreferences(
     val navigationQuickActions: List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned,
 ) {
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
-    val dragScroll: DragScrollPreferences get() = DragScrollPreferences(windowDragScroll,
-        windowDragScrollDefaultEnabled, windowDragScrollRememberApplications, windowDragScrollApplicationModes)
 }
 data class SettingsSnapshot(
     val values: AppPreferences = AppPreferences(),
@@ -143,12 +136,9 @@ internal object SettingsCodec {
                             defaultSource = TranslationLanguage.fromCode(doc.opt("translation.defaultSource") as? String),
                             defaultTarget = TranslationLanguage.fromCode(doc.opt("translation.defaultTarget") as? String)),
                         desktop = desktop.value,
-                        windowHandProtection = doc.opt("window.handProtection") == true,
-                        windowHandProtectionDefaultLocked = doc.opt("window.handProtectionDefaultLocked") == true,
-                        windowDragScroll = doc.opt("window.dragScroll") as? Boolean ?: true,
-                        windowDragScrollDefaultEnabled = doc.opt("window.dragScroll.defaultEnabled") == true,
-                        windowDragScrollRememberApplications = doc.opt("window.dragScroll.rememberApplications") == true,
-                        windowDragScrollApplicationModes = readDragScrollModes(doc),
+                        windowHandProtection = doc.opt("window.handProtectionMode") as? Boolean
+                            ?: (doc.opt("window.handProtection") == true && doc.opt("window.handProtectionDefaultLocked") == true),
+                        windowDragScroll = doc.opt("window.dragScrollMode") as? Boolean ?: false,
                         fileBrowser = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(
                             showHidden = doc.opt("files.showHidden") == true,
                             quickAccess = (doc.optJSONArray("files.quickAccess") ?: org.json.JSONArray()).let { rows ->
@@ -200,12 +190,6 @@ internal object SettingsCodec {
         else actions
     }
 
-    private fun readDragScrollModes(doc: JSONObject): Map<String, Boolean> {
-        val modes = doc.opt("window.dragScroll.applicationModes") as? JSONObject ?: return emptyMap()
-        return modes.keys().asSequence().filter { DragScrollPreferences.validAppId(it) && modes.opt(it) is Boolean }
-            .take(DragScrollPreferences.MAX_APPLICATIONS).associateWith { modes.getBoolean(it) }
-    }
-
     fun encode(values: AppPreferences, previous: JSONObject): String = JSONObject(previous.toString())
         .put("cache.sharedEnabled", values.resourceCacheEnabled)
         .put("shell.gazeCursorEnabled", values.immersiveGazeCursorEnabled)
@@ -230,12 +214,16 @@ internal object SettingsCodec {
         .apply { TranslationAction.entries.forEach { action -> put("translation.${action.name.lowercase()}", values.translation.binding(action) ?: JSONObject.NULL) } }
         .put("files.showHidden", values.fileBrowser.showHidden)
         .put("files.quickAccess", org.json.JSONArray(values.fileBrowser.quickAccess))
-        .put("window.handProtection", values.windowHandProtection)
-        .put("window.handProtectionDefaultLocked", values.windowHandProtectionDefaultLocked)
-        .put("window.dragScroll", values.windowDragScroll)
-        .put("window.dragScroll.defaultEnabled", values.windowDragScrollDefaultEnabled)
-        .put("window.dragScroll.rememberApplications", values.windowDragScrollRememberApplications)
-        .put("window.dragScroll.applicationModes", JSONObject(values.windowDragScrollApplicationModes))
+        .put("window.handProtectionMode", values.windowHandProtection)
+        .put("window.dragScrollMode", values.windowDragScroll)
+        .apply {
+            remove("window.handProtection")
+            remove("window.handProtectionDefaultLocked")
+            remove("window.dragScroll")
+            remove("window.dragScroll.defaultEnabled")
+            remove("window.dragScroll.rememberApplications")
+            remove("window.dragScroll.applicationModes")
+        }
         .put("linux.touchpadScrollPercent", values.linuxTouchpadScrollPercent)
         .put("linux.inputMethod", values.linuxInputMethod.wireValue)
         .put("linux.builtinInputMethod", values.linuxBuiltinInputMethod)
@@ -340,42 +328,9 @@ class SettingsRepository(
     }
 
     fun saveWindowDragScroll(value: Boolean): Deferred<Boolean> {
-        return saveDragScroll { it.copy(windowDragScroll = value) }
-    }
-
-    fun saveWindowDragScrollDefaultEnabled(value: Boolean) = saveDragScroll { it.copy(windowDragScrollDefaultEnabled = value) }
-    fun saveWindowDragScrollRememberApplications(value: Boolean) = saveDragScroll { it.copy(windowDragScrollRememberApplications = value) }
-
-    private fun saveDragScroll(change: (AppPreferences) -> AppPreferences): Deferred<Boolean> {
         if (!dragScrollSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
-        return scope.async(io) { update(change) }
+        return scope.async(io) { update { it.copy(windowDragScroll = value) } }
             .also { task -> task.invokeOnCompletion { dragScrollSavingState.value = false } }
-    }
-
-    private val dragScrollRevisions = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private val dragScrollRevision = java.util.concurrent.atomic.AtomicLong()
-
-    fun saveApplicationDragScrollMode(appId: String, enabled: Boolean): Deferred<Boolean> = editApplicationDragScrollMode(appId, enabled)
-
-    fun forgetApplicationDragScrollMode(appId: String): Deferred<Boolean> = editApplicationDragScrollMode(appId, null)
-
-    private fun editApplicationDragScrollMode(appId: String, enabled: Boolean?): Deferred<Boolean> {
-        if (!DragScrollPreferences.validAppId(appId)) return CompletableDeferred(false)
-        val revision = dragScrollRevision.incrementAndGet()
-        dragScrollRevisions[appId] = revision
-        return scope.async(io) {
-            loaded.await()
-            if (enabled != null && !state.value.values.windowDragScrollRememberApplications) return@async false
-            update { current ->
-                if ((enabled != null && !current.windowDragScrollRememberApplications) || dragScrollRevisions[appId] != revision) current
-                else {
-                    require(enabled == null || appId in current.windowDragScrollApplicationModes ||
-                        current.windowDragScrollApplicationModes.size < DragScrollPreferences.MAX_APPLICATIONS)
-                    current.copy(windowDragScrollApplicationModes = if (enabled == null) current.windowDragScrollApplicationModes - appId
-                        else current.windowDragScrollApplicationModes + (appId to enabled))
-                }
-            }
-        }.also { task -> task.invokeOnCompletion { dragScrollRevisions.remove(appId, revision) } }
     }
 
     fun saveScreenshotEnabled(value: Boolean) = saveScreenshot { it.copy(enabled = value) }
@@ -444,6 +399,10 @@ class SettingsRepository(
     suspend fun preferences(): AppPreferences { loaded.await(); return state.value.values }
     private val fontChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val fontSizeChanges = fontChanges.asSharedFlow()
+    private val fontRestartRequiredState = MutableStateFlow(false)
+    val fontRestartRequired = fontRestartRequiredState.asStateFlow()
+
+    fun markFontRestarted() { fontRestartRequiredState.value = false }
 
     suspend fun setLinuxFontSize(value: GuestFontSize) = update {
         it.copy(linuxFontSize = value)
@@ -505,12 +464,6 @@ class SettingsRepository(
             .also { task -> task.invokeOnCompletion { inputScaleSavingState.value = false } }
     }
 
-    fun saveWindowHandProtectionDefaultLocked(value: Boolean): Deferred<Boolean> {
-        if (!handProtectionSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
-        return scope.async(io) { update { it.copy(windowHandProtectionDefaultLocked = value) } }
-            .also { task -> task.invokeOnCompletion { handProtectionSavingState.value = false } }
-    }
-
     fun saveWindowHandProtection(value: Boolean): Deferred<Boolean> {
         if (!handProtectionSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
         return scope.async(io) { update { it.copy(windowHandProtection = value) } }
@@ -553,7 +506,10 @@ class SettingsRepository(
                     storage.write(encoded)
                     document = JSONObject(encoded)
                     state.value = old.copy(values = next, message = null)
-                    if (old.values.linuxFontSize != next.linuxFontSize) fontChanges.tryEmit(Unit)
+                    if (old.values.linuxFontSize != next.linuxFontSize) {
+                        fontRestartRequiredState.value = true
+                        fontChanges.tryEmit(Unit)
+                    }
                     true
                 } catch (e: CancellationException) { throw e
                 } catch (_: Exception) {

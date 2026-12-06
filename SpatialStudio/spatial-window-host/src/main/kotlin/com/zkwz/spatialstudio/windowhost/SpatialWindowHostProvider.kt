@@ -83,9 +83,6 @@ interface SpatialWindowHostProvider {
     val linuxKeyboardMode: kotlinx.coroutines.flow.Flow<LinuxKeyboardMode>
         get() = kotlinx.coroutines.flow.flowOf(LinuxKeyboardMode.HIDDEN)
 
-    val windowHandProtectionDefaultLocked: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = kotlinx.coroutines.flow.flowOf(false)
-
     val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean>
         get() = kotlinx.coroutines.flow.flowOf(false)
 
@@ -100,14 +97,10 @@ interface SpatialWindowHostProvider {
     /** Persists the visual gaze indicator; navigation shortcut and Settings share this value. */
     fun setImmersiveGazeCursorEnabled(value: Boolean) {}
 
-    /** Feature availability; each content window still owns its active scroll mode. */
+    /** Global active drag-scroll mode. All windows and shortcuts consume the same value. */
     val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = kotlinx.coroutines.flow.flowOf(true)
-
-    val dragScrollPreferences: kotlinx.coroutines.flow.Flow<DragScrollPreferences>
-        get() = kotlinx.coroutines.flow.flowOf(DragScrollPreferences())
-
-    fun rememberApplicationDragScrollMode(appId: String, enabled: Boolean) {}
+        get() = kotlinx.coroutines.flow.flowOf(false)
+    fun setWindowDragScrollEnabled(value: Boolean) {}
 
     val linuxTouchpadScrollPercent: kotlinx.coroutines.flow.Flow<Int>
         get() = kotlinx.coroutines.flow.flowOf(TouchpadScrollSpeed.DEFAULT)

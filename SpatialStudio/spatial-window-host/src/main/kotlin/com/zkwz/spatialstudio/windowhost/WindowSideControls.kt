@@ -27,7 +27,6 @@ internal fun WindowSideControls(
     onKeyboardAttach: (android.view.View) -> Unit = {},
     onKeyboardDetach: (android.view.View) -> Unit = {},
     windowKey: String,
-    defaultLocked: Boolean? = false,
     onLockedChanged: (Boolean) -> Unit = {},
     scrollEnabled: Boolean? = null,
     onScrollChanged: (Boolean) -> Unit = {},
@@ -36,7 +35,7 @@ internal fun WindowSideControls(
 ) {
     val view = LocalView.current
     val activity = remember(view) { view.context.sideControlsActivity() }
-    var initialized by rememberSaveable(windowKey) { mutableStateOf(false) }
+    var previousProtection by rememberSaveable(windowKey) { mutableStateOf<Boolean?>(null) }
     var locked by rememberSaveable(windowKey) { mutableStateOf(false) }
     val guard = remember(activity) { activity?.window?.callback?.let { WindowHandGuard(it) } }
     DisposableEffect(guard, activity) {
@@ -55,9 +54,11 @@ internal fun WindowSideControls(
     }
     SideEffect {
         guard?.windowKey = windowKey
-        if (protectionEnabled != null && defaultLocked != null) {
-            if (!initialized) { locked = protectionEnabled && defaultLocked; initialized = true }
-            if (!protectionEnabled) locked = false
+        if (protectionEnabled != null) {
+            if (previousProtection != protectionEnabled) {
+                locked = protectionEnabled
+                previousProtection = protectionEnabled
+            }
             guard?.setEnabled(protectionEnabled)
             guard?.setLocked(protectionEnabled && locked)
             onLockedChanged(protectionEnabled && locked)

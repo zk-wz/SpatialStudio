@@ -1454,9 +1454,27 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private var guestScrollStream: DragScrollGesture.Stream?=null
     private var guestScrollPoint=androidx.compose.ui.geometry.Offset.Zero
 
-    fun applySideScroll(window: ModelWindow, enabled: Boolean) {
-        if(!enabled && capture?.second?.id?.let(windowSnap::rootId)==window.id && guestScrollStream!=null)releaseButtons()
-        window.sideScrollEnabled=enabled
+    var handProtectionEnabled by mutableStateOf(false)
+        private set
+
+    fun defaultHandLock(id: WindowId): Boolean {
+        val record = host.registry.windows.value[id] ?: return false
+        return handProtectionEnabled && record.contentSource.hasSideControls &&
+            record.contentSource != WindowContentSource.HOST_SETTINGS && !record.onboardingOwned
+    }
+
+    fun updateHandProtectionMode(enabled: Boolean) {
+        if (handProtectionEnabled == enabled) return
+        handProtectionEnabled = enabled
+        windows.values.forEach { it.sideHandLocked = defaultHandLock(it.id) }
+    }
+
+    var dragScrollEnabled by mutableStateOf(false)
+        private set
+
+    fun updateDragScrollMode(enabled: Boolean) {
+        if (!enabled && guestScrollStream != null) releaseButtons()
+        dragScrollEnabled = enabled
     }
 
     private fun emitGuestDragScroll(window: ModelWindow, outputs: List<DragScrollGesture.Output>, time: Long) {
@@ -2185,7 +2203,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 capture=info.pointerId.value to window;ime.offer()
                 shell.pauseNavigationForPress()
                 guestContact=nextContactId()
-                if(window.effectiveSideScrollEnabled && requested==setOf(LinuxEvdev.BTN_LEFT)) {
+                if(dragScrollEnabled && requested==setOf(LinuxEvdev.BTN_LEFT)) {
                     val stream=DragScrollGesture.Stream(0,DragScrollGesture.Channel.TOUCH,info.uptimeMillis)
                     guestScrollStream=stream
                     val slop=android.view.ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
@@ -2548,7 +2566,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
 
     /** A replay is a presentation-only session inside the current Stage; no business
      * window is closed, minimized, or removed from its desktop membership. */
-    internal fun openOnboardingFromNavigation() {
+    override fun openOnboarding() {
         if(!acceptsInput)return
         releasePointerOperations()
         keyboard.close()

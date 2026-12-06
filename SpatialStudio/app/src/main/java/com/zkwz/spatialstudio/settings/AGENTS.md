@@ -20,15 +20,13 @@
 
 - linux.inputMethod为system/builtin/english，默认system；standard仅允许system，切入standard在同一事务强制system，旧standard配置也归一化为system；full与system互斥，成功切入full时原system在同一事务转builtin，输入前提检查失败不改任一偏好；hidden允许三种输入法。界面禁用、保存拒绝和读取归一化共用InputMethodSettings策略，不能仅在UI限制。linux.builtinInputMethod保存fcitx5:<engine>稳定标识，默认fcitx5:pinyin，UI展示实际引擎名并动态发现已安装Fcitx引擎。linux.inputMethodScalePercent默认100，范围50～200、步长10，只缩放内置候选文字/面板；保存失败不发布，未知字段保留，不修改PICO系统输入法。
 
-- 成功提交只发布偏好并清除旧错误，不保存“已保存”成功文案；实际linux.fontSize变更成功后通过无重放fontSizeChanges通知主窗口一次，重复值、失败和加载不发通知。消息仅用于失败/读取问题，重启提示由UI短暂展示，不进入偏好文件。
+- 成功提交只发布偏好并清除旧错误，不保存“已保存”成功文案；实际linux.fontSize变更成功后通过无重放fontSizeChanges通知主窗口一次，重复值、失败和加载不发通知。消息仅用于失败/读取问题，重启短提示由UI展示；待重启状态由Repository在成功字号变更后保持至成功重启或进程退出，供两空间共用，不进入偏好文件。
 
-- window.handProtection默认false，在输入页以“防误触模式”独立开关保存；同一串行AtomicFile事务提交成功才发布给全部窗口，保存失败保持原值和文件，不改变键盘/输入法选择。总开关只管理入口与功能，各窗实际锁定由window-host维护；关闭须解除既有锁定，不能留下无解锁入口的窗口。
-
-- window.handProtectionDefaultLocked默认false，与防误触共享保存单飞及串行AtomicFile；输入页仅在防误触开启时显示“默认上锁”选择按钮，关闭总开关保留默认偏好但解除各窗锁定。该偏好仅影响新建应用，窗口状态恢复与既有窗锁定由window-host负责，不改变管理面板交互。
+- window.handProtectionMode默认false，开启即使业务窗口眼手正文锁定，现有窗口和新窗均生效；保留单窗侧栏解锁，Full设置正文可直接操作总开关。旧window.handProtection与window.handProtectionDefaultLocked只有都为true才继承锁定意图，下一次成功写入删除旧字段。原单飞、Mutex、AtomicFile和错误反馈保持。
 
 - screenshot.enabled默认true；screenshot.capture/pin/closeAll缺省为F1/F3/Shift+F3，显式null表示删除，不能回退隐藏默认绑定。快捷键和开关沿同一单飞/Mutex/AtomicFile事务提交，保存成功后即时发布，冲突拒绝且保留旧值；恢复默认一次恢复三项绑定并保留总开关。功能页使用统一Management控件，快捷键录入不记录输入，未知字段与schema保护不变。
 
-- window.dragScroll控制功能提供，缺省true；window.dragScroll.defaultEnabled与window.dragScroll.rememberApplications缺省false，分别控制新应用默认模式和应用记忆，既有显式选择保留。window.dragScroll.applicationModes按真实稳定appId保存布尔值，至多128项，不接收路径/标题；记忆优先于默认值。三项设置沿单飞/Mutex/AtomicFile成功提交才发布，记录写入按版本拒绝迟到旧选择，失败保留旧值，未知字段保留；关闭功能不覆盖应用记忆。
+- window.dragScrollMode是唯一实际拖动滚动设置，缺省false；所有窗口和快捷入口消费同一已提交值，开启立即生效，关闭取消旧滚动。旧window.dragScroll仅表示功能提供，不迁移成实际开启；旧可用性、启动默认和各应用记忆字段下次成功保存删除，其他未知字段保留。原单飞/Mutex/AtomicFile保存合同保持。
 
 - files.showHidden默认false，files.quickAccess为至多64个规范绝对目录路径；三种文件面板共用，快捷访问按稳定路径去重并保持添加顺序。加入前由组合根验证实际授权目录并规范化别名，移除不要求目录仍存在；沿既有Mutex/AtomicFile事务成功提交才发布，不写路径或内容日志，不影响其它偏好。
 

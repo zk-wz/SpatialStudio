@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 
 enum class WorkspaceMode { SHARED, IMMERSIVE }
-enum class WorkspaceEntry { NAVIGATION, DESK_NOTE }
 data class WorkspaceSnapshot(
     val mode: WorkspaceMode = WorkspaceMode.SHARED,
     val switching: Boolean = false,
@@ -79,6 +78,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     fun isReady() = presenter!=null && ready.value
 
     fun placeDeskNote() { presenter?.modelPlacement?.placeDeskNote(null) }
+    fun openOnboarding() { presenter?.openOnboarding() }
 
     internal fun bind(value: ImmersiveWindowPresenter): AutoCloseable {
         if (presenter !== value) {
@@ -114,7 +114,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     }
 
     /** The caller has explicitly accepted destruction of ALL open application windows. */
-    suspend fun switchConfirmed(target: WorkspaceMode, entry: WorkspaceEntry = WorkspaceEntry.NAVIGATION, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
+    suspend fun switchConfirmed(target: WorkspaceMode, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
         val previous = mutable.value
         if (previous.switching || previous.mode == target) return@withContext false
         mutable.value = previous.copy(switching = true, target = target, error = false)
@@ -134,12 +134,6 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
                 check(withTimeoutOrNull(8_000) { ready.first { it }; true } == true)
             }
             mutable.value = WorkspaceSnapshot(mode = target)
-            if (target == WorkspaceMode.IMMERSIVE) {
-                when (entry) {
-                    WorkspaceEntry.NAVIGATION -> Unit
-                    WorkspaceEntry.DESK_NOTE -> presenter?.modelPlacement?.placeDeskNote(null)
-                }
-            }
             report(target, "completed")
             true
         } catch (cancelled: CancellationException) {
@@ -165,6 +159,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
 /** Presentation endpoints are replaceable; these methods never create or launch a Guest process. */
 internal interface ImmersiveWindowPresenter : AutoCloseable {
     val acceptsInput: Boolean
+    fun openOnboarding()
     val modelPlacement: ImmersiveModelPlacement
     val passthroughRegionUpdates: StateFlow<PassthroughRegionControlState>
     fun togglePassthroughDrawing()

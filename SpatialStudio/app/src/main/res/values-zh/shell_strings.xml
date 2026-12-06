@@ -1,5 +1,4 @@
 <resources>
-    <string name="shell_interaction_settings_title">空间交互</string>
+    <string name="shell_interaction_settings_title">眼手控制</string>
     <string name="shell_gaze_cursor_settings_enabled">注视光标</string>
-    <string name="shell_gaze_cursor_settings_description">仅在沉浸模式显示平滑的注视提示，不改变点击目标。</string>
 </resources>

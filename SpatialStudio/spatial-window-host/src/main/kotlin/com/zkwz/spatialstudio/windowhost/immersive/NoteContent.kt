@@ -64,20 +64,14 @@ internal fun HostedNoteEditor(host: SpatialWindowHost, window: WindowId) {
     }
 }
 
-/** Shared Library detail and the independent Full window read and edit the same entry, not snapshots in a Bundle. */
-@Composable
-fun SavedNoteContent(host: SpatialWindowHost, entryId: String, onClose: () -> Unit) {
-    key(entryId) { NoteDetail(host, entryId, null, onClose) }
-}
-
 @Composable
 internal fun HostedNotePaper(host: SpatialWindowHost, window: WindowId, entryId: String) {
-    NoteDetail(host, entryId, window) { host.closeWindow(window) }
+    NoteDetail(host, entryId, window)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowId?, onClose: () -> Unit) {
+private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowId) {
     val entries by host.savedNotes.collectAsStateWithLifecycle()
     val entry = entries.firstOrNull { it.id == entryId }
     var edit by remember(entryId) { mutableStateOf<TextFieldState?>(null) }
@@ -92,18 +86,16 @@ private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowI
             else -> false
         }
     }
-    if (window != null) DisposableEffect(host, window) {
+    DisposableEffect(host, window) {
         val lease = host.bindHostBackHandler(window) { back() }
         onDispose { lease.close() }
     }
-    val close by rememberUpdatedState(onClose)
     var mounted by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { mounted = true; onDispose { mounted = false } }
     NoteSurface(paper = true) {
         ModelPresentationFrame(entry, edit, deleting, saving, failed)
         if (entry == null) {
             Text(stringResource(R.string.note_not_found), color = PaperInk)
-            if (window == null) NoteButton(R.string.note_back) { close() }
             return@NoteSurface
         }
         val input = edit
@@ -128,16 +120,12 @@ private fun NoteDetail(host: SpatialWindowHost, entryId: String, window: WindowI
                         host.noteWindows.change(entryId, if (removing) null else input!!.text.toString()) { ok ->
                             if (mounted) {
                                 saving = false; failed = !ok
-                                if (ok) {
-                                    cancel()
-                                    if (removing && window == null) close()
-                                }
+                                if (ok) cancel()
                             }
                         }
                     }
                 }
             } else {
-                if (window == null) NoteButton(R.string.note_back) { close() }
                 NoteButton(R.string.note_edit, primary = true) { edit = TextFieldState(entry.body, TextRange(entry.body.length)) }
                 NoteButton(R.string.note_delete) { deleting = true }
             }

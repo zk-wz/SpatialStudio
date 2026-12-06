@@ -8,18 +8,18 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
 enum class WindowContentSource(internal val hasSideControls: Boolean = false,
-    internal val dpLayout: Boolean = false, internal val sideControlsAppId: String? = null,
+    internal val dpLayout: Boolean = false,
     val independentlyManaged: Boolean = true) {
     LINUX(true),
-    HOST_MEDIA(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.player"),
+    HOST_MEDIA(true, dpLayout = true),
     HOST_IMAGE,
-    HOST_FILES(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.files"),
+    HOST_FILES(true, dpLayout = true),
     HOST_TRANSLATION, HOST_GESTURE_DEBUG(dpLayout = true),
     HOST_ONBOARDING_DEMO(true, dpLayout = true, independentlyManaged = false),
-    HOST_SETTINGS(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.settings"),
-    HOST_MODEL_PLACEMENT(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.environment"),
-    HOST_APP_CENTER(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.appcenter"),
-    HOST_WIDGETS(true, dpLayout = true, sideControlsAppId = "com.zkwz.spatialstudio.widgets"),
+    HOST_SETTINGS(true, dpLayout = true),
+    HOST_MODEL_PLACEMENT(true, dpLayout = true),
+    HOST_APP_CENTER(true, dpLayout = true),
+    HOST_WIDGETS(true, dpLayout = true),
     // Independent paper remains layout-manageable without a window-side tool attachment.
     HOST_NOTE_PAPER(dpLayout = true, independentlyManaged = true),
     HOST_NOTE_EDITOR(dpLayout = true, independentlyManaged = false);

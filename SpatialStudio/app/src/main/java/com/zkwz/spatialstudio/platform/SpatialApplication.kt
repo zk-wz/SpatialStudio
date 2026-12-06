@@ -289,9 +289,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.HIDDEN else mode
         }.distinctUntilChanged()
 
-    override val windowHandProtectionDefaultLocked: kotlinx.coroutines.flow.Flow<Boolean>
-        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtectionDefaultLocked }.distinctUntilChanged()
-
     override val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtection }.distinctUntilChanged()
 
@@ -324,11 +321,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     override val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowDragScroll }.distinctUntilChanged()
 
-    override val dragScrollPreferences: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.DragScrollPreferences>
-        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.dragScroll }.distinctUntilChanged()
-
-    override fun rememberApplicationDragScrollMode(appId: String, enabled: Boolean) {
-        graph.settings.saveApplicationDragScrollMode(appId, enabled)
+    override fun setWindowDragScrollEnabled(value: Boolean) {
+        graph.settings.saveWindowDragScroll(value)
     }
 
     override val linuxTouchpadScrollPercent: kotlinx.coroutines.flow.Flow<Int>
@@ -659,6 +653,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 iconDecoder = StoreIconDecoder(),
                 projectRepository = projectRepository,
                 settingsSaved = settings::awaitFontSave,
+                onApplicationRestarted = settings::markFontRestarted,
                 homeDirectory = File(filesDir, "linux/home"),
                 recentApps = recentApps,
                 defaultFileAssociation = { path -> fileAssociations.resolve(path)?.desktopId },

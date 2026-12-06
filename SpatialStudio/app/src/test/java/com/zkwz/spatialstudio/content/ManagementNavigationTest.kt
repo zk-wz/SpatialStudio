@@ -23,6 +23,11 @@ class ManagementNavigationTest {
             assertEquals(route, ManagementRoute.restore(route.save()))
         }
     }
+    @Test fun sharedNavigationHasFourTabsAndRetiredWidgetsRestoreHome() {
+        assertEquals(listOf(ManagementTab.HOME, ManagementTab.APPS, ManagementTab.WINDOWS, ManagementTab.SETTINGS),
+            ManagementTab.entries.toList())
+        assertEquals(ManagementRoute(), ManagementRoute.restore(listOf("3", "WIDGETS", "")))
+    }
     @Test fun restoresTheRetiredUpdatesTabIntoAppCenter() {
         assertEquals(ManagementRoute(ManagementTab.APPS), ManagementRoute.restore(listOf("3", "UPDATES", "")))
     }

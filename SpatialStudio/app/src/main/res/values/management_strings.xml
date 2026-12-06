@@ -5,9 +5,7 @@
     <string name="status_store_hash_missing">Download information has no valid SHA-256. Installation stopped.</string>
     <string name="management_home">Home</string>
     <string name="management_apps">App Center</string>
-    <string name="management_widgets">Widgets</string>
     <string name="widgets_notebook">Notepad</string>
-    <string name="widgets_notebook_hint">Place the pad in your workspace. Point at its cover, then pinch and release to write a note.</string>
     <string name="widgets_place">Place notepad</string>
     <string name="widgets_saved">Saved notes</string>
     <string name="widgets_empty">Notes you tear off the pad will appear here.</string>
@@ -170,6 +168,7 @@
     <string name="management_onboarding">Guide</string>
     <string name="management_onboarding_help">View the introduction again.</string>
     <string name="management_replay_onboarding">Replay onboarding</string>
+    <string name="management_replay_full_onboarding_help">Replay the immersive tutorial without resetting the current workspace.</string>
     <string name="management_replay_onboarding_help">Only resets the tour marker. Apps, settings and the runtime are kept.</string>
     <string name="management_subprocess_limit_title">Disable child process restrictions</string>
     <string name="management_subprocess_limit_intro">Advanced users can enable “Disable child process restrictions” to reduce interruptions when Android stops the shared Linux session.</string>
@@ -177,6 +176,7 @@
     <string name="management_subprocess_limit_find_developer">In Android Settings, go to About phone. Under Device identifiers, select Build number repeatedly to enable Android Developer options.</string>
     <string name="management_subprocess_limit_change">Go to System → Developer options, scroll to Apps, and turn on “Disable child process restrictions.”</string>
     <string name="management_subprocess_limit_scope">This setting affects the entire headset. You can turn it off in the same place.</string>
+    <string name="management_system_settings">System settings</string>
     <string name="management_subprocess_limit_open_settings">Open Android Settings</string>
     <string name="management_subprocess_limit_open_failed">Android Settings could not be opened on this device.</string>
     <string name="management_subprocess_limit_reminder">%1$s uses significant resources. Android currently limits child processes. Disabling the limit can reduce interruptions to the Linux session. See Advanced for instructions.</string>
@@ -199,9 +199,9 @@
     <string name="management_input_larger">Larger</string>
     <string name="management_reset_default">Reset</string>
     <string name="management_font_restart_notice">Restart the app to apply.</string>
-    <string name="management_protection">Protection</string>
+    <string name="management_hand_protection_help">Disables eye-hand clicks on window content when enabled.</string>
+    <string name="management_mode_help">About %1$s</string>
     <string name="management_hand_protection">Accidental touch protection</string>
-    <string name="management_hand_default_locked">Locked by default</string>
     <string name="management_capability_question">Install extension</string>
     <string name="management_capability_installing">Installing requirements</string>
     <string name="management_capability_failed">Additional capability installation did not complete</string>

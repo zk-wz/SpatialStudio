@@ -141,12 +141,9 @@ internal class ModelWindow(
     val plane = Entity()
     private val bodyVisual=Entity()
     val frame=ShellWindowFrame(this)
-    var sideHandLocked by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
-    var sideScrollChoice by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
-    var sideScrollEnabled by androidx.compose.runtime.mutableStateOf(false)
+    var sideHandLocked by androidx.compose.runtime.mutableStateOf(scene.defaultHandLock(id))
     private val sideControlsOwner get() = scene.windowSnap.owner(id)?.let(scene.windows::get) ?: this
-    val effectiveSideHandLocked get() = sideControlsOwner.sideHandLocked == true
-    val effectiveSideScrollEnabled get() = sideControlsOwner.sideScrollEnabled
+    val effectiveSideHandLocked get() = sideControlsOwner.sideHandLocked
     internal val dragHandleEntity get()=frame.dragHandleEntity
     private val sink get() = scene.sink
     private val savedPlacement=scene.host.workspace.presentation(id)?.takeIf {slot>=0 || persistent}

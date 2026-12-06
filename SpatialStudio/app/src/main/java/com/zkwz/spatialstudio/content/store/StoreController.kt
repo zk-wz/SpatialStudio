@@ -102,6 +102,7 @@ class StoreController(
     val iconDecoder: StoreIconDecoder,
     private val projectRepository: com.zkwz.spatialstudio.pkgman.ProjectRepository? = null,
     private val settingsSaved: suspend () -> Boolean = { true },
+    private val onApplicationRestarted: () -> Unit = {},
     private val homeDirectory: File? = null,
     private val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore? = null,
     private val defaultFileAssociation: suspend (String) -> String? = { null },
@@ -181,7 +182,10 @@ class StoreController(
             }
             when {
                 !stopped -> com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.STOP_UNCONFIRMED
-                windowHost.restartLauncher() -> com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.RESTARTED
+                windowHost.restartLauncher() -> {
+                    onApplicationRestarted()
+                    com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.RESTARTED
+                }
                 else -> com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.REOPEN_FAILED
             }
         } ?: com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.BUSY

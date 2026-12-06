@@ -4,7 +4,7 @@
     <string name="workspace_enter_shared">Shared mode</string>
     <string name="workspace_switching">Switching…</string>
     <string name="workspace_switch_title">Switch workspace?</string>
-    <string name="workspace_switch_warning">All open SpatialStudio application windows will be destroyed. Unsaved work may be lost. Save your work before continuing. Other system apps remain in the background while immersive mode is active.</string>
+    <string name="workspace_switch_warning">All open SpatialStudio application windows will be destroyed. Unsaved work may be lost. Save your work before continuing.</string>
     <string name="workspace_switch_confirm">Saved, close windows and switch</string>
     <string name="workspace_switch_failed">Workspace switch failed. Some windows may already be closed. Please try again.</string>
 </resources>

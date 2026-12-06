@@ -12,7 +12,6 @@ import androidx.compose.runtime.setValue
 enum class ManagementTab(val labelResource: Int) {
     HOME(com.zkwz.spatialstudio.R.string.management_home),
     APPS(com.zkwz.spatialstudio.R.string.management_apps),
-    WIDGETS(com.zkwz.spatialstudio.R.string.management_widgets),
     WINDOWS(com.zkwz.spatialstudio.R.string.management_windows),
     SETTINGS(com.zkwz.spatialstudio.R.string.management_settings)
 }
