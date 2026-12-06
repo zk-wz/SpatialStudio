@@ -12,4 +12,12 @@
     <string name="window_focus_enable">Enable Focus Window</string>
     <string name="window_focus_disable">Disable Focus Window</string>
     <string name="window_snap_detach">Detach from window group</string>
+    <string name="side_control_scroll_name">Drag to scroll</string>
+    <string name="side_control_keyboard_name">Virtual keyboard</string>
+    <string name="side_control_translation_name">Translation</string>
+    <string name="side_control_snap_name">Window snapping</string>
+    <string name="side_control_focus_name">Focus Window</string>
+    <string name="side_control_status_on">On</string>
+    <string name="side_control_status_off">Off</string>
+    <string name="side_control_status_format">%1$s · %2$s</string>
 </resources>

@@ -139,6 +139,7 @@ private fun FullSideControlsPanel(
     SideEffect {
         if(ready && raster.framePrepared)scene.onboarding.sideExpanded(window.id)
         val aperture = geometry.handleHeight.toFloat() / geometry.height
+        entry.sideHintItems=if(ready && !scene.onboarding.active)controls.map {it.hintItem()} else emptyList()
         entry.sideControlsHitMask = when {
             !interactive -> ModelHitMask.EMPTY
             ready -> ModelHitMask.FULL

@@ -11,6 +11,16 @@ import kotlin.math.sqrt
 import org.junit.Test
 
 class ShellWindowSnapTest {
+    @Test fun enablingSnapBrieflyShowsThenFadesTheThreeSlotVisuals() {
+        assertEquals(0f,snapEnablePreviewAlpha(0L,false),.0001f)
+        assertEquals(.9f,snapEnablePreviewAlpha(140_000_000L,false),.0001f)
+        assertEquals(.9f,snapEnablePreviewAlpha(890_000_000L,false),.0001f)
+        assertEquals(.45f,snapEnablePreviewAlpha(1_350_000_000L,false),.0001f)
+        assertEquals(0f,snapEnablePreviewAlpha(SNAP_ENABLE_PREVIEW_DURATION_NS,false),.0001f)
+        assertEquals(.9f,snapEnablePreviewAlpha(0L,true),.0001f)
+        assertEquals(0f,snapEnablePreviewAlpha(SNAP_ENABLE_PREVIEW_DURATION_NS,true),.0001f)
+    }
+
     @Test fun oneHeldWheelMotionKeepsTheSmallContainerProjectionEligible() {
         val eye = Vector3(0f, 1.6f, 0f)
         val target = ShellPose(Vector3(.4f, 1.6f, -3f))

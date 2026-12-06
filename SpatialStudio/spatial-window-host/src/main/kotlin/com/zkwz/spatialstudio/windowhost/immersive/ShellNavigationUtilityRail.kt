@@ -66,7 +66,7 @@ internal object NavigationUtilityLayout {
     private const val GroupGap = 10f
     fun items(pinned: List<NavigationQuickAction>): List<NavigationUtilityItem> =
         NavigationPanelAction.entries.map { NavigationUtilityItem.Panel(it) } +
-            pinned.map { NavigationUtilityItem.Quick(it) } + NavigationUtilityItem.Add
+            NavigationQuickAction.ordered(pinned).map { NavigationUtilityItem.Quick(it) } + NavigationUtilityItem.Add
     private fun groups(pinnedCount: Int) = listOf(NavigationPanelAction.entries.size, pinnedCount+1).filter { it > 0 }
     private fun groupEnds(pinnedCount: Int) = groups(pinnedCount).runningFold(0, Int::plus).drop(1).dropLast(1).toSet()
     fun bodyHeight(pinnedCount: Int): Float {

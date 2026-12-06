@@ -20,6 +20,8 @@ GPL、MPL 与 Chromium 的完整许可/版权声明随本目录分发。imv 当�
 
 - QQ：Tencent，图标来自锁定的官方ARM64包，512×512 PNG原样保留，仅用于识别QQ；专有软件LicenseRef-QQ，来源及hash见sources.json。
 
+- SpatialStudio文件管理器：项目原创SVG，深蓝圆角实底与实心金色文件夹，按项目许可证分发；SVG源与512×512 PNG摘要见sources.json。
+
 - SpatialStudio播放器：项目原创SVG，蓝绿色底、播放键及两层窗口轮廓；2026-10-14管理员审核通过，按项目许可证分发，SVG源与512×512 PNG摘要见sources.json。
 
 - 微信：Tencent，图标来自锁定的官方ARM64 Deb，512×512 PNG原样保留，仅用于识别微信；专有软件LicenseRef-WeChat，来源及hash见sources.json。

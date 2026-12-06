@@ -415,6 +415,18 @@ class ShellMotionTest {
         assertFalse(nav.expanded)
     }
 
+    @Test fun navigationQuickActionsFollowCatalogueOrderRegardlessOfSelectionHistory() {
+        val nav=ShellNavigationBar()
+        val chosen=listOf(NavigationQuickAction.DRAG_SCROLL,NavigationQuickAction.KEEP_OPEN,NavigationQuickAction.SPACE_MANAGEMENT)
+        nav.updateQuickActions(chosen)
+        val expected=listOf(NavigationQuickAction.SPACE_MANAGEMENT,NavigationQuickAction.KEEP_OPEN,NavigationQuickAction.DRAG_SCROLL)
+        assertEquals(expected,nav.quickActions)
+        assertEquals(expected,NavigationUtilityLayout.items(chosen).filterIsInstance<NavigationUtilityItem.Quick>().map {it.action})
+        nav.updateQuickActions(chosen-NavigationQuickAction.SPACE_MANAGEMENT)
+        nav.updateQuickActions(nav.quickActions+NavigationQuickAction.SPACE_MANAGEMENT)
+        assertEquals(expected,nav.quickActions)
+    }
+
     @Test fun navigationUtilityRailKeepsSelectablePinAndAddInOneColumn() {
         val rail = NavigationUtilityLayout
         val nav = ShellNavigationBar()

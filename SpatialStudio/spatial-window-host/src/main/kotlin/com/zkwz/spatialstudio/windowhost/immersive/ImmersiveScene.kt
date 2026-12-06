@@ -289,6 +289,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val landingFeedback = buildSet {
             if (desktopPresentation.landingPreview.visible) add(desktopPresentation.landingPreview.stackId)
             if (desktopPresentation.canopyOutline.visible) add(desktopPresentation.canopyOutline.stackId)
+            addAll(windowSnap.activationPreviewIds)
             onboardingSnapHighlights.values.filter {it.visible}.forEach {add(it.stackId)}
             onboardingFocusHighlight?.takeIf {it.visible}?.let {add(it.stackId)}
             onboardingCanopyHighlight?.takeIf {it.visible}?.let {add(it.stackId)}
@@ -830,6 +831,55 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         else -> 0L
     }
+    private val sideHintDwell=SideControlHintDwell()
+    internal var sideControlHint by mutableStateOf<SideControlHintTarget?>(null)
+        private set
+    private var sideHintCanvasSize=androidx.compose.ui.unit.IntSize.Zero
+    private fun updateSideControlHint(time:Long) {
+        val pointer=host.workspace.inputSource==WorkspaceInputSource.POINTER
+        val target=if(uiInput.hasCapture || modelDragActive || !acceptsInput || onboarding.active)null
+            else panels.entries.values.firstNotNullOfOrNull {entry ->
+                if(entry.sideHintItems.isEmpty() || entry.retiring)return@firstNotNullOfOrNull null
+                val raster=hostRasters[entry.key]?.takeIf {it.framePrepared && it.visible && rasterInputEnabled(it)}?:return@firstNotNullOfOrNull null
+                val point=(if(pointer)raster.hoverPosition else raster.gazePosition)?:return@firstNotNullOfOrNull null
+                val size=raster.inputSize?:return@firstNotNullOfOrNull null
+                val geometry=sidePanelGeometry(entry.sideHintItems.size)
+                val local=point-raster.inputOrigin
+                sideHintTarget(entry.key,entry.sideHintItems,local.x*geometry.width/size.width,local.y*geometry.height/size.height)
+            }
+        sideControlHint=sideHintDwell.update(target,time)
+        syncSideControlHint()
+    }
+
+    private fun clearSideControlHint() {
+        sideHintDwell.clear()
+        sideControlHint=null
+        setPanelVisibility(FullSideControlHintKey,false)
+    }
+
+    /** The tooltip follows the real folded sidebar, including translation and attached-window offsets. */
+    private fun syncSideControlHint() {
+        val panel=mounted[FullSideControlHintKey]?:return
+        val target=sideControlHint
+        val raster=target?.let {hostRasters[it.panelKey]}
+        val plane=raster?.presentationPlane
+        val geometry=raster?.presentationGeometry
+        if(target==null || plane==null || geometry==null || raster?.visible!=true) {
+            setPanelVisibility(FullSideControlHintKey,false)
+            return
+        }
+        val unit=geometry.widthM/sidePanelGeometry(target.count).width
+        val y=geometry.heightM*(.5f-(8f+target.index*56f+24f)/sidePanelGeometry(target.count).height)
+        val width=unit*SIDE_HINT_WIDTH_DP
+        val center=Vector3(geometry.widthM/2+unit*SIDE_HINT_GAP_DP+width/2,y,.008f)
+        val position=plane.convertPositionTo(center,owner)
+        val worldWidth=(plane.convertPositionTo(center+Vector3(width,0f,0f),owner)-position).length()
+        setPanelTransform(panel,position,fittedScale(panel,sideHintCanvasSize.width,sideHintCanvasSize.height,worldWidth),
+            plane.convertRotationTo(Quat(),owner))
+        setPanelVisibility(FullSideControlHintKey,true)
+        hostRasters[FullSideControlHintKey]?.syncPose()
+    }
+
     fun isSideControls(key: Any)=panels.entries[key]?.semanticKey==WINDOW_SIDE_CONTROLS_KEY
     fun hostInputEnabled(key: Any,id: WindowId): Boolean {
         if(region.ownsKey(key))return components.exposure(key)==ShellComponentExposure.INTERACTIVE
@@ -2530,6 +2580,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     internal fun pauseInput() {
         // A visible Activity can pause for a system overlay. Stop held input, not its IME target.
+        windowSnap.clearActivationFeedback()
+        clearSideControlHint()
         cancelInput()
         passthroughApertures.forEach { it.pauseMeasurement() }
         roomSensing.pause()
@@ -2568,6 +2620,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
      * window is closed, minimized, or removed from its desktop membership. */
     override fun openOnboarding() {
         if(!acceptsInput)return
+        windowSnap.clearActivationFeedback()
+        clearSideControlHint()
         releasePointerOperations()
         keyboard.close()
         val snapshot=ManualOnboardingSnapshot(navigationBar.presentation?.shellPose(),focused,environmentRegionIds(),selectedPassthroughRegionId)
@@ -2888,6 +2942,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         updateShellOverlays(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze,time,eyeSamples?.receivedAt?:0L)
         syncDrawLeaves()
         uiInput.gaze(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze)
+        updateSideControlHint(time)
         occlusion.tick(time,head.latestData?.hmdPose?.position)
         windows.values.toList().forEach {it.presentOcclusion()}
         hostRasters.values.toList().forEach {it.presentEffects()}
@@ -3111,15 +3166,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             // The ordinary real landing preview takes precedence when the drag hits that slot.
             val shown=desired?.takeIf {windowSnap.landing==null && !guide.taskCompleted}
             if(shown!=null)onboardingSnapHighlights.getOrPut(edge) {ShellLandingPreview(this)}
-                .showLesson(shown,pulse*guide.snapHighlightAlpha*guide.groupAlpha)
-            else onboardingSnapHighlights[edge]?.showLesson(null,0f)
+                .showVisual(shown,pulse*guide.snapHighlightAlpha*guide.groupAlpha)
+            else onboardingSnapHighlights[edge]?.showVisual(null,0f)
         }
         val shelf=if(main!=null && guide.focusShelfHighlightAlpha>0f && !guide.taskCompleted && windowFocus.landing==null)
             if(guide.page==FullOnboardingPage.FOCUS_STORE)dragDestination else windowFocus.lessonShelfTarget(main) else null
         if(shelf!=null) {
             val highlight=onboardingFocusHighlight?:ShellLandingPreview(this).also {onboardingFocusHighlight=it}
-            highlight.showLesson(shelf,pulse*guide.focusShelfHighlightAlpha*guide.groupAlpha)
-        } else onboardingFocusHighlight?.showLesson(null,0f)
+            highlight.showVisual(shelf,pulse*guide.focusShelfHighlightAlpha*guide.groupAlpha)
+        } else onboardingFocusHighlight?.showVisual(null,0f)
         desktopPresentation.landingPreview.target(windowFocus.landing?:windowSnap.landing,time,reduced)
     }
 
@@ -3142,8 +3197,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val pulse=if(reduced).85f else (.65f+.30f*kotlin.math.sin(time/1_000_000_000.0*2.0*Math.PI/1.25).toFloat())
         if(destination!=null && guide.page.trackAddition && !guide.taskCompleted && shell.freeLandingTarget==null) {
             val highlight=onboardingTrackHighlight?:ShellLandingPreview(this).also {onboardingTrackHighlight=it}
-            highlight.showLesson(destination,pulse*guide.cueAlpha*guide.currentTargetAlpha*guide.groupAlpha)
-        } else onboardingTrackHighlight?.showLesson(null,0f)
+            highlight.showVisual(destination,pulse*guide.cueAlpha*guide.currentTargetAlpha*guide.groupAlpha)
+        } else onboardingTrackHighlight?.showVisual(null,0f)
     }
 
     private fun clearOnboardingSnapFeedback() {
@@ -3735,12 +3790,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
 
     fun mount(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,
         navigationSize: androidx.compose.ui.unit.IntSize,guideSize: androidx.compose.ui.unit.IntSize,
-        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize) =
-        ModelRenderTrace.section("ss.attachments.mount") {mountAttachments(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize)}
+        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize,sideHintSize: androidx.compose.ui.unit.IntSize) =
+        ModelRenderTrace.section("ss.attachments.mount") {mountAttachments(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize)}
     private fun mountAttachments(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,
         navigationSize: androidx.compose.ui.unit.IntSize,guideSize: androidx.compose.ui.unit.IntSize,
-        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize) {
+        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize,sideHintSize: androidx.compose.ui.unit.IntSize) {
         val content=content?:return
+        sideHintCanvasSize=sideHintSize
         if(onboarding.active) {
             onboardingCanvasSizes[FullSpaceOnboardingKey]=onboardingSize
             onboardingCanvasSizes[FullOnboardingCueKey]=onboardingCueSize
@@ -3809,8 +3865,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 (if((!onboarding.active || onboarding.managedRegionVisible) && region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
                 (if(!onboarding.active || managedOnboardingActive)region.emptySurfaceKeys else emptyList())+
                 (if(onboarding.active)emptyList()else desktopPresentation.cards.map {it.key})+liveNavigation+
-                navigationCards+listOfNotNull(drawing,modelToolbar)+systemNotifications.map {it.key}
+                navigationCards+listOfNotNull(drawing,modelToolbar)+systemNotifications.map {it.key}+
+            (if(!onboarding.active && sideControlHint!=null)setOf(FullSideControlHintKey)else emptySet())
         mounted.keys.filter {it !in live}.toList().forEach(::unmountPanel)
+        if(!onboarding.active && sideControlHint!=null)attachments.entity(FullSideControlHintKey)?.let {panel ->
+            if(mountPanel(FullSideControlHintKey,panel,owner,null))changed+=FullSideControlHintKey
+            syncSideControlHint()
+        }
         for(notification in systemNotifications) {
             val pose=notification.pose ?: continue
             attachments.entity(notification.key)?.let {panel ->

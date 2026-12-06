@@ -171,6 +171,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     val onboardingSize=with(density) {IntSize(FullSpaceOnboarding.Width.roundToPx(),FullSpaceOnboarding.Height.roundToPx())}
     val onboardingCueSize=with(density) {IntSize(FullSpaceOnboarding.CueWidth.roundToPx(),FullSpaceOnboarding.CueHeight.roundToPx())}
     val onboardingSuccessSize=with(density) {IntSize(FullSpaceOnboarding.SuccessSize.roundToPx(),FullSpaceOnboarding.SuccessSize.roundToPx())}
+    val sideHintSize=with(density) {IntSize(SIDE_HINT_WIDTH_DP.dp.roundToPx(),SIDE_HINT_HEIGHT_DP.dp.roundToPx())}
     val scene=remember(host,activity) { ImmersiveScene(host,activity) }
     val latestExitPrompt by rememberUpdatedState(exitPrompt)
     val workspace by host.workspace.state.collectAsStateWithLifecycle()
@@ -301,8 +302,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
         scene.region.allEmptyKeys.associateWith {key -> @Composable {ShellEmptyRegion(scene,scene.region,key)}}
     }
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
-        remember(scene,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize) {{_,attachments ->
-            scene.mount(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize)}}
+        remember(scene,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize) {{_,attachments ->
+            scene.mount(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize)}}
     PicoTheme {
         SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
@@ -431,6 +432,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                         contents.attach(this,entry.key,receivesKeyboardInput=entry.receivesKeyboardInput,content=contents.panel(entry))
                     }
                 }
+                if(!scene.onboarding.active && scene.sideControlHint!=null)
+                    contents.attach(this,FullSideControlHintKey,size=sideHintSize) {FullSideControlHintSurface(scene)}
                 // The real brush's hand guide and creation notice have the same attachment owner
                 // regardless of whether a tutorial is currently running.
                 scene.passthroughDrawing?.let {drawing ->

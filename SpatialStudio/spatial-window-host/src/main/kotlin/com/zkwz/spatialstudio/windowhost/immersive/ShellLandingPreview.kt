@@ -67,11 +67,11 @@ internal class ShellLandingPreview(private val scene: ImmersiveScene) : AutoClos
             return
         }
         val value = motion?.sample(now) ?: return
-        showLesson(value,opacity)
+        showVisual(value,opacity)
     }
 
-    /** Same rounded preview geometry, optionally driven by an input-free tutorial highlight. */
-    fun showLesson(value: ShellLandingTarget?,opacity: Float) {
+    /** Same rounded preview geometry, also driven by input-free instructional/activation feedback. */
+    fun showVisual(value: ShellLandingTarget?,opacity: Float) {
         if(value==null || opacity<=0f) {updateVisibility(false);return}
         if (alpha.opacity != opacity) alpha.opacity = opacity
         if (presented != value) {

@@ -386,6 +386,18 @@
         512
       ],
       "transformation": "原创SVG，经管理员审核；rsvg-convert输出512×512 PNG"
+    },
+    {
+      "name": "SpatialStudio file manager",
+      "source": "spatialstudio-files.svg",
+      "license": "项目许可证",
+      "sourceSha256": "89b3306df0b27789871a8919fd677dceb5177c6399c2fc6966141443d1b60cf1",
+      "pngSha256": "01381f0ffaeba1c1033add60fb037f5effb684f8df4b4d168e5bf4e2514a22c6",
+      "dimensions": [
+        512,
+        512
+      ],
+      "transformation": "原创实心文件夹SVG；rsvg-convert输出512×512 PNG"
     }
   ]
 }

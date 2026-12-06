@@ -77,7 +77,8 @@ internal class ShellNavigationBar {
         slot.navigationOutline().map { Offset(it.x / NavigationUtilityLayout.Width, 1f - it.y / NavigationUtilityLayout.Height) }
     }
     fun updateQuickActions(actions: List<NavigationQuickAction>) {
-        if (quickActions != actions) { quickActions = actions; observeUtilityHover(null) }
+        val ordered=NavigationQuickAction.ordered(actions)
+        if (quickActions != ordered) { quickActions = ordered; observeUtilityHover(null) }
     }
     var hoveredUtility by mutableStateOf<Int?>(null)
         private set

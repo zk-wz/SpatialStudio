@@ -81,6 +81,11 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     private var dragStart: Pair<WindowId, ShellPose>? = null
     private var revealedTitle by mutableStateOf<WindowId?>(null)
     private var transfer: Transfer? = null
+    private var activationOwner: WindowId? = null
+    private var activationStarted=0L
+    private val activationPreviews=mutableMapOf<ShellWindowSnapEdge,ShellLandingPreview>()
+    val activationPreviewIds get()=activationPreviews.values.filter {it.visible}.map {it.stackId}
+
     var landing: ShellLandingTarget? = null
         private set
 
@@ -121,10 +126,18 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         if (enabled(id)) {
             disable(id)
             attachments.keys.filter { owner(it) == id }.forEach { detach(it, release) }
-        } else enabled[id] = Unit
+        } else {
+            enabled[id] = Unit
+            if(!scene.onboarding.active) {
+                clearActivationFeedback()
+                activationOwner=id
+                activationStarted=scene.frameTimeNanos
+            }
+        }
     }
 
     private fun disable(id: WindowId) {
+        if(activationOwner==id)clearActivationFeedback()
         enabled.remove(id)
         if (preview?.placement?.slot?.main == id) clearPreview()
         cancelTransfer(id)
@@ -146,6 +159,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     }
 
     fun removed(id: WindowId) {
+        if(activationOwner==id)clearActivationFeedback()
         enabled.remove(id)
         attachments.keys.filter { owner(it) == id }.forEach { detach(it, release=false) }
         attachments.remove(id)?.let { relation ->
@@ -205,6 +219,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     }
 
     fun beginMove(window: ModelWindow) {
+        clearActivationFeedback()
         clearPreview()
         dragStart = window.id to window.shellPose()
     }
@@ -358,7 +373,38 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         scene.scheduler.presentDirect(lease, pose.position, pose.rotation, pose.scale, main.desktopAlpha)
     }
 
+    /** A newly enabled main advertises its empty slots without creating a drag candidate. */
+    private fun tickActivationFeedback() {
+        val id=activationOwner ?: return
+        val main=scene.windows[id]?.takeIf(::shown)
+        val reduced=(scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
+        val alpha=snapEnablePreviewAlpha(scene.frameTimeNanos-activationStarted,reduced)
+        if(main==null || !enabled(id) || scene.onboarding.active || scene.windowExit.running(id) || alpha==0f &&
+            scene.frameTimeNanos-activationStarted>=SNAP_ENABLE_PREVIEW_DURATION_NS) {
+            clearActivationFeedback()
+            return
+        }
+        val base=main.shellPose()
+        val geometry=main.geometry
+        val eye=scene.smallContainerViewer() ?: return
+        for(edge in ShellWindowSnapEdge.entries) {
+            val slot=Slot(id,edge)
+            if(available(slot,id)) {
+                val pose=landingPose(slot,null,base,geometry,geometry,base,eye)
+                val target=ShellLandingTarget(pose,geometry.widthM,geometry.heightM,main.previewCornerRadiusM)
+                activationPreviews.getOrPut(edge) {ShellLandingPreview(scene)}.showVisual(target,alpha)
+            } else activationPreviews[edge]?.showVisual(null,0f)
+        }
+    }
+
+    fun clearActivationFeedback() {
+        activationOwner=null
+        activationPreviews.values.forEach {it.close()}
+        activationPreviews.clear()
+    }
+
     fun tick() {
+        tickActivationFeedback()
         transfer?.let { pending ->
             val transitions = scene.shell.transitions
             val child = scene.windows[pending.target.window]
@@ -397,6 +443,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     }
 
     override fun close() {
+        clearActivationFeedback()
         clearPreview()
         dragStart = null
         leases.values.forEach(ShellPoseLease::close)
@@ -426,3 +473,17 @@ internal fun shellWindowSnapProjection(eye: Vector3, point: Vector3, landing: Sh
 
 internal fun shellSnapSlotAvailable(window: WindowId, occupant: WindowId?): Boolean =
     occupant == null || occupant == window
+
+
+internal const val SNAP_ENABLE_PREVIEW_DURATION_NS=1_800_000_000L
+/** Quick appearance, enough time to see the three positions, then a soft long fade. */
+internal fun snapEnablePreviewAlpha(elapsed:Long,reduced:Boolean):Float {
+    if(elapsed>=SNAP_ENABLE_PREVIEW_DURATION_NS)return 0f
+    if(reduced)return .9f
+    fun smooth(t:Float)=t*t*(3f-2f*t)
+    return when {
+        elapsed<140_000_000L -> smooth((elapsed/140_000_000f).coerceIn(0f,1f))*.9f
+        elapsed<900_000_000L -> .9f
+        else -> .9f*(1f-smooth(((elapsed-900_000_000L)/900_000_000f).coerceIn(0f,1f)))
+    }
+}

@@ -179,22 +179,23 @@ internal object SettingsCodec {
         val rows = doc.optJSONArray("shell.navigationQuickActions")
             ?: return com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned
         val actions = (0 until rows.length()).mapNotNull { index ->
-            // Preserve the old display shortcut's position as the direct gaze toggle.
+            // Preserve the old display shortcut selection as the direct gaze toggle.
             val wire = rows.opt(index) as? String
             if (wire == "display-controls") com.zkwz.spatialstudio.windowhost.NavigationQuickAction.GAZE_CURSOR
             else wire?.let(com.zkwz.spatialstudio.windowhost.NavigationQuickAction::fromWire)
-        }.distinct()
+        }
         // Pin was previously permanent. Introduce it once without resetting any existing choices.
-        return if (doc.optInt("shell.navigationQuickActionsRevision", 1) < 2)
-            (actions + com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN).distinct()
+        val selected=if (doc.optInt("shell.navigationQuickActionsRevision", 1) < 2)
+            actions + com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN
         else actions
+        return com.zkwz.spatialstudio.windowhost.NavigationQuickAction.ordered(selected)
     }
 
     fun encode(values: AppPreferences, previous: JSONObject): String = JSONObject(previous.toString())
         .put("cache.sharedEnabled", values.resourceCacheEnabled)
         .put("shell.gazeCursorEnabled", values.immersiveGazeCursorEnabled)
         .put("shell.keyboardEntryVisible", values.immersiveKeyboardEntryVisible)
-        .put("shell.navigationQuickActions", org.json.JSONArray(values.navigationQuickActions.map { it.wireValue }))
+        .put("shell.navigationQuickActions", org.json.JSONArray(com.zkwz.spatialstudio.windowhost.NavigationQuickAction.ordered(values.navigationQuickActions).map { it.wireValue }))
         .put("shell.navigationQuickActionsRevision", 2)
         .put("shell.desktop", DesktopPreferencesCodec.encode(values.desktop, previous))
         .apply { remove("home.startPage"); remove("store.defaultCategory"); remove("shell.freeChromeAlwaysVisible") }
@@ -271,7 +272,6 @@ class SettingsRepository(
     private val immersiveGazeCursorSavingState = MutableStateFlow(false)
     val immersiveGazeCursorSaving = immersiveGazeCursorSavingState.asStateFlow()
     private val desktopSavingState = MutableStateFlow(false)
-    val desktopSaving = desktopSavingState.asStateFlow()
 
     fun saveDesktopPreferences(value: com.zkwz.spatialstudio.windowhost.DesktopPreferences): Deferred<Boolean> =
         saveDesktop { value }
@@ -293,9 +293,6 @@ class SettingsRepository(
         } }.also { task -> task.invokeOnCompletion { desktopSavingState.value = false } }
     }
 
-    fun saveDesktopShortcut(action: com.zkwz.spatialstudio.windowhost.DesktopAction, value: KeyboardShortcut?): Deferred<Boolean> =
-        saveDesktop { it.withBinding(action, value?.wireValue) }
-
     fun saveResourceCacheEnabled(value: Boolean): Deferred<Boolean> {
         if (!resourceCacheSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
         return scope.async(io) { update { it.copy(resourceCacheEnabled = value) } }
@@ -305,7 +302,8 @@ class SettingsRepository(
     fun setNavigationQuickAction(action: com.zkwz.spatialstudio.windowhost.NavigationQuickAction, pinned: Boolean): Deferred<Boolean> =
         scope.async(io) { update { current ->
             val actions = current.navigationQuickActions
-            current.copy(navigationQuickActions = if (pinned) (actions + action).distinct() else actions - action)
+            current.copy(navigationQuickActions = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.ordered(
+                if (pinned) actions + action else actions - action))
         } }
 
     fun saveImmersiveGazeCursorEnabled(value: Boolean): Deferred<Boolean> {

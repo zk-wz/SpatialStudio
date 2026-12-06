@@ -23,7 +23,7 @@ class SettingsRepositoryTest {
         assertFalse(com.zkwz.spatialstudio.windowhost.NavigationQuickState().gazeCursorEnabled)
     }
 
-    @Test fun quickNavigationSelectionPersistsOrderAndDoesNotChangeSettings() = runTest {
+    @Test fun quickNavigationSelectionAlwaysUsesCatalogueOrderAndDoesNotChangeSettings() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"shell.keyboardEntryVisible":true,"future":17}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         val space = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.SPACE_MANAGEMENT
@@ -36,7 +36,7 @@ class SettingsRepositoryTest {
         assertTrue(repo.setNavigationQuickAction(space, true).await())
         assertTrue(repo.setNavigationQuickAction(gaze, true).await())
         val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertEquals(listOf(input, pin, gaze, space), reopened.preferences().navigationQuickActions)
+        assertEquals(listOf(space, input, pin, gaze), reopened.preferences().navigationQuickActions)
         assertTrue(reopened.preferences().immersiveKeyboardEntryVisible)
         for (action in listOf(input, pin, gaze, space)) assertTrue(reopened.setNavigationQuickAction(action, false).await())
         assertTrue(SettingsCodec.decode(storage.text).values.navigationQuickActions.isEmpty())
@@ -47,7 +47,7 @@ class SettingsRepositoryTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"shell.navigationQuickActions":["input-settings","display-controls"]}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         val pin = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN
-        assertEquals(listOf("input-settings", "gaze-cursor", "keep-open"),
+        assertEquals(listOf("input-settings", "keep-open", "gaze-cursor"),
             repo.preferences().navigationQuickActions.map { it.wireValue })
         assertTrue(repo.setNavigationQuickAction(pin, false).await())
         assertEquals(listOf("input-settings", "gaze-cursor"),
@@ -59,14 +59,14 @@ class SettingsRepositoryTest {
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         val gaze = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.GAZE_CURSOR
         val input = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.INPUT_SETTINGS
-        assertEquals(listOf(gaze, input), repo.preferences().navigationQuickActions)
+        assertEquals(listOf(input, gaze), repo.preferences().navigationQuickActions)
         assertFalse(repo.preferences().immersiveGazeCursorEnabled)
         assertTrue(repo.saveImmersiveGazeCursorEnabled(true).await())
         val document = JSONObject(storage.text!!)
         assertFalse(document.has("shell.freeChromeAlwaysVisible"))
         assertEquals(17, document.getInt("future"))
         val reopened = SettingsCodec.decode(storage.text).values
-        assertEquals(listOf(gaze, input), reopened.navigationQuickActions)
+        assertEquals(listOf(input, gaze), reopened.navigationQuickActions)
         assertTrue(reopened.immersiveGazeCursorEnabled)
     }
 
