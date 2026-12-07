@@ -1,5 +1,5 @@
-// All intersections are in the SDK's user world (stage meters). The compiler's
-// internal world is camera-relative; worldFromViewMatrix[viewID] selects the eye.
+// Plane rows are in the Stage render-group root. These SDK graph getters
+// transform both the current eye and its fragment into that same frame.
 highp float apertureScalar(int column, int row) {
     highp uvec3 b = uvec3(texelFetch(materialParams_apertureMap, ivec2(column, row), 0).rgb * 255.0 + 0.5);
     return uintBitsToFloat((b.r << 24u) | (b.g << 16u) | (b.b << 8u));
@@ -10,8 +10,8 @@ highp vec4 apertureRow(int column, int row) {
 }
 void clipWidgetApertures() {
     if (materialParams.apertureCount == 0) return;
-    highp vec3 eye = (getWorldToUserWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
-    highp vec3 ray = getUserWorldPosition() - eye;
+    highp vec3 eye = getCameraPositionWorldSpace();
+    highp vec3 ray = getPositionWorldSpace() - eye;
     highp float coverage = 0.0;
     for (int i = 0; i < materialParams.apertureCount; ++i) {
         highp vec4 plane = i == 0 ? materialParams.plane0 : apertureRow(0,i);

@@ -26,7 +26,7 @@ internal class WidgetApertureMaterials : AutoCloseable {
     private var templates: Result<AssetBundle>? = null
     private var loading: Job? = null
 
-    /** Read templates off the presentation thread, and only if a widget and opening coexist. */
+    /** Read templates off the presentation thread, only when a built-in prop or widget and an opening coexist. */
     fun prepare(scope: CoroutineScope): Boolean {
         templates?.let { it.getOrThrow(); return true }
         if (loading == null) loading = scope.launch {
@@ -137,7 +137,7 @@ internal class WidgetApertureMaterials : AutoCloseable {
                     if (p.keeper != null) {
                         p.graph.close(); p.keeper.destroy()
                     } else {
-                        // The note's authored shader is animated in place. Release the outgoing atlas only on its last lease.
+                        // Authored note and prop glass stay in place; unbind their atlas on the last lease.
                         p.graph.setParameter("apertureCount", 0)
                         p.graph.setParameter("apertureMap", white.value)
                         p.graph.setParameter("apertureCoverage", white.value)
@@ -208,10 +208,11 @@ internal class WidgetApertureMaterials : AutoCloseable {
     }
 
     companion object {
-        // 6.2.8 has no optional texture getter. These are the authored base-map slots in the bundled widget
-        // material manifests; untextured stock (notably the clock crystal replacement) must never query one.
+        // 6.2.8 has no optional texture getter. Only query slots with a baseColor texture record in the
+        // bundled material instance. In particular none of the prop ClockMetals or WritingBoard_Finish_001 has one.
         private val TEXTURED_PBR = setOf("B_Outer", "B_Inner", "F_Outer", "F_Inner", "Material_006", "Rear_Register",
             "Underlay_Next", "paper_2_001", "HousingEnamel", "CrystalEdge_Cube_008", "Crystal_Cube_008",
-            "CrystalEdge_Cube_011", "Crystal_Cube_011", "Notepaper", "FrostedCover", "TearOff_ActivePaper", "IssuedPaper")
+            "CrystalEdge_Cube_011", "Crystal_Cube_011", "Notepaper", "FrostedCover", "TearOff_ActivePaper", "IssuedPaper",
+            "PedestalTable_FrostedAcrylic", "Tablecloth_Finish", "WritingBoard_Finish", "BoardClip_FrostedAcrylic")
     }
 }

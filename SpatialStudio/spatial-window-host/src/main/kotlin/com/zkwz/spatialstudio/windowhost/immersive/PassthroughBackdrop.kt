@@ -55,7 +55,7 @@ internal class PassthroughBackdrop private constructor(
     /** Include models in both sides of the portal seam, independent of the scenery fade. */
     val passthroughModelOwners: List<Entity>
         get() = if (activeCutout != null && environmentVisible && !environmentHiddenForDrawing) {
-            // Real core and virtual scenery (only a narrow strip of the photo) retain independent props.
+            // Both portal worlds draw foreground models; neither may reintroduce surfaces behind an opening.
             cutoutOwners
         } else emptyList()
     private val backgroundPortal = checkNotNull(surface.components.get<PortalComponent>())
@@ -128,7 +128,7 @@ internal class PassthroughBackdrop private constructor(
         activeCutout?.present(environmentVisible && !environmentHiddenForDrawing, drawingOpacity)
     }
 
-    val widgetOpenings get() = if (passthroughModelOwners.isEmpty()) emptyList() else renderedOpenings
+    val modelOpenings get() = if (passthroughModelOwners.isEmpty()) emptyList() else renderedOpenings
 
     fun updateOpenings(openings: List<EnvironmentCutoutOpening>): Boolean {
         // Only the immutable regions or their entrance/removal animation change geometry.

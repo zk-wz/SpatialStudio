@@ -1,6 +1,9 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Transform
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Vector4
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -136,6 +139,27 @@ class PassthroughOutlineShapeTest {
         opening.outline.zip(moved.outline).forEach { (a, b) ->
             assertTrue(sqrt(dot(a - b, a - b)) < .0001f)
         }
+    }
+
+    @Test fun widgetCutoutKeepsDepthAndAtlasCoordinatesInATransformedStageOwner() {
+        val origin = Vector3(1.5f, -.4f, .7f)
+        val yaw = Quat(Vector3(0f, 1f, 0f), .8f)
+        val scale = Vector3(.7f, 1.2f, 1.5f)
+        fun stage(p: Vector3) = origin + yaw.rotateVector(Vector3(p.x * scale.x, p.y * scale.y, p.z * scale.z))
+        val frame = WidgetApertureFrame(Transform(origin, yaw, scale))
+        val opening = EnvironmentCutoutOpening(Vector3(-.2f, 1.4f, -.05f), EnvironmentCutoutDirection(.35f, -.25f),
+            .8f, 30f, 20f, presentationScale = .5f)
+        val rows = frame.project(opening, -.3f, -.1f, .4f, .3f)
+        // Off-centre texel (0.25, 0.75) on the half-open plane. Neither the tile nor the eye is at the origin.
+        val hit = opening.center + opening.rotation.rotateVector(Vector3(-.10f, .0625f, 0f))
+        fun value(row: Vector4, p: Vector3) = row.x * p.x + row.y * p.y + row.z * p.z + row.w
+        assertEquals(.25f, value(rows.u, stage(hit)), .0001f)
+        assertEquals(.75f, value(rows.v, stage(hit)), .0001f)
+        val e = value(rows.plane, stage(opening.origin))
+        fun intersection(fragment: Vector3) = e / (e - value(rows.plane, stage(fragment)))
+        val ray = hit - opening.origin
+        assertEquals(.5f, intersection(opening.origin + ray * 2f), .0001f) // behind: discard in the core
+        assertEquals(2f, intersection(opening.origin + ray * .5f), .0001f) // in front: retain
     }
 
     @Test fun offsetWindowsKeepTheirRadialOpeningsInTheMask() {

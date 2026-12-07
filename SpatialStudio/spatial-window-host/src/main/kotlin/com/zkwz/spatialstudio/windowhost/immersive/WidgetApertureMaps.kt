@@ -5,11 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.resource.TextureColorSpace
 import com.pico.spatial.core.ecs.resource.TextureCreateOption
 import com.pico.spatial.core.ecs.resource.TextureEncoding
 import com.pico.spatial.core.ecs.resource.TextureMipmapMode
 import com.pico.spatial.core.ecs.resource.TextureResource
+import com.pico.spatial.core.math.Transform
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.math.Vector4
 import kotlin.math.ceil
@@ -18,8 +20,28 @@ import kotlin.math.sqrt
 
 internal data class WidgetApertureProjection(val plane: Vector4, val u: Vector4, val v: Vector4)
 
+/** The shader evaluates these covectors in the Stage container, not the opening owner's local space. */
+internal class WidgetApertureFrame(ownerToStage: Transform) {
+    private val rowsToStage = ownerToStage.toMatrix4().inverse().transpose()
+
+    fun project(o: EnvironmentCutoutOpening, left: Float, bottom: Float, width: Float, height: Float): WidgetApertureProjection {
+        val scale = o.presentationScale
+        val pivot = o.pivot
+        val c = o.center
+        fun row(axis: Vector3, min: Float = 0f, size: Float = 1f): Vector4 =
+            rowsToStage * Vector4(axis.x / size, axis.y / size, axis.z / size,
+                -(axis.x * c.x + axis.y * c.y + axis.z * c.z + min) / size)
+        return WidgetApertureProjection(row(o.forward),
+            row(o.rotation.rotateVector(Vector3(1f, 0f, 0f)), pivot.x + (left - pivot.x) * scale, width * scale),
+            row(o.rotation.rotateVector(Vector3(0f, 1f, 0f)), pivot.y + (bottom - pivot.y) * scale, height * scale))
+    }
+}
+
 /** Stage and portal instances sample the same measured apertures. Head motion does not upload anything. */
-internal class WidgetApertureMaps(private val materials: WidgetApertureMaterials) : AutoCloseable {
+internal class WidgetApertureMaps(owner: Entity, private val materials: WidgetApertureMaterials) : AutoCloseable {
+    // The owner is fixed in the full-size SpatialView for this Stage's lifetime. Obtain its transform
+    // after attach; later moves of the Stage itself are removed by the shader's render-group root inverse.
+    private val frame by lazy(LazyThreadSafetyMode.NONE) { WidgetApertureFrame(owner.convertTransformTo(Transform(), null)) }
     private var shown = emptyList<EnvironmentCutoutOpening>()
     private var tiles = emptyList<Tile>()
     private var planes: TextureResource? = null
@@ -100,19 +122,8 @@ internal class WidgetApertureMaps(private val materials: WidgetApertureMaterials
         } finally { image.recycle() }
     }
 
-    /** Plane equation and two affine projections, all in SDK user-world metres. */
-    private fun projection(o: EnvironmentCutoutOpening, tile: Tile): WidgetApertureProjection {
-        val scale = o.presentationScale
-        val pivot = o.pivot
-        fun row(axis: Vector3, min: Float = 0f, size: Float = 1f): Vector4 {
-            val c = o.center
-            return Vector4(axis.x / size, axis.y / size, axis.z / size,
-                -(axis.x * c.x + axis.y * c.y + axis.z * c.z + min) / size)
-        }
-        return WidgetApertureProjection(row(o.forward),
-            row(o.rotation.rotateVector(Vector3(1f, 0f, 0f)), pivot.x + (tile.left - pivot.x) * scale, tile.width * scale),
-            row(o.rotation.rotateVector(Vector3(0f, 1f, 0f)), pivot.y + (tile.bottom - pivot.y) * scale, tile.height * scale))
-    }
+    private fun projection(o: EnvironmentCutoutOpening, tile: Tile) =
+        frame.project(o, tile.left, tile.bottom, tile.width, tile.height)
 
     private fun descriptors(openings: List<EnvironmentCutoutOpening>, tiles: List<Tile>): TextureResource {
         val words = IntArray(16 * openings.size)

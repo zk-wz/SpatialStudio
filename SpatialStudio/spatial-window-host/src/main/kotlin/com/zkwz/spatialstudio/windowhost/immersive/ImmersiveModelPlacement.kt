@@ -44,7 +44,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 data class ModelPlacementState(
@@ -129,10 +131,11 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     private val waitingForHead = mutableListOf<PlacementModel>()
     val animating get() = movingWidgets.isNotEmpty()
     private val reduced get() = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
-    private var passthroughOwners: List<Entity> = emptyList()
+    // A newly activated instance invalidates its own group. Legacy replicas don't depend on mask resources.
+    private var passthroughOwners: List<Entity>? = emptyList()
+    private var apertureOwners: List<Entity>? = emptyList()
     private val apertureMaterials = WidgetApertureMaterials()
-    private val apertureMaps = WidgetApertureMaps(apertureMaterials)
-    private var passthroughSyncPending = false
+    private val apertureMaps = WidgetApertureMaps(scene.owner, apertureMaterials)
     private val physics = lazy { PhysicsMaterialResource().also { it.toGlobal() } }
     private val selectionVisual = lazy(::SelectionVisual)
     private val toolbar = lazy { Entity().also(scene.owner::addChild) }
@@ -508,7 +511,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             instance.close()
             throw failure
         }
-        passthroughSyncPending = true
+        if (instance.receivesAperture) apertureOwners = null else passthroughOwners = null
     }
 
     private fun restoreWidgets() {
@@ -580,16 +583,27 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     fun syncPassthroughVisuals(owners: List<Entity>, openings: List<EnvironmentCutoutOpening>): Boolean {
-        val active = if (widgets.isEmpty()) emptyList() else openings
-        if (active.isNotEmpty() && !apertureMaterials.prepare(scope)) return false
-        apertureMaps.present(active)
-        if (passthroughOwners == owners && !passthroughSyncPending) return true
-        passthroughOwners = owners
-        passthroughSyncPending = false
-        instances.values.forEach {
-            try { it.presentInPassthrough(owners) }
-            catch (failure: Exception) { if (it.widgetId == null) throw failure else widgetFailure(it.model, failure) }
+        if (passthroughOwners != owners) {
+            passthroughOwners = owners
+            for (instance in instances.values) if (!instance.receivesAperture) instance.presentInPassthrough(owners)
         }
+        val active = if (widgets.isEmpty() && props.isEmpty()) emptyList() else openings
+        if (active.isNotEmpty()) {
+            if (!apertureMaterials.prepare(scope)) return false
+            apertureMaps.present(active)
+        }
+        val targets = if (active.isEmpty()) emptyList() else owners
+        if (apertureOwners != targets) {
+            apertureOwners = targets
+            for (instance in instances.values) if (instance.receivesAperture) {
+                try {
+                    instance.presentInPassthrough(targets)
+                    if (active.size == 1) instance.reportApertureDepth(active.single())
+                }
+                catch (failure: Exception) { widgetFailure(instance.model, failure) }
+            }
+        }
+        if (active.isEmpty()) apertureMaps.present(active)
         return true
     }
 
@@ -1223,6 +1237,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val widget = model as? PlacementModel.Widget
         val widgetId = widget?.widgetId
         val deskProp = (model as? PlacementModel.Prop)?.let { PlacedDeskProp(checkNotNull(propId),it.kind) }
+        val receivesAperture get() = widget != null || deskProp != null
         val motion = rig?.let { WidgetMotion() }
         private val spring = motion?.spring ?: widget?.let { ShellPressSpring() }
         private var facePending = face != null
@@ -1413,13 +1428,27 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             portalVisuals.values.forEach {it.root.enabled=!hidden}
         }
 
+        /** One sample at single-window binding, never per frame. Signed cm relative to the plane, not room poses. */
+        fun reportApertureDepth(opening: EnvironmentCutoutOpening) {
+            val normal = pose.rotation.conjugate().rotateVector(opening.forward)
+            val radius = (abs(normal.x) * half.x + abs(normal.y) * half.y + abs(normal.z) * half.z) * pose.scale * visibleScale
+            val depth = dot(opening.forward, pose.position - opening.center)
+            StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, "passthrough_model_depth",
+                fields = mapOf("kind" to (widget?.kind?.name ?: deskProp!!.kind.name),
+                    "opening_cm" to (opening.distance * 100f).roundToInt().toString(),
+                    "bounds_near_cm" to ((depth - radius) * 100f).roundToInt().toString(),
+                    "bounds_far_cm" to ((depth + radius) * 100f).roundToInt().toString(),
+                    "portal_copies" to portalVisuals.size.toString()))
+        }
+
         fun presentInPassthrough(owners: List<Entity>) {
-            if (widget != null) {
-                if (owners.isNotEmpty() && stageMask == null) stageMask = apertureMaterials.bind(visual)
-                else if (owners.isEmpty()) { stageMask?.close(); stageMask = null }
-            }
+            // A static replica borrows the Stage's visible slots. Drop those borrowers before releasing the graph.
             for (owner in portalVisuals.keys.filterNot { it in owners }) {
                 portalVisuals.remove(owner)?.close()
+            }
+            if (receivesAperture) {
+                if (owners.isEmpty()) { stageMask?.close(); stageMask = null }
+                else if (stageMask == null) stageMask = apertureMaterials.bind(visual)
             }
             for (owner in owners) {
                 if (owner !in portalVisuals) portalVisuals[owner] = createPortalVisual(owner)
@@ -1461,7 +1490,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     scaleVector = visualTransform.scaleVector
                 }
                 replica.enabled = root.enabled
-                return PortalVisual(replica, copy, mirror, timeMirror, widget?.let { apertureMaterials.bind(copy) })
+                // Animated mirrors have their own model slots. copyVisualTree already shares the Stage paints;
+                // binding those graphs a second time would mistake replacements for authored donors.
+                val mask = if (face != null || rig != null) apertureMaterials.bind(copy) else null
+                return PortalVisual(replica, copy, mirror, timeMirror, mask)
             } catch (failure: Exception) {
                 mirror?.close()
                 timeMirror?.close()
@@ -1481,7 +1513,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 scaleVector = from.scaleVector
             }
             source.components.get<ModelComponent>()?.let { model ->
-                target.components.set(ModelComponent(model.mesh, model.materials.toList().toTypedArray()).apply {
+                val slots = model.materials
+                target.components.set(ModelComponent(model.mesh, Array(slots.size) { slots[it] }).apply {
                     isVisible = model.isVisible
                 })
             }

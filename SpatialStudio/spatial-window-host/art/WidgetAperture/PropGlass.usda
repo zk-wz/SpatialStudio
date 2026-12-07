@@ -1,0 +1,74 @@
+#usda 1.0
+(defaultPrim = "Root")
+
+# Shared authored Table / Blackboard glass graph. Only the material is packed back
+# into the shipping bundle; this triangle is the compiler's material binding root.
+def Xform "Root" {
+    def Xform "${SCENE}" {
+        def Material "${PROP}_Glass" (customData = {
+            bool applyToneMapping = 1
+            string blendingMode = "TRANSPARENT"
+            string cullingMode = "BACK"
+            bool depthTest = 1
+            bool depthWrite = 0
+            string materialType = "SHADER_GRAPH"
+            string shaderGraphGuid = "${GUID}"
+        }) {
+            token outputs:mtlx:surface.connect = </Root/${SCENE}/${PROP}_Glass/CoverSurface.outputs:out>
+            token outputs:spatial:vertex
+            def Shader "WorldNormal" {
+                uniform token info:id = "ND_normal_vector3"
+                string inputs:space = "world"
+                float3 outputs:out
+            }
+            def Shader "CoverSurface" {
+                uniform token info:id = "ND_UsdPreviewSurface_surfaceshader"
+                color3f inputs:diffuseColor.connect = </Root/${SCENE}/${PROP}_Glass/OriginalCoverPrint.outputs:out>
+                float inputs:ior = 1.47
+                float inputs:metallic = 0
+                float inputs:opacity.connect = </Root/${SCENE}/${PROP}_Glass/SurfaceCoverage.outputs:out>
+                float inputs:roughness = 0.28
+                token outputs:out
+            }
+            def Shader "PrintUV" {
+                uniform token info:id = "ND_texcoord_vector2"
+                int inputs:index = 0
+                float2 outputs:out
+            }
+            def Shader "OriginalCoverPrint" {
+                uniform token info:id = "ND_image_color3"
+                asset inputs:file = @../AI-Asset/${PROP}_Albedo.png@
+                float2 inputs:texcoord.connect = </Root/${SCENE}/${PROP}_Glass/PrintUV.outputs:out>
+                string inputs:uaddressmode = "clamp"
+                string inputs:vaddressmode = "clamp"
+                color3f outputs:out
+            }
+            def Shader "WorldEye" {
+                uniform token info:id = "ND__viewdirection_vector3"
+                string inputs:space = "world"
+                float3 outputs:out
+            }
+            def Shader "Rim" {
+                uniform token info:id = "ND_fresneleffect_float"
+                float3 inputs:normal.connect = </Root/${SCENE}/${PROP}_Glass/WorldNormal.outputs:out>
+                float inputs:power = 2.6
+                float3 inputs:viewdir.connect = </Root/${SCENE}/${PROP}_Glass/WorldEye.outputs:out>
+                float outputs:out
+            }
+            def Shader "SurfaceCoverage" {
+                uniform token info:id = "ND_mix_float"
+                float inputs:bg = 0.23
+                float inputs:fg = 0.6
+                float inputs:mix.connect = </Root/${SCENE}/${PROP}_Glass/Rim.outputs:out>
+                float outputs:out
+            }
+        }
+        def Mesh "GlassTriangle" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+            rel material:binding = </Root/${SCENE}/${PROP}_Glass>
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0,1,2]
+            point3f[] points = [(0,0,0),(1,0,0),(0,1,0)]
+            uniform token subdivisionScheme = "none"
+        }
+    }
+}

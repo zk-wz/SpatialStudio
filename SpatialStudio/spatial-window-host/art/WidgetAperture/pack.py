@@ -1,4 +1,4 @@
-"""Build the two widget donor shaders and extend the two authored DeskNote graphs.
+"""Build the widget aperture shaders or, with --props, the built-in prop glass shaders.
 
 Use Python 3.14+, --editor-root, and (on WSL) --windows-runner SCRIPT CONFIG
 --temp-dir WINDOWS_MOUNT. Existing DeskNote meshes, animation, textures and scene stay intact.
@@ -11,8 +11,10 @@ import runpy
 import shutil
 import subprocess
 import sys
+from string import Template
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo
+from uuid import UUID, uuid5
 
 from interfaces import APERTURE, DONOR, LIT, expose, white_texel
 
@@ -20,6 +22,11 @@ ART = Path(__file__).resolve().parent
 ASSETS = ART.parents[1] / 'src/main/assets'
 bundle_wire = runpy.run_path(str(ART.parent / 'PassthroughFeather/pack.py'))
 portable_index, read_int, typed = (bundle_wire[key] for key in ('portable_index','read_int','typed'))
+
+PROP_GLASS = {
+    'Table': ('PedestalTable', 'fe2d90db-7776-4c98-8916-fbb8a3727a12'),
+    'Blackboard': ('BoardClip', '07aa45b8-47d9-4c28-bdde-488282533512'),
+}
 
 
 def widget_scene():
@@ -86,9 +93,10 @@ def portable_paths(data, folder):
     return data
 
 
-def specialize(graph, old_name, kind):
+def specialize(graph, kind):
     clip = (ART/'Aperture.glsl').read_text()
-    graph = re.sub(r'(?m)^    name : [^,]+,','    name : '+old_name+',',graph)
+    # The Editor-generated name includes the staging path, not just the graph.
+    graph = re.sub(r'(?m)^    name : [^,]+,','    name : Aperture,',graph)
     if kind in ('Pbr','Unlit'):
         identity = re.search(r'(?m)^    name : [^\n]+\n    guid : [^\n]+',graph)[0]
         lit = kind == 'Pbr'
@@ -98,13 +106,20 @@ def specialize(graph, old_name, kind):
         material.roughness = materialParams.roughness;
         material.ambientOcclusion = materialParams.occlusion;
         material.emissive = materialParams.emissive;''' if lit else ''
+        # This SDK applies a view tone LUT after the user fragment. Bypass it
+        # only for the authored unlit colour, independently of instance keywords.
+        tone = '' if lit else '#define toneMapping(color) (color)'
         return f'''material {{
 {identity}
 {params}
     shadingModel : {shading}, requires : [uv0], blending : masked, maskThreshold : 0.0
 }}
+common {{
+    #include "engine/common/common_shader_graph.glsl"
+}}
 fragment {{
 {clip}
+    {tone}
     void material(inout MaterialInputs material) {{
         clipWidgetApertures();
         prepareMaterial(material);
@@ -121,11 +136,22 @@ fragment {{
     return graph.replace('void material(inout MaterialInputs material) {','void material(inout MaterialInputs material) {\n        clipWidgetApertures();',1)
 
 
+def versioned_graph(source):
+    # Use one content-derived identity for the bundle graph address, compiled
+    # name and GUID. Keep the artist's GUID as the namespace for each material.
+    guid = re.search(r'(?m)^    guid : "([^"]+)",',source)[1]
+    version = uuid5(UUID(guid),source)
+    source = source.replace('    name : Aperture,','    name : m_'+version.hex+',',1)
+    source = source.replace(f'    guid : "{guid}",',f'    guid : "{version}",',1)
+    return b'/__shadergraphs/'+version.hex.encode(),source
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--editor-root',type=Path,required=True)
     parser.add_argument('--windows-runner',nargs=2,metavar=('SCRIPT','CONFIG'))
     parser.add_argument('--temp-dir',type=Path)
+    parser.add_argument('--props',action='store_true',help='build the Table and Blackboard glass graphs instead of the widgets')
     args = parser.parse_args()
     editor = args.editor_root.resolve()
     def native(p):
@@ -141,12 +167,23 @@ def main():
     with TemporaryDirectory(dir=args.temp_dir) as tmp:
         root = Path(tmp).resolve()
         products = []
-        for scene,graphs in [('WidgetAperture',{'Pbr':'Pbr','Unlit':'Unlit'}),('DeskNote',{'DeskNoteGlass':'Glass','DeskNote_TearOffPaper':'Tear'})]:
+        scenes = ({s:{f'{s}/{prop}_Glass':'Glass'} for s,(prop,_) in PROP_GLASS.items()} if args.props else
+                  {'WidgetAperture':{'Pbr':'Pbr','Unlit':'Unlit'},'DeskNote':{'DeskNoteGlass':'Glass','DeskNote_TearOffPaper':'Tear'}})
+        for scene,graphs in scenes.items():
             work = root/scene
             sources = work/'Sources'
             usd = sources/'Scenes'/f'{scene}.usda'
-            out = ASSETS/('materials/WidgetAperture.bundle' if scene=='WidgetAperture' else 'models/DeskNote/DeskNote.bundle')
-            if scene=='DeskNote':
+            out = ASSETS/('materials/WidgetAperture.bundle' if scene=='WidgetAperture' else f'models/{scene}/{scene}.bundle')
+            if scene in PROP_GLASS:
+                prop,guid = PROP_GLASS[scene]
+                texture = f'{prop}_Albedo.png'
+                usd.parent.mkdir(parents=True)
+                images = sources/'AI-Asset'
+                images.mkdir()
+                shutil.copyfile(ART/'PropGlass'/texture,images/texture)
+                source = Template((ART/'PropGlass.usda').read_text()).substitute(SCENE=scene,PROP=prop,GUID=guid)
+                source = expose(source,next(iter(graphs)),APERTURE,'../AI-Asset/'+texture)
+            elif scene=='DeskNote':
                 shutil.copytree(ART.parent/'DeskNote/Sources',sources)
                 source = usd.read_text(encoding='utf-8')
                 for name,texture in [('DeskNoteGlass','FrostedCover_BaseColor.png'),('DeskNote_TearOffPaper','DeskNotePaperBase.png')]:
@@ -161,37 +198,41 @@ def main():
             template = work/'template.bundle'
             run('bundle','pack','-s',sources,'-p',work,'-o',template,'--formats','usda','--scene-files',usd,'--compress-textures','astc4x4')
             final = work/f'{scene}.bundle'
-            with ZipFile(template) as generated, ZipFile(out if scene=='DeskNote' else template) as donor, ZipFile(final,'w') as dest:
+            with ZipFile(template) as generated, ZipFile(template if scene=='WidgetAperture' else out) as donor, ZipFile(final,'w') as dest:
                 changes = {}
                 src,dst = entries(generated),entries(donor)
+                index = donor.read('AssetInfo.json')
+                scene_keys = {}
                 folder = native(work).replace('\\','/')
                 for suffix,kind in graphs.items():
-                    (path,) = (work/'.CacheData/MaterialCache').glob(f'*_{suffix}_*.mat')
+                    (path,) = (work/'.CacheData/MaterialCache').glob(f'*_{suffix.rsplit("/",1)[-1]}_*.mat')
                     graph = path.read_text(encoding='utf-8')
                     key = f'Scenes/{scene}/Root/{suffix}'.encode()
                     template_instance,instance = generated.read(src[key]),donor.read(dst[key])
                     a,b = graph_address(template_instance),graph_address(instance)
-                    changes[dst[key]] = template_instance.replace(a,b)
-                    if kind == 'Unlit':
-                        # The Editor 6.2 compiler no longer accepts toneMappingEnabled.
-                        # Enable its declared TONE_MAPPING_OFF specialization, alongside
-                        # the Editor-generated enabled keywords (instance field 26).
-                        changes[dst[key]] += bundle_wire['string_field'](26,b'TONE_MAPPING_OFF')
+                    version,code = versioned_graph(specialize(graph,kind))
+                    index = index.replace(b,version)
+                    scene_keys[b] = version
+                    changes[dst[key]] = template_instance.replace(a,version)
                     meta = json.loads(generated.read(src[a+b'_parm_info']))
                     changes[dst[b+b'_parm_info']] = json.dumps(portable_paths(meta,folder),separators=(',',':')).encode()
                     mtlx = generated.read(src[a+b'_mtlx']).replace(folder.encode()+b'/',b'').replace(folder.replace('/','\\').encode()+b'\\',b'')
                     changes[dst[b+b'_mtlx']] = mtlx
                     entry = dst[b]
-                    name = re.search(rb'MAT_NAME\x00.{4}([^\0]+)',donor.read(entry),re.S)[1].decode()
                     mat = work/f'{kind}.mat'
-                    mat.write_text(specialize(graph,name,kind),encoding='utf-8')
+                    mat.write_text(code,encoding='utf-8')
                     binary = mat.with_suffix('.material')
                     run('matc','--platform=android','--api=vulkan','--shader-sdk='+sdk,'--output='+native(binary),mat)
                     changes[entry] = binary.read_bytes()
-                first = f'Scenes/{scene}/Root/{next(iter(graphs))}'.encode()
-                changes['AssetInfo.json'] = portable_index(donor.read('AssetInfo.json'),first)
+                if scene not in PROP_GLASS:
+                    first = f'Scenes/{scene}/Root/{next(iter(graphs))}'.encode()
+                    index = portable_index(index,first)
+                changes['AssetInfo.json'] = index
                 for item in donor.infolist():
                     data = changes[item.filename] if item.filename in changes else donor.read(item)
+                    if item.filename.endswith('.scene.data'):
+                        for old,new in scene_keys.items():
+                            data = data.replace(old,new)
                     dest.writestr(ZipInfo(item.filename),data,compress_type=item.compress_type)
             products.append((final,out))
         for src,dst in products:

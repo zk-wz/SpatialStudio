@@ -92,6 +92,6 @@ Editor 6.2 的 `matc` 已将项目自有材质编译为 Android Vulkan 的 SMOL-
 
 ## 小组件在窗前和窗后的区别
 
-6.2.8 的 [ModelComponent](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-model-component/index.html) 可分别绑定模型材质槽，但没有只裁某个实体子树的片元开关。给开口写主 Stage 深度会连带影响其他深度测试对象，不能用于「只裁小组件」。[ShaderGraphMaterial 的官方用法](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_渲染_shadergraphmaterial.md)支持从同一模板加载独立实例和设置已声明的纹理、向量参数；不是给任意内置材质动态追加代码。
+6.2.8 的 [ModelComponent](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-model-component/index.html) 可分别绑定模型材质槽，但没有只裁某个实体子树的片元开关。给开口写主 Stage 深度会连带影响其他深度测试对象，不适合限定对象的裁剪。[ShaderGraphMaterial 的官方用法](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_渲染_shadergraphmaterial.md)支持从同一模板加载独立实例和设置已声明的纹理、向量参数；不是给任意内置材质动态追加代码。
 
-实现只在便签、日历、时钟和声环的材质中测试观察眼到变形后表面的线段。首窗用三个向量描述平面和局部 UV；只有交点位于眼与表面之间且落进边界框时才读取覆盖图。多个窗取最大覆盖，不相乘。主 Stage 和两个既有目标世界共享数据，实测轮廓与环境羽化带同源；不采集相机、不读回画面。边带对不透明和发光部件使用一致的空间覆盖，而非仅调低可能被不透明材质忽略的 Alpha。实际双眼边缘、发光残留、额外 GPU 时间及固件是否提前写深度均须头显取证。
+四类小组件及内置空间物体的材质测试观察眼到当前表面的线段。首窗用三个向量描述平面和局部 UV；只有交点位于眼与表面之间且落进边界框时才读取覆盖图。多个窗取最大覆盖，不相乘。主 Stage 和两个既有目标世界共享数据，实测轮廓与环境羽化带同源；不采集相机、不读回画面。边带对不透明和发光部件使用一致的空间覆盖，而非仅调低可能被不透明材质忽略的 Alpha。实际双眼边缘、发光残留、额外 GPU 时间及固件是否提前写深度均须头显取证。
