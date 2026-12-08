@@ -1,12 +1,16 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.graphics.Bitmap
+import com.pico.spatial.core.ecs.resource.AssetBundle
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.Material
+import com.pico.spatial.core.ecs.resource.MaterialCullingMode
 import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.ecs.resource.ShaderGraphMaterial
 import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
+import com.pico.spatial.core.math.Vector4
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -16,7 +20,7 @@ internal object AudioDiscPalette {
     const val HEIGHT = 32
     private const val FIRST = WIDTH / 8
     private const val LAST = WIDTH - FIRST - 1
-    // Use actual smoothed crest height, after amplitude and radial attenuation, in model metres.
+    // Use actual smoothed crest height after the user's amplitude setting, in model metres.
     fun excitation(rise: Float) = (rise * 44f).coerceIn(0f, 1f)
 
     fun ridgeV(excitation: Float) = .24f + .26f * excitation
@@ -66,8 +70,11 @@ internal object AudioDiscPalette {
 }
 
 /** Native resources shared by the Full stage and its portal draws. */
-internal class AudioDiscGeometry(private val aperture: WidgetApertureMaterials) : AutoCloseable {
-    private val paints = ArrayList<UnlitMaterial>(2)
+internal class AudioDiscGeometry(
+    private val aperture: WidgetApertureMaterials,
+    private val orbBundle: AssetBundle,
+) : AutoCloseable {
+    private val paints = ArrayList<Material>(3)
     private var strip: TextureResource? = null
     lateinit var wires: AudioDiscFilaments; private set
     lateinit var materials: Array<Material>; private set
@@ -78,26 +85,43 @@ internal class AudioDiscGeometry(private val aperture: WidgetApertureMaterials) 
         return try { TextureResource.create(bitmap).also { it.toGlobal() } } finally { bitmap.recycle() }
     }
 
+    private fun filament(
+        name: String, mode: BlendingMode, culling: MaterialCullingMode, ink: TextureResource, brightness: Float,
+    ) = ShaderGraphMaterial.loadFromAssetBundle(orbBundle, "Scenes/AudioOrb/Root/$name")
+        .also(paints::add).apply {
+            toGlobal()
+            setBlendingMode(mode); setCullingMode(culling)
+            setDepthTest(true); setDepthWrite(false)
+            setParameter("baseColor", Vector4(brightness, brightness, brightness, 1f))
+            setParameter("baseMap", ink); setParameter("hasBaseMap", 1); setParameter("opacity", 1f)
+        }
+
     fun prepare(style: AudioDiscStyle) {
         val ink = texture(style).also { strip = it }
-        val line = UnlitMaterial.create(BlendingMode.OPAQUE).also(paints::add).apply {
+        val line = filament("Filament", BlendingMode.TRANSPARENT, MaterialCullingMode.BACK, ink, 1f)
+        val glow = filament("FilamentGlow", BlendingMode.ADD, MaterialCullingMode.NONE, ink, .95f)
+        val pins = UnlitMaterial.create(BlendingMode.OPAQUE).also(paints::add).apply {
             setBaseColor(Color4(1f, 1f, 1f, 1f)); setBaseColorTexture(ink)
             setDepthTest(true); setDepthWrite(true); setApplyToneMapping(false); toGlobal()
         }
-        val glow = localLightSpill(ink, depthTest = true).also(paints::add).apply {
-            setBaseColor(Color4(.95f, .95f, .95f, 1f))
-        }
-        materials = arrayOf(line, glow)
+        materials = arrayOf(line, glow, pins)
         wires = AudioDiscFilaments(style)
+    }
+
+    private fun applyInk(texture: TextureResource) {
+        for (paint in paints) when (paint) {
+            is ShaderGraphMaterial -> paint.setParameter("baseMap", texture)
+            is UnlitMaterial -> aperture.setBaseMap(paint, texture)
+        }
     }
 
     fun recolor(style: AudioDiscStyle) {
         val previous = strip!!
         val next = texture(style)
         try {
-            paints.forEach { aperture.setBaseMap(it, next) }
+            applyInk(next)
         } catch (failure: Throwable) {
-            try { paints.forEach { aperture.setBaseMap(it, previous) } } finally { next.close() }
+            try { applyInk(previous) } finally { next.close() }
             throw failure
         }
         strip = next

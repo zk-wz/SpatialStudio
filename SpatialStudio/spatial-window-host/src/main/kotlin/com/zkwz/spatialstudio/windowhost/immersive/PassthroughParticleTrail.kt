@@ -17,7 +17,7 @@ internal class PassthroughParticleTrail(private val scene: ImmersiveScene, priva
 
     fun setViewer(eye: Vector3) { viewer = eye }
 
-    private fun surface(name: String, order: Long) = PassthroughMeshSurface(scene, family, name, order,
+    private fun surface(name: String, order: Long) = StageEffectMesh(scene, family, name, order,
         passthroughParticleMaterial(texture))
 
     fun append(point: Vector3, time: Long) {

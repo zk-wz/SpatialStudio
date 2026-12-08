@@ -13,8 +13,6 @@ enum class DeskPropKind(internal val asset: String, val titleRes: Int) {
     BLACKBOARD("Blackboard", R.string.desk_prop_blackboard),
 }
 
-data class PlacedDeskProp(val id: String, val kind: DeskPropKind)
-
 internal class DeskPropAssets private constructor(private val bundle: AssetBundle, private val scene: String) : AutoCloseable {
     fun create(): Entity = bundle.loadModel(scene)
     override fun close() { try { bundle.releaseModel(scene) } finally { bundle.close() } }

@@ -116,7 +116,7 @@ internal class PassthroughTipMotion {
 
 /** One ordinary mesh, translated with every hand sample and refreshed at the trail's cadence. */
 internal class PassthroughTipParticles(scene: ImmersiveScene, family: PassthroughDrawing) : AutoCloseable {
-    private val surface = PassthroughMeshSurface(scene, family, "passthrough-particle-tip", 2L,
+    private val surface = StageEffectMesh(scene, family, "passthrough-particle-tip", 2L,
         passthroughParticleMaterial(scene.resources.passthroughParticleTextures.particle))
     private val transform = checkNotNull(surface.entity.components.get<TransformComponent>())
     private val motion = PassthroughTipMotion()

@@ -804,6 +804,7 @@ internal class ModelWindow(
                 requestedGeometry=null
                 draftSpan=false
                 spanGeometry=null
+                if (attachedPlacement != null) scene.modelPlacement.syncWidgetMenu(id)
                 if (snapEdge != null) scene.shellForWindow(id).geometryChanged(id)
             }
             // Cold restore reopens the attachment at the last really committed logical geometry.

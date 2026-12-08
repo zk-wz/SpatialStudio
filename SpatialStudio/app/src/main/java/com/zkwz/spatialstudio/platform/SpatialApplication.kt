@@ -38,13 +38,10 @@ import com.zkwz.spatialstudio.content.store.StoreController
 import com.zkwz.spatialstudio.content.store.StoreIconDecoder
 import com.zkwz.spatialstudio.content.ImmersiveAppCenterWindow
 import com.zkwz.spatialstudio.content.ImmersiveWidgetsWindow
-import com.zkwz.spatialstudio.content.ImmersivePlacedPropsWindow
 import com.zkwz.spatialstudio.content.ImmersiveSettingsWindow
 import com.zkwz.spatialstudio.content.ImmersiveModelPlacementWindow
 import com.zkwz.spatialstudio.windowhost.PassthroughRegionControlState
 import com.zkwz.spatialstudio.windowhost.ModelPlacementState
-import com.zkwz.spatialstudio.windowhost.PlacedDeskProp
-import com.zkwz.spatialstudio.windowhost.SpatialComponentList
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,8 +70,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     }
 
     @Composable
-    override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean, listEntry: @Composable (SpatialComponentList) -> Unit) {
-        com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion, listEntry)
+    override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean, savedNotesEntry: @Composable () -> Unit) {
+        com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion, savedNotesEntry)
     }
 
     @Composable
@@ -85,11 +82,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     @Composable
     override fun ImmersiveWidgetsContent(windowId: WindowId) {
         ImmersiveWidgetsWindow(graph, windowId)
-    }
-
-    @Composable
-    override fun ImmersivePlacedPropsContent(windowId: WindowId, props: List<PlacedDeskProp>) {
-        ImmersivePlacedPropsWindow(graph, windowId, props)
     }
 
     @Composable

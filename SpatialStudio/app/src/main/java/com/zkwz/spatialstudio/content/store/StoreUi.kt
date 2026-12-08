@@ -177,7 +177,6 @@ internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, reques
             record == null -> R.drawable.store_generic
             record.contentSource == WindowContentSource.HOST_APP_CENTER -> R.drawable.ic_tab_apps
             record.contentSource == WindowContentSource.HOST_WIDGETS -> R.drawable.ic_widget_notepad
-            record.contentSource == WindowContentSource.HOST_PLACED_PROPS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_list_checks
             record.contentSource == WindowContentSource.HOST_SETTINGS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_settings
             record.contentSource == WindowContentSource.HOST_MODEL_PLACEMENT -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_environment
             else -> id?.let { bundledStoreIcon("$it.desktop") } ?: R.drawable.store_generic

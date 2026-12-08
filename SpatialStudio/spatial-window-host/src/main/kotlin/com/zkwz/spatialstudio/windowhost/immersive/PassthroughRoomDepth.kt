@@ -9,8 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -25,7 +23,6 @@ internal data class PassthroughDepthQuery(
 /** A Stage-local scan lease. Room geometry is used only by the in-flight estimate. */
 internal class PassthroughRoomDepth {
     private val updates = Channel<Unit>(Channel.CONFLATED)
-    private val requests = Mutex()
     private var subscription: Cancellable? = null
 
     suspend fun measure(query: PassthroughDepthQuery): Float? {
@@ -43,7 +40,7 @@ internal class PassthroughRoomDepth {
             var depth: Float? = null
             while (depth == null) {
                 if (MeshTrackingManager.state == TrackingState.RUNNING) {
-                    val anchors = requests.withLock { MeshTrackingManager.loadAllAnchors() }
+                    val anchors = MeshTrackingManager.loadAllAnchors()
                     depth = withContext(Dispatchers.Default) { nearestSurface(query, anchors) }
                 }
                 if (depth == null) withTimeoutOrNull(200L) { updates.receive() }

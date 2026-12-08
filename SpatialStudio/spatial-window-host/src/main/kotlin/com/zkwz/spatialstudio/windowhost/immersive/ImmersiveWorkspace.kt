@@ -119,7 +119,7 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
         roomPermissionResult=null
         callback?.invoke(granted)
     }
-    /** Optional depth permission belongs to the visible drawing entry, never to mask placement. */
+    /** Optional room data for an explicit opening or furniture grab; denial leaves placement free. */
     internal fun requestRoomData(result:(Boolean)->Unit) {
         if(androidx.core.content.ContextCompat.checkSelfPermission(this,RoomSensing.PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED) {
             result(true)
@@ -166,13 +166,17 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     val navigationOperationSize=with(density) {IntSize(ShellNavigationBar.OperationWidth.roundToPx(),ShellNavigationBar.OperationHeight.roundToPx())}
     val navigationTitleSize=with(density) {IntSize(ShellNavigationBar.TitleWidth.roundToPx(),ShellNavigationBar.TitleHeight.roundToPx())}
     val guideSize=with(density) {IntSize(PassthroughGuideLayout.width.roundToPx(),PassthroughGuideLayout.height.roundToPx())}
-    val modelToolbarSize=with(density) {IntSize(ModelPlacementToolbarLayout.width.roundToPx(),ModelPlacementToolbarLayout.height.roundToPx())}
     val notificationSize=with(density) {IntSize(ShellNotificationLayout.width.roundToPx(),ShellNotificationLayout.height.roundToPx())}
     val onboardingSize=with(density) {IntSize(FullSpaceOnboarding.Width.roundToPx(),FullSpaceOnboarding.Height.roundToPx())}
     val onboardingCueSize=with(density) {IntSize(FullSpaceOnboarding.CueWidth.roundToPx(),FullSpaceOnboarding.CueHeight.roundToPx())}
     val onboardingSuccessSize=with(density) {IntSize(FullSpaceOnboarding.SuccessSize.roundToPx(),FullSpaceOnboarding.SuccessSize.roundToPx())}
     val sideHintSize=with(density) {IntSize(SIDE_HINT_WIDTH_DP.dp.roundToPx(),SIDE_HINT_HEIGHT_DP.dp.roundToPx())}
     val scene=remember(host,activity) { ImmersiveScene(host,activity) }
+    val toolbarLocked = scene.modelPlacement.toolbarKey?.locked == true
+    val modelToolbarSize = with(density) {
+        IntSize(ModelPlacementToolbarLayout.width(toolbarLocked).roundToPx(),
+            ModelPlacementToolbarLayout.height(toolbarLocked).roundToPx())
+    }
     val latestExitPrompt by rememberUpdatedState(exitPrompt)
     val workspace by host.workspace.state.collectAsStateWithLifecycle()
     LaunchedEffect(scene,scene.presentationReady,scene.onboarding.active,workspace.mode,workspace.switching) {

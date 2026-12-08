@@ -16,7 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private class EnvironmentInstance(val root: Entity, val drawOrder: EnvironmentDrawOrder,
-    val model: PreparedEnvironment, val opacity: OpacityControllerComponent) : AutoCloseable {
+    val model: PreparedEnvironment, val opacity: OpacityControllerComponent, val geometry: SceneryContactMesh?) : AutoCloseable {
     var alpha = 0f; private set
     val providesLighting get() = model.lights > 0 && model.initiallyEnabled
     val lightingActive get() = providesLighting && root.valid && root.enabled
@@ -28,6 +28,7 @@ private class EnvironmentInstance(val root: Entity, val drawOrder: EnvironmentDr
     }
     fun hide() { if (root.valid) root.enabled = false }
     override fun close() {
+        geometry?.close()
         try { drawOrder.close(); if (root.valid) root.destroy() }
         finally { model.close() }
     }
@@ -126,7 +127,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                     lifetime.fadeEnvironment(scene, listOfNotNull(retained, lifetime.incoming), 0f)
                     lifetime.discardIncoming()
                     lifetime.fadeEnvironment(scene, listOf(retained), 1f)
-                    scene.environmentPresented(replay.id)
+                    scene.environmentPresented(replay.id, retained.geometry)
                     replay.completed.complete(true)
                     return@LaunchedEffect
                 }
@@ -160,12 +161,12 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 lifetime.discardIncoming()
                 lifetime.fadeEnvironment(scene, listOfNotNull(lifetime.current), 1f)
                 if (fallback) awaitEntryBackdropFrame(scene)
-                scene.environmentPresented(lifetime.current?.model?.candidate?.choice?.id)
+                scene.environmentPresented(lifetime.current?.model?.candidate?.choice?.id, lifetime.current?.geometry)
                 return@LaunchedEffect
             }
             lifetime.current?.takeIf { it.model.candidate.ticket == candidate.ticket }?.let {
                 lifetime.fadeEnvironment(scene, listOf(it), 1f)
-                scene.environmentPresented(it.model.candidate.choice.id)
+                scene.environmentPresented(it.model.candidate.choice.id, it.geometry)
                 return@LaunchedEffect
             }
             reportEnvironmentTransition("loading", candidate)
@@ -181,9 +182,12 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             if (model.lights > 0 && model.initiallyEnabled) scene.useDefaultEnvironmentLighting(false)
             scene.environmentOwner(photo = model.photoSurface != null).addChild(placed)
             val order = EnvironmentDrawOrder(scene, placed, model.renderables).also { drawOrder = it }
-            val incoming = EnvironmentInstance(placed, order, model,
-                checkNotNull(placed.components[OpacityControllerComponent::class.java]))
             model.root.enabled = model.initiallyEnabled
+            val incoming = EnvironmentInstance(placed, order, model,
+                checkNotNull(placed.components[OpacityControllerComponent::class.java]),
+                indexScenery(model.takeSceneryParts(), scene.owner))
+            ensureActive()
+            if (lifetime.closed || scene.content == null || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
             // Lifetime owns partially faded candidates too. Cancellation fades them out in the next
             // request instead of abruptly destroying visible pixels in this coroutine's finally.
             lifetime.incoming = incoming
@@ -202,10 +206,11 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             lifetime.incoming = null
             previous?.close()
             scene.markEntryEnvironmentPresented()
-            scene.environmentPresented(candidate.choice.id)
+            scene.environmentPresented(candidate.choice.id, incoming.geometry)
             source.applied(candidate.ticket)
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, Events.SPATIAL_ENVIRONMENT, result = "attached",
                 fields = mapOf("scene_id" to candidate.choice.id, "models" to model.models.toString(), "lights" to model.lights.toString(),
+                    "contact_meshes" to (incoming.geometry?.meshCount ?: 0).toString(),
                     "origin_alignment" to "stage-entry-eye-height", "layer_policy" to "background-draw-order-anchor-v2",
                     "load_policy" to "persistent-stage-passthrough-fade-v1",
                     "attach_elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - startedAt).toString(),

@@ -51,7 +51,6 @@ import com.zkwz.spatialstudio.content.widgetShortcuts
 import com.zkwz.spatialstudio.content.tools.CapabilityInstallPhase
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
-import com.zkwz.spatialstudio.windowhost.SpatialComponentList
 import com.zkwz.spatialstudio.windowhost.rememberWorkspaceCardMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -265,7 +264,7 @@ internal fun NavigationOnboardingShortcut(enabled: Boolean,reducedMotion: Boolea
 }
 
 @Composable
-internal fun NavigationWidgetShortcuts(graph: AppGraph, enabled: Boolean, reducedMotion: Boolean, listEntry: @Composable (SpatialComponentList) -> Unit) {
+internal fun NavigationWidgetShortcuts(graph: AppGraph, enabled: Boolean, reducedMotion: Boolean, savedNotesEntry: @Composable () -> Unit) {
     LazyVerticalGrid(GridCells.Fixed(2), modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 2.dp),
         userScrollEnabled = enabled, horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -273,12 +272,11 @@ internal fun NavigationWidgetShortcuts(graph: AppGraph, enabled: Boolean, reduce
         items(widgetShortcuts, key = { it.kind.name }) { widget ->
             ComponentShortcut(widget, enabled, reducedMotion) { graph.windowHost.workspace.placeWidget(widget.kind) }
         }
-        item(key = "notes", span = { GridItemSpan(maxLineSpan) }) { listEntry(SpatialComponentList.NOTES) }
+        item(key = "notes", span = { GridItemSpan(maxLineSpan) }) { savedNotesEntry() }
         item(key = "props", span = { GridItemSpan(maxLineSpan) }) { ShortcutHeading(R.string.desk_props_heading) }
-        for (prop in propShortcuts.values) item(key = prop.kind.name) {
+        for (prop in propShortcuts) item(key = prop.kind.name) {
             ComponentShortcut(prop, enabled, reducedMotion) { graph.windowHost.workspace.placeProp(prop.kind) }
         }
-        item(key = "placed-props", span = { GridItemSpan(maxLineSpan) }) { listEntry(SpatialComponentList.PROPS) }
     }
 }
 

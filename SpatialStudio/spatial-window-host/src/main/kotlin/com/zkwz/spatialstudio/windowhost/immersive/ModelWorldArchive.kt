@@ -23,7 +23,7 @@ fun nextModelWorldName(prefix: String, names: Collection<String>): String {
 }
 
 internal data class ModelWorldObject(val model: PlacementModel, val position: Vector3,
-    val rotation: Quat, val scale: Float, val propId: String? = null)
+    val rotation: Quat, val scale: Float, val propId: String? = null, val locked: Boolean = false)
 
 internal data class ModelWorldRecord(val id: String, val name: String, val environmentId: String?,
     val objects: List<ModelWorldObject>,
@@ -108,7 +108,7 @@ internal object ModelWorldCodec {
                 .put("environmentId", world.environmentId ?: JSONObject.NULL).put("models", models)
                 .put("passthroughRegions", regions).put("propBindings",bindings))
         }
-        return JSONObject().put("schemaVersion", 8).put("worlds", worlds).toString()
+        return JSONObject().put("schemaVersion", 9).put("worlds", worlds).toString()
     }
 
     // Active desktop preferences are updated one item at a time, so the pivot revision travels with each row.
@@ -155,7 +155,9 @@ internal object ModelWorldCodec {
             is PlacementModel.Widget -> JSONObject().put("model", "WIDGET").put("kind", model.kind.name).put("widgetId", model.widgetId)
             is PlacementModel.Imported -> JSONObject().put("model", "IMPORTED").put("modelId", model.id)
                 .put("modelTitle", model.title).put("format", model.format.name)
-        }.putPose(ShellPose(obj.position,obj.rotation,obj.scale))
+        }.putPose(ShellPose(obj.position,obj.rotation,obj.scale)).apply {
+            if (obj.locked) put("locked", true)
+        }
     }
 
     fun decodeObject(obj: JSONObject): ModelWorldObject {
@@ -172,7 +174,8 @@ internal object ModelWorldCodec {
         val position = if (model is PlacementModel.Prop && model.kind == DeskPropKind.BLACKBOARD && !obj.optBoolean(BOARD_PIVOT))
             pose.position + pose.rotation.rotateVector(BlackboardGeometry.centerShift * pose.scale) else pose.position
         return ModelWorldObject(model, position, pose.rotation, pose.scale,
-            if (obj.isNull("propId")) null else obj.getString("propId"))
+            if (obj.isNull("propId")) null else obj.getString("propId"),
+            locked = model !is PlacementModel.Widget && obj.optBoolean("locked"))
     }
 
     private fun JSONObject.putPose(pose: ShellPose): JSONObject {

@@ -215,7 +215,7 @@ class WindowHostPureTest {
     @Test
     fun nativeManagementWindowsShareOrdinarySideControls() {
         val native=listOf(WindowContentSource.HOST_SETTINGS,WindowContentSource.HOST_MODEL_PLACEMENT,
-            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,WindowContentSource.HOST_PLACED_PROPS,
+            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,
             WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
         assertTrue(WindowContentSource.LINUX.hasSideControls)
         assertTrue(native.all { it.hasSideControls })

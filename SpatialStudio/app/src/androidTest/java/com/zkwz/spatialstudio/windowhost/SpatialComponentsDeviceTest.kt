@@ -78,19 +78,19 @@ class SpatialComponentsDeviceTest {
             else -> DeskPropKind.entries
         }
         for (kind in supports) {
-            var old = emptySet<String>()
-            var placed: PlacedDeskProp? = null
+            fun placedProps() = runBlocking { placements.read().filter { it.model == PlacementModel.Prop(kind) } }
+            val old = placedProps().mapTo(mutableSetOf()) { it.propId }
+            var placed: ModelWorldObject? = null
             val key = "fixture:${java.util.UUID.randomUUID()}"
-            main {
-                old = scene.modelPlacement.state.placedProps.mapTo(mutableSetOf()) { it.id }
-                host.workspace.placeProp(kind)
-            }
+            main { host.workspace.placeProp(kind) }
             try {
-                await("placed $kind") {
-                    placed = scene.modelPlacement.state.placedProps.firstOrNull { it.kind == kind && it.id !in old }
-                    placed != null
+                val deadline = SystemClock.uptimeMillis() + 15000L
+                while (placed == null && SystemClock.uptimeMillis() < deadline) {
+                    placed = placedProps().singleOrNull { it.propId !in old }
+                    if (placed == null) SystemClock.sleep(80)
                 }
-                val record = runBlocking { placements.read() }.single { it.propId == placed!!.id }
+                val record = checkNotNull(placed) { "$kind did not load" }
+                val propId = checkNotNull(record.propId)
                 val pose = ShellPose(record.position, record.rotation, record.scale)
                 val isTable = kind == DeskPropKind.TABLE
                 val half = Vector3(.075f, .055f, .001f)
@@ -105,13 +105,13 @@ class SpatialComponentsDeviceTest {
                     val surface = scene.propSurfaces
                     val mounted = surface.preview(key, free, source)
                     surface.finish(key, mounted, source)
-                    assertEquals("wrong support for $kind", placed!!.id, surface.snapshot()[key]?.propId)
+                    assertEquals("wrong support for $kind", propId, surface.snapshot()[key]?.propId)
                     val clearance = Vector3.dot(pose.relative(mounted).position - contact, normal) - thickness
                     assertTrue("$kind support clearance=$clearance m", clearance in -.0001f.. .003f)
                 }
                 fieldOfView("prop-${kind.name.lowercase()}")
             } finally {
-                main { scene.propSurfaces.remove(key); placed?.let { host.workspace.removeProp(it.id) } }
+                main { scene.propSurfaces.remove(key); placed?.propId?.let(scene.modelPlacement::removeProp) }
             }
         }
         try {

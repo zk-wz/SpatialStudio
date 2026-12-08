@@ -12,14 +12,23 @@ internal fun WidgetMenuTarget.menuPose(body: ShellPose, half: Vector3, width: Fl
     val neutral = if (contact == DeskPropKind.BLACKBOARD) body.rotation
         else kind.menuCounterTurn?.let { body.rotation.times(it) } ?: body.rotation
     val notebook = kind == DeskWidgetKind.NOTEBOOK
-    val followsScale = notebook || kind == DeskWidgetKind.AUDIO_VISUALIZER
-    val gap = NOTE_GAP_M * if (followsScale) body.scale else 1f
+    val gap = NOTE_GAP_M * if (notebook) body.scale else 1f
     val openHeight = 4f * half.y * body.scale
-    val scale = when { notebook -> openHeight / height; followsScale -> body.scale; else -> 1f }
+    val scale = if (notebook) openHeight / height else 1f
     val edge = body.position + body.rotation.rotateVector(Vector3(half.x * body.scale + gap,
         if (notebook) half.y * body.scale else 0f, half.z * body.scale))
     val precedingWidth = precedingAspect?.let { openHeight * it + gap } ?: 0f
     return ShellPose(edge + neutral.rotateVector(Vector3(precedingWidth + width * scale * .5f, 0f, 0f)), neutral, scale)
+}
+
+/** The upright card sits beside the fixed platter, not at the front of its animated volume. */
+internal fun audioDiscMenuPose(body: ShellPose, modelCenter: Vector3, width: Float, height: Float): ShellPose {
+    val platter = discTopTilt.rotateVector(Vector3(0f, AudioDiscShape.restHeightM, 0f)) - modelCenter
+    val compact = WindowContainerSpecs.AUDIO_PLAYER
+    val compactHeight = width * compact.heightDp / compact.widthDp
+    val offset = platter + Vector3(AudioDiscShape.bounds.halfExtent.x + NOTE_GAP_M + width*.5f,
+        (compactHeight-height)*.5f, 0f)
+    return ShellPose(body.position + body.rotation.rotateVector(offset * body.scale), body.rotation, body.scale)
 }
 
 /** Snapshot the head ray once at summon. Only the object, not its position, stays upright. */

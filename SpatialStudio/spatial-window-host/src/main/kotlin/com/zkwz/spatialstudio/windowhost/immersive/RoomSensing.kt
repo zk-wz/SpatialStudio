@@ -7,14 +7,25 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.pico.spatial.sense.world.WorldTrackingManager
 import com.pico.spatial.sense.world.WorldTrackingResult
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
-/** Passthrough opening measurement is the only remaining consumer of live room data. */
+// Both tracking managers are SDK singletons; a retiring Stage must release its scan before the next starts.
+private val roomScan = Mutex()
+
+/** Stage owner of optional room data: aperture depth and a drag-local floor/wall snapshot. */
 internal class RoomSensing(private val scene: ImmersiveScene) : AutoCloseable {
     private val mesh = PassthroughRoomDepth()
+    private val planes = RoomPlaneSurfaces()
+    val propSurfaces: SceneSurfaceSource get() = planes
+    private var planeCapture: Job? = null
     private var retirement: Job? = null
     private val legacy = scene.activity.getSharedPreferences("room-anchor-bindings",Context.MODE_PRIVATE)
 
@@ -49,11 +60,37 @@ internal class RoomSensing(private val scene: ImmersiveScene) : AutoCloseable {
 
     suspend fun measure(query: PassthroughDepthQuery): Float? {
         retireAnchors()
-        return mesh.measure(query)
+        // A visible opening measurement must not wait for a missing plane in an overlapping grab.
+        planeCapture?.cancel()
+        return roomScan.withLock {
+            try { mesh.measure(query) } finally { stopMeasurement() }
+        }
     }
     fun stopMeasurement() { runCatching(mesh::stop) }
+
+    fun beginPropContact() {
+        endPropContact()
+        if (!canMeasure()) return
+        planeCapture = scene.activity.lifecycleScope.launch {
+            try {
+                roomScan.withLock { planes.capture(scene.owner) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: RuntimeException) {
+                StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "prop_room_planes",
+                    result = "unavailable", fields = mapOf("reason" to failure.javaClass.simpleName))
+            }
+        }
+    }
+
+    fun endPropContact() {
+        planeCapture?.cancel()
+        planeCapture = null
+        planes.clear()
+    }
+
     fun resume() { retireAnchors() }
-    fun pause() { stopMeasurement(); retirement?.cancel(); retirement = null }
+    fun pause() { endPropContact(); stopMeasurement(); retirement?.cancel(); retirement = null }
     override fun close() = pause()
 
     companion object {

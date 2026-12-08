@@ -945,8 +945,9 @@ class SpatialWindowHost(
             minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity),onboardingOwned=onboardingOwned)
     }
 
-    internal fun openComponentList(list: SpatialComponentList) {
-        openImmersiveManagementPanel(list.source, WindowContainerSpecs.IMMERSIVE_WIDGETS, context.getString(list.titleRes))
+    internal fun openSavedNotesList() {
+        openImmersiveManagementPanel(WindowContentSource.HOST_WIDGETS, WindowContainerSpecs.IMMERSIVE_WIDGETS,
+            context.getString(R.string.full_navigation_saved_notes))
     }
 
     fun bindHostBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable =
@@ -1181,7 +1182,7 @@ class SpatialWindowHost(
             val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = fallback.width, defaultHeight = fallback.height))
             when (source) {
                 WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT,
-                WindowContentSource.HOST_APP_CENTER, WindowContentSource.HOST_WIDGETS, WindowContentSource.HOST_PLACED_PROPS -> {
+                WindowContentSource.HOST_APP_CENTER, WindowContentSource.HOST_WIDGETS -> {
                     val provider = context.applicationContext as SpatialWindowHostProvider
                     presenter.openHost(id, sizing, initialStageOffset) {
                         contentSessions.Content(id) {
@@ -1194,8 +1195,6 @@ class SpatialWindowHost(
                                             (presenter as? ImmersiveScene)?.onboarding?.appCenterLesson?.takeIf {registry.windows.value[id]?.onboardingOwned==true})
                                     } else if (source == WindowContentSource.HOST_WIDGETS) {
                                         provider.ImmersiveWidgetsContent(id)
-                                    } else if (source == WindowContentSource.HOST_PLACED_PROPS) {
-                                        provider.ImmersivePlacedPropsContent(id, presenter.modelPlacement.state.placedProps)
                                     } else {
                                         val placement = presenter.modelPlacement
                                         val passthrough = presenter.passthroughRegionUpdates.collectAsState().value

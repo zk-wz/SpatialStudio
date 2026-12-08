@@ -3,11 +3,6 @@ package com.zkwz.spatialstudio.windowhost
 import androidx.compose.runtime.Composable
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
-enum class SpatialComponentList(internal val source: WindowContentSource, val titleRes: Int) {
-    NOTES(WindowContentSource.HOST_WIDGETS, R.string.full_navigation_saved_notes),
-    PROPS(WindowContentSource.HOST_PLACED_PROPS, R.string.full_navigation_placed_props),
-}
-
 /**
  * App-level accessor for Activities/receivers that cannot receive the
  * composition-root graph directly. Implemented by `SpatialApplication`.
@@ -26,7 +21,7 @@ interface SpatialWindowHostProvider {
     fun NavigationOnboardingShortcut(enabled: Boolean, reducedMotion: Boolean, iconBounds: (androidx.compose.ui.geometry.Rect) -> Unit, openDemo: () -> Unit)
 
     @Composable
-    fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean, listEntry: @Composable (SpatialComponentList) -> Unit)
+    fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean, savedNotesEntry: @Composable () -> Unit)
 
     @Composable
     fun ImmersiveSettingsContent(windowId: WindowId)
@@ -36,9 +31,6 @@ interface SpatialWindowHostProvider {
 
     @Composable
     fun ImmersiveWidgetsContent(windowId: WindowId)
-
-    @Composable
-    fun ImmersivePlacedPropsContent(windowId: WindowId, props: List<PlacedDeskProp>)
 
     @Composable
     fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,

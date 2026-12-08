@@ -4,18 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,7 +23,6 @@ import com.zkwz.spatialstudio.windowhost.DeskPropKind
 import com.zkwz.spatialstudio.windowhost.DeskWidgetKind
 import com.zkwz.spatialstudio.windowhost.R as HostR
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
-import com.zkwz.spatialstudio.windowhost.PlacedDeskProp
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
 import com.zkwz.spatialstudio.windowhost.relocateSavedNote
 import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
@@ -44,7 +39,7 @@ internal val widgetShortcuts = DeskWidgetKind.entries.map { kind ->
     }
 }
 
-internal val propShortcuts = DeskPropKind.entries.associateWith { kind ->
+internal val propShortcuts = DeskPropKind.entries.map { kind ->
     when (kind) {
         DeskPropKind.TABLE -> DeskShortcut(kind, kind.titleRes, R.drawable.ic_prop_table)
         DeskPropKind.BLACKBOARD -> DeskShortcut(kind, kind.titleRes, R.drawable.ic_prop_blackboard)
@@ -67,33 +62,6 @@ internal fun ImmersiveWidgetsWindow(graph: AppGraph, windowId: WindowId) {
                         R.drawable.store_category_office, Modifier.weight(1f)) { host.openSavedNote(note.id) }
                     ManagementButton(onClick = { host.relocateSavedNote(note.id) }) {
                         ManagementControlText(stringResource(R.string.widgets_relocate))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ImmersivePlacedPropsWindow(graph: AppGraph, windowId: WindowId, props: List<PlacedDeskProp>) {
-    ImmersiveManagementWindow(graph, windowId, HostR.string.full_navigation_placed_props) {
-        var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-        ModelPresentationFrame(props, selectedId)
-        ComponentListBody {
-            if (props.isEmpty()) item { ManagementBody(stringResource(R.string.desk_props_empty)) }
-            itemsIndexed(props, key = { _, prop -> prop.id }) { index, prop ->
-                val shortcut = propShortcuts.getValue(prop.kind)
-                val label = stringResource(R.string.desk_prop_instance, stringResource(shortcut.title), index + 1)
-                val active = prop.id == selectedId
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ComponentLink(label, shortcut.icon, Modifier.weight(1f).semantics { selected = active }) {
-                        selectedId = if (active) null else prop.id
-                    }
-                    if (active) ManagementButton(onClick = {
-                        graph.windowHost.workspace.removeProp(prop.id)
-                        selectedId = null
-                    }, tone = ManagementButtonTone.DANGER) {
-                        ManagementControlText(stringResource(R.string.desk_prop_remove, label))
                     }
                 }
             }

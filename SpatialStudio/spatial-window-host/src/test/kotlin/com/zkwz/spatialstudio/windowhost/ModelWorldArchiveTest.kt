@@ -42,6 +42,17 @@ class ModelWorldArchiveTest {
         assertEquals(.5f, item.scale, 0f)
     }
 
+    @Test fun lockPersistsPerInstanceWithoutLockingOlderPlacements() {
+        val table = PlacementModel.Prop(DeskPropKind.TABLE)
+        val first = ModelWorldObject(table, Vector3.ZERO, EulerAngles(yaw = 30f).toQuat(), .8f, "table-1", locked = true)
+        val second = first.copy(propId = "table-2", locked = false)
+        val world = ModelWorldRecord("scene", "Desk", null, listOf(first, second))
+        val restored = ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world))).single()
+        assertEquals(world.objects, restored.objects)
+        val old = ModelWorldCodec.encodeObject(first).apply { remove("locked") }
+        assertEquals(first.copy(locked = false), ModelWorldCodec.decodeObject(old))
+    }
+
     @Test fun savedAttachmentsAddressAnInstanceNotItsAssetAndKeepTheirOwnScale() {
         val target = ModelWorldObject(PlacementModel.CUBOID,Vector3.ZERO,EulerAngles(yaw = 0f).toQuat(),1f,"second")
         val binding = PropBinding.at("second",CuboidFace.FRONT,ShellPose(Vector3.ZERO),

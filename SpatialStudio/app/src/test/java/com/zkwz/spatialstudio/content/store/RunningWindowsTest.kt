@@ -44,12 +44,11 @@ class RunningWindowsTest {
     }
 
     @Test
-    fun `placed objects and saved notes remain separately recallable windows`() {
+    fun `saved notes remain independently recallable`() {
         val notes = record("notes", WindowContentSource.HOST_WIDGETS)
-        val props = record("props", WindowContentSource.HOST_PLACED_PROPS)
-        val items = runningWindowItems(listOf(notes, props), emptyList()).associateBy { it.windowId }
-        assertEquals("已保存的便签", items.getValue(notes.windowId).name)
-        assertEquals("已放置的空间物体", items.getValue(props.windowId).name)
+        val item = runningWindowItems(listOf(notes), emptyList()).single()
+        assertEquals(notes.windowId, item.windowId)
+        assertEquals("已保存的便签", item.name)
     }
 
     @Test

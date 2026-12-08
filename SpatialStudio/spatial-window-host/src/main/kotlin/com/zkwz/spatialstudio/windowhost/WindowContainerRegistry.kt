@@ -20,7 +20,6 @@ enum class WindowContentSource(internal val hasSideControls: Boolean = false,
     HOST_MODEL_PLACEMENT(true, dpLayout = true),
     HOST_APP_CENTER(true, dpLayout = true),
     HOST_WIDGETS(true, dpLayout = true),
-    HOST_PLACED_PROPS(true, dpLayout = true),
     // Independent paper remains layout-manageable without a window-side tool attachment.
     HOST_NOTE_PAPER(dpLayout = true, independentlyManaged = true),
     HOST_WIDGET_MENU(dpLayout = true, independentlyManaged = false);

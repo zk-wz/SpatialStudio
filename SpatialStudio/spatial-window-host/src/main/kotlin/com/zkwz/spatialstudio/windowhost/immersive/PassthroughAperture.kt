@@ -181,7 +181,7 @@ private class PassthroughRegionHighlight(scene: ImmersiveScene, family: Passthro
         setDepthWrite(false)
         toGlobal()
     }
-    private val surface = PassthroughMeshSurface(scene, family, "passthrough-region-identification", 0L, material)
+    private val surface = StageEffectMesh(scene, family, "passthrough-region-identification", 0L, material)
     private val opacity = OpacityControllerComponent(0f).also { surface.entity.components.set(it) }
     private var start: Long? = null
     private var previous: EnvironmentCutoutOpening? = null

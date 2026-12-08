@@ -17,7 +17,10 @@ import kotlinx.coroutines.withContext
 /** Owns the scene instance; generated photo resources have a separate release callback. */
 internal class PreparedEnvironment(val candidate: WorkspaceEnvironmentCandidate,
     val root: Entity, val initiallyEnabled: Boolean, val renderables: List<Entity>, val models: Int, val lights: Int,
-    val photoSurface: Entity? = null, private val release: (() -> Unit)? = null) : AutoCloseable {
+    val photoSurface: Entity? = null, sceneryParts: List<SceneryMeshPart> = emptyList(),
+    private val release: (() -> Unit)? = null) : AutoCloseable {
+    private var parts = sceneryParts
+    fun takeSceneryParts() = parts.also { parts = emptyList() }
     private var closed = false
     override fun close() {
         if (closed) return
@@ -47,7 +50,6 @@ internal suspend fun prepareEnvironment(candidate: WorkspaceEnvironmentCandidate
         loadedBundle.close()
         bundle = null
         val initiallyEnabled = loaded.enabled
-        loaded.enabled = false
         val pending = ArrayDeque<Entity>().apply { add(loaded) }
         val renderables = mutableListOf<Entity>()
         var models = 0
@@ -66,7 +68,9 @@ internal suspend fun prepareEnvironment(candidate: WorkspaceEnvironmentCandidate
         }
         check(models == candidate.choice.modelCount && lights == candidate.choice.lightCount)
         currentCoroutineContext().ensureActive()
-        return PreparedEnvironment(candidate, loaded, initiallyEnabled, renderables, models, lights).also { root = null }
+        val parts = readSceneryParts(candidate.choice.id, renderables)
+        loaded.enabled = false
+        return PreparedEnvironment(candidate, loaded, initiallyEnabled, renderables, models, lights, sceneryParts = parts).also { root = null }
     } finally {
         try { root?.takeIf { it.valid }?.destroy() }
         finally { bundle?.close() }

@@ -37,7 +37,8 @@ internal interface DeskWidgetAssets : AutoCloseable {
                             DeskClockAssets(app, bundle, ClockGlyphBook.read(app))
                         }
                         DeskWidgetKind.AUDIO_VISUALIZER -> (app as SpatialWindowHostProvider).let {
-                            AudioDiscAssets(it.guestSpectrum, it.windowHost.audioDiscSettings, aperture)
+                            val bundle = AssetBundle.load("asset://materials/AudioOrb.bundle").also { pending = it }
+                            AudioDiscAssets(it.guestSpectrum, it.windowHost.audioDiscSettings, aperture, bundle)
                         }
                         DeskWidgetKind.NOTEBOOK -> error("The notebook owns its separate paper rig")
                     }.also { prepared = it; pending = null }

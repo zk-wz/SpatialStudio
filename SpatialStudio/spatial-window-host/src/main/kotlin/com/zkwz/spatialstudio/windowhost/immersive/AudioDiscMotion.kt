@@ -20,32 +20,50 @@ internal fun discFacing(center: Vector3, viewer: Vector3, previous: Quat): Quat 
 
 /** One source envelope and one display clock for every copy, including portal mirrors. */
 internal class AudioDiscMotion(style: AudioDiscStyle = AudioDiscStyle()) {
-    // Keep the original bands and a fixed 320 ms delay line. Density changes can immediately
-    // re-sample the wave already travelling towards the rim, without restarting the reader.
-    private val history = Array(TRAVEL_SAMPLES + 2) { FloatArray(GuestSpectrum.BANDS) }
-    private var rings = Array(style.rings) { FloatArray(style.segments) }
-    val ringCount get() = rings.size
+    private class Wave(segments: Int) {
+        val birthBands = FloatArray(GuestSpectrum.BANDS)
+        var levels = FloatArray(segments)
+        var bornAt = EMPTY
+        var progress = -1f
+    }
+
+    private var waves = Array(style.rings) { Wave(style.segments) }
+    var liveLevels = FloatArray(style.segments); private set
+    val ringCount get() = waves.size
     var turn = 0f; private set
     var revision = 0L; private set
     private val latest = FloatArray(GuestSpectrum.BANDS)
     private val peaks = FloatArray(GuestSpectrum.BANDS)
     private val target = FloatArray(GuestSpectrum.BANDS)
     private val transient = FloatArray(GuestSpectrum.BANDS)
-    private var phase = 0f
-    private var slot = 0
-    private var samplesUntilSilent = 0
-    private var sampleEnd = 0L
-    private var lastFrame = Long.MIN_VALUE
+    private val envelope = FloatArray(GuestSpectrum.BANDS)
+    private var livePeak = 0f
+    val orbDrive get() = livePeak
+    var flareOnset = 0f; private set
+    private var lastBirth = EMPTY
+    private var nextSample = 0L
+    private var lastFrame = EMPTY
+    private var running = false
     private var dirty = false
     private var reducedMode = false
 
-    /** Borrowed until the next step or density change. */
-    fun levels(ring: Int): FloatArray = rings[ring]
+    /** Borrowed until the next step or density change. Negative progress is an empty slot. */
+    fun levels(ring: Int): FloatArray = waves[ring].levels
+    fun progress(ring: Int): Float = waves[ring].progress
 
     fun resize(count: Int, segments: Int) {
-        if (count == rings.size && segments == rings[0].size) return
-        rings = Array(count) { FloatArray(segments) }
-        if (reducedMode) presentReduced() else present()
+        if (count != ringCount) {
+            val kept = waves.filter { it.bornAt != EMPTY }.sortedByDescending { it.bornAt }
+            waves = Array(count) { kept.getOrNull(it) ?: Wave(segments) }
+        }
+        if (segments != liveLevels.size) {
+            liveLevels = FloatArray(segments)
+            if (reducedMode) group(latest, liveLevels, .45f) else group(envelope, liveLevels)
+            for (wave in waves) {
+                wave.levels = FloatArray(segments)
+                if (wave.bornAt != EMPTY) group(wave.birthBands, wave.levels)
+            }
+        }
         revision++
     }
 
@@ -56,10 +74,12 @@ internal class AudioDiscMotion(style: AudioDiscStyle = AudioDiscStyle()) {
     }
 
     private fun clearTravel() {
-        history.forEach { it.fill(0f) }; rings.forEach { it.fill(0f) }
-        transient.fill(0f); target.fill(0f)
-        phase = 0f
-        samplesUntilSilent = 0; lastFrame = Long.MIN_VALUE
+        for (wave in waves) {
+            wave.bornAt = EMPTY
+            wave.progress = -1f
+        }
+        liveLevels.fill(0f); envelope.fill(0f); transient.fill(0f); target.fill(0f)
+        livePeak = 0f; flareOnset = 0f; lastBirth = EMPTY; lastFrame = EMPTY; running = false
     }
 
     fun input(levels: FloatArray, peaks: FloatArray = levels) {
@@ -72,101 +92,111 @@ internal class AudioDiscMotion(style: AudioDiscStyle = AudioDiscStyle()) {
         if (reduced != reducedMode) {
             reducedMode = reduced; dirty = true; clearTravel()
         }
-        if (!dirty && samplesUntilSilent == 0) return false
+        if (!dirty && !running) return false
         if (reduced) {
-            presentReduced()
+            group(latest, liveLevels, .45f)
             peaks.fill(0f); dirty = false; revision++
             return false
         }
-        // A second face can observe the frame, but it must not consume an intervening audio callback.
+        // Portal draws share this clock; the second draw must not consume a new input.
         if (now == lastFrame) return true
-        val elapsed = if (samplesUntilSilent == 0) {
-            sampleEnd = now - SAMPLE_NS / 2
-            SAMPLE_NS / 2
-        } else now - lastFrame
+        val elapsed = if (running) now - lastFrame else 0L
+        if (!running) nextSample = now
         lastFrame = now
-        if (now >= sampleEnd) {
-            val due = (now - sampleEnd) / SAMPLE_NS + 1
-            sampleEnd += due * SAMPLE_NS
-            // After a stall, settle the old signal and fill the delay line. Never backdate new audio
-            // through all of the skipped frames; only the most recent display interval can contain it.
-            val fresh = if (dirty) minOf(2L, due).toInt() else 0
-            repeat(minOf(due - fresh, history.size + 128L).toInt()) { sample() }
-            if (dirty) {
-                latest.copyInto(target)
-                for (i in peaks.indices) transient[i] = maxOf(transient[i], peaks[i])
-                peaks.fill(0f); dirty = false
-                repeat(fresh) { sample() }
+        // Only work through the time that can still affect a surviving wave or envelope.
+        val skipped = (now - nextSample) / SAMPLE_NS - CATCH_UP_SAMPLES
+        if (skipped > 0) nextSample += skipped * SAMPLE_NS
+        if (nextSample <= now) {
+            do {
+                val at = nextSample
+                nextSample += SAMPLE_NS
+                sample(at, dirty && nextSample > now)
+            } while (nextSample <= now)
+            group(envelope, liveLevels)
+        }
+        var travelling = false
+        for (wave in waves) {
+            if (wave.bornAt == EMPTY) continue
+            val age = now - wave.bornAt
+            if (age >= TRAVEL_NS) {
+                wave.bornAt = EMPTY
+                wave.progress = -1f
+            } else {
+                wave.progress = age.toFloat() / TRAVEL_NS
+                travelling = true
             }
         }
-        phase = 1f - (sampleEnd - now).toFloat() / SAMPLE_NS
-        val peak = present()
-        turn = (turn + minOf(elapsed, TRAVEL_NS) / 1_000_000_000f * (3f + 3f * peak) * minOf(1f, peak * 10f)) % 360f
+        turn = (turn + minOf(elapsed, MAX_TURN_STEP_NS) / 1_000_000_000f * (3f + 3f * livePeak) * minOf(1f, livePeak * 10f)) % 360f
+        running = travelling || livePeak > 0f || dirty
         revision++
-        return samplesUntilSilent > 0 || dirty
+        return running
     }
 
-    private fun sample() {
-        val previous = history[slot]
-        slot = (slot + 1) % history.size
-        val live = history[slot]
+    private fun sample(at: Long, fresh: Boolean) {
+        if (fresh) latest.copyInto(target)
         var audible = false
-        for (i in live.indices) {
-            val drive = maxOf(target[i], transient[i])
-            val goal = if (drive < .002f) 0f else drive
-            // A coalesced peak still excites the attack, but cannot teleport the visible line to its apex.
-            transient[i] = if (transient[i] < .002f) 0f else transient[i] * .72f
-            val v = previous[i] + (goal - previous[i]) * if (goal > previous[i]) .36f else .12f
-            live[i] = if (goal == 0f && v < .00015f) 0f else v
-            if (live[i] > 0f) audible = true
+        livePeak = 0f
+        var onset = 0f
+        for (i in envelope.indices) {
+            val peak = if (fresh) peaks[i] else 0f
+            // A short peak coalesced with a silent sample can still start a wave. Envelope
+            // decay alone cannot: a silent interval just lets already-started waves finish.
+            if (maxOf(target[i], peak) >= SOUND_FLOOR) audible = true
+            val drive = maxOf(target[i], transient[i], peak)
+            val goal = if (drive < SOUND_FLOOR) 0f else drive
+            val previous = envelope[i]
+            if (fresh) onset = maxOf(onset, goal - previous)
+            val v = previous + (goal - previous) * if (goal > previous) .36f else .12f
+            envelope[i] = if (goal == 0f && v < .00015f) 0f else v
+            transient[i] = if (goal > 0f) maxOf(transient[i], peak) * .72f else 0f
+            livePeak = maxOf(livePeak, envelope[i])
         }
-        samplesUntilSilent = if (audible) history.size else maxOf(0, samplesUntilSilent - 1)
+        // A new band can have a sharp attack even when another band holds the overall peak steady.
+        flareOnset = maxOf(onset, flareOnset * .88f)
+        if (fresh) { peaks.fill(0f); dirty = false }
+        if (!audible) return
+        val due = if (lastBirth == EMPTY) at else lastBirth + TRAVEL_NS / ringCount
+        if (at < due) return
+        val wave = waves.firstOrNull { it.bornAt == EMPTY || at - it.bornAt >= TRAVEL_NS } ?: return
+        val scheduled = if (at - due < SAMPLE_NS) due else at
+        // Integer division can put the nominal birth a few nanoseconds before the slot expires.
+        val birth = if (wave.bornAt == EMPTY) scheduled else maxOf(scheduled, wave.bornAt + TRAVEL_NS)
+        envelope.copyInto(wave.birthBands)
+        group(wave.birthBands, wave.levels)
+        wave.bornAt = birth
+        lastBirth = birth
     }
 
-    private fun present(): Float {
-        var peak = 0f
-        for (r in rings.indices) {
-            // Display time minus fractional radial delay. The outside always sees the same
-            // 320 ms trail whether there are eight, twelve, or sixteen physical rings.
-            val delay = r * TRAVEL_SAMPLES
-            var index = (slot + history.size - delay / rings.lastIndex) % history.size
-            var t = phase - (delay % rings.lastIndex).toFloat() / rings.lastIndex
-            if (t < 0f) {
-                index = if (index == 0) history.lastIndex else index - 1
-                t += 1f
-            }
-            val after = history[index]
-            val before = history[if (index == 0) history.lastIndex else index - 1]
-            val out = rings[r]
-            val group = GuestSpectrum.BANDS / out.size
-            var band = 0
-            for (i in out.indices) {
-                var level = 0f
-                repeat(group) {
-                    level = maxOf(level, before[band] + (after[band] - before[band]) * t)
-                    band++
-                }
-                out[i] = level
-                peak = maxOf(peak, level)
-            }
-        }
-        return peak
-    }
-
-    private fun presentReduced() {
-        val live = rings[0]
-        val group = GuestSpectrum.BANDS / live.size
+    private fun group(bands: FloatArray, out: FloatArray, gain: Float = 1f) {
+        val group = GuestSpectrum.BANDS / out.size
         var band = 0
-        for (i in live.indices) {
+        for (i in out.indices) {
             var level = 0f
-            repeat(group) { level = maxOf(level, latest[band++]) }
-            live[i] = .45f * level
+            repeat(group) {
+                val measured = bands[band]
+                val weight = DISPLAY_BALANCE[band++]
+                val shown = measured / (measured + (1f-measured)*weight)
+                level = maxOf(level, shown)
+            }
+            out[i] = level * gain
         }
     }
 
-    companion object {
-        private const val SAMPLE_NS = 10_000_000L
-        private const val TRAVEL_SAMPLES = 32
-        private const val TRAVEL_NS = TRAVEL_SAMPLES * SAMPLE_NS
+    private companion object {
+        const val EMPTY = Long.MIN_VALUE
+        const val SAMPLE_NS = 10_000_000L
+        const val TRAVEL_NS = 1_360_000_000L
+        const val MAX_TURN_STEP_NS = 1_440_000_000L
+        const val CATCH_UP_SAMPLES = TRAVEL_NS / SAMPLE_NS + 128
+        const val SOUND_FLOOR = .002f
+
+        // Smooth, bounded display-only curve from the median of 15 recordings' band P90s.
+        // Leave real silence and full scale where they are; retain the last AAC-edge band untreated.
+        val DISPLAY_BALANCE = floatArrayOf(
+            1.6933517f, 1.7956845f, 1.7014484f, 1.6255761f, 1.4258815f, 1.2555290f, 1.1597687f, 1.1257840f,
+            1.1322687f, 1.1296984f, 1.1203700f, 1.1092994f, 1.1263984f, 1.1325243f, 1.0710088f, 1.0119351f,
+            .9958214f, .9932956f, .9698671f, .9457021f, .9379095f, .9270927f, .9149999f, .8875143f,
+            .8354897f, .7874975f, .7470882f, .7001207f, .6970754f, .7372487f, .7514877f, 1f,
+        )
     }
 }

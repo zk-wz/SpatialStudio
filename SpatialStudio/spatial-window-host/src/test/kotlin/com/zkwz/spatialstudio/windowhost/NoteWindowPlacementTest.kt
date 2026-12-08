@@ -64,6 +64,29 @@ class NoteWindowPlacementTest {
         }
     }
 
+    @Test fun audioCardsShareThePlatterDepthAndKeepTheirTopLeftOnExpansion() {
+        val modelCenter = Vector3(.012f, .06f, .02f)
+        val platter = discTopTilt.rotateVector(Vector3(0f, .005f, 0f)) - modelCenter
+        val width = .48f
+        val playerHeight = .244f
+        val settingsHeight = .554f
+        for ((yaw, scale) in listOf(30f to .55f, -55f to 1.6f)) {
+            val rotation = EulerAngles(yaw = yaw).toQuat()
+            val body = ShellPose(eye, rotation, scale)
+            val player = audioDiscMenuPose(body, modelCenter, width, playerHeight)
+            val settings = audioDiscMenuPose(body, modelCenter, width, settingsHeight)
+            fun topLeft(panel: ShellPose, height: Float) = rotation.conjugate().rotateVector(
+                panel.position + panel.rotation.rotateVector(Vector3(-width, height, 0f) * (panel.scale*.5f)) - body.position,
+            ) * (1f/scale)
+            val expected = platter + Vector3(.154f + NOTE_GAP_M, playerHeight*.5f, 0f)
+            assertPoint(expected, topLeft(player, playerHeight))
+            assertPoint(expected, topLeft(settings, settingsHeight))
+            assertEquals(rotation, player.rotation)
+            assertEquals(rotation, settings.rotation)
+            assertEquals(scale, settings.scale, .00001f)
+        }
+    }
+
     @Test fun bothLeavesMatchTheOpenBookAndStaySeparatedWhenMovedTurnedAndScaled() {
         val half = Vector3(.10f, .08f, .04f)
         val writing = WidgetMenuTarget("book", DeskWidgetKind.NOTEBOOK)

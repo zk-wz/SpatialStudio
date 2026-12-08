@@ -150,6 +150,11 @@
     <string name="model_placement_left">Turn left</string>
     <string name="model_placement_right">Turn right</string>
     <string name="model_placement_delete">Delete</string>
+    <string name="model_placement_tools">Object tools</string>
+    <string name="model_placement_hide_tools">Hide object tools</string>
+    <string name="model_placement_lock">Lock object</string>
+    <string name="model_placement_unlock">Unlock object</string>
+    <string name="model_placement_locked_state">Locked</string>
     <string name="model_placement_loading">Placing model…</string>
     <string name="model_placement_load_failed">Model operation failed. Please try again.</string>
     <string name="full_navigation_apps">App Center</string>
@@ -158,7 +163,6 @@
     <string name="desk_prop_table">Table</string>
     <string name="desk_prop_blackboard">Blackboard</string>
     <string name="full_navigation_saved_notes">Saved notes</string>
-    <string name="full_navigation_placed_props">Placed spatial objects</string>
     <string name="full_navigation_quick_add">Add</string>
     <string name="full_navigation_input_settings">Input settings</string>
     <string name="full_navigation_keyboard">Virtual keyboard</string>

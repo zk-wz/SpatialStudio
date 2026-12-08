@@ -43,7 +43,7 @@ internal data class ModelWindowLayout(val window: ModelWindow,val geometry: Mode
 internal data class ModelPanelLayout(val entry: ModelPanelEntry,val size: androidx.compose.ui.unit.IntSize,val alpha: Float,val ownerAlpha: Float,val popupAnchor: androidx.compose.ui.unit.IntRect,val popupViewport: androidx.compose.ui.unit.IntSize,val visualProgress: Float)
 
 /** The visual background commit is distinct from the catalog's durable selection. */
-private data class EnvironmentPresentation(val id: String? = null, val switching: Boolean = false)
+private data class EnvironmentPresentation(val id: String? = null, val switching: Boolean = false, val surface: SceneSurfaceSource? = null)
 internal class WorldEnvironmentReplay(val id: String) {
     val completed = CompletableDeferred<Boolean>()
 }
@@ -61,6 +61,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val passthroughMaskHidden = MutableStateFlow(true)
     private var worldImportConcealsPassthrough = false
     private val passthroughConcealed get() = environmentPresentation.value.switching || worldImportConcealsPassthrough
+    internal val propSceneSurface get() = environmentPresentation.value.surface.takeUnless { passthroughConcealed }
     internal var worldEnvironmentReplay by mutableStateOf<WorldEnvironmentReplay?>(null)
         private set
 
@@ -73,15 +74,17 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
 
     internal suspend fun concealPassthroughForEnvironment() {
         environmentPresentation.value = environmentPresentation.value.copy(switching = true)
+        modelPlacement.endSceneDrag()
         awaitConcealedPassthrough()
     }
 
-    internal fun environmentPresented(id: String?) {
-        environmentPresentation.value = EnvironmentPresentation(id)
+    internal fun environmentPresented(id: String?, geometry: SceneSurfaceSource? = null) {
+        environmentPresentation.value = EnvironmentPresentation(id, surface = if (id == null) roomSensing.propSurfaces else geometry)
     }
 
     internal suspend fun concealPassthroughForWorldImport() {
         worldImportConcealsPassthrough = true
+        modelPlacement.endSceneDrag()
         awaitConcealedPassthrough()
     }
 
@@ -3736,11 +3739,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val plane=raster.presentationPlane?:return null
                 val g=raster.presentationGeometry?:return null
                 val deleting=page==FullOnboardingPage.ENV_OBJECT_DELETE
-                val x=if(deleting)0f else (ModelWindowChrome.ACTION_SIZE_DP+ModelPlacementToolbarLayout.columnGap.value)/2f/ModelPlacementToolbarLayout.width.value*g.widthM
                 val buttonY=ModelWindowChrome.ACTION_PADDING_DP+ModelWindowChrome.ACTION_SIZE_DP/2f+
                     if(deleting)ModelWindowChrome.ACTION_SIZE_DP+ModelPlacementToolbarLayout.rowGap.value else 0f
-                val y=(.5f-buttonY/ModelPlacementToolbarLayout.height.value)*g.heightM
-                val diameter=ModelWindowChrome.ACTION_SIZE_DP/ModelPlacementToolbarLayout.width.value*g.widthM
+                val y=(.5f-buttonY/ModelPlacementToolbarLayout.height(false).value)*g.heightM
+                val diameter=ModelWindowChrome.ACTION_SIZE_DP/ModelPlacementToolbarLayout.width(false).value*g.widthM
+                val x=if(deleting)0f else (ModelWindowChrome.ACTION_SIZE_DP+ModelPlacementToolbarLayout.columnGap.value)/2f/ModelPlacementToolbarLayout.width(false).value*g.widthM
                 highlight=onboardingRing(plane,Vector3(x,y,0f),diameter)
                 plane.convertPositionTo(Vector3(x,-g.heightM/2f,0f),owner)
             }
@@ -4018,7 +4021,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(modelToolbar!=null)attachments.entity(modelToolbar)?.let {panel ->
             if(mountPanel(modelToolbar,panel,modelPlacement.toolbarAnchor,null))changed+=modelToolbar
             if(setPanelTransform(panel,Vector3.ZERO,fittedScale(panel,modelToolbarSize.width,modelToolbarSize.height,
-                    ModelPlacementToolbarLayout.widthM)))changed+=modelToolbar
+                    ModelPlacementToolbarLayout.widthM(modelToolbar.locked))))changed+=modelToolbar
             if(setPanelVisibility(modelToolbar,true))changed+=modelToolbar
         }
         if(drawing!=null)attachments.entity(drawing)?.let {panel ->
