@@ -118,7 +118,7 @@ class WindowHostPureTest {
         val app = WindowContainerSpecs.IMMERSIVE_APP_CENTER
         val settings = WindowContainerSpecs.IMMERSIVE_SETTINGS
         val env = WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
-        for (spec in listOf(app, settings, WindowContainerSpecs.IMMERSIVE_WIDGETS, env)) {
+        for (spec in listOf(app, settings, env)) {
             val density = 2f * spec.contentScale
             val hostPpm = ModelWindowPlacement.layoutPixelsPerMeter(ppm,density)
             assertEquals(480f/ppm, (480f*density)/hostPpm, .00001f)
@@ -146,6 +146,7 @@ class WindowHostPureTest {
             assertEquals((280 * density).toInt(), raster.minHeight)
             assertFalse(raster.isFullyFixed)
             assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_EDITOR, density).isFullyFixed)
+            assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_LIBRARY, density).isFullyFixed)
             assertTrue(noteWindowSizing(WindowContainerSpecs.WIDGET_TOOLS, density).isFullyFixed)
             val player = WidgetMenuTarget("disc", DeskWidgetKind.AUDIO_VISUALIZER)
             val card = noteWindowSizing(player.menuSpec(), density)
@@ -229,7 +230,7 @@ class WindowHostPureTest {
     @Test
     fun nativeManagementWindowsShareOrdinarySideControls() {
         val native=listOf(WindowContentSource.HOST_SETTINGS,WindowContentSource.HOST_MODEL_PLACEMENT,
-            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,
+            WindowContentSource.HOST_APP_CENTER,
             WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
         assertTrue(WindowContentSource.LINUX.hasSideControls)
         assertTrue(native.all { it.hasSideControls })

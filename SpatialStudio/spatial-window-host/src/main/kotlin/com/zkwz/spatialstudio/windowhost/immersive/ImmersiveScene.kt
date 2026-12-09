@@ -1264,7 +1264,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             ModelRenderTrace.section("ss.window.start") {window.start()}
             endpointShell.opened(window)
             if(window.managed && endpointShell.currentPlan?.windows?.get(id)?.interactive!=true)window.minimize(true)
-            if(!window.minimized && !window.onboardingSuspended && host.registry.windows.value[id]?.widgetMenu?.clipboardFor == null &&
+            if(!window.minimized && !window.onboardingSuspended && host.registry.windows.value[id]?.widgetMenu?.libraryFor == null &&
                 !endpointShell.suppressOpeningFocus(id))activate(id)
         } catch(failure: Exception) {
             if(windows.remove(id,window)) {

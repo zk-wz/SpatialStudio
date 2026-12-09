@@ -2,6 +2,9 @@ package com.zkwz.spatialstudio.windowhost
 
 import kotlin.math.pow
 
+/** Attachments keep their own nominal dimensions, but inherit the same presented body ratio. */
+internal fun ShellPose.accessoryScale(defaultScale: Float): Float = scale / defaultScale
+
 /** Shared motion infrastructure, with a gentler physical-object profile than readable windows. */
 internal enum class ModelDistanceProfile { WINDOW, OBJECT }
 

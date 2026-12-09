@@ -174,6 +174,8 @@ internal class PropSurfaces {
         val target = candidate ?: return null
         val side = face ?: return null
         val mount = body.contact(target.patch?.kind,side) ?: return null
+        // A blocking-only contact must not display the attachment-success preview.
+        if (side.supportFailure(mount.surface(target.pose.relative(pose)),mount,target.half,.004f / target.pose.scale,target.patch) != null) return null
         val normal = target.pose.rotation.rotateVector(side.normal)
         val contact = pose.position + pose.rotation.rotateVector(mount.anchor * pose.scale)
         val plane = target.pose.compose(ShellPose(side.normal * side.planeDepth(target.half,target.patch))).position

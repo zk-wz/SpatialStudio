@@ -64,7 +64,7 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
     val deleteEnabled = !tutorial || scene.onboarding.environmentDeleteInput
     val menuOpen = if (key.widgetId != null) {
         val windows by scene.host.registry.windows.collectAsStateWithLifecycle()
-        windows.values.any { it.widgetMenu?.widgetId == key.widgetId && it.widgetMenu.clipboardFor == null &&
+        windows.values.any { it.widgetMenu?.widgetId == key.widgetId && it.widgetMenu.libraryFor == null &&
             (it.state == WindowState.OPEN || it.state == WindowState.OPENING) }
     } else false
     ModelRasterScope(raster) {
@@ -84,9 +84,9 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(ModelPlacementToolbarLayout.columnGap)) {
                     ModelTurnButton(R.drawable.ic_model_rotate_left, stringResource(R.string.model_placement_left),
-                        -1f, key, placement, turnEnabled, tutorial, reducedMotion)
-                    ModelTurnButton(R.drawable.ic_model_rotate_right, stringResource(R.string.model_placement_right),
                         1f, key, placement, turnEnabled, tutorial, reducedMotion)
+                    ModelTurnButton(R.drawable.ic_model_rotate_right, stringResource(R.string.model_placement_right),
+                        -1f, key, placement, turnEnabled, tutorial, reducedMotion)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(ModelPlacementToolbarLayout.columnGap)) {
                     ChromeButton(R.drawable.ic_model_delete, stringResource(

@@ -4,7 +4,7 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.math.Quat
 
 /** A source face in its own tangent coordinates: +Z points from the contact into the body. */
-internal class MountContact(val bounds: ContactBounds, private val surfaceTurn: Quat? = null, val roundFoot: Boolean = false) {
+internal class MountContact(val bounds: ContactBounds, private val surfaceTurn: Quat? = null, val roundFoot: Boolean = false, val settleOnTable: Boolean = false) {
     private val offset = (bounds.min + bounds.max) * .5f
     val anchor = Vector3(offset.x, offset.y, bounds.min.z).let { surfaceTurn?.rotateVector(it) ?: it }
     fun surface(body: ShellPose) = if (surfaceTurn != null) body.copy(rotation = body.rotation.times(surfaceTurn)) else body
@@ -13,8 +13,8 @@ internal class MountContact(val bounds: ContactBounds, private val surfaceTurn: 
     companion object {
         // Canonical surface XY maps to body X/-Z, so its contact plane is the model's bottom Y.
         private val baseTurn = ModelSpatialDrag.rotationFromBasis(Vector3(1f,0f,0f), Vector3(0f,0f,-1f), Vector3(0f,1f,0f))
-        fun bottom(box: ContactBounds, round: Boolean = false) = MountContact(ContactBounds(Vector3(box.min.x,-box.max.z,box.min.y),
-            Vector3(box.max.x,-box.min.z,box.min.y)), surfaceTurn = baseTurn, roundFoot = round)
+        fun bottom(box: ContactBounds, round: Boolean = false, settleOnTable: Boolean = false) = MountContact(ContactBounds(Vector3(box.min.x,-box.max.z,box.min.y),
+            Vector3(box.max.x,-box.min.z,box.min.y)), surfaceTurn = baseTurn, roundFoot = round, settleOnTable = settleOnTable)
     }
 }
 
@@ -25,6 +25,12 @@ internal object BlackboardGeometry {
     val centerShift = center - Vector3(.000000868f,.9106818f,-.01545402f)
     const val BACK_Z = -.04429379f // Back of the hanging pin.
     const val WRITING_Z = -.0177042875f
+}
+
+/** Clock housing's near-base contact vertices, not the upper knob or widest curved edges.
+ * Measured in the shipped Clock bundle's Y-up frame, with the lowest trim as the plane. */
+internal object ClockContactGeometry {
+    val bottom = ContactBounds(Vector3(-.1075f,0f,-.0189f),Vector3(.1026f,0f,.0189f))
 }
 
 /** Furniture/contact roles are independent of widget identity and of the furniture's collision box. */
@@ -49,14 +55,17 @@ internal class MountBody(private val wall: MountContact?, private val base: Moun
                         val y = AudioDiscShape.restHeightM
                         val bounds = ContactBounds(Vector3(-radius,y,-radius)-center,
                             Vector3(radius,y,radius)-center)
-                        MountBody(null, MountContact.bottom(bounds, round = true), null)
+                        MountBody(null, MountContact.bottom(bounds, round = true, settleOnTable = true), null)
                     } else {
                         val back = MountContact(rigidBack ?: box)
                         val boardBack = when (model.kind) {
                             DeskWidgetKind.NOTEBOOK, DeskWidgetKind.CLOCK -> back
                             else -> null
                         }
-                        MountBody(back, MountContact.bottom(box), boardBack)
+                        val bottom = if (model.kind == DeskWidgetKind.CLOCK)
+                            ContactBounds(ClockContactGeometry.bottom.min - center,ClockContactGeometry.bottom.max - center)
+                            else box
+                        MountBody(back, MountContact.bottom(bottom, settleOnTable = true), boardBack)
                     }
                 }
                 is PlacementModel.Prop -> {
@@ -121,8 +130,31 @@ internal class DeskPropPatch(val kind: DeskPropKind, private val visualCenter: V
         return dx*dx + dy*dy <= radius*radius
     }
 
+    /** A centre already over the tabletop can settle inward to fully supported contact.
+     * Keep the originally requested radial direction and use the very same containment
+     * predicate as release; an overhanging corner alone never creates an attachment. */
+    fun settle(surface: ShellPose, mount: MountContact, fits: (ShellPose) -> Boolean): ShellPose? {
+        if (kind != DeskPropKind.TABLE || !mount.settleOnTable) return null
+        val bounds = mount.bounds
+        val midpoint = Vector3((bounds.min.x + bounds.max.x) * .5f,(bounds.min.y + bounds.max.y) * .5f,bounds.min.z)
+        val contact = surface.compose(ShellPose(midpoint)).position
+        if (!contains(contact)) return null
+        val fromCenter = contact + visualCenter
+        val toCenter = Vector3(-fromCenter.x,0f,-fromCenter.z)
+        fun at(fraction: Float) = surface.copy(position = surface.position + toCenter * fraction)
+        if (!fits(at(1f))) return null
+        var unsupported = 0f
+        var supported = 1f
+        repeat(16) {
+            val middle = (unsupported + supported) * .5f
+            if (fits(at(middle))) supported = middle else unsupported = middle
+        }
+        return at(supported)
+    }
+
     private companion object {
-        const val TABLE_RADIUS = .39f
+        // Flat glass top: 48-sided ring of radius .447m; inscribed supporting disk.
+        const val TABLE_RADIUS = .446f
         const val BOARD_HALF_WIDTH = .46f
         const val BOARD_BOTTOM = .933f
         const val BOARD_TOP = 1.61f

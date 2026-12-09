@@ -12,6 +12,49 @@ import kotlin.math.atan2
 
 class ShellMotionTest {
     private fun pose(x: Float) = ShellPose(Vector3(x, 0f, 0f))
+    @Test fun objectEntranceStartsOnItsFirstPresentedFrameAndFinishesAtNormalScale() {
+        val motion = ShellObjectEntrance()
+        motion.step(10_000_000L,false) // Asset preparation does not consume the entrance.
+        assertEquals(1f,motion.scale,0f)
+        motion.show(false)
+        assertTrue(motion.running)
+        assertEquals(ShellObjectEntrance.INITIAL_SCALE,motion.scale,0f)
+        val firstFrame = 5_000_000_000L
+        motion.step(firstFrame,false)
+        assertEquals(ShellObjectEntrance.INITIAL_SCALE,motion.scale,1e-6f)
+        var previous = motion.scale
+        for (i in 1..4) {
+            motion.step(firstFrame + ShellObjectEntrance.DURATION_NS*i/4,false)
+            assertTrue(motion.scale > previous)
+            assertTrue(motion.scale <= 1f)
+            previous = motion.scale
+        }
+        assertEquals(1f,motion.scale,0f)
+        assertFalse(motion.running)
+        motion.show(false) // Returning from a temporarily hidden Stage is not another summon.
+        assertFalse(motion.running)
+        assertEquals(1f,motion.scale,0f)
+    }
+
+    @Test fun objectEntranceCanCompleteForImmediateInteractionOrReducedMotion() {
+        val immediate = ShellObjectEntrance()
+        immediate.show(false)
+        immediate.finish()
+        assertEquals(1f,immediate.scale,0f)
+        assertFalse(immediate.running)
+        val reduced = ShellObjectEntrance()
+        reduced.show(true)
+        assertEquals(1f,reduced.scale,0f)
+        assertFalse(reduced.running)
+        reduced.show(false)
+        assertFalse(reduced.running)
+        val changing = ShellObjectEntrance()
+        changing.show(false)
+        changing.step(50L,true)
+        assertEquals(1f,changing.scale,0f)
+        assertFalse(changing.running)
+    }
+
     @Test fun contactTransitionInterpolatesPositionRotationAndScaleAndEndsExactly() {
         val start = ShellPose(Vector3(0f,1f,-1f), scale=.5f)
         val goal = ShellPose(Vector3(2f,0f,-3f), Quat(Vector3(0f,1f,0f),1f), 1.5f)

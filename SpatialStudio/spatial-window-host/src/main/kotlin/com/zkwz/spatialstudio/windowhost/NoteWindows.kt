@@ -38,7 +38,7 @@ internal class NoteDraft {
 internal class NoteWindows(private val host: SpatialWindowHost, private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store by lazy { NoteStore(File(context.noBackupFilesDir, "desk-notes"), scope) }
-    private class Editor(val book: String, val scene: ImmersiveScene, draft: NoteDraft, val clipboard: WindowId = Ids.newWindowId()) {
+    private class Editor(val book: String, val scene: ImmersiveScene, draft: NoteDraft, val library: WindowId = Ids.newWindowId()) {
         var draft by mutableStateOf(draft)
     }
     private class Tear(val id: String, val scene: ImmersiveScene)
@@ -62,7 +62,7 @@ internal class NoteWindows(private val host: SpatialWindowHost, private val cont
         editors[id] = editor
         val target = WidgetMenuTarget(book, DeskWidgetKind.NOTEBOOK)
         if (host.registerWidgetMenu(id, target, scene) &&
-            host.registerWidgetMenu(editor.clipboard, target.copy(clipboardFor = id), scene)) return true
+            host.registerWidgetMenu(editor.library, target.copy(libraryFor = id), scene)) return true
         editors.remove(id)
         closeEditor(id, editor)
         notice(R.string.note_editor_unavailable)
@@ -81,14 +81,14 @@ internal class NoteWindows(private val host: SpatialWindowHost, private val cont
     }
 
     private fun closeEditor(window: WindowId, editor: Editor) {
-        closeIfOpen(editor.clipboard)
+        closeIfOpen(editor.library)
         closeIfOpen(window)
     }
 
     fun windowClosed(window: WindowId) {
         val primary = editors.remove(window)
-        if (primary != null) closeIfOpen(primary.clipboard)
-        else editors.entries.firstOrNull { it.value.clipboard == window }?.key?.let(::closeIfOpen)
+        if (primary != null) closeIfOpen(primary.library)
+        else editors.entries.firstOrNull { it.value.library == window }?.key?.let(::closeIfOpen)
     }
 
     fun bookUnbound(scene: ImmersiveScene, book: String) {

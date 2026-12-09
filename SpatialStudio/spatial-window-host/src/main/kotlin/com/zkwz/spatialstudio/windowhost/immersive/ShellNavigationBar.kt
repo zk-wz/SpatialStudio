@@ -591,10 +591,7 @@ internal fun ShellNavigationShortcuts(scene: ImmersiveScene) {
                                 NavigationShortcutPage.APPS -> provider.NavigationAppShortcuts(enabled) {
                                     if (scene.acceptsInput) scene.host.openImmersiveAppCenter()
                                 }
-                                NavigationShortcutPage.WIDGETS -> provider.NavigationWidgetShortcuts(enabled, reducedMotion) {
-                                    NavigationTextAction(stringResource(R.string.full_navigation_saved_notes), R.drawable.ic_list_checks,
-                                        Modifier.fillMaxWidth().height(38.dp), enabled, reducedMotion, onClick = scene.host::openSavedNotesList)
-                                }
+                                NavigationShortcutPage.WIDGETS -> provider.NavigationWidgetShortcuts(enabled, reducedMotion)
                             }
                         }
                     }

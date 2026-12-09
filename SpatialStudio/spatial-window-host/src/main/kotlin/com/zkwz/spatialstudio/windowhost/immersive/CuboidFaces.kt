@@ -26,7 +26,10 @@ internal enum class CuboidFace(val normal: Vector3) {
         }
         val top = Vector3.cross(normal,right)
         val local = ShellPose(free.position - normal * gap,ModelSpatialDrag.rotationFromBasis(right,top,normal),free.scale)
-        return local.takeIf { if (allowOverhang && patch != null) patch.overlaps(it,mount) else supportFailure(it,mount,half,1e-5f,patch) == null }
+        fun fullySupported(pose: ShellPose) = supportFailure(pose,mount,half,1e-5f,patch) == null
+        if (fullySupported(local)) return local
+        patch?.settle(local,mount,::fullySupported)?.let { return it }
+        return local.takeIf { allowOverhang && patch?.overlaps(it,mount) == true }
     }
 
     fun supportFailure(local: ShellPose, mount: MountContact, half: Vector3, tolerance: Float, patch: DeskPropPatch?): PropDrop? {

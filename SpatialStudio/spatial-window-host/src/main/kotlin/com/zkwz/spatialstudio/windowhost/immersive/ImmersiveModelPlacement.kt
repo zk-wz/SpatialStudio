@@ -73,6 +73,18 @@ internal fun PlacementModel.defaultScale(size: Vector3) = when (this) {
 }
 internal fun PlacementModel.scaleRange(size: Vector3) = defaultScale(size).let { it * .5f..it * 2f }
 
+internal fun propSummonDistance(size: Vector3) = maxOf(1.45f, size.y * 1.5f, maxOf(size.x, size.z) * 1.35f)
+
+/** Keep the normal summon-size toolbar baseline; never sample its own distance during movement. */
+internal fun PlacementModel.toolbarScale(size: Vector3, body: ShellPose): Float {
+    val nominalDepth = when (this) {
+        is PlacementModel.Widget -> WIDGET_SUMMON_DISTANCE_M
+        PlacementModel.CUBOID -> ModelWindowPlacement.DISTANCE_M
+        else -> propSummonDistance(size)
+    }
+    return ModelWindowPlacement.poseScale(nominalDepth) * body.accessoryScale(defaultScale(size))
+}
+
 internal fun propTurn(pose: ShellPose, eye: Vector3): Quat =
     discFacing(pose.position, eye, pose.rotation).conjugate().times(EulerAngles(yaw = pose.rotation.toEulerAngles().yaw).toQuat()).normalize()
 
@@ -468,7 +480,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 // Resolve repeated summons after loading, when preceding placements have their measured sizes.
                 val width = maxOf(size.x,size.z)
                 // Aim the whole prop into the current view; only its orientation is constrained to vertical.
-                var position = eye + facing.rotateVector(Vector3(0f, -.08f, -maxOf(1.45f, size.y * 1.5f, width * 1.35f)))
+                var position = eye + facing.rotateVector(Vector3(0f, -.08f, -propSummonDistance(size)))
                 while (props.values.any { other ->
                     val delta = other.pose.position - position
                     val clearance = width*.5f + maxOf(other.half.x,other.half.z)*other.pose.scale
@@ -524,7 +536,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val key = instance.root.getUUID()
         instances[key] = instance
         try {
-            instance.root.enabled = lesson || !onboardingSuspended && !scene.onboarding.active && scene.entryObjectsReady
+            instance.setTutorialHidden(!(lesson || !onboardingSuspended && !scene.onboarding.active && scene.entryObjectsReady))
             instance.registerSpatialDraw()
             instance.registerProp()
             instance.deskProp?.let { kind ->
@@ -600,7 +612,6 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     /** Follow the logical body, never the compressed visual or an animated page. */
     fun bindWidgetMenu(target: WidgetMenuTarget, window: ModelWindow): AutoCloseable {
         val instance = widgets.getValue(target.widgetId)
-        val precedingAspect = target.clipboardFor?.let { scene.windows.getValue(it).geometry.let { g -> g.widthM / g.heightM } }
         val lease = checkNotNull(scene.scheduler.acquire(window.poseTarget, ShellPoseDriver.ACCESSORY))
         val menu = BoundMenu(window) { pose ->
             val geometry = window.geometry
@@ -612,17 +623,17 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             val panel = if (target.kind == DeskWidgetKind.AUDIO_VISUALIZER) {
                 audioDiscMenuPose(menuBody, instance.center, geometry.widthM, geometry.heightM)
             } else {
-                target.menuPose(menuBody, instance.half, geometry.widthM, geometry.heightM, precedingAspect,
+                target.menuPose(menuBody, instance.half, geometry.widthM, geometry.heightM,
                     contact.takeIf { target.kind == DeskWidgetKind.NOTEBOOK })
             }
             scene.scheduler.presentDirect(lease, panel.position, panel.rotation, panel.scale)
         }
         try { menu(instance.presentedPose) } catch (failure: Throwable) { lease.close(); throw failure }
-        if (target.clipboardFor == null) instance.followEditor = menu else instance.followClipboard = menu
+        if (target.libraryFor == null) instance.followEditor = menu else instance.followLibrary = menu
         return AutoCloseable {
             if (instance.followEditor === menu) instance.followEditor = null
-            if (instance.followClipboard === menu) instance.followClipboard = null
-            if (instance.followEditor == null && instance.followClipboard == null) instance.turnedMenuContact = null
+            if (instance.followLibrary === menu) instance.followLibrary = null
+            if (instance.followEditor == null && instance.followLibrary == null) instance.turnedMenuContact = null
             lease.close()
         }
     }
@@ -719,6 +730,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         // Legacy saved models share the spatial-object toolbar; there is no separate environment entry.
         if (selected === instance) return
         clearSelection()
+        instance.finishEntrance()
         selected = instance
         if (!instance.locked) selectionVisual.value.attach(instance)
         instance.describeTools(true)
@@ -833,6 +845,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             scene.uiInput.selectInputSource(if (down.kind == InteractionKind.Pointer) WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
             val pointer = down.pointerId.value
             if (!scene.interactions.begin(ShellInputOwner.MODEL_PLACEMENT, null, pointer, widgetId = instance.widgetId)) return true
+            instance.finishEntrance()
             if (instance === lessonInstance) select(instance)
             else if ((instance.widget != null || instance.deskProp != null) && selected !== instance) clearSelection()
             if (selected === instance) stopContinuousTurn()
@@ -1051,6 +1064,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         // Resume only the captured live, unlocked widget; its own tools may remain open.
         if (grab != null || selected != null && selected !== instance || instance.locked || instance.root !== anchor.target || !instance.root.enabled) return false
         if (!scene.interactions.begin(ShellInputOwner.MODEL_PLACEMENT, null, anchor.pointer, widgetId = instance.widgetId)) return false
+        instance.finishEntrance()
         val interrupted = instance.interruptSnap()
         val pose = instance.pose
         val point = pose.compose(ShellPose(anchor.localPoint)).position
@@ -1429,6 +1443,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         clearAim()
         for (instance in movingModels) {
             instance.interruptTear()
+            instance.finishEntrance()
             instance.finishSnap()
             instance.motion?.pause()
         }
@@ -1445,7 +1460,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val extent = (abs(localUp.x) * half.x + abs(localUp.y) * half.y + abs(localUp.z) * half.z) * pose.scale
         val anchor = toolbarAnchor.components.get<TransformComponent>()!!
         val top = pose.compose(ShellPose(instance.interactionCenter)).position + Vector3(0f, extent, 0f)
-        val scale = ModelDistanceScale.normalizedFactor(length(top - eye), ModelWindowPlacement.DISTANCE_M)
+        val scale = instance.model.toolbarScale(instance.half * 2f, pose)
         val position = top + Vector3(0f, (ModelPlacementToolbarLayout.heightM(key.locked) / 2f + ModelWindowChrome.GAP_M) * scale, 0f)
         if (anchor.scaleVector != Vector3(scale)) anchor.scaleVector = Vector3(scale)
         if (anchor.position != position) anchor.position = position
@@ -1484,6 +1499,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         private var facePending = face != null
         private var sampledPhase = 0f
         private var sampledTear = false
+        private val entrance = ShellObjectEntrance()
         private var visibleScale = 1f
         fun traceRoot(trace: ModelDragTrace, eye: Vector3) {
             trace.root(eye, ShellPose(rootTransform.position,rootTransform.quaternion,presentedPose.scale),visualTransform.scaleVector.x)
@@ -1499,14 +1515,14 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             scene.propSurfaces.presentedKind(it, grab?.let { held -> held.instance === this && held.surface } == true)
         }
         fun keepMenuContactForTurn() {
-            if (widgetId != null && (followEditor != null || followClipboard != null) && turnedMenuContact == null)
+            if (widgetId != null && (followEditor != null || followLibrary != null) && turnedMenuContact == null)
                 turnedMenuContact = actualMenuContact()
         }
         fun applyToolbarTurn(initial: Quat, initialYaw: Float, degrees: Float) {
             if (widgetId != null) widgetYaw = (initialYaw + degrees) % 360f
             pose = pose.copy(rotation = turned(initial, degrees))
         }
-        var followClipboard: BoundMenu? = null
+        var followLibrary: BoundMenu? = null
         var followEditor: BoundMenu? = null
             set(value) {
                 field = value
@@ -1517,10 +1533,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
         /** Capture membership only on pickup (or after two-hand resizing), never rebuild a moving grip from animated visuals. */
         fun gripFrame(): WidgetGripFrame {
-            if (followEditor == null && followClipboard == null && interactionCenter == Vector3.ZERO) return WidgetGripFrame.BODY
+            if (followEditor == null && followLibrary == null && interactionCenter == Vector3.ZERO) return WidgetGripFrame.BODY
             var bounds = interactionBounds
             bounds = followEditor?.includeVisible(bounds, pose) ?: bounds
-            bounds = followClipboard?.includeVisible(bounds, pose) ?: bounds
+            bounds = followLibrary?.includeVisible(bounds, pose) ?: bounds
             return WidgetGripFrame.from(bounds)
         }
 
@@ -1564,7 +1580,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
         fun syncMenus() {
             followEditor?.invoke(presentedPose)
-            followClipboard?.invoke(presentedPose)
+            followLibrary?.invoke(presentedPose)
         }
 
         init {
@@ -1662,15 +1678,26 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             spring?.press(down, System.nanoTime(), reduced) ?: return
             wake()
         }
+        fun finishEntrance() {
+            if (!entrance.running) return
+            entrance.finish()
+            syncVisualMotionScale()
+        }
+        private fun syncVisualMotionScale() {
+            val scale = entrance.scale * (spring?.scale ?: 1f)
+            if (visibleScale != scale) {
+                visibleScale = scale
+                updateVisualScale()
+            }
+        }
         fun tickMotion(now: Long, reduced: Boolean): Boolean {
             if (snapMotion.running) {
                 presentPose(snapMotion.sample(pose, now, reduced))
                 if (!snapMotion.running && grab?.instance !== this) commitPropMotion()
             }
-            val spring = spring ?: return snapMotion.running
             val state = motion
             val completed = state?.step(now, reduced)
-            if (state == null) spring.step(now, reduced)
+            if (state == null) spring?.step(now, reduced)
             try {
                 if (state != null && (sampledPhase != state.phase || sampledTear != state.tearing)) {
                     rig!!.sample(state.tearing, state.phase)
@@ -1683,10 +1710,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     if (face.step(now, reduced)) facePending = true
                     for (mirror in portalVisuals.values) if (mirror.face?.step(now, reduced) == true) facePending = true
                 }
-                if (visibleScale != spring.scale) {
-                    visibleScale = spring.scale
-                    updateVisualScale()
-                }
+                entrance.step(now, reduced)
+                syncVisualMotionScale()
             } catch (failure: Exception) {
                 failed = true
                 val duringTear = state?.issuing == true || state?.tearing == true
@@ -1697,7 +1722,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 return false
             }
             completed?.invoke()
-            return state?.awake == true || spring.moving || facePending || snapMotion.running
+            return state?.awake == true || spring?.moving == true || facePending || snapMotion.running || entrance.running
         }
 
         private fun updateVisualScale() {
@@ -1713,6 +1738,11 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
 
         fun setTutorialHidden(hidden:Boolean) {
+            if (hidden) finishEntrance() else {
+                entrance.show(reduced)
+                syncVisualMotionScale()
+                if (entrance.running) wake()
+            }
             root.enabled=!hidden
             portalVisuals.values.forEach {it.root.enabled=!hidden}
         }

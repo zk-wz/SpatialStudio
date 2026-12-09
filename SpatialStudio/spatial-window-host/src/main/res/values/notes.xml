@@ -6,17 +6,11 @@
     <string name="note_page_markdown">Markdown</string>
     <string name="note_page_rich">Rich text</string>
     <string name="note_page_preview">Preview</string>
-    <string name="note_page_clipboard">Clipboard</string>
     <string name="note_format_heading">Heading</string>
     <string name="note_format_bold">Bold</string>
     <string name="note_format_list">List</string>
     <string name="note_preview_empty">Your formatted note will appear here.</string>
-    <string name="note_history_clear">Clear history</string>
-    <string name="note_history_empty">Copied text and images appear here. Choose one to insert it into this note.</string>
-    <string name="note_image">Image</string>
     <string name="note_image_count">Images: %1$d</string>
-    <string name="note_image_insert_failed">The image could not be inserted.</string>
-    <string name="note_history_insert">Insert into note</string>
     <string name="note_cancel">Cancel</string>
     <string name="note_confirm">Confirm</string>
     <string name="note_save">Save</string>
@@ -28,5 +22,11 @@
     <string name="note_not_found">Note is not available.</string>
     <string name="note_editor_unavailable">Could not open the editor beside this notebook.</string>
     <string name="note_tearing">The page is being released.</string>
-    <string name="note_saved_not_shown">Note saved. Reopen it from Spatial components.</string>
+    <string name="note_library_title">Saved notes</string>
+    <string name="note_library_empty">Notes you tear off the pad will appear here.</string>
+    <string name="note_library_untitled">Untitled note</string>
+    <string name="note_library_relocate">Place here</string>
+    <string name="note_library_load_error">Could not read your saved notes.</string>
+    <string name="note_library_retry">Retry</string>
+    <string name="note_saved_not_shown">Note saved. Reopen it from the notebook.</string>
 </resources>

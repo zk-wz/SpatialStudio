@@ -37,7 +37,6 @@ import com.zkwz.spatialstudio.media.MediaLibrary
 import com.zkwz.spatialstudio.content.store.StoreController
 import com.zkwz.spatialstudio.content.store.StoreIconDecoder
 import com.zkwz.spatialstudio.content.ImmersiveAppCenterWindow
-import com.zkwz.spatialstudio.content.ImmersiveWidgetsWindow
 import com.zkwz.spatialstudio.content.ImmersiveSettingsWindow
 import com.zkwz.spatialstudio.content.ImmersiveModelPlacementWindow
 import com.zkwz.spatialstudio.windowhost.PassthroughRegionControlState
@@ -70,18 +69,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     }
 
     @Composable
-    override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean, savedNotesEntry: @Composable () -> Unit) {
-        com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion, savedNotesEntry)
+    override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean) {
+        com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion)
     }
 
     @Composable
     override fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit, onboarding: com.zkwz.spatialstudio.windowhost.AppCenterOnboarding?) {
         ImmersiveAppCenterWindow(graph, windowId, openAdvanced,onboarding)
-    }
-
-    @Composable
-    override fun ImmersiveWidgetsContent(windowId: WindowId) {
-        ImmersiveWidgetsWindow(graph, windowId)
     }
 
     @Composable

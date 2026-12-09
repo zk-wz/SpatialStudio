@@ -64,9 +64,8 @@ object WindowContainerSpecs {
         resizeType = ContainerResizeType.ContentMinSize,
     )
     internal val IMMERSIVE_MODEL_PLACEMENT = IMMERSIVE_SETTINGS.copy(containerName = "immersive-model-placement")
-    internal val IMMERSIVE_WIDGETS = IMMERSIVE_SETTINGS.copy(containerName = "immersive-widgets")
     internal val NOTE_EDITOR = IMMERSIVE_SETTINGS.copy(containerName = "note-editor", widthDp = 520, heightDp = 440)
-    internal val NOTE_CLIPBOARD = NOTE_EDITOR.copy(containerName = "note-clipboard", widthDp = 332)
+    internal val NOTE_LIBRARY = NOTE_EDITOR.copy(containerName = "note-library", widthDp = 420)
     internal val WIDGET_TOOLS = IMMERSIVE_SETTINGS.copy(containerName = "widget-tools", widthDp = 480, heightDp = 440)
     internal val AUDIO_PLAYER = WIDGET_TOOLS.copy(widthDp = 420, heightDp = 384)
     internal val NOTE_PAPER = IMMERSIVE_SETTINGS.copy(containerName = "note-paper", widthDp = 300, heightDp = 440)
@@ -99,7 +98,6 @@ object WindowContainerSpecs {
     internal fun immersiveContentScale(containerName: String?): Float = when (containerName) {
         IMMERSIVE_APP_CENTER.containerName -> IMMERSIVE_APP_CENTER.contentScale
         IMMERSIVE_MODEL_PLACEMENT.containerName -> IMMERSIVE_MODEL_PLACEMENT.contentScale
-        IMMERSIVE_WIDGETS.containerName -> IMMERSIVE_WIDGETS.contentScale
         IMMERSIVE_SETTINGS.containerName -> IMMERSIVE_SETTINGS.contentScale
         else -> 1f
     }

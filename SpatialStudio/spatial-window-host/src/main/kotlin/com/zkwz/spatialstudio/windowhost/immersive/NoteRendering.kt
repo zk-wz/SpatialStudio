@@ -1,20 +1,15 @@
 package com.zkwz.spatialstudio.windowhost
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.semantics.semantics
@@ -71,15 +66,6 @@ private fun loadedBitmap(clipboard: NoteClipboard, id: String, noteId: String?):
     val image by produceState<ImageBitmap?>(null) { value = clipboard.readImage(id, noteId)?.asImageBitmap() }
     ModelPresentationFrame(image)
     image
-}
-
-@Composable
-internal fun NoteImageView(clipboard: NoteClipboard, id: String, noteId: String?, modifier: Modifier = Modifier) {
-    val bitmap = loadedBitmap(clipboard, id, noteId)
-    Box(modifier, contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap, stringResource(R.string.note_image), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        else Text(stringResource(R.string.note_image), style = PicoTheme.typography.labelSmall, color = WidgetGlass.caption)
-    }
 }
 
 /** The image occupies a glyph in the real editable line. Neighbours, caret, scrolling and hit tests use that same line. */

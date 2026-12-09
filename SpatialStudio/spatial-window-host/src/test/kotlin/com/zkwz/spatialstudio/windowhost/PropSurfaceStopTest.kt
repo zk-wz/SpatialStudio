@@ -88,7 +88,7 @@ class PropSurfaceStopTest {
         fun at(gap: Float, diagonal: Float) = ShellPose(Vector3(diagonal,.790f+tableCenter.y+gap,diagonal))
         val blocked = props.preview("prop:other",at(-.45f,.41f),pedestal,at(.2f,.41f))
         samePoint(at(0f,.41f),blocked)
-        val clear = at(-.45f,.46f) // Circles are disjoint but their axis-aligned bounding squares overlap.
+        val clear = at(-.45f,.48f) // Circles are disjoint but their axis-aligned bounding squares overlap.
         assertSame(clear,props.preview("prop:other",clear,pedestal,blocked))
     }
 

@@ -864,11 +864,6 @@ class SpatialWindowHost(
             minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity),onboardingOwned=onboardingOwned)
     }
 
-    internal fun openSavedNotesList() {
-        openImmersiveManagementPanel(WindowContentSource.HOST_WIDGETS, WindowContainerSpecs.IMMERSIVE_WIDGETS,
-            context.getString(R.string.full_navigation_saved_notes))
-    }
-
     fun bindHostBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable =
         contentSessions.bindBackHandler(id, handler)
 
@@ -944,7 +939,7 @@ class SpatialWindowHost(
         return try {
             val seed = besideBook?.let { scene.notePaperPlacement(it, size, spatialDensity) ?: return false }
             registry.onOpenRequested(id, source, spec.containerName, tag, PARENT_ID_MAIN,
-                title = context.getString(if (menu?.clipboardFor != null) R.string.note_page_clipboard else menu?.kind?.menuTitle ?: R.string.note_paper_title), noteEntryId = entryId,
+                title = context.getString(if (menu?.libraryFor != null) R.string.note_library_title else menu?.kind?.menuTitle ?: R.string.note_paper_title), noteEntryId = entryId,
                 recallInFullSpace = menu == null, widgetMenu = menu)
             if (seed != null) check(workspace.rememberPresentation(id, seed))
             val bundle = Bundle().apply {
@@ -1101,7 +1096,7 @@ class SpatialWindowHost(
             val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = fallback.width, defaultHeight = fallback.height))
             when (source) {
                 WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT,
-                WindowContentSource.HOST_APP_CENTER, WindowContentSource.HOST_WIDGETS -> {
+                WindowContentSource.HOST_APP_CENTER -> {
                     val provider = context.applicationContext as SpatialWindowHostProvider
                     presenter.openHost(id, sizing, initialStageOffset) {
                         contentSessions.Content(id) {
@@ -1112,8 +1107,6 @@ class SpatialWindowHost(
                                     } else if (source == WindowContentSource.HOST_APP_CENTER) {
                                         provider.ImmersiveAppCenterContent(id, ::openImmersiveAdvancedSettings,
                                             (presenter as? ImmersiveScene)?.onboarding?.appCenterLesson?.takeIf {registry.windows.value[id]?.onboardingOwned==true})
-                                    } else if (source == WindowContentSource.HOST_WIDGETS) {
-                                        provider.ImmersiveWidgetsContent(id)
                                     } else {
                                         val placement = presenter.modelPlacement
                                         val passthrough = presenter.passthroughRegionUpdates.collectAsState().value
@@ -1149,7 +1142,7 @@ class SpatialWindowHost(
                 WindowContentSource.HOST_WIDGET_MENU -> {
                     val menu = checkNotNull(registry.windows.value[id]?.widgetMenu)
                     presenter.openHost(id, sizing, bindPlacement = { presenter.modelPlacement.bindWidgetMenu(menu, it) }) {
-                        if (menu.clipboardFor != null) HostedNoteClipboard(this, menu.clipboardFor)
+                        if (menu.libraryFor != null) HostedNoteLibrary(this)
                         else if (menu.kind == DeskWidgetKind.NOTEBOOK) HostedNotebookMenu(this, id)
                         else if (menu.kind == DeskWidgetKind.AUDIO_VISUALIZER) contentSessions.Content(id) { menu.ToolContent() }
                         else DeskWidgetMenu(menu) { contentSessions.Content(id) { menu.ToolContent() } }
