@@ -4,11 +4,6 @@
     <string name="translation_detach_failed">无法分离翻译窗口</string>
     <string name="translation_attach">重新附着到源窗口</string>
     <string name="translation_attach_failed">无法重新附着翻译，已保留独立窗口</string>
-    <string name="translation_accessory_flex">跟随</string>
-    <string name="translation_accessory_detached">独立</string>
-    <string name="translation_accessory_anchored">固定</string>
-    <string name="translation_accessory_fixed">回附</string>
-    <string name="translation_policy_failed">无法更改附着方式</string>
     <string name="translation_close">关闭翻译</string>
     <string name="translation_capture">框选图片</string>
     <string name="translation_translate">翻译</string>

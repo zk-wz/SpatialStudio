@@ -42,7 +42,6 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
         mutable.value=current.copy(immersiveInputMethod=method,
             immersiveBuiltinInputMethod=builtinId?:current.immersiveBuiltinInputMethod)
     }
-    internal val accessories = ShellAccessories()
     private val ready = MutableStateFlow(false)
     val presentationReady: StateFlow<Boolean> = ready.asStateFlow()
     internal val metadata = WindowMetadataStore { id ->
@@ -173,7 +172,6 @@ internal interface ImmersiveWindowPresenter : AutoCloseable {
         content: @androidx.compose.runtime.Composable () -> Unit)
     fun resize(id: WindowId, sizing: LinuxWindowSizing): Boolean
     fun constraintsChanged(id: WindowId, sizing: LinuxWindowSizing)
-    fun presentationPose(id: WindowId): ShellPose?
     fun screenshotPlacement(source: WindowId, widthPx: Int, gapPx: Float): ShellPresentationMemory?
     fun remove(id: WindowId)
     fun closePresentation(id: WindowId, complete: () -> Unit) { remove(id); complete() }

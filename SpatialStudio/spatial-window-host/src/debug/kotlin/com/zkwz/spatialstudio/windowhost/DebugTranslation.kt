@@ -73,10 +73,6 @@ object DebugTranslation {
             "draft" -> {checkNotNull(host.translationSessions.existing(id)).edit("A translation draft");true}
             "tap-detach" -> tapImmersiveAction(host,scene,id,"translation-detach-root")
             "tap-close" -> tapImmersiveAction(host,scene,id,"translation-close-root")
-            "attach" -> host.setAccessoryPolicy(id,ShellAccessoryPolicy.FIXED)
-            "flex" -> host.setAccessoryPolicy(id,ShellAccessoryPolicy.FLEX)
-            "detached" -> host.setAccessoryPolicy(id,ShellAccessoryPolicy.DETACHED)
-            "anchored" -> host.setAccessoryPolicy(id,ShellAccessoryPolicy.ANCHORED)
             "close" -> {
                 if(host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_TRANSLATION)scene.closeWindow(id)
                 else host.translationSessions.existing(id)?.close()
@@ -86,13 +82,11 @@ object DebugTranslation {
         }
         val model=host.translationSessions.existing(id)
         val state=model?.state?.value
-        val binding=host.workspace.accessories.binding(id)
         return JSONObject().put("result","ok").put("accepted",accepted).put("visible",state?.visible==true)
             .put("detachedWindows",detachedWindows(host)).put("textLength",state?.text?.length?:0)
             .put("fixtureDraftRetained",state?.text=="A translation draft")
             .put("sessionInstance",model?.let(java.lang.System::identityHashCode))
             .put("widthDp",state?.widthDp).put("heightDp",state?.heightDp)
-            .put("binding",binding?.let {JSONObject().put("owner",it.owner?.raw).put("policy",it.policy.name)})
     }
     fun run(host: SpatialWindowHost, id: WindowId, operation: String, directory: File, requestId: String): JSONObject {
         (host.workspace.presenter as? ImmersiveScene)?.let {return immersive(host,it,id,operation)}

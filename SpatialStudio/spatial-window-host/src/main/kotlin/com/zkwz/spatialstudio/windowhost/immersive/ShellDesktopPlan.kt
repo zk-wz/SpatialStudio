@@ -20,7 +20,6 @@ internal data class ShellWindowFacts(
     val modal: Boolean = false, val captured: Boolean = false, val guestDrag: Boolean = false, val resizing: Boolean = false,
     val accessoryLeftM: Double = 0.0, val accessoryRightM: Double = 0.0,
     val accessoryTopM: Double = 0.0, val accessoryBottomM: Double = 0.0,
-    val followOwner: WindowId? = null,
     val dependentWindow: Boolean = false,
     val resizePolicy: WindowResizePolicy = WindowResizePolicy.Default,
     val snapOwner: WindowId? = null,

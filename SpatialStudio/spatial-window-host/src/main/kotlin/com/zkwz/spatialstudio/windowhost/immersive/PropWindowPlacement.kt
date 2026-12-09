@@ -13,8 +13,7 @@ internal class PropWindowPlacement(private val window: ModelWindow) : AutoClosea
     private val record = scene.host.registry.windows.value[window.id]
     private val key = record?.noteEntryId?.let { "paper:$it" } ?: "window:${window.id.raw}"
     private val available get() = !window.persistent && !window.managed && record != null &&
-        record.contentSource != WindowContentSource.HOST_WIDGET_MENU && scene.canJoinEnvironment(window.id) &&
-        scene.host.workspace.accessories.binding(window.id)?.policy?.driven != true
+        record.contentSource != WindowContentSource.HOST_WIDGET_MENU && scene.canJoinEnvironment(window.id)
     private var watch: AutoCloseable? = null
     val bound get() = props.bound(key)
     private var start: ShellPose? = null

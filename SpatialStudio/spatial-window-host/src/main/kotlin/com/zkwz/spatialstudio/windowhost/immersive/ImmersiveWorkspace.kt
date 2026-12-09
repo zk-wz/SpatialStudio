@@ -482,9 +482,7 @@ private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
     if(source==WindowContentSource.HOST_TRANSLATION)return
     val tool=scene.translationTool(window.id)?:return
     val density=androidx.compose.ui.platform.LocalDensity.current
-    // Detach/attach transfers the store; the revision re-queries this window's own session.
-    val accessories=scene.host.workspace.accessories
-    val model=remember(window.id,accessories.revision,tool.existingModel) {tool.existingModel}?:return
+    val model=tool.existingModel?:return
     val state by model.state.collectAsStateWithLifecycle()
     if(state.visible) FullTranslationPanel(scene,window,tool,model,state,density)
 }

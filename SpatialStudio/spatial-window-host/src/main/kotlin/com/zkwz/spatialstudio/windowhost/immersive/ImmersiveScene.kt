@@ -741,8 +741,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             windowSnap.canJoinEnvironment(id) && windowFocus.canJoinEnvironment(id)
 
     internal fun smallContainerDragSource(window: ModelWindow): Boolean =
-        host.registry.windows.value[window.id]?.parentId == PARENT_ID_MAIN &&
-            host.workspace.accessories.binding(window.id)?.policy?.driven != true
+        host.registry.windows.value[window.id]?.parentId == PARENT_ID_MAIN
 
     internal fun smallContainerViewer(): Vector3? =
         placementPose()?.position?.let { owner.convertPositionFrom(it, null) }
@@ -1288,7 +1287,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows[id]?.constraintsChanged(sizing)
         shellForWindow(id).geometryChanged(id)
     }
-    override fun presentationPose(id: WindowId): ShellPose? = windows[id]?.takeIf {it.placed}?.shellPose()
     override fun screenshotPlacement(source: WindowId, widthPx: Int, gapPx: Float): ShellPresentationMemory? =
         windows[source]?.takeIf {it.placed}?.screenshotPlacement(widthPx, gapPx)
     internal fun park(id: WindowId): Boolean {

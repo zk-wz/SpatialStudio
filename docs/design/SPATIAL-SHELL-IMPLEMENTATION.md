@@ -120,7 +120,6 @@ Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作
 |ShellComponents|按角色与 kind 解析 NONE/DISCOVERY/VISUAL_ONLY/INTERACTIVE，驱动既有绘制、命中、遮挡与资源绑定；登记即应用初始结果（含 NONE），租约按登记实例身份退役，重复 key 明确拒绝|
 |ShellResidency|VISIBLE/WARM/PARKED 与保护原因（捕获、模态/IME、Guest 拖放、内容准备、运动、截图、播放媒体）；普通 warm 至多 2 个，冷窗不参与帧扫描|
 |HostContentSessions|文件管理 ViewModelStore、媒体控制器/快照/Surface 交接、可保存 UI 状态；不持有 Activity/View/Compose 树，真实关窗才释放会话|
-|ShellAccessories / ShellAccessoryMotion|工具归属、完整相对位姿与跟随/分离/固定策略；管理成员使用跟随/Flex 前必须先分离，不与桌面布局同时驱动一窗|
 |TranslationSessions|翻译 ViewModelStore 与端点所有权；会话转移只更换 Owner，forgetEndpoint 只清端点|
 |ImmersiveScene / ShellRegionPresentation|区域拥有独立语义 id、目标、root/控制锚/把手与面，先于窗口接收区域事件；停放只退役本次呈现，业务注册与会话保留|
 |ShellInteraction|正文、滚动、Window Frame 与 Region Frame 的单一输入捕获及配对释放；真实空间接触、鼠标与触控板保持各自协议|
@@ -183,16 +182,9 @@ FullTranslationPanel只声明业务正文、尺寸和分离动作，不再拥有
 
 翻译沿用既有会话和 ViewModelStore，通过实际测量尺寸及完整位姿种子在首次显示前完成移交；不复制正文，不以默认尺寸伪装连续分离。Full 为每个源窗复用一个 TranslationWindow 委托，窗内面板与原翻译窗共用这套按键、返回、划词读取和分离命令，不另写第二套面板逻辑；分离工具接管同一 TranslationSessions 会话，只把 Owner 换到工具 WindowId，不复制正文。侧边工具栏的翻译按钮走 toggleTranslation，沿原窗口显示与焦点交接打开面板。ImmersiveWorkspace 的 Window.Callback 在 dispatchKeyEvent 先把“打开／关闭翻译”“划词翻译”等按键交给 scene.translationKey，命中后由同一 translationShortcutPresses 归属按下与抬起，未命中才回落到原分派和编辑器。Full截图端点同时提供该TranslationWindow的capture回调，截图翻译/识字使用同一窗口抓帧与框选，详见[Full截图Plan](../progress/FULL-SCREENSHOT-PLAN.md)。
 
-|策略|实际行为|
-|---|---|
-|Fixed|重新附着到存活源窗，使用原 ModelPanel|
-|Flex|独立 Host 窗口，保持相对源窗的位姿；直接拖动重设相对位姿，源窗收纳或不可交互时派生隐藏|
-|Detached|保持世界位姿、独立操作，保留可回附归属|
-|Anchored|固定在当前 Stage 坐标；不是持久房间锚点|
+分离后不保存源窗ID或相对位姿关系，不注册后续跟随驱动，不提供策略切换或回附。独立窗口直接使用 TranslationPanelBody 占满正文区；普通窗口框架及其输入、尺寸、显隐和布局路径不变。
 
-会话记录在 TranslationSessions 的 WindowId→Owner 表中，打开端点只是其中当前窗口。Stage Activity 重建、窗口退役和 scene.close 只调用 forgetEndpoint：端点置空，ViewModelStore、草稿、图片和结果保留；真正关闭容器（用户关闭或 host 关闭回调）才按 WindowId 结束会话并清 store。源窗关闭时 host 的容器关闭回调结束源会话并 remove 附件绑定，已分离工具的会话按自身 WindowId 继续；绑定被移除后工具保留当前呈现位姿成为无主窗口，FLEX 与 FIXED（回附）因无存活 owner 被拒绝，DETACHED/ANCHORED 仍可设置。回附在转移前检查源 WindowId 的现有会话：可见、正文非空、有图片或结果即拒绝，只有空会话才清理后转移。模态对话框及 popup 仍遵守原父窗约束。
-
-跟随位姿由附件协调器独占，不同时交给桌面布局与自身轨道；正在跟随的管理成员必须先切换为 Detached 才能改变桌面关系。源窗关闭不杀死已分离工具；解除归属并保留显示/业务状态，禁用不可执行的回附与跟随。源窗派生隐藏与工具独立最小化分别记录。
+会话记录在 TranslationSessions 的 WindowId→Owner 表中，所有权变化直接驱动 Compose 对所属会话的读取。Stage Activity 重建、窗口退役和 scene.close 只调用 forgetEndpoint：端点置空，ViewModelStore、草稿、图片和结果保留；真正关闭容器才按自身 WindowId 结束会话并清 store。源窗关闭只结束自己的会话，已分离工具不受影响。模态对话框及 popup 仍遵守原父窗约束。
 
 ## 热路径与正确性边界
 
@@ -224,7 +216,7 @@ ModelWindowLayers按同窗真实叶中心间距分配子层偏置，父正文、
 
 正文曝光从NONE恢复为可见时，ModelWindow按既有contentAlpha与真实帧事实同步恢复plane并更新预览，不等待Guest新damage或resize去偶然点亮。内容就绪认证与实际实体显隐是两个条件；重新登记绘制租约不能替代恢复显示父实体，也不能因恢复显隐伪造新内容帧。暂隐继续复用原Surface，真正停放仍负责资源退役；本轮仅静态交付，见[显隐修订](../research/device-validation-phase6.md#无界与聚焦正文显隐恢复缺陷)。
 
-Stage 端点按 ID 重建而不重启业务：冷窗经 `recreateImmersiveEndpoint` 调用 presenter 的 `open`/`openTaggedContainer`，尺寸取 `linuxSizing` 或 bundle 记录；Host 附件按当前密度把最大尺寸截到 2048dp，真实最小值超过上限时报告不可呈现而不伪造缩放，失败以 `PRESENTATION_UNAVAILABLE` 拒绝且不自动重试。统一 tick 必须 active、真实 content 已 attach 且自身仍是当前 presenter，避免未接管的 Stage 执行冷恢复。除真实播放媒体保护外，冷启动不预实例化管理成员、用户最小化窗和冷 FLEX 跟随者；目标按新 Stage 实际参考准备，FLEX 等源窗真实可见后恢复。
+Stage 端点按 ID 重建而不重启业务：冷窗经 `recreateImmersiveEndpoint` 调用 presenter 的 `open`/`openTaggedContainer`，尺寸取 `linuxSizing` 或 bundle 记录；Host 附件按当前密度把最大尺寸截到 2048dp，真实最小值超过上限时报告不可呈现而不伪造缩放，失败以 `PRESENTATION_UNAVAILABLE` 拒绝且不自动重试。统一 tick 必须 active、真实 content 已 attach 且自身仍是当前 presenter，避免未接管的 Stage 执行冷恢复。除真实播放媒体保护外，冷启动不预实例化管理成员、用户最小化窗；目标按新 Stage 实际参考准备。
 
 停放退役本次呈现（输入、附着、Surface、hit/occlusion/draw/GPU 与呈现 map），不触发 registry.onClosed、nativeCloseWindow 或关闭 Guest；注册表业务记录、桌面归属、元数据与会话保留。Scene 的窗口列表、任务与总览读取注册表与桌面，因此 parked 窗不会消失。`CompositorHost.onWindowFrameSubmitted` 仍先在 Main 队列校验 surfaceHandle，再由 Host 核对 presentationRevision；附着目标与首帧回调使用业务记录当前 generation，`LinuxSurfaceSink.hasActiveGuestDrag` 供驻留保护查询真实 Guest 拖放。
 
