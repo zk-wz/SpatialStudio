@@ -30,7 +30,7 @@ def prepare(manifest, apps_root, catalog_version):
         row["categories"] = display["attributes"]["categories"]
         apps.append(row)
 
-    return {"schemaVersion": 1, "catalogVersion": catalog_version, "releaseId": manifest.stem.removeprefix("gitcode-"),
+    return {"schemaVersion": 1, "catalogVersion": catalog_version, "releaseId": data["sourceReleaseUrl"].rstrip("/").rsplit("/", 1)[-1],
             "apps": apps, "files": [require_hashes(bundle) for bundle in data["bundles"]]}
 
 

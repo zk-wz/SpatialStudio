@@ -481,6 +481,7 @@ android {
     sourceSets["main"].jniLibs.srcDir(nativeBinariesDir)
     sourceSets["main"].jniLibs.srcDir(rustJniDir)
     sourceSets["main"].java.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/app"))
+    sourceSets["main"].assets.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/app-assets"))
     // New-engine promotion is gated on Debug device evidence. Release retains framework.
     sourceSets["debug"].jniLibs.srcDir(mediaJniDir)
     sourceSets["debug"].jniLibs.srcDir(syscallCostJniDir)

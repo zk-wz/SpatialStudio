@@ -25,8 +25,8 @@ data class StoreDirectoryEntry(
         id = "directory:$desktopId", componentId = null, appId = appId, desktopId = desktopId,
         packageNames = packageNames, name = name, summary = summary, description = description,
         storeCategory = category, iconRefs = emptyList(), validation = ValidationStatus.UNVERIFIED,
-        backend = BackendPolicy.AUTO, installed = false, launchable = false, installable = false,
-        action = StoreAction.NONE, disabledReason = null, availabilityReason = null,
+        backend = BackendPolicy.AUTO, installed = false, launchable = false, installable = true,
+        action = StoreAction.INSTALL, disabledReason = null, availabilityReason = null,
         homepage = null, license = null, generation = generation, version = version,
         source = StoreSource.DOWNLOAD,
     )
@@ -37,16 +37,23 @@ internal data class DownloadDirectory(val entries: List<StoreDirectoryEntry>, va
 internal fun StoreCatalogSnapshot.withDownloadDirectory(directory: DownloadDirectory): StoreCatalogSnapshot {
     val entries = directory.entries
     val bundled = discover.filter { it.source == StoreSource.DOWNLOAD }.associateBy { it.desktopId }
+    val byDesktop = entries.associateBy { it.desktopId }
+    val effectiveInstalled = installed.map { item ->
+        val entry = byDesktop[item.desktopId]
+        when {
+            entry == null -> item
+            item.source == StoreSource.DOWNLOAD && entry.matches(item) -> entry.present(item)
+            item.source == StoreSource.LOCAL && item.packageNames == entry.packageNames ->
+                entry.present(item.copy(appId = entry.appId, source = StoreSource.DOWNLOAD))
+            else -> item
+        }
+    }
     val replacement = entries.map { entry ->
         bundled[entry.desktopId]?.takeIf(entry::matches)?.let(entry::present) ?: entry.preview(generation)
     }
-    val byDesktop = entries.associateBy { it.desktopId }
     return copy(
         catalogVersion = directory.catalogVersion ?: catalogVersion,
         discover = discover.filter { it.source != StoreSource.DOWNLOAD } + replacement,
-        installed = installed.map { item ->
-            val entry = byDesktop[item.desktopId]
-            if (item.source == StoreSource.DOWNLOAD && entry != null && entry.matches(item)) entry.present(item) else item
-        },
+        installed = effectiveInstalled,
     )
 }

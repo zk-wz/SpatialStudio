@@ -40,6 +40,8 @@ port = 14221
 device_base_url = "http://127.0.0.1:14221"
 data_dir = "downloads/appcenter/catalog"
 release_id = "gitcode-app-dev"
+# 仅 Debug：按包名指定 USB 下载目标；空列表全部使用 GitCode 并允许 OTA。
+debug_packages = []
 
 # 可选，Debug APK 只编入公开分发 origin。
 # [appcenter_ota]

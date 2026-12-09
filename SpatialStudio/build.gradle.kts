@@ -65,6 +65,7 @@ val generateAppCenterClient by tasks.registering(Exec::class) {
     inputs.files(fileTree(recipes) { exclude("**/workspace/**", "**/__pycache__/**") })
     inputs.property("selection", selection)
     inputs.file(rootProject.file("../${selection.get()}"))
+    inputs.file(rootProject.file("../AppCenterServer/bootstrap/gitcode-app.json"))
     outputs.dir(layout.buildDirectory.dir("generated/appcenter-client"))
     commandLine("python3", File(recipes, "tools/generate_client.py"),
         "--selection", selection.get(), "--output", "SpatialStudio/build/generated/appcenter-client")

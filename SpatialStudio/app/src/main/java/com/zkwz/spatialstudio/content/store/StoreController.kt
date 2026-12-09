@@ -299,15 +299,19 @@ class StoreController(
 
     fun requestInstall(item: StoreItemSnapshot) {
         if (item.action != StoreAction.INSTALL) return
-        if (com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.none { it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName) }) {
+        if (catalog.store.value.discover.none { it.source == com.zkwz.spatialstudio.catalog.StoreSource.DOWNLOAD &&
+                it.appId == item.appId && it.desktopId == item.desktopId && it.packageNames == item.packageNames &&
+                it.action == StoreAction.INSTALL }) {
             transactions.reject(StoreTxState.Kind.INSTALL,item,"应用不在当前项目分发目录中")
             return
         }
-        val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
+        val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
+            it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
+        }
         scope.launch {
             if (tx.value.inFlight) return@launch
             val workflow = additionalCapabilities
-            if (workflow != null && !workflow.checkAndRequest(profile.installationRequirements, item.name, profile.appId) {
+            if (workflow != null && !workflow.checkAndRequest(profile?.installationRequirements.orEmpty(), item.name, item.appId) {
                     installWithPrerequisitesReady(item)
                 }) return@launch
             installWithPrerequisitesReady(item)
@@ -316,8 +320,11 @@ class StoreController(
 
     private fun installWithPrerequisitesReady(item: StoreItemSnapshot) {
         startPlan(StoreTxState.Kind.INSTALL, item) {
-            val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
-            val names = com.zkwz.spatialstudio.pkgman.CandidateProfiles.installationPackages(profile)
+            val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
+                it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
+            }
+            val names = profile?.let(com.zkwz.spatialstudio.pkgman.CandidateProfiles::installationPackages)
+                ?: (item.packageNames.toList() + com.zkwz.spatialstudio.pkgman.CandidateProfiles.entryPolicyPackage)
             if (names.isEmpty()) {
                 PkgResult.Err(
                     com.zkwz.spatialstudio.runtime.api.ErrorCode.PKG_COMMIT_FAILED,
@@ -471,10 +478,8 @@ class StoreController(
         val repository = projectRepository ?: throw StorePreparationException("尝试访问应用服务失败")
         val prepared = withContext(Dispatchers.IO) {
             val use = rootfs.tryAcquireUse() ?: return@withContext false
-            val profile = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }?.let { item ->
-                com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
-            }
-            use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, profile?.appId, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
+            val target = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }
+            use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, target?.appId, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
         }
         if (!prepared) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
         return provisioner.ensureProjectRepository(repository.guestRepository)
