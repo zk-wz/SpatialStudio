@@ -33,20 +33,24 @@ internal fun ModelEditorContent(scene: ImmersiveScene, owner: WindowId, source: 
         LocalHostFullKeyboard provides false,LocalHostEditorWindow provides owner,
         androidx.compose.ui.platform.LocalWindowInfo provides editorWindow) {
         HostPlatformTextInput(null,false,context,content)
-        val input=provider.chineseInput
-        val panel=if(input!=null)input.panel.collectAsStateWithLifecycle().value else ChineseCandidatePanel()
-        val scale=if(input!=null)input.scalePercent.collectAsStateWithLifecycle().value else 100
-        val session=scene.textInput.session?.takeIf {it.context===context}
-        val cursor=context.cursor
-        val candidates=session!=null && context.appManaged && panel.windowId==owner.raw &&
-            (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty())
-        val control=if(mode.showsShortcut && session!=null && !session.physicalTyping && !scene.keyboard.visible)CursorKeyboardControl(
-            open={if(scene.textInput.session===session)scene.keyboard.open()},
-            attach={},detach={},editorEpoch=session.epoch)else null
-        if(cursor!=null && (candidates || control!=null)) {
-            ChineseCandidatePopup(if(candidates)panel else ChineseCandidatePanel(),cursor,
-                if(candidates)input else null,scale,{}, {}, {},keyboard=control)
-        }
+        ModelHostCandidates(scene, context, provider.chineseInput)
+    }
+}
+
+@Composable
+private fun ModelHostCandidates(scene: ImmersiveScene, context: HostEditorContext, input: ChineseInputController?) {
+    val owner = context.owner
+    val mode = scene.keyboardMode
+    val session=scene.textInput.session?.takeIf {it.context===context} ?: return
+    val cursor=context.cursor ?: return
+    val panel=if(input!=null)input.panel.collectAsStateWithLifecycle().value else ChineseCandidatePanel()
+    val scale=if(input!=null)input.scalePercent.collectAsStateWithLifecycle().value else 100
+    val owned=panel.takeIf {context.appManaged && it.windowId==owner.raw}
+    val control=if(mode.showsShortcut && !session.physicalTyping && !scene.keyboard.visible)CursorKeyboardControl(
+        open={if(scene.textInput.session===session)scene.keyboard.open()},
+        attach={},detach={},editorEpoch=session.epoch)else null
+    if(rememberCandidateSurface(owned,control)) {
+        ChineseCandidatePopup(owned ?: ChineseCandidatePanel(),cursor,input,scale,{}, {}, {},keyboard=control)
     }
 }
 
@@ -58,8 +62,9 @@ internal fun ModelGuestCandidates(scene: ImmersiveScene,window: ModelWindow) {
     val scale=if(input!=null)input.scalePercent.collectAsStateWithLifecycle().value else InputMethodSettings.DEFAULT_SCALE
     val cursor=scene.imeCursor(window)?:return
     val keyboard=scene.guestKeyboardControl(window.id)
-    val candidates=panel.windowId==window.id.raw && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty())
-    if(!candidates && keyboard==null)return
+    val owned=panel.takeIf {it.windowId==window.id.raw}
+    if(!rememberCandidateSurface(owned,keyboard))return
+    val visible=owned?.hasComposition==true || keyboard!=null
     val density=androidx.compose.ui.platform.LocalDensity.current
     val gap=with(density) {8.dp.roundToPx()}
     val position=remember(cursor.left,cursor.top,cursor.bottom,gap) {
@@ -73,7 +78,7 @@ internal fun ModelGuestCandidates(scene: ImmersiveScene,window: ModelWindow) {
         popup.anchor=androidx.compose.ui.unit.IntRect(0,0,geometry.widthPx,geometry.heightPx)
     }
     ModelPanel(ModelPanelAnchor.CENTER,widthM=null,popup=popup,dismissOnBack=false,
-        motion=WorkspacePanelMotion(0,0,1f,0f),semanticKey="ime-candidates") {
-        ChineseCandidateRow(if(candidates)panel else ChineseCandidatePanel(),cursor,if(candidates)input else null,scale,keyboard)
+        motion=WorkspacePanelMotion(0,0,1f,0f),semanticKey="ime-candidates",retainedVisibility=visible) {
+        ChineseCandidateRow(owned ?: ChineseCandidatePanel(),cursor,input,scale,keyboard)
     }
 }

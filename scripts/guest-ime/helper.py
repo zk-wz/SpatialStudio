@@ -32,6 +32,7 @@ else:raise RuntimeError('input engine not ready')
 class Context:
  def __init__(self,window,epoch,chinese,engine_name):
   self.window=window;self.epoch=epoch;self.preedit='';self.display='';self.cursor=0;self.candidates=[];self.index=-1;self.commits=[];self.hasPrev=False;self.hasNext=False
+  self.last_ui=None;self.language_dirty=True;self.chinese=chinese
   available=call('/controller','org.fcitx.Fcitx.Controller1','AvailableInputMethods')[0]
   if not any(e[0]==engine_name for e in available) or not any(e[0]=='keyboard-us' for e in available):raise ValueError('input method unavailable')
   group=call('/controller','org.fcitx.Fcitx.Controller1','InputMethodGroupInfo','(s)',('Default',))
@@ -47,16 +48,26 @@ class Context:
   call('/controller','org.fcitx.Fcitx.Controller1','Activate' if chinese else 'Deactivate')
  def signal(self,connection,sender,path,interface,name,parameters,*unused):
   values=parameters.unpack()
-  if name=='CommitString':self.commits.append(values[0])
+  if name=='CurrentIM':self.language_dirty=True
+  elif name=='CommitString':self.commits.append(values[0])
   elif name=='UpdateClientSideUI':
    self.display=''.join(t[0] for t in values[0]) or ''.join(t[0] for t in values[2]);self.candidates=[{'label':t[0],'text':t[1]} for t in values[4]][:32];self.index=values[5];self.hasPrev=values[7];self.hasNext=values[8]
   elif name=='UpdateFormattedPreedit':
    self.preedit=''.join(t[0] for t in values[0]);self.cursor=values[1]
  def reset(self):
   call(self.path,iface,'Reset');call(self.path,iface,'FocusOut');call(self.path,iface,'DestroyIC');bus.signal_unsubscribe(self.subscription)
- def result(self,handled):
+ def result(self,handled,force=False):
   done=threading.Event();GLib.idle_add(lambda:(done.set(),False)[1]);done.wait(1)
-  r={'v':1,'chinese':call('/controller','org.fcitx.Fcitx.Controller1','State')[0]==2,'handled':handled,'preedit':self.preedit,'display':self.display,'cursor':self.cursor,'candidates':self.candidates,'index':self.index,'previous':self.hasPrev,'next':self.hasNext,'commits':self.commits[:]};self.commits.clear();return r
+  # CurrentIM is emitted on input method activation; keep State authoritative on changes.
+  if self.language_dirty:
+   self.language_dirty=False
+   self.chinese=call('/controller','org.fcitx.Fcitx.Controller1','State')[0]==2
+  commits=self.commits[:];self.commits.clear()
+  ui={'preedit':self.preedit,'display':self.display,'cursor':self.cursor,'candidates':self.candidates,'index':self.index,'previous':self.hasPrev,'next':self.hasNext}
+  r={'v':1,'chinese':self.chinese,'handled':handled,'commits':commits}
+  if not force and not commits and ui==self.last_ui:r['sameUI']=True
+  else:r.update(ui);self.last_ui=ui
+  return r
 current=None
 def request(r):
  global current
@@ -75,6 +86,7 @@ def request(r):
  if current is None or (current.window,current.epoch)!=(window,epoch):
   if current:current.reset()
   current=Context(window,epoch,r.get('chinese',True),r.get('engine','pinyin'))
+ if op=='prepare':return {'v':1,'prepared':True}
  if op=='key':
   if type(r.get('pressed')) is not bool or type(r.get('scan')) is not int or not 1<=r['scan']<=255 or type(r.get('sym')) is not int or not 0<=r['sym']<=0x1fffffff or type(r.get('state')) is not int or not 0<=r['state']<=0xffffffff:raise ValueError('key schema')
   handled=call(current.path,iface,'ProcessKeyEvent','(uuubu)',(int(r['sym']),int(r['scan'])+8,int(r['state']),not bool(r['pressed']),int(r['time'])&0xffffffff))[0]
@@ -82,7 +94,7 @@ def request(r):
  elif op=='previous':call(current.path,iface,'PrevPage');handled=True
  elif op=='next':call(current.path,iface,'NextPage');handled=True
  else:raise ValueError('operation')
- return current.result(handled)
+ return current.result(handled,r.get("fullUI",False))
 def serve():
  if os.path.lexists(SOCKET):
   import stat

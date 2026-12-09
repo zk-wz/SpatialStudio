@@ -344,7 +344,7 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
                             }
                             val inputHeight by animateDpAsState(if (height < 288.dp) 64.dp else 100.dp,
                                 tween(TranslationMotion.CONTENT_MS), label = "translation-input-height")
-                            TranslationInput(state.text, state.inputFocusRequest, model::edit, inputKey, model::submit, speech, inputController, { model.pasteClipboard { readTranslationClipboard(context) } },
+                            TranslationInput(state.text, state.inputFocusRequest, { model.state.value.text }, model::edit, inputKey, model::submit, speech, inputController, { model.pasteClipboard { readTranslationClipboard(context) } },
                                 Modifier.fillMaxWidth().height(inputHeight)
                                     .spatialHoverEffectGroup(inputHover.behavior(SpatialHoverEffectGroup.Behavior.Trigger)).spatialHoverEffect { alpha(1f) }, editorSelection)
                             TranslationExpand(state.recognizing) { Text(stringResource(R.string.translation_recognizing), Modifier.padding(6.dp), fontSize = 13.sp) }
@@ -474,9 +474,15 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
 /** Only cursor offsets survive content removal; text remains owned by the model. */
 internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1)
 
-@Composable private fun TranslationInput(value: String, focusRequest: Long, changed: (String) -> Unit, key: (KeyEvent) -> Boolean, submit: () -> Unit, speech: TranslationSpeech, controller: TranslationInputController, paste: () -> Unit, modifier: Modifier, selection: TranslationEditorSelection) {
+private class TranslationTextBinding {
+    var synchronizing = false
+    var modelText: String? = null
+}
+
+@Composable private fun TranslationInput(value: String, focusRequest: Long, currentText: () -> String, changed: (String) -> Unit, key: (KeyEvent) -> Boolean, submit: () -> Unit, speech: TranslationSpeech, controller: TranslationInputController, paste: () -> Unit, modifier: Modifier, selection: TranslationEditorSelection) {
     SharedHostEditorContent {
     val update by rememberUpdatedState(changed)
+    val modelText by rememberUpdatedState(currentText)
     val keyHandler by rememberUpdatedState(key)
     val submitHandler by rememberUpdatedState(submit)
     val pasteHandler by rememberUpdatedState(paste)
@@ -484,8 +490,13 @@ internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1
     val full = LocalHostFullKeyboard.current
     val hint = stringResource(R.string.translation_input_hint)
     val hostEditor=LocalHostEditor.current
-    var synchronizing by remember { mutableStateOf(false) }
-    var initialized by remember { mutableStateOf(false) }
+    // Not Compose state: publishing a local edit must not itself invalidate the field.
+    val binding = remember { TranslationTextBinding() }
+    fun publish(text: String) {
+        if (binding.synchronizing) return
+        if (modelText() != text) update(text)
+        binding.modelText = modelText()
+    }
     AndroidView(factory = { context -> TranslationEditText(context).apply {
         pasteImage = { controller.allowFocus(); pasteHandler() }
         tag = "translation-input"; textSize = 12.8f; gravity = android.view.Gravity.TOP or android.view.Gravity.START
@@ -499,13 +510,17 @@ internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1
             if (event == null && action in setOf(android.view.inputmethod.EditorInfo.IME_ACTION_SEND, android.view.inputmethod.EditorInfo.IME_ACTION_DONE)) { submitHandler(); true } else false
         }
         setOnFocusChangeListener { _, focused ->
-            isCursorVisible = focused && hasWindowFocus()
+            isCursorVisible = focused && (hasWindowFocus() || this.hostEditor?.preserveWindowFocus==true)
             if (focused && keyboard?.fullMode == true) keyboard?.open()
         }
+        // Pinyin preedit belongs to the real field. Business state only receives committed edits.
+        onHostCommittedEdit = { publish(committedHostText()) }
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun afterTextChanged(s: Editable?) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { if (!synchronizing) update(s?.toString().orEmpty()) }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!applyingHostImeBatch && !hostCompositionActive) publish(s?.toString().orEmpty())
+            }
         })
         setOnKeyListener { _, _, event ->
             if (keyHandler(event)) true else when (translationEnterAction(event.keyCode, event.isCtrlPressed, event.isAltPressed, event.isMetaPressed)) {
@@ -522,17 +537,28 @@ internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1
         }
     } }, modifier = modifier, onReset = null, onRelease = {
         selection.start = it.selectionStart; selection.end = it.selectionEnd
+        it.onHostCommittedEdit = null
         (it.getTag(R.id.translation_input_focus) as TranslationInputFocus).let { focus -> controller.unbind(focus); focus.dispose() }
     }, update = {
         it.setTag(R.id.translation_speech_controller, speech)
         it.hostEditor=hostEditor; it.keyboard = keyboard; it.showSoftInputOnFocus = !full && (hostEditor==null || (!hostEditor.appManaged && hostEditor.autoShowKeyboard)); it.hint = hint
-        if (!initialized || it.text.toString() != value) {
-            synchronizing = true
-            it.setText(value)
-            if (!initialized && selection.start >= 0 && selection.end >= 0)
-                it.setSelection(selection.start.coerceAtMost(it.length()), selection.end.coerceAtMost(it.length()))
-            else it.setSelection(it.length())
-            synchronizing = false; initialized = true
+        // A recomposition can hold an earlier model snapshot while native edits are already
+        // committed. Use the model's current text and only replace on a real external change.
+        val latest = modelText().let { if (it == value) value else it }
+        if (binding.modelText == null || binding.modelText != latest) {
+            val first = binding.modelText == null
+            binding.synchronizing = true
+            try {
+                val rebind = it.retireHostComposition()
+                if (it.text.toString() != latest || first) {
+                    it.setText(latest)
+                    if (first && selection.start >= 0 && selection.end >= 0)
+                        it.setSelection(selection.start.coerceAtMost(it.length()), selection.end.coerceAtMost(it.length()))
+                    else it.setSelection(it.length())
+                }
+                binding.modelText = latest
+                if (rebind) it.restoreHostEditor()
+            } finally { binding.synchronizing = false }
         }
         controller.request(it.getTag(R.id.translation_input_focus) as TranslationInputFocus, focusRequest)
     })

@@ -587,7 +587,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 ensureCredentials = credentialSession::ensureReady) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }
-            val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), remoteEnvironment.payload::open, supervisor)
+            val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), remoteEnvironment.payload::open, supervisor,
+                helperAsset = { assets.open("guest-bin/spatial-ime-helper.py") })
             chineseInput = com.zkwz.spatialstudio.windowhost.ChineseInputController(appScope, guestIme::exchange,
                 forward = { id, scan, pressed, time ->
                     com.zkwz.spatialstudio.compositor.CompositorNative.nativeKey(id.raw, scan, pressed, time.toInt())
@@ -596,6 +597,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 reportFailure = { StructuredLog.event(LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
                     result = "degraded", fields = mapOf("reason" to "chinese_input_unavailable")) },
                 canDiscover = { supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING },
+                canPrepareEditor = { supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING },
+                prepareRunningHostInput = {
+                    supervisor.withRuntimeUse {
+                        supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING
+                    } == true
+                },
                 prepareHostInput = {
                     check(supervisor.withRuntimeUse {
                         supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING ||

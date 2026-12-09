@@ -19,7 +19,7 @@ internal class HostTextInput(private val engine: ChineseInputController?,
     private val retainUnfocusedEditor: Boolean = true,
     private val focused: () -> WindowId?) : AutoCloseable {
     internal inner class Session(val context: HostEditorContext, val connection: InputConnection, info: EditorInfo,
-        val clearFocus: () -> Unit, val rawKey: (KeyEvent) -> Boolean) : ChineseHostEditor {
+        val clearFocus: () -> Unit, private val nativeEditor: HostPcEditText?, val rawKey: (KeyEvent) -> Boolean) : ChineseHostEditor {
         val epoch=++nextEpoch
         var physicalTyping by mutableStateOf(false)
         override val window get() = context.owner
@@ -46,20 +46,40 @@ internal class HostTextInput(private val engine: ChineseInputController?,
             deliver(event)
             context.requestFrame()
         }
-        override fun preedit(text: String, cursor: Int) {
-            if(text.isNotEmpty() || composing) {
-                val utf16=text.toByteArray(Charsets.UTF_8).take(cursor).toByteArray().toString(Charsets.UTF_8).length
-                connection.setComposingText(text, 1)
-                if(text.isNotEmpty())connection.getExtractedText(android.view.inputmethod.ExtractedTextRequest(),0)?.let {
-                    val position=it.startOffset+it.selectionEnd-text.length+utf16
-                    connection.setSelection(position,position)
-                }
+        override fun preedit(text: String, cursor: Int) = composition(emptyList(), text, cursor)
+        override fun commit(text: String) = composition(listOf(text), "", 0)
+        override fun composition(commits: List<String>, text: String, cursor: Int) {
+            val edit = {
+                connection.beginBatchEdit()
+                try {
+                    commits.forEach { connection.commitText(it, 1); composing = false }
+                    if (text.isNotEmpty()) {
+                        val bytes = text.toByteArray(Charsets.UTF_8)
+                        val utf16 = if (cursor >= bytes.size) text.length else
+                            bytes.copyOf(cursor).toString(Charsets.UTF_8).length
+                        connection.setComposingText(text, if (utf16 == 0) 0 else 1)
+                        // A relative position of 1 is already the end. Only an interior cursor
+                        // needs an absolute selection; native EditText owns the actual composing span.
+                        if (utf16 in 1 until text.length) {
+                            val start = nativeEditor?.text?.let(android.view.inputmethod.BaseInputConnection::getComposingSpanStart)
+                                ?.takeIf { it >= 0 }
+                                ?: connection.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.let {
+                                    it.startOffset + it.selectionEnd - text.length
+                                }
+                            if (start != null) connection.setSelection(start + utf16, start + utf16)
+                        }
+                        composing = true
+                    } else if (composing) {
+                        connection.setComposingText("", 1)
+                        connection.finishComposingText()
+                        composing = false
+                    }
+                } finally { connection.endBatchEdit() }
             }
-            composing=text.isNotEmpty()
-            if (!composing) connection.finishComposingText()
+            if (nativeEditor != null) nativeEditor.applyHostImeBatch(text.isNotEmpty(), commits.isNotEmpty(), edit) else edit()
             context.requestFrame()
         }
-        override fun commit(text: String) {connection.commitText(text, 1);composing=false;context.requestFrame()}
+        fun invalidatePresentation() { nativeEditor?.invalidate(); context.requestFrame() }
         fun deliverRaw(event: KeyEvent)=deliver(event)
         fun release() {held.values.toList().asReversed().forEach {deliver(KeyEvent.changeAction(it,KeyEvent.ACTION_UP))};held.clear()}
         override fun reset() {release();observed.clear()}
@@ -76,13 +96,13 @@ internal class HostTextInput(private val engine: ChineseInputController?,
     var session by mutableStateOf<Session?>(null)
         private set
     fun begin(context: HostEditorContext, connection: InputConnection, info: EditorInfo,
-        clearFocus: () -> Unit, rawKey: (KeyEvent) -> Boolean): Session? {
+        clearFocus: () -> Unit, nativeEditor: HostPcEditText? = null, rawKey: (KeyEvent) -> Boolean): Session? {
         if (!retainUnfocusedEditor && focused() != context.owner) {
             connection.closeConnection()
             return null
         }
         close()
-        return Session(context, connection, info, clearFocus, rawKey).also {
+        return Session(context, connection, info, clearFocus, nativeEditor, rawKey).also {
             session = it
             if (focused() == it.window) {
                 if (context.appManaged) engine?.bindHost(it)
@@ -118,7 +138,8 @@ internal class HostTextInput(private val engine: ChineseInputController?,
         val scan=LinuxKeycodes.resolve(event.scanCode,event.keyCode)
         if(scan!=0) {
             current.observe(scan,event)
-            if(current.context.appManaged && engine?.filterHostKey(current,scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime)==true)return true
+            if(current.context.appManaged && engine?.filterHostKey(current,scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime,
+                    repeat = event.action==KeyEvent.ACTION_DOWN && event.repeatCount>0)==true)return true
             current.processed(scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime)
         }
         val handled=current.deliverRaw(event)
@@ -128,7 +149,7 @@ internal class HostTextInput(private val engine: ChineseInputController?,
     override fun close() {
         val old=session ?: return
         session=null
-        engine?.releaseHost(old);old.release();old.connection.finishComposingText();old.connection.closeConnection()
+        engine?.releaseHost(old);old.release();old.connection.finishComposingText();old.connection.closeConnection();old.invalidatePresentation()
     }
     fun windowFocus(focused: Boolean) {
         val current=session?:return
@@ -138,6 +159,7 @@ internal class HostTextInput(private val engine: ChineseInputController?,
             engine?.releaseHost(current)
             current.release()
         }
+        current.invalidatePresentation()
     }
     fun blur() {focusedField=null;val old=session;close();old?.clearFocus?.invoke()}
 }
@@ -153,7 +175,7 @@ internal class HostEditorContext(val input: HostTextInput, val owner: WindowId, 
     var cursor by mutableStateOf<RectF?>(null)
         private set
     private fun update(value: RectF?) {
-        if(cursor!=value)cursor=value
+        if(cursor!=value) { cursor=value; requestFrame() }
     }
     fun cursor(coordinates: LayoutCoordinates?, rect: Rect?) {
         val root=sourceCoordinates?.invoke()

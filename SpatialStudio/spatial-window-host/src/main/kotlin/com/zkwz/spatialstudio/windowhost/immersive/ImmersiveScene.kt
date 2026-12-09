@@ -834,9 +834,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val onboardingCanvasSizes=mutableMapOf<Any,androidx.compose.ui.unit.IntSize>()
     private val mountedParents=mutableMapOf<Any,Entity>()
     private val panelVisibility=mutableMapOf<Any,Boolean>()
-    fun panelVisible(key: Any)=panelVisibility[key]==true && (!keyboard.owns(key) || keyboard.visible)
+    fun panelVisible(key: Any)=panelVisibility[key]==true && panels.entries[key]?.presented!=false && (!keyboard.owns(key) || keyboard.visible)
     internal fun panelBounds(id: WindowId,key: Any): ShellFrameRect? =
-        panels.entries[key]?.takeIf {it.owner==id}?.envelope?.rect
+        panels.entries[key]?.takeIf {it.owner==id && it.presented}?.envelope?.rect
     fun bodyRaster(id: WindowId)=hostRasters[contentKey(id)]
     fun rasterByNativeHit(nativeUuid: Long): ModelHostRaster? {
         val uuid=hitPlanes.canonical(nativeUuid)
@@ -936,7 +936,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if (!shell.isInteractive(id) || components.exposure(key)!=ShellComponentExposure.INTERACTIVE) return false
         val window=windows[id]?:return false
         val entry=panels.entries[key]
-        return if(entry!=null)!entry.retiring && entry.alpha>.15f && entry.resizeController?.busy!=true && window.contentInteractive && !panels.blocked(entry)
+        return if(entry!=null)entry.presented && !entry.retiring && entry.alpha>.15f && entry.resizeController?.busy!=true && window.contentInteractive && !panels.blocked(entry)
             else if(key=="content-${id.raw}")window.contentInteractive && !panels.modal(id)
             else !panels.modal(id) && (!isChromeKey(key,id) || window.chromeVisible)
     }
@@ -971,7 +971,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         // Keep their existing real hit target, but never send this selection to the blocked View.
         val entry=panels.entries[raster.key]?:return false
         return components.exposure(raster.key)==ShellComponentExposure.INTERACTIVE &&
-            !entry.retiring && entry.alpha>.15f && entry.resizeController?.busy!=true && panels.blocked(entry)
+            entry.presented && !entry.retiring && entry.alpha>.15f && entry.resizeController?.busy!=true && panels.blocked(entry)
     }
     fun attach(value: SpatialViewContent) {
         check(content==null);content=value
@@ -4229,7 +4229,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 else window?.let {it.contentGeometry.widthM/it.contentGeometry.widthPx}?:.0005f
             val width=entry.widthM?: (layout.size.width*meterPerPixel)
             var baseScale=fittedScale(panel,layout.size.width,layout.size.height,width)
-            var visible=window?.minimized!=true && window?.placed!=false && layout.alpha*layout.ownerAlpha>0f
+            var visible=entry.presented && window?.minimized!=true && window?.placed!=false && layout.alpha*layout.ownerAlpha>0f
             val height=width*layout.size.height/layout.size.width
             val parentWidth=window?.geometry?.widthM?:1.15f
             val parentHeight=window?.geometry?.heightM?:.73f
@@ -4326,7 +4326,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 entry.occlusionGeometry=ModelGeometry(layout.size.width,layout.size.height,(previousGeometry?.revision?:0)+1,
                     abs(localSize.x).coerceAtLeast(.0001f),abs(localSize.y).coerceAtLeast(.0001f))
             }
-            if(focusGroup==null && componentKind(entry.key,entry.owner)!=ShellComponentKind.WINDOW_ACTIONS &&
+            if(entry.presented && focusGroup==null && componentKind(entry.key,entry.owner)!=ShellComponentKind.WINDOW_ACTIONS &&
                 entry.envelope.update(checkNotNull(entry.occlusionGeometry),p,baseScale,quaternion))
                 entry.owner?.let(shell::geometryChanged)
             val registration=panelOcclusion[entry.key]

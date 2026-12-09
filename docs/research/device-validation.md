@@ -82,6 +82,14 @@ Full 小组件：[日历翻页符合预期；五次便签远捏定位到跨来�
 
 2026-11-18 贴图在 Shared 与 Full 启用等比放大及固定分辨率。Debug、规格源码、模块边界和仅安装完成，宽图和高图的缩放效果待用户复验。见[交付记录](device-validation-phase6.md#shared-与-full-贴图等比放大及固定分辨率)。
 
+2026-12-10 用户确认Linux输入好、原生大幅改善；热Host与Shared物理退格重复修订已Debug仅安装，用户随后确认整体效果很好，未提供逐项计时。见[交付](device-validation-phase6.md#热原生输入及shared长按退格修订)。
+
+2026-12-10 用户确认Linux输入快速、原生翻译仍慢且插入光标不可见，Host原生输入和光标优化完成Debug仅安装，待用户复验。见[交付](device-validation-phase6.md#原生输入响应及翻译光标优化)。
+
+2026-12-09 用户确认连续候选响应明显改善，完成候选再次出现资源保留优化，Debug仅安装，实际重现延迟待手测。见[交付](device-validation-phase6.md#内置输入法候选窗再次出现优化)。
+
+2026-12-09 内置输入法响应延迟优化已完成静态检查、Debug构建和保留数据仅安装，运行未验证。见[交付记录](device-validation-phase6.md#内置输入法响应延迟静态交付)。
+
 2026-11-18 修订侧栏关闭附属翻译后的 Linux 输入法交接。Debug 已保留数据仅安装，拼音和 Shift 切换待用户复验。见[交付记录](device-validation-phase6.md#关闭附属翻译后恢复-linux-输入法)。
 
 2026-11-18修订Full候选断流的共享根焦点策略，默认非编辑附件不接收键盘，V2不改共享Stage标志。Debug、规格源码和模块边界通过，已保留数据仅安装，头显输入待用户复验。见[交付记录](device-validation-phase6.md#full候选断流的共享根焦点修订)。

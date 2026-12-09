@@ -242,6 +242,10 @@
   - 依赖：P6-004、P6-028
   - 验收：全功能键盘接入真实拼音引擎，候选以不抢编辑焦点的空间弹层附属于当前应用、在空间中浮于应用前面并贴近真实光标，支持按键与点击选词；切窗、编辑区切换、关闭与旧回调隔离，用户可在头显观察候选效果。
   - 进展：2026-11-16｜Full Linux真实光标面板已复用同一候选行及键盘入口，英文无候选也可显示，连接/可见及物理输入决定隐藏；Debug/静态及仅安装通过。Full显示/回输仍待浏览器手测，Shared用户确认范围保持。
+    2026-12-09｜内置Fcitx首键冷启动、逐键状态传输和Full候选绘制资源优化已静态交付，Debug保留数据仅安装通过；首键、连续输入、候选选词和切换待用户手测。见[实施Plan](../UNIFIED-INPUT-METHOD-PLAN.md#13-内置输入法响应延迟优化)。
+    2026-12-09｜用户确认连续候选明显改善，清空后再出现仍慢。同编辑代际保留候选层、隐态无显示命中及占位，Debug静态交付并保留数据仅安装；复现再出现体验待用户复验。见[交付](../../research/device-validation-phase6.md#内置输入法候选窗再次出现优化)。
+    2026-12-10｜用户确认Linux输入响应非常快，原生翻译仍慢且光标不可见；Host编辑事务、候选独立订阅、翻译提交同步和实际Stage原生光标修订已Debug仅安装，运行待用户复验。见[交付](../../research/device-validation-phase6.md#原生输入响应及翻译光标优化)。
+    2026-12-10｜用户确认Linux输入快且原生大幅改善；补热Host准备/订阅优化及Shared物理退格重复，Debug仅安装通过，用户随后整体认可效果；逐项计时未测。见[交付](../../research/device-validation-phase6.md#热原生输入及shared长按退格修订)。
   - 证据：[Full Linux浏览器修订](../../research/device-validation-phase6.md#full-linux浏览器系统键盘未弹出反馈与定位)；[Full原生静态交付](../../research/device-validation-phase6.md#full-space原生系统输入与全功能键盘静态交付)；[Shared用户确认](../../research/device-validation-phase6.md#shared-space键盘适配用户确认通过)；[Shared英文与1/2层距](../../research/device-validation-phase6.md#shared英文选项直通与候选层距改为二分之一)；[Shared候选层距](../../research/device-validation-phase6.md#shared中文候选浮起距离缩至三分之一)；[Full编辑与候选修复](../../research/device-validation-phase6.md#沉浸模式文件编辑与中文候选缺失)；[中文候选浮层实施](../../research/device-validation-phase6.md#全功能键盘中文候选浮层)
 
 - [ ] `P6-030` 输入法选择、中英文切换与候选大小

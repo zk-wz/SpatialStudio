@@ -425,7 +425,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             top=max(top,(bounds.top-hh).toDouble());bottom=max(bottom,(-hh-bounds.bottom).toDouble())
         }
         if(window!=null)for(entry in scene.panels.entries.values) {
-            if(entry.owner!=id || entry.modal || entry.retiring && entry.alpha<=.15f ||
+            if(entry.owner!=id || !entry.presented || entry.modal || entry.retiring && entry.alpha<=.15f ||
                 scene.componentKind(entry.key,id)==ShellComponentKind.WINDOW_ACTIONS ||
                 scene.componentExposure(entry.key,id)==ShellComponentExposure.NONE)continue
             scene.panelBounds(id,entry.key)?.let(::include)
@@ -522,14 +522,14 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         while(retired.hasNext()) {
             val (key,owner)=retired.next()
             val entry=scene.panels.entries[key]
-            if(owner !in desktop.state.value.membership || entry==null || entry.retiring && entry.alpha<=.15f ||
+            if(owner !in desktop.state.value.membership || entry==null || !entry.presented || entry.retiring && entry.alpha<=.15f ||
                 scene.componentExposure(key,owner)==ShellComponentExposure.NONE) {
                 retired.remove();geometryChanged(owner)
             }
         }
         for(entry in scene.panels.entries.values) {
             val owner=entry.owner?:continue
-            if(owner !in desktop.state.value.membership || entry.modal || entry.retiring && entry.alpha<=.15f ||
+            if(owner !in desktop.state.value.membership || !entry.presented || entry.modal || entry.retiring && entry.alpha<=.15f ||
                 scene.componentKind(entry.key,owner)==ShellComponentKind.WINDOW_ACTIONS ||
                 scene.componentExposure(entry.key,owner)==ShellComponentExposure.NONE || entry.envelope.rect==null)continue
             if(occupyingPanels.put(entry.key,owner)!=owner)geometryChanged(owner)

@@ -359,4 +359,116 @@ class ChineseInputControllerTest {
         } finally {Dispatchers.resetMain()}
     }
 
+
+    @Test fun focusedEditorPreparesBeforeFirstKeyAndUnchangedReleaseKeepsPanel() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val operations = mutableListOf<String>()
+            val preedits = mutableListOf<String>()
+            val keys = mutableListOf<Pair<Int, Boolean>>()
+            val input = ChineseInputController(backgroundScope, { request ->
+                val op = request.getString("op"); operations += op
+                when {
+                    op == "prepare" -> JSONObject().put("v", 1).put("prepared", true)
+                    request.optBoolean("pressed") -> reply(false).put("preedit", "n").put("cursor", 1)
+                        .put("candidates", JSONArray().put(JSONObject().put("label", "1").put("text", "你")))
+                    else -> JSONObject().put("v", 1).put("handled", false).put("sameUI", true).put("commits", JSONArray())
+                }
+            }, { _, scan, pressed, _ -> keys += scan to pressed },
+                { text, _, _ -> preedits += text }, {}, { fail("unexpected failure") }, dispatcher, { 0 },
+                canPrepareEditor = { true })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.onFocus(a.raw, true); input.onEditor(a.raw, true); runCurrent()
+            assertEquals(listOf("prepare"), operations)
+            assertEquals(ChineseCandidatePanel(), input.panel.value)
+            input.filterKey(a, 49, true, 1); runCurrent()
+            val panel = input.panel.value
+            input.filterKey(a, 49, false, 2); runCurrent()
+            assertEquals(listOf("prepare", "key", "key"), operations)
+            assertEquals(panel, input.panel.value)
+            assertEquals(listOf("n"), preedits)
+            assertEquals(listOf(49 to true, 49 to false), keys)
+        } finally { Dispatchers.resetMain() }
+    }
+
+
+    @Test fun hostReceivesOneCompositionTransactionInsteadOfClearAndReinsert() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val edits = mutableListOf<Triple<List<String>, String, Int>>()
+            val host = object : ChineseHostEditor {
+                override val window = a
+                override val password = false
+                override fun key(scan: Int, pressed: Boolean, time: Long) = Unit
+                override fun processed(scan: Int, pressed: Boolean, time: Long) = Unit
+                override fun reset() = Unit
+                override fun preedit(text: String, cursor: Int) = fail("separate preedit")
+                override fun commit(text: String) = fail("separate commit")
+                override fun composition(commits: List<String>, text: String, cursor: Int) {
+                    edits += Triple(commits, text, cursor)
+                }
+            }
+            val controller = ChineseInputController(backgroundScope, { request ->
+                if (request.getInt("scan") == 49) reply().put("preedit", "n").put("cursor", 1)
+                else reply().put("commits", JSONArray().put("你"))
+            }, { _, _, _, _ -> }, { _, _, _ -> }, {}, { fail("unexpected failure") }, dispatcher, { 0 })
+            controller.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            controller.bindHost(host)
+            controller.filterHostKey(host, 49, true, 1); runCurrent()
+            controller.filterHostKey(host, 57, true, 2); runCurrent()
+            assertEquals(listOf(Triple(emptyList<String>(), "n", 1), Triple(listOf("你"), "", 0)), edits)
+        } finally { Dispatchers.resetMain() }
+    }
+
+
+    @Test fun guestRepeatReachesFcitxButDoesNotDuplicateWaylandDown() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val engineEvents = mutableListOf<Boolean>()
+            val guestEvents = mutableListOf<Pair<Int, Boolean>>()
+            val input = ChineseInputController(backgroundScope, { request ->
+                engineEvents += request.getBoolean("pressed")
+                reply(false)
+            }, { _, scan, pressed, _ -> guestEvents += scan to pressed },
+                { _, _, _ -> }, {}, { fail("unexpected failure") }, dispatcher, { 0 })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.onFocus(a.raw, true); input.onEditor(a.raw, true)
+            repeat(3) { input.filterKey(a, 14, true, it.toLong()) }
+            input.filterKey(a, 14, false, 4); runCurrent()
+            assertEquals(listOf(true, true, true, false), engineEvents)
+            assertEquals(listOf(14 to true, 14 to false), guestEvents)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun warmHostRetainsRawRepeatsWithoutColdPreparation() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val nativeEvents = mutableListOf<Boolean>()
+            var warm = 0
+            var cold = 0
+            val host = object : ChineseHostEditor {
+                override val window = a
+                override val password = false
+                override fun key(scan: Int, pressed: Boolean, time: Long) { nativeEvents += pressed }
+                override fun processed(scan: Int, pressed: Boolean, time: Long) = Unit
+                override fun reset() = Unit
+                override fun preedit(text: String, cursor: Int) = Unit
+                override fun commit(text: String) = Unit
+            }
+            val input = ChineseInputController(backgroundScope, { reply(false) },
+                { _, _, _, _ -> fail("guest key") }, { _, _, _ -> }, {}, { fail("unexpected failure") },
+                dispatcher, { 0 }, prepareHostInput = { cold++ }, canPrepareEditor = { true },
+                prepareRunningHostInput = { warm++; true })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.bindHost(host)
+            input.filterHostKey(host, 14, true, 1)
+            input.filterHostKey(host, 14, true, 2, repeat = true)
+            input.filterHostKey(host, 14, true, 3, repeat = true)
+            input.filterHostKey(host, 14, false, 4)
+            runCurrent()
+            assertEquals(listOf(true, true, true, false), nativeEvents)
+            assertEquals(4, warm); assertEquals(0, cold)
+        } finally { Dispatchers.resetMain() }
+    }
+
 }

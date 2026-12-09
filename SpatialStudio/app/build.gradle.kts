@@ -18,6 +18,13 @@ val prepareSpatialEnvironments by tasks.registering(Sync::class) {
 tasks.named("preBuild") { dependsOn(prepareSpatialEnvironments) }
 
 
+val imeBridgeAssets = layout.buildDirectory.dir("generated/ime-bridge-assets")
+val prepareImeBridge by tasks.registering(Sync::class) {
+    from(rootProject.file("../scripts/guest-ime/helper.py")) { into("guest-bin"); rename { "spatial-ime-helper.py" } }
+    into(imeBridgeAssets)
+}
+tasks.named("preBuild") { dependsOn(prepareImeBridge) }
+
 // Cursor/CI may inject CARGO_TARGET_DIR outside the repository. Every copy
 // task below reads native/target, so pin the producer and consumer to the same
 // project-local directory instead of silently packaging a stale .so.
@@ -503,6 +510,7 @@ android {
     // xkb data + guest test client are generated assets (gitignored); both are
     // guaranteed present by preBuild (fetch/build tasks + gates above).
     sourceSets["main"].assets.srcDir(file("guest-bin-asset"))
+    sourceSets["main"].assets.srcDir(imeBridgeAssets)
     sourceSets["main"].assets.srcDir(rootProject.file("../benchmarks/assets"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
