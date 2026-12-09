@@ -13,9 +13,9 @@ internal enum class CuboidFace(val normal: Vector3) {
     TOP(Vector3(0f,1f,0f)), BOTTOM(Vector3(0f,-1f,0f)),
     FRONT(Vector3(0f,0f,1f)), BACK(Vector3(0f,0f,-1f));
 
-    private fun depth(half: Vector3) = abs(Vector3.dot(normal,half))
+    fun planeDepth(half: Vector3, patch: DeskPropPatch?) = patch?.depth ?: abs(Vector3.dot(normal,half))
     fun gap(pose: ShellPose, bounds: ContactBounds, half: Vector3, patch: DeskPropPatch?) =
-        Vector3.dot(normal,pose.position) - (patch?.depth ?: depth(half)) + bounds.min.z * pose.scale
+        Vector3.dot(normal,pose.position) - planeDepth(half,patch) + bounds.min.z * pose.scale
 
     fun project(free: ShellPose, mount: MountContact, half: Vector3, gap: Float, patch: DeskPropPatch?,
         allowOverhang: Boolean = false): ShellPose? {
@@ -48,15 +48,17 @@ internal enum class CuboidFace(val normal: Vector3) {
         for (i in 0..3) {
             val p = back + x * (if (i and 1 == 0) bounds.min.x else bounds.max.x) +
                 y * (if (i and 2 == 0) bounds.min.y else bounds.max.y)
-            if (abs(Vector3.dot(normal,p) - (patch?.depth ?: depth(half))) > tolerance) return PropDrop.OFF_FACE
-            val inside = patch?.contains(p) ?: when (this) {
-                RIGHT, LEFT -> abs(p.y) <= half.y * .75f && abs(p.z) <= half.z * FLAT_DEPTH
-                TOP, BOTTOM -> abs(p.x) <= half.x * .875f && abs(p.z) <= half.z * FLAT_DEPTH
-                FRONT, BACK -> onBroadFace(abs(p.x) / half.x, abs(p.y) / half.y)
-            }
+            if (abs(Vector3.dot(normal,p) - planeDepth(half,patch)) > tolerance) return PropDrop.OFF_FACE
+            val inside = containsPoint(p, half, patch)
             if (!inside) return PropDrop.EDGE_UNBOUND
         }
         return null
+    }
+
+    fun containsPoint(p: Vector3, half: Vector3, patch: DeskPropPatch?): Boolean = patch?.contains(p) ?: when (this) {
+        RIGHT, LEFT -> abs(p.y) <= half.y * .75f && abs(p.z) <= half.z * FLAT_DEPTH
+        TOP, BOTTOM -> abs(p.x) <= half.x * .875f && abs(p.z) <= half.z * FLAT_DEPTH
+        FRONT, BACK -> onBroadFace(abs(p.x) / half.x, abs(p.y) / half.y)
     }
 
     companion object {

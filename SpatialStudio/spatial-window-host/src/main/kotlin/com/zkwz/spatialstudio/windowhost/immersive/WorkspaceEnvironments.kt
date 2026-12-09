@@ -46,7 +46,8 @@ interface WorkspaceEnvironmentSource {
     val state: StateFlow<WorkspaceEnvironmentState>
     val photoCapability: StateFlow<WorkspacePhotoCapability>
     fun acquirePhotoCapability()
-    fun activate(restoreSaved: Boolean = true)
+    /** Returns only after this Stage has started its saved-scene transaction or established no restore. */
+    suspend fun activate(restoreSaved: Boolean = true)
     fun deactivate() {}
     fun generatePhoto(image: WorkspacePhotoImage, longEdge: Int) {}
     fun importPhotoImage(input: File, kind: WorkspacePhotoKind = WorkspacePhotoKind.PHOTO) {}

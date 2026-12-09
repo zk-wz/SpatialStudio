@@ -150,8 +150,8 @@
     <string name="model_placement_left">左转</string>
     <string name="model_placement_right">右转</string>
     <string name="model_placement_delete">删除</string>
-    <string name="model_placement_tools">空间物体工具</string>
-    <string name="model_placement_hide_tools">收起空间物体工具</string>
+    <string name="model_placement_tools">控制面板</string>
+    <string name="model_placement_hide_tools">收起控制面板</string>
     <string name="model_placement_lock">锁定物体</string>
     <string name="model_placement_unlock">解锁物体</string>
     <string name="model_placement_locked_state">已锁定</string>

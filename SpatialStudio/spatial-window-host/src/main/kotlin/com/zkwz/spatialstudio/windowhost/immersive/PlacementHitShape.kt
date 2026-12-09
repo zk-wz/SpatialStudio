@@ -22,7 +22,8 @@ internal class PlacementHitShape private constructor() : AutoCloseable {
     private fun disk(center: Vector3, scale: Float, radius: Float, low: Float, high: Float) {
         val vertices = List(2 * SIDES) { i ->
             val radial = ring[i % SIDES] * radius
-            (Vector3(radial.x, if (i < SIDES) low else high, radial.z) - center) * scale
+            val point = Vector3(radial.x, if (i < SIDES) low else high, radial.z)
+            (point - center) * scale
         }
         convex(vertices,diskIndices,"table-pick")
     }
@@ -56,12 +57,18 @@ internal class PlacementHitShape private constructor() : AutoCloseable {
                 addAll(listOf(i,i+SIDES,j, j,i+SIDES,j+SIDES))
             }
         } }
-        fun create(kind: DeskPropKind?, center: Vector3, half: Vector3, scale: Float): PlacementHitShape {
+        fun create(kind: DeskPropKind?, widget: DeskWidgetKind?, center: Vector3, half: Vector3, scale: Float): PlacementHitShape {
             val hit = PlacementHitShape()
             fun authoredBox(min: Vector3,max: Vector3) = hit.box((max-min)*scale, ((max+min)*.5f-center)*scale)
             try {
                 when(kind) {
-                    null -> hit.box(half*(2f*scale),Vector3.ZERO)
+                    null -> if (widget == DeskWidgetKind.AUDIO_VISUALIZER) {
+                        // The outer travelling rings and translucent light have no solid body.
+                        hit.disk(center, scale, AudioDiscShape.meterPickRadiusM, AudioDiscShape.meterFootM,
+                            AudioDiscShape.meterRestTopM)
+                        hit.disk(center, scale, AudioDiscShape.corePickRadiusM, AudioDiscShape.corePickBottomM,
+                            AudioDiscShape.corePickTopM)
+                    } else hit.box(half*(2f*scale),Vector3.ZERO)
                     DeskPropKind.TABLE -> {
                         hit.disk(center,scale,.46774f,.742f,.790f)
                         hit.disk(center,scale,.2323f,.726f,.762f)

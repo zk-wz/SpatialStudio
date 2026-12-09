@@ -9,6 +9,9 @@ import androidx.compose.ui.geometry.Offset
 import kotlin.math.*
 
 /** Radius in the Stage owner frame enclosing the full rectangle and its collision thickness. */
+internal fun placementToolbarUsesPhysicalHits(source: Any, receiver: Any, sourcePinned: Boolean, receiverPinned: Boolean): Boolean =
+    (source is ModelPlacementToolbarKey || receiver is ModelPlacementToolbarKey) && !sourcePinned && !receiverPinned
+
 internal fun modelHitRayReach(origin: Vector3,u: Vector3,v: Vector3,depthM: Float): Float =
     listOf(origin,origin+u,origin+v,origin+u+v).maxOf {sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}+depthM
 
@@ -159,6 +162,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     fun canonical(entity: Entity)=leafOwners[entity.getUUID()]?:entity
     fun canonical(uuid: Long)=leafOwners[uuid]?.getUUID()?:uuid
+    fun familyOf(entity: Entity): Any? = members.values.firstOrNull { it.entity == canonical(entity) }?.family
     private var retryAfter=0L
     var replacements=0L;private set
 
@@ -271,6 +275,11 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                     receiver.foregroundResize,receiver.windowBody)
                 if(!source.mask.full && cornerPriority!=true)continue
                 val sourceFamily=source.member.family;val receiverFamily=receiver.member.family
+                // The placement toolbar is a real spatial surface, not a window promoted by focus.
+                // Keep both real hit surfaces so the nearest collision wins; pinned windows retain
+                // their existing overlay clipping.
+                if (placementToolbarUsesPhysicalHits(source.member.key, receiver.member.key,
+                        scene.occlusion.priority.isPinned(sourceFamily), scene.occlusion.priority.isPinned(receiverFamily))) continue
                 val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
                 val high = cornerPriority ?: containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
                     sourceFamily == receiverFamily -> source.member.order() > receiver.member.order()

@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.runtime.*
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.event.SceneEvents
 import com.pico.spatial.core.ecs.OpacityControllerComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.math.Vector3
@@ -10,6 +11,7 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -87,12 +89,28 @@ private fun reportEnvironmentTransition(phase: String, candidate: WorkspaceEnvir
             "fade_duration_ms" to ENVIRONMENT_FADE_DURATION_MS.toString()))
 }
 
-internal suspend fun awaitEntryBackdropFrame(scene: ImmersiveScene) {
-    if (scene.entryEnvironmentPresented) return
+/** A scene update after final opacity/Portal state, not merely an unrelated Compose frame.
+ * This is an ECS presentation boundary; SDK 6.2.8 does not expose a GPU scan-out fence here. */
+private suspend fun awaitEntrySceneFrame(scene: ImmersiveScene, allowObjects: Boolean) {
+    if (if (allowObjects) scene.entryObjectsReady else scene.entryEnvironmentPresented) return
     snapshotFlow { scene.entryBackdropAttached }.first { it }
+    if (allowObjects) {
+        val updated = CompletableDeferred<Unit>()
+        val subscription = checkNotNull(scene.owner.scene).subscribe(SceneEvents.Update::class.java) { updated.complete(Unit) }
+        try { updated.await() } finally { subscription.cancel() }
+    }
     withFrameNanos { }
-    scene.markEntryEnvironmentPresented()
 }
+
+internal suspend fun awaitEntryBackdropFrame(scene: ImmersiveScene, allowObjects: Boolean = true, stillCurrent: () -> Boolean = { true }) {
+    awaitEntrySceneFrame(scene, allowObjects)
+    if (!stillCurrent()) return
+    if (allowObjects) scene.environmentPresented(null)
+    scene.markEntryEnvironmentPresented(allowObjects)
+}
+
+internal val WorkspaceEnvironmentState.settledEntryBackdrop get() =
+    ready && stage == "Idle" && pendingId == null && candidate == null && activeId == null
 
 /** One persistent Progressive Stage: old scenery → real passthrough → fully loaded new scenery. */
 @Composable
@@ -101,17 +119,27 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
     if(!scene.onboarding.active) EnvironmentOperationNotifications(scene, state)
     val lifetime = remember(scene) { EnvironmentLifetime() }
     DisposableEffect(lifetime, source) { onDispose { source.deactivate(); lifetime.close() } }
-    LaunchedEffect(scene, source) { source.activate(restoreSaved = !scene.onboarding.active) }
-    val candidate = state.candidate
+    val originallyRestoreSaved = remember(scene) { !scene.onboarding.active }
+    val restoreSaved = originallyRestoreSaved || scene.restoreEntryEnvironmentAfterOnboarding
+    var activatedMode by remember(scene, source) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(scene, source, restoreSaved) {
+        source.activate(restoreSaved)
+        activatedMode = restoreSaved
+    }
     val replay = scene.worldEnvironmentReplay
-    val clearing = state.stage == "Saving" && candidate == null
-    val passthrough = state.ready && state.stage == "Idle" && state.selectedId == null &&
-        state.activeId == null && state.pendingId == null && candidate == null
-    val fallback = state.ready && state.stage == "Idle" && state.pendingId == null && candidate == null && state.error != null
-    LaunchedEffect(scene, state.ready, state.pendingId, candidate?.ticket, clearing, passthrough, fallback, replay, scene.onboarding.initialPassthrough) {
-        if (!state.ready || lifetime.closed) return@LaunchedEffect
-        if (scene.onboarding.initialPassthrough) {
-            awaitEntryBackdropFrame(scene)
+    val initialGuideBackdrop = scene.onboarding.initialPassthrough
+    LaunchedEffect(scene, activatedMode, restoreSaved, state.ready, state.pendingId, state.candidate?.ticket,
+        state.stage == "Saving" && state.candidate == null, state.settledEntryBackdrop, replay, initialGuideBackdrop) {
+        // The preceding source snapshot may describe the temporary idle backdrop before activate()
+        // reads the saved selection and begins its download. Only the newly activated mode can commit.
+        if (activatedMode != restoreSaved || lifetime.closed) return@LaunchedEffect
+        val selection = source.state.value
+        if (!selection.ready) return@LaunchedEffect
+        val candidate = selection.candidate
+        val clearing = selection.stage == "Saving" && candidate == null
+        val passthrough = selection.settledEntryBackdrop
+        if (initialGuideBackdrop) {
+            awaitEntryBackdropFrame(scene, allowObjects = false) { scene.onboarding.initialPassthrough }
             return@LaunchedEffect
         }
         var root: Entity? = null
@@ -121,7 +149,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
         try {
             if (replay != null && !replay.completed.isCompleted) {
                 val retained = lifetime.current
-                if (state.activeId == replay.id && state.pendingId == null && !clearing &&
+                if (selection.activeId == replay.id && selection.pendingId == null && !clearing &&
                     retained?.model?.candidate?.choice?.id == replay.id) {
                     scene.concealPassthroughForEnvironment()
                     lifetime.fadeEnvironment(scene, listOfNotNull(retained, lifetime.incoming), 0f)
@@ -136,11 +164,10 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             }
             if (passthrough && lifetime.current == null && lifetime.incoming == null) {
                 // There is no scenery to fade out. The committed backdrop is already the target.
-                awaitEntryBackdropFrame(scene)
-                scene.environmentPresented(null)
+                awaitEntryBackdropFrame(scene) { source.state.value.settledEntryBackdrop }
                 return@LaunchedEffect
             }
-            if (clearing || passthrough || state.pendingId != null ||
+            if (clearing || passthrough || selection.pendingId != null ||
                 candidate != null && lifetime.current?.model?.candidate?.ticket != candidate.ticket) {
                 scene.concealPassthroughForEnvironment()
                 reportEnvironmentTransition("fade_out", candidate)
@@ -149,8 +176,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 reportEnvironmentTransition("passthrough", candidate)
                 if (passthrough) {
                     lifetime.clear()
-                    awaitEntryBackdropFrame(scene)
-                    scene.environmentPresented(null)
+                    awaitEntryBackdropFrame(scene) { source.state.value.settledEntryBackdrop }
                     return@LaunchedEffect
                 }
                 if (clearing || candidate == null) return@LaunchedEffect
@@ -160,13 +186,21 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 lifetime.fadeEnvironment(scene, listOfNotNull(lifetime.incoming), 0f)
                 lifetime.discardIncoming()
                 lifetime.fadeEnvironment(scene, listOfNotNull(lifetime.current), 1f)
-                if (fallback) awaitEntryBackdropFrame(scene)
-                scene.environmentPresented(lifetime.current?.model?.candidate?.choice?.id, lifetime.current?.geometry)
+                val retained = lifetime.current
+                if (retained != null) {
+                    awaitEntrySceneFrame(scene, allowObjects = true)
+                    if (source.state.value.pendingId != null || source.state.value.candidate != null) return@LaunchedEffect
+                    scene.environmentPresented(retained.model.candidate.choice.id, retained.geometry)
+                    scene.markEntryEnvironmentPresented(allowObjects = true)
+                } else if (source.state.value.settledEntryBackdrop) awaitEntryBackdropFrame(scene) { source.state.value.settledEntryBackdrop }
                 return@LaunchedEffect
             }
             lifetime.current?.takeIf { it.model.candidate.ticket == candidate.ticket }?.let {
                 lifetime.fadeEnvironment(scene, listOf(it), 1f)
+                awaitEntrySceneFrame(scene, allowObjects = true)
+                if (source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
                 scene.environmentPresented(it.model.candidate.choice.id, it.geometry)
+                scene.markEntryEnvironmentPresented(allowObjects = true)
                 return@LaunchedEffect
             }
             reportEnvironmentTransition("loading", candidate)
@@ -185,7 +219,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             model.root.enabled = model.initiallyEnabled
             val incoming = EnvironmentInstance(placed, order, model,
                 checkNotNull(placed.components[OpacityControllerComponent::class.java]),
-                indexScenery(model.takeSceneryParts(), scene.owner))
+                indexScenery(model.takeSceneryParts(), scene.owner, placed.convertPositionTo(Vector3.ZERO, scene.owner)))
             ensureActive()
             if (lifetime.closed || scene.content == null || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
             // Lifetime owns partially faded candidates too. Cancellation fades them out in the next
@@ -201,13 +235,16 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             lifetime.fadeEnvironment(scene, listOf(incoming), 1f)
             ensureActive()
             if (lifetime.closed || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
+            awaitEntrySceneFrame(scene, allowObjects = true)
+            ensureActive()
+            if (lifetime.closed || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
             val previous = lifetime.current
             lifetime.current = incoming
             lifetime.incoming = null
             previous?.close()
-            scene.markEntryEnvironmentPresented()
             scene.environmentPresented(candidate.choice.id, incoming.geometry)
             source.applied(candidate.ticket)
+            scene.markEntryEnvironmentPresented(allowObjects = true)
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, Events.SPATIAL_ENVIRONMENT, result = "attached",
                 fields = mapOf("scene_id" to candidate.choice.id, "models" to model.models.toString(), "lights" to model.lights.toString(),
                     "contact_meshes" to (incoming.geometry?.meshCount ?: 0).toString(),

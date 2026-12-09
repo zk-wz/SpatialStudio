@@ -6,6 +6,10 @@ internal enum class SceneFace { FLOOR, WALL }
 internal data class SceneSurfaceHit(val point: Vector3, val normal: Vector3)
 internal data class SceneContactPatch(val face: SceneFace, val center: Vector3, val normal: Vector3, val radius: Float)
 
+/** The real target grip ray, not the chasing free body center. Local grip is in body metres. */
+internal class SceneFloorSight(val eye: Vector3, val gripTarget: Vector3? = null, val localGrip: Vector3 = Vector3.ZERO,
+    val scaleAt: (Float) -> Float)
+
 /** A finite, measured surface of the displayed environment, in placement-owner metres. */
 internal fun interface SceneSurfaceSource {
     fun ready(face: SceneFace): Boolean = true
@@ -20,9 +24,9 @@ internal class ScenePropDrag(val source: SceneSurfaceSource, kind: DeskPropKind,
     var floorPatch: SceneContactPatch? = null; private set
     var wallPatch: SceneContactPatch? = null; private set
 
-    fun project(previous: ShellPose, wanted: ShellPose): ShellPose {
+    fun project(previous: ShellPose, wanted: ShellPose, sight: SceneFloorSight? = null): ShellPose {
         val wallPose = wall?.project(source, previous, wanted, null)
-        val pose = floor.project(source, previous, wallPose ?: wanted, wall?.normal) ?: wallPose ?: wanted
+        val pose = floor.project(source, previous, wallPose ?: wanted, wall?.normal, sight.takeIf { wallPose == null }) ?: wallPose ?: wanted
         floorPatch = floor.preview(pose)
         wallPatch = wall?.preview(pose)
         return pose
@@ -30,6 +34,9 @@ internal class ScenePropDrag(val source: SceneSurfaceSource, kind: DeskPropKind,
 
     private class Contact(val face: SceneFace, val mount: MountContact, private var firstSweep: ShellPose?) {
         private var hit: SceneSurfaceHit? = null
+        private var lastSightEye: Vector3? = null
+        private var lastSightDirection: Vector3? = null
+        private var lastSightPose: ShellPose? = null
         val normal get() = hit?.normal
         private val footRadius = (mount.bounds.max - mount.bounds.min).length() * .5f
 
@@ -50,9 +57,11 @@ internal class ScenePropDrag(val source: SceneSurfaceSource, kind: DeskPropKind,
                 point(b.max.x,b.min.y), point(b.max.x,b.max.y))
         }
 
-        fun project(source: SceneSurfaceSource, presented: ShellPose, wanted: ShellPose, wallNormal: Vector3?): ShellPose? {
+        fun project(source: SceneSurfaceSource, presented: ShellPose, wanted: ShellPose, wallNormal: Vector3?, sight: SceneFloorSight? = null): ShellPose? {
+            if (sight == null) clearSight()
             if (!source.ready(face)) {
                 hit = null
+                clearSight()
                 if (firstSweep == null) firstSweep = presented
                 return null
             }
@@ -61,6 +70,19 @@ internal class ScenePropDrag(val source: SceneSurfaceSource, kind: DeskPropKind,
             val old = mount.surface(previous)
             val next = mount.surface(wanted)
             val axis = if (face == SceneFace.FLOOR) UP else normal ?: old.rotation.rotateVector(FRONT)
+            // The active floor is the constraint for subsequent input, not a new vertical
+            // cast at each remote free target. A real lift or finite edge releases it.
+            if (sight != null) hit?.let { retained ->
+                val aligned = align(next,retained.normal,null)
+                val low = probes.minOf { p -> Vector3.dot(aligned.rotation.rotateVector(p * aligned.scale),retained.normal) }
+                val gap = Vector3.dot(aligned.position-retained.point,retained.normal)+low
+                if (gap <= RELEASE) {
+                    val projected = projectSightFloor(source,sight,aligned,retained)
+                    if (projected != null) return projected
+                }
+                hit = null
+                clearSight()
+            }
             val range = if (normal == null) SNAP else RELEASE
             var best: SceneSurfaceHit? = null
             var largestPush = Float.NEGATIVE_INFINITY
@@ -71,7 +93,16 @@ internal class ScenePropDrag(val source: SceneSurfaceSource, kind: DeskPropKind,
                 // Probe at the destination footprint. Start on the exposed side of the last
                 // presented pose even if a single event travels a metre through the surface.
                 val outward = maxOf(0f, -Vector3.dot(travel,axis), Vector3.dot(previous.position-end,axis)) + SKIN
-                var hit = source.hit(face, end + axis * outward, axis * -1f, outward + range)
+                var hit = if (sight != null) {
+                    // A deep free target may be beyond the finite terrain; cast along its optical
+                    // footprint, not vertically at its unreachable horizontal destination.
+                    val ray = end - sight.eye
+                    val length = ray.length()
+                    if (length > 0f && ray.y < 0f) {
+                        val direction = ray / length
+                        source.hit(face, sight.eye, direction, length + range / -direction.y)
+                    } else null
+                } else source.hit(face, end + axis * outward, axis * -1f, outward + range)
                 if (hit == null && face == SceneFace.WALL) {
                     // A sideways approach need not be parallel to the board's original normal.
                     val length = travel.length()
@@ -88,18 +119,17 @@ internal class ScenePropDrag(val source: SceneSurfaceSource, kind: DeskPropKind,
                 hit ?: continue
                 if (Vector3.dot(previous.position - hit.point, hit.normal) < -SKIN) continue
                 val push = Vector3.dot(hit.point - end, hit.normal)
+                if (sight != null && push < -range) continue
                 if (push > largestPush) { best = hit; largestPush = push }
             }
             hit = best
-            val h = best ?: return null
+            val h = best ?: run { clearSight(); return null }
             val n = h.normal
-            val aligned = if (wallNormal != null) next else {
-                val right = if (face == SceneFace.WALL) Vector3.cross(UP,n).normalize() else {
-                    val x = next.rotation.rotateVector(RIGHT)
-                    val tangent = x - n * Vector3.dot(x,n)
-                    if (tangent.length() > SKIN) tangent.normalize() else Vector3.cross(next.rotation.rotateVector(UP), n).normalize()
-                }
-                next.copy(rotation = ModelSpatialDrag.rotationFromBasis(right,Vector3.cross(n,right),n))
+            val aligned = align(next,n,wallNormal)
+            if (sight != null) {
+                val projected = projectSightFloor(source, sight, aligned, h)
+                if (projected == null) { hit = null; clearSight() }
+                return projected
             }
             // At a wall/floor corner keep the back flush while lifting the lowest foot onto the floor.
             val correction = if (wallNormal == null) n else n - wallNormal * Vector3.dot(n,wallNormal)
@@ -107,6 +137,75 @@ internal class ScenePropDrag(val source: SceneSurfaceSource, kind: DeskPropKind,
             val gap = Vector3.dot(aligned.position - h.point,n) + low
             return mount.body(aligned.copy(position = aligned.position - correction * (gap / Vector3.dot(correction,n))))
         }
+
+        private fun align(next: ShellPose, n: Vector3, wallNormal: Vector3?): ShellPose {
+            if (wallNormal != null) return next
+            val right = if (face == SceneFace.WALL) Vector3.cross(UP,n).normalize() else {
+                val x = next.rotation.rotateVector(RIGHT)
+                val tangent = x - n * Vector3.dot(x,n)
+                if (tangent.length() > SKIN) tangent.normalize() else Vector3.cross(next.rotation.rotateVector(UP),n).normalize()
+            }
+            return next.copy(rotation = ModelSpatialDrag.rotationFromBasis(right,Vector3.cross(n,right),n))
+        }
+
+        private fun clearSight() {
+            lastSightEye=null
+            lastSightDirection=null
+            lastSightPose=null
+        }
+
+        private fun supportExists(source: SceneSurfaceSource, surface: ShellPose, normal: Vector3) =
+            probes.any { p ->
+                val foot=surface.position+surface.rotation.rotateVector(p*surface.scale)
+                source.hit(face,foot+normal*SKIN,normal*-1f,2f*SKIN)?.let { Vector3.dot(it.normal,normal)>.97f } == true
+            }
+
+        /** The actual local grip lies on the observed ray. Find its support-plane
+         * intersection at the size that belongs to the resulting body-center distance. */
+        private fun projectSightFloor(source: SceneSurfaceSource, sight: SceneFloorSight, aligned: ShellPose,
+            floor: SceneSurfaceHit): ShellPose? {
+            val n = floor.normal
+            val target = (sight.gripTarget ?: aligned.position) - sight.eye
+            val rayLength = target.length()
+            if (rayLength == 0f) return null
+            val direction = target / rayLength
+            val previousDirection=lastSightDirection
+            val previousPose=lastSightPose
+            // A radial-only request does not change the floor contact position. Keep the actual
+            // supported pose exactly, rather than letting raw depth/facing changes recalculate it.
+            if (previousPose!=null && lastSightEye==sight.eye && previousDirection!=null &&
+                Vector3.dot(direction-previousDirection,direction-previousDirection)<1e-8f &&
+                supportExists(source,mount.surface(previousPose),n)) return previousPose
+            val slope = Vector3.dot(direction,n)
+            if (slope == 0f) return null
+            val low = probes.minOf { p -> Vector3.dot(aligned.rotation.rotateVector(p),n) }
+            val gripUnit = mount.body(aligned).rotation.rotateVector(sight.localGrip)
+            val eyeHeight = Vector3.dot(sight.eye-floor.point,n)
+            val gripHeight = Vector3.dot(gripUnit,n)-low
+            fun scaleAt(distance: Float) = sight.scaleAt(maxOf(distance,.5f))
+            fun gripDepth(scale: Float) = (gripHeight * scale-eyeHeight)/slope
+            fun center(scale: Float) = sight.eye + direction*gripDepth(scale)-gripUnit*scale
+            fun residual(distance: Float) = (center(scaleAt(distance))-sight.eye).length()-distance
+            var near = 0f
+            var far = ModelWindowLimits.MAX_DISTANCE_M
+            // The floor lies outside the current workspace ray if no center distance within
+            // the existing drag range can support this grip. Do not fall back to a remote foot.
+            if (residual(far)>0f) return null
+            repeat(24) {
+                val mid = (near+far)*.5f
+                if (residual(mid)>0f) near=mid else far=mid
+            }
+            val scale=scaleAt((near+far)*.5f)
+            if (gripDepth(scale)<=0f) return null
+            val placed=aligned.copy(position=center(scale),scale=scale)
+            if (!supportExists(source,placed,n)) return null
+            return mount.body(placed).also {
+                lastSightEye=sight.eye
+                lastSightDirection=direction
+                lastSightPose=it
+            }
+        }
+
     }
 
     private companion object {

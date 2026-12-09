@@ -2,6 +2,10 @@ package com.zkwz.spatialstudio.windowhost
 
 import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -14,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -30,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,17 +52,62 @@ import com.zkwz.spatialstudio.runtime.api.GuestPlaybackMode
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-/** Menu body only; placement and removal belong to the common widget frame. */
+/** Fixed-size business card; navigation transforms content, never its spatial attachment. */
 @Composable
-internal fun GuestAudioWidgetMenu(audioSettingsExpanded: Boolean) {
+internal fun GuestAudioWidgetMenu() {
     val raster = LocalModelHoverRaster.current
-    if (raster != null && raster.owner?.let { raster.scene.windows[it]?.hostBodyVisible } != true) return
+    val bodyVisible = raster == null || raster.owner?.let { raster.scene.windows[it]?.hostBodyVisible } == true
     val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
-    val scroll = rememberScrollState()
-    Column(Modifier.fillMaxSize().workspaceScrollMotion(scroll).verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AudioPlaybackControls(provider.guestMedia)
-        if (audioSettingsExpanded) AudioDiscSettingsControls(provider.windowHost.audioDiscSettings)
+    val preferences by provider.desktopSettings.collectAsStateWithLifecycle(initialValue = provider.desktopPreferences)
+    var settingsPage by rememberSaveable { mutableStateOf(false) }
+    val progress by animateFloatAsState(if (settingsPage) 1f else 0f,
+        animationSpec = if (preferences.reducedMotion) snap() else tween(240, easing = FastOutSlowInEasing),
+        label = "speaker-page")
+    ModelPresentationFrame(progress, settingsPage)
+    WidgetMenuSurface { surface ->
+        BoxWithConstraints(surface.clipToBounds()) {
+            val pageWidth = maxWidth
+            if (!settingsPage || progress < 1f) {
+                DeskWidgetMenuPage(Modifier.offset { IntOffset((-pageWidth.toPx() * progress).roundToInt(), 0) }
+                    .fillMaxSize(), {
+                    Text(stringResource(R.string.desk_widget_audio), modifier = Modifier.weight(1f),
+                        style = PicoTheme.typography.titleMedium.onWidgetGlass(), color = WidgetGlass.ink)
+                    WorkspaceIconButton(onClick = { settingsPage = true }, modifier = Modifier.size(44.dp),
+                        colors = widgetGlassButtonColors(false)) {
+                        Icon(painterResource(R.drawable.ic_navigation_settings), stringResource(R.string.audio_widget_settings), Modifier.size(20.dp))
+                    }
+                }) {
+                    if (bodyVisible) {
+                        val scroll = rememberScrollState()
+                        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center) {
+                            Column(Modifier.fillMaxWidth().workspaceScrollMotion(scroll).verticalScroll(scroll)) {
+                                AudioPlaybackControls(provider.guestMedia)
+                            }
+                        }
+                    }
+                }
+            }
+            if (settingsPage || progress > 0f) {
+                DeskWidgetMenuPage(Modifier.offset { IntOffset((pageWidth.toPx() * (1f - progress)).roundToInt(), 0) }
+                    .fillMaxSize(), {
+                    WorkspaceIconButton(onClick = { settingsPage = false }, modifier = Modifier.size(44.dp),
+                        colors = widgetGlassButtonColors(false)) {
+                        Icon(painterResource(R.drawable.ic_workspace_back), stringResource(R.string.desktop_selection_back), Modifier.size(20.dp))
+                    }
+                    Text(stringResource(R.string.audio_widget_settings), modifier = Modifier.weight(1f),
+                        style = PicoTheme.typography.titleMedium.onWidgetGlass(), color = WidgetGlass.ink)
+                }) {
+                    if (bodyVisible) {
+                        val scroll = rememberScrollState()
+                        Column(Modifier.fillMaxSize().workspaceScrollMotion(scroll).verticalScroll(scroll)
+                            .padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            AudioDiscSettingsControls(provider.windowHost.audioDiscSettings)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -76,8 +127,20 @@ private fun AudioPlaybackControls(media: GuestMedia) {
         }
     }
     val controllable = player != null && (player.canPlayPause || player.canPrevious || player.canNext || canSeek || nextMode != null)
-    key(player?.source?.id, track, duration, canSeek) {
+    key(player?.source?.id, track) {
         var scrub by remember { mutableStateOf<Float?>(null) }
+        var awaitingSample by remember { mutableStateOf<Long?>(null) }
+        LaunchedEffect(canSeek) {
+            if (!canSeek) { scrub = null; awaitingSample = null }
+        }
+        LaunchedEffect(awaitingSample, player?.sampledAtElapsedMs) {
+            val sentAt = awaitingSample ?: return@LaunchedEffect
+            if (player?.sampledAtElapsedMs == sentAt) delay(1500L)
+            if (awaitingSample == sentAt) {
+                scrub = null
+                awaitingSample = null
+            }
+        }
         val position = scrub?.let { fraction -> duration?.let { (fraction.toDouble() * it).toLong() } } ?: sampled
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -114,11 +177,14 @@ private fun AudioPlaybackControls(media: GuestMedia) {
                 progressBarRangeInfo = ProgressBarRangeInfo(seekFraction, 0f..1f)
                 disabled()
             }
-            WorkspaceSlider(value = seekFraction, onValueChange = { scrub = it }, modifier = Modifier.fillMaxWidth().then(seekSemantics),
+            WorkspaceSlider(value = seekFraction, onValueChange = { awaitingSample = null; scrub = it }, modifier = Modifier.fillMaxWidth().then(seekSemantics),
                 colors = widgetGlassSliderColors(),
                 enabled = canSeek, sliderSpec = seekSpec, onValueChangeFinished = {
-                    scrub?.let { if (track != null && duration != null) media.setPosition(track, (it.toDouble() * duration).toLong()) }
-                    scrub = null
+                    val fraction = scrub
+                    if (canSeek && fraction != null && track != null && duration != null) {
+                        awaitingSample = player?.sampledAtElapsedMs
+                        media.setPosition(track, (fraction.toDouble() * duration).toLong())
+                    } else scrub = null
                 })
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val modeLabel = stringResource(when (player?.mode?.takeIf { modes.isNotEmpty() }) {

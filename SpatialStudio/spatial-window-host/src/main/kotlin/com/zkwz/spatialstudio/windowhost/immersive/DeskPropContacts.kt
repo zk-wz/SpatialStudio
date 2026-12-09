@@ -1,20 +1,20 @@
 package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Quat
 
 /** A source face in its own tangent coordinates: +Z points from the contact into the body. */
-internal class MountContact(val bounds: ContactBounds, private val bottom: Boolean = false, val roundFoot: Boolean = false) {
+internal class MountContact(val bounds: ContactBounds, private val surfaceTurn: Quat? = null, val roundFoot: Boolean = false) {
     private val offset = (bounds.min + bounds.max) * .5f
-    val anchor = Vector3(offset.x, offset.y, bounds.min.z).let { if (bottom) baseTurn.rotateVector(it) else it }
-    fun surface(body: ShellPose) = if (bottom) body.copy(rotation = body.rotation.times(baseTurn)) else body
-    fun body(surface: ShellPose) = if (bottom) surface.copy(rotation = surface.rotation.times(baseInverse).normalize()) else surface
+    val anchor = Vector3(offset.x, offset.y, bounds.min.z).let { surfaceTurn?.rotateVector(it) ?: it }
+    fun surface(body: ShellPose) = if (surfaceTurn != null) body.copy(rotation = body.rotation.times(surfaceTurn)) else body
+    fun body(surface: ShellPose) = if (surfaceTurn != null) surface.copy(rotation = surface.rotation.times(surfaceTurn.conjugate()).normalize()) else surface
 
     companion object {
         // Canonical surface XY maps to body X/-Z, so its contact plane is the model's bottom Y.
         private val baseTurn = ModelSpatialDrag.rotationFromBasis(Vector3(1f,0f,0f), Vector3(0f,0f,-1f), Vector3(0f,1f,0f))
-        private val baseInverse = baseTurn.conjugate()
         fun bottom(box: ContactBounds, round: Boolean = false) = MountContact(ContactBounds(Vector3(box.min.x,-box.max.z,box.min.y),
-            Vector3(box.max.x,-box.min.z,box.min.y)), bottom = true, roundFoot = round)
+            Vector3(box.max.x,-box.min.z,box.min.y)), surfaceTurn = baseTurn, roundFoot = round)
     }
 }
 
@@ -42,8 +42,22 @@ internal class MountBody(private val wall: MountContact?, private val base: Moun
             val box = ContactBounds(half * -1f, half)
             return when (model) {
                 is PlacementModel.Widget -> {
-                    val back = if (model.kind == DeskWidgetKind.AUDIO_VISUALIZER) null else MountContact(rigidBack ?: box)
-                    MountBody(back, MountContact.bottom(box), if (model.kind == DeskWidgetKind.NOTEBOOK) back else null)
+                    if (model.kind == DeskWidgetKind.AUDIO_VISUALIZER) {
+                        // The final ring and meter feet share the contact height, but the
+                        // travelling light is not a physical supporting footprint.
+                        val radius = AudioDiscShape.meterPickRadiusM
+                        val y = AudioDiscShape.restHeightM
+                        val bounds = ContactBounds(Vector3(-radius,y,-radius)-center,
+                            Vector3(radius,y,radius)-center)
+                        MountBody(null, MountContact.bottom(bounds, round = true), null)
+                    } else {
+                        val back = MountContact(rigidBack ?: box)
+                        val boardBack = when (model.kind) {
+                            DeskWidgetKind.NOTEBOOK, DeskWidgetKind.CLOCK -> back
+                            else -> null
+                        }
+                        MountBody(back, MountContact.bottom(box), boardBack)
+                    }
                 }
                 is PlacementModel.Prop -> {
                     // Use the pedestal disk or the board's lower frame edge, not its projecting chalk tray.

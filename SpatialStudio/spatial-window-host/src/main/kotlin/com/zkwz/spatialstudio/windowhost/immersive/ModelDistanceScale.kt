@@ -1,7 +1,16 @@
 package com.zkwz.spatialstudio.windowhost
 
+import kotlin.math.pow
+
+/** Shared motion infrastructure, with a gentler physical-object profile than readable windows. */
+internal enum class ModelDistanceProfile { WINDOW, OBJECT }
+
+internal val PlacementModel.distanceProfile get() =
+    if (this is PlacementModel.Widget || this is PlacementModel.Prop) ModelDistanceProfile.OBJECT else ModelDistanceProfile.WINDOW
+
 /** WorldSpace's window ADSR curve, normalized at the existing window's reference distance. */
-internal class ModelDistanceScale(reference: Float?=null, base: Float=1f) {
+internal class ModelDistanceScale(reference: Float?=null, base: Float=1f,
+    val profile: ModelDistanceProfile = ModelDistanceProfile.WINDOW) {
     var baseScale: Float=base.takeIf {it.isFinite() && it>0f}?:1f;private set
     var referenceDistance: Float?=reference?.takeIf {it.isFinite() && it>0f};private set
     fun capture(distance: Float) {if(referenceDistance==null && distance.isFinite() && distance>.0001f)referenceDistance=distance}
@@ -16,7 +25,8 @@ internal class ModelDistanceScale(reference: Float?=null, base: Float=1f) {
         if(!distance.isFinite() || distance<=0f)return baseScale
         // Native absolute scale is (.8 * max(d,.5) + .1) / coefficient.
         // The same coefficient cancels in this ratio; preserve initial size and user resizing.
-        return baseScale*normalizedFactor(distance, reference)
+        val ratio = normalizedFactor(distance, reference)
+        return baseScale * if (profile == ModelDistanceProfile.OBJECT) ratio.pow(.35f) else ratio
     }
     companion object {
         /** Shared by free windows and the central managed frame; no second ADSR approximation. */

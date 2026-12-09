@@ -1229,22 +1229,11 @@ class SpatialWindowHost(
                 WindowContentSource.HOST_IMAGE -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedImage(checkNotNull(screenshotPins[id]))}}
                 WindowContentSource.HOST_WIDGET_MENU -> {
                     val menu = checkNotNull(registry.windows.value[id]?.widgetMenu)
-                    var audioExpanded by androidx.compose.runtime.mutableStateOf(menu.kind == DeskWidgetKind.AUDIO_VISUALIZER &&
-                        sizing.minHeight == noteWindowSizing(WindowContainerSpecs.AUDIO_SETTINGS, spatialDensity).minHeight)
                     presenter.openHost(id, sizing, bindPlacement = { presenter.modelPlacement.bindWidgetMenu(menu, it) }) {
-                        val remove = { presenter.modelPlacement.removeWidget(menu.widgetId) }
                         if (menu.clipboardFor != null) HostedNoteClipboard(this, menu.clipboardFor)
-                        else if (menu.kind == DeskWidgetKind.NOTEBOOK) HostedNotebookMenu(this, id, remove)
-                        else DeskWidgetMenu(menu, presenter.modelPlacement::removeWidget, audioExpanded, {
-                            val next = !audioExpanded
-                            val nextSize = noteWindowSizing(menu.menuSpec(next), spatialDensity)
-                            if (presenter.resize(id, nextSize)) {
-                                windowBundles.getValue(id).putWidgetSize(nextSize)
-                                audioExpanded = next
-                            }
-                        }) {
-                            contentSessions.Content(id) { menu.ToolContent(audioExpanded) }
-                        }
+                        else if (menu.kind == DeskWidgetKind.NOTEBOOK) HostedNotebookMenu(this, id)
+                        else if (menu.kind == DeskWidgetKind.AUDIO_VISUALIZER) contentSessions.Content(id) { menu.ToolContent() }
+                        else DeskWidgetMenu(menu) { contentSessions.Content(id) { menu.ToolContent() } }
                     }
                 }
                 WindowContentSource.HOST_NOTE_PAPER -> {

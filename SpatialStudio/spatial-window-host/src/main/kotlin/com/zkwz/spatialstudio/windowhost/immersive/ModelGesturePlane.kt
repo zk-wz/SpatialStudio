@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Quat
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -29,10 +30,13 @@ internal class ModelGesturePlane(private val origin: Vector3,private val normal:
 
 /** The opposite 3-D vertex stays fixed. Unlike a planar content resize this changes all axes together. */
 internal class ModelCornerResize(private val start: ShellPose, half: Vector3, sign: Vector3,
-    hit: Vector3, mouseEye: Vector3?) {
-    private val offset = start.rotation.rotateVector(
+    hit: Vector3, mouseEye: Vector3?, private val scaleRange: ClosedFloatingPointRange<Float> = 0f..Float.POSITIVE_INFINITY,
+    localCenter: Vector3 = Vector3.ZERO, localRotation: Quat = Quat()) {
+    private val frameRotation = start.rotation.times(localRotation)
+    private val offset = frameRotation.rotateVector(
         Vector3(sign.x * half.x, sign.y * half.y, sign.z * half.z) * (start.scale * MODEL_SELECTION_PADDING))
-    private val plane = mouseEye?.let { ModelGesturePlane(hit, start.rotation.rotateVector(Vector3(0f, 0f, 1f)), hit, it) }
+    private val fixedOffset = start.rotation.rotateVector(localCenter * start.scale) - offset
+    private val plane = mouseEye?.let { ModelGesturePlane(hit, frameRotation.rotateVector(Vector3(0f, 0f, 1f)), hit, it) }
     private var travel = Vector3.ZERO
 
     fun move(delta: Vector3, eye: Vector3?): ShellPose {
@@ -40,7 +44,8 @@ internal class ModelCornerResize(private val start: ShellPose, half: Vector3, si
         val along = projectedSpanRatio(offset.x.toDouble(), offset.y.toDouble(), travel.x.toDouble(),
             travel.y.toDouble(), offset.z.toDouble(), travel.z.toDouble())
         // Model scale has no pixel bounds; retain positive, reversible sizing through the fixed vertex.
-        val ratio = exp(.5 * along).toFloat()
-        return start.copy(position = start.position + offset * (ratio - 1f), scale = start.scale * ratio)
+        val scale = (start.scale * exp(.5 * along).toFloat()).coerceIn(scaleRange)
+        val ratio = scale / start.scale
+        return start.copy(position = start.position + fixedOffset * (1f - ratio), scale = scale)
     }
 }

@@ -14,76 +14,80 @@ class ModelWidgetPointerTest {
     private fun cursor(start: Vector3, center: Vector3 = start) = ModelGripCursor(start, center, 0, plane) { _,_,_,_ -> }
     private fun assertPoint(expected: Vector3, actual: Vector3) = assertEquals(0f, (expected - actual).length(), .00001f)
 
-    @Test fun notebookBurstUsesTheSdkRayInEitherForwardingOrderAndIgnoresBackgroundDepth() {
+    @Test fun nativeAndStagePacketsMatchTheOrdinaryTitleDriverInEitherOrder() {
         val start = Vector3(0f,0f,-1.111f)
         val previous = start + Vector3(.043f,-.003f,.015f)
         val hit = start + Vector3(.238f,.029f,.043f)
         val burst = Offset(896f,160f)
         for (windowFirst in listOf(true,false)) {
             val grip = cursor(start)
-            grip.offer(1, eye, head, null, previous)
-            grip.flush()
-            val before = grip.point
+            val title = checkNotNull(ModelTitleDepthMotion.begin(ShellPose(start), eye, Vector3.ZERO, head, plane))
+            title.continuedWheelPosition(ModelTitleCursorRay(eye, start))
+            title.continuedWheelPosition(ModelTitleCursorRay(eye, previous))
+            title.pointerMove(burst) { ModelTitleCursorRay(eye, hit) }
+            grip.offer(1, eye, head, null, previous); grip.flush()
             if (windowFirst) grip.offer(2, eye, head, burst, null)
             grip.offer(2, eye, head, burst, hit)
             if (!windowFirst) grip.offer(2, eye, head, burst, null)
             grip.flush()
-            val expected = hit.normalize() * start.length()
-            assertPoint(expected, grip.point)
-            assertEquals(.20f, (grip.point - before).length(), .01f)
-            grip.offer(3, eye, head, null, hit * 8f)
-            grip.flush()
-            assertPoint(expected, grip.point)
+            assertPoint(title.targetGrabPoint, grip.point)
         }
     }
 
-    @Test fun returningSdkRayRebasesWithoutUndoingOrRepeatingTheRelativeSegment() {
+    @Test fun staleSdkRayCannotFreezeRelativeMouseAfterWheel() {
         val start = Vector3(0f,0f,-2f)
         val grip = cursor(start)
-        grip.offer(1, eye, head, Offset(400f,0f), null)
-        grip.flush()
-        val virtual = grip.point
-        assertTrue(virtual.x > 0f)
-        val recovered = Vector3(-1f,0f,-1f)
-        grip.offer(2, eye, head, null, recovered)
-        grip.flush()
-        assertPoint(virtual, grip.point)
-        val next = Vector3(1f,0f,-1f)
-        grip.offer(3, eye, head, Offset(-900f,600f), next)
-        grip.flush()
-        assertTrue(grip.point.x > virtual.x)
-        assertEquals(Vector3.dot(recovered.normalize(), next.normalize()),
-            Vector3.dot(virtual.normalize(), grip.point.normalize()), .00001f)
-        assertEquals(start.length(), grip.point.length(), .00001f)
+        grip.offer(1, eye, head, null, start, 2f); grip.flush()
+        val far = grip.advance(1f/90f, finish = true)
+        assertTrue(far.scale > 1f)
+        grip.clearProjectedPointer()
+        grip.offer(2, eye, head, Offset(400f,0f), start); grip.flush()
+        val moved = grip.advance(1f/90f, finish = true)
+        assertTrue(moved.position.x > far.position.x)
+        grip.offer(3, eye, head, Offset(-400f,0f), start); grip.flush()
+        assertTrue(grip.advance(1f/90f, finish = true).position.x < moved.position.x)
     }
 
-    @Test fun combinedWheelReportUsesOneTickAndOneRayThenContinuesAtTheNewDepth() {
+    @Test fun groundedMouseIgnoresAnAbsoluteOnlyRehitButStillConsumesPhysicalMotion() {
+        val start=ShellPose(Vector3(0f,-.3f,-2f))
+        val driver=checkNotNull(ModelTitleDepthMotion.begin(start,eye,Vector3.ZERO,head,plane))
+        driver.pointerMove(Offset(20f,0f)) { null }
+        val actual=driver.advance(1f/90f,finish=true)
+        driver.constrainTo(actual)
+        val point=driver.targetGrabPoint
+        driver.clearProjectedPointer()
+        driver.continuedWheelPosition(ModelTitleCursorRay(eye,Vector3(0f,-1f,-4f)))
+        driver.continuedWheelPosition(ModelTitleCursorRay(eye,Vector3(1f,-1f,-6f)))
+        assertPoint(point,driver.targetGrabPoint)
+        driver.pointerMove(Offset(40f,0f)) { ModelTitleCursorRay(eye,Vector3(-8f,-1f,-4f)) }
+        assertTrue(driver.targetGrabPoint.x>point.x)
+    }
+
+    @Test fun combinedWheelReportUsesOneTickAndOneRelativeStep() {
         val start = Vector3(0f,0f,-2f)
         val grip = cursor(start)
         val aim = Vector3(.4f,.2f,-2f)
+        val step = Offset(300f,80f)
         val units = ModelTitleDepthMotion.wheelUnits(-1f)
+        val title = checkNotNull(ModelTitleDepthMotion.begin(ShellPose(start), eye, Vector3.ZERO, head, plane))
+        title.pointerMove(step) { ModelTitleCursorRay(eye, aim) }; title.queue(units)
         grip.offer(1, eye, head, null, start, units)
-        grip.offer(1, eye, head, Offset(300f,80f), aim)
-        grip.offer(1, eye, head, null, start, units)
-        grip.flush()
-        assertPoint(aim.normalize() * 2.12f, grip.point)
-        grip.offer(1, eye, head, Offset(300f,80f), aim, units)
-        grip.offer(2, eye, head, null, start * 4f)
-        grip.flush() // Also the final pending packet when release precedes the display frame.
-        assertPoint(Vector3(0f,0f,-2.12f), grip.point)
+        grip.offer(1, eye, head, step, aim)
+        grip.offer(1, eye, head, null, start, units); grip.flush()
+        grip.offer(1, eye, head, step, aim, units); grip.flush()
+        assertPoint(title.targetGrabPoint, grip.point)
     }
 
     @Test fun wheelAxisArrivingAfterTheDisplayPassDoesNotRepeatItsMovement() {
         val start = Vector3(0f,0f,-2f)
         val grip = cursor(start)
         val aim = Vector3(.5f,0f,-2f)
-        grip.offer(1, eye, head, Offset(50f,0f), aim)
-        grip.flush()
-        grip.offer(1, eye, head, Offset(50f,0f), start, -1f)
-        grip.flush()
-        grip.offer(1, eye, head, Offset(50f,0f), start, -1f)
-        grip.flush()
-        assertPoint(aim.normalize() * 1.88f, grip.point)
+        val step = Offset(50f,0f)
+        grip.offer(1, eye, head, step, aim); grip.flush()
+        val before = grip.point
+        grip.offer(1, eye, head, step, start, -1f); grip.flush()
+        grip.offer(1, eye, head, step, start, -1f); grip.flush()
+        assertPoint(before * .94f, grip.point)
     }
 
     @Test fun resumingAWheelGripDoesNotJumpToTheReplacementContactsFirstHit() {
@@ -94,23 +98,23 @@ class ModelWidgetPointerTest {
         assertPoint(gripPoint * .94f, resumed.point)
     }
 
-    @Test fun wheelLimitsApplyToTheBodyCenterAndReverseWithoutDeadTravel() {
+    @Test fun wheelLimitsApplyToTheScaledBodyCenterAndReverseWithoutDeadTravel() {
         val center = Vector3(0f,0f,-1f)
         val grab = center + Vector3(.08f,.04f,.10f)
-        val offset = grab - center
         val grip = cursor(grab, center)
-        fun wheel(t: Long, units: Float) {
-            grip.offer(t, eye, head, null, null, units)
-            grip.flush()
+        var time = 0L
+        fun wheel(units: Float): ShellPose {
+            grip.offer(++time, eye, head, null, null, units); grip.flush()
+            return grip.advance(1f/90f, finish = true)
         }
-        repeat(60) { wheel((it+1).toLong(), 4f) }
-        assertEquals(ModelWindowLimits.MAX_DISTANCE_M, (grip.point-offset).length(), .0001f)
-        wheel(61, -1f)
-        assertTrue((grip.point-offset).length() < ModelWindowLimits.MAX_DISTANCE_M)
-        repeat(60) { wheel((it+62).toLong(), -4f) }
-        assertEquals(ModelWindowLimits.MIN_DISTANCE_M, (grip.point-offset).length(), .00001f)
-        wheel(122, 1f)
-        assertTrue((grip.point-offset).length() > ModelWindowLimits.MIN_DISTANCE_M)
-        assertPoint(grab.normalize(), grip.point.normalize())
+        repeat(60) { wheel(4f) }
+        val far = grip.advance(1f/90f, finish = true)
+        assertEquals(ModelWindowLimits.MAX_DISTANCE_M, far.position.length(), .001f)
+        assertTrue(far.scale > 1f)
+        assertTrue(wheel(-1f).position.length() < far.position.length())
+        repeat(60) { wheel(-4f) }
+        val near = grip.advance(1f/90f, finish = true)
+        assertEquals(ModelWindowLimits.MIN_DISTANCE_M, near.position.length(), .001f)
+        assertTrue(wheel(1f).position.length() > near.position.length())
     }
 }

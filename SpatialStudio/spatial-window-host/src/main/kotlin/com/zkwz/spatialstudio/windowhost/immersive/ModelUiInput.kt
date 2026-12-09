@@ -101,10 +101,10 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val native=event.motionEvent
         val pointer=event.isWorkspacePointerInput()
         native?.let(scene::observeTitleContactCancel)
-        if (pointer && native != null && scene.modelPlacement.hasGrab && !scene.nativeWidgetMousePress &&
+        if (pointer && native != null && scene.modelPlacement.hasGrab && !scene.nativePlacementMousePress &&
             native.pointerCount > 0 && native.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) {
             event.changes.firstOrNull { it.type == PointerType.Mouse && it.pressed }?.let {
-                scene.confirmWidgetMousePress(it.id.value, native)
+                scene.confirmPlacementMousePress(it.id.value, native)
             }
         }
         if(scene.titleWheel(event)) {
@@ -351,15 +351,15 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     /** One authoritative SDK target, retained until this pointer releases even if the hit disappears. */
     fun dispatchSpatial(info: SpatialPointerInfo): Boolean {
         if(dispatching || info.kind==InteractionKind.Pointer || info.uptimeMillis==cancelledSpatialAt)return false
-        val content=scene.content
-        val point=if(content!=null && info.x.isFinite() && info.y.isFinite() && info.z.isFinite())
-            content.convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,scene.owner)else null
+        val resolved = if (info.x.isFinite() && info.y.isFinite() && info.z.isFinite()) scene.resolvePointerHit(info)
+            else ImmersiveScene.ResolvedSpatialHit(info.targetedEntity, null)
+        val point = resolved.point
         val hand=if(info.kind==InteractionKind.DirectPinch)null else scene.handPosition(info.inputDevicePose.rawPosition)
         keyboardDepth=scene.dragDepthSample(info.kind,hand)
         fun eye()=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}
         val rayOrigin=if(info.kind==InteractionKind.GazePinch || info.kind==InteractionKind.RayBasedPinch)
             (hand.takeIf {info.kind==InteractionKind.RayBasedPinch}?:eye()) else null
-        return spatialContact(info.pointerId.value,info.pressed,info.isUpEvent(),info.targetedEntity,point,info.uptimeMillis,
+        return spatialContact(info.pointerId.value,info.pressed,info.isUpEvent(),resolved.entity,point,info.uptimeMillis,
             rayOrigin=rayOrigin,isHand={scene.isHandContact(info)})
     }
 

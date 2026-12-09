@@ -18,9 +18,7 @@
     <string name="audio_widget_play">Play</string>
     <string name="audio_widget_pause">Pause</string>
     <string name="audio_widget_next">Next track</string>
-    <string name="audio_widget_settings">Visualizer settings</string>
-    <string name="audio_widget_expanded">Expanded</string>
-    <string name="audio_widget_collapsed">Collapsed</string>
+    <string name="audio_widget_settings">Spatial speaker settings</string>
     <string name="audio_widget_start_color">Start color</string>
     <string name="audio_widget_end_color">End color</string>
     <string name="audio_widget_hue">Hue</string>

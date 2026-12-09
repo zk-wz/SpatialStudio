@@ -81,19 +81,20 @@ class WidgetGripFrameTest {
         val body = ShellPose(Vector3(0f, 0f, -1f))
         val frame = WidgetGripFrame.from(model.withMenu(body, WidgetMenuTarget("clock", DeskWidgetKind.CLOCK), writing))
         val hit = body.position
-        val drag = frame.beginDrag(body, hit)
-        val cursor = ModelGripCursor(hit, frame.centerOf(body), 0, ModelMousePlane(Vector3(.001f, 0f, 0f), Vector3(0f, .001f, 0f))) { _, _, _, _ -> }
+        val group = frame.groupPose(body)
+        val cursor = ModelGripCursor(hit, group.position, 0, ModelMousePlane(Vector3(.001f, 0f, 0f), Vector3(0f, .001f, 0f)),
+            initialPose = group) { _, _, _, _ -> }
         var time = 0L
-        fun wheel(units: Float) {
+        fun wheel(units: Float): ShellPose {
             cursor.offer(++time, eye, Quat(), null, null, units)
             cursor.flush()
-            drag.followPoint(cursor.point, eye, body.scale, dt)
+            return frame.bodyFrom(cursor.advance(dt, finish = true))
         }
         repeat(80) { wheel(-4f) }
-        val close = frame.alignedBody(drag, body, null) { EulerAngles(yaw = -40f).toQuat() }
-        assertEquals(ModelWindowLimits.MIN_DISTANCE_M, frame.centerOf(close).length(), .00001f)
-        wheel(1f)
-        val away = frame.alignedBody(drag, close, null) { close.rotation }
+        val close = frame.bodyFrom(cursor.advance(dt, finish = true))
+        assertEquals(ModelWindowLimits.MIN_DISTANCE_M, frame.centerOf(close).length(), .001f)
+        val away = wheel(1f)
         org.junit.Assert.assertTrue(frame.centerOf(away).length() > ModelWindowLimits.MIN_DISTANCE_M)
+        org.junit.Assert.assertTrue(away.scale > close.scale)
     }
 }

@@ -38,7 +38,9 @@ internal class NoteDraft {
 internal class NoteWindows(private val host: SpatialWindowHost, private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store by lazy { NoteStore(File(context.noBackupFilesDir, "desk-notes"), scope) }
-    private class Editor(val book: String, val scene: ImmersiveScene, val draft: NoteDraft, val clipboard: WindowId = Ids.newWindowId())
+    private class Editor(val book: String, val scene: ImmersiveScene, draft: NoteDraft, val clipboard: WindowId = Ids.newWindowId()) {
+        var draft by mutableStateOf(draft)
+    }
     private class Tear(val id: String, val scene: ImmersiveScene)
     private val drafts = mutableMapOf<String, NoteDraft>()
     private val editors = mutableMapOf<WindowId, Editor>()
@@ -117,22 +119,32 @@ internal class NoteWindows(private val host: SpatialWindowHost, private val cont
         drafts.remove(editor.book, editor.draft)
         val liveEditor = editors.entries.firstOrNull { it.value.draft === editor.draft }
         val issue = liveEditor?.key == window && active(editor.scene) && host.registry.windows.value[window]?.state == WindowState.OPEN
-        if (liveEditor != null) closeEditor(liveEditor.key, liveEditor.value)
+        val keepOpen = issue && editor.scene.modelPlacement.widgetLocked(editor.book)
+        if (liveEditor != null && !keepOpen) closeEditor(liveEditor.key, liveEditor.value)
         if (!issue) return  // Stored; recoverable even when the originating Stage disappeared.
         val tear = Tear(editor.draft.id, editor.scene)
+        fun resetOpenDraft() {
+            if (keepOpen && editors[window] === editor && host.registry.windows.value[window]?.state == WindowState.OPEN) {
+                editor.draft = drafts.getOrPut(editor.book, ::NoteDraft)
+            }
+        }
         tearing[editor.book] = tear
         val started = try {
             editor.scene.modelPlacement.tearDeskNote(editor.book) {
                 if (tearing.remove(editor.book, tear) && active(editor.scene) && store.notes.value.any { it.id == tear.id }) {
                     if (paper(tear.id, editor.scene, editor.book) == null) notice(R.string.note_saved_not_shown)
                 }
+                resetOpenDraft()
             }
         } catch (failure: Exception) {
             StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, "note_tear", windowId = window.raw,
                 result = "error", fields = mapOf("reason" to failure.javaClass.simpleName))
             false
         }
-        if (!started && tearing.remove(editor.book, tear)) notice(R.string.note_saved_not_shown)
+        if (!started) {
+            if (tearing.remove(editor.book, tear)) notice(R.string.note_saved_not_shown)
+            resetOpenDraft()
+        }
     }
 
     fun reopen(entryId: String): WindowId? {

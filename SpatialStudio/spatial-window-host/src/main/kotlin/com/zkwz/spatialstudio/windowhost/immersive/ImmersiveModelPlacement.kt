@@ -58,19 +58,30 @@ data class ModelPlacementState(
     val worldResult: ModelWorldResult? = null,
 )
 
-internal data class ModelPlacementToolbarKey(val modelId: Long, val locked: Boolean)
+internal data class ModelPlacementToolbarKey(val modelId: Long, val locked: Boolean, val widgetId: String? = null)
 
 private const val MODEL_TURN_STEP_DEGREES = 15f
 private const val MODEL_TOOLBAR_IDLE_MS = 5_000L
 private fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z
 private fun length(v: Vector3) = sqrt(dot(v, v))
 
+/** All models use their summon size, not the current or restored scale, as the size reference. */
+internal fun PlacementModel.defaultScale(size: Vector3) = when (this) {
+    is PlacementModel.Widget -> kind.defaultScale
+    PlacementModel.CUBOID -> .6f / maxOf(size.x, size.y, size.z)
+    else -> 1f
+}
+internal fun PlacementModel.scaleRange(size: Vector3) = defaultScale(size).let { it * .5f..it * 2f }
+
+internal fun propTurn(pose: ShellPose, eye: Vector3): Quat =
+    discFacing(pose.position, eye, pose.rotation).conjugate().times(EulerAngles(yaw = pose.rotation.toEulerAngles().yaw).toQuat()).normalize()
+
 /** A widget's hands control size only; environment models also follow the yaw of the hand span. */
-internal fun PlacementModel.twoHandResize(pose: ShellPose, previous: Vector3, current: Vector3): ShellPose? {
+internal fun PlacementModel.twoHandResize(pose: ShellPose, previous: Vector3, current: Vector3, scaleRange: ClosedFloatingPointRange<Float> = 0f..Float.POSITIVE_INFINITY): ShellPose? {
     val before = length(previous)
     val after = length(current)
     if (!(before > 0f && after > 0f)) return null
-    val scale = pose.scale * after / before
+    val scale = (pose.scale * after / before).coerceIn(scaleRange)
     if (this is PlacementModel.Widget) return pose.copy(scale = scale)
     val yaw = atan2(previous.z * current.x - previous.x * current.z,
         previous.x * current.x + previous.z * current.z) * 180f / kotlin.math.PI.toFloat()
@@ -127,7 +138,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         syncAudioVisibility()
     }
     private fun syncAudioVisibility() {
-        (faceAssets[DeskWidgetKind.AUDIO_VISUALIZER] as? AudioDiscAssets)?.setVisible(stageVisible && !onboardingSuspended)
+        (faceAssets[DeskWidgetKind.AUDIO_VISUALIZER] as? AudioDiscAssets)?.setVisible(stageVisible && !onboardingSuspended && scene.entryObjectsReady)
     }
     private var restorePending = true
     private val waitingForHead = mutableListOf<PlacementModel>()
@@ -160,11 +171,17 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             suspendedSelection=selected
             clearSelection()
         }
-        instances.values.filter {it!==lessonInstance}.forEach {it.setTutorialHidden(value)}
+        instances.values.filter {it!==lessonInstance}.forEach {it.setTutorialHidden(value || !scene.entryObjectsReady)}
         if(!value) {
             suspendedSelection?.takeIf {instances[it.root.getUUID()]===it}?.let(::select)
             suspendedSelection=null
         }
+    }
+    /** One actual visibility gate, including prebuilt imports and portal mirrors. */
+    fun entryEnvironmentReady() {
+        syncAudioVisibility()
+        if (!onboardingSuspended && !scene.onboarding.active)
+            instances.values.filter { it !== lessonInstance }.forEach { it.setTutorialHidden(false) }
     }
     private var lessonInstance:Instance?=null
     private var lessonJob:kotlinx.coroutines.Job?=null
@@ -288,7 +305,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     val prepared = stagedWorld
                     try {
                         for (saved in world.objects) {
-                            prepared += createInstance(saved.model, loadModel(saved.model), saved.propId, saved.locked) {
+                            prepared += createInstance(saved.model, loadModel(saved.model), saved.propId, saved.locked, saved.widgetYaw,
+                                saved.restoredDistanceScale()) {
                                 ShellPose(saved.position, saved.rotation, saved.scale)
                             }
                         }
@@ -356,7 +374,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             DeskWidgetKind.NOTEBOOK -> (deskAssets ?: WidgetDeskNoteAssets.load().also { deskAssets = it }).create()
             DeskWidgetKind.CALENDAR, DeskWidgetKind.CLOCK, DeskWidgetKind.AUDIO_VISUALIZER -> faceAssets.getOrPut(model.kind) {
                 DeskWidgetAssets.load(model.kind, scene.activity, scene.host.calendarWidgetMonths, apertureMaterials).also {
-                    if (it is AudioDiscAssets) it.setVisible(stageVisible && !onboardingSuspended)
+                    if (it is AudioDiscAssets) it.setVisible(stageVisible && !onboardingSuspended && scene.entryObjectsReady)
                 }
             }.create()
         }
@@ -377,18 +395,25 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         if ((model as? PlacementModel.Widget)?.kind == DeskWidgetKind.NOTEBOOK) R.string.widget_book_unavailable
         else R.string.model_placement_load_failed)
     private class ContinuousTurn(val instance: Instance, val initialRotation: Quat, val direction: Float) {
+        val initialWidgetYaw = instance.widgetYaw
         var startNanos: Long? = null
     }
     private data class Contact(val hit: Vector3, val hand: Vector3?)
     private data class PairSpan(val vector: Vector3, val fromHands: Boolean)
     private var frameSeconds = 0f
     private var previousFrame = 0L
+    private data class PlacementContact(val prop: Pair<String, CuboidFace?>?, val floor: Boolean, val wall: Boolean)
     private class Grab(val pointer: Long, val kind: InteractionKind, val instance: Instance, val start: ShellPose,
         val target: Entity, val corner: Vector3?, val first: Vector3, val startedMillis: Long) {
         var moved = false
         var free = start
+        val initialMenuContact = instance.turnedMenuContact
         var surface = false
+        var snapContact: PlacementContact? = null
+        var interruptedSnap: ShellPose? = null
         var sceneDrag: ScenePropDrag? = null
+        var perspectiveFloor = false
+        var floorGrip = start.relative(ShellPose(first)).position
         var cornerResize: ModelCornerResize? = null
         val contacts = linkedMapOf<Long, Contact>()
         var nativeDrag = false
@@ -397,17 +422,26 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         var previousSpan: PairSpan? = null
         val directBody = corner == null && kind == InteractionKind.DirectPinch
         var grip: ModelBodyGrip? = null
-        var widgetDrag: ModelSpatialDrag? = null
-        var widgetFrame = WidgetGripFrame.BODY
+        var placementDrag: ModelSpatialDrag? = null
+        var gripFrame = WidgetGripFrame.BODY
             private set
-        fun beginWidgetDrag(point: Vector3, depthPivot: Vector3? = null) {
-            widgetFrame = instance.gripFrame()
-            widgetDrag = widgetFrame.beginDrag(free, point, depthPivot)
+        var propTurn: Quat? = null
+        var distanceScale = ModelDistanceScale(instance.distanceScale.referenceDistance,
+            instance.distanceScale.baseScale, instance.distanceScale.profile)
+        fun adoptManualSize(eye: Vector3?) {
+            val actual = instance.pose
+            distanceScale = ModelDistanceScale(eye?.let { length(actual.position - it) }, actual.scale, instance.distanceScale.profile)
+        }
+        fun beginPlacementDrag(point: Vector3, depthPivot: Vector3? = null, eye: Vector3? = null) {
+            gripFrame = instance.gripFrame()
+            floorGrip = free.relative(ShellPose(point)).position
+            placementDrag = if (kind == InteractionKind.Pointer) null else gripFrame.beginDrag(free, point, depthPivot, distanceScale.profile)
+            eye?.let { distanceScale.capture(length(instance.pose.position - it)) }
+            if (instance.deskProp != null && eye != null) propTurn = propTurn(free, eye)
         }
         var trace: ModelDragTrace? = null
         var cursor: ModelGripCursor? = null
         var mouseDevice: Int? = null
-        var cursorPending = false
         var reach: Float? = null
     }
 
@@ -417,7 +451,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun placeProp(kind: DeskPropKind) = summon(PlacementModel.Prop(kind))
 
     private fun summon(model: PlacementModel) {
-        val head = if (scene.onboarding.active) null else scene.placementPose()
+        val head = if (scene.onboarding.active || !scene.entryObjectsReady) null else scene.placementPose()
         if (head == null) {
             waitingForHead.add(model)
             return
@@ -459,7 +493,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             while (instances.values.any { it.root.enabled && dot(it.pose.position - position, it.pose.position - position) < .64f * .64f }) {
                 position += right * .72f
             }
-            ShellPose(position, rotation, .6f / maxOf(size.x, size.y, size.z))
+            ShellPose(position, rotation, PlacementModel.CUBOID.defaultScale(size))
         }
     }
 
@@ -490,12 +524,12 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val key = instance.root.getUUID()
         instances[key] = instance
         try {
-            instance.root.enabled = !onboardingSuspended || lesson
+            instance.root.enabled = lesson || !onboardingSuspended && !scene.onboarding.active && scene.entryObjectsReady
+            instance.registerSpatialDraw()
             instance.registerProp()
             instance.deskProp?.let { kind ->
                 val id = checkNotNull(instance.propId)
                 props[id] = instance
-                if (!instance.locked) selectionVisual.value.attach(instance)
                 instance.root.components.set(AccessibilityComponent(label = scene.activity.getString(kind.titleRes)).apply {
                     isAccessibilityElement = true
                 })
@@ -509,8 +543,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
             instance.widgetId?.let { id ->
                 widgets[id] = instance
-                selectionVisual.value.attach(instance)
                 instance.publishActions(id)
+                instance.describeTools(false)
                 instance.wake()
             }
         } catch (failure: Exception) {
@@ -530,7 +564,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     for (saved in savedItems) {
                         if (saved.model is PlacementModel.Widget && saved.model.widgetId in widgets || saved.propId in props) continue
                         try {
-                            activateInstance(createInstance(saved.model, loadModel(saved.model), saved.propId, saved.locked) {
+                            activateInstance(createInstance(saved.model, loadModel(saved.model), saved.propId, saved.locked, saved.widgetYaw,
+                                saved.restoredDistanceScale()) {
                                 ShellPose(saved.position, saved.rotation, saved.scale)
                             })
                         } catch (cancelled: CancellationException) { throw cancelled }
@@ -569,20 +604,25 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val lease = checkNotNull(scene.scheduler.acquire(window.poseTarget, ShellPoseDriver.ACCESSORY))
         val menu = BoundMenu(window) { pose ->
             val geometry = window.geometry
+            val actualContact = instance.actualMenuContact()
+            val contact = instance.turnedMenuContact ?: actualContact
+            // A board preview explicitly aligns the notebook; otherwise remove only the user's manual turn.
+            val menuBody = if (actualContact == DeskPropKind.BLACKBOARD &&
+                grab?.let { it.instance === instance && it.surface } == true) pose else widgetMenuReference(pose, instance.widgetYaw)
             val panel = if (target.kind == DeskWidgetKind.AUDIO_VISUALIZER) {
-                audioDiscMenuPose(pose, instance.center, geometry.widthM, geometry.heightM)
+                audioDiscMenuPose(menuBody, instance.center, geometry.widthM, geometry.heightM)
             } else {
-                val contact = if (target.kind == DeskWidgetKind.NOTEBOOK) scene.propSurfaces.presentedKind(
-                    checkNotNull(instance.propKey), grab?.let { it.instance === instance && it.surface } == true) else null
-                target.menuPose(pose, instance.half, geometry.widthM, geometry.heightM, precedingAspect, contact)
+                target.menuPose(menuBody, instance.half, geometry.widthM, geometry.heightM, precedingAspect,
+                    contact.takeIf { target.kind == DeskWidgetKind.NOTEBOOK })
             }
             scene.scheduler.presentDirect(lease, panel.position, panel.rotation, panel.scale)
         }
-        try { menu(instance.pose) } catch (failure: Throwable) { lease.close(); throw failure }
+        try { menu(instance.presentedPose) } catch (failure: Throwable) { lease.close(); throw failure }
         if (target.clipboardFor == null) instance.followEditor = menu else instance.followClipboard = menu
         return AutoCloseable {
             if (instance.followEditor === menu) instance.followEditor = null
             if (instance.followClipboard === menu) instance.followClipboard = null
+            if (instance.followEditor == null && instance.followClipboard == null) instance.turnedMenuContact = null
             lease.close()
         }
     }
@@ -624,7 +664,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         return true
     }
 
-    private fun createInstance(model: PlacementModel, loaded: Entity, savedPropId: String?, locked: Boolean = false,
+    private fun createInstance(model: PlacementModel, loaded: Entity, savedPropId: String?, locked: Boolean = false, widgetYaw: Float = 0f,
+        savedDistanceScale: ModelDistanceScale? = null,
         poseFor: (Vector3) -> ShellPose): Instance {
         val root = Entity()
         val visual = Entity()
@@ -651,7 +692,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
             val support = MountBody.model(model,bounds.halfExtent,bounds.center,rigidBack)
             val propId = if (model == PlacementModel.CUBOID || model is PlacementModel.Prop) savedPropId ?: UUID.randomUUID().toString() else null
-            return Instance(model, propId, root, visual, bounds.center, bounds.halfExtent, poseFor(bounds.size), rig, face, support, locked)
+            return Instance(model, propId, root, visual, bounds.center, bounds.halfExtent, poseFor(bounds.size), rig, face, support, locked, widgetYaw, savedDistanceScale)
                 .also { instance = it }
         } catch (failure: Exception) {
             rig?.close()
@@ -666,8 +707,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         toolbarTimeout?.cancel()
         toolbarTimeout = null
         selected?.let {
-            if (it.deskProp == null) selectionVisual.value.detach(it)
-            else it.describeTools(false)
+            if (grab?.instance !== it && selectionVisual.isInitialized()) selectionVisual.value.detach(it)
+            it.describeTools(false)
         }
         toolbarKey?.let { scene.setPanelVisibility(it, false) }
         toolbarKey = null
@@ -676,17 +717,14 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
     private fun select(instance: Instance) {
         // Legacy saved models share the spatial-object toolbar; there is no separate environment entry.
-        val next = instance.takeIf { it.widget == null }
-        if (selected === next) return
+        if (selected === instance) return
         clearSelection()
-        if (next != null) {
-            selected = next
-            if (next.deskProp == null && !next.locked) selectionVisual.value.attach(next)
-            next.describeTools(true)
-            toolbarKey = ModelPlacementToolbarKey(next.root.getUUID(), next.locked)
-            syncToolbar()
-            touchToolbar()
-        }
+        selected = instance
+        if (!instance.locked) selectionVisual.value.attach(instance)
+        instance.describeTools(true)
+        toolbarKey = ModelPlacementToolbarKey(instance.root.getUUID(), instance.locked, instance.widgetId)
+        syncToolbar()
+        touchToolbar()
     }
 
     private fun toggleToolbar(instance: Instance) {
@@ -722,6 +760,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     fun isBody(entity: Entity) = instances.containsKey(entity.getUUID())
+    fun isLockedBody(entity: Entity) = instances[entity.getUUID()]?.locked == true
     private fun handle(id: Long) = if (selectionVisual.isInitialized()) selectionVisual.value.hit(id) else null
     fun isDragTarget(entity: Entity) = entity.getUUID().let { id ->
         val instance=instances[id] ?: handle(id)?.instance
@@ -736,7 +775,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun hoverCorner(entity: Entity?, hasRay: Boolean, pointer: Boolean, time: Long, headSample: Long) {
         if (!selectionVisual.isInitialized()) return
         val hit = when {
-            hasRay || widgets.isEmpty() && props.isEmpty() -> entity?.getUUID()
+            pointer || hasRay || widgets.isEmpty() && props.isEmpty() -> entity?.getUUID()
             !pointer && handAimAt != 0L && time - handAimAt <= ShellGazeDwell.STALE_NS -> handCorner
             time - headSample <= ShellGazeDwell.STALE_NS -> scene.placementPose()?.let { head ->
                 val eye = scene.owner.convertPositionFrom(head.position, null)
@@ -755,13 +794,13 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     fun rayDistance(origin: Vector3): Float = instances.values.maxOfOrNull {
-        val outer = length(it.pose.position - origin) + length(it.half) * it.pose.scale * MODEL_SELECTION_PADDING
-        val cornerReach = .025f * ModelDistanceScale.normalizedFactor(outer, ModelWindowPlacement.DISTANCE_M)
+        val outer = length(it.presentedPose.compose(ShellPose(it.interactionCenter)).position - origin) + length(it.interactionHalf) * it.presentedPose.scale * MODEL_SELECTION_PADDING
+        val cornerReach = if (selectionVisual.isInitialized()) selectionVisual.value.reach(it) else 0f
         outer + cornerReach
     } ?: 0f
 
     private fun contact(info: SpatialPointerInfo): Contact? {
-        val point = scene.framePoint(info.position3D) ?: return null
+        val point = scene.resolvePointerHit(info).point ?: return null
         val hand = if (info.isDownEvent() || info.kind == InteractionKind.Pointer || info.kind == InteractionKind.DirectPinch) null
             else scene.handPosition(info.inputDevicePose.rawPosition)
         return Contact(point, hand)
@@ -777,39 +816,43 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         if (widgets.isNotEmpty() || props.isNotEmpty()) infos.firstOrNull {
             it.kind == InteractionKind.RayBasedPinch || it.kind == InteractionKind.DirectPinch
         }?.let {
-            handCorner = it.targetedEntity?.getUUID()?.let(::handle)?.id
+            handCorner = scene.resolvePointerHit(it).entity?.getUUID()?.let(::handle)?.id
             handAimAt = System.nanoTime()
         }
         if (grab == null) {
             val down = infos.firstOrNull {
-                it.isDownEvent() && it.pressed && isFrameGrabInput(it.kind) && it.targetedEntity?.let(::isDragTarget) == true
+                it.isDownEvent() && it.pressed && isFrameGrabInput(it.kind) && scene.resolvePointerHit(it).entity?.let(::isDragTarget) == true
             } ?: return null
-            val target = down.targetedEntity!!
+            val target = checkNotNull(scene.resolvePointerHit(down).entity)
             val id = target.getUUID()
             val cornerHit = handle(id)
             val corner = cornerHit?.sign
             val instance = cornerHit?.instance ?: instances.getValue(id)
-            if (instance.widgetId != null && !scene.isPrimaryWidgetContact(down)) return null
+            if ((instance.widgetId != null || instance.deskProp != null) && !scene.isPrimaryPlacementContact(down)) return null
             val first = contact(down) ?: return null
             scene.uiInput.selectInputSource(if (down.kind == InteractionKind.Pointer) WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
             val pointer = down.pointerId.value
             if (!scene.interactions.begin(ShellInputOwner.MODEL_PLACEMENT, null, pointer, widgetId = instance.widgetId)) return true
-            if (instance === lessonInstance || instance.widget != null) select(instance)
+            if (instance === lessonInstance) select(instance)
+            else if ((instance.widget != null || instance.deskProp != null) && selected !== instance) clearSelection()
             if (selected === instance) stopContinuousTurn()
+            val interrupted = if (!instance.locked) instance.interruptSnap() else null
             grab = Grab(pointer, down.kind, instance, instance.pose, target, corner, first.hit, down.uptimeMillis)
                 .also {
+                    it.interruptedSnap = interrupted
                     it.contacts[pointer] = first
-                    if (instance.widget != null && corner == null) {
-                        it.beginWidgetDrag(first.hit, scene.dragDepthPivot(down.kind))
-                        traceEye()?.let { eye -> it.trace = ModelDragTrace.start(down.kind,instance.widget.kind.name,
-                            eye, first.hit, it.free, traceHand(down, first), it.widgetFrame.centerOf(it.free)) }
-                        if (down.kind == InteractionKind.Pointer) bindWidgetMouse(it, scene.claimWidgetMouseDevice(down))
+                    if ((instance.widget != null || instance.deskProp != null) && corner == null && !instance.locked) {
+                        it.beginPlacementDrag(first.hit, scene.dragDepthPivot(down.kind), traceEye())
+                        instance.widget?.let { widget -> traceEye()?.let { eye -> it.trace = ModelDragTrace.start(down.kind,widget.kind.name,
+                            eye, first.hit, it.free, traceHand(down, first), it.gripFrame.centerOf(it.free)) } }
+                        if (down.kind == InteractionKind.Pointer) bindPlacementMouse(it, scene.claimPlacementMouseDevice(down))
                     }
                 }
             if (selected === instance) touchToolbar()
             val held = checkNotNull(grab)
             val source = scene.propSceneSurface
             if (!instance.locked) {
+                if (instance.widget != null || instance.deskProp != null) selectionVisual.value.attach(instance)
                 val kind = instance.deskProp
                 if (source != null && kind != null)
                     held.sceneDrag = ScenePropDrag(source, kind, checkNotNull(instance.support), held.start)
@@ -846,7 +889,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 }
                 if (!info.pressed || info.isUpEvent()) {
                     // A cancelled Android contact may be replaced by wheel/hover reports with the button still held.
-                    if (held.cursor != null && scene.nativeWidgetMousePress) continue
+                    if (held.cursor != null && scene.nativePlacementMousePress) continue
                     if (!info.isUpEvent()) cancelled = true
                     held.contacts.remove(pointer)
                     changedCount = true
@@ -903,7 +946,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             val contact = held.contacts.values.first()
             held.reach = contact.hand?.let { length(contact.hit - it) }
             val point = pointAtReach(contact, held.reach)
-            if (held.instance.widget != null) held.beginWidgetDrag(point)
+            if (held.instance.widget != null || held.instance.deskProp != null) held.beginPlacementDrag(point, eye = traceEye())
             else held.grip = ModelBodyGrip(held.free, point, keepTurn = true, initialFacing = facing(held.free.position))
         }
     }
@@ -916,8 +959,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             val last = held.previousSpan
             held.previousSpan = sample
             if (last == null || last.fromHands != sample.fromHands) return
-            val resized = instance.model.twoHandResize(pose, last.vector, sample.vector) ?: return
-            moveGrab(held, resized)
+            val resized = instance.model.twoHandResize(pose, last.vector, sample.vector, instance.scaleRange) ?: return
+            val center = instance.interactionCenter
+            moveGrab(held, resized.copy(position = pose.compose(ShellPose(center)).position - resized.rotation.rotateVector(center * resized.scale)), perspectiveFloor = false)
+            if (resized.scale != pose.scale) held.adoptManualSize(traceEye())
             selectionVisual.value.updateScale(instance)
         } else {
             val contact = held.contacts.values.first()
@@ -932,83 +977,105 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     private fun bodyGrip(held: Grab) = held.grip ?: ModelBodyGrip(held.start, held.first).also { held.grip = it }
 
     private fun moveContact(held: Grab, point: Vector3) {
-        val motion = held.widgetDrag
+        val motion = held.placementDrag
         if (motion == null) moveBody(held, bodyGrip(held), point)
-        else followWidgetPoint(held, motion, point)
+        else followPlacementPoint(held, motion, point)
     }
 
-    private fun followWidgetPoint(held: Grab, motion: ModelSpatialDrag, point: Vector3) {
+    private fun followPlacementPoint(held: Grab, motion: ModelSpatialDrag, point: Vector3) {
         val head = scene.placementPose() ?: return
         val eye = scene.owner.convertPositionFrom(head.position, null)
-        motion.followPoint(point, eye, held.free.scale, frameSeconds)
-        displayWidget(held, motion, eye, head)
+        held.distanceScale.capture(length(held.instance.pose.position-eye))
+        motion.followPoint(point, eye, held.instance.pose.scale, frameSeconds, followWeight = 1f)
+        displayPlacement(held, motion, eye, head)
     }
 
-    private fun moveWidget(held: Grab, motion: ModelSpatialDrag, delta: Vector3, depth: ModelSpatialDepth.Sample? = null) {
+    private fun movePlacement(held: Grab, motion: ModelSpatialDrag, delta: Vector3, depth: ModelSpatialDepth.Sample? = null) {
         val head = scene.placementPose() ?: run {
             motion.observeHand(null, frameSeconds)
             return
         }
         val eye = scene.owner.convertPositionFrom(head.position, null)
-        motion.move(delta, eye, held.free.scale, frameSeconds, depth)
-        displayWidget(held, motion, eye, head, depth)
+        held.distanceScale.capture(length(held.instance.pose.position-eye))
+        val grounded = held.perspectiveFloor && held.sceneDrag?.let { it.floorPatch != null && it.wallPatch == null } == true
+        motion.move(delta, eye, held.instance.pose.scale, frameSeconds, depth,
+            followWeight = if (grounded) 1f else .3f)
+        displayPlacement(held, motion, eye, head, depth)
     }
 
-    private fun displayWidget(held: Grab, motion: ModelSpatialDrag, eye: Vector3, head: com.pico.spatial.tracking.hmd.HMDPose,
+    private fun displayPlacement(held: Grab, motion: ModelSpatialDrag, eye: Vector3, head: com.pico.spatial.tracking.hmd.HMDPose,
         depth: ModelSpatialDepth.Sample? = null) {
         val kind = held.instance.widget?.kind
-        val pose = held.widgetFrame.alignedBody(motion, held.free, kind?.designTurn) {
-            if (kind == DeskWidgetKind.AUDIO_VISUALIZER) discFacing(it, eye, held.free.rotation)
-            else scene.spatialFacing(it, eye, head, standardUp = true)
+        val prop = held.instance.deskProp != null
+        val turn = if (prop) held.propTurn ?: propTurn(held.start, eye).also { held.propTurn = it } else kind?.designTurn
+        val group = motion.alignedPose(held.free, held.instance.pose.scale, turn) {
+            val facing = if (prop || kind == DeskWidgetKind.AUDIO_VISUALIZER) discFacing(it, eye, held.free.rotation)
+                else scene.spatialFacing(it, eye, head, standardUp = true)
+            facing?.let { widgetTurnedRotation(it, held.instance.widgetYaw) }
         }
+        val pose = held.gripFrame.scaledBody(group, eye, held.distanceScale, held.instance.scaleRange)
         held.trace?.solve(eye, motion.inputPoint, motion.targetPoint, motion.position, depth)
-        if (pose != held.free || !held.surface) moveGrab(held, pose)
+        if (pose != held.free || !held.surface) moveGrab(held, pose, perspectiveFloor = held.kind == InteractionKind.RayBasedPinch)
     }
 
-    private fun bindWidgetMouse(held: Grab, device: Int?, rebaseOptical: Boolean = false) {
+    private fun bindPlacementMouse(held: Grab, device: Int?, rebaseOptical: Boolean = false) {
         held.mouseDevice = device
-        val center = held.widgetFrame.centerOf(held.start)
-        held.cursor = ModelGripCursor(held.first, center, held.startedMillis, scene.mousePlane(), rebaseOptical) { eye, point, pixels, wheel ->
+        val group = held.gripFrame.groupPose(held.start)
+        val head = scene.placementPose()
+        val viewer = head?.let { scene.owner.convertPositionFrom(it.position, null) }
+        val facing: ((Vector3) -> Quat?)? = if (head == null || viewer == null) null else { center ->
+            val facing = if (held.instance.deskProp != null || held.instance.widget?.kind == DeskWidgetKind.AUDIO_VISUALIZER)
+                discFacing(center, viewer, group.rotation) else scene.spatialFacing(center, viewer, head, standardUp = true)
+            facing?.let { widgetTurnedRotation(it, held.instance.widgetYaw) }
+        }
+        held.cursor = ModelGripCursor(held.first, group.position, held.startedMillis, scene.mousePlane(), rebaseOptical, group, facing, held.instance.scaleRange, held.distanceScale, held.gripFrame.bodyOffset) { eye, point, pixels, wheel ->
             held.trace?.mouse(eye, point, pixels?.x, pixels?.y)
             if (wheel != 0f) held.trace?.wheel(wheel, true)
             if (wheel != 0f || held.moved || length(point - held.first) > .012f) {
                 held.moved = true
-                held.cursorPending = true
             }
         }
     }
 
-    class MouseAnchor(val widgetId: String, val target: Entity, val pointer: Long, val localPoint: Vector3)
+    class MouseAnchor(val target: Entity, val pointer: Long, val localPoint: Vector3)
 
     fun mouseAnchor(): MouseAnchor? {
         val held = grab ?: return null
         if (held.cursor == null) return null
-        val displayed = checkNotNull(held.widgetDrag).displayedGrab
-        return MouseAnchor(checkNotNull(held.instance.widgetId), held.instance.root, held.pointer, held.free.relative(ShellPose(displayed)).position)
+        val displayed = checkNotNull(held.cursor).displayedPoint
+        return MouseAnchor(held.instance.root, held.pointer, held.free.relative(ShellPose(displayed)).position)
     }
 
     fun resumeMouse(anchor: MouseAnchor, device: Int, time: Long): Boolean {
-        val instance = widgets[anchor.widgetId] ?: return false
-        // Widgets never own the environment toolbar selection. Resume only the captured live widget.
-        if (grab != null || selected != null || instance.root !== anchor.target || !instance.root.enabled) return false
+        val instance = instances[anchor.target.getUUID()] ?: return false
+        // Resume only the captured live, unlocked widget; its own tools may remain open.
+        if (grab != null || selected != null && selected !== instance || instance.locked || instance.root !== anchor.target || !instance.root.enabled) return false
         if (!scene.interactions.begin(ShellInputOwner.MODEL_PLACEMENT, null, anchor.pointer, widgetId = instance.widgetId)) return false
+        val interrupted = instance.interruptSnap()
         val pose = instance.pose
         val point = pose.compose(ShellPose(anchor.localPoint)).position
         grab = Grab(anchor.pointer, InteractionKind.Pointer, instance, pose, instance.root, null, point, time).also {
+            it.interruptedSnap = interrupted
             it.contacts[anchor.pointer] = Contact(point, null)
             it.moved = true // A continuation can never turn the final release into an edit click.
-            it.beginWidgetDrag(point)
-            traceEye()?.let { eye -> it.trace = ModelDragTrace.start(it.kind, checkNotNull(instance.widget).kind.name,
-                eye, point, pose, null, it.widgetFrame.centerOf(pose)) }
-            bindWidgetMouse(it, device, rebaseOptical = true)
+            it.beginPlacementDrag(point, eye = traceEye())
+            instance.widget?.let { widget -> traceEye()?.let { eye -> it.trace = ModelDragTrace.start(it.kind, widget.kind.name,
+                eye, point, pose, null, it.gripFrame.centerOf(pose)) } }
+            if (instance.deskProp != null) scene.propSceneSurface?.let { source ->
+                it.sceneDrag = ScenePropDrag(source, instance.deskProp, checkNotNull(instance.support), pose)
+            }
+            bindPlacementMouse(it, device, rebaseOptical = true)
         }
+        selectionVisual.value.attach(instance)
         instance.press(true)
+        if (selected === instance) touchToolbar()
         return true
     }
 
-    fun widgetMouseDevice(device: Int) = grab?.mouseDevice == device
+    fun clearProjectedMousePointer() { grab?.cursor?.clearProjectedPointer() }
+    fun placementMouseDevice(device: Int) = grab?.mouseDevice == device
     private fun traceEye() = scene.placementPose()?.position?.let { scene.owner.convertPositionFrom(it,null) }
-    fun widgetMousePointer(pointer: Long) = grab?.let { it.pointer == pointer && it.cursor != null } == true
+    fun placementMousePointer(pointer: Long) = grab?.let { it.pointer == pointer && it.cursor != null } == true
 
     fun bindMouseDevice(pointer: Long, device: Int): Boolean {
         val held = grab ?: return false
@@ -1026,12 +1093,15 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         scene.interactions.refresh(ShellInputOwner.MODEL_PLACEMENT, null, held.pointer, widgetId = held.instance.widgetId)
     }
 
-    private fun presentCursor(held: Grab) {
+    private fun presentCursor(held: Grab, finish: Boolean = false) {
         val cursor = held.cursor ?: return
         cursor.flush()
         if (held.moved) {
-            followWidgetPoint(held, checkNotNull(held.widgetDrag), cursor.point)
-            held.cursorPending = false
+            val grounded=held.sceneDrag?.let { it.floorPatch!=null && it.wallPatch==null } == true
+            val group = cursor.advance(frameSeconds, finish || grounded)
+            val pose = held.gripFrame.bodyFrom(group)
+            traceEye()?.let { eye -> held.trace?.let { cursor.traceSample(it, eye, group.position) } }
+            if (pose != held.free || !held.surface) moveGrab(held, pose, perspectiveFloor = true)
         }
     }
 
@@ -1058,15 +1128,41 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
     }
 
-    private fun moveGrab(held: Grab, free: ShellPose) {
+    private fun moveGrab(held: Grab, free: ShellPose, perspectiveFloor: Boolean = held.perspectiveFloor) {
+        held.perspectiveFloor = perspectiveFloor
         beginSurface(held)
         held.free = free
+        if (free != held.start) held.instance.turnedMenuContact = null
         val bounds = held.instance.support
         val previous = held.instance.pose
         val onProp = if (bounds == null || !held.surface) free else
             scene.propSurfaces.preview(checkNotNull(held.instance.propKey),free,bounds,previous)
         val drag = held.sceneDrag
-        held.instance.pose = drag?.project(previous,onProp) ?: onProp
+        val sight = if (drag != null && perspectiveFloor) {
+            held.cursor?.floorSight(held.floorGrip) ?: traceEye()?.let { eye ->
+                SceneFloorSight(eye,held.placementDrag?.targetPoint,held.floorGrip) { distance ->
+                    held.distanceScale.factor(distance).coerceIn(held.instance.scaleRange)
+                }
+            }
+        } else null
+        val actual = drag?.project(previous,onProp,sight) ?: onProp
+        val prop = scene.propSurfaces.previewContact.takeIf { bounds != null && held.surface }
+        val floor = drag?.floorPatch != null
+        val wall = drag?.wallPatch != null
+        val contact = if (prop != null || floor || wall) PlacementContact(prop, floor, wall) else null
+        val movingBody = held.corner == null && held.contacts.size < 2
+        if (movingBody && contact != held.snapContact) held.instance.beginSnap(actual)
+        else if (!movingBody) held.instance.clearSnap()
+        held.snapContact = contact
+        held.instance.pose = actual
+        if (sight != null && drag?.floorPatch != null && drag.wallPatch == null) {
+            // The contact is the committed display/drag baseline, not just a late transform.
+            // No partial free-depth follow remains to run against the support on later frames.
+            held.free=actual
+            val group=held.gripFrame.groupPose(actual)
+            held.cursor?.constrainTo(group)
+            held.placementDrag?.constrainTo(group.position,actual.compose(ShellPose(held.floorGrip)).position,actual.scale)
+        } else held.cursor?.releaseSurfaceConstraint()
         if (drag != null && drag.floorPatch == null && drag.wallPatch == null && sceneContactPreview.isInitialized())
             sceneContactPreview.value.hide()
     }
@@ -1079,7 +1175,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             return true
         }
         held.nativeDrag = true
-        val motion = held.widgetDrag ?: return false
+        val motion = held.placementDrag ?: return false
         if (held.paired || kind == InteractionKind.Pointer) return false
         held.pendingMovement = motion.beginHandGesture(current, scene.dragDepthSample(kind, scene.handPosition(rawHand)), frameSeconds)
             ?: return false
@@ -1091,16 +1187,16 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         if (held.instance.locked) return true
         if (held.directBody || held.cursor != null) return true // Their raw pointer owns motion, never repeat SDK displacement.
         if (held.kind != InteractionKind.Pointer && kind != held.kind) {
-            held.widgetDrag?.observeHand(null, frameSeconds)
+            held.placementDrag?.observeHand(null, frameSeconds)
             return true
         }
         if (!held.nativeDrag && target == held.target) held.nativeDrag = true
         if (!held.nativeDrag && !held.paired) return false
         if (!held.paired) {
             var movement = scene.dragDisplacement(delta)
-            val motion = held.widgetDrag
+            val motion = held.placementDrag
             val depth = if (motion != null) scene.dragDepthSample(held.kind, scene.handPosition(rawHand)) else null
-            if (held.instance.widgetId != null) {
+            if (motion != null || held.instance.widgetId != null) {
                 movement += held.pendingMovement
                 if (!held.moved && length(movement) <= .012f) {
                     held.pendingMovement = movement
@@ -1114,8 +1210,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             val corner = held.corner
             when {
                 corner != null -> resizeCorner(held, corner, movement)
-                motion != null -> moveWidget(held, motion, movement, depth)
-                held.kind == InteractionKind.Pointer -> moveGrab(held, held.free.copy(position = held.free.position + movement))
+                motion != null -> movePlacement(held, motion, movement, depth)
+                held.kind == InteractionKind.Pointer -> moveGrab(held, held.free.copy(position = held.free.position + movement), perspectiveFloor = true)
                 else -> {
                     val grip = bodyGrip(held)
                     moveBody(held, grip, grip.point + movement)
@@ -1131,9 +1227,11 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val eye = if (held.kind == InteractionKind.Pointer) scene.placementPose()?.position?.let {
             scene.owner.convertPositionFrom(it, null)
         } else null
-        val resize = held.cornerResize ?: ModelCornerResize(held.start, instance.half, sign, held.first, eye)
+        val resize = held.cornerResize ?: ModelCornerResize(held.start, instance.interactionHalf, sign, held.first, eye, instance.scaleRange, instance.interactionCenter)
             .also { held.cornerResize = it }
-        moveGrab(held, resize.move(movement, eye))
+        val previousScale = instance.pose.scale
+        moveGrab(held, resize.move(movement, eye), perspectiveFloor = false)
+        if (instance.pose.scale != previousScale) held.adoptManualSize(traceEye())
         selectionVisual.value.updateScale(instance)
     }
 
@@ -1162,8 +1260,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun finish(commit: Boolean, releasedAt: Long? = null) {
         val held = grab ?: return
         if (commit) {
-            held.cursor?.flush()
-            if (held.cursorPending) presentCursor(held)
+            if (held.cursor != null) presentCursor(held, finish = true)
             // A measured surface can arrive between the last pointer sample and release.
             if (held.surface && held.sceneDrag != null) moveGrab(held, held.free)
         }
@@ -1178,25 +1275,33 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val dropTarget = if (commit && held.surface && held.trace != null) scene.propSurfaces.previewTargetName else null
         var drop: PropDrop? = null
         if (commit) {
+            if (!held.surface) held.interruptedSnap?.let { instance.beginSnap(it); instance.pose = it }
             if (held.instance.pose.scale != held.start.scale) held.instance.updateBodyShape()
             if (held.surface) {
                 instance.support?.let { support ->
                     drop = scene.propSurfaces.finish(checkNotNull(instance.propKey), instance.pose, support)
+                    if (drop == PropDrop.BOUND && instance.widgetId != null && instance.actualMenuContact() == DeskPropKind.BLACKBOARD)
+                        instance.widgetYaw = 0f
                     instance.followProp()
                 }
+                instance.distanceScale = held.distanceScale
                 instance.persist()
                 instance.commitPropMotion()
             }
         } else if (!instance.locked) {
-            held.instance.pose = held.start
+            held.instance.turnedMenuContact = held.initialMenuContact
+            val restored = held.interruptedSnap ?: held.start
+            if (held.snapContact != null || held.interruptedSnap != null) held.instance.beginSnap(restored)
+            else held.instance.clearSnap()
+            held.instance.pose = restored
             if (held.surface) { scene.propSurfaces.clearPreview(); instance.followProp() }
             selectionVisual.value.updateScale(held.instance)
         }
         val click = commit && releasedAt != null && !held.paired && !held.moved && held.target == instance.root &&
             releasedAt - held.startedMillis < ViewConfiguration.getLongPressTimeout()
-        if (click && id != null) instance.edit()
-        else if (click && instance !== lessonInstance) toggleToolbar(instance)
+        if (click && instance !== lessonInstance) toggleToolbar(instance)
         else if (selected === instance) touchToolbar()
+        if (selected !== instance && selectionVisual.isInitialized()) selectionVisual.value.detach(instance)
         held.trace?.let { trace ->
             traceEye()?.let { instance.traceRoot(trace,it) }
             trace.mark(if(commit)"release" else "cancel", drop?.name, dropTarget)
@@ -1206,8 +1311,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun rotate(key: ModelPlacementToolbarKey, direction: Float) {
         val instance = selected?.takeIf { !it.locked && toolbarKey == key } ?: return
         stopContinuousTurn()
-        val pose = instance.pose
-        instance.pose = pose.copy(rotation = turned(pose.rotation, direction * MODEL_TURN_STEP_DEGREES))
+        instance.keepMenuContactForTurn()
+        instance.applyToolbarTurn(instance.pose.rotation, instance.widgetYaw, direction * MODEL_TURN_STEP_DEGREES)
         commitTurn(instance)
         syncToolbar()
         touchToolbar(key)
@@ -1224,6 +1329,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun beginContinuousTurn(key: ModelPlacementToolbarKey, direction: Float): AutoCloseable {
         val instance = selected?.takeIf { !it.locked && toolbarKey == key } ?: return AutoCloseable {}
         stopContinuousTurn()
+        instance.keepMenuContactForTurn()
         val turn = ContinuousTurn(instance, instance.pose.rotation, direction)
         continuousTurn = turn
         touchToolbar(key)
@@ -1247,9 +1353,13 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
     fun removeProp(id: String) { props[id]?.let(::removeInstance) }
 
-    fun removeWidget(widgetId: String) {
-        widgets[widgetId]?.let(::removeInstance)
+    fun toggleWidgetMenu(key: ModelPlacementToolbarKey) {
+        val instance = selected?.takeIf { !it.locked && toolbarKey == key } ?: return
+        instance.toggleMenu()
+        touchToolbar(key)
     }
+
+    fun widgetLocked(widgetId: String) = widgets[widgetId]?.locked == true
 
     private fun removeInstance(instance: Instance) {
         if (grab?.instance === instance) finish(commit = false)
@@ -1276,8 +1386,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         frameSeconds = if (previousFrame == 0L) 0f else (timeNanos - previousFrame).coerceAtLeast(0L) / 1_000_000_000f
         previousFrame = timeNanos
         grab?.let { if (it.cursor != null) presentCursor(it) }
-        if (restorePending && scene.content != null && !scene.onboarding.active) restoreWidgets()
-        if (!scene.onboarding.active && waitingForHead.isNotEmpty() && scene.placementPose() != null) {
+        if (restorePending && scene.entryObjectsReady && scene.content != null && !scene.onboarding.active) restoreWidgets()
+        if (!scene.onboarding.active && scene.entryObjectsReady && waitingForHead.isNotEmpty() && scene.placementPose() != null) {
             val pending = waitingForHead.toList()
             waitingForHead.clear()
             for (model in pending) summon(model)
@@ -1292,15 +1402,23 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
         }
         audio?.presentOrb(timeNanos, reducedMotion)
-        if (stageVisible) grab?.sceneDrag?.let { drag ->
-            if (drag.floorPatch != null || drag.wallPatch != null) sceneContactPreview.value.present(drag, timeNanos)
+        if (stageVisible) grab?.let { held ->
+            val body = held.instance.support
+            val propPreview = if (held.instance.widget != null && held.surface && body != null)
+                scene.propSurfaces.contactPreview(held.instance.pose,body) else null
+            val environment = held.sceneDrag
+            when {
+                propPreview != null -> sceneContactPreview.value.present(propPreview,timeNanos)
+                environment != null && (environment.floorPatch != null || environment.wallPatch != null) ->
+                    sceneContactPreview.value.present(environment,timeNanos)
+                sceneContactPreview.isInitialized() -> sceneContactPreview.value.hide()
+            }
         }
         grab?.let { held -> held.trace?.let { trace -> traceEye()?.let { held.instance.traceRoot(trace,it) } } }
         continuousTurn?.let { turn ->
             val start = turn.startNanos ?: timeNanos.also { turn.startNanos = it }
             val degrees = ((timeNanos - start) / 1_000_000_000.0 * 60.0 * turn.direction % 360.0).toFloat()
-            val rotation = turned(turn.initialRotation, degrees)
-            turn.instance.pose = turn.instance.pose.copy(rotation = rotation)
+            turn.instance.applyToolbarTurn(turn.initialRotation, turn.initialWidgetYaw, degrees)
         }
         syncToolbar()
         if (selectionVisual.isInitialized()) selectionVisual.value.updateScales()
@@ -1311,6 +1429,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         clearAim()
         for (instance in movingModels) {
             instance.interruptTear()
+            instance.finishSnap()
             instance.motion?.pause()
         }
     }
@@ -1320,12 +1439,12 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val key = checkNotNull(toolbarKey)
         val head = scene.placementPose() ?: return
         val eye = scene.owner.convertPositionFrom(head.position, null)
-        val pose = instance.pose
+        val pose = instance.presentedPose
         val localUp = pose.rotation.conjugate().rotateVector(Vector3(0f, 1f, 0f))
-        val half = instance.half
+        val half = instance.interactionHalf
         val extent = (abs(localUp.x) * half.x + abs(localUp.y) * half.y + abs(localUp.z) * half.z) * pose.scale
         val anchor = toolbarAnchor.components.get<TransformComponent>()!!
-        val top = pose.position + Vector3(0f, extent, 0f)
+        val top = pose.compose(ShellPose(instance.interactionCenter)).position + Vector3(0f, extent, 0f)
         val scale = ModelDistanceScale.normalizedFactor(length(top - eye), ModelWindowPlacement.DISTANCE_M)
         val position = top + Vector3(0f, (ModelPlacementToolbarLayout.heightM(key.locked) / 2f + ModelWindowChrome.GAP_M) * scale, 0f)
         if (anchor.scaleVector != Vector3(scale)) anchor.scaleVector = Vector3(scale)
@@ -1341,13 +1460,21 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     private inner class Instance(
         val model: PlacementModel, val propId: String?, val root: Entity, val visual: Entity, val center: Vector3,
         val half: Vector3, initialPose: ShellPose, private val rig: WidgetDeskNoteRig?, private val face: DeskWidgetFace?,
-        val support: MountBody?, var locked: Boolean,
+        val support: MountBody?, var locked: Boolean, var widgetYaw: Float,
+        savedDistanceScale: ModelDistanceScale?,
     ) : AutoCloseable {
         private val rootTransform = root.components.get<TransformComponent>()!!
         private val visualTransform = visual.components.get<TransformComponent>()!!
         private var bodyShape: PlacementHitShape? = null
         private val portalVisuals = linkedMapOf<Entity, PortalVisual>()
         private var stageMask: AutoCloseable? = null
+        private var spatialDraw: AutoCloseable? = null
+        fun registerSpatialDraw() { spatialDraw=scene.drawLayers.registerSpatial(root,visual,frontBlend=rig?.cover) }
+        val scaleRange = model.scaleRange(half * 2f)
+        val interactionBounds = if ((model as? PlacementModel.Widget)?.kind == DeskWidgetKind.AUDIO_VISUALIZER)
+            AudioDiscShape.subjectBounds(center) else ContactBounds(half * -1f, half)
+        val interactionCenter = (interactionBounds.min + interactionBounds.max) * .5f
+        val interactionHalf = (interactionBounds.max - interactionBounds.min) * .5f
         val widget = model as? PlacementModel.Widget
         val widgetId = widget?.widgetId
         val deskProp = (model as? PlacementModel.Prop)?.kind
@@ -1359,7 +1486,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         private var sampledTear = false
         private var visibleScale = 1f
         fun traceRoot(trace: ModelDragTrace, eye: Vector3) {
-            trace.root(eye, ShellPose(rootTransform.position,rootTransform.quaternion,pose.scale),visualTransform.scaleVector.x)
+            trace.root(eye, ShellPose(rootTransform.position,rootTransform.quaternion,presentedPose.scale),visualTransform.scaleVector.x)
         }
         private var follower: AutoCloseable? = null
         // Existing notebook attachments in saved worlds use "book:<id>".
@@ -1367,6 +1494,18 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             ?: propId?.let { "prop:$it" }
         var failed = false
             private set
+        var turnedMenuContact: DeskPropKind? = null
+        fun actualMenuContact(): DeskPropKind? = propKey?.let {
+            scene.propSurfaces.presentedKind(it, grab?.let { held -> held.instance === this && held.surface } == true)
+        }
+        fun keepMenuContactForTurn() {
+            if (widgetId != null && (followEditor != null || followClipboard != null) && turnedMenuContact == null)
+                turnedMenuContact = actualMenuContact()
+        }
+        fun applyToolbarTurn(initial: Quat, initialYaw: Float, degrees: Float) {
+            if (widgetId != null) widgetYaw = (initialYaw + degrees) % 360f
+            pose = pose.copy(rotation = turned(initial, degrees))
+        }
         var followClipboard: BoundMenu? = null
         var followEditor: BoundMenu? = null
             set(value) {
@@ -1378,33 +1517,54 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
         /** Capture membership only on pickup (or after two-hand resizing), never rebuild a moving grip from animated visuals. */
         fun gripFrame(): WidgetGripFrame {
-            if (followEditor == null && followClipboard == null) return WidgetGripFrame.BODY
-            var bounds = ContactBounds(half * -1f, half)
+            if (followEditor == null && followClipboard == null && interactionCenter == Vector3.ZERO) return WidgetGripFrame.BODY
+            var bounds = interactionBounds
             bounds = followEditor?.includeVisible(bounds, pose) ?: bounds
             bounds = followClipboard?.includeVisible(bounds, pose) ?: bounds
             return WidgetGripFrame.from(bounds)
         }
 
+        var distanceScale = savedDistanceScale ?: ModelDistanceScale(base = initialPose.scale, profile = model.distanceProfile)
+        private val snapMotion = ShellSnapMotion()
+        var presentedPose = initialPose
+            private set
         var pose = initialPose
             set(value) {
-                val previous = field
                 field = value
-                if (value.position != previous.position) {
-                    rootTransform.position = value.position
-                    portalVisuals.values.forEach { it.root.components.get<TransformComponent>()!!.position = value.position }
-                }
-                if (value.rotation != previous.rotation) {
-                    rootTransform.quaternion = value.rotation
-                    portalVisuals.values.forEach { it.root.components.get<TransformComponent>()!!.quaternion = value.rotation }
-                }
-                if (value.scale != previous.scale) updateVisualScale()
-                if (value != previous) propId?.let { scene.propSurfaces.move(it,value) }
-                // Contact can change without a different body transform (e.g. an overhanging release).
-                syncMenus()
+                presentPose(snapMotion.sample(value, previousFrame, reduced))
             }
+        fun beginSnap(target: ShellPose) {
+            snapMotion.begin(presentedPose, target, previousFrame)
+            if (snapMotion.running) wake()
+        }
+        fun clearSnap() { snapMotion.clear() }
+        fun finishSnap() { snapMotion.clear(); presentPose(pose) }
+        fun interruptSnap(): ShellPose? {
+            if (!snapMotion.running) return null
+            val target = pose
+            snapMotion.clear()
+            pose = presentedPose
+            return target
+        }
+        private fun presentPose(value: ShellPose) {
+            val previous = presentedPose
+            presentedPose = value
+            if (value.position != previous.position) {
+                rootTransform.position = value.position
+                portalVisuals.values.forEach { it.root.components.get<TransformComponent>()!!.position = value.position }
+            }
+            if (value.rotation != previous.rotation) {
+                rootTransform.quaternion = value.rotation
+                portalVisuals.values.forEach { it.root.components.get<TransformComponent>()!!.quaternion = value.rotation }
+            }
+            if (value.scale != previous.scale) updateVisualScale()
+            if (value != previous) propId?.let { scene.propSurfaces.move(it,value) }
+            // Contact can change without a different body transform (e.g. an overhanging release).
+            syncMenus()
+        }
         fun syncMenus() {
-            followEditor?.invoke(pose)
-            followClipboard?.invoke(pose)
+            followEditor?.invoke(presentedPose)
+            followClipboard?.invoke(presentedPose)
         }
 
         init {
@@ -1417,8 +1577,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
         fun record(): ModelWorldObject {
             // Saving a world from another input source must not commit an in-flight drag preview.
-            val committed = grab?.takeIf { it.instance === this }?.start ?: pose
-            return ModelWorldObject(model, committed.position, committed.rotation, committed.scale, propId, locked)
+            val held = grab?.takeIf { it.instance === this }
+            val committed = held?.let { it.interruptedSnap ?: it.start } ?: pose
+            return ModelWorldObject(model, committed.position, committed.rotation, committed.scale, propId, locked, widgetYaw,
+                distanceScale.referenceDistance, distanceScale.baseScale, distanceScale.profile == ModelDistanceProfile.OBJECT)
         }
         fun persist() { if (widgetId != null || deskProp != null) widgetPlacements.put(record()) }
 
@@ -1430,10 +1592,9 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
         }
 
-        fun edit(): Boolean {
+        fun toggleMenu(): Boolean {
             val item = widget ?: return false
             if (!root.enabled || !scene.acceptsInput || motion?.issuing == true) return false
-            select(this)
             return if (item.kind == DeskWidgetKind.NOTEBOOK) scene.openDeskNoteEditor(item.widgetId)
                 else scene.openWidgetMenu(item.widgetId, item.kind)
         }
@@ -1446,8 +1607,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 isAccessibilityElement = true
             })
             scene.content?.setAccessibilityActions(root, "widget.$role.$id") {
-                onClick(label = scene.activity.getString(if (kind == DeskWidgetKind.NOTEBOOK) R.string.widget_book_edit
-                    else R.string.placement_widget_menu)) { edit() }
+                onClick(label = scene.activity.getString(R.string.model_placement_tools)) {
+                    if (!root.enabled || !scene.acceptsInput || onboardingSuspended) false
+                    else { toggleToolbar(this@Instance); true }
+                }
             }
         }
 
@@ -1500,7 +1663,11 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             wake()
         }
         fun tickMotion(now: Long, reduced: Boolean): Boolean {
-            val spring = spring ?: return false
+            if (snapMotion.running) {
+                presentPose(snapMotion.sample(pose, now, reduced))
+                if (!snapMotion.running && grab?.instance !== this) commitPropMotion()
+            }
+            val spring = spring ?: return snapMotion.running
             val state = motion
             val completed = state?.step(now, reduced)
             if (state == null) spring.step(now, reduced)
@@ -1530,11 +1697,11 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 return false
             }
             completed?.invoke()
-            return state?.awake == true || spring.moving || facePending
+            return state?.awake == true || spring.moving || facePending || snapMotion.running
         }
 
         private fun updateVisualScale() {
-            val size = pose.scale * visibleScale
+            val size = presentedPose.scale * visibleScale
             visualTransform.position = center * -size
             visualTransform.scaleVector = Vector3(size)
             portalVisuals.values.forEach { instance ->
@@ -1604,8 +1771,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     group
                 }
                 replica.components.get<TransformComponent>()!!.apply {
-                    position = pose.position
-                    quaternion = pose.rotation
+                    position = presentedPose.position
+                    quaternion = presentedPose.rotation
                 }
                 copy.components.get<TransformComponent>()!!.apply {
                     position = visualTransform.position
@@ -1648,7 +1815,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
         fun updateBodyShape() {
             val previous = bodyShape
-            val next = PlacementHitShape.create(deskProp,center,half,pose.scale)
+            val next = PlacementHitShape.create(deskProp,widget?.kind,center,half,pose.scale)
             try {
                 val collision = root.components.get<CollisionComponent>()
                 if (collision == null) {
@@ -1681,30 +1848,29 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 scene.content?.clearAccessibilityActions(root)
                 closeMenu(id)
             }
+            spatialDraw?.close(); spatialDraw=null
             root.destroy()
             bodyShape?.close()
         }
     }
 
-    private class Corner(val instance: Instance, val entity: Entity, val sign: Vector3) {
+    private class Corner(val instance: Instance, val entity: Entity, val visual: Entity, val sign: Vector3,
+        val mesh: MeshResource) {
         val id = entity.getUUID()
         val transform = entity.components.get<TransformComponent>()!!
-        var offset = Vector3.ZERO
-        var world = Vector3.ZERO
-        var markerScale = 1f
     }
 
-    private class CornerSet(val corners: List<Corner>) {
-        var pose: ShellPose? = null
-        var viewer: Vector3? = null
-        var sizeLimit = 1f
+    private class CornerSet(val corners: List<Corner>, val frame: Entity?, val frameMesh: MeshResource?,
+        val styleBase: Float, val draws: List<AutoCloseable>) {
+        var scale = Float.NaN
     }
 
-    /** Eight independently hittable, square-ended trihedral marks. No connecting edges. */
+    /** One selection box, one style scale and one stroke, including all dashes and corner arms. */
     private inner class SelectionVisual : AutoCloseable {
         private val arm = ShellWindowControlAppearance.cornerRadius + ShellWindowControlAppearance.cornerLeg
         private val stroke = 2f * ShellWindowControlAppearance.cornerHalfStroke
-        private val hitShape = ShapeResource.createSphere(.025f).also { it.toGlobal() }
+        private val hitRadius = .035f
+        private val hitShape = ShapeResource.createSphere(hitRadius).also { it.toGlobal() }
         private val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             val color = ModelControlDimensions.CORNER_COLOR
             setBaseColor(Color4(Color.red(color) / 255f, Color.green(color) / 255f, Color.blue(color) / 255f, 1f))
@@ -1714,54 +1880,72 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             setDepthWrite(false)
             toGlobal()
         }
-        // Unselected widget corners are hittable too; every set shares the same resources.
-        private val geometry = buildList {
-            for (x in listOf(-1f, 1f)) for (y in listOf(-1f, 1f)) for (z in listOf(-1f, 1f)) {
-                val sign = Vector3(x, y, z)
-                add(sign to cornerMesh(sign))
-            }
+        private val signs = buildList {
+            for (x in listOf(-1f, 1f)) for (y in listOf(-1f, 1f)) for (z in listOf(-1f, 1f)) add(Vector3(x,y,z))
         }
         private val sets = mutableMapOf<Instance, CornerSet>()
         private val hits = mutableMapOf<Long, Corner>()
         private var highlighted: Corner? = null
 
-        private fun cornerMesh(sign: Vector3): MeshResource {
+        private fun appendBox(positions: MutableList<Vector3>, indices: MutableList<Int>, low: Vector3, high: Vector3) {
+            val base = positions.size
+            for (z in listOf(low.z, high.z)) for (y in listOf(low.y, high.y)) for (x in listOf(low.x, high.x))
+                positions.add(Vector3(x, y, z))
+            indices.addAll(listOf(0,2,3,0,3,1,4,5,7,4,7,6,0,1,5,0,5,4,
+                2,6,7,2,7,3,0,4,6,0,6,2,1,3,7,1,7,5).map { base + it })
+        }
+
+        // Units are the shared visual style's metres; short axes limit arm length, never the hit radius or stroke.
+        private fun cornerMesh(sign: Vector3, arms: FloatArray): MeshResource {
             val positions = mutableListOf<Vector3>()
             val indices = mutableListOf<Int>()
             val halfStroke = stroke / 2f
-            // The central cube joins three straight bars, whose inner end meets its face.
-            fun box(low: Vector3, high: Vector3) {
-                val base = positions.size
-                for (z in listOf(low.z, high.z)) for (y in listOf(low.y, high.y)) for (x in listOf(low.x, high.x))
-                    positions.add(Vector3(x, y, z))
-                indices.addAll(listOf(0,2,3,0,3,1,4,5,7,4,7,6,0,1,5,0,5,4,
-                    2,6,7,2,7,3,0,4,6,0,6,2,1,3,7,1,7,5).map { base + it })
-            }
+            fun box(low: Vector3, high: Vector3) = appendBox(positions, indices, low, high)
             box(Vector3(-halfStroke), Vector3(halfStroke))
-            val signs = listOf(sign.x, sign.y, sign.z)
+            val direction = listOf(sign.x, sign.y, sign.z)
             for (axis in 0..2) {
                 val low = FloatArray(3) { -halfStroke }
                 val high = FloatArray(3) { halfStroke }
-                if (signs[axis] > 0f) { low[axis] = -arm; high[axis] = -halfStroke }
-                else { low[axis] = halfStroke; high[axis] = arm }
+                if (direction[axis] > 0f) { low[axis] = -arms[axis]; high[axis] = -halfStroke }
+                else { low[axis] = halfStroke; high[axis] = arms[axis] }
                 box(Vector3(low[0], low[1], low[2]), Vector3(high[0], high[1], high[2]))
             }
-            return MeshResource.createWithMeshModel(MeshModel(positions, indices), name = "model-selection-corner")
-                .also { it.toGlobal() }
+            return MeshResource.createWithMeshModel(MeshModel(positions, indices), name = "model-selection-corner").also { it.toGlobal() }
+        }
+
+        private fun frameMesh(edge: FloatArray, arms: FloatArray, styleBase: Float): MeshResource {
+            val positions = mutableListOf<Vector3>()
+            val indices = mutableListOf<Int>()
+            val line = stroke * styleBase * .5f
+            for (axis in 0..2) for (a in listOf(-1f, 1f)) for (b in listOf(-1f, 1f)) {
+                val inset = arms[axis] * styleBase
+                val length = 2f * (edge[axis] - inset)
+                if (length <= 0f) continue
+                val count = (length / (.045f * styleBase)).toInt().coerceIn(1, 32)
+                val step = length / count
+                val first = (axis + 1) % 3; val second = (axis + 2) % 3
+                for (dash in 0 until count) {
+                    val low = FloatArray(3); val high = FloatArray(3)
+                    low[first] = a * edge[first] - line; high[first] = a * edge[first] + line
+                    low[second] = b * edge[second] - line; high[second] = b * edge[second] + line
+                    low[axis] = -edge[axis] + inset + step * (dash + .20f)
+                    high[axis] = -edge[axis] + inset + step * (dash + .80f)
+                    appendBox(positions, indices, Vector3(low[0], low[1], low[2]), Vector3(high[0], high[1], high[2]))
+                }
+            }
+            return MeshResource.createWithMeshModel(MeshModel(positions, indices), name = "model-selection-frame").also { it.toGlobal() }
         }
 
         fun hit(id: Long) = hits[id]
+        fun reach(instance: Instance) = sets[instance]?.let { it.styleBase * instance.presentedPose.scale * hitRadius } ?: 0f
 
         fun highlight(id: Long?) {
             val next = id?.let(hits::get)
             if (next === highlighted) return
             fun show(corner: Corner, active: Boolean) {
-                if (corner.instance.widgetId != null || corner.instance.deskProp != null) {
-                    corner.entity.components.get<ModelComponent>()!!.isVisible = active
-                } else {
-                    corner.entity.components.get<OpacityControllerComponent>()!!.opacity =
-                        if (active) 1f else ShellFrameLayout.CLICKED_CORNER_ALPHA
-                }
+                corner.visual.components.get<OpacityControllerComponent>()!!.opacity =
+                    if (active) 1f else if (corner.instance.widgetId != null || corner.instance.deskProp != null) .85f
+                    else ShellFrameLayout.CLICKED_CORNER_ALPHA
             }
             highlighted?.let { show(it, false) }
             next?.let { show(it, true) }
@@ -1771,67 +1955,75 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         fun attach(instance: Instance) {
             if (instance in sets) return
             val widget = instance.widgetId != null || instance.deskProp != null
-            val corners = geometry.map { (sign, mesh) ->
+            val pose = instance.presentedPose
+            val eye = scene.placementPose()?.let { scene.owner.convertPositionFrom(it.position, null) }
+            val styleBase = (eye?.let { ModelDistanceScale.normalizedFactor(length(pose.position-it), ModelWindowPlacement.DISTANCE_M) } ?: 1f) / pose.scale
+            val half = instance.interactionHalf
+            val edge = floatArrayOf(half.x, half.y, half.z).also { for (i in it.indices) it[i] *= MODEL_SELECTION_PADDING }
+            val arms = FloatArray(3) { minOf(arm, edge[it] * .65f / styleBase).coerceAtLeast(stroke * .5f) }
+            val corners = signs.map { sign ->
+                val mesh = cornerMesh(sign, arms)
                 val entity = Entity().also(instance.root::addChild)
-                entity.components.set(ModelComponent(mesh, material).apply { isVisible = !widget })
-                if (!widget) entity.components.set(OpacityControllerComponent(ShellFrameLayout.CLICKED_CORNER_ALPHA))
+                val visual = Entity().also(entity::addChild)
+                visual.components.set(ModelComponent(mesh, material))
+                visual.components.set(OpacityControllerComponent(if (widget) .85f else ShellFrameLayout.CLICKED_CORNER_ALPHA))
                 entity.components.set(InteractableComponent())
                 entity.components.set(CollisionComponent(collisionShape = listOf(hitShape), physicsMaterial = physics.value))
-                Corner(instance, entity, sign)
+                Corner(instance, entity, visual, sign, mesh)
             }
             for (corner in corners) hits[corner.id] = corner
-            sets[instance] = CornerSet(corners)
+            val frameMesh = if (widget) frameMesh(edge, arms, styleBase) else null
+            val frame = frameMesh?.let { mesh -> Entity().also { entity ->
+                instance.root.addChild(entity)
+                entity.components.set(ModelComponent(mesh, material))
+                entity.components.set(OpacityControllerComponent(.85f))
+            } }
+            val draws = (corners.map { it.visual } + listOfNotNull(frame)).map { scene.drawLayers.registerSpatial(instance.root,it) }
+            sets[instance] = CornerSet(corners, frame, frameMesh, styleBase, draws)
             updateScale(instance)
         }
 
-        fun updateScales() {
-            if (sets.isEmpty()) return
-            val eye = scene.placementPose()?.let { scene.owner.convertPositionFrom(it.position, null) } ?: return
-            for (instance in sets.keys) if (instance.root.enabled) updateScale(instance, eye)
-        }
+        fun updateScales() { for (instance in sets.keys) if (instance.root.enabled) updateScale(instance) }
 
-        fun updateScale(instance: Instance, eye: Vector3? = scene.placementPose()?.let { scene.owner.convertPositionFrom(it.position, null) }) {
+        fun updateScale(instance: Instance) {
             val set = sets[instance] ?: return
-            val pose = instance.pose
-            val previous = set.pose
-            val moved = pose != previous
-            if (!moved && eye == set.viewer) return
-            set.pose = pose
-            set.viewer = eye
-            val resized = previous?.scale != pose.scale
-            val half = instance.half
-            if (resized) set.sizeLimit = minOf(half.x, half.y, half.z) * pose.scale / (ModelControlDimensions.CORNER_SIZE_M * .75f)
+            val scale = instance.presentedPose.scale
+            if (set.scale == scale) return
+            set.scale = scale
+            set.frame?.components?.get<TransformComponent>()?.apply {
+                scaleVector = Vector3(scale)
+                position = instance.interactionCenter * scale
+            }
+            val half = instance.interactionHalf
+            val factor = scale * MODEL_SELECTION_PADDING
             for (corner in set.corners) {
-                if (resized) {
-                    val sign = corner.sign
-                    val factor = pose.scale * MODEL_SELECTION_PADDING
-                    corner.offset = Vector3(sign.x * half.x * factor, sign.y * half.y * factor, sign.z * half.z * factor)
-                    corner.transform.position = corner.offset
-                }
-                if (moved) corner.world = pose.position + pose.rotation.rotateVector(corner.offset)
-                val factor = if (eye == null) 1f else {
-                    val dx = corner.world.x - eye.x; val dy = corner.world.y - eye.y; val dz = corner.world.z - eye.z
-                    ModelDistanceScale.normalizedFactor(sqrt(dx * dx + dy * dy + dz * dz), ModelWindowPlacement.DISTANCE_M)
-                }
-                val scale = minOf(factor, set.sizeLimit)
-                if (corner.markerScale != scale) {
-                    corner.markerScale = scale
-                    corner.transform.scaleVector = Vector3(scale)
-                }
+                val sign = corner.sign
+                corner.transform.position = instance.interactionCenter * scale +
+                    Vector3(sign.x * half.x * factor, sign.y * half.y * factor, sign.z * half.z * factor)
+                val visualScale = scale * set.styleBase
+                // Compact speaker corners must not consume the central grab volume at the new minimum size.
+                val collisionScale = if (instance.widget?.kind == DeskWidgetKind.AUDIO_VISUALIZER)
+                    minOf(visualScale, minOf(half.x, half.y, half.z) * factor * .8f / hitRadius) else visualScale
+                corner.transform.scaleVector = Vector3(collisionScale)
+                corner.visual.components.get<TransformComponent>()!!.scaleVector = Vector3(visualScale / collisionScale)
             }
         }
 
         fun detach(instance: Instance) {
             val set = sets.remove(instance) ?: return
             if (highlighted?.instance === instance) highlight(null)
+            set.draws.forEach { it.close() }
             for (corner in set.corners) {
                 hits.remove(corner.id)
                 corner.entity.destroy()
+                corner.mesh.close()
             }
+            set.frame?.destroy()
+            set.frameMesh?.close()
         }
 
         override fun close() {
-            geometry.forEach { (_, mesh) -> mesh.close() }
+            sets.keys.toList().forEach(::detach)
             hitShape.close()
             material.close()
         }

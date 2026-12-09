@@ -13,7 +13,7 @@ class AudioDiscMotionTest {
     private val ms = 1_000_000L
     private fun band(index: Int, level: Float) = silence.copyOf().also { it[index] = level }
 
-    @Test fun aColdDiscHasOnlyStationaryPinsThatRespondLocally() {
+    @Test fun aColdDiscHasIdleLightAndOnlyPinsThatRespondLocally() {
         for (segments in listOf(8, 16, 32)) {
             val style = AudioDiscStyle(segments = segments)
             val shape = AudioDiscShape(style)
@@ -28,11 +28,14 @@ class AudioDiscMotionTest {
             assertTrue(rest > 0f)
             shape.assertNoWaveGeometry()
             motion.input(silence)
-            assertFalse(motion.step(0, false))
+            assertTrue(motion.step(0, false))
+            val restInk = motion.idlePhase
+            motion.step(80 * ms, false)
+            assertTrue(motion.turn > 0f && motion.idlePhase != restInk && motion.idleLight == 1f)
             shape.update(motion, style.amplitude)
             shape.assertNoWaveGeometry()
             motion.input(band(0, 1f))
-            for (frame in 1..20) motion.step(frame*10*ms, false)
+            for (frame in 1..20) motion.step((80+frame*10)*ms, false)
             shape.update(motion, style.amplitude)
             assertTrue(shape.pinTip(0) > rest)
             for (band in 1 until segments) assertEquals(rest, shape.pinTip(band), 0f)
@@ -111,8 +114,8 @@ class AudioDiscMotionTest {
         assertEquals((lowCrest - .005f) * 3f, crest - .005f, 1e-6f)
         for (i in base+1 until base+stride step 8*5) assertEquals(crest, shape.vertices[i], 1e-6f)
         val tip = shape.pinTip(0)
-        assertEquals(.1192f, tip, 1e-6f)
-        assertEquals((lowTip - .013f) * 3f, tip - .013f, 1e-6f)
+        assertEquals(.1272f, tip, 1e-6f)
+        assertEquals((lowTip - AudioDiscShape.meterRestTopM) * 3f, tip - AudioDiscShape.meterRestTopM, 1e-6f)
         for (band in 0 until style.segments) assertEquals(tip, shape.pinTip(band), 1e-6f)
         val bounds = AudioDiscShape.bounds
         val min = bounds.center - bounds.halfExtent
@@ -277,7 +280,7 @@ class AudioDiscMotionTest {
             disc.step(observation + 10 * ms, false)
             disc.step(interval * 4, false)
             assertEquals(3, disc.active().size) // No new waves from the release envelope.
-            assertFalse(disc.step(interval * 4 + 1360 * ms, false))
+            assertTrue(disc.step(interval * 4 + 1360 * ms, false))
             assertTrue(disc.active().isEmpty())
         }
         val disc = AudioDiscMotion()
@@ -443,13 +446,13 @@ class AudioDiscMotionTest {
         assertEquals(wave, disc.active().single())
         assertEquals(0f, disc.liveLevels[7], 0f)
         assertTrue(disc.levels(wave)[7] > 0f)
-        assertFalse(disc.step(1360 * ms, false))
+        assertTrue(disc.step(1360 * ms, false))
         shape.update(disc, style.amplitude)
         assertTrue(disc.active().isEmpty())
         shape.assertNoWaveGeometry()
-        val revision = disc.revision
-        assertFalse(disc.step(2000 * ms, false))
-        assertEquals(revision, disc.revision)
+        val angle = disc.turn
+        assertTrue(disc.step(2000 * ms, false))
+        assertTrue(disc.turn != angle && disc.idleLight == 1f)
         disc.input(band(2, .8f))
         disc.step(2100 * ms, false)
         assertEquals(0f, disc.progress(disc.active().single()), 0f)
@@ -467,8 +470,9 @@ class AudioDiscMotionTest {
         assertTrue(disc.active().isEmpty())
         disc.input(silence)
         assertFalse(disc.step(32 * ms, true))
-        for (i in 3..20) assertFalse(disc.step(i * 16 * ms, false))
         assertEquals(angle, disc.turn, 0f)
+        for (i in 3..20) assertTrue(disc.step(i * 16 * ms, false))
+        assertTrue(disc.turn != angle)
         assertTrue(disc.active().isEmpty())
     }
 
@@ -480,8 +484,8 @@ class AudioDiscMotionTest {
             val center = Vector3(-.3f, elevation, -.35f)
             val facing = discFacing(center, viewer, previous)
             assertEquals(1f, facing.rotateVector(up).y, .00001f)
-            val normal = facing.times(discTopTilt).rotateVector(up)
-            assertTrue(normal.y > .90f)
+            val normal = facing.rotateVector(up)
+            assertEquals(1f,normal.y,.00001f)
             assertEquals(elevation < 0f, Vector3.dot(normal, viewer - center) > 0f)
         }
     }

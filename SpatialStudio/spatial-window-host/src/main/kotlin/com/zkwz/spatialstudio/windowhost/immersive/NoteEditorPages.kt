@@ -114,7 +114,7 @@ internal fun HostedNoteClipboard(host: SpatialWindowHost, editorWindow: WindowId
                 if (image == null) { editing.insert(clip.markup); returnToEditor() }
                 else editing.attach(history, image, draft.id, ::returnToEditor)
             }
-            ModelPresentationFrame(entries, editing.imageFailed, editing.attaching)
+            ModelPresentationFrame(entries, draft.id, draft.saving, editing.imageFailed, editing.attaching)
         }
     }
 }

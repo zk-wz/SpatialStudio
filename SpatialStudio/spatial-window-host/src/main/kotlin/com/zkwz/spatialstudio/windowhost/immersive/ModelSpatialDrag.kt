@@ -7,16 +7,17 @@ import kotlin.math.*
 /** PLANAR DragComponent consumer recovered from the supplied WorldSpace firmware. */
 internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,initialScale: Float,depthSample: ModelSpatialDepth.Sample?=null,
     private val minimumDistance: Float=ModelWindowLimits.MIN_DISTANCE_M,
-    private val maximumDistance: Float=ModelWindowLimits.MAX_DISTANCE_M) {
+    private val maximumDistance: Float=ModelWindowLimits.MAX_DISTANCE_M,
+    private val profile: ModelDistanceProfile=ModelDistanceProfile.WINDOW) {
     var position=initialPosition; private set
     private var runtimePoint=grabPoint
     val inputPoint get()=runtimePoint
-    private var depth=depthSample?.let {ModelSpatialDepth(grabPoint,it,maximumDistance)}
+    private var depth=depthSample?.let {ModelSpatialDepth(grabPoint,it,maximumDistance,profile)}
     private var target=grabPoint
     val targetPoint get()=target
     private var filtered=grabPoint
     val displayedGrab get() = filtered
-    private val anchor=(initialPosition-grabPoint)/initialScale
+    private var anchor=(initialPosition-grabPoint)/initialScale
     private var direction=Vector3.ZERO
     private var speed=0f
     val speedMetersPerSecond get()=speed
@@ -49,7 +50,7 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
 
     /** A detector packet below click slop still belongs to the hand stream, not to pointer Down. */
     fun observeHand(sample: ModelSpatialDepth.Sample?,frameSeconds: Float) {
-        if(depth==null && sample!=null)depth=ModelSpatialDepth(target,sample,maximumDistance)
+        if(depth==null && sample!=null)depth=ModelSpatialDepth(target,sample,maximumDistance,profile)
         val radial=depth ?: return
         val previous=radial.pivot
         radial.observe(sample,frameSeconds)
@@ -70,7 +71,7 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         val raw=runtimePoint+delta
         if(!finite(raw))return
         runtimePoint=raw
-        if(depth==null && depthSample!=null)depth=ModelSpatialDepth(target,depthSample,maximumDistance)
+        if(depth==null && depthSample!=null)depth=ModelSpatialDepth(target,depthSample,maximumDistance,profile)
         val offset=anchor*scale
         val radial=depth
         target=if(radial==null) correctedTarget(raw,delta,viewer,scale) ?: return else {
@@ -86,12 +87,24 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
     }
 
     /** A captured ray with an explicit wheel depth is already a target; do not amplify it again. */
-    fun followPoint(grab: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float) {
+    fun followPoint(grab: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float,followWeight: Float=.3f) {
         if(released || !finite(grab) || !finite(viewer) || !scale.isFinite() || scale<=0f)return
         runtimePoint=grab
         val offset=anchor*scale
         target=bounded(grab+offset,viewer)-offset
-        follow(offset,viewer,frameSeconds,.3f)
+        follow(offset,viewer,frameSeconds,followWeight)
+    }
+
+    /** Resolve a blocked movement at the actual grip; keep the last raw SDK input sample. */
+    fun constrainTo(center: Vector3, grip: Vector3, scale: Float) {
+        position=center
+        anchor=(center-grip)/scale
+        target=grip
+        filtered=grip
+        depth?.constrainTo(grip)
+        speed=0f
+        direction=Vector3.ZERO
+        followSettled=true
     }
 
     private fun follow(offset: Vector3,viewer: Vector3,frameSeconds: Float,followWeight: Float) {
@@ -168,8 +181,9 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
     }
     companion object {
         /** Raw pointer Down provides hit geometry only. Only the detector can establish hand reach. */
-        fun fromPointerHit(position: Vector3, hit: Vector3, scale: Float, pivot: Vector3?) =
-            ModelSpatialDrag(position,hit,scale,pivot?.let { ModelSpatialDepth.Sample(null,it) })
+        fun fromPointerHit(position: Vector3, hit: Vector3, scale: Float, pivot: Vector3?,
+            profile: ModelDistanceProfile = ModelDistanceProfile.WINDOW) =
+            ModelSpatialDrag(position,hit,scale,pivot?.let { ModelSpatialDepth.Sample(null,it) }, profile = profile)
         private fun finite(v: Vector3)=v.x.isFinite() && v.y.isFinite() && v.z.isFinite()
         private fun length(v: Vector3)=sqrt(dot(v,v))
         private fun dot(a: Vector3,b: Vector3)=a.x*b.x+a.y*b.y+a.z*b.z

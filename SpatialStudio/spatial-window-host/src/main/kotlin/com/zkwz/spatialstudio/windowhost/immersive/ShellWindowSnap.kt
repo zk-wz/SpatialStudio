@@ -76,6 +76,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     private val enabled = mutableStateMapOf<WindowId, Unit>()
     private val attachments = mutableStateMapOf<WindowId, Placement>()
     private val leases = mutableMapOf<WindowId, ShellPoseLease>()
+    private val landings = mutableMapOf<WindowId, ShellSnapMotion>()
     private val hiddenWithOwner = mutableSetOf<WindowId>()
     private var preview: Preview? = null
     private var dragStart: Pair<WindowId, ShellPose>? = null
@@ -117,7 +118,8 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
             it.value.slot.main == main.id && it.value.slot.edge == ShellWindowSnapEdge.RIGHT
         } ?: return null
         val member = scene.windows[right.key]?.takeIf(::shown) ?: return null
-        val pose = right.value.slot.edge.pose(main.geometry, member.geometry, right.value.relativeScale)
+        val pose = if (member.id in landings) main.shellPose().relative(member.shellPose())
+            else right.value.slot.edge.pose(main.geometry, member.geometry, right.value.relativeScale)
         return pose.compose(ShellPose(Vector3(member.geometry.widthM / 2f, 0f, 0f)))
     }
 
@@ -146,6 +148,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     fun detach(id: WindowId, release: Boolean = true) {
         val visible=scene.windows[id]?.let(::shown)==true
         val relation = attachments.remove(id) ?: return
+        landings.remove(id)
         leases.remove(id)?.close()
         scene.shell.setDerivedHidden(id, false)
         if (hiddenWithOwner.remove(id) && !userMinimized(id)) scene.shell.restoreFollower(id)
@@ -159,6 +162,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     }
 
     fun removed(id: WindowId) {
+        landings.remove(id)
         if(activationOwner==id)clearActivationFeedback()
         enabled.remove(id)
         attachments.keys.filter { owner(it) == id }.forEach { detach(it, release=false) }
@@ -180,7 +184,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
             transitions.interrupt(pending.target.window, ShellPlanRejection.PRESENTATION_UNAVAILABLE)
     }
 
-    fun retired(id: WindowId) { leases.remove(id)?.close() }
+    fun retired(id: WindowId) { landings.remove(id); leases.remove(id)?.close() }
 
     fun groups(): Map<WindowId, ModelWindowGroup> {
         val byMain = attachments.entries.groupBy { it.value.slot.main }
@@ -219,6 +223,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     }
 
     fun beginMove(window: ModelWindow) {
+        landings.remove(window.id)
         clearActivationFeedback()
         clearPreview()
         dragStart = window.id to window.shellPose()
@@ -273,6 +278,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
             StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,"onboarding_snap_attached",windowId=window.id.raw,
                 fields=mapOf("page" to scene.onboarding.page.name,"edge" to placement.slot.edge.name))
         main.prop.relinquish(); window.prop.relinquish()
+        beginLanding(window, main, placement)
         follow(window, main, placement)
         scene.shell.geometryChanged(main.id)
         if (scene.focused == window.id) scene.activate(window.id)
@@ -292,7 +298,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         } else {
             val relation = attachments[window.id] ?: return
             window.interruptMotion()
-            scene.windows[relation.slot.main]?.let { follow(window, it, relation) }
+            scene.windows[relation.slot.main]?.let { beginLanding(window, it, relation); follow(window, it, relation) }
         }
     }
 
@@ -363,9 +369,18 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     private fun userMinimized(id: WindowId) =
         scene.host.workspace.metadata.get(id, ShellMetadata.windowOptions)?.minimized == true
 
+    private fun beginLanding(child: ModelWindow, main: ModelWindow, relation: Placement) {
+        val goal = main.shellPose().compose(relation.slot.edge.pose(main.geometry, child.geometry, relation.relativeScale))
+        landings[child.id] = ShellSnapMotion().apply { begin(child.shellPose(), goal, scene.frameTimeNanos) }
+    }
+
     private fun follow(child: ModelWindow, main: ModelWindow, relation: Placement) {
         if (child.manipulating || child.minimized || !child.placed) return
-        val pose = main.shellPose().compose(relation.slot.edge.pose(main.geometry, child.geometry, relation.relativeScale))
+        val goal = main.shellPose().compose(relation.slot.edge.pose(main.geometry, child.geometry, relation.relativeScale))
+        val reduced = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
+        val pose = landings[child.id]?.let { track ->
+            track.sample(goal, scene.frameTimeNanos, reduced).also { if (!track.running) landings.remove(child.id) }
+        } ?: goal
         if (child.shellPose() == pose && child.desktopAlpha == main.desktopAlpha) return
         val lease = leases[child.id]?.takeIf { it.valid }
             ?: scene.scheduler.acquire(child.poseTarget, ShellPoseDriver.ACCESSORY)?.also { leases[child.id] = it }
@@ -421,11 +436,13 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         for ((id, relation) in attachments) {
             // The exit or desktop minimize owns the child pose until it is hidden.
             if (scene.windowExit.running(id) || scene.windowExit.closing(relation.slot.main)) {
+                landings.remove(id)
                 leases.remove(id)?.close()
                 continue
             }
             val main = scene.windows[relation.slot.main]?.takeIf(::shown)
             if (main == null) {
+                landings.remove(id)
                 if (hiddenWithOwner.add(id)) scene.shell.setDerivedHidden(id, true)
                 leases.remove(id)?.close()
                 scene.windows[id]?.takeUnless { it.minimized }?.let { child ->
@@ -446,6 +463,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
         clearActivationFeedback()
         clearPreview()
         dragStart = null
+        landings.clear()
         leases.values.forEach(ShellPoseLease::close)
         attachments.clear()
         enabled.clear()

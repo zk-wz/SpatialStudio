@@ -45,8 +45,14 @@ internal class ModelTitleDepthMotion private constructor(
     initialDistance: Float,
     private val minimumDistance: Float,
     private val maximumDistance: Float,
+    private val facingOverride: ((Vector3) -> Quat?)?,
+    private val scaleRange: ClosedFloatingPointRange<Float>,
+    distanceScale: ModelDistanceScale?,
+    private val bodyOffset: Vector3,
 ) {
-    private val scale = ModelDistanceScale(initialDistance, initialPose.scale)
+    private val scale = (distanceScale ?: ModelDistanceScale(initialDistance, initialPose.scale)).also {
+        it.capture(length(initialPose.position + initialPose.rotation.rotateVector(bodyOffset * initialPose.scale) - eye))
+    }
     private val minimumDisplayedDistance = minOf(initialDistance, minimumDistance)
     private val headForward = viewRotation.rotateVector(Vector3(0f, 0f, -1f))
     private val headUp = viewRotation.rotateVector(Vector3(0f, 1f, 0f))
@@ -57,10 +63,14 @@ internal class ModelTitleDepthMotion private constructor(
     private var previousInput = initialGrab
     private var observedRay: ModelTitleCursorRay? = null
     private var hasRelativeMotion = false
+    private var hasPhysicalRelativeInput = false
+    private var surfaceConstrained = false
     private var targetGrab = initialGrab
     fun traceSample(trace: ModelDragTrace, observer: Vector3, center: Vector3) =
         trace.solve(observer, previousInput, targetGrab, center)
     private var displayedGrab = initialGrab
+    val targetGrabPoint get() = targetGrab
+    val displayedGrabPoint get() = displayedGrab
     private var pose = initialPose
     private var followsPointer = false
     val settled get() = targetGrab == displayedGrab
@@ -73,14 +83,22 @@ internal class ModelTitleDepthMotion private constructor(
             directionFromPosition(cursorRay() ?: return false) ?: return false
         } else {
             hasRelativeMotion = true
+            hasPhysicalRelativeInput = true
             observedRay = null
             directionFromRelative(relativePixels, cursorRay()) ?: return false
         }
         return steer(direction)
     }
 
-    fun continuedWheelPosition(cursor: ModelTitleCursorRay): Boolean =
-        directionFromPosition(cursor)?.let(::steer) == true
+    fun continuedWheelPosition(cursor: ModelTitleCursorRay): Boolean {
+        if (surfaceConstrained && hasPhysicalRelativeInput) {
+            // An absolute-only rehit after the body moves is not another physical mouse step.
+            // Devices without relative axes keep their original optical fallback.
+            observedRay=cursor
+            return false
+        }
+        return directionFromPosition(cursor)?.let(::steer) == true
+    }
 
     private fun steer(direction: Vector3): Boolean {
         followsPointer = true
@@ -94,6 +112,7 @@ internal class ModelTitleDepthMotion private constructor(
 
     private fun directionFromRelative(pixels: Offset, cursor: ModelTitleCursorRay?): Vector3? {
         val relativeAim = mousePlane.relativeAim(pointerDirection, inputPlaneDepth, pixels) ?: return null
+        if (surfaceConstrained) return relativeAim
         val cursorAim = cursor?.let(::cursorDirection) ?: return relativeAim
         val correction = cursorAim - relativeAim
         val correctionSize = length(correction)
@@ -147,9 +166,9 @@ internal class ModelTitleDepthMotion private constructor(
         return true
     }
 
-    fun advance(seconds: Float): ShellPose {
-        if (settled || seconds <= 0f) return pose
-        val next = displayedGrab + (targetGrab - displayedGrab) * FOLLOW_WEIGHT
+    fun advance(seconds: Float, finish: Boolean = false): ShellPose {
+        if (settled || !finish && seconds <= 0f) return pose
+        val next = if (finish) targetGrab else displayedGrab + (targetGrab - displayedGrab) * FOLLOW_WEIGHT
         displayedGrab = if (length(targetGrab - next) < 0.00001f) targetGrab else next
         val direction = unit(displayedGrab - eye) ?: return pose
         val previousOffset = pose.rotation.rotateVector(localPivot * pose.scale)
@@ -160,16 +179,37 @@ internal class ModelTitleDepthMotion private constructor(
             .coerceIn(minimumDisplayedDistance, maximumDistance)
         // Scale and the local grab offset depend on the same window-center distance.
         repeat(4) {
-            val offset = rotation.rotateVector(localPivot * scale.factor(radius))
+            val offset = rotation.rotateVector(localPivot * scaleAtGroup(direction, rotation, radius))
             radius = length(displayedGrab - offset - eye).coerceIn(minimumDisplayedDistance, maximumDistance)
         }
-        val visualScale = scale.factor(radius)
+        val visualScale = scaleAtGroup(direction, rotation, radius)
         val offset = rotation.rotateVector(localPivot * visualScale)
         val grab = eye + direction * grabRayDistance(direction, offset, radius)
         return ShellPose(grab - offset, rotation, visualScale).also { pose = it }
     }
 
-    private fun nativeFacing(position: Vector3) = ModelSpatialDrag.facing(position, eye, headForward, headUp)
+    fun floorSight(localGrip: Vector3 = localPivot) = SceneFloorSight(eye,eye+pointerDirection,localGrip,::scaleAt)
+
+    /** A real support surface consumed the inward depth request. Make its actual grip the
+     * next integration baseline, so no latent remote target can keep moving after input stops. */
+    fun constrainTo(actual: ShellPose) {
+        surfaceConstrained=true
+        val grip=actual.compose(ShellPose(localPivot)).position
+        // Retain the physical optical direction. Reprojecting it from the moved
+        // model would feed the rendered surface back into the mouse aim.
+        pointerDepth=dot(grip-eye,pointerDirection).coerceAtLeast(0f)
+        previousInput=eye+pointerDirection*pointerDepth
+        pose=actual
+        targetGrab=grip
+        displayedGrab=grip
+    }
+
+    fun releaseSurfaceConstraint() { surfaceConstrained=false }
+
+    fun scaleAt(radius: Float) = scale.factor(radius).coerceIn(scaleRange)
+
+    private fun nativeFacing(position: Vector3) = if (facingOverride != null) facingOverride.invoke(position)
+        else ModelSpatialDrag.facing(position, eye, headForward, headUp)
 
     private fun cursorDirection(cursor: ModelTitleCursorRay): Vector3? {
         val ray = unit(cursor.point - cursor.eye) ?: return null
@@ -178,8 +218,20 @@ internal class ModelTitleDepthMotion private constructor(
         return unit(cursor.eye + ray * depth - eye)
     }
 
+    /** The grip group can include an open panel, but only the body center determines size. */
+    private fun scaleAtGroup(ray: Vector3, rotation: Quat, radius: Float): Float {
+        var visual = scaleAt(radius)
+        if (bodyOffset == Vector3.ZERO) return visual
+        repeat(8) {
+            val gripOffset = rotation.rotateVector(localPivot * visual)
+            val group = ray * grabRayDistance(ray, gripOffset, radius) - gripOffset
+            visual = scaleAt(length(group + rotation.rotateVector(bodyOffset * visual)))
+        }
+        return visual
+    }
+
     private fun grabDepthAtWindowDistance(ray: Vector3, rotation: Quat, radius: Float): Float =
-        grabRayDistance(ray, rotation.rotateVector(localPivot * scale.factor(radius)), radius)
+        grabRayDistance(ray, rotation.rotateVector(localPivot * scaleAtGroup(ray, rotation, radius)), radius)
 
     companion object {
         private const val FOLLOW_WEIGHT = .3f
@@ -212,11 +264,15 @@ internal class ModelTitleDepthMotion private constructor(
             mousePlane: ModelMousePlane = ModelMousePlane(Vector3(1f, 0f, 0f), Vector3(0f, 1f, 0f)),
             minimumDistance: Float = ModelWindowLimits.MIN_DISTANCE_M,
             maximumDistance: Float = ModelWindowLimits.MAX_DISTANCE_M,
+            facing: ((Vector3) -> Quat?)? = null,
+            scaleRange: ClosedFloatingPointRange<Float> = 0f..Float.POSITIVE_INFINITY,
+            distanceScale: ModelDistanceScale? = null,
+            bodyOffset: Vector3 = Vector3.ZERO,
         ): ModelTitleDepthMotion? {
             val grab = pose.compose(ShellPose(localPivot)).position
             if (unit(grab - eye) == null) return null
             return ModelTitleDepthMotion(pose, eye, viewRotation, mousePlane, localPivot, grab,
-                length(pose.position - eye), minimumDistance, maximumDistance)
+                length(pose.position - eye), minimumDistance, maximumDistance, facing, scaleRange, distanceScale, bodyOffset)
         }
 
         private fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z

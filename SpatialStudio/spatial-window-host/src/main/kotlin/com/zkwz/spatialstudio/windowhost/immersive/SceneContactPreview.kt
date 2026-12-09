@@ -32,22 +32,26 @@ internal class SceneContactPreview(scene: ImmersiveScene) : AutoCloseable {
     private val positions = ArrayList<Vector3>()
     private val coordinates = ArrayList<Vector2>()
     private val triangles = ArrayList<Int>()
+    private var lastSource: SceneSurfaceSource? = null
     private var lastFloor: SceneContactPatch? = null
     private var lastWall: SceneContactPatch? = null
     private var lastFrame = 0L
 
-    fun present(drag: ScenePropDrag, now: Long) {
-        val floor = drag.floorPatch
-        val wall = drag.wallPatch
+    fun present(drag: ScenePropDrag, now: Long) = present(drag.source,drag.floorPatch,drag.wallPatch,now)
+    fun present(preview: PropContactPreview, now: Long) = present(preview.source,
+        preview.patch.takeIf { it.face == SceneFace.FLOOR }, preview.patch.takeIf { it.face == SceneFace.WALL }, now)
+
+    private fun present(source: SceneSurfaceSource, floor: SceneContactPatch?, wall: SceneContactPatch?, now: Long) {
         // Surface transitions are immediate; sliding only uploads a new mesh for meaningful motion.
-        val changedFaces = (floor == null) != (lastFloor == null) || (wall == null) != (lastWall == null)
+        val changedFaces = lastSource !== source || (floor == null) != (lastFloor == null) || (wall == null) != (lastWall == null)
         if (!changedFaces && (now - lastFrame < UPDATE_NS || (samePatch(lastFloor, floor) && samePatch(lastWall, wall)))) return
+        lastSource = source
         lastFloor = floor
         lastWall = wall
         lastFrame = now
         positions.clear(); coordinates.clear(); triangles.clear()
-        if (floor != null) append(drag.source, floor)
-        if (wall != null) append(drag.source, wall)
+        if (floor != null) append(source, floor)
+        if (wall != null) append(source, wall)
         if (positions.isNotEmpty()) surface.replace(MeshModel(positions, triangles, uv0 = coordinates))
         surface.entity.enabled = positions.isNotEmpty()
     }
@@ -107,6 +111,7 @@ internal class SceneContactPreview(scene: ImmersiveScene) : AutoCloseable {
     fun hide() {
         if (lastFloor == null && lastWall == null) return
         surface.entity.enabled = false
+        lastSource = null
         lastFloor = null
         lastWall = null
     }

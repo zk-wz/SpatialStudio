@@ -12,6 +12,19 @@ import org.junit.Test
 class ShellFrameGeometryTest {
     private val eps=.0001f
 
+    @Test fun placementToolbarSizeBelongsToItsLockedIdentityOnEveryRecall() {
+        val density = androidx.compose.ui.unit.Density(2f)
+        val unlocked = ModelPlacementToolbarKey(1L,false,"clock")
+        val locked = unlocked.copy(locked=true)
+        val full = ModelPlacementToolbarLayout.pixelSize(unlocked,density)
+        val compact = ModelPlacementToolbarLayout.pixelSize(locked,density)
+        assertEquals(compact.width,compact.height)
+        assertTrue(full.height>compact.height)
+        assertTrue(full.width>compact.width)
+        assertEquals(compact,ModelPlacementToolbarLayout.pixelSize(locked.copy(),density))
+        assertEquals(full,ModelPlacementToolbarLayout.pixelSize(locked.copy(locked=false),density))
+    }
+
     @Test fun resizeCornersRemainDisjointAndAllControlsStayOutsideTheBody() {
         for(width in listOf(.08f,.12f,.4f,1.2f)) for(height in listOf(.2f,.8f)) {
             val m=ShellFrameLayout.metrics(width,height,fixed=false)
@@ -191,6 +204,24 @@ class ShellFrameGeometryTest {
             assertEquals(fixed.z, anchor.z, eps)
             val back = drag.move(delta * -1f, null)
             assertEquals(start.scale, back.scale, eps)
+        }
+    }
+
+    @Test fun compactSubjectResizeKeepsItsOffsetOppositeVertexAtBothScaleLimits() {
+        val start = ShellPose(Vector3(.2f, .4f, -1.3f), EulerAngles(yaw=30f).toQuat())
+        val half = AudioDiscShape.subjectHalf
+        val center = AudioDiscShape.subjectCenter(Vector3(0f,.055f,0f))
+        val sign = Vector3(1f)
+        val corner = half * MODEL_SELECTION_PADDING
+        val anchor = start.compose(ShellPose(center-corner)).position
+        val hit = start.compose(ShellPose(center+corner)).position
+        val drag = ModelCornerResize(start, half, sign, hit, null, .5f..2f, center)
+        val delta = start.rotation.rotateVector(corner) * 20f
+        val large = drag.move(delta, null)
+        val small = drag.move(delta * -2f, null)
+        for ((value, scale) in listOf(large to 2f, small to .5f)) {
+            assertEquals(scale, value.scale, eps)
+            assertEquals(0f, (value.compose(ShellPose(center-corner)).position-anchor).length(), eps)
         }
     }
 

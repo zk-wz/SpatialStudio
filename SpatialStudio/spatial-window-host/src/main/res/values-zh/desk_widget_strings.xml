@@ -2,5 +2,5 @@
 <resources>
     <string name="desk_widget_calendar">日历</string>
     <string name="desk_widget_clock">时钟</string>
-    <string name="desk_widget_audio">音频可视化</string>
+    <string name="desk_widget_audio">空间音响</string>
 </resources>

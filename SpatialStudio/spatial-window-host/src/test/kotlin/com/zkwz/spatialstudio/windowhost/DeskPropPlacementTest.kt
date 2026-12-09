@@ -19,10 +19,10 @@ class DeskPropPlacementTest {
     private fun PropSurfaces.addTable(id: String, pose: ShellPose = floorTable) =
         add(id,tableHalf,pose,DeskPropPatch(table.kind,tableCenter))
 
-    @Test fun allFourWidgetBasesTouchClothUprightEvenWhenPickedUpTilted() {
+    @Test fun nonAudioWidgetBasesTouchClothUprightEvenWhenPickedUpTilted() {
         val registry = PropSurfaces().apply { addTable("table") }
         val half = Vector3(.08f,.135f,.035f)
-        for (kind in DeskWidgetKind.entries) {
+        for (kind in DeskWidgetKind.entries.filter { it != DeskWidgetKind.AUDIO_VISUALIZER }) {
             // The notebook's rigid back and its tabletop footprint are different contacts.
             val back = if (kind == DeskWidgetKind.NOTEBOOK) ContactBounds(Vector3(-.04f,-.05f,-.02f),Vector3(.04f,.05f,.01f)) else null
             val body = MountBody.model(PlacementModel.Widget(kind,"item"),half,Vector3.ZERO,back)!!
@@ -35,9 +35,58 @@ class DeskPropPlacementTest {
             assertPoint(Vector3(.11f,.790f,.03f),pose.position - up*(half.y*pose.scale))
             if (kind == DeskWidgetKind.NOTEBOOK) assertNotebookLeaves(pose,half,registry.presentedKind("widget:item",false),-30f)
         }
-        val audio = MountBody.model(PlacementModel.Widget(DeskWidgetKind.AUDIO_VISUALIZER,"disc"),half,Vector3.ZERO,null)!!
-        val edge = ShellPose(Vector3(.36f,.790f+half.y,0f))
+    }
+
+    @Test fun speakerRestsOnItsFinalLightPlaneWithColumnsStartingAtTheSameHeight() {
+        val registry = PropSurfaces().apply { addTable("table") }
+        val bounds = AudioDiscShape.bounds
+        val center = bounds.center
+        val audio = MountBody.model(PlacementModel.Widget(DeskWidgetKind.AUDIO_VISUALIZER,"disc"),
+            bounds.halfExtent,center,null)!!
+        val mount = audio.contact(DeskPropKind.TABLE,CuboidFace.TOP)!!
+        val scale = .8f
+        val up = Vector3(0f,1f,0f)
+        val free = ShellPose(Vector3(.05f,.790f - mount.bounds.min.z * scale + .02f,.03f),
+            EulerAngles(yaw=35f).toQuat(),scale)
+        val pose = registry.preview("widget:disc",free,audio)
+        assertPoint(up,pose.rotation.rotateVector(up))
+        val anchor = pose.position + pose.rotation.rotateVector(mount.anchor * scale)
+        assertEquals(.790f,anchor.y,1e-5f)
+        assertEquals(AudioDiscShape.meterPickRadiusM*2f,mount.bounds.max.x-mount.bounds.min.x,1e-5f)
+        assertEquals(AudioDiscShape.restHeightM,AudioDiscShape.meterFootM,0f)
+        val preview = registry.contactPreview(pose,audio)!!
+        assertPoint(anchor,preview.patch.center)
+        val hit = preview.source.hit(SceneFace.FLOOR,anchor+up*.05f,up*-1f,.1f)!!
+        assertPoint(anchor,hit.point)
+        assertNull(preview.source.hit(SceneFace.FLOOR,Vector3(.5f,.84f,0f),up*-1f,.1f))
+        assertEquals(PropDrop.BOUND,registry.finish("widget:disc",pose,audio))
+        assertNull(registry.contactPreview(pose,audio))
+        val panel = audioDiscMenuPose(pose,center,.48f,.244f)
+        assertPoint(up,panel.rotation.rotateVector(up))
+        val edge = free.copy(position=Vector3(.41f,free.position.y,0f))
         assertSame(edge,registry.preview("widget:disc",edge,audio))
+    }
+
+    @Test fun speakerLightCanExtendBeyondTheTableAndItsCentralFootStillFollows() {
+        val registry = PropSurfaces().apply { addTable("table") }
+        val bounds = AudioDiscShape.bounds
+        val audio = MountBody.model(PlacementModel.Widget(DeskWidgetKind.AUDIO_VISUALIZER,"disc"),
+            bounds.halfExtent,bounds.center,null)!!
+        val mount = audio.contact(DeskPropKind.TABLE,CuboidFace.TOP)!!
+        for (scale in listOf(DeskWidgetKind.AUDIO_VISUALIZER.defaultScale,3.6f)) {
+            registry.move("table",floorTable)
+            val free = ShellPose(Vector3(.25f,.790f - mount.bounds.min.z * scale + .02f,0f),scale=scale)
+            val placed = registry.preview("widget:disc",free,audio)
+            assertEquals(PropDrop.BOUND,registry.finish("widget:disc",placed,audio))
+            var displayed = placed
+            registry.restore("widget:disc") { displayed = it }!!.use {
+                val moved = floorTable.copy(position=floorTable.position+Vector3(.3f,.1f,-.2f),
+                    rotation=EulerAngles(yaw=35f).toQuat())
+                registry.move("table",moved)
+                assertPoint(moved.compose(floorTable.relative(placed)).position,displayed.position)
+                assertEquals(scale,displayed.scale,0f)
+            }
+        }
     }
 
     private fun assertNotebookLeaves(pose: ShellPose, half: Vector3, contact: DeskPropKind?, relativeYaw: Float) {
@@ -99,9 +148,41 @@ class DeskPropPlacementTest {
         assertFalse(registry.bound("book:pad"))
         assertPoint(free.rotation.rotateVector(front),detached.rotation.rotateVector(front))
         assertNotebookLeaves(detached,half,registry.presentedKind("book:pad",false),-30f)
-        for (kind in listOf(DeskWidgetKind.CALENDAR,DeskWidgetKind.CLOCK,DeskWidgetKind.AUDIO_VISUALIZER)) {
+        for (kind in listOf(DeskWidgetKind.CALENDAR,DeskWidgetKind.AUDIO_VISUALIZER)) {
             assertNull(MountBody.model(PlacementModel.Widget(kind,"w"),half,Vector3.ZERO,null)!!.contact(board.kind,CuboidFace.FRONT))
         }
+    }
+
+    @Test fun clockBackMountsOnTheWritingPlaneAndFollowsTheBoard() {
+        val registry = PropSurfaces()
+        val root = ShellPose(Vector3(.5f,.8f,-1.7f),EulerAngles(yaw=65f,pitch=-13f).toQuat(),1.2f)
+        registry.add("board",boardHalf,root,DeskPropPatch(board.kind,boardCenter))
+        val half = Vector3(.14f,.085f,.025f)
+        val clock = MountBody.model(PlacementModel.Widget(DeskWidgetKind.CLOCK,"clock"),half,Vector3.ZERO,null)!!
+        val writingZ = BlackboardGeometry.WRITING_Z + .0007f - boardCenter.z
+        val front = Vector3(0f,0f,1f)
+        val free = root.compose(ShellPose(Vector3(0f,0f,writingZ+.05f),EulerAngles(yaw=15f).toQuat(),.7f))
+        val placed = registry.preview("widget:clock",free,clock)
+        val local = root.relative(placed)
+        assertPoint(front,local.rotation.rotateVector(front))
+        assertEquals(writingZ,local.position.z-half.z*local.scale,1e-5f)
+        assertEquals(SceneFace.WALL,registry.contactPreview(placed,clock)?.patch?.face)
+        assertEquals(PropDrop.BOUND,registry.finish("widget:clock",placed,clock))
+        registry.load(registry.snapshot())
+        var displayed = placed
+        registry.restore("widget:clock") { displayed = it }!!.use {
+            val shifted = root.copy(position=root.position+Vector3(.2f,.1f,0f),
+                rotation=EulerAngles(yaw=20f).toQuat())
+            registry.move("board",shifted)
+            assertPoint(shifted.compose(local).position,displayed.position)
+            assertPoint(shifted.rotation.rotateVector(front),displayed.rotation.rotateVector(front))
+        }
+        registry.begin("widget:clock")
+        val detached = displayed.copy(position=displayed.position+displayed.rotation.rotateVector(front)*.4f)
+        assertEquals(detached,registry.preview("widget:clock",detached,clock,displayed))
+        assertEquals(PropDrop.NO_CANDIDATE,registry.finish("widget:clock",detached,clock))
+        assertFalse(registry.bound("widget:clock"))
+        assertNotNull(clock.contact(DeskPropKind.TABLE,CuboidFace.TOP))
     }
 
     @Test fun tornPaperTouchesRecessedWritingPlaneNotTrayOrFrame() {

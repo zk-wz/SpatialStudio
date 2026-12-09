@@ -25,7 +25,6 @@
     <string name="system_scene_wait">请耐心等候</string>
     <string name="model_environment_cancel_loading">取消加载</string>
     <string name="widget_book_label">便签本</string>
-    <string name="widget_book_edit">填写便签，已打开时放弃草稿</string>
     <string name="widget_book_unavailable">便签本未能显示。</string>
     <string name="note_relocate_failed">未能在此重新摆放便签。</string>
     <string name="model_environment_hand_permission_required">请允许手部追踪权限后重试；如未出现授权提示，请在系统应用权限中开启。</string>

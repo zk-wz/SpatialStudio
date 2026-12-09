@@ -24,6 +24,20 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun entryBackdropCanSettleOnlyAfterActivationHasNoOutstandingSelection() {
+        // The presentation effect additionally waits for the matching activation acknowledgement.
+        val saved = WorkspaceEnvironmentState(ready = true, selectedId = "ArtGallery")
+        val downloading = saved.copy(pendingId = "ArtGallery", stage = "Downloading")
+        assertFalse(downloading.settledEntryBackdrop)
+        assertFalse(downloading.copy(error = "prepare").settledEntryBackdrop)
+        assertFalse(saved.copy(stage = "Saving").settledEntryBackdrop)
+        assertFalse(saved.copy(activeId = "ArtGallery").settledEntryBackdrop)
+        assertFalse(WorkspaceEnvironmentState().settledEntryBackdrop)
+        assertTrue(saved.copy(error = "load").settledEntryBackdrop)
+        assertTrue(saved.copy(selectedId = null).settledEntryBackdrop)
+    }
+
+    @Test
     fun environmentProgressOnlyRepresentsActualNetworkTransfer() {
         val pending=WorkspaceEnvironmentState(pendingId="ArtGallery",stage="Downloading",bytes=0,total=100)
         assertEquals(0f,pending.downloadFraction)
@@ -134,11 +148,11 @@ class WindowHostPureTest {
             assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_EDITOR, density).isFullyFixed)
             assertTrue(noteWindowSizing(WindowContainerSpecs.WIDGET_TOOLS, density).isFullyFixed)
             val player = WidgetMenuTarget("disc", DeskWidgetKind.AUDIO_VISUALIZER)
-            val folded = noteWindowSizing(player.menuSpec(), density)
-            val expanded = noteWindowSizing(player.menuSpec(true), density)
-            assertTrue(folded.isFullyFixed && expanded.isFullyFixed)
-            assertEquals(folded.width, expanded.width)
-            assertTrue(expanded.height > folded.maxHeight)
+            val card = noteWindowSizing(player.menuSpec(), density)
+            assertTrue(card.isFullyFixed)
+            assertEquals(WindowContainerSpecs.fullHostInitialPixels(WindowContainerSpecs.AUDIO_PLAYER,density),IntSize(card.width,card.height))
+            assertTrue(player.menuSpec().widthDp < WindowContainerSpecs.WIDGET_TOOLS.widthDp)
+            assertTrue(player.menuSpec().heightDp < WindowContainerSpecs.WIDGET_TOOLS.heightDp)
         }
         assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
         assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)

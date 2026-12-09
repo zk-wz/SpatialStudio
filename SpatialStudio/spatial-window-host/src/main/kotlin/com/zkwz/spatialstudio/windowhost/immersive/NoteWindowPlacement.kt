@@ -5,6 +5,14 @@ import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 
 internal const val NOTE_GAP_M = .035f
+internal const val AUDIO_PANEL_BOTTOM_GAP_M = .006f
+
+/** The manual turn belongs to the physical body; the business leaves use its unturned reference. */
+internal fun widgetTurnedRotation(rotation: Quat, yaw: Float): Quat =
+    if (yaw == 0f) rotation else EulerAngles(yaw = yaw).toQuat().times(rotation).normalize()
+
+internal fun widgetMenuReference(body: ShellPose, manualYaw: Float): ShellPose =
+    body.copy(rotation = widgetTurnedRotation(body.rotation, -manualYaw))
 
 /** Both notebook leaves fill the open book's two body heights; the first leaf begins at the binding's right edge. */
 internal fun WidgetMenuTarget.menuPose(body: ShellPose, half: Vector3, width: Float, height: Float,
@@ -23,27 +31,30 @@ internal fun WidgetMenuTarget.menuPose(body: ShellPose, half: Vector3, width: Fl
 
 /** The upright card sits beside the fixed platter, not at the front of its animated volume. */
 internal fun audioDiscMenuPose(body: ShellPose, modelCenter: Vector3, width: Float, height: Float): ShellPose {
-    val platter = discTopTilt.rotateVector(Vector3(0f, AudioDiscShape.restHeightM, 0f)) - modelCenter
-    val compact = WindowContainerSpecs.AUDIO_PLAYER
-    val compactHeight = width * compact.heightDp / compact.widthDp
-    val offset = platter + Vector3(AudioDiscShape.bounds.halfExtent.x + NOTE_GAP_M + width*.5f,
-        (compactHeight-height)*.5f, 0f)
-    return ShellPose(body.position + body.rotation.rotateVector(offset * body.scale), body.rotation, body.scale)
+    val platter = Vector3(0f, AudioDiscShape.restHeightM, 0f) - modelCenter
+    val upright = EulerAngles(yaw = body.rotation.toEulerAngles().yaw).toQuat()
+    // The default 180% speaker is a physical model size, not a UI magnification factor.
+    val panelScale = body.scale / DeskWidgetKind.AUDIO_VISUALIZER.defaultScale
+    val offset = Vector3(AudioDiscShape.meterPickRadiusM * body.scale + (NOTE_GAP_M + width * .5f) * panelScale,
+        (AUDIO_PANEL_BOTTOM_GAP_M + height * .5f) * panelScale, 0f)
+    val center = body.position + body.rotation.rotateVector(platter * body.scale)
+    return ShellPose(center + upright.rotateVector(offset), upright, panelScale)
 }
 
 /** Snapshot the head ray once at summon. Only the object, not its position, stays upright. */
 internal fun DeskWidgetKind.summonPose(eye: Vector3, headRotation: Quat): ShellPose = ShellPose(
     eye + headRotation.rotateVector(Vector3(0f, 0f, -.94f)),
     EulerAngles(yaw = headRotation.toEulerAngles().yaw + presentationYaw).toQuat(),
+    defaultScale,
 )
 
 internal fun ImmersiveScene.openDeskNoteEditor(widgetId: String) = host.noteWindows.edit(this, widgetId)
 internal fun ImmersiveScene.closeDeskNoteEditor(widgetId: String) = host.noteWindows.bookUnbound(this, widgetId)
 
-internal fun WidgetMenuTarget.menuSpec(audioSettingsExpanded: Boolean = false) = when {
+internal fun WidgetMenuTarget.menuSpec() = when {
     clipboardFor != null -> WindowContainerSpecs.NOTE_CLIPBOARD
     kind == DeskWidgetKind.NOTEBOOK -> WindowContainerSpecs.NOTE_EDITOR
-    kind == DeskWidgetKind.AUDIO_VISUALIZER -> if (audioSettingsExpanded) WindowContainerSpecs.AUDIO_SETTINGS else WindowContainerSpecs.AUDIO_PLAYER
+    kind == DeskWidgetKind.AUDIO_VISUALIZER -> WindowContainerSpecs.AUDIO_PLAYER
     else -> WindowContainerSpecs.WIDGET_TOOLS
 }
 
@@ -77,10 +88,14 @@ internal fun ImmersiveScene.notePaperPlacement(book: String, size: LinuxWindowSi
     val head = placementPose() ?: return null
     val viewer = owner.convertPositionFrom(head.position, null)
     val facing = spatialFacing(bounds.center, viewer, head) ?: return null
-    val right = facing.rotateVector(Vector3(1f, 0f, 0f))
+    val editorOpen = host.registry.windows.value.values.any {
+        it.widgetMenu?.widgetId == book && it.widgetMenu.clipboardFor == null && it.state == WindowState.OPEN
+    }
+    val right = facing.rotateVector(Vector3(if (editorOpen) -1f else 1f, 0f, 0f))
     val normal = facing.rotateVector(Vector3(0f, 0f, 1f))
     fun project(v: Vector3, axis: Vector3) = v.x * axis.x + v.y * axis.y + v.z * axis.z
     val eyeDepth = project(viewer - bounds.center, normal)
+    // Keep the locked open right-hand editor clear by issuing on the left.
     // Enclose the *projected* book, including its nearer corners. Separating only the two centers
     // or using its unrotated mesh width can still put the paper over a large tilted notebook.
     var edge = 0f

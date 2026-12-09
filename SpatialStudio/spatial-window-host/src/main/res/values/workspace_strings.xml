@@ -150,8 +150,8 @@
     <string name="model_placement_left">Turn left</string>
     <string name="model_placement_right">Turn right</string>
     <string name="model_placement_delete">Delete</string>
-    <string name="model_placement_tools">Object tools</string>
-    <string name="model_placement_hide_tools">Hide object tools</string>
+    <string name="model_placement_tools">Placement tools</string>
+    <string name="model_placement_hide_tools">Hide placement tools</string>
     <string name="model_placement_lock">Lock object</string>
     <string name="model_placement_unlock">Unlock object</string>
     <string name="model_placement_locked_state">Locked</string>

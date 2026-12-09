@@ -52,6 +52,42 @@ class NoteWindowPlacementTest {
         }
     }
 
+    @Test fun widgetInitialSizesAndRelativeResizeLimitsShareTheTypeDefault() {
+        val expected = mapOf(DeskWidgetKind.NOTEBOOK to 1f, DeskWidgetKind.CALENDAR to .75f,
+            DeskWidgetKind.CLOCK to .70f, DeskWidgetKind.AUDIO_VISUALIZER to 1.80f)
+        for ((kind, scale) in expected) {
+            val pose = kind.summonPose(eye, EulerAngles(yaw = 37f).toQuat())
+            val model = PlacementModel.Widget(kind, "new")
+            val limits = model.scaleRange(Vector3(.2f,.1f,.05f))
+            assertEquals(scale, pose.scale, .00001f)
+            assertEquals(scale * .5f, limits.start, .00001f)
+            assertEquals(scale * 2f, limits.endInclusive, .00001f)
+        }
+    }
+
+    @Test fun explicitWidgetTurnsDoNotRotateOrTranslateBusinessPanels() {
+        val modelCenter = Vector3(.01f,.06f,.02f)
+        val half = Vector3(.12f,.09f,.04f)
+        val neutral = ShellPose(eye, EulerAngles(yaw = 38f, pitch = 12f).toQuat(), .8f)
+        val up = Vector3(0f,1f,0f)
+        val front = Vector3(0f,0f,1f)
+        for (kind in DeskWidgetKind.entries) for (contact in listOf(null, DeskPropKind.TABLE, DeskPropKind.BLACKBOARD)) {
+            val target = WidgetMenuTarget("turn",kind)
+            fun panel(body: ShellPose) = if (kind == DeskWidgetKind.AUDIO_VISUALIZER)
+                audioDiscMenuPose(body,modelCenter,.48f,.244f)
+                else target.menuPose(body,half,.48f,.44f,contact=contact)
+            val original = panel(neutral)
+            for (yaw in listOf(-15f, 15f, 127f, -250f)) {
+                val turned = neutral.copy(rotation = widgetTurnedRotation(neutral.rotation,yaw))
+                val actual = panel(widgetMenuReference(turned,yaw))
+                assertPoint(original.position,actual.position)
+                assertPoint(original.rotation.rotateVector(up),actual.rotation.rotateVector(up))
+                assertPoint(original.rotation.rotateVector(front),actual.rotation.rotateVector(front))
+                assertEquals(original.scale,actual.scale,.00001f)
+            }
+        }
+    }
+
     @Test fun clockAndCalendarSpawnSquareToTheViewerAndKeepTheirPanelParallelAfterTurning() {
         val front = Vector3(0f, 0f, 1f)
         val head = EulerAngles(yaw = 37f).toQuat()
@@ -64,26 +100,28 @@ class NoteWindowPlacementTest {
         }
     }
 
-    @Test fun audioCardsShareThePlatterDepthAndKeepTheirTopLeftOnExpansion() {
+    @Test fun everyWidgetSummonsWithAWorldVerticalUpAxisEvenIfTheHeadIsTilted() {
+        val head = EulerAngles(pitch=23f,yaw=37f,roll=17f).toQuat()
+        val up = Vector3(0f,1f,0f)
+        for (kind in DeskWidgetKind.entries) assertPoint(up,kind.summonPose(eye,head).rotation.rotateVector(up))
+    }
+
+    @Test fun audioCardUsesANormalSizedPanelAboveThePlatter() {
+        val front = Vector3(0f, 0f, 1f)
         val modelCenter = Vector3(.012f, .06f, .02f)
-        val platter = discTopTilt.rotateVector(Vector3(0f, .005f, 0f)) - modelCenter
-        val width = .48f
-        val playerHeight = .244f
-        val settingsHeight = .554f
-        for ((yaw, scale) in listOf(30f to .55f, -55f to 1.6f)) {
+        val platter = Vector3(0f, AudioDiscShape.restHeightM, 0f) - modelCenter
+        val width = WindowContainerSpecs.AUDIO_PLAYER.widthDp * .001f
+        val height = WindowContainerSpecs.AUDIO_PLAYER.heightDp * .001f
+        for ((yaw, scale) in listOf(30f to .9f, -55f to 1.8f, 0f to 3.6f)) {
             val rotation = EulerAngles(yaw = yaw).toQuat()
             val body = ShellPose(eye, rotation, scale)
-            val player = audioDiscMenuPose(body, modelCenter, width, playerHeight)
-            val settings = audioDiscMenuPose(body, modelCenter, width, settingsHeight)
-            fun topLeft(panel: ShellPose, height: Float) = rotation.conjugate().rotateVector(
-                panel.position + panel.rotation.rotateVector(Vector3(-width, height, 0f) * (panel.scale*.5f)) - body.position,
-            ) * (1f/scale)
-            val expected = platter + Vector3(.154f + NOTE_GAP_M, playerHeight*.5f, 0f)
-            assertPoint(expected, topLeft(player, playerHeight))
-            assertPoint(expected, topLeft(settings, settingsHeight))
-            assertEquals(rotation, player.rotation)
-            assertEquals(rotation, settings.rotation)
-            assertEquals(scale, settings.scale, .00001f)
+            val panel = audioDiscMenuPose(body, modelCenter, width, height)
+            val center = body.compose(ShellPose(platter)).position
+            val leftBottom = panel.position + panel.rotation.rotateVector(Vector3(-width*.5f,-height*.5f,0f)*panel.scale)
+            val offset = rotation.conjugate().rotateVector(leftBottom-center)
+            assertEquals(scale / DeskWidgetKind.AUDIO_VISUALIZER.defaultScale, panel.scale, .00001f)
+            assertPoint(Vector3(AudioDiscShape.meterPickRadiusM*scale+NOTE_GAP_M*panel.scale,AUDIO_PANEL_BOTTOM_GAP_M*panel.scale,0f),offset)
+            assertPoint(rotation.rotateVector(front), panel.rotation.rotateVector(front))
         }
     }
 
