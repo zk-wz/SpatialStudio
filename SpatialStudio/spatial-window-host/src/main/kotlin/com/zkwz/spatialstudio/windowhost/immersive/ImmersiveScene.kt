@@ -893,7 +893,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val size=raster.inputSize?:return@firstNotNullOfOrNull null
                 val geometry=sidePanelGeometry(entry.sideHintItems.size)
                 val local=point-raster.inputOrigin
-                sideHintTarget(entry.key,entry.sideHintItems,local.x*geometry.width/size.width,local.y*geometry.height/size.height)
+                // The raster retains both mutually exclusive mode slots; the shown rows are centered.
+                sideHintTarget(entry.key,entry.sideHintItems,local.x*geometry.width/size.width,
+                    geometry.height/2f+(local.y-size.height/2f)*geometry.width/size.width)
             }
         sideControlHint=sideHintDwell.update(target,time)
         syncSideControlHint()
@@ -917,7 +919,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             return
         }
         val unit=geometry.widthM/sidePanelGeometry(target.count).width
-        val y=geometry.heightM*(.5f-(8f+target.index*56f+24f)/sidePanelGeometry(target.count).height)
+        val y=unit*(sidePanelGeometry(target.count).height/2f-(8f+target.index*56f+24f))
         val width=unit*SIDE_HINT_WIDTH_DP
         val center=Vector3(geometry.widthM/2+unit*SIDE_HINT_GAP_DP+width/2,y,.008f)
         val position=plane.convertPositionTo(center,owner)

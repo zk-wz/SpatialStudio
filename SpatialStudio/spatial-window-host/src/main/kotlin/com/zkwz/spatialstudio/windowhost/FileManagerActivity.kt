@@ -134,7 +134,6 @@ class FileManagerActivity : ComponentActivity() {
         DisposableEffect(controller) { keyboard = controller; onDispose { keyboard = null } }
         WindowSideControls(protection,beforeOpenBuiltinKeyboard=controller::closeSystemKeyboard, onKeyboardAttach = { controller.shortcut = it },
             onKeyboardDetach = { if (controller.shortcut === it) controller.shortcut = null }, windowKey = id?.raw.orEmpty(), onLockedChanged = { handLocked = it },
-            scrollEnabled = dragScroll, onScrollChanged = provider::setWindowDragScrollEnabled,
             translationState = screenshot?.translationState,
             onOpenTranslation = { screenshotController()?.openTranslation() })
         HostPcKeyboardContent(controller, mode == LinuxKeyboardMode.FULL, owner=id,builtin=mode==LinuxKeyboardMode.BUILTIN) {

@@ -214,7 +214,6 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         WindowSideControls(protection,beforeOpenBuiltinKeyboard=keyboard::closeSystemKeyboard,
             onKeyboardAttach = { keyboard.shortcut = it }, onKeyboardDetach = { if (keyboard.shortcut === it) keyboard.shortcut = null },
             windowKey = windowId?.raw.orEmpty(), onLockedChanged = { handLocked = it },
-            scrollEnabled = dragScroll, onScrollChanged = (applicationContext as SpatialWindowHostProvider)::setWindowDragScrollEnabled,
             translationState = screenshot?.translationState,
             onOpenTranslation = { screenshotController()?.openTranslation() })
         HostPcKeyboardContent(keyboard, keyboardMode == LinuxKeyboardMode.FULL, owner=windowId,builtin=keyboardMode==LinuxKeyboardMode.BUILTIN) {

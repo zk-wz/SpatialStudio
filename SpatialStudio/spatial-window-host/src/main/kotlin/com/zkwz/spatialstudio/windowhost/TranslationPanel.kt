@@ -413,8 +413,8 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
 
 @Composable private fun TranslationCard(provider: TranslationProvider, expanded: Boolean, result: TranslationResult?, speech: TranslationSpeech, language: TranslationLanguage, toggle: () -> Unit) {
     val arrow by animateFloatAsState(if (expanded) 180f else 0f, tween(TranslationMotion.CONTENT_MS), label = "translation-arrow")
-    Column(Modifier.fillMaxWidth().semantics { testTag = "translation-card-${provider.name}" }.clip(RoundedCornerShape(10.dp)).background(TranslationColors.Card)
-        .animateContentSize(tween(TranslationMotion.CONTENT_MS))) {
+    ModelPresentationFrame(arrow, result)
+    Column(Modifier.fillMaxWidth().semantics { testTag = "translation-card-${provider.name}" }.clip(RoundedCornerShape(10.dp)).background(TranslationColors.Card)) {
         val action = stringResource(if (expanded) R.string.translation_collapse else R.string.translation_expand)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TranslationColors.Header).spatialHoverEffect().workspaceControlFeedback()
             .clickable(onClickLabel = action, onClick = toggle).semantics { contentDescription = "$action ${provider.title}" }
@@ -430,7 +430,10 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
             Icon(painterResource(R.drawable.ic_translation_down), null, Modifier.size(20.dp).graphicsLayer { rotationZ = arrow })
         }
         TranslationExpand(expanded) {
-            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Visibility owns the fold height. Only real result-size changes inside it animate
+            // content size; otherwise every reveal frame would retarget a second size animation.
+            Column(Modifier.fillMaxWidth().animateContentSize(tween(TranslationMotion.CONTENT_MS)).padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AnimatedContent(result, modifier = Modifier.fillMaxWidth(), label = "translation-result-${provider.name}",
                     transitionSpec = {
                         (fadeIn(tween(TranslationMotion.FADE_MS)) togetherWith fadeOut(tween(TranslationMotion.FADE_MS)))

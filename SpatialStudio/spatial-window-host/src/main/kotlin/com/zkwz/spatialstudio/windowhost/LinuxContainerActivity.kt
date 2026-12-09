@@ -489,12 +489,8 @@ class LinuxContainerActivity : ComponentActivity() {
                 onKeyboardAttach = {sidebarKeyboardShortcut=it as FullKeyboardShortcut},
                 onKeyboardDetach = {if(sidebarKeyboardShortcut===it)sidebarKeyboardShortcut=null},
                 windowKey = windowId?.raw.orEmpty(), onLockedChanged = { handLocked = it },
-                scrollEnabled = dragScrollEnabled,
                 translationState = screenshot?.translationState,
-                onOpenTranslation = screenshot?.let { it::openTranslation },
-                onScrollChanged = { enabled ->
-                    (applicationContext as SpatialWindowHostProvider).setWindowDragScrollEnabled(enabled)
-                })
+                onOpenTranslation = screenshot?.let { it::openTranslation })
             androidx.compose.runtime.SideEffect {
                 if(windowInputFocused && cursor!=null)
                     builtinTarget?.takeIf {it.available()}?.let(sharedKeyboard::select)

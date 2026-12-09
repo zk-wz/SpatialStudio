@@ -51,9 +51,9 @@ private const val sidePanelTransitionMs = 220
  */
 @Composable
 internal fun NativeWindowSidePanel(
-    windowKey: String, protection: Boolean, locked: Boolean, scroll: Boolean?,
+    windowKey: String, protection: Boolean, locked: Boolean,
     keyboard: Boolean, keyboardExpanded: Boolean,
-    onLock: () -> Unit, onScroll: (Boolean) -> Unit, onKeyboard: () -> Unit,
+    onLock: () -> Unit, onKeyboard: () -> Unit,
     onKeyboardAttach: (View) -> Unit, onKeyboardDetach: (View) -> Unit,
     placementKey: TranslationSidePlacement? = null, trackingResize: Boolean = false,
     translationOpen: Boolean = false, onTranslation: (() -> Unit)? = null,
@@ -66,7 +66,7 @@ internal fun NativeWindowSidePanel(
     var committedFrames by remember(windowKey) { mutableIntStateOf(0) }
     val hoverGate = remember(windowKey) { SidePanelHoverGate() }
     var collapseDeadline by remember(windowKey) { mutableStateOf<Long?>(null) }
-    val geometry = sidePanelGeometry((if (protection) 1 else 0) + (if (scroll != null) 1 else 0) + (if (keyboard) 1 else 0) + (if (onTranslation != null) 1 else 0))
+    val geometry = sidePanelGeometry((if (protection) 1 else 0) + (if (keyboard) 1 else 0) + (if (onTranslation != null) 1 else 0))
     val density = LocalDensity.current
     val view = LocalView.current
     val openSize = with(density) { IntSize(geometry.width.dp.roundToPx(), geometry.height.dp.roundToPx()) }
@@ -157,8 +157,8 @@ internal fun NativeWindowSidePanel(
         hoverGate.controlClicked(android.os.SystemClock.uptimeMillis())
         collapseDeadline = hoverGate.autoCollapseAt
     }
-    val controls = windowSideButtons(protection, locked, scroll, keyboard, keyboardExpanded,
-        onLock, onScroll, onKeyboard, translationOpen, onTranslation, controlActivated)
+    val controls = windowSideButtons(protection, locked, keyboard, keyboardExpanded,
+        onLock, onKeyboard, translationOpen, onTranslation, controlActivated)
     SideEffect {
         marker.value?.let {
             it.nativeControls = controls
@@ -270,14 +270,12 @@ internal fun NativeWindowSidePanel(
 }
 
 internal fun windowSideButtons(
-    protection: Boolean, locked: Boolean, scroll: Boolean?, keyboard: Boolean, keyboardExpanded: Boolean,
-    onLock: () -> Unit, onScroll: (Boolean) -> Unit, onKeyboard: () -> Unit,
+    protection: Boolean, locked: Boolean, keyboard: Boolean, keyboardExpanded: Boolean,
+    onLock: () -> Unit, onKeyboard: () -> Unit,
     translationOpen: Boolean, onTranslation: (() -> Unit)?, onActivated: () -> Unit,
 ): List<NativeSideControl> = buildList {
     if (protection) add(NativeSideControl("window-hand-lock", locked,
         if (locked) R.drawable.ic_window_locked else R.drawable.ic_window_unlocked, R.string.side_control_lock_hint) { onLock(); onActivated() })
-    if (scroll != null) add(NativeSideControl("window-drag-scroll", scroll,
-        R.drawable.ic_window_drag_scroll, R.string.side_control_scroll_hint) { onScroll(!scroll); onActivated() })
     if (keyboard) add(NativeSideControl("full-keyboard-shortcut", keyboardExpanded,
         R.drawable.ic_full_keyboard,
         if (keyboardExpanded) R.string.side_control_keyboard_close_hint else R.string.side_control_keyboard_hint) { onKeyboard(); onActivated() })

@@ -73,7 +73,7 @@ object DebugHandProtection {
                 }))
                 .put("hostKeyboard", (activity as? MediaPlayerActivity)?.hostKeyboard?.let { JSONObject().put("full", it.fullMode).put("expanded", it.expanded).put("connection", it.connection != null).put("pcKeyPairVerified", it.connection?.pcKeyPairVerified == true).put("activeView", it.activeView != null).put("mainFocus", it.mainView?.hasWindowFocus()).put("hasViewFocus", it.mainView?.hasFocus()).put("activeClass", it.activeView?.javaClass?.simpleName) })
                 .put("buttons", JSONArray(roots.filter { owner(it) === activity }.flatMap { root ->
-                    views(root).filter { it.tag == "window-hand-lock" || it.tag == "full-keyboard-shortcut" || it.tag == "window-drag-scroll" }.map { button ->
+                    views(root).filter { it.tag == "window-hand-lock" || it.tag == "full-keyboard-shortcut" }.map { button ->
                         val xy = IntArray(2).also(button::getLocationInWindow)
                         JSONObject().put("tag", button.tag).put("rootId", System.identityHashCode(root))
                             .put("width", button.width).put("height", button.height).put("x", xy[0]).put("y", xy[1])
@@ -87,12 +87,18 @@ object DebugHandProtection {
         })
     }
 
-    fun click(rootId: Int, keyboard: Boolean = false, scroll: Boolean = false, handle: Boolean = false, direct: Boolean = false, mouse: Boolean = false): Boolean {
+    fun click(rootId: Int, button: String? = null, direct: Boolean = false, mouse: Boolean = false): Boolean {
+        val handle = button == "handle"
+        val tag = when (button) {
+            "keyboard" -> "full-keyboard-shortcut"
+            "handle" -> "window-side-arrow"
+            "scroll" -> return false // The retired button must not activate the lock instead.
+            else -> "window-hand-lock"
+        }
         val root = WindowInspector.getGlobalWindowViews().firstOrNull { System.identityHashCode(it) == rootId } ?: return false
         val marker = root.getTag(R.id.window_side_panel) as? SidePanelHandle
         if (marker != null) {
-            val control = marker.nativeControls.firstOrNull {
-                it.tag == (if (scroll) "window-drag-scroll" else if (keyboard) "full-keyboard-shortcut" else "window-hand-lock") }
+            val control = marker.nativeControls.firstOrNull { it.tag == tag }
             if (!handle && control == null) return false
             // Deliberate business-callback check only. Never count this as spatial hit evidence.
             if (direct) { control?.click() ?: return false; return true }
@@ -109,18 +115,18 @@ object DebugHandProtection {
             }
             return accepted
         }
-        val button = views(root).firstOrNull { it.tag == (if (handle) "window-side-arrow" else if (scroll) "window-drag-scroll" else if (keyboard) "full-keyboard-shortcut" else "window-hand-lock") && it.isShown } ?: return false
+        val target = views(root).firstOrNull { it.tag == tag && it.isShown } ?: return false
         // A synthetic Android event carries no system gaze/hover hit state. This explicit branch
         // verifies the real product callback only; it must not count as a spatial hit-test result.
-        if (direct) return button.performClick()
-        val xy = IntArray(2).also(button::getLocationInWindow)
+        if (direct) return target.performClick()
+        val xy = IntArray(2).also(target::getLocationInWindow)
         val start = SystemClock.uptimeMillis()
         var accepted = true
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val event = rootEvent(root, start, action,
                 if (mouse) InputDevice.SOURCE_MOUSE else InputDevice.SOURCE_TOUCHSCREEN,
                 if (mouse) MotionEvent.TOOL_TYPE_MOUSE else MotionEvent.TOOL_TYPE_FINGER,
-                xy[0] + button.width / 2f, xy[1] + button.height / 2f,
+                xy[0] + target.width / 2f, xy[1] + target.height / 2f,
                 if (mouse && action == MotionEvent.ACTION_DOWN) MotionEvent.BUTTON_PRIMARY else 0)
             try { accepted = root.dispatchTouchEvent(event) && accepted } finally { event.recycle() }
         }
