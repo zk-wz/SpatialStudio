@@ -244,7 +244,6 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
         val observer=androidx.lifecycle.LifecycleEventObserver {_,event ->
             when(event) {
                 androidx.lifecycle.Lifecycle.Event.ON_START -> scene.visibility(true)
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> scene.roomSensing.resume()
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> scene.pauseInput()
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> scene.visibility(false)
                 else -> Unit

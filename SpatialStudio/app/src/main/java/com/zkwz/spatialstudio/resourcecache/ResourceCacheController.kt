@@ -42,7 +42,6 @@ class ResourceCacheController(private val context: Context, private val scope: C
             .joinToString("") { "%02x".format(it) }.take(16)
         SharedArtifactDirectory(File(documents, "SpatialStudio/Resources-v1"), writer, Environment::isExternalStorageManager)
     }
-    private val legacy by lazy { LegacyDocumentArtifactCache(context) }
     private var settings: SettingsRepository? = null
     private val mutable = MutableStateFlow(ResourceCacheState())
     val state = mutable.asStateFlow()
@@ -254,8 +253,7 @@ class ResourceCacheController(private val context: Context, private val scope: C
                     if (!shared) {
                         val source = existing ?: if (!rebuild) null else try {
                             ArtifactDownloader(roots.last(), allowNetwork = false) {
-                                (if (legacy.configured()) runCatching { legacy.open(it, active) }.getOrNull() else null)
-                                    ?: SharedEnvironmentArtifacts.open(context, it)
+                                SharedEnvironmentArtifacts.open(context, it)
                             }.obtain(artifact, cancelled = { runCatching { active(); true }.getOrDefault(false).not() }).also { imported = it }
                         } catch (_: ArtifactLocalUnavailable) { null }
                         if (source != null) {

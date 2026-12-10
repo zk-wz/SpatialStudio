@@ -95,7 +95,7 @@ def extract_profiles(archives):
                     with stream.extractfile(member) as group_file:
                         group = json.load(group_file)
                     epochs[path] = group.get("epoch", 0)
-                    for case in group["cases"]:
+                    for case in group.get("cases", ()):
                         cases[case["id"]] = case
             for path, member in members.items():
                 if path.parent.name not in directions or not path.name.endswith(".json.gz"):

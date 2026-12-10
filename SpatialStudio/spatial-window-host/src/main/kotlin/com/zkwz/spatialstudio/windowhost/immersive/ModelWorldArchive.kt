@@ -1,7 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.util.AtomicFile
-import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import java.io.File
@@ -25,15 +24,8 @@ fun nextModelWorldName(prefix: String, names: Collection<String>): String {
 
 internal data class ModelWorldObject(val model: PlacementModel, val position: Vector3,
     val rotation: Quat, val scale: Float, val propId: String? = null, val locked: Boolean = false, val widgetYaw: Float = 0f,
-    val scaleReferenceDistance: Float? = null, val scaleReferenceSize: Float = scale,
-    val gentleDistanceScale: Boolean = false) {
-    /** Old curves cannot be reused at the saved distance without changing the displayed size. */
-    fun restoredDistanceScale(): ModelDistanceScale {
-        val profile = model.distanceProfile
-        val migrated = profile == ModelDistanceProfile.OBJECT && !gentleDistanceScale
-        return if (migrated) ModelDistanceScale(base = scale, profile = profile)
-            else ModelDistanceScale(scaleReferenceDistance, scaleReferenceSize, profile)
-    }
+    val scaleReferenceDistance: Float? = null, val scaleReferenceSize: Float = scale) {
+    fun restoredDistanceScale() = ModelDistanceScale(scaleReferenceDistance, scaleReferenceSize, model.distanceProfile)
 }
 
 internal data class ModelWorldRecord(val id: String, val name: String, val environmentId: String?,
@@ -95,14 +87,13 @@ internal object ModelWorldCodec {
             ModelWorldRecord(world.getString("id"), world.getString("name"),
                 if (world.isNull("environmentId")) null else world.getString("environmentId"),
                 objects,
-                world.optJSONArray("passthroughRegions")?.let { regions ->
+                world.getJSONArray("passthroughRegions").let { regions ->
                     List(regions.length()) { index -> decodeRegion(regions.getJSONObject(index)) }
-                }.orEmpty(), world.optJSONObject("propBindings")?.let { entries ->
-                    val reader = BindingReader(objects)
+                }, world.getJSONObject("propBindings").let { entries ->
                     buildMap {
-                        for (key in entries.keys()) put(key, reader.decode(key,entries.getJSONObject(key)))
+                        for (key in entries.keys()) put(key, decodeBinding(entries.getJSONObject(key)))
                     }
-                }.orEmpty())
+                })
         }
     }
 
@@ -119,62 +110,23 @@ internal object ModelWorldCodec {
                 .put("environmentId", world.environmentId ?: JSONObject.NULL).put("models", models)
                 .put("passthroughRegions", regions).put("propBindings",bindings))
         }
-        return JSONObject().put("schemaVersion", 10).put("worlds", worlds).toString()
+        return JSONObject().put("schemaVersion", 11).put("worlds", worlds).toString()
     }
 
-    // Active desktop preferences are updated one item at a time, so the pivot revision travels with each row.
-    private const val BOARD_PIVOT = "hangingBoardPivot"
-    private const val HORIZONTAL_AUDIO = "horizontalAudio"
-    private val legacyAudioTilt = EulerAngles(16f, 0f, 0f).toQuat()
-
     fun encodeBinding(binding: PropBinding) = JSONObject().put("propId",binding.propId)
-        .put(BOARD_PIVOT,true).put(HORIZONTAL_AUDIO,true)
         .put("face",binding.face.name).put("anchor", JSONArray(listOf(binding.anchor.x,binding.anchor.y,binding.anchor.z)))
         .putPose(binding.relative)
 
-    class BindingReader(objects: List<ModelWorldObject>) {
-        private val boards = objects.mapNotNullTo(mutableSetOf()) { obj ->
-            obj.propId.takeIf { (obj.model as? PlacementModel.Prop)?.kind == DeskPropKind.BLACKBOARD }
-        }
-
-        private val audioKeys = objects.mapNotNullTo(mutableSetOf()) { obj ->
-            (obj.model as? PlacementModel.Widget)?.takeIf { it.kind == DeskWidgetKind.AUDIO_VISUALIZER }?.let { "widget:${it.widgetId}" }
-        }
-
-        fun decode(key: String, json: JSONObject): PropBinding {
-            val id = json.getString("propId")
-            val face = CuboidFace.valueOf(json.getString("face"))
-            var anchor = json.optJSONArray("anchor")?.let { Vector3(it.getDouble(0).toFloat(),it.getDouble(1).toFloat(),it.getDouble(2).toFloat()) }
-                ?: Vector3(0f,0f,json.getDouble("backZ").toFloat())
-            var relative = decodePose(json)
-            if (!json.optBoolean(BOARD_PIVOT)) {
-                val shift = BlackboardGeometry.centerShift
-                // Keep a child's contact at exactly the same point on the writing surface.
-                if (id in boards) relative = relative.copy(position = relative.position - shift)
-                if (key.startsWith("prop:") && key.removePrefix("prop:") in boards) {
-                    // A mounted board now rests on its frame edge, or hangs flush at the rear pin.
-                    // Keep its original in-plane contact coordinates rather than centering it on the host.
-                    val p = anchor - shift
-                    anchor = if (face == CuboidFace.TOP)
-                        Vector3(p.x,BlackboardGeometry.bottom.min.y-BlackboardGeometry.center.y,p.z)
-                    else Vector3(p.x,p.y,BlackboardGeometry.BACK_Z-BlackboardGeometry.center.z)
-                }
-            }
-            if (key in audioKeys && !json.optBoolean(HORIZONTAL_AUDIO)) {
-                // The old body frame was pitched to counter the asset tilt when resting on
-                // a table. Preserve the real platter orientation and its contact point.
-                relative = relative.copy(rotation = relative.rotation.times(legacyAudioTilt).normalize())
-                anchor = legacyAudioTilt.conjugate().rotateVector(anchor)
-            }
-            return PropBinding(id,face,relative,anchor)
-        }
+    fun decodeBinding(json: JSONObject): PropBinding {
+        val anchor = json.getJSONArray("anchor")
+        return PropBinding(json.getString("propId"), CuboidFace.valueOf(json.getString("face")), decodePose(json),
+            Vector3(anchor.getDouble(0).toFloat(), anchor.getDouble(1).toFloat(), anchor.getDouble(2).toFloat()))
     }
 
     fun encodeObject(obj: ModelWorldObject): JSONObject {
         return when (val model = obj.model) {
             PlacementModel.CUBOID -> JSONObject().put("model", "CUBOID").put("propId",obj.propId)
             is PlacementModel.Prop -> JSONObject().put("model", "PROP").put("kind",model.kind.name).put("propId",obj.propId)
-                .also { if (model.kind == DeskPropKind.BLACKBOARD) it.put(BOARD_PIVOT,true) }
             is PlacementModel.Widget -> JSONObject().put("model", "WIDGET").put("kind", model.kind.name).put("widgetId", model.widgetId)
             is PlacementModel.Imported -> JSONObject().put("model", "IMPORTED").put("modelId", model.id)
                 .put("modelTitle", model.title).put("format", model.format.name)
@@ -183,8 +135,6 @@ internal object ModelWorldCodec {
                 put("scaleReferenceDistance", it.toDouble())
                 put("scaleReferenceSize", obj.scaleReferenceSize.toDouble())
             }
-            if ((obj.model as? PlacementModel.Widget)?.kind == DeskWidgetKind.AUDIO_VISUALIZER) put(HORIZONTAL_AUDIO,true)
-            if (obj.gentleDistanceScale) put("gentleDistanceScale", true)
             if (obj.locked) put("locked", true)
             if (obj.model is PlacementModel.Widget && obj.widgetYaw != 0f) put("widgetYaw", obj.widgetYaw.toDouble())
         }
@@ -194,24 +144,18 @@ internal object ModelWorldCodec {
         val model = when (val type = obj.getString("model")) {
             "CUBOID" -> PlacementModel.CUBOID
             "PROP" -> PlacementModel.Prop(DeskPropKind.valueOf(obj.getString("kind")))
-            "DESK_NOTE" -> PlacementModel.Widget(DeskWidgetKind.NOTEBOOK, obj.getString("widgetId"))
             "WIDGET" -> PlacementModel.Widget(DeskWidgetKind.valueOf(obj.getString("kind")), obj.getString("widgetId"))
             "IMPORTED" -> PlacementModel.Imported(obj.getString("modelId"), obj.getString("modelTitle"),
                 PlacementFileFormat.valueOf(obj.getString("format")))
             else -> throw IllegalArgumentException("Unknown placement model: $type")
         }
         val pose = decodePose(obj)
-        val position = if (model is PlacementModel.Prop && model.kind == DeskPropKind.BLACKBOARD && !obj.optBoolean(BOARD_PIVOT))
-            pose.position + pose.rotation.rotateVector(BlackboardGeometry.centerShift * pose.scale) else pose.position
-        val rotation = if ((model as? PlacementModel.Widget)?.kind == DeskWidgetKind.AUDIO_VISUALIZER && !obj.optBoolean(HORIZONTAL_AUDIO))
-            EulerAngles(yaw = pose.rotation.toEulerAngles().yaw).toQuat() else pose.rotation
-        return ModelWorldObject(model, position, rotation, pose.scale,
+        return ModelWorldObject(model, pose.position, pose.rotation, pose.scale,
             if (obj.isNull("propId")) null else obj.getString("propId"),
             locked = obj.optBoolean("locked"),
             widgetYaw = if (model is PlacementModel.Widget) obj.optDouble("widgetYaw", 0.0).toFloat() else 0f,
             scaleReferenceDistance = if (obj.has("scaleReferenceDistance")) obj.getDouble("scaleReferenceDistance").toFloat() else null,
-            scaleReferenceSize = obj.optDouble("scaleReferenceSize", pose.scale.toDouble()).toFloat(),
-            gentleDistanceScale = obj.optBoolean("gentleDistanceScale"))
+            scaleReferenceSize = obj.optDouble("scaleReferenceSize", pose.scale.toDouble()).toFloat())
     }
 
     private fun JSONObject.putPose(pose: ShellPose): JSONObject {

@@ -22,10 +22,7 @@ internal object DesktopPreferencesCodec {
             issue = "field_fallback"
             return fallback
         }
-        val storedDistance = number("distanceM", defaults.distanceM, DesktopPreferences.DISTANCE_RANGE)
-        // Apply the user's new 9 m trial baseline once; subsequent explicit distances remain intact.
-        // Loading stays read-only. The next ordinary settings save persists the migration marker.
-        val distance = if (source.optBoolean("centralDistanceDefaultApplied", false)) storedDistance else defaults.distanceM
+        val distance = number("distanceM", defaults.distanceM, DesktopPreferences.DISTANCE_RANGE)
         val reduced = if (!source.has("reducedMotion")) defaults.reducedMotion else
             (source.opt("reducedMotion") as? Boolean) ?: defaults.reducedMotion.also { issue = "field_fallback" }
         val rawBindings = source.opt("shortcuts")
@@ -40,9 +37,7 @@ internal object DesktopPreferencesCodec {
                 else -> defaults.shortcuts[action].also { issue = "field_fallback" }
             }
         }
-        val storedBend = (source.opt("verticalBendDegrees") as? Number)?.toFloat() ?: defaults.verticalBendDegrees
-        // Apply the user's chosen 10-degree baseline once; later explicit edits stay intact.
-        val bend = (if (source.optBoolean("verticalBendDefaultApplied", false)) storedBend else defaults.verticalBendDegrees)
+        val bend = ((source.opt("verticalBendDegrees") as? Number)?.toFloat() ?: defaults.verticalBendDegrees)
             .coerceIn(DesktopPreferences.VERTICAL_BEND_RANGE)
         val canopyDistance = number("canopyDistanceM", defaults.canopyDistanceM, DesktopPreferences.CANOPY_DISTANCE_RANGE)
         val canopyBend = ((source.opt("canopyVerticalBendDegrees") as? Number)?.toFloat()
@@ -64,9 +59,9 @@ internal object DesktopPreferencesCodec {
         val result = (previous.opt("shell.desktop") as? JSONObject)?.let { JSONObject(it.toString()) } ?: JSONObject()
         val bindings = (result.opt("shortcuts") as? JSONObject)?.let { JSONObject(it.toString()) } ?: JSONObject()
         for (action in DesktopAction.entries) bindings.put(action.name, value.shortcuts[action] ?: JSONObject.NULL)
-        return result.put("distanceM", value.distanceM).put("centralDistanceDefaultApplied", true)
+        return result.put("distanceM", value.distanceM)
             .put("reducedMotion", value.reducedMotion).put("shortcuts", bindings)
-            .put("verticalBendDegrees", value.verticalBendDegrees).put("verticalBendDefaultApplied", true)
+            .put("verticalBendDegrees", value.verticalBendDegrees)
             .put("canopyVerticalBendDegrees", value.canopyVerticalBendDegrees)
             .put("canopyDistanceM", value.canopyDistanceM)
             .put("snapFreeWindows", value.snapFreeWindows)

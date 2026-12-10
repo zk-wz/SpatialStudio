@@ -6,7 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PropSurfaceStopTest {
-    private val tableCenter = Vector3(0f,.395824f,0f)
+    private val tableCenter = Vector3(0f,.400378f,0f)
     private val tableHalf = Vector3(.46774f,tableCenter.y,.46774f)
     private val table = DeskPropPatch(DeskPropKind.TABLE,tableCenter)
     private val foot = Vector3(.12f,.09f,.025f)
@@ -20,7 +20,7 @@ class PropSurfaceStopTest {
     private fun tableScene() = PropSurfaces().apply { add("desk",tableHalf,ShellPose(tableCenter),table) }
     private fun boardScene() = PropSurfaces().apply { add("board",Vector3(.5f,.463f,.048f),boardRoot,board) }
     private fun atTable(gap: Float, x: Float = 0f, z: Float = 0f, scale: Float = 1f, yaw: Float = 0f) =
-        ShellPose(Vector3(x,.790f+foot.y*scale+gap,z),EulerAngles(yaw=yaw).toQuat(),scale)
+        ShellPose(Vector3(x,TABLETOP_Y+foot.y*scale+gap,z),EulerAngles(yaw=yaw).toQuat(),scale)
     private fun atBoard(gap: Float, x: Float = 0f, y: Float = 1.25f, scale: Float = 1f) = boardRoot.compose(
         ShellPose(Vector3(x,y-BlackboardGeometry.center.y,board.depth-sheet.min.z*scale+gap),scale=scale))
     private fun samePoint(expected: ShellPose, actual: ShellPose) = assertEquals(0f,(expected.position-actual.position).length(),1e-5f)
@@ -85,7 +85,7 @@ class PropSurfaceStopTest {
     @Test fun roundPedestalDoesNotBlockOnAnEmptyBoundingSquareCorner() {
         val props = tableScene()
         val pedestal = MountBody.model(PlacementModel.Prop(DeskPropKind.TABLE),tableHalf,tableCenter,null)!!
-        fun at(gap: Float, diagonal: Float) = ShellPose(Vector3(diagonal,.790f+tableCenter.y+gap,diagonal))
+        fun at(gap: Float, diagonal: Float) = ShellPose(Vector3(diagonal,TABLETOP_Y+tableCenter.y+gap,diagonal))
         val blocked = props.preview("prop:other",at(-.45f,.41f),pedestal,at(.2f,.41f))
         samePoint(at(0f,.41f),blocked)
         val clear = at(-.45f,.48f) // Circles are disjoint but their axis-aligned bounding squares overlap.

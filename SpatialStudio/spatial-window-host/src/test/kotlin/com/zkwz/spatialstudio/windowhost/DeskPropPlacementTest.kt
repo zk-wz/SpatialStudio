@@ -2,14 +2,13 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class DeskPropPlacementTest {
     private val table = PlacementModel.Prop(DeskPropKind.TABLE)
     private val board = PlacementModel.Prop(DeskPropKind.BLACKBOARD)
-    private val tableHalf = Vector3(.46774f,.395824f,.46774f)
+    private val tableHalf = Vector3(.46774f,.400378f,.46774f)
     private val tableCenter = Vector3(0f,tableHalf.y,0f)
     private val boardHalf = Vector3(.5f,.46300966f,.04794826f)
     private val boardCenter = Vector3(0f,1.3583539f,.003654473f)
@@ -29,13 +28,13 @@ class DeskPropPlacementTest {
             // The notebook's rigid back and its tabletop footprint are different contacts.
             val back = if (kind == DeskWidgetKind.NOTEBOOK) ContactBounds(Vector3(-.04f,-.05f,-.02f),Vector3(.04f,.05f,.01f)) else null
             val body = MountBody.model(PlacementModel.Widget(kind,"item"),half,center,back)!!
-            val free = ShellPose(Vector3(.11f,.790f + half.y * .8f + .023f,.03f),EulerAngles(yaw=35f,pitch=18f).toQuat(),.8f)
+            val free = ShellPose(Vector3(.11f,TABLETOP_Y + half.y * .8f + .023f,.03f),EulerAngles(yaw=35f,pitch=18f).toQuat(),.8f)
             val pose = registry.preview("widget:item",free,body)
             registry.finish("widget:item",pose,body)
             assertEquals(kind.name, CuboidFace.TOP,registry.snapshot()["widget:item"]?.face)
             val up = pose.rotation.rotateVector(Vector3(0f,1f,0f))
             assertPoint(Vector3(0f,1f,0f),up)
-            assertPoint(Vector3(.11f,.790f,.03f),pose.position - up*(half.y*pose.scale))
+            assertPoint(Vector3(.11f,.799f,.03f),pose.position - up*(half.y*pose.scale))
             if (kind == DeskWidgetKind.NOTEBOOK) assertNotebookPanels(pose,half,registry.presentedKind("widget:item",false),-30f)
         }
     }
@@ -49,12 +48,12 @@ class DeskPropPlacementTest {
         val mount = audio.contact(DeskPropKind.TABLE,CuboidFace.TOP)!!
         val scale = .8f
         val up = Vector3(0f,1f,0f)
-        val free = ShellPose(Vector3(.05f,.790f - mount.bounds.min.z * scale + .02f,.03f),
+        val free = ShellPose(Vector3(.05f,TABLETOP_Y - mount.bounds.min.z * scale + .02f,.03f),
             EulerAngles(yaw=35f).toQuat(),scale)
         val pose = registry.preview("widget:disc",free,audio)
         assertPoint(up,pose.rotation.rotateVector(up))
         val anchor = pose.position + pose.rotation.rotateVector(mount.anchor * scale)
-        assertEquals(.790f,anchor.y,1e-5f)
+        assertEquals(.799f,anchor.y,1e-5f)
         assertEquals(AudioDiscShape.meterPickRadiusM*2f,mount.bounds.max.x-mount.bounds.min.x,1e-5f)
         assertEquals(AudioDiscShape.restHeightM,AudioDiscShape.meterFootM,0f)
         val preview = registry.contactPreview(pose,audio)!!
@@ -78,7 +77,7 @@ class DeskPropPlacementTest {
         val mount = audio.contact(DeskPropKind.TABLE,CuboidFace.TOP)!!
         for (scale in listOf(DeskWidgetKind.AUDIO_VISUALIZER.defaultScale,3.6f)) {
             registry.move("table",floorTable)
-            val free = ShellPose(Vector3(.25f,.790f - mount.bounds.min.z * scale + .02f,0f),scale=scale)
+            val free = ShellPose(Vector3(.25f,TABLETOP_Y - mount.bounds.min.z * scale + .02f,0f),scale=scale)
             val placed = registry.preview("widget:disc",free,audio)
             assertEquals(PropDrop.BOUND,registry.finish("widget:disc",placed,audio))
             var displayed = placed
@@ -166,7 +165,7 @@ class DeskPropPlacementTest {
         val foot = clock.contact(DeskPropKind.TABLE,CuboidFace.TOP)!!
         val scale = 1.16f
         fun at(x: Float, gap: Float) = tablePose.compose(ShellPose(
-            Vector3(x,.790f-tableCenter.y+clockCenter.y*scale/tablePose.scale+gap,0f),scale=scale/tablePose.scale))
+            Vector3(x,TABLETOP_Y-tableCenter.y+clockCenter.y*scale/tablePose.scale+gap,0f),scale=scale/tablePose.scale))
         val shown = registry.preview("widget:clock",at(.35f,-.1f),clock,at(.35f,.15f))
         val local = tablePose.relative(shown)
         // Maintain a complete foot on the actual table rather than accepting an unsupported corner.
@@ -248,13 +247,13 @@ class DeskPropPlacementTest {
         val props = PropSurfaces().apply { addTable("table") }
         val mount = MountBody.model(board,boardHalf,boardCenter,null)!!
         val centerAboveEdge = boardCenter.y - .89534426f
-        val free = ShellPose(Vector3(0f,.790f+centerAboveEdge*1.05f+.01f,0f),scale=1.05f)
+        val free = ShellPose(Vector3(0f,TABLETOP_Y+centerAboveEdge*1.05f+.01f,0f),scale=1.05f)
         assertSame(free,props.preview("prop:board",free,mount)) // A board wider than the actual tabletop cannot bind.
-        val small = free.copy(position=Vector3(0f,.790f+centerAboveEdge*.8f+.02f,0f),scale=.8f)
+        val small = free.copy(position=Vector3(0f,TABLETOP_Y+centerAboveEdge*.8f+.02f,0f),scale=.8f)
         val placed = props.preview("prop:board",small,mount)
         props.finish("prop:board",placed,mount)
         assertEquals("table",props.snapshot()["prop:board"]?.propId)
-        assertEquals(.790f,placed.position.y - centerAboveEdge*placed.scale,1e-5f)
+        assertEquals(.799f,placed.position.y - centerAboveEdge*placed.scale,1e-5f)
     }
 
     @Test fun restoredStackFollowsMovedAndScaledParentWithoutResizingContentsOrCreatingCycles() {
@@ -265,7 +264,7 @@ class DeskPropPlacementTest {
         props.move("upper",upper)
         val widget = PlacementModel.Widget(DeskWidgetKind.CLOCK,"one")
         val clock = MountBody.model(widget,clockHalf,clockCenter,null)!!
-        val clockPose = props.preview("widget:one",ShellPose(Vector3(.09f,2f*.790f+clockCenter.y+.01f,0f)),clock)
+        val clockPose = props.preview("widget:one",ShellPose(Vector3(.09f,2f*TABLETOP_Y+clockCenter.y+.01f,0f)),clock)
         props.finish("widget:one",clockPose,clock)
         // Only the upper table is near this position: a parent cannot be mounted to its descendant, nor to itself.
         val overUpper = ShellPose(Vector3(0f,2f*.790f + tableCenter.y + .01f,0f))
@@ -294,46 +293,5 @@ class DeskPropPlacementTest {
         val freeUpper = ShellPose(Vector3(-1f,.6f,1f))
         restored.move("upper",freeUpper)
         assertPoint(freeUpper.position+clockOffset,display.position)
-    }
-
-    @Test fun oldRotatedBoardAndPaperKeepTheirWorldPositionsAcrossRepeatedImports() {
-        val oldCenter = Vector3(.000000868f,.9106818f,-.01545402f)
-        val oldPose = ShellPose(Vector3(.7f,1.2f,-2f),EulerAngles(yaw=40f,pitch=25f).toQuat(),.75f)
-        val contact = Vector3(.2f,1.30f,-.01700429f) - oldCenter
-        val root = ModelWorldObject(board,oldPose.position,oldPose.rotation,oldPose.scale,"board")
-        val leaf = PropBinding("board",CuboidFace.FRONT,ShellPose(contact,scale=.6f),Vector3(0f,0f,-.006f))
-        val world = ModelWorldRecord("old","board with note",null,listOf(root),propBindings=mapOf("paper:leaf" to leaf))
-        val json = JSONObject(ModelWorldCodec.encode(listOf(world))).put("schemaVersion",7)
-        val saved = json.getJSONArray("worlds").getJSONObject(0)
-        saved.getJSONArray("models").getJSONObject(0).remove("hangingBoardPivot")
-        saved.getJSONObject("propBindings").getJSONObject("paper:leaf").remove("hangingBoardPivot")
-        val restored = ModelWorldCodec.decode(json.toString())
-        for (record in listOf(restored.single(),ModelWorldCodec.decode(ModelWorldCodec.encode(restored)).single())) {
-            val obj = record.objects.single()
-            val pose = ShellPose(obj.position,obj.rotation,obj.scale)
-            assertPoint(oldPose.compose(ShellPose(contact)).position,
-                pose.compose(ShellPose(Vector3(.2f,1.30f,-.01700429f)-boardCenter)).position)
-            assertPoint(leaf.resolve(oldPose).position,record.propBindings.getValue("paper:leaf").resolve(pose).position)
-        }
-    }
-
-    @Test fun oldMountedBoardNowContactsTheTableAtItsFrameAndTheWallAtItsPin() {
-        val root = ModelWorldObject(board,Vector3.ZERO,floorTable.rotation,.5f,"board")
-        val reader = ModelWorldCodec.BindingReader(listOf(root))
-        fun restoredMount(face: CuboidFace, at: Vector3, anchor: Vector3): ShellPose {
-            val binding = PropBinding("support",face,ShellPose(at,scale=.5f),anchor)
-            val row = ModelWorldCodec.encodeBinding(binding).apply { remove("hangingBoardPivot") }
-            return reader.decode("prop:board",row).resolve(ShellPose(Vector3.ZERO))
-        }
-        val onTable = restoredMount(CuboidFace.TOP,Vector3(.1f,.79f,0f),Vector3(0f,-.9106818f,0f))
-        assertEquals(.79f,onTable.position.y + (.89534426f-boardCenter.y)*onTable.scale,1e-5f)
-        val onWall = restoredMount(CuboidFace.FRONT,Vector3(0f,1.45f,-2f),Vector3(0f,0f,-.256179f))
-        assertEquals(-2f,onWall.position.z + (-.04429379f-boardCenter.z)*onWall.scale,1e-5f)
-    }
-
-    @Test fun legacyBackZRemainsARearContactNotABottomContact() {
-        val old = JSONObject("""{"propId":"block","face":"TOP","position":[0,1,0],"rotation":[0,0,0,1],"scale":0.5,"backZ":-0.1}""")
-        val pose = ModelWorldCodec.BindingReader(emptyList()).decode("paper:leaf",old).resolve(ShellPose(Vector3.ZERO,scale=2f))
-        assertPoint(Vector3(0f,2f,.05f),pose.position)
     }
 }

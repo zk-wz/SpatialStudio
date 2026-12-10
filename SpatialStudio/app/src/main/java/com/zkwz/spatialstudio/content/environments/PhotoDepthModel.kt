@@ -70,10 +70,8 @@ internal class PhotoDepthModel(private val context: Context, private val scope: 
     fun modelFile(): File = checkNotNull(installedModel())
 
     private fun installedModel(): File? {
-        // The previous APK used the first seven characters of this same ONNX revision.
-        val legacy = File(context.filesDir, "photo-depth-da3-${revision.take(7)}")
-        return sequenceOf(directory, legacy).firstOrNull { root -> modelMembers.all { File(root, it).isFile } }
-            ?.let { File(it, modelMembers.first()) }
+        val root = directory
+        return if (modelMembers.all { File(root, it).isFile }) File(root, modelMembers.first()) else null
     }
 
     private suspend fun downloadAndInstall() {

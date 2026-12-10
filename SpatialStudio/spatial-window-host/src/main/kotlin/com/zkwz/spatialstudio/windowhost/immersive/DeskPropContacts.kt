@@ -18,11 +18,12 @@ internal class MountContact(val bounds: ContactBounds, private val surfaceTurn: 
     }
 }
 
+internal const val TABLETOP_Y = .799f
+
 /** Board coordinates in the original Y-up exchange; removing Stand did not translate either remaining mesh. */
 internal object BlackboardGeometry {
     val bottom = ContactBounds(Vector3(-.43325f,.89534426f,-.02934522f), Vector3(.43325f,.89534426f,-.00315478f))
     val center = Vector3(0f,1.3583539f,.003654473f)
-    val centerShift = center - Vector3(.000000868f,.9106818f,-.01545402f)
     const val BACK_Z = -.04429379f // Back of the hanging pin.
     const val WRITING_Z = -.0177042875f
 }
@@ -89,7 +90,7 @@ internal class MountBody(private val wall: MountContact?, private val base: Moun
 internal class DeskPropPatch(val kind: DeskPropKind, private val visualCenter: Vector3) {
     val side = if (kind == DeskPropKind.TABLE) CuboidFace.TOP else CuboidFace.FRONT
     // The paper lies 0.7 mm in front of the measured writing plane; coplanar triangles flicker in stereo.
-    val depth = if (kind == DeskPropKind.TABLE) .790f - visualCenter.y else BlackboardGeometry.WRITING_Z + .0007f - visualCenter.z
+    val depth = if (kind == DeskPropKind.TABLE) TABLETOP_Y - visualCenter.y else BlackboardGeometry.WRITING_Z + .0007f - visualCenter.z
     fun contains(p: Vector3, radius: Float = 0f): Boolean {
         val x = p.x + visualCenter.x
         return when (kind) {

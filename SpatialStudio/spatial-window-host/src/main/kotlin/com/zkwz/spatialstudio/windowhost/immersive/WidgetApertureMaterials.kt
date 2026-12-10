@@ -212,7 +212,7 @@ internal class WidgetApertureMaterials : AutoCloseable {
         // bundled material instance. In particular none of the prop ClockMetals or WritingBoard_Finish_001 has one.
         private val TEXTURED_PBR = setOf("B_Outer", "B_Inner", "F_Outer", "F_Inner", "Material_006", "Rear_Register",
             "Underlay_Next", "paper_2_001", "HousingEnamel", "CrystalEdge_Cube_008", "Crystal_Cube_008",
-            "CrystalEdge_Cube_011", "Crystal_Cube_011", "Notepaper", "FrostedCover", "TearOff_ActivePaper", "IssuedPaper",
+            "CrystalEdge_Cube_011", "Crystal_Cube_011", "Notepaper", "FrostedCover", "TearOff_ActivePaper",
             "PedestalTable_FrostedAcrylic", "Tablecloth_Finish", "WritingBoard_Finish", "BoardClip_FrostedAcrylic")
     }
 }

@@ -1,9 +1,6 @@
 package com.zkwz.spatialstudio.content.environments
 
-import android.graphics.Bitmap
-import java.io.DataInputStream
 import java.io.File
-import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -39,24 +36,6 @@ internal suspend fun photoSourceSha256(file: File): String {
         }
     }
     return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-}
-
-/** Old scenes have no original byte digest. Compare their saved canonical color pixels once. */
-internal suspend fun photoPixelSha256(image: Bitmap): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    digest.update(ByteBuffer.allocate(8).putInt(image.width).putInt(image.height).array())
-    val pixels = IntArray(image.width)
-    val row = ByteBuffer.allocate(image.width * 4)
-    for (y in 0 until image.height) {
-        if (y % 32 == 0) currentCoroutineContext().ensureActive()
-        image.getPixels(pixels, 0, image.width, 0, y, image.width, 1)
-        row.clear(); row.asIntBuffer().put(pixels); digest.update(row.array())
-    }
-    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-}
-
-internal fun photoDepthLongEdge(directory: File): Int = DataInputStream(File(directory, "depth.bin").inputStream().buffered()).use {
-    maxOf(it.readInt(), it.readInt())
 }
 
 internal fun writePhotoManifest(directory: File, row: JSONObject) {

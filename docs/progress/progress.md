@@ -1,5 +1,9 @@
 # SpatialStudio 当前进展
 
+Full：保留最初的蓝色渐变和作者重做的褶皱，分离 3 毫米桌布窄边与正反面的法线并展开窄边 UV；边缘观感待用户在头显复看。[桌布实施与验收](SPATIAL-SHELL-OBJECTS-PLAN.md#换用作者新版桌布)
+
+Full：采用 Blender 重做的桌布和作者原位，新摆放按新版桌面承托，不迁旧世界。删除纯开发版兼容路径：摆位和绑定的旧坐标转换、设置旧键和一次性标记、照片旧导出补写、旧 SAF 缓存读回、退役空间锚点及手势旧组档案导入；原始文件不主动清理。[桌布实施与验收](SPATIAL-SHELL-OBJECTS-PLAN.md#换用作者新版桌布)
+
 跨模块性能一轮：Full 减少稳定层序的重复分配，Shared 将候选栏更新限制在自己的重组范围，Guest 全零混音跳过空 FFT。定向 JVM、SpatialUI 样式、模块边界和 Debug 打包已通过，Swan 6.4.0 保留数据覆盖安装。预检热等级为 3，未启动场景或采集本轮 Trace，头显运行及性能收益未验证。[性能 Plan](FULL-SPACE-PERFORMANCE-AND-MEMORY-PLAN.md#5-跨模块静态性能一轮)
 
 2026-12-10 用户确认Linux输入响应很好、原生已大幅改善但仍略慢，Shared内置输入法长按退格不连续。热Host在IO以原维护使用权确认RUNNING后一次Main核对，冷启动不变，非当前Host编辑器不订阅候选；Shared的真实物理重复DOWN交Fcitx、Guest普通按键去重和Native重复保持，Host未消费重复原样回输。Debug、窗口规格源码编译、模块边界及保留数据仅安装通过，用户随后确认当前相关修改效果很好；逐项计时及Release未验。[实施Plan](UNIFIED-INPUT-METHOD-PLAN.md#133-热原生路径及shared长按退格)

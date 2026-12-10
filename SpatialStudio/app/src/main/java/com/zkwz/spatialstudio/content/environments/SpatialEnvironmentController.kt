@@ -11,6 +11,7 @@ import com.zkwz.spatialstudio.download.ArtifactLocalUnavailable
 import com.zkwz.spatialstudio.download.ArtifactUnavailable
 import com.zkwz.spatialstudio.download.ArtifactTransferFailure
 import com.zkwz.spatialstudio.platform.SharedEnvironmentArtifacts
+import com.zkwz.spatialstudio.windowhost.PhotoPanorama
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentCandidate
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentChoice
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
@@ -216,6 +217,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     private fun readPhotoChoice(directory: File): WorkspaceEnvironmentChoice? {
         val manifest = File(directory, "scene.json")
         if (!manifest.isFile) return null
+        if (!File(directory, PhotoPanorama.FILE_NAME).isFile && !File(directory, PhotoPanorama.IMPORTED_FILE_NAME).isFile) return null
         val name = JSONObject(manifest.readText()).getString("name")
         return WorkspaceEnvironmentChoice(directory.name, name, name, 0L, "photo", "", 1, 0, directory)
     }
@@ -263,7 +265,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
                 val sha = photoSourceSha256(image.file)
                 val key = PhotoConversionKey(sha, longEdge)
                 val reused = if (isPanorama) photoGenerator.findImportedPanorama(sha, existing)
-                    else photoGenerator.findCached(image.file, key, existing)
+                    else photoGenerator.findCached(key, existing)
                 if (reused != null) {
                     currentCoroutineContext().ensureActive()
                     val choice = checkNotNull(readPhotoChoice(reused))
@@ -323,25 +325,10 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         if (local != null) {
             transfer?.cancel()
             val ticket = generation.incrementAndGet()
-            mutable.value = mutable.value.copy(pendingId = id, pendingPhoto = null, candidate = null,
+            transfer = null
+            mutable.value = mutable.value.copy(pendingId = id, pendingPhoto = null,
+                candidate = WorkspaceEnvironmentCandidate(ticket, choice, local),
                 stage = "Loading", bytes = 0, total = 0, error = null)
-            transfer = scope.launch(Dispatchers.IO) {
-                try {
-                    photoGenerator.preparePanorama(local)
-                    currentCoroutineContext().ensureActive()
-                    withContext(Dispatchers.Main.immediate) {
-                        if (generation.get() == ticket) mutable.value = mutable.value.copy(
-                            candidate = WorkspaceEnvironmentCandidate(ticket, choice, local))
-                    }
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (failure: Exception) {
-                    withContext(Dispatchers.Main.immediate) {
-                        if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null,
-                            stage = "Idle", error = "prepare")
-                    }
-                    report("photo_panorama_failed", id, failure.javaClass.simpleName)
-                }
-            }
             return
         }
         val artifact = artifacts.getValue(id)

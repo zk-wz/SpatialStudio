@@ -74,7 +74,7 @@ class SpatialWindowHost(
 ) {
     val workspace = WorkspaceController(this, context)
     internal val environmentPreparation = EnvironmentPreparation()
-    internal val modelWorldArchive = ModelWorldArchive(java.io.File(context.filesDir, "model-worlds.json"))
+    internal val modelWorldArchive = ModelWorldArchive(java.io.File(context.filesDir, "model-worlds-v11.json"))
     internal val noteWindows = NoteWindows(this, context)
     val noteClipboard = NoteClipboard(context.applicationContext as android.app.Application)
     internal val calendarWidgetMonths by lazy { CalendarWidgetMonths(context.applicationContext) }

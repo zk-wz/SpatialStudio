@@ -35,9 +35,9 @@ class DesktopDistancePreferencesTest {
         }
     }
 
-    @Test fun theExplicitNewCanopyAngleRangeBoundsOnlyItsOwnLegacyValue() {
+    @Test fun theCanopyAngleRangeBoundsOnlyItsOwnValue() {
         for((stored,expected) in listOf(1000f to 200f,0f to 100f,1f to 100f,99f to 100f,150f to 150f)) {
-            val document=JSONObject("""{"shell.desktop":{"canopyVerticalBendDegrees":$stored,"verticalBendDegrees":12.5,"verticalBendDefaultApplied":true,"future":23}}""")
+            val document=JSONObject("""{"shell.desktop":{"canopyVerticalBendDegrees":$stored,"verticalBendDegrees":12.5,"future":23}}""")
             val before=document.toString()
             val decoded=DesktopPreferencesCodec.decode(document,emptyList()).value
             assertEquals(expected,decoded.canopyVerticalBendDegrees,0f)
@@ -59,9 +59,9 @@ class DesktopDistancePreferencesTest {
             assertEquals(.8, encoded.getDouble("verticalCurvature"), 1e-9)
         }
     }
-    @Test fun theTrackAngleRangeBoundsOnlyItsOwnLegacyValue() {
+    @Test fun theTrackAngleRangeBoundsOnlyItsOwnValue() {
         for ((stored, expected) in listOf(0f to 10f, 9f to 10f, 12.5f to 12.5f, 40f to 30f)) {
-            val document = JSONObject("""{"shell.desktop":{"verticalBendDegrees":$stored,"verticalBendDefaultApplied":true,"canopyVerticalBendDegrees":150,"future":23}}""")
+            val document = JSONObject("""{"shell.desktop":{"verticalBendDegrees":$stored,"canopyVerticalBendDegrees":150,"future":23}}""")
             val before = document.toString()
             val decoded = DesktopPreferencesCodec.decode(document, emptyList()).value
             assertEquals(expected, decoded.verticalBendDegrees, 0f)
@@ -70,22 +70,9 @@ class DesktopDistancePreferencesTest {
         }
     }
 
-    @Test fun legacyNearDistanceUsesTheNewBaselineWithoutChangingOtherParametersOrWritingOnRead() {
-        val document = JSONObject("""{"shell.desktop":{"distanceM":1.75,"verticalBendDegrees":2,"horizontalCurvature":0.4,"reducedMotion":true,"future":23}}""")
-        val before = document.toString()
-        val decoded = DesktopPreferencesCodec.decode(document, emptyList()).value
-        assertEquals(9f, decoded.distanceM, 0f)
-        assertEquals(10f, decoded.verticalBendDegrees, 0f)
-        val saved = DesktopPreferencesCodec.encode(decoded, document)
-        assertEquals(.4, saved.getDouble("horizontalCurvature"), 1e-6)
-        assertTrue(decoded.reducedMotion)
-        assertEquals(before, document.toString())
-    }
-
-    @Test fun anExplicitDistanceSurvivesSavingAndReopeningAfterTheBaselineChange() {
+    @Test fun anExplicitDistanceSurvivesSavingAndReopening() {
         val previous = JSONObject("""{"shell.desktop":{"future":23}}""")
         val encoded = DesktopPreferencesCodec.encode(DesktopPreferences(distanceM = 2.5f), previous)
-        assertTrue(encoded.getBoolean("centralDistanceDefaultApplied"))
         val decoded = DesktopPreferencesCodec.decode(JSONObject().put("shell.desktop", encoded), emptyList())
         assertEquals(2.5f, decoded.value.distanceM, 0f)
         assertEquals(23, encoded.getInt("future"))
@@ -93,12 +80,12 @@ class DesktopDistancePreferencesTest {
     }
 
     @Test fun canopyDistanceDefaultsIndependentlyAndRoundTripsBothLimits() {
-        val legacy = JSONObject("""{"shell.desktop":{"distanceM":15,"centralDistanceDefaultApplied":true}}""")
-        assertEquals(9f, DesktopPreferencesCodec.decode(legacy, emptyList()).value.canopyDistanceM, 0f)
+        val previous = JSONObject("""{"shell.desktop":{"distanceM":15}}""")
+        assertEquals(9f, DesktopPreferencesCodec.decode(previous, emptyList()).value.canopyDistanceM, 0f)
         for (distance in listOf(5f, 12f)) {
             val value = DesktopPreferences(distanceM = 15f, canopyDistanceM = distance)
             assertTrue(value.valid())
-            val document = JSONObject().put("shell.desktop", DesktopPreferencesCodec.encode(value, legacy))
+            val document = JSONObject().put("shell.desktop", DesktopPreferencesCodec.encode(value, previous))
             val decoded = DesktopPreferencesCodec.decode(document, emptyList()).value
             assertEquals(distance, decoded.canopyDistanceM, 0f)
             assertEquals(15f, decoded.distanceM, 0f)

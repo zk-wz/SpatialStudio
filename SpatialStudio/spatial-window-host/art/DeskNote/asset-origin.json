@@ -5,7 +5,6 @@
     "Editor/Sources/AI-Asset/DeskNoteMotionFade_1.usdz": "011324831f69ee72fe563815d160bbfa7ab8a679287a22308e6b3293f3b6a00f",
     "Editor/Sources/AI-Asset/DeskNotePaperBase.png": "122143a0540800d9b540fd6d4f546eb9b9d8b407c287e431fbd5ed59b96c9bf1",
     "Editor/Sources/AI-Asset/FrostedCover_BaseColor.png": "31591435177ee8107fe048855de42f11fdd220fe11059d21398e14795c95c799",
-    "Editor/Sources/AI-Asset/IssuedSheet_1.usdz": "8df3d23271e607461ccb16ce60b41e12a04f19bcb08a2df16b7b43faf8c28c7d",
     "Exchange/TearOff/Playback/TearOff.usdz": "7c8d26d603c873ec07ad7442dfc9340f159925aed01cd6937b00e249be986aae"
   },
   "adaptation": "The skinned lid draws its original UV print as a rough, translucent dielectric in the main view. The print is decoded from sRGB before lighting. There are no eye render targets, refracted offsets or simulated background pixels. The original artwork and the single skeleton-bound BookPlayback clip share the Editor rig's native scale.",
@@ -18,10 +17,9 @@
   },
   "coverMaterial": {"metallic": 0, "opacity": 0.46, "roughness": 0.42, "colorTexture": "FrostedCover_BaseColor.png"},
   "editorProject": "DeskNote.spatialproject",
-  "build": "Run pico-cli editor pack from a Windows-local workspace containing Sources, .Component, ModelView and DeskNote.spatialproject. Use --project DeskNote.spatialproject --bundle-name DeskNote --output-path Output/DeskNote.bundle. Verify the compiled DeskNoteGlass and DeskNote_TearOffPaper material programs: a UNC workspace can report success while exporting only the donor USDZ materials.",
+  "build": "Run pico-cli editor pack from Windows-local Editor sources with --project DeskNote.spatialproject --scene-files Sources/Scenes/DeskNote.usda --bundle-name DeskNote --output-path Output/DeskNote.bundle. Preserve the compiled DeskNoteGlass and DeskNote_TearOffPaper material programs; the Android asset uses only Scenes/DeskNote.",
   "androidAssetDirectory": "src/main/assets/models/DeskNote",
   "outputSHA256": {
-    "DeskNote.bundle": "28d12b8600461957892adb6399720004729010e18014cff8da7a58da068a6045",
-    "DeskNote.scenes.json": "8035fff717272c6756289c6c8d56afd2561147804730cf439d7cba87e6becd1f"
+    "DeskNote.bundle": "b0192d6918f06e471636d885463a42581c1a074257ccf9244e389279c98559f8"
   }
 }

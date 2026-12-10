@@ -47,7 +47,7 @@ data class AppPreferences(
     val fileBrowser: com.zkwz.spatialstudio.windowhost.FileBrowserPreferences = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(),
     val resourceCacheEnabled: Boolean = true,
     val immersiveGazeCursorEnabled: Boolean = false,
-    val immersiveKeyboardEntryVisible: Boolean = linuxKeyboardMode.showsShortcut,
+    val immersiveKeyboardEntryVisible: Boolean = false,
     val navigationQuickActions: List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned,
 ) {
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
@@ -96,14 +96,9 @@ internal object SettingsCodec {
                 DecodedSettings(AppPreferences(), doc, "unsupported_schema", writable = false)
             } else {
                 val storedFont = doc.opt("linux.fontSize")
-                // This schema previously offered a larger tier; keep its saved preference usable.
-                val font = if (storedFont == "EXTRA_LARGE" ||
-                    (!doc.has("linux.uiScaleRevision") && storedFont == "MEDIUM")) GuestFontSize.LARGE
-                    else GuestFontSize.entries.firstOrNull { it.name == storedFont }
-                val keyboard = if (doc.has("linux.keyboardMode")) LinuxKeyboardMode.entries.firstOrNull {
-                    it.wireValue == doc.opt("linux.keyboardMode")
-                } ?: LinuxKeyboardMode.HIDDEN else if (doc.opt("linux.softKeyboardOnClick") == true)
-                    LinuxKeyboardMode.STANDARD else LinuxKeyboardMode.HIDDEN
+                val font = GuestFontSize.entries.firstOrNull { it.name == storedFont }
+                val keyboard = LinuxKeyboardMode.entries.firstOrNull { it.wireValue == doc.opt("linux.keyboardMode") }
+                    ?: LinuxKeyboardMode.HIDDEN
                 val requestedMethod = LinuxInputMethod.entries.firstOrNull { it.wireValue == doc.opt("linux.inputMethod") }
                     ?: LinuxInputMethod.SYSTEM
                 val method = InputMethodSettings.effectiveMethod(keyboard, requestedMethod)
@@ -136,8 +131,7 @@ internal object SettingsCodec {
                             defaultSource = TranslationLanguage.fromCode(doc.opt("translation.defaultSource") as? String),
                             defaultTarget = TranslationLanguage.fromCode(doc.opt("translation.defaultTarget") as? String)),
                         desktop = desktop.value,
-                        windowHandProtection = doc.opt("window.handProtectionMode") as? Boolean
-                            ?: (doc.opt("window.handProtection") == true && doc.opt("window.handProtectionDefaultLocked") == true),
+                        windowHandProtection = doc.opt("window.handProtectionMode") as? Boolean ?: false,
                         windowDragScroll = doc.opt("window.dragScrollMode") as? Boolean ?: false,
                         fileBrowser = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(
                             showHidden = doc.opt("files.showHidden") == true,
@@ -146,7 +140,7 @@ internal object SettingsCodec {
                             }),
                         resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true,
                         immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: false,
-                        immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: keyboard.showsShortcut,
+                        immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: false,
                         navigationQuickActions = readNavigationQuickActions(doc)), doc,
                     if (doc.has("linux.fontSize") && font == null) "field_fallback" else desktop.issue,
                 )
@@ -179,16 +173,9 @@ internal object SettingsCodec {
         val rows = doc.optJSONArray("shell.navigationQuickActions")
             ?: return com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned
         val actions = (0 until rows.length()).mapNotNull { index ->
-            // Preserve the old display shortcut selection as the direct gaze toggle.
-            val wire = rows.opt(index) as? String
-            if (wire == "display-controls") com.zkwz.spatialstudio.windowhost.NavigationQuickAction.GAZE_CURSOR
-            else wire?.let(com.zkwz.spatialstudio.windowhost.NavigationQuickAction::fromWire)
+            (rows.opt(index) as? String)?.let(com.zkwz.spatialstudio.windowhost.NavigationQuickAction::fromWire)
         }
-        // Pin was previously permanent. Introduce it once without resetting any existing choices.
-        val selected=if (doc.optInt("shell.navigationQuickActionsRevision", 1) < 2)
-            actions + com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN
-        else actions
-        return com.zkwz.spatialstudio.windowhost.NavigationQuickAction.ordered(selected)
+        return com.zkwz.spatialstudio.windowhost.NavigationQuickAction.ordered(actions)
     }
 
     fun encode(values: AppPreferences, previous: JSONObject): String = JSONObject(previous.toString())
@@ -196,13 +183,9 @@ internal object SettingsCodec {
         .put("shell.gazeCursorEnabled", values.immersiveGazeCursorEnabled)
         .put("shell.keyboardEntryVisible", values.immersiveKeyboardEntryVisible)
         .put("shell.navigationQuickActions", org.json.JSONArray(com.zkwz.spatialstudio.windowhost.NavigationQuickAction.ordered(values.navigationQuickActions).map { it.wireValue }))
-        .put("shell.navigationQuickActionsRevision", 2)
         .put("shell.desktop", DesktopPreferencesCodec.encode(values.desktop, previous))
-        .apply { remove("home.startPage"); remove("store.defaultCategory"); remove("shell.freeChromeAlwaysVisible") }
         .put("schemaVersion", 1)
         .put("linux.fontSize", values.linuxFontSize.name)
-        .put("linux.uiScaleRevision", 2)
-        .put("linux.softKeyboardOnClick", values.linuxSoftKeyboardOnClick)
         .put("linux.keyboardMode", values.linuxKeyboardMode.wireValue)
         .put("screenshot.enabled", values.screenshot.enabled)
         .put("screenshot.capture", values.screenshot.capture?.wireValue ?: JSONObject.NULL)
@@ -217,14 +200,6 @@ internal object SettingsCodec {
         .put("files.quickAccess", org.json.JSONArray(values.fileBrowser.quickAccess))
         .put("window.handProtectionMode", values.windowHandProtection)
         .put("window.dragScrollMode", values.windowDragScroll)
-        .apply {
-            remove("window.handProtection")
-            remove("window.handProtectionDefaultLocked")
-            remove("window.dragScroll")
-            remove("window.dragScroll.defaultEnabled")
-            remove("window.dragScroll.rememberApplications")
-            remove("window.dragScroll.applicationModes")
-        }
         .put("linux.touchpadScrollPercent", values.linuxTouchpadScrollPercent)
         .put("linux.inputMethod", values.linuxInputMethod.wireValue)
         .put("linux.builtinInputMethod", values.linuxBuiltinInputMethod)

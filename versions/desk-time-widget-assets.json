@@ -17,8 +17,8 @@
       "Calendar/Delivery/PrintNormalsLossless/Calendar.bundle": "8bb5f19981912472c36af4f0c823bc614d7a29d1085a4ca49f653c040ffcaf65",
       "Calendar/Delivery/PrintNormalsLossless/Calendar.scenes.json": "680793e1d5fccae693c1b51464b621ceb494d8334a798d9345ca2e7e042dbba8"
     },
-    "underlay": "scripts/prepare-calendar-print-normals.py 从 Exchange 原件生成 Editor/Sources/AI-Asset 下的三份 USDZ，只在 Front_Stack/Plane_005 的 Underlay_Next 面组内平均三角面积法线，不与纸堆侧壁或孔壁共享着色法线。以 Editor/Sources 为根按原三场景使用 spatialbundle pack，不启用 ASTC；原 .blend、交换包、材质、印面纹理和翻页动画不变。",
-    "sceneKeys": ["Scenes/Calendar", "Scenes/NextMonth", "Scenes/PreviousMonth"],
+    "underlay": "scripts/prepare-calendar-print-normals.py 从 Exchange 原件生成 Editor/Sources/AI-Asset 下的 USDZ，只在 Front_Stack/Plane_005 的 Underlay_Next 面组内平均三角面积法线，不与纸堆侧壁或孔壁共享着色法线。Android Bundle 仅包含翻页实际加载的两场景，保留正式交付中这两场景的资源字节；不启用 ASTC，原 .blend、交换包、材质、印面纹理和翻页动画不变。",
+    "sceneKeys": ["Scenes/NextMonth", "Scenes/PreviousMonth"],
     "stand": "NextMonth 与 PreviousMonth 的 Stand/Plane_028 都有两个槽。正反向 USDZ 中 Material_006 的 DonorPaint 读取同一张 2048×32 RGB Stand_Donor.png（沿 U 方向有重复的蓝色渐变条纹），Rear_Register 读取独立的月份印面。两槽在 USD 中的 opacity 均为 0.32727，成品也导出为 TRANSPARENT；宿主按原 UV 与采样器使用原图和对应印面，均以不透明 PBR、opacity=1、写深度绘制，不采样背景。",
     "binding": "NextMonth/PreviousMonth 的同一 CalendarRig 分别绑定 FlipForward/FlipBackward，0–72 帧，60 fps；保留各自绑定的骨骼与两张有正反面的蒙皮。Editor 已将 Z-up 原稿绕 X 转 −90°，+Y 向上，+Z 是当前月正面。",
     "print": "复用 Calendar/Blender/Authoring/PrintMonths.ps1 的排版、镜像与支架印区。内外两张未印纸底像素完全相同，仅随包提供 Paper_Outer.png 一份；蓝条与非印区来自原稿。"

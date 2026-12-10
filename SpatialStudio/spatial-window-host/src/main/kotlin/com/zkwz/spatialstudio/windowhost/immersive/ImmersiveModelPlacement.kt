@@ -583,7 +583,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) { widgetFailure(saved.model, failure) }
                     }
-                    scene.propSurfaces.load(widgetPlacements.readBindings(savedItems) + scene.propSurfaces.snapshot())
+                    scene.propSurfaces.load(widgetPlacements.readBindings() + scene.propSurfaces.snapshot())
                     restoreFollowers()
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -1596,7 +1596,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             val held = grab?.takeIf { it.instance === this }
             val committed = held?.let { it.interruptedSnap ?: it.start } ?: pose
             return ModelWorldObject(model, committed.position, committed.rotation, committed.scale, propId, locked, widgetYaw,
-                distanceScale.referenceDistance, distanceScale.baseScale, distanceScale.profile == ModelDistanceProfile.OBJECT)
+                distanceScale.referenceDistance, distanceScale.baseScale)
         }
         fun persist() { if (widgetId != null || deskProp != null) widgetPlacements.put(record()) }
 

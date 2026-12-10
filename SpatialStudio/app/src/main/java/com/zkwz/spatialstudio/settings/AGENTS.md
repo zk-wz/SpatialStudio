@@ -6,7 +6,7 @@
 
 - Application级SettingsRepository通过AppGraph注入；IO读写，Mutex串行，AtomicFile提交后核对。
 - 产品偏好包含app.language（缺省跟随系统，zh/en显式覆盖）和linux.fontSize，三档小100%/中125%/大150%，未设置默认为中。
-  linux.uiScaleRevision=2；旧值兼容读取，加载不改写，未知schema只读，未知字段保留。
+  只读取当前枚举值；加载不改写，未知 schema 只读，未知字段保留。
 - 管理页使用独立Compose资源Context即时切换语言，不修改Android系统或Guest语言；app.language与字号均串行持久化，未知字段保留。
 - 保存失败不发布新值，不触碰rootfs/home；运行中应用保留启动快照，新应用由公共launcher消费。
   设置不改变文档格式、系统输入法或PICO外框。
@@ -14,7 +14,7 @@
 - 管理页导航、应用搜索和分类只由SavedState保存，不作为持久设置。
 - 日志只写固定错误类别，不含文件正文或路径；主机覆盖持久化、并发和失败边界，真机及头显分别验收。
 
-- linux.keyboardMode为hidden/standard/full，缺省或非法值隐藏；旧linux.softKeyboardOnClick布尔值迁移为隐藏/普通显示并继续兼容写入。键盘保存同步单飞、IO串行，full在持久化前只静默检查当前选中且启用的IME可供请求输入，失败只置专用弹窗状态并保持原偏好与文件；成功写入才发布，现有窗口即时消费，不要求重启。不得按包名、版本、APK大小/摘要或精确API版本限制功能，不缓存版本白名单；前提通过只代表允许尝试，真实功能以当前输入连接、IME实际展开、严格私有回调和成功投递的按下释放配对核验，未输入保持未验证。检查不展示键盘、不改系统IME，不伪造能力查询或按键回调。
+- linux.keyboardMode为hidden/standard/full，缺省或非法值隐藏。键盘保存同步单飞、IO串行，full在持久化前只静默检查当前选中且启用的IME可供请求输入，失败只置专用弹窗状态并保持原偏好与文件；成功写入才发布，现有窗口即时消费，不要求重启。不得按包名、版本、APK大小/摘要或精确API版本限制功能，不缓存版本白名单；前提通过只代表允许尝试，真实功能以当前输入连接、IME实际展开、严格私有回调和成功投递的按下释放配对核验，未输入保持未验证。检查不展示键盘、不改系统IME，不伪造能力查询或按键回调。
 
 - linux.touchpadScrollPercent为10～200且步长10的整数，缺省/非法值按100读取；保存单飞并与其它偏好串行，提交成功才发布。运行中Linux窗口通过Provider流即时消费，仅缩放finger连续滚动的双轴距离，不改变wheel格数、点击或拖动，不记录输入样本。
 
@@ -22,11 +22,11 @@
 
 - 成功提交只发布偏好并清除旧错误，不保存“已保存”成功文案；实际linux.fontSize变更成功后通过无重放fontSizeChanges通知主窗口一次，重复值、失败和加载不发通知。消息仅用于失败/读取问题，重启短提示由UI展示；待重启状态由Repository在成功字号变更后保持至成功重启或进程退出，供两空间共用，不进入偏好文件。
 
-- window.handProtectionMode默认false，开启即使业务窗口眼手正文锁定，现有窗口和新窗均生效；保留单窗侧栏解锁，Full设置正文可直接操作总开关。旧window.handProtection与window.handProtectionDefaultLocked只有都为true才继承锁定意图，下一次成功写入删除旧字段。原单飞、Mutex、AtomicFile和错误反馈保持。
+- window.handProtectionMode默认false，开启即使业务窗口眼手正文锁定，现有窗口和新窗均生效；保留单窗侧栏解锁，Full设置正文可直接操作总开关。原单飞、Mutex、AtomicFile和错误反馈保持。
 
 - screenshot.enabled默认true；screenshot.capture/pin/closeAll缺省为F1/F3/Shift+F3，显式null表示删除，不能回退隐藏默认绑定。快捷键和开关沿同一单飞/Mutex/AtomicFile事务提交，保存成功后即时发布，冲突拒绝且保留旧值；恢复默认一次恢复三项绑定并保留总开关。功能页使用统一Management控件，快捷键录入不记录输入，未知字段与schema保护不变。
 
-- window.dragScrollMode是唯一实际拖动滚动设置，缺省false；所有窗口和快捷入口消费同一已提交值，开启立即生效，关闭取消旧滚动。旧window.dragScroll仅表示功能提供，不迁移成实际开启；旧可用性、启动默认和各应用记忆字段下次成功保存删除，其他未知字段保留。原单飞/Mutex/AtomicFile保存合同保持。
+- window.dragScrollMode是唯一实际拖动滚动设置，缺省false；所有窗口和快捷入口消费同一已提交值，开启立即生效，关闭取消旧滚动。原单飞/Mutex/AtomicFile保存合同保持。
 
 - files.showHidden默认false，files.quickAccess为至多64个规范绝对目录路径；三种文件面板共用，快捷访问按稳定路径去重并保持添加顺序。加入前由组合根验证实际授权目录并规范化别名，移除不要求目录仍存在；沿既有Mutex/AtomicFile事务成功提交才发布，不写路径或内容日志，不影响其它偏好。
 
@@ -34,4 +34,4 @@
 
 - cache.sharedEnabled默认true，控制授权后的自动资源迁移、写回及安全删除本地副本；独立单飞并沿既有Mutex/AtomicFile保存，失败不发布新值，未知字段保留。开关不代表系统文件权限，不清理已有共享材料；未知schema或设置不可写时不自动迁移。
 
-- Full自有键盘入口单独保存shell.keyboardEntryVisible，旧偏好缺少该字段时继承原linux.keyboardMode的showsShortcut；保存沿原键盘单飞与串行持久化，不修改Shared键盘/输入法，不请求PICO输入能力。Provider在usesImmersiveInput时按该字段派生STANDARD/HIDDEN，仅表示入口显隐，不决定普通/PC布局；Full设置只显示入口开关及内置/英文输入法，布局由键盘内部持久开关负责。
+- Full自有键盘入口单独保存shell.keyboardEntryVisible，缺省隐藏，不从Shared派生；保存沿原键盘单飞与串行持久化，不修改Shared键盘/输入法，不请求PICO输入能力。Provider在usesImmersiveInput时按该字段派生STANDARD/HIDDEN，仅表示入口显隐，不决定普通/PC布局；Full设置只显示入口开关及内置/英文输入法，布局由键盘内部持久开关负责。

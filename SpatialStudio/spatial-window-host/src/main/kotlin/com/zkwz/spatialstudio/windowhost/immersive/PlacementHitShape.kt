@@ -70,7 +70,7 @@ internal class PlacementHitShape private constructor() : AutoCloseable {
                             AudioDiscShape.corePickTopM)
                     } else hit.box(half*(2f*scale),Vector3.ZERO)
                     DeskPropKind.TABLE -> {
-                        hit.disk(center,scale,.46774f,.742f,.790f)
+                        hit.disk(center,scale,.46774f,.742f,TABLETOP_Y)
                         hit.disk(center,scale,.2323f,.726f,.762f)
                         hit.disk(center,scale,.0179f,.025f,.727f)
                         hit.disk(center,scale,.21486f,0f,.028f)
