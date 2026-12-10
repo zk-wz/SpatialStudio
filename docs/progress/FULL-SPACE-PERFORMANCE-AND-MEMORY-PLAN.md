@@ -102,3 +102,30 @@ Shared 的 Linux 窗是系统 Planar WindowContainer 内的 SurfaceView，不经
 - 决策顺序：先看相同场景的 P95/超预算帧和退场曲线，再按异常时间窗确定负责层。GPU 片段受限再试透明覆盖/遮罩保守裁剪；上传占主导先补可靠 damage 历史及 stride/同步证据；稳定多窗出现与非活动目标等比的常驻，再针对资源所有者缩短寿命。收益与画质/命中/首帧/恢复同时成立才考虑默认启用；没有证据不全局降画质或缩队列。
 
 依据：[PICO 6.2.8 SceneCapture 抗锯齿](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-scene-capture-component/anti-aliasing-mode.html)、[Perfetto 内存计数](https://perfetto.dev/docs/data-sources/memory-counters)、[GPU 数据源](https://perfetto.dev/docs/data-sources/gpu)、[Android 16 服务端内存命令](https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r1/services/core/java/com/android/server/am/ActivityManagerService.java)、[ActivityThread 进程内详情](https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r1/core/java/android/app/ActivityThread.java)、[ORT Java 张量及直接缓冲](https://onnxruntime.ai/docs/api/java/ai/onnxruntime/OnnxTensor.html)、[历史 Full 长帧对照](../research/full-stage-frame-pipeline.md)、[首次 Full 与 GC 的既有设备记录](../research/device-validation-phase6.md#full-进场后手势档案加载与-gc-卡顿)。
+
+## 5. 跨模块静态性能一轮
+
+目标是减少可证明重复、且可按原输出局部比对的工作；不以改输入时机、跳过就绪检查、降画质或调整缓冲回执换收益。按[帧时间合同](../design/SPATIAL-SHELL.md#full-窗口的帧时间与图形内存)先对照稳定状态与变化过程；历史真机证据只约束相同固件、场景和路径。
+
+|落地项|覆盖与边界|验证|
+|---|---|---|
+|Full 的优先级快照、自由窗稳定叠层|仅排序输入变动才重建快照；没有容器策略、交叉淡入且次序等同时不重新对齐列表。距离、吸附组、遮挡和置顶变更仍按原顺序处理。|比较稳定多窗的主机分配；回归吸附组、置顶变更、反向淡入、快照并发读与撤窗。|
+|Shared 的输入法候选层|编辑坐标、候选和键盘会话读取限制在独立候选子组合，不改变原生侧栏、候选位置或输入协议。|编译、样式与候选布局/键盘路由规格；实际候选浮层单独复验。|
+|Guest 混音频谱|仅实际收到全零 PCM 且有频谱订阅时跳过傅里叶变换；保持原静音发布、恢复、反相立体声与输出播放。|比较逐频段相等的静音和非静音输出，检查空闲与分块读。|
+
+仅在决定是否改变帧合并、驻留或探测周期时才采最小真机证据。Windows `pico-cli perf spatial-trace` 使用 Windows ADB，经 WSL 互操作；所有 Trace、统计及派生报告只存于项目 `tmp/`，不使用 Windows 落盘中转。未采到同版本、同场景的数据，不报告头显 FPS、PSS 或体感收益。
+
+本轮 7 个测试类的 64 项 JVM 规格、模块边界、Shared 相关 SpatialUI 样式及 Debug 打包通过。主机局部 A/B 隔离层序分配及频谱处理，不含 SDK/GPU；固定 PCM 样本各频段输出逐位一致。原始结果在 `tmp/static-perf-pass/`。Swan 6.4.0 可达，常亮但应用未运行时热等级已为 3；保留数据覆盖安装，未启动或开窗、未采集 Trace。安装回执不证明出窗、候选输入或实际帧时间。
+
+### 后续取证顺序
+
+|范围|静态审计决策|会改变决策的最小证据|
+|---|---|---|
+|Full 帧循环与输入|优先分离 `ModelHitPlanes` 在签名早退前的几何采样和真正的重建；`ImmersiveScene` 的鼠标事件与帧时钟还会重复生成悬停排序、附件分组。只复用不变的数据，不降低跟手频率。|同一窗组静置和移动的 `ss.hit.tick`、命中签名的命中率、鼠标事件数；[历史三窗记录](../research/device-validation-phase6.md#有界-cpu驻留采样与缺失的帧证据)只用来排优先级。失焦/模态期间的按键配对另作功能核查，不夹在性能重构里。|
+|Shared 容器与切换|键盘真实开关及侧栏 Adaptive 子窗的提交属于交互成本；首帧、窗口焦点、热区及恢复机制保持。不能用加驻留延迟或留下透明大窗代替优化。|复用当前窗口，一次键盘开关及一次侧栏展开。区分申请→attach、真实 Surface 提交和焦点交还；同坐标的 `RectF` 已按 Android 的坐标相等语义比较，不再加第二层检查。|
+|Wayland、Native 合成与 L1|根窗与子面在同一批有多个有效提交时可能重复执行整棵树；只把“按根合并同批”列入验证，不动 L1 全帧刷新、缓存容量或 fence。|一个稳定带 popup 的窗口：对同一根统计有效 commit、FBO 重绘、`swap` 及首帧回执；有 Fence 等待或缓存抖动才分别查 `l1_fence_wait_us`、`l1_allocations`/`l1_refreshes`。|
+|环境、透视与小组件|静止开口复用已提交的网格；开合动画仍在 Main 重建开口网格，多个开口还更新模型遮罩的描述符纹理。照片羽化复用原纹理但多提交一份穹顶；不能据此断言片元开销翻倍。场景接触索引在入场完成前构建；桌板点阵仅在拖动和有效候选时重建。|先对同一开口比较动画与静止，分开计网格构建、纹理上传和 GPU；分别核对内置场景、照片局部羽化及多个开口的双眼边缘。只有进场耗时受索引影响才改加载时序，保留首次拖动的实际接触。声环调色成本单列。|
+|PRoot / Linux / PipeWire|单 PRoot、单 Smithay 已满足；既有真机数据表明密集文件调用的低层成本主要是 ptrace 停点，不凭理论再改 syscall。D-Bus 与音频冷启存在重复启动短探针，但不能缓存掉已要求的真实认证。|只在同一冷启里数探针进程并记录认证延迟；若应用提交走 L1，PSS 与上传时间单独观察，不把前两者归为 Guest 初始化。|
+|Windows 应用 / XWayland|当前供给 `261204` 沿用 QEMU linux-user → Wine WoW64 → DXVK/Turnip，直接进 Wayland；不启动 XWayland，不以 Box64/FEX 参数调不存在的路径。前缀准备与业务退出码仍分开。|实测一个相同前缀和内容的启动，按 QEMU、Wine、DXVK、Wayland 分段；任何 WineD3D/EGL 环境问题须用 x86_64 入口独立证实，不改既有发布制品。|
+|应用中心与冷启动|目录刷新可重复扫描 desktop 与 pacman，本地服务不是后台定时扫描；优先单次合并本地索引。分卷已校验的完整归档再复制到第二位置并读取，应审查能否把同一归档交给解包，不减少任何摘要覆盖或破坏续传/并发。|同一个临时测试目录，用本地小样核对文件读取/写入量、校验失败、取消、重复缓存与索引输出；无需为此抓 GPU Trace。安装中断恢复的主线程目录清理另外测试，不挪动现有锁和恢复时序。|
+|文件、媒体、隔离解码与服务端|媒体队列复用、图像的最终 Bitmap 直接写入、服务端流式下载已经存在。隔离解码的输入摘要是否是热点需与实际拒绝缓存收益、共享缓冲和失败语义一起对照。|同合规图像分辨率、同隔离进程配置，分开测摘要、实际解码及结果交接；不记录图像/剪贴板正文，不降低已有保护。|

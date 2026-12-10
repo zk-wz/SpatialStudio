@@ -20,8 +20,10 @@ internal class ModelWindowStack {
 
     fun desired(windows: List<Window>, background: Set<Any> = emptySet(), foreground: Set<Any> = emptySet(),
         feedback: Set<Any> = emptySet(), container: ModelContainerPolicy? = null): List<Any> {
-        val live=windows.associateBy {it.id}
-        near.removeAll {(normal,pin) ->live[normal]?.pinned!=false || live[pin]?.pinned!=true}
+        if(near.isNotEmpty()) {
+            val live=windows.associateBy {it.id}
+            near.removeAll {(normal,pin) ->live[normal]?.pinned!=false || live[pin]?.pinned!=true}
+        }
         val pins=windows.filter {it.pinned}
         val buckets=List(pins.size+1) {mutableListOf<Any>()}
         // Ordinary-to-ordinary layering keeps physical depth; focus still governs their feathering.
@@ -53,6 +55,8 @@ internal class ModelWindowStack {
 
     fun update(desired: List<Any>,pinned: Set<Any>,now: Long,container: ModelContainerPolicy? = null,
         overlaps: (Any,Any)->Boolean) {
+        // With no policy or active blend, the published order already covers the live set.
+        if(container==null && incoming==null && base==desired) {presentationPins=pinned;return}
         val live=desired.toSet()
         presentationPins=(presentationPins+pinned).intersect(live)
         fun reconcile(order: List<Any>): List<Any> {

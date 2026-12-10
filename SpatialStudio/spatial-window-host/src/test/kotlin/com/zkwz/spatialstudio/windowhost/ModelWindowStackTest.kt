@@ -4,7 +4,6 @@ import com.pico.spatial.core.math.Vector3
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Compile-only specifications. Host/device execution is not authorized in this session. */
 class ModelWindowStackTest {
     private fun window(id: String,pin: Boolean,distance: Float,depth: Float=distance)=ModelWindowStack.Window(id,pin,distance,depth)
     private val pins=setOf<Any>("P")
@@ -108,6 +107,14 @@ class ModelWindowStackTest {
         assertEquals("N",stack.incoming);assertEquals(ordinary,stack.base)
         stack.update(exception,emptySet(),320_000_001) {_,_->true}
         assertEquals(exception,stack.base);assertNull(stack.incoming)
+    }
+    @Test fun pinChangesWithoutReorderingStillProtectTheNextCrossing() {
+        val stack=ModelWindowStack()
+        stack.update(ordinary,emptySet(),0) {_,_->true}
+        stack.update(ordinary,pins,1) {_,_->true}
+        stack.update(exception,emptySet(),2) {_,_->true}
+        assertEquals("N",stack.incoming)
+        assertEquals(ordinary,stack.inputOrder)
     }
     @Test fun reversingDuringAFadeContinuesFromTheCurrentContribution() {
         val stack=ModelWindowStack()

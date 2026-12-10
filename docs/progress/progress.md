@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+跨模块性能一轮：Full 减少稳定层序的重复分配，Shared 将候选栏更新限制在自己的重组范围，Guest 全零混音跳过空 FFT。定向 JVM、SpatialUI 样式、模块边界和 Debug 打包已通过，Swan 6.4.0 保留数据覆盖安装。预检热等级为 3，未启动场景或采集本轮 Trace，头显运行及性能收益未验证。[性能 Plan](FULL-SPACE-PERFORMANCE-AND-MEMORY-PLAN.md#5-跨模块静态性能一轮)
+
 Full 摆放区分两层：小组件贴道具，桌子和黑板接触当前彩透地墙或 PICO 场景可用网格，照片环境自由悬浮。贴面、防穿透和恢复待佩戴核对。[设计与验收](SPATIAL-SHELL-OBJECTS-PLAN.md)
 
 Full 道具：本体上方统一玻璃工具提供旋转、锁定和移除，空闲或再次点选可收起；导航只负责放置。公共捏合回弹和已识别地墙的候选点阵保留。声环仅提高盘心随音乐的升降差。[实现与手测范围](SPATIAL-SHELL-OBJECTS-PLAN.md)
