@@ -981,6 +981,13 @@ class RuntimeSupervisor internal constructor(
         }
     }
 
+    /** Stop a supervised service and wait for its actual Exit before reusing its resources. */
+    internal suspend fun stopLaunchAndAwaitExit(launchId: LaunchId): Boolean {
+        val exit = pending[launchId]?.exit ?: return true
+        if (!stopLaunch(launchId) && !exit.isCompleted) return false
+        return withTimeoutOrNull(STOP_TIMEOUT_MS) { exit.await() } is LaunchOutcome.Completed
+    }
+
     suspend fun stopSession(
         finish: suspend (Boolean) -> Unit = {},
         canStop: suspend () -> Boolean = { true },

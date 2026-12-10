@@ -35,6 +35,8 @@ Arch现成包使用 `repository`，厂商ARM64 Deb或固定tar.gz/tar.xz使用 `
 与主包、共享入口包共同生成APK固定安装目标，完整递归依赖、GPU运行包、APK基线升级包和仓库数据库一并进入同一tar.gz；本地解包后在同一个包事务中安装，卸载目标仍为主包。
 任意源码压缩包或AppImage不能直接冒充安装包；缺少标准封装的软件需要先补足封装和依赖求解。
 
+Linux 桌面入口、文件类型和自定义 URI 协议统一按[桌面入口与关联制作规范](AGENTS.md#桌面入口与文件uri-协议关联)随标准包交付，由 Guest XDG/MIME 机制管理。
+
 没有上游pacman基包的源码应用可声明`build.newPackage`，固定简介、HTTPS来源与依赖，由公共构建器生成标准包元信息，资源树仍逐项核验AArch64与链接边界。`build.executor=linux-host`仅用于此类独立源码包，构建脚本及`build.lockedFiles`中的辅助脚本和锁文件按Git版本维护，不设置本地固定哈希门禁；Arch 构建域和基包由配方版本锁选择。
 
 源码模式的`build.replace`替换单个AArch64 ELF；包含配套资源的完整程序可用`build.replaceTree`声明包内目录与workspace构建目录的映射，整体替换该目录以避免混用不同构建的库和资源。资源树只允许普通文件、目录及指向树内有效目标的相对链接，ELF必须为AArch64，越界路径、绝对链接和特殊文件均拒绝；原包目录之外的入口、图标、依赖及许可保持。

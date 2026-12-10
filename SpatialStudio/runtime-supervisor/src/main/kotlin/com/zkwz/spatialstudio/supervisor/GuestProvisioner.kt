@@ -457,14 +457,23 @@ class GuestProvisioner(
     suspend fun ensureProjectRepository(guestPath: String): Boolean =
         withRootfsUse(writesPackages = true) { ensureProjectRepositoryLocked(guestPath) }
 
-    private suspend fun ensureProjectRepositoryLocked(guestPath: String): Boolean {
+    internal suspend fun preparePackageServiceRepository(
+        guestPath: String,
+        beforeSourceChange: suspend () -> Boolean,
+        startService: suspend () -> Boolean,
+    ): Boolean = withRootfsUse(writesPackages = true) {
+        ensureProjectRepositoryLocked(guestPath, beforeSourceChange) && startService()
+    }
+
+    private suspend fun ensureProjectRepositoryLocked(guestPath: String, beforeSourceChange: suspend () -> Boolean = { true }): Boolean {
         require(guestPath.matches(Regex("/usr/local/share/spatialdesktop/appcenter/repos/[A-Za-z0-9][A-Za-z0-9._-]{0,79}/repo")))
         val dir = File(rootfsBase, "etc/spatialdesktop"); dir.mkdirs()
         val source = File(dir, "appcenter-source")
         val previousSource = if (source.isFile) source.readText().trim() else null
         val url = "file://$guestPath\n"
-        // A new signed release may switch after app/session restart. Never leave a live
-        // native sidecar using its old in-memory repository while changing the source.
+        // The package-transaction owner can stop the idle sidecar before a switch.
+        // Other callers cannot change the source while its old in-memory handle is live.
+        if (source.isFile && source.readText() != url && !beforeSourceChange()) return false
         if (source.isFile && source.readText() != url &&
             supervisor.guests.value.any { it.argv == packageServiceCommand() }) return false
         ProjectDownloadCaches.retire(rootfsBase, guestPath.substringAfter("/repos/").substringBefore('/'))

@@ -232,6 +232,8 @@ def pack(directory, lock, work, basis, *, reuse_payload=False):
     _, app, _ = recipe(directory.name, lock['version'])
     from gecko_window_context import stage_integration
     stage_integration(stage, lock)
+    from desktop_metadata import stage_desktop_metadata
+    stage_desktop_metadata(stage, lock)
     stage_defaults(stage, app, lock)
     if any('WebBrowser' in row['categories'] for row in app['client']):
         info['depend'] = list(dict.fromkeys(info.get('depend', []) + ['xdg-utils', 'util-linux']))
@@ -261,6 +263,22 @@ def pack(directory, lock, work, basis, *, reuse_payload=False):
             t.add(p, arcname=str(p.relative_to(stage)), recursive=False, filter=package_member)
     part.replace(package)
     return package
+
+
+def record_package_artifact(directory, app, lock, work, package, catalog):
+    row = lock['package']
+    package_identity(package, app['packageName'], lock['packageVersion'])
+    artifact = dict(schemaVersion=1, recipe=app['id'], version=lock['version'], mode=lock['mode'],
+        packageName=app['packageName'], packageVersion=lock['packageVersion'], architecture=row['architecture'],
+        filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package),
+        signatureSha256='', license=row['license'],
+        source=row['source'] if lock['mode'] == 'repository' else lock['source'].get('url', lock['source'].get('provenance')),
+        buildInputs=build_inputs(app), localInputs=recipe_state(directory, lock), versionInputs=lock, sourceReleaseId=catalog['releaseId'],
+        environment={**{field: catalog[field] for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')},
+                     **(environment_identity(ROOT) if lock['mode'] == 'windows' else {})},
+        sourcePackages=[{field: row[field] for field in ('name', 'version', 'architecture')} for row in catalog['packages'] if row['name'] != 'spatialdesktop-app-entries'], validationStatus='candidate')
+    write(work / 'artifact.json', artifact)
+    return artifact
 
 
 def main():
@@ -334,9 +352,13 @@ def main():
         previous_lock = json.loads((directory / 'versions' / (origin['version'] + '.json')).read_text())
         if previous_lock['version'] != origin['version']:
             raise ValueError('重封装前修订身份改变')
+        desktop_only = bool(lock.get('desktopEntries')) and standalone_source(lock)
+        same_package = (lock['package'] == previous_lock['package'] or
+                        (desktop_only and all(lock['package'][key] == previous_lock['package'][key]
+                         for key in ('name', 'architecture', 'license'))))
         if (lock['mode'] != 'source' or lock['packageVersion'] == previous_lock['packageVersion'] or
-                any(lock[key] != previous_lock[key] for key in ('mode', 'package', 'source', 'patches', 'build')) or
-                not lock.get('browserDefaults')):
+                not same_package or any(lock[key] != previous_lock[key] for key in ('mode', 'source', 'patches', 'build')) or
+                not (lock.get('browserDefaults') or desktop_only)):
             raise ValueError('安装策略重封装只能复用未改变的源码、补丁、编译配置及原始包')
         previous_work = directory / 'workspace' / origin['version']
         previous = json.loads((previous_work / 'artifact.json').read_text())
@@ -365,17 +387,7 @@ def main():
             subprocess.run([str(ROOT / 'scripts' / runner),
                             str((directory / lock['build']['script']).relative_to(ROOT)), args.version], check=True)
         package = pack(directory, lock, work, basis)
-    package_identity(package, app['packageName'], lock['packageVersion'])
-    artifact = dict(schemaVersion=1, recipe=app['id'], version=args.version, mode=lock['mode'],
-        packageName=app['packageName'], packageVersion=lock['packageVersion'], architecture=row['architecture'],
-        filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package),
-        signatureSha256='', license=row['license'],
-        source=row['source'] if lock['mode'] == 'repository' else lock['source'].get('url', lock['source'].get('provenance')),
-        buildInputs=build_inputs(app), localInputs=recipe_state(directory, lock), versionInputs=lock, sourceReleaseId=catalog['releaseId'],
-        environment={**{field: catalog[field] for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')},
-                     **(environment_identity(ROOT) if lock['mode'] == 'windows' else {})},
-        sourcePackages=[{field: row[field] for field in ('name', 'version', 'architecture')} for row in catalog['packages'] if row['name'] != 'spatialdesktop-app-entries'], validationStatus='candidate')
-    write(work / 'artifact.json', artifact)
+    artifact = record_package_artifact(directory, app, lock, work, package, catalog)
     if not app['client']:
         print(json.dumps(artifact, ensure_ascii=False))
         return

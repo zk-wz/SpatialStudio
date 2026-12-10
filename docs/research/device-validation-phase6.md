@@ -1,5 +1,29 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## Debug USB 与公开应用仓库切换失败
+
+2026-12-10 19:36 用户报告安装Thunar提示「无法准备包服务」。只读现场：当前Debug进程仍运行，唯一package-service子进程存活，受管appcenter-source仍指向本轮USB测试 `uri-associations-20261210-r1`。公开`apps-2026-11-26`仓库19:30已生成spatial.db与Thunar4.20.10-1包文件，包事务日志无本次Thunar提交、pacman无当前锁。`StoreController.ensurePackageReady`在下载准备后进入`GuestProvisioner.ensureProjectRepositoryLocked`；该函数在旧source与目标不同且package-service仍存活时明确返回false。现场与源码条件吻合，本次为Debug混合来源下包服务生命周期未切换，非Thunar包损坏或USB断开。现有保护不能放宽；产品修复应在空闲包事务租约内正常停止旧包服务，切换受管仓库，再启动包服务，保留正在运行的其他Guest窗口与单一PRoot。临时可由用户保存工作后完全退出并重新进入SpatialStudio，再安装Thunar；本轮未重启、重试、修改运行代码或清理缓存，仍待复验。
+
+用户要求永久修复后，已准入的包事务通过GuestAppLauncher持有包服务互斥，在GuestProvisioner现有包写入租约内停止准确匹配的旧服务、等待RuntimeSupervisor真实Exit、切换仓库并启动新服务；同源复用，初次供给与非事务GPU前置仍沿用原路径，禁止活服务切源及真实包检查保持。Debug 1.0.61组装、模块边界及保留数据仅安装通过，四款USB标记保持；未启动APK或执行动态复验。原Thunar公共路径及混合来源往返待用户手测。
+
+## Shared Firefox 标签崩溃与 Obsidian 协议回退
+
+2026-12-10 用户报告 Shared Space 中 Firefox 显示标签崩溃提示。16:18–16:21 对 Swan 6.3.1 / Android 16 当前运行现场只读排查：已安装 Firefox157.0.1-5、Obsidian1.14.4-1；Firefox 主进程的父进程为 xdg-open，上层为 Obsidian。仅提取调用协议名，确认为 obsidian，未采集 URL 或参数正文。Firefox 主进程仍在，16:18:37 日志显示内容进程与 RDD 进程创建，后者收到退出信号；本轮未取得内容进程崩溃栈或明确的 SIGSYS 记录。
+
+Firefox 受管 desktop、执行入口及版本对应正确，HTTP/HTTPS 默认关联仍为 Firefox，进程继承的 XDG_DATA_DIRS 也包含受管目录；但这次实际 Firefox 进程缺少原配方的五项启动环境。设备 xdg-open 的 generic 分支在找不到协议处理程序时尝试浏览器候选，其中包含原始 Firefox 入口。Obsidian 的已安装 desktop 未声明 MimeType，用户与系统的默认关联及 MIME 缓存亦没有 x-scheme-handler/obsidian，因此能够解释本次协议请求回退和绕过受管入口。该现象符合此前 Firefox 启动环境缺失的故障，但不能仅凭环境缺失确认本次内容进程的确切退出机制。
+
+依据 [Obsidian URI 官方说明](https://help.obsidian.md/uri) 和 [MIME 关联规范](https://specifications.freedesktop.org/mime-apps/latest/)，后续修复应在 Obsidian 软件包补齐真实协议处理声明，由标准包事务更新 MIME 缓存并保留用户选择；不扩大 PRoot、宿主权限或安全校验修改。先请用户手动关闭故障 Firefox 并通过应用中心重新打开，区分正常入口是否仍存在标签崩溃；原 Obsidian 触发操作及 Firefox 实页保持待验证。此轮只读现场，未启动、重试、关闭任何窗口。
+
+随后核对客户端1.0.60全部26款实际主包，10款已有URI关联、8款已有文件关联，QQ、微信、Moonlight、融合版暂未发现必须注册的外部协议。确认四款包缺失声明：Obsidian、Postman（厂商程序含Linux协议注册及认证回跳逻辑）、Zotero（原始10.0.7归档有MIME声明和`-url`参数）、osu!（源码支持启动URI、谱面、皮肤及回放导入，而现有desktop无占位符）。
+
+本轮按[桌面入口与关联制作规范](../../AppCenterServer/apps/AGENTS.md#桌面入口与文件uri-协议关联)准备客户端1.0.61测试清单及四款新包修订1.14.4-2、12.32.1-2、10.0.7-4、2026.1005-3；统一包元数据整理，保留厂商程序与既有编译载荷。测试预算为逐个正常入口/URI关联、osu文件导入各一次，同时最多一个自建应用窗口；原故障未通过不发布GitCode，不做完整应用矩阵或Release。四款内部标准pacman包已生成，实际包身份、desktop及osu shared-mime-info XML核对通过，相关11项主机测试通过。
+
+用户明确限定本轮授权既有归档摘要流程后，四款完整合集已生成：Obsidian 629522023字节、Postman 690086703字节、Zotero 638924719字节、osu! 652289307字节；本地供给 `uri-associations-20261210-r1` 仅包含四款新版本，Debug四项包名标记，其他应用维持公开直链。真实USB HTTP/HTTPS及Range检查通过，保留数据安装的固定Debug 1.0.61核对实际APK的四项版本通过，模块边界及组装通过。Postman与Zotero经应用中心本地USB下载安装，事务回执Completed且无错误；真实包数据库及标准MIME缓存出现新版本与对应协议。osu!新版真实包数据库和协议、三种文件MIME缓存及四个扩展名已生效，但18:26另一会话覆盖APK导致本轮未取得最终事务回执和画面；不能将已安装等同完整测试通过。Obsidian旧版仍在，Debug更新入口因现有正式安装资格检查拒绝，未下载、未卸载或删除用户资料。待用户允许普通卸载重装及独占设备测试后继续四款实际功能验证；未上传GitCode，不改变已发布包及默认客户端清单。
+
+用户随后确认旧Obsidian链接仍使Firefox标签崩溃，关闭异常Firefox后正常入口可用；只读包数据库证实仍为1.14.4-1。用户明确授权普通卸载及重装后，19:21安装当前源码的固定Debug 1.0.61测试APK，应用中心普通卸载旧包及USB安装1.14.4-2两笔事务Completed，无错误，未执行HOME或资料清除；标准MIME缓存出现四款协议。原普通Firefox现象与安装前后证据分开。
+
+同一Guest正常XDG入口测试：`obsidian://choose-vault` 成功开出Obsidian的有效Surface（未读取用户笔记内容）；`zotero://select/library` 打开Zotero有效Surface；`osu://s/1861827` 实际画面提示需登录查看谱面信息。另以自有样本 `.osz` 经GIO打开投递到同一osu进程，应用日志显示开始导入及测试谱面成为工作谱面，真实画面正常；删除临时上传文件，不直接操作用户游戏库，已请求关闭测试窗口。Postman实际进程收到 `postman://` 参数，未回退Firefox，但60秒内无有效窗口；清理本轮自建后台进程后一次干净正常入口对照仍未出窗，日志含shader扩展报错，具体根因未确认。已停止自建Postman进程，未改保护、程序或共享GPU。Obsidian原始用户链接、Postman正常界面及账号回跳仍待验，因此保持GitCode未发布；Android Release不在范围。
+
 ## 声环光球浮动与外缘渐隐
 
 用户佩戴反馈：能看到从中心放射的光线，但看不出球的动效；光核花纹偏实且缺少强音亮峰；玻璃正面不够透；外环渐隐不明显，环和柱的起伏偏小、峰形偏圆鼓。没有同场景逐帧记录，不能据此判定 Stage 当时没有回调，也不能量化物理透明度或帧耗。

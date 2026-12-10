@@ -87,7 +87,7 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：SRV-A2-008、P6-017
   - 验收：完成供给、部署和当前配置确认；验证导航、文件操作、关联打开及关闭，保持必要隔离。
-  - 进展：2026-11-16｜用户报告Full Space打开失败；只读日志定位公共启动准备异常，具体环节及会话断开原因待查；尺寸、完整功能及审核保持开放。
+  - 进展：2026-12-10｜公共包服务随仓库切换，Debug已仅安装；混合供给往返及既有启动异常、完整审核待验。
   - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
   - 问题记录：
 
@@ -101,6 +101,7 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
     | `P6.3-003-I06` | 已解决 | 2026-11-01 | 问题：右键文件夹打开终端报首选应用启动失败；处理：公共环境补缺省foot关联及Xfce声明；验证：原菜单打开终端，中文空格目录pwd正确 | [首选终端复验](../../research/device-validation-phase6.md#thunar首选终端关联) |
     | `P6.3-003-I07` | 待验证 | 2026-11-03 | 问题：安装提示访问应用服务失败；处理：服务启动检查并恢复USB完整链路；验证：真实链路及自动断链恢复通过，原安装交用户确认 | [网络供给](../../research/device-validation-phase6.md#应用中心usb访问链路恢复与启动检查) |
     | `P6.3-003-I08` | 待定位 | 2026-11-16 | 问题：Full Space打开报错无法启动；处理：共享启动准备错误覆盖三段，待区分具体异常；验证：只读已有日志，未主动复现 | [启动排查](../../research/device-validation-phase6.md#full-space打开thunar失败的只读排查) |
+    | `P6.3-003-I09` | 待验证 | 2026-12-10 | 问题：混合USB与公开供给切换后安装失败；处理：事务租约内结束空闲旧服务并切源启动；验证：Debug已仅安装，往返待手测 | [现场证据](../../research/device-validation-phase6.md#debug-usb-与公开应用仓库切换失败) |
 
 - [x] `P6.3-004` GIMP 图像编辑：审核、测试与供给
   - 状态：已完成
@@ -217,7 +218,7 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：SRV-A2-008、P6-017
   - 验收：完成供给、部署和当前配置确认；验证网页、输入、下载、媒体、WebGL、多窗和配置保存，按用户接受范围记录内部沙箱降级，保留封印与接收检查。
-  - 进展：2026-11-28｜共享目标启动器已部署，xdg与GIO一致、公开实页通过；静默准备实测提速，常驻服务就绪优化待手测；微信文章、媒体及完整审核仍待验。
+  - 进展：2026-12-10｜用户确认关闭异常进程后正常打开；Obsidian新版已实装，测试协议直达Obsidian，原用户链接及完整审核待验。
   - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[Firefox供给与验收](../../research/device-validation-phase6.md#firefox-供给与验收)；[缺包状态修复](../../research/device-validation-phase6.md#firefox-缺包却显示已安装)；[HTML5提示诊断](../../research/device-validation-phase6.md#firefox-哔哩哔哩-html5-提示诊断)；[共享内存崩溃根因](../../research/device-validation-phase6.md#firefox-共享内存崩溃根因与沙箱边界)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
   - 问题记录：
 
@@ -238,6 +239,7 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
     | `P6.3-011-I13` | 待验证 | 2026-10-29 | 问题：第三方打开网页丢失既有环境；处理：共享目标启动器承接版本固定配置；验证：原xdg公开实页通过，文章待验 | [统一入口](../../research/device-validation-phase6.md#第三方应用打开浏览器的统一环境入口) |
     | `P6.3-011-I14` | 待验证 | 2026-11-24 | 问题：用户报告 Full Space 返回直接关 Firefox；处理：Linux 统一投递标准返回事件；验证：Debug 已安装，网页返回待手测 | [统一输入](../FULL-SPACE-WINDOW-FRAME-PLAN.md#linux-返回输入统一投递) |
     | `P6.3-011-I15` | 待验证 | 2026-11-28 | 问题：Firefox约6秒出窗、9秒可用；处理：静默准备已提速，常驻服务改为实际就绪后继续；验证：新Debug已仅安装，节省量待手测 | [启动分段](../../research/device-validation-phase6.md#firefox-启动延迟分段诊断)；[静默准备](../LINUX-STARTUP-WARMUP-PLAN.md) |
+    | `P6.3-011-I16` | 待验证 | 2026-12-10 | 问题：Obsidian协议回退后Firefox标签崩溃；处理：新版Obsidian包内注册标准协议；验证：测试协议直达Obsidian，原链接待验 | [现场证据](../../research/device-validation-phase6.md#shared-firefox-标签崩溃与-obsidian-协议回退) |
 
 - [ ] `P6.3-012` Evince PDF 阅读：审核、测试与供给
   - 状态：进行中
@@ -467,21 +469,22 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：SRV-A2-008
   - 验收：固定ARM64来源与启动配置，完成签名供给、Debug安装及正常入口检查；用户确认指定版本可用后完成审核。
-  - 进展：2026-10-16｜Debug静态列表已部署，离线卸载保留安装入口，连接错误及恢复重装通过；账号及完整请求工作流仍待验。
+  - 进展：2026-12-10｜12.32.1-2通过USB安装，协议注册及实际参数交付成功；正常入口未出窗，暂不发布，账号及完整请求工作流待验。
   - 证据：[Electron新应用接入](../../research/device-validation-phase6.md#electron新应用接入)
   - 问题记录：
 
     | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
     |---|---|---|---|---|
     | `P6.3-030-I01` | 已解决 | 2026-10-16 | 问题：离线时卸载导致官方条目消失；处理：官方列表改为APK静态清单，安装时联网；验证：离线卡片保留及恢复重装通过 | [修复证据](../../research/device-validation-phase6.md#应用中心静态清单与按需下载) |
+    | `P6.3-030-I02` | 待定位 | 2026-12-10 | 问题：新包启动未出窗；处理：区分URI交付与应用正常启动，保留现有配置；验证：URI已交付，干净正常入口仍未出窗 | [现场证据](../../research/device-validation-phase6.md#shared-firefox-标签崩溃与-obsidian-协议回退) |
 
 - [ ] `P6.3-031` Obsidian：Electron应用接入与测试供给
   - 状态：进行中
   - 优先级：P1
   - 依赖：SRV-A2-008
   - 验收：固定ARM64来源与启动配置，完成签名供给、Debug安装及正常入口检查；用户确认指定版本可用后完成审核。
-  - 进展：2026-10-13｜官方ARM64包已装，正式商店简介和Obsidian图标已进入Debug客户端1.0.25；测试笔记库与关系图可见，扩展及包内x86模块影响待验。
-  - 证据：[Electron新应用接入](../../research/device-validation-phase6.md#electron新应用接入)
+  - 进展：2026-12-10｜1.14.4-2普通卸载重装完成，测试协议直达应用，原链接及扩展待用户复验；未发布。
+  - 证据：[Electron新应用接入](../../research/device-validation-phase6.md#electron新应用接入)；[协议回退](../../research/device-validation-phase6.md#shared-firefox-标签崩溃与-obsidian-协议回退)
 
 - [ ] `P6.3-032` Slack：Electron应用接入与测试供给
   - 状态：进行中

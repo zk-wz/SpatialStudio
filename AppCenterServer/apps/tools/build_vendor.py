@@ -325,6 +325,8 @@ def build(app, lock, work, config, directory=None):
     install_command_entries(stage, lock)
     if source['format'] in ('tar.gz', 'tar.xz'):
         install_vendor_desktop(stage, app, lock)
+    from desktop_metadata import stage_desktop_metadata
+    stage_desktop_metadata(stage, lock)
     from browser_defaults import stage_defaults
     stage_defaults(stage, app, lock)
     from user_defaults import stage_defaults as stage_user_defaults

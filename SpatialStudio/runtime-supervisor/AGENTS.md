@@ -19,7 +19,7 @@ ensureGpuProvisioned：使用已下载并完整校验的补丁提供的本地签
 marker，GPU/keyring 共享非排队准入，失败不阻塞 L0 线**；**GPU provision 与 foot 链解耦**：只在
 app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖 GPU provision
 完成；catalog GUI 必须等 GPU marker 成功后才 launch）、`GuestAppLauncher`（**每次点击新 launchId**，禁止 foot 单飞拒发；
-`ensurePackageService` 只启 package-service（root）；普通用户终端/应用统一在
+`ensurePackageService` 只启 package-service（root）；已准入的安装事务切换仓库时由 `GuestAppLauncher` 在同一服务互斥与包写入租约中等待旧包服务真实退出，设置新仓库并重新启动；保留活服务拒绝切源检查，同源复用，不影响其他Guest进程。普通用户终端/应用统一在
 `GuestAppLauncher` 内先单飞准备同 UID 的原生 PipeWire 音频；失败只记录可观测降级，绝不能阻止应用启动，
 调用方不得自行编排或绕过；launch 带
 Turnip ICD + `XDG_SESSION_TYPE=wayland` + `MESA_LOADER_DRIVER_OVERRIDE=zink`

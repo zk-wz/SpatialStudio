@@ -158,11 +158,28 @@ class GuestAppLauncher(
 
     /** Package RPC sidecar for catalog transactions. Not required by app launch. */
     suspend fun ensurePackageService(): Boolean = packageServiceMutex.withLock {
+        ensurePackageServiceLocked()
+    }
+
+    /** Called only by the admitted store transaction, before any plan is created. */
+    suspend fun preparePackageServiceRepository(provisioner: GuestProvisioner, guestPath: String): Boolean = packageServiceMutex.withLock {
+        provisioner.preparePackageServiceRepository(guestPath, ::stopPackageServiceLocked, ::ensurePackageServiceLocked)
+    }
+
+    private suspend fun stopPackageServiceLocked(): Boolean {
+        val command = packageServiceCommand()
+        for (service in supervisor.guests.value.filter { it.argv == command }) {
+            if (!supervisor.stopLaunchAndAwaitExit(service.launchId)) return false
+        }
+        return true
+    }
+
+    private suspend fun ensurePackageServiceLocked(): Boolean {
         val command = packageServiceCommand()
         if (supervisor.guests.value.any { it.argv == command }) {
-            return@withLock true
+            return true
         }
-        launchArgv(
+        return launchArgv(
             argv = command,
             env = emptyMap(),
             uid = null,

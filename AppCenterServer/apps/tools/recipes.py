@@ -157,7 +157,7 @@ def standalone_source(lock):
         return False
     if (lock['mode'] != 'source' or not isinstance(spec, dict)
             or set(spec) != {'description', 'url', 'depends'}
-            or lock.get('repackFrom') or lock['package']['version'] != lock['packageVersion']):
+            or (lock.get('repackFrom') and not lock.get('desktopEntries')) or lock['package']['version'] != lock['packageVersion']):
         raise ValueError('独立源码包声明无效')
     for value in [spec['description'], spec['url'], *lock['package']['license']]:
         if not isinstance(value, str) or not value or len(value) > 512 or any(ord(c) < 32 for c in value):

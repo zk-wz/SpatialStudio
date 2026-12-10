@@ -470,11 +470,11 @@ class StoreController(
         if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() &&
             supervisor.state.value != SessionState.RUNNING) return false
         if (!provisioner.ensureProvisioned()) return false
-        if (!tx.value.kind.removesPackage && !prepareProjectRepository()) return false
-        return launcher.ensurePackageService()
+        return if (tx.value.kind.removesPackage) launcher.ensurePackageService()
+        else prepareProjectRepository(forPackageTransaction = true)
     }
 
-    private suspend fun prepareProjectRepository(): Boolean {
+    private suspend fun prepareProjectRepository(forPackageTransaction: Boolean = false): Boolean {
         val repository = projectRepository ?: throw StorePreparationException("尝试访问应用服务失败")
         val prepared = withContext(Dispatchers.IO) {
             val use = rootfs.tryAcquireUse() ?: return@withContext false
@@ -482,7 +482,8 @@ class StoreController(
             use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, target?.appId, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
         }
         if (!prepared) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
-        return provisioner.ensureProjectRepository(repository.guestRepository)
+        return if (forPackageTransaction) launcher.preparePackageServiceRepository(provisioner, repository.guestRepository)
+        else provisioner.ensureProjectRepository(repository.guestRepository)
     }
 
     companion object {

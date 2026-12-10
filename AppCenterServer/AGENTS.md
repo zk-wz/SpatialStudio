@@ -21,6 +21,7 @@
 - 必须有 `app.json`、`versions/<配方版本>.json`、可执行 `build.sh <版本>` 和忽略workspace的 `.gitignore`。
 - `app.json`集中保存身份、描述、许可、安装/卸载包目标与本地结构化启动规则。
 - 上架或更新应用时，按[应用属性协作说明](apps/APP-ATTRIBUTES.md)逐入口填写名称、图标、翻译、属性开关和参数，有专属 Guest 适配时写入同一配方。
+- Linux 安装包的 desktop、文件及自定义 URI 协议按[桌面入口与关联制作规范](apps/AGENTS.md#桌面入口与文件uri-协议关联)统一制作，使用 Guest 标准包事务和 XDG/MIME 机制，不由客户端展示属性代替。
 - `display`按desktopId保存用户可编辑的summary、description与usageInstructions；简介只写简短功能，
   不拼测试状态、版本或待验证提示。description为官网/上游资料归纳的适中简介，descriptionSources
   仅保存编辑参考URL，不进入客户端。详情先简介、再非空说明、最后含版本的详细信息和卸载。
