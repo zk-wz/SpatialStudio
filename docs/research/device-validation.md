@@ -6,6 +6,8 @@
 
 2026-12-10 [Shared Firefox 标签崩溃与 Obsidian 协议回退](device-validation-phase6.md#shared-firefox-标签崩溃与-obsidian-协议回退)：用户确认正常Firefox入口可用，四款新包USB实装，Obsidian与Zotero协议直达，osu协议及谱面导入通过，Postman正常入口未出窗；原链接及发布待验。
 
+2026-12-10 [ChatGPT Shared启动长等待与停转](device-validation-phase6.md#chatgpt-shared启动长等待与停转)：用户报告转圈静止、再次点击立即恢复显示；既有日志显示首帧约9.4秒后撤除加载层，远端重试及隐藏档停帧并存，实际呈现责任待定位。
+
 [声环光球浮动与外缘渐隐](device-validation-phase6.md#声环光球浮动与外缘渐隐)：用户看见光线，但未辨认出球的运动或外缘渐隐，玻璃与峰形仍待复验。
 
 2026-12-07 [桌布与桌沿留在透视开口内](device-validation-phase6.md#桌布与桌沿留在透视开口内)：07:47 确认已装道具材质修订，开口内仍看到桌布和便签本；当时未记录模型相对窗平面的深度。
