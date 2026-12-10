@@ -58,6 +58,8 @@ internal data class ModelPanelPresentation(
     val pose: ShellPose? = null,
     val receivesKeyboardInput: Boolean = false,
     val resize: ModelPanelResizeSpec? = null,
+    /** Null is a normal panel; false retains resources without presenting; true waits for this opening's frame. */
+    val retainedVisibility: Boolean? = null,
 )
 /**
  * Final parent-local bounds of one attached panel, derived only from its target transform and real
@@ -125,6 +127,22 @@ internal class ModelPanelEntry(
     val pose get()=presentation.pose
     val receivesKeyboardInput get()=presentation.receivesKeyboardInput
     val resizeSpec get()=presentation.resize
+    var visibilityRevision by mutableLongStateOf(0L)
+        private set
+    private var committedVisibilityRevision by mutableLongStateOf(-1L)
+    val presented get()=when(presentation.retainedVisibility) {
+        null -> true
+        false -> false
+        true -> !retiring && committedVisibilityRevision == visibilityRevision
+    }
+    fun configurePresentation(value: ModelPanelPresentation) {
+        if(presentation.retainedVisibility!=value.retainedVisibility) visibilityRevision++
+        presentation=value
+    }
+    fun commitVisibilityFrame(revision: Long) {
+        if(presentation.retainedVisibility==true && !retiring && revision==visibilityRevision)
+            committedVisibilityRevision=revision
+    }
     internal var resizeController: ModelPanelResize?=null
     val occlusion=ModelOcclusionVisual()
     internal var occlusionGeometry: ModelGeometry?=null
@@ -160,7 +178,7 @@ internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val
     }
     fun configure(entry: ModelPanelEntry, presentation: ModelPanelPresentation) {
         val newlyModal=presentation.modal && !entry.modal && entries[entry.key]===entry && !entry.retiring
-        entry.presentation=presentation
+        entry.configurePresentation(presentation)
         if(newlyModal)entry.owner?.let(clearOwnerFocus)
     }
     fun retire(entry: ModelPanelEntry) {
@@ -240,7 +258,7 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     semanticKey: String? = null, bottomGapM: Float = .12f, pose: ShellPose? = null,
     receivesKeyboardInput: Boolean = false, resize: ModelPanelResizeSpec? = null,
     replacesBodyInput: Boolean = false, presentationGeneration: Int = 0,
-    ownerKey: ModelPanelOwnerKey? = null, content: @Composable () -> Unit) {
+    ownerKey: ModelPanelOwnerKey? = null, retainedVisibility: Boolean? = null, content: @Composable () -> Unit) {
     val context = checkNotNull(LocalModelPanelContext.current)
     val callSite=currentCompositeKeyHash
     val key = ownerKey ?: remember(context.owner,context.panelKey,semanticKey,callSite) {"model-panel-${context.owner?.raw}-${semanticKey ?: context.panelKey}-$callSite"}
@@ -248,7 +266,7 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     val dismiss by rememberUpdatedState(onDismiss)
     val dismissAction=remember(key) {{dismiss?.invoke();Unit}}
     val presentation=ModelPanelPresentation(anchor,modal,widthM,if(onDismiss==null)null else dismissAction,
-        placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,pose,receivesKeyboardInput,resize)
+        placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM,pose,receivesKeyboardInput,resize,retainedVisibility)
     // Placement, sizing and policy updates keep content, animation and descendants mounted.
     val entry = remember(context.registry, key, replacesBodyInput) {
         ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey,bottomGapM,receivesKeyboardInput,replacesBodyInput)
@@ -314,6 +332,7 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
     }}
     val geometry by remember(registry,entry) {derivedStateOf(structuralEqualityPolicy()) {registry.ownerGeometries[entry.owner]}}
     val raster=rememberModelHostRaster(scene,entry.key,entry.owner)
+    val visibilityRevision=entry.visibilityRevision
     val view=androidx.compose.ui.platform.LocalView.current
     DisposableEffect(entry,view) {entry.view=view;onDispose {if(entry.view===view)entry.view=null}}
     val source=remember(entry.key) {ModelPanelSourceSpace(entry.key)}
@@ -328,14 +347,14 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
                 Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={
                     // Window chrome is independently visible even when the owner's body is occluded.
                     if(entry.semanticKey==WINDOW_SIDE_CONTROLS_KEY)1f else owner?.occlusion?.alpha?:1f
-                }) {
+                },onCommit={ entry.commitVisibilityFrame(visibilityRevision) }) {
                     val lessonAlpha=if(entry.semanticKey==WINDOW_SIDE_CONTROLS_KEY)scene.onboarding.sideControlsAlpha(entry.owner) else 1f
                     entry.alpha*(owner?.contentAlpha?:1f)*(entry.resizeController?.alpha?:1f)*lessonAlpha
                 }.pointerInput(entry,registry,ownerInteractive) {
                     awaitPointerEventScope {while(true) {
                         val event=awaitPointerEvent(PointerEventPass.Initial)
                         if(event.changes.any {it.isConsumed})continue
-                        val blocked=!ownerInteractive || registry.blocked(entry)
+                        val blocked=!entry.presented || !ownerInteractive || registry.blocked(entry)
                         if(event.changes.any {it.pressed && !it.previousPressed}) {
                             registry.dismissOutside(entry.owner,entry.key)
                             if(!blocked)entry.owner?.let(registry.activateOwner)
@@ -364,6 +383,7 @@ fun WorkspaceSpatialPopup(
     properties: androidx.compose.ui.window.PopupProperties = androidx.compose.ui.window.PopupProperties(),
     disableMaterialBackground: Boolean = false,
     motion: WorkspacePanelMotion = WorkspacePanelMotion(),
+    retainedVisibility: Boolean? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context=LocalModelPanelContext.current
@@ -391,7 +411,7 @@ fun WorkspaceSpatialPopup(
         Box(Modifier.onGloballyPositioned {marker=it;updateAnchor(it)})
         ModelPanel(ModelPanelAnchor.CENTER,widthM=null,modal=properties.focusable,onDismiss=onDismissRequest,
             popup=popup,motion=motion,dismissOnBack=properties.dismissOnBackPress,dismissOnOutside=properties.dismissOnClickOutside,
-            receivesKeyboardInput=properties.focusable) {
+            receivesKeyboardInput=properties.focusable,retainedVisibility=retainedVisibility) {
             val minWidth=defaultMinWidth.takeIf {it!=Dp.Unspecified}?:0.dp
             val minHeight=defaultMinHeight.takeIf {it!=Dp.Unspecified}?:0.dp
             Box(modifier.defaultMinSize(minWidth,minHeight).then(if(disableMaterialBackground)Modifier else

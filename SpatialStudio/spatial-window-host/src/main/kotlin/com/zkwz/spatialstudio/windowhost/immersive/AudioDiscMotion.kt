@@ -7,9 +7,6 @@ import com.zkwz.spatialstudio.runtime.api.GuestSpectrum
 import kotlin.math.PI
 import kotlin.math.atan2
 
-/** The model's +Y normal tips slightly toward its logical +Z front, independently of group yaw. */
-internal val discTopTilt = EulerAngles(16f, 0f, 0f).toQuat()
-
 /** Yaw the group (including its menu), never pitch the platter toward the eyes. */
 internal fun discFacing(center: Vector3, viewer: Vector3, previous: Quat): Quat {
     val x = viewer.x - center.x
@@ -31,6 +28,8 @@ internal class AudioDiscMotion(style: AudioDiscStyle = AudioDiscStyle()) {
     var liveLevels = FloatArray(style.segments); private set
     val ringCount get() = waves.size
     var turn = 0f; private set
+    var idlePhase = 0f; private set
+    var idleLight = 0f; private set
     var revision = 0L; private set
     private val latest = FloatArray(GuestSpectrum.BANDS)
     private val peaks = FloatArray(GuestSpectrum.BANDS)
@@ -70,7 +69,7 @@ internal class AudioDiscMotion(style: AudioDiscStyle = AudioDiscStyle()) {
     fun clear() {
         latest.fill(0f); peaks.fill(0f)
         clearTravel()
-        turn = 0f; dirty = false; revision++
+        turn = 0f; idlePhase = 0f; idleLight = 0f; dirty = false; revision++
     }
 
     private fun clearTravel() {
@@ -92,44 +91,52 @@ internal class AudioDiscMotion(style: AudioDiscStyle = AudioDiscStyle()) {
         if (reduced != reducedMode) {
             reducedMode = reduced; dirty = true; clearTravel()
         }
-        if (!dirty && !running) return false
         if (reduced) {
+            if (!dirty && !running) return false
+            idleLight = 0f
             group(latest, liveLevels, .45f)
             peaks.fill(0f); dirty = false; revision++
             return false
         }
         // Portal draws share this clock; the second draw must not consume a new input.
         if (now == lastFrame) return true
-        val elapsed = if (running) now - lastFrame else 0L
+        val elapsed = if (lastFrame == EMPTY) 0L else now - lastFrame
         if (!running) nextSample = now
         lastFrame = now
-        // Only work through the time that can still affect a surviving wave or envelope.
-        val skipped = (now - nextSample) / SAMPLE_NS - CATCH_UP_SAMPLES
-        if (skipped > 0) nextSample += skipped * SAMPLE_NS
-        if (nextSample <= now) {
-            do {
-                val at = nextSample
-                nextSample += SAMPLE_NS
-                sample(at, dirty && nextSample > now)
-            } while (nextSample <= now)
-            group(envelope, liveLevels)
-        }
-        var travelling = false
-        for (wave in waves) {
-            if (wave.bornAt == EMPTY) continue
-            val age = now - wave.bornAt
-            if (age >= TRAVEL_NS) {
-                wave.bornAt = EMPTY
-                wave.progress = -1f
-            } else {
-                wave.progress = age.toFloat() / TRAVEL_NS
-                travelling = true
+        if (dirty || running) {
+            // Only work through the time that can still affect a surviving wave or envelope.
+            val skipped = (now - nextSample) / SAMPLE_NS - CATCH_UP_SAMPLES
+            if (skipped > 0) nextSample += skipped * SAMPLE_NS
+            if (nextSample <= now) {
+                do {
+                    val at = nextSample
+                    nextSample += SAMPLE_NS
+                    sample(at, dirty && nextSample > now)
+                } while (nextSample <= now)
+                group(envelope, liveLevels)
             }
+            var travelling = false
+            for (wave in waves) {
+                if (wave.bornAt == EMPTY) continue
+                val age = now - wave.bornAt
+                if (age >= TRAVEL_NS) {
+                    wave.bornAt = EMPTY
+                    wave.progress = -1f
+                } else {
+                    wave.progress = age.toFloat() / TRAVEL_NS
+                    travelling = true
+                }
+            }
+            running = travelling || livePeak > 0f || dirty
         }
-        turn = (turn + minOf(elapsed, MAX_TURN_STEP_NS) / 1_000_000_000f * (3f + 3f * livePeak) * minOf(1f, livePeak * 10f)) % 360f
-        running = travelling || livePeak > 0f || dirty
+        val active = minOf(1f, livePeak * 10f)
+        val dt = minOf(elapsed, MAX_TURN_STEP_NS) / 1_000_000_000f
+        turn = (turn + dt * (1.8f + (1.2f + 3f * livePeak) * active)) % 360f
+        idleLight = 1f - active
+        // Same frame clock; meter ink updates at 25 Hz, never a second audio or timer stream.
+        idlePhase = ((now / 40_000_000L) % 150L) * (2f * PI.toFloat() / 150f)
         revision++
-        return running
+        return true
     }
 
     private fun sample(at: Long, fresh: Boolean) {

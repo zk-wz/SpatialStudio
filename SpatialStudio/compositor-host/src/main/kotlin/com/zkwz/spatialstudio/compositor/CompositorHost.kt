@@ -768,6 +768,10 @@ class CompositorHost(
         CompositorNative.nativeKey(windowId.raw, scanCode, pressed, timeMs.toInt())
     }
 
+    override fun onKeyRepeat(windowId: WindowId, scanCode: Int, timeMs: Long) {
+        chineseInput?.filterKey(windowId, scanCode, true, timeMs)
+    }
+
     override fun onFocus(windowId: WindowId, focused: Boolean) {
         chineseInput?.onFocus(windowId.raw, focused)
         if(focused)currentIme?.takeIf {it.windowId==windowId.raw}?.let {

@@ -35,7 +35,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     internal val semanticOwner get()=(key as? ModelPanelOwnerKey)?.let {ShellTargetId.Window(it.windowOwner)}?:initialTarget
     internal val inputOwner get()=owner?.takeUnless {semanticOwner is ShellTargetId.Region}
     private val family get()=when(key) {
-        is PassthroughDrawing, is ShellNotificationKey, FullSpaceOnboardingKey, FullOnboardingCueKey, FullOnboardingSuccessKey, FullSideControlHintKey -> key
+        is ModelPlacementToolbarKey, is PassthroughDrawing, is ShellNotificationKey, FullSpaceOnboardingKey, FullOnboardingCueKey, FullOnboardingSuccessKey, FullSideControlHintKey -> key
         else -> when(val target=semanticOwner) {
             is ShellTargetId.Window ->target.id
             is ShellTargetId.Region -> if (target == scene.region.target) scene.region.surfaceFamily(key) else target.id
@@ -69,7 +69,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     fun requestFrame() {if(!closed)redraw.longValue++}
     private fun registerDraw()=scene.drawLayers.register(visual,family,
         {active?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}},
-        alwaysOnTop = key is ShellNotificationKey || key==FullSpaceOnboardingKey || key==FullOnboardingCueKey || key==FullOnboardingSuccessKey || key==FullSideControlHintKey) {scene.inputChildOrder(key)}
+        alwaysOnTop = key is ShellNotificationKey || key==FullSpaceOnboardingKey || key==FullOnboardingCueKey || key==FullOnboardingSuccessKey || key==FullSideControlHintKey,
+        spatialAnchor = drawable.takeIf { key is ModelPlacementToolbarKey }) {scene.inputChildOrder(key)}
     private var drawLease: AutoCloseable?=null
     private val retired=ArrayDeque<Pair<Target,Long>>()
     fun countSurfaceTargets(result: ModelSurfaceTargets) {
@@ -78,7 +79,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         for((target,_) in retired)result.awaitingRetirement.add(target.width,target.height)
     }
     val hitEntity get()=drawable
-    val visible get()=drawable.enabled && active?.framed==true
+    val visible get()=drawable.enabled && active?.framed==true && scene.panels.entries[key]?.presented!=false
     // A title drawable is below its hit owner; that owner's input gate must not certify its own pixels.
     val contentFrameCommitted get()=active?.framed==true
     val framePrepared get()=contentFrameCommitted && parent!=null && scene.panelVisible(key)
@@ -297,7 +298,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         val source=parent?:return null
         val output=active?:return null
         // Selection follows the visible geometry. Temporary input readiness must not expose a lower family.
-        if(closed || !drawable.enabled)return null
+        if(closed || !drawable.enabled || scene.panels.entries[key]?.presented==false)return null
         val h=source.convertPositionFrom(origin,scene.owner)
         val q=source.convertPositionFrom(point,scene.owner)
         val dz=q.z-h.z
@@ -314,7 +315,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     fun pixelsAt(point: Vector3,inside: Boolean=true): androidx.compose.ui.geometry.Offset? {
         val source=parent?:return null
         val output=active?:return null
-        if(closed || !drawable.enabled)return null
+        if(closed || !drawable.enabled || scene.panels.entries[key]?.presented==false)return null
         val p=source.convertPositionFrom(point,scene.owner)
         val x=(p.x/output.widthM+.5f)*output.width;val y=(.5f-p.y/output.heightM)*output.height
         if(!x.isFinite() || !y.isFinite() || inside && (x<0f || y<0f || x>output.width || y>output.height))return null

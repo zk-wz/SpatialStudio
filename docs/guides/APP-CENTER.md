@@ -2,7 +2,7 @@
 
 制品策略遵循[制品检查规则](ARTIFACT-VALIDATION.md)：应用完整下载归档及分卷按服务随直链提供的SHA-256比较，缓存复用也在解包前比较；补丁下载后比较APK固定摘要。应用不签名、不验签，内部包及已安装文件不作摘要比较，旧GitCode应用包无需重传。
 
-本指南用于从 GitCode 恢复应用安装包，并搭建 Debug 客户端使用的本地服务。GitCode 发布与维护按[制品管理指南](GITCODE.md)执行。所有命令从项目根目录的 WSL2/Linux Bash 执行，本机参数写入不提交的 `spatialstudio.local.toml`。
+本指南说明公开 GitCode 供给及指定应用的 Debug 本地服务。GitCode 发布与维护按[制品管理指南](GITCODE.md)执行。所有命令从项目根目录的 WSL2/Linux Bash 执行，本机参数写入不提交的 `spatialstudio.local.toml`。
 
 ## 启动等待提示
 
@@ -10,16 +10,17 @@
 
 ## 分发方式
 
-开发机从 GitCode 下载固定版本的完整安装包；头显使用编译内置的应用清单；点击安装后向本地目录服务请求下载信息，再从独立 HTTPS 文件服务下载。每个应用或套件提供一个包含完整依赖的 `tar.gz`，LibreOffice 三个入口共用一个套件包。
+头显默认直接从 APK 内置或已应用的 OTA 目录取得 GitCode 下载信息；只在标记的 Debug 合集安装时向本地目录服务请求下载信息，再从电脑文件服务下载。每个应用或套件提供一个包含完整依赖的 `tar.gz`，LibreOffice 三个入口共用一个套件包。
 
 ```mermaid
 flowchart LR
-    GitCode[GitCode 安装包] -->|开发机下载| Files[本地 HTTPS 文件服务]
-    Client[Debug 客户端] -->|点击安装后请求下载链接| Catalog[本地目录服务]
-    Client -->|下载完整安装包| Files
+    Client[应用中心] -->|默认直接下载| GitCode[GitCode 安装包]
+    Client -->|手动检查目录| OTA[OTA 目录服务]
+    Client -->|仅标记合集请求链接| Catalog[本地目录服务]
+    Client -->|仅标记合集 USB 下载| Files[本地 HTTPS 文件服务]
 ```
 
-客户端清单决定安装目标、启动方式和审核状态，目录服务提供匹配版本的下载信息。本地开发 CA 仅用于 Debug；正式分发规划见[服务设计](../../AppCenterServer/docs/plan.md)。
+客户端及生效 OTA 目录决定供给目标，APK 负责专属启动方式及审核状态。本地开发 CA 仅用于标记合集的 Debug 供给；正式分发见[服务设计](../../AppCenterServer/docs/plan.md)。
 
 ## Windows游戏与前置能力
 
@@ -60,7 +61,11 @@ Wine独立补丁由versions/wine-patches.json选择，制品命名wine-environme
 pacman-conf IgnorePkg
 ```
 
-## 首次搭建
+## 下载来源与定向 USB 调试
+
+普通 Debug 与正式 APK 均使用编入的公开 GitCode 归档信息或已经确认的 OTA 目录，安装直接读取直链，不请求本地目录。仅测试指定应用时，在不提交的 `spatialstudio.local.toml` 的 `[appcenter]` 中填写真实包名，例如 `debug_packages = ["firefox"]`，重新编译 Debug APK 后只有该合集依赖下述本地服务。共包应用使用同一标记；其他应用继续使用 GitCode。存在标记时不检查或恢复 OTA 目录。调试结束清空列表重新编译，即恢复纯公开供给及 OTA。使用未发布的新应用配方时，另按现有 `appCenterSelection` 选择测试清单。
+
+## 首次搭建本地调试服务
 
 ### 1. 启动本地服务
 

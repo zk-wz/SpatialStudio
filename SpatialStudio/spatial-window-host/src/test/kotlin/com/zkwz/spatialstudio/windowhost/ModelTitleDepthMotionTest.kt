@@ -15,6 +15,59 @@ class ModelTitleDepthMotionTest {
     private val pivot = Vector3(.27f, -.42f, .008f)
     private val grabbed = start.compose(ShellPose(pivot)).position
 
+    @Test fun objectDistanceCompensationIsGentlerButUsesTheSameStableReference() {
+        val objectScale = ModelDistanceScale(1f, 1f, ModelDistanceProfile.OBJECT)
+        val windowScale = ModelDistanceScale(1f, 1f)
+        val start = ShellPose(Vector3(0f,0f,-1f))
+        val motion = checkNotNull(ModelTitleDepthMotion.begin(start, Vector3.ZERO, Vector3.ZERO,
+            distanceScale = objectScale, scaleRange = .5f..2f))
+        assertEquals(1.1888889f, windowScale.factor(1.2125f), .0001f) // ordinary ADSR
+        assertEquals(1.249f, objectScale.factor(2f), .001f)
+        assertEquals(objectScale.factor(2f), motion.floorSight().scaleAt(2f), .0001f)
+        repeat(12) { motion.queue(1f) }
+        val far = motion.advance(1f/90f, finish = true)
+        assertEquals(objectScale.factor(far.position.length()), far.scale, .0001f)
+        assertEquals(1f, objectScale.factor(1f), 0f)
+    }
+
+    @Test fun cappedSizeDoesNotBecomeTheNextGrabsReference() {
+        val reference = ModelDistanceScale(2f, 1f)
+        val origin = Vector3.ZERO
+        val first = ShellPose(Vector3(0f, 0f, -2f), scale = 1f)
+        val range = .5f..2f
+        fun grab(pose: ShellPose) = checkNotNull(ModelTitleDepthMotion.begin(pose, origin, Vector3.ZERO,
+            scaleRange = range, distanceScale = reference))
+        val outward = grab(first)
+        repeat(60) { outward.queue(4f) }
+        val far = outward.advance(1f / 90f, finish = true)
+        assertEquals(2f, far.scale, .0001f)
+        val inward = grab(far)
+        repeat(60) { inward.queue(-4f) }
+        val near = inward.advance(1f / 90f, finish = true)
+        assertEquals(.5f, near.scale, .0001f)
+        assertEquals(1f, grab(near).scaleAt(2f), .0001f)
+        assertEquals(1f, grab(far).scaleAt(2f), .0001f)
+        assertEquals(2f, reference.referenceDistance!!, 0f)
+        assertEquals(1f, reference.baseScale, 0f)
+    }
+
+    @Test fun openedPanelDoesNotChangeBodyDistanceCompensation() {
+        val origin = Vector3.ZERO
+        val body = ShellPose(Vector3(0f, 0f, -2f), scale = 1f)
+        val frame = WidgetGripFrame.from(ContactBounds(Vector3(0f,-.2f,-.1f),Vector3(.8f,.2f,.1f)))
+        val group = frame.groupPose(body)
+        val pivot = group.relative(ShellPose(body.position)).position
+        val reference = ModelDistanceScale(2f,1f)
+        val range = .5f..2f
+        val motion = checkNotNull(ModelTitleDepthMotion.begin(group, origin, pivot,
+            scaleRange = range, distanceScale = reference, bodyOffset = frame.bodyOffset))
+        repeat(5) { motion.queue(1f) }
+        val result = frame.bodyFrom(motion.advance(1f / 90f, finish = true))
+        assertEquals(reference.factor(result.position.length()).coerceIn(range), result.scale, .0001f)
+        val hand = frame.scaledBody(group.copy(position = Vector3(.7f,0f,-3f)),origin,reference,range)
+        assertEquals(reference.factor(hand.position.length()).coerceIn(range),hand.scale,.0001f)
+    }
+
     @Test fun pressProjectsToTheRotatedTitlePlaneEvenIfHitDepthDiffers() {
         val reportedHit = eye + (grabbed - eye) * .25f
         val captured = checkNotNull(ModelTitleDepthMotion.localPivot(start, eye, reportedHit, pivot.z))

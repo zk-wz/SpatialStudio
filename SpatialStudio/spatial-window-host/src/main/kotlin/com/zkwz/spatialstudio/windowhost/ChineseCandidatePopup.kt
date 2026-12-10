@@ -16,12 +16,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.text.font.FontWeight
@@ -53,25 +59,32 @@ private class ChineseCandidateDepth {
     fun apply(params: WindowManager.LayoutParams) {setDepth.invoke(attributes.invoke(null,params),depth)}
 }
 
-/** Retain the SDK popup and only adjust its final native depth, including later SDK updates. */
+/** Retain the SDK popup, its native depth, and the hidden state's non-touchable window flag. */
 @Composable
-private fun ChineseCandidateSharedDepth() {
+private fun ChineseCandidateSharedDepth(visible: Boolean) {
     val view=LocalView.current
     val window=remember(view) {
         generateSequence(view) {it.parent as? View}.filterIsInstance<DialogWindowProvider>().first().window
     }
+    val currentVisible by rememberUpdatedState(visible)
+    val touchFlag=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
     DisposableEffect(window) {
         val depth=ChineseCandidateDepth()
         val previous=window.callback
         val callback=object: Window.Callback by previous {
             override fun onWindowAttributesChanged(attrs: WindowManager.LayoutParams) {
                 depth.apply(attrs)
+                attrs.flags=if(currentVisible)attrs.flags and touchFlag.inv() else attrs.flags or touchFlag
                 previous.onWindowAttributesChanged(attrs)
             }
         }
         window.callback=callback
         window.attributes=window.attributes
         onDispose {if(window.callback===callback)window.callback=previous}
+    }
+    SideEffect {
+        val desired=if(visible)0 else touchFlag
+        if(window.attributes.flags and touchFlag!=desired)window.setFlags(desired,touchFlag)
     }
 }
 
@@ -123,6 +136,18 @@ private fun CursorKeyboardButton(control: CursorKeyboardControl) {
     }
 }
 
+internal val ChineseCandidatePanel.hasComposition: Boolean
+    get() = preedit.isNotEmpty() || candidates.isNotEmpty()
+
+/** Retain a mounted candidate only while the same real editor generation owns its results. */
+@Composable
+internal fun rememberCandidateSurface(panel: ChineseCandidatePanel?, keyboard: CursorKeyboardControl?): Boolean {
+    var displayed by remember(panel?.windowId, panel?.epoch) { mutableStateOf(false) }
+    val composing = panel?.hasComposition == true
+    SideEffect { if (composing) displayed = true }
+    return composing || keyboard != null || panel != null && displayed
+}
+
 /** Compact input panel attached to the focused application's cursor, with no editor-focus transfer. */
 @Composable
 internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, input: ChineseInputController?, scalePercent: Int,
@@ -130,6 +155,7 @@ internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, 
     keyboard: CursorKeyboardControl? = null) {
     val density = LocalDensity.current
     val shared=LocalModelPanelContext.current==null
+    val visible=panel.hasComposition || keyboard!=null
     val gap = with(density) { 8.dp.roundToPx() }
     val position = remember(cursor.left, cursor.top, cursor.bottom, gap) {
         ChineseCandidatePosition(cursor.left.toInt(), cursor.top.toInt(), cursor.bottom.toInt(), gap)
@@ -138,10 +164,12 @@ internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, 
         onDismissRequest = {}, popupPositionProvider = position,
         cornerRadius = 8.dp, defaultMinWidth = Dp.Unspecified, defaultMinHeight = Dp.Unspecified,
         disableMaterialBackground = true,
+        motion = WorkspacePanelMotion(0, 0, 1f, 0f),
+        retainedVisibility = visible,
         properties = PopupProperties(focusable = false, dismissOnBackPress = false,
             dismissOnClickOutside = false, clippingEnabled = false, usePlatformDefaultWidth = false),
     ) {
-        if(shared)ChineseCandidateSharedDepth()
+        if(shared)ChineseCandidateSharedDepth(visible)
         ChineseCandidateRow(panel,cursor,input,scalePercent,keyboard,attach,detach,firstCandidateBounds)
     }
 }
@@ -158,11 +186,21 @@ internal fun ChineseCandidateRow(panel: ChineseCandidatePanel, cursor: RectF, in
             input?.candidateFrameRequested(panel)
         }
     }
-    PicoTheme {Row(verticalAlignment=androidx.compose.ui.Alignment.Top) {
-        if(keyboard!=null)key(keyboard.editorEpoch) {CursorKeyboardButton(keyboard)}
-        if(input!=null && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty()))
-            ChineseCandidateContent(panel,cursor,input,scalePercent,attach,detach,firstCandidateBounds)
-    }}
+    val visible = panel.hasComposition || keyboard != null
+    var measured by remember { mutableStateOf(IntSize.Zero) }
+    PicoTheme {
+        if (visible) {
+            Row(Modifier.onSizeChanged { measured = it }, verticalAlignment=androidx.compose.ui.Alignment.Top) {
+                if(keyboard!=null)key(keyboard.editorEpoch) {CursorKeyboardButton(keyboard)}
+                if(input!=null && panel.hasComposition)
+                    ChineseCandidateContent(panel,cursor,input,scalePercent,attach,detach,firstCandidateBounds)
+            }
+        } else {
+            // Keep the native allocation, but no old text, controls, or background in the hidden frame.
+            val density = LocalDensity.current
+            Spacer(Modifier.size(with(density) { measured.width.toDp() }, with(density) { measured.height.toDp() }))
+        }
+    }
 }
 
 @Composable
@@ -180,13 +218,18 @@ internal fun ChineseCandidateContent(panel: ChineseCandidatePanel, cursor: RectF
     val spacing = with(density) { (4f * scale).toDp() }
     // design-style: opaque-root — the shared candidate body owns its dark surface; system glass is disabled.
     val view = LocalView.current
+    val full = LocalModelHoverRaster.current != null
+    // The Full raster retains one compact scrolling viewport across candidate updates.
+    val viewportWidth = with(density) { (fontPx * 22f).toDp() }
+    val candidateHeight = with(density) { (candidateFont * 1.25f).toDp() } + verticalPadding * 2
+    val viewport = if (full) Modifier.width(viewportWidth) else Modifier
     DisposableEffect(view) { attach(view.rootView); onDispose { detach(view.rootView) } }
-    Column(Modifier.handProtectedContent().background(ChineseCandidateColors.Surface, RoundedCornerShape(8.dp)).padding(horizontalPadding),
+    Column(viewport.handProtectedContent().background(ChineseCandidateColors.Surface, RoundedCornerShape(8.dp)).padding(horizontalPadding),
         verticalArrangement = Arrangement.spacedBy(spacing)) {
-        if (panel.preedit.isNotEmpty()) Text(panel.preedit, color = ChineseCandidateColors.Preedit, fontSize = captionFont,
+        if (full || panel.preedit.isNotEmpty()) Text(panel.preedit.ifEmpty { " " }, color = ChineseCandidateColors.Preedit, fontSize = captionFont,
             lineHeight = captionFont * 1.25f, maxLines = 1, softWrap = false)
         val scroll = rememberScrollState()
-        Row(Modifier.workspaceScrollMotion(scroll, horizontal = true).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+        Row((if (full) Modifier.height(candidateHeight) else Modifier).workspaceScrollMotion(scroll, horizontal = true).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(spacing)) {
             panel.candidates.forEachIndexed { index, candidate ->
                 Row(Modifier.background(if (index == panel.selected) ChineseCandidateColors.Selected else Color.Transparent, RoundedCornerShape(5.dp))
                     .onGloballyPositioned { coordinates ->

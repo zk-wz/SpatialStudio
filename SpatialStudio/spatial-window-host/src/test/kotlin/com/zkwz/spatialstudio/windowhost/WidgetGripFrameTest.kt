@@ -6,7 +6,8 @@ import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import kotlin.math.sqrt
+import kotlin.math.cos
+import kotlin.math.sin
 
 class WidgetGripFrameTest {
     private val half = Vector3(.10f, .08f, .04f)
@@ -18,19 +19,28 @@ class WidgetGripFrameTest {
     private val dt = 1f / 90f
     private fun assertPoint(expected: Vector3, actual: Vector3) = assertEquals(0f, (expected - actual).length(), .00001f)
 
-    private fun ContactBounds.withMenu(body: ShellPose, menu: WidgetMenuTarget, geometry: ModelGeometry, precedingAspect: Float? = null): ContactBounds {
-        val pose = menu.menuPose(body, half, geometry.widthM, geometry.heightM, precedingAspect)
+    private fun ContactBounds.withMenu(body: ShellPose, menu: WidgetMenuTarget, geometry: ModelGeometry): ContactBounds {
+        val pose = menu.menuPose(body, half, geometry.widthM, geometry.heightM)
         return includePanel(body.relative(pose), geometry)
     }
 
-    @Test fun angledWritingAndClipboardExtendThePhysicalBookInBothWidthAndDepth() {
+    @Test fun oppositeLibraryAndWritingPanelsExtendThePhysicalBookInBothWidthAndDepth() {
         for (scale in listOf(.6f, 2f)) {
             val body = ShellPose(Vector3(.5f, 1.2f, -2f), EulerAngles(pitch = 35f, yaw = 70f, roll = -15f).toQuat(), scale)
             val first = model.withMenu(body, notebook, writing)
-            val both = first.withMenu(body, notebook.copy(clipboardFor = WindowId("editor")), history, 1f)
-            for ((bounds, width) in listOf(first to .32f, both to (.32f + NOTE_GAP_M + .16f))) {
-                // In book-local space the panel's horizontal axis is 30° away from the book's X axis.
-                val local = Vector3((NOTE_GAP_M + width * sqrt(.75f)) / 2f, .08f, width * .25f)
+            val both = first.withMenu(body, notebook.copy(libraryFor = WindowId("editor")), history)
+            // Calculate the outer corners in body coordinates from the neutral front line.
+            fun cosDeg(angle: Double) = cos(Math.toRadians(angle)).toFloat()
+            fun sinDeg(angle: Double) = sin(Math.toRadians(angle)).toFloat()
+            val a = half.x*cosDeg(30.0) + half.z*sinDeg(30.0) + NOTE_GAP_M
+            val front = half.x*sinDeg(30.0) + half.z*cosDeg(30.0)
+            val rightX = a*cosDeg(30.0) - front*sinDeg(30.0) + .32f*cosDeg(50.0)
+            val rightZ = a*sinDeg(30.0) + front*cosDeg(30.0) + .32f*sinDeg(50.0)
+            val leftX = -a*cosDeg(30.0) - front*sinDeg(30.0) - .16f*cosDeg(10.0)
+            val leftZ = -a*sinDeg(30.0) + front*cosDeg(30.0) - .16f*sinDeg(10.0)
+            for ((bounds, local) in listOf(
+                first to Vector3((rightX-half.x)/2f, .08f, (rightZ-half.z)/2f),
+                both to Vector3((rightX+minOf(leftX,-half.x))/2f, .08f, (rightZ+minOf(leftZ,-half.z))/2f))) {
                 val group = WidgetGripFrame.from(bounds)
                 val center = body.position + body.rotation.rotateVector(local * scale)
                 assertPoint(center, group.centerOf(body))
@@ -40,11 +50,13 @@ class WidgetGripFrameTest {
         }
     }
 
-    @Test fun calendarAndClockUseActualFixedPanelWidthNotTheModelScale() {
+    @Test fun calendarAndClockShareTheBodyRelativeScaleWithoutChangingNominalPanelWidth() {
         for (kind in listOf(DeskWidgetKind.CALENDAR, DeskWidgetKind.CLOCK)) for (scale in listOf(.5f, 2f)) {
             val body = ShellPose(Vector3(.2f, .9f, -1f), EulerAngles(pitch = 25f, yaw = -80f).toQuat(), scale)
             val group = WidgetGripFrame.from(model.withMenu(body, WidgetMenuTarget("menu", kind), writing))
-            val expected = body.position + body.rotation.rotateVector(Vector3((NOTE_GAP_M + .4f) * .5f, 0f, 0f))
+            val factor = scale / kind.defaultScale
+            val expected = body.position + body.rotation.rotateVector(
+                Vector3((NOTE_GAP_M + .4f * cos(Math.toRadians(20.0)).toFloat()) * .5f, 0f, .2f * sin(Math.toRadians(20.0)).toFloat()) * factor)
             assertPoint(expected, group.centerOf(body))
         }
     }
@@ -72,7 +84,7 @@ class WidgetGripFrameTest {
             val moved = frame.alignedBody(drag, body, notebook.kind.designTurn) { at -> assertPoint(expected, at); facing }
             assertPoint(expected, frame.centerOf(moved))
             val menu = notebook.menuPose(moved, half, writing.widthM, writing.heightM)
-            assertPoint(facing.rotateVector(front), menu.rotation.rotateVector(front))
+            assertPoint(facing.times(EulerAngles(yaw = -20f).toQuat()).rotateVector(front), menu.rotation.rotateVector(front))
             assertPoint(hit + (target - hit) * .3f, drag.displayedGrab)
         }
     }
@@ -81,19 +93,20 @@ class WidgetGripFrameTest {
         val body = ShellPose(Vector3(0f, 0f, -1f))
         val frame = WidgetGripFrame.from(model.withMenu(body, WidgetMenuTarget("clock", DeskWidgetKind.CLOCK), writing))
         val hit = body.position
-        val drag = frame.beginDrag(body, hit)
-        val cursor = ModelGripCursor(hit, frame.centerOf(body), 0, ModelMousePlane(Vector3(.001f, 0f, 0f), Vector3(0f, .001f, 0f))) { _, _, _, _ -> }
+        val group = frame.groupPose(body)
+        val cursor = ModelGripCursor(hit, group.position, 0, ModelMousePlane(Vector3(.001f, 0f, 0f), Vector3(0f, .001f, 0f)),
+            initialPose = group) { _, _, _, _ -> }
         var time = 0L
-        fun wheel(units: Float) {
+        fun wheel(units: Float): ShellPose {
             cursor.offer(++time, eye, Quat(), null, null, units)
             cursor.flush()
-            drag.followPoint(cursor.point, eye, body.scale, dt)
+            return frame.bodyFrom(cursor.advance(dt, finish = true))
         }
         repeat(80) { wheel(-4f) }
-        val close = frame.alignedBody(drag, body, null) { EulerAngles(yaw = -40f).toQuat() }
-        assertEquals(ModelWindowLimits.MIN_DISTANCE_M, frame.centerOf(close).length(), .00001f)
-        wheel(1f)
-        val away = frame.alignedBody(drag, close, null) { close.rotation }
+        val close = frame.bodyFrom(cursor.advance(dt, finish = true))
+        assertEquals(ModelWindowLimits.MIN_DISTANCE_M, frame.centerOf(close).length(), .001f)
+        val away = wheel(1f)
         org.junit.Assert.assertTrue(frame.centerOf(away).length() > ModelWindowLimits.MIN_DISTANCE_M)
+        org.junit.Assert.assertTrue(away.scale > close.scale)
     }
 }

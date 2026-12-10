@@ -19,7 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -31,12 +34,20 @@ internal object ModelPlacementToolbarLayout {
     private const val widthDp = 2 * ModelWindowChrome.ACTION_SIZE_DP + columnGapDp + 2 * paddingDp
     private const val heightDp = 2 * ModelWindowChrome.ACTION_SIZE_DP + rowGapDp + 2 * paddingDp
     private const val compactDp = ModelWindowChrome.ACTION_SIZE_DP + 2 * paddingDp
-    fun width(locked: Boolean) = (if (locked) compactDp else widthDp).dp
+    fun width(locked: Boolean, widget: Boolean = false) = (when {
+        locked -> compactDp
+        widget -> 3 * ModelWindowChrome.ACTION_SIZE_DP + 2 * columnGapDp + 2 * paddingDp
+        else -> widthDp
+    }).dp
     fun height(locked: Boolean) = (if (locked) compactDp else heightDp).dp
+    /** Attachment declarations and mounting use the exact same immutable toolbar identity. */
+    fun pixelSize(key: ModelPlacementToolbarKey, density: Density): IntSize = with(density) {
+        IntSize(width(key.locked, key.widgetId != null).roundToPx(), height(key.locked).roundToPx())
+    }
     val padding = paddingDp.dp
     val columnGap = columnGapDp.dp
     val rowGap = rowGapDp.dp
-    fun widthM(locked: Boolean) = ModelWindowChrome.WIDTH_M * width(locked).value / ModelWindowChrome.WIDTH_DP
+    fun widthM(locked: Boolean, widget: Boolean = false) = ModelWindowChrome.WIDTH_M * width(locked, widget).value / ModelWindowChrome.WIDTH_DP
     fun heightM(locked: Boolean) = ModelWindowChrome.WIDTH_M * height(locked).value / ModelWindowChrome.WIDTH_DP
 }
 
@@ -51,8 +62,13 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
     val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     val turnEnabled = !tutorial || scene.onboarding.environmentTurnInput
     val deleteEnabled = !tutorial || scene.onboarding.environmentDeleteInput
+    val menuOpen = if (key.widgetId != null) {
+        val windows by scene.host.registry.windows.collectAsStateWithLifecycle()
+        windows.values.any { it.widgetMenu?.widgetId == key.widgetId && it.widgetMenu.libraryFor == null &&
+            (it.state == WindowState.OPEN || it.state == WindowState.OPENING) }
+    } else false
     ModelRasterScope(raster) {
-        ModelPresentationFrame(key.locked, turnEnabled, deleteEnabled, tutorial, reducedMotion)
+        ModelPresentationFrame(key.locked, menuOpen, turnEnabled, deleteEnabled, tutorial, reducedMotion)
         val corner = if (key.locked) 24.dp else 16.dp
         val dismiss = if (tutorial) Modifier else Modifier.clickable(
             interactionSource = null, indication = null, onClickLabel = stringResource(R.string.model_placement_hide_tools),
@@ -68,14 +84,20 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(ModelPlacementToolbarLayout.columnGap)) {
                     ModelTurnButton(R.drawable.ic_model_rotate_left, stringResource(R.string.model_placement_left),
-                        -1f, key, placement, turnEnabled, tutorial, reducedMotion)
-                    ModelTurnButton(R.drawable.ic_model_rotate_right, stringResource(R.string.model_placement_right),
                         1f, key, placement, turnEnabled, tutorial, reducedMotion)
+                    ModelTurnButton(R.drawable.ic_model_rotate_right, stringResource(R.string.model_placement_right),
+                        -1f, key, placement, turnEnabled, tutorial, reducedMotion)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(ModelPlacementToolbarLayout.columnGap)) {
-                    ChromeButton(R.drawable.ic_model_delete, stringResource(R.string.model_placement_delete),
+                    ChromeButton(R.drawable.ic_model_delete, stringResource(
+                        if (key.widgetId != null) R.string.placement_widget_remove else R.string.model_placement_delete),
                         enabled = deleteEnabled, windowChrome = true, reducedMotion = reducedMotion) { placement.delete(key) }
                     if (!tutorial) ModelLockButton(placement, key, reducedMotion)
+                    if (key.widgetId != null) ChromeButton(R.drawable.ic_widget_panel,
+                        stringResource(if (menuOpen) R.string.placement_widget_collapse else R.string.placement_widget_expand),
+                        enabled = true, selected = menuOpen, windowChrome = true, reducedMotion = reducedMotion) {
+                        placement.toggleWidgetMenu(key)
+                    }
                 }
             }
         }

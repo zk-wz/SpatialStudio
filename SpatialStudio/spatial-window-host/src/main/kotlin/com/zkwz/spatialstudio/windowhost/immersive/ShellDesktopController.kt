@@ -375,8 +375,8 @@ internal class ShellDesktopController(
                 if(!requested.manageable)return rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(command.id))
                 var id=command.id
                 var fact=requested
-                val followed=requested.followOwner
-                if(followed!=null && (followed in source.membership || requested.snapOwner==followed)) {
+                val followed=requested.snapOwner
+                if(followed!=null) {
                     val ownerFact=actual[followed]?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(followed))
                     val hidden = if (followed in source.membership)
                         transitions.applied?.windows?.get(followed)?.interactive!=true || !ownerFact.contentReady

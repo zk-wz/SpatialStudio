@@ -37,6 +37,7 @@ internal class SceneryTriangles(private val p: FloatArray, private val indices: 
         }
     }
     private val root = build(0, indices.size, construction)
+    val topY get() = root.high[1]
 
     private fun build(first: Int, end: Int, context: CoroutineContext): Node {
         context.ensureActive()

@@ -166,6 +166,9 @@ def validate_data(data: dict[str, Any]) -> None:
         _fail("配置项 local_emulator 已删除；import-apk 默认使用标准 Debug APK")
     if "appcenter" in data:
         _require_text(data, "appcenter.listen_host")
+        packages = data["appcenter"].get("debug_packages", [])
+        if not isinstance(packages, list) or any(not isinstance(package, str) for package in packages):
+            _fail("appcenter.debug_packages 必须为包名字符串数组")
         _require_positive_int(data, "appcenter.port", maximum=65535)
         for key in ("device_base_url", "data_dir", "release_id"):
             _require_text(data, "appcenter." + key)

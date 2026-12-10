@@ -484,12 +484,8 @@ class LinuxContainerActivity : ComponentActivity() {
                 onKeyboardAttach = {sidebarKeyboardShortcut=it as FullKeyboardShortcut},
                 onKeyboardDetach = {if(sidebarKeyboardShortcut===it)sidebarKeyboardShortcut=null},
                 windowKey = windowId?.raw.orEmpty(), onLockedChanged = { handLocked = it },
-                scrollEnabled = dragScrollEnabled,
                 translationState = screenshot?.translationState,
-                onOpenTranslation = screenshot?.let { it::openTranslation },
-                onScrollChanged = { enabled ->
-                    (applicationContext as SpatialWindowHostProvider).setWindowDragScrollEnabled(enabled)
-                })
+                onOpenTranslation = screenshot?.let { it::openTranslation })
             LinuxCandidateOverlay()
         }
         }
@@ -509,17 +505,18 @@ class LinuxContainerActivity : ComponentActivity() {
         if (inputFocused && cursor != null) {
             val input = (applicationContext as SpatialWindowHostProvider).chineseInput
             val panel = input?.panel?.collectAsState()?.value?.takeIf { it.windowId == windowId?.raw }
-            if (cursorKeyboard || panel != null && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty())) {
+            val keyboard = if(cursorKeyboard)CursorKeyboardControl(
+                {if(imeView===editor && editor?.editorEpoch==editorEpoch && inputFocused && keyboardMode.ownsShortcut) {
+                    openFullKeyboard()
+                }},{cursorKeyboardShortcut=it as FullKeyboardShortcut},
+                {if(cursorKeyboardShortcut===it)cursorKeyboardShortcut=null},editorEpoch?:0L)else null
+            if (rememberCandidateSurface(panel,keyboard)) {
                 val scale = input?.scalePercent?.collectAsState()?.value ?: InputMethodSettings.DEFAULT_SCALE
                 ChineseCandidatePopup(panel ?: remember { ChineseCandidatePanel() }, cursor, input, scale,
                     attach = { chineseCandidateRoot = it },
                     detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
                     firstCandidateBounds = { firstChineseCandidateBounds = it },
-                    keyboard = if(cursorKeyboard)CursorKeyboardControl(
-                        {if(imeView===editor && editor?.editorEpoch==editorEpoch && inputFocused && keyboardMode.ownsShortcut) {
-                            openFullKeyboard()
-                        }},{cursorKeyboardShortcut=it as FullKeyboardShortcut},
-                        {if(cursorKeyboardShortcut===it)cursorKeyboardShortcut=null},editorEpoch?:0L)else null)
+                    keyboard = keyboard)
             }
         }
     }
@@ -1063,7 +1060,7 @@ class LinuxContainerActivity : ComponentActivity() {
             syncModifiers(sink, id, ev, t)
         }
         if (scan in 1..255) {
-            forwardKey(sink, id, scan, pressed, t)
+            forwardKey(sink, id, scan, pressed, t, repeat = pressed && ev.repeatCount > 0)
         }
         // Consume so the IME view does not also insert the same hardware key.
         return true
@@ -1139,11 +1136,13 @@ class LinuxContainerActivity : ComponentActivity() {
         scan: Int,
         pressed: Boolean,
         t: Long,
+        repeat: Boolean = false,
     ) {
         val wasDown = scan in pressedKeys || scan in pcPressedKeys
         if (pressed) pressedKeys.add(scan) else pressedKeys.remove(scan)
         val isDown = scan in pressedKeys || scan in pcPressedKeys
         if (wasDown != isDown) sink.onKey(id, scan, isDown, t)
+        else if (repeat && pressed && isDown && !LinuxKeycodes.isModifier(scan)) sink.onKeyRepeat(id, scan, t)
     }
 
     private fun injectChord(

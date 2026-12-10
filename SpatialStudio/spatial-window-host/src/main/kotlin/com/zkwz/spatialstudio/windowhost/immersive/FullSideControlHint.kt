@@ -26,7 +26,6 @@ internal data class SideControlHintTarget(val panelKey:Any,val item:SideControlH
 
 internal fun NativeSideControl.hintItem()=SideControlHintItem(tag,when(tag) {
     "window-hand-lock" -> R.string.side_control_lock_hint
-    "window-drag-scroll" -> R.string.side_control_scroll_name
     "full-keyboard-shortcut" -> R.string.side_control_keyboard_name
     "window-translation" -> R.string.side_control_translation_name
     "window-snap" -> R.string.side_control_snap_name

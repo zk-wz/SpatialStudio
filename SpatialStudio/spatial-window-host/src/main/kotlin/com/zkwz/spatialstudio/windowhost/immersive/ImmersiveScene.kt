@@ -305,13 +305,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         // group. They remain input-free and never change a business window's pin/focus state.
         val ghosts = desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.map {it.id}.toSet() +
             landingFeedback + listOfNotNull(passthroughDrawing)
+        drawLayers.windowOrderFacts(visible,ghosts)
         val desired = stack.desired(visible, background, foreground, ghosts, occlusion.containerPolicy)
         stack.update(desired,visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now,occlusion.containerPolicy) {a,b ->
             (a is WindowId && b is WindowId && overlaps(a,b)) || drawLayers.overlaps(a,b,owner,viewer)
         }
     }
     private fun syncDrawLeaves() {sortViewer?.let {viewer ->
-        drawLayers.sync(owner,viewer,sortForward)
+        drawLayers.sync(owner,viewer,sortForward,occlusion.priority::isPinned)
         val maximum=maxOf(familySortDistances.values.maxOrNull()?:0f,drawLayers.maximumSortDistance)
         environmentDrawOrders.forEach {it.sync(viewer,maximum)}
     }}
@@ -660,8 +661,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     private var mouseTitlePress: MouseTitlePress?=null
     private var titleWheelResume: TitleWheelResume?=null
-    private class WidgetWheelResume(val press: MouseTitlePress, val anchor: ImmersiveModelPlacement.MouseAnchor)
-    private var widgetWheelResume: WidgetWheelResume? = null
+    private class PlacementWheelResume(val press: MouseTitlePress, val anchor: ImmersiveModelPlacement.MouseAnchor)
+    private var placementWheelResume: PlacementWheelResume? = null
     private var directPinchPointer: Long?=null
     private var directPinchPoint=Offset3D.Zero
     private var pendingOrbPinch: Vector3?=null
@@ -740,8 +741,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             windowSnap.canJoinEnvironment(id) && windowFocus.canJoinEnvironment(id)
 
     internal fun smallContainerDragSource(window: ModelWindow): Boolean =
-        host.registry.windows.value[window.id]?.parentId == PARENT_ID_MAIN &&
-            host.workspace.accessories.binding(window.id)?.policy?.driven != true
+        host.registry.windows.value[window.id]?.parentId == PARENT_ID_MAIN
 
     internal fun smallContainerViewer(): Vector3? =
         placementPose()?.position?.let { owner.convertPositionFrom(it, null) }
@@ -763,22 +763,22 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             (info.kind==InteractionKind.GazePinch || info.kind==InteractionKind.DirectPinch ||
                 info.kind==InteractionKind.RayBasedPinch || info.kind==InteractionKind.Poke)
     private val metadata=mutableMapOf<Long,Metadata>()
-    fun claimWidgetMouseDevice(info: SpatialPointerInfo): Int? {
+    fun claimPlacementMouseDevice(info: SpatialPointerInfo): Int? {
         val device = metadata[info.pointerId.value]?.takeIf { it.time == info.uptimeMillis && it.mouse }?.device
         // The SDK's confirmed solid handle supersedes any title tentatively hit by the Window pass.
         mouseTitlePress?.takeIf { it.device == device }?.pendingGrab = null
         return device
     }
-    val nativeWidgetMousePress get() = mouseTitlePress?.let { modelPlacement.widgetMouseDevice(it.device) } == true
+    val nativePlacementMousePress get() = mouseTitlePress?.let { modelPlacement.placementMouseDevice(it.device) } == true
     // A Stage-only Down may acquire its native device identity on the first joint Window/Stage report.
-    fun confirmWidgetMousePress(pointer: Long, event: MotionEvent) {
+    fun confirmPlacementMousePress(pointer: Long, event: MotionEvent) {
         if (!modelPlacement.bindMouseDevice(pointer, event.deviceId)) return
         val press = mouseTitlePress?.takeIf { it.device == event.deviceId }
             ?: MouseTitlePress(event.deviceId, event.getPointerId(0), event.downTime)
         press.pendingGrab = null
         mouseTitlePress = press
     }
-    fun isPrimaryWidgetContact(info: SpatialPointerInfo): Boolean {
+    fun isPrimaryPlacementContact(info: SpatialPointerInfo): Boolean {
         val packet = metadata[info.pointerId.value]?.takeIf { it.time == info.uptimeMillis && it.mouse } ?: return true
         return packet.buttons.isEmpty() || LinuxEvdev.BTN_LEFT in packet.buttons
     }
@@ -796,12 +796,21 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     var environmentEyeHeight by mutableStateOf<Float?>(null);private set
     var entryBackdropAttached by mutableStateOf(false); private set
     var entryEnvironmentPresented by mutableStateOf(false); private set
+    var entryObjectsReady by mutableStateOf(false); private set
+    var restoreEntryEnvironmentAfterOnboarding by mutableStateOf(false); private set
     private var gestureEntryPrepared = false
     private var gestureLessonTicked=false
-    fun markEntryEnvironmentPresented() {
-        if (closed || entryEnvironmentPresented) return
-        entryEnvironmentPresented = true
-        reportPresentation("entry_environment_frame")
+    fun markEntryEnvironmentPresented(allowObjects: Boolean) {
+        if (closed) return
+        if (!entryEnvironmentPresented) {
+            entryEnvironmentPresented = true
+            reportPresentation("entry_environment_frame")
+        }
+        if (allowObjects && !entryObjectsReady) {
+            entryObjectsReady = true
+            modelPlacement.entryEnvironmentReady()
+            reportPresentation("entry_objects_environment_frame")
+        }
     }
     suspend fun prepareGestureEntry() {
         val weights = host.handGestureProfiles.prepareForEntry()
@@ -825,9 +834,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val onboardingCanvasSizes=mutableMapOf<Any,androidx.compose.ui.unit.IntSize>()
     private val mountedParents=mutableMapOf<Any,Entity>()
     private val panelVisibility=mutableMapOf<Any,Boolean>()
-    fun panelVisible(key: Any)=panelVisibility[key]==true && (!keyboard.owns(key) || keyboard.visible)
+    fun panelVisible(key: Any)=panelVisibility[key]==true && panels.entries[key]?.presented!=false && (!keyboard.owns(key) || keyboard.visible)
     internal fun panelBounds(id: WindowId,key: Any): ShellFrameRect? =
-        panels.entries[key]?.takeIf {it.owner==id}?.envelope?.rect
+        panels.entries[key]?.takeIf {it.owner==id && it.presented}?.envelope?.rect
     fun bodyRaster(id: WindowId)=hostRasters[contentKey(id)]
     fun rasterByNativeHit(nativeUuid: Long): ModelHostRaster? {
         val uuid=hitPlanes.canonical(nativeUuid)
@@ -884,7 +893,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val size=raster.inputSize?:return@firstNotNullOfOrNull null
                 val geometry=sidePanelGeometry(entry.sideHintItems.size)
                 val local=point-raster.inputOrigin
-                sideHintTarget(entry.key,entry.sideHintItems,local.x*geometry.width/size.width,local.y*geometry.height/size.height)
+                // The raster retains both mutually exclusive mode slots; the shown rows are centered.
+                sideHintTarget(entry.key,entry.sideHintItems,local.x*geometry.width/size.width,
+                    geometry.height/2f+(local.y-size.height/2f)*geometry.width/size.width)
             }
         sideControlHint=sideHintDwell.update(target,time)
         syncSideControlHint()
@@ -908,7 +919,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             return
         }
         val unit=geometry.widthM/sidePanelGeometry(target.count).width
-        val y=geometry.heightM*(.5f-(8f+target.index*56f+24f)/sidePanelGeometry(target.count).height)
+        val y=unit*(sidePanelGeometry(target.count).height/2f-(8f+target.index*56f+24f))
         val width=unit*SIDE_HINT_WIDTH_DP
         val center=Vector3(geometry.widthM/2+unit*SIDE_HINT_GAP_DP+width/2,y,.008f)
         val position=plane.convertPositionTo(center,owner)
@@ -925,7 +936,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if (!shell.isInteractive(id) || components.exposure(key)!=ShellComponentExposure.INTERACTIVE) return false
         val window=windows[id]?:return false
         val entry=panels.entries[key]
-        return if(entry!=null)!entry.retiring && entry.alpha>.15f && entry.resizeController?.busy!=true && window.contentInteractive && !panels.blocked(entry)
+        return if(entry!=null)entry.presented && !entry.retiring && entry.alpha>.15f && entry.resizeController?.busy!=true && window.contentInteractive && !panels.blocked(entry)
             else if(key=="content-${id.raw}")window.contentInteractive && !panels.modal(id)
             else !panels.modal(id) && (!isChromeKey(key,id) || window.chromeVisible)
     }
@@ -960,7 +971,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         // Keep their existing real hit target, but never send this selection to the blocked View.
         val entry=panels.entries[raster.key]?:return false
         return components.exposure(raster.key)==ShellComponentExposure.INTERACTIVE &&
-            !entry.retiring && entry.alpha>.15f && entry.resizeController?.busy!=true && panels.blocked(entry)
+            entry.presented && !entry.retiring && entry.alpha>.15f && entry.resizeController?.busy!=true && panels.blocked(entry)
     }
     fun attach(value: SpatialViewContent) {
         check(content==null);content=value
@@ -1255,7 +1266,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             ModelRenderTrace.section("ss.window.start") {window.start()}
             endpointShell.opened(window)
             if(window.managed && endpointShell.currentPlan?.windows?.get(id)?.interactive!=true)window.minimize(true)
-            if(!window.minimized && !window.onboardingSuspended && host.registry.windows.value[id]?.widgetMenu?.clipboardFor == null &&
+            if(!window.minimized && !window.onboardingSuspended && host.registry.windows.value[id]?.widgetMenu?.libraryFor == null &&
                 !endpointShell.suppressOpeningFocus(id))activate(id)
         } catch(failure: Exception) {
             if(windows.remove(id,window)) {
@@ -1278,7 +1289,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows[id]?.constraintsChanged(sizing)
         shellForWindow(id).geometryChanged(id)
     }
-    override fun presentationPose(id: WindowId): ShellPose? = windows[id]?.takeIf {it.placed}?.shellPose()
     override fun screenshotPlacement(source: WindowId, widthPx: Int, gapPx: Float): ShellPresentationMemory? =
         windows[source]?.takeIf {it.placed}?.screenshotPlacement(widthPx, gapPx)
     internal fun park(id: WindowId): Boolean {
@@ -1393,15 +1403,47 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!acceptsInput || windows[id]?.let {!it.minimized && !it.persistent}!=true)return
         activate(id);routeBack(id, dismissNavigation = false)
     }
-    /** Public SDK query against the existing carved hit geometry, never a second priority picker. */
-    fun entityOnRay(origin: Vector3,point: Vector3): Entity? {
-        val delta=point-origin
-        val length=kotlin.math.sqrt(delta.x*delta.x+delta.y*delta.y+delta.z*delta.z)
-        if(!length.isFinite() || length<.00001f)return null
-        return owner.scene?.rayCast(origin,delta*(1f/length),maxOf(hitPlanes.rayDistance(origin), modelPlacement.rayDistance(origin)),
-            com.pico.spatial.core.ecs.simulation.CollisionCastHitMode.NEAREST,
-            com.pico.spatial.core.ecs.simulation.CollisionGroup(),owner)?.results?.minByOrNull {it.distance}?.entity?.let(hitPlanes::canonical)
+    internal data class ResolvedSpatialHit(val entity: Entity?, val point: Vector3?)
+
+    /** Respect physical solid hits, except an actual pinned window hit or the existing locked-body pass-through. */
+    private fun rayHit(origin: Vector3, point: Vector3): ResolvedSpatialHit? {
+        val delta = point-origin
+        val length = delta.length()
+        if (!length.isFinite() || length < .00001f) return null
+        val direction = delta * (1f/length)
+        val distance = maxOf(hitPlanes.rayDistance(origin), modelPlacement.rayDistance(origin))
+        val scene = owner.scene ?: return null
+        val group = com.pico.spatial.core.ecs.simulation.CollisionGroup()
+        val nearest = scene.rayCast(origin, direction, distance,
+            com.pico.spatial.core.ecs.simulation.CollisionCastHitMode.NEAREST, group, owner)
+            ?.results?.minByOrNull { it.distance } ?: return null
+        val first = hitPlanes.canonical(nearest.entity)
+        val locked = modelPlacement.isLockedBody(first)
+        val hit = if (modelPlacement.isDragTarget(first) && (locked || windows.values.any { it.placed && !it.minimized && it.root.enabled && occlusion.priority.isPinned(it.id) })) {
+            val candidates = scene.rayCast(origin, direction, distance,
+                com.pico.spatial.core.ecs.simulation.CollisionCastHitMode.ALL, group, owner)?.results.orEmpty()
+            val order = inputOrderSnapshot()
+            val pinned = candidates.mapNotNull { candidate ->
+                val family = hitPlanes.familyOf(candidate.entity)
+                if (family != null && occlusion.priority.isPinned(family)) candidate to order.indexOf(family) else null
+            }.maxWithOrNull(compareBy({ it.second }, { -it.first.distance }))?.first
+            pinned ?: if (locked) candidates.filter { !modelPlacement.isLockedBody(hitPlanes.canonical(it.entity)) }
+                .minByOrNull { it.distance } ?: nearest else nearest
+        } else nearest
+        return ResolvedSpatialHit(hitPlanes.canonical(hit.entity), origin + direction * hit.distance)
     }
+    fun entityOnRay(origin: Vector3,point: Vector3): Entity? = rayHit(origin, point)?.entity
+
+    private fun resolveModelHit(entity: Entity?, point: Vector3?, kind: InteractionKind, rawHand: Offset3D): ResolvedSpatialHit {
+        val original = ResolvedSpatialHit(entity, point)
+        if (entity == null || point == null || kind == InteractionKind.DirectPinch || !modelPlacement.isDragTarget(entity)) return original
+        if (!modelPlacement.isLockedBody(entity) && windows.values.none { it.placed && !it.minimized && it.root.enabled && occlusion.priority.isPinned(it.id) }) return original
+        val viewer = placementPose()?.position?.let { owner.convertPositionFrom(it,null) }
+        val origin = if (kind == InteractionKind.RayBasedPinch) handPosition(rawHand) ?: viewer else viewer
+        return origin?.let { rayHit(it, point) } ?: original
+    }
+    internal fun resolvePointerHit(info: SpatialPointerInfo) =
+        resolveModelHit(info.targetedEntity, framePoint(info.position3D), info.kind, info.inputDevicePose.rawPosition)
     internal fun navigationCardAt(raster: ModelHostRaster?,eye: Vector3,point: Vector3): WindowId? {
         val key=raster?.key as? NavigationCardKey?:return null
         val size=raster.inputSize?:return null
@@ -1701,7 +1743,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!primaryDown || !acceptsInput || event.pointerCount==0 || HandInputPolicy.isHand(event))return
         if(!event.isFromSource(InputDevice.SOURCE_MOUSE) && event.getToolType(0)!=MotionEvent.TOOL_TYPE_MOUSE)return
         titleWheelResume=null
-        widgetWheelResume=null
+        placementWheelResume=null
         val pointer=event.getPointerId(0)
         val previous=mouseTitlePress
         if(previous!=null && previous.device==event.deviceId) {
@@ -1711,7 +1753,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 previous.contact.cancelled -> return
             }
         }
-        if (modelPlacement.widgetMouseDevice(event.deviceId)) return
+        if (modelPlacement.placementMouseDevice(event.deviceId)) return
         val press=mouseTitlePress?:MouseTitlePress(event.deviceId,pointer,event.downTime).also {mouseTitlePress=it}
         if(press.device!=event.deviceId || press.pointer!=pointer || press.pendingGrab!=null)return
         val view=content?:return
@@ -1753,13 +1795,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun observeTitleContactCancel(event: MotionEvent) {
         val press=mouseTitlePress?:return
         if(event.actionMasked!=MotionEvent.ACTION_CANCEL || event.deviceId!=press.device)return
-        if(press.pendingGrab==null && !press.ownsActiveTitle() && !nativeWidgetMousePress) {
+        if(press.pendingGrab==null && !press.ownsActiveTitle() && !nativePlacementMousePress) {
             clearMouseTitlePress("unconfirmed_contact_cancel")
             return
         }
         val firstCancel=!press.contact.cancelled
         press.contact.cancel(event.eventTime)
         press.wheelDrag?.takeIf {firstCancel}?.clearProjectedTitlePointer()
+        if (firstCancel && nativePlacementMousePress) modelPlacement.clearProjectedMousePointer()
     }
 
     private fun holdsMouseTitleThroughSdkGesture(): Boolean {
@@ -1818,12 +1861,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val action=event.actionMasked
         if(action!=MotionEvent.ACTION_MOVE && action!=MotionEvent.ACTION_HOVER_MOVE)return
         if(event.pointerCount==0 || HandInputPolicy.isHand(event) || event.hasTouchpadScroll())return
-        resumeWidgetMouse(event)
+        resumePlacementMouse(event)
         fun cursor()=frameCursorRay(coordinates,position)
-        if(modelPlacement.widgetMouseDevice(event.deviceId)) {
+        if(modelPlacement.placementMouseDevice(event.deviceId)) {
             val button = event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)
             val contact = mouseTitlePress?.takeIf { it.device == event.deviceId }?.contact
-            if (button || contact?.cancelled == true && contact.allowsMotion(action, false, event.eventTime)) {
+            if (button) contact?.confirmPrimaryHeld(event.eventTime)
+            if (contact?.allowsMotion(action, button, event.eventTime) ?: button) {
                 modelPlacement.mousePacket(event.eventTimeNanos, 0f, { titleMouseDelta(event,it) }, { position()?.let { framePoint(it,coordinates) } })
             }
             return
@@ -1858,7 +1902,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     /** Final Window pass also pairs an SDK-confirmed body press released outside its old Stage hit path. */
     internal fun finishGripPacket(event: MotionEvent) {
         finishTitleWheel(event)
-        if (nativeWidgetMousePress || !modelPlacement.widgetMouseDevice(event.deviceId)) return
+        if (nativePlacementMousePress || !modelPlacement.placementMouseDevice(event.deviceId)) return
         when (event.actionMasked) {
             MotionEvent.ACTION_CANCEL -> modelPlacement.finish(commit = false)
             MotionEvent.ACTION_UP -> modelPlacement.finish(commit = true, releasedAt = event.eventTime)
@@ -1976,7 +2020,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
         }
         expireTitleWheelRelease(mouse?.uptimeMillis?:return false)
-        if (acceptsInput && modelPlacement.widgetMousePointer(mouse.id.value)) {
+        if (acceptsInput && modelPlacement.placementMousePointer(mouse.id.value)) {
             modelPlacement.mousePacket(mouse.uptimeMillis * 1_000_000L, ModelTitleDepthMotion.wheelUnits(mouse.scrollDelta.y),
                 { null }, { if (mouse.extra != null) framePoint(mouse.position3d()) else null })
             return true
@@ -1997,8 +2041,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val primaryHeld=event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)
         val rawUnits=-event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         val units=if(rawUnits==0f)stageUnits else rawUnits
-        if (widgetWheelResume != null && units != 0f && event.pointerCount > 0 && !HandInputPolicy.isHand(event) && !event.hasTouchpadScroll()) resumeWidgetMouse(event)
-        if (modelPlacement.widgetMouseDevice(event.deviceId)) {
+        if (placementWheelResume != null && units != 0f && event.pointerCount > 0 && !HandInputPolicy.isHand(event) && !event.hasTouchpadScroll()) resumePlacementMouse(event)
+        if (modelPlacement.placementMouseDevice(event.deviceId)) {
             if (units == 0f || event.pointerCount == 0 || HandInputPolicy.isHand(event) || event.hasTouchpadScroll()) return false
             mouseTitlePress?.takeIf { it.device == event.deviceId }?.contact?.wheelAccepted(event.eventTime, primaryHeld)
             modelPlacement.mousePacket(event.eventTimeNanos, ModelTitleDepthMotion.wheelUnits(units),
@@ -2075,8 +2119,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
     internal fun finishTitleWheel(event: MotionEvent) {
-        if (widgetWheelResume?.press?.device == event.deviceId && event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE &&
-            event.actionButton == MotionEvent.BUTTON_PRIMARY) widgetWheelResume = null
+        if (placementWheelResume?.press?.device == event.deviceId && event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE &&
+            event.actionButton == MotionEvent.BUTTON_PRIMARY) placementWheelResume = null
         val title=mouseTitlePress?:return
         if(event.deviceId!=title.device)return
         val originalPointer=event.pointerCount>0 && event.getPointerId(0)==title.pointer
@@ -2092,22 +2136,22 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private fun expireTitleWheelRelease(time: Long) {
         val title=mouseTitlePress?:return
         if(!title.contact.releaseExpired(time))return
-        val resume=title.pendingGrab?.takeUnless { nativeWidgetMousePress }?.let {TitleWheelResume(title.device,it)}
-        widgetWheelResume = if (nativeWidgetMousePress) modelPlacement.mouseAnchor()?.let { WidgetWheelResume(title,it) } else null
+        val resume=title.pendingGrab?.takeUnless { nativePlacementMousePress }?.let {TitleWheelResume(title.device,it)}
+        placementWheelResume = if (nativePlacementMousePress) modelPlacement.mouseAnchor()?.let { PlacementWheelResume(title,it) } else null
         finishMouseTitlePress(title,"wheel_release_idle")
         titleWheelResume=resume
     }
-    private fun resumeWidgetMouse(event: MotionEvent) {
-        val resume = widgetWheelResume ?: return
+    private fun resumePlacementMouse(event: MotionEvent) {
+        val resume = placementWheelResume ?: return
         if (!acceptsInput || resume.press.device != event.deviceId || !event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)) return
-        widgetWheelResume = null
+        placementWheelResume = null
         if (modelPlacement.resumeMouse(resume.anchor, event.deviceId, event.eventTime)) {
             resume.press.contact.confirmPrimaryHeld(event.eventTime)
             mouseTitlePress = resume.press
         }
     }
     private fun finishMouseTitlePress(title: MouseTitlePress,reason: String,releasedAt: Long?=null) {
-        if (modelPlacement.widgetMouseDevice(title.device)) {
+        if (modelPlacement.placementMouseDevice(title.device)) {
             modelPlacement.finish(commit = true, releasedAt = releasedAt)
             clearMouseTitlePress(reason)
             return
@@ -2194,7 +2238,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun raw(event: PointerEvent,contentEvents: Boolean=true,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local) {
         if(onboarding.active && !onboarding.teachingPractice)return
         val native=event.motionEvent
-        if (native?.actionMasked == MotionEvent.ACTION_CANCEL && !nativeWidgetMousePress) modelPlacement.finish(commit = false)
+        if (native?.actionMasked == MotionEvent.ACTION_CANCEL && !nativePlacementMousePress) modelPlacement.finish(commit = false)
         val mouse=event.changes.firstOrNull {it.type==PointerType.Mouse}
         // A valid pressed sample from the captured pointer is an owned input sample even when it
         // carries no movement; unrelated hover never renews the held operation's lease.
@@ -2213,7 +2257,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(mouse!=null)mouseEventTimeMillis=mouse.uptimeMillis
         if(event.type in listOf(PointerEventType.Move,PointerEventType.Release) && mouse!=null && point!=null) {
             val released=event.type==PointerEventType.Release && !mouse.pressed
-            if(native == null && !released && mouse.pressed && mouse.extra!=null && modelPlacement.widgetMousePointer(mouse.id.value)) {
+            if(native == null && !released && mouse.pressed && mouse.extra!=null && modelPlacement.placementMousePointer(mouse.id.value)) {
                 modelPlacement.mousePacket(mouse.uptimeMillis*1_000_000L, 0f, {null}, {point})
             }
             if(mouseControl) {
@@ -2256,9 +2300,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         event.motionEvent?.let(::finishTitleWheel)
         val cancelled=event.motionEvent?.actionMasked==MotionEvent.ACTION_CANCEL
         if (cancelled) {
-            if (!nativeWidgetMousePress) modelPlacement.finish(commit = false)
+            if (!nativePlacementMousePress) modelPlacement.finish(commit = false)
         } else event.changes.filter { !it.pressed && it.previousPressed }.forEach {
-            if (!nativeWidgetMousePress || !modelPlacement.widgetMousePointer(it.id.value))
+            if (!nativePlacementMousePress || !modelPlacement.placementMousePointer(it.id.value))
                 modelPlacement.release(it.id.value, it.uptimeMillis)
         }
         controlPress?.takeIf {it.second.window.isNavigationBar && !modelDragActive}?.let { (pointer,hit) ->
@@ -2306,12 +2350,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(modelDragActive)return false
         for(info in infos) {
             if(capture!=null && capture?.first!=info.pointerId.value)continue
-            val role=info.targetedEntity?.let(hitPlanes::canonical)?.let(targets::get)
+            val role=resolvePointerHit(info).entity?.let(hitPlanes::canonical)?.let(targets::get)
             if(capture==null && role!=null && role.control!=ModelControl.CONTENT)continue
             var window=capture?.takeIf { it.first==info.pointerId.value }?.second?:role?.window
             if(window==null) {
                 if(info.isDownEvent()) {
-                    var entity=info.targetedEntity
+                    var entity=resolvePointerHit(info).entity
                     var ownerId: WindowId?=null
                     while(entity!=null) {
                         ownerId=hostPanelOwners[entity]
@@ -2417,7 +2461,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return false
     }
     private fun guestPointerOnPlane(window: ModelWindow,info: SpatialPointerInfo): Vector3 {
-        val point=checkNotNull(content).convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,owner)
+        val point=resolvePointerHit(info).point ?: checkNotNull(content).convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,owner)
         val local=window.plane.convertPositionFrom(point,owner)
         val viewer=head.latestData?.hmdPose?.position
         if(capture==null || viewer==null)return local
@@ -2481,7 +2525,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 continue
             }
             if(!isFrameGrabInput(info.kind))continue
-            val entity=info.targetedEntity?:continue
+            val resolved = resolvePointerHit(info)
+            val entity=resolved.entity?:continue
             if(!isControl(entity))continue
             val target=hitPlanes.canonical(entity)
             val hit=targets[target]?:continue
@@ -2504,7 +2549,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 hit.window.chromePressed=hit.control==ModelControl.DRAG
                 if(!hit.window.isNavigationBar)shell.pauseNavigationForPress()
                 val local=localMetres?:hit.window.root.convertPositionFrom(
-                    checkNotNull(content).convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,owner),owner)
+                    resolved.point ?: checkNotNull(content).convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,owner),owner)
                 memberClick.down(ShellInputOwner.WINDOW_FRAME,hit.window.id,pointer,local.x,local.y)
                 if(hit.window.isNavigationBar)navigationBar.framePressed=true else activate(hit.window.id)
             if(info.kind==InteractionKind.DirectPinch && !modelDragActive) {
@@ -2513,7 +2558,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     if(pendingOrbPinch!=null) {directPinchPointer=pointer;directPinchPoint=info.position3D}
                     continue
                 }
-                beginFrameDrag(framePoint(info.position3D),info.kind,entity)
+                beginFrameDrag(resolved.point,info.kind,entity)
                 if(modelDragActive) {directPinchPointer=pointer;directPinchPoint=info.position3D}
             }
         }
@@ -2522,15 +2567,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun beginDrag(start: Offset3D,value: SpatialDragValue) {
         // Near pinch starts from confirmed Down, not this recognizer's movement threshold.
         val kind=value.interactionKind
-        val target=value.targetEntity
+        val resolved = resolveModelHit(value.targetEntity, framePoint(start), kind, value.inputDevicePose.rawPosition)
+        val target=resolved.entity
         positionedDragSample=null
         if(target!=null && modelPlacement.isDragTarget(target)) {
-            if(modelPlacement.beginGesture(target,framePoint(start),kind,value.inputDevicePose.rawPosition))
+            if(modelPlacement.beginGesture(target,resolved.point,kind,value.inputDevicePose.rawPosition))
                 positionedDragSample=value.inputDevicePose
             return
         }
         if(kind==InteractionKind.DirectPinch || modelDragActive)return
-        val point=framePoint(start)
+        val point=resolved.point
         beginFrameDrag(point,kind,target,value.inputDevicePose.rawPosition)
         if(!mouseControl && drag?.let {it.control.isMove && it.panel==null && !it.window.managed}==true)
             positionedDragSample=value.inputDevicePose
@@ -2681,7 +2727,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             uiInput.finishKeyboardTitleCapture(cancelled)
         }
         titleWheelResume=null
-        widgetWheelResume=null
+        placementWheelResume=null
         directPinchPointer=null;directPinchPoint=Offset3D.Zero;pendingOrbPinch=null
         val framePointer=controlPress?.first
         releaseControlPress()
@@ -2834,8 +2880,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun finishOnboarding() {
         if(host.workspace.state.value.switching)return
         val restoreSaved=onboarding.initialPassthrough
+        if (restoreSaved) restoreEntryEnvironmentAfterOnboarding=true
         clearOnboardingTask()
         onboarding.dismiss()
+        if (entryObjectsReady) modelPlacement.entryEnvironmentReady()
         val replay=manualOnboardingSnapshot
         manualOnboardingSnapshot=null
         navigationBar.collapse()
@@ -2861,7 +2909,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         unmountPanel(FullSpaceOnboardingKey)
         unmountPanel(FullOnboardingCueKey)
         unmountPanel(FullOnboardingSuccessKey)
-        if(restoreSaved)(activity.applicationContext as SpatialWindowHostProvider).immersiveEnvironments?.activate()
         presentationReady=false
         host.workspace.markNotReady(this)
     }
@@ -3927,11 +3974,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
 
     fun mount(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,
         navigationSize: androidx.compose.ui.unit.IntSize,guideSize: androidx.compose.ui.unit.IntSize,
-        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize,sideHintSize: androidx.compose.ui.unit.IntSize) =
-        ModelRenderTrace.section("ss.attachments.mount") {mountAttachments(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize)}
+        toolbarDensity: androidx.compose.ui.unit.Density, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize,sideHintSize: androidx.compose.ui.unit.IntSize) =
+        ModelRenderTrace.section("ss.attachments.mount") {mountAttachments(attachments,chromeSize,navigationSize,guideSize,toolbarDensity,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize)}
     private fun mountAttachments(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,
         navigationSize: androidx.compose.ui.unit.IntSize,guideSize: androidx.compose.ui.unit.IntSize,
-        modelToolbarSize: androidx.compose.ui.unit.IntSize, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize,sideHintSize: androidx.compose.ui.unit.IntSize) {
+        toolbarDensity: androidx.compose.ui.unit.Density, notificationSize: androidx.compose.ui.unit.IntSize, onboardingSize: androidx.compose.ui.unit.IntSize, onboardingCueSize: androidx.compose.ui.unit.IntSize, onboardingSuccessSize: androidx.compose.ui.unit.IntSize,sideHintSize: androidx.compose.ui.unit.IntSize) {
         val content=content?:return
         sideHintCanvasSize=sideHintSize
         if(onboarding.active) {
@@ -4019,9 +4066,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
         }
         if(modelToolbar!=null)attachments.entity(modelToolbar)?.let {panel ->
+            val modelToolbarSize=ModelPlacementToolbarLayout.pixelSize(modelToolbar,toolbarDensity)
             if(mountPanel(modelToolbar,panel,modelPlacement.toolbarAnchor,null))changed+=modelToolbar
             if(setPanelTransform(panel,Vector3.ZERO,fittedScale(panel,modelToolbarSize.width,modelToolbarSize.height,
-                    ModelPlacementToolbarLayout.widthM(modelToolbar.locked))))changed+=modelToolbar
+                    ModelPlacementToolbarLayout.widthM(modelToolbar.locked, modelToolbar.widgetId != null))))changed+=modelToolbar
             if(setPanelVisibility(modelToolbar,true))changed+=modelToolbar
         }
         if(drawing!=null)attachments.entity(drawing)?.let {panel ->
@@ -4181,7 +4229,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 else window?.let {it.contentGeometry.widthM/it.contentGeometry.widthPx}?:.0005f
             val width=entry.widthM?: (layout.size.width*meterPerPixel)
             var baseScale=fittedScale(panel,layout.size.width,layout.size.height,width)
-            var visible=window?.minimized!=true && window?.placed!=false && layout.alpha*layout.ownerAlpha>0f
+            var visible=entry.presented && window?.minimized!=true && window?.placed!=false && layout.alpha*layout.ownerAlpha>0f
             val height=width*layout.size.height/layout.size.width
             val parentWidth=window?.geometry?.widthM?:1.15f
             val parentHeight=window?.geometry?.heightM?:.73f
@@ -4278,7 +4326,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 entry.occlusionGeometry=ModelGeometry(layout.size.width,layout.size.height,(previousGeometry?.revision?:0)+1,
                     abs(localSize.x).coerceAtLeast(.0001f),abs(localSize.y).coerceAtLeast(.0001f))
             }
-            if(focusGroup==null && componentKind(entry.key,entry.owner)!=ShellComponentKind.WINDOW_ACTIONS &&
+            if(entry.presented && focusGroup==null && componentKind(entry.key,entry.owner)!=ShellComponentKind.WINDOW_ACTIONS &&
                 entry.envelope.update(checkNotNull(entry.occlusionGeometry),p,baseScale,quaternion))
                 entry.owner?.let(shell::geometryChanged)
             val registration=panelOcclusion[entry.key]

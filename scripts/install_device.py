@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from lib.device_common import Adb, DeviceError, apk_path, install_and_launch
-from lib.device_common import REPO_ROOT
+from lib.device_common import PACKAGE, REPO_ROOT
 from lib.debug_artifact_cache import prepare_shared_environment
 
 
@@ -16,7 +16,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Debug")
     parser.add_argument("--serial", default="")
-    parser.add_argument("--no-launch", action="store_true", help="仅安装APK，启动和使用由用户完成")
+    parser.add_argument("--no-launch", action="store_true", help="安装主APK后停止旧进程，不启动应用；启动和使用由用户完成")
     parser.add_argument("--apk", type=Path, help="项目内指定Debug APK；需配合--no-launch，适用于独立验证包")
     parser.add_argument("--prepare-debug-cache", action="store_true", help="显式部署旧式只读Debug预置材料；普通安装不依赖此资源包")
     parser.add_argument(
@@ -44,6 +44,11 @@ def main() -> int:
         reset = install_and_launch(
             adb, args.configuration, allow_data_reset=args.allow_data_reset, selected_apk=selected, start=False
         )
+        if args.apk is None:
+            try:
+                adb.shell(f"am force-stop --user current {PACKAGE}")
+            except DeviceError as error:
+                raise DeviceError(f"APK 已安装，但停止旧进程失败：{error}") from error
         if not args.no_launch:
             adb.start_app()
         print(

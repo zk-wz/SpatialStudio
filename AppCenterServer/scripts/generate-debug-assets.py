@@ -17,17 +17,18 @@ def write_changed(path, data):
 
 
 cfg=load_config(); output=ROOT/'SpatialStudio/app/build/generated/appcenter-assets/appcenter'
-if 'appcenter' in cfg.data:
+debug_packages = cfg.data.get('appcenter', {}).get('debug_packages', [])
+if debug_packages:
     prepare(cfg, ['catalog'])
     if 'appcenter_files' in cfg.data and not cfg.path_value('appcenter_files.tls_certificate').exists():
         prepare(cfg, ['files'])
 output.mkdir(parents=True,exist_ok=True)
-if 'appcenter' not in cfg.data:
+if not debug_packages:
     for path in output.iterdir():
         if path.is_file(): path.unlink()
 else:
     row=cfg.data['appcenter']
-    write_changed(output/'config.json', json.dumps(dict(baseUrl=row['device_base_url'],releaseId=row['release_id'])).encode())
+    write_changed(output/'config.json', json.dumps(dict(baseUrl=row['device_base_url'],releaseId=row['release_id'],debugPackages=debug_packages)).encode())
     for legacy in ('catalog-public.der','repository.asc'):
         (output/legacy).unlink(missing_ok=True)
 
@@ -44,7 +45,7 @@ raw=res/'raw';raw.mkdir(exist_ok=True)
 cert=raw/'appcenter_download_ca.pem'
 anchors=''
 download_host=''
-if 'appcenter_files' in cfg.data:
+if debug_packages and 'appcenter_files' in cfg.data:
     write_changed(cert,cfg.path_value('appcenter_files.tls_certificate').read_bytes())
     anchors='<trust-anchors><certificates src="@raw/appcenter_download_ca" /></trust-anchors>'
     download_host=urlsplit(cfg.get('appcenter_files.device_base_url')).hostname

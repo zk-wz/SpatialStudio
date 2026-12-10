@@ -172,11 +172,6 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
     val onboardingSuccessSize=with(density) {IntSize(FullSpaceOnboarding.SuccessSize.roundToPx(),FullSpaceOnboarding.SuccessSize.roundToPx())}
     val sideHintSize=with(density) {IntSize(SIDE_HINT_WIDTH_DP.dp.roundToPx(),SIDE_HINT_HEIGHT_DP.dp.roundToPx())}
     val scene=remember(host,activity) { ImmersiveScene(host,activity) }
-    val toolbarLocked = scene.modelPlacement.toolbarKey?.locked == true
-    val modelToolbarSize = with(density) {
-        IntSize(ModelPlacementToolbarLayout.width(toolbarLocked).roundToPx(),
-            ModelPlacementToolbarLayout.height(toolbarLocked).roundToPx())
-    }
     val latestExitPrompt by rememberUpdatedState(exitPrompt)
     val workspace by host.workspace.state.collectAsStateWithLifecycle()
     LaunchedEffect(scene,scene.presentationReady,scene.onboarding.active,workspace.mode,workspace.switching) {
@@ -306,8 +301,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
         scene.region.allEmptyKeys.associateWith {key -> @Composable {ShellEmptyRegion(scene,scene.region,key)}}
     }
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
-        remember(scene,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize) {{_,attachments ->
-            scene.mount(attachments,chromeSize,navigationSize,guideSize,modelToolbarSize,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize)}}
+        remember(scene,chromeSize,navigationSize,guideSize,density,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize) {{_,attachments ->
+            scene.mount(attachments,chromeSize,navigationSize,guideSize,density,notificationSize,onboardingSize,onboardingCueSize,onboardingSuccessSize,sideHintSize)}}
     PicoTheme {
         SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
@@ -384,7 +379,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                     }
                     if(scene.onboarding.page.environmentLesson) {
                         if(scene.onboarding.environmentObjectVisible)scene.modelPlacement.toolbarKey?.let {key ->
-                            contents.attach(this,key,size=modelToolbarSize) {ModelPlacementToolbar(scene,key)}
+                            contents.attach(this,key,size=ModelPlacementToolbarLayout.pixelSize(key,density)) {ModelPlacementToolbar(scene,key)}
                         }
                     }
                 } else {
@@ -416,7 +411,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                         }
                     }
                     scene.modelPlacement.toolbarKey?.let {key ->
-                        contents.attach(this,key,size=modelToolbarSize) {ModelPlacementToolbar(scene,key)}
+                        contents.attach(this,key,size=ModelPlacementToolbarLayout.pixelSize(key,density)) {ModelPlacementToolbar(scene,key)}
                     }
                     if(scene.placementReady && scene.region.active) {
                         contents.attach(this,scene.region.barKey,size=scene.region.barSize,content=regionBarContent)
@@ -487,9 +482,7 @@ private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
     if(source==WindowContentSource.HOST_TRANSLATION)return
     val tool=scene.translationTool(window.id)?:return
     val density=androidx.compose.ui.platform.LocalDensity.current
-    // Detach/attach transfers the store; the revision re-queries this window's own session.
-    val accessories=scene.host.workspace.accessories
-    val model=remember(window.id,accessories.revision,tool.existingModel) {tool.existingModel}?:return
+    val model=tool.existingModel?:return
     val state by model.state.collectAsStateWithLifecycle()
     if(state.visible) FullTranslationPanel(scene,window,tool,model,state,density)
 }

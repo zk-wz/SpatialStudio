@@ -150,8 +150,8 @@
     <string name="model_placement_left">Turn left</string>
     <string name="model_placement_right">Turn right</string>
     <string name="model_placement_delete">Delete</string>
-    <string name="model_placement_tools">Object tools</string>
-    <string name="model_placement_hide_tools">Hide object tools</string>
+    <string name="model_placement_tools">Placement tools</string>
+    <string name="model_placement_hide_tools">Hide placement tools</string>
     <string name="model_placement_lock">Lock object</string>
     <string name="model_placement_unlock">Unlock object</string>
     <string name="model_placement_locked_state">Locked</string>
@@ -162,7 +162,6 @@
     <string name="full_navigation_widgets">Spatial components</string>
     <string name="desk_prop_table">Table</string>
     <string name="desk_prop_blackboard">Blackboard</string>
-    <string name="full_navigation_saved_notes">Saved notes</string>
     <string name="full_navigation_quick_add">Add</string>
     <string name="full_navigation_input_settings">Input settings</string>
     <string name="full_navigation_keyboard">Virtual keyboard</string>

@@ -348,7 +348,7 @@ internal class AudioOrbVisual(private val light: TransformComponent,
 
     private companion object {
         val center = Vector3(0f, 46f*MM, 0f)
-        val vertical = discTopTilt.conjugate().rotateVector(Vector3(0f,1f,0f))
+        val vertical = Vector3(0f,1f,0f)
     }
 }
 

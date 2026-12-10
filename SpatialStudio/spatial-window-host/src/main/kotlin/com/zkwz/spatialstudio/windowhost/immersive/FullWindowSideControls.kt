@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -51,9 +52,13 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
     }.collectAsStateWithLifecycle(initialValue = window.managed)
     val snapEnabled = scene.windowSnap.enabled(window.id)
     val focusEnabled = scene.windowFocus.mainGroup(window.id) != null
+    val hiddenTags=if(tutorial) emptySet() else buildSet {
+        if(managed || focusEnabled) add("window-snap")
+        if(managed || snapEnabled) add("window-focus")
+    }
     ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,semanticKey=WINDOW_SIDE_CONTROLS_KEY,
         motion=WorkspacePanelMotion(0,0,1f,0f)) {
-        FullSideControlsPanel(scene, window, translation) { activated ->
+        FullSideControlsPanel(scene, window, translation, hiddenTags) { activated ->
             if(tutorial) {
                 listOf(
                     NativeSideControl("full-keyboard-shortcut",scene.onboarding.page.sideIndex==0,R.drawable.ic_full_keyboard,R.string.side_control_keyboard_hint) {},
@@ -67,21 +72,20 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
                     },
                 )
             } else {
-                val controls = windowSideButtons(protection, window.sideHandLocked, null, true, keyboardOpen,
+                val controls = windowSideButtons(protection, window.sideHandLocked, true, keyboardOpen,
                     onLock = { window.sideHandLocked = !window.sideHandLocked },
-                    onScroll = {},
                     onKeyboard = { if (scene.keyboard.visible) scene.keyboard.close() else scene.openKeyboard() },
                     translationOpen = translation?.retiring == false,
                     onTranslation = if (translationSettings.enabled) ({ scene.toggleTranslation(window.id) }) else null,
                     onActivated = activated)
-                if (managed) controls else buildList {
+                buildList {
                     addAll(controls)
-                    if (!focusEnabled) add(NativeSideControl("window-snap", snapEnabled, R.drawable.ic_window_snap,
+                    add(NativeSideControl("window-snap", snapEnabled, R.drawable.ic_window_snap,
                         if(snapEnabled) R.string.window_snap_disable else R.string.window_snap_enable) {
                         scene.windowSnap.toggle(window.id)
                         activated()
                     })
-                    if (!snapEnabled) add(NativeSideControl("window-focus", focusEnabled, R.drawable.ic_window_focus,
+                    add(NativeSideControl("window-focus", focusEnabled, R.drawable.ic_window_focus,
                         if(focusEnabled) R.string.window_focus_disable else R.string.window_focus_enable) {
                         scene.windowFocus.toggle(window)
                         activated()
@@ -95,6 +99,7 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
 @Composable
 private fun FullSideControlsPanel(
     scene: ImmersiveScene, window: ModelWindow, translation: ModelPanelEntry?,
+    hiddenTags: Set<String>,
     buttons: (() -> Unit) -> List<NativeSideControl>,
 ) {
     val raster = checkNotNull(LocalModelHoverRaster.current)
@@ -110,10 +115,22 @@ private fun FullSideControlsPanel(
     val controls = buttons {
         if (manualUntil != 0L) manualUntil = minOf(manualUntil, android.os.SystemClock.uptimeMillis() + 1_000L)
     }
+    // Keep the two mutually exclusive mode slots on one stable raster. Their occupied row
+    // heights, not the Surface dimensions, animate from the current presentation.
     val geometry = sidePanelGeometry(controls.size)
+    val rows = controls.map { control ->
+        key(control.tag) {
+            val fraction by animateFloatAsState(if(control.tag in hiddenTags) 0f else 1f,
+                tween(REVEAL_MS), label = "side-row-${control.tag}")
+            fraction
+        }
+    }
+    val shownHeight = 8f + rows.sumOf { (56f * it).toDouble() }.toFloat()
+    val rowsSettled = controls.indices.all { rows[it] == if(controls[it].tag in hiddenTags) 0f else 1f }
     val progress by animateFloatAsState(if (open) 1f else 0f, tween(REVEAL_MS), label = "window-side-controls")
-    ModelPresentationFrame(progress,controls.map {it.tag to it.active})
-    val ready = interactive && open && progress == 1f
+    ModelPresentationFrame(progress,rows,controls.map {it.tag to it.active})
+    val expanded = interactive && open && progress == 1f
+    val ready = expanded && rowsSettled
     val compact = interactive && !open && progress == 0f
     val hover = region.hovered
     val forceOpen=scene.onboarding.demoId==window.id && scene.onboarding.sideExplaining
@@ -138,17 +155,15 @@ private fun FullSideControlsPanel(
     }
     SideEffect {
         if(ready && raster.framePrepared)scene.onboarding.sideExpanded(window.id)
-        val aperture = geometry.handleHeight.toFloat() / geometry.height
-        entry.sideHintItems=if(ready && !scene.onboarding.active)controls.map {it.hintItem()} else emptyList()
-        entry.sideControlsHitMask = when {
-            !interactive -> ModelHitMask.EMPTY
-            ready -> ModelHitMask.FULL
-            else -> ModelHitMask(right = geometry.handleWidth.toFloat() / geometry.width,
+        val aperture = (if(expanded) shownHeight else geometry.handleHeight.toFloat()) / geometry.height
+        entry.sideHintItems=if(ready && !scene.onboarding.active)
+            controls.filter {it.tag !in hiddenTags}.map {it.hintItem()} else emptyList()
+        entry.sideControlsHitMask = if(!interactive) ModelHitMask.EMPTY else
+            ModelHitMask(right = if(expanded) 1f else geometry.handleWidth.toFloat() / geometry.width,
                 bottom = (1f - aperture) / 2f, top = (1f + aperture) / 2f)
-        }
     }
     val visibleWidth = (geometry.handleWidth + (geometry.width - geometry.handleWidth) * progress).dp
-    val visibleHeight = (geometry.handleHeight + (geometry.height - geometry.handleHeight) * progress).dp
+    val visibleHeight = (geometry.handleHeight + (shownHeight - geometry.handleHeight) * progress).dp
     val visibleCorner = minOf(visibleWidth, visibleHeight) / 2
     val revealClip = Modifier.drawWithCache {
         val width = visibleWidth.toPx()
@@ -180,12 +195,21 @@ private fun FullSideControlsPanel(
                 .graphicsLayer { alpha = 1f - progress; translationX = -14.dp.toPx() * progress }.padding(5.dp))
         Column(Modifier.align(Alignment.CenterStart)
             .graphicsLayer { alpha = progress; translationX = -20.dp.toPx() * (1f - progress) }
-            .padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            controls.forEach { control ->
-                val actionReady=ready && (!scene.onboarding.active ||
-                    control.tag=="window-snap" && scene.onboarding.canToggleSnap(window.id) ||
-                    control.tag=="window-focus" && scene.onboarding.canToggleFocus(window.id))
-                key(control.tag,actionReady) { NativeSideButton(control,actionReady,Modifier,glass=true) }
+            .padding(horizontal=8.dp,vertical=4.dp)) {
+            controls.forEachIndexed { index, control ->
+                val fraction=rows[index]
+                if(fraction>0f) {
+                    val actionReady=ready && control.tag !in hiddenTags && (!scene.onboarding.active ||
+                        control.tag=="window-snap" && scene.onboarding.canToggleSnap(window.id) ||
+                        control.tag=="window-focus" && scene.onboarding.canToggleFocus(window.id))
+                    key(control.tag) {
+                        Box(Modifier.width(48.dp).height((56f*fraction).dp).clipToBounds(),
+                            contentAlignment=Alignment.Center) {
+                            NativeSideButton(control,actionReady,Modifier.requiredSize(48.dp)
+                                .graphicsLayer { alpha=fraction },glass=true)
+                        }
+                    }
+                }
             }
         }
     }

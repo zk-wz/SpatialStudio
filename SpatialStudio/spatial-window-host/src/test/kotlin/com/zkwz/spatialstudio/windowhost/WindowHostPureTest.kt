@@ -24,6 +24,20 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun entryBackdropCanSettleOnlyAfterActivationHasNoOutstandingSelection() {
+        // The presentation effect additionally waits for the matching activation acknowledgement.
+        val saved = WorkspaceEnvironmentState(ready = true, selectedId = "ArtGallery")
+        val downloading = saved.copy(pendingId = "ArtGallery", stage = "Downloading")
+        assertFalse(downloading.settledEntryBackdrop)
+        assertFalse(downloading.copy(error = "prepare").settledEntryBackdrop)
+        assertFalse(saved.copy(stage = "Saving").settledEntryBackdrop)
+        assertFalse(saved.copy(activeId = "ArtGallery").settledEntryBackdrop)
+        assertFalse(WorkspaceEnvironmentState().settledEntryBackdrop)
+        assertTrue(saved.copy(error = "load").settledEntryBackdrop)
+        assertTrue(saved.copy(selectedId = null).settledEntryBackdrop)
+    }
+
+    @Test
     fun environmentProgressOnlyRepresentsActualNetworkTransfer() {
         val pending=WorkspaceEnvironmentState(pendingId="ArtGallery",stage="Downloading",bytes=0,total=100)
         assertEquals(0f,pending.downloadFraction)
@@ -104,7 +118,7 @@ class WindowHostPureTest {
         val app = WindowContainerSpecs.IMMERSIVE_APP_CENTER
         val settings = WindowContainerSpecs.IMMERSIVE_SETTINGS
         val env = WindowContainerSpecs.IMMERSIVE_MODEL_PLACEMENT
-        for (spec in listOf(app, settings, WindowContainerSpecs.IMMERSIVE_WIDGETS, env)) {
+        for (spec in listOf(app, settings, env)) {
             val density = 2f * spec.contentScale
             val hostPpm = ModelWindowPlacement.layoutPixelsPerMeter(ppm,density)
             assertEquals(480f/ppm, (480f*density)/hostPpm, .00001f)
@@ -132,13 +146,14 @@ class WindowHostPureTest {
             assertEquals((280 * density).toInt(), raster.minHeight)
             assertFalse(raster.isFullyFixed)
             assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_EDITOR, density).isFullyFixed)
+            assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_LIBRARY, density).isFullyFixed)
             assertTrue(noteWindowSizing(WindowContainerSpecs.WIDGET_TOOLS, density).isFullyFixed)
             val player = WidgetMenuTarget("disc", DeskWidgetKind.AUDIO_VISUALIZER)
-            val folded = noteWindowSizing(player.menuSpec(), density)
-            val expanded = noteWindowSizing(player.menuSpec(true), density)
-            assertTrue(folded.isFullyFixed && expanded.isFullyFixed)
-            assertEquals(folded.width, expanded.width)
-            assertTrue(expanded.height > folded.maxHeight)
+            val card = noteWindowSizing(player.menuSpec(), density)
+            assertTrue(card.isFullyFixed)
+            assertEquals(WindowContainerSpecs.fullHostInitialPixels(WindowContainerSpecs.AUDIO_PLAYER,density),IntSize(card.width,card.height))
+            assertTrue(player.menuSpec().widthDp < WindowContainerSpecs.WIDGET_TOOLS.widthDp)
+            assertTrue(player.menuSpec().heightDp < WindowContainerSpecs.WIDGET_TOOLS.heightDp)
         }
         assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
         assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)
@@ -215,7 +230,7 @@ class WindowHostPureTest {
     @Test
     fun nativeManagementWindowsShareOrdinarySideControls() {
         val native=listOf(WindowContentSource.HOST_SETTINGS,WindowContentSource.HOST_MODEL_PLACEMENT,
-            WindowContentSource.HOST_APP_CENTER,WindowContentSource.HOST_WIDGETS,
+            WindowContentSource.HOST_APP_CENTER,
             WindowContentSource.HOST_FILES,WindowContentSource.HOST_MEDIA)
         assertTrue(WindowContentSource.LINUX.hasSideControls)
         assertTrue(native.all { it.hasSideControls })

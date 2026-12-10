@@ -128,8 +128,6 @@ internal class AudioDiscAssets(private val source: GuestSpectrum, private val se
                 try { it.prepare() } catch (failure: Throwable) { it.close(); throw failure }
                 orbGraphics = it
             }
-            // The top normal is +Y tilted only 16° towards logical +Z; the menu/grab frame stays upright.
-            root.components.get<TransformComponent>()!!.quaternion = discTopTilt
             val face = Face(view, geometry, orb.attach(view), wake)
             faces.add(face)
             try { listen() } catch (failure: Throwable) { faces.remove(face); throw failure }

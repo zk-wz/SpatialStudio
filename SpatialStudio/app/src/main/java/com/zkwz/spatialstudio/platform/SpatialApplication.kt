@@ -37,7 +37,6 @@ import com.zkwz.spatialstudio.media.MediaLibrary
 import com.zkwz.spatialstudio.content.store.StoreController
 import com.zkwz.spatialstudio.content.store.StoreIconDecoder
 import com.zkwz.spatialstudio.content.ImmersiveAppCenterWindow
-import com.zkwz.spatialstudio.content.ImmersiveWidgetsWindow
 import com.zkwz.spatialstudio.content.ImmersiveSettingsWindow
 import com.zkwz.spatialstudio.content.ImmersiveModelPlacementWindow
 import com.zkwz.spatialstudio.windowhost.PassthroughRegionControlState
@@ -70,18 +69,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     }
 
     @Composable
-    override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean, savedNotesEntry: @Composable () -> Unit) {
-        com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion, savedNotesEntry)
+    override fun NavigationWidgetShortcuts(enabled: Boolean, reducedMotion: Boolean) {
+        com.zkwz.spatialstudio.content.store.NavigationWidgetShortcuts(graph, enabled, reducedMotion)
     }
 
     @Composable
     override fun ImmersiveAppCenterContent(windowId: WindowId, openAdvanced: () -> Unit, onboarding: com.zkwz.spatialstudio.windowhost.AppCenterOnboarding?) {
         ImmersiveAppCenterWindow(graph, windowId, openAdvanced,onboarding)
-    }
-
-    @Composable
-    override fun ImmersiveWidgetsContent(windowId: WindowId) {
-        ImmersiveWidgetsWindow(graph, windowId)
     }
 
     @Composable
@@ -471,11 +465,17 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             // 5c. runtime supervisor (single PRoot session) + recovery
             val supervisor = RuntimeSupervisor.create(this, rootfsManager)
 
-            val projectRepository = if (BuildConfig.DEBUG && assets.list("appcenter")?.contains("config.json") == true) {
-                com.zkwz.spatialstudio.pkgman.ProjectRepository(
-                    assets.open("appcenter/config.json").use { it.readBytes() },
-                )
-            } else null
+            val localAppCenter = if (BuildConfig.DEBUG && assets.list("appcenter")?.contains("config.json") == true)
+                assets.open("appcenter/config.json").use { it.readBytes() } else null
+            val publicDirectory = assets.open("appcenter/public-catalog.json").use { it.readBytes() }
+            val otaOrigin = assets.open("appcenter/ota-origin.txt").bufferedReader().use { it.readText().trim() }
+            val directoryRepository = if (localAppCenter == null)
+                com.zkwz.spatialstudio.content.store.StoreDirectoryRepository(
+                    otaOrigin, File(filesDir, "appcenter-ota.catalog"), publicDirectory)
+                else null
+            val projectRepository = com.zkwz.spatialstudio.pkgman.ProjectRepository(
+                localAppCenter, { directoryRepository?.currentBody ?: publicDirectory }, otaOrigin,
+            )
             val settings = com.zkwz.spatialstudio.settings.SettingsRepository(
                 com.zkwz.spatialstudio.settings.AtomicSettingsStorage(File(filesDir, "settings-v1.json")),
                 appScope,
@@ -587,7 +587,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 ensureCredentials = credentialSession::ensureReady) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }
-            val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), remoteEnvironment.payload::open, supervisor)
+            val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), remoteEnvironment.payload::open, supervisor,
+                helperAsset = { assets.open("guest-bin/spatial-ime-helper.py") })
             chineseInput = com.zkwz.spatialstudio.windowhost.ChineseInputController(appScope, guestIme::exchange,
                 forward = { id, scan, pressed, time ->
                     com.zkwz.spatialstudio.compositor.CompositorNative.nativeKey(id.raw, scan, pressed, time.toInt())
@@ -596,6 +597,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 reportFailure = { StructuredLog.event(LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
                     result = "degraded", fields = mapOf("reason" to "chinese_input_unavailable")) },
                 canDiscover = { supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING },
+                canPrepareEditor = { supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING },
+                prepareRunningHostInput = {
+                    supervisor.withRuntimeUse {
+                        supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING
+                    } == true
+                },
                 prepareHostInput = {
                     check(supervisor.withRuntimeUse {
                         supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING ||
@@ -680,14 +687,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 catalog = catalog,
                 packageClient = packageClient,
                 storeController = storeController,
-                storeDirectoryUpdate = assets.list("appcenter")?.takeIf { "ota-origin.txt" in it }?.let {
-                    val origin = assets.open("appcenter/ota-origin.txt").bufferedReader().use { it.readText().trim() }
+                storeDirectoryUpdate = directoryRepository?.let { source ->
                     val preferences = getSharedPreferences("store-directory-update", MODE_PRIVATE)
                     com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate(
                         nextCheckAt = preferences.getLong("nextCheckAt", 0),
                         saveNextCheckAt = { preferences.edit().putLong("nextCheckAt", it).apply() },
                         scope = appScope,
-                        source = com.zkwz.spatialstudio.content.store.StoreDirectoryRepository(origin, File(filesDir, "appcenter-ota.catalog")),
+                        source = source,
                         applyDirectory = catalog::replaceDownloadDirectory,
                     )
                 },

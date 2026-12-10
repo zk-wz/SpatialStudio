@@ -49,7 +49,7 @@ internal const val MAX_HOST_PANEL_DP = 2048
 
 /**
  * Real measured geometry of an attached tool, supplied by the Stage scene. [pose] is the measured
- * Stage-owner-space transform used immediately for the accessory binding; [placement] is the same
+ * Stage-owner-space transform used for the one-time release animation; [placement] is the same
  * pose with an explicit Stage reference for later re-projection on another Stage. Its
  * `pixelsPerMeter` must be `widthPx / measuredWidthM` so the independent window keeps the
  * attached panel's exact physical size.
@@ -197,13 +197,6 @@ class SpatialWindowHost(
             val id=record.windowId
             if (id in workspace.desktop.state.value.membership && !contentSessions.playing(id)) continue
             if (workspace.metadata.get(id,ShellMetadata.windowOptions)?.minimized==true && !contentSessions.playing(id)) continue
-            // A FLEX follower of a managed owner appears only once that owner is really visible;
-            // presentationChanged creates it then. This keeps a cold Stage from instancing every
-            // background follower. Real playback still protects the tool's own session.
-            val accessory=workspace.accessories.binding(id)
-            if(accessory?.policy==ShellAccessoryPolicy.FLEX &&
-                accessory.owner?.let {it in workspace.desktop.state.value.membership}==true &&
-                !contentSessions.playing(id)) continue
             recreateImmersiveEndpoint(id)
         }
     }
@@ -313,7 +306,6 @@ class SpatialWindowHost(
             translationSessions.close(windowId)
             contentSessions.close(windowId)
             noteWindows.windowClosed(windowId)
-            workspace.accessories.remove(windowId)
             translationActivities.remove(windowId)
             screenshotPinPixels.remove(windowId)
             screenshotPins.remove(windowId)?.let { file -> pinCleanup.execute { file.delete() } }
@@ -657,8 +649,8 @@ class SpatialWindowHost(
      * Shared Stage keeps the system transparent edge; Full Stage owns the window transform and
      * adds no edge.
      *
-     * The binding, placement and business size are written before [openTaggedContainer] so the
-     * first composition already reads its real owner and session; a failure rolls all three back.
+     * The placement and business size are written before [openTaggedContainer] so the
+     * first composition already reads its own session; a failure rolls the transfer back.
      */
     internal fun detachTranslation(source: WindowId, heightDp: Float, seed: TranslationDetachSeed? = null): WindowId {
         val model = translationSessions.model(source)
@@ -712,14 +704,6 @@ class SpatialWindowHost(
             if (immersive) {
                 val realPlacement = checkNotNull(placement)
                 check(workspace.rememberPresentation(id,realPlacement)) { "translation seed rejected" }
-                // The measured Stage pose is already owner-space; the saved copy carries its reference.
-                val windowPose = checkNotNull(seed).pose
-                val ownerPose = checkNotNull(workspace.presenter?.presentationPose(source)) {
-                    "translation owner pose unavailable"
-                }
-                check(workspace.accessories.detach(id, source, windowPose, ownerPose)) {
-                    "translation binding rejected"
-                }
             }
             // The hosted composition reads the transferred business size on its first frame.
             model.resize(widthDp, targetHeightDp)
@@ -727,77 +711,12 @@ class SpatialWindowHost(
             registry.onContainerOpened(id)
             translationSessions.forgetEndpoint(id)
         } catch (failure: Exception) {
-            workspace.accessories.attached(id)
             workspace.forget(id)
             if (transferred) runCatching { translationSessions.transfer(id, source) }
             registry.onContainerClosed(id)
             throw failure
         }
         return id
-    }
-
-    /**
-     * Reattaches a detached translation session to its still-open source window.
-     * The session store and content move before the detached window closes, so the
-     * registry close callback cannot destroy it. Never overwrites the owner's content.
-     */
-    internal fun attachTranslation(detached: WindowId): Boolean {
-        if (workspace.state.value.switching) return false
-        if (workspace.state.value.mode != WorkspaceMode.IMMERSIVE) return false
-        val binding = workspace.accessories.binding(detached) ?: return false
-        val owner = binding.owner ?: return false
-        val record = registry.windows.value[detached] ?: return false
-        if (record.contentSource != WindowContentSource.HOST_TRANSLATION || record.state == WindowState.CLOSING) return false
-        val ownerRecord = registry.windows.value[owner] ?: return false
-        if (ownerRecord.state == WindowState.CLOSING || ownerRecord.state == WindowState.CLOSED) return false
-        val model = translationSessions.existing(detached) ?: return false
-        if (!translationSessions.owns(detached, model) || !model.state.value.visible) return false
-        // Capacity and overwrite check: the owner must not be showing or holding another translation.
-        translationSessions.existing(owner)?.let { target ->
-            val state = target.state.value
-            if (state.visible || state.text.isNotBlank() || state.image != null || state.results.isNotEmpty()) return false
-            translationSessions.close(owner)
-        }
-        try {
-            translationSessions.transfer(detached, owner)
-        } catch (_: IllegalStateException) {
-            return false
-        }
-        try {
-            model.show()
-            workspace.accessories.attached(detached)
-            closeWindow(detached)
-        } catch (failure: Exception) {
-            workspace.accessories.restore(binding)
-            runCatching { translationSessions.transfer(owner, detached) }
-            throw failure
-        }
-        // The attached panel is drawn by the owner's focused composition.
-        workspace.presenter?.restore(owner)
-        return true
-    }
-
-    /**
-     * The only policy entry point exposed to hosted tool UI. Full Stage and the real window
-     * identities are validated here; the Stage follower supplies the actual presented poses.
-     * FIXED is the existing session transfer back into the owner, not a stored enum value.
-     */
-    internal fun setAccessoryPolicy(window: WindowId, policy: ShellAccessoryPolicy): Boolean {
-        val state = workspace.state.value
-        if (state.mode != WorkspaceMode.IMMERSIVE || state.switching) return false
-        val record = registry.windows.value[window] ?: return false
-        if (record.contentSource != WindowContentSource.HOST_TRANSLATION) return false
-        if (record.state != WindowState.OPEN && record.state != WindowState.OPENING) return false
-        val binding = workspace.accessories.binding(window)
-        if (policy == ShellAccessoryPolicy.FIXED) {
-            return binding != null && attachTranslation(window)
-        }
-        if (policy == ShellAccessoryPolicy.FLEX) {
-            val owner = binding?.owner ?: return false
-            val ownerRecord = registry.windows.value[owner] ?: return false
-            if (ownerRecord.state != WindowState.OPEN && ownerRecord.state != WindowState.OPENING) return false
-        }
-        return workspace.accessories.requestPolicy(window, policy)
     }
 
     /** Takes ownership only after the container open succeeds. No guest process/session is created. */
@@ -945,11 +864,6 @@ class SpatialWindowHost(
             minimum = expectedPx(WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP, WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP, spatialDensity),onboardingOwned=onboardingOwned)
     }
 
-    internal fun openSavedNotesList() {
-        openImmersiveManagementPanel(WindowContentSource.HOST_WIDGETS, WindowContainerSpecs.IMMERSIVE_WIDGETS,
-            context.getString(R.string.full_navigation_saved_notes))
-    }
-
     fun bindHostBackHandler(id: WindowId, handler: () -> Boolean): AutoCloseable =
         contentSessions.bindBackHandler(id, handler)
 
@@ -1025,7 +939,7 @@ class SpatialWindowHost(
         return try {
             val seed = besideBook?.let { scene.notePaperPlacement(it, size, spatialDensity) ?: return false }
             registry.onOpenRequested(id, source, spec.containerName, tag, PARENT_ID_MAIN,
-                title = context.getString(if (menu?.clipboardFor != null) R.string.note_page_clipboard else menu?.kind?.menuTitle ?: R.string.note_paper_title), noteEntryId = entryId,
+                title = context.getString(if (menu?.libraryFor != null) R.string.note_library_title else menu?.kind?.menuTitle ?: R.string.note_paper_title), noteEntryId = entryId,
                 recallInFullSpace = menu == null, widgetMenu = menu)
             if (seed != null) check(workspace.rememberPresentation(id, seed))
             val bundle = Bundle().apply {
@@ -1182,7 +1096,7 @@ class SpatialWindowHost(
             val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = fallback.width, defaultHeight = fallback.height))
             when (source) {
                 WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT,
-                WindowContentSource.HOST_APP_CENTER, WindowContentSource.HOST_WIDGETS -> {
+                WindowContentSource.HOST_APP_CENTER -> {
                     val provider = context.applicationContext as SpatialWindowHostProvider
                     presenter.openHost(id, sizing, initialStageOffset) {
                         contentSessions.Content(id) {
@@ -1193,8 +1107,6 @@ class SpatialWindowHost(
                                     } else if (source == WindowContentSource.HOST_APP_CENTER) {
                                         provider.ImmersiveAppCenterContent(id, ::openImmersiveAdvancedSettings,
                                             (presenter as? ImmersiveScene)?.onboarding?.appCenterLesson?.takeIf {registry.windows.value[id]?.onboardingOwned==true})
-                                    } else if (source == WindowContentSource.HOST_WIDGETS) {
-                                        provider.ImmersiveWidgetsContent(id)
                                     } else {
                                         val placement = presenter.modelPlacement
                                         val passthrough = presenter.passthroughRegionUpdates.collectAsState().value
@@ -1229,22 +1141,11 @@ class SpatialWindowHost(
                 WindowContentSource.HOST_IMAGE -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedImage(checkNotNull(screenshotPins[id]))}}
                 WindowContentSource.HOST_WIDGET_MENU -> {
                     val menu = checkNotNull(registry.windows.value[id]?.widgetMenu)
-                    var audioExpanded by androidx.compose.runtime.mutableStateOf(menu.kind == DeskWidgetKind.AUDIO_VISUALIZER &&
-                        sizing.minHeight == noteWindowSizing(WindowContainerSpecs.AUDIO_SETTINGS, spatialDensity).minHeight)
                     presenter.openHost(id, sizing, bindPlacement = { presenter.modelPlacement.bindWidgetMenu(menu, it) }) {
-                        val remove = { presenter.modelPlacement.removeWidget(menu.widgetId) }
-                        if (menu.clipboardFor != null) HostedNoteClipboard(this, menu.clipboardFor)
-                        else if (menu.kind == DeskWidgetKind.NOTEBOOK) HostedNotebookMenu(this, id, remove)
-                        else DeskWidgetMenu(menu, presenter.modelPlacement::removeWidget, audioExpanded, {
-                            val next = !audioExpanded
-                            val nextSize = noteWindowSizing(menu.menuSpec(next), spatialDensity)
-                            if (presenter.resize(id, nextSize)) {
-                                windowBundles.getValue(id).putWidgetSize(nextSize)
-                                audioExpanded = next
-                            }
-                        }) {
-                            contentSessions.Content(id) { menu.ToolContent(audioExpanded) }
-                        }
+                        if (menu.libraryFor != null) HostedNoteLibrary(this)
+                        else if (menu.kind == DeskWidgetKind.NOTEBOOK) HostedNotebookMenu(this, id)
+                        else if (menu.kind == DeskWidgetKind.AUDIO_VISUALIZER) contentSessions.Content(id) { menu.ToolContent() }
+                        else DeskWidgetMenu(menu) { contentSessions.Content(id) { menu.ToolContent() } }
                     }
                 }
                 WindowContentSource.HOST_NOTE_PAPER -> {

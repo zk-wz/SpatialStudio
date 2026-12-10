@@ -130,6 +130,45 @@ internal class ShellScalarMotion(initial: Float) {
     fun resume(now: Long) { val paused = pausedAt ?: return; epoch += (now - paused).coerceAtLeast(0); pausedAt = null }
 }
 
+/** One-shot model entrance. Start on the first actual presentation frame, not during asset loading. */
+internal class ShellObjectEntrance {
+    private var shown = false
+    private var epoch: Long? = null
+    var scale = 1f
+        private set
+    var running = false
+        private set
+
+    fun show(reduced: Boolean) {
+        if (shown) return
+        shown = true
+        if (reduced) return
+        scale = INITIAL_SCALE
+        running = true
+    }
+
+    fun step(now: Long, reduced: Boolean) {
+        if (!running) return
+        if (reduced) { finish(); return }
+        val start = epoch ?: now.also { epoch = it }
+        val progress = ((now - start) / DURATION_NS.toFloat()).coerceIn(0f,1f)
+        if (progress >= 1f) { finish(); return }
+        val remaining = 1f - progress
+        scale = 1f - (1f - INITIAL_SCALE) * remaining * remaining * remaining
+    }
+
+    fun finish() {
+        running = false
+        epoch = null
+        scale = 1f
+    }
+
+    companion object {
+        const val DURATION_NS = 280_000_000L
+        const val INITIAL_SCALE = .12f
+    }
+}
+
 /** Visual compression only. A down/up pair between frames still leaves a continuous release impulse. */
 internal class ShellPressSpring {
     var scale = 1f

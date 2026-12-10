@@ -102,4 +102,27 @@ class ModelPanelRegistryTest {
         assertNull(registry.bodyInput(owner))
     }
 
+
+    @Test fun retainedCandidateHidesWithoutRetirementAndOnlyReappearsAfterItsOwnFrame() {
+        val registry=ModelPanelRegistry()
+        val panel=entry("candidate")
+        registry.publish(panel)
+        registry.configure(panel,panel.presentation.copy(retainedVisibility=true))
+        val first=panel.visibilityRevision
+        assertFalse(panel.presented)
+        panel.commitVisibilityFrame(first)
+        assertTrue(panel.presented)
+        registry.configure(panel,panel.presentation.copy(retainedVisibility=false))
+        assertFalse(panel.presented)
+        assertSame(panel,registry.entries[panel.key])
+        registry.configure(panel,panel.presentation.copy(retainedVisibility=true))
+        assertFalse(panel.presented)
+        panel.commitVisibilityFrame(first)
+        assertFalse(panel.presented)
+        panel.commitVisibilityFrame(panel.visibilityRevision)
+        assertTrue(panel.presented)
+        registry.retire(panel)
+        assertFalse(panel.presented)
+    }
+
 }

@@ -9,8 +9,8 @@ enum class PlacementFileFormat(val extension: String, internal val sdkFormat: Mo
     GLB("glb", ModelFormat.GLTF), USDZ("usdz", ModelFormat.USD), STL("stl", ModelFormat.STL)
 }
 
-enum class DeskWidgetKind(internal val presentationYaw: Float = 0f) {
-    NOTEBOOK(30f), CALENDAR, CLOCK, AUDIO_VISUALIZER;
+enum class DeskWidgetKind(internal val presentationYaw: Float = 0f, internal val defaultScale: Float = 1f) {
+    NOTEBOOK(30f), CALENDAR(defaultScale = .75f), CLOCK(defaultScale = .70f), AUDIO_VISUALIZER(defaultScale = 1.80f);
 
     internal val designTurn = if (presentationYaw == 0f) null else EulerAngles(yaw = presentationYaw).toQuat()
     internal val menuCounterTurn = designTurn?.conjugate()

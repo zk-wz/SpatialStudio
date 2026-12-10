@@ -73,15 +73,22 @@ internal fun SharedHostEditorContent(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalWindowInfo provides editorWindow,androidx.compose.ui.platform.LocalSoftwareKeyboardController provides software,LocalHostEditor provides editor, LocalHostKeyboardController provides keyboard,
         LocalHostFullKeyboard provides (transport==LinuxKeyboardMode.FULL)) {
         content()
-        val panel=engine?.panel?.collectAsStateWithLifecycle()?.value?:ChineseCandidatePanel()
-        val scale=engine?.scalePercent?.collectAsStateWithLifecycle()?.value?:InputMethodSettings.DEFAULT_SCALE
-        val cursor=editor?.cursor
-        val session=input.session?.takeIf {it.context===editor}
-        val candidates=panel.windowId==owner?.raw && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty())
-        val shortcut=mode==LinuxKeyboardMode.BUILTIN && session!=null && !session.physicalTyping && !shared.expanded
-        if(focused && editor!=null && session!=null && cursor!=null && (candidates || shortcut)) {
-            ChineseCandidatePopup(if(candidates)panel else ChineseCandidatePanel(),cursor,if(candidates)engine else null,scale,{}, {}, {},
-                keyboard=if(shortcut)CursorKeyboardControl({binding.interact();shared.open()}, {}, {},session.epoch)else null)
-        }
+        SharedHostCandidates(engine,binding,editor,owner,focused,mode,shared)
+    }
+}
+
+@Composable
+private fun SharedHostCandidates(engine: ChineseInputController?,binding: SharedHostKeyboardBinding,
+    editor: HostEditorContext?,owner: WindowId?,focused: Boolean,mode: LinuxKeyboardMode,shared: SharedKeyboardController) {
+    if(!focused || editor==null)return
+    val session=binding.input.session?.takeIf {it.context===editor} ?: return
+    val cursor=editor.cursor ?: return
+    val panel=engine?.panel?.collectAsStateWithLifecycle()?.value?:ChineseCandidatePanel()
+    val scale=engine?.scalePercent?.collectAsStateWithLifecycle()?.value?:InputMethodSettings.DEFAULT_SCALE
+    val owned=panel.takeIf {it.windowId==owner?.raw}
+    val shortcut=mode==LinuxKeyboardMode.BUILTIN && !session.physicalTyping && !shared.expanded
+    val control=if(shortcut)CursorKeyboardControl({binding.interact();shared.open()}, {}, {},session.epoch)else null
+    if(rememberCandidateSurface(owned,control)) {
+        ChineseCandidatePopup(owned ?: ChineseCandidatePanel(),cursor,engine,scale,{}, {}, {},keyboard=control)
     }
 }

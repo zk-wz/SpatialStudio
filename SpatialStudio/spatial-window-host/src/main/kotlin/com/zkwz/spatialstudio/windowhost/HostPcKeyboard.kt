@@ -267,6 +267,39 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
     var keyboard: HostPcKeyboardController? = null
     private var creatingLocalConnection=false
     private var hostSession: HostTextInput.Session?=null
+    internal var hostCompositionActive = false
+        private set
+    internal var applyingHostImeBatch = false
+        private set
+    internal var onHostCommittedEdit: (() -> Unit)? = null
+    private val stageCaretPaint=android.graphics.Paint()
+    internal fun applyHostImeBatch(composing: Boolean, committed: Boolean, edit: () -> Unit) {
+        applyingHostImeBatch = true
+        try { edit() } finally {
+            hostCompositionActive = composing
+            applyingHostImeBatch = false
+            if (!composing || committed) onHostCommittedEdit?.invoke()
+        }
+    }
+    /** Native text minus its provisional composing span, for a business model that owns committed text. */
+    internal fun committedHostText(): String {
+        val editable = text
+        if (hostCompositionActive) {
+            val start = android.view.inputmethod.BaseInputConnection.getComposingSpanStart(editable)
+            val end = android.view.inputmethod.BaseInputConnection.getComposingSpanEnd(editable)
+            if (start >= 0 && end >= start) return editable.toString().removeRange(start, end)
+        }
+        return editable.toString()
+    }
+    /** External model replacement owns the new text, not the old composition. */
+    internal fun retireHostComposition(): Boolean {
+        if(!hostCompositionActive)return false
+        hostSession?.let {hostEditor?.input?.end(it)}
+        hostSession=null
+        hostCompositionActive=false
+        return true
+    }
+    internal fun restoreHostEditor() {if(hasFocus())bindHostEditor()}
     internal var hostEditor: HostEditorContext?=null
         set(value) {
             if(field===value)return
@@ -288,8 +321,10 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
         val editor=hostEditor ?: return
         val info=attributes?:EditorInfo()
         val original=existing?:localConnection(info) ?: return
-        hostSession=editor.input.begin(editor,original,info,{clearFocus()}) {super.dispatchKeyEvent(it)}
+        hostSession=editor.input.begin(editor,original,info,{clearFocus()},nativeEditor=this) {super.dispatchKeyEvent(it)}
         editor.cursor(this)
+        invalidate()
+        editor.requestFrame()
     }
     /** Synthetic Stage pointer delivery can revisit an already-focused view after its session ended. */
     internal fun focusHostEditorFromPointer(): Boolean {
@@ -322,8 +357,37 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
         if(!hasWindowFocus && hostEditor?.preserveWindowFocus!=true) {hostSession?.let {hostEditor?.input?.end(it)};hostSession=null}
         else if(hasWindowFocus && hasFocus() && hostSession==null)bindHostEditor()
     }
-    override fun onSelectionChanged(selStart: Int,selEnd: Int) {super.onSelectionChanged(selStart,selEnd);if(hasFocus())hostEditor?.cursor(this)}
-    override fun onDraw(canvas: android.graphics.Canvas) {super.onDraw(canvas);if(hasFocus())hostEditor?.cursor(this)}
+    override fun onSelectionChanged(selStart: Int,selEnd: Int) {
+        super.onSelectionChanged(selStart,selEnd)
+        if(hasFocus()) {
+            hostEditor?.cursor(this)
+            invalidate()
+        }
+    }
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        if(!hasFocus())return
+        val editor=hostEditor ?: return
+        editor.cursor(this)
+        // Stage proxy windows intentionally have no native window focus. Use the real editable
+        // selection and text layout, not a simulated Android focus or a second editor.
+        if(!hasWindowFocus() && editor.platformSessionOwnedByParent && editor.preserveWindowFocus &&
+            hostSession!=null && editor.input.session===hostSession && selectionStart==selectionEnd && selectionEnd>=0) {
+            val textLayout=layout ?: return
+            val offset=selectionEnd.coerceAtMost(length())
+            val line=textLayout.getLineForOffset(offset)
+            val x=totalPaddingLeft+textLayout.getPrimaryHorizontal(offset)
+            val top=totalPaddingTop+textLayout.getLineTop(line)
+            val bottom=totalPaddingTop+textLayout.getLineBottom(line)
+            stageCaretPaint.color=currentTextColor
+            val thickness=2f*resources.displayMetrics.density
+            val saved=canvas.save()
+            canvas.clipRect((scrollX+totalPaddingLeft).toFloat(),(scrollY+totalPaddingTop).toFloat(),
+                (scrollX+width-totalPaddingRight).toFloat(),(scrollY+height-totalPaddingBottom).toFloat())
+            canvas.drawRect(x-thickness/2f,top.toFloat(),x+thickness/2f,bottom.toFloat(),stageCaretPaint)
+            canvas.restoreToCount(saved)
+        }
+    }
     override fun onCheckIsTextEditor(): Boolean = if(!creatingLocalConnection && hostEditor!=null && hostEditor?.systemKeyboard==false)false else super.onCheckIsTextEditor()
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if(hostEditor!=null && hostEditor?.systemKeyboard==false)return null
@@ -340,6 +404,8 @@ internal open class HostPcEditText(context: android.content.Context) : android.w
             hostSession?.let {hostEditor?.input?.end(it)};hostSession=null
             keyboard?.releaseEditor(this)
         }
+        invalidate()
+        hostEditor?.requestFrame?.invoke()
     }
     override fun onDetachedFromWindow() {
         closeSystemKeyboard()

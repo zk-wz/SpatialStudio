@@ -91,7 +91,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
                 scene.owner.convertRotationFrom(head.rotation, null))
         } })
     val residency = ShellResidency(this)
-    private val accessoryMotion = if(teaching)null else ShellAccessoryMotion(scene)
     private var anchor: ShellPose? = null
     private var plan: ShellDesktopPlan? = null
     private var appliedPreferences = preferences
@@ -210,7 +209,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
     private var handoff: ShellDesktopPlan?=null
     private var hiddenReveal: List<ShellTransitionTarget>?=null
     private val revealing=HashSet<WindowId>()
-    private val presented=HashMap<WindowId,Boolean>()
     private val occupyingPanels=HashMap<Any,WindowId>()
     val moving get() = scene.scheduler.motionCount > 0 || handoff!=null || hiddenReveal!=null || scene.frozenFrames.moving
     val canopySlideActive get() = scene.scheduler.canopyMoving
@@ -326,11 +324,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         val enabled = scene.windows[fact.id]?.recallInFullSpace
             ?: scene.host.registry.windows.value[fact.id]?.recallInFullSpace
         if (enabled != true || fact.snapOwner != null || scene.windows[fact.id]?.prop?.bound == true) return null
-        // A following or anchored tool already has a separate owner for its pose.
-        when (scene.host.workspace.accessories.binding(fact.id)?.policy) {
-            ShellAccessoryPolicy.FLEX, ShellAccessoryPolicy.ANCHORED -> return null
-            else -> Unit
-        }
         return scene.recallPose(fact.pose, ModelWindowRecall.FRONT)
     }
     internal fun suppressOpeningFocus(id: WindowId)=openingForDesktop==id
@@ -432,7 +425,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             top=max(top,(bounds.top-hh).toDouble());bottom=max(bottom,(-hh-bounds.bottom).toDouble())
         }
         if(window!=null)for(entry in scene.panels.entries.values) {
-            if(entry.owner!=id || entry.modal || entry.retiring && entry.alpha<=.15f ||
+            if(entry.owner!=id || !entry.presented || entry.modal || entry.retiring && entry.alpha<=.15f ||
                 scene.componentKind(entry.key,id)==ShellComponentKind.WINDOW_ACTIONS ||
                 scene.componentExposure(entry.key,id)==ShellComponentExposure.NONE)continue
             scene.panelBounds(id,entry.key)?.let(::include)
@@ -441,14 +434,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         return ShellWindowFacts(id,sizing,ppm,pose,options?.minimized ?: false,
             record.contentReady && window?.currentContentPrepared == true,
             manageable = (record.contentSource.independentlyManaged || teaching && scene.onboarding.isDemo(id)) && record.parentId == PARENT_ID_MAIN && (window?.placed != false),
-            modal = scene.panels.modal(id), captured = accessoryMotion?.blocksOwner(id)==true ||
-                (scene.interactions.capture?.window == id && grabbed?.window?.id != id),
+            modal = scene.panels.modal(id), captured = (scene.interactions.capture?.window == id && grabbed?.window?.id != id),
             guestDrag = scene.sink.hasActiveGuestDrag(id),
             resizing = (window?.resizeMotion?.busy == true && window.managedSpanDrafting != true) || spanEdit?.id == id,
             accessoryLeftM=left,accessoryRightM=right,accessoryTopM=top,accessoryBottomM=bottom,
             snapOwner=scene.windowSnap.owner(id), canJoinEnvironment=scene.canJoinEnvironment(id),
-            followOwner=scene.windowSnap.owner(id) ?:
-                scene.host.workspace.accessories.binding(id)?.takeIf {it.policy==ShellAccessoryPolicy.FLEX}?.owner,
             dependentWindow=scene.hasDependentWindow(id), resizePolicy=scene.host.windowResizePolicy(id),
             freeReferenceDistance=window?.freeReferenceDistance ?: memory?.referenceDistance,
             freeDistanceScaleBase=window?.freeDistanceScaleBase ?: memory?.distanceScaleBase)
@@ -482,15 +472,12 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         val window=scene.windows[id] ?: return false
         return shellManagedCasterReady(planned,window.desktopAlpha)
     }
-    fun presentationShown(id: WindowId)=presented[id]==true
     fun presentationBlocked(id: WindowId)=handoff?.affected?.contains(id)==true || id in revealing
     fun isInteractive(id: WindowId): Boolean {
         if (scene.windowExit.running(id)) return false
         val snapOwner = scene.windowSnap.owner(id)
         if (snapOwner != null && !isInteractive(snapOwner)) return false
         if(scene.frozenFrames.blocked(id) || scene.windowFocus.switching(id) || presentationBlocked(id) || transitions.preparing(id))return false
-        val owner=scene.host.workspace.accessories.binding(id)?.takeIf {it.policy==ShellAccessoryPolicy.FLEX}?.owner
-        if(owner?.let {transitions.preparing(it) || presentationBlocked(it)}==true)return false
         if (id !in desktop.state.value.membership) return true
         return plan?.windows?.get(id)?.interactive == true
     }
@@ -503,10 +490,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             else -> ShellComponentRole.MANAGED_MEMBER
         }
         val pixelsReady=window.currentContentPrepared
-        val follow=scene.host.workspace.accessories.binding(window.id)?.takeIf {it.policy==ShellAccessoryPolicy.FLEX}?.owner
         val waiting=scene.windowExit.running(window.id) || transitions.preparing(window.id) || presentationBlocked(window.id) || scene.windowFocus.switching(window.id) ||
-            scene.windowSnap.owner(window.id)?.let { !isInteractive(it) }==true ||
-            follow?.let {transitions.preparing(it) || presentationBlocked(it)}==true
+            scene.windowSnap.owner(window.id)?.let { !isInteractive(it) }==true
         val ready=pixelsReady && !waiting && window.id !in outgoing && window.desktopAlpha>.15f
         val frameReady=window.committedPresentationSize!=null && !window.resizeMotion.busy &&
             !waiting && window.id !in outgoing && window.desktopAlpha>.15f
@@ -537,14 +522,14 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         while(retired.hasNext()) {
             val (key,owner)=retired.next()
             val entry=scene.panels.entries[key]
-            if(owner !in desktop.state.value.membership || entry==null || entry.retiring && entry.alpha<=.15f ||
+            if(owner !in desktop.state.value.membership || entry==null || !entry.presented || entry.retiring && entry.alpha<=.15f ||
                 scene.componentExposure(key,owner)==ShellComponentExposure.NONE) {
                 retired.remove();geometryChanged(owner)
             }
         }
         for(entry in scene.panels.entries.values) {
             val owner=entry.owner?:continue
-            if(owner !in desktop.state.value.membership || entry.modal || entry.retiring && entry.alpha<=.15f ||
+            if(owner !in desktop.state.value.membership || !entry.presented || entry.modal || entry.retiring && entry.alpha<=.15f ||
                 scene.componentKind(entry.key,owner)==ShellComponentKind.WINDOW_ACTIONS ||
                 scene.componentExposure(entry.key,owner)==ShellComponentExposure.NONE || entry.envelope.rect==null)continue
             if(occupyingPanels.put(entry.key,owner)!=owner)geometryChanged(owner)
@@ -581,14 +566,13 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         updateSpanPreview()
         if(geometryDirty && !moving && !transitions.preparing && preview==null && grabbed==null && scene.interactions.capture==null &&
             scene.windows.values.none {window ->(!teaching || scene.onboarding.isDemo(window.id)) && window.managed && (window.resizeMotion.busy || scene.panels.modal(window.id) ||
-                scene.hasDependentWindow(window.id) || scene.sink.hasActiveGuestDrag(window.id) || accessoryMotion?.blocksOwner(window.id)==true)}) {
+                scene.hasDependentWindow(window.id) || scene.sink.hasActiveGuestDrag(window.id))}) {
             geometryDirty=false
             if(desktop.state.value.mode!=ShellDesktopMode.FREEFORM)replan()
         }
         finishFocus()
         if (scene.interactions.capture == null && grabbed == null && spanEdit == null && !scene.modelDragActive)
             navigationPress.reset()
-        accessoryMotion?.beforeFrame()
     }
     fun afterFrame(time: Long) {
         updateFreeWindowSnap()
@@ -619,20 +603,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
                 cleanupBudget--
             }
         }
-        var changes: MutableList<Pair<WindowId,Boolean>>?=null
         for((id,window) in scene.windows) {
             if(window.persistent || teaching && !scene.onboarding.isDemo(id))continue
             if(id !in outgoing && !window.minimized && !scene.scheduler.moving(window.poseTarget))
                 window.minimizeRestPose=null
-            val shown=window.placed && !window.minimized && window.desktopAlpha>.001f && window.committedPresentationSize!=null
-            if(presented[id]!=shown) {
-                presented[id]=shown
-                if(changes==null)changes=ArrayList()
-                changes.add(id to shown)
-            }
         }
-        changes?.forEach {(id,shown) ->accessoryMotion?.presentationChanged(id,shown)}
-        accessoryMotion?.afterFrame()
         if(!teaching) {
             scene.windowSnap.tick()
             scene.windowFocus.tick()
@@ -676,7 +651,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         } else if(result is ShellPlanResult.Rejected)this.result=ShellCommandResult.Rejected(result.reason,result.windows)
     }
     override fun ensurePresentation(id: WindowId): Boolean {
-        accessoryMotion?.retired(id)
         var window=scene.windows[id]
         if(window==null) {
             preparedHidden+=id
@@ -739,7 +713,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             handoff=plan
             faded=leaving
             for(id in leaving)scene.windows[id]?.let {window ->
-                accessoryMotion?.retired(id);scene.windowSnap.retired(id);window.interruptMotion()
+                scene.windowSnap.retired(id);window.interruptMotion()
                 check(scene.scheduler.fade(window.poseTarget,0f))
             }
         }
@@ -825,10 +799,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
                 window.committedPresentationSize == target.size) {
                 window.endManagedSpanPreview()
                 window.clearManagedSpan()
-            }
-            if (id in plan.topology.membership && scene.host.workspace.accessories.binding(id)?.policy?.let { it==ShellAccessoryPolicy.FLEX || it==ShellAccessoryPolicy.ANCHORED } == true) {
-                check(scene.host.workspace.accessories.setPolicy(id,ShellAccessoryPolicy.DETACHED,null,window.shellPose()))
-                setDerivedHidden(id,false)
             }
             val member=bandMembers[id]
             if(member!=null) {
@@ -1189,7 +1159,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
     }
     fun removed(id: WindowId) {
         if(spanEdit?.id==id)endSpanEdit(true)
-        contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};residency.closed(id);accessoryMotion?.retired(id);outgoing.remove(id);preparedHidden.remove(id);presented.remove(id)
+        contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};residency.closed(id);outgoing.remove(id);preparedHidden.remove(id)
         desktop.remove(id)
         if(grabbed?.window?.id==id)cancelManipulation()
         if(dragFeedback?.let {id in it.ghosts}==true) {
@@ -1199,7 +1169,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             plan=null;transitions.adopt(null);controller.request(ShellDesktopCommand.Cancel);preview=null
         } else geometryDirty=true
     }
-    fun retired(id: WindowId) { if(spanEdit?.id==id)endSpanEdit(true);contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};accessoryMotion?.retired(id);presented.remove(id)
+    fun retired(id: WindowId) { if(spanEdit?.id==id)endSpanEdit(true);contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id}
         if (grabbed?.window?.id == id) clearFreeWindowSnap()
         if(dragFeedback?.let {id in it.ghosts}==true) {
             dragFeedback=null;previewMoved=emptySet()
@@ -1592,7 +1562,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             hit.window.prop.finish(cancelled,snapped)
             if (!snapped && !hit.window.finishingTitleDepth) adoptPose(hit.window.id)
         }
-        accessoryMotion?.released(hit.window.id);candidate=null
+        candidate=null
     }
     fun cancelManipulation() {grabbed?.window?.cancel();endManipulation(true)}
     val spanEditActive get() = spanEdit != null
@@ -1959,8 +1929,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         cancelSpanEdit()
         clearFreeWindowSnap()
         editLease?.close();editLease=null
-        transitions.close();accessoryMotion?.close();residency.clear()
-        contexts.clear();presented.clear();occupyingPanels.clear()
+        transitions.close();residency.clear()
+        contexts.clear();occupyingPanels.clear()
         handoff=null;hiddenReveal=null;revealing.clear();preparedHidden.clear();outgoing.clear()
         pendingFocus=null;pendingFocusTransition=null;grabbed=null;dragPoint=null;managedPointer=null
         navigationPress.reset()

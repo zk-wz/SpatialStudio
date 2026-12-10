@@ -97,6 +97,8 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
     private val progress = FloatArray(style.rings) { -1f }
     private val waveInk = IntArray(style.rings) { -1 }
     private val shownPins = FloatArray(segments)
+    private var idlePhase = 0f
+    private var idleLight = 0f
     private val shown = Array(style.rings) { FloatArray(segments) }
     private var amplitude = style.amplitude
     private var revision = -1L
@@ -138,7 +140,10 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
                 changed = true
             }
         }
-        if (gainChanged || !motion.liveLevels.contentEquals(shownPins)) {
+        val idleChanged = idleLight != motion.idleLight || motion.idleLight > 0f && idlePhase != motion.idlePhase
+        if (gainChanged || idleChanged || !motion.liveLevels.contentEquals(shownPins)) {
+            idlePhase = motion.idlePhase
+            idleLight = motion.idleLight
             motion.liveLevels.copyInto(shownPins)
             drawPins()
             changed = true
@@ -211,7 +216,9 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
         val lift = SPECTRUM_LIFT * amplitude
         for (band in 0 until segments) {
             val rise = shownPins[band] * lift
-            val energy = AudioDiscPalette.excitation(rise)
+            val sweep = .5f + .5f * cos(2f * PI.toFloat() * band / segments - idlePhase)
+            // Modulate the existing HSV palette along the meter, not the measured column height.
+            val energy = maxOf(AudioDiscPalette.excitation(rise), idleLight * (.12f + .46f * sweep * sweep))
             val tip = restHeightM + PIN_REVEAL + rise
             for (k in 0 until PIN_SIDES) {
                 val base = (pins+(band*PIN_SIDES+k)*2)*RECORD
@@ -283,8 +290,28 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
 
     companion object {
         const val restHeightM = .005f
-        // At 180% and a full band the post tip reaches 119.2 mm; the ring and spill stay below it.
-        val bounds = BoundingBox(Vector3(0f, .055f, 0f), Vector3(.154f, .065f, .154f))
+        const val meterPickRadiusM = .036f
+        const val meterFootM = PIN_FOOT
+        const val meterRestTopM = restHeightM + PIN_REVEAL
+        const val corePickRadiusM = .020f
+        const val corePickBottomM = .013f
+        const val corePickTopM = .070f
+
+        // Selection and picking share the horizontal platter's stable central subject.
+        private val subjectBottom = minOf(meterFootM, corePickBottomM)
+        private val subjectTop = maxOf(meterRestTopM, corePickTopM)
+        val subjectHalf = Vector3(maxOf(meterPickRadiusM, corePickRadiusM), (subjectTop - subjectBottom) * .5f,
+            maxOf(meterPickRadiusM, corePickRadiusM))
+        fun subjectCenter(modelCenter: Vector3) =
+            Vector3(0f, (subjectBottom + subjectTop) * .5f, 0f) - modelCenter
+
+        fun subjectBounds(modelCenter: Vector3): ContactBounds {
+            val center = subjectCenter(modelCenter)
+            return ContactBounds(center - subjectHalf, center + subjectHalf)
+        }
+
+        // At 180% and a full band the post tip reaches 127.2 mm; retain the authored center.
+        val bounds = BoundingBox(Vector3(0f, .055f, 0f), Vector3(.154f, .073f, .154f))
     }
 }
 
@@ -297,8 +324,8 @@ private const val RIM_EDGE = 1f / 16f
 private const val OUTER_RING_INK = .15f
 
 private const val SPECTRUM_LIFT = .059f
-private const val PIN_FOOT = -.003f
-private const val PIN_REVEAL = AudioDiscShape.restHeightM - PIN_FOOT
+private const val PIN_FOOT = AudioDiscShape.restHeightM
+private const val PIN_REVEAL = .016f
 
 private const val RECORD = 5 // x, y, z, u, v in one native stream
 private const val STATIONS = GuestSpectrum.BANDS*3 // circular silhouette stays smooth at every spectrum resolution

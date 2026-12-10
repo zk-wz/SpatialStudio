@@ -18,18 +18,25 @@ class ProjectRepositorySpaceException : java.io.IOException("insufficient downlo
 data class ProjectApplication(
     val appId: String, val desktopId: String, val name: String,
     val packageName: String, val version: String, val launchProfileId: String,
-) {
-    val profile: CandidateProfile get() = CandidateProfiles.all.single { it.appId == appId }
-}
+)
 
-class ProjectRepository(configBytes: ByteArray) {
-    private val config = JSONObject(configBytes.toString(Charsets.UTF_8))
-    private val baseUrl = config.getString("baseUrl").also {
+class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: () -> ByteArray,
+                        private val directoryOrigin: String? = null) {
+    private val config = configBytes?.let { JSONObject(it.toString(Charsets.UTF_8)) }
+    private val baseUrl = config?.getString("baseUrl")?.also {
         val uri = URI(it)
         require(uri.userInfo == null && uri.query == null && uri.fragment == null && uri.path.isEmpty())
         require(uri.scheme == "https" || (uri.scheme == "http" && uri.host == "127.0.0.1"))
     }
-    val releaseId: String = config.getString("releaseId").also { require(it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) }
+    private val localReleaseId = config?.getString("releaseId")?.let(::releaseName)
+    private val debugPackages = config?.optJSONArray("debugPackages")?.let { rows ->
+        (0 until rows.length()).map(rows::getString).toSet()
+    }.orEmpty()
+    private fun releaseName(value: String) = value.also { require(it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) }
+    var releaseId: String = localReleaseId.orEmpty()
+        private set
+    private var localCatalog: JSONObject? = null
+    private fun isLocal(application: ProjectApplication) = application.packageName in debugPackages
     val guestRepository: String get() = "/usr/local/share/spatialdesktop/appcenter/repos/$releaseId/repo"
     @Volatile var applications: List<ProjectApplication> = emptyList(); private set
     @Volatile var error: String? = "应用中心目录等待刷新"; private set
@@ -42,17 +49,25 @@ class ProjectRepository(configBytes: ByteArray) {
     /** Caller owns IO dispatch and the rootfs/runtime lease. Failure never exposes external cards. */
     @Synchronized fun refresh(): Boolean {
         return try {
-            val body = fetch("/v1/releases/$releaseId/catalog", 1024 * 1024)
+            val body = publishedCatalog()
             val parsed = parseCatalog(body)
+            releaseId = releaseName(parsed.getString("releaseId"))
+            localCatalog = null
             val apps = parsed.getJSONArray("apps")
-            applications = (0 until apps.length()).mapNotNull { index ->
+            val direct = (0 until apps.length()).map { index ->
                 val app = apps.getJSONObject(index)
-                val profile = CandidateProfiles.all.firstOrNull { it.appId == app.getString("appId") }
-                    ?: return@mapNotNull null
-                ProjectApplication(profile.appId, profile.desktopId, profile.name,
-                    app.getString("packageName"), app.getString("version"), profile.launchProfileId)
+                val profile = CandidateProfiles.all.firstOrNull { it.appId == app.getString("appId") &&
+                    it.desktopId == app.getString("desktopId") && it.packageName == app.getString("packageName") }
+                ProjectApplication(app.getString("appId"), profile?.desktopId ?: app.getString("desktopId"),
+                    profile?.name ?: app.optString("name", app.getString("appId")),
+                    app.getString("packageName"), app.getString("version"), profile?.launchProfileId.orEmpty())
             }
-            // Refresh invalidates the prepared manifest; archive hashes come from the install response.
+            applications = direct.filterNot { it.packageName in debugPackages } +
+                    CandidateProfiles.all.filter { it.packageName in debugPackages }.map { profile ->
+                        ProjectApplication(profile.appId, profile.desktopId, profile.name, profile.packageName,
+                            profile.version, profile.launchProfileId)
+                    }
+            // The selected directory and release are pinned until the package plan is committed.
             preparedManifest = null
             catalog = parsed; error = null; true
         } catch (failure: Exception) {
@@ -101,10 +116,13 @@ class ProjectRepository(configBytes: ByteArray) {
         val catalog = checkNotNull(this.catalog)
         val application = if (appId == null) {
             // GPU provisioning can reuse an installed bundle, or the first pinned application.
-            applications.firstOrNull { File(bundleCache(root), bundleRow(catalog, it.packageName).getString("filename")).isFile }
+            applications.firstOrNull { !isLocal(it) &&
+                File(bundleCache(root), bundleRow(catalog, it.packageName).getString("filename")).isFile }
+                ?: applications.firstOrNull { !isLocal(it) }
                 ?: applications.firstOrNull() ?: throw ProjectRepositoryApplicationMissingException()
         } else applications.firstOrNull { it.appId == appId }
             ?: throw ProjectRepositoryApplicationMissingException()
+        if (isLocal(application)) releaseId = checkNotNull(localReleaseId)
         val response = installRow(application)
         val deadline = System.nanoTime() + 20L * 60 * 1_000_000_000
         val archive = checkedFile(bundleCache(root), response.getString("filename"))
@@ -117,10 +135,19 @@ class ProjectRepository(configBytes: ByteArray) {
     }
 
     private fun installRow(application: ProjectApplication): JSONObject {
-        val encodedId = URLEncoder.encode(application.appId, "UTF-8")
-        val encodedVersion = URLEncoder.encode(application.version, "UTF-8")
-        val path = "/v1/releases/$releaseId/applications/$encodedId/$encodedVersion/install"
-        val response = parseObject(fetch(path, 128 * 1024))
+        val response = if (isLocal(application)) {
+            val localRelease = checkNotNull(localReleaseId)
+            val local = localCatalog ?: parseCatalog(fetch("/v1/releases/$localRelease/catalog", 1024 * 1024)).also { localCatalog = it }
+            val apps = local.getJSONArray("apps")
+            val localApplication = (0 until apps.length()).map(apps::getJSONObject).firstOrNull {
+                it.getString("appId") == application.appId
+            } ?: throw ProjectRepositoryApplicationMissingException()
+            val encodedId = URLEncoder.encode(application.appId, "UTF-8")
+            val encodedVersion = URLEncoder.encode(localApplication.getString("version"), "UTF-8")
+            parseObject(fetch("/v1/releases/$localRelease/applications/$encodedId/$encodedVersion/install", 128 * 1024))
+        } else {
+            bundleRow(checkNotNull(catalog), application.packageName)
+        }
         checkFileRow(response, bundle = true)
         expectedHash(response)
         response.optJSONArray("parts")?.let { parts ->
@@ -130,7 +157,7 @@ class ProjectRepository(configBytes: ByteArray) {
     }
 
     private fun extractBundle(root: File, archive: File,
-                              cancelled: () -> Boolean, deadline: Long): JSONObject {
+                              cancelled: () -> Boolean, deadline: Long, publishDatabase: Boolean = true): JSONObject {
         val staging = File(bundleCache(root), "unpacking")
         if (staging.exists()) check(staging.deleteRecursively())
         val manifest = try { ApplicationBundle.extract(archive, staging, ::parseManifest, cancelled, deadline)
@@ -148,6 +175,7 @@ class ProjectRepository(configBytes: ByteArray) {
                 check(!cancelled() && System.nanoTime() < deadline)
                 val member = rows.getJSONObject(i)
                 val name = member.getString("filename")
+                if (!publishDatabase && name in setOf("spatial.db", "spatial.db.sig")) continue
                 val target = checkedFile(dir, name)
                 check(checkedFile(staging, name).renameTo(target))
             }
@@ -160,7 +188,7 @@ class ProjectRepository(configBytes: ByteArray) {
         checkNotNull(this.catalog)
         val packages = HashMap<String, JSONObject>()
         val files = HashMap<String, JSONObject>()
-        fun merge(manifest: JSONObject) {
+        fun merge(manifest: JSONObject, includeDatabase: Boolean = true) {
             for (field in listOf("packages", "files")) {
                 val rows = manifest.getJSONArray(field)
                 val target = if (field == "packages") packages else files
@@ -168,6 +196,7 @@ class ProjectRepository(configBytes: ByteArray) {
                     else listOf("filename", "size")
                 for (i in 0 until rows.length()) {
                     val row = rows.getJSONObject(i); val name = row.getString(keys.first())
+                    if (!includeDatabase && field == "files" && name in setOf("spatial.db", "spatial.db.sig")) continue
                     target[name]?.let { old -> require(keys.all { old.get(it) == row.get(it) }) }
                     target[name] = row
                 }
@@ -188,7 +217,10 @@ class ProjectRepository(configBytes: ByteArray) {
                 downloadAttempt = DownloadAttempt(activeApplicationId, row, archive)
                 check(!cancelled() && System.nanoTime() < deadline)
                 download(row, archive, deadline, cancelled)
-                merge(extractBundle(root, archive, cancelled, deadline))
+                val sourceRelease = if (isLocal(application)) localReleaseId else checkNotNull(catalog).getString("releaseId")
+                val sameRepository = sourceRelease == releaseId
+                merge(extractBundle(root, archive, cancelled, deadline, publishDatabase = sameRepository),
+                    includeDatabase = sameRepository)
             }
             val row = checkNotNull(packages[item.name]) { "plan package missing from application bundle" }
             require(item.version == row.getString("version"))
@@ -282,8 +314,9 @@ class ProjectRepository(configBytes: ByteArray) {
     private fun downloadUrl(value: String): URI = URI(value).also {
         require(value.length in 1..4096 && it.scheme == "https" && !it.host.isNullOrEmpty() &&
             it.userInfo == null && it.fragment == null)
-        val origin = URI(baseUrl)
-        require(it.host != origin.host || it.port != origin.port) { "目录服务不得传输安装包" }
+        for (origin in listOfNotNull(baseUrl, directoryOrigin).map(::URI)) {
+            require(it.host != origin.host || it.port != origin.port) { "目录服务不得传输安装包" }
+        }
     }
 
     /** Bounded HTTPS redirects, no auth/cookie forwarding and no insecure downgrade. */
@@ -401,7 +434,7 @@ class ProjectRepository(configBytes: ByteArray) {
     private fun connection(uri: URI): HttpURLConnection = (uri.toURL().openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects=false;connectTimeout=15000;readTimeout=30000;useCaches=false
     }
-    private fun open(path: String): HttpURLConnection = connection(URI(baseUrl+path))
+    private fun open(path: String): HttpURLConnection = connection(URI(checkNotNull(baseUrl)+path))
     private fun fetch(path: String, limit: Int): ByteArray {
         val connection=open(path)
         try {

@@ -25,7 +25,6 @@
     <string name="system_scene_wait">Please wait</string>
     <string name="model_environment_cancel_loading">Cancel loading</string>
     <string name="widget_book_label">Notebook</string>
-    <string name="widget_book_edit">Write a note, or discard the open draft</string>
     <string name="widget_book_unavailable">The notebook could not be displayed.</string>
     <string name="note_relocate_failed">Could not move the note here.</string>
     <string name="model_environment_hand_permission_required">Allow hand tracking to draw a passthrough window. If no permission prompt appears, enable it in system app permissions.</string>

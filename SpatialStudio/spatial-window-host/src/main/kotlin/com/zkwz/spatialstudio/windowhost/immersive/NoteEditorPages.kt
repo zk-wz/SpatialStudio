@@ -1,12 +1,12 @@
 package com.zkwz.spatialstudio.windowhost
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
@@ -16,21 +16,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pico.spatial.ui.design.ListItem
-import com.pico.spatial.ui.design.ListItemDefaults
+import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.SegmentControl
 import com.pico.spatial.ui.design.SegmentControlDefaults
 import com.pico.spatial.ui.design.SegmentItem
 import com.pico.spatial.ui.design.Text
-import com.zkwz.spatialstudio.runtime.api.WindowId
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 internal fun NoteModes(editing: NoteEditingState, modifier: Modifier = Modifier, ink: Color = WidgetGlass.ink) {
@@ -89,59 +84,43 @@ internal fun ColumnScope.NoteComposer(host: SpatialWindowHost, noteId: String, e
     ModelPresentationFrame(editing.mode)
 }
 
-@Composable
-internal fun HostedNoteClipboard(host: SpatialWindowHost, editorWindow: WindowId) {
-    val draft = host.noteWindows.draft(editorWindow) ?: return
-    val editing = draft.editing
-    WidgetMenuSurface { surface ->
-        Column(surface.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val history = host.noteClipboard
-            val entries by history.entries.collectAsStateWithLifecycle()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.note_page_clipboard), Modifier.weight(1f),
-                    style = PicoTheme.typography.titleMedium.onWidgetGlass(), color = WidgetGlass.ink)
-                NoteButton(R.string.note_history_clear, entries.isNotEmpty()) { history.clear() }
-            }
-            if (editing.imageFailed) Text(stringResource(R.string.note_image_insert_failed),
-                style = PicoTheme.typography.bodySmall.onWidgetGlass(), color = WidgetGlass.caption)
-            NoteHistory(history, entries, !draft.saving && !editing.attaching, Modifier.fillMaxWidth().weight(1f)) { clip ->
-                if (host.noteWindows.draft(editorWindow) !== draft || draft.saving || editing.attaching) return@NoteHistory
-                fun returnToEditor() {
-                    if (host.noteWindows.draft(editorWindow) === draft) (host.workspace.presenter as? ImmersiveScene)?.activate(editorWindow)
-                }
-                val image = clip.image
-                if (image == null) { editing.insert(clip.markup); returnToEditor() }
-                else editing.attach(history, image, draft.id, ::returnToEditor)
-            }
-            ModelPresentationFrame(entries, editing.imageFailed, editing.attaching)
-        }
-    }
-}
 
 @Composable
-private fun NoteHistory(history: NoteClipboard, entries: List<NoteClip>, enabled: Boolean, modifier: Modifier, insert: (NoteClip) -> Unit) {
-    val locale = LocalConfiguration.current.locales[0]
-    val date = remember(locale) { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale) }
-    val colors = ListItemDefaults.listItemColors(backgroundColor = Color.Transparent, headlineColor = WidgetGlass.ink,
-        supportingColor = WidgetGlass.caption)
-    val insertLabel = stringResource(R.string.note_history_insert)
-    val list = rememberLazyListState()
-    LazyColumn(modifier.workspaceScrollMotion(list), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (entries.isEmpty()) item {
-            Text(stringResource(R.string.note_history_empty), style = PicoTheme.typography.bodySmall.onWidgetGlass(), color = WidgetGlass.caption)
+internal fun HostedNoteLibrary(host: SpatialWindowHost) {
+    val notes by host.savedNotes.collectAsStateWithLifecycle()
+    val readFailed by host.savedNotesLoadFailed.collectAsStateWithLifecycle()
+    DeskWidgetMenuFrame({
+        Text(stringResource(R.string.note_library_title), Modifier.weight(1f),
+            style = PicoTheme.typography.titleMedium.onWidgetGlass(), color = WidgetGlass.ink)
+    }) {
+        val list = rememberLazyListState()
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp).workspaceScrollMotion(list),
+            state = list, contentPadding = PaddingValues(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (readFailed) item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.note_library_load_error), color = WidgetGlass.caption,
+                        style = PicoTheme.typography.bodySmall.onWidgetGlass())
+                    NoteButton(R.string.note_library_retry) { host.reloadSavedNotes() }
+                }
+            } else if (notes.isEmpty()) item {
+                Text(stringResource(R.string.note_library_empty), color = WidgetGlass.caption,
+                    style = PicoTheme.typography.bodySmall.onWidgetGlass())
+            }
+            items(notes, key = { it.id }) { note ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).workspaceNavigationHover(true)
+                        .clickable(role = Role.Button) { host.openSavedNote(note.id) }.padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.CenterStart) {
+                        Text(note.body.ifBlank { stringResource(R.string.note_library_untitled) },
+                            color = WidgetGlass.ink, style = PicoTheme.typography.bodyMedium.onWidgetGlass(),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    NoteButton(R.string.note_library_relocate) { host.relocateSavedNote(note.id) }
+                }
+            }
         }
-        items(entries) { clip ->
-            ListItem(modifier = Modifier.fillMaxWidth().workspaceNavigationHover(enabled)
-                .clickable(enabled = enabled, role = Role.Button, onClickLabel = insertLabel) { insert(clip) },
-                padding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), colors = colors,
-                headlineContent = {
-                    val image = clip.image
-                    if (image != null) NoteImageView(history, image, null, Modifier.fillMaxWidth().height(72.dp))
-                    else NoteRichText(remember(clip.markup) { parseNoteMarkup(clip.markup) }, WidgetGlass.ink, history, null, maxLines = 2)
-                },
-                supportingContent = { Text(remember(clip.copiedAtMillis, date) { date.format(Date(clip.copiedAtMillis)) },
-                    style = PicoTheme.typography.labelSmall.onWidgetGlass()) })
-        }
+        ModelPresentationFrame(notes, readFailed)
     }
 }

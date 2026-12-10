@@ -46,6 +46,35 @@ class ModelWindowStackTest {
         assertEquals("pin",stack.desired(windows).last())
     }
 
+    @Test fun transparentCoverDrawsAfterItsOwnPaperButStaysInsideTheSpatialFamilySlot() {
+        val radius = 5f
+        val span = .8f
+        val slot = ModelWindowLayers.depth(4, 1f, radius, span)
+        val nextSlot = ModelWindowLayers.depth(4, 2f, radius, span)
+        // The animated paper and plastic share the same skin origin. Even at the maximum
+        // separation of the registered leaf origins, the cover retains its local blend order.
+        val paper = ModelWindowLayers.spatialLeafDepth(slot, -radius, radius, false)
+        val cover = ModelWindowLayers.spatialLeafDepth(slot, radius, radius, true)
+        assertTrue(cover < paper)
+        assertTrue(ModelWindowLayers.spatialLeafDepth(slot,-radius,radius,true) > nextSlot + radius)
+        assertEquals(slot,ModelWindowLayers.spatialLeafDepth(slot,0f,radius,false),0f)
+    }
+
+    @Test fun spatialLeavesMixAtRealDepthWithoutChangingTheWindowOnlyStack() {
+        val windows=listOf(window("near",false,1f),window("far",false,4f),window("pin",true,7f)).associateBy { it.id }
+        val order=listOf<Any>("background","far","near","pin","feedback")
+        val mixed=ModelWindowLayers.mixedSpatialOrder(order,windows,mapOf<Any,Float>("distant" to 5f,"table" to 2f,"clock" to .6f),setOf("feedback"))
+        assertEquals(listOf("background","distant","far","table","near","clock","pin","feedback"),mixed)
+        assertEquals(order,mixed.filter { it in order })
+    }
+
+    @Test fun movingAnObjectAcrossAWindowChangesItsLayerButCannotCrossAPin() {
+        val windows=listOf(window("window",false,2f),window("pin",true,7f)).associateBy { it.id }
+        val order=listOf<Any>("window","pin")
+        assertEquals(listOf("object","window","pin"),ModelWindowLayers.mixedSpatialOrder(order,windows,mapOf<Any,Float>("object" to 3f),emptySet()))
+        assertEquals(listOf("window","object","pin"),ModelWindowLayers.mixedSpatialOrder(order,windows,mapOf<Any,Float>("object" to .5f),emptySet()))
+    }
+
     @Test fun defaultPinWinsForSimilarDistancesEvenWhenNormalIsFocusedAndCloser() {
         for(distance in listOf(2.95f,2.8f,2.4f)) {
             assertEquals(ordinary,ModelWindowStack().desired(listOf(window("P",true,3f),window("N",false,distance))))

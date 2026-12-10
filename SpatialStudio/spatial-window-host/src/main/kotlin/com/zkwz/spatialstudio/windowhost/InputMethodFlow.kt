@@ -14,6 +14,11 @@ internal class InputMethodFlow(private val scope: CoroutineScope,private val sta
     private val counts=linkedMapOf<String,Long>()
     private var pending=false
     private var window: String?=null
+    fun recordLatency(stage: String, millis: Long) {
+        val max = "${stage}_max_ms"
+        counts[max] = maxOf(counts[max] ?: 0L, millis)
+        record("${stage}_total_ms", amount = millis)
+    }
     fun record(stage: String,windowId: String?=null,amount: Long=1) {
         counts[stage]=(counts[stage]?:0)+amount
         if(!windowId.isNullOrEmpty())window=windowId

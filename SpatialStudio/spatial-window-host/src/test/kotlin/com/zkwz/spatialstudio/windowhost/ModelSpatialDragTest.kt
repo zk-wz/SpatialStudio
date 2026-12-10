@@ -15,6 +15,24 @@ import org.junit.Test
 class ModelSpatialDragTest {
     private val viewer=Vector3.ZERO
     private val center=Vector3(0f,0f,-2f)
+    @Test fun objectHandProfileUsesTheApprovedGentleRadialGain() {
+        val near = Vector3(0f,0f,-1f)
+        val initial = ModelSpatialDepth.Sample(Vector3(0f,0f,-.4f), viewer)
+        val window = ModelSpatialDepth(near,initial)
+        val objectDepth = ModelSpatialDepth(near,initial,profile = ModelDistanceProfile.OBJECT)
+        val pushed = initial.copy(hand=Vector3(0f,0f,-.45f))
+        var windowPoint = near
+        var objectPoint = near
+        repeat(90) {
+            windowPoint = window.map(near,pushed,1f/90f)
+            objectPoint = objectDepth.map(near,pushed,1f/90f)
+        }
+        assertEquals(3.25f,ModelSpatialDepth.radialGain(1f,0f,ModelDistanceProfile.OBJECT),.0001f)
+        assertEquals(7.15f,ModelSpatialDepth.radialGain(3f,10f,ModelDistanceProfile.OBJECT),.0001f)
+        assertTrue(objectPoint.length()>near.length())
+        assertTrue(objectPoint.length()<windowPoint.length())
+    }
+
     @Test fun recognizerStartAlreadyContainsThisPacketsDisplacementButNotTheNextPackets() {
         val pose = InputDevicePose.identity()
         val model = ModelSpatialDrag(center,center,1f)

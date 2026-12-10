@@ -10,6 +10,15 @@ import org.junit.Test
 
 /** Pointer ownership regressions; compile these specifications without executing device input. */
 class ModelControlHoverTest {
+    @Test fun placementToolbarKeepsPhysicalHitsWithOrdinaryPanelsButNotPinnedWindows() {
+        val toolbar = ModelPlacementToolbarKey(1L,false,"clock")
+        assertTrue(placementToolbarUsesPhysicalHits("panel",toolbar,false,false))
+        assertTrue(placementToolbarUsesPhysicalHits(toolbar,"panel",false,false))
+        assertFalse(placementToolbarUsesPhysicalHits("pinned",toolbar,true,false))
+        assertFalse(placementToolbarUsesPhysicalHits(toolbar,"pinned",false,true))
+        assertFalse(placementToolbarUsesPhysicalHits("panel","window",false,false))
+    }
+
     @Test fun mouseAndGazeCanDiscoverTheSameCornerBeforeAnActualHit() {
         val id=WindowId("member")
         val corner=ModelControl.RESIZE_TOP_RIGHT

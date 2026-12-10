@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.*
+import kotlin.math.abs
 import kotlin.math.hypot
 
 internal val LocalHostDragScrollEnabled = compositionLocalOf { false }
@@ -24,7 +25,12 @@ internal fun Modifier.hostDragScroll(state: ScrollableState): Modifier {
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (event.changes.count { it.pressed } > 1) break
                 val delta = change.position - origin
-                if (!dragging && hypot(delta.x, delta.y) > viewConfiguration.touchSlop) dragging = true
+                if (!dragging && hypot(delta.x, delta.y) > viewConfiguration.touchSlop) {
+                    // A horizontal slider owns its drag; a non-scrolling parent must not consume it.
+                    if (abs(delta.x) >= abs(delta.y)) break
+                    if (if (delta.y < 0f) !state.canScrollForward else !state.canScrollBackward) break
+                    dragging = true
+                }
                 if (dragging) {
                     state.dispatchRawDelta((last.y - change.position.y) * DRAG_SCROLL_DISTANCE_FACTOR)
                     change.consume()

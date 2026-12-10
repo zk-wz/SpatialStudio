@@ -2,5 +2,5 @@
 <resources>
     <string name="desk_widget_calendar">Calendar</string>
     <string name="desk_widget_clock">Clock</string>
-    <string name="desk_widget_audio">Audio visualizer</string>
+    <string name="desk_widget_audio">Spatial speaker</string>
 </resources>

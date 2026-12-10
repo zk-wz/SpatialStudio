@@ -315,7 +315,11 @@ static gboolean command(int fd, GIOCondition condition, gpointer data) {
             if (kind == NEXT && (p->caps & NEXT_OK)) method = "Next";
             if (kind == PLAY_PAUSE && (p->caps & TOGGLE_OK)) method = p->can_pause ? "PlayPause" : "Play";
             if (kind == SEEK && (p->caps & SEEK_OK) && !g_strcmp0(track, p->track) && number <= G_MAXINT64) { method = "SetPosition"; params = g_variant_new("(ox)", track, (gint64)number); }
-            if (method) { g_autoptr(GVariant) response = call(p->owner, PATH, PLAYER, method, params, "()"); (void)response; }
+            if (method) {
+                g_autoptr(GVariant) response = call(p->owner, PATH, PLAYER, method, params, "()");
+                // SetPosition returns no position. Read the actual player state once; Seeked may follow asynchronously.
+                if (kind == SEEK && response) snapshot(p, -1);
+            }
             if (kind == MODE && number <= SHUFFLE && (p->modes & (1u << number))) {
                 gboolean ok = TRUE;
                 int repeat = number == SHUFFLE ? LIST : (int)number;

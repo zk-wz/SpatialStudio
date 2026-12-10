@@ -28,8 +28,6 @@ internal fun WindowSideControls(
     onKeyboardDetach: (android.view.View) -> Unit = {},
     windowKey: String,
     onLockedChanged: (Boolean) -> Unit = {},
-    scrollEnabled: Boolean? = null,
-    onScrollChanged: (Boolean) -> Unit = {},
     translationState: StateFlow<TranslationSidebarState>? = null,
     onOpenTranslation: (() -> Unit)? = null,
 ) {
@@ -69,7 +67,7 @@ internal fun WindowSideControls(
     val translationSettings = remember(provider) { provider.translationSettings }
     val settings by translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
     val translationAvailable = onOpenTranslation != null && settings.enabled
-    val count = (if (protectionEnabled == true) 1 else 0) + (if (scrollEnabled != null) 1 else 0) + 1 + (if (translationAvailable) 1 else 0)
+    val count = (if (protectionEnabled == true) 1 else 0) + 1 + (if (translationAvailable) 1 else 0)
     if (count == 0) return
     val translation = translationState?.collectAsStateWithLifecycle()?.value
     // Remove the entire SDK toolbar window and its UI tree while translation resizes/restores.
@@ -81,10 +79,9 @@ internal fun WindowSideControls(
         cornerRadius = 32.dp,
         enableMaterialBackground = false, focusable = false, windowSizeBehaviors = WindowSizeBehaviors.Adaptive) {
         PicoTheme {
-            NativeWindowSidePanel(windowKey, protectionEnabled == true, locked, scrollEnabled,
+            NativeWindowSidePanel(windowKey, protectionEnabled == true, locked,
                 true, keyboard.expanded,
                 onLock = { if (guard?.enabled == true) { locked = !locked; guard.setLocked(locked) } },
-                onScroll = onScrollChanged,
                 onKeyboard = { if(keyboard.expanded)keyboard.close()else {beforeOpenBuiltinKeyboard();keyboard.open()} },
                 onKeyboardAttach = onKeyboardAttach, onKeyboardDetach = onKeyboardDetach,
                 placementKey = placement,

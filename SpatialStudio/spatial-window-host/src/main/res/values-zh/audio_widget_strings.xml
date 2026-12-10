@@ -18,9 +18,7 @@
     <string name="audio_widget_play">播放</string>
     <string name="audio_widget_pause">暂停</string>
     <string name="audio_widget_next">下一首</string>
-    <string name="audio_widget_settings">声环设置</string>
-    <string name="audio_widget_expanded">已展开</string>
-    <string name="audio_widget_collapsed">已收起</string>
+    <string name="audio_widget_settings">空间音响设置</string>
     <string name="audio_widget_start_color">起点颜色</string>
     <string name="audio_widget_end_color">终点颜色</string>
     <string name="audio_widget_hue">色相</string>

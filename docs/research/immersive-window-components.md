@@ -27,7 +27,7 @@ WorkspacePanelMotion 保留现有 180ms 进入、120ms 退出、92% 初始缩放
 
 Host 源 SDK 附件保留布局和局部二维输入，实际 Stage 命中由独立可见 GPU 叶的 collider 差集决定；不能重新启用已停用代理碰撞。点外关闭保留祖先关系，空环境全局点外未证明，不加全场透明输入层。透明度为零或未测量的条目不参与命中；父根销毁前先解除附件。
 
-翻译独立工具是原会话的所有权移交，不是正文副本。真实测量先将像素尺寸转本地米再转换端点，首次显示前设置尺寸、位姿与归属；Flex/Detached/Anchored 与 Fixed 回附按[Shell 附件契约](../design/SPATIAL-SHELL-IMPLEMENTATION.md#工具附件)执行，不允许组布局和跟随双重驱动。
+翻译独立工具是原会话的所有权移交，不是正文副本。真实测量先将像素尺寸转本地米再转换端点，首次显示前设置尺寸、位姿与归属；当时版本的 Flex/Detached/Anchored 与 Fixed 回附现已撤销；当前独立窗不保留源窗归属，见[Shell 附件契约](../design/SPATIAL-SHELL-IMPLEMENTATION.md#工具附件)。
 
 ## 缩放事务
 

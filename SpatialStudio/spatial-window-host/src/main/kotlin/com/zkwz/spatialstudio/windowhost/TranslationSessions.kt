@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -11,7 +12,7 @@ internal class TranslationSessions(private val factory: ViewModelProvider.Factor
         override val viewModelStore = ViewModelStore()
         var endpoint: Any? = null
     }
-    private val owners = mutableMapOf<WindowId, Owner>()
+    private val owners = mutableStateMapOf<WindowId, Owner>()
     fun model(id: WindowId, endpoint: Any? = null): TranslationViewModel {
         val owner = owners.getOrPut(id) { Owner() }
         if (endpoint != null) owner.endpoint = endpoint

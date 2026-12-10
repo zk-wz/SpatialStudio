@@ -5,31 +5,15 @@ import android.graphics.Matrix
 import android.view.Surface
 import android.view.TextureView
 import android.widget.ImageView
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.pico.spatial.ui.design.ButtonDefaults
-import com.pico.spatial.ui.design.PicoTheme
-import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.media.*
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import java.io.File
-
-private val translationPolicyOrder=listOf(
-    ShellAccessoryPolicy.FLEX,ShellAccessoryPolicy.DETACHED,ShellAccessoryPolicy.ANCHORED,ShellAccessoryPolicy.FIXED,
-)
 
 @Composable
 internal fun HostedFileManager(id: WindowId,directory: String) {
@@ -41,63 +25,12 @@ internal fun HostedFileManager(id: WindowId,directory: String) {
 
 @Composable
 internal fun HostedTranslation(host: SpatialWindowHost,id: WindowId) {
-    val context=LocalContext.current
-    val sessions=host.translationSessions
-    val accessories=host.workspace.accessories
-    // Ownership is re-queried on every binding change; never keep a transferred ViewModel alive.
-    val revision=accessories.revision
-    val model=remember(id,revision) {sessions.existing(id)?.takeIf {sessions.owns(id,it)}}
-    if(model==null) {Box(Modifier.fillMaxSize());return}
+    val model=host.translationSessions.existing(id) ?: return
     val state by model.state.collectAsStateWithLifecycle()
     val input=remember(id) {TranslationInputController()}
-    // Live binding: its removal (source closed) must disable follow/reattach immediately.
-    val binding=accessories.binding(id)
-    val owner=binding?.owner
-    val policy=binding?.policy
-    val windows by host.registry.windows.collectAsStateWithLifecycle()
-    val ownerOpen=owner?.let {windows[it]?.state}?.let {it==WindowState.OPEN || it==WindowState.OPENING}==true
-    val full=host.workspace.state.value.mode==WorkspaceMode.IMMERSIVE
-    fun changePolicy(value: ShellAccessoryPolicy) {
-        if(value==policy)return
-        if(!host.setAccessoryPolicy(id,value))
-            android.widget.Toast.makeText(context,R.string.translation_policy_failed,android.widget.Toast.LENGTH_SHORT).show()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        TranslationPanelBody(model,state,maxHeight,shortcut={false},modifier=Modifier.fillMaxSize(),reserveResizeSpace=false,inputController=input)
     }
-    val colors=workspaceComponentColors()
-    // design-style: opaque-root — one app-owned light surface, not a system glass window.
-    PicoTheme {Column(Modifier.fillMaxSize().clip(RoundedCornerShape(ShellControlAppearance.RootCorner)).background(shellControlSurfaceColor())) {
-        Column(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),
-            verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.translation_title),style=PicoTheme.typography.bodyMedium,
-                color=colors.labelPrimary,modifier=Modifier.padding(horizontal=4.dp))
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                translationPolicyOrder.forEach {choice ->
-                    val label=when(choice) {
-                        ShellAccessoryPolicy.FLEX -> R.string.translation_accessory_flex
-                        ShellAccessoryPolicy.DETACHED -> R.string.translation_accessory_detached
-                        ShellAccessoryPolicy.ANCHORED -> R.string.translation_accessory_anchored
-                        ShellAccessoryPolicy.FIXED -> R.string.translation_accessory_fixed
-                    }
-                    val needsOwner=choice==ShellAccessoryPolicy.FLEX || choice==ShellAccessoryPolicy.FIXED
-                    val tag=when(choice) {
-                        ShellAccessoryPolicy.FLEX -> "translation-policy-flex"
-                        ShellAccessoryPolicy.DETACHED -> "translation-policy-detached"
-                        ShellAccessoryPolicy.ANCHORED -> "translation-policy-anchored"
-                        ShellAccessoryPolicy.FIXED -> "translation-attach"
-                    }
-                    WorkspaceButton(onClick={changePolicy(choice)},enabled=full && (!needsOwner || ownerOpen) &&
-                        (choice!=ShellAccessoryPolicy.FIXED || state.visible),
-                        colors=shellControlSelectedColors(policy==choice),size=ButtonDefaults.Small,
-                        contentPadding=PaddingValues(horizontal=6.dp),
-                        modifier=Modifier.weight(1f).semantics {testTag=tag}) {
-                        Text(stringResource(label),style=PicoTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            TranslationPanelBody(model,state,maxHeight,shortcut={false},modifier=Modifier.fillMaxSize(),reserveResizeSpace=false,inputController=input)
-        }
-    }}
 }
 
 @Composable

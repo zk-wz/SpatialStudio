@@ -82,6 +82,9 @@ interface LinuxSurfaceSink {
     /** Keyboard event; [scanCode] is the Linux evdev code (0 = unknown). */
     fun onKey(windowId: WindowId, scanCode: Int, pressed: Boolean, timeMs: Long)
 
+    /** Android repeat on an already-down key: IME gets it, native Wayland retains its own repeat. */
+    fun onKeyRepeat(windowId: WindowId, scanCode: Int, timeMs: Long)
+
     /** Keyboard focus gained/lost (activity resume/pause). */
     fun onFocus(windowId: WindowId, focused: Boolean)
 

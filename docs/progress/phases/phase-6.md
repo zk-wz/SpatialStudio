@@ -242,6 +242,10 @@
   - 依赖：P6-004、P6-028
   - 验收：全功能键盘接入真实拼音引擎，候选以不抢编辑焦点的空间弹层附属于当前应用、在空间中浮于应用前面并贴近真实光标，支持按键与点击选词；切窗、编辑区切换、关闭与旧回调隔离，用户可在头显观察候选效果。
   - 进展：2026-11-16｜Full Linux真实光标面板已复用同一候选行及键盘入口，英文无候选也可显示，连接/可见及物理输入决定隐藏；Debug/静态及仅安装通过。Full显示/回输仍待浏览器手测，Shared用户确认范围保持。
+    2026-12-09｜内置Fcitx首键冷启动、逐键状态传输和Full候选绘制资源优化已静态交付，Debug保留数据仅安装通过；首键、连续输入、候选选词和切换待用户手测。见[实施Plan](../UNIFIED-INPUT-METHOD-PLAN.md#13-内置输入法响应延迟优化)。
+    2026-12-09｜用户确认连续候选明显改善，清空后再出现仍慢。同编辑代际保留候选层、隐态无显示命中及占位，Debug静态交付并保留数据仅安装；复现再出现体验待用户复验。见[交付](../../research/device-validation-phase6.md#内置输入法候选窗再次出现优化)。
+    2026-12-10｜用户确认Linux输入响应非常快，原生翻译仍慢且光标不可见；Host编辑事务、候选独立订阅、翻译提交同步和实际Stage原生光标修订已Debug仅安装，运行待用户复验。见[交付](../../research/device-validation-phase6.md#原生输入响应及翻译光标优化)。
+    2026-12-10｜用户确认Linux输入快且原生大幅改善；补热Host准备/订阅优化及Shared物理退格重复，Debug仅安装通过，用户随后整体认可效果；逐项计时未测。见[交付](../../research/device-validation-phase6.md#热原生输入及shared长按退格修订)。
   - 证据：[Full Linux浏览器修订](../../research/device-validation-phase6.md#full-linux浏览器系统键盘未弹出反馈与定位)；[Full原生静态交付](../../research/device-validation-phase6.md#full-space原生系统输入与全功能键盘静态交付)；[Shared用户确认](../../research/device-validation-phase6.md#shared-space键盘适配用户确认通过)；[Shared英文与1/2层距](../../research/device-validation-phase6.md#shared英文选项直通与候选层距改为二分之一)；[Shared候选层距](../../research/device-validation-phase6.md#shared中文候选浮起距离缩至三分之一)；[Full编辑与候选修复](../../research/device-validation-phase6.md#沉浸模式文件编辑与中文候选缺失)；[中文候选浮层实施](../../research/device-validation-phase6.md#全功能键盘中文候选浮层)
 
 - [ ] `P6-030` 输入法选择、中英文切换与候选大小
@@ -270,12 +274,13 @@
   - 进展：2026-10-29｜已统一安装与启动身份供给，165项模块测试及模拟器实际初始化代码检查通过；归档仅官方passwd含旧引用，未改冻结物。完整Debug构建及后置Gate通过；ADB服务不可达，设备升级与运行待验。
   - 证据：[普通用户HOME统一](../../research/device-validation-phase6.md#普通用户home与账户数据库统一)
 
-- [ ] `P6-033` 拖动滚动与应用状态记忆
+- [ ] `P6-033` 拖动滚动全局设置
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-004、P6-031
-  - 验收：设置分为提供功能（缺省开启）、应用启动默认滚动（缺省关闭）和按应用记忆；记忆优先于默认，未知应用用默认值，以稳定appId持久化用户选择。开启模式后眼手、手柄及鼠标主键拖动均滚动，轻点保持点击，双通道去重、触控板及滚轮正常；重建/关闭/重开及实际应用通过，头显体验单列。
+  - 验收：设置统一控制全局模式（缺省关闭），Shared窗口不设单独按钮，Full保留导航快捷项；不保存应用模式记忆。开启模式后眼手、手柄及鼠标主键拖动均滚动，轻点保持点击，双通道去重、触控板及滚轮正常；重建/关闭/重开及实际应用通过，头显体验单列。
   - 进展：2026-10-29｜鼠标拖动滚动且无选区、关闭恢复拖选、重开应用恢复记录、未知应用默认值、全局开关及重建已取得Debug证据；提供默认开、启动/记忆默认关，用户实测空间问题修正后待复验。
+  - 进展：2026-12-10｜Shared窗口侧栏撤除滚动按钮，只通过设置统一管理，Full导航快捷项保持；Debug静态及保留数据仅安装通过，新版交互待用户手测。
   - 证据：[滑动滚动调研与验证](../../research/device-validation-phase6.md#眼手与手柄滑动滚动)；[鼠标/应用记忆](../../research/device-validation-phase6.md#鼠标拖动与统一窗口工具)
 
 - [ ] `P6-034` 内置全局翻译与窗口附属面板
@@ -284,6 +289,7 @@
   - 依赖：P6-004、P6-021
   - 验收：四组可配置快捷键、仅内容窗的右侧紧凑/垂直居中连续拖拽面板、折角与不遮挡的右缘开关按钮、默认折叠卡片/右侧滚动条/圆角高亮、主面板顶部留白内左分离/右关闭且无按钮专用subwindow及主体无透明扩展、主体内缩放绘制/命中/输入且无独立缩放子窗、以源窗竖直中点上下对称稳定缩放、分离使用系统默认摆放、源应用再次快捷键只复用自己的附属面板或新建自身附属面板、不搜索或修改独立窗及独立会话存活、Alt+2未开则开/已开则关，Alt+1/3/4复用保留尺寸与居中、退出后原生子窗实际脱离才恢复箭头且不需额外点击、朗读/复制、Enter提交/Ctrl+Enter换行、当前选区与框选OCR/按需展开翻译、自动及20种语言、可配置默认方向（缺省中英互译）、三服务选择、Key只做最大输入限制/脱敏安全保存、仅翻译鉴权、设置锚定下拉点外关闭、首帧后滑入及卡片/结果/预览收展动画、图片显式粘贴立即识字/Enter才翻译、识别中及空结果不翻译、空结果显示“未识别到文字”、预览可清除、缩放期真实卸载正文/编辑器/顶部按键/角标/hover及工具栏、单叶纯色面板随真实尺寸变化、最终尺寸帧后重建渐显并恢复工具栏、主窗点击/原生Window失焦取消光标与待请求及取消/销毁隔离在最终Debug真机通过。
   - 进展：2026-11-01｜最大宽度900→450dp，拖动公式、ViewModel保存及独立窗口SDK约束统一用translationMaxWidthDp，默认320dp和高度边界保持。20°折角、纯色真实卸载/最终帧恢复和官方Adaptive保留；用户确认0°同样跳动，对照结束，原故障未解决。626项相关JVM及Debug构建/模块边界等检查通过，主Debug已保留数据安装且摘要一致；未动态测试或开窗。
+  - 进展：2026-12-10｜修正服务卡片内外重复收展高度动画及Full实际画面提交，Debug/模块边界与定向样式静态通过并保留数据仅安装；点击停顿待用户手测，见[收展响应Plan](../FULL-TRANSLATION-PANEL-PLAN.md#翻译服务卡片收展响应)。
   - 证据：[宽度减半及全项目整理](../../research/device-validation-phase6.md#翻译最大宽度减半与全项目待上传改动整理)；[结束对照并恢复20°](../../research/device-validation-phase6.md#平面对照结束与恢复20度折角)；[0度平面对照](../../research/device-validation-phase6.md#翻译0度平面对照)；[官方Adaptive纯色与UI卸载](../../research/device-validation-phase6.md#官方adaptive缩放期纯色与真实ui卸载)；[官方Adaptive内容尺寸](../../research/device-validation-phase6.md#翻译恢复官方adaptive内容尺寸路径)；[目标布局与绘制门控](../../research/device-validation-phase6.md#翻译瞬间越界的目标布局与绘制门控)；[左缘固定与证据边界](../../research/device-validation-phase6.md#翻译左缘固定要求与定位证据边界)；[原生尺寸统一提交](../../research/device-validation-phase6.md#翻译原生窗口尺寸统一提交)；[横向快速缩放串行提交](../../research/device-validation-phase6.md#翻译横向快速缩放的串行提交)；[恢复完整UI实时缩放](../../research/device-validation-phase6.md#翻译恢复完整ui实时缩放)；[横向左缘原点修订](../../research/device-validation-phase6.md#翻译左边缘横向缩放原点一致性)；[纵向停鼠反馈修正](../../research/device-validation-phase6.md#翻译纵向停鼠持续增高的边缘约束修正)；[固定输入平面与松手提交（已被用户否决）](../../research/device-validation-phase6.md#翻译缩放固定输入平面与松手提交)；[始终垂直居中](../../research/device-validation-phase6.md#翻译面板缩放始终垂直居中)；[独立窗快捷键与光标](../../research/device-validation-phase6.md#独立翻译窗口四项快捷键与输入焦点)；[再次呼出与默认摆放](../../research/device-validation-phase6.md#翻译分离后再次呼出与恢复默认摆放)；[分离初始摆放](../../research/device-validation-phase6.md#翻译分离窗口相对源窗右侧摆放)；[顶部左右按钮及聚焦失败](../../research/device-validation-phase6.md#翻译主面板顶部左右按钮)；[独立按钮条与移除扩展](../../research/device-validation-phase6.md#翻译右上按钮条独立抬高与移除透明扩展)；[主体内缩放](../../research/device-validation-phase6.md#翻译右下缩放输入并入主体)；[顶边齐平](../../research/device-validation-phase6.md#翻译右上凸出区域顶边齐平)；[主体透明扩展与内嵌按键](../../research/device-validation-phase6.md#翻译主体扩展透明区与内嵌按键)；[复用/按键/语言](../../research/device-validation-phase6.md#翻译快捷键复用贴边按键与语言默认值)；[缩放反馈与控件修正](../../research/device-validation-phase6.md#翻译面板缩放反馈与紧凑控件修正)；[紧凑与独立窗口](../../research/device-validation-phase6.md#紧凑翻译面板外置按钮与独立窗口)；[折角与侧栏验证](../../research/device-validation-phase6.md#翻译面板折角与侧栏跟随)；[原样式与服务验证](../../research/device-validation-phase6.md#翻译面板样式与缩放修订)；[实现边界](../../research/translation.md)
 
 

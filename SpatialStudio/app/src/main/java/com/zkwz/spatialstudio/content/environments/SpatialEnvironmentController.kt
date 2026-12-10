@@ -64,6 +64,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     private val latestApplied = AtomicLong()
     private val saveMutex = Mutex()
     private var transfer: Job? = null
+    private var selectionSave: Job? = null
     private var stageAttached = false
     private var stageRetentions = 0
     private val preferences by lazy { context.getSharedPreferences("spatial-environments", Context.MODE_PRIVATE) }
@@ -116,7 +117,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         }
     }
 
-    override fun activate(restoreSaved: Boolean) { scope.launch(Dispatchers.Main.immediate) {
+    override suspend fun activate(restoreSaved: Boolean) = withContext(Dispatchers.Main.immediate) {
         stageAttached = true
         if (!restoreSaved) {
             // Clear the prior Stage's transient selection immediately, before catalog readiness.
@@ -124,15 +125,18 @@ class SpatialEnvironmentController(private val context: Context, private val sco
             generation.incrementAndGet()
             transfer?.cancel()
             mutable.value = mutable.value.copy(activeId = null, pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = null)
-            return@launch
+            return@withContext
         }
         initialized.await()
-        if (!stageAttached) return@launch
+        // Re-entering immediately after a scene selection must wait for its already-started
+        // durable commit, rather than treating the previous selectedId as the new entry target.
+        selectionSave?.join()
+        if (!stageAttached) return@withContext
         mutable.value = mutable.value.copy(activeId = null)
-        if (transfer?.isActive == true || mutable.value.pendingId != null) return@launch
-        val saved = mutable.value.selectedId ?: return@launch
+        if (mutable.value.pendingId != null) return@withContext
+        val saved = mutable.value.selectedId ?: return@withContext
         if (mutable.value.candidate?.choice?.id != saved || mutable.value.error != null) begin(saved)
-    } }
+    }
 
     override fun select(id: String) { scope.launch(Dispatchers.Main.immediate) {
         initialized.await()
@@ -160,7 +164,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         transfer?.cancel()
         // Keep the displayed scene until the preference removal really succeeds.
         mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Saving", error = null)
-        scope.launch(Dispatchers.IO) { saveMutex.withLock {
+        selectionSave = scope.launch(Dispatchers.IO) { saveMutex.withLock {
             if (latestApplied.get() != ticket) return@withLock
             val saved = preferences.edit().remove("selected-scene").commit()
             withContext(Dispatchers.Main.immediate) {
@@ -406,7 +410,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         val candidate = mutable.value.candidate?.takeIf { it.ticket == ticket && generation.get() == ticket } ?: return
         latestApplied.set(ticket)
         mutable.value = mutable.value.copy(activeId = candidate.choice.id, pendingId = null, pendingPhoto = null, stage = "Saving", error = null)
-        scope.launch(Dispatchers.IO) { saveMutex.withLock {
+        selectionSave = scope.launch(Dispatchers.IO) { saveMutex.withLock {
             if (latestApplied.get() != ticket) return@withLock
             val saved = preferences.edit().putString("selected-scene", candidate.choice.id).commit()
             withContext(Dispatchers.Main.immediate) {

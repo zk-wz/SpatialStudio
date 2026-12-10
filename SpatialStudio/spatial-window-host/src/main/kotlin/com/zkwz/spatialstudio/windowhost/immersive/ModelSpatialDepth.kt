@@ -7,7 +7,8 @@ import kotlin.math.sqrt
 
 /** Replaces Stage trajectory depth with the firmware's spherical push/pull profile. */
 internal class ModelSpatialDepth(grab: Vector3,initial: Sample,
-    private val maximumDistance: Float=ModelWindowLimits.MAX_DISTANCE_M) {
+    private val maximumDistance: Float=ModelWindowLimits.MAX_DISTANCE_M,
+    private val profile: ModelDistanceProfile=ModelDistanceProfile.WINDOW) {
     data class Sample(val hand: Vector3?, val pivot: Vector3)
     private var reach=initial.hand?.let { length(it-initial.pivot) } ?: 0f
     private var filteredDelta=0f
@@ -42,7 +43,7 @@ internal class ModelSpatialDepth(grab: Vector3,initial: Sample,
                 val delta=error*alpha(.01f+3f*abs(filteredDelta),h)
                 reach+=delta
                 val floor=(reach-handLead).coerceIn(0f,maximumDistance)
-                radius=(radius+delta*distanceGain(radius)*speedGain(abs(delta)/frameSeconds)).coerceIn(floor,maximumDistance)
+                radius=(radius+delta*radialGain(radius,abs(delta)/frameSeconds,profile)).coerceIn(floor,maximumDistance)
                 handLead=minOf(handLead,maxOf(0f,reach-radius))
             } else {
                 reach=nextReach;filteredDelta=0f;handLead=maxOf(0f,reach-radius)
@@ -51,10 +52,20 @@ internal class ModelSpatialDepth(grab: Vector3,initial: Sample,
         }
     }
 
+    /** Support stops radial travel, not physical hand observation. Reverse motion starts here. */
+    fun constrainTo(point: Vector3) {
+        radius=length(point-pivot).coerceAtMost(maximumDistance)
+        handLead=maxOf(0f,reach-radius)
+    }
+
     companion object {
         private const val DISTANCE_GAIN_PER_METER=4f
 
         fun distanceGain(radius: Float)=maxOf(1f,1f+DISTANCE_GAIN_PER_METER*radius)
+
+        fun radialGain(radius: Float, speed: Float, profile: ModelDistanceProfile): Float =
+            if (profile == ModelDistanceProfile.OBJECT) 1.3f * (1f + 1.5f * radius)
+            else distanceGain(radius) * speedGain(speed)
 
         fun speedGain(speed: Float)=1f+1f/(1f+exp(-2f*exp(2f*maxOf(0f,speed)/1.7f)))
         private fun alpha(cutoff: Float,h: Float)=(1f-exp(-4.355172157287598f*cutoff*h)).coerceIn(0f,1f)

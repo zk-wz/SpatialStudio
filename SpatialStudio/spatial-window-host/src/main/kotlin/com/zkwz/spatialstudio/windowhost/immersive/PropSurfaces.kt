@@ -20,6 +20,8 @@ internal data class PropBinding(val propId: String, val face: CuboidFace, val re
     }
 }
 
+internal data class PropContactPreview(val source: SceneSurfaceSource, val patch: SceneContactPatch)
+
 internal enum class PropDrop { BOUND, NO_CANDIDATE, EDGE_UNBOUND, OFF_FACE, INELIGIBLE }
 
 /** A forest of logical attachments in the Stage owner's space. Only activated placement models are targets. */
@@ -27,6 +29,20 @@ internal class PropSurfaces {
     private class Target(val id: String, val half: Vector3, var pose: ShellPose, val patch: DeskPropPatch?) {
         val key = "prop:$id"
         val sides = patch?.let { listOf(it.side) } ?: CuboidFace.entries
+        private val previewSources = mutableMapOf<CuboidFace,SceneSurfaceSource>()
+        fun previewSource(side: CuboidFace) = previewSources.getOrPut(side) {
+            SceneSurfaceSource { _, origin, direction, distance ->
+                val localOrigin = pose.relative(ShellPose(origin)).position
+                val localDirection = pose.rotation.conjugate().rotateVector(direction) / pose.scale
+                val denominator = Vector3.dot(side.normal,localDirection)
+                if (denominator >= 0f) null else {
+                    val t = (side.planeDepth(half,patch) - Vector3.dot(side.normal,localOrigin)) / denominator
+                    val localPoint = localOrigin + localDirection * t
+                    if (t in 0f..distance && side.containsPoint(localPoint,half,patch))
+                        SceneSurfaceHit(origin + direction*t,pose.rotation.rotateVector(side.normal)) else null
+                }
+            }
+        }
     }
     var onBindingChanged: ((String, PropBinding?) -> Unit)? = null
     private val targets = mutableMapOf<String,Target>()
@@ -91,6 +107,7 @@ internal class PropSurfaces {
         val target = targets[binding.propId] ?: return
         if (target.patch != null) { candidate = target; face = binding.face }
     }
+    val previewContact get() = candidate?.let { it.id to face }
     val contacting get() = candidate != null
     fun preview(key: String, free: ShellPose, body: MountBody, previous: ShellPose? = null): ShellPose {
         val held = candidate
@@ -150,6 +167,22 @@ internal class PropSurfaces {
             }
         }
         return result
+    }
+
+    /** Read the same actual candidate used by preview/finish. The visual source cannot create a contact. */
+    fun contactPreview(pose: ShellPose, body: MountBody): PropContactPreview? {
+        val target = candidate ?: return null
+        val side = face ?: return null
+        val mount = body.contact(target.patch?.kind,side) ?: return null
+        // A blocking-only contact must not display the attachment-success preview.
+        if (side.supportFailure(mount.surface(target.pose.relative(pose)),mount,target.half,.004f / target.pose.scale,target.patch) != null) return null
+        val normal = target.pose.rotation.rotateVector(side.normal)
+        val contact = pose.position + pose.rotation.rotateVector(mount.anchor * pose.scale)
+        val plane = target.pose.compose(ShellPose(side.normal * side.planeDepth(target.half,target.patch))).position
+        val center = contact - normal * Vector3.dot(contact-plane,normal)
+        val radius = (mount.bounds.max-mount.bounds.min).length() * .5f * pose.scale + .24f
+        val kind = if (side.normal.y == 0f) SceneFace.WALL else SceneFace.FLOOR
+        return PropContactPreview(target.previewSource(side),SceneContactPatch(kind,center,normal,radius))
     }
 
     /** Interpolate the swept footprint only at its plane crossing. Shortest-arc quaternion

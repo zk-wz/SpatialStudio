@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.graphics.Rect
+import android.graphics.LightingColorFilter
 import android.graphics.drawable.NinePatchDrawable
 import android.util.DisplayMetrics
 import androidx.compose.foundation.layout.*
@@ -46,9 +47,9 @@ private val PaperInk = Color(0xFF17283B) // design-style: fixed-figma-color — 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HostedNotebookMenu(host: SpatialWindowHost, editorWindow: WindowId, remove: () -> Unit) {
+internal fun HostedNotebookMenu(host: SpatialWindowHost, editorWindow: WindowId) {
     val draft = host.noteWindows.draft(editorWindow) ?: return
-    DeskWidgetMenuFrame(remove, {
+    DeskWidgetMenuFrame({
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.note_content_editing), Modifier.align(Alignment.CenterVertically),
                 style = PicoTheme.typography.titleMedium.onWidgetGlass(), color = WidgetGlass.ink)
@@ -63,7 +64,7 @@ internal fun HostedNotebookMenu(host: SpatialWindowHost, editorWindow: WindowId,
             NoteComposer(host, draft.id, draft.editing, enabled, acquireFocus = editor?.preserveWindowFocus == true) {
                 NoteButton(R.string.note_confirm, enabled, primary = true) { host.noteWindows.confirm(editorWindow) }
             }
-            ModelPresentationFrame(draft.saving, draft.editing.attaching, draft.failed)
+            ModelPresentationFrame(draft.id, draft.saving, draft.editing.attaching, draft.failed)
         }
     }
 }
@@ -156,7 +157,10 @@ private fun issuedPaperSurface(): Modifier {
     val density = LocalDensity.current
     val dpi = (density.density * DisplayMetrics.DENSITY_DEFAULT).roundToInt()
     val sheet = remember(context, dpi) {
-        (context.getDrawable(R.drawable.desk_note_paper)!!.mutate() as NinePatchDrawable).apply { setTargetDensity(dpi) }
+        (context.getDrawable(R.drawable.desk_note_paper)!!.mutate() as NinePatchDrawable).apply {
+            setTargetDensity(dpi)
+            colorFilter = LightingColorFilter(0xFFD6D6D6.toInt(), 0)
+        }
     }
     // The compiled bottom/right guides are absolute insets in this drawable's target pixels.
     val safe = remember(sheet) { Rect().also { sheet.getPadding(it) } }

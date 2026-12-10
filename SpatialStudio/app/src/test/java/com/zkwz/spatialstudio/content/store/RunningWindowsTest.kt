@@ -37,18 +37,10 @@ class RunningWindowsTest {
     fun `issued paper is independently managed but its notebook editing panels are not`() {
         val paper = record("paper", WindowContentSource.HOST_NOTE_PAPER, title = "便签")
         val editor = record("editor", WindowContentSource.HOST_WIDGET_MENU)
-        val clipboard = record("clipboard", WindowContentSource.HOST_WIDGET_MENU)
-        val items = runningWindowItems(listOf(editor, clipboard, paper), emptyList())
+        val library = record("library", WindowContentSource.HOST_WIDGET_MENU)
+        val items = runningWindowItems(listOf(editor, library, paper), emptyList())
         assertEquals(listOf(paper.windowId), items.map { it.windowId })
         assertEquals("便签 · 已打开", items.single().description)
-    }
-
-    @Test
-    fun `saved notes remain independently recallable`() {
-        val notes = record("notes", WindowContentSource.HOST_WIDGETS)
-        val item = runningWindowItems(listOf(notes), emptyList()).single()
-        assertEquals(notes.windowId, item.windowId)
-        assertEquals("已保存的便签", item.name)
     }
 
     @Test

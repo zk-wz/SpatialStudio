@@ -89,10 +89,9 @@ class ProjectRepositoryTest {
         }
         return result.toByteArray()
     }
-    private fun repository(port: Int, directory: File): ProjectRepository = ProjectRepository(
+    private fun repository(port: Int, packages: List<String>, catalog: () -> ByteArray): ProjectRepository = ProjectRepository(
         JSONObject().put("baseUrl","http://127.0.0.1:$port").put("releaseId","test-1")
-            .put("fingerprint","A".repeat(40)).put("rootfsVersion","base").put("environmentVersion","overlay")
-            .toString().toByteArray())
+            .put("debugPackages",JSONArray(packages)).toString().toByteArray(), catalog)
     private fun withDirectory(block: (File)->Unit) {
         val dir=java.nio.file.Files.createTempDirectory("project-direct-files").toFile()
         try { block(dir) } finally { dir.deleteRecursively() }
@@ -100,16 +99,39 @@ class ProjectRepositoryTest {
     private fun plan(vararg pairs: Pair<String,String>)=PkgPlan("tx",1,"hash",
         pairs.map { (name, version)->PkgInfo(name,version,"",false) },emptyList(),emptyList(),0,0)
 
+    @Test fun publishedDirectoryUsesDirectLinkWithoutMetadataRequests() = withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val repo = ProjectRepository(null, { server.json.toString().toByteArray() })
+            assertTrue(repo.prepare(dir, mousepad.appId))
+            assertEquals(emptyList<Pair<String, String>>(), server.installRequests)
+            assertEquals(1, server.downloads.size)
+            assertEquals("test-1", repo.releaseId)
+        }
+    }
+
+    @Test fun onlyMarkedPackageUsesLocalInstallResponse() = withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val imv=CandidateProfiles.all.single { it.packageName == "imv" }
+            server.addApplication(imv)
+            val config=JSONObject().put("baseUrl","http://127.0.0.1:${server.metadata.localPort}")
+                .put("releaseId","test-1").put("debugPackages",JSONArray().put(imv.packageName))
+            val repo=ProjectRepository(config.toString().toByteArray(), { server.json.toString().toByteArray() })
+            assertTrue(repo.prepare(dir, mousepad.appId))
+            assertTrue(server.installRequests.isEmpty())
+            assertTrue(repo.prepare(dir, imv.appId))
+            assertEquals(listOf(imv.appId to imv.version),server.installRequests)
+        }
+    }
+
     @Test fun unavailableServerReportsConnectionFailure()=withDirectory { dir ->
         val port=ServerSocket(0).use { it.localPort }
-        val repo=repository(port,dir)
-        assertFalse(repo.refresh())
-        assertEquals("尝试访问应用服务失败",repo.error)
-        assertTrue(repo.applications.isEmpty())
+        val repo=repository(port,listOf(mousepad.packageName)) { body().toString().toByteArray() }
+        assertTrue(repo.refresh())
+        assertThrows(ProjectRepositoryConnectionException::class.java) { repo.prepare(dir,mousepad.appId) }
     }
 
     @Test fun oldEnvironmentAndExpiredCatalogDoNotBlockDownloadsButPathsStayBounded()=withDirectory { dir ->
-        val repo=repository(9,dir)
+        val repo=repository(9,emptyList()) { body().toString().toByteArray() }
         val value=body().put("environmentVersion","older-than-apk").put("rootfsVersion","other-base")
             .put("runtimeId","legacy-runtime").put("expiresAt",1).put("sequence",0)
             .put("schemaVersion",99).put("minimumApkVersion",999).put("channel","other")
@@ -133,7 +155,7 @@ class ProjectRepositoryTest {
             server.update()
             val repo=server.repo()
             assertTrue(repo.prepare(dir,mousepad.appId))
-            assertEquals("99-1",repo.applications.single().version)
+            assertEquals(mousepad.version,repo.applications.single().version)
             assertEquals(mousepad.desktopId,repo.applications.single().desktopId)
             assertEquals(mousepad.launchProfileId,repo.applications.single().launchProfileId)
             assertEquals(mousepad.name,repo.applications.single().name)
@@ -167,9 +189,9 @@ class ProjectRepositoryTest {
         Fixture(dir).use { server ->
             server.metadataStatus="404 Not Found"
             val repo=server.repo()
-            assertFalse(repo.refresh());assertEquals("应用缺失",repo.error)
+            assertThrows(ProjectRepositoryApplicationMissingException::class.java) { repo.prepare(dir,mousepad.appId) }
             server.metadataStatus="503 Service Unavailable"
-            assertFalse(repo.refresh());assertEquals("尝试访问应用服务失败",repo.error)
+            assertThrows(ProjectRepositoryConnectionException::class.java) { repo.prepare(dir,mousepad.appId) }
         }
     }
 
@@ -408,7 +430,11 @@ class ProjectRepositoryTest {
                 .put("url","https://127.0.0.1:${files.localPort}/files/$name"))
             update();return name
         }
-        fun repo()=repository(metadata.localPort,dir)
+        fun repo(): ProjectRepository {
+            val apps=json.getJSONArray("apps")
+            val packages=(0 until apps.length()).map { apps.getJSONObject(it).getString("packageName") }.distinct()
+            return repository(metadata.localPort, packages) { current }
+        }
         private fun serve(server: ServerSocket, storage: Boolean) {
             workers += Thread {
                 while(!server.isClosed) try { server.accept().use { socket ->

@@ -35,7 +35,7 @@ private fun Array<AnimationResource>.boundClip(name: String): AnimationResource?
     firstOrNull { it.getName() == name } ?: singleOrNull()
 
 /** Live rendered skin; the logical collider never inherits the spring or animated bounds. */
-internal class WidgetDeskNoteRig private constructor(val back: Entity, private val tracks: List<Track>) : AutoCloseable {
+internal class WidgetDeskNoteRig private constructor(val back: Entity, val cover: Entity, private val tracks: List<Track>) : AutoCloseable {
     private class Track(private val target: Entity, playback: AnimationResource) {
         private val once = lazy(LazyThreadSafetyMode.NONE) { playback.repeat(0) }
         private var player: AnimationPlaybackController? = null
@@ -71,12 +71,13 @@ internal class WidgetDeskNoteRig private constructor(val back: Entity, private v
                 setOf("DeskNoteGlass", "DeskNoteRig", "DeskNote_TearOffPaper"))
             val rig = roots.single { it.getName() == "DeskNoteRig" }
             val back = rig.getChildren().single { it.getName() == "BackPanel" }
+            val cover = rig.getChildren().single { it.getName() == "Cover" }
             val tracks = loaded.findSkeletonRootEntity(true).map { target ->
                 Track(target, target.getAnimationResources().boundClip("BookPlayback")
                     ?: error("DeskNote bound BookPlayback animation unavailable"))
             }
             check(tracks.isNotEmpty())
-            val result = WidgetDeskNoteRig(back, tracks)
+            val result = WidgetDeskNoteRig(back, cover, tracks)
             try { result.sample(false, 0f); return result }
             catch (failure: Throwable) { result.close(); throw failure }
         }

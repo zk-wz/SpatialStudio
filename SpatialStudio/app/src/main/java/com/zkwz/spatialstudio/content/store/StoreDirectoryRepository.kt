@@ -26,7 +26,9 @@ internal interface StoreDirectorySource {
     fun save(snapshot: StoreDirectorySnapshot)
 }
 
-internal class StoreDirectoryRepository(origin: String, file: File) : StoreDirectorySource {
+internal class StoreDirectoryRepository(origin: String, file: File, initialBody: ByteArray) : StoreDirectorySource {
+    @Volatile var currentBody: ByteArray = initialBody
+        private set
     private val endpoint = URI("$origin/v1/store/catalog.json")
     private val cache = AtomicFile(file)
 
@@ -38,7 +40,7 @@ internal class StoreDirectoryRepository(origin: String, file: File) : StoreDirec
             val body = it.readNBytes(MAX_CATALOG_BYTES + 1)
             val digest = sha256(body)
             if (expected != digest.toHex()) throw IOException("stored catalog digest mismatch")
-            parse(body, digest)
+            parse(body, digest).also { currentBody = it.body }
         }
     }
 

@@ -19,7 +19,6 @@ enum class WindowContentSource(internal val hasSideControls: Boolean = false,
     HOST_SETTINGS(true, dpLayout = true),
     HOST_MODEL_PLACEMENT(true, dpLayout = true),
     HOST_APP_CENTER(true, dpLayout = true),
-    HOST_WIDGETS(true, dpLayout = true),
     // Independent paper remains layout-manageable without a window-side tool attachment.
     HOST_NOTE_PAPER(dpLayout = true, independentlyManaged = true),
     HOST_WIDGET_MENU(dpLayout = true, independentlyManaged = false);
@@ -42,7 +41,7 @@ enum class OnboardingDemoKind(internal val titleRes: Int,internal val isPractice
 }
 
 /** A transient tool surface belongs to one placed object, not to a saved paper or a desktop slot. */
-data class WidgetMenuTarget(val widgetId: String, val kind: DeskWidgetKind, val clipboardFor: WindowId? = null)
+data class WidgetMenuTarget(val widgetId: String, val kind: DeskWidgetKind, val libraryFor: WindowId? = null)
 
 data class WindowRecord(
     val windowId: WindowId,

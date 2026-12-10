@@ -411,7 +411,7 @@ class DeviceDebugProvider : ContentProvider() {
                             if (com.zkwz.spatialstudio.windowhost.DebugHandProtection.pointer(requireNotNull(extras).getInt("root_id"),
                                 extras.getString("source") ?: "")) "ok" else "target_unavailable")
                         "hand_protection_click" -> JSONObject().put("result",
-                            if (com.zkwz.spatialstudio.windowhost.DebugHandProtection.click(requireNotNull(extras).getInt("root_id"), extras.getString("button") == "keyboard", extras.getString("button") == "scroll", extras.getString("button") == "handle", extras.getString("direct") == "true", extras.getString("mouse") == "true")) "ok" else "target_unavailable")
+                            if (com.zkwz.spatialstudio.windowhost.DebugHandProtection.click(requireNotNull(extras).getInt("root_id"), extras.getString("button"), extras.getString("direct") == "true", extras.getString("mouse") == "true")) "ok" else "target_unavailable")
                         else -> JSONObject().put("result", "ok")
                     }
                     body.put("windows", com.zkwz.spatialstudio.windowhost.DebugHandProtection.states())
