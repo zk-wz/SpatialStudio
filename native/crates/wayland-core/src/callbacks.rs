@@ -83,8 +83,8 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
     /// corresponding buffer size. No text is included.
     fn on_ime_cursor(&self, window_id: String, bounds: [i32; 6]);
 
-    /// Non-sensitive client copy dispatched by a bounded pipe worker, never a system clipboard write.
-    fn on_note_copy(&self, bytes: Vec<u8>, mime: &'static str, copied_at: i64);
+    /// Non-sensitive client copy dispatched by a bounded pipe worker.
+    fn on_guest_copy(&self, bytes: Vec<u8>, mime: &'static str, copied_at: i64, system: bool, history: bool);
     fn on_drag_started(&self, drag_id: String, window_id: String, button: u32);
     fn on_drag_ended(&self, drag_id: String, accepted: bool);
     /// Bounded premultiplied RGBA icon, never logged or persisted.

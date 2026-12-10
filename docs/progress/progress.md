@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+2026-12-10 Linux 复制同步到一体机系统剪贴板：Shared/Full 共用实际 Clipboard selection，优先源应用纯文本，纯图沿既有 PNG URI 输出，保留 Linux 原始格式和既有反向入口；按复制时间和来源标记处理同步，不记录正文。Debug 组装、模块边界及保留数据仅安装通过，未启动或运行测试，待用户手测。[实施Plan](GUEST-CLIPBOARD-PLAN.md)
+
 2026-12-10 用户确认Linux输入响应很好、原生已大幅改善但仍略慢，Shared内置输入法长按退格不连续。热Host在IO以原维护使用权确认RUNNING后一次Main核对，冷启动不变，非当前Host编辑器不订阅候选；Shared的真实物理重复DOWN交Fcitx、Guest普通按键去重和Native重复保持，Host未消费重复原样回输。Debug、窗口规格源码编译、模块边界及保留数据仅安装通过，用户随后确认当前相关修改效果很好；逐项计时及Release未验。[实施Plan](UNIFIED-INPUT-METHOD-PLAN.md#133-热原生路径及shared长按退格)
 
 2026-12-10 用户确认Linux输入已非常快，原生翻译仍慢且选中无插入光标。Host每次回复一次InputConnection事务，首尾光标不读取全文，候选独立订阅；翻译未提交拼音仅在真实EditText内变化，提交同步业务模型，外部新文本保留原来源；Full原生编辑器按实际Stage焦点与文字布局绘制光标。Debug、窗口规格源码编译、模块边界、样式及保留数据仅安装通过；原生响应、候选和实际光标待用户手测。[实施Plan](UNIFIED-INPUT-METHOD-PLAN.md#132-原生编辑响应及翻译光标)

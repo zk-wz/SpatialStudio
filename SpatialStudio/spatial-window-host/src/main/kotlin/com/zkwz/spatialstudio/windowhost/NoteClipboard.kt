@@ -151,11 +151,13 @@ class NoteClipboard internal constructor(private val application: Application) {
             if (!canRead()) return
             try {
                 val description = manager.primaryClipDescription ?: return
-                if (description.noteSensitive() || description.timestamp <= store.clearedAt ||
+                if (description.noteSensitive() || description.extras?.containsKey(ClipboardBridge.GUEST_COPY_TIME_EXTRA) == true ||
+                    description.timestamp <= store.clearedAt ||
                     (!change && description.timestamp == store.lastHostCopy)) return
                 val clip = manager.primaryClip ?: return
                 // Metadata and data are separate Binder calls; a new (sensitive) copy can intervene.
-                if (canRead() && !clip.description.noteSensitive() && clip.itemCount > 0) acquire(clip, change)
+                if (canRead() && !clip.description.noteSensitive() &&
+                    clip.description.extras?.containsKey(ClipboardBridge.GUEST_COPY_TIME_EXTRA) != true && clip.itemCount > 0) acquire(clip, change)
             } catch (_: SecurityException) {
                 // Access can be revoked between focus dispatch and the platform clipboard read.
             }

@@ -10,8 +10,13 @@ const MAX_NOTE_TEXT_BYTES: usize = 64 * 1024;
 
 pub(crate) fn offered_format(mimes: &[String]) -> Option<&'static str> {
     ["image/png", "image/jpeg", "image/webp", "image/heif", "image/heic", "image/avif",
-        "image/bmp", "image/gif", "image/x-icon", "image/vnd.microsoft.icon",
-        "text/plain;charset=utf-8", "text/plain", "UTF8_STRING"]
+        "image/bmp", "image/gif", "image/x-icon", "image/vnd.microsoft.icon"]
+        .into_iter().find(|mime| mimes.iter().any(|have| have.as_str() == *mime))
+        .or_else(|| offered_text(mimes))
+}
+
+pub(crate) fn offered_text(mimes: &[String]) -> Option<&'static str> {
+    ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"]
         .into_iter().find(|mime| mimes.iter().any(|have| have.as_str() == *mime))
 }
 
@@ -56,6 +61,8 @@ mod copy_tests {
     #[test]
     fn image_beats_text_fallback_and_uri_is_not_a_content_source() {
         assert_eq!(offered_format(&["text/plain".into(), "image/png".into()]), Some("image/png"));
+        assert_eq!(offered_text(&["image/png".into(), "text/plain".into()]), Some("text/plain"));
+        assert_eq!(offered_text(&["image/png".into()]), None);
         assert_eq!(offered_format(&["text/uri-list".into()]), None);
         assert_eq!(offered_format(&["image/jpeg".into(), "text/plain".into()]), Some("image/jpeg"));
         assert_eq!(offered_format(&["image/webp".into()]), Some("image/webp"));

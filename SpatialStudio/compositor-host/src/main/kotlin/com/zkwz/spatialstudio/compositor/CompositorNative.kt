@@ -147,7 +147,7 @@ object CompositorNative {
         fun onImeEnable(windowId: String, purpose: Int, hint: Int)
         fun onImeDisable(windowId: String)
         fun onImeCursor(windowId: String, x: Int, y: Int, width: Int, height: Int, bufferWidth: Int, bufferHeight: Int)
-        fun onNoteCopy(bytes: ByteArray, mime: String, copiedAt: Long)
+        fun onGuestCopy(bytes: ByteArray, mime: String, copiedAt: Long, system: Boolean, history: Boolean)
         fun onDragStarted(dragId: String, windowId: String, button: Int)
         fun onDragEnded(dragId: String, accepted: Boolean)
         fun onDragIcon(dragId: String, width: Int, height: Int, rgba: ByteArray)

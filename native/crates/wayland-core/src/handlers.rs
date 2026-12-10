@@ -639,18 +639,39 @@ impl SelectionHandler for CoreState {
         let Some((rx, tx)) = clipboard_pipe() else {
             return;
         };
+        // The system clipboard prefers an application-provided plain-text representation.
+        // Keep the original selection and the existing image-preferred history capture.
+        let text_pipe = if mime.starts_with("image/") {
+            crate::clipboard::offered_text(&mimes).and_then(|text_mime| {
+                clipboard_pipe().map(|(rx, tx)| (text_mime, rx, tx))
+            })
+        } else { None };
+        let (text_read, text_send) = match text_pipe {
+            Some((mime, rx, tx)) => (Some((mime, rx)), Some((mime, tx))),
+            None => (None, None),
+        };
         use std::sync::atomic::Ordering;
         let readers = self.clipboard_readers.clone();
         if readers.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < 4).then_some(n + 1)).is_err() {
             return;
         }
         let callbacks = self.callbacks.clone();
-        if std::thread::Builder::new().name("note-clipboard".into()).spawn(move || {
+        if std::thread::Builder::new().name("guest-clipboard".into()).spawn(move || {
+            let mut published_text = false;
+            if let Some((text_mime, text_rx)) = text_read {
+                if let Some(bytes) = crate::clipboard::read_copy(text_rx, text_mime) {
+                    callbacks.on_guest_copy(bytes, text_mime, copied_at, true, false);
+                    published_text = true;
+                }
+            }
             if let Some(bytes) = crate::clipboard::read_copy(rx, mime) {
-                callbacks.on_note_copy(bytes, mime, copied_at);
+                callbacks.on_guest_copy(bytes, mime, copied_at, !published_text, true);
             }
             readers.fetch_sub(1, Ordering::AcqRel);
         }).is_ok() {
+            if let Some((text_mime, text_tx)) = text_send {
+                source.send(text_mime.to_owned(), text_tx);
+            }
             source.send(mime.to_owned(), tx);
         } else {
             self.clipboard_readers.fetch_sub(1, Ordering::AcqRel);

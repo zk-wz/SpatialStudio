@@ -342,6 +342,10 @@ SpatialStudio自有Android编辑器与Guest统一使用所选输入法，Fcitx�
 
 Full附件键盘能力在全部AttachmentPanel声明的统一入口应用，默认receivesKeyboardInput=false；业务正文及真实编辑面板显式启用。V2 ViewLink直接挂在Stage Activity内容树，非独立Window，禁止以附件rootView为独占窗口修改共享Stage标志；禁用能力通过该附件ComposeView的原生子树焦点隔离实现，Legacy独立根才同步NOT_FOCUSABLE。纯ECS模型没有原生编辑端，保持不可成为键盘输入目标；候选、入口、键盘、chrome、区域及预览均不借业务窗口身份启用。
 
+### Linux 复制与系统剪贴板
+
+Shared 与 Full 中，用户在 Linux 应用执行复制（含快捷键及应用内菜单）时，由单一 Smithay Clipboard selection 事件立即向一体机 Android 系统剪贴板提供兼容内容，无须另行复制或粘贴触发。源应用提供纯文本时使用该实际文本（包括富文本、图片同时声明的文本表现），保留 Linux 原始 selection 及其全部格式；只有受支持的位图数据而无可读取文本时，使用现有有界 PNG 缓存及系统授权 URI，支持图片的 Android 应用可粘贴，不自动 OCR、不用路径或 Base64 冒充文字。文件 URI、未知格式和 Primary 划选保持原行为。已有私密源过滤、传输限制及 Guest 焦点约束保持；异步传输按复制时间避免旧项覆盖新项，来源标记避免回流覆盖 Linux 原内容。不采集正文日志，不改变 Android→Linux 现有入口。验收：在 Shared/Full 各从 Linux 复制普通及富文本后切到一体机其他应用粘贴，得到真实文字；Linux 自身富格式粘贴保持；纯图由支持图片的应用消费，快速连续复制最终保留新项。
+
 ## 11. 层序与遮挡
 
 窗口任务关系不改变原有遮挡family语义。成员仍各自拥有真实内容、必要附件与受控层序；置顶、距离例外和羽化继续复用已有经过验证的公共路径，不另加一个独立排序器。

@@ -308,12 +308,14 @@ class CompositorHost(
             }
         }
 
-        override fun onNoteCopy(bytes: ByteArray, mime: String, copiedAt: Long) {
+        override fun onGuestCopy(bytes: ByteArray, mime: String, copiedAt: Long, system: Boolean, history: Boolean) {
             if (focusedWindows.isEmpty()) return
             // Called only by a bounded native pipe worker. Keep its lease until the private copy finishes;
             // never accumulate an unbounded main-handler queue of 16 MiB arrays.
             kotlinx.coroutines.runBlocking(Dispatchers.Main.immediate) {
-                if (focusedWindows.isNotEmpty()) windowHost.noteClipboard.guestCopy(bytes, mime, copiedAt)
+                if (focusedWindows.isEmpty()) return@runBlocking
+                if (system) windowHost.publishGuestClipboard(bytes, mime, copiedAt)
+                if (history) windowHost.noteClipboard.guestCopy(bytes, mime, copiedAt)
             }
         }
 

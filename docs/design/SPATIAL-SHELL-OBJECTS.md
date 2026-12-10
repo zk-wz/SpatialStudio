@@ -62,7 +62,7 @@ Shared 主控室没有「空间组件」页、摆件、附属面板或独立便�
 |媒体信息与控制|Guest 播放器遵循 [MPRIS Player](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html)；Host 内置播放器直接复用已有媒体会话和指令|两类来源有不同身份；用户选定的播放器优先，无来源显示空闲。播放、上一首、下一首、定位按源能力展示，不把所有来源说成支持全部动作|
 |窗口、工作区与导航|业务窗口注册、Smithay 的真实窗口事件和现有 Shell 桌面状态|启动器、导航及物品都引用同一身份；不从屏幕识别标题、轮询进程或向 Guest 暴露第二份工作区|
 |设备电量、网络、音量|设备电量与网络连接取 Host 可见的系统事实；设备音量和 Guest 流音量是不同控制目标|只有对应需求出现才接入，界面明确控制对象；PRoot 中的 `/proc`、电池或声卡枚举不代表整个头显|
-|通知与剪贴板|Android 取应用获焦时系统允许读取的当前剪贴项；Linux 取现有 Smithay 会话的复制事件；两端单向汇入便签历史|自动收录文字和图片，不回写任一系统剪贴板，不收录已标敏感的项。图片只读系统已授予访问的图像内容或 Guest 主动提供的图像流，不读任意文件、网址或 Intent。[Android 的焦点限制](https://developer.android.com/about/versions/10/privacy/changes#clipboard-data)意味着不能补读离开应用期间已被覆盖的条目。Guest 桌面通知不属于剪贴板服务|
+|通知与剪贴板|Android 取应用获焦时系统允许读取的当前剪贴项；Linux 取现有 Smithay 会话的复制事件；两端单向汇入便签历史|自动收录文字和图片，便签历史本身不回写系统剪贴板；Linux→Android 共享由[公共剪贴板桥](SPATIAL-SHELL.md#linux-复制与系统剪贴板)独立负责，不收录已标敏感的项。图片只读系统已授予访问的图像内容或 Guest 主动提供的图像流，不读任意文件、网址或 Intent。[Android 的焦点限制](https://developer.android.com/about/versions/10/privacy/changes#clipboard-data)意味着不能补读离开应用期间已被覆盖的条目。Guest 桌面通知不属于剪贴板服务|
 
 媒体适配绑定到正在运行的 Guest 会话，不为摆出媒体控件而启动 PRoot。需要媒体时建立一条会话连接，先订阅服务所有者和属性变化，再合并初始枚举及快照；播放器退出或同名服务更换所有者时，旧实例不再接受命令。`PropertiesChanged` 更新元数据与状态，`Seeked` 修正进度；可见且正在播放时从上次采样按单调时钟和当前速率推算显示位置，暂停即停。多个物品、导航和编辑面板共享订阅；不逐帧访问总线，不反复执行 `playerctl`。Guest 重启使旧连接、待发命令及旧进度失效；新会话重新发现，不重放控制。离线只影响媒体来源，不使整个资源库变灰。Host 内置播放器无需绕行 Linux。首批不引入跨进程通用 RPC；有实际跨界需要时，只传该领域的状态和动作。
 

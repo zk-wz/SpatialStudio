@@ -66,7 +66,7 @@ struct JniCompositorCallbacks {
     on_ime_enable: jni::objects::JMethodID,
     on_ime_disable: jni::objects::JMethodID,
     on_ime_cursor: jni::objects::JMethodID,
-    on_note_copy: jni::objects::JMethodID,
+    on_guest_copy: jni::objects::JMethodID,
     on_drag_started: jni::objects::JMethodID,
     on_drag_ended: jni::objects::JMethodID,
     on_drag_icon: jni::objects::JMethodID,
@@ -421,7 +421,7 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         });
     }
 
-    fn on_note_copy(&self, bytes: Vec<u8>, mime: &'static str, copied_at: i64) {
+    fn on_guest_copy(&self, bytes: Vec<u8>, mime: &'static str, copied_at: i64, system: bool, history: bool) {
         let _ = with_env(|env| {
             env.with_local_frame(2, |env| {
                 let array: JObject = env.byte_array_from_slice(&bytes)?.into();
@@ -431,9 +431,11 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                     JValue::Object(&array).as_jni(),
                     JValue::Object(&mime).as_jni(),
                     JValue::Long(copied_at).as_jni(),
+                    JValue::Bool(system.into()).as_jni(),
+                    JValue::Bool(history.into()).as_jni(),
                 ];
                 unsafe {
-                    env.call_method_unchecked(&self.listener, self.on_note_copy,
+                    env.call_method_unchecked(&self.listener, self.on_guest_copy,
                         ReturnType::Primitive(Primitive::Void), &args).map(|_| ())
                 }
             })
@@ -581,7 +583,7 @@ fn load_methods(
             .ok()?,
         env.get_method_id(class, "onImeDisable", "(Ljava/lang/String;)V")
             .ok()?,
-        env.get_method_id(class, "onNoteCopy", "([BLjava/lang/String;J)V")
+        env.get_method_id(class, "onGuestCopy", "([BLjava/lang/String;JZZ)V")
             .ok()?,
     ))
 }
@@ -636,7 +638,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_window_rejected,
         on_ime_enable,
         on_ime_disable,
-        on_note_copy,
+        on_guest_copy,
     )) = load_methods(&mut env, &class)
     else {
         return to_jstring(&mut env, &err_json(5001, "listener methods missing"));
@@ -670,7 +672,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_window_rejected,
         on_ime_enable,
         on_ime_disable,
-        on_note_copy,
+        on_guest_copy,
         on_window_presentation_changed: match env.get_method_id(
             &class,
             "onWindowPresentationChanged",

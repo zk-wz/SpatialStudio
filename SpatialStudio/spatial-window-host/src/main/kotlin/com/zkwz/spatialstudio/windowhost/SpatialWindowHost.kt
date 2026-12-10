@@ -77,6 +77,8 @@ class SpatialWindowHost(
     internal val modelWorldArchive = ModelWorldArchive(java.io.File(context.filesDir, "model-worlds.json"))
     internal val noteWindows = NoteWindows(this, context)
     val noteClipboard = NoteClipboard(context.applicationContext as android.app.Application)
+    suspend fun publishGuestClipboard(bytes: ByteArray, mime: String, copiedAt: Long) =
+        ClipboardBridge.publishGuestCopy(context.applicationContext, bytes, mime, copiedAt)
     internal val calendarWidgetMonths by lazy { CalendarWidgetMonths(context.applicationContext) }
     internal val audioDiscSettings by lazy { AudioDiscSettings(context.applicationContext) }
     val savedNotes get() = noteWindows.store.notes

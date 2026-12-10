@@ -90,7 +90,7 @@
   已提交光标矩形取实际 text-input focus，沿用 renderer 的 root/embedded/popup/subsurface
   原点映射至 owning container；连同当前 buffer 尺寸仅在变化时 upcall。重 enable 的编辑区
   generation、content type 与窗口焦点分别跟踪，不能因 owning WindowId 相同而漏切换。
-- **剪贴板**：`SelectionHandler` 将普通 Clipboard 复制事件的文本或受支持的位图经有界管道交给 Host 便签历史；敏感源不采集，Primary selection 仍由原路径管理。采集不写 Android 系统剪贴板、不替换 Guest selection。用户显式粘贴 Host 文字、复制截图时仍可走既有的 selection 提供者，不向 Guest 暴露整份历史。
+- **剪贴板**：`SelectionHandler` 将普通 Clipboard 复制事件经有界管道交给 Host 系统剪贴板桥，优先实际纯文本、其次受支持位图；同一事件的原有历史采集保持图片优先。敏感源不采集，Primary selection 仍由原路径管理；同步不替换 Guest selection。用户显式粘贴 Host 文字、复制截图时仍可走既有的 selection 提供者，不向 Guest 暴露整份历史。
 - **客户端 DnD 桥接**：`ClientDndGrabHandler::started` 在 Smithay 安装 grab 前取得已验证
   的源窗口/按钮，产生 token；`dropped` 在 pointer 锁内只清理会话与发结果 upcall，
   不得调用 pointer 查询/结束 grab。Host v1 motion 复用正常 surface-tree hit-test，
