@@ -157,7 +157,7 @@ private fun EyeHandControlSetting(graph: AppGraph, full: Boolean) {
         ManagementSectionHeading(stringResource(R.string.shell_interaction_settings_title))
         if (full) {
             EyeHandOption(stringResource(R.string.shell_gaze_cursor_settings_enabled), values.immersiveGazeCursorEnabled,
-                enabled && !gazeSaving) { graph.settings.saveImmersiveGazeCursorEnabled(it) }
+                enabled && !gazeSaving, stringResource(R.string.shell_gaze_cursor_settings_help)) { graph.settings.saveImmersiveGazeCursorEnabled(it) }
         }
         EyeHandOption(stringResource(R.string.management_hand_protection), values.windowHandProtection,
             enabled && !handSaving, stringResource(R.string.management_hand_protection_help)) { graph.settings.saveWindowHandProtection(it) }
@@ -167,23 +167,23 @@ private fun EyeHandControlSetting(graph: AppGraph, full: Boolean) {
 }
 
 @Composable
-private fun EyeHandOption(label: String, checked: Boolean, enabled: Boolean, help: String? = null, onChange: (Boolean) -> Unit) {
+private fun EyeHandOption(label: String, checked: Boolean, enabled: Boolean, help: String, onChange: (Boolean) -> Unit) {
     var helpOpen by remember { mutableStateOf(false) }
     com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(helpOpen)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementBody(label)
         Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
-        if (help != null) WorkspaceIconButton(
+        WorkspaceIconButton(
             onClick = { helpOpen = true },
             modifier = Modifier.size(36.dp),
             colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Transparent,
-                contentColor = workspaceComponentColors().labelPrimary),
+                contentColor = workspaceComponentColors().labelTertiary),
         ) {
             Icon(painterResource(R.drawable.ic_settings_info), stringResource(R.string.management_mode_help, label),
-                modifier = Modifier.size(22.dp))
+                modifier = Modifier.size(18.dp))
         }
     }
-    if (helpOpen && help != null) {
+    if (helpOpen) {
         BasicAlertDialog(onDismissRequest = { helpOpen = false }) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ManagementSubheading(label)

@@ -116,7 +116,7 @@ class SettingsRepositoryTest {
     }
 
     @Test fun obsoleteApplicationScrollSettingsAreIgnoredAndRemovedOnNextSuccessfulSave() = runTest {
-        val storage = MemoryStorage("""{"schemaVersion":1,"window.dragScroll":true,"window.dragScroll.defaultEnabled":true,"window.dragScroll.rememberApplications":true,"window.dragScroll.applicationModes":{"org.example.app":true},"future":17}""")
+        val storage = MemoryStorage("""{"schemaVersion":1,"window.dragScrollMode":true,"window.dragScroll":true,"window.dragScroll.defaultEnabled":true,"window.dragScroll.rememberApplications":true,"window.dragScroll.applicationModes":{"org.example.app":true},"future":17}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         assertFalse(repo.preferences().windowDragScroll)
         assertEquals(0, storage.writes)
@@ -128,7 +128,7 @@ class SettingsRepositoryTest {
         storage.failWrite = false
         assertTrue(repo.saveWindowDragScroll(true).await())
         val document = JSONObject(storage.text!!)
-        assertTrue(document.getBoolean("window.dragScrollMode"))
+        assertFalse(document.has("window.dragScrollMode"))
         assertFalse(document.has("window.dragScroll"))
         assertFalse(document.has("window.dragScroll.defaultEnabled"))
         assertFalse(document.has("window.dragScroll.rememberApplications"))
@@ -138,7 +138,7 @@ class SettingsRepositoryTest {
         assertTrue(repo.preferences().windowDragScroll)
     }
 
-    @Test fun dragScrollModeDefaultsOffAndOnlyExplicitSelectionPersists() = runTest {
+    @Test fun dragScrollModeDefaultsOffOnEveryStartupAndExplicitSelectionSurvivesReload() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"future":17}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         val before = repo.preferences()
@@ -147,11 +147,13 @@ class SettingsRepositoryTest {
         assertTrue(repo.saveWindowDragScroll(true).await())
         assertEquals(before.copy(windowDragScroll = true), repo.preferences())
         assertEquals(17, JSONObject(storage.text!!).getInt("future"))
-        assertTrue(SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences().windowDragScroll)
+        repo.reload()
+        assertTrue(repo.preferences().windowDragScroll)
+        assertFalse(SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences().windowDragScroll)
         assertTrue(repo.saveWindowDragScroll(false).await())
         repo.reload()
         assertFalse(repo.preferences().windowDragScroll)
-        for (value in listOf("\"true\"", "1", "null", "[]")) {
+        for (value in listOf("true", "false", "\"true\"", "1", "null", "[]")) {
             assertFalse(SettingsCodec.decode("""{"schemaVersion":1,"window.dragScrollMode":$value}""").values.windowDragScroll)
         }
     }

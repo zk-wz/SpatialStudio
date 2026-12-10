@@ -138,7 +138,6 @@ internal object SettingsCodec {
                         desktop = desktop.value,
                         windowHandProtection = doc.opt("window.handProtectionMode") as? Boolean
                             ?: (doc.opt("window.handProtection") == true && doc.opt("window.handProtectionDefaultLocked") == true),
-                        windowDragScroll = doc.opt("window.dragScrollMode") as? Boolean ?: false,
                         fileBrowser = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(
                             showHidden = doc.opt("files.showHidden") == true,
                             quickAccess = (doc.optJSONArray("files.quickAccess") ?: org.json.JSONArray()).let { rows ->
@@ -216,8 +215,8 @@ internal object SettingsCodec {
         .put("files.showHidden", values.fileBrowser.showHidden)
         .put("files.quickAccess", org.json.JSONArray(values.fileBrowser.quickAccess))
         .put("window.handProtectionMode", values.windowHandProtection)
-        .put("window.dragScrollMode", values.windowDragScroll)
         .apply {
+            remove("window.dragScrollMode")
             remove("window.handProtection")
             remove("window.handProtectionDefaultLocked")
             remove("window.dragScroll")
@@ -478,7 +477,8 @@ class SettingsRepository(
         try {
             val decoded = SettingsCodec.decode(storage.read())
             document = decoded.document
-            state.value = SettingsSnapshot(decoded.values, ready = true, writable = decoded.writable,
+            state.value = SettingsSnapshot(decoded.values.copy(windowDragScroll = state.value.values.windowDragScroll),
+                ready = true, writable = decoded.writable,
                 message = when (decoded.issue) {
                     "unsupported_schema" -> "设置格式不受支持"
                     null -> null

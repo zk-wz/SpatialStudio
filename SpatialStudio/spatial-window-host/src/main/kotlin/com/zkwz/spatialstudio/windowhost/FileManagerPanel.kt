@@ -96,7 +96,7 @@ fun androidFileRepository(context: Context): FileRepository {
 fun FileManagerSubwindow(onDismiss: () -> Unit, onAttach: (View) -> Unit = {}, onDetach: (View) -> Unit = {}, size: DpSize = DpSize(360.dp, 480.dp), visible: Boolean = true, position: androidx.compose.ui.window.PopupPositionProvider? = null, persistent: Boolean = false, wrapHeight: Boolean = false, content: @Composable () -> Unit) {
     val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
     val dismiss by rememberUpdatedState(onDismiss)
-    FileManagerPopup(visible = visible, onDismiss = {
+    WorkspaceAnimatedPopup(visible = visible, onDismiss = {
         if (!persistent && provider.windowHost.backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis())) dismiss()
     }, modifier = if (wrapHeight) Modifier.requiredWidth(size.width) else Modifier.requiredSize(size), cornerRadius = 12.dp,
         position = position ?: rememberSpatialPopupPositionProvider(horizontalPlacement = HorizontalPlacement.center(), verticalPlacement = VerticalPlacement.center()),
@@ -444,7 +444,7 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
 internal fun FileManagerMenu(onDismissRequest: () -> Unit, position: androidx.compose.ui.window.PopupPositionProvider? = null, visible: Boolean = true, width: Dp = 240.dp, height: Dp? = null, focusable: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     val bounds = Modifier.width(width).then(if (height != null) Modifier.height(height) else Modifier.heightIn(max = 360.dp))
-    FileManagerPopup(visible = visible, onDismiss = onDismissRequest, modifier = bounds, cornerRadius = 8.dp,
+    WorkspaceAnimatedPopup(visible = visible, onDismiss = onDismissRequest, modifier = bounds, cornerRadius = 8.dp,
         position = position ?: rememberSpatialPopupPositionProvider(horizontalPlacement = HorizontalPlacement.alignStart(), verticalPlacement = VerticalPlacement.below(offset = 4.dp)),
         properties = PopupProperties(focusable = focusable, dismissOnBackPress = true, dismissOnClickOutside = true, clippingEnabled = false, usePlatformDefaultWidth = false)) {
         PicoTheme { CompositionLocalProvider(LocalContentColor provides FileManagerColors.Ink) {

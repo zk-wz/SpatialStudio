@@ -186,7 +186,7 @@
     <string name="management_input_larger">Larger</string>
     <string name="management_reset_default">Reset</string>
     <string name="management_font_restart_notice">Restart the app to apply.</string>
-    <string name="management_hand_protection_help">Disables eye-hand clicks on window content when enabled.</string>
+    <string name="management_hand_protection_help">When enabled, eye-hand clicks inside windows are disabled, without affecting external elements such as title bars.</string>
     <string name="management_mode_help">About %1$s</string>
     <string name="management_hand_protection">Accidental touch protection</string>
     <string name="management_capability_question">Install extension</string>

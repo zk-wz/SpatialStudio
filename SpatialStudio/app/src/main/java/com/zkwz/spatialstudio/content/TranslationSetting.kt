@@ -6,11 +6,20 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.onFocusChanged
@@ -23,6 +32,11 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.AnnotatedString
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.windows.rememberSpatialPopupPositionProvider
+import com.pico.spatial.ui.design.windows.popup.HorizontalPlacement
+import com.pico.spatial.ui.design.windows.popup.VerticalPlacement
 import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.design.TextFieldDefaults
 import com.zkwz.spatialstudio.R
@@ -44,6 +58,7 @@ internal fun TranslationSetting(graph: AppGraph) {
             Switch(checked = value.enabled, enabled = enabled, onCheckedChange = { graph.settings.saveTranslationEnabled(it) })
         }
         if (value.enabled) {
+            ManagementSubheading(stringResource(R.string.translation_settings_languages))
             TranslationDefaultLanguages(graph, value, enabled)
             ManagementSubheading(stringResource(R.string.translation_settings_shortcuts))
             TranslationAction.entries.forEach { action ->
@@ -90,17 +105,51 @@ internal fun TranslationSetting(graph: AppGraph) {
     val chinese = LocalConfiguration.current.locales[0].language == "zh"
     fun label(language: TranslationLanguage, source: Boolean): String =
         if (language == TranslationLanguage.AUTO && !source) if (chinese) "自动选择" else "Automatic" else language.displayName(chinese)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (source in listOf(true, false)) {
             var picking by remember(source) { mutableStateOf(false) }
-            ManagementBody(stringResource(if (source) R.string.translation_settings_source else R.string.translation_settings_target))
-            Box {
-                ManagementButton(enabled = enabled, modifier = Modifier.testTag(if (source) "translation-default-source" else "translation-default-target"), onClick = { picking = !picking }) {
-                    Text(label(if (source) value.defaultSource else value.defaultTarget, source))
-                    Text(" ▾")
+            val selected = if (source) value.defaultSource else value.defaultTarget
+            val tag = if (source) "translation-default-source" else "translation-default-target"
+            ModelPresentationFrame(picking, selected, enabled)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ManagementBody(stringResource(if (source) R.string.translation_settings_source else R.string.translation_settings_target),
+                    Modifier.width(156.dp))
+                Box {
+                    ManagementButton(enabled = enabled, modifier = Modifier.width(200.dp).testTag(tag), onClick = { picking = !picking }) {
+                        Text(label(selected, source), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(painterResource(com.zkwz.spatialstudio.windowhost.R.drawable.ic_translation_down), null, Modifier.size(18.dp))
+                    }
+                    ManagementLanguageMenu(picking, selected, { picking = false }, { label(it, source) }) { language ->
+                        graph.settings.saveTranslationDefaults(if (source) language else value.defaultSource, if (source) value.defaultTarget else language)
+                        picking = false
+                    }
                 }
-                TranslationLanguageDropdown(picking, source, { picking = false }) { language ->
-                    graph.settings.saveTranslationDefaults(if (source) language else value.defaultSource, if (source) value.defaultTarget else language)
+            }
+        }
+    }
+}
+
+/** Settings owns its language menu appearance; only the spatial popup transport is shared. */
+@Composable private fun ManagementLanguageMenu(visible: Boolean, selected: TranslationLanguage,
+    onDismiss: () -> Unit, label: (TranslationLanguage) -> String, onSelect: (TranslationLanguage) -> Unit) {
+    val raster = workspaceUsesRaster()
+    val bounds = Modifier.width(200.dp).height(340.dp)
+    WorkspaceAnimatedPopup(visible = visible, onDismiss = onDismiss, modifier = bounds, cornerRadius = 16.dp,
+        position = rememberSpatialPopupPositionProvider(horizontalPlacement = HorizontalPlacement.alignEnd(),
+            verticalPlacement = VerticalPlacement.below(offset = 4.dp)),
+        properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = true,
+            clippingEnabled = false, usePlatformDefaultWidth = false), disableMaterialBackground = raster) {
+        PicoTheme {
+            val scroll = rememberLazyListState(initialFirstVisibleItemIndex = selected.ordinal)
+            LazyColumn(bounds.then(if (raster) Modifier.workspaceManagementPanelBackground(RoundedCornerShape(16.dp)) else Modifier)
+                .padding(8.dp).workspaceScrollMotion(scroll).managementScrollbar(scroll), state = scroll,
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(TranslationLanguage.entries, key = { it.code }) { language ->
+                    ManagementButton(onClick = { onSelect(language) }, modifier = Modifier.fillMaxWidth()
+                        .semantics { this.selected = language == selected },
+                        tone = if (language == selected) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY) {
+                        Text(label(language), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

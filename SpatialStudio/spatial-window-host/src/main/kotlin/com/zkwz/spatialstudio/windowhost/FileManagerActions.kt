@@ -120,7 +120,7 @@ internal fun FileSelectionActions(writable: Boolean, english: Boolean, contentEd
     var lastWritable by remember { mutableStateOf(writable) }
     if (visible) SideEffect { lastWritable = writable }
     val shownWritable = if (visible) writable else lastWritable
-    FileManagerPopup(visible = visible, onDismiss = {}, position = position, cornerRadius = 12.dp,
+    WorkspaceAnimatedPopup(visible = visible, onDismiss = {}, position = position, cornerRadius = 12.dp,
         properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false,
             clippingEnabled = false, usePlatformDefaultWidth = false)) {
         PicoTheme {

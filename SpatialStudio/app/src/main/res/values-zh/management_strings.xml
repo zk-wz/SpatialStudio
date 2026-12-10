@@ -186,7 +186,7 @@
     <string name="management_input_larger">放大</string>
     <string name="management_reset_default">恢复默认</string>
     <string name="management_font_restart_notice">重启应用后生效</string>
-    <string name="management_hand_protection_help">开启后禁用眼手点击窗口内容。</string>
+    <string name="management_hand_protection_help">开启后将禁用眼手在窗口内进行点击，对于标题栏等外部元素不影响</string>
     <string name="management_mode_help">%1$s说明</string>
     <string name="management_hand_protection">防误触模式</string>
     <string name="management_capability_question">安装扩展</string>

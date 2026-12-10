@@ -26,11 +26,11 @@
 
 - screenshot.enabled默认true；screenshot.capture/pin/closeAll缺省为F1/F3/Shift+F3，显式null表示删除，不能回退隐藏默认绑定。快捷键和开关沿同一单飞/Mutex/AtomicFile事务提交，保存成功后即时发布，冲突拒绝且保留旧值；恢复默认一次恢复三项绑定并保留总开关。功能页使用统一Management控件，快捷键录入不记录输入，未知字段与schema保护不变。
 
-- window.dragScrollMode是唯一实际拖动滚动设置，缺省false；所有窗口和快捷入口消费同一已提交值，开启立即生效，关闭取消旧滚动。旧window.dragScroll仅表示功能提供，不迁移成实际开启；旧可用性、启动默认和各应用记忆字段下次成功保存删除，其他未知字段保留。原单飞/Mutex/AtomicFile保存合同保持。
+- 拖动滚动为SettingsRepository进程内的唯一实际模式，每次Application启动为false；所有窗口和快捷入口消费同一已提交值，开启立即生效，关闭取消旧滚动。重读偏好保留当前会话值，旧window.dragScrollMode及旧可用性、启动默认和各应用记忆字段不再消费，下次成功保存删除，其他未知字段保留。原单飞/Mutex/AtomicFile保存合同保持。
 
 - files.showHidden默认false，files.quickAccess为至多64个规范绝对目录路径；三种文件面板共用，快捷访问按稳定路径去重并保持添加顺序。加入前由组合根验证实际授权目录并规范化别名，移除不要求目录仍存在；沿既有Mutex/AtomicFile事务成功提交才发布，不写路径或内容日志，不影响其它偏好。
 
-- translation.defaultSource/defaultTarget以稳定语言code保存，缺省均auto（中英互译）；未知值回到auto且读取不写入。来源/目标锚定下拉选择通过同一原子保存路径，不显示默认语言方向标题或中英互译预设，失败保留旧值；仅新开翻译采用默认值，已有会话保留当前语言和尺寸。
+- translation.defaultSource/defaultTarget以稳定语言code保存，缺省均auto（中英互译）；未知值回到auto且读取不写入。来源/目标各占一行，使用设置独立风格的锚定下拉，按当前值高亮并通过同一原子保存路径，使用「翻译语言」小标题，不显示独立中英互译预设，失败保留旧值；仅新开翻译采用默认值，已有会话保留当前语言和尺寸。
 
 - cache.sharedEnabled默认true，控制授权后的自动资源迁移、写回及安全删除本地副本；独立单飞并沿既有Mutex/AtomicFile保存，失败不发布新值，未知字段保留。开关不代表系统文件权限，不清理已有共享材料；未知schema或设置不可写时不自动迁移。
 

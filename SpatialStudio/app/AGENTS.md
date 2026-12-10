@@ -47,7 +47,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - 管理页的标签、应用分类、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
   上下文静默重置，事务状态仍以 Application 级 `StoreController.tx` 为唯一来源。
 - 管理主面板默认880×600dp，最小780×480dp、最大1920×1080dp，默认容器使用ContentSize并在其内容根节点声明windowConstraints；Full 独立应用中心在相同逻辑布局上用缩小后的物理尺寸与正文密度（默认2/3）；应用中心两列至五列，标题右侧“已安装”、固定240dp搜索框及刷新整体靠右，剩余空白放在标题后，不拉伸搜索框。
-- 应用中心搜索框左侧“已安装”使用标准Switch，与当前分类/搜索叠加并按真实installed字段过滤；状态由Application级StoreController仅在内存保存，切页与Activity重建保留，新Application默认关闭，不写偏好或SavedState。功能→眼手控制的防误触、拖动滚动均为实际模式Switch，默认关闭，旁边以圆圈i打开简短说明；保存继续经过SettingsRepository。
+- 应用中心搜索框左侧“已安装”使用标准Switch，与当前分类/搜索叠加并按真实installed字段过滤；状态由Application级StoreController仅在内存保存，切页与Activity重建保留，新Application默认关闭，不写偏好或SavedState。功能→眼手控制的防误触、拖动滚动均为实际模式Switch，默认关闭，与Full专属注视光标均以浅灰细线圆圈i打开简短说明；防误触持久保存，拖动滚动由SettingsRepository保持进程内状态，每次冷启动关闭。
 - `StoreTransactions` 持有异步事务状态并按本次 requestToken 忽略迟到回调；安装与卸载成功
   准备后直接提交，不提供二次确认；包/窗口保护与服务事务所有权不得绕过。提交前取消必须
   通知服务，解析期取消保留所有权到计划返回。计划准备完成后先下载实际所需的标准包，下载取消

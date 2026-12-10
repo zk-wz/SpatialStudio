@@ -18,20 +18,21 @@ import com.pico.spatial.ui.design.windows.SpatialPopup
 
 /** Native foreground window retained until its content finishes the closing transition. */
 @Composable
-internal fun FileManagerPopup(
+fun WorkspaceAnimatedPopup(
     visible: Boolean,
     onDismiss: () -> Unit,
     position: PopupPositionProvider,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
     properties: PopupProperties,
+    disableMaterialBackground: Boolean = true,
     onAttach: (View) -> Unit = {},
     onDetach: (View) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     if (LocalModelPanelContext.current != null) {
         if (visible) WorkspaceSpatialPopup(onDismissRequest=onDismiss,modifier=modifier,popupPositionProvider=position,
-            cornerRadius=cornerRadius,properties=properties,disableMaterialBackground=true) {
+            cornerRadius=cornerRadius,properties=properties,disableMaterialBackground=disableMaterialBackground) {
             val root = LocalView.current
             DisposableEffect(root) { onAttach(root); onDispose { onDetach(root) } }
             content()
@@ -43,7 +44,7 @@ internal fun FileManagerPopup(
     val shift = with(LocalDensity.current) { 6.dp.roundToPx() }
     if (state.currentState || state.targetState || !state.isIdle) {
         SpatialPopup(onDismissRequest = { if (visible) onDismiss() }, modifier = modifier,
-            popupPositionProvider = position, cornerRadius = cornerRadius, disableMaterialBackground = true,
+            popupPositionProvider = position, cornerRadius = cornerRadius, disableMaterialBackground = disableMaterialBackground,
             defaultMinWidth = Dp.Unspecified, defaultMinHeight = Dp.Unspecified,
             properties = PopupProperties(focusable = visible && properties.focusable,
                 dismissOnBackPress = properties.dismissOnBackPress, dismissOnClickOutside = properties.dismissOnClickOutside,
