@@ -216,6 +216,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
     val reference get() = anchor
 
     fun request(command: ShellDesktopCommand): ShellCommandResult = execute(command,false)
+    internal fun zoomMember(window: ModelWindow): Boolean = replan(zoomedId = window.id)
     fun addToCurrentTask(ids: List<WindowId>): ShellCommandResult {
         val task = desktop.state.value.activeTask
         return request(if (task == null) ShellDesktopCommand.CreateTask(ids) else ShellDesktopCommand.MergeTask(ids, task))
@@ -623,9 +624,9 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         // The bounded classroom preloads its other desktops; keep these few endpoints warm until lesson exit.
         residency.tick(parkBudget=if(teaching && lessonMode==ShellDesktopMode.CANOPY)0 else cleanupBudget)
     }
-    private fun replan() {
+    private fun replan(zoomedId: WindowId? = null): Boolean {
         val state = desktop.state.value
-        val reference = anchor ?: return
+        val reference = anchor ?: return false
         val actual = allFacts()
         // Continuous native resize commits its real pixels first. Only that member's footprint
         // follows the changed content; unchanged slots and every neighbour retain their geometry.
@@ -633,22 +634,32 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             val fact = actual[member.id]
             val before = plan?.windows?.get(member.id)?.size
             if (fact == null || before == null ||
-                before.width == fact.sizing.width && before.height == fact.sizing.height) member
+                member.id != zoomedId && before.width == fact.sizing.width && before.height == fact.sizing.height) member
             else member.copy(width = ShellCanopyLayout.span(fact.widthM),height = ShellCanopyLayout.span(fact.heightM))
-        }) else state
+        }) else if (zoomedId != null && state.mode == ShellDesktopMode.TILED) {
+            val fact = actual[zoomedId] ?: return false
+            val width = ceil(fact.widthM / ShellDesktopDefaults.CELL_M).toInt()
+            val height = ceil(fact.heightM / ShellDesktopDefaults.CELL_M).toInt()
+            state.withTopology(rows = state.rows.map { row -> row.copy(columns = row.columns.map { column ->
+                if (column.slot.id != zoomedId) column else column.copy(slot = column.slot.copy(
+                    widthCells = width, heightCells = height))
+            }) })
+        } else state
         val input = ShellLayoutInput(state,target,metadata.revision,actual,reference,preferences.forMode(state.mode),
-            allowResize = state.mode != ShellDesktopMode.CANOPY)
+            allowResize = zoomedId == null && state.mode != ShellDesktopMode.CANOPY)
         val result = when (state.mode) {
             ShellDesktopMode.TILED -> ShellTilingLayout().plan(input)
             ShellDesktopMode.FOCUS -> ShellFocusLayout().plan(input)
             ShellDesktopMode.CANOPY -> ShellCanopyLayout().plan(input)
-            ShellDesktopMode.FREEFORM -> return
+            ShellDesktopMode.FREEFORM -> return false
         }
         if(result is ShellPlanResult.Success) {
             val accepted=transitions.submit(nextInternal--,result.plan.copy(affected=affectedPlanWindows(transitions.applied,result.plan.windows)))
             this.result=accepted
             if(accepted is ShellCommandResult.Accepted && pendingFocus!=null)pendingFocusTransition=accepted.id
+            return accepted is ShellCommandResult.Accepted || accepted is ShellCommandResult.Unchanged
         } else if(result is ShellPlanResult.Rejected)this.result=ShellCommandResult.Rejected(result.reason,result.windows)
+        return false
     }
     override fun ensurePresentation(id: WindowId): Boolean {
         var window=scene.windows[id]

@@ -869,7 +869,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
 }
 
 /// nativeSurfaceReady(windowId: String, surface: Surface, width: Int, height: Int,
-/// contentCornerRadiusPx: Int, presentationRevision: Int): Long
+/// contentCornerRadiusPx: Int, presentationRevision: Int, renderWidth: Int, renderHeight: Int): Long
 /// Returns the SurfaceHandle (or 0 on failure).
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSurfaceReady(
@@ -881,6 +881,8 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     height: jint,
     content_corner_radius: jint,
     presentation_revision: jint,
+    render_width: jint,
+    render_height: jint,
 ) -> jlong {
     let Some(window_id) = parse_window_id(&mut env, &window_id) else {
         return 0;
@@ -899,6 +901,8 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
             height,
             content_corner_radius,
             presentation_revision: presentation_revision as u32,
+            render_width,
+            render_height,
         });
         handle.0 as jlong
     } else {
@@ -1121,7 +1125,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
-/// nativeResizeWindow(windowId: String, width: Int, height: Int)
+/// nativeResizeWindow(windowId: String, width: Int, height: Int, renderWidth: Int, renderHeight: Int)
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeResizeWindow(
     mut env: JNIEnv,
@@ -1129,6 +1133,8 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     window_id: JString,
     width: jint,
     height: jint,
+    render_width: jint,
+    render_height: jint,
 ) {
     let Some(window_id) = parse_window_id(&mut env, &window_id) else {
         return;
@@ -1142,6 +1148,8 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
             window_id,
             width,
             height,
+            render_width,
+            render_height,
         });
     }
 }

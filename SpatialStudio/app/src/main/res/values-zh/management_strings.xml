@@ -39,12 +39,12 @@
     <string name="management_advanced_contact_email">邮箱：[邮箱地址待补充]</string>
     <string name="management_advanced_contact_github">GitHub：[仓库链接待补充]</string>
     <string name="management_general">通用</string>
-    <string name="management_font_size">文字大小</string>
+    <string name="management_font_size">应用界面大小</string>
     <string name="management_files">文件</string>
     <string name="management_file_access">文件访问</string>
     <string name="management_about">关于</string>
     <string name="management_version_title">应用版本</string>
-    <string name="management_font_help">调整 Linux 应用的文字和界面大小。</string>
+    <string name="management_font_help">统一调整 Linux 应用内文字、图标和按钮等元素的大小及渲染尺度，重启后生效。</string>
     <string name="management_current">（当前）</string>
     <string name="management_restart">重启应用</string>
     <string name="management_restart_help">重启会关闭当前所有应用，请先保存文件。</string>

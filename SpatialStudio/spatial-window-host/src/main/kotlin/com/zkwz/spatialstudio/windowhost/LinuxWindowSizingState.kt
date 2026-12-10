@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 
 /** Window-owned bounds survive Activity replacement and late Surface/focus callbacks. */
 internal class LinuxWindowSizingState(sizing: LinuxWindowSizing) {
@@ -14,6 +15,32 @@ internal class LinuxWindowSizingState(sizing: LinuxWindowSizing) {
     var temporaryRenderSize by mutableStateOf<IntSize?>(null)
         private set
     val committedDisplaySize get() = committed
+    var renderSurfaceSize: IntSize? = null
+    var pendingZoomPercent: Int? = null
+    var zoomPercent by mutableStateOf(0)
+        private set
+    var zoomActive by mutableStateOf(false)
+        private set
+    val zoomFactor get() = (100 + zoomPercent) / 100f
+
+    fun selectZoom(percent: Int) {
+        zoomPercent = percent
+        zoomActive = true
+    }
+
+    fun displayPixels(pixels: IntSize): IntSize =
+        IntSize((pixels.width * zoomFactor).roundToInt(), (pixels.height * zoomFactor).roundToInt())
+
+    fun renderPixels(display: IntSize): IntSize =
+        IntSize((display.width / zoomFactor).roundToInt(), (display.height / zoomFactor).roundToInt())
+
+    fun displaySizing(value: LinuxWindowSizing): LinuxWindowSizing {
+        if (zoomPercent == 0) return value
+        fun scale(px: Int) = (px * zoomFactor).roundToInt()
+        return value.copy(width = scale(value.width), height = scale(value.height),
+            minWidth = scale(value.minWidth), minHeight = scale(value.minHeight),
+            maxWidth = scale(value.maxWidth), maxHeight = scale(value.maxHeight))
+    }
 
     val effective: LinuxWindowSizing
         get() = transientTarget?.let { natural.withTransientOverflow(it.width, it.height) } ?: natural

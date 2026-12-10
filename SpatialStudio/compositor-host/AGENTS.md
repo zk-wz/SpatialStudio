@@ -44,6 +44,7 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
   spatial-window-host；Activity/Surface 尚未 ready 时保留请求，`onSurfaceReady` 后补发。
   该路径只按 windowId/尺寸工作，禁止按 app-id、可执行文件或 toolkit 特判。
 - onWindowMinimizeRequest携带原生已提交显示根的WindowId和presentationRevision，回到同一主线程队列后由window-host执行系统最小化；不自行改变Surface、输入或模型状态，不复用关闭接口。
+- LinuxSurfaceSink 的 SurfaceReady/SizeChanged 独立传递实际输出像素和 Guest 渲染预算；Full 默认两者相同，Shared 放大镜保持 Guest 预算、增大或缩小实际输出。JNI 不按输出像素自动修改客体分辨率。
 - Linux 返回按标准键鼠输入进入合成器，由窗口所属客户端自行处理。compositor-host 只按单 seat 和实际 WindowId 派送输入。
 - Android/PICO 每个空间窗口各有 Activity，但 Wayland 只有一个 seat；pointer button
   所有权必须在本模块全局去重。跨 Activity 的 release 路由回原 press 窗口；新窗口

@@ -20,6 +20,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -30,8 +32,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.Text
 import androidx.compose.ui.viewinterop.AndroidView
 import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
@@ -57,7 +64,9 @@ internal fun NativeWindowSidePanel(
     onKeyboardAttach: (View) -> Unit, onKeyboardDetach: (View) -> Unit,
     placementKey: TranslationSidePlacement? = null, trackingResize: Boolean = false,
     translationOpen: Boolean = false, onTranslation: (() -> Unit)? = null,
+    zoomPercent: Int? = null, onZoom: (Int) -> Unit = {},
 ) {
+    var zoomMenu by remember(windowKey) { mutableStateOf(false) }
     var requestedOpen by remember(windowKey) { mutableStateOf(false) }
     var largeWindow by remember(windowKey) { mutableStateOf(false) }
     val reveal = remember(windowKey) { Animatable(0f) }
@@ -66,7 +75,7 @@ internal fun NativeWindowSidePanel(
     var committedFrames by remember(windowKey) { mutableIntStateOf(0) }
     val hoverGate = remember(windowKey) { SidePanelHoverGate() }
     var collapseDeadline by remember(windowKey) { mutableStateOf<Long?>(null) }
-    val geometry = sidePanelGeometry((if (protection) 1 else 0) + (if (keyboard) 1 else 0) + (if (onTranslation != null) 1 else 0))
+    val geometry = sidePanelGeometry((if (protection) 1 else 0) + (if (keyboard) 1 else 0) + (if (onTranslation != null) 1 else 0) + (if (zoomPercent != null) 1 else 0))
     val density = LocalDensity.current
     val view = LocalView.current
     val openSize = with(density) { IntSize(geometry.width.dp.roundToPx(), geometry.height.dp.roundToPx()) }
@@ -141,7 +150,8 @@ internal fun NativeWindowSidePanel(
             arrow.animateTo(1f, layoutTween(120))
         }
     }
-    LaunchedEffect(windowKey, collapseDeadline) {
+    LaunchedEffect(windowKey, collapseDeadline, zoomMenu) {
+        if (zoomMenu) return@LaunchedEffect
         val deadline = collapseDeadline ?: return@LaunchedEffect
         while (true) {
             val remaining = deadline - android.os.SystemClock.uptimeMillis()
@@ -150,15 +160,23 @@ internal fun NativeWindowSidePanel(
         }
         if (hoverGate.collapseIfDue(android.os.SystemClock.uptimeMillis())) {
             collapseDeadline = null
-            requestedOpen = hoverGate.targetOpen
+            requestedOpen = zoomMenu || hoverGate.targetOpen
         }
     }
     val controlActivated: () -> Unit = {
         hoverGate.controlClicked(android.os.SystemClock.uptimeMillis())
         collapseDeadline = hoverGate.autoCollapseAt
     }
+    val closeZoomMenu: () -> Unit = {
+        zoomMenu = false
+        controlActivated()
+        requestedOpen = hoverGate.targetOpen
+    }
     val controls = windowSideButtons(protection, locked, keyboard, keyboardExpanded,
-        onLock, onKeyboard, translationOpen, onTranslation, controlActivated)
+        onLock, onKeyboard, translationOpen, onTranslation, controlActivated) + listOfNotNull(
+        zoomPercent?.let { windowZoomControl(it, zoomMenu) {
+            if (zoomMenu) closeZoomMenu() else zoomMenu = true
+        } })
     SideEffect {
         marker.value?.let {
             it.nativeControls = controls
@@ -209,7 +227,7 @@ internal fun NativeWindowSidePanel(
                             moved, insidePanel, overHandle)
                         PointerEventType.Exit -> hoverGate.exit(change.uptimeMillis)
                     }
-                    requestedOpen = hoverGate.targetOpen
+                    requestedOpen = zoomMenu || hoverGate.targetOpen
                 }
             }
         }) {
@@ -238,11 +256,17 @@ internal fun NativeWindowSidePanel(
                 controls.forEach { control ->
                     key(control.tag, ready) {
                         control.bounds = remember { android.graphics.Rect() }
-                        NativeSideButton(control, ready, Modifier.onGloballyPositioned { coordinates ->
+                        Box {
+                            NativeSideButton(control, ready, Modifier.onGloballyPositioned { coordinates ->
                             val position = coordinates.positionInWindow()
                             control.bounds.set(position.x.roundToInt(), position.y.roundToInt(),
                                 (position.x + coordinates.size.width).roundToInt(), (position.y + coordinates.size.height).roundToInt())
                         })
+                            if (control.tag == WINDOW_ZOOM_TAG && zoomMenu && ready && zoomPercent != null) {
+                                WindowZoomMenu(zoomPercent, onDismiss = closeZoomMenu,
+                                    onSelect = { closeZoomMenu(); onZoom(it) })
+                            }
+                        }
                     }
                 }
 
@@ -288,15 +312,24 @@ internal class NativeSideControl(val tag: String, val active: Boolean, val icon:
 }
 
 @Composable
-internal fun NativeSideButton(control: NativeSideControl, ready: Boolean, modifier: Modifier, glass: Boolean = false) {
+internal fun NativeSideButton(control: NativeSideControl, ready: Boolean, modifier: Modifier, glass: Boolean = false,
+    label: String? = null) {
     val tint = if (glass) {
         if (control.active) ShellWindowControlAppearance.selectedColor else ShellWindowControlAppearance.contentColor
     } else Color(if (control.active) windowControlActive else windowControlInactive)
     Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
-        if (glass) Image(painterResource(control.icon), null, Modifier.size(24.dp).offset(y = 1.dp),
-            colorFilter = ColorFilter.tint(Color.Black.copy(alpha = .55f)))
-        Image(painterResource(control.icon), stringResource(control.description), Modifier.size(24.dp),
-            colorFilter = ColorFilter.tint(tint))
+        if (label == null) {
+            if (glass) Image(painterResource(control.icon), null, Modifier.size(24.dp).offset(y = 1.dp),
+                colorFilter = ColorFilter.tint(Color.Black.copy(alpha = .55f)))
+            Image(painterResource(control.icon), stringResource(control.description), Modifier.size(24.dp),
+                colorFilter = ColorFilter.tint(tint))
+        } else {
+            Text(label, color = tint, fontSize = 14.sp, maxLines = 1,
+                style = if (glass) PicoTheme.typography.bodyMedium.copy(
+                    shadow = Shadow(Color.Black.copy(alpha = .65f), Offset(0f, 1f), 2f))
+                else PicoTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { selected = control.active })
+        }
         // No clickable, native hover trigger or ring exists while hidden or transitioning.
         // Inserting this subtree only at rest also rejects DOWN-before-ready / UP-after-ready.
         if (ready) {

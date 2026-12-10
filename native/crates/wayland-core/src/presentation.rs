@@ -131,7 +131,7 @@ impl CoreState {
             self.refresh_embedded_root_capacity(&destination, Some(id));
         } else {
             self.embedded_order.retain(|child| child != id);
-            if let Some((w, h)) = self.physical_surface_sizes.get(id).copied() {
+            if let Some((w, h)) = self.render_surface_sizes.get(id).copied() {
                 let scale = self.ui_scale(id);
                 self.window_sizes
                     .insert(id.clone(), Size::from((scale.logical(w), scale.logical(h))));

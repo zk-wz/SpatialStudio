@@ -30,6 +30,8 @@ internal fun WindowSideControls(
     onLockedChanged: (Boolean) -> Unit = {},
     translationState: StateFlow<TranslationSidebarState>? = null,
     onOpenTranslation: (() -> Unit)? = null,
+    zoomPercent: Int? = null,
+    onZoom: (Int) -> Unit = {},
 ) {
     val view = LocalView.current
     val activity = remember(view) { view.context.sideControlsActivity() }
@@ -85,7 +87,8 @@ internal fun WindowSideControls(
                 onKeyboard = { if(keyboard.expanded)keyboard.close()else {beforeOpenBuiltinKeyboard();keyboard.open()} },
                 onKeyboardAttach = onKeyboardAttach, onKeyboardDetach = onKeyboardDetach,
                 placementKey = placement,
-                translationOpen = translation?.visible == true, onTranslation = onOpenTranslation.takeIf { translationAvailable })
+                translationOpen = translation?.visible == true, onTranslation = onOpenTranslation.takeIf { translationAvailable },
+                zoomPercent = zoomPercent, onZoom = onZoom)
         }
     }
 }

@@ -1284,6 +1284,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(hostRasters[raster.key]===raster)hostRasters.remove(raster.key)
         }
     }
+    internal fun zoomLinuxWindow(id: WindowId, ratio: Float): Boolean {
+        val window = windows[id] ?: return true
+        window.applyDisplayZoom(ratio)
+        if (window.managed && !shellForWindow(id).zoomMember(window)) {
+            window.applyDisplayZoom(1f / ratio)
+            return false
+        }
+        windowFocus.geometryChanged(id)
+        return true
+    }
     override fun resize(id: WindowId,sizing: LinuxWindowSizing)=windows[id]?.resize(sizing)==true
     override fun constraintsChanged(id: WindowId,sizing: LinuxWindowSizing) {
         windows[id]?.constraintsChanged(sizing)

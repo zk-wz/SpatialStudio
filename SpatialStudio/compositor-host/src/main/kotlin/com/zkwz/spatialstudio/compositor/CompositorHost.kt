@@ -587,6 +587,8 @@ class CompositorHost(
         width: Int,
         height: Int,
         contentCornerRadiusPx: Int,
+        renderWidth: Int,
+        renderHeight: Int,
     ) {
         val handle = CompositorNative.nativeSurfaceReady(
             windowId.raw,
@@ -595,6 +597,8 @@ class CompositorHost(
             height,
             contentCornerRadiusPx,
             windowHost.registry.windows.value[windowId]?.presentationRevision ?: return,
+            renderWidth,
+            renderHeight,
         )
         if (handle > 0) {
             surfaceHandles[windowId.raw] = handle
@@ -682,9 +686,10 @@ class CompositorHost(
             fraction.coerceIn(0f, 1f))
     }
 
-    override fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int) {
+    override fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int,
+        renderWidth: Int, renderHeight: Int) {
         if (width <= 0 || height <= 0) return
-        CompositorNative.nativeResizeWindow(windowId.raw, width, height)
+        CompositorNative.nativeResizeWindow(windowId.raw, width, height, renderWidth, renderHeight)
     }
 
     override fun onSurfaceGone(windowId: WindowId) {

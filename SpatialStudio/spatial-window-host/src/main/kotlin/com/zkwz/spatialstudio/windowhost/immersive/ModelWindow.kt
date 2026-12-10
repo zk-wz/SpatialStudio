@@ -160,8 +160,10 @@ internal class ModelWindow(
         memory.resolve(owner.position,owner.rotation,owner.scale)
     }
     private val logicalDensity=scene.host.immersiveLogicalDensity(id)
-    internal val pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}
-        ?:ModelWindowPlacement.layoutPixelsPerMeter(scene.defaultPixelsPerMeter(),logicalDensity)
+    internal var pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}
+        ?: (ModelWindowPlacement.layoutPixelsPerMeter(scene.defaultPixelsPerMeter(),logicalDensity) /
+            scene.host.windowZoomFactor(id))
+        private set
     internal val freeReferenceDistance get()=distanceScale.referenceDistance
     internal val freeDistanceScaleBase get()=distanceScale.baseScale
     private val distanceScale=ModelDistanceScale(savedPlacement?.referenceDistance,savedPlacement?.distanceScaleBase?:1f)
@@ -573,6 +575,25 @@ internal class ModelWindow(
         }
         frame.tick(now,dragging,activeControl)
     }
+    /** Change presentation units, not logical sizing or the Surface target. */
+    internal fun applyDisplayZoom(ratio: Float) {
+        pixelsPerMeter /= ratio
+        fun ModelGeometry.scaled() = ModelGeometry(widthPx, heightPx, revision,
+            widthM * ratio, heightM * ratio, hostRenderScale)
+        geometry = geometry.scaled()
+        contentGeometry = contentGeometry.scaled()
+        committedGeometry = committedGeometry?.scaled()
+        committedContentGeometry = committedContentGeometry?.scaled()
+        // Ordinary pending requests keep target identity; their committed metres are derived
+        // from the current density when the real frame arrives.
+        if (scene.host.fixedLinuxRenderSize(id) != null) requestedGeometry = requestedGeometry?.scaled()
+        spanGeometry = spanGeometry?.scaled()
+        updateBodyVisualSize()
+        plane.components.get<TransformComponent>()!!.position=contentOffset
+        layout()
+        scene.invalidateMasks()
+    }
+
     fun resize(value: LinuxWindowSizing): Boolean {
         if (closed) return false
         val normalized=normalizedSizing(value)
@@ -750,14 +771,18 @@ internal class ModelWindow(
             return
         }
         if(hostContent!=null || viewport==null || viewport.width<=0 || viewport.height<=0) {
-            geometry=target.geometry
-            contentGeometry=if(hostContent==null)target.geometry else hostGeometry(target.geometry)
+            geometry=if(hostContent==null)target.geometry.atCurrentDensity() else target.geometry
+            contentGeometry=if(hostContent==null)geometry else hostGeometry(target.geometry)
             return
         }
         geometry=ModelGeometry(viewport.width,viewport.height,target.geometry.revision,
             viewport.width/pixelsPerMeter,viewport.height/pixelsPerMeter)
-        contentGeometry=target.geometry
+        contentGeometry=target.geometry.atCurrentDensity()
+        updateBodyVisualSize()
     }
+    private fun ModelGeometry.atCurrentDensity() =
+        ModelGeometry(widthPx,heightPx,revision,widthPx/pixelsPerMeter)
+
     /** Surface pixels for a point in the full texture plane's local space. */
     internal fun surfacePixels(point: Vector3): androidx.compose.ui.geometry.Offset? {
         if(activeTarget==null)return null

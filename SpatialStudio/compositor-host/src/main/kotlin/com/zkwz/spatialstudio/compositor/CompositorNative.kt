@@ -36,6 +36,8 @@ object CompositorNative {
         height: Int,
         contentCornerRadiusPx: Int,
         presentationRevision: Int,
+        renderWidth: Int,
+        renderHeight: Int,
     ): Long
 
     /** IO-only, completes after both immutable GPU outputs reach their fences. */
@@ -50,8 +52,8 @@ object CompositorNative {
     external fun nativeEdgeFade(windowId: String, left: Boolean, right: Boolean, top: Boolean, bottom: Boolean,
         fraction: Float)
 
-    /** Resizes the live native target and sends an xdg configure. */
-    external fun nativeResizeWindow(windowId: String, width: Int, height: Int)
+    /** Resizes the actual output; xdg configure follows the independent raster budget. */
+    external fun nativeResizeWindow(windowId: String, width: Int, height: Int, renderWidth: Int, renderHeight: Int)
 
     /** Detaches a Surface (stale handles are ignored). */
     external fun nativeSurfaceGone(windowId: String, handle: Long)

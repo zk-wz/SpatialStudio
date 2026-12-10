@@ -200,6 +200,8 @@ pub struct CoreState {
     pub window_sizes: HashMap<WindowId, Size<i32, Logical>>,
     pub(crate) window_ui_scales: HashMap<WindowId, window_model::UiScale>,
     pub(crate) physical_surface_sizes: HashMap<WindowId, (i32, i32)>,
+    /// Guest raster budget is independent of output allocation (Shared display zoom).
+    pub(crate) render_surface_sizes: HashMap<WindowId, (i32, i32)>,
     pub(crate) ui_buffer_scale: i32,
     /// Radius applied to all four corners of the rendered Linux content.
     pub window_corner_radii: HashMap<WindowId, i32>,
@@ -534,6 +536,16 @@ impl CoreState {
         }
     }
 
+    /// Paint/input scale only. Never advertise this to Wayland or use it for configure.
+    pub(crate) fn presentation_scale(&self, id: &WindowId) -> f64 {
+        let root = self.root_window_ref(id);
+        let zoom = self.physical_surface_sizes.get(root)
+            .zip(self.render_surface_sizes.get(root))
+            .map(|((w, h), (rw, rh))| (*w as f64 / *rw as f64).min(*h as f64 / *rh as f64))
+            .unwrap_or(1.0);
+        self.ui_scale(root).factor() * zoom
+    }
+
     fn window_content_layout(
         &self,
         window_id: &WindowId,
@@ -845,10 +857,10 @@ impl CoreState {
             } => {
                 let root_id = self.root_window_id(&window_id);
                 let (content_origin, _) = self.window_content_layout(&root_id);
-                let scale = self.ui_scale(&root_id);
+                let scale = self.presentation_scale(&root_id);
                 let (x, y) = surface_pointer_location(
-                    scale.coordinate(x),
-                    scale.coordinate(y),
+                    x / scale,
+                    y / scale,
                     content_origin,
                 );
                 let pointer_location = Point::<f64, Logical>::from((x, y));
@@ -983,9 +995,9 @@ impl CoreState {
                     crate::input::PointerAxisSource::Wheel => AxisSource::Wheel,
                     crate::input::PointerAxisSource::Finger => AxisSource::Finger,
                 };
-                let scale = self.ui_scale(&window_id);
+                let scale = self.presentation_scale(&window_id);
                 let (vertical, horizontal) = if source == crate::input::PointerAxisSource::Finger {
-                    (scale.coordinate(vertical), scale.coordinate(horizontal))
+                    (vertical / scale, horizontal / scale)
                 } else {
                     (vertical, horizontal)
                 };
@@ -1181,7 +1193,7 @@ impl CoreState {
                 // A root that hosts embedded children keeps the full target as its interactive area.
                 let content_rect = if children.is_empty() {
                     let (_, rect) = self.window_content_layout(&root_id);
-                    let rect = rect.to_physical_precise_round(self.ui_scale(&root_id).factor());
+                    let rect = rect.to_physical_precise_round(self.presentation_scale(&root_id));
                     [rect.loc.x, rect.loc.y, rect.size.w, rect.size.h]
                 } else {
                     let scale = self.ui_scale(&root_id);
@@ -1245,13 +1257,13 @@ impl CoreState {
             .map(|s| s.h)
             .unwrap_or(self.config.window_height);
         let (root_origin, content_rect) = self.window_content_layout(&root_id);
-        let scale = self.ui_scale(&root_id);
+        let scale = self.presentation_scale(&root_id);
         let (width, height) = self
             .physical_surface_sizes
             .get(&root_id)
             .copied()
-            .unwrap_or((scale.pixels(width), scale.pixels(height)));
-        let content_rect = content_rect.to_physical_precise_round(scale.factor());
+            .unwrap_or(((width as f64 * scale).round() as i32, (height as f64 * scale).round() as i32));
+        let content_rect = content_rect.to_physical_precise_round(scale);
         let content_corner_radius = self
             .window_corner_radii
             .get(&root_id)
@@ -1272,7 +1284,7 @@ impl CoreState {
                 };
                 Some(host_renderer::TreeSurface {
                     surface,
-                    content_origin: origin.to_physical_precise_round(scale.factor()),
+                    content_origin: origin.to_physical_precise_round(scale),
                 })
             }).collect()
         } else {
@@ -1291,7 +1303,7 @@ impl CoreState {
             content_rect,
             content_corner_radius,
             edge,
-            scale: scale.factor(),
+            scale: scale,
         };
         let result = backend.render_tree(&request);
         if !repaint_content {
@@ -1522,6 +1534,8 @@ impl CoreState {
         height: i32,
         content_corner_radius: i32,
         presentation_revision: u32,
+        render_width: i32,
+        render_height: i32,
     ) {
         if self.host_presentation_revisions.get(&window_id) != Some(&presentation_revision) {
             return;
@@ -1558,14 +1572,17 @@ impl CoreState {
             window_id.clone(),
             content_corner_radius.clamp(0, width.min(height) / 2),
         );
-        self.physical_surface_sizes
+        let previous_output = self.physical_surface_sizes
             .insert(window_id.clone(), (width, height));
         let scale = self.ui_scale(&window_id);
-        let actual_size = Size::from((scale.logical(width), scale.logical(height)));
+        let render_size = (render_width.max(1), render_height.max(1));
+        let previous_render = self.render_surface_sizes.insert(window_id.clone(), render_size);
+        let output_only = previous_render == Some(render_size) && previous_output != Some((width, height));
+        let actual_size = Size::from((scale.logical(render_size.0), scale.logical(render_size.1)));
         let has_buffer = self.models.get(&window_id).is_some_and(|m| m.has_buffer());
         // Loading Surface creation must not configure a provisional size into
         // the client before it has chosen its own natural geometry.
-        let size_changed = has_buffer
+        let size_changed = has_buffer && !output_only
             && self.window_sizes.insert(window_id.clone(), actual_size) != Some(actual_size);
         self.active_surface_handles
             .insert(window_id.clone(), handle);
@@ -1601,7 +1618,14 @@ impl CoreState {
         }
     }
 
-    pub(crate) fn handle_window_resize(&mut self, window_id: WindowId, width: i32, height: i32) {
+    pub(crate) fn handle_window_resize(
+        &mut self,
+        window_id: WindowId,
+        width: i32,
+        height: i32,
+        render_width: i32,
+        render_height: i32,
+    ) {
         if !self.toplevels.contains_key(&window_id) || self.is_embedded(&window_id) {
             return;
         }
@@ -1626,6 +1650,9 @@ impl CoreState {
                 }
             }
         }
+        let render_size = (render_width.max(1), render_height.max(1));
+        let render_changed = self.render_surface_sizes.insert(window_id.clone(), render_size)
+            != Some(render_size);
         if !self
             .models
             .get(&window_id)
@@ -1633,10 +1660,16 @@ impl CoreState {
         {
             return;
         }
+        // A display-only transaction must never turn an outstanding client geometry request
+        // into a new configure. The Guest target is unchanged even if EGL was reallocated.
+        if target_changed && !render_changed {
+            self.render_current(&window_id);
+            return;
+        }
         let scale = self.ui_scale(&window_id);
-        let size = Size::from((scale.logical(width.max(1)), scale.logical(height.max(1))));
+        let size = Size::from((scale.logical(render_size.0), scale.logical(render_size.1)));
         if self.window_sizes.get(&window_id) == Some(&size) {
-            if target_changed {
+            if target_changed || render_changed {
                 self.render_current(&window_id);
             }
             return;
@@ -1777,6 +1810,7 @@ impl CoreState {
         self.window_sizes.remove(window_id);
         self.window_ui_scales.remove(window_id);
         self.physical_surface_sizes.remove(window_id);
+        self.render_surface_sizes.remove(window_id);
         self.window_corner_radii.remove(window_id);
         self.window_edge_fades.remove(window_id);
         self.window_geometries.remove(window_id);
@@ -2538,17 +2572,18 @@ impl CoreState {
                                     self.config.window_width,
                                     self.config.window_height,
                                 )));
-                        let scale = self.ui_scale(&window_id);
+                        let scale = self.presentation_scale(&window_id);
+                        let pixels = |value: i32| (value as f64 * scale).round() as i32;
                         let physical = self
                             .physical_surface_sizes
                             .get(&window_id)
                             .copied()
-                            .unwrap_or((scale.pixels(size.w), scale.pixels(size.h)));
+                            .unwrap_or((pixels(size.w), pixels(size.h)));
                         let bounds = [
-                            scale.pixels(rect.loc.x.saturating_add(origin.x)),
-                            scale.pixels(rect.loc.y.saturating_add(origin.y)),
-                            scale.pixels(rect.size.w.max(0)),
-                            scale.pixels(rect.size.h.max(0)),
+                            pixels(rect.loc.x.saturating_add(origin.x)),
+                            pixels(rect.loc.y.saturating_add(origin.y)),
+                            pixels(rect.size.w.max(0)),
+                            pixels(rect.size.h.max(0)),
                             physical.0,
                             physical.1,
                         ];

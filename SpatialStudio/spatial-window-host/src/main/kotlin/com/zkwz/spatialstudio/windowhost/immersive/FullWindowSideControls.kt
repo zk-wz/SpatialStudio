@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
@@ -58,7 +59,9 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
     }
     ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,semanticKey=WINDOW_SIDE_CONTROLS_KEY,
         motion=WorkspacePanelMotion(0,0,1f,0f)) {
-        FullSideControlsPanel(scene, window, translation, hiddenTags) { activated ->
+        FullSideControlsPanel(scene, window, translation, hiddenTags,
+            zoomPercent = if(source == WindowContentSource.LINUX) provider.windowHost.windowZoomPercent(window.id) else null,
+            onZoom = { provider.windowHost.selectWindowZoom(window.id,it) }) { activated ->
             if(tutorial) {
                 listOf(
                     NativeSideControl("full-keyboard-shortcut",scene.onboarding.page.sideIndex==0,R.drawable.ic_full_keyboard,R.string.side_control_keyboard_hint) {},
@@ -100,6 +103,7 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
 private fun FullSideControlsPanel(
     scene: ImmersiveScene, window: ModelWindow, translation: ModelPanelEntry?,
     hiddenTags: Set<String>,
+    zoomPercent: Int?, onZoom: (Int) -> Unit,
     buttons: (() -> Unit) -> List<NativeSideControl>,
 ) {
     val raster = checkNotNull(LocalModelHoverRaster.current)
@@ -108,6 +112,7 @@ private fun FullSideControlsPanel(
     val presented by remember(scene,window) {derivedStateOf {scene.onboarding.sideControlsEnabled(window.id)}}
     // The real panel is prepared before the cue, but its arrow must not discover/open while invisible.
     val interactive = presented && !resizing && !scene.panels.modal(window.id) && window.resizePhase == ModelResizeMotion.Phase.IDLE
+    var zoomMenu by remember(translation, resizing, interactive) { mutableStateOf(false) }
     var open by remember(translation, resizing, interactive) { mutableStateOf(false) }
     var manualUntil by remember(translation, resizing, interactive) { mutableLongStateOf(0L) }
     val pressing by remember(scene,raster) { derivedStateOf { scene.uiInput.captures(raster) } }
@@ -115,10 +120,16 @@ private fun FullSideControlsPanel(
     val controls = buttons {
         if (manualUntil != 0L) manualUntil = minOf(manualUntil, android.os.SystemClock.uptimeMillis() + 1_000L)
     }
+    val (managementControls, functionControls) = controls.partition {
+        it.tag == "window-snap" || it.tag == "window-focus"
+    }
+    val functions = functionControls + listOfNotNull(
+        zoomPercent?.let { windowZoomControl(it, zoomMenu) { zoomMenu = !zoomMenu } })
+    val allControls = functions + managementControls
     // Keep the two mutually exclusive mode slots on one stable raster. Their occupied row
     // heights, not the Surface dimensions, animate from the current presentation.
-    val geometry = sidePanelGeometry(controls.size)
-    val rows = controls.map { control ->
+    val geometry = sidePanelGeometry(allControls.size)
+    val rows = allControls.map { control ->
         key(control.tag) {
             val fraction by animateFloatAsState(if(control.tag in hiddenTags) 0f else 1f,
                 tween(REVEAL_MS), label = "side-row-${control.tag}")
@@ -126,19 +137,22 @@ private fun FullSideControlsPanel(
         }
     }
     val shownHeight = 8f + rows.sumOf { (56f * it).toDouble() }.toFloat()
-    val rowsSettled = controls.indices.all { rows[it] == if(controls[it].tag in hiddenTags) 0f else 1f }
+    // The existing eight-dp gap is enough for a separator: no extra row, raster or hit target.
+    val groupBoundaryDp = 56f * rows.take(functions.size).sum()
+    val managementVisibility = rows.drop(functions.size).maxOrNull() ?: 0f
+    val rowsSettled = allControls.indices.all { rows[it] == if(allControls[it].tag in hiddenTags) 0f else 1f }
     val progress by animateFloatAsState(if (open) 1f else 0f, tween(REVEAL_MS), label = "window-side-controls")
-    ModelPresentationFrame(progress,rows,controls.map {it.tag to it.active})
+    ModelPresentationFrame(progress,rows,allControls.map {it.tag to it.active})
     val expanded = interactive && open && progress == 1f
     val ready = expanded && rowsSettled
     val compact = interactive && !open && progress == 0f
     val hover = region.hovered
     val forceOpen=scene.onboarding.demoId==window.id && scene.onboarding.sideExplaining
     val closing = !open && progress > 0f
-    LaunchedEffect(hover, pressing, manualUntil, interactive, translation, closing,forceOpen) {
+    LaunchedEffect(hover, pressing, manualUntil, interactive, translation, closing,forceOpen,zoomMenu) {
         if(forceOpen && interactive) {open=true;return@LaunchedEffect}
         if (!interactive || closing) return@LaunchedEffect
-        if (hover || pressing && open) {
+        if (zoomMenu || hover || pressing && open) {
             open = true
             return@LaunchedEffect
         }
@@ -157,7 +171,7 @@ private fun FullSideControlsPanel(
         if(ready && raster.framePrepared)scene.onboarding.sideExpanded(window.id)
         val aperture = (if(expanded) shownHeight else geometry.handleHeight.toFloat()) / geometry.height
         entry.sideHintItems=if(ready && !scene.onboarding.active)
-            controls.filter {it.tag !in hiddenTags}.map {it.hintItem()} else emptyList()
+            allControls.filter {it.tag !in hiddenTags}.map {it.hintItem()} else emptyList()
         entry.sideControlsHitMask = if(!interactive) ModelHitMask.EMPTY else
             ModelHitMask(right = if(expanded) 1f else geometry.handleWidth.toFloat() / geometry.width,
                 bottom = (1f - aperture) / 2f, top = (1f + aperture) / 2f)
@@ -195,8 +209,15 @@ private fun FullSideControlsPanel(
                 .graphicsLayer { alpha = 1f - progress; translationX = -14.dp.toPx() * progress }.padding(5.dp))
         Column(Modifier.align(Alignment.CenterStart)
             .graphicsLayer { alpha = progress; translationX = -20.dp.toPx() * (1f - progress) }
-            .padding(horizontal=8.dp,vertical=4.dp)) {
-            controls.forEachIndexed { index, control ->
+            .padding(horizontal=8.dp,vertical=4.dp)
+            .drawBehind {
+                val centerY = groupBoundaryDp.dp.toPx()
+                val halfWidth = 16.dp.toPx()
+                drawLine(ShellWindowControlAppearance.contentColor.copy(alpha = .45f * managementVisibility),
+                    Offset(size.width / 2f - halfWidth, centerY),
+                    Offset(size.width / 2f + halfWidth, centerY), strokeWidth = 1.dp.toPx())
+            }) {
+            allControls.forEachIndexed { index, control ->
                 val fraction=rows[index]
                 if(fraction>0f) {
                     val actionReady=ready && control.tag !in hiddenTags && (!scene.onboarding.active ||
@@ -207,6 +228,10 @@ private fun FullSideControlsPanel(
                             contentAlignment=Alignment.Center) {
                             NativeSideButton(control,actionReady,Modifier.requiredSize(48.dp)
                                 .graphicsLayer { alpha=fraction },glass=true)
+                            if (control.tag == WINDOW_ZOOM_TAG && zoomMenu && actionReady && zoomPercent != null) {
+                                WindowZoomMenu(zoomPercent, onDismiss = { zoomMenu = false },
+                                    onSelect = { zoomMenu = false; onZoom(it) })
+                            }
                         }
                     }
                 }

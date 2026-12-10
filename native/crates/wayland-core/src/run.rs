@@ -311,6 +311,7 @@ pub fn run(
         window_sizes: HashMap::new(),
         window_ui_scales: HashMap::new(),
         physical_surface_sizes: HashMap::new(),
+        render_surface_sizes: HashMap::new(),
         ui_buffer_scale: 1,
         window_corner_radii: HashMap::new(),
         window_edge_fades: HashMap::new(),
@@ -449,6 +450,8 @@ pub fn run(
                 height,
                 content_corner_radius,
                 presentation_revision,
+                render_width,
+                render_height,
             } => state.handle_surface_ready(
                 window_id,
                 surface,
@@ -457,6 +460,8 @@ pub fn run(
                 height,
                 content_corner_radius,
                 presentation_revision,
+                render_width,
+                render_height,
             ),
             ControlMsg::FreezeFrame { window_id, handle, revision, width, height,
                 full, thumbnail, thumbnail_width, thumbnail_height, reply } => {
@@ -479,7 +484,9 @@ pub fn run(
                 window_id,
                 width,
                 height,
-            } => state.handle_window_resize(window_id, width, height),
+                render_width,
+                render_height,
+            } => state.handle_window_resize(window_id, width, height, render_width, render_height),
             ControlMsg::FeatherMask {
                 window_id,
                 handle,

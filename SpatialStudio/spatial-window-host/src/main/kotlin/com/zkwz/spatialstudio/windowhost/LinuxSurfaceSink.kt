@@ -19,10 +19,13 @@ interface LinuxSurfaceSink {
         width: Int,
         height: Int,
         contentCornerRadiusPx: Int,
+        renderWidth: Int = width,
+        renderHeight: Int = height,
     )
 
-    /** The PICO container/Surface changed size while remaining alive. */
-    fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int)
+    /** The actual output Surface and the independent Guest raster budget. */
+    fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int,
+        renderWidth: Int = width, renderHeight: Int = height)
 
     /** The Android Surface for [windowId] was destroyed. */
     fun onSurfaceGone(windowId: WindowId)

@@ -132,6 +132,51 @@ class SpatialWindowHost(
     private val linuxDragEndpoints = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<LinuxDragEndpoint>>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val linuxSizing = mutableMapOf<WindowId, LinuxWindowSizingState>()
+    private val windowZoomPreferences = context.getSharedPreferences("linux_window_zoom", Context.MODE_PRIVATE)
+
+    internal fun windowZoomPercent(id: WindowId): Int = linuxSizing[id]?.zoomPercent ?: 0
+
+    internal fun windowZoomFactor(id: WindowId): Float = linuxSizing[id]?.zoomFactor ?: 1f
+
+    internal fun selectWindowZoom(id: WindowId, percent: Int, savePreference: Boolean = true) {
+        val state = linuxSizing[id] ?: return
+        val previous = state.zoomPercent
+        val oldFactor = state.zoomFactor
+        state.selectZoom(percent)
+        val ratio = state.zoomFactor / oldFactor
+        if (ratio != 1f) {
+            // The presentation density belongs to the window, never to its resize policy.
+            val metadata = workspace.metadata
+            val presentation = metadata.get(id, ShellMetadata.presentation)
+            val free = metadata.get(id, ShellMetadata.freeLayout)
+            val changes = buildList {
+                presentation?.let { add(WindowMetadataMutation.Put(id, ShellMetadata.presentation,
+                    it.copy(pixelsPerMeter = it.pixelsPerMeter / ratio))) }
+                free?.let { add(WindowMetadataMutation.Put(id, ShellMetadata.freeLayout,
+                    it.copy(pixelsPerMeter = it.pixelsPerMeter / ratio))) }
+            }
+            if (changes.isNotEmpty()) metadata.commit(metadata.revision, changes)
+            val presenter = workspace.presenter
+            if (presenter is ImmersiveScene) {
+                if (!presenter.zoomLinuxWindow(id, ratio)) {
+                    // Respect the existing managed-layout rejection without changing guest pixels.
+                    state.selectZoom(previous)
+                    val restore = buildList {
+                        presentation?.let { add(WindowMetadataMutation.Put(id, ShellMetadata.presentation, it)) }
+                        free?.let { add(WindowMetadataMutation.Put(id, ShellMetadata.freeLayout, it)) }
+                    }
+                    if (restore.isNotEmpty()) metadata.commit(metadata.revision, restore)
+                    return
+                }
+            } else if (fixedLinuxRenderSize(id) == null) {
+                (linuxSurfaces[id]?.get()?.context as? LinuxContainerActivity)
+                    ?.applySharedDisplayZoom(restoreNaturalSize = !savePreference)
+            }
+        }
+        if (savePreference) registry.windows.value[id]?.appId?.takeIf { it.isNotEmpty() }?.let {
+            windowZoomPreferences.edit().putInt(it, percent).apply()
+        }
+    }
     private val windowBundles = mutableMapOf<WindowId, Bundle>()
     private val recoveryNotLaunched = mutableSetOf<WindowId>()
     @Volatile
@@ -348,7 +393,10 @@ class SpatialWindowHost(
             parentId,
             presentationRevision = presentationRevision,
         )
-        if (appId.isNotEmpty()) registry.updateAppId(windowId, appId)
+        if (appId.isNotEmpty()) {
+            registry.updateAppId(windowId, appId)
+            linuxSizing[windowId]?.pendingZoomPercent = windowZoomPreferences.getInt(appId, 0).takeUnless { it == 0 }
+        }
         registry.updatePeerPid(windowId, peerPid)
         if (fixedResize) setFixedLinuxResize(windowId, IntSize(sizing.width, sizing.height))
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
@@ -451,16 +499,26 @@ class SpatialWindowHost(
         // out-of-target rect leaves the previous committed display in place.
         val presenter = workspace.presenter
         if (presenter == null) {
-            if (fixedLinuxRenderSize(id) != null) {
-                val activity = linuxSurfaces[id]?.get()?.context as? LinuxContainerActivity
-                activity?.onCommittedSurfaceViewport(modelContentViewport(contentLeft, contentTop, contentWidth, contentHeight))
-            }
+            val activity = linuxSurfaces[id]?.get()?.context as? LinuxContainerActivity
+            activity?.onCommittedSurfaceViewport(modelContentViewport(contentLeft, contentTop, contentWidth, contentHeight))
+            if (fixedLinuxRenderSize(id) == null && contentWidth > 0 && contentHeight > 0)
+                rememberLinuxDisplaySize(id, activity?.renderSizeForOutput(IntSize(contentWidth,contentHeight))
+                    ?: IntSize(contentWidth,contentHeight))
             registry.setContentReady(id, record.generation, revision, true)
+            applySavedWindowZoom(id)
             return
         }
         val committed = presenter.frameReady(id, contentLeft, contentTop, contentWidth, contentHeight) ?: return
         rememberLinuxDisplaySize(id, IntSize(committed.width, committed.height))
         registry.setContentReady(id, record.generation, revision, true)
+        applySavedWindowZoom(id)
+    }
+
+    private fun applySavedWindowZoom(id: WindowId) {
+        val state = linuxSizing[id] ?: return
+        val percent = state.pendingZoomPercent ?: return
+        state.pendingZoomPercent = null
+        selectWindowZoom(id, percent, savePreference = false)
     }
 
     internal fun onLinuxSurfacePreparing(id: WindowId, generation: Int, revision: Int) {
@@ -469,6 +527,7 @@ class SpatialWindowHost(
 
     internal fun onLinuxSurfaceReady(id: WindowId, generation: Int, revision: Int, width: Int, height: Int) {
         if (!ownsLinuxEndpoint(id, generation, revision)) return
+        linuxSizing[id]?.renderSurfaceSize = IntSize(width,height)
         if (fixedLinuxRenderSize(id) == null) linuxSizing[id]?.onSurfaceSize(width, height)
         if (registry.onRecoveredSurface(id, generation)) {
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_recovered", windowId = id.raw,

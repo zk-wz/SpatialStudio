@@ -23,7 +23,9 @@ internal class PicoWindowSizing(
     private val displayBounds: () -> LinuxWindowSizing? = { null },
 ) {
     private val sizing get() = sizingState.effective
-    private val framedSizing get() = displayBounds()?.withTransparentEdge(0) ?: sizing.withTransparentEdge(transparentEdgePx)
+    private val framedSizing get() = displayBounds()?.withTransparentEdge(0)
+        ?: sizingState.displaySizing(sizing).withTransparentEdge(transparentEdgePx)
+    val displayFrameSize get() = androidx.compose.ui.unit.IntSize(framedSizing.container.width, framedSizing.container.height)
     private val transparentEdgePx = transparentEdgePx
     private val containerId: Int?
     private var boundaryApplied = false
@@ -57,7 +59,8 @@ internal class PicoWindowSizing(
      */
     fun requestResize(width: Int, height: Int, transientOverflow: Boolean): Boolean {
         val id = containerId ?: return false
-        val requested = framedContentSize(sizing.width, sizing.height, framedSizing.edgePx)
+        val frame = framedSizing
+        val requested = framedContentSize(frame.content.width, frame.content.height, frame.edgePx)
         if (!applyBoundary(id, if (transientOverflow) "transient_resize" else "client_resize")) return false
         return runCatching {
             SpatialContainerManager.resizeWindowContainer(

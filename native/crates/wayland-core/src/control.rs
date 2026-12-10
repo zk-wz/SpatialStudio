@@ -17,6 +17,8 @@ pub enum ControlMsg {
         height: i32,
         content_corner_radius: i32,
         presentation_revision: u32,
+        render_width: i32,
+        render_height: i32,
     },
     /// Immutable transition frame and one downsampled rack frame.
     FreezeFrame {
@@ -36,6 +38,8 @@ pub enum ControlMsg {
         window_id: WindowId,
         width: i32,
         height: i32,
+        render_width: i32,
+        render_height: i32,
     },
     /// v4 GPU contour crossfade, tied to the exact target handle and size.
     FeatherMask {

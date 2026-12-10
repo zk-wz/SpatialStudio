@@ -39,12 +39,12 @@
     <string name="management_advanced_contact_email">Email: [address to be added]</string>
     <string name="management_advanced_contact_github">GitHub: [repository link to be added]</string>
     <string name="management_general">General</string>
-    <string name="management_font_size">Text size</string>
+    <string name="management_font_size">App interface size</string>
     <string name="management_files">Files</string>
     <string name="management_file_access">File access</string>
     <string name="management_about">About</string>
     <string name="management_version_title">App versions</string>
-    <string name="management_font_help">Adjust text and interface size in Linux apps.</string>
+    <string name="management_font_help">Set the base size and rendering scale of text, icons, and controls in Linux apps. Changes apply after restarting.</string>
     <string name="management_current"> (current)</string>
     <string name="management_restart">Restart app</string>
     <string name="management_restart_help">Restart closes all running apps. Save your files first.</string>
