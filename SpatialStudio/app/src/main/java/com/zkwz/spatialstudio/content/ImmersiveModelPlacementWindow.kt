@@ -24,11 +24,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.setValue
@@ -47,6 +49,7 @@ import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.LinearProgressIndicator
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.CircularProgressIndicator
@@ -67,6 +71,15 @@ import com.zkwz.spatialstudio.windowhost.EnvironmentLessonStep
 import com.zkwz.spatialstudio.windowhost.environmentLessonTarget
 import com.zkwz.spatialstudio.windowhost.environmentLessonViewport
 import com.zkwz.spatialstudio.windowhost.ModelPlacementState
+import com.zkwz.spatialstudio.windowhost.PlacementModel
+import com.zkwz.spatialstudio.windowhost.PlacementFileFormat
+import com.zkwz.spatialstudio.windowhost.FileBrowserRequest
+import com.zkwz.spatialstudio.windowhost.FileManagerPanel
+import com.zkwz.spatialstudio.windowhost.FileManagerSubwindow
+import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState
+import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration
+import com.zkwz.spatialstudio.windowhost.androidFileRepository
+import com.zkwz.spatialstudio.R as AppR
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
 import com.zkwz.spatialstudio.windowhost.PassthroughRegionControlState
 import com.zkwz.spatialstudio.windowhost.PassthroughRegionStatus
@@ -92,6 +105,7 @@ internal data class EnvironmentCard(
     val actionText: String? = null,
     val nonDeletable: Boolean = false,
     val previewFile: File? = null,
+    val previewLabel: String? = null,
     val regionOutline: List<Pair<Float, Float>>? = null,
     val loading: Boolean = false,
     val dangerAction: Boolean = false,
@@ -101,7 +115,8 @@ internal data class EnvironmentCard(
 @Composable
 internal fun ImmersiveModelPlacementWindow(
     graph: AppGraph, id: WindowId, state: ModelPlacementState, environments: WorkspaceEnvironmentSource,
-    placePracticeCuboid: () -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit,
+    placePracticeCuboid: () -> Unit, placeImported: (PlacementModel.Imported) -> Unit,
+    importModel: (File, PlacementFileFormat) -> Unit, deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit,
     toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
     passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
     identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit,
@@ -112,6 +127,14 @@ internal fun ImmersiveModelPlacementWindow(
         val environment by environments.state.collectAsStateWithLifecycle()
         val chinese = LocalConfiguration.current.locales[0].language == "zh"
         var sceneDeleteMode by remember { mutableStateOf(false) }
+        var objectDeleteMode by remember { mutableStateOf(false) }
+        var modelBrowse by remember { mutableStateOf(false) }
+        var modelDirectory by remember { mutableStateOf("/mnt/shared") }
+        val context = LocalContext.current
+        val repository = remember(context) { androidFileRepository(context) }
+        val snackbar = LocalWorkspaceSnackbarHostState.current
+        val scope = rememberCoroutineScope()
+        val modelHint = stringResource(R.string.model_import_hint)
         var draftName by remember { mutableStateOf<TextFieldValue?>(null) }
         var photoPage by remember { mutableStateOf<WorkspacePhotoKind?>(null) }
         var photoQuality by remember { mutableStateOf(PhotoQualityPreset.FINE.longEdge) }
@@ -122,7 +145,7 @@ internal fun ImmersiveModelPlacementWindow(
             selectedId=passthroughState.selectedId?.takeIf(onboarding::ownsRegion))
         val prefix = stringResource(R.string.model_world_prefix)
         val available = state.worldOperation == null
-        ModelPresentationFrame(environment, sceneDeleteMode, state, passthroughState, photoPage, photoQuality, lessonStep, onboarding?.ready)
+        ModelPresentationFrame(environment, sceneDeleteMode, objectDeleteMode, state, passthroughState, photoPage, photoQuality, modelBrowse, modelDirectory, lessonStep, onboarding?.ready)
 
         val backgrounds = buildList {
             add(EnvironmentCard(stringResource(R.string.model_environment_passthrough),
@@ -141,7 +164,7 @@ internal fun ImmersiveModelPlacementWindow(
                     loading = true, onClick = environments::cancel))
             }
             add(EnvironmentCard(stringResource(R.string.environment_add_panorama),
-                actionText = "180", enabled = !sceneDeleteMode,
+                actionText = "180°", enabled = !sceneDeleteMode,
                 lessonTarget=EnvironmentLessonStep.PANORAMA_ENTRY, onClick = if(onboarding==null)({ photoPage=WorkspacePhotoKind.PANORAMA }) else null))
             add(EnvironmentCard(stringResource(R.string.environment_generate_panorama), actionText = "2D",
                 enabled = !sceneDeleteMode,lessonTarget=EnvironmentLessonStep.PHOTO_ENTRY,
@@ -183,7 +206,31 @@ internal fun ImmersiveModelPlacementWindow(
                     if(environment.error=="network")ManagementBody(stringResource(R.string.model_environment_network_error))
                     EnvironmentCardGrid(backgrounds,onboarding)
 
-                    if (lessonStep == EnvironmentLessonStep.OBJECT_PLACE) {
+                    if (onboarding == null) {
+                        ManagementSectionHeading(stringResource(R.string.environment_scene_objects))
+                        EnvironmentCardGrid(buildList {
+                            for (prop in propShortcuts) {
+                                add(EnvironmentCard(stringResource(prop.title), preview = prop.preview,
+                                    enabled = !objectDeleteMode, nonDeletable = objectDeleteMode,
+                                    onClick = { graph.windowHost.workspace.placeProp(prop.kind) }))
+                            }
+                            for (model in state.importedModels) {
+                                add(EnvironmentCard(model.title, previewLabel = model.format.name, deletion = objectDeleteMode,
+                                    onClick = { if (objectDeleteMode) deleteModel(model) else placeImported(model) }))
+                            }
+                            add(EnvironmentCard(stringResource(R.string.environment_add_object), actionIcon = R.drawable.ic_environment_plus,
+                                enabled = !objectDeleteMode, onClick = {
+                                    scope.launch { snackbar.show(modelHint, duration = WorkspaceSnackbarDuration.custom(7000)) }
+                                    modelBrowse = true
+                                }))
+                            add(deleteModeCard(R.string.environment_delete_object, objectDeleteMode) { objectDeleteMode = !objectDeleteMode })
+                        })
+                        ManagementSectionHeading(stringResource(AppR.string.desk_widgets_heading))
+                        EnvironmentCardGrid(widgetShortcuts.map { widget ->
+                            EnvironmentCard(stringResource(widget.title), preview = widget.preview,
+                                onClick = { graph.windowHost.workspace.placeWidget(widget.kind) })
+                        })
+                    } else if (lessonStep == EnvironmentLessonStep.OBJECT_PLACE) {
                         EnvironmentCardGrid(listOf(EnvironmentCard(stringResource(R.string.full_onboarding_practice_cuboid),
                             R.drawable.model_preview_cuboid, enabled = allow(lessonStep) && !state.loading,
                             lessonTarget = lessonStep, onClick = placePracticeCuboid)), onboarding)
@@ -212,6 +259,17 @@ internal fun ImmersiveModelPlacementWindow(
                 }
                 }
             }
+        }
+        FileManagerSubwindow(visible = modelBrowse, onDismiss = { modelBrowse = false }, size = DpSize(460.dp, 480.dp)) {
+            FileManagerPanel(repository, FileBrowserRequest(stringResource(R.string.model_import_choose), extensions = PlacementFileFormat.extensions),
+                directory = modelDirectory, navigate = { modelDirectory = it }, choose = { entry ->
+                    val file = repository.resolve(entry.path)
+                    val format = PlacementFileFormat.fromName(file.name)
+                    if (format != null) {
+                        modelBrowse = false
+                        importModel(file, format)
+                    } else scope.launch { snackbar.show(modelHint, duration = WorkspaceSnackbarDuration.custom(7000)) }
+                }, close = { modelBrowse = false })
         }
     }
 }
@@ -306,6 +364,11 @@ private fun EnvironmentCardTile(card: EnvironmentCard, modifier: Modifier = Modi
                     PassthroughRegionPreview(outline, card.selected)
                 } else if (photo != null) Image(photo!!, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else if (preview != null) Image(painterResource(preview), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else if (card.previewLabel != null) {
+                    Box(Modifier.fillMaxSize().background(ManagementSurface), contentAlignment = Alignment.Center) {
+                        Text(card.previewLabel, style = ManagementTypography.PageHeading.copy(color = ManagementCaption))
+                    }
+                }
                 if (card.selected && !card.nonDeletable) {
                     Text(stringResource(if (card.regionOutline != null) R.string.environment_passthrough_selected else R.string.model_environment_current),
                         modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)

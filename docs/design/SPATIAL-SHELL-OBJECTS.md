@@ -7,7 +7,7 @@
 |现有事实|保留的责任|缺口与改造边界|
 |---|---|---|
 |[统一运动](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellFrameScheduler.kt)已有窗口、区域目标；[输入仲裁](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellInteraction.kt)按操作所有者、指针和可选窗口捕获|一次操作一个所有者，一次运动一个最终写入者|增加能明确指向物品实例的目标；不造假的窗口 ID，不把窗口尺寸、成员关系或焦点强加给物品|
-|[Full 导航球](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellNavigationBar.kt)右侧第二页「空间组件」|Full 独享小组件、已存便签和空间道具放置/管理；应用中心管理应用，环境页管理存档、场景背景与透视窗口|不添加第二个导航球或模型库，不把物品伪装成可下载应用；复用[模型放置](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ImmersiveModelPlacement.kt)的实例和输入路径|
+|[Full 导航球](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellNavigationBar.kt)右侧第二页「空间组件」|Full 独享小组件、已存便签和空间道具放置/管理；应用中心管理应用，环境页另提供同一物品的截图卡片、模型导入目录及存档、场景背景与透视窗口|不添加第二个导航球或模型库，不把物品伪装成可下载应用；复用[模型放置](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ImmersiveModelPlacement.kt)的实例和输入路径|
 |[Host 内容会话](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/HostContentSessions.kt)在呈现重建时保持文件与媒体状态；[Host 窗口内容](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/HostedModelContent.kt)仍以窗口为单位|保留真实平面应用及其输入、窗口和 Surface 生命周期|需要跨进程保留的便签内容不能放进窗口会话、Compose 记忆或 ECS；模型不是换了外观的业务窗口|
 |[Guest 会话总线](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestSessionBus.kt)由 supervisor 管理，[启动器](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAppLauncher.kt)把同一地址交给应用|一份 PRoot、一份会话总线、一份 Smithay；[Host 启动协议](../../protocol/host-open/v1.md)继续只负责激活已注册的 Host 应用|在现有会话上增加有明确业务语义的能力适配，不新开 D-Bus，不把启动协议改成通用消息总线|
 |[窗口吸附](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellWindowSnap.kt)建立窗口间关系；[透视开口](FULL-SPACE-PASSTHROUGH-DEBUG.md)呈现真实环境|窗窗吸附继续服从窗口管理，开口继续使用自己的测距|小组件只认内置道具；桌子、黑板另按当前背景取有限支撑面，见 §6。透视窗本身不是支撑面|
@@ -24,7 +24,7 @@
 |业务条目|一条已确认的便签|同一个条目标识贯穿录入、撕离、修改、找回和删除；不从实例名推断条目|
 |摆放参考|工作台中的自由位姿，或相对某个内置道具实例的贴面位姿|可拖离、换面或更换道具，不更换业务条目|
 
-从 Shared 首页进入 Full，展开导航球，右侧第一页为应用快捷启动，第二页为「空间组件」。上方「小组件」可直接放置便签本、日历、时钟和空间音响；已保存的便签从便签本展开后的左侧列表召回。下方「空间物体」提供桌子和黑板的放置图标，不另设已放置列表。桌子和桌布是一个实例；黑板只有薄板和上方挂钩。旧模型仍可随世界恢复并在空间内操作，不提供模型资产导入或删除。
+从 Shared 首页进入 Full，展开导航球，右侧第一页为应用快捷启动，第二页为「空间组件」；同一 Stage 内再次展开时恢复上次选中的页签。上方「小组件」可直接放置便签本、日历、时钟和空间音响；已保存的便签从便签本展开后的左侧列表召回。下方「空间物体」提供圆桌图标和黑板的放置图标，不另设已放置列表。桌子和桌布是一个实例；黑板只有薄板和上方挂钩。环境窗的「环境物体」和「小组件」区用独立三维资产渲染预览图放置同样的内置物品；仅环境物体区允许 GLB、USDZ、STL 单文件模型导入和目录删除，复用本地模型库、实例呈现及环境存档，删除目录项不销毁历史引用。自定义模型沿原规则不提供内置道具的贴面能力。
 
 轻点空间物体本体，正上方出现复用 Full 导航玻璃的面板。未锁定时排成两行：左转／右转，移除／开锁图标；点开锁图标执行锁定。左转和右转分别按观察到的对应方向转动，轻点箭头转 15°，按住连续绕竖轴转，松手停止。再点同一物体或面板空白处即收起，空闲 5 秒也收起；拖动或长按旋转期间不自动收起。点其他空间物体切换目标。环境课的长方体沿用教学控制，不受空闲收起或锁定影响。
 

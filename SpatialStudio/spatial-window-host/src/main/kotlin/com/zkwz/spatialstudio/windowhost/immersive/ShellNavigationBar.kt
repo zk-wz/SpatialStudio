@@ -252,7 +252,6 @@ internal class ShellNavigationBar {
     }
 
     fun open(pointer: Boolean) {
-        if (!expanded) shortcutPage = NavigationShortcutPage.APPS
         mousePoint = if (pointer) OrbBounds.center else null
         pointerCloseArmed = pointer
         mouseInside = pointer

@@ -52,6 +52,7 @@ import kotlin.math.sqrt
 
 data class ModelPlacementState(
     val loading: Boolean = false,
+    val importedModels: List<PlacementModel.Imported> = emptyList(),
     val worlds: List<SavedModelWorld> = emptyList(),
     val worldDeleteMode: Boolean = false,
     val worldOperation: ModelWorldOperation? = ModelWorldOperation.READING,
@@ -68,7 +69,7 @@ private fun length(v: Vector3) = sqrt(dot(v, v))
 /** All models use their summon size, not the current or restored scale, as the size reference. */
 internal fun PlacementModel.defaultScale(size: Vector3) = when (this) {
     is PlacementModel.Widget -> kind.defaultScale
-    PlacementModel.CUBOID -> .6f / maxOf(size.x, size.y, size.z)
+    PlacementModel.CUBOID, is PlacementModel.Imported -> .6f / maxOf(size.x, size.y, size.z)
     else -> 1f
 }
 internal fun PlacementModel.scaleRange(size: Vector3) = defaultScale(size).let { it * .5f..it * 2f }
@@ -79,7 +80,7 @@ internal fun propSummonDistance(size: Vector3) = maxOf(1.45f, size.y * 1.5f, max
 internal fun PlacementModel.toolbarScale(size: Vector3, body: ShellPose): Float {
     val nominalDepth = when (this) {
         is PlacementModel.Widget -> WIDGET_SUMMON_DISTANCE_M
-        PlacementModel.CUBOID -> ModelWindowPlacement.DISTANCE_M
+        PlacementModel.CUBOID, is PlacementModel.Imported -> ModelWindowPlacement.DISTANCE_M
         else -> propSummonDistance(size)
     }
     return ModelWindowPlacement.poseScale(nominalDepth) * body.accessoryScale(defaultScale(size))
@@ -239,6 +240,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             try {
                 loadQueue.withLock {
                     publishWorlds(archive.read())
+                    state = state.copy(importedModels = library.read())
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -394,6 +396,33 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         is PlacementModel.Imported -> library.file(model).inputStream().use { Entity.loadSuspend(it, model.format.sdkFormat) }
     }
 
+    fun importModel(input: File, format: PlacementFileFormat) {
+        pending++
+        state = state.copy(loading = true)
+        scope.launch {
+            try {
+                loadQueue.withLock {
+                    val model = library.import(input, format)
+                    state = state.copy(importedModels = state.importedModels + model)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { modelFailure(failure) }
+            finally { pending--; state = state.copy(loading = pending > 0) }
+        }
+    }
+
+    fun deleteImportedModel(model: PlacementModel.Imported) {
+        scope.launch {
+            try {
+                loadQueue.withLock {
+                    library.delete(model)
+                    state = state.copy(importedModels = state.importedModels.filterNot { it.id == model.id })
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { modelFailure(failure) }
+        }
+    }
+
     private fun modelFailure(failure: Exception, label: Int = R.string.model_placement_load_failed) {
         val site = failure.stackTrace.firstOrNull { it.className.startsWith("com.zkwz.spatialstudio.") }
         StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, "model_placement",
@@ -463,6 +492,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
     fun placeProp(kind: DeskPropKind) = summon(PlacementModel.Prop(kind))
 
+    fun placeImported(windowId: WindowId, model: PlacementModel.Imported) = placeBesideEnvironment(windowId, model, lesson = false)
+
     private fun summon(model: PlacementModel) {
         val head = if (scene.onboarding.active || !scene.entryObjectsReady) null else scene.placementPose()
         if (head == null) {
@@ -495,18 +526,22 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
     fun placePracticeCuboid(windowId: WindowId) {
         if (lessonInstance != null || lessonJob?.isActive == true) return
+        placeBesideEnvironment(windowId, PlacementModel.CUBOID, lesson = true)
+    }
+
+    private fun placeBesideEnvironment(windowId: WindowId, model: PlacementModel, lesson: Boolean) {
         val window = scene.windows[windowId] ?: return
         val orientation = window.root.convertRotationTo(Quat(), scene.owner)
         val rotation = EulerAngles(yaw = orientation.toEulerAngles().yaw).toQuat()
         val at = Vector3(window.presentedGeometry.widthM / 2f + .38f, .12f, .12f)
         val start = window.root.convertPositionTo(at, scene.owner)
         val right = rotation.rotateVector(Vector3(1f, 0f, 0f))
-        place(PlacementModel.CUBOID, lesson = true) { size ->
+        place(model, lesson = lesson) { size ->
             var position = start
             while (instances.values.any { it.root.enabled && dot(it.pose.position - position, it.pose.position - position) < .64f * .64f }) {
                 position += right * .72f
             }
-            ShellPose(position, rotation, PlacementModel.CUBOID.defaultScale(size))
+            ShellPose(position, rotation, model.defaultScale(size))
         }
     }
 
@@ -736,7 +771,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     private fun select(instance: Instance) {
-        // Legacy saved models share the spatial-object toolbar; there is no separate environment entry.
+        // Imported models share the spatial-object toolbar.
         if (selected === instance) return
         clearSelection()
         instance.finishEntrance()

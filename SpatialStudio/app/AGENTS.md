@@ -7,7 +7,7 @@
 - WorkspaceStageStyle在目录就绪后统一打开Progressive100、范围0～100；入口只预约透视Portal，保存场景在Full内透视下异步准备。返回透视时自动恢复系统当前沉浸度100%仍是未实现的I09；default=100只定义打开时的初值，不能以本地状态或重建Stage冒充原地写入。[6.1.9调查记录](../../docs/research/full-stage-environment-mode.md)不等于当前SDK版本。两个入口共用同一路径，原返回/关闭确认与窗口销毁事务保持。
 
 - SpatialEnvironmentController 在 Application 作用域持有 APK 固定场景目录、下载大小、共享缓存及选择记忆；通过 SpatialWindowHostProvider 交付文件。空间场景摘要可标识缓存，不设下载摘要门槛；资源写回及释放统一由 resourcecache 管理，不改写已安装资源 APK。Stage 退出通知来源解除当前场景缓存保护。
-主窗口 Compose UI（Shared 管理页：首页、应用中心、窗口管理、设置。Full 独立应用中心与环境、设置同级；小组件、已存便签及空间物体只从 Full 导航球右侧第二页进入，不在 Shared 注册对应入口、模型窗、附属面或纸窗。移除 Shared 专属状态不重置 Full 使用的业务数据或偏好；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
+主窗口 Compose UI（Shared 管理页：首页、应用中心、窗口管理、设置。Full 独立应用中心与环境、设置同级；小组件及空间物体可从 Full 导航球右侧第二页或环境窗目录放置，已存便签从便签本左侧历史召回，不在 Shared 注册对应入口、模型窗、附属面或纸窗。移除 Shared 专属状态不重置 Full 使用的业务数据或偏好；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
 既有 Linux 运行时服务仍由内部服务调用；商店事务与启动走 `StoreController` + `appScope`，
 目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
 `DefaultWindowContainer`入口由`mainApp`呈现ManagementPage；组合根AppGraph由

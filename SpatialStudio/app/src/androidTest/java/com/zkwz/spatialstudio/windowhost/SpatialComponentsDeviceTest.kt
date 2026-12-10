@@ -121,7 +121,7 @@ class SpatialComponentsDeviceTest {
             while (widget == null && SystemClock.uptimeMillis() < deadline) { SystemClock.sleep(100); widget = (audioIds() - original).singleOrNull() }
             val item = checkNotNull(widget) { "sound disc did not load" }
             await("disc has visible bounds") { scene.modelPlacement.deskNoteBounds(item) != null }
-            main { assertTrue(scene.openWidgetMenu(item, media)) }
+            main { assertTrue(scene.setWidgetMenuOpen(item, media, true)) }
             await("committed player body") {
                 window = host.registry.windows.value.values.singleOrNull { it.widgetMenu?.widgetId == item }?.windowId
                 window?.let { scene.windows[it]?.hostBodyVisible == true && scene.bodyRaster(it)?.framePrepared == true } == true

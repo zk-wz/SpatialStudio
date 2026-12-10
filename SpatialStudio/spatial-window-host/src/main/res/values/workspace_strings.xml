@@ -283,5 +283,10 @@
     <string name="full_onboarding_env_object_delete_hint">Click Delete to remove the sample object.</string>
     <string name="full_onboarding_scroll_up">Scroll up to find the next target.</string>
     <string name="full_onboarding_scroll_down">Scroll down to find the next target.</string>
+    <string name="model_import_hint">Supported single-file models: GLB, USDZ, STL</string>
+    <string name="model_import_choose">Choose a 3D model</string>
+    <string name="environment_scene_objects">Environment objects</string>
+    <string name="environment_add_object">Import 3D object</string>
+    <string name="environment_delete_object">Delete objects</string>
     <string name="side_control_zoom_name">Window zoom</string>
 </resources>

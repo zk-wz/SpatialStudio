@@ -409,7 +409,7 @@ class ShellMotionTest {
         assertTrue(binocular.maxOf { it.x } >= middle.maxOf { it.x })
     }
 
-    @Test fun openingNavigationStartsWithAppsAndWidgetsAreTheSecondPage() {
+    @Test fun navigationStartsWithAppsAndRemembersTheLastSelectedPage() {
         val nav = ShellNavigationBar()
         assertEquals(listOf(NavigationShortcutPage.APPS, NavigationShortcutPage.WIDGETS), NavigationShortcutPage.entries.toList())
         nav.open(pointer = false)
@@ -417,6 +417,10 @@ class ShellMotionTest {
         nav.shortcutPage = NavigationShortcutPage.WIDGETS
         nav.collapse()
         nav.open(pointer = true)
+        assertEquals(NavigationShortcutPage.WIDGETS, nav.shortcutPage)
+        nav.shortcutPage = NavigationShortcutPage.APPS
+        nav.collapse()
+        nav.open(pointer = false)
         assertEquals(NavigationShortcutPage.APPS, nav.shortcutPage)
     }
 

@@ -40,6 +40,8 @@ import com.zkwz.spatialstudio.content.ImmersiveAppCenterWindow
 import com.zkwz.spatialstudio.content.ImmersiveSettingsWindow
 import com.zkwz.spatialstudio.content.ImmersiveModelPlacementWindow
 import com.zkwz.spatialstudio.windowhost.PassthroughRegionControlState
+import com.zkwz.spatialstudio.windowhost.PlacementModel
+import com.zkwz.spatialstudio.windowhost.PlacementFileFormat
 import com.zkwz.spatialstudio.windowhost.ModelPlacementState
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -85,9 +87,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
     @Composable
     override fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,
-        placePracticeCuboid: () -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit, passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
+        placePracticeCuboid: () -> Unit, placeImported: (PlacementModel.Imported) -> Unit,
+        importModel: (java.io.File, PlacementFileFormat) -> Unit, deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit, passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
         identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit, onboarding: com.zkwz.spatialstudio.windowhost.EnvironmentOnboarding?) {
-        ImmersiveModelPlacementWindow(graph, windowId, state, immersiveEnvironments, placePracticeCuboid, saveWorld, importWorld, toggleWorldDeleteMode, deleteWorld, passthroughState, togglePassthrough, identifyPassthrough, deletePassthrough,onboarding)
+        ImmersiveModelPlacementWindow(graph, windowId, state, immersiveEnvironments, placePracticeCuboid, placeImported, importModel, deleteModel, saveWorld, importWorld, toggleWorldDeleteMode, deleteWorld, passthroughState, togglePassthrough, identifyPassthrough, deletePassthrough,onboarding)
     }
 
     override val translationService by lazy { com.zkwz.spatialstudio.translation.TranslationService(com.zkwz.spatialstudio.translation.TranslationCredentials(this)) }
