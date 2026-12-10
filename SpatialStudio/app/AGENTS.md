@@ -148,7 +148,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - WindowNameController 在 IO 合并当前 Wayland peer、目录及显式启动名称；只读已知 peer 的 /proc stat/exe 并校验 starttime，不扫描进程树、只对受管PRoot loader读到argv[0]首个NUL，不读后续参数/环境。迟到识别以 windowId/app_id/title/pid 校验，关闭后不得复活；运行列表与系统 Task 消费同一显示名。
 
-- 文字大小页面的重启操作由ApplicationRestartWorkflow持有单飞/确认令牌；取消或旧确认无副作用。SettingsRepository同步占用保存资格，重启等待保存成功；旧中150%迁为大150%，写入linux.uiScaleRevision=2。确认“已全部保存”后，在包/运行时维护互斥中暂停原生派发并允许结束有窗口的旧会话，观察实际退出后清理compositor及全部Linux/Host媒体容器，再重新建立主窗口；忙/未知/失败不得自动重放。普通停止及正常窗口关闭仍遵守原有空窗口/保存交互契约。
+- 文字大小页面的重启操作由ApplicationRestartWorkflow持有单飞/确认令牌；取消或旧确认无副作用。SettingsRepository同步占用保存资格，重启等待保存成功。确认“已全部保存”后，在包/运行时维护互斥中暂停原生派发并允许结束有窗口的旧会话，观察实际退出后清理compositor及全部Linux/Host媒体容器，再重新建立主窗口；忙/未知/失败不得自动重放。普通停止及正常窗口关闭仍遵守原有空窗口/保存交互契约。
 
 - Debug clipboard_contract只验证统一文字剪贴板的真实ClipData入口，输出固定断言及当前类型/inline长度；禁止读取URI内容、导出正文或修改用户系统剪贴板。Release物理不存在。
 
@@ -161,7 +161,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - 管理页显示语言通过Android资源与设置快照选择：所有zh地区/脚本默认中文，其余默认英文；显式选择持久保留，可恢复跟随系统。只在管理页提供本地化Context，不改变Application/系统Locale及Linux进程语言。固定状态消息在显示时解析资源，外部错误详情与用户窗口标题原样保留。
 - 高级页作为 Shared/Full「设置 → 关于 → 高级」的同窗子页，仅提供架构、编号能力/限制、Guest root操作与联系说明，中英文资源统一维护；邮箱和仓库地址未确定时显示占位文字，不生成虚假链接。页面可滚动，不启动会话、不执行命令或改变用户身份。
 
-- 设置“键盘”保存linux.softKeyboardOnClick，默认为false；关闭只抑制Linux窗口点击后的软键盘显示请求并设窗口隐藏策略，仍保留系统IME输入连接与光标锚点。Application经SpatialWindowHostProvider发布已加载偏好，现有窗口即时消费，新建/重建窗口先等加载；不修改系统输入法或全局键盘设置。Debug keyboard_settings输出偏好和窗口模式/编辑焦点，不输出输入正文或候选内容。
+- Shared键盘保存linux.keyboardMode，缺省隐藏；隐藏模式保留应用内部输入连接与光标锚点。Application经SpatialWindowHostProvider发布已加载偏好，现有窗口即时消费，新建/重建窗口先等加载；不修改系统输入法或全局键盘设置。Debug keyboard_settings输出偏好和窗口模式/编辑焦点，不输出输入正文或候选内容。
 
 - isolatedProcess图像服务在Application初始化入口提前返回，只加载原生库，不访问私有日志或初始化AppGraph、PRoot和PICO。app只注入解析与封印验证；传输及生命周期归image-decoder。DebugImageDecodeService及无窗口Gate只在debug源集；共享供给和实际保护通过前保持原Glycin启动。
 

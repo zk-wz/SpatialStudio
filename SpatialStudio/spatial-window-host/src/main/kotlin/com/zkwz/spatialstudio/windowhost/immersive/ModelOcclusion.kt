@@ -85,11 +85,13 @@ internal class ModelFamilyPriority {
     private val pinned=mutableSetOf<Any>()
     private var foreground=emptySet<Any>()
     private var container: ModelContainerPolicy?=null
+    private var snapshot: List<Any>?=null
     fun setContainer(value: ModelContainerPolicy?): Boolean {
         if(container==value)return false
         container=value;order.sortBy(::tier);revision++;return true
     }
-    var revision=0L; private set
+    var revision=0L
+        private set(value) {field=value;snapshot=null}
     fun promote(family: Any): Boolean {
         val previous=order.toList()
         order.remove(family)
@@ -114,7 +116,8 @@ internal class ModelFamilyPriority {
         return true
     }
     fun remove(family: Any) {pinned.remove(family);foreground=foreground-family;if(order.remove(family))revision++}
-    fun snapshot(): List<Any> = order.toList().let {container?.arrange(it) ?: it}
+    // Share an immutable-in-use snapshot across readers, including an in-flight feather job.
+    fun snapshot(): List<Any> = snapshot ?: order.toList().let {container?.arrange(it) ?: it}.also {snapshot=it}
 }
 
 /** One scene-owned service; frame-driven, with one in-flight evaluation and cached GPU work. */

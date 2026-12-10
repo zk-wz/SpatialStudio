@@ -14,12 +14,11 @@ internal val ModelWorldObject.desktopKey: String? get() = when (val item = model
 
 /** Active desktop items, distinct from named world snapshots. Saving a pose never serializes note text. */
 internal class WidgetPlacements(context: Context) {
-    private val preferences = context.getSharedPreferences("placed-widgets", Context.MODE_PRIVATE)
-    private val attachments = context.getSharedPreferences("placed-prop-bindings", Context.MODE_PRIVATE)
+    private val preferences = context.getSharedPreferences("placed-items-v11", Context.MODE_PRIVATE)
+    private val attachments = context.getSharedPreferences("placed-prop-bindings-v11", Context.MODE_PRIVATE)
 
-    suspend fun readBindings(objects: List<ModelWorldObject>): Map<String,PropBinding> = withContext(Dispatchers.IO) {
-        val reader = ModelWorldCodec.BindingReader(objects)
-        attachments.all.mapValues { (key,value) -> reader.decode(key,JSONObject(value as String)) }
+    suspend fun readBindings(): Map<String,PropBinding> = withContext(Dispatchers.IO) {
+        attachments.all.mapValues { (_, value) -> ModelWorldCodec.decodeBinding(JSONObject(value as String)) }
     }
 
     fun putBinding(key: String, binding: PropBinding?) {

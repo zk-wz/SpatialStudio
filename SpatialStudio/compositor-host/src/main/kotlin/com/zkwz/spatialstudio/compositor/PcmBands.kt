@@ -25,6 +25,13 @@ internal class PcmBands {
     val levels = FloatArray(GuestSpectrum.BANDS)
 
     fun transform(pcm: ByteArray) {
+        // A running PipeWire sink may still send zero PCM. Preserve the zero frame without an FFT.
+        var firstSignal = 0
+        while (firstSignal < BYTES && pcm[firstSignal] == 0.toByte()) firstSignal++
+        if (firstSignal == BYTES) {
+            levels.fill(0f)
+            return
+        }
         for (i in 0 until FRAMES) {
             val p = i * 4; val j = reverse[i]
             re[j] = ((pcm[p].toInt() and 255) or (pcm[p + 1].toInt() shl 8)) * window[i]

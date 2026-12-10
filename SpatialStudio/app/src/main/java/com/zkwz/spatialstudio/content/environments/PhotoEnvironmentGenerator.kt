@@ -4,7 +4,6 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import com.zkwz.spatialstudio.windowhost.PhotoPanorama
 import android.graphics.ImageDecoder
 import java.io.DataOutputStream
@@ -30,29 +29,11 @@ internal class PhotoEnvironmentGenerator {
         decoder.setTargetSize((info.size.width * scale).roundToInt().coerceAtLeast(1), (info.size.height * scale).roundToInt().coerceAtLeast(1))
     }
 
-    suspend fun findCached(input: File, key: PhotoConversionKey, directories: List<File>): File? = inference.withLock {
-        // First use the exact original-byte identity for all new records.
-        val manifests = directories.mapNotNull { directory ->
+    suspend fun findCached(key: PhotoConversionKey, directories: List<File>): File? = inference.withLock {
+        directories.firstOrNull { directory ->
             val manifest = File(directory, "scene.json")
-            if (manifest.isFile) directory to JSONObject(manifest.readText()) else null
+            manifest.isFile && key.matches(JSONObject(manifest.readText()))
         }
-        manifests.firstOrNull { key.matches(it.second) }?.let { return@withLock it.first }
-        // Legacy records were made by the same preprocessing/DA3 version, but did not retain a
-        // source digest. Backfill only when the saved original color pixels and depth tier match.
-        val legacy = manifests.filter { (directory, row) -> !row.has("sourceSha256") && photoDepthLongEdge(directory) == key.longEdge }
-        if (legacy.isEmpty()) return@withLock null
-        val image = decodeSource(input)
-        val pixels = try { photoPixelSha256(image) } finally { image.recycle() }
-        for ((directory, row) in legacy) {
-            currentCoroutineContext().ensureActive()
-            val saved = decodeSource(File(directory, "photo.png"))
-            val previous = try { photoPixelSha256(saved) } finally { saved.recycle() }
-            if (previous == pixels) {
-                writePhotoManifest(directory, key.record(row).put("legacyPixelMatch", true))
-                return@withLock directory
-            }
-        }
-        null
     }
 
     suspend fun generate(input: File, target: File, name: String, key: PhotoConversionKey, model: File) = inference.withLock {
@@ -170,18 +151,6 @@ internal class PhotoEnvironmentGenerator {
         currentCoroutineContext().ensureActive()
         writePhotoManifest(target, JSONObject().put("name", name).put("version", 1)
             .put("sourceSha256", sha).put("panoramaFile", PhotoPanorama.IMPORTED_FILE_NAME))
-    }
-
-    /** Old color/depth archives only need their newly derived color asset, not a second AI inference. */
-    suspend fun preparePanorama(directory: File) = inference.withLock {
-        val manifest = JSONObject(File(directory, "scene.json").readText())
-        if (manifest.optString("panoramaFile") == PhotoPanorama.IMPORTED_FILE_NAME) return@withLock
-        if (!File(directory, PhotoPanorama.FILE_NAME).isFile) {
-            val source = BitmapFactory.decodeFile(File(directory, "photo.png").absolutePath)
-            try { writePanorama(source, directory) } finally { source.recycle() }
-        }
-        if (manifest.optString("panoramaFile") != PhotoPanorama.FILE_NAME)
-            writePhotoManifest(directory, manifest.put("panoramaFile", PhotoPanorama.FILE_NAME))
     }
 
     private suspend fun writePanorama(source: Bitmap, directory: File) {

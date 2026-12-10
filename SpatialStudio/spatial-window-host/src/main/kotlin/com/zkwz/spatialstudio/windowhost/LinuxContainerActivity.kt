@@ -561,11 +561,6 @@ class LinuxContainerActivity : ComponentActivity() {
             ScreenshotSavePanel(screenshotSave, owner=windowId)
             val protection by (applicationContext as SpatialWindowHostProvider).windowHandProtection.collectAsState<Boolean, Boolean?>(null)
 
-            val editor=imeView
-            val cursor=editor?.candidateCursor
-            val editorEpoch=editor?.editorEpoch
-            val cursorKeyboard=keyboardMode.ownsShortcut && inputFocused && cursor!=null &&
-                !keyboardExpanded && !(keyboardMode!=LinuxKeyboardMode.BUILTIN && sharedKeyboard.window.requested) && physicalTypingEpoch!=editorEpoch
             WindowSideControls(protection,beforeOpenBuiltinKeyboard=::hideSystemKeyboard,
                 onKeyboardAttach = {sidebarKeyboardShortcut=it as FullKeyboardShortcut},
                 onKeyboardDetach = {if(sidebarKeyboardShortcut===it)sidebarKeyboardShortcut=null},
@@ -574,28 +569,38 @@ class LinuxContainerActivity : ComponentActivity() {
                 onOpenTranslation = screenshot?.let { it::openTranslation },
                 zoomPercent = windowId?.let { windowHost(this@LinuxContainerActivity).windowZoomPercent(it) },
                 onZoom = { percent -> windowId?.let { windowHost(this@LinuxContainerActivity).selectWindowZoom(it, percent) } })
-            androidx.compose.runtime.SideEffect {
-                if(windowInputFocused && cursor!=null)
-                    builtinTarget?.takeIf {it.available()}?.let(sharedKeyboard::select)
-            }
-            if (inputFocused && cursor != null) {
-                val input = (applicationContext as SpatialWindowHostProvider).chineseInput
-                val panel = input?.panel?.collectAsState()?.value?.takeIf { it.windowId == windowId?.raw }
-                val keyboard = if(cursorKeyboard)CursorKeyboardControl(
-                    {if(imeView===editor && editor?.editorEpoch==editorEpoch && inputFocused && keyboardMode.ownsShortcut) {
-                        openFullKeyboard()
-                    }},{cursorKeyboardShortcut=it as FullKeyboardShortcut},
-                    {if(cursorKeyboardShortcut===it)cursorKeyboardShortcut=null},editorEpoch?:0L)else null
-                if (rememberCandidateSurface(panel,keyboard)) {
-                    val scale = input?.scalePercent?.collectAsState()?.value ?: InputMethodSettings.DEFAULT_SCALE
-                    ChineseCandidatePopup(panel ?: remember { ChineseCandidatePanel() }, cursor, input, scale,
-                        attach = { chineseCandidateRoot = it },
-                        detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
-                        firstCandidateBounds = { firstChineseCandidateBounds = it },
-                        keyboard = keyboard)
-                }
-            }
+            LinuxCandidateOverlay()
         }
+        }
+    }
+
+    @Composable
+    private fun LinuxCandidateOverlay() {
+        val editor=imeView
+        val cursor=editor?.candidateCursor
+        val editorEpoch=editor?.editorEpoch
+        val cursorKeyboard=keyboardMode.ownsShortcut && inputFocused && cursor!=null &&
+            !keyboardExpanded && !(keyboardMode!=LinuxKeyboardMode.BUILTIN && sharedKeyboard.window.requested) && physicalTypingEpoch!=editorEpoch
+        androidx.compose.runtime.SideEffect {
+            if(windowInputFocused && cursor!=null)
+                builtinTarget?.takeIf {it.available()}?.let(sharedKeyboard::select)
+        }
+        if (inputFocused && cursor != null) {
+            val input = (applicationContext as SpatialWindowHostProvider).chineseInput
+            val panel = input?.panel?.collectAsState()?.value?.takeIf { it.windowId == windowId?.raw }
+            val keyboard = if(cursorKeyboard)CursorKeyboardControl(
+                {if(imeView===editor && editor?.editorEpoch==editorEpoch && inputFocused && keyboardMode.ownsShortcut) {
+                    openFullKeyboard()
+                }},{cursorKeyboardShortcut=it as FullKeyboardShortcut},
+                {if(cursorKeyboardShortcut===it)cursorKeyboardShortcut=null},editorEpoch?:0L)else null
+            if (rememberCandidateSurface(panel,keyboard)) {
+                val scale = input?.scalePercent?.collectAsState()?.value ?: InputMethodSettings.DEFAULT_SCALE
+                ChineseCandidatePopup(panel ?: remember { ChineseCandidatePanel() }, cursor, input, scale,
+                    attach = { chineseCandidateRoot = it },
+                    detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
+                    firstCandidateBounds = { firstChineseCandidateBounds = it },
+                    keyboard = keyboard)
+            }
         }
     }
 

@@ -28,7 +28,7 @@
           "name": "Table",
           "parentPath": "Root",
           "path": "Root/Table",
-          "protocolEntityId": "entity_78200788840611890",
+          "protocolEntityId": "entity_251939435803836466",
           "resources": {},
           "transform": {
             "position": [
@@ -58,7 +58,7 @@
           "name": "PedestalTable",
           "parentPath": "Root/Table",
           "path": "Root/Table/PedestalTable",
-          "protocolEntityId": "entity_78200788840611891",
+          "protocolEntityId": "entity_251939435803836467",
           "resources": {},
           "transform": {
             "position": [
@@ -88,7 +88,7 @@
           "name": "PedestalTableMesh",
           "parentPath": "Root/Table/PedestalTable",
           "path": "Root/Table/PedestalTable/PedestalTableMesh",
-          "protocolEntityId": "entity_78200788840611892",
+          "protocolEntityId": "entity_251939435803836468",
           "resources": {},
           "transform": {
             "position": [
@@ -118,7 +118,7 @@
           "name": "PedestalTable_ClockMetal",
           "parentPath": "Root/Table/PedestalTable/PedestalTableMesh",
           "path": "Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_ClockMetal",
-          "protocolEntityId": "entity_78200788840611893",
+          "protocolEntityId": "entity_251939435803836469",
           "resources": {},
           "transform": {
             "position": [
@@ -148,7 +148,7 @@
           "name": "PedestalTable_FrostedAcrylic",
           "parentPath": "Root/Table/PedestalTable/PedestalTableMesh",
           "path": "Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_FrostedAcrylic",
-          "protocolEntityId": "entity_78200788840611894",
+          "protocolEntityId": "entity_251939435803836470",
           "resources": {},
           "transform": {
             "position": [
@@ -178,7 +178,7 @@
           "name": "_materials",
           "parentPath": "Root/Table",
           "path": "Root/Table/_materials",
-          "protocolEntityId": "entity_78200788840611895",
+          "protocolEntityId": "entity_251939435803836471",
           "resources": {},
           "transform": {
             "position": [
@@ -208,7 +208,7 @@
           "name": "PedestalTable_ClockMetal",
           "parentPath": "Root/Table/_materials",
           "path": "Root/Table/_materials/PedestalTable_ClockMetal",
-          "protocolEntityId": "entity_78200788840611896",
+          "protocolEntityId": "entity_251939435803836472",
           "resources": {},
           "transform": {
             "position": [
@@ -238,7 +238,7 @@
           "name": "PedestalTable_FrostedAcrylic",
           "parentPath": "Root/Table/_materials",
           "path": "Root/Table/_materials/PedestalTable_FrostedAcrylic",
-          "protocolEntityId": "entity_78200788840611897",
+          "protocolEntityId": "entity_251939435803836473",
           "resources": {},
           "transform": {
             "position": [
@@ -268,7 +268,7 @@
           "name": "Tablecloth_Finish",
           "parentPath": "Root/Table/_materials",
           "path": "Root/Table/_materials/Tablecloth_Finish",
-          "protocolEntityId": "entity_78200788840611898",
+          "protocolEntityId": "entity_251939435803836474",
           "resources": {},
           "transform": {
             "position": [
@@ -298,7 +298,7 @@
           "name": "Tablecloth",
           "parentPath": "Root/Table",
           "path": "Root/Table/Tablecloth",
-          "protocolEntityId": "entity_78200788840611899",
+          "protocolEntityId": "entity_251939435803836475",
           "resources": {},
           "transform": {
             "position": [
@@ -328,7 +328,7 @@
           "name": "TableclothMesh",
           "parentPath": "Root/Table/Tablecloth",
           "path": "Root/Table/Tablecloth/TableclothMesh",
-          "protocolEntityId": "entity_78200788840611900",
+          "protocolEntityId": "entity_251939435803836476",
           "resources": {},
           "transform": {
             "position": [
@@ -358,7 +358,7 @@
           "name": "PedestalTable_Glass",
           "parentPath": "Root/Table",
           "path": "Root/Table/PedestalTable_Glass",
-          "protocolEntityId": "entity_78200788840611901",
+          "protocolEntityId": "entity_251939435803836477",
           "resources": {},
           "transform": {
             "position": [
@@ -382,7 +382,7 @@
         }
       ],
       "entityCount": 12,
-      "guid": "2a2167e0-931b-41f0-a99b-40b038bbf950",
+      "guid": "3dc705ca-0a98-4a54-991d-d342e9cb0d42",
       "hierarchy": [
         {
           "active": true,
@@ -399,7 +399,7 @@
                       "entityId": "scene:table:Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_ClockMetal",
                       "name": "PedestalTable_ClockMetal",
                       "path": "Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_ClockMetal",
-                      "protocolEntityId": "entity_78200788840611893",
+                      "protocolEntityId": "entity_251939435803836469",
                       "transform": {
                         "position": [
                           0,
@@ -426,7 +426,7 @@
                       "entityId": "scene:table:Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_FrostedAcrylic",
                       "name": "PedestalTable_FrostedAcrylic",
                       "path": "Root/Table/PedestalTable/PedestalTableMesh/PedestalTable_FrostedAcrylic",
-                      "protocolEntityId": "entity_78200788840611894",
+                      "protocolEntityId": "entity_251939435803836470",
                       "transform": {
                         "position": [
                           0,
@@ -451,7 +451,7 @@
                   "entityId": "scene:table:Root/Table/PedestalTable/PedestalTableMesh",
                   "name": "PedestalTableMesh",
                   "path": "Root/Table/PedestalTable/PedestalTableMesh",
-                  "protocolEntityId": "entity_78200788840611892",
+                  "protocolEntityId": "entity_251939435803836468",
                   "transform": {
                     "position": [
                       0,
@@ -476,7 +476,7 @@
               "entityId": "scene:table:Root/Table/PedestalTable",
               "name": "PedestalTable",
               "path": "Root/Table/PedestalTable",
-              "protocolEntityId": "entity_78200788840611891",
+              "protocolEntityId": "entity_251939435803836467",
               "transform": {
                 "position": [
                   0,
@@ -506,7 +506,7 @@
                   "entityId": "scene:table:Root/Table/_materials/PedestalTable_ClockMetal",
                   "name": "PedestalTable_ClockMetal",
                   "path": "Root/Table/_materials/PedestalTable_ClockMetal",
-                  "protocolEntityId": "entity_78200788840611896",
+                  "protocolEntityId": "entity_251939435803836472",
                   "transform": {
                     "position": [
                       0,
@@ -533,7 +533,7 @@
                   "entityId": "scene:table:Root/Table/_materials/PedestalTable_FrostedAcrylic",
                   "name": "PedestalTable_FrostedAcrylic",
                   "path": "Root/Table/_materials/PedestalTable_FrostedAcrylic",
-                  "protocolEntityId": "entity_78200788840611897",
+                  "protocolEntityId": "entity_251939435803836473",
                   "transform": {
                     "position": [
                       0,
@@ -560,7 +560,7 @@
                   "entityId": "scene:table:Root/Table/_materials/Tablecloth_Finish",
                   "name": "Tablecloth_Finish",
                   "path": "Root/Table/_materials/Tablecloth_Finish",
-                  "protocolEntityId": "entity_78200788840611898",
+                  "protocolEntityId": "entity_251939435803836474",
                   "transform": {
                     "position": [
                       0,
@@ -585,7 +585,7 @@
               "entityId": "scene:table:Root/Table/_materials",
               "name": "_materials",
               "path": "Root/Table/_materials",
-              "protocolEntityId": "entity_78200788840611895",
+              "protocolEntityId": "entity_251939435803836471",
               "transform": {
                 "position": [
                   0,
@@ -615,7 +615,7 @@
                   "entityId": "scene:table:Root/Table/Tablecloth/TableclothMesh",
                   "name": "TableclothMesh",
                   "path": "Root/Table/Tablecloth/TableclothMesh",
-                  "protocolEntityId": "entity_78200788840611900",
+                  "protocolEntityId": "entity_251939435803836476",
                   "transform": {
                     "position": [
                       0,
@@ -640,7 +640,7 @@
               "entityId": "scene:table:Root/Table/Tablecloth",
               "name": "Tablecloth",
               "path": "Root/Table/Tablecloth",
-              "protocolEntityId": "entity_78200788840611899",
+              "protocolEntityId": "entity_251939435803836475",
               "transform": {
                 "position": [
                   0,
@@ -667,7 +667,7 @@
               "entityId": "scene:table:Root/Table/PedestalTable_Glass",
               "name": "PedestalTable_Glass",
               "path": "Root/Table/PedestalTable_Glass",
-              "protocolEntityId": "entity_78200788840611901",
+              "protocolEntityId": "entity_251939435803836477",
               "transform": {
                 "position": [
                   0,
@@ -692,7 +692,7 @@
           "entityId": "scene:table:Root/Table",
           "name": "Table",
           "path": "Root/Table",
-          "protocolEntityId": "entity_78200788840611890",
+          "protocolEntityId": "entity_251939435803836466",
           "transform": {
             "position": [
               0,

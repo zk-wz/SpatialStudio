@@ -80,14 +80,12 @@ VS Code打开该目录后可查阅src/include/Makefile；终端执行`make`与`.
 ## 整体界面大小与首窗尺寸
 
 设置默认中，提供大150%、中125%、小100%，同时缩放文字、图标、按钮、侧栏和自然窗口。
-linux.fontSize存储键保留其它偏好和未知字段；兼容值EXTRA_LARGE读取为LARGE。
+linux.fontSize只读取当前三档，保存时保留其它偏好和未知字段。
 公共GuestAppLauncher等待持久设置加载，传递`SPATIAL_UI_SCALE_PERCENT`启动快照，
 子进程继承；已运行应用不热改，Office和浏览器应退出全部实例后重新启动，终端也需重开。
 保存不改用户HOME、文档格式、Android密度、PICO外框或系统输入法。
 
-无linux.uiScaleRevision的MEDIUM读取为150%，revision=2时MEDIUM为125%；LARGE与
-兼容值EXTRA_LARGE均为150%。加载不自动写文件。设置提供“重启应用”，先提醒保存工作，
-“确认重启”才执行；保存同步单飞，失败不重启，确认令牌一次性。
+加载不自动写文件。设置提供“重启应用”，先提醒保存工作；“确认重启”才执行。保存同步单飞，失败不重启，确认令牌一次性。
 StoreController在包维护互斥及supervisor停止准入内取得允许丢弃活跃窗口的原生停止令牌，
 暂停新协议派发，结束旧PRoot会话并观察真实退出；finally清理或恢复compositor后才释放
 准入。保护中的安装、供给或不明退出仍拒绝；普通停止仍要求无角色，正常close仍保留保存

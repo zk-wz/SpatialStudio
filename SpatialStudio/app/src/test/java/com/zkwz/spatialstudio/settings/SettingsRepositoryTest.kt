@@ -43,38 +43,11 @@ class SettingsRepositoryTest {
         assertEquals(17,JSONObject(storage.text!!).getInt("future"))
     }
 
-    @Test fun formerPermanentPinMigratesOnceAndCanBeRemoved() = runTest {
-        val storage = MemoryStorage("""{"schemaVersion":1,"shell.navigationQuickActions":["input-settings","display-controls"]}""")
-        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        val pin = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN
-        assertEquals(listOf("input-settings", "keep-open", "gaze-cursor"),
-            repo.preferences().navigationQuickActions.map { it.wireValue })
-        assertTrue(repo.setNavigationQuickAction(pin, false).await())
-        assertEquals(listOf("input-settings", "gaze-cursor"),
-            SettingsCodec.decode(storage.text).values.navigationQuickActions.map { it.wireValue })
-    }
-
-    @Test fun retiredDisplayAndGestureShortcutsMigrateWithoutRetainingWindowBarPreference() = runTest {
-        val storage = MemoryStorage("""{"schemaVersion":1,"shell.navigationQuickActionsRevision":2,"shell.navigationQuickActions":["gesture-navigation","display-controls","input-settings","gaze-cursor"],"shell.freeChromeAlwaysVisible":true,"shell.gazeCursorEnabled":false,"future":17}""")
-        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        val gaze = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.GAZE_CURSOR
-        val input = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.INPUT_SETTINGS
-        assertEquals(listOf(input, gaze), repo.preferences().navigationQuickActions)
-        assertFalse(repo.preferences().immersiveGazeCursorEnabled)
-        assertTrue(repo.saveImmersiveGazeCursorEnabled(true).await())
-        val document = JSONObject(storage.text!!)
-        assertFalse(document.has("shell.freeChromeAlwaysVisible"))
-        assertEquals(17, document.getInt("future"))
-        val reopened = SettingsCodec.decode(storage.text).values
-        assertEquals(listOf(input, gaze), reopened.navigationQuickActions)
-        assertTrue(reopened.immersiveGazeCursorEnabled)
-    }
-
     @Test fun immersiveKeyboardEntryPersistsWithoutChangingSharedModeOrRequestingSystemIme() = runTest {
         val storage=MemoryStorage("""{"schemaVersion":1,"linux.keyboardMode":"full","linux.inputMethod":"english","future":17}""")
         var checks=0
         val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={checks++;false})
-        assertTrue(repo.preferences().immersiveKeyboardEntryVisible)
+        assertFalse(repo.preferences().immersiveKeyboardEntryVisible)
         assertTrue(repo.saveImmersiveKeyboardEntryVisible(false).await())
         val reopened=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler))
         assertFalse(reopened.preferences().immersiveKeyboardEntryVisible)
@@ -86,12 +59,12 @@ class SettingsRepositoryTest {
         assertEquals(0,checks)
     }
 
-    @Test fun immersiveKeyboardEntryInheritsLegacyVisibilityOnlyUntilExplicitlySaved() {
-        for(mode in LinuxKeyboardMode.entries) {
-            val legacy="""{"schemaVersion":1,"linux.keyboardMode":"${mode.wireValue}"}"""
-            assertEquals(mode.showsShortcut,SettingsCodec.decode(legacy).values.immersiveKeyboardEntryVisible)
-            val stored=JSONObject(legacy).put("shell.keyboardEntryVisible",!mode.showsShortcut)
-            assertEquals(!mode.showsShortcut,SettingsCodec.decode(stored.toString()).values.immersiveKeyboardEntryVisible)
+    @Test fun immersiveKeyboardVisibilityDoesNotDependOnSharedKeyboardMode() {
+        for (mode in LinuxKeyboardMode.entries) {
+            val document = JSONObject().put("schemaVersion",1).put("linux.keyboardMode",mode.wireValue)
+            assertFalse(SettingsCodec.decode(document.toString()).values.immersiveKeyboardEntryVisible)
+            document.put("shell.keyboardEntryVisible",true)
+            assertTrue(SettingsCodec.decode(document.toString()).values.immersiveKeyboardEntryVisible)
         }
     }
 
@@ -200,20 +173,6 @@ class SettingsRepositoryTest {
         assertEquals(com.zkwz.spatialstudio.windowhost.KeyboardShortcut(29,6),repo.preferences().screenshot.capture)
     }
 
-    @Test fun formerProtectionAvailabilityDoesNotUnexpectedlyLockWindows() = runTest {
-        val storage = MemoryStorage("""{"schemaVersion":1,"window.handProtection":true,"window.handProtectionDefaultLocked":false,"future":17}""")
-        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertFalse(repo.preferences().windowHandProtection)
-        assertEquals(0, storage.writes)
-        assertTrue(repo.saveWindowHandProtection(true).await())
-        val document = JSONObject(storage.text!!)
-        assertTrue(document.getBoolean("window.handProtectionMode"))
-        assertFalse(document.has("window.handProtection"))
-        assertFalse(document.has("window.handProtectionDefaultLocked"))
-        assertEquals(17, document.getInt("future"))
-        assertTrue(SettingsCodec.decode("""{"schemaVersion":1,"window.handProtection":true,"window.handProtectionDefaultLocked":true}""").values.windowHandProtection)
-    }
-
     @Test fun handProtectionIsOptInIndependentAndSurvivesReload() = runTest {
         val storage = MemoryStorage()
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
@@ -289,7 +248,6 @@ class SettingsRepositoryTest {
             assertEquals("fcitx5:rime", repo.preferences().linuxBuiltinInputMethod)
             assertEquals(0, storage.writes)
         }
-        assertEquals(LinuxInputMethod.SYSTEM, SettingsCodec.decode("""{"schemaVersion":1,"linux.softKeyboardOnClick":true,"linux.inputMethod":"builtin"}""").values.linuxInputMethod)
     }
 
     @Test fun standardKeyboardSwitchIsAtomicAndOtherMethodsCannotBeSelected() = runTest {
@@ -432,10 +390,9 @@ class SettingsRepositoryTest {
         assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.HIDDEN).await())
     }
 
-    @Test fun legacyKeyboardChoicesMigrateAndInvalidNewModeFailsClosed() {
-        assertEquals(LinuxKeyboardMode.STANDARD, SettingsCodec.decode("""{"schemaVersion":1,"linux.softKeyboardOnClick":true}""").values.linuxKeyboardMode)
+    @Test fun invalidKeyboardModeDefaultsToHidden() {
         for (value in listOf("null", "true", "26", "\"unknown\"")) {
-            assertEquals(LinuxKeyboardMode.HIDDEN, SettingsCodec.decode("""{"schemaVersion":1,"linux.softKeyboardOnClick":true,"linux.keyboardMode":$value}""").values.linuxKeyboardMode)
+            assertEquals(LinuxKeyboardMode.HIDDEN, SettingsCodec.decode("""{"schemaVersion":1,"linux.keyboardMode":$value}""").values.linuxKeyboardMode)
         }
         assertEquals(LinuxKeyboardMode.FULL, SettingsCodec.decode("""{"schemaVersion":1,"linux.keyboardMode":"full"}""").values.linuxKeyboardMode)
     }

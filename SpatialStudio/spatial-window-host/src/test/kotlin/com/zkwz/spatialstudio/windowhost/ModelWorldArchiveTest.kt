@@ -81,52 +81,16 @@ class ModelWorldArchiveTest {
         assertEquals(legacy.scale, legacy.scaleReferenceSize, 0f)
     }
 
-    @Test fun legacyAudioBindingKeepsTheRealContactPointWhenTheModelTiltIsRemoved() {
-        val table = ShellPose(Vector3(1f,.4f,-2f),EulerAngles(yaw=40f).toQuat(),1.2f)
-        val scale = 1.8f
-        val tilt = EulerAngles(16f,0f,0f).toQuat()
-        val audio = ModelWorldObject(PlacementModel.Widget(DeskWidgetKind.AUDIO_VISUALIZER,"audio"),
-            Vector3(0f,1f,-1f),tilt.conjugate(),scale)
-        val row = ModelWorldCodec.encodeObject(audio).apply { remove("horizontalAudio") }
-        val restored = ModelWorldCodec.decodeObject(row)
-        val up = Vector3(0f,1f,0f)
-        assertEquals(0f,(restored.rotation.rotateVector(up)-up).length(),.0001f)
-        val anchor = Vector3(0f,-.05f,0f)
-        val oldRotation = table.rotation.times(tilt.conjugate())
-        val body = ShellPose(Vector3(1f,.95f,-2f),oldRotation,scale)
-        val old = PropBinding.at("table",CuboidFace.TOP,table,body,tilt.rotateVector(anchor))
-        val bindingRow = ModelWorldCodec.encodeBinding(old).apply { remove("horizontalAudio") }
-        val reader = ModelWorldCodec.BindingReader(listOf(restored))
-        val fixed = reader.decode("widget:audio",bindingRow)
-        assertEquals(0f,(fixed.anchor-anchor).length(),.0001f)
-        assertEquals(0f,(fixed.resolve(table).position-body.position).length(),.0001f)
-        assertEquals(0f,(fixed.resolve(table).rotation.rotateVector(up)-up).length(),.0001f)
-        assertEquals(fixed,reader.decode("widget:audio",ModelWorldCodec.encodeBinding(fixed)))
-    }
-
-    @Test fun oldDistanceCurveMigratesOnceWithoutChangingTheSavedSize() {
-        val old = ModelWorldObject(PlacementModel.Prop(DeskPropKind.TABLE), Vector3(0f,0f,-3f),
-            EulerAngles(yaw=0f).toQuat(), 1.7f, "table", scaleReferenceDistance=1f, scaleReferenceSize=1f)
-        val curve = ModelWorldCodec.decodeObject(ModelWorldCodec.encodeObject(old)).restoredDistanceScale()
-        assertNull(curve.referenceDistance)
-        assertEquals(ModelDistanceProfile.OBJECT,curve.profile)
-        curve.capture(3f)
-        assertEquals(1.7f,curve.factor(3f),0f)
-        val saved = old.copy(scaleReferenceDistance=3f,scaleReferenceSize=1.7f,gentleDistanceScale=true)
+    @Test fun distanceCurveKeepsItsReferenceAndSavedSize() {
+        val saved = ModelWorldObject(PlacementModel.Prop(DeskPropKind.TABLE), Vector3(0f,0f,-3f),
+            EulerAngles(yaw=0f).toQuat(), 1.7f, "table", scaleReferenceDistance=3f, scaleReferenceSize=1.7f)
         val restored = ModelWorldCodec.decodeObject(ModelWorldCodec.encodeObject(saved)).restoredDistanceScale()
         assertEquals(3f,restored.referenceDistance!!,0f)
-        assertEquals(curve.factor(1f),restored.factor(1f),0f)
+        assertEquals(ModelDistanceProfile.OBJECT,restored.profile)
         assertEquals(1.7f,restored.factor(3f),0f)
     }
 
-    @Test fun legacyDeskNoteKeepsItsWidgetIdAndPose() {
-        val item = ModelWorldCodec.decodeObject(org.json.JSONObject("""{"model":"DESK_NOTE","widgetId":"original","position":[1,2,3],"rotation":[0,0,0,1],"scale":0.5}"""))
-        assertEquals(PlacementModel.Widget(DeskWidgetKind.NOTEBOOK, "original"), item.model)
-        assertEquals(Vector3(1f, 2f, 3f), item.position)
-        assertEquals(.5f, item.scale, 0f)
-    }
-
-    @Test fun lockPersistsPerInstanceWithoutLockingOlderPlacements() {
+    @Test fun lockPersistsPerInstance() {
         val table = PlacementModel.Prop(DeskPropKind.TABLE)
         val first = ModelWorldObject(table, Vector3.ZERO, EulerAngles(yaw = 30f).toQuat(), .8f, "table-1", locked = true)
         val second = first.copy(propId = "table-2", locked = false)
@@ -135,10 +99,6 @@ class ModelWorldArchiveTest {
         val world = ModelWorldRecord("scene", "Desk", null, listOf(first, second, widget))
         val restored = ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world))).single()
         assertEquals(world.objects, restored.objects)
-        val old = ModelWorldCodec.encodeObject(first).apply { remove("locked") }
-        assertEquals(first.copy(locked = false), ModelWorldCodec.decodeObject(old))
-        val oldWidget = ModelWorldCodec.encodeObject(widget).apply { remove("locked") }
-        assertEquals(widget.copy(locked = false), ModelWorldCodec.decodeObject(oldWidget))
     }
 
     @Test fun savedAttachmentsAddressAnInstanceNotItsAssetAndKeepTheirOwnScale() {
@@ -234,13 +194,6 @@ class ModelWorldArchiveTest {
             assertEquals(expected.outline, actual.outline)
             assertEquals(expected.creationStereoView, actual.creationStereoView)
         }
-    }
-
-    @Test fun versionOneArchiveWithoutRegionsRestoresAnEmptyList() {
-        val encoded = """{"schemaVersion":1,"worlds":[{"id":"legacy","name":"世界-1","environmentId":null,"models":[]}]}"""
-        val world = ModelWorldCodec.decode(encoded).single()
-        assertEquals("世界-1", world.name)
-        assertEquals(emptyList<EnvironmentCutoutOpening>(), world.passthroughRegions)
     }
 
 }

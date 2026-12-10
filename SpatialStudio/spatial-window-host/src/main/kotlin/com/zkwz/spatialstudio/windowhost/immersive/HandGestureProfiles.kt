@@ -56,11 +56,6 @@ internal class HandGestureProfiles(context: Context) {
     }
     private var capture: Capture? = null
     private val archiveJob = io.launch(start = CoroutineStart.LAZY) {
-        // Previously authorized retirement of the older left/right storage generation.
-        for (name in listOf("hand-gesture-profiles", "hand-gesture-traces")) {
-            val legacy = File(app.noBackupFilesDir, name)
-            if (legacy.exists() && !legacy.deleteRecursively()) phase = GestureProfilePhase.FAILED
-        }
         val weights = ModelRenderTrace.section("ss.gesture.weights") {
             try { RightGestureWeights.trained } catch (_: IOException) { null }
         }
@@ -100,8 +95,7 @@ internal class HandGestureProfiles(context: Context) {
     } }
 
     private fun matchKey(direction: GestureDirection, weights: RightGestureWeights): String =
-        archive.matchKey(direction, HandGestureArchive.Group(storedEpochs.getValue(direction), counts.getValue(direction)),
-            "${calibration.cacheVersion}:${weights.id}:${RightGestureCalibration.candidates}")
+        "${calibration.cacheVersion}:${weights.id}:${RightGestureCalibration.candidates}:${storedEpochs.getValue(direction)}:${counts.getValue(direction)}"
 
     private fun updateMatches(direction: GestureDirection, added: GestureRecordedCase? = null, previous: IntArray? = null) {
         matchJobs.remove(direction)?.cancel()
