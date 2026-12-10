@@ -197,6 +197,10 @@ private fun EyeHandOption(label: String, checked: Boolean, enabled: Boolean, hel
 @Composable
 private fun GeneralSetting(graph: AppGraph) {
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ManagementSectionHeading(stringResource(R.string.workspace_settings_title))
+            WorkspaceModeButton(graph, showBothModes = true)
+        }
         LanguageSetting(graph)
         FontSizeSetting(graph)
         AndroidSettingsShortcut()

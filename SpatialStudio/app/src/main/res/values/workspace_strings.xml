@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="workspace_settings_title">Switch mode</string>
+    <string name="workspace_settings_full">Immersive mode</string>
+    <string name="workspace_settings_shared">Shared mode</string>
     <string name="workspace_enter_full">Immersive mode</string>
     <string name="workspace_enter_shared">Shared mode</string>
     <string name="workspace_switching">Switching…</string>

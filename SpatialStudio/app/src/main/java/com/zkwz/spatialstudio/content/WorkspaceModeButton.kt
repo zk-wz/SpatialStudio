@@ -17,12 +17,13 @@ import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.IMMERSIVE_WORKSPACE_ID
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
+import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
 import com.zkwz.spatialstudio.windowhost.workspaceInputSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
-fun WorkspaceModeButton(graph: AppGraph) {
+fun WorkspaceModeButton(graph: AppGraph, showBothModes: Boolean = false) {
     val workspace=graph.windowHost.workspace
     val snapshot by workspace.state.collectAsStateWithLifecycle()
     val tx by graph.storeController.tx.collectAsStateWithLifecycle()
@@ -30,10 +31,26 @@ fun WorkspaceModeButton(graph: AppGraph) {
     var confirming by remember {mutableStateOf(false)}
     val target=if(snapshot.mode==WorkspaceMode.SHARED)WorkspaceMode.IMMERSIVE else WorkspaceMode.SHARED
     val switch = workspaceSwitchAction(graph, target)
-    ManagementButton(modifier=Modifier.workspaceInputSource(workspace),enabled=!snapshot.switching && !tx.inFlight && starting.isEmpty(),
-        onClick={confirming=true}) {
-        Text(stringResource(if (snapshot.switching) R.string.workspace_switching
-            else if (target == WorkspaceMode.IMMERSIVE) R.string.workspace_enter_full else R.string.workspace_enter_shared))
+    ModelPresentationFrame(snapshot.mode, snapshot.switching, snapshot.error, tx.inFlight, starting.isEmpty(), confirming)
+    val canSwitch = !snapshot.switching && !tx.inFlight && starting.isEmpty()
+    if (showBothModes) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ManagementButton(modifier = Modifier.workspaceInputSource(workspace),
+                enabled = canSwitch && snapshot.mode != WorkspaceMode.IMMERSIVE, onClick = { confirming = true }) {
+                Text(stringResource(R.string.workspace_settings_full))
+            }
+            ManagementButton(modifier = Modifier.workspaceInputSource(workspace),
+                enabled = canSwitch && snapshot.mode != WorkspaceMode.SHARED, onClick = { confirming = true }) {
+                Text(stringResource(R.string.workspace_settings_shared))
+            }
+        }
+        if (snapshot.switching) ManagementBody(stringResource(R.string.workspace_switching))
+    } else {
+        ManagementButton(modifier=Modifier.workspaceInputSource(workspace),enabled=canSwitch,
+            onClick={confirming=true}) {
+            Text(stringResource(if (snapshot.switching) R.string.workspace_switching
+                else if (target == WorkspaceMode.IMMERSIVE) R.string.workspace_enter_full else R.string.workspace_enter_shared))
+        }
     }
     if(snapshot.error)ManagementBody(stringResource(R.string.workspace_switch_failed))
     if(confirming) {
