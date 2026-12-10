@@ -74,6 +74,21 @@ class ModelTitleDepthMotionTest {
         assertEquals(0f, length(captured - pivot), .00001f)
     }
 
+    @Test fun navigationSphereGripKeepsItsActualDepthAndUsesWindowWheelScaling() {
+        val localGrip = Vector3(.01f,-.25f,.055f)
+        val sphereHit = start.compose(ShellPose(localGrip)).position
+        val captured = start.relative(ShellPose(sphereHit)).position
+        val motion = checkNotNull(ModelTitleDepthMotion.begin(start, eye, captured))
+        assertEquals(0f, length(captured-localGrip), .00001f)
+        assertTrue(motion.queue(1f))
+        val moved = motion.advance(1f/90f, finish = true)
+        assertTrue(length(moved.position-eye)>length(start.position-eye))
+        assertTrue(moved.scale>start.scale)
+        val oldDirection=(sphereHit-eye)/length(sphereHit-eye)
+        val newGrip=moved.compose(ShellPose(localGrip)).position-eye
+        assertEquals(0f,length(newGrip/length(newGrip)-oldDirection),.0001f)
+    }
+
     @Test fun nativeWheelStepFeedsTheSameThirtyPercentFollowAtNearAndFarDistances() {
         listOf(1f, 2f, 10f).forEach { distance ->
             val start = ShellPose(Vector3(0f, 0f, -distance))

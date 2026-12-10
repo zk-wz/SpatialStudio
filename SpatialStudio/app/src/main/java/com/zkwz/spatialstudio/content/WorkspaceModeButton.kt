@@ -105,7 +105,7 @@ private fun workspaceSwitchAction(graph: AppGraph, target: WorkspaceMode): () ->
                         when(navigator.openStage(IMMERSIVE_WORKSPACE_ID,checkNotNull(entry).style,checkNotNull(entry).bundle)) {
                             is OpenStageResult.Allowed -> {
                                 openedStage=true
-                                workspace.awaitPresenter()
+                                checkNotNull(entry).awaitLauncherHandoff(workspace)
                             }
                             else -> false
                         }

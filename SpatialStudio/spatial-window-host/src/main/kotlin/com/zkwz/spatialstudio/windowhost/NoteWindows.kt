@@ -49,14 +49,17 @@ internal class NoteWindows(private val host: SpatialWindowHost, private val cont
     private fun active(scene: ImmersiveScene) = host.workspace.presenter === scene &&
         host.workspace.state.value.let { it.mode == WorkspaceMode.IMMERSIVE && !it.switching }
 
-    fun edit(scene: ImmersiveScene, book: String): Boolean {
+    fun setOpen(scene: ImmersiveScene, book: String, open: Boolean): Boolean {
         if (!active(scene) || book in tearing) return false
         editors.entries.firstOrNull { it.value.book == book }?.let { (id, editor) ->
-            if (editor.draft.saving || host.registry.windows.value[id]?.state == WindowState.CLOSING) return false
+            val state = host.registry.windows.value[id]?.state
+            if (open) return state == WindowState.OPEN || state == WindowState.OPENING
+            if (editor.draft.saving || state == WindowState.CLOSING) return false
             discardDraft(book)
             closeEditor(id, editor)
             return true
         }
+        if (!open) return true
         val id = Ids.newWindowId()
         val editor = Editor(book, scene, drafts.getOrPut(book, ::NoteDraft))
         editors[id] = editor
@@ -120,7 +123,11 @@ internal class NoteWindows(private val host: SpatialWindowHost, private val cont
         val liveEditor = editors.entries.firstOrNull { it.value.draft === editor.draft }
         val issue = liveEditor?.key == window && active(editor.scene) && host.registry.windows.value[window]?.state == WindowState.OPEN
         val keepOpen = issue && editor.scene.modelPlacement.widgetLocked(editor.book)
-        if (liveEditor != null && !keepOpen) closeEditor(liveEditor.key, liveEditor.value)
+        if (liveEditor != null && !keepOpen) {
+            val currentScene = liveEditor.value.scene
+            if (active(currentScene)) currentScene.modelPlacement.rememberWidgetMenu(editor.book, false)
+            closeEditor(liveEditor.key, liveEditor.value)
+        }
         if (!issue) return  // Stored; recoverable even when the originating Stage disappeared.
         val tear = Tear(editor.draft.id, editor.scene)
         fun resetOpenDraft() {

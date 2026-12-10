@@ -136,6 +136,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     private val instances = mutableMapOf<Long, Instance>()
     private val widgetPlacements = WidgetPlacements(scene.activity)
     private val widgets = mutableMapOf<String, Instance>()
+    private val pendingWidgetMenus = linkedSetOf<Instance>()
     private val props = mutableMapOf<String, Instance>()
     private val movingModels = mutableListOf<Instance>()
     private var handCorner: Long? = null
@@ -318,7 +319,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     try {
                         for (saved in world.objects) {
                             prepared += createInstance(saved.model, loadModel(saved.model), saved.propId, saved.locked, saved.widgetYaw,
-                                saved.restoredDistanceScale()) {
+                                saved.restoredDistanceScale(), saved.menuExpanded) {
                                 ShellPose(saved.position, saved.rotation, saved.scale)
                             }
                         }
@@ -577,7 +578,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                         if (saved.model is PlacementModel.Widget && saved.model.widgetId in widgets || saved.propId in props) continue
                         try {
                             activateInstance(createInstance(saved.model, loadModel(saved.model), saved.propId, saved.locked, saved.widgetYaw,
-                                saved.restoredDistanceScale()) {
+                                saved.restoredDistanceScale(), saved.menuExpanded) {
                                 ShellPose(saved.position, saved.rotation, saved.scale)
                             })
                         } catch (cancelled: CancellationException) { throw cancelled }
@@ -594,6 +595,14 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     private fun restoreFollowers() {
         instances.values.forEach(Instance::followProp)
         scene.windows.values.forEach { it.prop.restore() }
+        pendingWidgetMenus.addAll(widgets.values.filter { it.menuExpanded })
+    }
+
+    private fun restoreWidgetMenus() {
+        if (pendingWidgetMenus.isEmpty() || !scene.acceptsInput || !scene.entryObjectsReady || onboardingSuspended || !stageVisible) return
+        val pending = pendingWidgetMenus.toList()
+        pendingWidgetMenus.clear()
+        pending.forEach { it.restoreMenu() }
     }
 
     fun deskNoteBounds(widgetId: String): WidgetBounds? {
@@ -676,7 +685,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     private fun createInstance(model: PlacementModel, loaded: Entity, savedPropId: String?, locked: Boolean = false, widgetYaw: Float = 0f,
-        savedDistanceScale: ModelDistanceScale? = null,
+        savedDistanceScale: ModelDistanceScale? = null, menuExpanded: Boolean = false,
         poseFor: (Vector3) -> ShellPose): Instance {
         val root = Entity()
         val visual = Entity()
@@ -703,7 +712,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
             val support = MountBody.model(model,bounds.halfExtent,bounds.center,rigidBack)
             val propId = if (model == PlacementModel.CUBOID || model is PlacementModel.Prop) savedPropId ?: UUID.randomUUID().toString() else null
-            return Instance(model, propId, root, visual, bounds.center, bounds.halfExtent, poseFor(bounds.size), rig, face, support, locked, widgetYaw, savedDistanceScale)
+            return Instance(model, propId, root, visual, bounds.center, bounds.halfExtent, poseFor(bounds.size), rig, face, support, locked, widgetYaw, savedDistanceScale, menuExpanded)
                 .also { instance = it }
         } catch (failure: Exception) {
             rig?.close()
@@ -1375,6 +1384,14 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
     fun widgetLocked(widgetId: String) = widgets[widgetId]?.locked == true
 
+    fun rememberWidgetMenu(widgetId: String, open: Boolean) {
+        widgets[widgetId]?.rememberMenu(open)
+    }
+
+    fun collapseWidgetMenu(widgetId: String) {
+        widgets[widgetId]?.takeUnless { it.locked }?.setMenuOpen(false)
+    }
+
     private fun removeInstance(instance: Instance) {
         if (grab?.instance === instance) finish(commit = false)
         if (selected === instance) clearSelection()
@@ -1401,6 +1418,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         previousFrame = timeNanos
         grab?.let { if (it.cursor != null) presentCursor(it) }
         if (restorePending && scene.entryObjectsReady && scene.content != null && !scene.onboarding.active) restoreWidgets()
+        restoreWidgetMenus()
         if (!scene.onboarding.active && scene.entryObjectsReady && waitingForHead.isNotEmpty() && scene.placementPose() != null) {
             val pending = waitingForHead.toList()
             waitingForHead.clear()
@@ -1476,8 +1494,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val model: PlacementModel, val propId: String?, val root: Entity, val visual: Entity, val center: Vector3,
         val half: Vector3, initialPose: ShellPose, private val rig: WidgetDeskNoteRig?, private val face: DeskWidgetFace?,
         val support: MountBody?, var locked: Boolean, var widgetYaw: Float,
-        savedDistanceScale: ModelDistanceScale?,
+        savedDistanceScale: ModelDistanceScale?, initialMenuExpanded: Boolean,
     ) : AutoCloseable {
+        var menuExpanded = initialMenuExpanded
+            private set
         private val rootTransform = root.components.get<TransformComponent>()!!
         private val visualTransform = visual.components.get<TransformComponent>()!!
         private var bodyShape: PlacementHitShape? = null
@@ -1596,7 +1616,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             val held = grab?.takeIf { it.instance === this }
             val committed = held?.let { it.interruptedSnap ?: it.start } ?: pose
             return ModelWorldObject(model, committed.position, committed.rotation, committed.scale, propId, locked, widgetYaw,
-                distanceScale.referenceDistance, distanceScale.baseScale, distanceScale.profile == ModelDistanceProfile.OBJECT)
+                distanceScale.referenceDistance, distanceScale.baseScale, distanceScale.profile == ModelDistanceProfile.OBJECT, menuExpanded)
         }
         fun persist() { if (widgetId != null || deskProp != null) widgetPlacements.put(record()) }
 
@@ -1608,11 +1628,26 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
         }
 
-        fun toggleMenu(): Boolean {
+        fun rememberMenu(open: Boolean) {
+            pendingWidgetMenus.remove(this)
+            if (menuExpanded == open) return
+            menuExpanded = open
+            persist()
+        }
+
+        fun setMenuOpen(open: Boolean): Boolean {
             val item = widget ?: return false
             if (!root.enabled || !scene.acceptsInput || motion?.issuing == true) return false
-            return if (item.kind == DeskWidgetKind.NOTEBOOK) scene.openDeskNoteEditor(item.widgetId)
-                else scene.openWidgetMenu(item.widgetId, item.kind)
+            if (!scene.setWidgetMenuOpen(item.widgetId, item.kind, open)) return false
+            rememberMenu(open)
+            return true
+        }
+
+        fun toggleMenu(): Boolean = widgetId?.let { setMenuOpen(!scene.widgetMenuOpen(it)) } ?: false
+
+        /** Restore the saved intent even for locked objects, after their parent bindings exist. */
+        fun restoreMenu() {
+            if (menuExpanded) setMenuOpen(true)
         }
 
         fun publishActions(id: String) {
@@ -1862,6 +1897,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
 
         override fun close() {
+            pendingWidgetMenus.remove(this)
             movingModels.remove(this)
             if (selectionVisual.isInitialized()) selectionVisual.value.detach(this)
             stopFollowingProp()

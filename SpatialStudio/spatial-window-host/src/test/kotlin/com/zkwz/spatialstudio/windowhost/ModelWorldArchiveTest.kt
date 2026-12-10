@@ -27,12 +27,37 @@ class ModelWorldArchiveTest {
         assertEquals(.5f, restored.objects.single().scale, 0f)
     }
 
+    @Test fun importedModelsRetainTheOriginalNormalizedPlacementSize() {
+        val model = PlacementModel.Imported("asset", "Model", PlacementFileFormat.STL)
+        val size = Vector3(10f, 80f, 40f)
+        assertEquals(.6f, size.y * model.defaultScale(size), .00001f)
+        assertEquals(.3f, size.y * model.scaleRange(size).start, .00001f)
+        assertEquals(1.2f, size.y * model.scaleRange(size).endInclusive, .00001f)
+    }
+
     @Test fun widgetsRetainTheirOwnKindsAndIdentitiesAcrossWorldImports() {
         val a = ModelWorldObject(PlacementModel.Widget(DeskWidgetKind.NOTEBOOK, "first"), Vector3.ZERO, EulerAngles(yaw = 10f).toQuat(), 1f)
         val items = listOf(a) + DeskWidgetKind.entries.map { kind -> a.copy(model = PlacementModel.Widget(kind, "second-$kind")) }
         val world = ModelWorldRecord("world", "desktop", null, items)
         assertEquals(items.map { it.model }, ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world)))
             .single().objects.map { it.model })
+    }
+
+    @Test fun widgetMenuExpansionIsRememberedPerInstanceIncludingLockedObjects() {
+        val items = DeskWidgetKind.entries.flatMap { kind ->
+            listOf(false,true).map { open ->
+                ModelWorldObject(PlacementModel.Widget(kind,"${kind.name}-$open"),Vector3.ZERO,
+                    EulerAngles(yaw=0f).toQuat(),kind.defaultScale,locked=open,menuExpanded=open)
+            }
+        }
+        val world=ModelWorldRecord("world","desktop",null,items)
+        assertEquals(items,ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(world))).single().objects)
+        for (item in items) {
+            val row=ModelWorldCodec.encodeObject(item)
+            assertEquals(item,ModelWorldCodec.decodeObject(row))
+            row.remove("menuExpanded")
+            assertEquals(item.copy(menuExpanded=false),ModelWorldCodec.decodeObject(row))
+        }
     }
 
     @Test fun widgetManualYawPersistsWithoutChangingTheSavedBodyPose() {

@@ -312,7 +312,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
     private fun syncDrawLeaves() {sortViewer?.let {viewer ->
-        drawLayers.sync(owner,viewer,sortForward,occlusion.priority::isPinned)
+        drawLayers.sync(owner,viewer,sortForward)
         val maximum=maxOf(familySortDistances.values.maxOrNull()?:0f,drawLayers.maximumSortDistance)
         environmentDrawOrders.forEach {it.sync(viewer,maximum)}
     }}
@@ -1415,7 +1415,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     internal data class ResolvedSpatialHit(val entity: Entity?, val point: Vector3?)
 
-    /** Respect physical solid hits, except an actual pinned window hit or the existing locked-body pass-through. */
+    /** Ray input follows the UI-over-object render layers; direct contact still uses physical hits. */
     private fun rayHit(origin: Vector3, point: Vector3): ResolvedSpatialHit? {
         val delta = point-origin
         val length = delta.length()
@@ -1429,7 +1429,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             ?.results?.minByOrNull { it.distance } ?: return null
         val first = hitPlanes.canonical(nearest.entity)
         val locked = modelPlacement.isLockedBody(first)
-        val hit = if (modelPlacement.isDragTarget(first) && (locked || windows.values.any { it.placed && !it.minimized && it.root.enabled && occlusion.priority.isPinned(it.id) })) {
+        val hit = if (modelPlacement.isDragTarget(first)) {
             val candidates = scene.rayCast(origin, direction, distance,
                 com.pico.spatial.core.ecs.simulation.CollisionCastHitMode.ALL, group, owner)?.results.orEmpty()
             val order = inputOrderSnapshot()
@@ -1437,7 +1437,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val family = hitPlanes.familyOf(candidate.entity)
                 if (family != null && occlusion.priority.isPinned(family)) candidate to order.indexOf(family) else null
             }.maxWithOrNull(compareBy({ it.second }, { -it.first.distance }))?.first
-            pinned ?: if (locked) candidates.filter { !modelPlacement.isLockedBody(hitPlanes.canonical(it.entity)) }
+            val panel = candidates.filter { hitPlanes.familyOf(it.entity) != null }.minByOrNull { it.distance }
+            pinned ?: panel ?: if (locked) candidates.filter { !modelPlacement.isLockedBody(hitPlanes.canonical(it.entity)) }
                 .minByOrNull { it.distance } ?: nearest else nearest
         } else nearest
         return ResolvedSpatialHit(hitPlanes.canonical(hit.entity), origin + direction * hit.distance)
@@ -1447,7 +1448,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private fun resolveModelHit(entity: Entity?, point: Vector3?, kind: InteractionKind, rawHand: Offset3D): ResolvedSpatialHit {
         val original = ResolvedSpatialHit(entity, point)
         if (entity == null || point == null || kind == InteractionKind.DirectPinch || !modelPlacement.isDragTarget(entity)) return original
-        if (!modelPlacement.isLockedBody(entity) && windows.values.none { it.placed && !it.minimized && it.root.enabled && occlusion.priority.isPinned(it.id) }) return original
         val viewer = placementPose()?.position?.let { owner.convertPositionFrom(it,null) }
         val origin = if (kind == InteractionKind.RayBasedPinch) handPosition(rawHand) ?: viewer else viewer
         return origin?.let { rayHit(it, point) } ?: original
@@ -1770,14 +1770,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val viewer=head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}?:return
         val sample=position()?:return
         val point=view.convertPosition(Vector3(sample.x,sample.y,sample.z),coordinates,owner)
-        val target=entityOnRay(viewer,point)?:return
+        val resolved=rayHit(viewer,point)?:return
+        val target=resolved.entity?:return
         val hit=targets[target]
         val raster=rasterByRayHit(target,viewer,point)
         val grab=if(raster!=null && keyboard.isHandle(raster.key))
             TitleGrab(target,null,keyboard,point,keyboard.localPivot(point,viewer))
         else {
             if(hit==null || hit.panel!=null || !hit.control.isMove || !hit.window.canAdjustDepth || !isControl(target))return
-            TitleGrab(target,hit,hit.window,point,hit.window.titlePivot(point,viewer,hit.window.isCollapsedHandle(target)))
+            val grip=if(hit.window.isNavigationBar)resolved.point?:point else point
+            TitleGrab(target,hit,hit.window,grip,hit.window.titlePivot(grip,viewer,hit.window.isCollapsedHandle(target)))
         }
         uiInput.selectInputSource(WorkspaceInputSource.POINTER)
         press.pendingGrab=grab
@@ -2939,7 +2941,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             return
         }
         if (window.hostContent != null) {
-            if (!host.contentSessions.handleBack(window.id)) host.closeWindow(window.id)
+            if (!host.contentSessions.handleBack(window.id)) {
+                val widget = host.registry.windows.value[window.id]?.widgetMenu
+                if (widget != null) modelPlacement.collapseWidgetMenu(widget.widgetId)
+                else host.closeWindow(window.id)
+            }
             return
         }
         sink.sendBrowserBack(window.id, android.os.SystemClock.uptimeMillis())

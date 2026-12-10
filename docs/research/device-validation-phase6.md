@@ -1,5 +1,11 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## Full Space 入场瞬时闪烁的现场时间线
+
+2026-12-11 用户报告每次进入沉浸模式时画面瞬间闪烁，授权本次取证。目标B3110、PICO OS 6.3.1，Debug安装记录00:25:45、SDK6.2.8。只读用户最近一次正常进入的应用与系统日志（头显当地时间）：00:28:43.920发起IMMERSIVE切换，44.333 Stage附着，44.987系统开始Stage开启动画（720ms超时），45.360 entry_environment_frame，45.639应用切换提交，45.640旧Shared launcher开始关闭动画，45.706系统开启动画超时并于45.707结束，45.953 launcher关闭动画结束；用户随后跳过引导，52.552开始载入马达加斯加岛，53.897渐入，54.592正式物品环境帧。说明两个系统容器动画实际重叠约66ms，不能仅凭此认定闪烁帧来源。原系统Stage仍Progressive、默认100，SDK6.2.8公开StageImmersionManager只读、StageParamsUpdater无公开更新方法。ADB screenrecord返回空MP4，系统日志明确Failed to create a mirror for screenrecord；该固件screencap未列空间捕获参数，已删除空录像和设备临时文件。未触发会关闭用户现有窗口的切换，未取得像素证据，未进行试探性改动或重新部署；待用户确认闪烁位于初始Stage切换还是跳过引导/场景渐入并提供系统录屏，再在对应层修复及最小复验。
+
+用户确认闪烁发生在进入沉浸前、旧首页退出前。进一步只读用户设备事件显示00:21:47.642 Stage开始开启、48.196旧首页开始关闭、48.362开启超时（重叠166ms）；00:39:16.900、17.457、17.621同序（重叠164ms）。由此确定交接动画存在可重复的并行路径，不是环境渐显重叠；尚不证明闪烁的具体像素或系统唯一根因。产品修订见[入场定位与修复](../progress/FULL-SPACE-NAVIGATION-PLAN.md#入场瞬时闪烁定位)。00:42:56 Debug保留数据安装后，用户复验反馈效果明显改善；无实际录像或新的交接时间线，未断言完全消除。
+
 ## Debug USB 与公开应用仓库切换失败
 
 2026-12-10 19:36 用户报告安装Thunar提示「无法准备包服务」。只读现场：当前Debug进程仍运行，唯一package-service子进程存活，受管appcenter-source仍指向本轮USB测试 `uri-associations-20261210-r1`。公开`apps-2026-11-26`仓库19:30已生成spatial.db与Thunar4.20.10-1包文件，包事务日志无本次Thunar提交、pacman无当前锁。`StoreController.ensurePackageReady`在下载准备后进入`GuestProvisioner.ensureProjectRepositoryLocked`；该函数在旧source与目标不同且package-service仍存活时明确返回false。现场与源码条件吻合，本次为Debug混合来源下包服务生命周期未切换，非Thunar包损坏或USB断开。现有保护不能放宽；产品修复应在空闲包事务租约内正常停止旧包服务，切换受管仓库，再启动包服务，保留正在运行的其他Guest窗口与单一PRoot。临时可由用户保存工作后完全退出并重新进入SpatialStudio，再安装Thunar；本轮未重启、重试、修改运行代码或清理缓存，仍待复验。

@@ -62,7 +62,6 @@ internal fun DeskWidgetKind.summonPose(eye: Vector3, headRotation: Quat): ShellP
     defaultScale,
 )
 
-internal fun ImmersiveScene.openDeskNoteEditor(widgetId: String) = host.noteWindows.edit(this, widgetId)
 internal fun ImmersiveScene.closeDeskNoteEditor(widgetId: String) = host.noteWindows.bookUnbound(this, widgetId)
 
 internal fun WidgetMenuTarget.menuSpec() = when {
@@ -80,15 +79,22 @@ internal val DeskWidgetKind.menuTitle get() = when (this) {
 }
 
 private fun ImmersiveScene.menuFor(widgetId: String) =
-    host.registry.windows.value.values.firstOrNull { it.widgetMenu?.widgetId == widgetId }
+    host.registry.windows.value.values.firstOrNull { it.widgetMenu?.widgetId == widgetId && it.widgetMenu.libraryFor == null }
 
-internal fun ImmersiveScene.openWidgetMenu(widgetId: String, kind: DeskWidgetKind): Boolean {
+internal fun ImmersiveScene.widgetMenuOpen(widgetId: String): Boolean =
+    menuFor(widgetId)?.state.let { it == WindowState.OPEN || it == WindowState.OPENING }
+
+/** Explicit open/close intent also serves restoration; restoring an open panel must not toggle it shut. */
+internal fun ImmersiveScene.setWidgetMenuOpen(widgetId: String, kind: DeskWidgetKind, open: Boolean): Boolean {
+    if (kind == DeskWidgetKind.NOTEBOOK) return host.noteWindows.setOpen(this, widgetId, open)
     val existing = menuFor(widgetId)
     if (existing != null) {
-        if (existing.state == WindowState.OPEN) host.closeWindow(existing.windowId)
+        if (open) return existing.state == WindowState.OPEN || existing.state == WindowState.OPENING
+        if (existing.state != WindowState.OPEN) return false
+        host.closeWindow(existing.windowId)
         return true
     }
-    return host.registerWidgetMenu(com.zkwz.spatialstudio.runtime.api.Ids.newWindowId(), WidgetMenuTarget(widgetId, kind), this)
+    return !open || host.registerWidgetMenu(com.zkwz.spatialstudio.runtime.api.Ids.newWindowId(), WidgetMenuTarget(widgetId, kind), this)
 }
 
 internal fun ImmersiveScene.closeWidgetMenu(widgetId: String) {

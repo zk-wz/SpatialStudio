@@ -102,7 +102,7 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
                 catch (failure: Exception) { graph.windowHost.workspace.reportRestoreFailure(); return@LaunchedEffect }
                 entry.use {
                     val result = workspaceNavigator.openStage(IMMERSIVE_WORKSPACE_ID, entry.style, entry.bundle)
-                    if (result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed && graph.windowHost.workspace.awaitPresenter()) {
+                    if (result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed && entry.awaitLauncherHandoff(graph.windowHost.workspace)) {
                         workspaceNavigator.closeWindowContainer()
                     } else if(graph.windowHost.workspace.reportRestoreFailure() && result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed) {
                         workspaceNavigator.closeStage()

@@ -12,11 +12,15 @@ import org.junit.Test
 class ModelControlHoverTest {
     @Test fun placementToolbarKeepsPhysicalHitsWithOrdinaryPanelsButNotPinnedWindows() {
         val toolbar = ModelPlacementToolbarKey(1L,false,"clock")
-        assertTrue(placementToolbarUsesPhysicalHits("panel",toolbar,false,false))
-        assertTrue(placementToolbarUsesPhysicalHits(toolbar,"panel",false,false))
-        assertFalse(placementToolbarUsesPhysicalHits("pinned",toolbar,true,false))
-        assertFalse(placementToolbarUsesPhysicalHits(toolbar,"pinned",false,true))
-        assertFalse(placementToolbarUsesPhysicalHits("panel","window",false,false))
+        assertTrue(placementAccessoryUsesPhysicalHits("panel",toolbar,false,false))
+        assertTrue(placementAccessoryUsesPhysicalHits(toolbar,"panel",false,false))
+        assertFalse(placementAccessoryUsesPhysicalHits("pinned",toolbar,true,false))
+        assertFalse(placementAccessoryUsesPhysicalHits(toolbar,"pinned",false,true))
+        assertFalse(placementAccessoryUsesPhysicalHits("panel","window",false,false))
+        assertTrue(placementAccessoryUsesPhysicalHits("widget","navigation",false,false,sourceWidgetMenu=true))
+        assertTrue(placementAccessoryUsesPhysicalHits("navigation","widget",false,false,receiverWidgetMenu=true))
+        assertTrue(placementAccessoryUsesPhysicalHits("widget","window",false,false,sourceWidgetMenu=true))
+        assertFalse(placementAccessoryUsesPhysicalHits("pinned","widget",true,false,receiverWidgetMenu=true))
     }
 
     @Test fun mouseAndGazeCanDiscoverTheSameCornerBeforeAnActualHit() {

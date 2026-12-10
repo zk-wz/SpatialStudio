@@ -2,7 +2,6 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.DrawOrderGroupComponent
-import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.OpacityControllerComponent
 import com.pico.spatial.core.ecs.SortAsUIElementComponent
@@ -30,7 +29,6 @@ internal class ModelWindowLayers {
         var overlaySorting: SortAsUIElementComponent?=null
         var lastOverlayBias=0f
         var opacity: OpacityControllerComponent?=null
-        var depthState: Boolean?=null
     }
     val stack=ModelWindowStack()
     private val leaves=linkedMapOf<Entity,Leaf>()
@@ -73,7 +71,7 @@ internal class ModelWindowLayers {
             val front = inheritedFront || entity.getUUID() == frontBlendId
             if (entity.components.get<ModelComponent>() != null) {
                 // The public UI-sort and authored draw-group components are mutually exclusive.
-                // Built-in visuals have their own material depth state; put their actual leaves in mixed ordering.
+                // Built-in visuals retain material depth and blend behavior inside the object layer.
                 entity.components.remove(DrawOrderGroupComponent::class.java)
                 registrations+=registerLeaf(entity,family,{null},{false},false,{0L},front)
             }
@@ -93,19 +91,9 @@ internal class ModelWindowLayers {
         windowOrderFacts=windows.associateBy { it.id }
         feedbackFamilies=feedback
     }
-    /** Apply physical depth to ordinary real window surfaces, not to background or system overlays.
-     * No depth writes: window-window masks and transparent rounded edges retain their established behavior. */
-    private fun Leaf.applyDepth(hasSpatial: Boolean, isPinned: (Any)->Boolean) {
-        val key=family.key
-        if (key !is WindowId || alwaysOnTop) return
-        val enabled=hasSpatial && !isPinned(key)
-        if (depthState==enabled) return
-        val material=entity.components.get<VideoComponent>()?.getVideoMaterial() ?: return
-        material.setDepthTest(enabled)
-        depthState=enabled
-    }
-    /** The old target remains alive until existing frame retirement; no Surface or producer is copied. */
-    fun refresh(entity: Entity) {leaves[entity]?.let {leaf ->leaf.depthState=null;leaf.overlay?.let {copyRenderable(entity,it)}}}
+    /** The old target remains alive until existing frame retirement; no Surface or producer is copied.
+     * Window materials keep their own depth-test/write-disabled UI state across replacements. */
+    fun refresh(entity: Entity) {leaves[entity]?.let {leaf ->leaf.overlay?.let {copyRenderable(entity,it)}}}
     private fun copyRenderable(source: Entity,target: Entity): Boolean {
         source.components.get<VideoComponent>()?.let {
             target.components.remove(ModelComponent::class.java)
@@ -130,7 +118,7 @@ internal class ModelWindowLayers {
         }
         return false
     }
-    fun sync(owner: Entity,viewer: Vector3,forward: Vector3,isPinned: (Any)->Boolean = {false}) {
+    fun sync(owner: Entity,viewer: Vector3,forward: Vector3) {
         var maxRadiusSquared=1f
         for(leaf in leaves.values) {
             val point=leaf.entity.convertPositionTo(Vector3.ZERO,owner)-viewer
@@ -141,13 +129,17 @@ internal class ModelWindowLayers {
         }
         extent=kotlin.math.sqrt(maxRadiusSquared)
         val objects=LinkedHashMap<Any,Float>()
+        val accessories=LinkedHashMap<Any,Float>()
         for (family in families.values) {
             val anchor=family.spatialAnchor ?: continue
             family.physicalDepth=Vector3.dot(anchor.convertPositionTo(Vector3.ZERO,owner)-viewer,forward)
-            if (anchor.enabled) objects[family.key ?: anchor]=family.physicalDepth
+            if (anchor.enabled) {
+                val key=family.key ?: anchor
+                (if(key is ModelPlacementToolbarKey)accessories else objects)[key]=family.physicalDepth
+            }
         }
-        val mixedBase=mixedSpatialOrder(stack.base,windowOrderFacts,objects,feedbackFamilies)
-        val mixedNext=if (stack.incoming!=null) mixedSpatialOrder(stack.next,windowOrderFacts,objects,feedbackFamilies) else mixedBase
+        val mixedBase=layeredSpatialOrder(stack.base,windowOrderFacts,objects,accessories,feedbackFamilies)
+        val mixedNext=if (stack.incoming!=null) layeredSpatialOrder(stack.next,windowOrderFacts,objects,accessories,feedbackFamilies) else mixedBase
         mixedCount=mixedBase.size
         val baseCount=mixedCount
         val count=baseCount+reservedTopSlot
@@ -180,7 +172,6 @@ internal class ModelWindowLayers {
             childSpan=maxOf(childSpan,offset)
         }
         for(leaf in leaves.values) {
-            leaf.applyDepth(objects.isNotEmpty(),isPinned)
             val foregroundResize=leaf.foregroundResize()
             val rank=leaf.family.rank
             val point=leaf.point?:continue
@@ -224,18 +215,20 @@ internal class ModelWindowLayers {
     }
     fun pause() {leaves.values.forEach {it.overlay?.enabled=false};stack.reset()}
     companion object {
-        /** Insert only spatial families; the existing window-only stack, groups, pin transitions and
-         * hit-mask order are unchanged. Pinned and gesture-feedback layers remain above objects. */
-        fun mixedSpatialOrder(order: List<Any>, windows: Map<Any,ModelWindowStack.Window>,
-            objects: Map<Any,Float>, feedback: Set<Any>): List<Any> {
-            if (objects.isEmpty()) return order
+        /** Stage background, then three-dimensional objects (back-to-front), then the UI stack.
+         * The placement toolbar is a real panel: keep its relative window order, not the object's layer. */
+        fun layeredSpatialOrder(order: List<Any>, windows: Map<Any,ModelWindowStack.Window>,
+            objects: Map<Any,Float>, accessories: Map<Any,Float>, feedback: Set<Any>): List<Any> {
+            if (objects.isEmpty() && accessories.isEmpty()) return order
             val mixed=order.toMutableList()
-            for ((key,depth) in objects.entries.sortedByDescending { it.value }) {
+            for ((key,depth) in accessories.entries.sortedByDescending { it.value }) {
                 val index=mixed.indexOfFirst { id ->
                     id in feedback || windows[id]?.let { it.pinned || it.sortDepth <= depth } == true
                 }
                 mixed.add(if (index<0) mixed.size else index,key)
             }
+            val firstUi=mixed.indexOfFirst { it in windows || it in accessories || it in feedback }
+            mixed.addAll(if(firstUi<0)mixed.size else firstUi,objects.entries.sortedByDescending {it.value}.map {it.key})
             return mixed
         }
         // Skinned transparent layers can have exactly the same entity origin. Reserve a

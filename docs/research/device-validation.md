@@ -1,5 +1,7 @@
 # 真机验证索引
 
+2026-12-11 Full入场瞬时闪烁：既有用户切换日志确认系统Stage开启与Shared launcher关闭动画存在约66ms重叠，ADB录屏因创建显示镜像失败无像素证据。用户确认首页退出前闪烁，另两次日志同样重叠；已调整真实首帧后的开启过渡与关闭交接，Debug仅安装，用户复验反馈改善明显；完全消除尚未确认。[现场时间线](device-validation-phase6.md#full-space-入场瞬时闪烁的现场时间线)
+
 2026-12-10 [Debug USB 与公开应用仓库切换失败](device-validation-phase6.md#debug-usb-与公开应用仓库切换失败)：Thunar公开包已解包，旧USB包服务阻断切换；公共生命周期修复已保留数据安装Debug，混合来源往返待手测。
 
 2026-12-10 [Shared Firefox 标签崩溃与 Obsidian 协议回退](device-validation-phase6.md#shared-firefox-标签崩溃与-obsidian-协议回退)：用户确认正常Firefox入口可用，四款新包USB实装，Obsidian与Zotero协议直达，osu协议及谱面导入通过，Postman正常入口未出窗；原链接及发布待验。

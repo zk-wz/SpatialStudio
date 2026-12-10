@@ -137,7 +137,7 @@ internal class ModelWindow(
     internal val hasWindowFrame get() = !isNavigationBar && bindPlacement == null
     private var attachedPlacement: AutoCloseable? = null
     internal val snapEdge get() = scene.windowSnap.edge(id)
-    internal val canAdjustDepth get() = !managed && hasWindowFrame && snapEdge == null
+    internal val canAdjustDepth get() = !managed && (hasWindowFrame || isNavigationBar) && snapEdge == null
     internal val prop = PropWindowPlacement(this)
     val plane = Entity()
     private val bodyVisual=Entity()
@@ -145,7 +145,7 @@ internal class ModelWindow(
     var sideHandLocked by androidx.compose.runtime.mutableStateOf(scene.defaultHandLock(id))
     private val sideControlsOwner get() = scene.windowSnap.owner(id)?.let(scene.windows::get) ?: this
     val effectiveSideHandLocked get() = sideControlsOwner.sideHandLocked
-    internal val dragHandleEntity get()=frame.dragHandleEntity
+    internal val dragHandleEntity get()=if(isNavigationBar)checkNotNull(scene.navigationBar.orb) else frame.dragHandleEntity
     private val sink get() = scene.sink
     private val savedPlacement=scene.host.workspace.presentation(id)?.takeIf {slot>=0 || persistent}
     private val fixedInitialOffset = when (id) {
@@ -551,6 +551,8 @@ internal class ModelWindow(
     }
     fun targeted(control: ModelControl?,point: Vector3?) {frame.targeted(control,point)}
     internal fun titlePivot(point: Vector3,viewer: Vector3,collapsedHandle: Boolean): Vector3? {
+        // The navigation sphere supplies a real 3D grip instead of a rectangular title plane.
+        if(isNavigationBar)return shellPose().relative(ShellPose(point)).position
         val planeZ=if(chromeVisible && !collapsedHandle)ModelWindowChrome.PLANE_Z_M else ModelControlDimensions.VISUAL_PLANE_Z_M
         return ModelTitleDepthMotion.localPivot(shellPose(),viewer,point,planeZ)
     }

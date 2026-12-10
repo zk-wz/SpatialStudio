@@ -61,19 +61,22 @@ class ModelWindowStackTest {
         assertEquals(slot,ModelWindowLayers.spatialLeafDepth(slot,0f,radius,false),0f)
     }
 
-    @Test fun spatialLeavesMixAtRealDepthWithoutChangingTheWindowOnlyStack() {
+    @Test fun objectsStayBehindWindowsButKeepTheirOwnDepthOrder() {
         val windows=listOf(window("near",false,1f),window("far",false,4f),window("pin",true,7f)).associateBy { it.id }
         val order=listOf<Any>("background","far","near","pin","feedback")
-        val mixed=ModelWindowLayers.mixedSpatialOrder(order,windows,mapOf<Any,Float>("distant" to 5f,"table" to 2f,"clock" to .6f),setOf("feedback"))
-        assertEquals(listOf("background","distant","far","table","near","clock","pin","feedback"),mixed)
+        val mixed=ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf<Any,Float>("distant" to 5f,"table" to 2f,"clock" to .6f),emptyMap(),setOf("feedback"))
+        assertEquals(listOf("background","distant","table","clock","far","near","pin","feedback"),mixed)
         assertEquals(order,mixed.filter { it in order })
     }
 
-    @Test fun movingAnObjectAcrossAWindowChangesItsLayerButCannotCrossAPin() {
+    @Test fun objectDistanceCannotCrossWindowButPlacementToolbarRemainsAWindowLayer() {
         val windows=listOf(window("window",false,2f),window("pin",true,7f)).associateBy { it.id }
         val order=listOf<Any>("window","pin")
-        assertEquals(listOf("object","window","pin"),ModelWindowLayers.mixedSpatialOrder(order,windows,mapOf<Any,Float>("object" to 3f),emptySet()))
-        assertEquals(listOf("window","object","pin"),ModelWindowLayers.mixedSpatialOrder(order,windows,mapOf<Any,Float>("object" to .5f),emptySet()))
+        for (depth in listOf(3f,.5f)) {
+            assertEquals(listOf("object","window","pin"),ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf<Any,Float>("object" to depth),emptyMap(),emptySet()))
+        }
+        assertEquals(listOf("object","window","toolbar","pin"),ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf<Any,Float>("object" to .5f),mapOf<Any,Float>("toolbar" to 1f),emptySet()))
+        assertEquals(listOf("object","toolbar","window","pin"),ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf<Any,Float>("object" to .5f),mapOf<Any,Float>("toolbar" to 3f),emptySet()))
     }
 
     @Test fun defaultPinWinsForSimilarDistancesEvenWhenNormalIsFocusedAndCloser() {

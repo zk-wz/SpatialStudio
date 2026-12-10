@@ -26,7 +26,7 @@ fun nextModelWorldName(prefix: String, names: Collection<String>): String {
 internal data class ModelWorldObject(val model: PlacementModel, val position: Vector3,
     val rotation: Quat, val scale: Float, val propId: String? = null, val locked: Boolean = false, val widgetYaw: Float = 0f,
     val scaleReferenceDistance: Float? = null, val scaleReferenceSize: Float = scale,
-    val gentleDistanceScale: Boolean = false) {
+    val gentleDistanceScale: Boolean = false, val menuExpanded: Boolean = false) {
     /** Old curves cannot be reused at the saved distance without changing the displayed size. */
     fun restoredDistanceScale(): ModelDistanceScale {
         val profile = model.distanceProfile
@@ -119,7 +119,7 @@ internal object ModelWorldCodec {
                 .put("environmentId", world.environmentId ?: JSONObject.NULL).put("models", models)
                 .put("passthroughRegions", regions).put("propBindings",bindings))
         }
-        return JSONObject().put("schemaVersion", 10).put("worlds", worlds).toString()
+        return JSONObject().put("schemaVersion", 11).put("worlds", worlds).toString()
     }
 
     // Active desktop preferences are updated one item at a time, so the pivot revision travels with each row.
@@ -187,6 +187,7 @@ internal object ModelWorldCodec {
             if (obj.gentleDistanceScale) put("gentleDistanceScale", true)
             if (obj.locked) put("locked", true)
             if (obj.model is PlacementModel.Widget && obj.widgetYaw != 0f) put("widgetYaw", obj.widgetYaw.toDouble())
+            if (obj.model is PlacementModel.Widget && obj.menuExpanded) put("menuExpanded", true)
         }
     }
 
@@ -211,7 +212,8 @@ internal object ModelWorldCodec {
             widgetYaw = if (model is PlacementModel.Widget) obj.optDouble("widgetYaw", 0.0).toFloat() else 0f,
             scaleReferenceDistance = if (obj.has("scaleReferenceDistance")) obj.getDouble("scaleReferenceDistance").toFloat() else null,
             scaleReferenceSize = obj.optDouble("scaleReferenceSize", pose.scale.toDouble()).toFloat(),
-            gentleDistanceScale = obj.optBoolean("gentleDistanceScale"))
+            gentleDistanceScale = obj.optBoolean("gentleDistanceScale"),
+            menuExpanded = model is PlacementModel.Widget && obj.optBoolean("menuExpanded"))
     }
 
     private fun JSONObject.putPose(pose: ShellPose): JSONObject {
