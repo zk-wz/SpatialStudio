@@ -49,6 +49,10 @@ internal sealed interface NavigationUtilityItem {
         override val labelRes get() = action.labelRes()
         override val iconRes get() = action.iconRes()
     }
+    data object ReturnToShared : NavigationUtilityItem {
+        override val labelRes = R.string.full_navigation_return_shared
+        override val iconRes = R.drawable.ic_navigation_return_shared
+    }
     data object Add : NavigationUtilityItem {
         override val labelRes = R.string.full_navigation_quick_add
         override val iconRes = R.drawable.ic_environment_plus
@@ -66,8 +70,9 @@ internal object NavigationUtilityLayout {
     private const val GroupGap = 10f
     fun items(pinned: List<NavigationQuickAction>): List<NavigationUtilityItem> =
         NavigationPanelAction.entries.map { NavigationUtilityItem.Panel(it) } +
-            NavigationQuickAction.ordered(pinned).map { NavigationUtilityItem.Quick(it) } + NavigationUtilityItem.Add
-    private fun groups(pinnedCount: Int) = listOf(NavigationPanelAction.entries.size, pinnedCount+1).filter { it > 0 }
+            NavigationQuickAction.ordered(pinned).map { NavigationUtilityItem.Quick(it) } +
+            NavigationUtilityItem.ReturnToShared + NavigationUtilityItem.Add
+    private fun groups(pinnedCount: Int) = listOf(NavigationPanelAction.entries.size, pinnedCount + 2)
     private fun groupEnds(pinnedCount: Int) = groups(pinnedCount).runningFold(0, Int::plus).drop(1).dropLast(1).toSet()
     fun bodyHeight(pinnedCount: Int): Float {
         val groups = groups(pinnedCount)
@@ -164,6 +169,7 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
                                 }) {
                                     provider.setImmersiveGazeCursorEnabled(!quickState.gazeCursorEnabled)
                                 }
+                                NavigationUtilityItem.ReturnToShared -> bar.openOperation(NavigationOperationPage.EXIT_WORKSPACE)
                                 NavigationUtilityItem.Add -> bar.openOperation(NavigationOperationPage.CUSTOMIZE)
                             }
                         }

@@ -10,14 +10,20 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
 
 import com.zkwz.spatialstudio.R
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
@@ -40,18 +47,27 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
 import com.zkwz.spatialstudio.windowhost.InputMethodSettings
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
+import com.zkwz.spatialstudio.windowhost.WorkspaceSlider
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
+import com.zkwz.spatialstudio.windowhost.ModelAnimationFrames
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
 import com.zkwz.spatialstudio.BuildConfig
 import com.zkwz.spatialstudio.content.tools.ApplicationRestartPhase
@@ -62,6 +78,8 @@ import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
 import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 enum class SettingsSection(val iconResource: Int, val labelResource: Int) {
     GENERAL(R.drawable.ic_settings_language, R.string.management_general),
@@ -110,10 +128,19 @@ internal fun SettingsPage(graph: AppGraph, navigator: SettingsNavigator) {
 private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, gestureEntryRevision:Int, onOpenAdvanced: () -> Unit) {
     val preferences by graph.settings.snapshot.collectAsState()
     val workspace by graph.windowHost.workspace.state.collectAsState()
-    AnimatedContent(targetState = selected, modifier = Modifier.fillMaxSize(), label = "settings-section",
+    val transition = updateTransition(selected, label = "settings-section")
+    ModelAnimationFrames(transition.isRunning)
+    val reducedMotion = preferences.values.desktop.reducedMotion
+    transition.AnimatedContent(modifier = Modifier.fillMaxSize(),
         transitionSpec = {
-            (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 20 }) togetherWith
-                (fadeOut(tween(120)) + slideOutHorizontally(tween(120)) { -it / 20 })
+            if (reducedMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                // The section enum is also the sidebar's top-to-bottom order.
+                val direction = if (targetState > initialState) 1 else -1
+                (fadeIn(tween(180)) + slideInVertically(tween(180)) { direction * it / 16 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -direction * it / 16 })
+            }
         }) { section ->
         key(section) {
             val contentScroll = rememberScrollState()
@@ -256,22 +283,24 @@ private fun KeyboardSetting(graph: AppGraph) {
             Spacer(Modifier.height(12.dp))
         }
         ManagementSectionHeading(stringResource(R.string.management_keyboard))
-        if(full)for(visible in listOf(true,false)) {
-            ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
-                tone = if(preferences.values.immersiveKeyboardEntryVisible == visible) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-                onClick = { graph.settings.saveImmersiveKeyboardEntryVisible(visible) }) {
-                Text(stringResource(if(visible)R.string.management_keyboard_show else R.string.management_keyboard_entry_off))
-            }
-        } else for (mode in listOf(LinuxKeyboardMode.STANDARD,LinuxKeyboardMode.FULL,LinuxKeyboardMode.BUILTIN,LinuxKeyboardMode.HIDDEN)) {
-            ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
-                tone = if (preferences.values.linuxKeyboardMode == mode) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-                onClick = { graph.settings.saveLinuxKeyboardMode(mode) }) {
-                Text(stringResource(when (mode) {
-                    LinuxKeyboardMode.STANDARD -> R.string.management_keyboard_pico_default
-                    LinuxKeyboardMode.FULL -> R.string.management_keyboard_full
-                    LinuxKeyboardMode.BUILTIN -> R.string.management_keyboard_builtin
-                    LinuxKeyboardMode.HIDDEN -> R.string.management_keyboard_hide
-                }))
+        SettingOptions {
+            if (full) for (visible in listOf(true, false)) {
+                ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
+                    tone = if (preferences.values.immersiveKeyboardEntryVisible == visible) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                    onClick = { graph.settings.saveImmersiveKeyboardEntryVisible(visible) }) {
+                    Text(stringResource(if (visible) R.string.management_keyboard_show else R.string.management_keyboard_entry_off))
+                }
+            } else for (mode in listOf(LinuxKeyboardMode.STANDARD, LinuxKeyboardMode.FULL, LinuxKeyboardMode.BUILTIN, LinuxKeyboardMode.HIDDEN)) {
+                ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
+                    tone = if (preferences.values.linuxKeyboardMode == mode) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                    onClick = { graph.settings.saveLinuxKeyboardMode(mode) }) {
+                    Text(stringResource(when (mode) {
+                        LinuxKeyboardMode.STANDARD -> R.string.management_keyboard_pico_default
+                        LinuxKeyboardMode.FULL -> R.string.management_keyboard_full
+                        LinuxKeyboardMode.BUILTIN -> R.string.management_keyboard_builtin
+                        LinuxKeyboardMode.HIDDEN -> R.string.management_keyboard_hide
+                    }))
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -303,25 +332,27 @@ private fun InputMethodSetting(graph: AppGraph, preferences: com.zkwz.spatialstu
     LaunchedEffect(input) { input?.refreshMethods() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_input_method))
-        if(!full)ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.SYSTEM, full),
-            tone = if (selected == LinuxInputMethod.SYSTEM) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-            onClick = { graph.settings.saveLinuxInputMethod(LinuxInputMethod.SYSTEM) }) {
-            Text(stringResource(R.string.management_input_system))
-        }
-        for (method in if(full)listOf(InputMethodSettings.pinyin)else methods) {
-            val name = if (method.id == InputMethodSettings.DEFAULT_BUILTIN) stringResource(R.string.management_input_pinyin) else method.name
-            ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.BUILTIN, full),
-                tone = if (selected == LinuxInputMethod.BUILTIN && builtinId == method.id) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-                onClick = { if(full)graph.windowHost.workspace.selectImmersiveInputMethod(LinuxInputMethod.BUILTIN, method.id)
-                    else graph.settings.saveLinuxInputMethod(LinuxInputMethod.BUILTIN, method.id) }) {
-                Text(stringResource(R.string.management_input_builtin, name))
+        SettingOptions {
+            if (!full) ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.SYSTEM, full),
+                tone = if (selected == LinuxInputMethod.SYSTEM) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                onClick = { graph.settings.saveLinuxInputMethod(LinuxInputMethod.SYSTEM) }) {
+                Text(stringResource(R.string.management_input_system))
             }
-        }
-        ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.ENGLISH, full),
-            tone = if (selected == LinuxInputMethod.ENGLISH) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-            onClick = { if(full)graph.windowHost.workspace.selectImmersiveInputMethod(LinuxInputMethod.ENGLISH)
-                else graph.settings.saveLinuxInputMethod(LinuxInputMethod.ENGLISH) }) {
-            Text(stringResource(R.string.management_input_english))
+            for (method in if (full) listOf(InputMethodSettings.pinyin) else methods) {
+                val name = if (method.id == InputMethodSettings.DEFAULT_BUILTIN) stringResource(R.string.management_input_pinyin) else method.name
+                ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.BUILTIN, full),
+                    tone = if (selected == LinuxInputMethod.BUILTIN && builtinId == method.id) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                    onClick = { if (full) graph.windowHost.workspace.selectImmersiveInputMethod(LinuxInputMethod.BUILTIN, method.id)
+                        else graph.settings.saveLinuxInputMethod(LinuxInputMethod.BUILTIN, method.id) }) {
+                    Text(stringResource(R.string.management_input_builtin, name))
+                }
+            }
+            ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.ENGLISH, full),
+                tone = if (selected == LinuxInputMethod.ENGLISH) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                onClick = { if (full) graph.windowHost.workspace.selectImmersiveInputMethod(LinuxInputMethod.ENGLISH)
+                    else graph.settings.saveLinuxInputMethod(LinuxInputMethod.ENGLISH) }) {
+                Text(stringResource(R.string.management_input_english))
+            }
         }
         if (!full && values.linuxKeyboardMode == LinuxKeyboardMode.FULL) ManagementBody(stringResource(R.string.management_input_full_help))
         if (selected == LinuxInputMethod.BUILTIN) {
@@ -366,19 +397,56 @@ private fun FontSizeSetting(graph: AppGraph) {
     val restart = graph.storeController.applicationRestart
     val restartState by restart.snapshot.collectAsState()
     val restartRequired by graph.settings.fontRestartRequired.collectAsState()
-    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(preferences.values.linuxFontSize, saving, restartRequired, restartState)
     val enabled = preferences.ready && preferences.writable && !saving && !restartState.running
+    val saved = preferences.values.linuxFontSize
+    var draftPosition by remember { mutableStateOf<Float?>(null) }
+    val presets = GuestFontSize.entries
+    val range = 0f..presets.lastIndex.toFloat()
+    val scope = rememberCoroutineScope()
+    val title = stringResource(R.string.management_font_size)
+    fun select(value: Float) = presets[value.roundToInt().coerceIn(presets.indices)]
+    val position = draftPosition ?: saved.ordinal.toFloat()
+    val selected = select(position)
+    val displayed = stringResource(R.string.management_scroll_percent, selected.percent)
+    fun save(size: GuestFontSize) {
+        if (size == saved) {
+            draftPosition = null
+            return
+        }
+        draftPosition = size.ordinal.toFloat()
+        val completion = graph.settings.saveLinuxFontSize(size)
+        scope.launch {
+            completion.await()
+            draftPosition = null
+        }
+    }
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(position, saving, restartRequired, restartState)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ManagementSectionHeading(stringResource(R.string.management_font_size))
+        ManagementSectionHeading(title)
         ManagementBody(stringResource(R.string.management_font_help))
-        Spacer(Modifier.height(4.dp))
-        Column(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (size in GuestFontSize.entries.reversed()) {
-                ManagementButton(enabled = enabled, modifier = Modifier.fillMaxWidth(),
-                    tone = if (preferences.values.linuxFontSize == size) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-                    onClick = { if (preferences.values.linuxFontSize != size) graph.settings.saveLinuxFontSize(size) }) {
-                    Text("${stringResource(when (size) { GuestFontSize.SMALL -> R.string.management_size_small; GuestFontSize.MEDIUM -> R.string.management_size_medium; GuestFontSize.LARGE -> R.string.management_size_large })} · ${size.percent}%" + if (preferences.values.linuxFontSize == size) stringResource(R.string.management_current) else "")
-                }
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ManagementSubheading(stringResource(R.string.management_font_selected, displayed))
+            WorkspaceSlider(
+                value = position,
+                onValueChange = { draftPosition = it },
+                onValueChangeFinished = { draftPosition?.let { save(select(it)) } },
+                valueRange = range,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = title
+                    stateDescription = displayed
+                    progressBarRangeInfo = ProgressBarRangeInfo(selected.ordinal.toFloat(), range, presets.size - 2)
+                    if (enabled) setProgress { value ->
+                        val size = select(value)
+                        if (size == selected) false else {
+                            save(size)
+                            true
+                        }
+                    }
+                },
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                for (size in presets) ManagementBody(stringResource(R.string.management_scroll_percent, size.percent))
             }
         }
         if (restartRequired) {
@@ -460,17 +528,25 @@ private fun LanguageSetting(graph: AppGraph) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_language))
         ManagementBody(stringResource(R.string.management_language_help))
-        for (language in listOf(null, com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE,
-            com.zkwz.spatialstudio.settings.DisplayLanguage.ENGLISH)) {
-            ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
-                tone = if (preferences.values.displayLanguage == language) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-                onClick = { graph.settings.saveDisplayLanguage(language) }) {
-                Text(when (language) {
-                    null -> stringResource(R.string.management_follow_system)
-                    com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE -> "中文"
-                    com.zkwz.spatialstudio.settings.DisplayLanguage.ENGLISH -> "English"
-                })
+        SettingOptions {
+            for (language in listOf(null, com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE,
+                com.zkwz.spatialstudio.settings.DisplayLanguage.ENGLISH)) {
+                ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
+                    tone = if (preferences.values.displayLanguage == language) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                    onClick = { graph.settings.saveDisplayLanguage(language) }) {
+                    Text(when (language) {
+                        null -> stringResource(R.string.management_follow_system)
+                        com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE -> "中文"
+                        com.zkwz.spatialstudio.settings.DisplayLanguage.ENGLISH -> "English"
+                    })
+                }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingOptions(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }

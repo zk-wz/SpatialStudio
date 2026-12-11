@@ -117,10 +117,8 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
         val completed by onboarding.completed.collectAsState()
         if (completed) {
             Box(Modifier.windowConstraints(
-                minWidth = WindowContainerSpecs.LAUNCHER_MIN_WIDTH_DP.dp,
-                maxWidth = WindowContainerSpecs.LAUNCHER_MAX_WIDTH_DP.dp,
-                minHeight = WindowContainerSpecs.LAUNCHER_MIN_HEIGHT_DP.dp,
-                maxHeight = WindowContainerSpecs.LAUNCHER_MAX_HEIGHT_DP.dp,
+                width = WindowContainerSpecs.LAUNCHER.widthDp.dp,
+                height = WindowContainerSpecs.LAUNCHER.heightDp.dp,
             ).fillMaxSize()) {
                 PicoTheme { ManagementPage(graph) }
             }

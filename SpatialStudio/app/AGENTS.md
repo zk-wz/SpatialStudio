@@ -14,6 +14,8 @@
 SpatialApplication创建。运行环境与GUI启动继续经过既有compositor、provisioner、launcher；
 不因页面导航重复PRoot或取消后台任务。媒体和基准后端只供内部验证入口使用。
 
+- Shared 首页的立体造型由首页生命周期持有，不另注册窗口。原生 `SpatialView` 只用管理主窗原有的 Activity 上下文；管理 UI 的本地化上下文仅服务二维内容，不能传给场景构造。首页业务操作沿用目录、窗口登记与 `StoreController`。
+
 ## 不得承担
 - 不得直接调 `SpatialContainerManager`/容器 DSL（只经 `SpatialWindowHost`）；不得解析 .desktop、执行 shell（目录解析在 `:app-catalog`）；主线程零磁盘/网络 I/O。
 - `src/environmentDemo/`是独立Debug环境诊断源集，允许以最小Application直接注册默认Volumetric WindowContainer及环境Stage、加载场景和GPU模型；按其[约定](src/environmentDemo/AGENTS.md)隔离，不作为产品容器或Guest实现。
@@ -42,7 +44,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - **UI 长任务必须走 `graph.appScope`，禁止 `rememberCoroutineScope()`**（页面
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope
   left the composition"）。诊断导出同样由 Application 级工具任务持有。
-- Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。 “全部”汇总应用中心官方可下载入口及平台内置应用；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，并列于“全部”末尾。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+- Vim、GCC、SSH、Make 等终端命令由 rootfs/guest-base 提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地 desktop 入口统一归「其他应用」，由实际 desktop 解析启动，不借用同包其它入口的分类或审核。「全部」汇总应用中心官方可下载入口及平台内置应用；具体分类依据精确 desktopId 和真实包身份。平台内置终端归开发，并列于「全部」末尾；Shared 首页无固定终端入口。未被供给收录的本地应用只出现在「其他应用」，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持 APK 收录身份。
 - imv与普通图形应用一致，已安装且入口有效时允许中心“打开”，未安装时提供安装操作；卡片和详情一致，文件关联启动独立，不把文件选择对话框列为独立文件管理器。
 - 管理页的标签、应用分类、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
   上下文静默重置，事务状态仍以 Application 级 `StoreController.tx` 为唯一来源。
@@ -70,7 +72,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - StoreController 打开卡片时在 IO dispatcher 经 CatalogStore 重新解析已安装入口，
   失效/不可用显示错误；不得用 appId OR desktopId 首项匹配或执行未安装发现项。
-- 首页最近文件统一经StoreController.openGuestPath调用GIO默认应用解析，遵循现有MIME与标准desktop配置；不按扩展名写死应用，不以浏览器回退替代类型识别或打开失败。最近文件卡片固定500dp宽（默认内容区约3/5），使用统一浅色背景、细边框和小圆角，点击范围与卡片一致，窗口缩放不拉伸卡片；文件名保持单行并省略中间文本。
+- 首页最近文件统一经 StoreController.openGuestPath 调用 GIO 默认应用解析，遵循现有 MIME 与标准 desktop 配置；不按扩展名写死应用，不以浏览器回退替代类型识别或打开失败。文件和应用卡片共用按内容测量的单行布局，遵循[Shared 首页设计](../../docs/design/SPATIAL-DESKTOP.md#20-shared-space-入口与首页)。
 
 - 运行中列表经 runningWindowItems 展示类型化来源与 OPENING/OPEN/CLOSING，只有
   OPEN 可点关闭；Host 媒体不匹配 pacman 应用名称或计入 Linux 卡片运行数。列表按

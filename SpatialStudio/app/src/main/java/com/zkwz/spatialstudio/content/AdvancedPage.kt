@@ -57,7 +57,7 @@ fun AdvancedPage() {
         }
         AdvancedSection(R.string.management_advanced_root) {
             AdvancedParagraph(R.string.management_advanced_root_intro)
-            Box(Modifier.fillMaxWidth().background(ManagementSurface, RoundedCornerShape(8.dp)).padding(16.dp)) {
+            Box(Modifier.fillMaxWidth().background(managementContentFill(), RoundedCornerShape(8.dp)).padding(16.dp)) {
                 ManagementBody("su -", fontFamily = FontFamily.Monospace)
             }
             AdvancedParagraph(R.string.management_advanced_root_password)

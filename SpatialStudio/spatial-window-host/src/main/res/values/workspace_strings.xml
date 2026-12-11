@@ -88,7 +88,7 @@
     <string name="full_onboarding_environment_ready">Choose an environment to continue</string>
     <string name="full_onboarding_navigation">Learn to use the navigation bar</string>
     <string name="full_onboarding_navigation_hint">Look at the orb, then pinch and drag it into place.</string>
-    <string name="full_onboarding_welcome">Welcome to SpatialStudio Immersive Mode</string>
+    <string name="full_onboarding_welcome">Welcome to Spatial Studio immersive mode</string>
     <string name="full_onboarding_subtitle">A new space for your work.</string>
     <string name="shared_keyboard_window_failed">Could not open or close the keyboard window</string>
     <string name="model_minimize">Minimize</string>
@@ -163,6 +163,7 @@
     <string name="desk_prop_table">Table</string>
     <string name="desk_prop_blackboard">Blackboard</string>
     <string name="full_navigation_quick_add">Add</string>
+    <string name="full_navigation_return_shared">Return to Shared Space</string>
     <string name="full_navigation_input_settings">Input settings</string>
     <string name="full_navigation_keyboard">Virtual keyboard</string>
     <string name="full_navigation_input_method">Input method</string>

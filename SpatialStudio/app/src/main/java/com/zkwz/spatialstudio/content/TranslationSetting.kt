@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
@@ -162,7 +163,7 @@ internal fun TranslationSetting(graph: AppGraph) {
                 .onFocusChanged { focused = it.isFocused }, singleLine = true, clearable = false,
                 enabled = editable, isError = state.failure != null,
                 visualTransformation = if (draft == null) VisualTransformation.None else mask,
-                textStyle = ManagementTypography.Body,
+                textStyle = if (workspaceUsesRaster()) ManagementTypography.Body else ManagementTypography.Body.copy(color = Color.Unspecified),
                 colors = colors,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
         }

@@ -54,7 +54,6 @@ class SpatialComponentsDeviceTest {
         ins.startActivitySync(app.packageManager.getLaunchIntentForPackage(app.packageName)!!)
         assertTrue("Do not switch space with user windows open", host.registry.windows.value.isEmpty())
         globalClick(com.zkwz.spatialstudio.R.string.workspace_enter_full)
-        globalClick(com.zkwz.spatialstudio.R.string.workspace_switch_confirm)
         lateinit var scene: ImmersiveScene
         await("Full presentation") { (host.workspace.presenter as? ImmersiveScene)?.takeIf { it.presentationReady }?.also { scene = it } != null }
         val placements = WidgetPlacements(app)

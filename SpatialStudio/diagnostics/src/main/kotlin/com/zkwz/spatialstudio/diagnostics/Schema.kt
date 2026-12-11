@@ -28,6 +28,7 @@ enum class Component(val id: String) {
  * the schema before use; never emit ad-hoc strings.
  */
 object Events {
+    const val SHARED_HOME_ARTWORK = "shared_home_artwork"
     const val SPATIAL_ENVIRONMENT = "spatial_environment"
     const val WORKSPACE_PRESENTATION = "workspace_presentation"
     const val DESKTOP_DRAG_TRACE = "desktop_drag_trace"
