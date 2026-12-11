@@ -39,6 +39,17 @@ fun ModelPresentationFrame(vararg values: Any?) {
     LaunchedEffect(request,*values) {request()}
 }
 
+/** The Stage's raster needs frames while a Compose-only transition changes pixels. */
+@Composable
+fun ModelAnimationFrames(running: Boolean) {
+    if (LocalModelHoverRaster.current == null) return
+    val request = LocalModelHostFrameRequest.current
+    LaunchedEffect(running, request) {
+        request()
+        if (running) while (true) withFrameNanos { request() }
+    }
+}
+
 /** Add recorded feedback to built-in controls only when they are presented by a model raster. */
 @Composable
 fun Modifier.workspaceControlFeedback(enabled: Boolean=true): Modifier = if(LocalModelHoverRaster.current==null)this else workspaceNavigationHover(enabled,nativeEffect=false)

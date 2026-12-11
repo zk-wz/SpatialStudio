@@ -46,11 +46,14 @@ class StoreLibraryTest {
     @Test fun localDesktopCollisionDoesNotReplaceTheDownloadableCard() {
         val supplied = terminal.copy(desktopId = "editor.desktop", id = "as:editor", packageNames = setOf("editor"),
             installed = false, source = StoreSource.DOWNLOAD, storeCategory = StoreCategory.OFFICE)
-        val local = supplied.copy(id = "launcher:editor.desktop", packageNames = setOf("other"),
+        val local = supplied.copy(id = "launcher:editor.desktop", name = "Local Editor", packageNames = setOf("other"),
             installed = true, source = StoreSource.LOCAL, storeCategory = StoreCategory.OTHER)
         val snapshot = StoreCatalogSnapshot.EMPTY.copy(discover = listOf(supplied), installed = listOf(local))
         assertEquals(listOf(supplied), StoreLibrary.filter(snapshot, "", StoreCategory.ALL))
         assertEquals(listOf(local), StoreLibrary.filter(snapshot, "", StoreCategory.OTHER))
+        val library = StoreLibrary.items(snapshot)
+        assertTrue(StoreLibrary.filter(library, "editor", StoreCategory.ALL, installedOnly = true).isEmpty())
+        assertEquals(listOf(local), StoreLibrary.filter(library, "editor", StoreCategory.OTHER, installedOnly = true))
     }
 
     @Test fun samePackageSuiteEntriesRemainDistinctAndAllAppsHaveAVisibleCategory() {

@@ -2,12 +2,16 @@ package com.zkwz.spatialstudio.catalog
 
 /** One card per desktop entry; installed actions win by exact desktop identity. */
 object StoreLibrary {
-    fun filter(snapshot: StoreCatalogSnapshot, query: String, category: StoreCategory): List<StoreItemSnapshot> {
-        val all = items(snapshot)
-        val searched = if (query.isBlank()) all else StoreQuery.filter(all, query)
-        return searched.filter {
-            if (category == StoreCategory.ALL) it.includedInAll else it.storeCategory == category
+    fun filter(snapshot: StoreCatalogSnapshot, query: String, category: StoreCategory): List<StoreItemSnapshot> =
+        filter(items(snapshot), query, category)
+
+    fun filter(library: List<StoreItemSnapshot>, query: String, category: StoreCategory,
+        installedOnly: Boolean = false): List<StoreItemSnapshot> {
+        val candidates = library.filter {
+            (if (category == StoreCategory.ALL) it.includedInAll else it.storeCategory == category) &&
+                (!installedOnly || it.installed)
         }
+        return if (query.isBlank()) candidates else StoreQuery.filter(candidates, query)
     }
 
     fun items(snapshot: StoreCatalogSnapshot): List<StoreItemSnapshot> {

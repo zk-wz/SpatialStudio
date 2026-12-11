@@ -1,24 +1,10 @@
 package com.zkwz.spatialstudio.content
 
-import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
-import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
-
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton as IconButton
 
 import com.zkwz.spatialstudio.R
-import android.text.format.DateUtils
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.*
@@ -28,14 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButtonDefaults
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.windows.SnackbarHost
 import com.zkwz.spatialstudio.windowhost.WorkspaceTabBar as TabBar
 import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
@@ -48,12 +31,14 @@ import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.settings.DisplayLanguage
 import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarHost
 import java.util.Locale
+import kotlin.random.Random
 
 /** SpatialStudio management window; App Center owns only application browsing and actions. */
 @Composable
 fun ManagementPage(graph: AppGraph, navigator: ManagementNavigator = rememberManagementNavigator()) {
+    val windowContext = LocalContext.current
     BindManagementDebugNavigation(navigator)
-    ManagementUi(graph) { ManagementContent(graph, navigator) }
+    ManagementUi(graph) { ManagementContent(graph, navigator, windowContext) }
 }
 
 @Composable
@@ -94,7 +79,7 @@ private val ManagementTab.iconResource: Int
     }
 
 @Composable
-private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
+private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, windowContext: android.content.Context) {
     val preferences by graph.settings.snapshot.collectAsState()
     val store by graph.catalog.store.collectAsState()
     val windows by graph.windowHost.registry.windows.collectAsState()
@@ -102,6 +87,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
     val installedOnly by controller.installedOnly.collectAsState()
     var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
+    val homeRecommendationSeed = rememberSaveable { Random.nextInt() }
     val settingsNavigator = rememberSettingsNavigator()
     BindManagementDebugSettings(settingsNavigator::select)
     val grid = rememberLazyStaggeredGridState()
@@ -118,20 +104,24 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
                     if (listVisible) {
                         StoreListControls(controller, installedOnly, query, directoryUpdate = graph.storeDirectoryUpdate) { query = it }
                     }
-                    if (route.tab == ManagementTab.HOME) {
-                        Spacer(Modifier.weight(1f))
-                        WorkspaceModeButton(graph)
-                    }
                 }
                 Spacer(Modifier.height(16.dp))
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (route.tab) {
-                    ManagementTab.HOME -> HomePage(graph)
+                    ManagementTab.HOME -> SharedHomePage(
+                        graph, store, windows.values, preferences.values.desktop.reducedMotion, windowContext, homeRecommendationSeed,
+                        onBrowseApps = { navigator.select(ManagementTab.APPS) },
+                        onAppDetail = { desktopId ->
+                            if (category == StoreCategory.OTHER) category = StoreCategory.ALL
+                            navigator.select(ManagementTab.APPS)
+                            navigator.showDetail(desktopId)
+                        },
+                    )
                     ManagementTab.APPS -> StoreManagementPage(store, controller, category, query, installedOnly,
                         grid, route.detailDesktopId, navigator::showDetail, navigator::back)
                     ManagementTab.WINDOWS -> RunningPage(graph, windows.values, store.installed)
-                    ManagementTab.SETTINGS -> if (preferences.ready || settingsNavigator.route.advanced) SettingsPage(graph, settingsNavigator) else Text(stringResource(R.string.management_loading_settings))
+                    ManagementTab.SETTINGS -> if (preferences.ready || settingsNavigator.route.advanced) SettingsPage(graph, settingsNavigator) else ManagementBody(stringResource(R.string.management_loading_settings))
                 }
             }
         }
@@ -185,148 +175,6 @@ private fun ManagementTabBar(selected: ManagementTab, onSelect: (ManagementTab) 
                 onClick = { onSelect(tab) },
                 mainContent = { Icon(painterResource(tab.iconResource), contentDescription = null, modifier = Modifier.size(24.dp)) },
                 supportContent = { Text(stringResource(tab.tabLabelResource), fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1) },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HomePage(graph: AppGraph) {
-    val store by graph.catalog.store.collectAsState()
-    val recentApps by graph.recentApps.recent.collectAsState()
-    val recentFiles by graph.recentFiles.recent.collectAsState()
-    val rootfs by graph.rootfsManager.snapshot.collectAsState()
-    val install by graph.tools.rootfsInstall.snapshot.collectAsState()
-    var accountPrompt by remember { mutableStateOf(false) }
-    if (accountPrompt) com.zkwz.spatialstudio.content.onboarding.GuestAccountPrompt(
-        onDismiss = { accountPrompt = false },
-        onConfirm = { account ->
-            graph.rootfsManager.prepareNewAccount(account)
-            accountPrompt = false
-            val workflow = graph.tools.rootfsInstall
-            workflow.request()
-            workflow.confirm(workflow.snapshot.value.request)
-        },
-    )
-    val listState = rememberLazyListState()
-    val apps = remember(recentApps, store.installed) {
-        recentApps.mapNotNull { entry -> store.installed.firstOrNull { it.desktopId == entry.desktopId } }.take(8)
-    }
-    LaunchedEffect(Unit) { graph.recentFiles.refresh() }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().workspaceScrollMotion(listState).managementScrollbar(listState),
-        state = listState,
-        contentPadding = PaddingValues(top = 4.dp, end = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        if (rootfs.state != com.zkwz.spatialstudio.rootfs.RootfsState.READY ||
-            install.phase != com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.SUCCEEDED) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ManagementBody(
-                        stringResource(
-                            if (install.cacheUnavailable) R.string.environment_cache_unavailable
-                            else if (install.phase in setOf(com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.UPDATE_CONFIRMATION,
-                                    com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.UPDATE_DEFERRED)) R.string.environment_update_available
-                            else if (install.running) R.string.management_home_runtime_pending
-                            else R.string.management_home_runtime_failed,
-                        ),
-                    )
-                    ManagementButton(onClick = {
-                        val workflow = graph.tools.rootfsInstall
-                        if (rootfs.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY &&
-                            workflow.snapshot.value.phase != com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.REFRESH_FAILED) {
-                            workflow.prepareExisting()
-                            return@ManagementButton
-                        }
-                        if (workflow.snapshot.value.phase == com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.PREPARE_FAILED) {
-                            workflow.prepareExisting()
-                        } else if (workflow.snapshot.value.phase == com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.REFRESH_FAILED) {
-                            workflow.retryRefresh()
-                        }
-                        if (workflow.snapshot.value.phase in setOf(
-                                com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.IDLE,
-                                com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.FAILED,
-                                com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.CANCELLED,
-                            )) {
-                            accountPrompt = true
-                        }
-                    }) { Text(stringResource(R.string.management_prepare_runtime), fontSize = 13.sp) }
-                }
-            }
-        }
-        item {
-            ManagementSectionHeading(stringResource(R.string.management_recent_apps))
-        }
-        item {
-            if (apps.isEmpty()) {
-                ManagementBody(stringResource(R.string.management_no_recent_apps))
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    apps.forEach { item ->
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = 36.dp)
-                                .clip(CircleShape)
-                                .background(ManagementSurface)
-                                .clickable { graph.storeController.open(item) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StoreAppIcon(item, graph.storeController, sizeDp = 20)
-                            Spacer(Modifier.width(7.dp))
-                            ManagementBody(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            ManagementSectionHeading(stringResource(R.string.management_recent_files))
-        }
-        if (recentFiles.isEmpty()) {
-            item {
-                ManagementBody(stringResource(R.string.management_no_recent_files))
-            }
-        } else {
-            items(recentFiles, key = { it.guestPath }) { file ->
-                RecentFileRow(file, onOpen = { graph.storeController.openGuestPath(file.guestPath) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecentFileRow(file: com.zkwz.spatialstudio.content.onboarding.RecentFile, onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .width(500.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(ManagementSurface)
-            .border(1.dp, ManagementOutline, RoundedCornerShape(10.dp))
-            .workspaceControlFeedback().clickable(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_recent_file),
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            ManagementBody(file.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            val whenText = if (file.openedAt > 0L) {
-                DateUtils.getRelativeTimeSpanString(file.openedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
-            } else ""
-            ManagementBody(
-                listOf(file.folder, whenText).filter { it.isNotBlank() }.joinToString(" · "),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

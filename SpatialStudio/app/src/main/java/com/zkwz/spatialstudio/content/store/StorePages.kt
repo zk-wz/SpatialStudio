@@ -47,14 +47,15 @@ import com.zkwz.spatialstudio.content.ManagementTypography
 import com.zkwz.spatialstudio.content.ManagementNavigationPanel
 import com.zkwz.spatialstudio.content.managementScrollbar
 import com.zkwz.spatialstudio.content.ManagementButtonTone
-import com.zkwz.spatialstudio.content.ManagementInk
-import com.zkwz.spatialstudio.content.ManagementCaption
-import com.zkwz.spatialstudio.content.ManagementSurface
 import com.zkwz.spatialstudio.content.ManagementOutline
+import com.zkwz.spatialstudio.content.managementContentFill
+import com.zkwz.spatialstudio.content.managementTitleStyle
+import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.res.painterResource
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.SideNavigation
 import com.pico.spatial.ui.design.SideNavigationItem
 import com.zkwz.spatialstudio.R
@@ -89,8 +90,9 @@ internal fun AppCenter(
             committed = query
         }
     }
-    val filtered = remember(snapshot, category, committed, installedOnly) {
-        StoreLibrary.filter(snapshot, committed, category).filter { !installedOnly || it.installed }
+    val library = remember(snapshot) { StoreLibrary.items(snapshot) }
+    val filtered = remember(library, category, committed, installedOnly) {
+        StoreLibrary.filter(library, committed, category, installedOnly)
     }
     if (filtered.isEmpty()) {
         ManagementBody(stringResource(R.string.management_no_matches))
@@ -155,12 +157,12 @@ fun StoreDetailPage(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 StoreAppIcon(item, controller, sizeDp = 120)
                 Column(Modifier.weight(1f).height(120.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Text(item.name, style = ManagementTypography.Heading,
+                    Text(item.name, style = managementTitleStyle(ManagementTypography.Heading),
                         maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     if (item.summary.isNotBlank()) ManagementBody(item.summary,
                         maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     ManagementBody(categoryLabel(item.storeCategory),
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(ManagementSurface)
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(managementContentFill())
                             .padding(horizontal = 10.dp, vertical = 4.dp))
                 }
                 if (!item.openFromCenter && !item.installed) {
@@ -179,7 +181,8 @@ fun StoreDetailPage(
                     tone = ManagementButtonTone.PRIMARY,
                 ) { Text(if (starting) stringResource(R.string.management_starting) else actionLabel(item)) }
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(ManagementOutline))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(
+                if (workspaceUsesRaster()) ManagementOutline else PicoTheme.colorScheme.dividerLine))
             if (item.description.isNotBlank() || item.communityClient || item.notice.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (item.description.isNotBlank()) DetailSection(stringResource(R.string.management_intro),
@@ -215,7 +218,7 @@ private val NoticeInk = Color(0xFF925D60) // design-style: fixed-figma-color leg
 
 @Composable
 private fun StoreDetailNotice(text: String) {
-    Text(text, fontSize = 14.sp, color = NoticeInk)
+    Text(text, fontSize = 14.sp, color = if (workspaceUsesRaster()) NoticeInk else PicoTheme.colorScheme.labelSecondary)
 }
 
 @Composable

@@ -1,5 +1,5 @@
 <resources>
     <string name="runtime_notification_channel">Linux 环境</string>
     <string name="runtime_notification_title">Linux 环境正在运行</string>
-    <string name="runtime_notification_text">点击打开 SpatialStudio</string>
+    <string name="runtime_notification_text">点击打开空间工作台</string>
 </resources>

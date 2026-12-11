@@ -32,11 +32,18 @@ internal fun Modifier.managementScrollbar(state: LazyStaggeredGridState, columns
     val layout = state.layoutInfo
     val visible = layout.visibleItemsInfo
     if (visible.isEmpty() || !state.canScrollBackward && !state.canScrollForward) return@managementScrollbar 1f to 0f
-    val average = visible.map { it.size.height }.average().toFloat()
-    val stride = average + layout.mainAxisItemSpacing
+    var heights = 0
+    var indices = 0L
+    var offsets = 0L
+    for (item in visible) {
+        heights += item.size.height
+        indices += item.index
+        offsets += item.offset.y
+    }
+    val stride = heights.toFloat() / visible.size + layout.mainAxisItemSpacing
     val content = (layout.totalItemsCount.toFloat() / columns * stride - layout.mainAxisItemSpacing + layout.beforeContentPadding + layout.afterContentPadding).coerceAtLeast(height + 1f)
     // Staggered lanes advance independently; estimate progress from actual item offsets.
-    val position = visible.map { it.index.toFloat() / columns * stride - it.offset.y }.average().toFloat()
+    val position = (indices.toDouble() / columns * stride - offsets).toFloat() / visible.size
     (height / content) to when {
         !state.canScrollBackward -> 0f
         !state.canScrollForward -> 1f

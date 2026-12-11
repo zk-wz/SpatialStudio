@@ -14,6 +14,8 @@ class HostApplicationsTest {
         HostApplications.ensureInstalled(root)
         val apps = File(root, HostApplications.DATA_DIRECTORY.removePrefix("/") + "/applications")
         val desktop = File(apps, "spatialstudio-player.desktop").readText()
+        val names = desktop.lineSequence().filter { it.startsWith("Name=") || it.startsWith("Name[") }.toSet()
+        assertEquals(setOf("Name=Spatial Studio Player", "Name[zh]=空间工作台播放器"), names)
         assertTrue(desktop.contains("Exec=/usr/local/bin/spatial-host-open com.zkwz.spatialstudio.player %f\n"))
         assertFalse(desktop.contains("sh -c"))
         assertEquals("/sbin/guest-init", Files.readSymbolicLink(File(root,"usr/local/bin/spatial-host-open").toPath()).toString())

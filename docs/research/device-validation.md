@@ -1,5 +1,37 @@
 # 真机验证索引
 
+[Shared 通用与输入横排和字号滑块](device-validation-phase6.md#shared-通用与输入横排和字号滑块)：Swan 6.4.0 核对 Shared 两页实际布局及三档显示；未改设备偏好，Full 与头显拖动未实测。
+
+[Shared 主窗固定尺寸与侧栏导航](device-validation-phase6.md#shared-主窗固定尺寸与侧栏导航)：Swan 6.4.0 上放大和缩小请求均未改变内容面；核对设置落点、两处侧栏和入口字样，未捕获过渡中间帧。
+
+[Shared 首页三窗默认摆位与提示浮沉](device-validation-phase6.md#shared-首页三窗默认摆位与提示浮沉)：Debug 已安装，Swan 6.4.0 确认挂载；实拍未含主窗，佩戴摆位与注视动画待确认。
+
+[Shared 首页居中圆角与开口内提示](device-validation-phase6.md#shared-首页居中圆角与开口内提示)：Swan 6.4.0 验证默认与键盘聚焦画面；圆角用实测尺寸，开口内文字无暗框，Shared 纯注视不驱动三轴。
+
+[Shared 首页放大 Portal 与无高亮悬停](device-validation-phase6.md#shared-首页放大-portal-与无高亮悬停)：用户佩戴确认开口对齐版；Swan 6.4.0 最终实拍确认加大浅灰开口，仍只有一个入口节点，实际悬停待佩戴核对。
+
+[Shared 首页开口对齐与场景退役](device-validation-phase6.md#shared-首页开口对齐与场景退役)：Swan 6.4.0 定向实测切页释放、回首页重建；开口改按主窗平面定位，齐平及 Full 往返待验证。
+
+[Shared 首页三窗凹入玻璃](device-validation-phase6.md#shared-首页三窗凹入玻璃)：Swan 6.4.0 上直接负 Z 与实体排序试验均全空；暖灰 Portal 最终版实拍三窗可见且收边，双眼深度与实际悬停待佩戴确认。
+
+[Shared 首页编辑器左移与三层深度间隙](device-validation-phase6.md#shared-首页编辑器左移与三层深度间隙)：几何包络分离，Swan 6.4.0 默认视野未见异常穿插；斜视与悬停未复测。
+
+[Shared 首页编辑器右下摆位](device-validation-phase6.md#shared-首页编辑器右下摆位)：Swan 6.4.0 对照确认终端露出更多，文件窗遮住更多编辑器；未验证佩戴注视。
+
+[Shared 首页图像编辑器裁剪辨识](device-validation-phase6.md#shared-首页图像编辑器裁剪辨识)：Swan 6.4.0 截图可见裁剪框、角点与左侧工具，三窗遮挡关系保持；用户实际佩戴观感待确认。
+
+[Shared 首页三层图像编辑插画](device-validation-phase6.md#shared-首页三层图像编辑插画)：Swan 6.4.0 实图可见后方终端、中间编辑窗和前方文件窗，未验证双眼融合或实际注视。
+
+[Shared 首页 Mocha 终端与无箭头入口](device-validation-phase6.md#shared-首页-mocha-终端与无箭头入口)：Swan 6.4.0 确认配色、无常驻箭头和中文播放器名称；实际注视动效及切换尚未验证。
+
+[Shared 首页右侧沉浸入口](device-validation-phase6.md#shared-首页右侧沉浸入口)：Swan 6.4.0 确认新文案和箭头无遮挡；未验证实际注视及 Full 切换。
+
+[Shared 首页单行按宽度排卡](device-validation-phase6.md#shared-首页单行按宽度排卡)：Swan 6.4.0 的「接着用」实际同一行五张，右侧留白大于左侧；推荐状态及缩放边界仅由定向测试覆盖。
+
+2026-12-11 [Shared 首页推荐阈值和主窗颜色](device-validation-phase6.md#shared-首页推荐阈值和主窗颜色)：Swan 6.4.0 验证真实历史下「接着用」和内容定宽，推荐边界仅定向 JVM 验证，未在真机点击推荐。
+
+2026-12-11 [Shared 首页原生薄玻璃与横向应用卡](device-validation-phase6.md#shared-首页原生薄玻璃与横向应用卡)：Swan 6.4.0 正常冷启动，最终合成可见两扇装饰窗与左图标右名称的紧凑卡片；实际佩戴注视与双眼融合观感未验。
+
 2026-12-11 Full入场瞬时闪烁：既有用户切换日志确认系统Stage开启与Shared launcher关闭动画存在约66ms重叠，ADB录屏因创建显示镜像失败无像素证据。用户确认首页退出前闪烁，另两次日志同样重叠；已调整真实首帧后的开启过渡与关闭交接，Debug仅安装，用户复验反馈改善明显；完全消除尚未确认。[现场时间线](device-validation-phase6.md#full-space-入场瞬时闪烁的现场时间线)
 
 2026-12-10 [Debug USB 与公开应用仓库切换失败](device-validation-phase6.md#debug-usb-与公开应用仓库切换失败)：Thunar公开包已解包，旧USB包服务阻断切换；公共生命周期修复已保留数据安装Debug，混合来源往返待手测。
@@ -7,6 +39,7 @@
 2026-12-10 [Shared Firefox 标签崩溃与 Obsidian 协议回退](device-validation-phase6.md#shared-firefox-标签崩溃与-obsidian-协议回退)：用户确认正常Firefox入口可用，四款新包USB实装，Obsidian与Zotero协议直达，osu协议及谱面导入通过，Postman正常入口未出窗；原链接及发布待验。
 
 2026-12-10 [ChatGPT Shared启动长等待与停转](device-validation-phase6.md#chatgpt-shared启动长等待与停转)：用户报告转圈静止、再次点击立即恢复显示；既有日志显示首帧约9.4秒后撤除加载层，远端重试及隐藏档停帧并存，实际呈现责任待定位。
+
 
 [声环光球浮动与外缘渐隐](device-validation-phase6.md#声环光球浮动与外缘渐隐)：用户看见光线，但未辨认出球的运动或外缘渐隐，玻璃与峰形仍待复验。
 

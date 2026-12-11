@@ -114,19 +114,47 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     }
 
     /** The caller has explicitly accepted destruction of ALL open application windows. */
-    suspend fun switchConfirmed(target: WorkspaceMode, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
+    suspend fun switchConfirmed(target: WorkspaceMode, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean =
+        switchSpace(target, prepareImmersive, changeSpace, onConfirmationRequired = null)
+
+    /** Enter directly only when no registered window would be discarded. */
+    suspend fun enterImmersiveWithoutClosingWindows(
+        prepareImmersive: suspend () -> Unit,
+        onConfirmationRequired: () -> Unit,
+        changeSpace: suspend () -> Boolean,
+    ): Boolean = switchSpace(WorkspaceMode.IMMERSIVE, prepareImmersive, changeSpace, onConfirmationRequired)
+
+    private suspend fun switchSpace(
+        target: WorkspaceMode,
+        prepareImmersive: suspend () -> Unit,
+        changeSpace: suspend () -> Boolean,
+        onConfirmationRequired: (() -> Unit)?,
+    ): Boolean = withContext(Dispatchers.Main.immediate) {
         val previous = mutable.value
         if (previous.switching || previous.mode == target) return@withContext false
+        if (onConfirmationRequired != null && host.registry.windows.value.isNotEmpty()) {
+            onConfirmationRequired()
+            return@withContext false
+        }
         mutable.value = previous.copy(switching = true, target = target, error = false)
         if(target==WorkspaceMode.IMMERSIVE)ready.value=false
         report(target, "requested")
         try {
             if (target == WorkspaceMode.IMMERSIVE) prepareImmersive()
-            val sink = host.surfaceSink()
-            host.registry.windows.value.values.toList().forEach { record ->
-                if (record.contentSource == WindowContentSource.LINUX) {
-                    checkNotNull(sink).forceStopApplication(record.windowId)
-                } else host.closeWindow(record.windowId)
+            val windows = host.registry.windows.value
+            if (onConfirmationRequired != null && windows.isNotEmpty()) {
+                // An asynchronous open during Stage preparation still requires consent.
+                mutable.value = previous
+                onConfirmationRequired()
+                return@withContext false
+            }
+            if (onConfirmationRequired == null) {
+                val sink = host.surfaceSink()
+                windows.values.forEach { record ->
+                    if (record.contentSource == WindowContentSource.LINUX) {
+                        checkNotNull(sink).forceStopApplication(record.windowId)
+                    } else host.closeWindow(record.windowId)
+                }
             }
             check(withTimeoutOrNull(8_000) { host.registry.windows.first { it.isEmpty() }; true } == true)
             check(changeSpace())

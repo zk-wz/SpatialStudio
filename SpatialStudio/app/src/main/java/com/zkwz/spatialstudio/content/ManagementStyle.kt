@@ -2,7 +2,6 @@ package com.zkwz.spatialstudio.content
 
 import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 
-import com.zkwz.spatialstudio.windowhost.workspaceNavigationHover
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 import com.zkwz.spatialstudio.windowhost.workspaceButtonColors
 import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
@@ -40,15 +39,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.ProvideTextStyle
 import com.pico.spatial.ui.design.LocalTextStyle
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.graphics.SpatialHoverStyle
 import com.zkwz.spatialstudio.R
 
-/** One palette for the management window; PICO retains interaction and disabled-state handling. */
+/** Retained colors for Full's independent raster-backed window and environment artwork. */
 val ManagementInk = Color(0xFF243548) // design-style: fixed-figma-color management-ink
 val ManagementCaption = Color(0xFF536171) // design-style: fixed-figma-color management-caption
 val ManagementSurface = Color(0x203E4E60) // design-style: fixed-figma-color management-surface
@@ -65,9 +68,16 @@ object ManagementTypography {
 }
 
 @Composable
-private fun managementBodyStyle(): TextStyle = if (workspaceUsesRaster()) {
-    ManagementTypography.Body.copy(color = ManagementInk)
-} else ManagementTypography.Body
+private fun managementBodyStyle(): TextStyle =
+    ManagementTypography.Body.copy(color = if (workspaceUsesRaster()) ManagementInk else PicoTheme.colorScheme.labelSecondary)
+
+@Composable
+internal fun managementTitleStyle(style: TextStyle): TextStyle =
+    if (workspaceUsesRaster()) style else style.copy(color = PicoTheme.colorScheme.labelPrimary)
+
+@Composable
+internal fun managementContentFill(): Color =
+    if (workspaceUsesRaster()) ManagementSurface else PicoTheme.colorScheme.fillLight
 
 @Composable
 fun ManagementTextStyle(content: @Composable () -> Unit) = ProvideTextStyle(managementBodyStyle(), content)
@@ -86,11 +96,8 @@ fun ManagementBody(text: String, modifier: Modifier = Modifier, maxLines: Int = 
 
 @Composable
 fun ManagementSubheading(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier, style = ManagementTypography.Subheading)
+    Text(text, modifier = modifier, style = managementTitleStyle(ManagementTypography.Subheading))
 }
-
-@Composable
-fun Modifier.managementNavigationHover(): Modifier = this.workspaceControlFeedback()
 
 @Composable
 internal fun ManagementNavigationAugment(content: @Composable () -> Unit) {
@@ -118,19 +125,32 @@ fun <T> ManagementNavigationPanel(entries: List<T>, selected: T, onSelect: (T) -
     icon: (T) -> Int, label: @Composable (T) -> String,
     scrollState: ScrollState = rememberScrollState(),
     itemEnabled: (T)->Boolean = {true},itemModifier: @Composable (T)->Modifier = {Modifier}) {
-    val palette=workspaceComponentColors()
-    val colors=if(workspaceUsesRaster())SideNavigationItemDefaults.colors(unselectedContentColor=palette.labelPrimary,
+    val raster = workspaceUsesRaster()
+    val palette = workspaceComponentColors()
+    val colors = if (raster) SideNavigationItemDefaults.colors(unselectedContentColor=palette.labelPrimary,
         unselectedContainerColor=Color.Transparent,selectedContentColor=palette.labelPrimary,
         selectedContainerColor=palette.fillSecondary)else SideNavigationItemDefaults.colors()
-    Column(Modifier.width(130.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.width(130.dp).padding(vertical = 10.dp)) {
         SideNavigation(Modifier.fillMaxWidth(), scrollState = scrollState,
-            contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 6.dp, bottom = 8.dp)) {
-            for (item in entries) {
-                SideNavigationItem(selected = selected == item,
+            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)) {
+            for ((index, item) in entries.withIndex()) {
+                if (index > 0) Spacer(Modifier.height(6.dp))
+                val active = selected == item
+                val enabled = itemEnabled(item)
+                val surface = Modifier.width(104.dp).heightIn(min = 48.dp)
+                    .then(itemModifier(item)).clip(CircleShape)
+                SideNavigationItem(selected = active,
                     colors = colors,
-                    modifier = Modifier.width(104.dp).then(itemModifier(item)).managementNavigationHover().clickable(enabled=itemEnabled(item)) { onSelect(item) },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    leading = { Image(painterResource(icon(item)), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    shape = CircleShape,
+                    modifier = (if (raster) surface.workspaceControlFeedback(enabled)
+                        else surface.spatialHoverEffect(style = SpatialHoverStyle.Highlight, enabled = enabled && !active))
+                        .clickable(enabled = enabled) { onSelect(item) },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    leading = {
+                        val painter = painterResource(icon(item))
+                        if (raster) Image(painter, contentDescription = null, modifier = Modifier.size(20.dp))
+                        else Icon(painter, contentDescription = null, modifier = Modifier.size(20.dp))
+                    },
                 ) { ManagementControlText(label(item), maxLines = 1) }
             }
         }
@@ -147,16 +167,16 @@ fun ManagementButton(
     tone: ManagementButtonTone = ManagementButtonTone.SECONDARY,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val fill = when (tone) {
-        ManagementButtonTone.PRIMARY -> ManagementSelected
-        ManagementButtonTone.SECONDARY -> ManagementSurface
-        ManagementButtonTone.DANGER -> ManagementDangerSurface
-    }
-    val ink = if (tone == ManagementButtonTone.DANGER) ManagementDangerInk else ManagementInk
-    val colors = when (tone) {
-        ManagementButtonTone.PRIMARY -> if(workspaceUsesRaster())workspaceButtonColors() else ButtonDefaults.buttonColors()
-        ManagementButtonTone.SECONDARY -> ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink)
-        ManagementButtonTone.DANGER -> ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink)
+    val raster = workspaceUsesRaster()
+    val palette = PicoTheme.colorScheme
+    val colors = if (raster) when (tone) {
+        ManagementButtonTone.PRIMARY -> workspaceButtonColors()
+        ManagementButtonTone.SECONDARY -> ButtonDefaults.buttonColors(containerColor = ManagementSurface, contentColor = ManagementInk)
+        ManagementButtonTone.DANGER -> ButtonDefaults.buttonColors(containerColor = ManagementDangerSurface, contentColor = ManagementDangerInk)
+    } else when (tone) {
+        ManagementButtonTone.PRIMARY -> ButtonDefaults.buttonColors()
+        ManagementButtonTone.SECONDARY -> ButtonDefaults.buttonColors(containerColor = palette.fillSecondary, contentColor = palette.labelPrimary)
+        ManagementButtonTone.DANGER -> ButtonDefaults.buttonColors(containerColor = palette.error, contentColor = palette.labelPrimary)
     }
     Button(onClick = onClick, modifier = modifier.heightIn(min = 42.dp), enabled = enabled,
         size = ButtonDefaults.Small, shape = RoundedCornerShape(10.dp),
@@ -180,10 +200,10 @@ internal fun WorkspaceManagementAction(label: String, modifier: Modifier, enable
 
 @Composable
 fun ManagementPageHeading(title: String) {
-    Text(title, style = ManagementTypography.PageHeading, maxLines = 1)
+    Text(title, style = managementTitleStyle(ManagementTypography.PageHeading), maxLines = 1)
 }
 
 @Composable
 fun ManagementSectionHeading(title: String) {
-    Text(title, style = ManagementTypography.Heading)
+    Text(title, style = managementTitleStyle(ManagementTypography.Heading))
 }

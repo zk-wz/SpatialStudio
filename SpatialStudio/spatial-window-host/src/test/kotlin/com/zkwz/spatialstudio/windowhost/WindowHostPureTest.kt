@@ -98,9 +98,9 @@ class WindowHostPureTest {
         assertEquals(400, app.heightDp)
         assertEquals(launcher.widthDp.toFloat(), app.widthDp / scale, 1f)
         assertEquals(launcher.heightDp.toFloat(), app.heightDp / scale, 1f)
-        assertEquals(WindowContainerSpecs.LAUNCHER_MIN_WIDTH_DP.toFloat(),
+        assertEquals(780f,
             WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_WIDTH_DP / scale, 1f)
-        assertEquals(WindowContainerSpecs.LAUNCHER_MIN_HEIGHT_DP.toFloat(),
+        assertEquals(480f,
             WindowContainerSpecs.IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP / scale, 1f)
         val appAngularWidth = app.widthDp / scale * ModelWindowPlacement.poseScale(ModelWindowPlacement.DISTANCE_M) /
             ModelWindowPlacement.DISTANCE_M

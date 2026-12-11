@@ -38,6 +38,7 @@ class StoreIconDecoder(
         if (size <= 0L || size > MAX_FILE_BYTES) return null
         val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
         val bitmap = decodeBytes(bytes, maxPx) ?: return null
+        bitmap.prepareToDraw()
         memory.put(key, bitmap)
         return bitmap
     }
@@ -58,7 +59,11 @@ class StoreIconDecoder(
             inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, targetPx)
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        return BitmapFactory.decodeResource(resources, resourceId, options)?.also { memory.put(key, it) }
+        return BitmapFactory.decodeResource(resources, resourceId, options)?.also {
+            // Give RenderThread a chance to prepare the texture before the lazy cell draws it.
+            it.prepareToDraw()
+            memory.put(key, it)
+        }
     }
 
     fun decodeBytes(bytes: ByteArray, maxPx: Int = MAX_DECODE_PX): Bitmap? {

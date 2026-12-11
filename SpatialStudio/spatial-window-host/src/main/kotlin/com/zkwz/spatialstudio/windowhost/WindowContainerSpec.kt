@@ -32,12 +32,6 @@ object WindowContainerSpecs {
         materialBackground = false, captionBarAutoHide = false,
         resizeType = ContainerResizeType.ContentMinSize,
     )
-    // Management grid: 48dp outer padding + 12dp scrollbar + n*360dp + (n-1)*16dp.
-    // The exact upper widths for two/five columns are 796/1924dp; round inward.
-    const val LAUNCHER_MIN_WIDTH_DP = 780
-    const val LAUNCHER_MAX_WIDTH_DP = 1920
-    const val LAUNCHER_MIN_HEIGHT_DP = 480
-    const val LAUNCHER_MAX_HEIGHT_DP = 1080
     val SCREENSHOT_PIN = WindowContainerSpec(
         containerName = "screenshot-pin", widthDp = 640, heightDp = 400,
         materialBackground = false, captionBarAutoHide = true,
@@ -76,8 +70,8 @@ object WindowContainerSpecs {
         widthDp = (LAUNCHER.widthDp * APP_CENTER_CONTENT_SCALE).roundToInt(),
         heightDp = (LAUNCHER.heightDp * APP_CENTER_CONTENT_SCALE).roundToInt(),
         contentScale = APP_CENTER_CONTENT_SCALE)
-    internal val IMMERSIVE_APP_CENTER_MIN_WIDTH_DP = (LAUNCHER_MIN_WIDTH_DP * APP_CENTER_CONTENT_SCALE).roundToInt()
-    internal val IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP = (LAUNCHER_MIN_HEIGHT_DP * APP_CENTER_CONTENT_SCALE).roundToInt()
+    internal val IMMERSIVE_APP_CENTER_MIN_WIDTH_DP = (780 * APP_CENTER_CONTENT_SCALE).roundToInt()
+    internal val IMMERSIVE_APP_CENTER_MIN_HEIGHT_DP = (480 * APP_CENTER_CONTENT_SCALE).roundToInt()
 
     /** Uniform body magnification of ordinary Full Host UI, independent of outer chrome. */
     internal const val FULL_HOST_BODY_SCALE = 1.5f

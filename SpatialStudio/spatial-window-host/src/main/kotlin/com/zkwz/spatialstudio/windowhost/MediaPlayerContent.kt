@@ -135,7 +135,7 @@ internal fun MediaPlayerContent(
             if (source != null) AndroidView(factory = { videoView() }, modifier = Modifier.fillMaxSize())
             else Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("SpatialStudio", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(label("空间工作台", "Spatial Studio"), fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 Text(label("选择视频，开始播放", "Choose a video to start"), color = Color(0xFFBFC8D4), fontSize = 18.sp)
                 PlayerButton(onClick = { openFiles(false) }) { PlayerGlyph(PlayerSymbol.FOLDER, Color.White); Spacer(Modifier.width(10.dp)); Text(label("选择文件", "Choose file")) }
             }

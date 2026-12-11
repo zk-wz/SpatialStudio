@@ -59,6 +59,10 @@
 
 用户报告独立应用中心卡顿，询问是否一次加载所有卡片。静态核对网格已经是 `LazyVerticalStaggeredGrid`，可见网格懒组合、相邻预取；目录数据共30个APK图标，源PNG含128/256/512/1024像素，其中列表图标显示64dp，原内置图标直接 `painterResource`，本地图标已后台解码但缺显示尺寸缓存分档。原卡片对 Full 栅格同时保留原生组/图标hover及自绘反馈。既有日志未提供本次帧时序证据，不能据静态结构判定卡顿的实测主因。按[应用中心设计](../design/SPATIAL-DESKTOP.md#full-app-center)与[Android位图采样](https://developer.android.com/topic/performance/graphics/load-bitmap)复用现有图标解码器，有界后台按显示尺寸加载、按源和尺寸缓存；Full 卡片复用单一真实点击和自绘反馈，Shared保持原反馈。列表不重复构建详情索引，不订阅无关事务，动作状态集中收集后按卡片传入。静态源图统计30个PNG全部按ARGB8888原尺寸为29.81 MiB，若按128px列表尺寸全部采样则1.88 MiB；仅为图标理论像素体积，并非一次全部驻留或真机性能测量。差异、定向样式（0错误/0警告）、图标尺寸规格源码编译、模块边界、Debug构建（318项任务）通过，已保留数据仅安装。没有Agent动态测试，待用户对比首次打开及长距离滚动；仍卡顿需实际帧链性能数据。
 
+## 两种空间的应用中心样式与冷滚动
+
+按[应用中心设计](../design/SPATIAL-DESKTOP.md#full-app-center)及[目录检查入口](../design/APP-CENTER-OTA.md#1-用户入口与结果)，恢复历史原生刷新箭头并在点击时旋转，保留现有冷却与结果流程；两种空间共用绿色线条圆勾、分类和版本标签。目录列表只在快照变化时重新合并排序；缩小搜索候选、规避缓存命中后启动无效的图标任务，并让解码后的位图提前准备绘制，去除滚动条每帧的临时列表。依据[Android Compose 滚动与重组建议](https://developer.android.com/develop/ui/compose/performance/bestpractices)和[Bitmap.prepareToDraw](https://developer.android.com/reference/android/graphics/Bitmap#prepareToDraw())；不将静态减少的工作量当作卡顿根因。验证首次进入「全部」后的上下滚动、筛选结果及图标稳定性；如仍卡顿，采样原路径区分主线程、RenderThread 和 Full 栅格提交。
+
 
 ## 最小化对称后倾与反向恢复
 

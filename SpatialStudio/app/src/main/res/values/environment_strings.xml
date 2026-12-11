@@ -15,8 +15,8 @@
     <string name="environment_install_notice">Keep this app open during installation or updates</string>
     <string name="environment_recovery_title">Environment installation or update failed</string>
     <string name="environment_reset_action">Clear all data and reinstall</string>
-    <string name="environment_reset_impact">Clear all SpatialStudio app data and reinstall the environment? This permanently deletes the entire Linux environment, installed Linux apps and their data, Linux files, settings and saved credentials. This cannot be undone. Back up anything you need first.</string>
-    <string name="environment_reset_reopen">The system will close this app when you confirm clearing. Open SpatialStudio again from the launcher to install the environment from scratch.</string>
+    <string name="environment_reset_impact">Clear all Spatial Studio app data and reinstall the environment? This permanently deletes the entire Linux environment, installed Linux apps and their data, Linux files, settings and saved credentials. This cannot be undone. Back up anything you need first.</string>
+    <string name="environment_reset_reopen">The system will close this app when you confirm clearing. Open Spatial Studio again from the launcher to install the environment from scratch.</string>
     <string name="environment_reset_confirm_title">Confirm permanent data deletion</string>
     <string name="environment_reset_countdown">Confirm in %1$d seconds</string>
     <string name="environment_reset_final_action">Permanently delete all data</string>
