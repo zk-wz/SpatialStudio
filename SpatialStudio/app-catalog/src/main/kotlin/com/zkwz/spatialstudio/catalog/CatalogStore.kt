@@ -539,7 +539,7 @@ class CatalogStore(
 
         fun builtinPlayer(): AppEntry = AppEntry(
             appId = "com.zkwz.spatialstudio.player", desktopId = "spatialstudio-player.desktop",
-            source = AppSource.BUILTIN, name = "SpatialStudio 播放器", comment = "SpatialStudio 默认播放工具",
+            source = AppSource.BUILTIN, name = "空间工作台播放器", comment = "空间工作台默认播放工具",
             icon = "video-x-generic", argv = emptyList(), workingDir = null, env = emptyMap(), terminal = false,
             backend = BackendPolicy.HOST_MEDIA, validation = ValidationStatus.UNVERIFIED,
             multiInstance = true, backgroundAllowed = false, packageName = "spatialstudio-player",

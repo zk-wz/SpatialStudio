@@ -100,10 +100,12 @@ class CatalogStoreTest {
     @Test fun `host player is installed and launchable offline without a Linux executable`() {
         val root = tmp.newFolder("host-root")
         val home = tmp.newFolder("host-home")
-        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
-            guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.player","desktopId":"spatialstudio-player.desktop","packageName":"spatialstudio-player","backend":"host-media","name":"SpatialStudio 播放器"}]}""" })
+        var localeTag = "zh_CN"
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, locale = { localeTag },
+            guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.player","desktopId":"spatialstudio-player.desktop","packageName":"spatialstudio-player","backend":"host-media","name":"空间工作台播放器"}]}""" })
         store.refresh()
         val card = store.store.value.installed.single { it.desktopId == "spatialstudio-player.desktop" }
+        assertEquals("空间工作台播放器", card.name)
         assertEquals(StoreSource.BUILTIN, card.source)
         assertEquals(StoreCategory.MEDIA, card.storeCategory)
         assertEquals(StoreAction.OPEN, card.action)
@@ -111,6 +113,11 @@ class CatalogStoreTest {
         val entry = checkNotNull(store.resolveInstalledLauncher(card))
         assertEquals(BackendPolicy.HOST_MEDIA, entry.backend)
         assertTrue(entry.argv.isEmpty())
+        localeTag = "en_US"
+        store.refresh()
+        val english = store.store.value.installed.single { it.desktopId == card.desktopId }
+        assertEquals("Spatial Studio Player", english.name)
+        assertEquals(StoreAction.OPEN, english.action)
     }
 
     @Test fun `env launch override cannot keep a removed application installed`() {

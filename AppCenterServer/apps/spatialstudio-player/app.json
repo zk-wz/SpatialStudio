@@ -14,9 +14,9 @@
   "display": [
     {
       "desktopId": "spatialstudio-player.desktop",
-      "summary": "SpatialStudio 默认播放工具",
+      "summary": "空间工作台默认播放工具",
       "usageInstructions": "",
-      "description": "SpatialStudio 默认的视频播放工具，用于浏览和播放本地视频。",
+      "description": "空间工作台内置的视频播放器，用于浏览和播放本地视频。",
       "descriptionSources": [
         "https://mpv.io/manual/stable/"
       ],
@@ -48,13 +48,13 @@
           "enabled": false
         }
       },
-      "name": "SpatialStudio 播放器",
+      "name": "空间工作台播放器",
       "iconResource": "store_spatialstudio_player",
       "translations": {
         "en": {
-          "name": "SpatialStudio Player",
-          "summary": "SpatialStudio's default player",
-          "description": "SpatialStudio's default video player for browsing and playing local videos."
+          "name": "Spatial Studio Player",
+          "summary": "Spatial Studio’s default player",
+          "description": "The built-in video player in Spatial Studio for browsing and playing local videos."
         }
       }
     }

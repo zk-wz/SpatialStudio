@@ -31,7 +31,7 @@ object HostApplications {
             }
         } else Files.createSymbolicLink(binary, File("/sbin/guest-init").toPath())
         val applications = directory(DATA_DIRECTORY.removePrefix("/") + "/applications")
-        val desktop = "# SpatialStudio-managed\n[Desktop Entry]\nType=Application\nName=SpatialStudio Player\nName[zh_CN]=SpatialStudio播放器\nExec=/usr/local/bin/spatial-host-open com.zkwz.spatialstudio.player %f\nTryExec=/usr/local/bin/spatial-host-open\nIcon=video-x-generic\nTerminal=false\nStartupNotify=false\nCategories=AudioVideo;Video;Player;\nMimeType=${mimeTypes.joinToString(";")};\n"
+        val desktop = "# SpatialStudio-managed\n[Desktop Entry]\nType=Application\nName=Spatial Studio Player\nName[zh]=空间工作台播放器\nExec=/usr/local/bin/spatial-host-open com.zkwz.spatialstudio.player %f\nTryExec=/usr/local/bin/spatial-host-open\nIcon=video-x-generic\nTerminal=false\nStartupNotify=false\nCategories=AudioVideo;Video;Player;\nMimeType=${mimeTypes.joinToString(";")};\n"
         writeManaged(File(applications, ID), desktop)
         writeManaged(File(applications, "spatialstudio-files.desktop"), "# SpatialStudio-managed\n[Desktop Entry]\nType=Application\nName=File Manager\nName[zh_CN]=文件管理器\nExec=/usr/local/bin/spatial-host-open com.zkwz.spatialstudio.files %f\nTryExec=/usr/local/bin/spatial-host-open\nIcon=system-file-manager\nTerminal=false\nStartupNotify=false\nCategories=System;FileManager;\nMimeType=inode/directory;\n")
         // This XDG directory contains APK-owned Host entries and version-bound

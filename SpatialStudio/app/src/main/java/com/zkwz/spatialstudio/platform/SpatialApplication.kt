@@ -488,6 +488,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                         pcKeyboardSupport.canRequestInput()
                 },
             )
+            val catalogLocale = {
+                val language = settings.snapshot.value.values.displayLanguage
+                    ?: com.zkwz.spatialstudio.settings.DisplayLanguage.forSystem(resources.configuration.locales[0])
+                if (language == com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE) "zh_CN" else "en_US"
+            }
             val catalog = com.zkwz.spatialstudio.catalog.CatalogStore(
                 rootfsDir = {
                     RootfsPaths(File(filesDir, "linux"))
@@ -495,11 +500,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 },
                 homeDir = { rootfsManager.homeDirectory(supervisor.account()) ?: File(filesDir, "linux/home") },
                 guestHome = { supervisor.account()?.home ?: "/home" },
-                locale = {
-                    val language = settings.snapshot.value.values.displayLanguage
-                        ?: com.zkwz.spatialstudio.settings.DisplayLanguage.forSystem(resources.configuration.locales[0])
-                    if (language == com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE) "zh_CN" else "en_US"
-                },
+                locale = catalogLocale,
                 userConfigFile = { File(filesDir, "catalog-user.json") },
                 acquireRootfsUse = rootfsManager::tryAcquireUse,
             )
@@ -781,8 +782,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                         val sources = com.zkwz.spatialstudio.media.androidMediaSources(this)
                         val source = request.file?.let { guestMediaSource(it, sources) }
                         kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(5000) { kotlinx.coroutines.withContext(Dispatchers.Main) {
-                            if (source == null) windowHost.openMediaLibrary("SpatialStudio播放器").raw
-                            else windowHost.openMediaPlayer(sources.relative(source), source.name).raw
+                            if (source == null) {
+                                val title = com.zkwz.spatialstudio.catalog.catalogDisplayText(
+                                    "spatialstudio-player.desktop", "name", catalogLocale(), "空间工作台播放器")
+                                windowHost.openMediaLibrary(title).raw
+                            } else windowHost.openMediaPlayer(sources.relative(source), source.name).raw
                         } } }
                     }
                     "com.zkwz.spatialstudio.files" -> {
