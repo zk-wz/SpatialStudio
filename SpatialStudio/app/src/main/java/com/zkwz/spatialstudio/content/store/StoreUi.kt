@@ -38,12 +38,14 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import com.zkwz.spatialstudio.windowhost.LessonScrollDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.CircularProgressIndicator
+import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.SearchField
 import com.pico.spatial.ui.design.SearchFieldDefaults
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
@@ -77,9 +80,8 @@ import com.zkwz.spatialstudio.content.ManagementTypography
 import com.zkwz.spatialstudio.content.managementScrollbar
 import com.zkwz.spatialstudio.content.ManagementButtonTone
 import com.zkwz.spatialstudio.content.ManagementCaption
-import com.zkwz.spatialstudio.content.ManagementInk
-import com.zkwz.spatialstudio.content.ManagementSurface
-import com.zkwz.spatialstudio.content.ManagementOutline
+import com.zkwz.spatialstudio.content.managementContentFill
+import com.zkwz.spatialstudio.content.managementTitleStyle
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.hover.spring
@@ -92,10 +94,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
-val StoreCaption = ManagementCaption
-val StoreCardFill = ManagementSurface
 val StoreNavWidth = 144.dp
 private val CardShape = RoundedCornerShape(16.dp)
+private val InstalledMarkGreen = Color(0xFF40FF80) // design-style: fixed-figma-color installed-mark
 
 @Composable
 fun categoryLabel(category: StoreCategory): String = when (category) {
@@ -140,7 +141,8 @@ fun StoreSearchField(
         onSearch = onValueChange,
         modifier = modifier.fillMaxWidth().workspaceControlFeedback(),
         colors = colors,
-        placeholder = { Text(placeholder, fontSize = 16.sp, color = StoreCaption,
+        placeholder = { Text(placeholder, fontSize = 16.sp,
+            color = if (workspaceUsesRaster()) ManagementCaption else palette.labelQuaternary,
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
     )
 }
@@ -198,28 +200,27 @@ fun StoreAppIcon(
     val resources = LocalContext.current.resources
     val targetPx = StoreIconDecoder.displaySizeBucket(with(LocalDensity.current) { sizeDp.dp.roundToPx() })
     val cached = remember(bundled, targetPx, decoder) { bundled?.let { decoder.cachedResource(it, targetPx) } }
-    val bitmap by produceState<Bitmap?>(initialValue = cached, bundled, item.id,
-        item.generation.takeIf { bundled == null }, targetPx, resources) {
-        if (bundled != null) {
-            value = decoder.cachedResource(bundled, targetPx) ?: withContext(decoder.dispatcher) {
-                decoder.decodeResource(resources, bundled, targetPx)
-            }
-        } else {
+    val bitmap = cached ?: key(bundled, item.id, item.generation.takeIf { bundled == null }, targetPx, resources, decoder) {
+        val decoded by produceState<Bitmap?>(initialValue = null) {
             value = withContext(decoder.dispatcher) {
-                val file = controller.resolveIconFile(item) ?: return@withContext null
-                decoder.decodeFile(file, controller.iconCacheKey(item, file),
-                    targetPx.coerceAtMost(StoreIconDecoder.MAX_DECODE_PX))
+                if (bundled != null) {
+                    decoder.decodeResource(resources, bundled, targetPx)
+                } else {
+                    val file = controller.resolveIconFile(item) ?: return@withContext null
+                    decoder.decodeFile(file, controller.iconCacheKey(item, file),
+                        targetPx.coerceAtMost(StoreIconDecoder.MAX_DECODE_PX))
+                }
             }
         }
+        decoded
     }
     val image = remember(bitmap) { bitmap?.asImageBitmap() }
-    if (requestFrame == null) ModelPresentationFrame(image)
-    LaunchedEffect(bundled, image, requestFrame) { requestFrame?.invoke() }
+    if (requestFrame != null) LaunchedEffect(image, requestFrame) { requestFrame() }
+    else if (workspaceUsesRaster()) ModelPresentationFrame(image)
     Box(
         modifier = Modifier
             .size(sizeDp.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.Transparent),
+            .clip(RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
     ) {
         if (image != null) {
@@ -251,7 +252,7 @@ internal fun Modifier.managementCatalogCard(enabled: Boolean = true, onClick: ()
         Modifier.workspaceCardFeedback(interaction, scaleContent = false)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
     } else Modifier.clickable(enabled = enabled, onClick = onClick)
-    return then(hover).clip(CardShape).background(StoreCardFill).then(feedback).padding(16.dp)
+    return clip(CardShape).background(managementContentFill()).then(hover).then(feedback).padding(16.dp)
 }
 
 @Composable
@@ -272,7 +273,7 @@ internal fun StoreAppCard(
             StoreAppIcon(item, controller)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.name, style = ManagementTypography.Subheading, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(item.name, style = managementTitleStyle(ManagementTypography.Subheading), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (item.summary.isNotBlank()) {
                     ManagementBody(
                         item.summary,
@@ -284,13 +285,11 @@ internal fun StoreAppCard(
                     ManagementBody(stringResource(R.string.management_running_count, runningCount))
                 }
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ManagementBody(categoryLabel(item.storeCategory), maxLines = 1)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StoreCardTag(categoryLabel(item.storeCategory))
                     val version = item.softwareVersion ?: item.version
                     if (!version.isNullOrBlank()) {
-                        ManagementBody("·")
-                        ManagementBody(version, modifier = Modifier.weight(1f, fill = false),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        StoreCardTag(version, modifier = Modifier.weight(1f, fill = false))
                     }
                 }
             }
@@ -298,7 +297,11 @@ internal fun StoreAppCard(
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.installed) {
-                ManagementBody(stringResource(R.string.management_installed))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(painterResource(R.drawable.ic_store_installed), contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = InstalledMarkGreen)
+                    ManagementBody(stringResource(R.string.management_installed))
+                }
             }
             Spacer(Modifier.weight(1f))
             if (!item.openFromCenter && !item.installed) {
@@ -322,6 +325,15 @@ internal fun StoreAppCard(
             }
         }
     }
+}
+
+@Composable
+private fun StoreCardTag(text: String, modifier: Modifier = Modifier) {
+    val palette = workspaceComponentColors()
+    Text(text,
+        modifier = modifier.background(palette.fillSecondary, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+        color = palette.labelPrimary, fontSize = 13.sp, lineHeight = 16.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.content
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,18 +9,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate
 import com.zkwz.spatialstudio.content.store.StoreDirectoryUpdateStage
+import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
+import com.zkwz.spatialstudio.windowhost.WorkspaceToolbarIconButton
+import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
 import kotlinx.coroutines.delay
 
 @Composable
@@ -34,9 +42,7 @@ internal fun StoreDirectoryUpdateContent(update: StoreDirectoryUpdate) {
         }
         cooldownComplete = true
     }
-    ManagementButton(onClick = update::request, enabled = cooldownComplete && state.stage == StoreDirectoryUpdateStage.IDLE) {
-        ManagementControlText(stringResource(R.string.management_check_store_update))
-    }
+    StoreDirectoryRefreshButton(cooldownComplete && state.stage == StoreDirectoryUpdateStage.IDLE, update::request)
 
     val confirmation = state.stage == StoreDirectoryUpdateStage.AVAILABLE
     val message = when (state.stage) {
@@ -64,4 +70,18 @@ internal fun StoreDirectoryUpdateContent(update: StoreDirectoryUpdate) {
             }
         }
     }
+}
+
+@Composable
+private fun StoreDirectoryRefreshButton(enabled: Boolean, request: () -> Unit) {
+    var turns by remember { mutableIntStateOf(0) }
+    val rotation by animateFloatAsState(turns * 360f, tween(600), label = "store-update-rotation")
+    if (workspaceUsesRaster()) ModelPresentationFrame(rotation)
+    WorkspaceToolbarIconButton(
+        painter = painterResource(R.drawable.ic_refresh),
+        contentDescription = stringResource(R.string.management_check_store_update),
+        enabled = enabled,
+        iconModifier = Modifier.rotate(rotation),
+        onClick = { turns++; request() },
+    )
 }
