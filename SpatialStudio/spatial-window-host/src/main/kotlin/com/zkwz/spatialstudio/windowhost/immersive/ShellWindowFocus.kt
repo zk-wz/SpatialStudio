@@ -30,6 +30,12 @@ internal fun windowFocusShelfOffset(windowWidth: Float): Vector3 =
 
 internal data class WindowFocusSize(val width: Float, val height: Float)
 
+/** Rebase the dragged window at the common main position, not at the narrow shelf.
+ * Geometry already owns its user-resized width/height; only the full-window ADSR ratio moves. */
+internal fun focusMemberScale(source: ShellPose, frame: ShellPose, eye: Vector3): Float =
+    source.scale * ModelDistanceScale.normalizedFactor((frame.position - eye).length(),
+        (source.position - eye).length()) / frame.scale
+
 internal data class FocusSwitchFrame(val pose: ShellPose, val alpha: Float)
 
 internal fun focusSwitchFrame(
@@ -169,7 +175,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     }
 
     internal data class Original(val pose: ShellPose, val pinned: Boolean)
-    internal data class Drop(val group: Group, val source: WindowId, val original: ShellPose)
+    internal data class Drop(val group: Group, val source: WindowId, val original: ShellPose, val memberScale: Float)
     private data class Transfer(val drop: Drop, val transition: Long)
 
     private val groups = mutableStateListOf<Group>()
@@ -250,7 +256,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     fun finish(window: ModelWindow, pose: ShellPose, cancelled: Boolean): Drop? {
         val recorded = preview?.takeIf { it.source == window.id }
         val drop = if (cancelled || recorded == null) null
-            else recorded.takeIf { destination(window, pose)?.first?.group === it.group }
+            else destination(window, pose)?.first?.takeIf { it.group === recorded.group }
         clearLanding()
         dragStart = null
         return drop
@@ -279,10 +285,11 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
         return groups.asSequence().filter { it.main != window.id && it.main !in switches && scene.onboarding.focusCandidateAllowed(window.id,it.main) }.mapNotNull { group ->
             val main = scene.windows[group.main]?.takeIf(::shown) ?: return@mapNotNull null
             if (!scene.shell.isInteractive(main.id)) return@mapNotNull null
-            val target = group.layout.shelf(group.layout.groupPose(main.id, main.shellPose()))
+            val frame = group.layout.groupPose(main.id, main.shellPose())
+            val target = group.layout.shelf(frame)
             val score = focusShelfSnapScore(eye, body, handle, target)
                 ?: return@mapNotNull null
-            Triple(score, Drop(group, window.id, original), target)
+            Triple(score, Drop(group, window.id, original, focusMemberScale(original, frame, eye)), target)
         }.minByOrNull { it.first }?.let { it.second to it.third }
     }
 
@@ -313,12 +320,11 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
         val original = Original(drop.original, window.pinned)
         mainGroup(window.id)?.let { disable(it) }
         scene.windowSnap.environmentJoined(setOf(window.id))
-        addMember(group, main, window, original)
+        addMember(group, main, window, original, drop.memberScale)
     }
 
-    private fun addMember(group: Group, main: ModelWindow, window: ModelWindow, original: Original) {
-        val groupScale = group.layout.groupPose(main.id, main.shellPose()).scale
-        group.layout.put(window.id, window.geometry.widthM, window.geometry.heightM, original.pose.scale / groupScale)
+    private fun addMember(group: Group, main: ModelWindow, window: ModelWindow, original: Original, memberScale: Float) {
+        group.layout.put(window.id, window.geometry.widthM, window.geometry.heightM, memberScale)
         group.originals[window.id] = original
         group.order.add(window.id)
         main.prop.relinquish(); window.prop.relinquish()

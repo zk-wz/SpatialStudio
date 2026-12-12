@@ -112,6 +112,46 @@ class ShellWindowSnapTest {
         assertEquals(shelf.heightM, layout.shelf(frame).heightM, .00001f)
     }
 
+    @Test fun focusJoinRebasesTheWholeWindowToTheMainDistanceAfterResize() {
+        val eye = Vector3(0f, 1.6f, 0f)
+        val near = ShellPose(eye + Vector3(0f, 0f, -1f), scale = ModelWindowPlacement.poseScale(1f))
+        val far = ShellPose(eye + Vector3(0f, 0f, -8f), scale = ModelWindowPlacement.poseScale(8f))
+        val main = WindowId("main")
+        val resized = WindowId("resized")
+        for ((source, anchor) in listOf(near to far, far to near)) {
+            val layout = WindowFocusLayout()
+            layout.put(main, 1.2f, .8f, 1f)
+            val relative = focusMemberScale(source, anchor, eye)
+            layout.put(resized, .65f, .42f, relative)
+
+            // Manual resize belongs to geometry; a pure distance change cannot shrink
+            // the title independently or restore the original unresized content dimensions.
+            assertEquals(1f, relative, .00001f)
+            val placed = layout.memberPose(resized, anchor)
+            assertEquals(anchor.scale, placed.scale, .00001f)
+            assertEquals(.65f * anchor.scale, layout.size(resized).width * anchor.scale, .00001f)
+            assertEquals(.42f * anchor.scale, layout.size(resized).height * anchor.scale, .00001f)
+            val afterSwitch = layout.groupPose(resized, placed)
+            assertEquals(anchor.position, afterSwitch.position)
+            assertEquals(anchor.rotation, afterSwitch.rotation)
+            assertEquals(anchor.scale, afterSwitch.scale, .00001f)
+            assertTrue((layout.shelf(anchor).pose.position - layout.shelf(afterSwitch).pose.position).length() < .00001f)
+        }
+    }
+
+    @Test fun focusJoinPreservesANonDefaultSourceScaleAndTheGroupsExistingAnchor() {
+        val eye = Vector3(.2f, 1.4f, 0f)
+        val source = ShellPose(eye + Vector3(0f, 0f, -2f), scale = 1.35f * ModelWindowPlacement.poseScale(2f))
+        val base = ShellPose(eye + Vector3(0f, 0f, -6f), scale = .8f * ModelWindowPlacement.poseScale(6f))
+        val relative = focusMemberScale(source, base, eye)
+        val layout = WindowFocusLayout()
+        val member = WindowId("member")
+        layout.put(member, 1f, .6f, relative)
+        val placed = layout.memberPose(member, base)
+        assertEquals(1.35f * ModelWindowPlacement.poseScale(6f), placed.scale, .00001f)
+        assertEquals(base.scale, layout.groupPose(member, placed).scale, .00001f)
+    }
+
     @Test fun focusShelfPreviewsInsertionInBothDirectionsWithoutChangingStoredOrder() {
         val stored = (0..4).toList()
         fun preview(from: Int, to: Int) = stored.sortedBy { focusShelfRowAfterInsertion(it, from, to) }
