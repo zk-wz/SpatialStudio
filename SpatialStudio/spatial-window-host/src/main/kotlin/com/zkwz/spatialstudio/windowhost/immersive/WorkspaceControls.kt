@@ -100,7 +100,8 @@ fun WorkspaceCheckbox(checked: Boolean,onCheckedChange: ((Boolean)->Unit)?,modif
 @Composable
 fun WorkspaceSlider(value: Float,onValueChange: (Float)->Unit,modifier: Modifier=Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,onValueChangeFinished: (()->Unit)?=null,
-    enabled: Boolean=true,sliderSpec: SliderSpec=SliderDefaults.Regular,colors: SliderColors=SliderDefaults.sliderColors()) {
+    enabled: Boolean=true,sliderSpec: SliderSpec=SliderDefaults.Regular,colors: SliderColors=SliderDefaults.sliderColors(),
+    interactionSource: MutableInteractionSource=remember {MutableInteractionSource()}) {
     val palette=workspaceComponentColors()
     val region = if (workspaceUsesRaster()) rememberModelHoverRegion() else null
     val hovered = enabled && region?.hovered == true
@@ -116,5 +117,6 @@ fun WorkspaceSlider(value: Float,onValueChange: (Float)->Unit,modifier: Modifier
         segmentDotColor=colors.segmentDotColor.rasterColor(palette.labelPrimaryLight),symbolColor=colors.symbolColor.rasterColor(palette.labelPrimary))
     } else colors
     Slider(value=value,onValueChange=onValueChange,modifier=if (region != null) modifier.onGloballyPositioned(region::update) else modifier,valueRange=valueRange,
-        onValueChangeFinished=onValueChangeFinished,enabled=enabled,sliderSpec=sliderSpec,colors=resolved)
+        onValueChangeFinished=onValueChangeFinished,enabled=enabled,sliderSpec=sliderSpec,colors=resolved,
+        interactionSource=interactionSource)
 }

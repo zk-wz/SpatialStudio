@@ -41,6 +41,7 @@ import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
 import com.zkwz.spatialstudio.windowhost.workspaceInputSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.pico.spatial.ui.foundation.layout.offset as spatialOffset
@@ -110,17 +111,41 @@ internal fun SharedImmersiveEntry(
     var confirming by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     var mouseHovered by remember { mutableStateOf(false) }
-    val enter = workspaceSwitchAction(graph, WorkspaceMode.IMMERSIVE) { confirming = true }
-    val enterConfirmed = workspaceSwitchAction(graph, WorkspaceMode.IMMERSIVE)
+    var entryAnimation by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
+    val awaitEntryAnimation: suspend () -> Unit = {
+        entryAnimation?.await()
+        entryAnimation = null
+    }
+    val finishEntry = { if (!confirming) entryAnimation = null }
+    val enter = workspaceSwitchAction(
+        graph, WorkspaceMode.IMMERSIVE,
+        onConfirmationRequired = { confirming = true },
+        awaitEntryAnimation = awaitEntryAnimation,
+        onFinished = finishEntry,
+    )
+    val enterConfirmed = workspaceSwitchAction(
+        graph, WorkspaceMode.IMMERSIVE,
+        awaitEntryAnimation = awaitEntryAnimation,
+        onFinished = finishEntry,
+    )
     val label = stringResource(R.string.workspace_enter_full)
     val hoverGroup = remember { SpatialHoverEffectGroup.obtain() }
+    val showPortal = showArtwork && (!switching || entryAnimation != null)
     val enabled = showArtwork && !switching && canSwitch
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth(.94f).height(222.dp)) {
-            if (showArtwork) {
+            if (showPortal) {
+                DisposableEffect(Unit) {
+                    onDispose { entryAnimation?.complete(Unit) }
+                }
                 // SpatialView needs the Activity's SpatialContainer, not a locale-only ContextImpl.
                 CompositionLocalProvider(LocalContext provides windowContext) {
-                    SharedHomeArtwork(Modifier.matchParentSize(), enabled && (mouseHovered || focused), reducedMotion)
+                    SharedHomeArtwork(
+                        Modifier.matchParentSize(),
+                        expanded = entryAnimation != null || confirming || enabled && (mouseHovered || focused),
+                        reducedMotion = reducedMotion,
+                        entryAnimation = entryAnimation,
+                    )
                 }
                 Box(
                     Modifier.matchParentSize().clip(RoundedCornerShape(percent = HomePortalCornerPercent))
@@ -144,13 +169,19 @@ internal fun SharedImmersiveEntry(
                         .semantics { contentDescription = label }
                         .clickable(
                             interactionSource = null, indication = null,
-                            enabled = enabled, role = Role.Button, onClick = enter,
+                            enabled = enabled, role = Role.Button,
+                            onClick = {
+                                if (entryAnimation == null && !confirming) {
+                                    if (!reducedMotion) entryAnimation = CompletableDeferred()
+                                    enter()
+                                }
+                            },
                         ),
                 )
             }
 
-            if (showArtwork || switching) {
-                val reveal = if (switching || focused) Modifier else Modifier
+            if (showPortal || switching) {
+                val reveal = if (switching || confirming || focused) Modifier else Modifier
                     .spatialHoverEffectGroup(hoverGroup.behavior(SpatialHoverEffectGroup.Behavior.Responder))
                     .spatialHoverEffect {
                         val duration = if (reducedMotion) 0 else if (it.isActive) 500 else 320
@@ -177,7 +208,10 @@ internal fun SharedImmersiveEntry(
         }
     }
     if (confirming) {
-        WorkspaceAlertDialog(onDismissRequest={confirming=false}) {
+        WorkspaceAlertDialog(onDismissRequest = {
+            confirming = false
+            entryAnimation = null
+        }) {
             Column(Modifier.workspaceInputSource(workspace).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 ManagementSubheading(stringResource(R.string.workspace_switch_title))
                 ManagementBody(stringResource(R.string.workspace_switch_warning))
@@ -215,6 +249,8 @@ private fun workspaceSwitchAction(
     graph: AppGraph,
     target: WorkspaceMode,
     onConfirmationRequired: (() -> Unit)? = null,
+    awaitEntryAnimation: suspend () -> Unit = {},
+    onFinished: () -> Unit = {},
 ): () -> Unit {
     val environments=(LocalContext.current.applicationContext as com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider).immersiveEnvironments
     val workspace=graph.windowHost.workspace
@@ -227,6 +263,7 @@ private fun workspaceSwitchAction(
             try {
                 val prepare: suspend () -> Unit = {
                     entry = prepareWorkspaceStageEntry(graph.windowHost, environments)
+                    awaitEntryAnimation()
                 }
                 val changeSpace: suspend () -> Boolean = {
                     if(target==WorkspaceMode.IMMERSIVE) {
@@ -251,7 +288,10 @@ private fun workspaceSwitchAction(
                 if(target==WorkspaceMode.IMMERSIVE && openedStage) {
                     if(switched)navigator.closeWindowContainer()else navigator.closeStage()
                 }
-            } finally {entry?.close()}
+            } finally {
+                onFinished()
+                entry?.close()
+            }
         }
     }
 }

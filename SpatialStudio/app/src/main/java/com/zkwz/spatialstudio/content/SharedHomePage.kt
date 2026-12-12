@@ -68,7 +68,7 @@ internal fun SharedHomePage(
     val workspace by graph.windowHost.workspace.state.collectAsStateWithLifecycle()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val showArtwork = lifecycle.isAtLeast(Lifecycle.State.STARTED) &&
-        workspace.mode == WorkspaceMode.SHARED && workspace.target != WorkspaceMode.IMMERSIVE
+        workspace.mode == WorkspaceMode.SHARED
     val controller = graph.storeController
     Column(
         Modifier.fillMaxSize().workspaceScrollMotion(scroll).verticalScroll(scroll),

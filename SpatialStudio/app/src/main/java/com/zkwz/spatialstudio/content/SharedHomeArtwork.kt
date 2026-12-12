@@ -27,6 +27,7 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -41,20 +42,30 @@ private const val HomePortalShade = HomePortalGray / 255f
 private val PreviewDepth = 126.dp
 
 @Composable
-internal fun SharedHomeArtwork(modifier: Modifier, expanded: Boolean, reducedMotion: Boolean) {
+internal fun SharedHomeArtwork(
+    modifier: Modifier,
+    expanded: Boolean,
+    reducedMotion: Boolean,
+    entryAnimation: CompletableDeferred<Unit>?,
+) {
     var scene by remember { mutableStateOf<HomePortalScene?>(null) }
     var measured by remember { mutableStateOf<Vector3?>(null) }
     val spread = remember { Animatable(0f) }
-    LaunchedEffect(scene, expanded, reducedMotion) {
-        val mounted = scene ?: return@LaunchedEffect
+    LaunchedEffect(scene, expanded, reducedMotion, entryAnimation) {
+        val mounted = scene
+        val target = if (expanded) 1f else 0f
         if (reducedMotion) {
             spread.snapTo(0f)
-            mounted.spread(0f)
+            mounted?.spread(0f)
+        } else if (spread.value == target) {
+            mounted?.spread(target)
         } else {
-            spread.animateTo(if (expanded) 1f else 0f, tween(if (expanded) 360 else 280)) {
-                mounted.spread(value)
+            spread.animateTo(target, tween(if (expanded) 360 else 280)) {
+                mounted?.spread(value)
             }
+            if (entryAnimation != null) withFrameNanos { } // Leave the final pose visible for a frame.
         }
+        entryAnimation?.complete(Unit)
     }
     DisposableEffect(Unit) { onDispose { scene?.close() } }
     SpatialView(
