@@ -1,0 +1,24 @@
+{
+  "entryCount": 23,
+  "fileName": "wine-environment-patch-261213-1.tar",
+  "format": "tar",
+  "id": "wine-261213-1",
+  "installationBytes": 2147483648,
+  "parts": [
+    {
+      "fileName": "wine-environment-patch-261213-1.tar",
+      "index": 1,
+      "offset": 0,
+      "sha256": "e58ce837435f57a87551f751cc72fbffb32f841cde2d7eb8f35ba587f8a5bde7",
+      "size": 219381760,
+      "urls": [
+        "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-wine-261213-1/wine-environment-patch-261213-1.tar"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "sha256": "e58ce837435f57a87551f751cc72fbffb32f841cde2d7eb8f35ba587f8a5bde7",
+  "size": 219381760,
+  "totalBytes": 219362026,
+  "version": "261213-1"
+}

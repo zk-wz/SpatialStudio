@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "wine-261213",
+  "version": "261213",
+  "artifactFormat": "verified-ustar-download",
+  "effects": ["wine-runtime"],
+  "existingEnvironmentMigration": true,
+  "supportedSourceVersions": [
+    "260815",
+    "261111",
+    "261112",
+    "261112-1",
+    "261112-2",
+    "261112-3",
+    "261202",
+    "261202-1",
+    "261202-2",
+    "261204"
+  ],
+  "supersedesVersions": [],
+  "installationBytes": 2147483648
+}

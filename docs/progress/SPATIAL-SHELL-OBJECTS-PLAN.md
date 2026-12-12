@@ -501,3 +501,9 @@ Full 的正文绘制在独立的离屏 Compose 附件中。输入会话按 Stage
 复验使用同一扇窗口分别经过便签本和时钟的后方、交叉位置及前方，再用玻璃面板和桌子覆盖正常透明、开口与鼠标命中。两个物体同时处于同一窗面的不同状态时，检查窗口完整优先。独立便签条仍纳入普通窗口对照。
 
 交付：差异检查、模块边界、窗口规格源码编译、Debug 组装及保留数据仅安装通过。头显运行待用户复验。
+
+## Wine 再次执行时的音频依赖
+
+按[空间音响的单一音频图](../design/SPATIAL-SHELL-OBJECTS.md#空间音响怎样使用)，对照 Wine 11.21 的 [loader_exec](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/unix/loader.c)、[MMDevAPI 驱动加载](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/mmdevapi/main.c)和 [ALSA 设备枚举](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/winealsa.drv/alsa.c)。核对实际 QEMU 启动参数与 ALSA 依赖。用独立前缀做一次同一播放程序前后对照，检查设备枚举、打开与完成播放。修订受管加载脚本后制作完整能力包，保留用户前缀和驱动选择。游戏复验检查 FMOD 启动、实际映射、PipeWire 播放流与宿主输出。
+
+2026-12-13 [261213-1 真机复验](../research/device-validation-phase6.md#融合版-wine-重新加载后无声)通过 Windows 播放和融合版非静音输出检查。当前目录和应用最低版本保持，未确认佩戴听感。

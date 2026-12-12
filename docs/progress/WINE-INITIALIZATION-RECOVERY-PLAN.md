@@ -21,3 +21,9 @@
 差异、246项TODO、Python语法、APK脚本一致性、模块边界及Debug组装通过，已保留数据仅安装；未执行Wine或启动游戏，实际恢复待用户复验。
 
 用户随后确认融合版已成功启动并关闭相关进程，原启动故障已通过用户复验。按明确授权恢复普通SpatialStudio原有主存档和花园存档，覆盖前快照及两文件读回一致，未再次启动游戏；游戏内存档显示和通用中断矩阵不由本次结果证明。
+
+## 虚拟 Z 盘
+
+依据[搜索设计](../design/APP-CENTER-INSTALL-REQUIREMENTS.md#wine-盘符与主目录搜索)和[主目录现场](../research/device-validation-phase6.md#vs-code-主目录文件枚举)，核对 Wine 11.21 的[前缀初始化](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/unix/server.c)、[路径转换](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/unix/file.c)和[盘符管理](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/mountmgr.sys/unixlib.c)。从 261204 制作累积包，先以独立前缀验证 Windows 读写、盘符和 Linux 跟随遍历，保留自定义目标，再发布成品、切换 Debug 选择并通过原有能力事务升级。复验原前缀和不带盘符排除的主目录枚举，区分搜索耗时、原有坏链接和窗口长期性能。
+
+2026-12-13 [完整补丁](../../environment-patches/wine-261213/README.md)已发布并切换选择，已移除 APK 自动生成忽略文件的实现。32 位和 64 位 PE、真机升级及原参数枚举结果见[真机记录](../research/device-validation-phase6.md#wine-虚拟-z-盘)。已有安装按需升级，未改变应用最低版本，旧版用户不会仅因覆盖 APK 自动触发升级。
