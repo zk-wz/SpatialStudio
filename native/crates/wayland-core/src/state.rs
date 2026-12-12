@@ -131,6 +131,7 @@ impl ClientData for ClientState {
 /// Pending frame callbacks for one window; the pacing timer drains entries
 /// after the minimum spacing.
 pub(crate) struct PendingCallbacks {
+    queued_at: Instant,
     pub(crate) callbacks:
         Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>,
 }
@@ -282,6 +283,7 @@ pub struct CoreState {
     /// Exact Debug trace closes the Android -> seat batching evidence gap.
     /// Set by a drag-relevant motion/button and consumed by PointerFrame.
     pub(crate) pointer_trace_pending: bool,
+    pub(crate) last_pointer_flush: Option<(WindowId, Instant)>,
     /// Open close tickets (survive model removal until fully converged).
     pub(crate) close_tickets: HashMap<WindowId, CloseTicket>,
     pub(crate) force_stops: Vec<PendingForceStop>,
@@ -600,7 +602,10 @@ impl CoreState {
                 entry.get_mut().callbacks.extend(callbacks);
             }
             Entry::Vacant(entry) => {
-                entry.insert(PendingCallbacks { callbacks });
+                entry.insert(PendingCallbacks {
+                    queued_at: Instant::now(),
+                    callbacks,
+                });
             }
         }
         // A client can finish just after the timer inspected an empty queue.
@@ -633,8 +638,19 @@ impl CoreState {
             return false;
         };
         let now_ms = self.now_ms();
+        let count = pending.callbacks.len();
         for callback in pending.callbacks {
             callback.done(now_ms);
+        }
+        if let Some(flush) = self.recent_pointer_flush(window) {
+            debug!(
+                name: "pointer_callback_done",
+                window_id = window.0,
+                flush_us = flush.duration_since(self.started).as_micros() as u64,
+                since_flush_us = flush.elapsed().as_micros() as u64,
+                oldest_queue_us = pending.queued_at.elapsed().as_micros() as u64,
+                count,
+            );
         }
         self.last_callback_tick.insert(window.clone(), tick);
         true
@@ -811,6 +827,14 @@ impl CoreState {
         keyboard.set_focus(&mut *self, Some(surface), serial);
         info!(name: "seat_focus", window_id = window_id.0, focused = true);
     }
+    // Only correlate nearby events on the same window tree. A commit is
+    // not an acknowledgement that the client processed a particular input.
+    pub(super) fn recent_pointer_flush(&self, window: &WindowId) -> Option<Instant> {
+        let (root, at) = self.last_pointer_flush.as_ref()?;
+        (root == self.root_window_ref(window) && at.elapsed() < Duration::from_secs(2))
+            .then_some(*at)
+    }
+
     pub(crate) fn handle_input(&mut self, event: InputEvent) {
         if self.is_embedded(event_window_id(&event))
             && !matches!(
@@ -1026,15 +1050,24 @@ impl CoreState {
                 pointer.axis(&mut *self, frame);
             }
             InputEvent::PointerFrame { window_id, time_ms } => {
-                if self.pointer_trace_pending {
+                let trace = self.pointer_trace_pending && tracing::enabled!(tracing::Level::DEBUG);
+                let start = trace.then(Instant::now);
+                pointer.frame(&mut *self);
+                // Finish the whole pointer batch before returning to calloop.
+                // Otherwise an idle client may wait until the maintenance tick.
+                let _ = self.dh.flush_clients();
+                if let Some(start) = start {
+                    let flushed = Instant::now();
+                    self.last_pointer_flush = Some((self.root_window_id(&window_id), flushed));
                     debug!(
                         name: "pointer_frame_detail",
                         window_id = window_id.0,
                         time_ms = time_ms,
+                        flush_us = flushed.duration_since(self.started).as_micros() as u64,
+                        frame_flush_us = flushed.duration_since(start).as_micros() as u64,
                         grabbed_before = pointer.is_grabbed(),
                     );
                 }
-                pointer.frame(&mut *self);
                 self.pointer_trace_pending = false;
             }
             InputEvent::Key {

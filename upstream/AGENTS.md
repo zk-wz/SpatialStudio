@@ -39,6 +39,7 @@
 - PRoot0011在terminate_tracee标记退出后才遍历回收表，无退出事件直接返回；遍历前复位标志，析构回调产生的新退出仍能重新触发。安全回收位置、Guest ptrace僵尸通知和内核结果不变，不按应用特判；收益限于回收热路径，不等于原设备扫描卡顿解决。
 - PRoot0012撤除NETLINK_ROUTE替换Unix套接字、合成接口/地址与成功ACK，以及对应FD/克隆记账；socket、消息与权限错误交给真实内核，不把读取失败替换成空接口或虚假成功。Firefox退出曾在WebRTC地址枚举的假Unix接收永久阻塞，不能按应用特判、删锁或延长关闭超时掩盖；网络接口枚举能力仍按普通应用UID真机结果记录。
 - PRoot0014对同一受跟踪 Guest 根用 `/` 表示 `/proc/<pid>/root`；不同根及未跟踪进程的解析不变。不要以放开 PipeWire 客户端权限或扩大 Guest `/data` 挂载来修复进程根路径。
+- PRoot0015 在 0012 删除接收改写后移除基础列表中的普通 recvmsg 跟踪请求。扩展仍独立声明所需事件，SysV 共享内存链式调用保持，sendmsg 仍处理身份。
 - Mesa 26.3.0保留0001 KGSL Wayland WSI、0002 Wayland无fd Kopper、0003有限毫秒截止上限、0004 surfaceless无fd Kopper、0006延迟深度/模板清屏同步、0007 A840 GPU blit清屏及0008 A8xx GMEM存回模式初始化。26.3.0上游已有KGSL零超时轮询与绝对截止处理，以及按交换链图像回收呈现信号量，旧0005已移除；不要在新实现上重复叠加旧算法。当前驱动随通用261115增量包交付，其真实起点是已完成261105的环境；原始rootfs和261105成品不变。源码迁移与本轮证据见[261115验证](../environment-patches/261115/validation/upgrade.md)，旧26.2.2真机结论不自动转授新版或Release。
 
 ## Mesa GPU 补丁

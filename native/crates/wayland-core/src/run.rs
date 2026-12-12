@@ -354,6 +354,7 @@ pub fn run(
         started: Instant::now(),
         last_pointer: (0.0, 0.0),
         pointer_trace_pending: false,
+        last_pointer_flush: None,
         close_tickets: HashMap::new(),
         force_stops: Vec::new(),
         window_to_client: HashMap::new(),

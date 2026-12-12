@@ -72,6 +72,7 @@ impl CompositorHandler for CoreState {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        let entered = self.last_pointer_flush.as_ref().map(|_| Instant::now());
         // smithay takes over buffer management (Phase 5): consumes the
         // attached buffer + damage into the per-surface RendererSurfaceState
         // and releases replaced buffers when the last reference drops.
@@ -431,6 +432,10 @@ impl CompositorHandler for CoreState {
             || (presented && surface_ok && (damage_nonempty || commit_changed))
             || (is_popup && has_buffer && presented && surface_ok);
 
+        let timing = entered.and_then(|at| {
+            self.recent_pointer_flush(&window_id)
+                .map(|flush| (at, flush, Instant::now()))
+        });
         if should_render && throttle_render && presented {
             // Keep every committed state and callback. Smithay owns the latest
             // buffers and releases superseded ones; retain only one dirty root,
@@ -468,6 +473,19 @@ impl CompositorHandler for CoreState {
             });
         }
         // Frame callbacks consume at most one permission per pacing tick.
+        if let Some((at, flush, decision)) = timing {
+            tracing::debug!(
+                name: "pointer_surface_commit",
+                window_id = window_id.0,
+                flush_us = flush.duration_since(self.started).as_micros() as u64,
+                since_flush_us = at.duration_since(flush).as_micros() as u64,
+                prepare_us = decision.duration_since(at).as_micros() as u64,
+                dispatch_us = decision.elapsed().as_micros() as u64,
+                should_render,
+                coalesced = should_render && throttle_render && presented,
+                callbacks = frame_callbacks.len(),
+            );
+        }
         self.queue_frame_callbacks(window_id, frame_callbacks);
     }
 

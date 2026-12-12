@@ -103,6 +103,11 @@
           "file": "upstream/patches/proot/0014-resolve-shared-proc-root-in-guest.patch",
           "sha256": "023e886fd7efd2a163197ce6d1d2319860f029c143c1d29171b8122f1a90dc40",
           "note": "同一PRoot中共享根目录的进程将/proc/<pid>/root解析成Guest的/，不将Android宿主路径当作客体路径；不同根和未知进程沿用原处理。"
+        },
+        {
+          "file": "upstream/patches/proot/0015-skip-unused-recvmsg-trace.patch",
+          "sha256": "1417f3ffed71a814de7e2fb6f9700241fec1edd281564eb1de3d18b0d1080673",
+          "note": "0012 移除接收改写后，普通 recvmsg 无需 PRoot 基础跟踪。保留扩展注册、链式调用及内核原始结果。"
         }
       ],
       "artifacts": {
