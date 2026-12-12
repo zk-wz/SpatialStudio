@@ -48,6 +48,7 @@ class GuestAppLauncher(
     private val codecEnvironment: suspend () -> Map<String, String> = { emptyMap() },
     private val ensureCredentials: suspend () -> CredentialReadiness = { CredentialReadiness.READY },
     private val managedWineLauncher: () -> Boolean = { false },
+    private val usesChromium: (List<String>) -> Boolean = { false },
     private val fontEnvironment: suspend () -> Map<String, String> = { emptyMap() },
 ) {
 
@@ -258,6 +259,16 @@ class GuestAppLauncher(
                     putAll(waylandEnv)
                     putAll(environment)
                     putAll(extraEnv)
+                    if ("LD_PRELOAD" !in this && usesChromium(argv)) {
+                        try {
+                            put("LD_PRELOAD", supervisor.networkMonitor.prepare())
+                        } catch (failure: Exception) {
+                            StructuredLog.event(LogLevel.WARN, Component.RUNTIME_SUPERVISOR,
+                                Events.GUEST_CMD_LAUNCH, result = "degraded",
+                                fields = mapOf("reason" to "network_monitor_unavailable",
+                                    "exceptionType" to failure.javaClass.simpleName))
+                        }
+                    }
                     audioComponent?.configureClient(this)
                     put("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS_ADDRESS)
                 }

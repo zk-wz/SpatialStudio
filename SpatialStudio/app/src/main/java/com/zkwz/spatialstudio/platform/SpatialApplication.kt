@@ -586,6 +586,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             val credentialSession = com.zkwz.spatialstudio.supervisor.GuestCredentialSession(this, supervisor, remoteEnvironment.payload::open)
             val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor,
                 languageEnvironment = guestLocale::environment,
+                usesChromium = { argv -> com.zkwz.spatialstudio.catalog.ChromiumLaunch.looksLike(argv, rootfsManager.liveRootfsDir()) },
                 codecEnvironment = { codecBroker.environment() },
                 managedWineLauncher = provisioner::managedWineLauncherAvailable,
                 ensureCredentials = credentialSession::ensureReady) {

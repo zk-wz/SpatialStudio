@@ -38,7 +38,20 @@ val prepareGuestAudio = tasks.register<Exec>("prepareGuestAudio") {
 }
 tasks.named("preBuild").configure { dependsOn(prepareGuestAudio) }
 
+val buildAddressMonitor = tasks.register<Exec>("buildAddressMonitor") {
+    val source = rootProject.file("../native/guest-network/address-monitor.c")
+    val library = layout.buildDirectory.file("generated/guest-network/guest-tools/address-monitor.so").get().asFile
+    inputs.file(source)
+    outputs.file(library)
+    workingDir(rootProject.file(".."))
+    commandLine("bash", "-c", """source scripts/lib/linux-common.sh && exec zig cc "$@" """,
+        "zig", "-target", "aarch64-linux-gnu.2.38", "-O2", "-s", "-shared", "-fPIC",
+        "-Wall", "-Wextra", "-Werror", source.path, "-o", library.path)
+}
+tasks.named("preBuild").configure { dependsOn(buildAddressMonitor) }
+
 android {
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/guest-network"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/file-associations"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/guest-audio"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/guest-media"))

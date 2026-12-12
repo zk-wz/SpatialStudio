@@ -1064,7 +1064,10 @@ class RuntimeSupervisor internal constructor(
         return true
     }
 
+    internal val networkMonitor = GuestNetworkMonitor(context, paths.runtime)
+
     private fun cleanupSocketFile() {
+        networkMonitor.stop()
         File(paths.runtime, SOCKET_NAME).delete()
     }
 }

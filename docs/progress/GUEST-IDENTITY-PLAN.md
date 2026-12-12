@@ -35,3 +35,13 @@
 依据[首次使用设计](../design/GUEST-IDENTITY.md#首次使用)，移除欢迎页的独立授权按钮和缓存状态对开始按钮的前置限制。在真实首次安装时，由开始操作复用同一系统授权页面，返回后重新读取权限并进入账户页；授权页面不可用也进入账户页。基础环境与补丁成功提交后，复用现有下载器释放未授权首装所用的私有传输归档。交付按 Debug 编译、静态检查及保留数据仅安装执行。手动验收覆盖允许、直接返回、已有权限及安装后的缓存行为。[Android 所有文件访问](https://developer.android.com/training/data-storage/manage-all-files) · [Activity Result API](https://developer.android.com/training/basics/intents/result) · [PICO WindowContainer](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.dsl/-window-container.html)
 
 当前锁定 SDK 6.2.8 的空间窗口 Activity 支持 AndroidX Activity Result Registry，返回后查询系统的实际权限。定向样式检查 0 错误及 0 警告，Debug 编译、模块边界检查及保留数据仅安装通过。实际授权返回、首次安装和缓存释放待用户手测。
+
+## 首次文件与麦克风授权
+
+依据[首次使用](../design/GUEST-IDENTITY.md#首次使用)和[麦克风](../design/SPATIAL-DESKTOP.md#linux-应用麦克风)，先串行处理文件授权返回和录音请求，设置读取同一系统权限，再将前台会话接入现有 PipeWire 1.6.9。按 [Android 运行时权限](https://developer.android.com/training/permissions/requesting)、[AudioRecord](https://developer.android.com/reference/android/media/AudioRecord) 和 [PipeWire 流接口](https://docs.pipewire.org/page_streams.html) 使用系统录音和共享音源。手测覆盖授权、拒绝、返回、已有环境设置、ChatGPT 听写、停止及退出后麦克风释放和播放共存。
+
+## 普通应用网络接口发现
+
+依照[设计](../design/GUEST-IDENTITY.md#普通应用网络接口发现)，先用普通 UID 确认 RTM_GETADDR、接口标志、UDP 及被拒绝的订阅范围，再为受管 Chromium 系列启动提供只读地址观察器，通过[Android 网络回调](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback)触发更新。按 [Chromium 地址跟踪](https://chromium.googlesource.com/chromium/src/+/main/net/base/address_tracker_linux.cc)的读取顺序提供地址与链路状态，保留 PRoot 原始错误和其它客户端路径。静态检查、Debug 编译部署后分别核对零候选 demo 与实际语音。证据见[本机对照](../research/device-validation-phase6.md#webrtc-本机对照)。
+
+已实现并完成 Debug 安装。默认 Chromium 页面从双方零候选恢复到双方各选中一对，双向回显成功。实际语音按用户决定交手测，[结果及未测范围](../research/device-validation-phase6.md#webrtc-默认接口修订)。
