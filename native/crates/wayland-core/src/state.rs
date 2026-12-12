@@ -40,8 +40,6 @@ use host_renderer::{DrainState, EglBackend, RenderBackend as _, RenderError};
 pub(crate) const FRAME_PACING_MS: u64 = 16;
 const RESIZE_CONFIGURE_INTERVAL_MS: u64 = 32;
 const RESIZE_SETTLE_MS: u64 = 120;
-const REPEAT_DELAY_MS: u64 = 200;
-const REPEAT_INTERVAL_MS: u64 = 40;
 
 /// A click activates its toplevel before the client receives the button.
 /// Existing pointer/keyboard grabs own focus until their protocol completes.
@@ -134,12 +132,6 @@ pub(crate) struct PendingCallbacks {
     queued_at: Instant,
     pub(crate) callbacks:
         Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>,
-}
-
-/// Active key repeat state.
-pub(crate) struct RepeatState {
-    keycode: u32,
-    next_at: Instant,
 }
 
 /// Active client-authorized xdg_toplevel.move for an embedded child.
@@ -255,7 +247,6 @@ pub struct CoreState {
     /// Latest timer permission, also consumable by a commit arriving after
     /// that timer ran without a pending callback. One permission per window.
     pub(crate) current_callback_tick: Option<Instant>,
-    pub(crate) repeat: Option<RepeatState>,
     /// input serial counter
     pub serial: u32,
     /// keyboard/pointer focused window
@@ -305,10 +296,6 @@ pub struct CoreState {
     pub fatal: Option<(i32, String)>,
 }
 
-
-fn key_is_modifier(scan_code: i32) -> bool {
-    matches!(scan_code, 29 | 42 | 54 | 56 | 58 | 97 | 100 | 125 | 126)
-}
 
 fn event_window_id(event: &InputEvent) -> &WindowId {
     match event {
@@ -1091,18 +1078,6 @@ impl CoreState {
                 keyboard.input(&mut *self, keycode, state, serial, time_ms, |_, _, _| {
                     smithay::input::keyboard::FilterResult::<()>::Forward
                 });
-                if pressed && !key_is_modifier(scan_code) {
-                    self.repeat = Some(RepeatState {
-                        keycode: (scan_code as u32) + 8,
-                        next_at: Instant::now() + Duration::from_millis(REPEAT_DELAY_MS),
-                    });
-                } else if !pressed {
-                    if let Some(r) = &self.repeat {
-                        if r.keycode == (scan_code as u32) + 8 {
-                            self.repeat = None;
-                        }
-                    }
-                }
             }
         }
     }
@@ -1159,7 +1134,6 @@ impl CoreState {
         {
             self.focused = None;
             self.pending_focus = None;
-            self.repeat = None;
             let serial = self.next_serial();
             keyboard.set_focus(&mut *self, None, serial);
         }
@@ -2331,8 +2305,6 @@ impl CoreState {
             // reveal: re-present the current buffer; held callbacks resume
             // through the pacing timer on the next tick
             self.render_current(&window_id);
-        } else if lvl == VisibilityLevel::Hidden && self.focused.as_ref() == Some(&window_id) {
-            self.repeat = None;
         }
     }
 
@@ -2360,8 +2332,6 @@ impl CoreState {
         );
         if was_hidden && lvl != VisibilityLevel::Hidden {
             self.render_current(&window_id);
-        } else if lvl == VisibilityLevel::Hidden && self.focused.as_ref() == Some(&window_id) {
-            self.repeat = None;
         }
     }
 
@@ -2469,7 +2439,7 @@ impl CoreState {
         }
     }
 
-    /// Pacing timer: close-ticket sweep + frame callback permissions + key repeat.
+    /// Pacing timer: close-ticket sweep + frame callback permissions.
     pub(crate) fn drive_timer(&mut self, tick: Instant) {
         self.drive_drag();
         self.current_callback_tick = Some(tick);
@@ -2525,32 +2495,12 @@ impl CoreState {
         self.poll_ime();
         // flush server-initiated events even when no client data is inbound
         let _ = self.dh.flush_clients();
-        let now = Instant::now();
-        // stable monotonic timestamp (ms since compositor start)
-        let now_ms = self.started.elapsed().as_millis() as u32;
         let pending_windows: Vec<_> = self.pending_callbacks.keys().cloned().collect();
         for window in pending_windows {
             self.send_due_frame_callbacks(&window, tick);
         }
         // Send newly completed callbacks now, not on the next maintenance tick.
         let _ = self.dh.flush_clients();
-
-        let keyboard = self.keyboard.clone();
-        if let Some(repeat) = &mut self.repeat {
-            if now >= repeat.next_at {
-                repeat.next_at = now + Duration::from_millis(REPEAT_INTERVAL_MS);
-                let keycode = smithay::input::keyboard::Keycode::new(repeat.keycode);
-                let serial = self.next_serial();
-                keyboard.input(
-                    &mut *self,
-                    keycode,
-                    KeyState::Pressed,
-                    serial,
-                    now_ms,
-                    |_, _, _| smithay::input::keyboard::FilterResult::<()>::Forward,
-                );
-            }
-        }
     }
 
     fn poll_ime(&mut self) {

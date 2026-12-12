@@ -70,6 +70,8 @@ class ChineseInputController(
     private var configured = false
     private var hostEditor: ChineseHostEditor? = null
     private val focused get() = hostEditor?.window?.raw ?: guestFocus
+    // Survives editor reset until the physical release. Direct keys have no entry.
+    private val guestKeyEpochs = mutableMapOf<Pair<WindowId, Int>, Long>()
     private val held = mutableSetOf<Int>()
     private val forwarded = mutableSetOf<Int>()
     private data class Work(val window: String, val epoch: Long, val request: JSONObject,
@@ -252,8 +254,20 @@ class ChineseInputController(
 
     /** True takes responsibility for both delivery and paired releases, never blocks the UI thread. */
     fun filterKey(window: WindowId, scan: Int, pressed: Boolean, time: Long): Boolean {
-        if (hostEditor != null) return false
-        return filterFocusedKey(window, scan, pressed, time)
+        val key = window to scan
+        if (!pressed) {
+            val owner = guestKeyEpochs.remove(key) ?: return false
+            // reset() already released any forwarded key from an earlier editor.
+            if (owner == epoch) filterFocusedKey(window, scan, false, time)
+            return true
+        }
+        val routed = hostEditor == null && filterFocusedKey(window, scan, true, time)
+        if (routed) guestKeyEpochs[key] = epoch else guestKeyEpochs.remove(key)
+        return routed
+    }
+
+    fun repeatGuestKey(window: WindowId, scan: Int, time: Long) {
+        if (guestKeyEpochs[window to scan] == epoch) filterFocusedKey(window, scan, true, time)
     }
 
     internal fun filterHostKey(target: ChineseHostEditor, scan: Int, pressed: Boolean, time: Long, repeat: Boolean = false): Boolean {
@@ -340,9 +354,10 @@ class ChineseInputController(
                 // InputConnection.commitText replaces the active composing span itself.
                 host.composition(texts, appPreedit, cursor)
             } else {
-                if (texts.isNotEmpty()) deliverPreedit("", 0, 0)
+                // text-input-v3 done replaces the current preedit when applying a commit.
+                // A separate empty preedit would end composition before the text arrives.
                 texts.forEach(::deliverCommit)
-                deliverPreedit(appPreedit, cursor, cursor)
+                if (texts.isEmpty() || appPreedit.isNotEmpty()) deliverPreedit(appPreedit, cursor, cursor)
             }
             deliveredPreedit = appPreedit
             deliveredCursor = cursor

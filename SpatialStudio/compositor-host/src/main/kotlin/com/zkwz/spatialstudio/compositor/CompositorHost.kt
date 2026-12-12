@@ -776,7 +776,7 @@ class CompositorHost(
     }
 
     override fun onKeyRepeat(windowId: WindowId, scanCode: Int, timeMs: Long) {
-        chineseInput?.filterKey(windowId, scanCode, true, timeMs)
+        chineseInput?.repeatGuestKey(windowId, scanCode, timeMs)
     }
 
     override fun onFocus(windowId: WindowId, focused: Boolean) {

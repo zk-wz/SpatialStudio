@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -12,6 +13,15 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChineseInputControllerTest {
+    private fun TestScope.finishControllerTest() {
+        try {
+            backgroundScope.cancel()
+            runCurrent()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private val a = WindowId("win-ime-a")
     private fun reply(handled: Boolean = true) = JSONObject().put("v",1).put("handled",handled)
         .put("preedit", "").put("cursor",0).put("candidates",JSONArray()).put("commits",JSONArray())
@@ -36,8 +46,41 @@ class ChineseInputControllerTest {
             input.onFocus(a.raw,false);input.onFocus("win-ime-b",true);input.onEditor("win-ime-b",true)
             blocked.complete(reply(false).put("commits",JSONArray().put("中")));runCurrent()
             assertEquals(0,writes);assertEquals(0,forwards);assertEquals("",input.panel.value.windowId)
-        } finally { Dispatchers.resetMain() }
+        } finally { finishControllerTest() }
     }
+    @Test fun shortcutReleasesStayDirectWhenNewEditorEnablesIme() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val input = ChineseInputController(backgroundScope, { fail("shortcut routed to IME"); reply() },
+                { _, _, _, _ -> fail("unexpected replay") }, { _, _, _ -> }, {}, {}, dispatcher, { 0 })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.onFocus(a.raw, true)
+            assertFalse(input.filterKey(a, 29, true, 1))
+            assertFalse(input.filterKey(a, 49, true, 2))
+            input.onEditor(a.raw, true)
+            input.repeatGuestKey(a, 49, 3)
+            assertFalse(input.filterKey(a, 49, false, 4))
+            assertFalse(input.filterKey(a, 29, false, 5))
+            runCurrent()
+        } finally { finishControllerTest() }
+    }
+
+    @Test fun guestCommitEndsCompositionWithoutSeparateEmptyPreedits() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val events = mutableListOf<String>()
+            val input = ChineseInputController(backgroundScope, { request ->
+                if (request.getInt("scan") == 49) reply().put("preedit", "n")
+                else reply().put("commits", JSONArray().put("n"))
+            }, { _, _, _, _ -> }, { text, _, _ -> events += "preedit $text" },
+                { events += "commit $it" }, { fail("unexpected failure") }, dispatcher, { 0 })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.onFocus(a.raw, true); input.onEditor(a.raw, true)
+            input.filterKey(a, 49, true, 1); input.filterKey(a, 28, true, 2); runCurrent()
+            assertEquals(listOf("preedit n", "commit n"), events)
+        } finally { finishControllerTest() }
+    }
+
     @Test fun rawModifierIsReleasedOnceBeforeFocusChanges() = runTest {
         val dispatcher=StandardTestDispatcher(testScheduler);Dispatchers.setMain(dispatcher)
         try {
@@ -47,7 +90,7 @@ class ChineseInputControllerTest {
             input.filterKey(a,29,true,1);runCurrent();assertEquals(listOf(29 to true),keys)
             input.onFocus(a.raw,false);assertEquals(listOf(29 to true,29 to false),keys)
             runCurrent();assertEquals(2,keys.size)
-        } finally {Dispatchers.resetMain()}
+        } finally {finishControllerTest()}
     }
     @Test fun passwordAndNormalModeDoNotStartTheEngine() = runTest {
         val dispatcher=StandardTestDispatcher(testScheduler);Dispatchers.setMain(dispatcher)
@@ -58,7 +101,7 @@ class ChineseInputControllerTest {
             assertFalse(input.filterKey(a,49,true,1))
             input.setFullKeyboard(true);input.onEditor(a.raw,true,8)
             assertFalse(input.filterKey(a,49,true,1));runCurrent();assertEquals(0,calls)
-        } finally {Dispatchers.resetMain()}
+        } finally {finishControllerTest()}
     }
     @Test fun englishChoiceBypassesTheEngineWhileBuiltinAlsoWorksWithoutFullKeyboard() = runTest {
         val dispatcher=StandardTestDispatcher(testScheduler);Dispatchers.setMain(dispatcher)
@@ -70,7 +113,7 @@ class ChineseInputControllerTest {
             assertFalse(input.filterKey(a,49,true,1));assertFalse(input.chineseEnabled.value);runCurrent();assertEquals(1,calls)
             input.setFullKeyboard(false);input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100)
             assertTrue(input.filterKey(a,49,true,2));runCurrent();assertEquals(2,calls)
-        } finally {Dispatchers.resetMain()}
+        } finally {finishControllerTest()}
     }
 
     @Test fun languageToggleSurvivesAChangeOfEditingContext() = runTest {
@@ -84,7 +127,7 @@ class ChineseInputControllerTest {
             input.onEditor(a.raw,false);input.onEditor(a.raw,true)
             input.filterKey(a,30,true,2);runCurrent()
             assertFalse(requests.last { it.getString("op")=="key" }.getBoolean("chinese"))
-        } finally {Dispatchers.resetMain()}
+        } finally {finishControllerTest()}
     }
 
     @Test fun asciiCommitUsesTheBuiltinFrontendAndUnconsumedTextIsCommittedOnce() = runTest {
@@ -95,7 +138,7 @@ class ChineseInputControllerTest {
             input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
             assertTrue(input.filterCommit(a.raw,"abc"));runCurrent();assertEquals("abc",text.toString());assertEquals(0,raw)
             input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,150);assertEquals(150,input.scalePercent.value)
-        } finally {Dispatchers.resetMain()}
+        } finally {finishControllerTest()}
     }
 
     @Test fun repeatedEditorConfigurationKeepsCompositionAndItsCandidateSelectionLive() = runTest {
@@ -115,7 +158,7 @@ class ChineseInputControllerTest {
             assertFalse(operations.contains("reset"))
             input.select(composing,0);runCurrent()
             assertEquals(listOf("key","select"),operations)
-        } finally {Dispatchers.resetMain()}
+        } finally {finishControllerTest()}
     }
 
     @Test fun replacingTheEditorRejectsAnOldCandidateSelection() = runTest {
@@ -128,7 +171,7 @@ class ChineseInputControllerTest {
             input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100);input.setFullKeyboard(true);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
             input.filterKey(a,49,true,1);runCurrent();val old=input.panel.value;assertEquals(1,old.candidates.size);assertEquals("ni",old.preedit)
             input.onEditor(a.raw,false);input.onEditor(a.raw,true);input.select(old,0);runCurrent();assertEquals(0,selections)
-        } finally {Dispatchers.resetMain()}
+        } finally {finishControllerTest()}
     }
 
     @Test fun systemChoiceStopsTheEngineAndRejectsQueuedAndDelayedComposition() = runTest {
@@ -156,7 +199,7 @@ class ChineseInputControllerTest {
             assertFalse(input.chineseEnabled.value)
             input.onEditor(a.raw, false); input.onEditor(a.raw, true); runCurrent()
             assertEquals(listOf("key", "reset", "stop"), operations)
-        } finally { Dispatchers.resetMain() }
+        } finally { finishControllerTest() }
     }
 
     @Test fun discoveryUnderSystemInputStopsItsTemporaryEngine() = runTest {
@@ -174,7 +217,7 @@ class ChineseInputControllerTest {
             input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
             input.refreshMethods(); runCurrent()
             assertEquals(listOf("methods", "stop", "methods"), operations)
-        } finally { Dispatchers.resetMain() }
+        } finally { finishControllerTest() }
     }
 
     @Test fun switchingToSystemClearsAnExistingPanelAndRejectsItsSelection() = runTest {
@@ -197,7 +240,7 @@ class ChineseInputControllerTest {
             input.select(previous, 0); runCurrent()
             assertEquals(listOf("key", "reset", "stop"), operations)
             assertEquals(ChineseCandidatePanel(), input.panel.value)
-        } finally { Dispatchers.resetMain() }
+        } finally { finishControllerTest() }
     }
 
     @Test fun queuedStopDoesNotInterruptANewerBuiltinChoice() = runTest {
@@ -211,7 +254,7 @@ class ChineseInputControllerTest {
             input.onFocus(a.raw, true); input.onEditor(a.raw, true)
             assertTrue(input.filterKey(a, 49, true, 1)); runCurrent()
             assertEquals(listOf("key"), operations)
-        } finally { Dispatchers.resetMain() }
+        } finally { finishControllerTest() }
     }
     private class Host(override val window: WindowId) : ChineseHostEditor {
         override val password=false
@@ -263,7 +306,7 @@ class ChineseInputControllerTest {
             assertEquals(listOf("中"), guestCommits)
             assertEquals(0, host.commits)
         } finally {
-            Dispatchers.resetMain()
+            finishControllerTest()
         }
     }
 
@@ -299,7 +342,7 @@ class ChineseInputControllerTest {
             input.releaseHost(current)
             assertFalse(input.filterKey(a, 42, true, 5))
         } finally {
-            Dispatchers.resetMain()
+            finishControllerTest()
         }
     }
 
@@ -319,7 +362,7 @@ class ChineseInputControllerTest {
             input.releaseHost(host)
             assertTrue(input.filterKey(a, 42, false, 3))
         } finally {
-            Dispatchers.resetMain()
+            finishControllerTest()
         }
     }
     @Test fun hostPreparationCannotReplayIntoAnotherEditor() = runTest {
@@ -338,7 +381,7 @@ class ChineseInputControllerTest {
             assertEquals(0,keys);assertEquals(0,old.commits);assertEquals(0,next.commits)
             input.filterHostKey(next,49,true,2);runCurrent()
             assertEquals(2,preparations);assertEquals(1,keys);assertEquals(1,next.commits)
-        } finally {Dispatchers.resetMain()}
+        } finally {finishControllerTest()}
     }
     @Test fun stoppingRuntimeRetiresPendingHostInputUntilANewKey() = runTest {
         val dispatcher=StandardTestDispatcher(testScheduler);Dispatchers.setMain(dispatcher)
@@ -356,7 +399,7 @@ class ChineseInputControllerTest {
             assertEquals(1,preparations);assertEquals(0,keys)
             input.filterHostKey(host,49,true,2);runCurrent()
             assertEquals(2,preparations);assertEquals(1,keys)
-        } finally {Dispatchers.resetMain()}
+        } finally {finishControllerTest()}
     }
 
 
@@ -388,7 +431,7 @@ class ChineseInputControllerTest {
             assertEquals(panel, input.panel.value)
             assertEquals(listOf("n"), preedits)
             assertEquals(listOf(49 to true, 49 to false), keys)
-        } finally { Dispatchers.resetMain() }
+        } finally { finishControllerTest() }
     }
 
 
@@ -417,7 +460,7 @@ class ChineseInputControllerTest {
             controller.filterHostKey(host, 49, true, 1); runCurrent()
             controller.filterHostKey(host, 57, true, 2); runCurrent()
             assertEquals(listOf(Triple(emptyList<String>(), "n", 1), Triple(listOf("你"), "", 0)), edits)
-        } finally { Dispatchers.resetMain() }
+        } finally { finishControllerTest() }
     }
 
 
@@ -433,11 +476,12 @@ class ChineseInputControllerTest {
                 { _, _, _ -> }, {}, { fail("unexpected failure") }, dispatcher, { 0 })
             input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
             input.onFocus(a.raw, true); input.onEditor(a.raw, true)
-            repeat(3) { input.filterKey(a, 14, true, it.toLong()) }
+            input.filterKey(a, 14, true, 0)
+            repeat(2) { input.repeatGuestKey(a, 14, it + 1L) }
             input.filterKey(a, 14, false, 4); runCurrent()
             assertEquals(listOf(true, true, true, false), engineEvents)
             assertEquals(listOf(14 to true, 14 to false), guestEvents)
-        } finally { Dispatchers.resetMain() }
+        } finally { finishControllerTest() }
     }
 
     @Test fun warmHostRetainsRawRepeatsWithoutColdPreparation() = runTest {
@@ -468,7 +512,7 @@ class ChineseInputControllerTest {
             runCurrent()
             assertEquals(listOf(true, true, true, false), nativeEvents)
             assertEquals(4, warm); assertEquals(0, cold)
-        } finally { Dispatchers.resetMain() }
+        } finally { finishControllerTest() }
     }
 
 }

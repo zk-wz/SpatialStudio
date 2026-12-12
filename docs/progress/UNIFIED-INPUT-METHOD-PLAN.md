@@ -165,3 +165,7 @@ Stage持有一份Host PC控制器，现有tick同步实际连接/IME可见状态
 实施：热Host工作携带来源，在IO以原runtime使用权确认RUNNING后一次Main核对，冷路径仍先核对、准备、复核；非当前原生编辑器不收集候选。Shared物理重复由LinuxSurfaceSink单独交Fcitx，原按下/释放所有权及Wayland重复保持；Host用真实repeatCount透传未消费重复按下。覆盖Guest重复不重复Native Down与Host热准备及原生重复的规格源码已编译，Debug、窗口规格源码及模块边界320任务、保留数据仅安装通过，无运行测试。见[交付](../research/device-validation-phase6.md#热原生输入及shared长按退格修订)。
 
 2026-12-10 用户确认当前相关输入法修改效果很好，要求整理提交；记录本轮体验获得用户整体认可，不补造逐项测量数据或Release验收。
+
+2026-12-12 依据[按键配对与长按](../design/UNIFIED-INPUT-METHOD.md#linux-按键配对与长按)和[Wayland 键盘协议](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_keyboard)，先保留首按的输入法归属，再移除与 Smithay 0.7.0 repeat_info 并行的定时按下。核对跨编辑区松键、单次新建和长按退格，终端英文与拼音另行复验。
+
+本次现场反馈单次 Ctrl+N 打开 251 个新文件。最初事件计数增加 4，其中 2 个未启用输入法，随后编辑器反复重置。日志不含键值，无法逐键还原。已修正直通按下后启用输入法会截走松键的问题。拼音提交按 text-input-v3 的 done 语义由提交替换预编辑，保留有后续组合时的新预编辑。Debug 模块边界、构建、保留数据仅安装通过。整理时复跑 ChineseInputControllerTest，24 项通过。
