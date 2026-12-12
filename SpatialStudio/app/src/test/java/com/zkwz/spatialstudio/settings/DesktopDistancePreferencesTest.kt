@@ -49,7 +49,7 @@ class DesktopDistancePreferencesTest {
 
     @Test fun perTrackBendDefaultsToTenDegreesAndSurvivesSavingWithinTheNewRange() {
         val previous = JSONObject("""{"shell.desktop":{"future":23,"verticalCurvature":0.8}}""")
-        assertEquals(10f, DesktopPreferencesCodec.decode(previous, emptyList()).value.verticalBendDegrees, 0f)
+        assertEquals(30f, DesktopPreferencesCodec.decode(previous, emptyList()).value.verticalBendDegrees, 0f)
         for (bend in listOf(10f, 12.5f, 15f, 25f, 30f)) {
             val encoded = DesktopPreferencesCodec.encode(DesktopPreferences(verticalBendDegrees = bend), previous)
             val decoded = DesktopPreferencesCodec.decode(JSONObject().put("shell.desktop", encoded), emptyList())

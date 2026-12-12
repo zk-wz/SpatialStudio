@@ -83,7 +83,7 @@ internal fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlanne
         val band=plan.tiledGeometry?.tracks?.get(row.id)
             ?: ShellTrackLayout.layout(plan.topology.rows.size,
                 plan.topology.activeRow?.let { topology.rowPositions[it] } ?: return null,
-                plan.preferences.layoutDistanceM.toDouble(),
+                plan.preferences.trackLayoutDistanceM,
                 bendDegrees = plan.preferences.verticalBendDegrees).getOrNull(rowIndex)
             ?: return null
         if(!band.comfortable)return null

@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,24 +62,14 @@ internal fun overviewMemberDestination(membership: ShellMembership?): ShellDesti
     else -> null
 }
 
-/** Virtual edge rows are destinations only: the Move transaction assigns real workspace IDs. */
 internal fun shellOverviewRows(state: ShellDesktopSnapshot, topology: ShellDesktopTopology): List<ShellOverviewRow> {
     if(state.mode == ShellDesktopMode.CANOPY) return ShellCanopyWorkspace.entries.map { workspace ->
         ShellOverviewRow(ShellDestination.Canopy(workspace = workspace),topology.canopyByWorkspace[workspace].orEmpty().map {it.id},
             workspace.ordinal+1,workspace==state.activeCanopy)
     }
-    val tracks=topology.rows
-    val activeIndex=state.activeRow?.let {topology.rowPositions[it]} ?: 0
-    return buildList {
-        val first=tracks.firstOrNull()
-        if(first!=null && first.columns.isNotEmpty()) add(ShellOverviewRow(ShellDestination.WorkspaceEdge(first.id,true),
-            emptyList(),activeIndex+1,false))
-        tracks.forEachIndexed {index,row ->
-            add(ShellOverviewRow(ShellDestination.Workspace(row.id),row.columns.map {it.slot.id},activeIndex-index,row.id==state.activeRow))
-        }
-        val last=tracks.lastOrNull()
-        if(last!=null && last.columns.isNotEmpty()) add(ShellOverviewRow(ShellDestination.WorkspaceEdge(last.id,false),
-            emptyList(),activeIndex-tracks.size,false))
+    return topology.rows.map { row ->
+        ShellOverviewRow(ShellDestination.Workspace(row.id), row.columns.map { it.slot.id },
+            row.id.raw.toInt(), row.id == state.activeRow)
     }
 }
 
@@ -114,9 +103,7 @@ internal fun ShellRegionOverview(scene: ImmersiveScene, state: ShellDesktopSnaps
     val settling=release!=null && landingWorkspace!=null && landedWorkspace!=landingWorkspace
     val landingScale by animateFloatAsState(if(drag!=null)1.06f else 1f,tween(if(reducedMotion)0 else 180),label="overview-card-lift")
     val destination = drag?.destination(rows) ?: landingWorkspace.takeIf {settling}
-    val trackScroll=rememberLazyListState(initialFirstVisibleItemIndex=(displayRows.indexOfFirst {it.active}-2).coerceAtLeast(0))
-    ModelPresentationFrame(state.revision,committed.revision,phase,drag,release,rootOrigin,destination,records,motion?.value,landingScale,settling,
-        trackScroll.firstVisibleItemIndex,trackScroll.firstVisibleItemScrollOffset)
+    ModelPresentationFrame(state.revision,committed.revision,phase,drag,release,rootOrigin,destination,records,motion?.value,landingScale,settling)
     LaunchedEffect(release,landingWorkspace,landingCenter) {
         if(release!=null && landingWorkspace!=null && landingCenter!=null && motion!=null) {
             if(landedWorkspace==landingWorkspace)motion.snapTo(landingCenter)
@@ -128,20 +115,6 @@ internal fun ShellRegionOverview(scene: ImmersiveScene, state: ShellDesktopSnaps
     }
     LaunchedEffect(release,pending,settling,phase) {
         if(release!=null && pending==null && !settling)landing=null
-    }
-    LaunchedEffect(committed.activeRow,canopy) {
-        if(!canopy && drag==null && release==null) {
-            val index=displayRows.indexOfFirst {it.active}
-            if(index>=0 && trackScroll.layoutInfo.visibleItemsInfo.none {it.index==index})
-                trackScroll.scrollToItem((index-2).coerceAtLeast(0))
-        }
-    }
-    LaunchedEffect(release,landingWorkspace,displayRows) {
-        if(!canopy && release!=null && landingWorkspace!=null) {
-            val index=displayRows.indexOfFirst {it.destination==landingWorkspace}
-            if(index>=0 && trackScroll.layoutInfo.visibleItemsInfo.none {it.key==landingWorkspace.toString()})
-                trackScroll.scrollToItem(index)
-        }
     }
     fun finish(id: WindowId, commit: Boolean) {
         val held = drag?.takeIf { it.id == id } ?: return
@@ -174,9 +147,8 @@ internal fun ShellRegionOverview(scene: ImmersiveScene, state: ShellDesktopSnaps
             .padding(horizontal = 5.dp,vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(Modifier.width(72.dp).fillMaxHeight(),contentAlignment = Alignment.Center) {
-                val number=if(row.labelNumber>0)"+${row.labelNumber}" else row.labelNumber.toString()
                 Text(if(canopy)stringResource(R.string.desktop_canopy_number,row.labelNumber)
-                    else stringResource(R.string.desktop_track_number,number),
+                    else stringResource(R.string.desktop_track_number,row.labelNumber),
                     style=PicoTheme.typography.bodySmall,color=if(highlighted)ShellWindowControlAppearance.selectedColor else Color.White,
                     maxLines=1,overflow=TextOverflow.Ellipsis)
             }
@@ -200,12 +172,8 @@ internal fun ShellRegionOverview(scene: ImmersiveScene, state: ShellDesktopSnaps
         }
     }
     Box(modifier.fillMaxWidth().onGloballyPositioned {rootOrigin=it.positionInRoot()}) {
-        if(canopy) Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
             displayRows.forEach {row -> key(row.destination) {OverviewRow(row,Modifier.weight(1f))}}
-        } else LazyColumn(Modifier.fillMaxSize(),state=trackScroll,verticalArrangement=Arrangement.spacedBy(5.dp)) {
-            items(displayRows,key={it.destination.toString()}) {row ->
-                OverviewRow(row,Modifier.height(54.dp))
-            }
         }
         fun floatingPosition(held:ShellOverviewCardDrag,center:Offset)=
             center-rootOrigin-Offset(held.size.width/2f,held.size.height/2f)

@@ -114,15 +114,17 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         }
         fun local(p: Vector3): Vector3 {val q=p-origin;return Vector3(dot(q,inverseU)-.5f,dot(q,inverseV)-.5f,dot(q,normal))}
 
-        fun projectedOverlap(receiver: Plane,viewer: Vector3,outline: List<Offset>? = null): ModelOverlapRegion {
+        fun projectedOverlap(receiver: Plane,viewer: Vector3,outline: List<Offset>? = null,
+            acrossDepth: Boolean = false): ModelOverlapRegion {
             val a=local(receiver.origin)
             val u=local(receiver.origin+receiver.u)-a
             val v=local(receiver.origin+receiver.v)-a
             val eye=local(viewer)
-            if(mask.full)return ModelOcclusionProjection(eye,a,u,v,.5f,.5f,outline).region(true)
+            val receiverInFront = if (acrossDepth) null else true
+            if(mask.full)return ModelOcclusionProjection(eye,a,u,v,.5f,.5f,outline).region(receiverInFront)
             val center=Vector3((mask.left+mask.right-1f)/2f,(mask.bottom+mask.top-1f)/2f,0f)
             return ModelOcclusionProjection(eye-center,a-center,u,v,
-                (mask.right-mask.left)/2f,(mask.top-mask.bottom)/2f).region(true)
+                (mask.right-mask.left)/2f,(mask.top-mask.bottom)/2f).region(receiverInFront)
         }
     }
     private val members=linkedMapOf<Any,Member>()
@@ -279,17 +281,19 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                     receiver.foregroundResize,receiver.windowBody)
                 if(!source.mask.full && cornerPriority!=true)continue
                 val sourceFamily=source.member.family;val receiverFamily=receiver.member.family
+                if(containerPolicy?.freeWindowPrecedesMember(receiverFamily, sourceFamily)==true)continue
+                val freeWindowPriority=containerPolicy?.freeWindowPrecedesMember(sourceFamily, receiverFamily)==true
                 val navigationOverlap=sourceFamily!=receiverFamily &&
                     (sourceFamily==ShellNavigationBar.Window || receiverFamily==ShellNavigationBar.Window) &&
                     sourceFamily in priorities && receiverFamily in priorities
-                if(source.outlines!=null && !navigationOverlap)continue
+                if(source.outlines!=null && !navigationOverlap && !freeWindowPriority)continue
                 // Placement tools and widget business leaves are physical spatial accessories.
                 // Focus promotion must not carve a hole in a physically nearer navigation/body surface.
                 if (placementAccessoryUsesPhysicalHits(source.member.key, receiver.member.key,
                         scene.occlusion.priority.isPinned(sourceFamily), scene.occlusion.priority.isPinned(receiverFamily),
                         sourceFamily in widgetMenuFamilies, receiverFamily in widgetMenuFamilies)) continue
                 val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
-                val high = cornerPriority ?: if(navigationOverlap) {
+                val high = freeWindowPriority || (cornerPriority ?: if(navigationOverlap) {
                     priorities.getValue(sourceFamily) > priorities.getValue(receiverFamily)
                 } else {
                     containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
@@ -297,14 +301,14 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                         pinCrossing || containerPolicy?.sameGroup(sourceFamily, receiverFamily) == true -> (priorities[sourceFamily] ?: -1) > (priorities[receiverFamily] ?: -1)
                         else -> (ordinaryPriorities[sourceFamily] ?: -1) > (ordinaryPriorities[receiverFamily] ?: -1)
                     }
-                }
+                })
                 if(!high)continue
                 val outlines=if(navigationOverlap && source.member.key is NavigationCardKey)
                     NavigationCardGeometry.hitOutlines else source.outlines
                 if(outlines==null) {
-                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer))
+                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer,acrossDepth=freeWindowPriority))
                 } else for(outline in outlines) {
-                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer,outline))
+                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer,outline,acrossDepth=freeWindowPriority))
                     if(pieces.isEmpty())break
                 }
                 if(pieces.isEmpty())break

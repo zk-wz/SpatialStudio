@@ -76,8 +76,11 @@ internal fun shellRegionPlacement(
     barHeightM: Float,
     menuHeightM: Float,
 ): ShellRegionPlacement {
-    val height = if (plan.topology.mode == ShellDesktopMode.FOCUS) ShellDesktopDefaults.FOCUS_HEIGHT_M
-        else ShellTrackLayout.HEIGHT_M
+    val height = when (plan.topology.mode) {
+        ShellDesktopMode.FOCUS -> ShellDesktopDefaults.FOCUS_HEIGHT_M
+        ShellDesktopMode.TILED -> ShellTrackLayout.HEIGHT_M * plan.preferences.trackSize.scale
+        else -> ShellTrackLayout.HEIGHT_M
+    }
     val depth = .02f
     val bar = Vector3(0f, -height.toFloat() / 2f - barHeightM / 2f - .045f, depth)
     val menu = Vector3(bar.x, bar.y - barHeightM / 2f - menuHeightM / 2f - .05f, depth)

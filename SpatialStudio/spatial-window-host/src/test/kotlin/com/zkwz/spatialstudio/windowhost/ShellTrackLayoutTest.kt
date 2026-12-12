@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ShellTrackLayoutTest {
     @Test fun trackAngleButtonsUseFiveDegreeStopsFromTenToThirty() {
-        assertEquals(10f, DesktopPreferences().verticalBendDegrees, 0f)
+        assertEquals(30f, DesktopPreferences().verticalBendDegrees, 0f)
         var angle = 10f
         for (expected in listOf(15f, 20f, 25f, 30f, 30f)) {
             angle = trackBendStep(angle, true)
@@ -34,6 +34,30 @@ class ShellTrackLayoutTest {
         assertEquals(.45, hit.u, 1e-6)
         assertEquals(.08, hit.v, 1e-6)
         assertEquals(.25, hit.t, 1e-6)
+    }
+
+    @Test fun trackSizesScaleRowPitchSpacingAndMapDragPointsBackToTheSameLayoutCoordinates() {
+        for ((size, scale) in listOf(DesktopTrackSize.LARGE to 1f, DesktopTrackSize.MEDIUM to .8f,
+            DesktopTrackSize.SMALL to .65f)) {
+            val preferences = DesktopPreferences(trackSize = size)
+            val viewport = ShellCurvedViewport(preferences)
+            val (upper, active) = ShellTrackLayout.layout(2, 1, preferences.trackLayoutDistanceM)
+            val activeEdge = viewport.trackPoint(0.0, height / 2, 0.0, active)
+            val upperEdge = viewport.trackPoint(0.0, -height / 2, 0.0, upper)
+            assertEquals(height * scale / 2, activeEdge.position.y.toDouble(), 1e-6)
+            assertEquals(activeEdge.position, upperEdge.position)
+            val pose = viewport.trackPoint(.45, .08, 0.0, upper)
+            assertEquals(scale, pose.scale, 0f)
+            val (u, y) = viewport.coordinates(pose.position, 0.0, upper)
+            assertEquals(.45, u, 1e-6)
+            assertEquals(.08, y, 1e-6)
+            val eye = Vector3(.22f, -.08f, distance.toFloat() + .13f)
+            val far = eye + (pose.position - eye) * 4f
+            val ray = ShellSnapRay(eye, far.x.toDouble(), far.y.toDouble(), far.z.toDouble(), distance, 1.0)
+            val hit = checkNotNull(viewport.snapTrack(upper)(ray))
+            assertEquals(.45, hit.u, 1e-6)
+            assertEquals(.08, hit.v, 1e-6)
+        }
     }
 
     @Test fun smallPerTrackAnglesConvergeToAVerticalCylinderWithoutChangingHorizontalCurvature() {

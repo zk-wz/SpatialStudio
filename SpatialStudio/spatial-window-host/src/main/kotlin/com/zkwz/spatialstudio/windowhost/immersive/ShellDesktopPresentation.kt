@@ -91,7 +91,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         lastCanopyOutline = outline
         lastReducedMotion = reduced
         lastCanopyGridActive = canopyGridActive
-        rowHints.update(preview ?: plan)
+        rowHints.update(plan)
         val canopyPlan = plan?.takeIf {it.topology.mode == ShellDesktopMode.CANOPY}
             ?.let {base -> preview?.takeIf {it.topology.mode == ShellDesktopMode.CANOPY} ?: base}
         if (canopyPlan == null) {canopyGrid.clearGeometry();gridFade.clear()}

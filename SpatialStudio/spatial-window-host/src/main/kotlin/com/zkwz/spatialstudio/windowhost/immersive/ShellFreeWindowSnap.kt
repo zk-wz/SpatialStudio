@@ -72,14 +72,7 @@ private fun tiledSnapTracks(plan: ShellDesktopPlan, viewport: ShellCurvedViewpor
                 val lastSlot = (focus + neighbours).coerceAtMost(columns.size)
                 ShellDestination.Workspace(row.id, insertion.coerceIn(firstSlot, lastSlot))
             })
-            if (active == 0 && lane.index == active && columns.isNotEmpty()) {
-                val above = ShellTrackLayout.layout(2, 1, viewport.radiusM,
-                    bendDegrees = plan.preferences.verticalBendDegrees).first()
-                if (above.comfortable)
-                    add(SnapTrack(viewport.snapTrack(above, receivingArc)) { _, _ ->
-                        ShellDestination.WorkspaceEdge(row.id, above = true)
-                    })
-            }
+
         }
     }
 }

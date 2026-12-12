@@ -65,10 +65,13 @@ class ModelContainerPolicyTest {
         assertTrue(changing.copy(members=setOf("b"),inactiveCasters=emptySet()).canCast("a","controls"))
     }
 
-    @Test fun canopyMembersAreMutuallyOpaqueWhileBothDirectionsWithFreeWindowsStayNormal() {
-        val canopy=policy.copy(usesLocalWindowLayers=true)
+    @Test fun managedMembersAreMutuallyOpaqueAndYieldToFreeWindows() {
+        val canopy=policy.copy(usesLocalWindowLayers=true, freeWindows=setOf("free"))
         assertFalse(canopy.canCast("a","b"));assertFalse(canopy.canCast("b","a"))
-        assertTrue(canopy.canCast("a","free"));assertTrue(canopy.canCast("free","a"))
+        assertFalse(canopy.canCast("a","free"));assertTrue(canopy.canCast("free","a"))
+        assertTrue(canopy.freeWindowPrecedesMember("free","a"))
+        assertFalse(canopy.freeWindowPrecedesMember("free","controls"))
+        assertFalse(canopy.freeWindowPrecedesMember("a","free"))
         assertFalse(canopy.canCast("a","controls"));assertTrue(canopy.canCast("free","controls"))
         assertTrue(policy.canCast("a","b"))
         val priority=ModelFamilyPriority();listOf("a","b","controls","free").forEach(priority::promote)
@@ -79,6 +82,15 @@ class ModelContainerPolicyTest {
         val version=priority.revision
         priority.setContainer(policy);assertTrue(priority.revision>version)
         assertTrue(priority.isPinned("a"))
+    }
+
+    @Test fun unpinnedFreeWindowsKeepPhysicalDrawOrderForTheFeatherAndPinnedFreeWindowsStayAboveMembers() {
+        val managed=policy.copy(usesLocalWindowLayers=true, freeWindows=setOf("free"))
+        val stack=ModelWindowStack()
+        val member=ModelWindowStack.Window("a",false,4f)
+        val behind=ModelWindowStack.Window("free",false,9f)
+        assertEquals(listOf("free","a"),stack.desired(listOf(member,behind),container=managed))
+        assertEquals(listOf("a","free"),stack.desired(listOf(member,behind.copy(pinned=true)),container=managed))
     }
 
     @Test fun snappedMembersShareOnlyTheirMainWindowsEffectivePinAndDoNotCastWithinTheGroup() {

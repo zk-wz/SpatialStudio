@@ -35,6 +35,11 @@ class ModelProjectionOrbitTest {
         assertEquals(0f,projection.region(receiverInFront=true).area,0f)
         assertEquals(1f,projection.region(receiverInFront=false).area,.00001f)
     }
+    @Test fun anApertureCanReserveHitsOnEitherSideOfItsPlane() {
+        assertEquals(.25f,parallel(1f).region(receiverInFront=null).area,.00001f)
+        assertEquals(1f,parallel(-1f).region(receiverInFront=null).area,.00001f)
+        assertEquals(0f,parallel(1f,3f).region(receiverInFront=null).area,0f)
+    }
     @Test fun aNavigationOutlineClipsOnlyItsProjectedInteriorInEitherWinding() {
         val outline=listOf(Offset.Zero,Offset(1f,0f),Offset(0f,1f))
         for(points in listOf(outline,outline.asReversed())) {

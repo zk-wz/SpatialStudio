@@ -398,7 +398,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     private fun operationForPage(page:FullOnboardingPage)=when(page) {
         FullOnboardingPage.CANOPY_SWITCH_SECOND -> ShellOperation.ROTATE_RIGHT
         FullOnboardingPage.TRACK_ROTATE -> ShellOperation.ROTATE_LEFT
-        FullOnboardingPage.TRACK_SWITCH -> ShellOperation.MOVE_UP
+        FullOnboardingPage.TRACK_SWITCH -> ShellOperation.MOVE_DOWN
         else -> null
     }
     fun managedRegionBounds(page:FullOnboardingPage)=when {
@@ -497,9 +497,9 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         val state=shell.desktop.state.value
         trackPreparedCount=state.membership.size
         val base=trackBaseRow ?: return
-        val groupSizes=listOf(2,1,5,5,5,5)
-        if(trackSeedGroup>=groupSizes.size) {
-            if(state.rows.size==5 && state.rows.all {it.columns.size==5} &&
+        val groups = listOf(base to 2, base to 1, state.rows.first().id to 5, state.rows.last().id to 5)
+        if(trackSeedGroup>=groups.size) {
+            if(state.rows.all {it.columns.size==5} &&
                 demoIds.none {id->scene.windows[id]?.let {scene.scheduler.moving(it.poseTarget)}==true}) {
                 val focus=state.rows.first {it.id==base}.columns[2].slot.id
                 shell.request(ShellDesktopCommand.Select(focus))
@@ -508,22 +508,17 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
             }
             return
         }
+        val (track, count) = groups[trackSeedGroup]
         val group=trackSeedIds.filterValues {it==trackSeedGroup}.keys.toList()
         if(group.isNotEmpty() && group.all {it in state.membership}) {trackSeedGroup++;return}
-        if(group.size<groupSizes[trackSeedGroup]) {
+        if(group.size<count) {
             if(group.lastOrNull()?.let {scene.windows[it]?.placed!=true}==true)return
-            val level=when(trackSeedGroup) {0,1->0;2->1;3->2;4->-1;else->-2}
-            val title=scene.activity.getString(R.string.full_onboarding_tracks_demo_title,if(level>0)"+$level" else level.toString(),if(trackSeedGroup==1)5 else group.size+1)
+            val title=scene.activity.getString(R.string.full_onboarding_tracks_demo_title,track.raw.toInt(),if(trackSeedGroup==1)5 else group.size+1)
             trackSeedIds=trackSeedIds+(scene.host.openOnboardingDemo(OnboardingDemoKind.TRACK_DEMO,title) to trackSeedGroup)
             return
         }
         if(group.any {scene.windows[it]?.placed!=true})return
-        val destination=when(trackSeedGroup) {
-            0->ShellDestination.Workspace(base,0)
-            1->ShellDestination.Workspace(base)
-            2,3->ShellDestination.WorkspaceEdge(state.rows.first().id,true,centerOnDrop=true)
-            else->ShellDestination.WorkspaceEdge(state.rows.last().id,false,centerOnDrop=true)
-        }
+        val destination=ShellDestination.Workspace(track,index=if(trackSeedGroup==0)0 else Int.MAX_VALUE)
         val result=shell.request(ShellDesktopCommand.Join(group,destination,keepViewport=true))
         if(result is ShellCommandResult.Preview)shell.applyPreview()
     }
@@ -551,7 +546,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
             val destination=when(page) {
                 FullOnboardingPage.TRACK_ADD_FIRST -> ShellDestination.Workspace(base,0)
                 FullOnboardingPage.TRACK_ADD_SECOND -> ShellDestination.Workspace(base,1)
-                else -> ShellDestination.WorkspaceEdge(base,true)
+                else -> ShellDestination.Workspace(state.rows.first().id)
             }
             val predicted=shell.controller.lessonTiledJoinPlan(id,destination,plan) ?: return
             trackJoinTarget=shellDesktopLandingTarget(predicted,id,window.pixelsPerMeter)?.copy(cornerRadiusM=window.previewCornerRadiusM)

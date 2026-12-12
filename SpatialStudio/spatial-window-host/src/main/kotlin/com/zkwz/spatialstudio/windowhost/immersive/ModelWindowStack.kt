@@ -34,7 +34,8 @@ internal class ModelWindowStack {
                 val pair=window.id to pin.id
                 val valid=window.distance.isFinite() && pin.distance.isFinite() && window.distance>0f && pin.distance>0f
                 val wasNear=pair in near
-                val enabled=valid && pin.distance-window.distance >= (if(wasNear)EXIT_GAP_M else ENTER_GAP_M) &&
+                val enabled=valid && container?.freeWindowPrecedesMember(pin.id,window.id)!=true &&
+                    pin.distance-window.distance >= (if(wasNear)EXIT_GAP_M else ENTER_GAP_M) &&
                     window.distance/pin.distance <= (if(wasNear)EXIT_RATIO else ENTER_RATIO)
                 if(enabled)near+=pair else near-=pair
                 // Never jump across a protected pin to reach a different pin: that creates order cycles.

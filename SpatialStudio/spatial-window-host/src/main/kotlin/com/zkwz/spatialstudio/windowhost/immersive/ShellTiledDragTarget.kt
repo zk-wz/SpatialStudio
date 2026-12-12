@@ -3,25 +3,6 @@ package com.zkwz.spatialstudio.windowhost
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
 
-/** A drag receiver is either a real row or a not-yet-committed neighbour of an edge row. */
-internal sealed interface ShellTiledRowTarget {
-    data class Existing(val workspace: ShellWorkspaceId) : ShellTiledRowTarget
-    data class NewRow(val edge: ShellWorkspaceId, val above: Boolean) : ShellTiledRowTarget
-}
-
-internal fun shellTiledDragTracks(plan: ShellDesktopPlan): Map<ShellTiledRowTarget,ShellRowTrack> {
-    val rows=plan.topology.rows
-    val active=plan.topology.activeRow?.let(plan.topology.topology.rowPositions::get) ?: return emptyMap()
-    val geometry=plan.tiledGeometry ?: return emptyMap()
-    val extended=ShellTrackLayout.layout(rows.size+2,active+1,plan.preferences.layoutDistanceM.toDouble(),
-        bendDegrees=plan.preferences.verticalBendDegrees)
-    return buildMap {
-        rows.forEach {row ->geometry.tracks[row.id]?.let {put(ShellTiledRowTarget.Existing(row.id),it)}}
-        extended.firstOrNull()?.let {put(ShellTiledRowTarget.NewRow(rows.first().id,true),it)}
-        extended.lastOrNull()?.let {put(ShellTiledRowTarget.NewRow(rows.last().id,false),it)}
-    }
-}
-
 /** The reading window's body edges divide the receiving track into three horizontal regions. */
 internal data class ShellTiledDropCenter(val index: Int, val u: Double, val left: Double, val right: Double) {
     fun destination(row: ShellDesktopRow, relativeU: Double, previous: ShellDestination.Workspace?,
@@ -44,6 +25,11 @@ internal data class ShellTiledDropCenter(val index: Int, val u: Double, val left
 internal fun ShellTiledRowGeometry.dropCenter(row: ShellDesktopRow, viewport: ShellCurvedViewport,
     track: ShellRowTrack): ShellTiledDropCenter? {
     val index = arcs.indices.minByOrNull { abs(arcs[it] - row.focusU) } ?: return null
+    return bodyBounds(index, row, viewport, track)
+}
+
+private fun ShellTiledRowGeometry.bodyBounds(index: Int, row: ShellDesktopRow, viewport: ShellCurvedViewport,
+    track: ShellRowTrack): ShellTiledDropCenter {
     val center = arcs[index] - row.focusU
     val offset = bodyOffsets[index]
     val bodyY = rects[index].y - offset.y
@@ -64,15 +50,9 @@ internal object ShellTiledDragTarget {
     const val EDGE_MARGIN_M = .10
     const val LATERAL_HYSTERESIS_M = .02
 
-    fun resolve(plan: ShellDesktopPlan, dragged: WindowId, hit: ShellTrackHit<ShellTiledRowTarget>,
-        previous: ShellDestination?): ShellDestination? = when (val row = hit.workspace) {
-        is ShellTiledRowTarget.Existing -> resolve(plan, dragged, row.workspace, hit.relativeU, hit.localY, previous)
-        is ShellTiledRowTarget.NewRow -> {
-            if (!hit.relativeU.isFinite() || !hit.localY.isFinite() || !hit.track.comfortable ||
-                abs(hit.localY) > hit.track.height / 2 + EDGE_MARGIN_M) null
-            else ShellDestination.WorkspaceEdge(row.edge, row.above)
-        }
-    }
+    fun resolve(plan: ShellDesktopPlan, dragged: WindowId, hit: ShellTrackHit<ShellWorkspaceId>,
+        previous: ShellDestination?): ShellDestination? =
+        resolve(plan, dragged, hit.workspace, hit.relativeU, hit.localY, previous)
 
     fun resolve(plan: ShellDesktopPlan, dragged: WindowId, workspace: ShellWorkspaceId,
         relativeU: Double, localY: Double, previous: ShellDestination?): ShellDestination? {
@@ -82,7 +62,6 @@ internal object ShellTiledDragTarget {
         val geometry = plan.tiledGeometry ?: return null
         val track = geometry.tracks[workspace] ?: return null
         if (!track.comfortable || abs(localY) > track.height / 2 + EDGE_MARGIN_M) return null
-        val arc = relativeU + row.focusU
         val data = geometry.rows[workspace]
         val previousDrop = (previous as? ShellDestination.Workspace)?.takeIf { it.id == workspace }
         val sourceIndex = if (workspace == source.workspace) data?.positions?.get(dragged) ?: return null else null
@@ -103,27 +82,44 @@ internal object ShellTiledDragTarget {
             }
         }
         if (sourceIndex == null) {
-            val index = data?.arcs?.indexOfFirst { arc < it }?.takeIf { it >= 0 } ?: row.columns.size
+            val index = data?.arcs?.indexOfFirst { relativeU + row.focusU < it }?.takeIf { it >= 0 } ?: row.columns.size
             return ShellDestination.Workspace(workspace, index)
         }
         data ?: return null
 
         val previousIndex = previousDrop?.index ?: sourceIndex
+        var leftNeighbour: ShellTiledDropCenter? = null
+        var rightNeighbour: ShellTiledDropCenter? = null
         var firstSlot = 0
         var lastSlot = row.columns.lastIndex
         for ((columnIndex, column) in row.columns.withIndex()) {
             if (column.id == source.column || plan.windows[column.slot.id]?.interactive != true) continue
             val position = data.positions[column.slot.id] ?: continue
-            val columnArc = data.arcs[position]
+            val bounds = data.bodyBounds(position, row, viewport, track)
+            if (position < sourceIndex) leftNeighbour = bounds
+            if (position > sourceIndex && rightNeighbour == null) rightNeighbour = bounds
             // These slots are numbered after removing the dragged column from the row.
             val index = if (columnIndex < sourceIndex) columnIndex else columnIndex - 1
-            val boundary = columnArc + if (previousIndex <= index) LATERAL_HYSTERESIS_M else -LATERAL_HYSTERESIS_M
-            if (arc >= boundary) firstSlot = index + 1
+            val boundary = bounds.u + if (previousIndex <= index) LATERAL_HYSTERESIS_M else -LATERAL_HYSTERESIS_M
+            if (relativeU >= boundary) firstSlot = index + 1
             else lastSlot = minOf(lastSlot, index)
         }
         // Hidden columns stay in their relative order. Keep the source slot if it still falls
         // between the visible neighbours, so a drag cannot reorder it across a hidden window alone.
         val index = sourceIndex.coerceIn(firstSlot, lastSlot)
-        return ShellDestination.Workspace(workspace, index)
+        if (center == null || center.index != sourceIndex || leftNeighbour == null || rightNeighbour == null) {
+            return ShellDestination.Workspace(workspace, index)
+        }
+
+        // Measure outwards from the original centre so both directions share the same crossings.
+        val direction = if (relativeU < center.u) -1 else 1
+        val neighbour = if (direction < 0) leftNeighbour else rightNeighbour
+        val opposite = if (direction < 0) rightNeighbour else leftNeighbour
+        val outerEdge = if (direction < 0) neighbour.left else neighbour.right
+        val trailingEdge = viewport.bodyArc(relativeU, localY, -direction * data.bodyWidthsM[sourceIndex] / 2, track)
+        val crossedMiddle = (index - sourceIndex) * direction > 0
+        val stillOverlapping = (trailingEdge - outerEdge) * direction < 0
+        val replacement = if (crossedMiddle && stillOverlapping) neighbour else opposite
+        return ShellDestination.Workspace(workspace, index, replacementCenter = data.ids[replacement.index])
     }
 }

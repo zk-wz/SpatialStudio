@@ -276,9 +276,11 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         }
         val source=parent
         val window=owner?.let {scene.windows[it]}
-        drawable.enabled=componentExposure!=ShellComponentExposure.NONE && source!=null && scene.panelVisible(key) &&
-            (semanticOwner is ShellTargetId.Region || owner==null || window?.let {!it.minimized && it.root.enabled}==true)
-        if(source==null || !drawable.enabled){hoverPosition=null;gazePosition=null;return}
+        if(source==null || componentExposure==ShellComponentExposure.NONE || !scene.panelVisible(key) ||
+            (semanticOwner !is ShellTargetId.Region && liveOwner!=null &&
+                window?.let { !it.minimized && it.root.enabled && !it.waitingForDesktopReveal }!=true)) {
+            drawable.enabled=false;hoverPosition=null;gazePosition=null;return
+        }
         // Keep the visible drawable in the Stage model hierarchy, outside the SDK attachment RenderGroup.
         val coordinateParent=drawable.getParent()?:scene.owner
         val origin=source.convertPositionTo(Vector3.ZERO,coordinateParent)
@@ -292,6 +294,10 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
             if(it.position!=origin)it.position=origin
             if(it.quaternion!=rotation)it.quaternion=rotation
             if(it.scaleVector!=size)it.scaleVector=size
+        }
+        if(!drawable.enabled) {
+            applyOpacity(effects().alpha)
+            drawable.enabled=true
         }
     }
     fun hit(origin: Vector3,point: Vector3,inside: Boolean=true): androidx.compose.ui.geometry.Offset? {

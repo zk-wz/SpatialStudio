@@ -10,9 +10,10 @@ internal data class ShellTrackHit<K : Any>(val workspace: K,val track: ShellRowT
 /** The multi-track layout; each row owns its depth profile and uniform pitch. */
 internal class ShellCurvedViewport(preferences: DesktopPreferences) {
     data class Projection(val pose: ShellPose, val local: ShellPose, val comfortable: Boolean)
-    private val distance = preferences.layoutDistanceM.toDouble()
+    private val scale = preferences.trackSize.scale
+    private val distance = preferences.trackLayoutDistanceM
     internal val radiusM get() = distance
-    internal val eyeDistanceM get() = distance
+    internal val eyeDistanceM = preferences.layoutDistanceM.toDouble()
 
     internal fun surface(u: Double, y: Double): ShellPose =
         trackPoint(u,y,0.0,ShellRowTrack(-ShellTrackLayout.HEIGHT_M/2,0.0,0.0,ShellTrackLayout.HEIGHT_M))
@@ -26,7 +27,7 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
             (distance-(distance-z)*cos(theta)).toFloat())
         val rotation = Quat(Vector3(0f,1f,0f),-theta.toFloat())
             .times(Quat(Vector3(1f,0f,0f),track.pitch.toFloat())).normalize()
-        return ShellPose(position,rotation)
+        return ShellPose(position * scale, rotation, scale)
     }
 
     /** Project a tangent body point across the row into the row's horizontal arc coordinate. */
@@ -36,20 +37,20 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
     }
 
     private fun profile(point: Vector3): Pair<Double,Double> =
-        point.y.toDouble() to (distance-hypot(point.x.toDouble(),distance-point.z))
+        point.y.toDouble() / scale to ((eyeDistanceM - hypot(point.x.toDouble(), eyeDistanceM - point.z)) / scale)
 
     internal fun snapTrack(track: ShellRowTrack, receivingArcM: Double = 0.0): (ShellSnapRay) -> ShellSnapProjection? {
-        val from = ShellSnapSection(track.lowerY, distance - track.lowerZ, -track.height / 2)
-        val to = ShellSnapSection(track.upperY, distance - track.upperZ, track.height / 2)
+        val from = ShellSnapSection(track.lowerY * scale, eyeDistanceM - track.lowerZ * scale, -track.height / 2)
+        val to = ShellSnapSection(track.upperY * scale, eyeDistanceM - track.upperZ * scale, track.height / 2)
         val halfAngle = maxOf(COMFORT_YAW, receivingArcM / distance)
-        return { ray -> ray.intersect(from, to, halfAngle) }
+        return { ray -> ray.intersect(from, to, halfAngle)?.let { it.copy(u = it.u / scale) } }
     }
 
     /** Invert a row's own pitched depth profile. */
     internal fun coordinates(point: Vector3, focusU: Double, track: ShellRowTrack): Pair<Double,Double> {
         val (y,z) = profile(point)
         val localY = (y-track.lowerY)*cos(track.pitch)+(z-track.lowerZ)*sin(track.pitch)-track.height/2
-        return (distance*atan2(point.x.toDouble(),distance-point.z)+focusU) to localY
+        return (distance * atan2(point.x.toDouble(), eyeDistanceM - point.z) + focusU) to localY
     }
 
     /** Squared meridian distance to the finite track segment, used only to select a drag receiver. */
@@ -91,7 +92,7 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
         for (sx in 0..1) for (sy in 0..1) {
             val p = local.position + local.rotation.rotateVector(Vector3(
                 ((sx * 2 - 1) * rect.width * local.scale / 2).toFloat(), ((sy * 2 - 1) * rect.height * local.scale / 2).toFloat(), 0f))
-            val d = distance - p.z
+            val d = eyeDistanceM - p.z
             if (d <= .1) { comfortable = false; continue }
             val yaw = atan2(p.x.toDouble(), d)
             val pitch = atan2(p.y.toDouble(), hypot(p.x.toDouble(), d))

@@ -12,6 +12,7 @@ internal data class ModelContainerPolicy(
     val expandedMenu: Any? = null,
     val expandedMenuFocused: Boolean = false,
     val windowGroups: Collection<ModelWindowGroup> = emptyList(),
+    val freeWindows: Set<Any> = emptySet(),
 ) {
     private val groupsByMember = buildMap {
         windowGroups.forEach { group -> group.members.forEach { put(it, group) } }
@@ -80,6 +81,10 @@ internal data class ModelContainerPolicy(
     fun controlsPrecedeMember(source: Any, receiver: Any): Boolean =
         usesLocalWindowLayers && (source == controls || source == expandedMenu) && receiver in members
 
+    /** A managed member in front yields its overlapping area to the free window behind it. */
+    fun freeWindowPrecedesMember(source: Any, receiver: Any): Boolean =
+        usesLocalWindowLayers && source in freeWindows && receiver in members
+
     /** The focused menu owns overlap globally. Other menu precedence is local to the container. */
     fun controlHitPriority(source: Any, receiver: Any): Boolean? = when {
         source == receiver -> null
@@ -97,6 +102,7 @@ internal data class ModelContainerPolicy(
     fun suppressesPin(family: Any)=usesLocalWindowLayers && family in members
 
     fun canCast(source: Any, receiver: Any): Boolean = !sameGroup(source, receiver) && source !in inactiveCasters &&
+        !freeWindowPrecedesMember(receiver, source) &&
         !((receiver == controls || receiver == expandedMenu) && source in members) &&
         !(usesLocalWindowLayers && source in members && receiver in members)
 }

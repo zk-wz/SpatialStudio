@@ -4,6 +4,9 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.DataProvider
 import com.pico.spatial.tracking.hand.HandJoint
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.sqrt
@@ -105,6 +108,12 @@ internal class HandGestureSession(private val tracking: ShellHandTracking, val t
         val navigation = activation == HandGestureActivation.NAVIGATION
         val model = recognizer
         val running = model != null && activation != HandGestureActivation.INACTIVE
+        // Report activation edges, not hand positions or every tracking sample.
+        if (navigation != mutable.value.navigationEnabled || running != mutable.value.recognitionActive)
+            StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "hand_gesture_activation",
+                result = activation.name.lowercase(),
+                fields = tracking.status() + mapOf("mode" to mode.name, "enabled" to profile.enabled.toString(),
+                    "model_available" to (model != null).toString(), "recognition_active" to running.toString()))
         val personal = profiles.recording.value?.takeIf { it.active }
         val trace = traces?.takeIf { it.state.value.active != null }
         if (!running && !debugVisible && personal == null && trace == null) {

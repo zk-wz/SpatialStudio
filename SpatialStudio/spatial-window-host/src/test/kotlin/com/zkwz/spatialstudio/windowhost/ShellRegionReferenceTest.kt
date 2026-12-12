@@ -29,7 +29,8 @@ class ShellRegionReferenceTest {
         assertEquals(placement, shellRegionPlacement(empty, .075f, .72f))
         assertEquals(reference, placement.pose)
         assertEquals(0f, placement.bar.x, 0f)
-        assertEquals(-.5625f, placement.bar.y, 1e-5f)
+        assertEquals(DesktopTrackSize.SMALL, plan.preferences.trackSize)
+        assertEquals(-.3945f, placement.bar.y, 1e-5f)
         assertTrue(placement.menu.y < placement.bar.y)
     }
 

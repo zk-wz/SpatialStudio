@@ -88,11 +88,30 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         return after[left] + fraction * (after[right] - after[left])
     }
 
+    private fun ShellTiledRowGeometry.bodyCenter(position: Int, viewport: ShellCurvedViewport,
+        track: ShellRowTrack): Double {
+        val offset = bodyOffsets[position]
+        return viewport.bodyArc(arcs[position], rects[position].y - offset.y, -offset.x.toDouble(), track)
+    }
+
     /** Structural changes retain the reading window even when its column index changes. */
     private fun remapFocus(before: ShellTiledRowGeometry, after: ShellTiledRowGeometry, focus: Double,
-        moved: Set<WindowId>, readable: (WindowId) -> Boolean): Double {
+        moved: Set<WindowId>, viewport: ShellCurvedViewport, track: ShellRowTrack,
+        readable: (WindowId) -> Boolean): Double {
         if (before.ids == after.ids) return remapFocus(before.arcs, after.arcs, focus)
-        val removed = before.ids.any { it !in after.positions }
+        if (before.ids.any { it !in after.positions }) {
+            // Resolve the old centre before compacting columns. A wider left neighbour still
+            // takes precedence over a closer right neighbour when the central window leaves.
+            val middle = before.arcs.indices.minBy { abs(before.arcs[it] - focus) }
+            fun available(index: Int): Boolean {
+                val id = before.ids[index]
+                return id in after.positions && readable(id)
+            }
+            val index = (middle downTo 0).firstOrNull(::available)
+                ?: (middle + 1 until before.ids.size).firstOrNull(::available)
+                ?: return focus
+            return after.bodyCenter(after.positions.getValue(before.ids[index]), viewport, track)
+        }
         val sourceOrder = compareBy<WindowId>(
             { abs(before.arcs[before.positions.getValue(it)] - focus) },
             { -before.arcs[before.positions.getValue(it)] },
@@ -101,7 +120,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         val anchor = before.ids.filter { it in after.positions && it !in moved && readable(it) }
             .minWithOrNull(sourceOrder) ?: after.ids.firstOrNull(readable) ?: return focus
         val center = after.arcs[after.positions.getValue(anchor)]
-        val offset = if (!removed && anchor == reading) focus - before.arcs[before.positions.getValue(anchor)]
+        val offset = if (anchor == reading) focus - before.arcs[before.positions.getValue(anchor)]
             else 0.0
         return center + offset
     }
@@ -244,7 +263,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
         val activeIndex = target.activeRow?.let { target.topology.rowPositions[it] }
             ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
-        val bandRows = ShellTrackLayout.layout(rows.size, activeIndex, input.preferences.layoutDistanceM.toDouble(),
+        val bandRows = ShellTrackLayout.layout(rows.size, activeIndex, input.preferences.trackLayoutDistanceM,
             bendDegrees = input.preferences.verticalBendDegrees)
         if (bandRows.size != rows.size) return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
         // A frozen repair transacts real pixels, so it never reuses integer slots from the seed.
@@ -346,6 +365,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             geometryRows[row.id]=current
             val before = input.geometrySource?.tiledGeometry?.rows?.get(row.id)
             val focus = if (before != null) remapFocus(before,current,row.focusU,input.tiledMoved,
+                ShellCurvedViewport(input.preferences), bandRows[rowIndex],
                 readable = { input.facts[it]?.minimized != true }) else row.focusU
             solvedRows += row.copy(columns = solvedColumns, focusU = focus)
         }
@@ -442,7 +462,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
         val viewport = ShellCurvedViewport(input.preferences)
         val heights = List(target.rows.size) { ShellTrackLayout.HEIGHT_M }
-        val bandRows = ShellTrackLayout.layout(heights, activeIndex, input.preferences.layoutDistanceM.toDouble(),
+        val bandRows = ShellTrackLayout.layout(heights, activeIndex, input.preferences.trackLayoutDistanceM,
             bendDegrees = input.preferences.verticalBendDegrees)
         if (bandRows.size != target.rows.size)
             return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
@@ -486,8 +506,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             val rect = data.rects[position]
             val u = data.arcs[position]
             val focus = if (navigation?.center != null) {
-                val offset = data.bodyOffsets[position]
-                viewport.bodyArc(u, rect.y - offset.y, -offset.x.toDouble(), band)
+                data.bodyCenter(position, viewport, band)
             } else viewport.navigate(rect, u, row.focusU, input.reference, band)
                 ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(wanted))
             // Explicit horizontal navigation rotates only the named row; ordinary selection never

@@ -3,6 +3,8 @@ package com.zkwz.spatialstudio.windowhost
 /** Actions are shared by visible controls and keyboard input; context means workspace or task. */
 enum class DesktopAction { PREVIOUS_WINDOW, NEXT_WINDOW, PREVIOUS_CONTEXT, NEXT_CONTEXT }
 
+enum class DesktopTrackSize(internal val scale: Float) { LARGE(1f), MEDIUM(.8f), SMALL(.65f) }
+
 data class DesktopPreferences(
     val distanceM: Float = DEFAULT_DISTANCE_M,
     val reducedMotion: Boolean = false,
@@ -12,10 +14,12 @@ data class DesktopPreferences(
     val canopyVerticalBendDegrees: Float = DEFAULT_CANOPY_VERTICAL_BEND_DEGREES,
     val canopyDistanceM: Float = DEFAULT_DISTANCE_M,
     val snapFreeWindows: Boolean = true,
+    val trackSize: DesktopTrackSize = DEFAULT_TRACK_SIZE,
 ) {
     /** Baseline logical sizes remain the sizes of an ordinary newly placed window. */
     internal val presentationScale = ModelWindowPlacement.poseScale(distanceM)
     internal val layoutDistanceM = distanceM / presentationScale
+    internal val trackLayoutDistanceM get() = layoutDistanceM.toDouble() / trackSize.scale
     internal val canopySurface by lazy { ShellCanopySurface(this) }
     internal val canopyGeometryKey get() = layoutDistanceM to canopyVerticalBendDegrees
     private val canopyPreferences by lazy {
@@ -35,11 +39,12 @@ data class DesktopPreferences(
     }
     companion object {
         const val DEFAULT_DISTANCE_M = 9f
+        val DEFAULT_TRACK_SIZE = DesktopTrackSize.SMALL
         const val MIN_DISTANCE_M = .9f
         const val MAX_DISTANCE_M = 15f
         val DISTANCE_RANGE = MIN_DISTANCE_M..MAX_DISTANCE_M
         val CANOPY_DISTANCE_RANGE = 5f..12f
-        const val DEFAULT_VERTICAL_BEND_DEGREES = 10f
+        const val DEFAULT_VERTICAL_BEND_DEGREES = 30f
         val VERTICAL_BEND_RANGE = 10f..30f
         const val VERTICAL_BEND_STEP = 5f
         const val DEFAULT_CANOPY_VERTICAL_BEND_DEGREES = 100f

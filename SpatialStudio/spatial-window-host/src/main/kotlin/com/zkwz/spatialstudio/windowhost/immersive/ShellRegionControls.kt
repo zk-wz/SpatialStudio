@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -30,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.SegmentControl
+import com.pico.spatial.ui.design.SegmentControlDefaults
+import com.pico.spatial.ui.design.SegmentItem
 import com.pico.spatial.ui.design.Text
 import java.util.Locale
 
@@ -334,12 +338,34 @@ private fun SurfacePreferences(preferences: DesktopPreferences, mode: ShellDeskt
             SurfaceParameter(R.string.desktop_surface_vertical_bend,
                 String.format(Locale.US, if (bend % 1f == 0f) "%.0f°" else "%.1f°", bend),
                 onMinus = { stepBend(false) }, onPlus = { stepBend(true) })
+            Text(stringResource(R.string.desktop_track_size), style = PicoTheme.typography.bodyMedium, color = Color.White)
+            val label = ShellWindowControlAppearance.contentColor
+            val accent = ShellWindowControlAppearance.selectedColor
+            val segmentColors = SegmentControlDefaults.colors(Color.Transparent, label, Color.Transparent, accent)
+            SegmentControl(Modifier.fillMaxWidth(), backgroundColor = Color.Transparent, itemSpace = 4.dp) {
+                DesktopTrackSize.entries.forEach { size ->
+                    val selected = shown.trackSize == size
+                    // Draw the capsule on the raster as in the note tabs, outside the SDK's selected-fill layer.
+                    val fill = if (selected) accent.copy(alpha = .18f) else label.copy(alpha = .08f)
+                    SegmentItem(selected = selected, onClick = {
+                        apply(shown.copy(trackSize = size))
+                    }, modifier = Modifier.weight(1f).clip(CircleShape).background(fill).workspaceControlFeedback(),
+                        colors = segmentColors, title = {
+                        Text(stringResource(when (size) {
+                            DesktopTrackSize.LARGE -> R.string.desktop_track_size_large
+                            DesktopTrackSize.MEDIUM -> R.string.desktop_track_size_medium
+                            DesktopTrackSize.SMALL -> R.string.desktop_track_size_small
+                        }))
+                    })
+                }
+            }
         }
         RegionTextButton(R.string.desktop_surface_reset, {
             apply(if (canopyMode) shown.copy(canopyDistanceM = DesktopPreferences.DEFAULT_DISTANCE_M,
                 canopyVerticalBendDegrees = DesktopPreferences.DEFAULT_CANOPY_VERTICAL_BEND_DEGREES)
                 else shown.copy(distanceM = DesktopPreferences.DEFAULT_DISTANCE_M,
-                    verticalBendDegrees = DesktopPreferences.DEFAULT_VERTICAL_BEND_DEGREES))
+                    verticalBendDegrees = DesktopPreferences.DEFAULT_VERTICAL_BEND_DEGREES,
+                    trackSize = DesktopPreferences.DEFAULT_TRACK_SIZE))
         }, Modifier.fillMaxWidth())
     }
 }

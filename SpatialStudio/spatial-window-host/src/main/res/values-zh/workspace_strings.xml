@@ -62,11 +62,11 @@
     <string name="full_onboarding_tracks_explain_hint">将自由窗口拖到轨道附近，即可加入无限多轨</string>
     <string name="full_onboarding_tracks_add_hint">捏合标题栏，将窗口拖到高亮位置</string>
     <string name="full_onboarding_tracks_remove">点击移出按钮，使窗口恢复自由悬浮</string>
-    <string name="full_onboarding_tracks_preparing">正在准备轨道演示窗口（%1$d/25）</string>
+    <string name="full_onboarding_tracks_preparing">正在准备轨道演示窗口（%1$d/15）</string>
     <string name="full_onboarding_tracks_switch_panel">点击轨道切换，展开操作面板</string>
     <string name="full_onboarding_tracks_switch_explain">左右按钮转动当前轨道，上下按钮切换不同轨道</string>
     <string name="full_onboarding_tracks_rotate">点击左箭头，转动当前轨道，浏览其他窗口</string>
-    <string name="full_onboarding_tracks_switch">点击上箭头，切换轨道</string>
+    <string name="full_onboarding_tracks_switch">点击下箭头，切换至 1 号轨道</string>
     <string name="full_onboarding_tracks_gesture_choice">还可以用右手挥动来转动当前轨道或切换轨道。是否学习手势控制？</string>
     <string name="full_onboarding_tracks_swipe_up">向上挥动</string>
     <string name="full_onboarding_tracks_swipe_down">向下挥动</string>
@@ -75,7 +75,7 @@
     <string name="full_onboarding_tracks_swipe_up_hint">右手掌面近水平，握拳向上挥出并张开，向上切换轨道</string>
     <string name="full_onboarding_tracks_swipe_down_hint">右手掌面近水平，握拳向下挥出并张开，向下切换轨道</string>
     <string name="full_onboarding_tracks_demo">轨道演示窗口</string>
-    <string name="full_onboarding_tracks_demo_title">轨道 %1$s · 窗口 %2$d</string>
+    <string name="full_onboarding_tracks_demo_title">轨道 %1$d · 窗口 %2$d</string>
     <string name="full_onboarding_task_tracks">无限多轨</string>
     <string name="full_onboarding_task_complete">已完成</string>
     <string name="full_onboarding_task_incomplete">未完成</string>
@@ -111,6 +111,10 @@
     <string name="desktop_snap_free_windows">拖动吸附</string>
     <string name="desktop_surface_distance">距离</string>
     <string name="desktop_surface_vertical_bend">层间偏角</string>
+    <string name="desktop_track_size">轨道尺寸</string>
+    <string name="desktop_track_size_large">大</string>
+    <string name="desktop_track_size_medium">中</string>
+    <string name="desktop_track_size_small">小</string>
     <string name="desktop_surface_canopy_curvature">竖向总弯折角</string>
     <string name="desktop_surface_reset">恢复默认</string>
     <string name="desktop_confirm">确认</string>
@@ -279,7 +283,7 @@
     <string name="desktop_canopy_empty">暂无窗口</string>
     <string name="desktop_track_operations">轨道切换</string>
     <string name="desktop_track_overview">轨道总览</string>
-    <string name="desktop_track_number">轨道 %1$s</string>
+    <string name="desktop_track_number">轨道 %1$d</string>
     <string name="desktop_empty_canopy_hint">暂无窗口，打开应用后拖入即可</string>
     <string name="full_onboarding_env_object_delete_hint">点击删除按钮，移除示例物体</string>
     <string name="full_onboarding_scroll_up">向上滚动窗口，找到下一项操作</string>

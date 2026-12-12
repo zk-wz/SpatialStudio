@@ -14,7 +14,12 @@ internal enum class ShellDesktopMode(val usesLocalWindowLayers: Boolean = false)
             entries.firstOrNull { it.isPublicMode && it.name == value } ?: FREEFORM
     }
 }
-@JvmInline internal value class ShellWorkspaceId(val raw: Long)
+@JvmInline internal value class ShellWorkspaceId(val raw: Long) {
+    companion object {
+        val tracks = (1L..3L).map(::ShellWorkspaceId)
+        val defaultTrack = tracks[1]
+    }
+}
 @JvmInline internal value class ShellColumnId(val raw: Long)
 @JvmInline internal value class ShellTaskId(val raw: Long)
 @JvmInline internal value class ShellRegionId(val raw: Long)
@@ -22,7 +27,11 @@ internal enum class ShellDesktopMode(val usesLocalWindowLayers: Boolean = false)
 internal data class ShellSlot(val id: WindowId, val heightCells: Int, val heightLocked: Boolean = false,
     val widthCells: Int = 0, val widthLocked: Boolean = false)
 internal data class ShellColumn(val id: ShellColumnId, val slot: ShellSlot)
-internal data class ShellDesktopRow(val id: ShellWorkspaceId, val columns: List<ShellColumn>, val focusU: Double = 0.0)
+internal data class ShellDesktopRow(val id: ShellWorkspaceId, val columns: List<ShellColumn>, val focusU: Double = 0.0) {
+    companion object {
+        val emptyTracks = ShellWorkspaceId.tracks.map { ShellDesktopRow(it, emptyList()) }
+    }
+}
 internal data class ShellTaskMember(val id: WindowId, val xM: Double, val yM: Double)
 internal data class ShellTask(val id: ShellTaskId, val members: List<ShellTaskMember>)
 /** Three stable, ordered canopy workspaces; empty pages are implicit, never deleted. */
@@ -103,6 +112,9 @@ internal data class ShellDesktopSnapshot(
     val activeCanopyMembers get() = topology.canopyByWorkspace[activeCanopy].orEmpty()
     val membership get() = topology.membership
 
+    fun adjacentTrack(delta: Int): ShellDesktopRow? =
+        topology.rowPositions[activeRow]?.let { rows.getOrNull(it + delta) }
+
     /** Structural change builds the index once; passing the current lists back keeps this snapshot. */
     fun withTopology(rows: List<ShellDesktopRow> = this.rows,
         tasks: List<ShellTask> = this.tasks, canopy: List<ShellCanopyMember> = this.canopy): ShellDesktopSnapshot =
@@ -135,22 +147,18 @@ internal data class ShellDesktopSnapshot(
             is ShellMembership.Tiled -> { workspaces += owner.workspace; columns += owner.column }
             is ShellMembership.Focus -> closedTasks += owner.task
         }
-        val keptRows = if (workspaces.isEmpty()) rows else rows.mapNotNull { row ->
-            if (row.id !in workspaces) return@mapNotNull row
+        val keptRows = if (workspaces.isEmpty()) rows else rows.map { row ->
+            if (row.id !in workspaces) return@map row
             val kept = row.columns.filterNot { it.id in columns && it.slot.id in ids }
-            row.copy(columns = kept).takeIf { kept.isNotEmpty() }
+            row.copy(columns = kept, focusU = if (kept.isEmpty()) 0.0 else row.focusU)
         }
         val keptTasks = if (closedTasks.isEmpty()) tasks else tasks.mapNotNull { task ->
             if (task.id !in closedTasks) task else
                 task.copy(members = task.members.filterNot { it.id in ids }).takeIf { it.members.isNotEmpty() }
         }
-        // An empty boundless mode keeps one real workspace as the next Add destination.
-        val retainedRows = if (mode == ShellDesktopMode.TILED && keptRows.isEmpty())
-            listOf(rows.first { it.id == activeRow }.copy(columns = emptyList())) else keptRows
-        val keptTopology = if (retainedRows === rows && keptTasks === tasks && issued.none {membership[it] is ShellMembership.Canopy}) topology
-            else topology.without(ids, retainedRows, keptTasks)
+        val keptTopology = if (keptRows === rows && keptTasks === tasks && issued.none {membership[it] is ShellMembership.Canopy}) topology
+            else topology.without(ids, keptRows, keptTasks)
         return copy(topology = keptTopology,
-            activeRow = activeRow?.takeIf { it in keptTopology.rowPositions } ?: retainedRows.firstOrNull()?.id,
             activeTask = activeTask?.takeIf { it in keptTopology.taskPositions } ?: keptTasks.firstOrNull()?.id,
             selected = selected?.takeUnless { it in ids })
     }
@@ -165,12 +173,11 @@ internal class ShellDesktop(
     private var nextId = 1L
     private val mutable = MutableStateFlow(
         if (initialMode == ShellDesktopMode.TILED) {
-            val row = ShellDesktopRow(workspaceId(), emptyList())
-            ShellDesktopSnapshot(mode = initialMode, activeRow = row.id).withTopology(rows = listOf(row))
+            ShellDesktopSnapshot(mode = initialMode, activeRow = ShellWorkspaceId.defaultTrack)
+                .withTopology(rows = ShellDesktopRow.emptyTracks)
         } else ShellDesktopSnapshot(mode = initialMode)
     )
     val state: StateFlow<ShellDesktopSnapshot> = mutable.asStateFlow()
-    fun workspaceId() = ShellWorkspaceId(nextId++)
     fun columnId() = ShellColumnId(nextId++)
     fun taskId() = ShellTaskId(nextId++)
 
@@ -189,14 +196,7 @@ internal class ShellDesktop(
         if (!stateShapeValid(target)) return false
         if (target.rows.map { it.id }.distinct().size != target.rows.size) return false
         if (target.tasks.map { it.id }.distinct().size != target.tasks.size) return false
-        val emptyRows = target.rows.count { it.columns.isEmpty() }
-        if (emptyRows > 1 || emptyRows == 1 && target.rows.first { it.columns.isEmpty() }.id != target.activeRow)
-            return false
         for (row in target.rows) {
-            if (row.columns.isEmpty()) {
-                if (row.id != target.activeRow) return false
-                continue
-            }
             if (row.columns.map { it.id }.distinct().size != row.columns.size) return false
             for (column in row.columns) {
                 if (column.slot.widthCells <= 0 || column.slot.heightCells <= 0) return false
@@ -214,10 +214,8 @@ internal class ShellDesktop(
         ShellDesktopMode.FREEFORM -> target.rows.isEmpty() && target.tasks.isEmpty()
         ShellDesktopMode.CANOPY -> target.rows.isEmpty() && target.tasks.isEmpty() &&
             target.activeRow == null && target.activeTask == null
-        ShellDesktopMode.TILED -> target.rows.isNotEmpty() && target.tasks.isEmpty() &&
-            target.activeRow?.let { it in target.topology.rowPositions } == true &&
-            target.rows.count { it.columns.isEmpty() } <= 1 &&
-            target.rows.none { it.columns.isEmpty() && it.id != target.activeRow }
+        ShellDesktopMode.TILED -> target.rows.map { it.id } == ShellWorkspaceId.tracks && target.tasks.isEmpty() &&
+            target.activeRow in target.topology.rowPositions
         ShellDesktopMode.FOCUS -> target.rows.isEmpty() &&
             (if (target.tasks.isEmpty()) target.activeTask == null
             else target.activeTask?.let { it in target.topology.taskPositions } == true)
@@ -249,8 +247,7 @@ internal sealed interface ShellDestination {
     data class Canopy(val center: Pair<Int, Int>? = null, val drag: ShellCanopyDragSample? = null,
         val workspace: ShellCanopyWorkspace? = null) : ShellDestination
     data class Workspace(val id: ShellWorkspaceId?, val index: Int = Int.MAX_VALUE,
-        val centerOnDrop: Boolean = false) : ShellDestination
-    data class WorkspaceEdge(val workspace: ShellWorkspaceId, val above: Boolean, val centerOnDrop:Boolean=false) : ShellDestination
+        val centerOnDrop: Boolean = false, val replacementCenter: WindowId? = null) : ShellDestination
     data class Task(val id: ShellTaskId?, val index: Int = Int.MAX_VALUE) : ShellDestination
 }
 internal sealed interface ShellDesktopCommand {

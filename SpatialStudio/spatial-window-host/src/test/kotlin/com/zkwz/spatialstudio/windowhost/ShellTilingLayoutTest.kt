@@ -483,17 +483,17 @@ class ShellTilingLayoutTest {
 
     @Test fun removingMembersCentersASurvivingColumnInsteadOfTheVacatedReadingPosition() {
         val facts=listOf(a,b,c).associateWith {desktopFact(it)}
-        val snapshot=tiled(desktopRow(1,desktopColumn(1,desktopSlot(a),width=28),
+        val snapshot=tiled(desktopRow(1,desktopColumn(1,desktopSlot(a),width=38),
             desktopColumn(2,desktopSlot(b),width=28),desktopColumn(3,desktopSlot(c),width=28)))
         val initial=(plan(snapshot,facts) as ShellPlanResult.Success).plan
-        val cases=listOf(Triple(b,setOf(b),c),Triple(a,setOf(a),b),Triple(c,setOf(c),b),
+        val cases=listOf(Triple(b,setOf(b),a),Triple(b,setOf(c),b),Triple(a,setOf(a),b),Triple(c,setOf(c),b),
             Triple(b,setOf(a),b),Triple(a,setOf(b,c),a),Triple(b,setOf(a,b),c),
             Triple(c,setOf(b,c),a),Triple(a,setOf(a,b),c))
         for((reading,removed,expected) in cases) for(reuse in listOf(false,true)) {
             val centered=(layout.reproject(ShellLayoutInput(initial.topology,initial.topology,0,facts,
                 reference,flat,navigation=ShellNavigation(center=reading)),initial.tiledGeometry!!) as ShellPlanResult.Success).plan
             val target=centered.topology.without(removed)
-            val result=(layout.plan(ShellLayoutInput(centered.topology,target,0,facts,reference,flat,
+            val result=(layout.plan(ShellLayoutInput(target,target,0,facts - removed,reference,flat,
                 geometrySource=centered,reuseGeometry=reuse)) as ShellPlanResult.Success).plan
             val row=result.topology.rows.single()
             val geometry=result.tiledGeometry!!.rows.getValue(row.id)

@@ -49,34 +49,22 @@ class ShellRegionOverviewTest {
         assertEquals(ShellDestination.Canopy(workspace=ShellCanopyWorkspace.FIRST),drag.follow(Offset(60f,45f)).destination(rows))
     }
 
-    @Test fun trackOverviewIncludesOneEmptyBoundaryOnEachSideAndMarksCenter() {
-        val top=ShellWorkspaceId(12); val center=ShellWorkspaceId(13)
-        val a=ShellDesktopRow(top,listOf(ShellColumn(ShellColumnId(1),ShellSlot(id,5))))
-        val b=ShellDesktopRow(center,listOf(ShellColumn(ShellColumnId(2),ShellSlot(WindowId("second"),5))))
-        val topology=ShellDesktopTopology(rows=listOf(a,b))
-        val state=ShellDesktopSnapshot(mode=ShellDesktopMode.TILED,topology=topology,activeRow=center)
-        val rows=shellOverviewRows(state,topology)
-        assertEquals(listOf(ShellDestination.WorkspaceEdge(top,true),ShellDestination.Workspace(top),
-            ShellDestination.Workspace(center),ShellDestination.WorkspaceEdge(center,false)),rows.map {it.destination})
-        assertEquals(listOf(2,1,0,-1),rows.map {it.labelNumber})
-        assertEquals(listOf(false,false,true,false),rows.map {it.active})
-        assertTrue(rows.first().members.isEmpty()); assertTrue(rows.last().members.isEmpty())
+    @Test fun trackOverviewNumbersStayFixedWhileTheActiveTrackChanges() {
+        val top=ShellWorkspaceId(1)
+        val center=ShellWorkspaceId(2)
+        val bottom=ShellWorkspaceId(3)
+        val state=tiledTopology(desktopRow(1,desktopColumn(1,desktopSlot(id))),desktopRow(2),desktopRow(3),
+            active=center,selected=null)
+        val rows=shellOverviewRows(state,state.topology)
+        val destinations=listOf(top,center,bottom).map {ShellDestination.Workspace(it)}
+        assertEquals(destinations,rows.map {it.destination})
+        assertEquals(listOf(1,2,3),rows.map {it.labelNumber})
+        assertEquals(listOf(false,true,false),rows.map {it.active})
+        assertEquals(listOf(false,false,true),shellOverviewRows(state.copy(activeRow=bottom),state.topology).map {it.active})
         val drag=ShellOverviewCardDrag(id,ShellDestination.Workspace(top),Offset(40f,25f),Offset.Zero,IntSize(64,48))
-        val edge=ShellDestination.WorkspaceEdge(center,false)
-        val hit=mapOf<ShellDestination,Rect>(ShellDestination.Workspace(top) to Rect(0f,0f,400f,50f),edge to Rect(0f,55f,400f,105f))
-        assertEquals(edge,drag.follow(Offset(100f,80f)).destination(hit))
-    }
-
-    @Test fun existingEmptyBoundaryIsNotDuplicatedAndEmptyContainerHasOneRealTrack() {
-        val top=ShellWorkspaceId(1); val bottom=ShellWorkspaceId(2)
-        val real=ShellDesktopRow(top,listOf(ShellColumn(ShellColumnId(1),ShellSlot(id,5))))
-        val empty=ShellDesktopRow(bottom,emptyList())
-        val topology=ShellDesktopTopology(rows=listOf(real,empty))
-        val state=ShellDesktopSnapshot(mode=ShellDesktopMode.TILED,topology=topology,activeRow=bottom)
-        val rows=shellOverviewRows(state,topology)
-        assertEquals(listOf(ShellDestination.WorkspaceEdge(top,true),ShellDestination.Workspace(top),ShellDestination.Workspace(bottom)),
-            rows.map {it.destination})
-        assertTrue(rows.last().active)
-        assertEquals(listOf(ShellDestination.Workspace(bottom)),shellOverviewRows(state,ShellDesktopTopology(rows=listOf(empty))).map {it.destination})
+        val hit=mapOf<ShellDestination,Rect>(destinations[0] to Rect(0f,0f,400f,50f),destinations[2] to Rect(0f,55f,400f,105f))
+        assertTrue(rows.last().members.isEmpty())
+        assertEquals(destinations[2],drag.follow(Offset(100f,80f)).destination(hit))
+        assertNull(drag.follow(Offset(100f,110f)).destination(hit))
     }
 }

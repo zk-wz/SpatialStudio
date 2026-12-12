@@ -50,7 +50,7 @@
 
 2026-11-16换层交接修订：prepareHandoff只对同一Tiled成员集合的活动行切换取消先淡出等待，真实内容、尺寸、版本、模态和捕获仍由原coordinator检查。ShellTrackMember新增起始alpha，FrameScheduler以轨道共同progress同时求位姿和alpha，不再逐帧强制终态1；Scene收集入场/保持/离场成员并在minimize(false)前设置初始位姿/透明度。ShellTrackTransition按稳定行ID对齐实际运动剖面和边缘空行；冷端点构造和scheduler绑定都继承初始透明度。完全透明后才按空闲帧逐项minimize或park，ShellResidency更新保护原因但遵守传入的收尾预算；geometryDirty保留到运动结束再求解。见[Plan§22](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#22-换层同步淡入淡出与延后后台隐藏)，性能尚待用户手测，不据源码量化收益。
 
-2026-11-16当前纵向使用每轨道小偏角：DesktopPreferences.verticalBendDegrees默认10°，菜单WorkspaceSlider提供0°～20°，0°为竖直圆柱。ShellTrackLayout按相对行号乘偏角并从共享边界递推，横向ShellCurvedViewport公式不变；原有限/前向边界及75°呈现判据保持，冷层在未来活动位置验证。ShellRowLanes只投影0/+1真实正文，旧竖向半层渐隐退役；ShellRowHintPresentation沿-1/+2最近边界呈现固定低矮GPU条，无业务身份、Surface、附件或输入，root由公共scheduler写位姿并注册背景family，单Mesh/共享材质随Stage关闭。菜单临时偏好复用Configure/Preview，松手Apply并保存，关闭取消自己持有的草稿；Configure不再为选中侧窗隐式Reveal。见[Plan§20](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#20-纵向小偏角调试与两层展开)。
+当前纵向参数由 DesktopPreferences.verticalBendDegrees 提供，默认30°，容器设置以5°步进调节10°～30°。ShellTrackLayout按相对行号乘偏角并从共享边界递推，横向ShellCurvedViewport公式不变；原有限/前向边界及75°呈现判据保持，冷层在未来活动位置验证。ShellRowLanes只投影0/+1真实正文，旧竖向半层渐隐退役；ShellRowHintPresentation沿-1/+2最近边界呈现固定低矮GPU条，无业务身份、Surface、附件或输入，root由公共scheduler写位姿并注册背景family，单Mesh/共享材质随Stage关闭。菜单临时偏好复用Configure/Preview，松手Apply并保存，关闭取消自己持有的草稿；Configure不再为选中侧窗隐式Reveal。见[Plan§20](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#20-纵向小偏角调试与两层展开)。
 
 2026-11-16缩放居中修复：完整尺寸求解与previewSpan均按重算前后的列弧距换算原阅读位置，同序成员尺寸/包络变化后原中央列仍正对参考。ShellLayoutInput保留已提交geometrySource作为阅读依据，reuseGeometry只控制旧槽位是否可复用，缓存失效不再丢失阅读坐标；不因拖角自动选择侧窗。标题移动从原始Stage起点累计dragPoint后反变换，按实际轨道求接收和局部落点，不再从已投影显示位置叠加增量；Transfer/Move/keepViewport沿原真实尺寸链提交。交付和运行边界见[Plan§19](../progress/IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#19-缩放后的阅读列居中与跨行拖动修复)。
 

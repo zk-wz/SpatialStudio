@@ -123,6 +123,7 @@ internal class ModelWindow(
     val persistent: Boolean = false,
     initialWidthM: Float? = null,
     initialDesktopAlpha: Float = 1f,
+    prepareHidden: Boolean = false,
     val recallInFullSpace: Boolean = slot >= 0 && !persistent && scene.host.registry.windows.value[id]?.recallInFullSpace != false,
     private val initialStageOffset: Vector3? = null,
     private val bindPlacement: ((ModelWindow) -> AutoCloseable)? = null,
@@ -132,12 +133,14 @@ internal class ModelWindow(
     private var poseBinding: AutoCloseable? = null
     private var poseLease: ShellPoseLease? = null
     internal var desktopAlpha = initialDesktopAlpha; private set
+    internal var waitingForDesktopReveal = prepareHidden; private set
     internal var onboardingSuspended=false
         private set
+    internal val presentationAvailable get() = placed && !minimized && !onboardingSuspended
     internal fun setOnboardingSuspended(value:Boolean) {
         if(onboardingSuspended==value)return
         onboardingSuspended=value
-        root.enabled=placed && !minimized && !value
+        syncRootVisibility()
         scene.syncGuestTier(this)
     }
     /** Host-side only: read by the raster effect each frame, never captured by composition. */
@@ -420,7 +423,7 @@ internal class ModelWindow(
         poseBinding=scene.scheduler.bindWindow(this)
         resolvedPlacement?.let {presentImmediate(it)}
         layout()
-        root.enabled=placed && !onboardingSuspended
+        syncRootVisibility()
     }
 
     fun start() {
@@ -430,7 +433,7 @@ internal class ModelWindow(
         if (bindPlacement != null) {
             attachedPlacement = bindPlacement.invoke(this)
             placed = true
-            root.enabled = !onboardingSuspended
+            syncRootVisibility()
         }
         if(hostContent!=null)contentTarget=ShellContentSize(geometry.widthPx,geometry.heightPx)
         if(hostContent==null) {
@@ -533,7 +536,7 @@ internal class ModelWindow(
         registerBodyDrawLeases()
         if(closed)return
         if(occlusionLease==null)occlusionLease=scene.occlusion.register(id,id,null,root,{geometry},
-            {!closed && !minimized && !resizeMotion.busy && root.enabled && bodyOccluding &&
+            {!closed && !minimized && !resizeMotion.busy && root.enabled && !waitingForDesktopReveal && bodyOccluding &&
                 (hostContent!=null || firstContentFrame)},
             occlusion,nativeMask=hostContent==null)
         if(contentHitLease==null)contentHitLease=scene.hitPlanes.register(id,id,root,{geometry},
@@ -880,11 +883,12 @@ internal class ModelWindow(
      */
     internal fun adoptCommittedGeometry() {
         if(closed)return
-        val committed=committedGeometry?:return
         // The repair owns the real boundary now; stop waiting for the rejected target and retire its
         // uncommitted endpoint so readiness does not stay false until the original 8s timeout.
         if(resizeMotion.busy)resizeMotion.abandon()
         if(pendingTarget!=null)retireFailedTarget()
+        requestedGeometry=null
+        val committed=committedGeometry?:return
         // A failed or rejected draft must not leave the body transparent behind its grey stand-in.
         draftSpan=false
         spanGeometry=null
@@ -893,7 +897,6 @@ internal class ModelWindow(
         committedContent?.let {sizing=sizing.copy(width=it.width,height=it.height)}
         committedContent?.let {contentTarget=it}
         committedContentGeometry?.let {contentGeometry=it}
-        requestedGeometry=null
         layout();scene.invalidateMasks()
     }
     /**
@@ -977,11 +980,12 @@ internal class ModelWindow(
         if(value) {
             if(scene.gestures.windowId==id)scene.gestures.pause("minimized")
             scene.releaseInput(this);pauseMotion()
-            pausedAt=java.lang.System.nanoTime();root.enabled=false
+            pausedAt=java.lang.System.nanoTime()
         } else {
-            pausedAt?.let {resizeMotion.shiftTime(java.lang.System.nanoTime()-it)};pausedAt=null;root.enabled=placed && !onboardingSuspended
+            pausedAt?.let {resizeMotion.shiftTime(java.lang.System.nanoTime()-it)};pausedAt=null
             if(frameWhilePaused) {frameWhilePaused=false;revealFrame()}
         }
+        syncRootVisibility()
         // A revealed window resumes at its real tier, not always 30 Hz.
         scene.syncGuestTier(this)
         scene.invalidateMasks()
@@ -1406,7 +1410,7 @@ internal class ModelWindow(
     private fun commitInitialPose(value: ShellPose,viewer: Vector3): Boolean {
         if(!presentImmediate(value))return false
         distanceScale.adopt(distance(value.position,viewer),value.scale)
-        placed=true;root.enabled=!minimized && !onboardingSuspended;scene.invalidateMasks()
+        placed=true;syncRootVisibility();scene.invalidateMasks()
         return true
     }
     /** The ordinary resting pose survives a temporary minimize/restore trajectory. */
@@ -1525,6 +1529,22 @@ internal class ModelWindow(
     internal fun applyDesktopAlpha(value: Float) {
         if(desktopAlpha==value)return
         desktopAlpha=value;familyOpacity.opacity=value
+        if(waitingForDesktopReveal && value>0f) {
+            waitingForDesktopReveal=false
+            syncRootVisibility()
+            scene.invalidateMasks()
+        }
+    }
+    /** Keep the drawable subtree off while its endpoint prepares real content for an entrance. */
+    internal fun prepareDesktopReveal() {
+        waitingForDesktopReveal=true
+        syncRootVisibility()
+    }
+
+    private fun syncRootVisibility() {
+        // Host attachments live under this root and must keep producing frames.
+        // Their separate drawable stays hidden in ModelHostRaster until the handoff.
+        root.enabled=presentationAvailable && (hostContent!=null || !waitingForDesktopReveal)
     }
     internal fun applyDesktopFade(value: ModelEdgeFade?) {
         if(desktopEdgeFade==value)return
@@ -1585,7 +1605,7 @@ internal class ModelWindow(
     }
     internal fun presentPropPose(value: ShellPose) {
         if (presentImmediate(value)) { placed=true; initialDistanceChecked=true; adoptDistanceBaseline() }
-        root.enabled=placed && !onboardingSuspended && !minimized
+        syncRootVisibility()
         scene.invalidateMasks()
     }
     internal fun presentGesturePose(pose: ShellPose) = presentOwned(pose.position,pose.rotation,pose.scale)

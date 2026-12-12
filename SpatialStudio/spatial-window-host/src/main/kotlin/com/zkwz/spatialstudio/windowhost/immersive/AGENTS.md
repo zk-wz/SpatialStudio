@@ -165,17 +165,17 @@
 
 - 无界标题移动抓取即以纯视觉来源快照显示灰色落位面，无候选也保留；合法候选交给同一Stage落位面，来源快照不创建提交事务。跨行从起点累计原始Stage位移后按各轨道真实剖面选接收行，不从已投影显示位置反推下一包输入；再用接收行局部高度和横向焦点插入独立列，复用Move/keepViewport及原尺寸交接。用户已撤销球面，使用ShellTrackLayout/State和所属层投影，不恢复共同球面函数、球面专用比例或曲面参考Mesh；ShellPlanarGrid及ShellResizeGridPresentation仅承担固定对角平面缩放网格。同序成员的尺寸/包络变化在完整求解和连续预览中共同换算阅读位置，原中央阅读列保持正向；geometrySource保留已提交阅读依据，reuseGeometry只禁止旧槽位复用，不能因缓存失效丢掉阅读坐标。只为实际展开成员预挂载无输入框，不唤醒后台窗口；捕获/终态/退出/退役精确清理来源反馈、Mesh及租约。
 
-- 无界纵向使用DesktopPreferences.verticalBendDegrees（默认10°，菜单加减号10°～30°、每次5°），水平投影保持。ShellTrackLayout以相对行号乘偏角并从连接边界递推，原前向/有限/75°规则保留。真实正文和控件只在0/+1层；-1/+2存在时ShellRowHints仅在最近边界显示低矮无输入GPU条，更远层无呈现。提示没有窗口身份、Surface、附件或碰撞，不唤醒隐藏应用，公共scheduler与背景排序管理位姿/层序，资源固定且Stage关闭精确释放。偏角加减号复用Configure/Apply及持久偏好，点按保存；调参不隐式Reveal选中侧窗。
+- 无界纵向使用DesktopPreferences.verticalBendDegrees（默认30°，菜单加减号10°～30°、每次5°），水平投影保持。ShellTrackLayout以相对行号乘偏角并从连接边界递推，原前向/有限/75°规则保留。真实正文和控件只在0/+1层；-1/+2有已提交窗口成员时ShellRowHints仅在最近边界显示低矮无输入GPU条，更远层无呈现。提示没有窗口身份、Surface、附件或碰撞，不唤醒隐藏应用，公共scheduler与背景排序管理位姿/层序，资源固定且Stage关闭精确释放。偏角加减号复用Configure/Apply及持久偏好，点按保存；调参不隐式Reveal选中侧窗。
 
-- Tiled活动行换层不等离场先淡出才publish；coordinator仍保留原真实内容/尺寸/版本/捕获/模态检查。轨道动画成员包括实际离场者，ShellTrackMember的起始/目标alpha与位姿共享progress，不能逐帧强制alpha=1。新恢复端点在ModelWindow构造、FrameScheduler绑定及启用root之前都保持透明并设置起点；按稳定行ID对齐正在呈现的剖面和边缘空行，快速反向从实际姿态/alpha接续。完全透明且运动结束后，每个空闲显示帧最多一次minimize或park；保护原因仍更新，geometryDirty保留至运动结束再重排，禁止用真隐藏或整批资源退役阻塞滑动。
+- Tiled活动行换层不等离场先淡出才publish；coordinator仍保留原真实内容/尺寸/版本/捕获/模态检查。轨道动画成员包括实际离场者，ShellTrackMember的起始/目标alpha与位姿共享progress，不能逐帧强制alpha=1。新恢复端点在ModelWindow构造、FrameScheduler绑定及启用root之前都保持透明并设置起点；按固定轨道编号对齐正在呈现的剖面，快速反向从实际姿态/alpha接续。完全透明且运动结束后，每个空闲显示帧最多一次minimize或park；保护原因仍更新，geometryDirty保留至运动结束再重排，禁止用真隐藏或整批资源退役阻塞滑动。
 
 - 区域共享条及menu/operations按模式固定名义高度（无界轨道0.96m、聚焦1.05m）锚在中央参考下方，不从活动成员、轨道剖面或空态计算位置；只随明确距离参考更新。区域启用时登记一次优先级，不逐帧promote或无条件追加绘制栈顶。activateTarget先更新临时管理前景组，再提升实际窗口/区域目标，避免自由焦点留在旧组之下；普通深度、pin及距离例外、共同绘制/羽化/命中规则保持。
 
 - 创建多轨或首次填充空轨道采用实际列序中间的可见窗，显式居中对准正文中心；已有轨道普通加入保留中央窗。结构插列及重排通过旧阅读窗口的稳定身份换算focusU。鼠标抓取无界标题后Window全局元数据继续送原managedPointer累计器，使用同一MotionEventAdapter及既有Global→owner变换，同包Stage移动不重复累加；不另起识别器、不消费或伪造原SDK捕获/Up/Cancel。跨轨仍经Move/keepViewport提交，非展开接收行也可显示共用的无输入灰色落位面，落点立即呈现；只有活跃反馈临时排在正文前，不恢复区域永久置顶、不唤醒整行或改变0/+1正文策略。
 
-- 无界拖动接收不能只查现有workspace。shellTiledDragTracks在抓取时以原ShellTrackLayout生成最上/最下边界之外的相邻轨道，ShellTiledRowTarget区分真实行与待创建新行，不用临时workspace ID。ShellTrackHit共用泛型有限轨道选取，NewRow经WorkspaceEdge→Move预览/提交创建真实行，keepViewport按稳定边界身份保留上/下插入顺序和原活动行，只允许保留活动空行；已有行仍Insert，不新增重叠行。取消不创建已提交行，共用灰色落位面显示真实候选位置，最终0/+1正文策略与其它原校验保持。
+- 无限多轨始终保留由上到下 1、2、3 号轨道及空轨，初始活动轨为 2 号。导航边界由实际拓扑决定。标题抓取只用已提交的三条轨道几何选择接收轨，经过 Move 或 Join 事务提交，预览和取消沿原路径。总览的空行也是同一真实轨道，轨道边界之外没有落点。
 
-- 原成员离开无界来源行（跨已有/新行、Remove、关闭重排）时，ShellTilingLayout按旧阅读位置选择最近未最小化的剩余成员并对齐新列弧距，等距优先右侧；原中央列存活则保持，仅余一列必定居中。不再对被移走列的空阅读位置外推/插值。预览/Apply/取消共用原计划链，空行、接收行、活动行及其它校验/显示策略保持。
+- 原成员离开无限多轨来源行（跨轨、Remove、关闭重排）时，ShellTilingLayout按原列序优先选择中央窗左边最近的未最小化剩余成员，左侧无可用成员再选右侧；原中央列存活则保持，仅余一列必定居中。不再对被移走列的空阅读位置外推/插值。预览/Apply/取消共用原计划链，空行、接收行、活动行及其它校验/显示策略保持。
 
 - 同行拖动以起拖时可见列中心决定插入缝，覆盖列间和两侧。Workspace.index使用移除被拖列后的索引，经Move及keepViewport预览和提交，同行复用原ShellColumn。普通插列保留原阅读窗口。中央、左、右的分界来自起拖时原中央窗的实际正文边缘。中央覆盖占优才设置Workspace.centerOnDrop并请求ShellNavigation.center，中央候选在覆盖接近时保留迟滞。成员用同一轨道上的正文横向投影，自由窗用已有眼位等面积射线采样，预览位姿与selected不参与基线。ModelContainerPolicy从实际状态派生控制、自由窗和成员的层序。隐藏目标立即停用family发送遮挡，入场alpha到1才恢复，同一priority revision隔离异步旧评估。
 

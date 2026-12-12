@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.settings
 
 import com.zkwz.spatialstudio.windowhost.DesktopAction
 import com.zkwz.spatialstudio.windowhost.DesktopPreferences
+import com.zkwz.spatialstudio.windowhost.DesktopTrackSize
 import com.zkwz.spatialstudio.windowhost.KeyboardShortcut
 import org.json.JSONObject
 
@@ -44,9 +45,11 @@ internal object DesktopPreferencesCodec {
             ?: defaults.canopyVerticalBendDegrees).coerceIn(DesktopPreferences.CANOPY_VERTICAL_BEND_RANGE)
         val snapFreeWindows = if (source.has("snapFreeWindows")) source.opt("snapFreeWindows") == true
             else defaults.snapFreeWindows
+        val trackSize = DesktopTrackSize.entries.firstOrNull { it.name == source.opt("trackSize") }
+            ?: defaults.trackSize
         return resolve(DesktopPreferences(distanceM = distance, reducedMotion = reduced, shortcuts = shortcuts,
             verticalBendDegrees = bend, canopyVerticalBendDegrees = canopyBend, canopyDistanceM = canopyDistance,
-            snapFreeWindows = snapFreeWindows), reserved, issue)
+            snapFreeWindows = snapFreeWindows, trackSize = trackSize), reserved, issue)
     }
 
     fun resolve(value: DesktopPreferences, reserved: Collection<String?>, issue: String? = null): Decoded {
@@ -65,5 +68,6 @@ internal object DesktopPreferencesCodec {
             .put("canopyVerticalBendDegrees", value.canopyVerticalBendDegrees)
             .put("canopyDistanceM", value.canopyDistanceM)
             .put("snapFreeWindows", value.snapFreeWindows)
+            .put("trackSize", value.trackSize.name)
     }
 }

@@ -220,11 +220,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             !onboarding.active && localLayers && region.surfaceVisible(key) && hostRasters[key]?.visible == true
         }
         val managedRegion=region.active && !onboarding.active || managedOnboardingActive && desktop.mode.usesLocalWindowLayers
+        val freeWindows = if (managedRegion && localLayers) windows.values.mapNotNullTo(hashSetOf()) { window ->
+            window.id.takeIf { window.hasWindowFrame && !window.persistent && it !in membership }
+        } else emptySet()
         val policy = if (managedRegion || smallGroups.isNotEmpty()) ModelContainerPolicy(region.id.takeIf { managedRegion },
             members, inactive, usesLocalWindowLayers = managedRegion && localLayers,
             compactControls = region.barKey.takeIf { !onboarding.active && region.active && localLayers }, expandedMenu = openMenu,
             expandedMenuFocused = openMenu != null && focusedTarget == region.target,
-            windowGroups = smallGroups) else null
+            windowGroups = smallGroups, freeWindows = freeWindows) else null
         occlusion.setContainerPolicy(policy)
         val foreground=policy?.focusGroup(containerFocused).orEmpty()
         occlusion.setForeground(foreground)
@@ -271,7 +274,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val d=entity.convertPositionTo(Vector3.ZERO,owner)-viewer
                 visible+=ModelWindowStack.Window(id,false,kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z),
                     d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z)
-            } else (id as? WindowId)?.let(windows::get)?.takeIf {it.placed && !it.minimized && it.root.enabled}?.let {window ->
+            } else (id as? WindowId)?.let(windows::get)?.takeIf {
+                it.placed && !it.minimized && it.root.enabled && !it.waitingForDesktopReveal
+            }?.let {window ->
                 val anchor = windowSnap.owner(window.id)?.let(windows::get) ?: window
                 val d=anchor.root.convertPositionTo(Vector3.ZERO,owner)-viewer
                 visible+=ModelWindowStack.Window(window.id,occlusion.priority.isPinned(window.id),familySortDistances.getValue(anchor.id),
@@ -752,7 +757,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal val handProximity=ShellHandProximity(handTracking)
     internal val gestures=HandGestureSession(handTracking, host.handGestureTraces, host.handGestureProfiles) { direction ->
         if(onboarding.active)onboarding.managedGestureRecognized(direction)
-        else direction.navigationAction(shell.desktop.state.value.mode)?.let { action -> shell.request(ShellDesktopCommand.Navigate(action)) }
+        else shell.enqueueGesture(direction)
     }
     var mouseControl by mutableStateOf(false)
         private set
@@ -1026,8 +1031,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
       ModelRenderTrace.section("ss.window.open") {
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
+        val prepareHidden = id in shellForWindow(id).preparedHiddenIds
         val window=ModelRenderTrace.section("ss.window.construct") {ModelWindow(id,this,sizing,slot,
-            initialDesktopAlpha=if(id in shell.preparedHiddenIds)0f else 1f)}
+            initialDesktopAlpha=if(prepareHidden)0f else 1f, prepareHidden=prepareHidden)}
         startPresentation(window)
       }
     }
@@ -1036,9 +1042,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
         val tutorial=host.registry.windows.value[id]?.onboardingOwned==true
+        val prepareHidden = id in shellForWindow(id).preparedHiddenIds
         val window=ModelWindow(id,this,sizing.normalized(),slot,content,
-            initialDesktopAlpha=if(tutorial || id in shell.preparedHiddenIds)0f else 1f,
-            initialStageOffset=initialStageOffset,bindPlacement=bindPlacement)
+            initialDesktopAlpha=if(bindPlacement != null || tutorial || prepareHidden)0f else 1f,
+            prepareHidden=prepareHidden,initialStageOffset=initialStageOffset,bindPlacement=bindPlacement)
         startPresentation(window)
         if(host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_GESTURE_DEBUG)gestures.attach(id)
     }
@@ -3484,7 +3491,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             return ShellPose(edge+rotation.rotateVector(Vector3(FullSpaceOnboarding.WidthMeters/2f*scale+.05f,y,.025f)),rotation,scale)
         }
         if(page.managedLesson)shell.currentPlan?.takeIf {it.topology.mode==page.managedMode}?.let {plan ->
-            val y=if(page.trackLesson)ShellTrackLayout.HEIGHT_M.toFloat()/2f+.18f
+            val y=if(page.trackLesson)ShellTrackLayout.HEIGHT_M.toFloat()*plan.preferences.trackSize.scale/2f+.18f
                 else ((plan.topology.activeCanopyMembers.maxOfOrNull {it.y+it.height} ?: 5.0)*plan.preferences.canopySurface.step).toFloat()+.20f
             return plan.reference.compose(ShellPose(Vector3(0f,y,0f)))
         }

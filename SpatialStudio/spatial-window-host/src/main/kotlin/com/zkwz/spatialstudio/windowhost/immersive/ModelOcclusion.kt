@@ -290,7 +290,8 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
                 for((sourceFamily,sources) in families) {
                     if (sourceFamily == family || policy?.canCast(sourceFamily, family) == false) continue
                     val above = (ranks[sourceFamily] ?: -1) > (ranks[family] ?: -1)
-                    if (!above && policy?.controlsPrecedeMember(sourceFamily, family) != true) continue
+                    if (!above && policy?.controlsPrecedeMember(sourceFamily, family) != true &&
+                        policy?.freeWindowPrecedesMember(sourceFamily, family) != true) continue
                     val excludedSurface = policy?.excludedCasterSurface(sourceFamily, family)
                     val castingSurfaces = if (excludedSurface == null) sources else sources.filterNot { it.part.key == excludedSurface }
                     val casterKey = excludedSurface ?: sourceFamily

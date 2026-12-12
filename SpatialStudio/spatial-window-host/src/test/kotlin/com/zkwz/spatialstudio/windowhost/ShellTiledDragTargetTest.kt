@@ -67,8 +67,8 @@ class ShellTiledDragTargetTest {
         val plan = planFor(desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b)),
             desktopColumn(3, desktopSlot(c)))
         val row = plan.topology.rows.single()
-        val track = ShellTiledRowTarget.Existing(row.id)
-        val tracks = shellTiledDragTracks(plan)
+        val track = row.id
+        val tracks = plan.tiledGeometry!!.tracks
         val viewport = ShellCurvedViewport(plan.preferences)
         for ((dragged, left, right) in listOf(Triple(a, b, c), Triple(c, a, b))) {
             val between = (arcOf(plan, left) + arcOf(plan, right)) / 2
@@ -114,24 +114,22 @@ class ShellTiledDragTargetTest {
         assertEquals(drop(plan,a,target,y),ShellTiledDragTarget.resolve(plan,a,plan.topology.activeRow!!,target,y,null))
     }
 
-    @Test fun aSingleRowHasActualReceiveTracksAboveAndBelowWithoutCommittingThem() {
-        val plan=planFor(desktopColumn(1,desktopSlot(a),width=28))
-        val source=plan.topology
-        val tracks=shellTiledDragTracks(plan)
-        val row=source.rows.single().id
-        assertEquals(3,tracks.size)
+    @Test fun pointsBeyondTheOuterTrackHaveNoDropTarget() {
+        val upper=desktopRow(1)
+        val middle=desktopRow(2,desktopColumn(1,desktopSlot(a),width=28))
+        val lower=desktopRow(3)
+        val state=tiledTopology(upper,middle,lower,active=middle.id,selected=a)
+        val plan=(tiling.plan(ShellLayoutInput(state,state,0,mapOf(a to desktopFact(a)),
+            ShellPose(Vector3.ZERO),DesktopPreferences())) as ShellPlanResult.Success).plan
+        val tracks=plan.tiledGeometry!!.tracks
         val viewport=ShellCurvedViewport(plan.preferences)
-        for(above in listOf(true,false)) {
-            val target=ShellTiledRowTarget.NewRow(row,above)
-            val track=tracks.getValue(target)
-            val point=viewport.trackPoint(0.0,0.0,0.0,track).position
-            val hit=viewport.closestTrack(point,tracks,ShellTiledRowTarget.Existing(row))!!
-            assertEquals(target,hit.workspace)
-            assertEquals(ShellDestination.WorkspaceEdge(row,above),ShellTiledDragTarget.resolve(plan,a,hit,null))
-            assertEquals(1,source.rows.size)
+        for ((row, direction) in listOf(upper to 1,lower to -1)) {
+            val track=tracks.getValue(row.id)
+            val outside=viewport.trackPoint(0.0,direction*track.height,0.0,track).position
+            val hit=checkNotNull(viewport.closestTrack(outside,tracks))
+            assertEquals(row.id,hit.workspace)
+            assertNull(ShellTiledDragTarget.resolve(plan,a,hit,null))
         }
-        val current=viewport.closestTrack(Vector3.ZERO,tracks)!!
-        assertEquals(ShellTiledRowTarget.Existing(row),current.workspace)
     }
 
     @Test fun expandedReceiversStillChooseAnExistingRowInsteadOfCreatingAnOverlappingRow() {
@@ -140,9 +138,9 @@ class ShellTiledDragTargetTest {
         val state=tiledTopology(upper,lower,active=lower.id,selected=a)
         val plan=(tiling.plan(ShellLayoutInput(state,state,0,listOf(a,b).associateWith {desktopFact(it)},
             ShellPose(Vector3.ZERO),DesktopPreferences())) as ShellPlanResult.Success).plan
-        val tracks=shellTiledDragTracks(plan)
+        val tracks=plan.tiledGeometry!!.tracks
         val viewport=ShellCurvedViewport(plan.preferences)
-        val key=ShellTiledRowTarget.Existing(upper.id)
+        val key=upper.id
         val hit=viewport.closestTrack(viewport.trackPoint(-.7,0.0,0.0,tracks.getValue(key)).position,tracks)!!
         assertEquals(key,hit.workspace)
         assertEquals(ShellDestination.Workspace(upper.id,0),ShellTiledDragTarget.resolve(plan,a,hit,null))

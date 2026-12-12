@@ -47,14 +47,15 @@ internal class ModelOcclusionProjection(eye: Vector3,origin: Vector3,u: Vector3,
         // sign*p.z >= 0 means the receiver is in front of the aperture, between it and the eye.
         planes[depthPlane*3]=sign*u.z;planes[depthPlane*3+1]=sign*v.z;planes[depthPlane*3+2]=sign*origin.z
     }
-    fun region(receiverInFront: Boolean): ModelOverlapRegion {
+    fun region(receiverInFront: Boolean?): ModelOverlapRegion {
         if(!valid)return ModelOverlapRegion.EMPTY
+        val lastPlane=if(receiverInFront==null)depthPlane-1 else depthPlane
         var fullyInside=true
         // Reject disjoint quads and share fully-covered rectangles without allocating clipping buffers.
-        for(plane in depthPlane downTo 0) {
-            val flip=if(plane==depthPlane && !receiverInFront)-1f else 1f
+        for(plane in lastPlane downTo 0) {
+            val flip=if(plane==depthPlane && receiverInFront==false)-1f else 1f
             val a=planes[plane*3]*flip;val b=planes[plane*3+1]*flip
-            val c=planes[plane*3+2]*flip-if(plane==depthPlane && !receiverInFront).00001f else 0f
+            val c=planes[plane*3+2]*flip-if(plane==depthPlane && receiverInFront==false).00001f else 0f
             if(maxOf(c,c+a,c+b,c+a+b)<0f)return ModelOverlapRegion.EMPTY
             if(minOf(c,c+a,c+b,c+a+b)<0f)fullyInside=false
         }
@@ -63,9 +64,9 @@ internal class ModelOcclusionProjection(eye: Vector3,origin: Vector3,u: Vector3,
         var output=FloatArray(input.size)
         input[2]=1f;input[4]=1f;input[5]=1f;input[7]=1f
         var count=4
-        for(plane in 0..depthPlane) {
-            val flip=if(plane==depthPlane && !receiverInFront)-1f else 1f
-            val a=planes[plane*3]*flip;val b=planes[plane*3+1]*flip;val c=planes[plane*3+2]*flip-if(plane==depthPlane && !receiverInFront).00001f else 0f
+        for(plane in 0..lastPlane) {
+            val flip=if(plane==depthPlane && receiverInFront==false)-1f else 1f
+            val a=planes[plane*3]*flip;val b=planes[plane*3+1]*flip;val c=planes[plane*3+2]*flip-if(plane==depthPlane && receiverInFront==false).00001f else 0f
             var ax=input[(count-1)*2];var ay=input[(count-1)*2+1];var da=a*ax+b*ay+c
             var next=0
             for(i in 0 until count) {

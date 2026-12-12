@@ -14,7 +14,7 @@ class ShellDesktopTest {
     private val c = WindowId("win-c")
 
     private val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
-    private val topology = tiledTopology(row, active = row.id, selected = a)
+    private val topology = tiledTopology(row, desktopRow(2), desktopRow(3), active = row.id, selected = a)
 
     @Test fun restoredPublicModeStartsWithEmptyContainerAndValidTopology() {
         for (mode in listOf(ShellDesktopMode.FREEFORM, ShellDesktopMode.CANOPY, ShellDesktopMode.TILED)) {
@@ -24,8 +24,8 @@ class ShellDesktopTest {
             assertTrue(initial.membership.isEmpty())
             assertTrue(desktop.canCommit(initial.revision, initial))
             if (mode == ShellDesktopMode.TILED) {
-                assertEquals(initial.rows.single().id, initial.activeRow)
-                assertTrue(desktop.workspaceId() != initial.activeRow)
+                assertEquals(ShellWorkspaceId.tracks, initial.rows.map { it.id })
+                assertEquals(ShellWorkspaceId.defaultTrack, initial.activeRow)
             } else assertTrue(initial.rows.isEmpty())
         }
         assertEquals(ShellDesktopMode.FREEFORM, ShellDesktopMode.restorePublicMode(null))
@@ -118,17 +118,14 @@ class ShellDesktopTest {
         assertEquals(setOf(a, c), affected)
     }
 
-    @Test fun exactlyOneEmptyWorkspaceIsAllowedOnlyWhileActive() {
+    @Test fun fixedTracksCanStayEmptyAndTheTopologyRejectsExtraTracks() {
         val desktop = ShellDesktop { true }
-        val empty = desktopRow(2)
-        val active = tiledTopology(empty, active = empty.id, selected = null)
-        assertTrue(desktop.commit(0, active))
+        val empty = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED, activeRow = ShellWorkspaceId.defaultTrack)
+            .withTopology(rows = ShellDesktopRow.emptyTracks)
+        assertTrue(desktop.commit(0, empty))
         val revision = desktop.state.value.revision
-        val twoEmpty = active.withTopology(rows = listOf(empty, desktopRow(3)))
-        assertFalse(desktop.commit(revision, twoEmpty.copy(activeRow = empty.id)))
-        val emptyBehind = active.withTopology(rows = listOf(empty, row))
-            .copy(activeRow = row.id, selected = a)
-        assertFalse(desktop.commit(revision, emptyBehind))
+        assertFalse(desktop.commit(revision, empty.withTopology(rows = empty.rows + desktopRow(4))))
+        assertFalse(desktop.commit(revision, empty.withTopology(rows = empty.rows.dropLast(1))))
         assertEquals(revision, desktop.state.value.revision)
     }
 

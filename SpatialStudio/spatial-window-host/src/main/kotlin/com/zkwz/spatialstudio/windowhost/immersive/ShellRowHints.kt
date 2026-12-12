@@ -10,7 +10,7 @@ import com.pico.spatial.core.math.Vector3
 internal data class ShellRowHint(val workspace: ShellWorkspaceId, val relativeRow: Int,
     val pose: ShellPose, val direction: Float)
 
-/** Boundary-only hints do not depend on a window, its pixels, or whether a track is empty. */
+/** A parked window still belongs to its row even when its content is unloaded. */
 internal fun shellRowHints(plan: ShellDesktopPlan?): List<ShellRowHint> {
     if (plan == null || plan.topology.mode != ShellDesktopMode.TILED) return emptyList()
     val state = plan.topology
@@ -19,6 +19,7 @@ internal fun shellRowHints(plan: ShellDesktopPlan?): List<ShellRowHint> {
     val viewport = ShellCurvedViewport(plan.preferences)
     return listOf(2, -1).mapNotNull { relative ->
         val row = state.rows.getOrNull(active - relative) ?: return@mapNotNull null
+        if (row.columns.isEmpty()) return@mapNotNull null
         val track = tracks[row.id]?.takeIf { it.comfortable } ?: return@mapNotNull null
         val direction = if (relative > 0) 1f else -1f
         val localY = -direction * track.height / 2

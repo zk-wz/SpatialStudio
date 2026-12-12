@@ -128,14 +128,24 @@ internal fun ShellDirectionalOperations(scene: ImmersiveScene, state: ShellDeskt
             if (left) DesktopAction.PREVIOUS_CONTEXT else DesktopAction.NEXT_CONTEXT
         } else operation.action
         val lessonNext=scene.onboarding.managedOperationInput(operation)
-        val enabled = (scene.acceptsInput || lessonNext) && (!canopy || state.activeCanopy.adjacent(if (left) -1 else 1) != null)
+        val directionAvailable = when {
+            canopy -> state.activeCanopy.adjacent(if (left) -1 else 1) != null
+            operation == ShellOperation.MOVE_UP -> state.adjacentTrack(1) != null
+            operation == ShellOperation.MOVE_DOWN -> state.adjacentTrack(-1) != null
+            else -> true
+        }
+        val enabled = (scene.acceptsInput || lessonNext) && directionAvailable
         val targetModifier=if(scene.onboarding.active)modifier.onGloballyPositioned {
             scene.onboarding.recordManagedDirectionBounds(operation,it.boundsInRoot())
         } else modifier
         NavigationRailButton(stringResource(label), R.drawable.ic_workspace_back,
             targetModifier.size(if(canopy) 42.dp else 36.dp).rotate(rotation), enabled, null,
             if (enabled) 1f else .42f, reducedMotion, if(canopy) 26.dp else 24.dp) {
-            if(scene.onboarding.active)scene.onboarding.clickManagedOperation(operation) else scene.shell.request(ShellDesktopCommand.Navigate(action))
+            when {
+                scene.onboarding.active -> scene.onboarding.clickManagedOperation(operation)
+                state.mode == ShellDesktopMode.TILED -> scene.shell.enqueue(action)
+                else -> scene.shell.request(ShellDesktopCommand.Navigate(action))
+            }
         }
     }
     if (ShellOperation.MOVE_UP in operations) {
@@ -148,6 +158,10 @@ internal fun ShellDirectionalOperations(scene: ImmersiveScene, state: ShellDeskt
                 Direction(ShellOperation.ROTATE_LEFT, Modifier.align(Alignment.CenterStart))
                 Direction(ShellOperation.ROTATE_RIGHT, Modifier.align(Alignment.CenterEnd))
                 Direction(ShellOperation.MOVE_DOWN, Modifier.align(Alignment.BottomCenter))
+                state.activeRow?.let { row ->
+                    Text(row.raw.toString(), Modifier.align(Alignment.Center),
+                        style = PicoTheme.typography.bodyMedium, color = Color.White)
+                }
             }
         }
     } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
