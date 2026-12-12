@@ -12,7 +12,7 @@ import subprocess
 import tarfile
 import zipfile
 
-from recipes import digest
+from recipes import digest, inside
 
 
 def command_entries(lock):
@@ -71,6 +71,19 @@ def install_command_entries(stage, lock):
         else:
             path.write_text(command_wrapper(row))
             path.chmod(0o755)
+
+
+def install_helper_environment(stage, lock):
+    """Keep the vendor helper's public path and scope its environment to exec."""
+    for relative, environment in lock['build'].get('helperEnvironment', {}).items():
+        helper = inside(relative, stage)
+        private = helper.parent / (helper.name + '.vendor')
+        private.mkdir()
+        program = helper.rename(private / helper.name)
+        assignments = [f'{name}={value}' for name, value in environment.items()]
+        command = shlex.join(['/usr/bin/env', *assignments, '/' + program.relative_to(stage).as_posix()])
+        helper.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+        helper.chmod(0o755)
 
 
 def patch_zip_text(data, entry):
@@ -323,6 +336,7 @@ def build(app, lock, work, config, directory=None):
     from gecko_policies import stage_policies
     stage_policies(stage, lock)
     install_command_entries(stage, lock)
+    install_helper_environment(stage, lock)
     if source['format'] in ('tar.gz', 'tar.xz'):
         install_vendor_desktop(stage, app, lock)
     from desktop_metadata import stage_desktop_metadata

@@ -43,7 +43,7 @@
       "code"
     ]
   },
-  "adaptation": "保留微软ARM64主程序；用户接受当前权限限制下关闭Electron内部沙箱，GUI与CLI保持Wayland/ANGLE一致；CLI用真实uname信息判断WSL，识别三项Chromium参数，不屏蔽未知参数或真实错误",
+  "adaptation": "保留微软ARM64主程序；用户接受当前权限限制下关闭Electron内部沙箱，GUI与CLI保持Wayland/ANGLE一致；CLI用真实uname信息判断WSL，识别三项Chromium参数，不屏蔽未知参数或真实错误；修订8仅为扩展签名工具配置256 MiB的.NET GC堆上限，保留原厂校验结果",
   "extraPackages": [],
   "display": [
     {
@@ -55,7 +55,8 @@
       ],
       "usageInstructions": "",
       "softwareVersions": {
-        "1.140.0-7": "1.140.0"
+        "1.140.0-7": "1.140.0",
+        "1.140.0-8": "1.140.0"
       },
       "attributes": {
         "categories": [
