@@ -26,13 +26,14 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
 
     /// Successful output swap for this exact Android endpoint, never a buffer arrival.
     /// `content_rect` is the actually drawn visible body rect inside that Surface in physical
-    /// pixels: [left, top, width, height]. It is never the Surface allocation size.
+    /// pixels: [left, top, width, height]. `render_rect` is the same body before output zoom.
     fn on_window_frame_submitted(
         &self,
         window_id: String,
         handle: u64,
         revision: u32,
         content_rect: [i32; 4],
+        render_rect: [i32; 4],
     );
 
     /// An existing xdg_toplevel autonomously changed its visible window

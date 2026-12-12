@@ -239,7 +239,7 @@ pub struct CoreState {
     pub(crate) effect_flush_scheduled: bool,
     pub(crate) host_presentation_revisions: HashMap<WindowId, u32>,
     pub(crate) active_surface_handles: HashMap<WindowId, host_renderer::SurfaceHandle>,
-    pub(crate) submitted_surface_handles: HashMap<WindowId, (host_renderer::SurfaceHandle, u32, [i32; 4])>,
+    pub(crate) submitted_surface_handles: HashMap<WindowId, (host_renderer::SurfaceHandle, u32, [[i32; 4]; 2])>,
     pub(crate) retired_target_drains: HashSet<WindowId>,
     pub(crate) presentation_attempts: HashMap<WindowId, Instant>,
     pub(crate) failed_presentation_revisions: HashMap<WindowId, u32>,
@@ -1198,10 +1198,15 @@ impl CoreState {
             ) {
                 // The visible body rect inside the target Surface, never its allocation size.
                 // A root that hosts embedded children keeps the full target as its interactive area.
-                let content_rect = if children.is_empty() {
+                let (content_rect, render_rect) = if children.is_empty() {
                     let (_, rect) = self.window_content_layout(&root_id);
-                    let rect = rect.to_physical_precise_round(self.presentation_scale(&root_id));
-                    [rect.loc.x, rect.loc.y, rect.size.w, rect.size.h]
+                    // A later Android layout may already have a different output scale
+                    // when the host receives this frame. Preserve both coordinate spaces.
+                    let pixels = |scale| {
+                        let r = rect.to_physical_precise_round(scale);
+                        [r.loc.x, r.loc.y, r.size.w, r.size.h]
+                    };
+                    (pixels(self.presentation_scale(&root_id)), pixels(self.ui_scale(&root_id).factor()))
                 } else {
                     let scale = self.ui_scale(&root_id);
                     let (width, height) = self
@@ -1215,9 +1220,10 @@ impl CoreState {
                             )));
                             (scale.pixels(logical.w), scale.pixels(logical.h))
                         });
-                    [0, 0, width, height]
+                    let (rw, rh) = self.render_surface_sizes.get(&root_id).copied().unwrap_or((width, height));
+                    ([0, 0, width, height], [0, 0, rw, rh])
                 };
-                let submitted = (handle, revision, content_rect);
+                let submitted = (handle, revision, [content_rect, render_rect]);
                 if self.submitted_surface_handles.get(&root_id) != Some(&submitted) {
                     self.submitted_surface_handles
                         .insert(root_id.clone(), submitted);
@@ -1226,6 +1232,7 @@ impl CoreState {
                         handle.0,
                         revision,
                         content_rect,
+                        render_rect,
                     );
                 }
             }

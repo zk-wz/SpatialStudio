@@ -131,7 +131,8 @@ object CompositorNative {
             preparing: Boolean,
         )
         fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int,
-            contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int)
+            contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int,
+            renderLeft: Int, renderTop: Int, renderWidth: Int, renderHeight: Int)
         fun onWindowResizeRequest(
             windowId: String,
             width: Int,

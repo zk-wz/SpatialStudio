@@ -492,7 +492,8 @@ class SpatialWindowHost(
     }
 
     fun onLinuxFrameSubmitted(id: WindowId, revision: Int,
-        contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int) {
+        contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int,
+            renderLeft: Int, renderTop: Int, renderWidth: Int, renderHeight: Int) {
         val record = registry.windows.value[id] ?: return
         if (record.presentationRevision != revision) return
         // Only a frame the presentation really accepted certifies the body; a rejected or
@@ -500,7 +501,10 @@ class SpatialWindowHost(
         val presenter = workspace.presenter
         if (presenter == null) {
             val activity = linuxSurfaces[id]?.get()?.context as? LinuxContainerActivity
-            activity?.onCommittedSurfaceViewport(modelContentViewport(contentLeft, contentTop, contentWidth, contentHeight))
+            activity?.onCommittedSurfaceViewport(
+                modelContentViewport(contentLeft, contentTop, contentWidth, contentHeight),
+                modelContentViewport(renderLeft, renderTop, renderWidth, renderHeight),
+            )
             if (fixedLinuxRenderSize(id) == null && contentWidth > 0 && contentHeight > 0)
                 rememberLinuxDisplaySize(id, activity?.renderSizeForOutput(IntSize(contentWidth,contentHeight))
                     ?: IntSize(contentWidth,contentHeight))

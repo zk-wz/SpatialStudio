@@ -116,7 +116,8 @@ class LinuxContainerActivity : ComponentActivity() {
     private var nativeFrameSize by mutableStateOf(IntSize.Zero)
     private var zoomResizeJob: Job? = null
     private var zoomResizeRender: IntSize? = null
-    private var committedSurfaceViewport by mutableStateOf<IntRect?>(null)
+    private var committedSurfaceViewport: IntRect? = null
+    private var committedRenderViewport by mutableStateOf<IntRect?>(null)
     private var sharedSurfaceProjection: SharedLinuxSurfaceProjection? = null
     private var frameEdgePx = 0
     private lateinit var platformBackCallback: OnBackPressedCallback
@@ -282,6 +283,7 @@ class LinuxContainerActivity : ComponentActivity() {
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
                     cancelDragScroll()
                     committedSurfaceViewport = null
+                    committedRenderViewport = null
                     StructuredLog.event(
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_DESTROYED,
                         windowId = id.raw,
@@ -420,8 +422,9 @@ class LinuxContainerActivity : ComponentActivity() {
         }, ::sink).also { windowHost(this).registerLinuxDragEndpoint(id, it) }
     }
 
-    internal fun onCommittedSurfaceViewport(viewport: IntRect) {
-        committedSurfaceViewport = viewport
+    internal fun onCommittedSurfaceViewport(output: IntRect, render: IntRect) {
+        committedSurfaceViewport = output
+        committedRenderViewport = render
     }
 
     private fun renderBudget(output: IntSize): IntSize {
@@ -511,11 +514,8 @@ class LinuxContainerActivity : ComponentActivity() {
             androidx.compose.runtime.SideEffect { if (!temporary) restoredFixedSize = pixels }
             val locked = SharedWindowResize(this,id,visualPolicy.sharedFrame(reference,frameEdgePx)) { nativeFrameSize }
             val available = visualPolicy.sharedContentRect(nativeFrameSize,reference,frameEdgePx)
-            val guestViewport = committedSurfaceViewport?.let {
-                IntRect((it.left / outputScale).roundToInt(), (it.top / outputScale).roundToInt(),
-                    (it.right / outputScale).roundToInt(), (it.bottom / outputScale).roundToInt())
-            }
-            val projected = if (available.isEmpty) null else projectSharedLinuxSurface(pixels, guestViewport, available)
+            val projected = if (available.isEmpty) null else
+                projectSharedLinuxSurface(pixels, committedRenderViewport, available)
             // Guest-owned resolution can change without changing the actual Android output.
             LaunchedEffect(id,pixels) {
                 if (lastSurfacePixels != IntSize.Zero &&
