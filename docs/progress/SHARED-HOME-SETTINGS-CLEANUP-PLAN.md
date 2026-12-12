@@ -1,5 +1,9 @@
 # Shared 首页与通用设置整理
 
+## 应用界面大小滑杆的点按和拖动
+
+2026-12-12 用户报告拖动经常无法调到预期值，部分点按也无法切换。SDK 连续滑杆的拖动按已提交的相对值累加，点按位置和结束分别回调；原设置从临时浮点值推断最终档位。三档设置沿用同一 SpatialUI 滑杆样式，使用完整轨道的实际坐标确定最近档位、横向拖动仅预览并在松手时一次提交，点按轨道直接命中档位。保持原保存事务和重启提示。Debug 仅安装，手测两空间的左右端和中间直选、跨档拖动、取消与纵向滚动。[设置设计](../design/SPATIAL-DESKTOP.md#22-full-space-入场与独立功能窗口) · [SpatialUI Slider 6.2.8](https://developer.picoxr.com/spatial-api/6.2.8/spatialui/design/com.pico.spatial.ui.design/-slider.html)
+
 依据[空间桌面设置和入口设计](../design/SPATIAL-DESKTOP.md#22-full-space-入场与独立功能窗口)、[物品入口与业务条目](../design/SPATIAL-SHELL-OBJECTS.md#2-用户面对的是物品系统管理的是逻辑应用)及[静默运行时准备](../design/SPATIAL-SHELL.md#首次进入-spatialstudio-的静默运行时准备)，实施以下限定调整：
 
 1. 关闭 Debug 启动阶段弹窗统一开关，保留后台准备及结构化时序记录。

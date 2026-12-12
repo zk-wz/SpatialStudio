@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Quat
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -60,22 +61,78 @@ class ModelWindowStackTest {
         assertEquals(slot,ModelWindowLayers.spatialLeafDepth(slot,0f,radius,false),0f)
     }
 
-    @Test fun objectsStayBehindWindowsButKeepTheirOwnDepthOrder() {
+    @Test fun overlappingObjectsWithoutClearanceStayBehindWindowsInDepthOrder() {
         val windows=listOf(window("near",false,1f),window("far",false,4f),window("pin",true,7f)).associateBy { it.id }
         val order=listOf<Any>("background","far","near","pin","feedback")
-        val mixed=ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf<Any,Float>("distant" to 5f,"table" to 2f,"clock" to .6f),emptyMap(),setOf("feedback"))
+        val objects=mapOf<Any,Float>("distant" to 5f,"table" to 2f,"clock" to .6f).mapValues {
+            ModelObjectLayer(it.value,emptySet(),setOf("far","near"))
+        }
+        val mixed=ModelWindowLayers.layeredSpatialOrder(order,windows,objects,emptyMap(),setOf("feedback")).groups
         assertEquals(listOf("background","distant","table","clock","far","near","pin","feedback"),mixed)
         assertEquals(order,mixed.filter { it in order })
     }
 
-    @Test fun objectDistanceCannotCrossWindowButPlacementToolbarRemainsAWindowLayer() {
+    @Test fun anObjectCanCrossOnlyClearedPanels() {
         val windows=listOf(window("window",false,2f),window("pin",true,7f)).associateBy { it.id }
         val order=listOf<Any>("window","pin")
-        for (depth in listOf(3f,.5f)) {
-            assertEquals(listOf("object","window","pin"),ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf<Any,Float>("object" to depth),emptyMap(),emptySet()))
-        }
-        assertEquals(listOf("object","window","toolbar","pin"),ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf<Any,Float>("object" to .5f),mapOf<Any,Float>("toolbar" to 1f),emptySet()))
-        assertEquals(listOf("object","toolbar","window","pin"),ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf<Any,Float>("object" to .5f),mapOf<Any,Float>("toolbar" to 3f),emptySet()))
+        val front=mapOf<Any,ModelObjectLayer>("object" to ModelObjectLayer(.5f,setOf("window"),setOf("pin")))
+        val placed=ModelWindowLayers.layeredSpatialOrder(order,windows,front,emptyMap(),emptySet())
+        assertEquals(listOf("window","object","pin"),placed.groups)
+        assertEquals(setOf("window"),placed.depthReaders)
+        assertEquals(listOf("pin","window","object"),ModelWindowLayers.layeredSpatialOrder(
+            listOf("pin","window"),windows,front.mapValues {it.value.copy(behind=emptySet())},emptyMap(),emptySet()).groups)
+        val intersects=mapOf<Any,ModelObjectLayer>("object" to ModelObjectLayer(.5f,emptySet(),setOf("window")))
+        assertEquals(listOf("object","window","toolbar","pin"),
+            ModelWindowLayers.layeredSpatialOrder(order,windows,intersects,mapOf("toolbar" to 1f),emptySet()).groups)
+        val overToolbar=intersects.mapValues {it.value.copy(inFrontOf=setOf("toolbar"),reachesInFrontOf=setOf("toolbar"))}
+        assertEquals(listOf("toolbar","object","window","pin"),
+            ModelWindowLayers.layeredSpatialOrder(order,windows,overToolbar,mapOf("toolbar" to 3f),emptySet()).groups)
+    }
+
+    @Test fun orderingConflictKeepsTheIntersectingPanelInFront() {
+        val order=listOf("far","near","feedback")
+        val windows=listOf(window("far",false,3f),window("near",false,2f)).associateBy { it.id }
+        val objects=mapOf<Any,ModelObjectLayer>("table" to ModelObjectLayer(1.5f,setOf("near"),setOf("far")),
+            "clock" to ModelObjectLayer(1f,setOf("far","near"),emptySet()))
+        val resolved=ModelWindowLayers.layeredSpatialOrder(order,windows,objects,emptyMap(),setOf("feedback"))
+        assertEquals(listOf("table","far","clock","near","feedback"),resolved.groups)
+        assertEquals(setOf("far"),resolved.depthReaders)
+    }
+
+    @Test fun depthReadRespectsObjectsThatMustLetThePanelDrawIntact() {
+        val order=listOf("far","near")
+        val windows=listOf(window("far",false,3f),window("near",false,2f)).associateBy { it.id }
+        val foreground=ModelObjectLayer(.7f,setOf("far","near"),emptySet())
+        val behind=ModelObjectLayer(4f,emptySet(),setOf("far","near"),emptySet())
+        val unobstructed=ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf("front" to foreground,"behind" to behind),emptyMap(),emptySet())
+        assertEquals(setOf("far","near"),unobstructed.depthReaders)
+        assertEquals(listOf("behind","far","near","front"),unobstructed.groups)
+        val crossing=ModelObjectLayer(2.5f,setOf("far"),setOf("near"),setOf("far","near"))
+        val conflict=ModelWindowLayers.layeredSpatialOrder(order,windows,mapOf("front" to foreground,"crossing" to crossing),emptyMap(),emptySet())
+        assertEquals(setOf("far"),conflict.depthReaders)
+        assertEquals(listOf("far","crossing","front","near"),conflict.groups)
+    }
+
+    @Test fun aRotatedObjectHasToClearTheWholePanelPlane() {
+        val panel=ModelObjectPanel(Vector3.ZERO,Vector3(1f,0f,0f),Vector3(0f,1f,0f),Vector3(0f,0f,3f))
+        val half=Vector3(.5f,.3f,.1f)
+        val turned=Quat(Vector3(0f,1f,0f),kotlin.math.PI.toFloat()/2f)
+        val front=ModelObjectBounds(ShellPose(Vector3(0f,0f,.4f)),half)
+        val crosses=ModelObjectBounds(ShellPose(Vector3(0f,0f,.4f),turned),half)
+        val toTheSide=ModelObjectBounds(ShellPose(Vector3(4f,0f,.4f)),half)
+        val behind=ModelObjectBounds(ShellPose(Vector3(0f,0f,-.4f)),half)
+        assertEquals(.3f,checkNotNull(panel.overlap(front)).farthest,.00001f)
+        assertEquals(-.1f,checkNotNull(panel.overlap(crosses)).farthest,.00001f)
+        assertEquals(.9f,checkNotNull(panel.overlap(crosses)).nearest,.00001f)
+        assertEquals(-.3f,checkNotNull(panel.overlap(behind)).nearest,.00001f)
+        assertNull(panel.overlap(toTheSide))
+    }
+
+    @Test fun objectClearanceHasAHysteresisBandOnTheViewerSide() {
+        assertTrue(modelObjectClearsPanel(.03f,false))
+        assertFalse(modelObjectClearsPanel(.02f,false))
+        assertTrue(modelObjectClearsPanel(.02f,true))
+        assertFalse(modelObjectClearsPanel(0f,true))
     }
 
     @Test fun defaultPinWinsForSimilarDistancesEvenWhenNormalIsFocusedAndCloser() {

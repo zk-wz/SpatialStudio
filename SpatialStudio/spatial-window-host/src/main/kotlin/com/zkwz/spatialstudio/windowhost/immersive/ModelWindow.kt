@@ -32,10 +32,12 @@ internal class ModelResources : AutoCloseable {
     val orb get() = orbResources.value
     val surfaceMesh=ModelRenderTrace.section("ss.surface.mesh_create") {MeshResource.createPlane(1f,1f).also {it.toGlobal()}}
     val previewMesh=MeshResource.createPlane(1f,1f,.012f).also {it.toGlobal()}
-    val loadingPreviewMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+    private fun loadingMaterial(depthTest: Boolean)=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
         setBaseColor(Color4(loadingPreviewTint.red,loadingPreviewTint.green,loadingPreviewTint.blue,1f));setCullingMode(MaterialCullingMode.NONE)
-        setOpacity(loadingPreviewTint.alpha);setDepthWrite(false);setDepthTest(false);toGlobal()
+        setOpacity(loadingPreviewTint.alpha);setDepthWrite(false);setDepthTest(depthTest);toGlobal()
     }
+    val loadingPreviewMaterial=loadingMaterial(false)
+    private val depthLoadingMaterial=lazy { loadingMaterial(true) }
     // Preview glass textures and the separate cold-loading placeholder are Stage-owned.
     private val resizeGlassTexture = lazy { ShellPreviewAppearance.texture(ShellPreviewFace.RESIZE) }
     private val landingGlassTexture = lazy { ShellPreviewAppearance.texture(ShellPreviewFace.LANDING) }
@@ -43,13 +45,15 @@ internal class ModelResources : AutoCloseable {
     private val resizeGlassMaterial = lazy { ShellPreviewAppearance.material(resizeGlassTexture.value) }
     private val landingGlassMaterial = lazy { ShellPreviewAppearance.material(landingGlassTexture.value) }
     private val managedResizeGlassMaterial = lazy { ShellPreviewAppearance.material(managedResizeGlassTexture.value) }
+    private val depthResizeMaterial = lazy { ShellPreviewAppearance.material(resizeGlassTexture.value, depthTest=true) }
+    private val depthManagedResizeMaterial = lazy { ShellPreviewAppearance.material(managedResizeGlassTexture.value, depthTest=true) }
     val resizePreviewMaterial get() = resizeGlassMaterial.value
     val landingPreviewMaterial get() = landingGlassMaterial.value
-    fun previewMaterial(face: ShellPreviewFace?) = when (face) {
-        ShellPreviewFace.MANAGED_RESIZE -> managedResizeGlassMaterial.value
-        ShellPreviewFace.RESIZE -> resizeGlassMaterial.value
+    fun previewMaterial(face: ShellPreviewFace?, readDepth: Boolean = false) = when (face) {
+        ShellPreviewFace.MANAGED_RESIZE -> (if (readDepth) depthManagedResizeMaterial else managedResizeGlassMaterial).value
+        ShellPreviewFace.RESIZE -> (if (readDepth) depthResizeMaterial else resizeGlassMaterial).value
         ShellPreviewFace.LANDING -> landingGlassMaterial.value
-        null -> loadingPreviewMaterial
+        null -> if (readDepth) depthLoadingMaterial.value else loadingPreviewMaterial
     }
     /** Separate opacity for the curved candidate, shared immutable landing texture. */
     fun createCanopyGlassMaterial() = ShellPreviewAppearance.material(landingGlassTexture.value)
@@ -65,9 +69,12 @@ internal class ModelResources : AutoCloseable {
         TextureResource.create(bitmap).also {it.toGlobal()}
     }
     val cursorMesh=MeshResource.createPlane(.022f,.033f).also {it.toGlobal()}
-    val cursorMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-        setBaseColorTexture(cursorTexture);setCullingMode(MaterialCullingMode.NONE);setDepthTest(false);setDepthWrite(false);toGlobal()
+    private fun pointerMaterial(depthTest: Boolean)=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+        setBaseColorTexture(cursorTexture);setCullingMode(MaterialCullingMode.NONE);setDepthTest(depthTest);setDepthWrite(false);toGlobal()
     }
+    val cursorMaterial=pointerMaterial(false)
+    private val depthCursorMaterial=lazy { pointerMaterial(true) }
+    fun cursorMaterial(readDepth: Boolean) = if (readDepth) depthCursorMaterial.value else cursorMaterial
     private val spareControls=ArrayDeque<ModelControlTarget>()
     private val warmControlTypes=arrayOf(ModelControlAppearance.GLOW_CORNER)
     val spareControlCount get()=spareControls.size
@@ -94,6 +101,9 @@ internal class ModelResources : AutoCloseable {
     }
     override fun close() {
         if (orbResources.isInitialized()) orb.close()
+        for (material in listOf(depthLoadingMaterial,depthResizeMaterial,depthManagedResizeMaterial,depthCursorMaterial)) {
+            if (material.isInitialized()) material.value.close()
+        }
         if (resizeGlassMaterial.isInitialized()) resizeGlassMaterial.value.close()
         if (landingGlassMaterial.isInitialized()) landingGlassMaterial.value.close()
         if (managedResizeGlassMaterial.isInitialized()) managedResizeGlassMaterial.value.close()
@@ -494,10 +504,14 @@ internal class ModelWindow(
         if(closed || bodyDrawLeases.isNotEmpty())return
         bodyDrawLeases+=scene.drawLayers.register(bodyVisual,id,{
             if(bodyVisible && hostContent==null && firstContentFrame)ModelGeometry(contentGeometry.widthPx,contentGeometry.heightPx,1,1f,1f)else null
-        }){0L}
+        },ownsVideoMaterial=true){0L}
         // The grey size preview replaces the body, below the window's actual controls and panels.
-        bodyDrawLeases+=scene.drawLayers.register(preview,id,{if(bodyVisible && preview.enabled)geometry else null}){1L}
-        bodyDrawLeases+=scene.drawLayers.register(cursor,id,{if(bodyVisible && cursor.enabled)ModelGeometry(32,48,1,.022f,.033f)else null}){3_000_000L}
+        bodyDrawLeases+=scene.drawLayers.register(preview,id,
+            {geometry.takeIf {bodyVisible && preview.enabled}?.copy(widthM=1f,physicalHeightM=1f)},sceneDepth={read ->
+                preview.components.get<ModelComponent>()?.materials?.set(0,scene.resources.previewMaterial(previewGlassFace,read))
+            }){1L}
+        bodyDrawLeases+=scene.drawLayers.register(cursor,id,{if(bodyVisible && cursor.enabled)ModelGeometry(32,48,1,.022f,.033f)else null},
+            sceneDepth={read ->cursor.components.get<ModelComponent>()?.materials?.set(0,scene.resources.cursorMaterial(read))}){3_000_000L}
     }
     private fun releaseBodyDrawLeases() {bodyDrawLeases.forEach {it.close()};bodyDrawLeases.clear()}
     private fun bodyHitVisible()=!closed && placed && !minimized && !resizeMotion.busy && root.enabled &&
@@ -684,7 +698,7 @@ internal class ModelWindow(
         targetsCreated++
         val texture=ModelRenderTrace.section("ss.window.texture_create") {SurfaceRenderTexture(value.widthPx,value.heightPx).also {it.toGlobal()}}
         val material=ModelRenderTrace.section("ss.window.material_create") {VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).also {it.toGlobal()}}
-        // Workspace content is an overlay over scenery, for every family and every Surface generation.
+        // ModelWindowLayers selects depth testing on the live Surface; window pixels never write depth.
         ModelRenderTrace.section("ss.window.material_bind") {material.bindSurfaceRenderTexture(texture);material.setDepthWrite(false);material.setDepthTest(false)}
         val surface=ModelRenderTrace.section("ss.window.surface_acquire") {checkNotNull(texture.acquireSurface())}
         return Target(texture,surface,material,value)

@@ -114,12 +114,12 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         }
         fun local(p: Vector3): Vector3 {val q=p-origin;return Vector3(dot(q,inverseU)-.5f,dot(q,inverseV)-.5f,dot(q,normal))}
 
-        fun overlapInFront(receiver: Plane,viewer: Vector3): ModelOverlapRegion {
+        fun projectedOverlap(receiver: Plane,viewer: Vector3,outline: List<Offset>? = null): ModelOverlapRegion {
             val a=local(receiver.origin)
             val u=local(receiver.origin+receiver.u)-a
             val v=local(receiver.origin+receiver.v)-a
             val eye=local(viewer)
-            if(mask.full)return ModelOcclusionProjection(eye,a,u,v,.5f,.5f).region(true)
+            if(mask.full)return ModelOcclusionProjection(eye,a,u,v,.5f,.5f,outline).region(true)
             val center=Vector3((mask.left+mask.right-1f)/2f,(mask.bottom+mask.top-1f)/2f,0f)
             return ModelOcclusionProjection(eye-center,a-center,u,v,
                 (mask.right-mask.left)/2f,(mask.top-mask.bottom)/2f).region(true)
@@ -252,8 +252,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val containerPolicy = scene.occlusion.containerPolicy
         val widgetMenuFamilies = scene.host.registry.windows.value.values.filter { it.widgetMenu != null }
             .mapTo(hashSetOf()) { it.windowId }
-        // Pointer support and sparse outlines receive clipping without occluding by their bounding box.
-        val occluders=planes.filter {it.member.pointerSupport==null && (it.mask.full || it.foregroundResize) && it.outlines==null}
+        // Pointer support receives clipping without taking hits from other surfaces.
+        val occluders=planes.filter {it.member.pointerSupport==null && (it.mask.full || it.foregroundResize)}
         occluders.forEach {it.prepareProjection()}
         // Geometry is already being sampled for the real collision leaves. Cache only its reach;
         // pointer packets do not enumerate windows or rebuild the clipping/collision resources.
@@ -279,23 +279,34 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                     receiver.foregroundResize,receiver.windowBody)
                 if(!source.mask.full && cornerPriority!=true)continue
                 val sourceFamily=source.member.family;val receiverFamily=receiver.member.family
+                val navigationOverlap=sourceFamily!=receiverFamily &&
+                    (sourceFamily==ShellNavigationBar.Window || receiverFamily==ShellNavigationBar.Window) &&
+                    sourceFamily in priorities && receiverFamily in priorities
+                if(source.outlines!=null && !navigationOverlap)continue
                 // Placement tools and widget business leaves are physical spatial accessories.
                 // Focus promotion must not carve a hole in a physically nearer navigation/body surface.
                 if (placementAccessoryUsesPhysicalHits(source.member.key, receiver.member.key,
                         scene.occlusion.priority.isPinned(sourceFamily), scene.occlusion.priority.isPinned(receiverFamily),
                         sourceFamily in widgetMenuFamilies, receiverFamily in widgetMenuFamilies)) continue
                 val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
-                val high = cornerPriority ?: containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
-                    sourceFamily == receiverFamily -> source.member.order() > receiver.member.order()
-                    pinCrossing || containerPolicy?.sameGroup(sourceFamily, receiverFamily) == true -> (priorities[sourceFamily] ?: -1) > (priorities[receiverFamily] ?: -1)
-                    else -> (ordinaryPriorities[sourceFamily] ?: -1) > (ordinaryPriorities[receiverFamily] ?: -1)
+                val high = cornerPriority ?: if(navigationOverlap) {
+                    priorities.getValue(sourceFamily) > priorities.getValue(receiverFamily)
+                } else {
+                    containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
+                        sourceFamily == receiverFamily -> source.member.order() > receiver.member.order()
+                        pinCrossing || containerPolicy?.sameGroup(sourceFamily, receiverFamily) == true -> (priorities[sourceFamily] ?: -1) > (priorities[receiverFamily] ?: -1)
+                        else -> (ordinaryPriorities[sourceFamily] ?: -1) > (ordinaryPriorities[receiverFamily] ?: -1)
+                    }
                 }
                 if(!high)continue
-                val region=source.overlapInFront(receiver,viewer)
-                if(region.area<=.000001f)continue
-                val vertices=region.vertices
-                val cut=List(vertices.size/2) {i ->Point(vertices[i*2],vertices[i*2+1])}
-                pieces=pieces.flatMap {subtract(it,cut)}
+                val outlines=if(navigationOverlap && source.member.key is NavigationCardKey)
+                    NavigationCardGeometry.hitOutlines else source.outlines
+                if(outlines==null) {
+                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer))
+                } else for(outline in outlines) {
+                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer,outline))
+                    if(pieces.isEmpty())break
+                }
                 if(pieces.isEmpty())break
             }
             val clipped = if(receiver.mask.full)pieces else pieces.mapNotNull {clipRect(it,receiver.mask)}
@@ -309,6 +320,12 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 com.zkwz.spatialstudio.diagnostics.LogLevel.ERROR,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
                 "model_hit_geometry",result="failed",fields=mapOf("reason" to error.javaClass.simpleName))
         }
+    }
+    private fun subtractProjected(pieces: List<List<Point>>,region: ModelOverlapRegion): List<List<Point>> {
+        if(region.area<=.000001f)return pieces
+        val vertices=region.vertices
+        val cut=List(vertices.size/2) {i ->Point(vertices[i*2],vertices[i*2+1])}
+        return pieces.flatMap {subtract(it,cut)}
     }
     /** A convex subtraction partitions only the remaining inside part; outside pieces never overlap. */
     private fun subtract(polygon: List<Point>,cut: List<Point>): List<List<Point>> {

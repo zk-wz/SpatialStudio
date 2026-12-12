@@ -74,13 +74,13 @@ internal object ShellPreviewAppearance {
         return try { TextureResource.create(bitmap).also { it.toGlobal() } } finally { bitmap.recycle() }
     }
 
-    fun material(texture: TextureResource): UnlitMaterial = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+    fun material(texture: TextureResource, depthTest: Boolean = false): UnlitMaterial = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
         setBaseColor(Color4(1f, 1f, 1f, 1f))
         setBaseColorTexture(texture)
         setOpacity(1f)
         setCullingMode(MaterialCullingMode.NONE)
         setDepthWrite(false)
-        setDepthTest(false)
+        setDepthTest(depthTest)
         setApplyToneMapping(false)
         toGlobal()
     }

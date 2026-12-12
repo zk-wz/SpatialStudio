@@ -346,7 +346,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             if(p.occlusionLease==null)p.occlusionLease=scene.occlusion.register("frame-occ-${p.control.name}-${identity}",window.id,window.id,
                 visual,{p.visualGeometry},{!closed && p.occlusionOn && movable()},p.occlusion,caster=false,receiver=true,contours=p.contours)
             if(p.drawLease==null)p.drawLease=scene.drawLayers.register(visual,window.id,
-                {if(visual.enabled)p.visualGeometry else null},foregroundResize={foregroundResize(p)}) {order(p)}
+                {if(visual.enabled)p.visualGeometry else null},foregroundResize={foregroundResize(p)},ownsVideoMaterial=true) {order(p)}
         }
         layout()
     }

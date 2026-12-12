@@ -1,5 +1,7 @@
 # 真机验证索引
 
+2026-12-11 [透视开口下桌体持续闪烁](device-validation-phase6.md#透视开口下桌体持续闪烁)：马达加斯加岛已有日志确认桌体两份Portal副本与主Stage混合材质路径；用户复验关闭主Stage混合叶无效且日志确认分支执行，改为拆分桌体金属及玻璃独立渲染叶，实际像素待复验。
+
 [Shared 通用与输入横排和字号滑块](device-validation-phase6.md#shared-通用与输入横排和字号滑块)：Swan 6.4.0 核对 Shared 两页实际布局及三档显示；未改设备偏好，Full 与头显拖动未实测。
 
 [Shared 主窗固定尺寸与侧栏导航](device-validation-phase6.md#shared-主窗固定尺寸与侧栏导航)：Swan 6.4.0 上放大和缩小请求均未改变内容面；核对设置落点、两处侧栏和入口字样，未捕获过渡中间帧。

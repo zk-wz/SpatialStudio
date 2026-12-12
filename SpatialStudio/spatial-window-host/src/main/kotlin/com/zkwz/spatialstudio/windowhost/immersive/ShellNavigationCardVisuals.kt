@@ -47,6 +47,7 @@ internal object NavigationCardGeometry {
     const val Corner = 11f
     val outline = Rect(-CardWidth / 2f, -CardHeight / 2f, CardWidth / 2f, CardHeight / 2f).navigationOutline()
     val collisionOutline = navigationRoundedOutline(CardWidth, CardHeight, Corner)
+    val hitOutlines = listOf(collisionOutline.map {Offset(.5f+it.x/CardWidth,.5f+it.y/CardHeight)})
     private val metresPerDp get() = ShellNavigationBar.WidthMeters / ShellNavigationBar.Width.value
 
     fun local(point: Offset, depth: Float = 0f) = Vector3(

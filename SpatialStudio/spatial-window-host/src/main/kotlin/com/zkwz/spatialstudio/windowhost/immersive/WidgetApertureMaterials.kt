@@ -103,8 +103,8 @@ internal class WidgetApertureMaterials : AutoCloseable {
         setParameter("apertureCount", count)
     }
 
-    fun bind(root: Entity): AutoCloseable {
-        val lease = Lease()
+    fun bind(root: Entity, excluded: Entity? = null): AutoCloseable {
+        val lease = Lease(excluded)
         leases.add(lease)
         try {
             lease.attach(root)
@@ -112,10 +112,10 @@ internal class WidgetApertureMaterials : AutoCloseable {
         } catch (failure: Throwable) { lease.close(); throw failure }
     }
 
-    private inner class Lease : AutoCloseable {
+    private inner class Lease(private val excluded: Entity?) : AutoCloseable {
         private val slots = ArrayList<Slot>()
         fun attach(entity: Entity) {
-            entity.components.get<ModelComponent>()?.let { model ->
+            if (entity != excluded) entity.components.get<ModelComponent>()?.let { model ->
                 val materials = model.materials
                 for (i in 0 until materials.size) {
                     val donor = materials[i]

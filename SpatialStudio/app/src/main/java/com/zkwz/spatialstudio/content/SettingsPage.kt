@@ -20,6 +20,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -48,17 +52,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
 import com.zkwz.spatialstudio.windowhost.InputMethodSettings
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Text
@@ -79,6 +90,7 @@ import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class SettingsSection(val iconResource: Int, val labelResource: Int) {
@@ -403,40 +415,41 @@ private fun FontSizeSetting(graph: AppGraph) {
     val restartRequired by graph.settings.fontRestartRequired.collectAsState()
     val enabled = preferences.ready && preferences.writable && !saving && !restartState.running
     val saved = preferences.values.linuxFontSize
-    var draftPosition by remember { mutableStateOf<Float?>(null) }
+    var draft by remember { mutableStateOf<GuestFontSize?>(null) }
     val presets = GuestFontSize.entries
     val range = 0f..presets.lastIndex.toFloat()
     val scope = rememberCoroutineScope()
     val title = stringResource(R.string.management_font_size)
     fun select(value: Float) = presets[value.roundToInt().coerceIn(presets.indices)]
-    val position = draftPosition ?: saved.ordinal.toFloat()
-    val selected = select(position)
+    val selected = draft ?: saved
     val displayed = stringResource(R.string.management_scroll_percent, selected.percent)
     fun save(size: GuestFontSize) {
         if (size == saved) {
-            draftPosition = null
+            draft = null
             return
         }
-        draftPosition = size.ordinal.toFloat()
+        draft = size
         val completion = graph.settings.saveLinuxFontSize(size)
         scope.launch {
             completion.await()
-            draftPosition = null
+            draft = null
         }
     }
-    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(position, saving, restartRequired, restartState)
+    val sliderInteractions = remember { MutableInteractionSource() }
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(selected, saving, restartRequired, restartState)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ManagementSectionHeading(title)
         ManagementBody(stringResource(R.string.management_font_help))
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ManagementSubheading(stringResource(R.string.management_font_selected, displayed))
             WorkspaceSlider(
-                value = position,
-                onValueChange = { draftPosition = it },
-                onValueChangeFinished = { draftPosition?.let { save(select(it)) } },
+                value = selected.ordinal.toFloat(),
+                onValueChange = {},
                 valueRange = range,
                 enabled = enabled,
-                modifier = Modifier.fillMaxWidth().semantics {
+                interactionSource = sliderInteractions,
+                modifier = Modifier.fillMaxWidth().fontSizeSliderInput(enabled, sliderInteractions,
+                    preview = { draft = it }, commit = ::save).semantics {
                     contentDescription = title
                     stateDescription = displayed
                     progressBarRangeInfo = ProgressBarRangeInfo(selected.ordinal.toFloat(), range, presets.size - 2)
@@ -471,6 +484,56 @@ private fun FontSizeSetting(graph: AppGraph) {
                     ManagementButton(onClick = { restart.confirmSaved(restartState.request) }) { Text(stringResource(R.string.management_restart_confirm)) }
                     ManagementButton(onClick = { restart.cancel(restartState.request) }) { Text(stringResource(R.string.management_cancel)) }
                 }
+            }
+        }
+    }
+}
+
+/** Resolve taps and drags from the measured track in the same pointer sequence. */
+@Composable
+private fun Modifier.fontSizeSliderInput(enabled: Boolean, interactions: MutableInteractionSource,
+    preview: (GuestFontSize?) -> Unit, commit: (GuestFontSize) -> Unit): Modifier {
+    val present by rememberUpdatedState(preview)
+    val save by rememberUpdatedState(commit)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    if (!enabled) return this
+    return pointerInput(rtl, interactions) {
+        val presets = GuestFontSize.entries
+        // SpatialUI's regular slider places the endpoint at the center of its 32 dp thumb area.
+        val inset = 16.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(pass = PointerEventPass.Initial)
+            down.consume()
+            if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+            val press = PressInteraction.Press(down.position)
+            interactions.tryEmit(press)
+            var dragging = false
+            var committed = false
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.isConsumed || event.changes.any { it.id != down.id && it.pressed }) break
+                    val delta = change.position - down.position
+                    if (!dragging && maxOf(abs(delta.x), abs(delta.y)) > viewConfiguration.touchSlop) {
+                        if (abs(delta.y) > abs(delta.x)) break
+                        dragging = true
+                    }
+                    if (!dragging && change.pressed) continue
+                    val x = if (rtl) size.width - change.position.x else change.position.x
+                    val fraction = ((x - inset) / (size.width - 2f * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val preset = presets[(fraction * presets.lastIndex).roundToInt()]
+                    change.consume()
+                    if (!change.pressed) {
+                        save(preset)
+                        committed = true
+                        break
+                    }
+                    present(preset)
+                }
+            } finally {
+                interactions.tryEmit(if (committed) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+                if (dragging && !committed) present(null)
             }
         }
     }

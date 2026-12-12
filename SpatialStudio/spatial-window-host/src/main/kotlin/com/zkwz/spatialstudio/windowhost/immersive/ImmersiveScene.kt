@@ -312,7 +312,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
     private fun syncDrawLeaves() {sortViewer?.let {viewer ->
-        drawLayers.sync(owner,viewer,sortForward)
+        drawLayers.sync(owner,viewer,sortForward) {passthroughView()?.baseline}
         val maximum=maxOf(familySortDistances.values.maxOrNull()?:0f,drawLayers.maximumSortDistance)
         environmentDrawOrders.forEach {it.sync(viewer,maximum)}
     }}
@@ -1415,7 +1415,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     internal data class ResolvedSpatialHit(val entity: Entity?, val point: Vector3?)
 
-    /** Ray input follows the UI-over-object render layers; direct contact still uses physical hits. */
+    /** Ray input follows the mixed render layers; direct contact still uses physical hits. */
     private fun rayHit(origin: Vector3, point: Vector3): ResolvedSpatialHit? {
         val delta = point-origin
         val length = delta.length()
@@ -1432,14 +1432,19 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val hit = if (modelPlacement.isDragTarget(first)) {
             val candidates = scene.rayCast(origin, direction, distance,
                 com.pico.spatial.core.ecs.simulation.CollisionCastHitMode.ALL, group, owner)?.results.orEmpty()
-            val order = inputOrderSnapshot()
-            val pinned = candidates.mapNotNull { candidate ->
-                val family = hitPlanes.familyOf(candidate.entity)
-                if (family != null && occlusion.priority.isPinned(family)) candidate to order.indexOf(family) else null
-            }.maxWithOrNull(compareBy({ it.second }, { -it.first.distance }))?.first
-            val panel = candidates.filter { hitPlanes.familyOf(it.entity) != null }.minByOrNull { it.distance }
-            pinned ?: panel ?: if (locked) candidates.filter { !modelPlacement.isLockedBody(hitPlanes.canonical(it.entity)) }
+            val physical = if (locked) candidates.filter { !modelPlacement.isLockedBody(hitPlanes.canonical(it.entity)) }
                 .minByOrNull { it.distance } ?: nearest else nearest
+            val objectRoot = modelPlacement.drawingRoot(hitPlanes.canonical(physical.entity)).takeUnless { locked && physical === nearest }
+            val panels = candidates.mapNotNull { candidate ->
+                val family = hitPlanes.familyOf(candidate.entity) ?: return@mapNotNull null
+                if (objectRoot != null && !drawLayers.panelInFrontOfObject(family, objectRoot)) return@mapNotNull null
+                candidate to family
+            }
+            val order = inputOrderSnapshot()
+            val pinned = panels.mapNotNull { (candidate, family) ->
+                if (occlusion.priority.isPinned(family)) candidate to order.indexOf(family) else null
+            }.maxWithOrNull(compareBy({ it.second }, { -it.first.distance }))?.first
+            pinned ?: panels.minByOrNull { it.first.distance }?.first ?: physical
         } else nearest
         return ResolvedSpatialHit(hitPlanes.canonical(hit.entity), origin + direction * hit.distance)
     }

@@ -70,7 +70,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     private fun registerDraw()=scene.drawLayers.register(visual,family,
         {active?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}},
         alwaysOnTop = key is ShellNotificationKey || key==FullSpaceOnboardingKey || key==FullOnboardingCueKey || key==FullOnboardingSuccessKey || key==FullSideControlHintKey,
-        spatialAnchor = drawable.takeIf { key is ModelPlacementToolbarKey }) {scene.inputChildOrder(key)}
+        spatialAnchor = drawable.takeIf { key is ModelPlacementToolbarKey },ownsVideoMaterial=true) {scene.inputChildOrder(key)}
     private var drawLease: AutoCloseable?=null
     private val retired=ArrayDeque<Pair<Target,Long>>()
     fun countSurfaceTargets(result: ModelSurfaceTargets) {

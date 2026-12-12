@@ -1,11 +1,17 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.ui.geometry.Offset
+
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
 
 /** A view aperture intersected with a receiver plane, without a 3D cone, grid or perspective divide. */
-internal class ModelOcclusionProjection(eye: Vector3,origin: Vector3,u: Vector3,v: Vector3,halfWidth: Float,halfHeight: Float) {
-    private val planes=FloatArray(18)
+internal class ModelOcclusionProjection(eye: Vector3,origin: Vector3,u: Vector3,v: Vector3,halfWidth: Float,halfHeight: Float,
+    outline: List<Offset>? = null) {
+    private val edgeCount=outline?.size ?: 4
+    private val depthPlane=edgeCount+1
+    private val planeCount=depthPlane+1
+    private val planes=FloatArray(planeCount*3)
     private val valid=abs(eye.z)>.00001f && halfWidth>0 && halfHeight>0 &&
         listOf(eye,origin,u,v).all {it.x.isFinite() && it.y.isFinite() && it.z.isFinite()}
     init {
@@ -14,36 +20,52 @@ internal class ModelOcclusionProjection(eye: Vector3,origin: Vector3,u: Vector3,
         val d=floatArrayOf(-sign*u.z,-sign*v.z,sign*(eye.z-origin.z))
         val nx=floatArrayOf(sign*(eye.z*u.x-eye.x*u.z),sign*(eye.z*v.x-eye.x*v.z),sign*(eye.z*origin.x-eye.x*origin.z))
         val ny=floatArrayOf(sign*(eye.z*u.y-eye.y*u.z),sign*(eye.z*v.y-eye.y*v.z),sign*(eye.z*origin.y-eye.y*origin.z))
-        for(i in 0..2) {
-            planes[i]=halfWidth*d[i]+nx[i]
-            planes[3+i]=halfWidth*d[i]-nx[i]
-            planes[6+i]=halfHeight*d[i]+ny[i]
-            planes[9+i]=halfHeight*d[i]-ny[i]
-            planes[12+i]=d[i]
+        if(outline==null) {
+            for(i in 0..2) {
+                planes[i]=halfWidth*d[i]+nx[i]
+                planes[3+i]=halfWidth*d[i]-nx[i]
+                planes[6+i]=halfHeight*d[i]+ny[i]
+                planes[9+i]=halfHeight*d[i]-ny[i]
+            }
+        } else {
+            // A normalized convex outline may be supplied in either winding.
+            var signedArea=0f
+            for(i in outline.indices) {
+                val a=outline[i];val b=outline[(i+1)%edgeCount]
+                signedArea+=a.x*b.y-a.y*b.x
+            }
+            val winding=if(signedArea>=0f)1f else -1f
+            for(i in outline.indices) {
+                val a=outline[i];val b=outline[(i+1)%edgeCount]
+                val dx=b.x-a.x;val dy=b.y-a.y
+                val constant=dy*(a.x-.5f)-dx*(a.y-.5f)
+                for(axis in 0..2) planes[i*3+axis]=winding*(dx*ny[axis]-dy*nx[axis]+constant*d[axis])
+            }
         }
-        planes[14]-=.000001f
+        d.copyInto(planes,edgeCount*3)
+        planes[edgeCount*3+2]-=.000001f
         // sign*p.z >= 0 means the receiver is in front of the aperture, between it and the eye.
-        planes[15]=sign*u.z;planes[16]=sign*v.z;planes[17]=sign*origin.z
+        planes[depthPlane*3]=sign*u.z;planes[depthPlane*3+1]=sign*v.z;planes[depthPlane*3+2]=sign*origin.z
     }
     fun region(receiverInFront: Boolean): ModelOverlapRegion {
         if(!valid)return ModelOverlapRegion.EMPTY
         var fullyInside=true
         // Reject disjoint quads and share fully-covered rectangles without allocating clipping buffers.
-        for(plane in 0..5) {
-            val flip=if(plane==5 && !receiverInFront)-1f else 1f
+        for(plane in depthPlane downTo 0) {
+            val flip=if(plane==depthPlane && !receiverInFront)-1f else 1f
             val a=planes[plane*3]*flip;val b=planes[plane*3+1]*flip
-            val c=planes[plane*3+2]*flip-if(plane==5 && !receiverInFront).00001f else 0f
+            val c=planes[plane*3+2]*flip-if(plane==depthPlane && !receiverInFront).00001f else 0f
             if(maxOf(c,c+a,c+b,c+a+b)<0f)return ModelOverlapRegion.EMPTY
             if(minOf(c,c+a,c+b,c+a+b)<0f)fullyInside=false
         }
         if(fullyInside)return ModelOverlapRegion.FULL
-        var input=FloatArray(24)
-        var output=FloatArray(24)
+        var input=FloatArray((4+2*planeCount)*2)
+        var output=FloatArray(input.size)
         input[2]=1f;input[4]=1f;input[5]=1f;input[7]=1f
         var count=4
-        for(plane in 0..5) {
-            val flip=if(plane==5 && !receiverInFront)-1f else 1f
-            val a=planes[plane*3]*flip;val b=planes[plane*3+1]*flip;val c=planes[plane*3+2]*flip-if(plane==5 && !receiverInFront).00001f else 0f
+        for(plane in 0..depthPlane) {
+            val flip=if(plane==depthPlane && !receiverInFront)-1f else 1f
+            val a=planes[plane*3]*flip;val b=planes[plane*3+1]*flip;val c=planes[plane*3+2]*flip-if(plane==depthPlane && !receiverInFront).00001f else 0f
             var ax=input[(count-1)*2];var ay=input[(count-1)*2+1];var da=a*ax+b*ay+c
             var next=0
             for(i in 0 until count) {

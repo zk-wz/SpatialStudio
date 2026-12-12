@@ -17,9 +17,12 @@ internal class ModelWindowLayers {
         val members=ArrayList<Leaf>() // Registration order is the tie-breaker for equal child orders.
         var rank=0f
         var physicalDepth=0f
+        var objectBounds: (() -> ModelObjectBounds)? = null
+        var inFrontOf=emptySet<Any>()
     }
     private class Leaf(val entity: Entity,val family: Family,val geometry: ()->ModelGeometry?,
-        val foregroundResize: ()->Boolean,val alwaysOnTop: Boolean,val order: ()->Long,val frontBlend: Boolean) {
+        val foregroundResize: ()->Boolean,val alwaysOnTop: Boolean,val order: ()->Long,val frontBlend: Boolean,
+        val sceneDepth: ((Boolean)->Unit)?) {
         val sorting=SortAsUIElementComponent(0f).also {entity.components.set(it)}
         var lastBias=0f
         var point: Vector3?=null
@@ -29,6 +32,13 @@ internal class ModelWindowLayers {
         var overlaySorting: SortAsUIElementComponent?=null
         var lastOverlayBias=0f
         var opacity: OpacityControllerComponent?=null
+        var readsSceneDepth=false
+        fun updateSceneDepth(read: Boolean): Boolean {
+            if (readsSceneDepth==read || sceneDepth==null) return false
+            sceneDepth.invoke(read)
+            readsSceneDepth=read
+            return true
+        }
     }
     val stack=ModelWindowStack()
     private val leaves=linkedMapOf<Entity,Leaf>()
@@ -40,20 +50,27 @@ internal class ModelWindowLayers {
     private var mixedCount=0
     private var windowOrderFacts=emptyMap<Any,ModelWindowStack.Window>()
     private var feedbackFamilies=emptySet<Any>()
+    private var inputRanks=emptyMap<Any,Float>()
     private val reservedTopSlot get()=if(leaves.values.any {it.alwaysOnTop && it.entity.enabled})1 else 0
     val maximumSortDistance get()=depth(mixedCount+reservedTopSlot,0f,extent,childSpan)
     fun register(entity: Entity,family: Any?,geometry: ()->ModelGeometry? = {null},
-        foregroundResize: ()->Boolean = {false},alwaysOnTop: Boolean = false,spatialAnchor: Entity? = null,order: ()->Long): AutoCloseable {
+        foregroundResize: ()->Boolean = {false},alwaysOnTop: Boolean = false,spatialAnchor: Entity? = null,
+        ownsVideoMaterial: Boolean = false,sceneDepth: ((Boolean)->Unit)? = null,order: ()->Long): AutoCloseable {
         val group=families.getOrPut(family) {Family(family,spatialAnchor)}
-        return registerLeaf(entity,group,geometry,foregroundResize,alwaysOnTop,order)
+        val depth = if (ownsVideoMaterial) ({ read: Boolean ->
+            entity.components.get<VideoComponent>()?.getVideoMaterial()?.setDepthTest(read)
+            Unit
+        }) else sceneDepth
+        return registerLeaf(entity,group,geometry,foregroundResize,alwaysOnTop,order,sceneDepth=depth)
     }
     private fun registerLeaf(entity: Entity, group: Family, geometry: ()->ModelGeometry?, foregroundResize: ()->Boolean,
-        alwaysOnTop: Boolean, order: ()->Long, frontBlend: Boolean = false): AutoCloseable {
-        val leaf=Leaf(entity,group,geometry,foregroundResize,alwaysOnTop,order,frontBlend)
+        alwaysOnTop: Boolean, order: ()->Long, frontBlend: Boolean = false, sceneDepth: ((Boolean)->Unit)? = null): AutoCloseable {
+        val leaf=Leaf(entity,group,geometry,foregroundResize,alwaysOnTop,order,frontBlend,sceneDepth)
         check(leaves.put(entity,leaf)==null)
         group.members.add(leaf)
         return AutoCloseable {
             if(leaves.remove(entity)===leaf) {
+                leaf.updateSceneDepth(false)
                 group.members.remove(leaf)
                 if(group.members.isEmpty())families.remove(group.key)
                 leaf.overlay?.let {it.removeFromParent();it.destroy()}
@@ -63,7 +80,8 @@ internal class ModelWindowLayers {
     }
     /** Placement owns the renderable tree and releases these leases before destroying its Stage root.
      * Do not register the background or the copies inside its Portal worlds. */
-    fun registerSpatial(anchor: Entity, visual: Entity, frontBlend: Entity? = null): AutoCloseable {
+    fun registerSpatial(anchor: Entity, visual: Entity, frontBlend: Entity? = null,
+        bounds: (() -> ModelObjectBounds)? = null): AutoCloseable {
         val family=families.getOrPut(anchor) { Family(anchor, anchor) }
         val registrations=ArrayList<AutoCloseable>()
         val frontBlendId=frontBlend?.getUUID()
@@ -82,8 +100,13 @@ internal class ModelWindowLayers {
             if (family.members.isEmpty()) families.remove(anchor)
             throw failure
         }
+        if (bounds != null) family.objectBounds=bounds
         return AutoCloseable {
             registrations.asReversed().forEach { it.close() }
+            if (bounds != null && family.objectBounds===bounds) {
+                family.objectBounds=null
+                family.inFrontOf=emptySet()
+            }
             if (family.members.isEmpty()) families.remove(anchor)
         }
     }
@@ -91,9 +114,55 @@ internal class ModelWindowLayers {
         windowOrderFacts=windows.associateBy { it.id }
         feedbackFamilies=feedback
     }
+    fun panelInFrontOfObject(panel: Any, objectRoot: Entity): Boolean =
+        (inputRanks[panel] ?: Float.POSITIVE_INFINITY) > (inputRanks[objectRoot] ?: -1f)
+
+    private fun projectedPanels(owner: Entity, viewer: Vector3, eyes: List<Vector3>): Map<Any, List<ModelObjectPanel>> = buildMap {
+        for ((key,family) in families) {
+            if (key==null || key !is ModelPlacementToolbarKey &&
+                (key !in windowOrderFacts || key in feedbackFamilies)) continue
+            val planes=buildList {
+                for (leaf in family.members) {
+                    if (!leaf.entity.enabled || leaf.alwaysOnTop || leaf.foregroundResize()) continue
+                    val geometry=leaf.geometry() ?: continue
+                    val center=(leaf.point ?: continue)+viewer
+                    val right=leaf.entity.convertPositionTo(Vector3(geometry.widthM/2f,0f,0f),owner)-center
+                    val up=leaf.entity.convertPositionTo(Vector3(0f,geometry.heightM/2f,0f),owner)-center
+                    eyes.forEach {eye ->add(ModelObjectPanel(center,right,up,eye))}
+                }
+            }
+            if(planes.isNotEmpty()) put(key,planes)
+        }
+    }
+
+    private fun objectLayer(family: Family, panels: Map<Any, List<ModelObjectPanel>>): ModelObjectLayer {
+        val bounds=family.objectBounds?.invoke()
+        if (bounds==null) return ModelObjectLayer(family.physicalDepth,emptySet(),emptySet())
+        val front=mutableSetOf<Any>()
+        val behind=mutableSetOf<Any>()
+        val reachesInFront=mutableSetOf<Any>()
+        for ((key,planes) in panels) {
+            val wasInFront=key in family.inFrontOf
+            val pinned=windowOrderFacts[key]?.pinned==true
+            var overlaps=false
+            var blocked=false
+            for (plane in planes) {
+                val span=plane.overlap(bounds) ?: continue
+                overlaps=true
+                if (span.nearest>0f) reachesInFront.add(key)
+                if (pinned || !modelObjectClearsPanel(span.farthest,wasInFront)) blocked=true
+            }
+            if (blocked) behind.add(key) else if (overlaps) front.add(key)
+        }
+        family.inFrontOf=front
+        return ModelObjectLayer(family.physicalDepth,front,behind,reachesInFront)
+    }
     /** The old target remains alive until existing frame retirement; no Surface or producer is copied.
-     * Window materials keep their own depth-test/write-disabled UI state across replacements. */
-    fun refresh(entity: Entity) {leaves[entity]?.let {leaf ->leaf.overlay?.let {copyRenderable(entity,it)}}}
+     * Apply the current receiver policy to the replacement before it becomes the source of an overlay. */
+    fun refresh(entity: Entity) {leaves[entity]?.let {leaf ->
+        if (leaf.readsSceneDepth) leaf.sceneDepth?.invoke(true)
+        leaf.overlay?.let {copyRenderable(entity,it)}
+    }}
     private fun copyRenderable(source: Entity,target: Entity): Boolean {
         source.components.get<VideoComponent>()?.let {
             target.components.remove(ModelComponent::class.java)
@@ -118,7 +187,7 @@ internal class ModelWindowLayers {
         }
         return false
     }
-    fun sync(owner: Entity,viewer: Vector3,forward: Vector3) {
+    fun sync(owner: Entity,viewer: Vector3,forward: Vector3,eyeBaseline: ()->Vector3?) {
         var maxRadiusSquared=1f
         for(leaf in leaves.values) {
             val point=leaf.entity.convertPositionTo(Vector3.ZERO,owner)-viewer
@@ -128,24 +197,38 @@ internal class ModelWindowLayers {
             } else {leaf.point=null;leaf.overlay?.enabled=false}
         }
         extent=kotlin.math.sqrt(maxRadiusSquared)
-        val objects=LinkedHashMap<Any,Float>()
+        val objects=LinkedHashMap<Any,ModelObjectLayer>()
         val accessories=LinkedHashMap<Any,Float>()
+        val panels=if (families.values.any {it.objectBounds!=null && it.spatialAnchor?.enabled==true}) {
+            val halfBaseline=eyeBaseline()?.times(.5f)
+            val eyes=if (halfBaseline!=null) listOf(viewer-halfBaseline,viewer,viewer+halfBaseline) else listOf(viewer)
+            projectedPanels(owner,viewer,eyes)
+        } else emptyMap()
         for (family in families.values) {
             val anchor=family.spatialAnchor ?: continue
             family.physicalDepth=Vector3.dot(anchor.convertPositionTo(Vector3.ZERO,owner)-viewer,forward)
             if (anchor.enabled) {
                 val key=family.key ?: anchor
-                (if(key is ModelPlacementToolbarKey)accessories else objects)[key]=family.physicalDepth
-            }
+                if(key is ModelPlacementToolbarKey)accessories[key]=family.physicalDepth
+                else objects[key]=objectLayer(family,panels)
+            } else family.inFrontOf=emptySet()
         }
         val mixedBase=layeredSpatialOrder(stack.base,windowOrderFacts,objects,accessories,feedbackFamilies)
         val mixedNext=if (stack.incoming!=null) layeredSpatialOrder(stack.next,windowOrderFacts,objects,accessories,feedbackFamilies) else mixedBase
-        mixedCount=mixedBase.size
+        val readDepth = if (mixedBase===mixedNext) mixedBase.depthReaders else mixedBase.depthReaders.intersect(mixedNext.depthReaders)
+        mixedCount=mixedBase.groups.size
         val baseCount=mixedCount
         val count=baseCount+reservedTopSlot
         val incoming=stack.incomingFamilies
+        val incomingRanks=if(incoming.isEmpty()) emptyMap() else
+            mixedNext.groups.withIndex().filter {it.value in incoming}.associate {it.value to it.index+.5f}
+        inputRanks=if (objects.isEmpty()) emptyMap() else buildMap {
+            mixedBase.groups.forEachIndexed {index,key ->put(key,index.toFloat())}
+            // The original object stays in its base slot during the window's existing blend.
+            if (stack.blend>=.5f) putAll(incomingRanks)
+        }
         for(family in families.values)family.rank=baseCount.toFloat()
-        mixedBase.forEachIndexed {index,key ->families[key]?.rank=index.toFloat()}
+        mixedBase.groups.forEachIndexed {index,key ->families[key]?.rank=index.toFloat()}
         childSpan=0f
         for(family in families.values) {
             if (family.spatialAnchor != null) continue
@@ -173,6 +256,9 @@ internal class ModelWindowLayers {
         }
         for(leaf in leaves.values) {
             val foregroundResize=leaf.foregroundResize()
+            if (leaf.updateSceneDepth(!foregroundResize && !leaf.alwaysOnTop && leaf.family.key in readDepth)) {
+                leaf.overlay?.let {copyRenderable(leaf.entity,it)}
+            }
             val rank=leaf.family.rank
             val point=leaf.point?:continue
             val offset=leaf.offset
@@ -201,7 +287,7 @@ internal class ModelWindowLayers {
             leaf.overlay?.let {overlay ->
                 // Inherits the source's true transform, masks, material and opacity, never its input.
                 if(active) {
-                    val overlayRank=mixedNext.indexOf(leaf.family.key).toFloat()+.5f
+                    val overlayRank=incomingRanks[leaf.family.key] ?: -.5f
                     val overlayBias=bias(point,forward,depth(count,overlayRank,extent,childSpan)-offset)
                     if(overlayBias!=leaf.lastOverlayBias) {
                         leaf.overlaySorting!!.distanceBias=overlayBias
@@ -213,13 +299,14 @@ internal class ModelWindowLayers {
             }
         }
     }
-    fun pause() {leaves.values.forEach {it.overlay?.enabled=false};stack.reset()}
+    fun pause() {leaves.values.forEach {it.overlay?.enabled=false;it.updateSceneDepth(false)};stack.reset()}
     companion object {
-        /** Stage background, then three-dimensional objects (back-to-front), then the UI stack.
-         * The placement toolbar is a real panel: keep its relative window order, not the object's layer. */
+        data class SpatialOrder(val groups: List<Any>, val depthReaders: Set<Any> = emptySet())
+
+        /** Insert whole objects into the existing UI stack without changing the windows' relative order. */
         fun layeredSpatialOrder(order: List<Any>, windows: Map<Any,ModelWindowStack.Window>,
-            objects: Map<Any,Float>, accessories: Map<Any,Float>, feedback: Set<Any>): List<Any> {
-            if (objects.isEmpty() && accessories.isEmpty()) return order
+            objects: Map<Any,ModelObjectLayer>, accessories: Map<Any,Float>, feedback: Set<Any>): SpatialOrder {
+            if (objects.isEmpty() && accessories.isEmpty()) return SpatialOrder(order)
             val mixed=order.toMutableList()
             for ((key,depth) in accessories.entries.sortedByDescending { it.value }) {
                 val index=mixed.indexOfFirst { id ->
@@ -227,9 +314,39 @@ internal class ModelWindowLayers {
                 }
                 mixed.add(if (index<0) mixed.size else index,key)
             }
+            if (objects.isEmpty()) return SpatialOrder(mixed)
             val firstUi=mixed.indexOfFirst { it in windows || it in accessories || it in feedback }
-            mixed.addAll(if(firstUi<0)mixed.size else firstUi,objects.entries.sortedByDescending {it.value}.map {it.key})
-            return mixed
+                .takeIf {it>=0} ?: mixed.size
+            val slots=objects.keys.associateWithTo(mutableMapOf()) {firstUi}
+            val blocked=mutableSetOf<Any>()
+            val depthReaders=mutableSetOf<Any>()
+            for (index in firstUi until mixed.size) {
+                val panel=mixed[index]
+                if (panel in feedback) break
+                // The shared depth buffer cannot distinguish a legitimate foreground object from
+                // another object physically in front that must let this panel draw intact.
+                val keepPanelWhole=objects.any { (key,layer) ->
+                    panel in layer.reachesInFrontOf && (key in blocked || panel !in layer.inFrontOf)
+                }
+                for ((key,layer) in objects) {
+                    if (panel in layer.behind || keepPanelWhole && panel in layer.inFrontOf) blocked.add(key)
+                    if (key !in blocked && panel in layer.inFrontOf) {
+                        slots[key]=index+1
+                        depthReaders.add(panel)
+                    }
+                }
+            }
+            val insertions=mutableMapOf<Int,MutableList<Any>>()
+            for ((key,objectLayer) in objects.entries.sortedByDescending {it.value.depth}) {
+                insertions.getOrPut(slots.getValue(key)) {mutableListOf()}.add(key)
+            }
+            return SpatialOrder(buildList {
+                for ((index,key) in mixed.withIndex()) {
+                    insertions[index]?.let(::addAll)
+                    add(key)
+                }
+                insertions[mixed.size]?.let(::addAll)
+            },depthReaders)
         }
         // Skinned transparent layers can have exactly the same entity origin. Reserve a
         // within-family front offset for an authored outer layer; actual depth testing still applies.

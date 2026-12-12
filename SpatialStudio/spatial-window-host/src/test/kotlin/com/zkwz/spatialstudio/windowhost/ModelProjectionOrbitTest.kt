@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.ui.geometry.Offset
 import com.pico.spatial.core.math.Vector3
 import org.junit.Assert.*
 import org.junit.Test
@@ -33,6 +34,18 @@ class ModelProjectionOrbitTest {
         val projection=parallel(-1f)
         assertEquals(0f,projection.region(receiverInFront=true).area,0f)
         assertEquals(1f,projection.region(receiverInFront=false).area,.00001f)
+    }
+    @Test fun aNavigationOutlineClipsOnlyItsProjectedInteriorInEitherWinding() {
+        val outline=listOf(Offset.Zero,Offset(1f,0f),Offset(0f,1f))
+        for(points in listOf(outline,outline.asReversed())) {
+            val projection=ModelOcclusionProjection(eye,Vector3(-.5f,-.5f,1f),
+                Vector3(1f,0f,0f),Vector3(0f,1f,0f),.5f,.5f,points)
+            val region=projection.region(receiverInFront=true)
+            assertEquals(.125f,region.area,.00001f)
+            assertTrue(region.contains(.3f,.3f))
+            assertFalse(region.contains(.7f,.7f))
+            assertEquals(0f,projection.region(receiverInFront=false).area,0f)
+        }
     }
     @Test fun disjointProjectedFootprintsHaveNoRelation() {
         assertEquals(0f,parallel(1f,3f).region(receiverInFront=true).area,0f)

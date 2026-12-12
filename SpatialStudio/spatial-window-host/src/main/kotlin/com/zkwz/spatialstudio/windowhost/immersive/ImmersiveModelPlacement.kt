@@ -747,7 +747,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             }
             val support = MountBody.model(model,bounds.halfExtent,bounds.center,rigidBack)
             val propId = if (model == PlacementModel.CUBOID || model is PlacementModel.Prop) savedPropId ?: UUID.randomUUID().toString() else null
-            return Instance(model, propId, root, visual, bounds.center, bounds.halfExtent, poseFor(bounds.size), rig, face, support, locked, widgetYaw, savedDistanceScale, menuExpanded)
+            val apertureBody = (model as? PlacementModel.Prop)?.let { propAssets.getValue(it.kind).bindApertureBody(loaded) }
+            return Instance(model, propId, root, visual, bounds.center, bounds.halfExtent, poseFor(bounds.size), rig, face, apertureBody, support, locked, widgetYaw, savedDistanceScale, menuExpanded)
                 .also { instance = it }
         } catch (failure: Exception) {
             rig?.close()
@@ -818,6 +819,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun isBody(entity: Entity) = instances.containsKey(entity.getUUID())
     fun isLockedBody(entity: Entity) = instances[entity.getUUID()]?.locked == true
     private fun handle(id: Long) = if (selectionVisual.isInitialized()) selectionVisual.value.hit(id) else null
+    fun drawingRoot(entity: Entity): Entity? = entity.getUUID().let { id -> instances[id]?.root ?: handle(id)?.instance?.root }
     fun isDragTarget(entity: Entity) = entity.getUUID().let { id ->
         val instance=instances[id] ?: handle(id)?.instance
         instance!=null && (!scene.onboarding.active || scene.onboarding.environmentObjectInput && instance===lessonInstance)
@@ -1528,7 +1530,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     private inner class Instance(
         val model: PlacementModel, val propId: String?, val root: Entity, val visual: Entity, val center: Vector3,
         val half: Vector3, initialPose: ShellPose, private val rig: WidgetDeskNoteRig?, private val face: DeskWidgetFace?,
-        val support: MountBody?, var locked: Boolean, var widgetYaw: Float,
+        private val apertureBody: TableApertureBody?, val support: MountBody?, var locked: Boolean, var widgetYaw: Float,
         savedDistanceScale: ModelDistanceScale?, initialMenuExpanded: Boolean,
     ) : AutoCloseable {
         var menuExpanded = initialMenuExpanded
@@ -1539,7 +1541,11 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         private val portalVisuals = linkedMapOf<Entity, PortalVisual>()
         private var stageMask: AutoCloseable? = null
         private var spatialDraw: AutoCloseable? = null
-        fun registerSpatialDraw() { spatialDraw=scene.drawLayers.registerSpatial(root,visual,frontBlend=rig?.cover) }
+        fun registerSpatialDraw() {
+            spatialDraw=scene.drawLayers.registerSpatial(root,visual,frontBlend=rig?.cover ?: apertureBody?.stageGlass) {
+                ModelObjectBounds(presentedPose.copy(scale=presentedPose.scale*visibleScale),half)
+            }
+        }
         val scaleRange = model.scaleRange(half * 2f)
         val interactionBounds = if ((model as? PlacementModel.Widget)?.kind == DeskWidgetKind.AUDIO_VISUALIZER)
             AudioDiscShape.subjectBounds(center) else ContactBounds(half * -1f, half)
@@ -1827,7 +1833,8 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     "opening_cm" to (opening.distance * 100f).roundToInt().toString(),
                     "bounds_near_cm" to ((depth - radius) * 100f).roundToInt().toString(),
                     "bounds_far_cm" to ((depth + radius) * 100f).roundToInt().toString(),
-                    "portal_copies" to portalVisuals.size.toString()))
+                    "portal_copies" to portalVisuals.size.toString(),
+                    "table_body_split" to (apertureBody != null && stageMask != null).toString()))
         }
 
         fun presentInPassthrough(owners: List<Entity>) {
@@ -1836,8 +1843,15 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 portalVisuals.remove(owner)?.close()
             }
             if (receivesAperture) {
-                if (owners.isEmpty()) { stageMask?.close(); stageMask = null }
-                else if (stageMask == null) stageMask = apertureMaterials.bind(visual)
+                if (owners.isEmpty()) {
+                    stageMask?.close()
+                    stageMask = null
+                    apertureBody?.present(false)
+                } else if (stageMask == null) {
+                    apertureBody?.present(true)
+                    try { stageMask = apertureMaterials.bind(visual, apertureBody?.source) }
+                    catch (failure: Exception) { apertureBody?.present(false); throw failure }
+                }
             }
             for (owner in owners) {
                 if (owner !in portalVisuals) portalVisuals[owner] = createPortalVisual(owner)
@@ -1901,13 +1915,16 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 quaternion = from.quaternion
                 scaleVector = from.scaleVector
             }
-            source.components.get<ModelComponent>()?.let { model ->
+            if (source != apertureBody?.source) source.components.get<ModelComponent>()?.let { model ->
                 val slots = model.materials
                 target.components.set(ModelComponent(model.mesh, Array(slots.size) { slots[it] }).apply {
                     isVisible = model.isVisible
                 })
             }
-            source.getChildren().forEach { copyVisualTree(it, target) }
+            for (child in source.getChildren()) {
+                // Blend the glass once on the Stage, over the composed Portal background.
+                if (child != apertureBody?.stageGlass) copyVisualTree(child, target)
+            }
             target.enabled = source.enabled
             return target
         }

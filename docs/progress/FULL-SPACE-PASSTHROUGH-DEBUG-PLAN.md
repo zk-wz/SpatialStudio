@@ -548,3 +548,16 @@
 针对[桌布留在透视开口内的头显截图](../research/device-validation-phase6.md#桌布与桌沿留在透视开口内)，修正遮罩启用条件和静态道具的主 Stage、Portal 视觉实例，保留原玻璃和不透明表面的各自材质。放一张桌子而不放任何小组件，让桌布和玻璃桌沿从窗后移到窗前；再用黑板与上方挂钩横跨窗沿。最后在桌上放日历并移动桌子，确认表面分别按深度透出，吸附仍保持。删除最后一窗应完整恢复外观。静态资产检查及安装不能代替这些头显复验。
 
 07:47 复验仍见桌布和便签，不能用材质参数已打入 APK 作为裁剪通过的证据。模型着色器的眼位、变形后片元和开口平面必须在同一渲染根空间比较；复验覆盖非单位根变换、主 Stage 及 Portal 视觉副本。新建单窗绑定模型时，Debug 记录静止形状包围盒沿窗法线的近端、远端和副本数；负值在画窗一侧，正值在窗后。该记录不含头部或房间坐标，也不把横跨平面的整件模型判为不可见。
+
+## 内置背景透视开口下桌体闪烁
+
+2026-12-11 用户报告存在透视开口时全部桌体连续闪烁，独立桌布正常。[现场](../research/device-validation-phase6.md#透视开口下桌体持续闪烁)确认马达加斯加岛及每桌两份Portal副本；当前Table.bundle的桌体是金属OPAQUE与透明ShaderGraph玻璃同一渲染叶，桌布独立OPAQUE。开口启用后桌体在两个背景世界及主Stage重复绘制，混合叶可能形成透明叠加和深度排序冲突；未获得逐帧像素，不声称唯一原生根因。按[裁剪设计](../design/FULL-SPACE-PASSTHROUGH-DEBUG.md#渲染与验收)及[ModelComponent可见性](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-model-component/index.html)，利用内置场景完整背景Portal覆盖，在两份副本已创建后只退出混合材质静态道具叶的主Stage颜色绘制；保留原模型、玻璃和金属材质状态、桌布、逐眼遮罩、碰撞和窗口优先层序，撤除开口或更换局部照片背景立即恢复源叶。照片局部Portal不是完整覆盖，不套用此排除，尚无其闪烁证据。手测在马达加斯加岛放数张桌、仅创建一个远离桌体的透视窗再移至其前后，核对桌体稳定和玻璃原观感、桌布、遮罩及删除最后一窗。
+
+交付：差异、窗口规格源码编译、模块边界、Debug组装及保留数据仅安装通过（头显14:57:46，旧进程已退出）；未自动启动或运行测试，桌体稳定及透视深度语义待用户复验。
+
+
+用户复验14:57:46安装版仍持续闪烁。[现场](../research/device-validation-phase6.md#透视开口下桌体持续闪烁)确认桌体的主Stage重复颜色退出确实生效，因此撤回该无效排除，不再隐藏主Stage的完整混合叶来代替正常显示。按[裁剪设计](../design/FULL-SPACE-PASSTHROUGH-DEBUG.md#渲染与验收)，核实Table.bundle中桌体网格有两个真实子网格，索引范围分别为0～7050、7050～13662（尾端不含），源材质槽1为金属、2为玻璃。通过art/WidgetAperture/split_table_body.py保留源顶点和索引缓冲，按原MeshPart分别导出单材质绘制资源，使用SDK 6.2.8公开[AssetBundle](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs.resource/-asset-bundle/index.html)与ModelComponent绑定原材料。只有存在开口时才以两个独立渲染叶代替源桌体，Stage使用原有物体排序并指定玻璃后混合，Portal复制拆分后的树，排除隐藏源组件及其遮罩绑定；撤除开口释放副本和遮罩后恢复源模型。桌布、物理和原窗口层级不变。验证目标仍为透视窗创建、桌体在窗外及前后移动、桌布和玻璃观感、删除最后一窗；该分离针对剩余的混合渲染身份，不声称已经确认SDK内部闪烁原因或通过目视验收。
+
+交付：差异静态检查、窗口规格源码编译、模块边界检查、Debug组装及保留数据覆盖安装均通过（头显15:08:41，旧进程已退出）。未运行单元测试或启动应用，实际视觉效果待用户手测。
+
+2026-12-12 用户再次报告放下桌子后创建透视窗会持续闪烁。现有拆分已把玻璃和金属交给独立网格，但两个 Portal 副本仍使用主 Stage 的同一半透明玻璃。按[逐眼裁剪与验收](../design/FULL-SPACE-PASSTHROUGH-DEBUG.md#渲染与验收)，由主 Stage 的既有透明后混合顺序绘制玻璃一次，构建 Portal 副本时跳过对应的玻璃渲染叶。金属、桌布继续沿原 Portal 路径，玻璃沿原逐眼裁剪、原深度测试与局部位姿，最后一窗撤除后沿原路径恢复未拆分桌体。静态检查、Debug 组装、仅安装后，由用户复验原背景的持续闪烁及玻璃在窗前、窗后和窗沿的双眼显示。SDK 公开接口定义目标世界和排序，固件实际合成效果仍需头显确认。[PortalComponent 6.2.8](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-portal-component/index.html) · [SortAsUIElementComponent 6.2.8](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-sort-as-u-i-element-component/index.html)
