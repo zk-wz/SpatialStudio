@@ -24,7 +24,6 @@ enum class DeskWidgetKind(internal val presentationYaw: Float = 0f, internal val
     NOTEBOOK(30f), CALENDAR(defaultScale = .75f), CLOCK(defaultScale = .70f), AUDIO_VISUALIZER(defaultScale = 1.80f);
 
     internal val designTurn = if (presentationYaw == 0f) null else EulerAngles(yaw = presentationYaw).toQuat()
-    internal val menuCounterTurn = designTurn?.conjugate()
 }
 
 sealed interface PlacementModel {

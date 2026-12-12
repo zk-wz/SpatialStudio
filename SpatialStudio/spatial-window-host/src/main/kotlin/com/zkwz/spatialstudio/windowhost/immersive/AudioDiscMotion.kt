@@ -7,8 +7,8 @@ import com.zkwz.spatialstudio.runtime.api.GuestSpectrum
 import kotlin.math.PI
 import kotlin.math.atan2
 
-/** Yaw the group (including its menu), never pitch the platter toward the eyes. */
-internal fun discFacing(center: Vector3, viewer: Vector3, previous: Quat): Quat {
+/** Upright +Z points along the horizontal line from a spatial center toward the viewer. */
+internal fun uprightFacing(center: Vector3, viewer: Vector3, previous: Quat): Quat {
     val x = viewer.x - center.x
     val z = viewer.z - center.z
     val yaw = if (x == 0f && z == 0f) previous.toEulerAngles().yaw else atan2(x, z) * (180f / PI.toFloat())

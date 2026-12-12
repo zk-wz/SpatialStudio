@@ -29,6 +29,9 @@ internal class PropWindowPlacement(private val window: ModelWindow) : AutoClosea
     private var deferred: ShellPose? = null
     var raw: ShellPose? = null; private set
 
+    fun restoreLoadedBinding(attachmentKey: String) {
+        if (key == attachmentKey) restore()
+    }
     fun restore() {
         watch?.close(); watch = null
         if (!available) { detach(); return }

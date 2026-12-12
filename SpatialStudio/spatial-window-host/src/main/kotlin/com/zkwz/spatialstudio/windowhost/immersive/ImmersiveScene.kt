@@ -800,22 +800,45 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     // Environment placement needs the scene and the first real tracking sample, not a UI texture.
     var environmentEyeHeight by mutableStateOf<Float?>(null);private set
     var entryBackdropAttached by mutableStateOf(false); private set
+    private var entryBackdropPresented = false
     var entryEnvironmentPresented by mutableStateOf(false); private set
+    var entryWorkspaceEnvironmentPresented by mutableStateOf(false); private set
+    val navigationAttachmentAllowed get() = placementReady &&
+        (if (onboarding.active) onboarding.teachingNavigation else entryWorkspaceEnvironmentPresented)
     var entryObjectsReady by mutableStateOf(false); private set
     var restoreEntryEnvironmentAfterOnboarding by mutableStateOf(false); private set
     private var gestureEntryPrepared = false
     private var gestureLessonTicked=false
-    fun markEntryEnvironmentPresented(allowObjects: Boolean) {
+    fun markEntryBackdropPresented() {
+        entryBackdropPresented = true
+    }
+
+    fun markEntryEnvironmentPresented(workspace: Boolean) {
         if (closed) return
         if (!entryEnvironmentPresented) {
             entryEnvironmentPresented = true
             reportPresentation("entry_environment_frame")
         }
-        if (allowObjects && !entryObjectsReady) {
-            entryObjectsReady = true
-            modelPlacement.entryEnvironmentReady()
-            reportPresentation("entry_objects_environment_frame")
+        if (workspace && !entryWorkspaceEnvironmentPresented) {
+            entryWorkspaceEnvironmentPresented = true
+            reportPresentation("entry_workspace_environment_frame")
         }
+    }
+
+    private fun presentEntryObjects() {
+        if (entryObjectsReady || !presentationReady) return
+        if (shell.desktop.state.value.mode != ShellDesktopMode.FREEFORM) {
+            if (!region.active) {
+                // A rejected initial plan has no surface to wait for.
+                if (shell.result !is ShellCommandResult.Rejected && shell.transitions.phase != ShellTransitionPhase.FAILED) return
+            } else {
+                if (scheduler.moving(region.target) || hostRasters[region.barKey]?.visible != true) return
+                if (region.emptySurfaceKeys.any { region.surfaceVisible(it) && hostRasters[it]?.visible != true }) return
+            }
+        }
+        entryObjectsReady = true
+        modelPlacement.showEntryObjects()
+        reportPresentation("entry_objects_ready")
     }
     suspend fun prepareGestureEntry() {
         val weights = host.handGestureProfiles.prepareForEntry()
@@ -1226,7 +1249,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val openings = displayed
         try {
             val environmentReady = backdrop?.updateOpenings(openings) != false
-            val modelsReady = modelPlacement.syncPassthroughVisuals(backdrop?.passthroughModelOwners.orEmpty(), backdrop?.modelOpenings.orEmpty())
+            val modelsReady = modelPlacement.syncPassthroughVisuals(backdrop?.passthroughModelOwners.orEmpty(),
+                backdrop?.modelOpenings.orEmpty())
             val ready = environmentReady && modelsReady
             if (ready) passthroughMaskHidden.value = openings.isEmpty()
             passthroughApertures.filter { it.retired }.forEach(::closePassthroughRegion)
@@ -1247,8 +1271,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private fun reportPassthroughFailure(failure: Exception) {
         if (passthroughRegionFailed) return
         passthroughRegionFailed = true
+        val site = failure.stackTrace.firstOrNull { it.className.startsWith("com.zkwz.spatialstudio.") }
         StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "passthrough_window",
-            result = "error", fields = mapOf("reason" to failure.javaClass.simpleName))
+            result = "error", fields = buildMap {
+                put("reason", failure.javaClass.simpleName)
+                site?.let { put("source", "${it.fileName}:${it.lineNumber}") }
+            })
     }
 
     internal fun closePassthroughRegion(aperture: PassthroughAperture) {
@@ -2907,7 +2935,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if (restoreSaved) restoreEntryEnvironmentAfterOnboarding=true
         clearOnboardingTask()
         onboarding.dismiss()
-        if (entryObjectsReady) modelPlacement.entryEnvironmentReady()
+        if (entryObjectsReady) modelPlacement.showEntryObjects()
         val replay=manualOnboardingSnapshot
         manualOnboardingSnapshot=null
         navigationBar.collapse()
@@ -2919,8 +2947,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             } else null
             restore?.let {if(nav.presentImmediate(it))nav.adoptDistanceBaseline()}
             onboardingNavigationCompact=false
-            setOnboardingAlpha(nav,1f)
         }
+        if (replay == null) navigationBar.beginEntryFade(this) else navigationBar.finishEntryFade(this)
         windows.values.forEach {it.setOnboardingSuspended(false)}
         if(replay!=null) {
             modelPlacement.setOnboardingSuspended(false)
@@ -3089,16 +3117,20 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         presentationFrame++
         modelPlacement.releaseRetiredShapes(presentationFrame)
+        presentEntryObjects()
         modelPlacement.tick(time)
         notifications.tick(time)
         frameTimeNanos=time
         reportHeadReadiness()
         captureEnvironmentOrigin()
         if (!placementReady && environmentEyeHeight != null) placementReady=true
+        // The Stage can take over while the saved environment is still loading over passthrough.
+        if (entryBackdropPresented && !host.workspace.isReady() && placementPose() != null)
+            host.workspace.markReady(this)
         windows.values.filter {!it.placed}.forEach {it.placeInitially()}
         scheduler.tick(time)
         windowExit.tick()
-        ModelRenderTrace.section("ss.desktop.prepare") {shell.beforeFrame(time)}
+        if (presentationReady) ModelRenderTrace.section("ss.desktop.prepare") {shell.beforeFrame(time)}
         if (gestureEntryPrepared) {
             val gestureWindow=gestures.windowId?.let(windows::get)
             ModelRenderTrace.section("ss.gesture.tick") {
@@ -3123,8 +3155,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows.values.toList().forEach {it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
         shell.afterFrame(time)
         finishTranslation()
-        desktopPresentation.sync(shell.currentPlan,shell.presentationPreview)
-        region.sync(shell.currentPlan,shell.preview?.second)
+        if (presentationReady) {
+            desktopPresentation.sync(shell.currentPlan,shell.presentationPreview)
+            region.sync(shell.currentPlan,shell.preview?.second)
+        }
         panelVisibility[region.barKey]=region.active
         panelVisibility[region.tooltipKey]=region.surfaceVisible(region.tooltipKey)
         panelVisibility[region.desktopBadgeKey]=region.surfaceVisible(region.desktopBadgeKey)
@@ -3158,9 +3192,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
         }
         hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
+        if (navigationAttachmentAllowed) {
+            navigationBar.tickEntryFade(this, time, hostRasters[ShellNavigationBar.KEY]?.visible == true,
+                (activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion)
+        }
         hitPlanes.tick(head.latestData?.hmdPose?.position)
-        updateShellOverlays(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze,time,eyeSamples?.receivedAt?:0L)
         syncDrawLeaves()
+        updateShellOverlays(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze,time,eyeSamples?.receivedAt?:0L)
         uiInput.gaze(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze)
         updateSideControlHint(time)
         occlusion.tick(time,head.latestData?.hmdPose?.position)
@@ -3170,8 +3208,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             val navigation=navigationBar.presentation
             val reason=when {
                 placementPose()==null -> "hmd_sample"
+                !entryWorkspaceEnvironmentPresented -> "entry_environment"
                 navigation==null || !navigation.placed || !navigation.root.enabled || navigationBar.orb==null -> "navigation_placement"
                 hostRasters[ShellNavigationBar.KEY]?.visible!=true -> "navigation_frame"
+                navigation.desktopAlpha < 1f -> "navigation_fade"
                 else -> "ready"
             }
             if(presentationWaitReason!=reason) {presentationWaitReason=reason;reportPresentation(reason)}
@@ -3316,7 +3356,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         updateDrawOrder(time)
         syncDrawLeaves()
-        if(!presentationReady && placementPose()!=null && raster?.framePrepared==true && onboarding.alpha>0f) {
+        if(!presentationReady && entryEnvironmentPresented && placementPose()!=null && raster?.framePrepared==true && onboarding.alpha>0f) {
             presentationReady=true
             host.workspace.markReady(this)
             reportPresentation("onboarding_frame")
@@ -4043,7 +4083,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         // SDK update observes these values without invalidating the attachment declaration/composition.
         // Read every dependency on each update: no cached geometry may hide resize, popup or proxy changes.
-        val navAllowed=placementReady && (!onboarding.active || onboarding.teachingNavigation)
+        val navAllowed=navigationAttachmentAllowed
         val windowLayouts=windows.values.filter {!onboarding.active || onboarding.isDemo(it.id)}.map {ModelWindowLayout(it,it.geometry,it.minimized,it.contentGeometry,it.resizePhase)}
         val panelLayouts=panels.entries.values.filter {(!onboarding.active || onboarding.isDemo(it.owner)) && componentExposure(it.key,it.owner)!=ShellComponentExposure.NONE}
             .sortedBy {it.order}.map {entry ->ModelPanelLayout(entry,entry.size,entry.alpha,

@@ -218,11 +218,35 @@ internal class ShellNavigationBar {
     var fanEye by mutableStateOf(Vector3(0f, .35f, 1.6f))
         private set
 
+    private var entranceFade: EnvironmentFade? = null
+    private var entranceShown = false
+
+    fun beginEntryFade(scene: ImmersiveScene) {
+        entranceFade = null
+        entranceShown = false
+        presentation?.let { scene.scheduler.setAlpha(it.poseTarget, 0f) }
+    }
+
+    fun finishEntryFade(scene: ImmersiveScene) {
+        entranceFade = null
+        entranceShown = true
+        presentation?.let { scene.scheduler.setAlpha(it.poseTarget, 1f) }
+    }
+
+    fun tickEntryFade(scene: ImmersiveScene, time: Long, frameReady: Boolean, reduced: Boolean) {
+        val window = presentation ?: return
+        if (entranceShown || !frameReady || !window.placed || !window.root.enabled) return
+        val alpha = if (reduced) 1f else (entranceFade ?: EnvironmentFade(durationMillis = 360L)
+            .also { entranceFade = it }).advance(time)
+        if (alpha == 1f) finishEntryFade(scene)
+        else scene.scheduler.setAlpha(window.poseTarget, alpha)
+    }
+
     fun mount(scene: ImmersiveScene, width: Int, height: Int): ModelWindow {
         presentation?.let { return it }
         val metresPerDp = WidthMeters / Width.value
         val window = ModelWindow(Window, scene, LinuxWindowSizing(width, height), -3, {}, persistent = true,
-            initialWidthM = WidthMeters)
+            initialWidthM = WidthMeters, initialDesktopAlpha = 0f)
         presentation = window
         window.placeInitially()
 
@@ -238,7 +262,8 @@ internal class ShellNavigationBar {
         val geometry = ModelGeometry((width * (OrbDiameter / Width)).toInt(),
             (height * (OrbDiameter / Height)).toInt(), 1, diameter, diameter)
         orbHitLease = scene.hitPlanes.register("navigation-orb", Window, sphere, { geometry },
-            { window.placed && window.root.enabled && (!scene.onboarding.active || scene.onboarding.navigationMoveEnabled) }, { 1L },
+            { window.placed && window.root.enabled &&
+                (if (scene.onboarding.active) scene.onboarding.navigationMoveEnabled else window.desktopAlpha > .15f) }, { 1L },
             fullShape = { listOf(ShapeResource.createSphere(it.widthM / 2)) }, depthM = diameter)
         orb = sphere
         orbVisual = ShellNavigationOrb(scene, window.root, orbCenter, diameter)
@@ -382,6 +407,8 @@ internal class ShellNavigationBar {
         orbVisual = null
         presentation?.close()
         presentation = null
+        entranceFade = null
+        entranceShown = false
         orb = null
     }
 

@@ -73,7 +73,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     internal fun rememberPresentation(id: WindowId, value: ShellPresentationMemory): Boolean =
         metadata.commit(metadata.revision, listOf(WindowMetadataMutation.Put(id, ShellMetadata.presentation, value)))
     internal fun forget(id: WindowId) { metadata.removeWindow(id); desktop.remove(id) }
-    /** True only after the current producer has presented its actual entry frame (guide or navigation). */
+    /** True only after the current producer has presented its actual entry frame (guide or Stage backdrop). */
     fun isReady() = presenter!=null && ready.value
 
     fun openOnboarding() { presenter?.openOnboarding() }

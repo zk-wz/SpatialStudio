@@ -10,12 +10,30 @@ internal const val AUDIO_PANEL_BOTTOM_GAP_M = .006f
 internal const val WIDGET_PANEL_FOLD_DEGREES = 20f
 internal const val WIDGET_SUMMON_DISTANCE_M = .94f
 
-/** The manual turn belongs to the physical body; the business leaves use its unturned reference. */
+/** Manual yaw remains part of the physical body, not the panels' facing reference. */
 internal fun widgetTurnedRotation(rotation: Quat, yaw: Float): Quat =
     if (yaw == 0f) rotation else EulerAngles(yaw = yaw).toQuat().times(rotation).normalize()
 
 internal fun widgetMenuReference(body: ShellPose, manualYaw: Float): ShellPose =
     body.copy(rotation = widgetTurnedRotation(body.rotation, -manualYaw))
+
+/** One observer-relative vertical plane for both leaves. Refresh on open or body translation,
+ * never during a stationary toolbar turn, content resize or head-only movement. */
+internal class WidgetMenuFacing {
+    private var position: Vector3? = null
+    private var rotation: Quat? = null
+
+    fun resolve(body: ShellPose, viewer: Vector3?): Quat {
+        val previous = rotation ?: EulerAngles(yaw = body.rotation.toEulerAngles().yaw).toQuat()
+        if (viewer != null && position != body.position) {
+            position = body.position
+            rotation = uprightFacing(body.position, viewer, previous)
+        }
+        return rotation ?: previous
+    }
+
+    fun reset() { position = null; rotation = null }
+}
 
 /** Hinge at the inner edge: each outer edge folds toward the viewer (+Z of the neutral frame). */
 private fun foldedWidgetPanel(edge: Vector3, neutral: Quat, side: Float, width: Float, scale: Float): ShellPose {
@@ -23,11 +41,10 @@ private fun foldedWidgetPanel(edge: Vector3, neutral: Quat, side: Float, width: 
     return ShellPose(edge + rotation.rotateVector(Vector3(side * width * scale * .5f, 0f, 0f)), rotation, scale)
 }
 
-/** Project the body on one shared unturned reference, then locate both inner edges on the same front line. */
+/** Project the unturned body onto the observer's shared upright frame, including pitch/roll.
+ * Both inner edges use the same front line, independently of the shape's authored rotation. */
 internal fun WidgetMenuTarget.menuPose(body: ShellPose, half: Vector3, width: Float, height: Float,
-    contact: DeskPropKind? = null): ShellPose {
-    val neutral = if (contact == DeskPropKind.BLACKBOARD) body.rotation
-        else kind.menuCounterTurn?.let { body.rotation.times(it) } ?: body.rotation
+    neutral: Quat): ShellPose {
     val notebook = kind == DeskWidgetKind.NOTEBOOK
     val factor = body.accessoryScale(kind.defaultScale)
     val gap = NOTE_GAP_M * factor
@@ -35,24 +52,25 @@ internal fun WidgetMenuTarget.menuPose(body: ShellPose, half: Vector3, width: Fl
     val side = if (libraryFor != null) -1f else 1f
     val relative = neutral.conjugate().times(body.rotation)
     val modelX = relative.rotateVector(Vector3(half.x, 0f, 0f))
+    val modelY = relative.rotateVector(Vector3(0f, half.y, 0f))
     val modelZ = relative.rotateVector(Vector3(0f, 0f, half.z))
-    val halfWidth = (abs(modelX.x) + abs(modelZ.x)) * body.scale
-    val front = (abs(modelX.z) + abs(modelZ.z)) * body.scale
+    val halfWidth = (abs(modelX.x) + abs(modelY.x) + abs(modelZ.x)) * body.scale
+    val halfHeight = (abs(modelX.y) + abs(modelY.y) + abs(modelZ.y)) * body.scale
+    val front = (abs(modelX.z) + abs(modelY.z) + abs(modelZ.z)) * body.scale
     val edge = body.position + neutral.rotateVector(Vector3(side * (halfWidth + gap),
-        if (notebook) half.y * body.scale else 0f, front))
+        if (notebook) height * scale * .5f - halfHeight else 0f, front))
     return foldedWidgetPanel(edge, neutral, side, width, scale)
 }
 
 /** The upright card sits beside the fixed platter, not at the front of its animated volume. */
-internal fun audioDiscMenuPose(body: ShellPose, modelCenter: Vector3, width: Float, height: Float): ShellPose {
+internal fun audioDiscMenuPose(body: ShellPose, modelCenter: Vector3, width: Float, height: Float, neutral: Quat): ShellPose {
     val platter = Vector3(0f, AudioDiscShape.restHeightM, 0f) - modelCenter
-    val upright = EulerAngles(yaw = body.rotation.toEulerAngles().yaw).toQuat()
     // The default 180% speaker is a physical model size, not a UI magnification factor.
     val panelScale = body.accessoryScale(DeskWidgetKind.AUDIO_VISUALIZER.defaultScale)
     val offset = Vector3(AudioDiscShape.meterPickRadiusM * body.scale + NOTE_GAP_M * panelScale,
         (AUDIO_PANEL_BOTTOM_GAP_M + height * .5f) * panelScale, 0f)
     val center = body.position + body.rotation.rotateVector(platter * body.scale)
-    return foldedWidgetPanel(center + upright.rotateVector(offset), upright, 1f, width, panelScale)
+    return foldedWidgetPanel(center + neutral.rotateVector(offset), neutral, 1f, width, panelScale)
 }
 
 /** Snapshot the head ray once at summon. Only the object, not its position, stays upright. */

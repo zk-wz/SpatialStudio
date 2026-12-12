@@ -36,7 +36,10 @@ import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -52,6 +55,7 @@ import kotlin.math.sqrt
 
 data class ModelPlacementState(
     val loading: Boolean = false,
+    val entryRestoring: Boolean = false,
     val importedModels: List<PlacementModel.Imported> = emptyList(),
     val worlds: List<SavedModelWorld> = emptyList(),
     val worldDeleteMode: Boolean = false,
@@ -63,6 +67,31 @@ internal data class ModelPlacementToolbarKey(val modelId: Long, val locked: Bool
 
 private const val MODEL_TURN_STEP_DEGREES = 15f
 private const val MODEL_TOOLBAR_IDLE_MS = 5_000L
+private const val WIDGET_MENU_INITIAL_SCALE = .72f
+private const val MODEL_RESTORE_STAGGER_MS = 32L
+
+private fun PlacementModel.attachmentKey(propId: String?): String? =
+    if (this is PlacementModel.Widget) {
+        if (kind == DeskWidgetKind.NOTEBOOK) "book:$widgetId" else "widget:$widgetId"
+    } else propId?.let { "prop:$it" }
+
+/** Keep the saved order where possible, but present an item's saved support before its follower. */
+internal fun restoreModelOrder(saved: List<ModelWorldObject>, bindings: Map<String,PropBinding>): List<ModelWorldObject> {
+    val remaining = saved.toMutableList()
+    val pendingProps = saved.mapNotNullTo(mutableSetOf()) { it.propId }
+    val ordered = ArrayList<ModelWorldObject>(saved.size)
+    while (remaining.isNotEmpty()) {
+        val index = remaining.indexOfFirst { item ->
+            val parent = item.model.attachmentKey(item.propId)?.let(bindings::get)?.propId
+            parent == null || parent !in pendingProps
+        }
+        // Inconsistent old relations still use the existing missing-parent/cycle fallback in PropSurfaces.
+        val next = remaining.removeAt(if (index >= 0) index else 0)
+        next.propId?.let(pendingProps::remove)
+        ordered += next
+    }
+    return ordered
+}
 private fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z
 private fun length(v: Vector3) = sqrt(dot(v, v))
 
@@ -87,7 +116,7 @@ internal fun PlacementModel.toolbarScale(size: Vector3, body: ShellPose): Float 
 }
 
 internal fun propTurn(pose: ShellPose, eye: Vector3): Quat =
-    discFacing(pose.position, eye, pose.rotation).conjugate().times(EulerAngles(yaw = pose.rotation.toEulerAngles().yaw).toQuat()).normalize()
+    uprightFacing(pose.position, eye, pose.rotation).conjugate().times(EulerAngles(yaw = pose.rotation.toEulerAngles().yaw).toQuat()).normalize()
 
 /** A widget's hands control size only; environment models also follow the yaw of the hand span. */
 internal fun PlacementModel.twoHandResize(pose: ShellPose, previous: Vector3, current: Vector3, scaleRange: ClosedFloatingPointRange<Float> = 0f..Float.POSITIVE_INFINITY): ShellPose? {
@@ -131,7 +160,6 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     private val archive = scene.host.modelWorldArchive
     private val library = PlacementModelLibrary(File(scene.activity.filesDir, "placement-models"))
     private var worlds = emptyList<ModelWorldRecord>()
-    private val stagedWorld = mutableListOf<Instance>()
     private val environmentSource get() =
         (scene.activity.applicationContext as SpatialWindowHostProvider).immersiveEnvironments
     private val instances = mutableMapOf<Long, Instance>()
@@ -145,6 +173,9 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     private var deskAssets: WidgetDeskNoteAssets? = null
     private val propAssets = mutableMapOf<DeskPropKind, DeskPropAssets>()
     private val faceAssets = mutableMapOf<DeskWidgetKind, DeskWidgetAssets>()
+    // Only the first acquisition of a shared bundle is serialized; instances never wait for an unrelated model.
+    private val propAssetLoads = DeskPropKind.entries.associateWith { Mutex() }
+    private val widgetAssetLoads = DeskWidgetKind.entries.associateWith { Mutex() }
     private var stageVisible = true
     fun setStageVisible(visible: Boolean) {
         stageVisible = visible
@@ -155,6 +186,37 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         (faceAssets[DeskWidgetKind.AUDIO_VISUALIZER] as? AudioDiscAssets)?.setVisible(stageVisible && !onboardingSuspended && scene.entryObjectsReady)
     }
     private var restorePending = true
+    private var entryRestoreJob: Job? = null
+    private class PreparedModel(val instance: Instance, val parentFirst: String?)
+    private class RestoreBatch(val bindings: Map<String,PropBinding>, val entry: Boolean) {
+        val prepared = ArrayList<PreparedModel>()
+        val pendingProps = mutableSetOf<String>()
+        val windows = bindings.filterKeys { it.startsWith("paper:") || it.startsWith("window:") }
+            .entries.groupBy { it.value.propId }
+        var preparationDone = false
+        var admitted = entry
+        var nextPresentationNanos = 0L
+        val complete = CompletableDeferred<Unit>()
+        private val starts = Mutex()
+        private var lastModelStartNanos: Long? = null
+
+        // Resource preparation of several objects can finish together (particularly a shared
+        // bundle). Space the actual SDK instance starts as well, without holding the lock
+        // during loading or waiting for an object's completion.
+        suspend fun awaitModelStart() = starts.withLock {
+            lastModelStartNanos?.let { last ->
+                val remaining = MODEL_RESTORE_STAGGER_MS * 1_000_000L - (System.nanoTime() - last)
+                if (remaining > 0L) delay((remaining + 999_999L) / 1_000_000L)
+            }
+            lastModelStartNanos = System.nanoTime()
+        }
+
+        fun discardPrepared() {
+            prepared.forEach { it.instance.close() }
+            prepared.clear()
+        }
+    }
+    private var restoreBatch: RestoreBatch? = null
     private val waitingForHead = mutableListOf<PlacementModel>()
     val animating get() = movingModels.isNotEmpty()
     private val reduced get() = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
@@ -192,7 +254,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
     }
     /** One actual visibility gate, including prebuilt imports and portal mirrors. */
-    fun entryEnvironmentReady() {
+    fun showEntryObjects() {
         syncAudioVisibility()
         if (!onboardingSuspended && !scene.onboarding.active)
             instances.values.filter { it !== lessonInstance }.forEach { it.setTutorialHidden(false) }
@@ -281,8 +343,34 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
     private fun worldFailure(failure: Exception) {
         state = state.copy(worldResult = ModelWorldResult.FAILED)
+        val site = failure.stackTrace.firstOrNull { it.className.startsWith("com.zkwz.spatialstudio.") }
         StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, "model_world",
-            result = "error", fields = mapOf("reason" to failure.javaClass.simpleName))
+            result = "error", fields = buildMap {
+                put("reason", failure.javaClass.simpleName)
+                site?.let { put("source", "${it.fileName}:${it.lineNumber}") }
+            })
+    }
+
+    /** Start an empty placement world in the already selected background. Named snapshots stay intact. */
+    fun clearWorld() {
+        state = state.copy(worldOperation = ModelWorldOperation.CLEARING, worldResult = null, worldDeleteMode = false)
+        cancelEntryRestore()
+        waitingForHead.clear()
+        scope.launch {
+            try {
+                loadQueue.withLock {
+                    clearInstances()
+                    releasePlacementAssets()
+                    scene.windows.values.forEach { it.prop.relinquish() }
+                    widgetPlacements.replace(emptyList())
+                    widgetPlacements.replaceBindings(emptyMap())
+                    scene.restorePassthroughRegions(emptyList())
+                    state = state.copy(worldResult = ModelWorldResult.CLEARED)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { worldFailure(failure) }
+            finally { state = state.copy(worldOperation = null) }
+        }
     }
 
     fun saveWorld(name: String) {
@@ -314,17 +402,19 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun importWorld(id: String) {
         val world = worlds.firstOrNull { it.id == id } ?: return
         state = state.copy(worldOperation = ModelWorldOperation.IMPORTING, worldResult = null)
+        val interruptedEntry = restorePending || entryRestoreJob?.isActive == true
+        if (interruptedEntry) cancelEntryRestore()
+        var committed = false
         scope.launch {
             try {
                 loadQueue.withLock {
-                    val prepared = stagedWorld
+                    val restoration = RestoreBatch(world.propBindings, entry = false)
+                    restoreBatch = restoration
                     try {
-                        for (saved in world.objects) {
-                            prepared += createInstance(saved.model, loadModel(saved.model), saved.propId, saved.locked, saved.widgetYaw,
-                                saved.restoredDistanceScale(), saved.menuExpanded) {
-                                ShellPose(saved.position, saved.rotation, saved.scale)
-                            }
-                        }
+                        // Asset failures still leave the old world intact. Preparation uses the same
+                        // independent staggered jobs as normal entry, before the background transaction.
+                        prepareRestoration(restoration, world.objects)
+                        restoration.preparationDone = true
                         try {
                             scene.concealPassthroughForWorldImport()
                             val source = environmentSource
@@ -339,29 +429,28 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                             }
                             if (presented) {
                                 clearInstances()
-                                prepared.forEach { instance ->
-                                    activateInstance(instance)
-                                }
-                                scene.propSurfaces.load(world.propBindings)
-                                restoreFollowers()
+                                scene.propSurfaces.load(emptyMap())
+                                scene.windows.values.forEach { it.prop.restore() }
+                                restoration.admitted = true
+                                try { restoration.complete.await() }
+                                catch (cancelled: CancellationException) { throw cancelled }
+                                catch (failure: Exception) { clearInstances(); throw failure }
+                                scene.windows.values.forEach { it.prop.restore() }
                                 widgetPlacements.replaceBindings(scene.propSurfaces.snapshot().filterValues { it.propId in props })
-                                widgetPlacements.replace(prepared.map(Instance::record))
+                                widgetPlacements.replace(instances.values.map(Instance::record))
                                 scene.host.calendarWidgetMonths.retainOnly(widgets.values.mapNotNullTo(mutableSetOf()) {
                                     it.widget?.takeIf { model -> model.kind == DeskWidgetKind.CALENDAR }?.widgetId
                                 })
-                                prepared.clear()
                                 scene.restorePassthroughRegions(world.passthroughRegions)
                                 state = state.copy(worldResult = ModelWorldResult.IMPORTED)
+                                committed = true
                             } else state = state.copy(worldResult = ModelWorldResult.FAILED)
                         } finally {
                             scene.finishWorldImportPassthrough()
                         }
                     } finally {
-                        for (instance in prepared) if (instance.root.valid) {
-                            instances.remove(instance.root.getUUID())
-                            instance.close()
-                        }
-                        prepared.clear()
+                        if (restoreBatch === restoration) restoreBatch = null
+                        restoration.discardPrepared()
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -370,30 +459,79 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 restorePending = true
                 worldFailure(failure)
             } finally {
+                if (interruptedEntry && !committed) restorePending = true
                 state = state.copy(worldOperation = null)
             }
         }
     }
 
     private fun clearInstances() {
-        pauseMotion()
+        // The whole world is being removed; don't drive its outstanding entrance or
+        // snap animations to their endpoints only to destroy their native entities.
+        finish(commit = false)
+        clearAim()
         clearSelection()
-        instances.values.forEach(Instance::close)
-        instances.clear()
+        // Retire the instance from the live set before any native destructor runs. A
+        // release failure must not leave a destroyed entity eligible for the next frame.
+        while (instances.isNotEmpty()) {
+            val (id, instance) = instances.entries.first()
+            instances.remove(id)
+            instance.close()
+        }
     }
 
-    private suspend fun loadModel(model: PlacementModel): Entity = when (model) {
-        PlacementModel.CUBOID -> scene.activity.assets.open("models/right_cuboid.glb").use { Entity.loadSuspend(it, ModelFormat.GLTF) }
-        is PlacementModel.Prop -> propAssets.getOrPut(model.kind) { DeskPropAssets.load(model.kind, scene.activity) }.create()
-        is PlacementModel.Widget -> when (model.kind) {
-            DeskWidgetKind.NOTEBOOK -> (deskAssets ?: WidgetDeskNoteAssets.load().also { deskAssets = it }).create()
-            DeskWidgetKind.CALENDAR, DeskWidgetKind.CLOCK, DeskWidgetKind.AUDIO_VISUALIZER -> faceAssets.getOrPut(model.kind) {
-                DeskWidgetAssets.load(model.kind, scene.activity, scene.host.calendarWidgetMonths, apertureMaterials).also {
-                    if (it is AudioDiscAssets) it.setVisible(stageVisible && !onboardingSuspended && scene.entryObjectsReady)
-                }
-            }.create()
+    /** Explicit empty-world teardown ends the lifetime of cached model/animation resources.
+     * Named imports retain their assets because their prepared instances may still borrow them. */
+    private fun releasePlacementAssets() {
+        deskAssets.also { deskAssets = null }?.close()
+        while (faceAssets.isNotEmpty()) {
+            val (kind, assets) = faceAssets.entries.first()
+            faceAssets.remove(kind)
+            assets.close()
         }
-        is PlacementModel.Imported -> library.file(model).inputStream().use { Entity.loadSuspend(it, model.format.sdkFormat) }
+        while (propAssets.isNotEmpty()) {
+            val (kind, assets) = propAssets.entries.first()
+            propAssets.remove(kind)
+            assets.close()
+        }
+    }
+
+    private suspend fun loadModel(model: PlacementModel, batch: RestoreBatch? = null): Entity = when (model) {
+        PlacementModel.CUBOID -> {
+            batch?.awaitModelStart()
+            scene.activity.assets.open("models/right_cuboid.glb").use { Entity.loadSuspend(it, ModelFormat.GLTF) }
+        }
+        is PlacementModel.Prop -> {
+            val assets = propAssetLoads.getValue(model.kind).withLock {
+                propAssets.getOrPut(model.kind) { DeskPropAssets.load(model.kind, scene.activity) }
+            }
+            batch?.awaitModelStart()
+            assets.create()
+        }
+        is PlacementModel.Widget -> when (model.kind) {
+            DeskWidgetKind.NOTEBOOK -> {
+                val assets = widgetAssetLoads.getValue(model.kind).withLock {
+                    deskAssets ?: WidgetDeskNoteAssets.load().also { deskAssets = it }
+                }
+                batch?.awaitModelStart()
+                assets.create()
+            }
+            DeskWidgetKind.CALENDAR, DeskWidgetKind.CLOCK, DeskWidgetKind.AUDIO_VISUALIZER -> {
+                val assets = widgetAssetLoads.getValue(model.kind).withLock {
+                    faceAssets.getOrPut(model.kind) {
+                        DeskWidgetAssets.load(model.kind, scene.activity, scene.host.calendarWidgetMonths, apertureMaterials).also {
+                            if (it is AudioDiscAssets) it.setVisible(stageVisible && !onboardingSuspended && scene.entryObjectsReady)
+                        }
+                    }
+                }
+                batch?.awaitModelStart()
+                assets.create()
+            }
+        }
+        is PlacementModel.Imported -> {
+            batch?.awaitModelStart()
+            library.file(model).inputStream().use { Entity.loadSuspend(it, model.format.sdkFormat) }
+        }
     }
 
     fun importModel(input: File, format: PlacementFileFormat) {
@@ -449,7 +587,6 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val target: Entity, val corner: Vector3?, val first: Vector3, val startedMillis: Long) {
         var moved = false
         var free = start
-        val initialMenuContact = instance.turnedMenuContact
         var surface = false
         var snapContact: PlacementContact? = null
         var interruptedSnap: ShellPose? = null
@@ -568,11 +705,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
 
-    private fun activateInstance(instance: Instance,lesson:Boolean=false) {
+    private fun activateInstance(instance: Instance,lesson:Boolean=false, restoredBinding: PropBinding? = null) {
         val key = instance.root.getUUID()
         instances[key] = instance
         try {
-            instance.setTutorialHidden(!(lesson || !onboardingSuspended && !scene.onboarding.active && scene.entryObjectsReady))
             instance.registerSpatialDraw()
             instance.registerProp()
             instance.deskProp?.let { kind ->
@@ -595,6 +731,11 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 instance.describeTools(false)
                 instance.wake()
             }
+            if (restoredBinding != null) {
+                instance.propKey?.let { scene.propSurfaces.loadBinding(it, restoredBinding) }
+                instance.followProp()
+            }
+            instance.setTutorialHidden(!(lesson || !onboardingSuspended && !scene.onboarding.active && scene.entryObjectsReady))
         } catch (failure: Exception) {
             instances.remove(key)
             instance.close()
@@ -603,41 +744,124 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         if (instance.receivesAperture) apertureOwners = null else passthroughOwners = null
     }
 
-    private fun restoreWidgets() {
+    private fun cancelEntryRestore() {
         restorePending = false
-        scope.launch {
-            try {
-                loadQueue.withLock {
-                    val savedItems = widgetPlacements.read()
-                    for (saved in savedItems) {
-                        if (saved.model is PlacementModel.Widget && saved.model.widgetId in widgets || saved.propId in props) continue
-                        try {
-                            activateInstance(createInstance(saved.model, loadModel(saved.model), saved.propId, saved.locked, saved.widgetYaw,
-                                saved.restoredDistanceScale(), saved.menuExpanded) {
-                                ShellPose(saved.position, saved.rotation, saved.scale)
-                            })
-                        } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { widgetFailure(saved.model, failure) }
+        entryRestoreJob?.cancel()
+        entryRestoreJob = null
+        restoreBatch?.takeIf { it.entry }?.let {
+            it.discardPrepared()
+            restoreBatch = null
+        }
+        state = state.copy(entryRestoring = false)
+    }
+
+    /** Launch each preparation on Main at a small fixed offset. The I/O and SDK
+     * suspensions of one instance do not delay launching the next one. */
+    private suspend fun prepareRestoration(batch: RestoreBatch, items: List<ModelWorldObject>) = coroutineScope {
+        val ordered = restoreModelOrder(items, batch.bindings)
+        batch.pendingProps.addAll(ordered.mapNotNull { it.propId })
+        val earlierProps = mutableSetOf<String>()
+        for ((index, saved) in ordered.withIndex()) {
+            if (index > 0) delay(MODEL_RESTORE_STAGGER_MS)
+            // A real support dependency affects presentation only, not the preparation schedule.
+            val parent = saved.model.attachmentKey(saved.propId)?.let(batch.bindings::get)?.propId
+                ?.takeIf { it in earlierProps }
+            saved.propId?.let(earlierProps::add)
+            launch(Dispatchers.Main) {
+                try {
+                    val instance = createInstance(saved.model, loadModel(saved.model, batch), saved.propId, saved.locked, saved.widgetYaw,
+                        saved.restoredDistanceScale(), saved.menuExpanded) {
+                        ShellPose(saved.position, saved.rotation, saved.scale)
                     }
-                    scene.propSurfaces.load(widgetPlacements.readBindings() + scene.propSurfaces.snapshot())
-                    restoreFollowers()
+                    batch.prepared.add(PreparedModel(instance, parent))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    saved.propId?.let(batch.pendingProps::remove)
+                    if (batch.entry) widgetFailure(saved.model, failure) else throw failure
                 }
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { modelFailure(failure) }
+            }
         }
     }
 
-    private fun restoreFollowers() {
-        instances.values.forEach(Instance::followProp)
-        scene.windows.values.forEach { it.prop.restore() }
-        pendingWidgetMenus.addAll(widgets.values.filter { it.menuExpanded })
+    private fun restoreWidgets() {
+        restorePending = false
+        entryRestoreJob = scope.launch {
+            var batch: RestoreBatch? = null
+            try {
+                loadQueue.withLock {
+                    val savedItems = widgetPlacements.read()
+                    if (savedItems.isNotEmpty()) state = state.copy(entryRestoring = true)
+                    val savedBindings = try { widgetPlacements.readBindings() }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) { modelFailure(failure); emptyMap() }
+                    val restoration = RestoreBatch(savedBindings, entry = true)
+                    batch = restoration
+                    restoreBatch = restoration
+                    props.keys.forEach { restoreWindowBindings(restoration,it) }
+                    val missing = savedItems.filterNot { saved ->
+                        saved.model is PlacementModel.Widget && saved.model.widgetId in widgets || saved.propId in props
+                    }
+                    prepareRestoration(restoration, missing)
+                    restoration.preparationDone = true
+                    restoration.complete.await()
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { modelFailure(failure) }
+            finally {
+                batch?.discardPrepared()
+                if (restoreBatch === batch) {
+                    restoreBatch = null
+                    state = state.copy(entryRestoring = false)
+                }
+            }
+        }
+    }
+
+    private fun restoreWindowBindings(batch: RestoreBatch, propId: String) {
+        for ((key,binding) in batch.windows[propId].orEmpty()) {
+            if (!scene.propSurfaces.bound(key) && scene.propSurfaces.loadBinding(key,binding)) {
+                scene.windows.values.forEach { it.prop.restoreLoadedBinding(key) }
+            }
+        }
+    }
+
+    /** One shared actual-frame presentation schedule for entry and named world imports.
+     * Never pile up missed intervals after a slow frame, or wait for an unrelated loading object. */
+    private fun presentRestoration(timeNanos: Long) {
+        val batch = restoreBatch ?: return
+        if (!batch.admitted || !scene.entryObjectsReady || !scene.acceptsInput || !stageVisible) return
+        if (timeNanos >= batch.nextPresentationNanos) {
+            val ready = batch.prepared.firstOrNull { it.parentFirst !in batch.pendingProps }
+            if (ready != null) {
+                batch.prepared.remove(ready)
+                val instance = ready.instance
+                batch.nextPresentationNanos = timeNanos + MODEL_RESTORE_STAGGER_MS * 1_000_000L
+                try {
+                    activateInstance(instance, restoredBinding = instance.propKey?.let(batch.bindings::get))
+                    instance.propId?.let { restoreWindowBindings(batch,it) }
+                } catch (failure: Exception) {
+                    if (batch.entry) widgetFailure(instance.model, failure)
+                    else {
+                        batch.admitted = false
+                        batch.complete.completeExceptionally(failure)
+                    }
+                } finally { instance.propId?.let(batch.pendingProps::remove) }
+            }
+        }
+        if (batch.admitted && batch.preparationDone && batch.prepared.isEmpty()) {
+            pendingWidgetMenus.addAll(widgets.values.filter { it.menuExpanded })
+            restoreBatch = null
+            if (batch.entry) state = state.copy(entryRestoring = false)
+            batch.complete.complete(Unit)
+        }
     }
 
     private fun restoreWidgetMenus() {
         if (pendingWidgetMenus.isEmpty() || !scene.acceptsInput || !scene.entryObjectsReady || onboardingSuspended || !stageVisible) return
-        val pending = pendingWidgetMenus.toList()
-        pendingWidgetMenus.clear()
-        pending.forEach { it.restoreMenu() }
+        val instance = pendingWidgetMenus.first()
+        pendingWidgetMenus.remove(instance)
+        instance.restoreMenu()
     }
 
     fun deskNoteBounds(widgetId: String): WidgetBounds? {
@@ -645,39 +869,70 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         return instance.displayBounds()
     }
 
-    private class BoundMenu(private val window: ModelWindow, private val follow: (ShellPose) -> Unit) {
-        operator fun invoke(pose: ShellPose) = follow(pose)
+    private class BoundMenu(
+        private val window: ModelWindow,
+        private val side: Float,
+        private val locate: (ShellPose) -> ShellPose,
+        private val present: (ShellPose, Float) -> Unit,
+    ) {
+        private val entrance = ShellObjectEntrance(WIDGET_MENU_INITIAL_SCALE)
+        private var started = false
+        private var target: ShellPose? = null
+
+        operator fun invoke(body: ShellPose) {
+            val panel = locate(body)
+            target = panel
+            val fraction = if (started) entrance.scale else WIDGET_MENU_INITIAL_SCALE
+            val alpha = (fraction - WIDGET_MENU_INITIAL_SCALE) / (1f - WIDGET_MENU_INITIAL_SCALE)
+            // Scale about the inner edge, not the center: the final 20-degree panel hinge stays fixed.
+            val offset = panel.rotation.rotateVector(Vector3(side * window.geometry.widthM * panel.scale * (fraction - 1f) * .5f, 0f, 0f))
+            present(panel.copy(position = panel.position + offset, scale = panel.scale * fraction), alpha)
+        }
+
+        fun advance(now: Long, reduced: Boolean, body: ShellPose): Boolean {
+            if (!started) {
+                if (!window.currentContentPrepared) return true
+                started = true
+                entrance.show(reduced)
+            } else if (!entrance.running) return false
+            entrance.step(now, reduced)
+            invoke(body)
+            return entrance.running
+        }
+
         fun includeVisible(bounds: ContactBounds, body: ShellPose): ContactBounds =
             if (window.root.enabled && window.plane.enabled && window.desktopAlpha > 0f && window.hostBodyVisible)
-                bounds.includePanel(body.relative(window.shellPose()), window.geometry)
+                target?.let { bounds.includePanel(body.relative(it), window.geometry) } ?: bounds
             else bounds
     }
 
     /** Follow the logical body, never the compressed visual or an animated page. */
     fun bindWidgetMenu(target: WidgetMenuTarget, window: ModelWindow): AutoCloseable {
         val instance = widgets.getValue(target.widgetId)
+        if (instance.followEditor == null && instance.followLibrary == null) instance.menuFacing.reset()
         val lease = checkNotNull(scene.scheduler.acquire(window.poseTarget, ShellPoseDriver.ACCESSORY))
-        val menu = BoundMenu(window) { pose ->
+        val menu = BoundMenu(window, if (target.libraryFor != null) -1f else 1f, locate = { pose ->
             val geometry = window.geometry
-            val actualContact = instance.actualMenuContact()
-            val contact = instance.turnedMenuContact ?: actualContact
-            // A board preview explicitly aligns the notebook; otherwise remove only the user's manual turn.
-            val menuBody = if (actualContact == DeskPropKind.BLACKBOARD &&
+            // Use the real body center and HMD position in the same Stage coordinate space.
+            // A manual turn is removed only for the envelope, not for the observer's plane.
+            val menuBody = if (instance.actualMenuContact() == DeskPropKind.BLACKBOARD &&
                 grab?.let { it.instance === instance && it.surface } == true) pose else widgetMenuReference(pose, instance.widgetYaw)
-            val panel = if (target.kind == DeskWidgetKind.AUDIO_VISUALIZER) {
-                audioDiscMenuPose(menuBody, instance.center, geometry.widthM, geometry.heightM)
+            val viewer = scene.placementPose()?.let { scene.owner.convertPositionFrom(it.position, null) }
+            val neutral = instance.menuFacing.resolve(menuBody, viewer)
+            if (target.kind == DeskWidgetKind.AUDIO_VISUALIZER) {
+                audioDiscMenuPose(menuBody, instance.center, geometry.widthM, geometry.heightM, neutral)
             } else {
-                target.menuPose(menuBody, instance.half, geometry.widthM, geometry.heightM,
-                    contact.takeIf { target.kind == DeskWidgetKind.NOTEBOOK })
+                target.menuPose(menuBody, instance.half, geometry.widthM, geometry.heightM, neutral)
             }
-            scene.scheduler.presentDirect(lease, panel.position, panel.rotation, panel.scale)
-        }
+        }, present = { panel, alpha ->
+            scene.scheduler.presentDirect(lease, panel.position, panel.rotation, panel.scale, alpha)
+        })
         try { menu(instance.presentedPose) } catch (failure: Throwable) { lease.close(); throw failure }
         if (target.libraryFor == null) instance.followEditor = menu else instance.followLibrary = menu
+        instance.wake()
         return AutoCloseable {
             if (instance.followEditor === menu) instance.followEditor = null
             if (instance.followLibrary === menu) instance.followLibrary = null
-            if (instance.followEditor == null && instance.followLibrary == null) instance.turnedMenuContact = null
             lease.close()
         }
     }
@@ -1068,7 +1323,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val prop = held.instance.deskProp != null
         val turn = if (prop) held.propTurn ?: propTurn(held.start, eye).also { held.propTurn = it } else kind?.designTurn
         val group = motion.alignedPose(held.free, held.instance.pose.scale, turn) {
-            val facing = if (prop || kind == DeskWidgetKind.AUDIO_VISUALIZER) discFacing(it, eye, held.free.rotation)
+            val facing = if (prop || kind == DeskWidgetKind.AUDIO_VISUALIZER) uprightFacing(it, eye, held.free.rotation)
                 else scene.spatialFacing(it, eye, head, standardUp = true)
             facing?.let { widgetTurnedRotation(it, held.instance.widgetYaw) }
         }
@@ -1084,7 +1339,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val viewer = head?.let { scene.owner.convertPositionFrom(it.position, null) }
         val facing: ((Vector3) -> Quat?)? = if (head == null || viewer == null) null else { center ->
             val facing = if (held.instance.deskProp != null || held.instance.widget?.kind == DeskWidgetKind.AUDIO_VISUALIZER)
-                discFacing(center, viewer, group.rotation) else scene.spatialFacing(center, viewer, head, standardUp = true)
+                uprightFacing(center, viewer, group.rotation) else scene.spatialFacing(center, viewer, head, standardUp = true)
             facing?.let { widgetTurnedRotation(it, held.instance.widgetYaw) }
         }
         held.cursor = ModelGripCursor(held.first, group.position, held.startedMillis, scene.mousePlane(), rebaseOptical, group, facing, held.instance.scaleRange, held.distanceScale, held.gripFrame.bodyOffset) { eye, point, pixels, wheel ->
@@ -1192,7 +1447,6 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         held.perspectiveFloor = perspectiveFloor
         beginSurface(held)
         held.free = free
-        if (free != held.start) held.instance.turnedMenuContact = null
         val bounds = held.instance.support
         val previous = held.instance.pose
         val onProp = if (bounds == null || !held.surface) free else
@@ -1349,7 +1603,6 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 instance.commitPropMotion()
             }
         } else if (!instance.locked) {
-            held.instance.turnedMenuContact = held.initialMenuContact
             val restored = held.interruptedSnap ?: held.start
             if (held.snapContact != null || held.interruptedSnap != null) held.instance.beginSnap(restored)
             else held.instance.clearSnap()
@@ -1371,7 +1624,6 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun rotate(key: ModelPlacementToolbarKey, direction: Float) {
         val instance = selected?.takeIf { !it.locked && toolbarKey == key } ?: return
         stopContinuousTurn()
-        instance.keepMenuContactForTurn()
         instance.applyToolbarTurn(instance.pose.rotation, instance.widgetYaw, direction * MODEL_TURN_STEP_DEGREES)
         commitTurn(instance)
         syncToolbar()
@@ -1389,7 +1641,6 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun beginContinuousTurn(key: ModelPlacementToolbarKey, direction: Float): AutoCloseable {
         val instance = selected?.takeIf { !it.locked && toolbarKey == key } ?: return AutoCloseable {}
         stopContinuousTurn()
-        instance.keepMenuContactForTurn()
         val turn = ContinuousTurn(instance, instance.pose.rotation, direction)
         continuousTurn = turn
         touchToolbar(key)
@@ -1454,8 +1705,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         frameSeconds = if (previousFrame == 0L) 0f else (timeNanos - previousFrame).coerceAtLeast(0L) / 1_000_000_000f
         previousFrame = timeNanos
         grab?.let { if (it.cursor != null) presentCursor(it) }
-        if (restorePending && scene.entryObjectsReady && scene.content != null && !scene.onboarding.active) restoreWidgets()
+        if (restorePending && scene.entryObjectsReady && scene.content != null && scene.acceptsInput &&
+            state.worldOperation == null) restoreWidgets()
         restoreWidgetMenus()
+        presentRestoration(timeNanos)
         if (!scene.onboarding.active && scene.entryObjectsReady && waitingForHead.isNotEmpty() && scene.placementPose() != null) {
             val pending = waitingForHead.toList()
             waitingForHead.clear()
@@ -1567,17 +1820,12 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
         private var follower: AutoCloseable? = null
         // Existing notebook attachments in saved worlds use "book:<id>".
-        val propKey = widget?.let { if (it.kind == DeskWidgetKind.NOTEBOOK) "book:${it.widgetId}" else "widget:${it.widgetId}" }
-            ?: propId?.let { "prop:$it" }
+        val propKey = model.attachmentKey(propId)
         var failed = false
             private set
-        var turnedMenuContact: DeskPropKind? = null
+        val menuFacing = WidgetMenuFacing()
         fun actualMenuContact(): DeskPropKind? = propKey?.let {
             scene.propSurfaces.presentedKind(it, grab?.let { held -> held.instance === this && held.surface } == true)
-        }
-        fun keepMenuContactForTurn() {
-            if (widgetId != null && (followEditor != null || followLibrary != null) && turnedMenuContact == null)
-                turnedMenuContact = actualMenuContact()
         }
         fun applyToolbarTurn(initial: Quat, initialYaw: Float, degrees: Float) {
             if (widgetId != null) widgetYaw = (initialYaw + degrees) % 360f
@@ -1798,7 +2046,10 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 return false
             }
             completed?.invoke()
-            return state?.awake == true || spring?.moving == true || facePending || snapMotion.running || entrance.running
+            val editorMoving = followEditor?.advance(now, reduced, presentedPose) == true
+            val libraryMoving = followLibrary?.advance(now, reduced, presentedPose) == true
+            return state?.awake == true || spring?.moving == true || facePending || snapMotion.running || entrance.running ||
+                editorMoving || libraryMoving
         }
 
         private fun updateVisualScale() {
@@ -1951,24 +2202,29 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         override fun close() {
             pendingWidgetMenus.remove(this)
             movingModels.remove(this)
-            if (selectionVisual.isInitialized()) selectionVisual.value.detach(this)
-            stopFollowingProp()
-            if (registeredProp) scene.propSurfaces.delete(checkNotNull(propId), persist = false)
-            if (propId != null && props[propId] === this) {
-                props.remove(propId)
-                scene.content?.clearAccessibilityActions(root)
+            try {
+                if (selectionVisual.isInitialized()) selectionVisual.value.detach(this)
+                stopFollowingProp()
+                if (registeredProp) scene.propSurfaces.delete(checkNotNull(propId), persist = false)
+                if (propId != null && props.remove(propId, this)) scene.content?.clearAccessibilityActions(root)
+                val closingWidget = widgetId?.takeIf { widgets.remove(it, this) }
+                // Face.close may destroy its own render entities (the audio disc does).
+                // Remove the Stage's draw registrations and Portal borrowers while those
+                // entities and their materials still exist.
+                spatialDraw?.close()
+                spatialDraw = null
+                presentInPassthrough(emptyList())
+                try { face?.close() } finally { rig?.close() }
+                closingWidget?.let { id ->
+                    scene.content?.clearAccessibilityActions(root)
+                    closeMenu(id)
+                }
+            } finally {
+                root.destroy()
+                // Same frame retirement as replacing a live collision shape.
+                bodyShape?.let { retiredShapes.addLast(scene.presentationFrame + 2 to it) }
+                bodyShape = null
             }
-            presentInPassthrough(emptyList())
-            face?.close()
-            rig?.close()
-            widgetId?.takeIf { widgets[it] === this }?.let { id ->
-                widgets.remove(id)
-                scene.content?.clearAccessibilityActions(root)
-                closeMenu(id)
-            }
-            spatialDraw?.close(); spatialDraw=null
-            root.destroy()
-            bodyShape?.close()
         }
     }
 
@@ -2155,22 +2411,16 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
     override fun close() {
         job.cancel()
-        stagedWorld.forEach(Instance::close)
-        stagedWorld.clear()
-        pauseMotion()
+        cancelEntryRestore()
+        restoreBatch?.discardPrepared()
+        restoreBatch = null
+        clearInstances()
         if (sceneContactPreview.isInitialized()) sceneContactPreview.value.close()
         if (toolbar.isInitialized()) toolbar.value.destroy()
-        instances.values.forEach(Instance::close)
-        instances.clear()
         apertureMaterials.close()
         apertureMaps.close()
         if (selectionVisual.isInitialized()) selectionVisual.value.close()
-        deskAssets?.close()
-        deskAssets = null
-        faceAssets.values.forEach { it.close() }
-        faceAssets.clear()
-        propAssets.values.forEach { it.close() }
-        propAssets.clear()
+        releasePlacementAssets()
         releaseRetiredShapes(Long.MAX_VALUE)
         if (physics.isInitialized()) physics.value.close()
         selected = null

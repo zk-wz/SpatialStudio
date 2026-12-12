@@ -1174,7 +1174,7 @@ class SpatialWindowHost(
                                         ModelPresentationFrame(placement.state, passthrough)
                                         val lesson=(presenter as? ImmersiveScene)?.onboarding?.environmentLesson?.takeIf {registry.windows.value[id]?.onboardingOwned==true}
                                         provider.ImmersiveModelPlacementContent(id, placement.state,
-                                            { placement.placePracticeCuboid(id) }, { model -> placement.placeImported(id, model) }, placement::importModel, placement::deleteImportedModel, placement::saveWorld, placement::importWorld, placement::toggleWorldDeleteMode, placement::deleteWorld,
+                                            { placement.placePracticeCuboid(id) }, { model -> placement.placeImported(id, model) }, placement::importModel, placement::deleteImportedModel, placement::clearWorld, placement::saveWorld, placement::importWorld, placement::toggleWorldDeleteMode, placement::deleteWorld,
                                             passthrough, presenter::togglePassthroughDrawing,
                                             presenter::identifyPassthroughRegion, presenter::deletePassthroughRegion,lesson)
                                     }

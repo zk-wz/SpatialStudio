@@ -35,7 +35,7 @@ class DeskPropPlacementTest {
             val up = pose.rotation.rotateVector(Vector3(0f,1f,0f))
             assertPoint(Vector3(0f,1f,0f),up)
             assertPoint(Vector3(.11f,.799f,.03f),pose.position - up*(half.y*pose.scale))
-            if (kind == DeskWidgetKind.NOTEBOOK) assertNotebookPanels(pose,half,registry.presentedKind("widget:item",false),-30f)
+            if (kind == DeskWidgetKind.NOTEBOOK) assertNotebookPanels(pose,half)
         }
     }
 
@@ -63,7 +63,7 @@ class DeskPropPlacementTest {
         assertNull(preview.source.hit(SceneFace.FLOOR,Vector3(.5f,.84f,0f),up*-1f,.1f))
         assertEquals(PropDrop.BOUND,registry.finish("widget:disc",pose,audio))
         assertNull(registry.contactPreview(pose,audio))
-        val panel = audioDiscMenuPose(pose,center,.48f,.244f)
+        val panel = audioDiscMenuPose(pose,center,.48f,.244f,uprightFacing(pose.position,Vector3(0f,1.6f,2f),pose.rotation))
         assertPoint(up,panel.rotation.rotateVector(up))
         val edge = free.copy(position=Vector3(.52f,free.position.y,0f))
         assertSame(edge,registry.preview("widget:disc",edge,audio))
@@ -91,19 +91,22 @@ class DeskPropPlacementTest {
         }
     }
 
-    private fun assertNotebookPanels(pose: ShellPose, half: Vector3, contact: DeskPropKind?, relativeYaw: Float) {
+    private fun assertNotebookPanels(pose: ShellPose, half: Vector3) {
         val writer = WidgetMenuTarget("pad",DeskWidgetKind.NOTEBOOK)
         val library = writer.copy(libraryFor = com.zkwz.spatialstudio.runtime.api.WindowId("writer"))
-        val first = writer.menuPose(pose,half,.52f,.44f,contact=contact)
-        val second = library.menuPose(pose,half,.36f,.44f,contact=contact)
-        val expected = pose.rotation.times(EulerAngles(yaw=relativeYaw).toQuat())
+        val expected = uprightFacing(pose.position,Vector3(0f,1.6f,0f),pose.rotation)
+        val first = writer.menuPose(pose,half,.52f,.44f,expected)
+        val second = library.menuPose(pose,half,.36f,.44f,expected)
         for ((panel, yaw) in listOf(first to -20f, second to 20f)) {
             assertPoint(expected.times(EulerAngles(yaw=yaw).toQuat()).rotateVector(Vector3(0f,0f,1f)),panel.rotation.rotateVector(Vector3(0f,0f,1f)))
-            assertPoint(expected.rotateVector(Vector3(0f,1f,0f)),panel.rotation.rotateVector(Vector3(0f,1f,0f)))
+            assertPoint(Vector3(0f,1f,0f),panel.rotation.rotateVector(Vector3(0f,1f,0f)))
         }
         val right = first.position + first.rotation.rotateVector(Vector3(-.52f*.5f*first.scale,0f,0f))
         val left = second.position + second.rotation.rotateVector(Vector3(.36f*.5f*second.scale,0f,0f))
-        val halfWidth = if (contact == DeskPropKind.BLACKBOARD) half.x else half.x * kotlin.math.sqrt(.75f) + half.z * .5f
+        val x = expected.rotateVector(Vector3(1f,0f,0f))
+        val halfWidth = kotlin.math.abs(Vector3.dot(x,pose.rotation.rotateVector(Vector3(half.x,0f,0f)))) +
+            kotlin.math.abs(Vector3.dot(x,pose.rotation.rotateVector(Vector3(0f,half.y,0f)))) +
+            kotlin.math.abs(Vector3.dot(x,pose.rotation.rotateVector(Vector3(0f,0f,half.z))))
         assertPoint(expected.rotateVector(Vector3(2f*(halfWidth+NOTE_GAP_M)*pose.scale,0f,0f)),right-left)
     }
 
@@ -118,15 +121,15 @@ class DeskPropPlacementTest {
         val writingZ = BlackboardGeometry.WRITING_Z + .0007f - boardCenter.z
         val front = Vector3(0f,0f,1f)
         val free = boardPose.compose(ShellPose(Vector3(0f,0f,writingZ+.055f),book.kind.designTurn!!,.8f))
-        assertNotebookPanels(free,half,registry.presentedKind("book:pad",false),-30f)
+        assertNotebookPanels(free,half)
         val placed = registry.preview("book:pad",free,mount)
         val local = boardPose.relative(placed)
         assertPoint(front,local.rotation.rotateVector(front))
         assertEquals(writingZ,local.position.z + back.min.z*local.scale,1e-5f)
-        assertNotebookPanels(placed,half,registry.presentedKind("book:pad",true),0f)
+        assertNotebookPanels(placed,half)
         registry.finish("book:pad",placed,mount)
         assertEquals("board",registry.snapshot().getValue("book:pad").propId)
-        assertNotebookPanels(placed,half,registry.presentedKind("book:pad",false),0f)
+        assertNotebookPanels(placed,half)
         registry.load(registry.snapshot())
         var restored = placed
         registry.restore("book:pad") { restored = it }!!.use {
@@ -134,7 +137,7 @@ class DeskPropPlacementTest {
             registry.move("board",shifted)
             assertPoint(shifted.compose(boardPose.relative(placed)).position,restored.position)
             assertPoint(shifted.rotation.rotateVector(front),restored.rotation.rotateVector(front))
-            assertNotebookPanels(restored,half,registry.presentedKind("book:pad",false),0f)
+            assertNotebookPanels(restored,half)
             registry.move("board",boardPose)
         }
         registry.begin("book:pad")
@@ -144,14 +147,14 @@ class DeskPropPlacementTest {
         drag.followPoint(placed.position+outward,placed.position+outward*3f,placed.scale,1f/60f)
         val wanted = grip.alignedBody(drag,placed,book.kind.designTurn) { boardPose.rotation }
         val detached = registry.preview("book:pad",wanted,mount,placed)
-        assertNotebookPanels(detached,half,registry.presentedKind("book:pad",true),-30f)
+        assertNotebookPanels(detached,half)
         registry.clearPreview() // Cancel restores the pre-drag relation, not the free preview.
-        registry.restore("book:pad") { assertNotebookPanels(it,half,registry.presentedKind("book:pad",false),0f) }!!.close()
+        registry.restore("book:pad") { assertNotebookPanels(it,half) }!!.close()
         registry.begin("book:pad")
         registry.finish("book:pad",registry.preview("book:pad",wanted,mount,placed),mount)
         assertFalse(registry.bound("book:pad"))
         assertPoint(free.rotation.rotateVector(front),detached.rotation.rotateVector(front))
-        assertNotebookPanels(detached,half,registry.presentedKind("book:pad",false),-30f)
+        assertNotebookPanels(detached,half)
         for (kind in listOf(DeskWidgetKind.CALENDAR,DeskWidgetKind.AUDIO_VISUALIZER)) {
             assertNull(MountBody.model(PlacementModel.Widget(kind,"w"),half,Vector3.ZERO,null)!!.contact(board.kind,CuboidFace.FRONT))
         }

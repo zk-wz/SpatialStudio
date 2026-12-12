@@ -116,7 +116,7 @@ internal data class EnvironmentCard(
 internal fun ImmersiveModelPlacementWindow(
     graph: AppGraph, id: WindowId, state: ModelPlacementState, environments: WorkspaceEnvironmentSource,
     placePracticeCuboid: () -> Unit, placeImported: (PlacementModel.Imported) -> Unit,
-    importModel: (File, PlacementFileFormat) -> Unit, deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit,
+    importModel: (File, PlacementFileFormat) -> Unit, deleteModel: (PlacementModel.Imported) -> Unit, clearWorld: () -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit,
     toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
     passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
     identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit,
@@ -184,7 +184,9 @@ internal fun ImmersiveModelPlacementWindow(
         } + EnvironmentCard(stringResource(R.string.model_world_save), actionIcon = R.drawable.ic_environment_plus, enabled = available || onboarding!=null, lessonTarget=EnvironmentLessonStep.SAVE, onClick = if(onboarding==null)({
             val name = nextModelWorldName(prefix, state.worlds.map { it.name })
             draftName = TextFieldValue(name, TextRange(0, name.length))
-        }) else null) + deleteModeCard(R.string.model_world_delete, savedDeleteMode, available && onboarding==null, R.drawable.ic_environment_minus, toggleWorldDeleteMode)
+        }) else null) + deleteModeCard(R.string.model_world_delete, savedDeleteMode, available && onboarding==null, R.drawable.ic_model_delete, toggleWorldDeleteMode) +
+            (if (onboarding == null) listOf(EnvironmentCard(stringResource(R.string.model_world_clear),
+                actionIcon = R.drawable.ic_environment_minus, enabled = available, onClick = clearWorld)) else emptyList())
 
         ManagementPageTransition(photoPage, label = "environment-photo-page") { inPhotos ->
             if (inPhotos != null) {

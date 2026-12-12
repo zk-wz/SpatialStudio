@@ -549,6 +549,16 @@
 
 07:47 复验仍见桌布和便签，不能用材质参数已打入 APK 作为裁剪通过的证据。模型着色器的眼位、变形后片元和开口平面必须在同一渲染根空间比较；复验覆盖非单位根变换、主 Stage 及 Portal 视觉副本。新建单窗绑定模型时，Debug 记录静止形状包围盒沿窗法线的近端、远端和副本数；负值在画窗一侧，正值在窗后。该记录不含头部或房间坐标，也不把横跨平面的整件模型判为不可见。
 
+## 手绘说明框去掉演示占位
+
+2026-12-11 按用户要求移除手势框选提示的右侧演示占位，紧凑居中显示原中英文文字，保留玻璃外观、跟随位置、只读输入规则及绘制、测距、取消流程；同一布局用于普通及教学绘制。按[正式设计](../design/FULL-SPACE-PASSTHROUGH-DEBUG.md)执行静态与Debug仅安装，待用户目视。
+
+交付：差异、模块边界、Debug组装及保留数据仅安装通过（头显14:09:57，旧进程已退出）；未启动或测试，文字排版待用户佩戴复验。
+
+用户要求手部跟随窗与导航栏样式一致。复用同一workspaceClearGlassBackground导航玻璃及白色带阴影文字，保留紧凑尺寸、居中排版、位置和只读手势流程。
+
+交付：差异、模块边界、Debug组装及保留数据仅安装通过（头显14:35:54，旧进程已退出）；未启动或运行测试，实际玻璃观感待目视。
+
 ## 内置背景透视开口下桌体闪烁
 
 2026-12-11 用户报告存在透视开口时全部桌体连续闪烁，独立桌布正常。[现场](../research/device-validation-phase6.md#透视开口下桌体持续闪烁)确认马达加斯加岛及每桌两份Portal副本；当前Table.bundle的桌体是金属OPAQUE与透明ShaderGraph玻璃同一渲染叶，桌布独立OPAQUE。开口启用后桌体在两个背景世界及主Stage重复绘制，混合叶可能形成透明叠加和深度排序冲突；未获得逐帧像素，不声称唯一原生根因。按[裁剪设计](../design/FULL-SPACE-PASSTHROUGH-DEBUG.md#渲染与验收)及[ModelComponent可见性](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-model-component/index.html)，利用内置场景完整背景Portal覆盖，在两份副本已创建后只退出混合材质静态道具叶的主Stage颜色绘制；保留原模型、玻璃和金属材质状态、桌布、逐眼遮罩、碰撞和窗口优先层序，撤除开口或更换局部照片背景立即恢复源叶。照片局部Portal不是完整覆盖，不套用此排除，尚无其闪烁证据。手测在马达加斯加岛放数张桌、仅创建一个远离桌体的透视窗再移至其前后，核对桌体稳定和玻璃原观感、桌布、遮罩及删除最后一窗。
@@ -561,3 +571,9 @@
 交付：差异静态检查、窗口规格源码编译、模块边界检查、Debug组装及保留数据覆盖安装均通过（头显15:08:41，旧进程已退出）。未运行单元测试或启动应用，实际视觉效果待用户手测。
 
 2026-12-12 用户再次报告放下桌子后创建透视窗会持续闪烁。现有拆分已把玻璃和金属交给独立网格，但两个 Portal 副本仍使用主 Stage 的同一半透明玻璃。按[逐眼裁剪与验收](../design/FULL-SPACE-PASSTHROUGH-DEBUG.md#渲染与验收)，由主 Stage 的既有透明后混合顺序绘制玻璃一次，构建 Portal 副本时跳过对应的玻璃渲染叶。金属、桌布继续沿原 Portal 路径，玻璃沿原逐眼裁剪、原深度测试与局部位姿，最后一窗撤除后沿原路径恢复未拆分桌体。静态检查、Debug 组装、仅安装后，由用户复验原背景的持续闪烁及玻璃在窗前、窗后和窗沿的双眼显示。SDK 公开接口定义目标世界和排序，固件实际合成效果仍需头显确认。[PortalComponent 6.2.8](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-portal-component/index.html) · [SortAsUIElementComponent 6.2.8](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-sort-as-u-i-element-component/index.html)
+
+## 换景后无法再次创建透视窗
+
+2026-12-11 用户报告创建透视窗提示无法显示。[现场](../research/device-validation-phase6.md#换景后透视窗创建失败)证实前两窗创建成功，切景后测距完成但开口网格创建时IllegalArgumentException，照片和内置背景均能复现。根据[渲染设计](../design/FULL-SPACE-PASSTHROUGH-DEBUG.md#渲染与验收)及SDK 6.2.8 [Resource.toGlobal](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs.resource/-resource/to-global.html)，背景Portal材质和实际开口网格已有明确所有者，唯一跨开口存活的FeatherAsset.material此前未脱离覆盖实体的生命周期。改为加载时由Stage持有全局材质，Stage退役后释放原Bundle资源和全局材质；不修改手部输入、测距、原羽化形状、物体遮罩或窗口优先层级。现有失败日志补充项目源码位置。手测连续创建两个窗、删除最后一窗后再次创建，以及内置场景、全景与局部照片切换后的重复创建。
+
+交付：差异、窗口规格源码编译、模块边界检查、Debug组装及保留数据安装通过（头显15:46:16，旧进程已退出）；未运行单元测试或自动启动应用，重复创建透视窗待用户手测。

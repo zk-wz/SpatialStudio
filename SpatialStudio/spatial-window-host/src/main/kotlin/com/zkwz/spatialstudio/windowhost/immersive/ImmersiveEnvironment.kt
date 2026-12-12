@@ -91,22 +91,24 @@ private fun reportEnvironmentTransition(phase: String, candidate: WorkspaceEnvir
 
 /** A scene update after final opacity/Portal state, not merely an unrelated Compose frame.
  * This is an ECS presentation boundary; SDK 6.2.8 does not expose a GPU scan-out fence here. */
-private suspend fun awaitEntrySceneFrame(scene: ImmersiveScene, allowObjects: Boolean) {
-    if (if (allowObjects) scene.entryObjectsReady else scene.entryEnvironmentPresented) return
+internal suspend fun awaitSceneFrameWithBackdrop(scene: ImmersiveScene) {
     snapshotFlow { scene.entryBackdropAttached }.first { it }
-    if (allowObjects) {
-        val updated = CompletableDeferred<Unit>()
-        val subscription = checkNotNull(scene.owner.scene).subscribe(SceneEvents.Update::class.java) { updated.complete(Unit) }
-        try { updated.await() } finally { subscription.cancel() }
-    }
+    val updated = CompletableDeferred<Unit>()
+    val subscription = checkNotNull(scene.owner.scene).subscribe(SceneEvents.Update::class.java) { updated.complete(Unit) }
+    try { updated.await() } finally { subscription.cancel() }
     withFrameNanos { }
 }
 
-internal suspend fun awaitEntryBackdropFrame(scene: ImmersiveScene, allowObjects: Boolean = true, stillCurrent: () -> Boolean = { true }) {
-    awaitEntrySceneFrame(scene, allowObjects)
+private suspend fun awaitEntrySceneFrame(scene: ImmersiveScene, workspace: Boolean) {
+    if (if (workspace) scene.entryWorkspaceEnvironmentPresented else scene.entryEnvironmentPresented) return
+    awaitSceneFrameWithBackdrop(scene)
+}
+
+internal suspend fun awaitEntryBackdropFrame(scene: ImmersiveScene, workspace: Boolean = true, stillCurrent: () -> Boolean = { true }) {
+    awaitEntrySceneFrame(scene, workspace)
     if (!stillCurrent()) return
-    if (allowObjects) scene.environmentPresented(null)
-    scene.markEntryEnvironmentPresented(allowObjects)
+    if (workspace) scene.environmentPresented(null)
+    scene.markEntryEnvironmentPresented(workspace)
 }
 
 internal val WorkspaceEnvironmentState.settledEntryBackdrop get() =
@@ -139,7 +141,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
         val clearing = selection.stage == "Saving" && candidate == null
         val passthrough = selection.settledEntryBackdrop
         if (initialGuideBackdrop) {
-            awaitEntryBackdropFrame(scene, allowObjects = false) { scene.onboarding.initialPassthrough }
+            awaitEntryBackdropFrame(scene, workspace = false) { scene.onboarding.initialPassthrough }
             return@LaunchedEffect
         }
         var root: Entity? = null
@@ -188,19 +190,19 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
                 lifetime.fadeEnvironment(scene, listOfNotNull(lifetime.current), 1f)
                 val retained = lifetime.current
                 if (retained != null) {
-                    awaitEntrySceneFrame(scene, allowObjects = true)
+                    awaitEntrySceneFrame(scene, workspace = true)
                     if (source.state.value.pendingId != null || source.state.value.candidate != null) return@LaunchedEffect
                     scene.environmentPresented(retained.model.candidate.choice.id, retained.geometry)
-                    scene.markEntryEnvironmentPresented(allowObjects = true)
+                    scene.markEntryEnvironmentPresented(workspace = true)
                 } else if (source.state.value.settledEntryBackdrop) awaitEntryBackdropFrame(scene) { source.state.value.settledEntryBackdrop }
                 return@LaunchedEffect
             }
             lifetime.current?.takeIf { it.model.candidate.ticket == candidate.ticket }?.let {
                 lifetime.fadeEnvironment(scene, listOf(it), 1f)
-                awaitEntrySceneFrame(scene, allowObjects = true)
+                awaitEntrySceneFrame(scene, workspace = true)
                 if (source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
                 scene.environmentPresented(it.model.candidate.choice.id, it.geometry)
-                scene.markEntryEnvironmentPresented(allowObjects = true)
+                scene.markEntryEnvironmentPresented(workspace = true)
                 return@LaunchedEffect
             }
             reportEnvironmentTransition("loading", candidate)
@@ -235,7 +237,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             lifetime.fadeEnvironment(scene, listOf(incoming), 1f)
             ensureActive()
             if (lifetime.closed || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
-            awaitEntrySceneFrame(scene, allowObjects = true)
+            awaitEntrySceneFrame(scene, workspace = true)
             ensureActive()
             if (lifetime.closed || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
             val previous = lifetime.current
@@ -244,7 +246,7 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             previous?.close()
             scene.environmentPresented(candidate.choice.id, incoming.geometry)
             source.applied(candidate.ticket)
-            scene.markEntryEnvironmentPresented(allowObjects = true)
+            scene.markEntryEnvironmentPresented(workspace = true)
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, Events.SPATIAL_ENVIRONMENT, result = "attached",
                 fields = mapOf("scene_id" to candidate.choice.id, "models" to model.models.toString(), "lights" to model.lights.toString(),
                     "contact_meshes" to (incoming.geometry?.meshCount ?: 0).toString(),
@@ -275,7 +277,8 @@ private fun EnvironmentOperationNotifications(scene: ImmersiveScene, environment
     val placement = scene.modelPlacement.state
     val waiting = when {
         environment.stage == "Generating" -> R.string.photo_environment_generating
-        environment.pendingId != null -> R.string.system_scene_loading
+        environment.pendingId != null || placement.entryRestoring -> R.string.system_scene_loading
+        placement.worldOperation == ModelWorldOperation.CLEARING -> R.string.model_world_clearing
         placement.worldOperation == ModelWorldOperation.SAVING -> R.string.model_world_saving
         placement.worldOperation == ModelWorldOperation.IMPORTING -> R.string.model_world_importing
         placement.worldOperation == ModelWorldOperation.DELETING -> R.string.model_world_deleting
@@ -305,6 +308,7 @@ private fun EnvironmentOperationNotifications(scene: ImmersiveScene, environment
     }
     LaunchedEffect(scene, placement.worldResult) {
         val label = when (placement.worldResult) {
+            ModelWorldResult.CLEARED -> R.string.model_world_cleared
             ModelWorldResult.SAVED -> R.string.model_world_saved
             ModelWorldResult.IMPORTED -> R.string.model_world_imported
             ModelWorldResult.DELETED -> R.string.model_world_deleted

@@ -14,8 +14,8 @@ import org.json.JSONObject
 
 data class SavedModelWorld(val id: String, val name: String, val modelCount: Int, val environmentId: String?)
 
-enum class ModelWorldOperation { READING, SAVING, IMPORTING, DELETING }
-enum class ModelWorldResult { SAVED, IMPORTED, DELETED, FAILED }
+enum class ModelWorldOperation { READING, CLEARING, SAVING, IMPORTING, DELETING }
+enum class ModelWorldResult { CLEARED, SAVED, IMPORTED, DELETED, FAILED }
 
 fun nextModelWorldName(prefix: String, names: Collection<String>): String {
     val used = names.toHashSet()

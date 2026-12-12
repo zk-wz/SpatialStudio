@@ -179,8 +179,11 @@
     <string name="full_navigation_space_management">空间管理</string>
     <string name="full_navigation_settings">设置</string>
     <string name="full_navigation_keep_open">常驻导航</string>
-    <string name="model_world_title">环境存档</string>
+    <string name="model_world_title">环境管理</string>
     <string name="model_world_prefix">环境</string>
+    <string name="model_world_clear">清空环境</string>
+    <string name="model_world_clearing">正在清空环境…</string>
+    <string name="model_world_cleared">环境已清空。</string>
     <string name="model_world_save">保存当前环境</string>
     <string name="model_world_delete">删除环境</string>
     <string name="model_world_delete_done">完成</string>
@@ -193,7 +196,7 @@
     <string name="model_world_importing">正在加载环境…</string>
     <string name="model_world_saved">环境已保存。</string>
     <string name="model_world_imported">环境已加载。</string>
-    <string name="model_world_failed">读取、保存、加载或删除环境失败。</string>
+    <string name="model_world_failed">读取、清空、保存、加载或删除环境失败。</string>
     <string name="environment_scene_selection">场景选择</string>
     <string name="environment_add_panorama">上传全景图片</string>
     <string name="environment_generate_panorama">上传2D转全景</string>

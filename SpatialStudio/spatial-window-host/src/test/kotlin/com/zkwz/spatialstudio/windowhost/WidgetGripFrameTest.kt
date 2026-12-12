@@ -19,16 +19,17 @@ class WidgetGripFrameTest {
     private val dt = 1f / 90f
     private fun assertPoint(expected: Vector3, actual: Vector3) = assertEquals(0f, (expected - actual).length(), .00001f)
 
-    private fun ContactBounds.withMenu(body: ShellPose, menu: WidgetMenuTarget, geometry: ModelGeometry): ContactBounds {
-        val pose = menu.menuPose(body, half, geometry.widthM, geometry.heightM)
+    private fun ContactBounds.withMenu(body: ShellPose, menu: WidgetMenuTarget, geometry: ModelGeometry, viewer: Vector3 = eye): ContactBounds {
+        val pose = menu.menuPose(body, half, geometry.widthM, geometry.heightM,uprightFacing(body.position,viewer,body.rotation))
         return includePanel(body.relative(pose), geometry)
     }
 
     @Test fun oppositeLibraryAndWritingPanelsExtendThePhysicalBookInBothWidthAndDepth() {
         for (scale in listOf(.6f, 2f)) {
-            val body = ShellPose(Vector3(.5f, 1.2f, -2f), EulerAngles(pitch = 35f, yaw = 70f, roll = -15f).toQuat(), scale)
-            val first = model.withMenu(body, notebook, writing)
-            val both = first.withMenu(body, notebook.copy(libraryFor = WindowId("editor")), history)
+            val body = ShellPose(Vector3(.5f, 1.2f, -2f), EulerAngles(yaw = 70f).toQuat(), scale)
+            val viewer = body.position + EulerAngles(yaw=40f).toQuat().rotateVector(Vector3(0f,0f,2f))
+            val first = model.withMenu(body, notebook, writing,viewer)
+            val both = first.withMenu(body, notebook.copy(libraryFor = WindowId("editor")), history,viewer)
             // Calculate the outer corners in body coordinates from the neutral front line.
             fun cosDeg(angle: Double) = cos(Math.toRadians(angle)).toFloat()
             fun sinDeg(angle: Double) = sin(Math.toRadians(angle)).toFloat()
@@ -52,8 +53,9 @@ class WidgetGripFrameTest {
 
     @Test fun calendarAndClockShareTheBodyRelativeScaleWithoutChangingNominalPanelWidth() {
         for (kind in listOf(DeskWidgetKind.CALENDAR, DeskWidgetKind.CLOCK)) for (scale in listOf(.5f, 2f)) {
-            val body = ShellPose(Vector3(.2f, .9f, -1f), EulerAngles(pitch = 25f, yaw = -80f).toQuat(), scale)
-            val group = WidgetGripFrame.from(model.withMenu(body, WidgetMenuTarget("menu", kind), writing))
+            val body = ShellPose(Vector3(.2f, .9f, -1f), EulerAngles(yaw = -80f).toQuat(), scale)
+            val viewer = body.position+body.rotation.rotateVector(Vector3(0f,0f,2f))
+            val group = WidgetGripFrame.from(model.withMenu(body, WidgetMenuTarget("menu", kind), writing,viewer))
             val factor = scale / kind.defaultScale
             val expected = body.position + body.rotation.rotateVector(
                 Vector3((NOTE_GAP_M + .4f * cos(Math.toRadians(20.0)).toFloat()) * .5f, 0f, .2f * sin(Math.toRadians(20.0)).toFloat()) * factor)
@@ -83,8 +85,9 @@ class WidgetGripFrameTest {
             val facing = EulerAngles(pitch = -20f, yaw = -50f).toQuat()
             val moved = frame.alignedBody(drag, body, notebook.kind.designTurn) { at -> assertPoint(expected, at); facing }
             assertPoint(expected, frame.centerOf(moved))
-            val menu = notebook.menuPose(moved, half, writing.widthM, writing.heightM)
-            assertPoint(facing.times(EulerAngles(yaw = -20f).toQuat()).rotateVector(front), menu.rotation.rotateVector(front))
+            val reference = uprightFacing(moved.position,eye,moved.rotation)
+            val menu = notebook.menuPose(moved, half, writing.widthM, writing.heightM,reference)
+            assertPoint(reference.times(EulerAngles(yaw = -20f).toQuat()).rotateVector(front), menu.rotation.rotateVector(front))
             assertPoint(hit + (target - hit) * .3f, drag.displayedGrab)
         }
     }

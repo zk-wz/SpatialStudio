@@ -32,7 +32,7 @@ interface SpatialWindowHostProvider {
     @Composable
     fun ImmersiveModelPlacementContent(windowId: WindowId, state: ModelPlacementState,
         placePracticeCuboid: () -> Unit, placeImported: (PlacementModel.Imported) -> Unit,
-        importModel: (java.io.File, PlacementFileFormat) -> Unit, deleteModel: (PlacementModel.Imported) -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
+        importModel: (java.io.File, PlacementFileFormat) -> Unit, deleteModel: (PlacementModel.Imported) -> Unit, clearWorld: () -> Unit, saveWorld: (String) -> Unit, importWorld: (String) -> Unit, toggleWorldDeleteMode: () -> Unit, deleteWorld: (String) -> Unit,
         passthroughState: PassthroughRegionControlState, togglePassthrough: () -> Unit,
         identifyPassthrough: (Long) -> Unit, deletePassthrough: (Long) -> Unit, onboarding: EnvironmentOnboarding?)
 

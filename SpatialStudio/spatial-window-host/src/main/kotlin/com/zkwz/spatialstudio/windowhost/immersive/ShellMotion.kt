@@ -131,7 +131,7 @@ internal class ShellScalarMotion(initial: Float) {
 }
 
 /** One-shot model entrance. Start on the first actual presentation frame, not during asset loading. */
-internal class ShellObjectEntrance {
+internal class ShellObjectEntrance(private val initialScale: Float = INITIAL_SCALE) {
     private var shown = false
     private var epoch: Long? = null
     var scale = 1f
@@ -143,7 +143,7 @@ internal class ShellObjectEntrance {
         if (shown) return
         shown = true
         if (reduced) return
-        scale = INITIAL_SCALE
+        scale = initialScale
         running = true
     }
 
@@ -154,7 +154,7 @@ internal class ShellObjectEntrance {
         val progress = ((now - start) / DURATION_NS.toFloat()).coerceIn(0f,1f)
         if (progress >= 1f) { finish(); return }
         val remaining = 1f - progress
-        scale = 1f - (1f - INITIAL_SCALE) * remaining * remaining * remaining
+        scale = 1f - (1f - initialScale) * remaining * remaining * remaining
     }
 
     fun finish() {

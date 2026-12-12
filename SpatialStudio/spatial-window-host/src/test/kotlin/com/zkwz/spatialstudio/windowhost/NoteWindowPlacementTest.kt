@@ -18,7 +18,8 @@ class NoteWindowPlacementTest {
         val book = DeskWidgetKind.NOTEBOOK.summonPose(eye, EulerAngles(yaw = 40f).toQuat())
         val angled = EulerAngles(yaw = 70f).toQuat()
         assertPoint(angled.rotateVector(Vector3(0f, 0f, 1f)), book.rotation.rotateVector(Vector3(0f, 0f, 1f)))
-        val panel = WidgetMenuTarget("book", DeskWidgetKind.NOTEBOOK).menuPose(book, Vector3(.1f, .08f, .04f), .52f, .44f)
+        val panel = WidgetMenuTarget("book", DeskWidgetKind.NOTEBOOK).menuPose(book, Vector3(.1f, .08f, .04f), .52f, .44f,
+            uprightFacing(book.position,eye,book.rotation))
         assertPoint(EulerAngles(yaw = 20f).toQuat().rotateVector(Vector3(0f, 0f, 1f)),
             panel.rotation.rotateVector(Vector3(0f, 0f, 1f)))
     }
@@ -68,17 +69,21 @@ class NoteWindowPlacementTest {
     @Test fun explicitWidgetTurnsDoNotRotateOrTranslateBusinessPanels() {
         val modelCenter = Vector3(.01f,.06f,.02f)
         val half = Vector3(.12f,.09f,.04f)
-        val neutral = ShellPose(eye, EulerAngles(yaw = 38f, pitch = 12f).toQuat(), .8f)
+        val bodyPose = ShellPose(Vector3(-.5f,.8f,-1.4f), EulerAngles(yaw = 38f, pitch = 12f).toQuat(), .8f)
         val up = Vector3(0f,1f,0f)
         val front = Vector3(0f,0f,1f)
-        for (kind in DeskWidgetKind.entries) for (contact in listOf(null, DeskPropKind.TABLE, DeskPropKind.BLACKBOARD)) {
+        for (kind in DeskWidgetKind.entries) {
             val target = WidgetMenuTarget("turn",kind)
-            fun panel(body: ShellPose) = if (kind == DeskWidgetKind.AUDIO_VISUALIZER)
-                audioDiscMenuPose(body,modelCenter,.48f,.244f)
-                else target.menuPose(body,half,.48f,.44f,contact=contact)
-            val original = panel(neutral)
+            val facing = WidgetMenuFacing()
+            fun panel(body: ShellPose): ShellPose {
+                val neutral = facing.resolve(body,eye)
+                return if (kind == DeskWidgetKind.AUDIO_VISUALIZER)
+                    audioDiscMenuPose(body,modelCenter,.48f,.244f,neutral)
+                else target.menuPose(body,half,.48f,.44f,neutral)
+            }
+            val original = panel(bodyPose)
             for (yaw in listOf(-15f, 15f, 127f, -250f)) {
-                val turned = neutral.copy(rotation = widgetTurnedRotation(neutral.rotation,yaw))
+                val turned = bodyPose.copy(rotation = widgetTurnedRotation(bodyPose.rotation,yaw))
                 val actual = panel(widgetMenuReference(turned,yaw))
                 assertPoint(original.position,actual.position)
                 assertPoint(original.rotation.rotateVector(up),actual.rotation.rotateVector(up))
@@ -88,16 +93,34 @@ class NoteWindowPlacementTest {
         }
     }
 
-    @Test fun clockAndCalendarSpawnSquareToTheViewerAndFoldTheirRightPanelInward() {
+    @Test fun clockAndCalendarUseTheViewerObjectLineRatherThanTheModelOrHeadRotation() {
         val front = Vector3(0f, 0f, 1f)
+        val up = Vector3(0f,1f,0f)
         val head = EulerAngles(yaw = 37f).toQuat()
         for (kind in listOf(DeskWidgetKind.CALENDAR, DeskWidgetKind.CLOCK)) {
             val pose = kind.summonPose(eye, head)
             assertPoint(head.rotateVector(front), pose.rotation.rotateVector(front))
-            val turned = pose.copy(rotation = EulerAngles(yaw = -58f).toQuat())
-            val panel = WidgetMenuTarget("clock-or-calendar", kind).menuPose(turned, Vector3(.12f, .09f, .04f), .48f, .44f)
-            assertPoint(turned.rotation.times(EulerAngles(yaw = -20f).toQuat()).rotateVector(front), panel.rotation.rotateVector(front))
+            val turned = pose.copy(rotation = EulerAngles(yaw = -58f, pitch=35f, roll=21f).toQuat())
+            val reference = WidgetMenuFacing().resolve(turned,eye)
+            val direction = eye-turned.position
+            assertPoint(Vector3(direction.x,0f,direction.z).normalize(), reference.rotateVector(front))
+            val panel = WidgetMenuTarget("clock-or-calendar", kind).menuPose(turned, Vector3(.12f, .09f, .04f), .48f, .44f,reference)
+            assertPoint(reference.times(EulerAngles(yaw = -20f).toQuat()).rotateVector(front), panel.rotation.rotateVector(front))
+            assertPoint(up,panel.rotation.rotateVector(up))
         }
+    }
+
+    @Test fun bothLeavesKeepTheirCommonFacingDuringHeadOnlyMotionAndReorientOnTranslationOrReopen() {
+        val frame = WidgetMenuFacing()
+        val body = ShellPose(Vector3(.2f,.5f,-1.7f),EulerAngles(yaw=75f,pitch=55f).toQuat())
+        val front = Vector3(0f,0f,1f)
+        val otherEye=eye+Vector3(1f,0f,.3f)
+        val first=frame.resolve(body,eye)
+        assertPoint(first.rotateVector(front),frame.resolve(body.copy(rotation=EulerAngles(yaw=150f).toQuat()),otherEye).rotateVector(front))
+        val moved=body.copy(position=body.position+Vector3(-.8f,0f,.35f))
+        assertPoint(uprightFacing(moved.position,otherEye,first).rotateVector(front),frame.resolve(moved,otherEye).rotateVector(front))
+        frame.reset()
+        assertPoint(uprightFacing(body.position,otherEye,first).rotateVector(front),frame.resolve(body,otherEye).rotateVector(front))
     }
 
     @Test fun controlAndBusinessPanelsShareThePresentedBodyScaleAcrossDistances() {
@@ -112,12 +135,13 @@ class NoteWindowPlacementTest {
             val nominalToolbar = model.toolbarScale(size, initial)
             fun panels(pose: ShellPose): List<ShellPose> = if (model is PlacementModel.Widget) {
                 val target = WidgetMenuTarget("scale",model.kind)
+                val neutral = uprightFacing(pose.position,Vector3.ZERO,pose.rotation)
                 when (model.kind) {
                     DeskWidgetKind.NOTEBOOK -> listOf(
-                        target.menuPose(pose,half,.52f,.44f),
-                        target.copy(libraryFor = WindowId("writer")).menuPose(pose,half,.42f,.44f))
-                    DeskWidgetKind.AUDIO_VISUALIZER -> listOf(audioDiscMenuPose(pose,Vector3.ZERO,.42f,.384f))
-                    else -> listOf(target.menuPose(pose,half,.48f,.44f))
+                        target.menuPose(pose,half,.52f,.44f,neutral),
+                        target.copy(libraryFor = WindowId("writer")).menuPose(pose,half,.42f,.44f,neutral))
+                    DeskWidgetKind.AUDIO_VISUALIZER -> listOf(audioDiscMenuPose(pose,Vector3.ZERO,.42f,.384f,neutral))
+                    else -> listOf(target.menuPose(pose,half,.48f,.44f,neutral))
                 }
             } else emptyList()
             val nominalPanels = panels(initial)
@@ -150,7 +174,8 @@ class NoteWindowPlacementTest {
         for ((yaw, scale) in listOf(30f to .9f, -55f to 1.8f, 0f to 3.6f)) {
             val rotation = EulerAngles(yaw = yaw).toQuat()
             val body = ShellPose(eye, rotation, scale)
-            val panel = audioDiscMenuPose(body, modelCenter, width, height)
+            val reference = uprightFacing(body.position,body.position+rotation.rotateVector(front),rotation)
+            val panel = audioDiscMenuPose(body, modelCenter, width, height,reference)
             val center = body.compose(ShellPose(platter)).position
             val leftBottom = panel.position + panel.rotation.rotateVector(Vector3(-width*.5f,-height*.5f,0f)*panel.scale)
             val offset = rotation.conjugate().rotateVector(leftBottom-center)
@@ -169,17 +194,22 @@ class NoteWindowPlacementTest {
             val width = writing.menuSpec().widthDp * .001f
             val historyWidth = history.menuSpec().widthDp * .001f
             val height = writing.menuSpec().heightDp * .001f
-            val panel = writing.menuPose(book, half, width, height)
-            val library = history.menuPose(book, half, historyWidth, history.menuSpec().heightDp * .001f)
-            val reference = book.rotation.times(EulerAngles(yaw = -30f).toQuat())
+            val reference = uprightFacing(book.position,eye,book.rotation)
+            val panel = writing.menuPose(book, half, width, height,reference)
+            val library = history.menuPose(book, half, historyWidth, history.menuSpec().heightDp * .001f,reference)
             val leftEdge = panel.position + panel.rotation.rotateVector(Vector3(-width * .5f * panel.scale, 0f, 0f))
             val rightEdge = library.position + library.rotation.rotateVector(Vector3(historyWidth * .5f * library.scale, 0f, 0f))
             val rightLocal = reference.conjugate().rotateVector(leftEdge - book.position)
             val leftLocal = reference.conjugate().rotateVector(rightEdge - book.position)
-            val projectedWidth = half.x * kotlin.math.sqrt(.75f) + half.z * .5f
-            val projectedFront = half.x * .5f + half.z * kotlin.math.sqrt(.75f)
-            assertPoint(Vector3((projectedWidth + NOTE_GAP_M) * scale, half.y * scale, projectedFront * scale), rightLocal)
-            assertPoint(Vector3(-(projectedWidth + NOTE_GAP_M) * scale, half.y * scale, projectedFront * scale), leftLocal)
+            val projected = (-1..1 step 2).flatMap { x -> (-1..1 step 2).flatMap { y -> (-1..1 step 2).map { z ->
+                reference.conjugate().rotateVector(book.rotation.rotateVector(Vector3(x*half.x,y*half.y,z*half.z)))
+            } } }
+            val projectedWidth = projected.maxOf { it.x }
+            val projectedFront = projected.maxOf { it.z }
+            val projectedHeight = projected.maxOf { it.y }
+            val panelY = (2f*half.y-projectedHeight)*scale
+            assertPoint(Vector3((projectedWidth + NOTE_GAP_M) * scale, panelY, projectedFront * scale), rightLocal)
+            assertPoint(Vector3(-(projectedWidth + NOTE_GAP_M) * scale, panelY, projectedFront * scale), leftLocal)
             assertEquals(4f * half.y * scale, panel.scale * height, .00001f)
             assertEquals(panel.scale, library.scale, .00001f)
             val front = Vector3(0f, 0f, 1f)

@@ -179,8 +179,11 @@
     <string name="full_navigation_space_management">Space Management</string>
     <string name="full_navigation_settings">Settings</string>
     <string name="full_navigation_keep_open">Pin navigation</string>
-    <string name="model_world_title">Environment snapshots</string>
+    <string name="model_world_title">Environment management</string>
     <string name="model_world_prefix">Environment</string>
+    <string name="model_world_clear">Clear environment</string>
+    <string name="model_world_clearing">Clearing environment…</string>
+    <string name="model_world_cleared">Environment cleared.</string>
     <string name="model_world_save">Save current environment</string>
     <string name="model_world_delete">Delete environments</string>
     <string name="model_world_delete_done">Done</string>
@@ -193,7 +196,7 @@
     <string name="model_world_importing">Loading environment…</string>
     <string name="model_world_saved">Environment saved.</string>
     <string name="model_world_imported">Environment loaded.</string>
-    <string name="model_world_failed">Could not read, save, load or delete the environment.</string>
+    <string name="model_world_failed">Could not read, clear, save, load or delete the environment.</string>
     <string name="environment_scene_selection">Scene selection</string>
     <string name="environment_add_panorama">Upload panorama</string>
     <string name="environment_generate_panorama">Upload 2D to panorama</string>

@@ -37,7 +37,11 @@ internal class PassthroughBackdrop private constructor(
     private lateinit var scene: ImmersiveScene
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private class FeatherAsset(val bundle: AssetBundle, val material: Material) : AutoCloseable {
-        override fun close() { try { bundle.releaseResource(FEATHER_KEY) } finally { bundle.close() } }
+        override fun close() {
+            try { bundle.releaseResource(FEATHER_KEY) } finally {
+                try { material.close() } finally { bundle.close() }
+            }
+        }
     }
     private var featherAsset: Result<FeatherAsset>? = null
     private var environmentVisible = false
@@ -72,8 +76,13 @@ internal class PassthroughBackdrop private constructor(
             try {
                 withContext(Dispatchers.IO) {
                     val bundle = AssetBundle.load("asset://materials/PassthroughFeather.bundle")
-                    try { acquired = FeatherAsset(bundle, bundle.loadMaterial(FEATHER_KEY)) }
-                    catch (failure: Exception) { bundle.close(); throw failure }
+                    try {
+                        // The backdrop outlives every individual aperture/coverage entity.
+                        // Keep its shared material across removal of the last opening and scene switches.
+                        val feather = bundle.loadMaterial(FEATHER_KEY)
+                        feather.toGlobal()
+                        acquired = FeatherAsset(bundle, feather)
+                    } catch (failure: Exception) { bundle.close(); throw failure }
                 }
                 featherAsset = Result.success(checkNotNull(acquired))
                 acquired = null

@@ -81,5 +81,6 @@ internal class WidgetDeskNoteRig private constructor(val back: Entity, val cover
             try { result.sample(false, 0f); return result }
             catch (failure: Throwable) { result.close(); throw failure }
         }
+
     }
 }

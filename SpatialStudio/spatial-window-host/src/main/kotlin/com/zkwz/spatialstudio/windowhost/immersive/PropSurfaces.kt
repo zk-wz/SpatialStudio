@@ -69,10 +69,14 @@ internal class PropSurfaces {
         clearPreview()
         bindings.clear()
         followers.clear()
-        for ((key,binding) in saved) {
-            val target = targets[binding.propId] ?: continue
-            if (!descendsFrom(target,key)) bindings[key] = binding
-        }
+        for ((key,binding) in saved) loadBinding(key,binding)
+    }
+    /** Restore one relation when its supporting instance is ready, without replacing live followers. */
+    fun loadBinding(key: String, binding: PropBinding): Boolean {
+        val target = targets[binding.propId] ?: return false
+        if (descendsFrom(target,key)) return false
+        bindings[key] = binding
+        return true
     }
     private fun descendsFrom(target: Target, key: String): Boolean {
         var current: Target? = target

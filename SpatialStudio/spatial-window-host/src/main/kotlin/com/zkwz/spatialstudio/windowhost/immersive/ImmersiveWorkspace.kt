@@ -194,6 +194,10 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
         provider.windowHandProtection.collect {scene.updateHandProtectionMode(it)}
     }
     environments?.let { ImmersiveEnvironment(scene, it) }
+    LaunchedEffect(scene) {
+        awaitSceneFrameWithBackdrop(scene)
+        scene.markEntryBackdropPresented()
+    }
     LaunchedEffect(scene, environments) {
         if (environments == null) awaitEntryBackdropFrame(scene)
         snapshotFlow { scene.entryEnvironmentPresented }.first { it }
@@ -336,7 +340,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                         contents.attach(this,FullOnboardingSuccessKey,size=onboardingSuccessSize) {FullOnboardingSuccessSurface(scene)}
                     }
                     if(scene.onboarding.page.hasCue)contents.attach(this,FullOnboardingCueKey,size=onboardingCueSize) {FullOnboardingCueSurface(scene)}
-                    if(scene.onboarding.teachingNavigation && scene.placementReady) {
+                    if(scene.navigationAttachmentAllowed) {
                         contents.attach(this,ShellNavigationBar.KEY,size=navigationSize,content=navigationContent)
                         if(scene.onboarding.teachingPanel) {
                             scene.navigationBar.cardRecords.keys.forEach {id ->
@@ -382,7 +386,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost,
                         }
                     }
                 } else {
-                    if(scene.placementReady) {
+                    if(scene.navigationAttachmentAllowed) {
                         contents.attach(this,ShellNavigationBar.KEY,size=navigationSize,content=navigationContent)
                         scene.navigationBar.cardRecords.keys.forEach {id ->
                             val key=NavigationCardKey(id)

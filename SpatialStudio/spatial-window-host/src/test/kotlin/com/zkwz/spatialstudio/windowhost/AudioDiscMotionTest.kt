@@ -482,7 +482,7 @@ class AudioDiscMotionTest {
         val up = Vector3(0f, 1f, 0f)
         for (elevation in listOf(-1f, 1f)) {
             val center = Vector3(-.3f, elevation, -.35f)
-            val facing = discFacing(center, viewer, previous)
+            val facing = uprightFacing(center, viewer, previous)
             assertEquals(1f, facing.rotateVector(up).y, .00001f)
             val normal = facing.rotateVector(up)
             assertEquals(1f,normal.y,.00001f)
