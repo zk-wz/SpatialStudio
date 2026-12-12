@@ -6809,6 +6809,68 @@ Chromium最终通过应用中心正常打开，真实app_id为chromium-browser�
 
 本轮最小原配置启动及命令隔离检查各一次，按接受配置正常入口启动一次，登录修复后单次点击复验，复用用户现有Codex和Chromium窗口，未运行完整矩阵或关闭用户窗口。临时原程序、诊断目录与传输文件按精确路径清理；固定来源、构建回执及脱敏证据保留在忽略的应用workspace和项目tmp。登录完成、本地项目修改、命令隔离、GPU、头显与管理员审核仍未验证，Android Release不在本轮范围；不扩大为关闭Codex命令保护。
 
+## ChatGPT 麦克风请求失败
+
+2026-12-12 Swan，Android 16，固件增量 20261204022939，Debug，用户在 ChatGPT 26.1209.32027-1 点击语音后提示检查网络，旧版也有同一现象。只读包元数据、应用日志阶段名和宿主权限状态，21:52:24.412 显示应用内部 permission_ready，24.689 请求设备及 get_user_media_requested，24.824 启动失败。未取得具体错误码。原宿主未声明 RECORD_AUDIO，AppOps 为 ignore，原 PipeWire 只有播放出口。没有证据证明该次错误源于网络。
+
+同日加入[首次授权与系统输入设置](../design/SPATIAL-DESKTOP.md#linux-应用麦克风)，沿用单会话 PipeWire 与 ALSA 默认插件，Android 前台持有授权时连接私有套接字，源运行时采集 48 kHz 单声道 S16LE。静态核对合并清单、音频组件和调试供给，Debug 组装及保留数据仅安装成功。未启动或录音。首次授权、已有环境从设置授权、ChatGPT 实际听写、停止与撤权释放待用户测试。未覆盖只使用 PulseAudio 的应用和 Release。
+
+同日用户授权后复验，听写提示缺少麦克风，开始语音提示检查网络。22:26 只读 Android 授权、AppOps、进程、描述符及已有日志。RECORD_AUDIO 已授权且限前台，PipeWire、策略与麦克风进程存在，麦克风助手仅持有监听套接字。22:23:50.936 宿主 microphone 记录 IOException，此后未见录音开始。22:25:00.844 听写发起 get_user_media_requested，22:25:01.129 失败，实时语音没有足够日志区分设备与连接失败。未录音或读取聊天正文。
+
+[Android 16 LocalSocket](https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r1/core/java/android/net/LocalSocket.java) 在 connect 中创建描述符，提前设置发送缓冲会触发 [LocalSocketImpl](https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r1/core/java/android/net/LocalSocketImpl.java) 的 socket not created 异常。已改为连接后设置，诊断区分连接、缓冲和采集。普通应用 UID 无权直接访问 /dev/snd。[Chromium ALSA](https://chromium.googlesource.com/chromium/src/+/main/media/audio/alsa/audio_manager_alsa.cc) 通过物理声卡枚举输入，另支持指定虚拟 PCM。受管 Chromium 和 Electron 缺省使用 --alsa-input-device=default，经现有 ALSA 默认插件进入 PipeWire，保留显式输入设备。已确认新版 ChatGPT ELF 含该开关字符串，未证明运行时选用了该后端。模块边界、启动规则测试源码编译、Debug 打包及保留数据安装通过，未启动，听写与实时语音分别待用户复验。
+
+同日用户确认听写成功，实时语音仍提示检查网络。只读已有日志，北京时间 22:32:22 至 22:32:29 听写从 first_audio 走到 completed。22:32:35.544 Chromium 报 mDNS responder manager failed to start，22:32:36.951 至 22:33:12.295 宿主再次采集，期间 22:32:37 至 22:32:50 语音 QualityMonitor 连续 14 次报告 no candidate-pair found!。启动时另有 NETLINK bind 权限错误 13。[Chromium 地址跟踪](https://chromium.googlesource.com/chromium/src/+/main/net/base/address_tracker_linux.cc#240)订阅失败会提前返回，[WebRTC 网络枚举](https://chromium.googlesource.com/chromium/src/+/main/services/network/p2p/socket_manager.cc#330)另查默认地址。尚无本地与远端候选统计或 ICE 状态，无法确定是接口枚举、信令还是传输受阻。未启动应用、采集音频或执行联网测试。
+
+进一步核对同版 webview.asar，QualityMonitor 从 getStats 读取 transport.selectedCandidatePairId 并查找对应记录，任一缺失都会输出上述错误，无法由此推断本地候选数。Android 事件日志在 22:32:04.651 及 22:33:09 至 22:33:14 记录应用进程被 SELinux 拒绝绑定 netlink_route_socket，首条和 Chromium 地址跟踪错误对齐。报 mDNS 错误的是另一个进程，未见其直接报 NETLINK bind 失败。22:32:17 的 TLS 连接关闭早于听写成功，未能关联语音请求。[Blink](https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/platform/p2p/ipc_network_manager.cc#113)要求默认地址在过滤后的接口列表内，[WebRTC](https://webrtc.googlesource.com/src/+/refs/heads/main/p2p/client/basic_port_allocator.cc)仍可尝试通配地址。下一步需区分远端应答未应用、没有候选、候选连通性检查未通过。只需阶段、状态和计数，不记录地址或会话描述正文。
+
+同日 23:07，用户授权复用已打开的 ChatGPT 主窗，Debug Provider 按输入框波形按钮坐标投递一次单击，未新开或关闭窗口。按 network.mojom.NetworkService 持有的套接字与内核 UDP、TCP 表关联，约每 0.4 秒统计一次，覆盖点击前至录音结束后。初次采样时间字段解析有误，点击前已纠正，未重复点击。23:07:15 mDNS 初始化失败，18.180 宿主开始录音，19 至 30 秒共 12 次 QualityMonitor 未查到选中连接，47.511 宿主回到 idle。期间观察到已连接的 UDP 443 和 TCP 443，未观察到该进程持有未连接的 UDP 套接字。[Chromium P2P UDP](https://chromium.googlesource.com/chromium/src/+/main/services/network/p2p/socket_udp.cc#250) 通常通过 Listen、RecvFrom 和 SendTo 工作。采样无法覆盖短命套接字或其他进程，不能由此断言 UDP 被网络拦截。23:03 至 23:04 启动时另有 TLS 重置和 durable WebSocket 重连错误，未和本次语音建立因果关联。
+
+同版 webview.asar 的质量监控启动前会等待麦克风准备和协商结果。常规分支等待 setRemoteDescription 成功，快速连接分支等待候选胜出。日志未显示实际分支。优先查首次接口列表通知及 ICE 端口分配，[Blink 网络管理器](https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/platform/p2p/filtering_network_manager.cc#78)在首次接口更新前等待通知。无原始 ICE 状态或获选传输记录，尚未确定最终根因。已清理本轮窗口捕获和请求缓存，保留用户窗口，无配置改动，未覆盖 Release。
+
+### WebRTC 本机对照
+
+2026-12-12 23:18 至 23:19，同台 Swan 固件增量 20261204022939，Debug 共享 Guest，Chromium 153.0.8010.36-8。用户要求最小 demo。通过项目 ADB 与 launch-guest-app-linux.sh 启动临时 Python 服务和独立浏览器配置，先后各一个窗口。本机 UDP 回显均通过。页面建立两个 RTCPeerConnection、只收音频的收发器及数据通道，互换 SDP 和候选，每组最多等 10 秒，未请求麦克风。基线与对照均出现 NETLINK 绑定和 mDNS 初始化失败，均收到接口列表通知，日志没有列表长度。
+
+| Chromium 配置 | 无 STUN | 仅本机 STUN |
+|---|---|---|
+| 默认 | 两端均 gathering/new，候选和配对均 0 | 两端仍为 0，服务端未收到请求 |
+| 仅增加 --allow-loopback-in-peer-connection | 两端仍为 0 | 收到 3 次请求，两端各 1 个本地候选、1 个远端候选、1 对已选连接，complete/connected，数据回显成功 |
+
+默认 Chromium 在本地独立复现 ICE 候选收集停滞。提供回环接口和本机 STUN 足以恢复本地连接。回环对照不能替代真实网卡，不能证明外网连通、ChatGPT 的内置 Electron 走完全相同的分支或 NETLINK 为唯一原因。已确认两次浏览器退出并清除临时脚本、报告与独立配置目录。未修改产品、用户窗口及默认配置，Release 未验。
+
+### WebRTC 默认接口修订
+
+2026-12-12 23:25 至 23:37，Swan Android 16 固件增量 20261204022939，Debug。经项目 ADB 入口以 Guest UID 1000 无窗口测得 getifaddrs、if_nameindex、NETLINK_ROUTE bind（含组 0）、RTM_GETLINK 均返回 EACCES。RTM_GETADDR 得到 9 条地址记录，两个非回环 IPv4 均可本机收发 UDP，SIOCGIFFLAGS 和 SIOCGIFINDEX 返回有效信息。受管只读订阅适配后按 Chromium 顺序读得 9 条地址、4 个接口，触发通知文件属性变化后收到更新，普通 bind 仍返回 13。未切换真实网络。
+
+[实现](../design/GUEST-IDENTITY.md#普通应用网络接口发现)经 Debug 组装、模块边界、保留数据安装。安装后后台启动服务被系统拒绝，经工作台正常入口启动再打开一个临时独立配置的 Chromium 153.0.8010.36-8 窗口。默认 RTCPeerConnection，不带回环参数，不配 STUN，不申请麦克风。两端均产生 host UDP 候选，状态 complete/connected，getStats 各 2 个本地、1 个远端、1 个候选对、1 个选中记录，数据通道双向回显成功。仅关闭自有 demo，清除临时配置、脚本、探针及捕获。浏览器栈符号化出现打开适配库路径失败的警告，实际互通已确认。
+
+应用中心打开原 ChatGPT 26.1209.32027-1，进程映射中确认适配库已加载。窗口按钮点击投递后未见本次录音开始，窗口随后进入后台，用户选择稍后自行验证。未确认实际语音通话、外网 UDP 或 Release，不能将本机数据通道的成功计作语音通过。
+
+## ChatGPT 点击与拖选反馈延迟
+
+2026-12-12，PICO Swan 固件增量 20261204022939，SpatialStudio Debug 1.0（1），Full Space，ChatGPT 主窗 938×666，界面倍率 1.0。用户报告点击与拖选迟缓。经项目 ADB 入口只读现有宿主、原生、Guest 会话及应用性能日志和进程元数据。按窗口身份对齐本地时间，未核实应用中心包修订号。未启动应用、注入输入或采集画面，未改配置。Release 未验。
+
+20:20:12 三个 GPU 进程相继因 ANGLE 无法取得系统 EGL display、EGL_NOT_INITIALIZED 退出。主程序请求 ANGLE/GLES，后续 GPU 进程使用 --use-gl=disabled，八个渲染进程均带 --disable-gpu-compositing。20:20:17 至 20:20:52 该窗口记录的 297 帧均为 L0。20:20:17.055 进入聚焦档，直到 20:20:52.380 才进入隐藏档。应用自身 20:20:47.617 的采样记录自前次快照以来两次主线程卡顿，缺少各次的线程栈及起止时间。
+
+|按下时间|按住时长|按下至下一帧正文提交|松开至下一帧正文提交|
+|---|---:|---:|---:|
+|20:20:36.584|74 ms|398 ms|324 ms|
+|20:20:44.595|453 ms|305 ms|573 ms|
+|20:20:47.650|98 ms|141 ms|43 ms|
+
+六次按键的 Host 路由与 Smithay 按钮记录时间差均在 1 ms 以内。按同段宿主单调时钟与墙钟换算，拖选期间 14 次抓取移动到合成器约 7～15 ms，按住期间仅 20:20:44.900 一帧正文，下一帧为 20:20:45.621。20:20:35～49 的 55 个正文帧，Host 渲染耗时中位 1.61 ms，最大 2.55 ms。下一帧可能来自其他更新，无法据此确认选区实际出图时间。主要等待出现在输入进入合成器之后、Host 绘制正文之前。缺少客户端收包、渲染线程、Wayland 提交与合成调度之间的逐帧关联，软件合成和主线程繁忙各自影响待定位。
+
+同一窗口在 20:33:10.297 收到按下并从可见转为聚焦，10.393 松开，10.693 才出现下一帧正文，分别相隔 396 ms 和 300 ms。在这 396 ms 内另一个窗口输出 1 帧正文和 19 帧缓存效果，说明宿主仍在处理其它窗口。ChatGPT 随后在 10.748、10.772、10.794 连续输出正文。这次长间隔距启动已约 13 分钟，单靠消除启动时的 GPU 重试无法覆盖。应用在 10.699 和 10.700 记录的两次 AppServerConnection 操作排队时间均为 0 ms，缺少与点击的关联，不能据此归因于服务排队。
+
+### 输入发送与软件合成排查
+
+同日实施。按软件合成路径排查，视频解码和界面合成是 [Electron 分别报告的功能](https://www.electronjs.org/docs/latest/api/structures/gpu-feature-status)。保留原应用启动配置、沙箱边界、画质和帧率策略。当前问题在启动十余分钟后仍出现，不以强制关闭 GPU 或调整窗口大小替代定位。
+
+1. [PointerFrame](../../native/crates/wayland-core/src/state.rs) 原来只结束协议批次，空闲时可能等到 [16 ms 维护周期](../../native/crates/wayland-core/src/run.rs) 才写套接字。现于批次末调用 [wayland-server 0.31.14 flush_clients](https://docs.rs/wayland-server/0.31.14/wayland_server/struct.DisplayHandle.html#method.flush_clients)。wayland-backend 0.3.17 的全体刷新会忽略单客户端写错误，返回只能视为刷新尝试结束，不能确认应用收包。原周期刷新、聚焦与后台回调节流保持。
+2. Termux PRoot 5.1.107.90 的 0012 补丁已删除收包改写，基础列表仍会为普通 recvmsg 请求 [内核跟踪通知](https://docs.kernel.org/userspace-api/seccomp_filter.html)。[0015](../../upstream/patches/proot/0015-skip-unused-recvmsg-trace.patch) 移除此空通知，只影响启用跟踪加速且扩展未再请求该事件的路径。保留 sendmsg 的身份处理、SysV 共享内存链式调用、扩展注册及真实内核结果。历史目录调用对照不能换算成本次收包收益。
+3. Debug 原生 JSONL 在按键及抓取移动的 pointer_frame_detail 记录批次结束与刷新耗时 frame_flush_us。随后两秒内，同一根窗口树的 pointer_surface_commit 记录距最近一次刷新尝试的时间 since_flush_us、准备耗时 prepare_us、绘制分支耗时 dispatch_us、是否需要绘制和合并。pointer_callback_done 记录最早一项回调的排队时间 oldest_queue_us。flush_us 是本次合成器启动以来的单调微秒值，连续拖动时应对齐整个输入序列，不能只看最后一次移动。结合 frame_presented 排除纯效果帧。三者都不记录聊天正文。
+4. 待用户在 Full 打开 ChatGPT 后进行单击、连续拖选和松开，核对选区是否跟手、是否仍有数百毫秒停顿。若回调排队短而下一次内容提交仍晚，继续分离 Guest 调度、Electron 事件处理和软件绘制。若提交及时则检查绘制分支、合并及宿主呈现。尚无新版本运行结论。
+
 ## ChatGPT Shared启动长等待与停转
 
 2026-12-10，用户手动在Shared Space打开ChatGPT，报告长时间等待、看到SpatialStudio等待转圈静止，随后又等待很久才成功显示；补充确认再次点击后立即显示已加载画面。仅读取该次既有Debug日志、设备build与已安装包元数据，未启动、重开、截图、注入或修改设备状态。PICO Swan固件增量20261204022939、Android目标API36、ChatGPT实际安装26.1007.71326-3，沿既有应用中心入口；未查询当次有效目录版本，未验Release。

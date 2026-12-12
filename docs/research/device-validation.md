@@ -1,5 +1,11 @@
 # 真机验证索引
 
+2026-12-12 [WebRTC 默认接口修订](device-validation-phase6.md#webrtc-默认接口修订) 受管 Chromium/Electron 只读网络观察已随 Debug 安装。默认 Chromium 本机两端互通，ChatGPT 已加载组件，实际语音待用户手测。
+
+2026-12-12 [ChatGPT 听写与实时语音](device-validation-phase6.md#chatgpt-麦克风请求失败) 用户确认听写成功，实时语音复现未选中连接，网络服务采样未见持续监听的 UDP 套接字。
+
+2026-12-12 [ChatGPT 点击与拖选反馈延迟](device-validation-phase6.md#chatgpt-点击与拖选反馈延迟) 只读 Full 现场，拖选 453 ms 内合成器记录 14 次移动，仅提交一帧正文。已确认应用 GPU 初始化失败和主线程卡顿，分段耗时待定位。
+
 2026-12-11 [弧形穹幕挥手导航失效](device-validation-phase6.md#弧形穹幕挥手导航失效)：模型准备、开启状态及个人左右匹配已核实，实际在线事件是否进入布局仍待复验；共用帧导航入口并记录结果。
 
 2026-12-11 [换景后透视窗创建失败](device-validation-phase6.md#换景后透视窗创建失败)：前两次创建成功，换景后测距仍完成但开口网格阶段抛错；修订Stage共用羽化材质所有权，待复验。
