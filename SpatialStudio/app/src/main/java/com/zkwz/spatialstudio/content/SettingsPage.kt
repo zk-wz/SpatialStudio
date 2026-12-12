@@ -303,6 +303,8 @@ private fun KeyboardSetting(graph: AppGraph) {
         InputMethodSetting(graph, preferences, saving)
         Spacer(Modifier.height(12.dp))
         TouchpadSetting(graph, preferences)
+        Spacer(Modifier.height(12.dp))
+        MicrophoneSetting(graph)
 
     }
     if (unsupported) {
@@ -443,6 +445,41 @@ private fun restartMessage(result: ApplicationRestartResult?): String = when (re
     ApplicationRestartResult.SETTINGS_NOT_SAVED -> stringResource(R.string.management_settings_unsaved)
     ApplicationRestartResult.STOP_UNCONFIRMED -> stringResource(R.string.management_stop_unconfirmed)
     else -> stringResource(R.string.management_restart_failed)
+}
+
+@Composable
+private fun MicrophoneSetting(graph: AppGraph) {
+    val context = LocalContext.current
+    val granted by graph.microphone.granted.collectAsState()
+    var openFailed by remember { mutableStateOf(false) }
+    val request = rememberMicrophoneRequest(graph.microphone)
+    fun manage() {
+        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", context.packageName, null))
+        openFailed = listOf(details, Intent(Settings.ACTION_SETTINGS)).none { intent ->
+            try {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ManagementSectionHeading(stringResource(R.string.management_microphone))
+        ManagementBody(stringResource(R.string.management_microphone_help))
+        ManagementBody(stringResource(R.string.management_status_prefix) +
+            stringResource(if (granted) R.string.management_granted else R.string.management_not_granted))
+        SettingOptions {
+            if (!granted) ManagementButton(onClick = { if (!request()) manage() }) {
+                Text(stringResource(R.string.management_allow_access))
+            }
+            ManagementButton(onClick = ::manage) { Text(stringResource(R.string.management_manage_access)) }
+        }
+        if (openFailed) ManagementBody(stringResource(R.string.management_subprocess_limit_open_failed))
+    }
 }
 
 @Composable

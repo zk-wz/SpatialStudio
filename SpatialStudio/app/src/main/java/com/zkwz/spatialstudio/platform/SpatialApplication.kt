@@ -681,6 +681,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
                 fileAccess = com.zkwz.spatialstudio.storage.createFileAccess(this),
+                microphone = MicrophoneAccess(this, supervisor, appScope),
                 resourceCache = resourceCache,
                 recentApps = recentApps,
                 recentFiles = recentFiles,

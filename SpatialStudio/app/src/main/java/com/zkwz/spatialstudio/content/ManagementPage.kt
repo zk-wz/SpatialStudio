@@ -28,6 +28,7 @@ import com.pico.spatial.ui.platform.ViewPoint
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.content.store.*
 import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.storage.permissionActivityResults
 import com.zkwz.spatialstudio.settings.DisplayLanguage
 import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarHost
 import java.util.Locale
@@ -57,6 +58,7 @@ internal fun managementLocalizedContext(graph: AppGraph): android.content.Contex
 internal fun ManagementUi(graph: AppGraph, content: @Composable () -> Unit) {
     val localized = managementLocalizedContext(graph)
     CompositionLocalProvider(
+        LocalPermissionRegistry provides LocalContext.current.permissionActivityResults(),
         LocalContext provides localized,
         LocalConfiguration provides localized.resources.configuration,
     ) { ManagementTextStyle { WorkspaceSnackbarHost(content) } }

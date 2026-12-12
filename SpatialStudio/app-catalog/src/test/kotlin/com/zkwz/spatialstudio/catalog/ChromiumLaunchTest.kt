@@ -14,6 +14,17 @@ class ChromiumLaunchTest {
     val tmp = TemporaryFolder()
 
     @Test
+    fun `electron discovers the virtual capture PCM and respects explicit input devices`() {
+        val dir = tmp.newFolder("app")
+        File(dir, "chrome_100_percent.pak").createNewFile()
+        val argv = listOf("/app/Desktop", "--use-angle=gles")
+        val selected = "--alsa-input-device=custom"
+        assertTrue(ChromiumLaunch.adjust(argv, tmp.root).contains("--alsa-input-device=default"))
+        assertEquals(listOf(selected), ChromiumLaunch.adjust(argv + selected, tmp.root)
+            .filter { it.startsWith("--alsa-input-device=") })
+    }
+
+    @Test
     fun `known chromium binary gets display configuration without sandbox bypass`() {
         val out = ChromiumLaunch.adjust(listOf("/usr/bin/chromium", "https://example.com"))
         assertTrue(out.contains("--ozone-platform=wayland"))

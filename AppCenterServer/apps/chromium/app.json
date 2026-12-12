@@ -104,6 +104,7 @@
   ],
   "guestSetup": {
     "chromiumFlags": [
+      "--alsa-input-device=default",
       "--ozone-platform=wayland",
       "--use-gl=angle",
       "--use-angle=vulkan",

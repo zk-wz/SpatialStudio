@@ -2,7 +2,7 @@
 <resources>
     <string name="onboarding_welcome_title">Welcome to Spatial Studio</string>
     <string name="onboarding_welcome_subtitle">Bring Linux apps into your space.</string>
-    <string name="onboarding_welcome_note">First-time setup prepares the runtime on this device. File access is optional for caching downloaded resources.</string>
+    <string name="onboarding_welcome_note">File access lets us cache downloads. Linux apps share microphone access. Both permissions are optional.</string>
     <string name="onboarding_start">Start</string>
     <string name="onboarding_ready">Runtime ready</string>
     <string name="onboarding_page_apps_title">Apps live in your space</string>

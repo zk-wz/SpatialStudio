@@ -4,9 +4,10 @@ set -e
 prefix=${BASH_SOURCE[0]%/*}
 export PIPEWIRE_MODULE_DIR="$prefix/modules" SPA_PLUGIN_DIR="$prefix/spa"
 export PIPEWIRE_CONFIG_DIR="$prefix" MEDIA_SESSION_CONFIG_DIR="$prefix"
-core= policy=
+core= policy= mic=
 finish() {
     trap - EXIT HUP INT TERM
+    if [[ -n $mic ]]; then kill "$mic" 2>/dev/null || :; fi
     if [[ -n $policy ]]; then kill "$policy" 2>/dev/null || :; fi
     if [[ -n $core ]]; then kill "$core" 2>/dev/null || :; fi
     wait || :
@@ -19,5 +20,7 @@ core=$!
 IFS= read -r _ <&"${CORE[0]}"
 "$prefix/bin/pipewire-media-session" &
 policy=$!
+"$prefix/bin/spatial-audio-microphone" &
+mic=$!
 # Retire the core on policy failure instead of leaving a graph that cannot link streams.
 wait -n "$core" "$policy"

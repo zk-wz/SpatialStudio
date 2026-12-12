@@ -8,6 +8,8 @@ internal fun cleanupStalePipeWireRuntime(runtimeDir: File): Boolean {
         // Remove endpoints of pre-migration sessions too; never start their server or touch user profiles.
         File(runtimeDir, "pulse.sock"),
         File(runtimeDir, "pulse/pid"),
+        File(runtimeDir, "microphone.sock"),
+        File(runtimeDir, "microphone.sock.new"),
         File(runtimeDir, "pipewire-0"),
         File(runtimeDir, "pipewire-0.lock"),
     )

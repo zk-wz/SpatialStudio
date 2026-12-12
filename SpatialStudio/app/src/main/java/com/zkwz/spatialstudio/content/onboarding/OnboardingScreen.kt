@@ -60,10 +60,11 @@ import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
 import com.pico.spatial.ui.platform.SpatialSoundEffect
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.zkwz.spatialstudio.R
+import com.zkwz.spatialstudio.content.rememberMicrophoneRequest
 import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.rootfs.RootfsState
-import com.zkwz.spatialstudio.storage.fileAccessActivityResults
+import com.zkwz.spatialstudio.storage.permissionActivityResults
 import com.zkwz.spatialstudio.storage.openFileAccessSettings
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -133,14 +134,30 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     }
 
     val context = LocalContext.current
-    val fileAccessRegistry = remember(context) { context.fileAccessActivityResults() }
+    var requestingMicrophone by rememberSaveable { mutableStateOf(false) }
+    val requestMicrophone = rememberMicrophoneRequest(graph.microphone) {
+        requestingMicrophone = false
+        continueFromWelcome()
+    }
+
+    fun afterFiles() {
+        graph.microphone.refresh()
+        if (!graph.microphone.granted.value) {
+            requestingMicrophone = true
+            if (requestMicrophone()) return
+            requestingMicrophone = false
+        }
+        continueFromWelcome()
+    }
+
+    val fileAccessRegistry = remember(context) { context.permissionActivityResults() }
     val fileAccessRequestKey = rememberSaveable { "onboarding-file-access:${UUID.randomUUID()}" }
     var fileAccessLauncher by remember { mutableStateOf<ActivityResultLauncher<Intent>?>(null) }
     val onFileAccessReturn by rememberUpdatedState<() -> Unit> {
         if (requestingFileAccess) {
             requestingFileAccess = false
             graph.fileAccess.refresh()
-            continueFromWelcome()
+            afterFiles()
         }
     }
     DisposableEffect(fileAccessRegistry, fileAccessRequestKey) {
@@ -155,7 +172,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     }
 
     fun startWelcome() {
-        if (started || createAccount || requestingFileAccess) return
+        if (started || createAccount || requestingFileAccess || requestingMicrophone) return
         if (rootfs.state == RootfsState.ABSENT) {
             graph.fileAccess.refresh()
             if (!graph.fileAccess.snapshot.value.granted) {
@@ -168,8 +185,8 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                     requestingFileAccess = false
                 }
             }
-        }
-        continueFromWelcome()
+            afterFiles()
+        } else continueFromWelcome()
     }
 
     fun retry() {
@@ -222,7 +239,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                 label = "onboarding-page-slide",
             ) { page ->
                 when (page) {
-                    WELCOME -> WelcomeScreen(startEnabled = !requestingFileAccess, onStart = ::startWelcome)
+                    WELCOME -> WelcomeScreen(startEnabled = !requestingFileAccess && !requestingMicrophone, onStart = ::startWelcome)
                     ACCOUNT -> GuestAccountPage(onBack = { createAccount = false }, onConfirm = { account ->
                         graph.rootfsManager.prepareNewAccount(account)
                         createAccount = false

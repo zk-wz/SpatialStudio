@@ -16,7 +16,7 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 
-internal fun Context.fileAccessActivityResults() = generateSequence(this) { (it as? ContextWrapper)?.baseContext }
+internal fun Context.permissionActivityResults() = generateSequence(this) { (it as? ContextWrapper)?.baseContext }
     .filterIsInstance<ActivityResultRegistryOwner>().firstOrNull()?.activityResultRegistry
 
 internal fun openFileAccessSettings(packageName: String, launch: (Intent) -> Unit): Boolean {

@@ -246,4 +246,6 @@
     <string name="management_requirement_step_failed">An extension step did not finish. Check the failed progress step. Application package installation has not started.</string>
     <string name="status_store_redownload_failed">The downloaded archive still cannot be parsed. Check the application source.</string>
     <string name="management_back_about">Back to About</string>
+    <string name="management_microphone">Microphone</string>
+    <string name="management_microphone_help">Linux apps share microphone access. Capture starts only when an app records while SpatialStudio is in the foreground. Change access in system app permissions.</string>
 </resources>

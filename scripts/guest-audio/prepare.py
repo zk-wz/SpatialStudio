@@ -46,7 +46,7 @@ def deb_archive(filename, object_id, source):
     return tarfile.open(fileobj=io.BytesIO(data), mode='r:xz')
 
 
-def compile_probe(stage, lock, prefix):
+def compile_clients(stage, lock, prefix):
     for name, object_id in lock['headers'].items():
         with deb_archive(name, object_id, lock['source']) as deb:
             for member in deb:
@@ -55,10 +55,11 @@ def compile_probe(stage, lock, prefix):
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     dst.write_bytes(deb.extractfile(member).read())
     inc = stage / 'usr/include'
-    subprocess.run(['zig', 'cc', '-target', 'aarch64-linux-gnu.2.38', '-O2', '-s',
-                    '-fPIE', '-pie', '-I' + str(inc / 'pipewire-0.3'), '-I' + str(inc / 'spa-0.2'),
-                    HERE / 'ready.c', stage / 'client-lib' / PW, '-Wl,-rpath,' + prefix + '/client-lib',
-                    '-o', stage / 'bin/spatial-audio-ready'], check=True)
+    for name in ('ready', 'microphone'):
+        subprocess.run(['zig', 'cc', '-target', 'aarch64-linux-gnu.2.38', '-O2', '-s',
+                        '-fPIE', '-pie', '-I' + str(inc / 'pipewire-0.3'), '-I' + str(inc / 'spa-0.2'),
+                        HERE / f'{name}.c', stage / 'client-lib' / PW, '-Wl,-rpath,' + prefix + '/client-lib',
+                        '-o', stage / f'bin/spatial-audio-{name}'], check=True)
 
 
 def runpath(dest, prefix):
@@ -86,7 +87,7 @@ def main():
     recipes = ('packages.json', 'pipewire.conf', 'client.conf', 'media-session.conf', 'alsa.conf', 'session.sh')
     inputs = {name: (HERE / name).read_bytes() for name in recipes}
     # This identity selects the immutable installation; it is not a device integrity gate.
-    identity = hashlib.sha256(Path(__file__).read_bytes() + (HERE / 'ready.c').read_bytes() +
+    identity = hashlib.sha256(Path(__file__).read_bytes() + (HERE / 'ready.c').read_bytes() + (HERE / 'microphone.c').read_bytes() +
                               b''.join(inputs.values()) + wine.identity_inputs()).hexdigest()[:20]
     prefix = '/run/spatialdesktop/guest-audio/' + identity
     lock = json.loads(inputs['packages.json'])
@@ -120,8 +121,9 @@ def main():
                             subprocess.run(['patchelf', '--set-rpath', rpath, target], check=True)
                             data = target.read_bytes()
                     put(dest, data)
-        compile_probe(stage, lock, prefix)
-        put('bin/spatial-audio-ready', (stage / 'bin/spatial-audio-ready').read_bytes())
+        compile_clients(stage, lock, prefix)
+        for binary in ('bin/spatial-audio-ready', 'bin/spatial-audio-microphone'):
+            put(binary, (stage / binary).read_bytes())
         for name, body in inputs.items():
             put(name, body.replace(b'@PREFIX@', prefix.encode()) if name == 'alsa.conf' else body)
         wine.add_files(put, prefix, deb_archive)

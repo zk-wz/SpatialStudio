@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Guest mix (s16le/48kHz/stereo) → AudioTrack low-latency.
- * Never logs PCM. Microphone is out of scope.
+ * Playback only. MicrophoneSource owns capture independently.
  */
 internal class AudioSink(private val fifo: File, private val spectrum: OutputSpectrum) {
     private val stopped = AtomicBoolean(false)

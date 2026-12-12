@@ -2,7 +2,7 @@
 <resources>
     <string name="onboarding_welcome_title">欢迎来到空间工作台</string>
     <string name="onboarding_welcome_subtitle">把 Linux 应用带进你的空间</string>
-    <string name="onboarding_welcome_note">首次使用需要在本机准备运行环境。文件访问授权可选，用于缓存已下载的资源。</string>
+    <string name="onboarding_welcome_note">文件访问用于缓存下载资源，麦克风供 Linux 应用共享使用。两项授权均可跳过。</string>
     <string name="onboarding_start">开始</string>
     <string name="onboarding_ready">运行环境已就绪</string>
     <string name="onboarding_page_apps_title">应用，就在你的空间里</string>
