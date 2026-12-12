@@ -45,7 +45,9 @@
     <string name="management_about">About</string>
     <string name="management_version_title">App versions</string>
     <string name="management_font_help">Set the base size and rendering scale of text, icons, and controls in Linux apps. Changes apply after restarting.</string>
-    <string name="management_font_selected">Selected: %1$s</string>
+    <string name="management_font_large">Large (%1$d%%)</string>
+    <string name="management_font_medium">Medium (%1$d%%)</string>
+    <string name="management_font_small">Small (%1$d%%)</string>
     <string name="management_restart">Restart app</string>
     <string name="management_restart_help">Restart closes all running apps. Save your files first.</string>
     <string name="management_restarting">Restarting Spatial Studio</string>

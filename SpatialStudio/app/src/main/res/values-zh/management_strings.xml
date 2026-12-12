@@ -45,7 +45,9 @@
     <string name="management_about">关于</string>
     <string name="management_version_title">应用版本</string>
     <string name="management_font_help">统一调整 Linux 应用内文字、图标和按钮等元素的大小及渲染尺度，重启后生效。</string>
-    <string name="management_font_selected">当前选择：%1$s</string>
+    <string name="management_font_large">大（%1$d%%）</string>
+    <string name="management_font_medium">中（%1$d%%）</string>
+    <string name="management_font_small">小（%1$d%%）</string>
     <string name="management_restart">重启应用</string>
     <string name="management_restart_help">重启会关闭当前所有应用，请先保存文件。</string>
     <string name="management_restarting">正在重启</string>
