@@ -1,5 +1,13 @@
 # SpatialStudio 当前进展
 
+2026-12-13 [融合版 Wine 音频](../research/device-validation-phase6.md#融合版-wine-重新加载后无声) 261213-1 已发布，Debug 从 261213 升级。32 位和 64 位 Windows 播放检查通过，融合版已测得非静音输出，佩戴听感待用户确认。
+
+2026-12-13 [融合版缩放后尺寸交替](../research/device-validation-phase6.md#融合版缩放后尺寸交替) Shared 固定渲染窗口的布局改用同帧渲染矩形。Debug 构建、模块边界和七项缩放策略测试通过，真机复验待完成。
+
+2026-12-13 [Wine 虚拟 Z 盘](../research/device-validation-phase6.md#wine-虚拟-z-盘) 261213 已发布，Debug 真机从 261204 升级。默认 Z 盘由 Wine 内部解析，主目录无盘符排除枚举 1.46 秒返回，仍有失效路径。长期窗口响应待验证。
+
+2026-12-13 [VS Code 修订8](../research/device-validation-phase6.md#修订8的-debug-下载供给) 已加入 [Debug 清单 1.0.63](../../AppCenterServer/apps/client-versions/1.0.63.json)，正式清单不变。模块边界、Debug 组装、保留数据仅安装和目标合集头显单字节下载通过。后续真机已确认 Guest 安装修订 8，Remote-SSH 功能待手测。
+
 2026-12-12 [WebRTC 默认接口修订](../research/device-validation-phase6.md#webrtc-默认接口修订) 受管 Chromium/Electron 只读网络观察已随 Debug 安装。默认 Chromium 本机两端互通，ChatGPT 已加载组件，实际语音待用户手测。
 
 2026-12-12 [ChatGPT 听写与实时语音](../research/device-validation-phase6.md#chatgpt-麦克风请求失败) 修正宿主套接字初始化顺序并为受管 Chromium/Electron 设置默认 ALSA 输入后，用户确认听写成功。Debug 单次复现实时语音未选中连接，修订后以实际语音连接为准。

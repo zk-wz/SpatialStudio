@@ -1,5 +1,9 @@
 # SpatialStudio 功能范围与验收路线图
 
+2026-12-13 [融合版 Wine 音频](../research/device-validation-phase6.md#融合版-wine-重新加载后无声) 261213-1 已发布，Debug 从 261213 升级。32 位和 64 位 Windows 播放检查通过，融合版已测得非静音输出，佩戴听感待用户确认。
+
+2026-12-13 [Wine 虚拟 Z 盘](../research/device-validation-phase6.md#wine-虚拟-z-盘) 261213 已发布，Debug 真机从 261204 升级。默认 Z 盘由 Wine 内部解析，主目录无盘符排除枚举 1.46 秒返回，仍有失效路径。长期窗口响应待验证。
+
 2026-12-12 [WebRTC 默认接口修订](../research/device-validation-phase6.md#webrtc-默认接口修订) 受管 Chromium/Electron 只读网络观察已随 Debug 安装。默认 Chromium 本机两端互通，ChatGPT 已加载组件，实际语音待用户手测。
 
 2026-11-18 [Full 进场性能回归](../research/device-validation-phase6.md#full-进场后手势档案加载与-gc-卡顿)已确认主线程分配等待与 GC 导致长帧，个人手势档案加载待专项修复后用相同数据复验。现有验收范围保持。
@@ -354,7 +358,7 @@ Wine公共运行时由P6.3-043推进：禁止namespace，复用固定ARM64 Guest
 
 Wine261112-3与融合版4.1-1已通过用户普通Debug完整验证，GPU同步、音频主循环和TLS修订均有真机及用户确认；启动与新场景等待、内存压力及完整矩阵继续开放，不能把当前案例通过外推为全部Windows应用兼容。
 
-P6.3-046验证32位WoW64启动。6.3.0设备使用Debug本地Wine261202-2、更新后的原Prefix和配方指定的32位DXVK D3D9，经应用中心打开到魔女的夜宴主菜单。APK当前仅选择发布在GitCode的完整Wine261204，修正全新安装与历史来源检查。修正版设备安装、旧Prefix迁移、输入、声音、存档与应用审核仍待验。[冷安装记录](../research/wine-capability-delivery.md#wine261202-2冷安装来源版本错误)
+P6.3-046验证32位WoW64启动。6.3.0设备使用Debug本地Wine261202-2、更新后的原Prefix和配方指定的32位DXVK D3D9，经应用中心打开到魔女的夜宴主菜单。当时APK仅选择发布在GitCode的完整Wine261204，修正全新安装与历史来源检查。修正版设备安装、旧Prefix迁移、输入、声音、存档与应用审核仍待验。[冷安装记录](../research/wine-capability-delivery.md#wine261202-2冷安装来源版本错误)
 
 服务器A0～A2与客户端P6.1-001～008的主机工作仍可按真实依赖并行；SRV-A2-004维护当前WSL持续部署，SRV-A2-005维护设备目录/候选包访问，主机localhost或测试服务不等于设备可达。P6.1-012接入显式本地endpoint；P6.2 ARM故障验证仍是相关包供给安全前置。Phase 6.3首款应用用于P6.1首款Gate，相关P6.1-008先行、应用验证后关闭P6.1-009，不把Phase 6.1整体作为循环前置；其余应用按共享底座依赖逐款加入，失败先修共享功能，不恢复1→9整体流水线。
 
