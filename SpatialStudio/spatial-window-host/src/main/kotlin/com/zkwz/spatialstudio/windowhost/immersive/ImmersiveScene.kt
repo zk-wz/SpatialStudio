@@ -1617,7 +1617,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         } }
         invalidateMasks()
     }
-    private fun overlaps(first: WindowId,second: WindowId): Boolean {
+    internal fun overlaps(first: WindowId,second: WindowId): Boolean {
         val a=windows[first]?:return false;val b=windows[second]?:return false
         val eye=sortViewer?:return false
         val g=b.geometry
@@ -2275,7 +2275,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     window.frame.controlSample(point,origin)?.let(::add)
                 }
             }
-            controlHover.update(source,samples,pointerTitle)
+            controlHover.update(source,samples,pointerTitle,focused)
         }else {
             if(source==WorkspaceInputSource.POINTER)controlHover.suspendHover() else controlHover.clear()
             null

@@ -52,7 +52,8 @@ internal class ModelControlHover {
     }
 
     // Samples arrive in front-to-back order, used only to break equal-distance ties.
-    fun update(input: WorkspaceInputSource, samples: List<Sample>, pointerTitle: Candidate? = null): Candidate? {
+    fun update(input: WorkspaceInputSource, samples: List<Sample>, pointerTitle: Candidate? = null,
+        focused: Any? = null): Candidate? {
         if (source != input) {
             clear()
             source = input
@@ -68,6 +69,8 @@ internal class ModelControlHover {
             pointerTitle != null -> pointerTitle
             titles.isNotEmpty() -> choose(titles)
             clicked != null -> choose(clicked.controls)
+            pointer && focused != null && controls.any { it.owner == focused } ->
+                choose(controls.filter { it.owner == focused })
             // The neighbour may be discoverable before this frame's own corner lights up.
             reservation != null -> choose(reservation.controls)
             else -> choose(controls)

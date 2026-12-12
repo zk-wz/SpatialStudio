@@ -23,7 +23,11 @@ internal fun modelHitRayDistance(origin: Vector3,reachM: Float): Float =
 
 internal enum class ModelPointerSupport { BODY_MARGIN, TITLE_GAP }
 
-/** The chosen mouse corner takes precedence over body hits only. Other pairs use the window stack. */
+/** Only an overlapping ordinary body carries focus priority beyond the physical window layer. */
+internal fun pointerCornerAboveBody(above: Boolean, focused: Boolean, ordinary: Boolean,
+    bodiesOverlap: () -> Boolean): Boolean = above || focused && ordinary && bodiesOverlap()
+
+/** Identify the corner side of a corner/body pair. Other pairs use the window stack. */
 internal fun pointerResizeHitPriority(sourceCorner: Boolean, sourceBody: Boolean,
     receiverCorner: Boolean, receiverBody: Boolean): Boolean? = when {
     sourceCorner && receiverBody -> true
@@ -90,7 +94,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     private class Member(val key: Any,val family: Any,val entity: Entity,val geometry: ()->ModelGeometry?,
         val visible: ()->Boolean,val order: ()->Long,val center: Vector3,val fullShape: ((ModelGeometry)->List<ShapeResource>)?,
         val depthM: Float,val hitMask: (() -> ModelHitMask?)?,val pointerSupport: ModelPointerSupport?,
-        val hitPolygons: (() -> List<List<Offset>>)?,val windowBody: Boolean,val foregroundResize: ()->Boolean) {
+        val hitPolygons: (() -> List<List<Offset>>)?,val windowBody: Boolean,val foregroundResize: ()->Boolean,
+        val cornerCoverage: ((Boolean,Boolean)->Unit)?) {
         var signature: Signature?=null
         var resource: Resource?=null
         val leaves=mutableListOf<Entity>()
@@ -176,9 +181,9 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         center: Vector3=Vector3.ZERO,fullShape: ((ModelGeometry)->List<ShapeResource>)?=null,depthM: Float=.001f,
         hitMask: (() -> ModelHitMask?)? = null,pointerSupport: PointerSurface? = null,
         hitPolygons: (() -> List<List<Offset>>)? = null,windowBody: Boolean=false,
-        foregroundResize: ()->Boolean = {false}): AutoCloseable {
+        foregroundResize: ()->Boolean = {false},cornerCoverage: ((Boolean,Boolean)->Unit)? = null): AutoCloseable {
         val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM,hitMask,pointerSupport?.kind,hitPolygons,
-            windowBody,foregroundResize)
+            windowBody,foregroundResize,cornerCoverage)
         members.put(key,value)?.let {pointerSupports.remove(it.entity);remove(it)}
         if(pointerSupport!=null)pointerSupports[entity]=pointerSupport
         previous=null
@@ -222,6 +227,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val order=scene.inputOrderSnapshot()
         val state=sceneScratch.apply {
             clear()
+            add(scene.focused?.let {order.indexOf(it)} ?: -1)
             add(order.hashCode());add(scene.occlusion.priority.revision.hashCode())
             // Ignore sub-pixel tracking noise; no rebuild when geometry, membership and eye are unchanged.
             add((viewer.x/HIT_VIEWER_QUANTUM_M).roundToInt())
@@ -255,7 +261,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val widgetMenuFamilies = scene.host.registry.windows.value.values.filter { it.widgetMenu != null }
             .mapTo(hashSetOf()) { it.windowId }
         // Pointer support receives clipping without taking hits from other surfaces.
-        val occluders=planes.filter {it.member.pointerSupport==null && (it.mask.full || it.foregroundResize)}
+        val occluders=planes.filter {it.member.pointerSupport==null && (it.mask.full || it.foregroundResize || it.windowBody && !it.mask.empty)}
+        val focusedOverlaps=mutableMapOf<WindowId,Boolean>()
         occluders.forEach {it.prepareProjection()}
         // Geometry is already being sampled for the real collision leaves. Cache only its reach;
         // pointer packets do not enumerate windows or rebuild the clipping/collision resources.
@@ -279,7 +286,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 if(receiver.member.key is NavigationCardKey && source.member.key is NavigationCardKey)continue
                 val cornerPriority=pointerResizeHitPriority(source.foregroundResize,source.windowBody,
                     receiver.foregroundResize,receiver.windowBody)
-                if(!source.mask.full && cornerPriority!=true)continue
+                if(!source.mask.full && cornerPriority==null)continue
                 val sourceFamily=source.member.family;val receiverFamily=receiver.member.family
                 if(containerPolicy?.freeWindowPrecedesMember(receiverFamily, sourceFamily)==true)continue
                 val freeWindowPriority=containerPolicy?.freeWindowPrecedesMember(sourceFamily, receiverFamily)==true
@@ -293,7 +300,20 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                         scene.occlusion.priority.isPinned(sourceFamily), scene.occlusion.priority.isPinned(receiverFamily),
                         sourceFamily in widgetMenuFamilies, receiverFamily in widgetMenuFamilies)) continue
                 val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
-                val high = freeWindowPriority || (cornerPriority ?: if(navigationOverlap) {
+                if(cornerPriority!=null && !freeWindowPriority) {
+                    val corner=if(cornerPriority)sourceFamily else receiverFamily
+                    val body=if(cornerPriority)receiverFamily else sourceFamily
+                    val above=corner==body || (priorities[corner] ?: -1) >= (priorities[body] ?: -1)
+                    val localMembers=containerPolicy?.usesLocalWindowLayers==true &&
+                        corner in containerPolicy.members && body in containerPolicy.members
+                    val wins=pointerCornerAboveBody(above,corner==scene.focused,
+                        !pinCrossing && !localMembers && containerPolicy?.sameGroup(corner,body)!=true) {
+                        corner is WindowId && body is WindowId && focusedOverlaps.getOrPut(body) {scene.overlaps(corner,body)}
+                    }
+                    if(wins!=cornerPriority)continue
+                }
+                val acrossDepth=freeWindowPriority || cornerPriority!=null
+                val high = acrossDepth || (if(navigationOverlap) {
                     priorities.getValue(sourceFamily) > priorities.getValue(receiverFamily)
                 } else {
                     containerPolicy?.controlHitPriority(sourceFamily, receiverFamily) ?: when {
@@ -306,9 +326,9 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 val outlines=if(navigationOverlap && source.member.key is NavigationCardKey)
                     NavigationCardGeometry.hitOutlines else source.outlines
                 if(outlines==null) {
-                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer,acrossDepth=freeWindowPriority))
+                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer,acrossDepth=acrossDepth))
                 } else for(outline in outlines) {
-                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer,outline,acrossDepth=freeWindowPriority))
+                    pieces=subtractProjected(pieces,source.projectedOverlap(receiver,viewer,outline,acrossDepth=acrossDepth))
                     if(pieces.isEmpty())break
                 }
                 if(pieces.isEmpty())break
@@ -401,6 +421,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         }
         if(signature.matches(member.signature))return
         val full=plane.outlines==null && pieces.size==1 && pieces[0].size==4 && area(pieces[0])>.999999f
+        member.cornerCoverage?.invoke(pieces.isNotEmpty(),full)
         val next=if(pieces.isEmpty())null else if(full)box(member,g)
             else null
         if(!full && pieces.isNotEmpty())instances(member,g,pieces)

@@ -211,6 +211,8 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         val appearance: ModelControlAppearance) {
         var gpu: ModelControlVisual?=null
         val visualGeometry=ModelGeometry(64,64,1,visualWidth,visualHeight)
+        var cornerVisible=false
+        var cornerFull=false
         var hitGeometry=ModelGeometry(64,64,1,visualWidth,visualHeight)
         var alpha=baseAlpha
         var focus=1f
@@ -292,8 +294,11 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
 
     private fun part(control: ModelControl)=parts.firstOrNull {it.control==control}
     private fun order(p: Part)=if(p.control==ModelControl.DRAG && chromeVisible)ModelWindowChrome.TITLE_ORDER else p.order
-    private fun foregroundResize(p: Part)=p.corner && !window.hitMaskFor(p.control).empty &&
+    private fun pointerCorner(p: Part)=p.corner && !window.hitMaskFor(p.control).empty &&
         scene.foregroundPointerResize(panel?.entry?.key?:window.id,p.control,scene.confirmedControl(window.id,panel))
+
+    private fun foregroundResize(p: Part)=pointerCorner(p) &&
+        (p.cornerFull || scene.confirmedControl(window.id,panel)==p.control)
 
     fun start() {
         if(started || closed)return
@@ -328,7 +333,8 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
                         scene.onboarding.permitsControl(window,p.control) &&
                         (!p.corner || scene.allowsWindowResize(window.id,p.control,panel))
                 },{order(p)},
-                hitMask={window.hitMaskFor(p.control)},foregroundResize={foregroundResize(p)})
+                hitMask={window.hitMaskFor(p.control)},foregroundResize={pointerCorner(p)},
+                cornerCoverage=if(p.corner) {visible,full -> p.cornerVisible=visible;p.cornerFull=full} else null)
         }
         if(exposure==ShellComponentExposure.NONE) {
             scene.targets.remove(p.hit)
@@ -516,7 +522,8 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
                 !clickedCorner && (chromeOwnsPoint && p.control!=ModelControl.DRAG || discoverySuppressed ||
                     mouseDiscovery && p.corner && p.control!=mouseCorner)
             // Free and managed members have the same zero-rest-alpha corner affordance.
-            val enabled=p.exposure!=ShellComponentExposure.NONE && overlayEnabled && !suppressed && if(p.corner) resizable else movable
+            val covered=mouseDiscovery && p.corner && !grabbed && !p.cornerVisible
+            val enabled=!covered && p.exposure!=ShellComponentExposure.NONE && overlayEnabled && !suppressed && if(p.corner) resizable else movable
             val strength=if(suppressed || discoverySuppressed)0f
                 else if(p.corner && p.control==cornerOwner && !grabbed)cornerMix else reveal(p,grabbed)
             val hovered=hoveredControl==p.control || strength>0f

@@ -257,4 +257,24 @@ class ModelControlHoverTest {
         assertNull(hover.clickedOwner)
     }
 
+    @Test fun focusedCornerWinsAfterLeavingTheOriginalClickMargin() {
+        val hover = ModelControlHover()
+        val a = ModelControlHover.Candidate("A", ModelControl.RESIZE_RIGHT, .002f)
+        val b = ModelControlHover.Candidate("B", ModelControl.RESIZE_LEFT, 0f)
+        val first = ModelControlHover.Sample("A", .001f, true, listOf(a), nearResize = true)
+        val second = ModelControlHover.Sample("B", 0f, true, listOf(b), nearResize = true)
+        val input = WorkspaceInputSource.POINTER
+        hover.pointerClicked("A")
+        hover.update(input, emptyList())
+        assertEquals(b, hover.update(input, listOf(second)))
+        assertEquals(a, hover.update(input, listOf(second, first), focused = "A"))
+    }
+
+    @Test fun cornerOnlyOverlapUsesTheDisplayedWindowOrder() {
+        assertTrue(pointerCornerAboveBody(above = true, focused = true, ordinary = true) { false })
+        assertFalse(pointerCornerAboveBody(above = false, focused = true, ordinary = true) { false })
+        assertTrue(pointerCornerAboveBody(above = false, focused = true, ordinary = true) { true })
+        assertFalse(pointerCornerAboveBody(above = false, focused = false, ordinary = true) { true })
+        assertFalse(pointerCornerAboveBody(above = false, focused = true, ordinary = false) { true })
+    }
 }
