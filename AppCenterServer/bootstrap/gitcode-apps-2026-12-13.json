@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-13",
+  "selection": "AppCenterServer/apps/client-versions/1.0.62.json",
+  "catalog": {
+    "apps": [
+      {
+        "appId": "codex",
+        "desktopId": "chatgpt.desktop",
+        "launchProfileId": "chatgpt-wayland-unsandboxed-v1",
+        "packageName": "chatgpt",
+        "validationStatus": "candidate",
+        "version": "26.1209.32027-1"
+      }
+    ],
+    "architecture": "aarch64",
+    "channel": "testing",
+    "minimumApkVersion": 1,
+    "environmentVersion": "261105",
+    "rootfsVersion": "20260815",
+    "runtimeId": "arch-arm-20260815-overlay-v1",
+    "schemaVersion": 6
+  },
+  "bundles": [
+    {
+      "packageName": "chatgpt",
+      "version": "26.1209.32027-1",
+      "filename": "codex-26.1209.32027-1-c357a1fe4156d11c-aarch64.tar.gz",
+      "size": 1104775642,
+      "sha256": "b0a6d3aa2eb3d3964f3937c34a0b2659c8fc04c182758bbec215b7ee6b6ecfba",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-13/codex-26.1209.32027-1-c357a1fe4156d11c-aarch64.tar.gz"
+    }
+  ]
+}

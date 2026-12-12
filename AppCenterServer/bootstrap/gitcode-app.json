@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-11-26",
-  "selection": "AppCenterServer/apps/client-versions/1.0.58.json",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-13",
+  "selection": "AppCenterServer/apps/client-versions/1.0.65.json",
   "catalog": {
     "apps": [
       {
@@ -162,7 +162,7 @@
         "launchProfileId": "chatgpt-wayland-unsandboxed-v1",
         "packageName": "chatgpt",
         "validationStatus": "candidate",
-        "version": "26.1007.71326-3"
+        "version": "26.1209.32027-1"
       },
       {
         "appId": "deepseek-harness",
@@ -563,19 +563,19 @@
     },
     {
       "packageName": "chatgpt",
-      "version": "26.1007.71326-3",
-      "filename": "codex-26.1007.71326-3-2031cc21a3125fcf-aarch64.tar.gz",
-      "size": 1066166300,
-      "sha256": "d40f8c9ff0cf8289ea7a000c46530f50781a1054617e87621ce13577c27e1e77",
+      "version": "26.1209.32027-1",
+      "filename": "codex-26.1209.32027-1-c357a1fe4156d11c-aarch64.tar.gz",
+      "size": 1104775642,
+      "sha256": "b0a6d3aa2eb3d3964f3937c34a0b2659c8fc04c182758bbec215b7ee6b6ecfba",
       "parts": [
         {
           "index": 1,
           "offset": 0,
-          "fileName": "codex-26.1007.71326-3-2031cc21a3125fcf-aarch64.tar.gz",
-          "size": 1066166300,
-          "sha256": "d40f8c9ff0cf8289ea7a000c46530f50781a1054617e87621ce13577c27e1e77",
+          "fileName": "codex-26.1209.32027-1-c357a1fe4156d11c-aarch64.tar.gz",
+          "size": 1104775642,
+          "sha256": "b0a6d3aa2eb3d3964f3937c34a0b2659c8fc04c182758bbec215b7ee6b6ecfba",
           "urls": [
-            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/codex-26.1007.71326-3-2031cc21a3125fcf-aarch64.tar.gz"
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-13/codex-26.1209.32027-1-c357a1fe4156d11c-aarch64.tar.gz"
           ]
         }
       ]
