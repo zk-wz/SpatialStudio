@@ -1,0 +1,314 @@
+--- a/gdk-pixbuf/io-glycin-utils.c
++++ b/gdk-pixbuf/io-glycin-utils.c
+@@ -409,8 +409,120 @@
+ /* }}} */
+ /* {{{ Loading */
+
++/* Keep only static icons inside this process. Compare the complete input:
++ * a temporary file name is neither stable nor a content identity. */
++#define ICON_INPUT_LIMIT (64 * 1024)
++#define ICON_CACHE_LIMIT (4 * 1024 * 1024)
++
++typedef struct {
++  GBytes *input;
++  GdkPixbuf *pixels;
++  int natural_width, natural_height;
++  gsize cost;
++} Icon;
++
++G_LOCK_DEFINE_STATIC (icons);
++static GQueue icons = G_QUEUE_INIT;
++static gsize icon_bytes;
++
++/* Each loader gets a private wrapper. A caller requesting writable pixels
++ * detaches from the immutable bytes, including on the first delivery. */
++static GdkPixbuf *
++share_icon (GdkPixbuf *source)
++{
++  GBytes *bytes = gdk_pixbuf_read_pixel_bytes (source);
++  GdkPixbuf *copy = gdk_pixbuf_new_from_bytes (bytes, GDK_COLORSPACE_RGB,
++                                              gdk_pixbuf_get_has_alpha (source), 8,
++                                              gdk_pixbuf_get_width (source),
++                                              gdk_pixbuf_get_height (source),
++                                              gdk_pixbuf_get_rowstride (source));
++  g_bytes_unref (bytes);
++  gdk_pixbuf_copy_options (source, copy);
++  return copy;
++}
++
++static GdkPixbuf *
++find_icon (GBytes *input, GdkPixbufModuleSizeFunc size_func, gpointer data,
++           int *width, int *height, gboolean *sized)
++{
++  GdkPixbuf *result = NULL;
++
++  G_LOCK (icons);
++  for (GList *link = icons.head; link; link = link->next)
++    {
++      Icon *icon = link->data;
++      if (!g_bytes_equal (input, icon->input))
++        continue;
++
++      *width = icon->natural_width;
++      *height = icon->natural_height;
++      *sized = TRUE;
++      break;
++    }
++  G_UNLOCK (icons);
++  if (!*sized)
++    return NULL;
++
++  /* Size negotiation can re-enter GdkPixbuf. Never hold the lock here. */
++  if (size_func)
++    size_func (width, height, data);
++
++  G_LOCK (icons);
++  for (GList *link = icons.head; link; link = link->next)
++    {
++      Icon *icon = link->data;
++      if (*width == gdk_pixbuf_get_width (icon->pixels) &&
++          *height == gdk_pixbuf_get_height (icon->pixels) &&
++          g_bytes_equal (input, icon->input))
++        {
++          g_queue_unlink (&icons, link);
++          g_queue_push_head_link (&icons, link);
++          result = g_object_ref (icon->pixels);
++          break;
++        }
++    }
++  G_UNLOCK (icons);
++  if (result)
++    {
++      GdkPixbuf *copy = share_icon (result);
++      g_object_unref (result);
++      return copy;
++    }
++  return NULL;
++}
++
++static void
++remember_icon (GBytes *input, GlyImage *image, GdkPixbuf *pixels)
++{
++  Icon *icon;
++  gsize cost = g_bytes_get_size (input) + gdk_pixbuf_get_byte_length (pixels);
++  if (cost > 256 * 1024)
++    return;
++
++  icon = g_new (Icon, 1);
++  icon->input = g_bytes_ref (input);
++  icon->pixels = share_icon (pixels);
++  icon->natural_width = gly_image_get_width (image);
++  icon->natural_height = gly_image_get_height (image);
++  icon->cost = cost;
++
++  G_LOCK (icons);
++  g_queue_push_head (&icons, icon);
++  icon_bytes += cost;
++  while (icons.length > 256 || icon_bytes > ICON_CACHE_LIMIT)
++    {
++      Icon *old = g_queue_pop_tail (&icons);
++      icon_bytes -= old->cost;
++      g_bytes_unref (old->input);
++      g_object_unref (old->pixels);
++      g_free (old);
++    }
++  G_UNLOCK (icons);
++}
++
+ static GdkPixbuf *
+ load_pixbuf_with_glycin (GFile                    *file,
++                         GBytes                   *input,
+                          GdkPixbufModuleSizeFunc   size_func,
+                          gpointer                  user_data,
+                          GdkPixbufAnimation      **animation,
+@@ -426,7 +538,20 @@
+   char **keys;
+   char value[64];
+
+-  loader = gly_loader_new (file);
++  gboolean sized = FALSE;
++  gboolean reusable;
++
++  if (input)
++    {
++      pixbuf = find_icon (input, size_func, user_data, &width, &height, &sized);
++      if (pixbuf)
++        {
++          if (animation)
++            *animation = NULL;
++          return pixbuf;
++        }
++    }
++  loader = input ? gly_loader_new_for_bytes (input) : gly_loader_new (file);
+
+   if (should_run_unsandboxed ())
+     gly_loader_set_sandbox_selector (loader, GLY_SANDBOX_SELECTOR_NOT_SANDBOXED);
+@@ -440,15 +565,21 @@
+   if (!image)
+     goto done;
+
+-  width = gly_image_get_width (image);
+-  height = gly_image_get_height (image);
+-  if (size_func)
+-    size_func (&width, &height, user_data);
++  reusable = g_str_equal (gly_image_get_mime_type (image), "image/png") ||
++             g_str_equal (gly_image_get_mime_type (image), "image/svg+xml");
++  if (!sized)
++    {
++      width = gly_image_get_width (image);
++      height = gly_image_get_height (image);
++      if (size_func)
++        size_func (&width, &height, user_data);
++    }
+
+   request = gly_frame_request_new ();
+
+   /* FIXME: Handle zero-size request and abort loading */
+-  if (width > 0 && height > 0)
++  if (width > 0 && height > 0 &&
++      (!reusable || width != gly_image_get_width (image) || height != gly_image_get_height (image)))
+     gly_frame_request_set_scale (request, width, height);
+
+   gly_frame = gly_image_get_specific_frame (image, request, &local_error);
+@@ -477,6 +608,9 @@
+       g_strfreev (keys);
+     }
+
++  if (input && reusable && gly_frame_get_delay (gly_frame) == 0)
++    remember_icon (input, image, pixbuf);
++
+   if (animation && gly_frame_get_delay (gly_frame) != 0)
+     {
+       GdkPixbufGlycinFrame frame;
+@@ -535,6 +669,7 @@
+   GIOStream *iostream;
+   gboolean all_ok;
+   gboolean is_svg;
++  GByteArray *small;
+ };
+
+ static gpointer
+@@ -559,6 +694,7 @@
+   context->user_data = user_data;
+   context->all_ok = TRUE;
+   context->is_svg = FALSE;
++  context->small = NULL;
+   file = g_file_new_tmp ("gdk-pixbuf-glycin-tmp.XXXXXX", &iostream, error);
+   if (file == NULL)
+     {
+@@ -573,19 +709,29 @@
+ }
+
+ static gpointer
+-gdk_pixbuf__glycin_svg_begin_load (GdkPixbufModuleSizeFunc       size_func,
+-                                   GdkPixbufModulePreparedFunc   prepared_func,
+-                                   GdkPixbufModuleUpdatedFunc    updated_func,
+-                                   gpointer                      user_data,
+-                                   GError                      **error)
++icon_begin_load (GdkPixbufModuleSizeFunc size_func,
++                 GdkPixbufModulePreparedFunc prepared_func,
++                 GdkPixbufModuleUpdatedFunc updated_func,
++                 gpointer user_data, GError **error)
+ {
+   GlycinContext *context;
+
+   context = gdk_pixbuf__glycin_image_begin_load (size_func, prepared_func, updated_func, user_data, error);
++  if (context)
++    context->small = g_byte_array_new ();
++
++  return context;
++}
+
++static gpointer
++gdk_pixbuf__glycin_svg_begin_load (GdkPixbufModuleSizeFunc size_func,
++                                   GdkPixbufModulePreparedFunc prepared_func,
++                                   GdkPixbufModuleUpdatedFunc updated_func,
++                                   gpointer user_data, GError **error)
++{
++  GlycinContext *context = icon_begin_load (size_func, prepared_func, updated_func, user_data, error);
+   if (context)
+     context->is_svg = TRUE;
+-
+   return context;
+ }
+
+@@ -599,7 +745,7 @@
+   if (!file)
+     return NULL;
+
+-  pixbuf = load_pixbuf_with_glycin (file, NULL, NULL, NULL, error);
++  pixbuf = load_pixbuf_with_glycin (file, NULL, NULL, NULL, NULL, error);
+   g_object_unref (file);
+
+   return pixbuf;
+@@ -621,6 +767,7 @@
+     {
+       GdkPixbuf *pixbuf;
+       GdkPixbufAnimation *animation;
++      GBytes *input;
+
+       if (context->is_svg)
+         {
+@@ -635,6 +782,7 @@
+             {
+               char *name = g_strconcat (g_file_peek_path (context->file), ".svgz", NULL);
+               GFile *file = g_file_new_for_path (name);
++              g_clear_pointer (&context->small, g_byte_array_unref);
+               g_free (name);
+               if (!g_file_move (context->file, file, 0, NULL, NULL, NULL, error))
+                 {
+@@ -646,11 +794,14 @@
+             }
+         }
+
++      input = context->small ? g_byte_array_free_to_bytes (g_steal_pointer (&context->small)) : NULL;
+       pixbuf = load_pixbuf_with_glycin (context->file,
++                                        input,
+                                         context->size_func,
+                                         context->user_data,
+                                         &animation,
+                                         error);
++      g_clear_pointer (&input, g_bytes_unref);
+       if (pixbuf)
+         {
+           GBytes *bytes;
+@@ -687,6 +838,7 @@
+         }
+     }
+
++  g_clear_pointer (&context->small, g_byte_array_unref);
+   g_file_delete (context->file, NULL, NULL);
+
+   g_clear_object (&context->file);
+@@ -708,6 +860,13 @@
+
+   g_return_val_if_fail (data != NULL, FALSE);
+
++  if (context->small)
++    {
++      if (size <= ICON_INPUT_LIMIT - context->small->len)
++        g_byte_array_append (context->small, buf, size);
++      else
++        g_clear_pointer (&context->small, g_byte_array_unref);
++    }
+   ostream = g_io_stream_get_output_stream (context->iostream);
+   if (!g_output_stream_write_all (ostream, buf, size, &written, NULL, error) ||
+       written != size)
+@@ -840,7 +999,7 @@
+   if (!file)
+     return NULL;
+
+-  pixbuf = load_pixbuf_with_glycin (file, NULL, NULL, &animation, error);
++  pixbuf = load_pixbuf_with_glycin (file, NULL, NULL, NULL, &animation, error);
+   g_object_unref (file);
+
+   if (!pixbuf)
+@@ -862,6 +1021,8 @@
+   module->load = gdk_pixbuf__glycin_image_load;
+   if (strcmp (module->module_name, "svg") == 0)
+     module->begin_load = gdk_pixbuf__glycin_svg_begin_load;
++  else if (strcmp (module->module_name, "png") == 0)
++    module->begin_load = icon_begin_load;
+   else
+     module->begin_load = gdk_pixbuf__glycin_image_begin_load;
+   module->stop_load = gdk_pixbuf__glycin_image_stop_load;
