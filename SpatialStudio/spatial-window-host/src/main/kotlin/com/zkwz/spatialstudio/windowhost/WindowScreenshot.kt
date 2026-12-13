@@ -516,7 +516,9 @@ internal class WindowScreenshot(
                     level = 0; area = screenshotTarget(candidates, x, y)
                 }
                 MotionEvent.ACTION_SCROLL -> {
-                    level = (level + if (event.getAxisValue(MotionEvent.AXIS_VSCROLL) < 0) 1 else -1).coerceAtLeast(0)
+                    val factor = if (activity is ImmersiveWorkspaceActivity || event.hasTouchpadScroll()) 1f
+                        else (activity.applicationContext as SpatialWindowHostProvider).mouseWheelMode.factor
+                    level = (level + if (event.getAxisValue(MotionEvent.AXIS_VSCROLL) * factor < 0) 1 else -1).coerceAtLeast(0)
                     area = screenshotTarget(candidates, x, y, level)
                 }
                 MotionEvent.ACTION_DOWN -> { startX = x; startY = y; dragging = true }

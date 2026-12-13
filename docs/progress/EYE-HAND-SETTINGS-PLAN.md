@@ -44,3 +44,7 @@
 按[眼手控制设计](../design/SPATIAL-DESKTOP.md#entry-points)，复用现有设置页、开关和说明弹窗，三个说明图标统一为次级淡灰细线圆圈i，保留原点击范围与交互反馈；Full 注视光标补充中英文说明，仅描述视觉提示且不改变命中判定。Shared 不新增注视光标入口。定向样式检查、Debug组装和仅安装，用户手测图标视觉和三个说明。
 
 2026-12-10 交付：差异、定向SpatialUI样式（0错误，24项既有状态订阅警告）、模块边界及Debug组装（318项任务）、保留数据仅安装通过；复用既有PicoTheme与WorkspaceIconButton，未改窗口模型及输入状态，未新增校验、启动应用或执行测试，实际图标与说明弹窗待用户手测。
+
+## 鼠标滚轮习惯
+
+按[输入设置](../design/SPATIAL-DESKTOP.md#mouse-wheel)，在共用设置持久化方向，按 [Android MotionEvent](https://developer.android.com/reference/android/view/MotionEvent#AXIS_VSCROLL) 区分滚轮与手势。Linux 在合成器输入边界按来源处理；原生 Shared 列表和 Full 实际事件映射分别应用一次，Full 桌面滚动与调距使用同一偏好。保留[标题滚轮调距](../research/device-validation-phase6.md#full-标题滚轮调距静态交付)的抓取和距离约束。静态核对双轴、触控板转换及两种标题事件来源，编译设置和输入规格与 Debug，保留数据安装。手测两个方向、调距、触控板与重开。

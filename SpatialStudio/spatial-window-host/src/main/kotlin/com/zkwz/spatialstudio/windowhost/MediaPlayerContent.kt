@@ -10,11 +10,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,9 +36,6 @@ import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import com.pico.spatial.ui.design.*
-import com.pico.spatial.ui.design.menu.Menu
-import com.pico.spatial.ui.design.menu.MenuItem
-import com.pico.spatial.ui.design.windows.SpatialPopup
 import com.pico.spatial.ui.foundation.tooltip
 import com.zkwz.spatialstudio.media.*
 import kotlinx.coroutines.Dispatchers
@@ -117,108 +111,103 @@ internal fun MediaPlayerContent(
     val siblings by produceState<List<MediaBrowserEntry>>(emptyList(), source) {
         value = withContext(Dispatchers.IO) { source?.let { runCatching { browser.siblingSubtitles(it) }.getOrDefault(emptyList()) }.orEmpty() }
     }
-    CompositionLocalProvider(LocalContentColor provides Color.White,
-        LocalTextStyle provides LocalTextStyle.current.copy(color = Color.White)) {
-        CompositionLocalProvider(LocalContentColor provides Color.White) {
-        Box(Modifier.fillMaxSize().handProtectedContent().pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.any { it.pressed || it.position != it.previousPosition }) interaction++
+    Box(Modifier.fillMaxSize().handProtectedContent().pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.any { it.pressed || it.position != it.previousPosition }) interaction++
+            }
+        }
+    }.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+        if (source != null && panel == PlayerPanel.NONE) { interaction++; controlsVisible = !controlsVisible }
+    }) {
+        Box(Modifier.fillMaxSize().padding(with(density) { edgePx.toDp() })
+            .background(Color.Black, RoundedCornerShape(with(density) { cornerPx.toDp() })))
+        if (source != null) AndroidView(factory = { videoView() }, modifier = Modifier.fillMaxSize())
+        else Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(label("空间工作台", "Spatial Studio"), fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(label("选择视频，开始播放", "Choose a video to start"), color = Color(0xFFBFC8D4), fontSize = 18.sp)
+            PlayerButton(onClick = { openFiles(false) }) { PlayerGlyph(PlayerSymbol.FOLDER, Color.White); Spacer(Modifier.width(10.dp)); Text(label("选择文件", "Choose file"), color = Color.White) }
+        }
+        // The bar has square lower corners, bounded by the same frame/radius as the video.
+        Box(Modifier.fillMaxSize().padding(contentEdge).clip(contentShape)) {
+        AnimatedVisibility(visible = source == null || controlsVisible, enter = fadeIn(tween(180)), exit = fadeOut(tween(300)),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(chromeInnerMargin)) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { chromeHeightPx = it.height }.background(PlayerChromeBackground, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlayerIconButton(if (snapshot.state == MediaPlaybackState.PLAYING) PlayerSymbol.PAUSE else PlayerSymbol.PLAY,
+                        if (snapshot.state == MediaPlaybackState.PLAYING) label("暂停", "Pause") else label("播放", "Play"),
+                        enabled = snapshot.state in setOf(MediaPlaybackState.PLAYING, MediaPlaybackState.PAUSED, MediaPlaybackState.COMPLETED),
+                        onClick = { send(if (snapshot.state == MediaPlaybackState.PLAYING) MediaCommand.Pause else MediaCommand.Play) })
+                    Text(source?.name.orEmpty(), Modifier.weight(1f), color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    PlayerIconButton(PlayerSymbol.FOLDER, label("选择文件", "Choose file"), selected = panel == PlayerPanel.FILES,
+                        modifier = Modifier.onGloballyPositioned { fileButtonBounds = it.boundsInWindow().roundToIntRect() }, onClick = { openFiles(false) })
+                    PlayerIconButton(PlayerSymbol.MORE, label("更多", "More"), selected = panel == PlayerPanel.SETTINGS,
+                        onClick = { touched(); panel = if (panel == PlayerPanel.SETTINGS) PlayerPanel.NONE else PlayerPanel.SETTINGS })
                 }
-            }
-        }.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
-            if (source != null && panel == PlayerPanel.NONE) { interaction++; controlsVisible = !controlsVisible }
-        }) {
-            Box(Modifier.fillMaxSize().padding(with(density) { edgePx.toDp() })
-                .background(Color.Black, RoundedCornerShape(with(density) { cornerPx.toDp() })))
-            if (source != null) AndroidView(factory = { videoView() }, modifier = Modifier.fillMaxSize())
-            else Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(label("空间工作台", "Spatial Studio"), fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                Text(label("选择视频，开始播放", "Choose a video to start"), color = Color(0xFFBFC8D4), fontSize = 18.sp)
-                PlayerButton(onClick = { openFiles(false) }) { PlayerGlyph(PlayerSymbol.FOLDER, Color.White); Spacer(Modifier.width(10.dp)); Text(label("选择文件", "Choose file")) }
-            }
-            // The bar has square lower corners, bounded by the same frame/radius as the video.
-            Box(Modifier.fillMaxSize().padding(contentEdge).clip(contentShape)) {
-            AnimatedVisibility(visible = source == null || controlsVisible, enter = fadeIn(tween(180)), exit = fadeOut(tween(300)),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(chromeInnerMargin)) {
-                Column(Modifier.fillMaxWidth().onSizeChanged { chromeHeightPx = it.height }.background(PlayerChromeBackground, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerIconButton(if (snapshot.state == MediaPlaybackState.PLAYING) PlayerSymbol.PAUSE else PlayerSymbol.PLAY,
-                            if (snapshot.state == MediaPlaybackState.PLAYING) label("暂停", "Pause") else label("播放", "Play"),
-                            enabled = snapshot.state in setOf(MediaPlaybackState.PLAYING, MediaPlaybackState.PAUSED, MediaPlaybackState.COMPLETED),
-                            onClick = { send(if (snapshot.state == MediaPlaybackState.PLAYING) MediaCommand.Pause else MediaCommand.Play) })
-                        Text(source?.name.orEmpty(), Modifier.weight(1f), color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        PlayerIconButton(PlayerSymbol.FOLDER, label("选择文件", "Choose file"), selected = panel == PlayerPanel.FILES,
-                            modifier = Modifier.onGloballyPositioned { fileButtonBounds = it.boundsInWindow().roundToIntRect() }, onClick = { openFiles(false) })
-                        PlayerIconButton(PlayerSymbol.MORE, label("更多", "More"), selected = panel == PlayerPanel.SETTINGS,
-                            onClick = { touched(); panel = if (panel == PlayerPanel.SETTINGS) PlayerPanel.NONE else PlayerPanel.SETTINGS })
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(playerTime(if (showSeekValue) (seekValue * snapshot.durationMs).toLong() else snapshot.positionMs), color = Color.White, fontSize = 13.sp)
-                        PlayerTimeline(value = if (showSeekValue) seekValue else if (snapshot.durationMs > 0) snapshot.positionMs.toFloat() / snapshot.durationMs else 0f,
-                            onValueChange = { touched(); seeking = true; seekValue = it },
-                            onValueChangeFinished = { pendingSeekMs = (seekValue * snapshot.durationMs).toLong(); send(MediaCommand.SeekTo(pendingSeekMs!!)); seeking = false },
-                            enabled = snapshot.durationMs > 0 && snapshot.state != MediaPlaybackState.ERROR,
-                            modifier = Modifier.weight(1f))
-                        Text(playerTime(snapshot.durationMs), color = Color.White, fontSize = 13.sp)
-                    }
-                    if (snapshot.error != null || snapshot.commandError != null) Text(
-                        if (snapshot.error != null) label("无法播放此文件，请选择其他视频", "Unable to play this file. Choose another video.")
-                        else label("该操作未完成，请重试或选择其他选项", "The operation failed. Try again or choose another option."),
-                        color = Color(0xFFFFBBB5), fontSize = 14.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(playerTime(if (showSeekValue) (seekValue * snapshot.durationMs).toLong() else snapshot.positionMs), color = Color.White, fontSize = 13.sp)
+                    PlayerTimeline(value = if (showSeekValue) seekValue else if (snapshot.durationMs > 0) snapshot.positionMs.toFloat() / snapshot.durationMs else 0f,
+                        onValueChange = { touched(); seeking = true; seekValue = it },
+                        onValueChangeFinished = { pendingSeekMs = (seekValue * snapshot.durationMs).toLong(); send(MediaCommand.SeekTo(pendingSeekMs!!)); seeking = false },
+                        enabled = snapshot.durationMs > 0 && snapshot.state != MediaPlaybackState.ERROR,
+                        modifier = Modifier.weight(1f))
+                    Text(playerTime(snapshot.durationMs), color = Color.White, fontSize = 13.sp)
                 }
+                if (snapshot.error != null || snapshot.commandError != null) Text(
+                    if (snapshot.error != null) label("无法播放此文件，请选择其他视频", "Unable to play this file. Choose another video.")
+                    else label("该操作未完成，请重试或选择其他选项", "The operation failed. Try again or choose another option."),
+                    color = Color(0xFFFFBBB5), fontSize = 14.sp)
             }
-            }
-            run {
-                val filePosition = fileButtonBounds?.let { anchor ->
-                    // The controls after this button occupy 40dp + 8dp, then 12dp bar padding.
-                    FileManagerPopupPosition(anchor, with(density) { (PLAYER_PANEL_OUTSET + chromeInset + 60.dp).roundToPx() },
-                        with(density) { PLAYER_PANEL_GAP.roundToPx() })
-                } ?: panelPosition
-                FileManagerSubwindow(onDismiss = { touched(); panel = if (subtitlesOnly) PlayerPanel.SETTINGS else PlayerPanel.NONE },
-                    size = DpSize(PLAYER_PANEL_WIDTH, PLAYER_PANEL_HEIGHT), visible = panel == PlayerPanel.FILES, position = filePosition) {
-                    FileManagerPanel(fileBrowser.repository,
-                        FileBrowserRequest(if (subtitlesOnly) label("选择字幕", "Choose subtitle") else label("选择视频", "Choose video"),
-                            extensions = if (subtitlesOnly) MediaBrowser.SUBTITLE_EXTENSIONS.toSet() else MediaLibrary.EXTENSIONS),
-                        directory = directory, navigate = { directory = it },
-                        close = { touched(); panel = if (subtitlesOnly) PlayerPanel.SETTINGS else PlayerPanel.NONE },
-                        visibleEntries = { entries -> visibleFiles(entries.associate { entry ->
-                            (if (entry.directory) entry.path else fileBrowser.repository.relativeTransport(entry.path, sourceAccess.filesRoot)) to {
-                                if (entry.directory) directory = entry.path
-                                else {
-                                    chooseFile(fileBrowser.selection(entry.path, subtitlesOnly), subtitlesOnly)
-                                    if (subtitlesOnly) { tab = PlayerSettingsTab.SUBTITLES; panel = PlayerPanel.SETTINGS } else panel = PlayerPanel.NONE
-                                    touched()
-                                }
+        }
+        }
+        run {
+            val filePosition = fileButtonBounds?.let { anchor ->
+                // The controls after this button occupy 40dp + 8dp, then 12dp bar padding.
+                FileManagerPopupPosition(anchor, with(density) { (PLAYER_PANEL_OUTSET + chromeInset + 60.dp).roundToPx() },
+                    with(density) { PLAYER_PANEL_GAP.roundToPx() })
+            } ?: panelPosition
+            FileManagerSubwindow(onDismiss = { touched(); panel = if (subtitlesOnly) PlayerPanel.SETTINGS else PlayerPanel.NONE },
+                size = DpSize(PLAYER_PANEL_WIDTH, PLAYER_PANEL_HEIGHT), visible = panel == PlayerPanel.FILES, position = filePosition) {
+                FileManagerPanel(fileBrowser.repository,
+                    FileBrowserRequest(if (subtitlesOnly) label("选择字幕", "Choose subtitle") else label("选择视频", "Choose video"),
+                        extensions = if (subtitlesOnly) MediaBrowser.SUBTITLE_EXTENSIONS.toSet() else MediaLibrary.EXTENSIONS),
+                    directory = directory, navigate = { directory = it },
+                    close = { touched(); panel = if (subtitlesOnly) PlayerPanel.SETTINGS else PlayerPanel.NONE },
+                    visibleEntries = { entries -> visibleFiles(entries.associate { entry ->
+                        (if (entry.directory) entry.path else fileBrowser.repository.relativeTransport(entry.path, sourceAccess.filesRoot)) to {
+                            if (entry.directory) directory = entry.path
+                            else {
+                                chooseFile(fileBrowser.selection(entry.path, subtitlesOnly), subtitlesOnly)
+                                if (subtitlesOnly) { tab = PlayerSettingsTab.SUBTITLES; panel = PlayerPanel.SETTINGS } else panel = PlayerPanel.NONE
+                                touched()
                             }
-                        }) },
-                        choose = { entry ->
-                            chooseFile(fileBrowser.selection(entry.path, subtitlesOnly), subtitlesOnly)
-                            if (subtitlesOnly) { tab = PlayerSettingsTab.SUBTITLES; panel = PlayerPanel.SETTINGS } else panel = PlayerPanel.NONE
-                            touched()
-                        })
-                }
-            }
-            if (panel == PlayerPanel.SETTINGS) {
-                WorkspaceSpatialPopup(onDismissRequest = { touched(); panel = PlayerPanel.NONE },
-                    modifier = Modifier.requiredSize(PLAYER_PANEL_WIDTH, PLAYER_PANEL_HEIGHT),
-                    popupPositionProvider = panelPosition, cornerRadius = 16.dp,
-                    defaultMinWidth = PLAYER_PANEL_WIDTH, defaultMinHeight = PLAYER_PANEL_HEIGHT,
-                    properties = PopupProperties(focusable = false, dismissOnClickOutside = false, clippingEnabled = false, usePlatformDefaultWidth = false)) {
-                HostPcKeyboardAnchor()
-                    val settingsScroll = rememberScrollState()
-                    Column(Modifier.fillMaxSize().handProtectedContent().background(PlayerPanelBackground).workspaceScrollMotion(settingsScroll).verticalScroll(settingsScroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(label("播放设置", "Playback settings"), Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                            PlayerIconButton(PlayerSymbol.CLOSE, label("关闭", "Close"), onClick = { touched(); panel = PlayerPanel.NONE })
                         }
-                        SegmentControl(Modifier.fillMaxWidth(), backgroundColor = Color(0x1AFFFFFF)) {
+                    }) },
+                    choose = { entry ->
+                        chooseFile(fileBrowser.selection(entry.path, subtitlesOnly), subtitlesOnly)
+                        if (subtitlesOnly) { tab = PlayerSettingsTab.SUBTITLES; panel = PlayerPanel.SETTINGS } else panel = PlayerPanel.NONE
+                        touched()
+                    })
+            }
+        }
+        if (panel == PlayerPanel.SETTINGS) {
+            val closeSettings = { touched(); panel = PlayerPanel.NONE }
+            WorkspaceSpatialPopup(onDismissRequest = closeSettings,
+                modifier = Modifier.requiredSize(PLAYER_PANEL_WIDTH, PLAYER_PANEL_HEIGHT),
+                popupPositionProvider = panelPosition, cornerRadius = 12.dp, disableMaterialBackground = true,
+                defaultMinWidth = PLAYER_PANEL_WIDTH, defaultMinHeight = PLAYER_PANEL_HEIGHT,
+                properties = PopupProperties(focusable = false, dismissOnClickOutside = false, clippingEnabled = false, usePlatformDefaultWidth = false)) {
+                HostPcKeyboardAnchor()
+                FilePanelTheme {
+                    FilePanelSurface(label("播放设置", "Playback settings"), Modifier.fillMaxSize().handProtectedContent(),
+                        actions = { FileIcon(PlayerSymbol.CLOSE, label("关闭", "Close"), onClick = closeSettings) }) {
+                        SegmentControl(Modifier.fillMaxWidth(), backgroundColor = FileManagerColors.Field) {
                             PlayerSettingsTab.entries.forEach { item ->
                                 SegmentItem(selected = tab == item, onClick = { touched(); tab = item }, modifier = Modifier.weight(1f).workspaceControlFeedback(),
-                                    colors = SegmentControlDefaults.colors(Color.Transparent, PlayerSecondaryText, Color(0x33FFFFFF), Color.White),
+                                    colors = SegmentControlDefaults.colors(Color.Transparent, FileManagerColors.Secondary, FileManagerColors.Selected, FileManagerColors.Ink),
                                     title = { Text(when (item) {
                                         PlayerSettingsTab.PICTURE -> label("画面", "Picture")
                                         PlayerSettingsTab.SUBTITLES -> label("字幕", "Subtitles")
@@ -226,7 +215,9 @@ internal fun MediaPlayerContent(
                                     }) })
                             }
                         }
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        val settingsScroll = rememberScrollState()
+                        Column(Modifier.fillMaxWidth().weight(1f).workspaceScrollMotion(settingsScroll)
+                            .verticalScroll(settingsScroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (tab) {
                                 PlayerSettingsTab.PICTURE -> {
                                     PlayerChoice(label("倍速", "Speed"), "${snapshot.speed}×", snapshot.capabilities.speed,
@@ -264,24 +255,23 @@ internal fun MediaPlayerContent(
                                     Text(label("音量", "Volume"))
                                     Slider(value = snapshot.volume, onValueChange = { send(MediaCommand.SetVolume(it)) },
                                         sliderSpec = SliderDefaults.sliderSpec(thumbAreaSize = 36.dp, thumbSize = 12.dp, thumbPressedSize = 16.dp, thumbHoverSize = 14.dp, trackHeight = 4.dp),
-                                        colors = SliderDefaults.sliderColors(trackColor = Color(0x33FFFFFF), progressColor = Color.White, thumbColor = Color.White))
+                                        colors = SliderDefaults.sliderColors(trackColor = FileManagerColors.Field, progressColor = FileManagerColors.Secondary, thumbColor = FileManagerColors.Ink))
                                     Text(label("音频偏移", "Audio offset"))
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        PlayerButton(onClick = { send(MediaCommand.SetAudioDelay(snapshot.audioDelayMs - 100)) }, enabled = snapshot.capabilities.audioDelay && snapshot.audioDelayMs > -10_000) { Text("−100 ms") }
+                                        FileButton(onClick = { send(MediaCommand.SetAudioDelay(snapshot.audioDelayMs - 100)) }, enabled = snapshot.capabilities.audioDelay && snapshot.audioDelayMs > -10_000) { Text("−100 ms") }
                                         Text(String.format(Locale.US, "%+.1f s", snapshot.audioDelayMs / 1000.0))
-                                        PlayerButton(onClick = { send(MediaCommand.SetAudioDelay(snapshot.audioDelayMs + 100)) }, enabled = snapshot.capabilities.audioDelay && snapshot.audioDelayMs < 10_000) { Text("+100 ms") }
+                                        FileButton(onClick = { send(MediaCommand.SetAudioDelay(snapshot.audioDelayMs + 100)) }, enabled = snapshot.capabilities.audioDelay && snapshot.audioDelayMs < 10_000) { Text("+100 ms") }
                                     }
-                                    PlayerButton(onClick = { send(MediaCommand.SetAudioDelay(0)) }, enabled = snapshot.capabilities.audioDelay) { Text(label("重置偏移", "Reset offset")) }
+                                    FileButton(onClick = { send(MediaCommand.SetAudioDelay(0)) }, enabled = snapshot.capabilities.audioDelay) { Text(label("重置偏移", "Reset offset")) }
                                 }
                             }
-                        }
-                        if (tab == PlayerSettingsTab.SUBTITLES) PlayerButton(onClick = { openFiles(true) }, enabled = snapshot.capabilities.subtitles, modifier = Modifier.fillMaxWidth()) {
-                            Text(label("选择其他字幕", "Choose another subtitle"))
+                            if (tab == PlayerSettingsTab.SUBTITLES) FileButton(onClick = { openFiles(true) }, enabled = snapshot.capabilities.subtitles, modifier = Modifier.fillMaxWidth()) {
+                                Text(label("选择其他字幕", "Choose another subtitle"))
+                            }
                         }
                     }
+                }
             }
-            }
-        }
         }
     }
 }
@@ -292,14 +282,18 @@ private fun PlayerChoice(label: String, selected: String, enabled: Boolean, choi
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         Box {
-            PlayerButton(onClick = { expanded = !expanded }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            FileButton(onClick = { expanded = !expanded }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PlayerOverflowLabel(selected, Modifier.weight(1f))
                     Text("⌄")
                 }
             }
-            if (expanded) Menu(onDismissRequest = { expanded = false }, modifier = Modifier.width(312.dp).heightIn(max = 320.dp).background(PlayerPanelBackground, RoundedCornerShape(12.dp))) {
-                choices.forEach { (name, action) -> MenuItem(title = { PlayerOverflowLabel(name) }, onClick = { expanded = false; action() }) }
+            FileManagerMenu(visible = expanded, onDismissRequest = { expanded = false }, width = 312.dp) {
+                choices.forEach { (name, action) ->
+                    FileMenuButton(onClick = { expanded = false; action() }) {
+                        PlayerOverflowLabel(name, Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
@@ -309,6 +303,7 @@ private fun PlayerChoice(label: String, selected: String, enabled: Boolean, choi
 internal fun PlayerOverflowLabel(label: String, modifier: Modifier = Modifier) {
     var truncated by remember(label) { mutableStateOf(false) }
     Text(label, modifier.then(if (truncated) Modifier.tooltip(text = label) else Modifier), maxLines = 1,
+        fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Start,
         overflow = TextOverflow.Ellipsis, onTextLayout = { truncated = it.hasVisualOverflow })
 }
 

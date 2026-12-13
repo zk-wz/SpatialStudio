@@ -37,7 +37,7 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 
 Arch 与 Ubuntu 统一执行 `./scripts/bootstrap-linux.sh`。Android SDK 按可选 `toolchain.android_sdk`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android info sdk` 的顺序解析；没有 Android CLI 时尝试 `~/Android/Sdk`。NDK 优先使用可选 `toolchain.android_ndk` 或标准 NDK 环境变量，否则选 SDK 内最高数字版本的完整安装。JDK 使用可选 `toolchain.java_home`、`JAVA_HOME` 或 PATH 中 `javac` 所属安装。
 
-默认复用 `~/.gradle` 中的 Wrapper、Android/PICO Maven 制品，以及全局 Rust/Cargo、Meson/Ninja 和 Zig；已有 `GRADLE_USER_HOME`、`CARGO_HOME`、`RUSTUP_HOME` 保持有效。项目 bootstrap 不安装 Android/PICO CLI 或局部 skill，不改全局 skill 配置；PICO CLI 及插件按下节单独准备。缺失 Zig 时将锁定版本安装到用户数据目录，并通过 `~/.local/bin/zig` 共享。Arch 复用全局交叉编译器和 pacman；Ubuntu 使用项目内固定 Arch 构建域。带补丁的 PRoot、签名目标包的独立 keyring/sysroot 与构建产物仍留在项目内。
+默认复用 `~/.gradle` 中的 Wrapper、Android/PICO Maven 制品，以及全局 Rust/Cargo、Meson/Ninja 和 Zig；已有 `GRADLE_USER_HOME`、`CARGO_HOME`、`RUSTUP_HOME` 保持有效。项目 bootstrap 不安装 Android/PICO CLI 或局部 skill，不改全局 skill 配置；PICO CLI 及插件按下节单独准备。缺失 Zig 时将锁定版本安装到用户数据目录，并通过 `~/.local/bin/zig` 共享。Arch 复用全局交叉编译器和 pacman；Ubuntu 使用项目内固定 Arch 构建域。Linux 宿主工具 host-proot、签名目标包的独立 keyring/sysroot 与构建产物仍留在项目内。
 
 需要覆盖自动发现时，在不提交的 `spatialstudio.local.toml` 添加所需字段；未覆盖的字段保持自动发现：
 

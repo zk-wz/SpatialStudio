@@ -4,6 +4,7 @@ import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import com.zkwz.spatialstudio.windowhost.ScreenshotPreferences
 import com.zkwz.spatialstudio.windowhost.KeyboardShortcut
 import com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction
+import com.zkwz.spatialstudio.windowhost.MouseWheelMode
 import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
 import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
@@ -48,6 +49,7 @@ data class AppPreferences(
     val resourceCacheEnabled: Boolean = true,
     val immersiveGazeCursorEnabled: Boolean = false,
     val immersiveKeyboardEntryVisible: Boolean = false,
+    val mouseWheelMode: MouseWheelMode = MouseWheelMode.WINDOWS,
     val navigationQuickActions: List<com.zkwz.spatialstudio.windowhost.NavigationQuickAction> = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.defaultPinned,
 ) {
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
@@ -140,6 +142,8 @@ internal object SettingsCodec {
                         resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true,
                         immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: false,
                         immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: false,
+                        mouseWheelMode = if (doc.opt("input.mouseWheelMode") == MouseWheelMode.MAC.wireValue)
+                            MouseWheelMode.MAC else MouseWheelMode.WINDOWS,
                         navigationQuickActions = readNavigationQuickActions(doc)), doc,
                     if (doc.has("linux.fontSize") && font == null) "field_fallback" else desktop.issue,
                 )
@@ -207,6 +211,7 @@ internal object SettingsCodec {
             remove("window.dragScroll.rememberApplications")
             remove("window.dragScroll.applicationModes")
         }
+        .put("input.mouseWheelMode", values.mouseWheelMode.wireValue)
         .put("linux.touchpadScrollPercent", values.linuxTouchpadScrollPercent)
         .put("linux.inputMethod", values.linuxInputMethod.wireValue)
         .put("linux.builtinInputMethod", values.linuxBuiltinInputMethod)
@@ -449,6 +454,9 @@ class SettingsRepository(
         return scope.async(io) { update { it.copy(windowHandProtection = value) } }
             .also { task -> task.invokeOnCompletion { handProtectionSavingState.value = false } }
     }
+
+    fun saveMouseWheelMode(mode: MouseWheelMode): Deferred<Boolean> =
+        scope.async(io) { update { it.copy(mouseWheelMode = mode) } }
 
     fun saveLinuxTouchpadScrollPercent(value: Int): Deferred<Boolean> {
         if (!TouchpadScrollSpeed.isValid(value) || !touchpadSavingState.compareAndSet(false, true)) return CompletableDeferred(false)

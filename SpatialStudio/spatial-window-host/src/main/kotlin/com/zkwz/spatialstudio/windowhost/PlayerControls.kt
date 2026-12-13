@@ -24,8 +24,6 @@ import com.pico.spatial.ui.design.*
 import com.pico.spatial.ui.foundation.tooltip
 
 internal val PlayerChromeBackground = Color(0x80151B24)
-internal val PlayerPanelBackground = Color(0xF2151B24)
-internal val PlayerSecondaryText = Color(0xFFB7C2D1)
 
 internal enum class PlayerSymbol { PLAY, PAUSE, FOLDER, MORE, CLOSE, UP, VIDEO, HOME, GO }
 

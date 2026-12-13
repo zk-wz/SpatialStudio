@@ -759,10 +759,11 @@ class CompositorHost(
         source: PointerAxisSource,
         timeMs: Long,
     ) {
+        val factor = windowHost.mouseWheelMode.factorFor(source)
         CompositorNative.nativePointerAxis(
             windowId.raw,
-            vertical.toDouble(),
-            horizontal.toDouble(),
+            (vertical * factor).toDouble(),
+            (horizontal * factor).toDouble(),
             source.wireValue,
             timeMs.toInt(),
         )

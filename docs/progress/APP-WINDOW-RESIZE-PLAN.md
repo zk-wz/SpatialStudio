@@ -53,3 +53,7 @@
 ## Shared 固定分辨率缩放振荡
 
 2026-12-13，依据[窗口缩放设计](../design/APP-WINDOW-RESIZE.md#融合版默认启动分辨率)，处理放大镜和系统拖角后的持续尺寸交替。真机同窗渲染尺寸持续为 2151×1243，输出在 1796×1038 和 2003×1157 等尺寸间跳变。先在合成器对同一正文计算两种坐标，更新帧去重、JNI 和宿主消费者，再以固定预算、不同输出和有内衬的正文核对投影。单窗复验倍率切换、外框变更及松手稳定性，保留截图与 Full 的物理矩形。
+
+## 原生应用放大镜与半尺寸档
+
+依据[应用窗口显示缩放档位](../design/APP-WINDOW-RESIZE.md#应用窗口显示缩放档位)和[右侧功能栏](../design/SPATIAL-SHELL.md#full-space-窗口右侧功能栏)，先共用五档菜单和窗口倍率状态，再接入 Full 现有空间密度事务及 Shared 原生外框与 [Compose 密度](https://developer.android.com/reference/kotlin/androidx/compose/ui/unit/Density)。保留 Linux 应用 ID 偏好与布局拒绝回退，原生窗口按来源恢复。静态核对各入口和释放路径，Debug 组装、模块边界及保留数据安装后手测两空间的档位、拖角、指针和重开。

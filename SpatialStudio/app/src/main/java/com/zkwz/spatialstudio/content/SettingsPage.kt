@@ -69,6 +69,7 @@ import com.zkwz.spatialstudio.content.tools.ApplicationRestartResult
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
+import com.zkwz.spatialstudio.windowhost.MouseWheelMode
 import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
@@ -301,6 +302,18 @@ private fun KeyboardSetting(graph: AppGraph) {
         }
         Spacer(Modifier.height(12.dp))
         InputMethodSetting(graph, preferences, saving)
+        Spacer(Modifier.height(12.dp))
+        ManagementSectionHeading(stringResource(R.string.management_mouse_wheel_mode))
+        SettingOptions {
+            for (mode in MouseWheelMode.entries) {
+                val selected = preferences.values.mouseWheelMode == mode
+                ManagementButton(enabled = preferences.ready && preferences.writable,
+                    tone = if (selected) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                    onClick = { if (!selected) graph.settings.saveMouseWheelMode(mode) }) {
+                    Text(stringResource(if (mode == MouseWheelMode.WINDOWS) R.string.management_wheel_windows else R.string.management_wheel_mac))
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         TouchpadSetting(graph, preferences)
         Spacer(Modifier.height(12.dp))

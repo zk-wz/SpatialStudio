@@ -83,7 +83,7 @@
 
 - 管理Stage中的窗口几何、GPU呈现、输入捕获、底部标题/细柄移动与四角缩放、附属面板及局部遮挡策略；窗口身份和Guest协议仍由既有窗口模型与LinuxSurfaceSink承担。
 - ShellDesktop与类型化WindowMetadataStore属于host级纯数据；ShellSceneController拥有Stage编排，ShellFrameScheduler是Window/Region最终位姿唯一写者。FREEFORM/TILED/FOCUS只有一个活动拓扑，一窗唯一归属；普通activate/hover不导航或重排，无界确认点击仅更新选择，左右旋转/上下移动只能由明确导航命令发起，聚焦成员点击不重排任务。三态互转不调用销毁式Shared/Full切换；ACCESSORY与DESKTOP不同时驱动一窗。当前实现与目标差异见[实施映射](../../../../../../../../../../docs/design/SPATIAL-SHELL-IMPLEMENTATION.md)。
-- 不启动第二个PRoot或Smithay，不创建PICO源窗口，不转发输入到LinuxContainerActivity；View位置保留原点后转换到identity owner，再执行完整平面逆变换。
+- 不启动第二个SRT或Smithay，不创建PICO源窗口，不转发输入到LinuxContainerActivity；View位置保留原点后转换到identity owner，再执行完整平面逆变换。
 - ModelHitPlanes统一管理实际Stage命中几何：按主体持久优先级及同组附属层序，从低优先级平面扣除投影覆盖区域；系统鼠标悬停平面与点击主体必须一致，不得点击后从B改派A或拦截B聚焦冒充原生命中。Host原Attachment代理enabled=false，业务/测量/记录保留且panelVisibility独立；实际命中实体只向自己的ComposeView运输事件，Linux走原sink，不调用performClick或创建全场输入盒。
 - 部分命中区域沿原精确投影/凸差集裁剪，扇形三角化后以最长边高拆为两个直角三角形，复用Scene唯一凸三棱柱和成员私有碰撞叶池；拖动期间只更新正缩放/旋转/平移，不逐帧上传MeshResource或替换StaticMesh。实际射线先命中自己的碰撞叶，输入层只将该叶归一到同一注册主体，不能跨窗口改派；主体失活/注销/Scene关闭精确释放叶及共享资源。标题条已固定挂载，其显隐随Stage tick更新ECS可见性/opacity和真实命中，不进入ModelWindowLayout触发整组Attachment重组/布局。
 - 可见交互叶节点及其局部薄平面热区具有碰撞；窗口放定后不持续朝向头显。遮挡目标分为面积阈值触发整窗渐变透明与低优先级前方对象遮住高优先级主体时的整组局部羽化，窗口/附属组件复用稳定family关系并排除组内遮挡；原生依据及未闭合输入见[固件静态分析](../../../../../../../../../../docs/research/full-stage-native-occlusion.md)。遮挡更新不得重建凸体、重复合成未变内容或通过清零计时绕过预算，未实现/未验不能标作原生1:1。

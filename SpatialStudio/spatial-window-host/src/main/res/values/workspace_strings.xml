@@ -167,7 +167,7 @@
     <string name="desk_prop_table">Table</string>
     <string name="desk_prop_blackboard">Blackboard</string>
     <string name="full_navigation_quick_add">Add</string>
-    <string name="full_navigation_return_shared">Return to Shared Space</string>
+    <string name="full_navigation_return_shared">Exit Full Space</string>
     <string name="full_navigation_input_settings">Input settings</string>
     <string name="full_navigation_keyboard">Virtual keyboard</string>
     <string name="full_navigation_input_method">Input method</string>

@@ -707,9 +707,11 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             if(hovering!==picked)leave()
             hovering=picked;hoverOwner=pointerOwner;picked.hoverPosition=current.firstOrNull()
         } else if(!mouse || native.actionMasked==MotionEvent.ACTION_HOVER_EXIT)leave()
+        // Guest axes are oriented at the compositor. Only real host wheels enter here.
+        val wheelFactor = if (masked == MotionEvent.ACTION_SCROLL && !touchpad) scene.host.mouseWheelMode.factor else 1f
         if(held==null && masked==MotionEvent.ACTION_SCROLL) {
-            val delta=decodePointerAxis(native.getAxisValue(MotionEvent.AXIS_VSCROLL),
-                native.getAxisValue(MotionEvent.AXIS_HSCROLL),0f,0f)
+            val delta=decodePointerAxis(native.getAxisValue(MotionEvent.AXIS_VSCROLL) * wheelFactor,
+                native.getAxisValue(MotionEvent.AXIS_HSCROLL) * wheelFactor,0f,0f)
             if(delta!=null && scene.routeDesktopScroll(picked.key,current.first(),delta))return true
         }
         val history=if(native.actionMasked==MotionEvent.ACTION_MOVE || native.actionMasked==MotionEvent.ACTION_HOVER_MOVE)
@@ -727,7 +729,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         // A packet that still belongs to the held host capture is an owned sample, even when
         // it carries no spatial movement. Scroll during a press never replaces that pairing.
         else capture?.let {scene.interactions.refresh(ShellInputOwner.CONTENT_HOST,it.target.inputOwner,native.getPointerId(0).toLong())}
-        send(picked,native,current,history,if(passive && masked==MotionEvent.ACTION_MOVE)MotionEvent.ACTION_HOVER_MOVE else action,motionPoint=samplePoint)
+        send(picked,native,current,history,if(passive && masked==MotionEvent.ACTION_MOVE)MotionEvent.ACTION_HOVER_MOVE else action,motionPoint=samplePoint,wheelFactor=wheelFactor)
         if(terminal) {
             val cancelled=masked==MotionEvent.ACTION_CANCEL
             if(cancelled)scene.memberClick.cancel(ShellInputOwner.CONTENT_HOST,native.getPointerId(0).toLong())
@@ -737,7 +739,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         }
         return true
     }
-    private fun send(target: ModelHostRaster,event: MotionEvent,points: List<Offset>,history: List<Pair<Long,List<Offset>>>,action: Int=event.action,motionPoint: Vector3?=null): Boolean {
+    private fun send(target: ModelHostRaster,event: MotionEvent,points: List<Offset>,history: List<Pair<Long,List<Offset>>>,action: Int=event.action,motionPoint: Vector3?=null,wheelFactor: Float=1f): Boolean {
         val keyboardAction=when(action and MotionEvent.ACTION_MASK) {
             MotionEvent.ACTION_BUTTON_PRESS -> MotionEvent.ACTION_DOWN
             MotionEvent.ACTION_BUTTON_RELEASE -> if(event.buttonState==0)MotionEvent.ACTION_UP else MotionEvent.ACTION_MOVE
@@ -757,6 +759,10 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         }}
         fun coords(values: List<Offset>)=Array(event.pointerCount){i ->MotionEvent.PointerCoords().also {
             event.getPointerCoords(i,it);it.x=values[i].x+location[0];it.y=values[i].y+location[1]
+            if (wheelFactor != 1f) {
+                it.setAxisValue(MotionEvent.AXIS_VSCROLL, it.getAxisValue(MotionEvent.AXIS_VSCROLL) * wheelFactor)
+                it.setAxisValue(MotionEvent.AXIS_HSCROLL, it.getAxisValue(MotionEvent.AXIS_HSCROLL) * wheelFactor)
+            }
         }}
         val source=if(mouseAction)android.view.InputDevice.SOURCE_MOUSE else event.source
         val mapped=MotionEvent.obtain(event.downTime,history.firstOrNull()?.first?:event.eventTime,action,event.pointerCount,

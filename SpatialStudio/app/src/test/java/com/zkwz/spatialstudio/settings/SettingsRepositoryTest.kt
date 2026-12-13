@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.settings
 
 import com.zkwz.spatialstudio.supervisor.GuestFontSize
+import com.zkwz.spatialstudio.windowhost.MouseWheelMode
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
 import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
 import com.zkwz.spatialstudio.windowhost.InputMethodSettings
@@ -14,6 +15,16 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SettingsRepositoryTest {
+    @Test fun wheelDefaultsToWindowsAndPersistsBothDirections() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertEquals(MouseWheelMode.WINDOWS, repo.preferences().mouseWheelMode)
+        for (mode in listOf(MouseWheelMode.MAC, MouseWheelMode.WINDOWS)) {
+            assertTrue(repo.saveMouseWheelMode(mode).await())
+            assertEquals(mode, SettingsCodec.decode(storage.text).values.mouseWheelMode)
+        }
+    }
+
     @Test fun gazeCursorDefaultsOffWithoutOverwritingExplicitPreference() {
         assertFalse(AppPreferences().immersiveGazeCursorEnabled)
         assertFalse(SettingsCodec.decode(null).values.immersiveGazeCursorEnabled)
@@ -30,15 +41,17 @@ class SettingsRepositoryTest {
         val input = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.INPUT_SETTINGS
         val gaze = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.GAZE_CURSOR
         val pin = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.KEEP_OPEN
-        assertEquals(listOf(space, input, pin), repo.preferences().navigationQuickActions)
+        val exit = com.zkwz.spatialstudio.windowhost.NavigationQuickAction.EXIT_WORKSPACE
+        assertEquals(listOf(space, input, exit), repo.preferences().navigationQuickActions)
+        assertTrue(repo.setNavigationQuickAction(pin, true).await())
         assertTrue(repo.setNavigationQuickAction(space, false).await())
         assertTrue(repo.setNavigationQuickAction(gaze, true).await())
         assertTrue(repo.setNavigationQuickAction(space, true).await())
         assertTrue(repo.setNavigationQuickAction(gaze, true).await())
         val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertEquals(listOf(space, input, pin, gaze), reopened.preferences().navigationQuickActions)
+        assertEquals(listOf(space, input, pin, gaze, exit), reopened.preferences().navigationQuickActions)
         assertTrue(reopened.preferences().immersiveKeyboardEntryVisible)
-        for (action in listOf(input, pin, gaze, space)) assertTrue(reopened.setNavigationQuickAction(action, false).await())
+        for (action in listOf(input, pin, gaze, space, exit)) assertTrue(reopened.setNavigationQuickAction(action, false).await())
         assertTrue(SettingsCodec.decode(storage.text).values.navigationQuickActions.isEmpty())
         assertEquals(17,JSONObject(storage.text!!).getInt("future"))
     }

@@ -10,6 +10,12 @@ import org.junit.Test
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
 class WindowHostPureTest {
+    @Test fun macReversesOnlyWheelEvents() {
+        assertEquals(1f, MouseWheelMode.WINDOWS.factorFor(PointerAxisSource.WHEEL), 0f)
+        assertEquals(-1f, MouseWheelMode.MAC.factorFor(PointerAxisSource.WHEEL), 0f)
+        assertEquals(1f, MouseWheelMode.MAC.factorFor(PointerAxisSource.FINGER), 0f)
+    }
+
 
     @Test
     fun environmentConfirmationUsesDisplayedAndDurableSelection() {

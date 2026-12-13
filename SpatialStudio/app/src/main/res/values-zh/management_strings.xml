@@ -18,8 +18,8 @@
     <string name="management_tab_settings">设置</string>
     <string name="management_advanced_intro">本页面介绍空间工作台的基本架构、主要能力与限制，供希望进一步了解和使用 Linux 环境的进阶用户参考。</string>
     <string name="management_advanced_architecture">运行架构</string>
-    <string name="management_advanced_architecture_body">空间工作台通过 PRoot 在 Android 上运行 Arch Linux ARM，Linux 图形应用通过 Wayland 显示为空间窗口，无需获取头显系统的 root 权限。</string>
-    <string name="management_advanced_shared_kernel">PRoot 与 Android 共享内核，不是运行独立 Linux 内核的虚拟机。</string>
+    <string name="management_advanced_architecture_body">空间工作台通过 Spatial Runtime 在 Android 上运行 Arch Linux ARM，Linux 图形应用通过 Wayland 显示为空间窗口，无需获取头显系统的 root 权限。</string>
+    <string name="management_advanced_shared_kernel">Spatial Runtime 与 Android 共享内核，不是运行独立 Linux 内核的虚拟机。</string>
     <string name="management_advanced_capabilities">主要能力</string>
     <string name="management_advanced_capability_apps">你可以运行兼容的 ARM64 Linux 图形应用和终端工具，并使用多个空间窗口。</string>
     <string name="management_advanced_capability_tools">你可以通过 pacman 管理软件包，进行编程、编译和 SSH 连接。</string>
@@ -172,6 +172,9 @@
     <string name="management_subprocess_limit_reminder">%1$s 开销较大。系统当前仍限制子进程数量，关闭限制可减少 Linux 会话被提前清理造成的中断。操作步骤见「高级」。</string>
     <string name="management_subprocess_limit_view_advanced">查看高级</string>
     <string name="management_input">输入</string>
+    <string name="management_mouse_wheel_mode">鼠标滚轮习惯</string>
+    <string name="management_wheel_windows">Windows</string>
+    <string name="management_wheel_mac">Mac</string>
     <string name="management_touchpad_scroll">滚动速度</string>
     <string name="management_scroll_slower">减慢</string>
     <string name="management_scroll_faster">加快</string>

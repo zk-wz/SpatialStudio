@@ -1319,7 +1319,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(hostRasters[raster.key]===raster)hostRasters.remove(raster.key)
         }
     }
-    internal fun zoomLinuxWindow(id: WindowId, ratio: Float): Boolean {
+    internal fun zoomWindow(id: WindowId, ratio: Float): Boolean {
         val window = windows[id] ?: return true
         window.applyDisplayZoom(ratio)
         if (window.managed && !shellForWindow(id).zoomMember(window)) {
@@ -2072,14 +2072,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
         }
         expireTitleWheelRelease(mouse?.uptimeMillis?:return false)
+        val units = mouse.scrollDelta.y * host.mouseWheelMode.factor
         if (acceptsInput && modelPlacement.placementMousePointer(mouse.id.value)) {
-            modelPlacement.mousePacket(mouse.uptimeMillis * 1_000_000L, ModelTitleDepthMotion.wheelUnits(mouse.scrollDelta.y),
+            modelPlacement.mousePacket(mouse.uptimeMillis * 1_000_000L, ModelTitleDepthMotion.wheelUnits(units),
                 { null }, { if (mouse.extra != null) framePoint(mouse.position3d()) else null })
             return true
         }
         val press=mouseTitlePress?:return false
         if((!capturedSample && press.pendingGrab?.depthTarget!==keyboard) || !acceptsInput)return false
-        if(!queueTitleWheel(press,mouse.scrollDelta.y,mouse.uptimeMillis,event.buttons.isPrimaryPressed))return false
+        if(!queueTitleWheel(press,units,mouse.uptimeMillis,event.buttons.isPrimaryPressed))return false
         queueTitleWheelPosition(press,mouse.uptimeMillis*1_000_000L) {
             frameCursorRay(ViewCoordinateSpace.Local) {mouse.takeIf {it.extra!=null}?.position3d()}
         }
@@ -2092,7 +2093,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         expireTitleWheelRelease(event.eventTime)
         val primaryHeld=event.isButtonPressed(MotionEvent.BUTTON_PRIMARY)
         val rawUnits=-event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        val units=if(rawUnits==0f)stageUnits else rawUnits
+        val units=(if(rawUnits==0f)stageUnits else rawUnits) * host.mouseWheelMode.factor
         if (placementWheelResume != null && units != 0f && event.pointerCount > 0 && !HandInputPolicy.isHand(event) && !event.hasTouchpadScroll()) resumePlacementMouse(event)
         if (modelPlacement.placementMouseDevice(event.deviceId)) {
             if (units == 0f || event.pointerCount == 0 || HandInputPolicy.isHand(event) || event.hasTouchpadScroll()) return false

@@ -26,7 +26,10 @@ import kotlin.math.exp
 /** Shared wheel easing and the window's optional primary-drag mode; native scroll stays Compose-owned. */
 @Composable
 fun Modifier.workspaceScrollMotion(state: ScrollableState, horizontal: Boolean = false): Modifier {
-    val configuration = ViewConfiguration.get(LocalContext.current)
+    val context = LocalContext.current
+    val configuration = ViewConfiguration.get(context)
+    // Stage has already mapped hardware axes, including the ones delivered to Compose.
+    val shared = if (workspaceUsesRaster()) null else context.applicationContext as? SpatialWindowHostProvider
     val rtl = horizontal && LocalLayoutDirection.current == LayoutDirection.Rtl
     val factor = if (horizontal) configuration.scaledHorizontalScrollFactor * (if (rtl) -1f else 1f) else configuration.scaledVerticalScrollFactor
     val requestFrame = LocalModelHostFrameRequest.current
@@ -37,7 +40,7 @@ fun Modifier.workspaceScrollMotion(state: ScrollableState, horizontal: Boolean =
             if (scrolling) while (true) withFrameNanos { requestFrame() }
         }
     }
-    val wheel = pointerInput(state, horizontal, factor, requestFrame) {
+    val wheel = pointerInput(state, horizontal, factor, requestFrame, shared) {
         coroutineScope {
             val scope = this
             var animation: Job? = null
@@ -51,11 +54,17 @@ fun Modifier.workspaceScrollMotion(state: ScrollableState, horizontal: Boolean =
                     }
                     if (event.type != PointerEventType.Scroll || event.changes.any { it.isConsumed }) continue
                     // Match Android's scroll distance and direction; ease the motion, not the speed.
+                    val reverse = shared?.mouseWheelMode == MouseWheelMode.MAC &&
+                        event.motionEvent?.hasTouchpadScroll() != true
                     val delta = event.changes.sumOf {
                         (if (horizontal) it.scrollDelta.x else it.scrollDelta.y).toDouble()
-                    }.toFloat() * factor
+                    }.toFloat() * factor * (if (reverse) -1f else 1f)
                     if (!delta.isFinite() || delta == 0f) continue
-                    if (if (delta > 0f) !state.canScrollForward else !state.canScrollBackward) continue
+                    if (if (delta > 0f) !state.canScrollForward else !state.canScrollBackward) {
+                        // Do not let Compose retry the original, opposite direction at the edge.
+                        if (reverse) event.changes.forEach { it.consume() }
+                        continue
+                    }
                     if (animation?.isActive != true || remaining * delta < 0f) remaining = 0f
                     remaining += delta
                     event.changes.forEach { it.consume() }

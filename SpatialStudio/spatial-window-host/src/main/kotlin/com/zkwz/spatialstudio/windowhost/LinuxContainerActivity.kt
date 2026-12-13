@@ -239,7 +239,7 @@ class LinuxContainerActivity : ComponentActivity() {
             // to black before the spatial compositor receives it.
             holder.setFormat(PixelFormat.TRANSLUCENT)
             val state = windowHost(this@LinuxContainerActivity).currentLinuxWindowSizing(id, windowGeneration, windowPresentationRevision)
-            val preserved = restoredFixedSize ?: state?.takeIf { it.zoomActive }?.let {
+            val preserved = restoredFixedSize ?: state?.takeIf { it.zoom.active }?.let {
                 it.renderSurfaceSize ?: IntSize(it.effective.width, it.effective.height)
             }
             // The Android buffer always follows the real output View. Only the Guest budget is held.
@@ -433,7 +433,7 @@ class LinuxContainerActivity : ComponentActivity() {
         host.fixedLinuxRenderSize(id)?.let { return it }
         zoomResizeRender?.let { return it }
         val state = host.currentLinuxWindowSizing(id, windowGeneration, windowPresentationRevision) ?: return output
-        if (!state.zoomActive || state.zoomPercent == 0) return output
+        if (!state.zoom.active || state.zoom.percent == 0) return output
         val desired = state.renderPixels(output)
         val bounds = state.effective
         return IntSize(desired.width.coerceIn(bounds.minWidth, bounds.maxWidth),
@@ -505,7 +505,7 @@ class LinuxContainerActivity : ComponentActivity() {
         val projection = if (pixels == null) null else {
             val state = host.currentLinuxWindowSizing(id,windowGeneration,windowPresentationRevision)
             val temporary = state?.temporaryRenderSize != null
-            val zoomPercent = state?.zoomPercent ?: 0
+            val zoomPercent = state?.zoom?.percent ?: 0
             val visualPolicy = policy.copy(aspect=pixels)
             val reference = remember(id,pixels,temporary,zoomPercent) {
                 val seed = if(!temporary && pixels==restoredFixedSize)state?.committedDisplaySize?:pixels else pixels

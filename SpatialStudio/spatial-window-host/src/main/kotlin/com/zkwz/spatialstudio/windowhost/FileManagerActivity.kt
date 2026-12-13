@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.doOnLayout
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -50,6 +51,7 @@ import kotlinx.coroutines.*
 
 /** A real built-in app; its screen and every picker share FileManagerPanel and FileRepository. */
 class FileManagerActivity : ComponentActivity() {
+    private lateinit var zoom: SharedNativeZoom
     private val spatialDelegate: SpatialActivityDelegate by spatialActivityDelegate()
     private var id: WindowId? = null
     private val provider get() = applicationContext as SpatialWindowHostProvider
@@ -76,11 +78,17 @@ class FileManagerActivity : ComponentActivity() {
         val data = intent.getBundleExtra(EXTRA_DATA_BUNDLE_KEY)
         val raw = data?.getString(BUNDLE_KEY_WINDOW_ID)
         if (raw.isNullOrBlank()) { finish(); return }
-        id = WindowId(raw)
+        val windowId = WindowId(raw)
+        id = windowId
         model.directory = model.repository.normalize(savedInstanceState?.getString("directory") ?: data.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: model.repository.homePath)
-        bindWindowLabel(provider.windowHost.registry, checkNotNull(id))
-        provider.windowHost.registry.onContainerOpened(checkNotNull(id))
+        bindWindowLabel(provider.windowHost.registry, windowId)
+        provider.windowHost.registry.onContainerOpened(windowId)
+        zoom = SharedNativeZoom(this, provider.windowHost, windowId, data.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX))
         spatialDelegate.setSpatialContent()
+        val initialFactor = provider.windowHost.windowZoomFactor(windowId)
+        if (savedInstanceState == null && initialFactor != 1f) {
+            window.decorView.doOnLayout { zoom.resize(1f, initialFactor) }
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (!provider.windowHost.backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis())) return
@@ -134,10 +142,12 @@ class FileManagerActivity : ComponentActivity() {
         DisposableEffect(controller) { keyboard = controller; onDispose { keyboard = null } }
         WindowSideControls(protection,beforeOpenBuiltinKeyboard=controller::closeSystemKeyboard, onKeyboardAttach = { controller.shortcut = it },
             onKeyboardDetach = { if (controller.shortcut === it) controller.shortcut = null }, windowKey = id?.raw.orEmpty(), onLockedChanged = { handLocked = it },
+            zoomPercent = zoom.percent, onZoom = zoom::select,
             translationState = screenshot?.translationState,
             onOpenTranslation = { screenshotController()?.openTranslation() })
         HostPcKeyboardContent(controller, mode == LinuxKeyboardMode.FULL, owner=id,builtin=mode==LinuxKeyboardMode.BUILTIN) {
-        CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll) {
+        CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll,
+            LocalDensity provides zoom.bodyDensity()) {
             val density = LocalDensity.current
             val edge = with(density) { (intent.getBundleExtra(EXTRA_DATA_BUNDLE_KEY)?.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX) ?: 0).toDp() }
             FileManagerBody(model, id, provider, edge, pathEditingChanged = { pathEditing = it }) {

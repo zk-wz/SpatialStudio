@@ -167,7 +167,7 @@
     <string name="desk_prop_table">桌子</string>
     <string name="desk_prop_blackboard">黑板</string>
     <string name="full_navigation_quick_add">添加</string>
-    <string name="full_navigation_return_shared">返回主控室</string>
+    <string name="full_navigation_return_shared">退出沉浸</string>
     <string name="full_navigation_input_settings">输入设置</string>
     <string name="full_navigation_keyboard">虚拟键盘</string>
     <string name="full_navigation_input_method">输入法</string>

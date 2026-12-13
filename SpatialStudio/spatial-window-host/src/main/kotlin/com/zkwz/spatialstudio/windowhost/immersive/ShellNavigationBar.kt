@@ -150,6 +150,7 @@ internal class ShellNavigationBar {
             NavigationQuickAction.INPUT_SETTINGS -> openOperation(NavigationOperationPage.INPUT_SETTINGS)
             NavigationQuickAction.GAZE_CURSOR -> onToggleGazeCursor()
             NavigationQuickAction.DRAG_SCROLL -> onToggleDragScroll()
+            NavigationQuickAction.EXIT_WORKSPACE -> openOperation(NavigationOperationPage.EXIT_WORKSPACE)
         }
     }
     fun openOperation(page: NavigationOperationPage) {

@@ -323,6 +323,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
         graph.settings.saveWindowDragScroll(value)
     }
 
+    override val mouseWheelMode get() = graph.settings.snapshot.value.values.mouseWheelMode
     override val linuxTouchpadScrollPercent: kotlinx.coroutines.flow.Flow<Int>
         get() = graph.settings.snapshot.filter { it.ready }
             .map { it.values.linuxTouchpadScrollPercent }.distinctUntilChanged()

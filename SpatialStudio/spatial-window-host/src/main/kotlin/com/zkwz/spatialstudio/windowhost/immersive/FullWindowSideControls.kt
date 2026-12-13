@@ -60,7 +60,7 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
     ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,semanticKey=WINDOW_SIDE_CONTROLS_KEY,
         motion=WorkspacePanelMotion(0,0,1f,0f)) {
         FullSideControlsPanel(scene, window, translation, hiddenTags,
-            zoomPercent = if(source == WindowContentSource.LINUX) provider.windowHost.windowZoomPercent(window.id) else null,
+            zoomPercent = if (tutorial) null else provider.windowHost.windowZoomPercent(window.id),
             onZoom = { provider.windowHost.selectWindowZoom(window.id,it) }) { activated ->
             if(tutorial) {
                 listOf(

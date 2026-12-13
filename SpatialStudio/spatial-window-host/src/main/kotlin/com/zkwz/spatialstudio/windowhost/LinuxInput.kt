@@ -288,6 +288,12 @@ data class PointerAxisDelta(
     val source: PointerAxisSource,
 )
 
+enum class MouseWheelMode(val wireValue: String, val factor: Float) {
+    WINDOWS("windows", 1f), MAC("mac", -1f);
+
+    fun factorFor(source: PointerAxisSource): Float = if (source == PointerAxisSource.WHEEL) factor else 1f
+}
+
 /** User preference for finger scrolling; wheel detents retain their own policy. */
 object TouchpadScrollSpeed {
     const val DEFAULT = 100

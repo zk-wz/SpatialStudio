@@ -18,7 +18,7 @@ internal fun windowZoomControl(percent: Int, open: Boolean, onClick: () -> Unit)
 
 @Composable
 internal fun WindowZoomMenu(percent: Int, onDismiss: () -> Unit, onSelect: (Int) -> Unit) {
-    val values = listOf(-25, 0, 25, 50)
+    val values = listOf(-50, -25, 0, 25, 50)
     val geometry = sidePanelGeometry(values.size)
     // Account for the source button's 8dp inset; keep the same 8dp gap between capsules.
     val gap = with(LocalDensity.current) { 16.dp.roundToPx() }

@@ -3,6 +3,7 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.content.Context
+import androidx.compose.ui.platform.LocalDensity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -62,6 +63,7 @@ import java.util.concurrent.Executors
 
 /** Product host media window: app-private compressed media -> Host engine -> Android Surface. */
 class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
+    private lateinit var zoom: SharedNativeZoom
     private val mainHandler = Handler(Looper.getMainLooper())
     private var controller: HostMediaController? = null
     internal var hostKeyboard: HostPcKeyboardController? = null
@@ -179,6 +181,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         host().registerMediaControl(id, this)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        zoom = SharedNativeZoom(this, host(), id, transparentEdgePx)
         spatialDelegate.setSpatialContent()
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -188,11 +191,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 }
             }
         })
-        resizePicoContainerForContent(
-            data.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1920),
-            data.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 1080),
-            "media_initial_resize",
-        )
+        val initial = zoom.initialSize(IntSize(data.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1920),
+            data.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 1080)))
+        resizePicoContainerForContent(initial.width, initial.height, "media_initial_resize")
         mainHandler.post(ticker)
     }
 
@@ -214,10 +215,12 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         WindowSideControls(protection,beforeOpenBuiltinKeyboard=keyboard::closeSystemKeyboard,
             onKeyboardAttach = { keyboard.shortcut = it }, onKeyboardDetach = { if (keyboard.shortcut === it) keyboard.shortcut = null },
             windowKey = windowId?.raw.orEmpty(), onLockedChanged = { handLocked = it },
+            zoomPercent = zoom.percent, onZoom = zoom::select,
             translationState = screenshot?.translationState,
             onOpenTranslation = { screenshotController()?.openTranslation() })
         HostPcKeyboardContent(keyboard, keyboardMode == LinuxKeyboardMode.FULL, owner=windowId,builtin=keyboardMode==LinuxKeyboardMode.BUILTIN) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll,
+            LocalDensity provides zoom.bodyDensity()) {
         MediaPlayerContent(filesDir, sourceFile, uiSnapshot,
             videoView = { buildView(sourceFile?.name.orEmpty()) },
             chooseFile = ::selectFile,

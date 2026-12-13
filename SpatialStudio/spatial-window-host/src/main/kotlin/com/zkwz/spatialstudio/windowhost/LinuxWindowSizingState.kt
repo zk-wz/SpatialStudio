@@ -17,26 +17,17 @@ internal class LinuxWindowSizingState(sizing: LinuxWindowSizing) {
     val committedDisplaySize get() = committed
     var renderSurfaceSize: IntSize? = null
     var pendingZoomPercent: Int? = null
-    var zoomPercent by mutableStateOf(0)
-        private set
-    var zoomActive by mutableStateOf(false)
-        private set
-    val zoomFactor get() = (100 + zoomPercent) / 100f
-
-    fun selectZoom(percent: Int) {
-        zoomPercent = percent
-        zoomActive = true
-    }
+    val zoom = WindowDisplayZoom()
 
     fun displayPixels(pixels: IntSize): IntSize =
-        IntSize((pixels.width * zoomFactor).roundToInt(), (pixels.height * zoomFactor).roundToInt())
+        IntSize((pixels.width * zoom.factor).roundToInt(), (pixels.height * zoom.factor).roundToInt())
 
     fun renderPixels(display: IntSize): IntSize =
-        IntSize((display.width / zoomFactor).roundToInt(), (display.height / zoomFactor).roundToInt())
+        IntSize((display.width / zoom.factor).roundToInt(), (display.height / zoom.factor).roundToInt())
 
     fun displaySizing(value: LinuxWindowSizing): LinuxWindowSizing {
-        if (zoomPercent == 0) return value
-        fun scale(px: Int) = (px * zoomFactor).roundToInt()
+        if (zoom.percent == 0) return value
+        fun scale(px: Int) = (px * zoom.factor).roundToInt()
         return value.copy(width = scale(value.width), height = scale(value.height),
             minWidth = scale(value.minWidth), minHeight = scale(value.minHeight),
             maxWidth = scale(value.maxWidth), maxHeight = scale(value.maxHeight))

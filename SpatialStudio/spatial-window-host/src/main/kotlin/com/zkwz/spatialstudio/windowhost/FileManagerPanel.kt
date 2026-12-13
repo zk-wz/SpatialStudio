@@ -114,6 +114,30 @@ fun FileManagerSubwindow(onDismiss: () -> Unit, onAttach: (View) -> Unit = {}, o
     }
 }
 
+/** A light popup owns both defaults even when its parent draws white playback controls. */
+@Composable
+internal fun FilePanelTheme(content: @Composable () -> Unit) {
+    PicoTheme {
+        CompositionLocalProvider(LocalContentColor provides FileManagerColors.Ink,
+            LocalTextStyle provides LocalTextStyle.current.copy(color = FileManagerColors.Ink),
+            content = content)
+    }
+}
+
+@Composable
+internal fun FilePanelSurface(title: String, modifier: Modifier, cornerRadius: Dp = 16.dp,
+    actions: @Composable RowScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    // design-style: opaque-root — matches the screenshot toolbar, SDK window material is disabled.
+    Column(modifier.background(FileManagerColors.Surface, RoundedCornerShape(cornerRadius)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            actions()
+        }
+        content()
+    }
+}
+
 /** The reusable browser body. Embed directly for the app, or in FileManagerSubwindow for a picker. */
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -185,150 +209,146 @@ fun FileManagerPanel(
             target.fold(onSuccess = { navigate(it) }, onFailure = { openFailed() })
         }
     }
-    PicoTheme {
-        CompositionLocalProvider(LocalContentColor provides FileManagerColors.Ink) {
-            // design-style: opaque-root — matches the screenshot toolbar, SDK window material is disabled.
-            Column(modifier.fillMaxSize().handProtectedContent().clearSelectionOnBackground(enabled) { focus.clearFocus(); keyboard?.hide(); clearSelection() }.background(FileManagerColors.Surface, RoundedCornerShape(cornerRadius))
-                .padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(request.title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    if (request.mode == FileBrowserMode.MANAGE) headerActions()
-                    else FileIcon(PlayerSymbol.CLOSE, label("关闭", "Close"), modifier = buttonModifier("cancel"), onClick = close)
+    FilePanelTheme {
+        FilePanelSurface(request.title, modifier.fillMaxSize().handProtectedContent()
+            .clearSelectionOnBackground(enabled) { focus.clearFocus(); keyboard?.hide(); clearSelection() },
+            cornerRadius, actions = {
+                if (request.mode == FileBrowserMode.MANAGE) headerActions()
+                else FileIcon(PlayerSymbol.CLOSE, label("关闭", "Close"), modifier = buttonModifier("cancel"), onClick = close)
+            }) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                FileIcon(PlayerSymbol.UP, label("上一级", "Up"), enabled = enabled && repository.parent(directory) != null,
+                    modifier = buttonModifier("up"), onClick = { repository.parent(directory)?.let(::go) })
+                FilePathField(directory, english, Modifier.weight(1f), enabled = enabled, fieldTag = if (request.mode == FileBrowserMode.SAVE) "screenshot-save-path" else "file-manager-path", navigate = ::go, focusChanged = pathEditingChanged)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FileTextAction(label("主目录", "Home"), enabled, buttonModifier("home")) { go(repository.homePath) }
+                FileTextAction(label("共享存储", "Shared"), enabled, buttonModifier("shared")) { go("/mnt/shared") }
+                Box {
+                    FileTextAction(label("快捷访问", "Quick access"), enabled) { quickOpen = true }
+                    FileManagerMenu(visible = quickOpen, onDismissRequest = { quickOpen = false }) {
+                        val paths = preferences?.quickAccess.orEmpty()
+                        if (paths.isEmpty()) Text(label("暂无快捷访问", "No shortcuts"), Modifier.padding(8.dp), color = FileManagerColors.Secondary, fontSize = 13.sp)
+                        paths.forEach { path -> FileMenuRow(path.substringAfterLast('/').ifEmpty { "/" },
+                            trailingIcon = { FileIcon(PlayerSymbol.CLOSE, label("移除快捷访问", "Remove shortcut"), onClick = {
+                                provider.editFileQuickAccess(path, false) { if (!it) notice.show(label("设置保存失败", "Unable to save preference")) }
+                            }) }, onClick = { quickOpen = false; go(path) }) }
+                    }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FileIcon(PlayerSymbol.UP, label("上一级", "Up"), enabled = enabled && repository.parent(directory) != null,
-                        modifier = buttonModifier("up"), onClick = { repository.parent(directory)?.let(::go) })
-                    FilePathField(directory, english, Modifier.weight(1f), enabled = enabled, fieldTag = if (request.mode == FileBrowserMode.SAVE) "screenshot-save-path" else "file-manager-path", navigate = ::go, focusChanged = pathEditingChanged)
+                Spacer(Modifier.weight(1f))
+                Text(label("显示隐藏文件", "Show hidden files"), fontSize = 12.sp)
+                Spacer(Modifier.width(8.dp))
+                Switch(checked = hidden, onCheckedChange = { provider.saveFileBrowserHidden(it) { ok -> if (!ok) notice.show(label("设置保存失败", "Unable to save preference")) } }, enabled = enabled && preferences != null)
+            }
+            // Directory replacement retires all previous item layers; same-directory edits still animate.
+            key(state.listingPath) {
+                val listState = rememberLazyListState()
+                val latestContentReady by rememberUpdatedState(contentReady)
+                val latestEntries by rememberUpdatedState(entries)
+                LaunchedEffect(directory, revealRequest, revealPaths) {
+                    if (revealPaths.isEmpty()) return@LaunchedEffect
+                    snapshotFlow { latestContentReady && latestEntries.any { it.path in revealPaths } }.first { it }
+                    // Wait for the lazy list to measure the newly inserted keys before deciding visibility.
+                    snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it >= latestEntries.size + 1 }
+                    val index = latestEntries.indexOfFirst { it.path in revealPaths }
+                    val layout = listState.layoutInfo
+                    val visible = layout.visibleItemsInfo.any { it.key == latestEntries[index].path && it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset }
+                    if (!visible) listState.animateScrollToItem(index)
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FileTextAction(label("主目录", "Home"), enabled, buttonModifier("home")) { go(repository.homePath) }
-                    FileTextAction(label("共享存储", "Shared"), enabled, buttonModifier("shared")) { go("/mnt/shared") }
-                    Box {
-                        FileTextAction(label("快捷访问", "Quick access"), enabled) { quickOpen = true }
-                        FileManagerMenu(visible = quickOpen, onDismissRequest = { quickOpen = false }) {
-                            val paths = preferences?.quickAccess.orEmpty()
-                            if (paths.isEmpty()) Text(label("暂无快捷访问", "No shortcuts"), Modifier.padding(8.dp), color = FileManagerColors.Secondary, fontSize = 13.sp)
-                            paths.forEach { path -> FileMenuRow(path.substringAfterLast('/').ifEmpty { "/" },
-                                trailingIcon = { FileIcon(PlayerSymbol.CLOSE, label("移除快捷访问", "Remove shortcut"), onClick = {
-                                    provider.editFileQuickAccess(path, false) { if (!it) notice.show(label("设置保存失败", "Unable to save preference")) }
-                                }) }, onClick = { quickOpen = false; go(path) }) }
+                LaunchedEffect(directory, hidden) { snapshotFlow { latestContentReady }.first { it }; listState.scrollToItem(0) }
+                var listOrigin by remember { mutableStateOf(Offset.Zero) }
+                val density = LocalDensity.current
+                var rowHeightPx by remember(directory, density.fontScale) { mutableIntStateOf(0) }
+                fun showContext(entry: FileEntry?, point: Offset) {
+                    val actions = if (enabled && contentReady) contextActions(entry) else emptyList()
+                    if (actions.isNotEmpty()) {
+                        if (entry != null) contextSelected(entry)
+                        contextPosition(point.round())
+                        contextTarget = FileMenuTarget(point.round(), entry, actions)
+                        lastContextTarget = contextTarget
+                    }
+                }
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned { listOrigin = it.positionInWindow() }
+                    .blankFileActions(enabled && contentReady, { clearSelection() }, { point -> showContext(null, listOrigin + point) })) {
+                    when {
+                        state.loading && state.path == directory && state.showLoading -> Text(label("正在读取…", "Loading…"))
+                        state.failed && contentReady -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FileButton({ model.load(directory, request.extensions, hidden) }) { Text(label("重试", "Retry")) }
                         }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Text(label("显示隐藏文件", "Show hidden files"), fontSize = 12.sp)
-                    Spacer(Modifier.width(8.dp))
-                    Switch(checked = hidden, onCheckedChange = { provider.saveFileBrowserHidden(it) { ok -> if (!ok) notice.show(label("设置保存失败", "Unable to save preference")) } }, enabled = enabled && preferences != null)
-                }
-                // Directory replacement retires all previous item layers; same-directory edits still animate.
-                key(state.listingPath) {
-                    val listState = rememberLazyListState()
-                    val latestContentReady by rememberUpdatedState(contentReady)
-                    val latestEntries by rememberUpdatedState(entries)
-                    LaunchedEffect(directory, revealRequest, revealPaths) {
-                        if (revealPaths.isEmpty()) return@LaunchedEffect
-                        snapshotFlow { latestContentReady && latestEntries.any { it.path in revealPaths } }.first { it }
-                        // Wait for the lazy list to measure the newly inserted keys before deciding visibility.
-                        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it >= latestEntries.size + 1 }
-                        val index = latestEntries.indexOfFirst { it.path in revealPaths }
-                        val layout = listState.layoutInfo
-                        val visible = layout.visibleItemsInfo.any { it.key == latestEntries[index].path && it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset }
-                        if (!visible) listState.animateScrollToItem(index)
-                    }
-                    LaunchedEffect(directory, hidden) { snapshotFlow { latestContentReady }.first { it }; listState.scrollToItem(0) }
-                    var listOrigin by remember { mutableStateOf(Offset.Zero) }
-                    val density = LocalDensity.current
-                    var rowHeightPx by remember(directory, density.fontScale) { mutableIntStateOf(0) }
-                    fun showContext(entry: FileEntry?, point: Offset) {
-                        val actions = if (enabled && contentReady) contextActions(entry) else emptyList()
-                        if (actions.isNotEmpty()) {
-                            if (entry != null) contextSelected(entry)
-                            contextPosition(point.round())
-                            contextTarget = FileMenuTarget(point.round(), entry, actions)
-                            lastContextTarget = contextTarget
-                        }
-                    }
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned { listOrigin = it.positionInWindow() }
-                        .blankFileActions(enabled && contentReady, { clearSelection() }, { point -> showContext(null, listOrigin + point) })) {
-                        when {
-                            state.loading && state.path == directory && state.showLoading -> Text(label("正在读取…", "Loading…"))
-                            state.failed && contentReady -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FileButton({ model.load(directory, request.extensions, hidden) }) { Text(label("重试", "Retry")) }
-                            }
-                            state.listing != null -> {
-                                val rowHeight = if (rowHeightPx > 0) with(density) { rowHeightPx.toDp() } else 40.dp
-                                val blankHeight = maxOf(96.dp, maxHeight - (rowHeight + 2.dp) * entries.size)
-                                LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).workspaceScrollMotion(listState), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    items(entries, key = { it.path }) { entry ->
-                                        Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(stiffness = 400f), fadeOutSpec = tween(180))) {
-                                            var rowOrigin by remember { mutableStateOf(Offset.Zero) }
-                                            var downPoint by remember { mutableStateOf(Offset.Zero) }
-                                            val openContext: (Offset) -> Unit = { point -> showContext(entry, rowOrigin + point) }
-                                            val selected = entry.path == selectedPath || entry.path in selectedPaths
-                                            val opacity by animateFloatAsState(if (entry.path in cutPaths) .45f else 1f, tween(120), label = "cut-file")
-                                            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).onSizeChanged { rowHeightPx = it.height }.onGloballyPositioned { rowOrigin = it.positionInWindow() }
-                                                .graphicsLayer { alpha = opacity }
-                                                .background(if (selected) FileManagerColors.Selected else Color.Transparent, RoundedCornerShape(6.dp))
-                                                .semantics { this.selected = selected; if (entry.path in cutPaths) stateDescription = label("已剪切", "Cut"); if (multiSelect) role = Role.Checkbox }
-                                                .pointerInput(entry.path) { awaitPointerEventScope { while (true) {
-                                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                                    if (event.type == PointerEventType.Press) event.changes.firstOrNull()?.let { downPoint = it.position }
-                                                } } }
-                                                .secondaryClick(enabled && contentReady, openContext)
-                                                .workspaceControlFeedback(enabled && contentReady).combinedClickable(enabled = enabled && contentReady, onLongClick = { openContext(downPoint) },
-                                                    onDoubleClick = if (request.mode == FileBrowserMode.MANAGE && !multiSelect) ({ focus.clearFocus(); keyboard?.hide(); activate(entry) }) else null,
-                                                    onClick = {
-                                                    if (entry.directory && request.mode != FileBrowserMode.MANAGE) go(entry.path)
-                                                    else {
-                                                        focus.clearFocus(); keyboard?.hide()
-                                                        if (request.mode == FileBrowserMode.MANAGE) choose(entry)
-                                                        else scope.launch {
-                                                            val target = withContext(Dispatchers.IO) { runCatching { repository.openEntry(entry.path) } }
-                                                            target.fold(onSuccess = { choose(it) }, onFailure = { openFailed() })
-                                                        }
-                                                    }
-                                                }).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                if (multiSelect) { FileSelectionIndicator(selected); Spacer(Modifier.width(8.dp)) }
-                                                Box(Modifier.width(36.dp).height(22.dp), contentAlignment = Alignment.Center) {
-                                                    if (entry.linkTarget != null) FileLinkGlyph(entry.directory)
-                                                    else if (entry.directory) PlayerGlyph(PlayerSymbol.FOLDER, FileManagerColors.Ink)
-                                                    else (CommonFileTypes.label(entry.name) ?: "FILE").let { suffix ->
-                                                        Text(suffix, color = FileManagerColors.Secondary, fontWeight = FontWeight.SemiBold,
-                                                            fontSize = minOf(8f, 48f / suffix.length).sp,
-                                                            maxLines = 1, overflow = TextOverflow.Clip)
+                        state.listing != null -> {
+                            val rowHeight = if (rowHeightPx > 0) with(density) { rowHeightPx.toDp() } else 40.dp
+                            val blankHeight = maxOf(96.dp, maxHeight - (rowHeight + 2.dp) * entries.size)
+                            LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).workspaceScrollMotion(listState), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                items(entries, key = { it.path }) { entry ->
+                                    Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(stiffness = 400f), fadeOutSpec = tween(180))) {
+                                        var rowOrigin by remember { mutableStateOf(Offset.Zero) }
+                                        var downPoint by remember { mutableStateOf(Offset.Zero) }
+                                        val openContext: (Offset) -> Unit = { point -> showContext(entry, rowOrigin + point) }
+                                        val selected = entry.path == selectedPath || entry.path in selectedPaths
+                                        val opacity by animateFloatAsState(if (entry.path in cutPaths) .45f else 1f, tween(120), label = "cut-file")
+                                        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).onSizeChanged { rowHeightPx = it.height }.onGloballyPositioned { rowOrigin = it.positionInWindow() }
+                                            .graphicsLayer { alpha = opacity }
+                                            .background(if (selected) FileManagerColors.Selected else Color.Transparent, RoundedCornerShape(6.dp))
+                                            .semantics { this.selected = selected; if (entry.path in cutPaths) stateDescription = label("已剪切", "Cut"); if (multiSelect) role = Role.Checkbox }
+                                            .pointerInput(entry.path) { awaitPointerEventScope { while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                if (event.type == PointerEventType.Press) event.changes.firstOrNull()?.let { downPoint = it.position }
+                                            } } }
+                                            .secondaryClick(enabled && contentReady, openContext)
+                                            .workspaceControlFeedback(enabled && contentReady).combinedClickable(enabled = enabled && contentReady, onLongClick = { openContext(downPoint) },
+                                                onDoubleClick = if (request.mode == FileBrowserMode.MANAGE && !multiSelect) ({ focus.clearFocus(); keyboard?.hide(); activate(entry) }) else null,
+                                                onClick = {
+                                                if (entry.directory && request.mode != FileBrowserMode.MANAGE) go(entry.path)
+                                                else {
+                                                    focus.clearFocus(); keyboard?.hide()
+                                                    if (request.mode == FileBrowserMode.MANAGE) choose(entry)
+                                                    else scope.launch {
+                                                        val target = withContext(Dispatchers.IO) { runCatching { repository.openEntry(entry.path) } }
+                                                        target.fold(onSuccess = { choose(it) }, onFailure = { openFailed() })
                                                     }
                                                 }
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(entry.linkTarget?.let { "${entry.name} ($it)" } ?: entry.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                                            }).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            if (multiSelect) { FileSelectionIndicator(selected); Spacer(Modifier.width(8.dp)) }
+                                            Box(Modifier.width(36.dp).height(22.dp), contentAlignment = Alignment.Center) {
+                                                if (entry.linkTarget != null) FileLinkGlyph(entry.directory)
+                                                else if (entry.directory) PlayerGlyph(PlayerSymbol.FOLDER, FileManagerColors.Ink)
+                                                else (CommonFileTypes.label(entry.name) ?: "FILE").let { suffix ->
+                                                    Text(suffix, color = FileManagerColors.Secondary, fontWeight = FontWeight.SemiBold,
+                                                        fontSize = minOf(8f, 48f / suffix.length).sp,
+                                                        maxLines = 1, overflow = TextOverflow.Clip)
+                                                }
                                             }
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(entry.linkTarget?.let { "${entry.name} ($it)" } ?: entry.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
                                         }
                                     }
-                                    item(key = "file-list-blank-area") {
-                                        var blankOrigin by remember { mutableStateOf(Offset.Zero) }
-                                        Box(Modifier.fillMaxWidth().height(blankHeight).onGloballyPositioned { blankOrigin = it.positionInWindow() }
-                                            .blankFileActions(enabled, { clearSelection() }, { point -> showContext(null, blankOrigin + point) }))
-                                    }
                                 }
-                                if (listState.canScrollBackward || listState.canScrollForward) BasicScrollIndicator(
-                                    state = rememberScrollIndicatorState(listState), modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
-                                    colors = ScrollIndicatorDefaults.scrollIndicatorColors(trackColor = FileManagerColors.Ink.copy(alpha = .12f), indicatorColor = FileManagerColors.Secondary, scrollMarksColor = FileManagerColors.Secondary, backgroundColor = Color.Transparent))
-                                var showEmpty by remember { mutableStateOf(false) }
-                                LaunchedEffect(entries.isEmpty(), contentReady) { showEmpty = false; if (entries.isEmpty() && contentReady) { delay(220); showEmpty = true } }
-                                if (showEmpty) Text(label("没有可显示的文件", "No matching files"), color = FileManagerColors.Secondary)
+                                item(key = "file-list-blank-area") {
+                                    var blankOrigin by remember { mutableStateOf(Offset.Zero) }
+                                    Box(Modifier.fillMaxWidth().height(blankHeight).onGloballyPositioned { blankOrigin = it.positionInWindow() }
+                                        .blankFileActions(enabled, { clearSelection() }, { point -> showContext(null, blankOrigin + point) }))
+                                }
                             }
+                            if (listState.canScrollBackward || listState.canScrollForward) BasicScrollIndicator(
+                                state = rememberScrollIndicatorState(listState), modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(12.dp),
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                                colors = ScrollIndicatorDefaults.scrollIndicatorColors(trackColor = FileManagerColors.Ink.copy(alpha = .12f), indicatorColor = FileManagerColors.Secondary, scrollMarksColor = FileManagerColors.Secondary, backgroundColor = Color.Transparent))
+                            var showEmpty by remember { mutableStateOf(false) }
+                            LaunchedEffect(entries.isEmpty(), contentReady) { showEmpty = false; if (entries.isEmpty() && contentReady) { delay(220); showEmpty = true } }
+                            if (showEmpty) Text(label("没有可显示的文件", "No matching files"), color = FileManagerColors.Secondary)
                         }
                     }
                 }
-                LaunchedEffect(state.listing?.truncated, directory, refresh) {
-                    if (state.listing?.truncated == true) notice.show(label("文件过多，仅显示前1000项", "Showing the first 1,000 entries"))
-                }
-                footer()
             }
-            notice.Content()
-            (contextTarget ?: lastContextTarget)?.let { target ->
-                FileManagerMenu(visible = contextTarget != null, onDismissRequest = { contextTarget = null }, position = FileMenuPointPosition(target.point)) {
-                    target.actions.forEach { action -> FileMenuRow(action.label, enabled = action.enabled, onClick = { contextTarget = null; action.perform() }) }
-                }
+            LaunchedEffect(state.listing?.truncated, directory, refresh) {
+                if (state.listing?.truncated == true) notice.show(label("文件过多，仅显示前1000项", "Showing the first 1,000 entries"))
+            }
+            footer()
+        }
+        notice.Content()
+        (contextTarget ?: lastContextTarget)?.let { target ->
+            FileManagerMenu(visible = contextTarget != null, onDismissRequest = { contextTarget = null }, position = FileMenuPointPosition(target.point)) {
+                target.actions.forEach { action -> FileMenuRow(action.label, enabled = action.enabled, onClick = { contextTarget = null; action.perform() }) }
             }
         }
     }
@@ -447,7 +467,7 @@ internal fun FileManagerMenu(onDismissRequest: () -> Unit, position: androidx.co
     WorkspaceAnimatedPopup(visible = visible, onDismiss = onDismissRequest, modifier = bounds, cornerRadius = 8.dp,
         position = position ?: rememberSpatialPopupPositionProvider(horizontalPlacement = HorizontalPlacement.alignStart(), verticalPlacement = VerticalPlacement.below(offset = 4.dp)),
         properties = PopupProperties(focusable = focusable, dismissOnBackPress = true, dismissOnClickOutside = true, clippingEnabled = false, usePlatformDefaultWidth = false)) {
-        PicoTheme { CompositionLocalProvider(LocalContentColor provides FileManagerColors.Ink) {
+        FilePanelTheme {
             // design-style: opaque-root — explicit light file surface, system popup material disabled.
             Box(bounds.background(FileManagerColors.Menu, RoundedCornerShape(8.dp))
                 .padding(4.dp)) {
@@ -455,19 +475,25 @@ internal fun FileManagerMenu(onDismissRequest: () -> Unit, position: androidx.co
                 ScrollIndicator(state = scroll, orientation = Orientation.Vertical, minVisibleSize = Dp.Unspecified,
                     colors = ScrollIndicatorDefaults.scrollIndicatorColors(indicatorColor = FileManagerColors.Secondary))
             }
-        } }
+        }
     }
 }
 
 @Composable
 internal fun FileMenuRow(title: String, leadingIcon: (@Composable () -> Unit)? = null, trailingIcon: (@Composable () -> Unit)? = null, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(), size = ButtonDefaults.Small,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(6.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = FileManagerColors.Ink)) {
+    FileMenuButton(onClick, enabled) {
         leadingIcon?.let { it(); Spacer(Modifier.width(8.dp)) }
         Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, textAlign = TextAlign.Start)
         trailingIcon?.invoke()
     }
+}
+
+@Composable
+internal fun FileMenuButton(onClick: () -> Unit, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(), size = ButtonDefaults.Small,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(6.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = FileManagerColors.Ink),
+        content = content)
 }
 
 @Composable

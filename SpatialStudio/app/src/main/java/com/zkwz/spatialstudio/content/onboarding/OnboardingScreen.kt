@@ -332,15 +332,6 @@ private fun WelcomeScreen(startEnabled: Boolean, onStart: () -> Unit) {
             color = ink.copy(alpha = 0.82f),
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(28.dp))
-        Text(
-            text = stringResource(R.string.onboarding_welcome_note),
-            modifier = Modifier.widthIn(max = 1200.dp),
-            fontSize = 22.sp,
-            lineHeight = 32.sp,
-            color = ink.copy(alpha = 0.68f),
-            textAlign = TextAlign.Center,
-        )
         Spacer(Modifier.height(30.dp))
         OnboardingActionButton(stringResource(R.string.onboarding_start), enabled = startEnabled, onClick = onStart)
     }

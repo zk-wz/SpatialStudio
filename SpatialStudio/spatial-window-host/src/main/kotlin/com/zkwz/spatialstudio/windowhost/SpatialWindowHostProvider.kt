@@ -103,6 +103,7 @@ interface SpatialWindowHostProvider {
         get() = kotlinx.coroutines.flow.flowOf(false)
     fun setWindowDragScrollEnabled(value: Boolean) {}
 
+    val mouseWheelMode: MouseWheelMode get() = MouseWheelMode.WINDOWS
     val linuxTouchpadScrollPercent: kotlinx.coroutines.flow.Flow<Int>
         get() = kotlinx.coroutines.flow.flowOf(TouchpadScrollSpeed.DEFAULT)
 }

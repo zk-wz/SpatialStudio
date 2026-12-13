@@ -130,7 +130,8 @@ class ScreenshotPinActivity : ComponentActivity() {
         }
         image.setOnGenericMotionListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
-                val delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                val factor = if (event.hasTouchpadScroll()) 1f else host.mouseWheelMode.factor
+                val delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL) * factor
                 if (delta.isFinite() && delta != 0f) {
                     zoom = (zoom * if (delta > 0) 1.1f else 1 / 1.1f).coerceIn(0.25f, 1f)
                     fitImage()

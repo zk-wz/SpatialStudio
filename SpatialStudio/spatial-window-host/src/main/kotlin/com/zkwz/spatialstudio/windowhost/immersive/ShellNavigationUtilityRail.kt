@@ -21,6 +21,7 @@ internal fun NavigationQuickAction.labelRes(): Int = when (this) {
     NavigationQuickAction.KEEP_OPEN -> R.string.full_navigation_keep_open
     NavigationQuickAction.GAZE_CURSOR -> R.string.full_navigation_gaze_cursor
     NavigationQuickAction.DRAG_SCROLL -> R.string.full_navigation_drag_scroll
+    NavigationQuickAction.EXIT_WORKSPACE -> R.string.full_navigation_return_shared
 }
 
 internal fun NavigationQuickAction.iconRes(): Int = when (this) {
@@ -29,6 +30,7 @@ internal fun NavigationQuickAction.iconRes(): Int = when (this) {
     NavigationQuickAction.KEEP_OPEN -> R.drawable.ic_workspace_pin
     NavigationQuickAction.GAZE_CURSOR -> R.drawable.ic_quick_gaze
     NavigationQuickAction.DRAG_SCROLL -> R.drawable.ic_window_drag_scroll
+    NavigationQuickAction.EXIT_WORKSPACE -> R.drawable.ic_navigation_return_shared
 }
 
 internal enum class NavigationPanelAction(val labelRes: Int, val iconRes: Int) {
@@ -49,10 +51,6 @@ internal sealed interface NavigationUtilityItem {
         override val labelRes get() = action.labelRes()
         override val iconRes get() = action.iconRes()
     }
-    data object ReturnToShared : NavigationUtilityItem {
-        override val labelRes = R.string.full_navigation_return_shared
-        override val iconRes = R.drawable.ic_navigation_return_shared
-    }
     data object Add : NavigationUtilityItem {
         override val labelRes = R.string.full_navigation_quick_add
         override val iconRes = R.drawable.ic_environment_plus
@@ -71,8 +69,8 @@ internal object NavigationUtilityLayout {
     fun items(pinned: List<NavigationQuickAction>): List<NavigationUtilityItem> =
         NavigationPanelAction.entries.map { NavigationUtilityItem.Panel(it) } +
             NavigationQuickAction.ordered(pinned).map { NavigationUtilityItem.Quick(it) } +
-            NavigationUtilityItem.ReturnToShared + NavigationUtilityItem.Add
-    private fun groups(pinnedCount: Int) = listOf(NavigationPanelAction.entries.size, pinnedCount + 2)
+            NavigationUtilityItem.Add
+    private fun groups(pinnedCount: Int) = listOf(NavigationPanelAction.entries.size, pinnedCount + 1)
     private fun groupEnds(pinnedCount: Int) = groups(pinnedCount).runningFold(0, Int::plus).drop(1).dropLast(1).toSet()
     fun bodyHeight(pinnedCount: Int): Float {
         val groups = groups(pinnedCount)
@@ -169,7 +167,6 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
                                 }) {
                                     provider.setImmersiveGazeCursorEnabled(!quickState.gazeCursorEnabled)
                                 }
-                                NavigationUtilityItem.ReturnToShared -> bar.openOperation(NavigationOperationPage.EXIT_WORKSPACE)
                                 NavigationUtilityItem.Add -> bar.openOperation(NavigationOperationPage.CUSTOMIZE)
                             }
                         }

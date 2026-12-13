@@ -1,6 +1,66 @@
 # SpatialStudio 当前进展
 
+2026-12-13 [SRT 构建与清理](LINUX-RUNTIME-PLAN.md#构建与清理)已完成。产品与 Runtime Lab 共用 SRT 构建产物，普通 APK 独立收集当前任务输出。两个 Debug 包联合组装、模块边界及受影响模块的测试源码编译通过。核对普通包未携带设备 PRoot、实验负载和 USB 测试包配置，本次仅保留数据覆盖安装普通版，未启动或运行测试。待手测已有环境重开、应用中心安装、窗口交互和正常停止。
+
+2026-12-13 [翻译应用入口与快捷键提示](FULL-TRANSLATION-PANEL-PLAN.md#翻译应用入口与快捷键提示)和[鼠标滚轮习惯](EYE-HAND-SETTINGS-PLAN.md#鼠标滚轮习惯)已实施。生成目录和图标映射已核对，差异检查、模块边界、应用目录及设置和窗口测试源码编译、Debug 组装及保留数据安装通过。未启动或运行测试，待手测两个空间的翻译入口、提示改键与清空、分离连续性、滚轮方向及沉浸调距。
+
+2026-12-13 [退出沉浸可选入口](NAVIGATION-QUICK-CONTROLS-PLAN.md#退出沉浸可选入口)放在快捷目录最后，默认空间管理、输入设置和退出沉浸，常驻导航默认不选。静态检查、设置和导航规格源码编译、模块边界、Debug 组装及保留数据安装通过。待手测取消重选、顺序和切换确认。
+
+2026-12-13 内置播放器移除整窗白色文字样式，选片、字幕、「更多」及下拉菜单复用文件管理器浅色样式。差异检查、模块边界、Debug 组装及原包保留数据安装通过，未自动启动。间歇白字与切页效果待用户复验，见[播放器问题 P6.3-028-I12](phases/phase-6.3.md)。
+
+2026-12-13 [原生应用放大镜与半尺寸档](APP-WINDOW-RESIZE-PLAN.md#原生应用放大镜与半尺寸档)已接入 Shared 文件管理器、播放器以及 Full 普通原生应用侧栏，与 Linux 共用五档。差异检查、模块边界、Debug 组装和原包保留数据安装通过。未自动启动，待手测尺寸限制、命中及重开。
+
+2026-12-13 原版 SpatialStudio 已[统一使用 Spatial Runtime](LINUX-RUNTIME-PLAN.md#产品主线切换)，移除设备 PRoot 与 Next 构建分支。原包名 Debug 已安装，按本次要求清空数据后保持停止，待用户手动首装验证。
+
+2026-12-13 [ChatGPT 常驻后端启动失败](../research/device-validation-phase6.md#chatgpt-常驻后端启动失败)已定位到 SRT 在共享地址空间的子进程小栈上分派信号时覆盖父帧。独立信号栈修复已安装到 Next Debug，应用中心启动显示登录页，约 36 秒的等待仍待定位。
+
+2026-12-13 [ChatGPT 组织设置读取崩溃](../research/device-validation-phase6.md#codex-静态-elf-程序头地址对照)已通过离线对照定位 SRT 静态 ELF 程序头地址错误。临时修正后后端正常返回。修正已合入共用加载器，模块边界、Next Debug 构建和保留数据安装通过，后续已在应用中心进入登录页。
+
+2026-12-13 [应用目录每日自动检查](APP-CENTER-OTA-PLAN.md#每日自动检查)已接入首页和应用中心，失败或无变化静默，有变化等待确认。Next Debug 已安装，待手测。
+
+2026-12-13 [应用中心手动检查](APP-CENTER-OTA-PLAN.md#应用中心手动检查)仅保留应用中心刷新图标，已移除首页按钮，Debug 标记包保留本地供给，其余使用公开目录。Next Debug 已保留数据安装，待手测。
+
+2026-12-13 [Next 扩展校验器修复复验](../research/device-validation-phase6.md#next-扩展校验器修复复验)已通过 CLI 原厂签名及三个扩展安装，空白窗口可进入 SSH 主机选择，原工作区仍受限。
+
+2026-12-13 [Spatial Runtime 线程身份](../research/device-validation-phase6.md#spatial-runtime-线程身份)已验证原始身份调用的线程独立性、glibc 跨线程同步、子进程继承与重置。离屏 Tabby 配置列表交互通过。[标准流与会话回收](../research/device-validation-phase6.md#spatial-runtime-标准流与会话回收)已验证独立首装、脱离进程组的后代回收和保留数据前台重启。
+
+2026-12-13 [Spatial Runtime 会话信号量](../research/device-validation-phase6.md#spatial-runtime-会话信号量)独立 Debug 通过批操作、跨进程等待和退出恢复，已有消息、共享段和身份用例通过。[跨挂载改名及硬链接](../research/device-validation-phase6.md#spatial-runtime-跨挂载名称操作)通过，独立首装 24/24 和普通用户跨挂载 mv 已验。
+
+2026-12-13 [Spatial Runtime 消息队列与初始信号](../research/device-validation-phase6.md#spatial-runtime-消息队列与初始信号)独立 Debug 已验证跨进程收发、删除和信号中断，初始会话不继承 Android 启动线程的信号屏蔽，客户 exec 仍继承自身设置。
+
+2026-12-13 [Spatial Runtime 持续运行](../research/device-validation-phase6.md#spatial-runtime-持续运行)在 300 秒内完成 5000 轮操作和 1000 个子进程，采样描述符和映射数稳定，复用共享段槽位后 RSS 持平。桌面长期运行待验。
+
+2026-12-13 [Spatial Runtime 硬链接并发](../research/device-validation-phase6.md#spatial-runtime-硬链接并发)已复现并修复稳定名称偶发 ENOENT，独立 Debug 并发读写、管道和跨后端互读通过，[计数中断恢复](../research/device-validation-phase6.md#spatial-runtime-硬链接中断恢复)在 .next 已写入的四组现场通过，[首次转换](../research/device-validation-phase6.md#spatial-runtime-首次转换)另四组断点通过，[删除与覆盖](../research/device-validation-phase6.md#spatial-runtime-删除与覆盖)新增四组，12 组指定中断现场全部通过。
+
+2026-12-13 [Spatial Runtime 受限打开](../research/device-validation-phase6.md#spatial-runtime-受限打开)真机复现 openat2 的宿主 SIGSYS。独立 Debug 已验证 ENOSYS 和应用自有处理器，原生解析能力受限。
+
+2026-12-13 [Spatial Runtime 共享段回收](../research/device-validation-phase6.md#spatial-runtime-共享段回收)已验证删除、重新附着、键复用、exec、退出和继承映射保活。fork 继承副本同时存在时计数仍偏低。
+
+2026-12-13 [Spatial Runtime 独立构建](../research/device-validation-phase6.md#spatial-runtime-独立构建)已安装至 SpatialStudio Next。独立验证包无 PRoot，空白准备完成 24/24，归属告警已消除。原版保留 PRoot。见[完整桌面与认证](../research/device-validation-phase6.md#spatial-runtime-完整桌面与认证)、[系统回退和 Wine](../research/device-validation-phase6.md#spatial-runtime-系统回退和-wine)、[会话退出与性能复核](../research/device-validation-phase6.md#spatial-runtime-会话退出与性能复核)和[共享内存](../research/device-validation-phase6.md#spatial-runtime-共享内存)。
+
+按[产品路线](../design/LINUX-RUNTIME.md#产品路线)和[实施计划](LINUX-RUNTIME-PLAN.md#产品实施顺序)继续核对路径解析、信号、并发和升级恢复。独立环境的往返覆盖证据只覆盖已测数据，暂不切换原版。
+
+2026-12-13 [独立运行时应用对照](../research/device-validation-phase6.md#独立运行时应用对照) 同一空白账户条件下，Tabby 配置列表 26.465 → 1.245 秒（新组复测 1.517 秒），新建终端 27.680 → 1.784 秒。五路并发枚举全部结束 74.186 → 2.412 秒。[桌面复验](../research/device-validation-phase6.md#独立运行时桌面兼容复验)通过三种办公编辑界面和 Vulkan、EGL 探针。[操作复验](../research/device-validation-phase6.md#独立运行时-wine-与应用操作复验)确认融合版进入公告页、Firefox 离线脚本与 VS Code 终端输出，音频未接入。保留原应用架构，未做用户迁移。
+
+2026-12-13 [独立运行时首轮对照](../research/device-validation-phase6.md#独立运行时首轮对照) 实验包并存，systemd 261.2-1 枚举 26.084 → 1.303 秒，工作量一致。独立 sysfs 错误分类仍有差异。按[实施计划](../progress/LINUX-RUNTIME-PLAN.md)继续验证，产品底座未切换。
+
 2026-12-13 [共享图像复用](IMAGE-DECODE-REUSE-PLAN.md) [隔离进程复验](../research/device-validation-phase6.md#impress-隔离解码进程回收对照) 128 次、30 秒 Debug 已安装，首次呈现样本 1450 ms，空闲退出及隔离检查通过。Guest 候选仍仅在当前设备生效，首次延迟仍开放。
+
+2026-12-13 [Linux 运行时性能路线评估](../research/proot-runtime-options.md) 优先评估 Termux PRoot 管道引用与 close 停顿迁移，其次评估事件查询。新版 18 个本地补丁有 10 个需人工核对，未升级、未做新真机验证。
+
+2026-12-13 [系统调用通知与追踪往返](../research/device-validation-phase6.md#系统调用通知与追踪往返) 原生通知与单次追踪耗时范围重叠，Guest 接收端增加切换，第二监听器返回 EBUSY。排除全局替换。
+
+2026-12-13 [进程内路径转换与 PRoot 追踪对照](../research/device-validation-phase6.md#进程内路径转换与-proot-追踪对照) 绝对路径转换在改名时失去原对象，句柄引用转换命中 100403 次却未减少追踪往返。两种方案均未接入。
+
+2026-12-13 [逐级解析与跨进程合并请求](../research/device-validation-phase6.md#逐级解析与跨进程合并请求) 同一 PRoot 内委托增加总切换，跨域元数据实验出现权限和身份差异，独立句柄表改变 EMFILE 结果。保留现状。
+
+2026-12-13 [设备枚举的 openat2 调用条件与目录改名](../research/device-validation-phase6.md#设备枚举的-openat2-调用条件与目录改名) 16358 次均要求规范路径，无法使用快捷分支。逐级只查属性在目录改名时返回新文件，未采用。
+
+2026-12-13 [追踪事件容器与设备目录替换对照](../research/device-validation-phase6.md#追踪事件容器与设备目录替换对照) 0018 已安装，完整查询仍耗时 22 至 25 秒。两种目录复用实验存在行为差异，未采用。
+
+2026-12-13 [PRoot 公共路径拼接对照](../research/device-validation-phase6.md#proot-公共路径拼接对照) 0017 已安装，扫描入口和错误数一致。全量查询仍需 21 至 23 秒，未证明稳定提速。分段计时见同册。
+
+2026-12-13 [systemd 全量设备枚举分段计时](../research/device-validation-phase6.md#systemd-全量设备枚举分段计时) 已移除命令特判。Debug 分段实测 23.163 秒中路径解析占 20.532 秒，7302 次父候选创建涉及 694 种路径。保留独立基线，共享层优化待验证。
 
 2026-12-13 [融合版 Wine 音频](../research/device-validation-phase6.md#融合版-wine-重新加载后无声) 261213-1 已发布，Debug 从 261213 升级。32 位和 64 位 Windows 播放检查通过，融合版已测得非静音输出，佩戴听感待用户确认。
 

@@ -72,6 +72,7 @@ class SpatialWindowHost(
     private val sessionId: SessionId,
     private val childWindowFrameConfig: ChildWindowFrameConfig = ChildWindowFrameConfig(),
 ) {
+    val mouseWheelMode get() = (context.applicationContext as SpatialWindowHostProvider).mouseWheelMode
     val workspace = WorkspaceController(this, context)
     internal val environmentPreparation = EnvironmentPreparation()
     internal val modelWorldArchive = ModelWorldArchive(java.io.File(context.filesDir, "model-worlds-v11.json"))
@@ -134,17 +135,33 @@ class SpatialWindowHost(
     private val linuxSizing = mutableMapOf<WindowId, LinuxWindowSizingState>()
     private val windowZoomPreferences = context.getSharedPreferences("linux_window_zoom", Context.MODE_PRIVATE)
 
-    internal fun windowZoomPercent(id: WindowId): Int = linuxSizing[id]?.zoomPercent ?: 0
+    private val nativeZoomPreferences = context.getSharedPreferences("native_window_zoom", Context.MODE_PRIVATE)
+    private val nativeZoom = mutableMapOf<WindowId, WindowDisplayZoom>()
+    private fun windowZoom(id: WindowId) = linuxSizing[id]?.zoom ?: nativeZoom[id]
 
-    internal fun windowZoomFactor(id: WindowId): Float = linuxSizing[id]?.zoomFactor ?: 1f
+    internal fun windowZoomPercent(id: WindowId): Int? = windowZoom(id)?.percent
 
-    internal fun selectWindowZoom(id: WindowId, percent: Int, savePreference: Boolean = true) {
-        val state = linuxSizing[id] ?: return
-        val previous = state.zoomPercent
-        val oldFactor = state.zoomFactor
-        state.selectZoom(percent)
-        val ratio = state.zoomFactor / oldFactor
-        if (ratio != 1f) {
+    internal fun windowZoomFactor(id: WindowId): Float = windowZoom(id)?.factor ?: 1f
+
+    internal fun resizeSharedNative(activity: Activity, id: WindowId, size: IntSize): Boolean = runCatching {
+        SpatialContainerManager.resizeWindowContainer(retrievePicoContainerId(activity), size.width, size.height)
+        true
+    }.onFailure {
+        StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, Events.SURFACE_CHANGED,
+            windowId = id.raw, result = "error", fields = mapOf("state" to "native_zoom_resize",
+                "error" to it.javaClass.simpleName))
+    }.getOrDefault(false)
+
+    internal fun selectWindowZoom(id: WindowId, percent: Int, savePreference: Boolean = true,
+        sharedNative: SharedNativeZoom? = null) {
+        val state = windowZoom(id) ?: return
+        val previous = state.percent
+        val oldFactor = state.factor
+        val factor = windowZoomScale(percent)
+        val ratio = factor / oldFactor
+        if (sharedNative != null && ratio != 1f && !sharedNative.resize(oldFactor, factor)) return
+        state.select(percent)
+        if (ratio != 1f && sharedNative == null) {
             // The presentation density belongs to the window, never to its resize policy.
             val metadata = workspace.metadata
             val presentation = metadata.get(id, ShellMetadata.presentation)
@@ -158,9 +175,9 @@ class SpatialWindowHost(
             if (changes.isNotEmpty()) metadata.commit(metadata.revision, changes)
             val presenter = workspace.presenter
             if (presenter is ImmersiveScene) {
-                if (!presenter.zoomLinuxWindow(id, ratio)) {
+                if (!presenter.zoomWindow(id, ratio)) {
                     // Respect the existing managed-layout rejection without changing guest pixels.
-                    state.selectZoom(previous)
+                    state.select(previous)
                     val restore = buildList {
                         presentation?.let { add(WindowMetadataMutation.Put(id, ShellMetadata.presentation, it)) }
                         free?.let { add(WindowMetadataMutation.Put(id, ShellMetadata.freeLayout, it)) }
@@ -173,7 +190,11 @@ class SpatialWindowHost(
                     ?.applySharedDisplayZoom(restoreNaturalSize = !savePreference)
             }
         }
-        if (savePreference) registry.windows.value[id]?.appId?.takeIf { it.isNotEmpty() }?.let {
+        if (!savePreference) return
+        val record = registry.windows.value[id] ?: return
+        if (id in nativeZoom) {
+            nativeZoomPreferences.edit().putInt(record.contentSource.name, percent).apply()
+        } else record.appId?.takeIf { it.isNotEmpty() }?.let {
             windowZoomPreferences.edit().putInt(it, percent).apply()
         }
     }
@@ -357,6 +378,7 @@ class SpatialWindowHost(
             screenshotPinPixels.remove(windowId)
             screenshotPins.remove(windowId)?.let { file -> pinCleanup.execute { file.delete() } }
             linuxSizing.remove(windowId)
+            nativeZoom.remove(windowId)
             windowBundles.remove(windowId)
             recoveryNotLaunched.remove(windowId)
             (context.applicationContext as? SpatialWindowHostProvider)
@@ -1157,10 +1179,15 @@ class SpatialWindowHost(
     private fun openTaggedContainer(id: WindowId, name: String, tag: String, bundle: Bundle, initialStageOffset: Vector3? = null) {
         require(tag.isNotBlank()) { "display requires an existing non-empty tag" }
         check(!workspace.state.value.switching) { "workspace switch in progress" }
+        val window = registry.windows.value[id]
+        val source = window?.contentSource
+        if (source != null && source.hasSideControls && source != WindowContentSource.LINUX &&
+            !window.onboardingOwned && !bundle.containsKey(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE)) {
+            nativeZoom.getOrPut(id) { WindowDisplayZoom(nativeZoomPreferences.getInt(source.name, 0)) }
+        }
         windowBundles[id] = Bundle(bundle)
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             val presenter = checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }
-            val source = registry.windows.value[id]?.contentSource
             val fallback = if (source == WindowContentSource.HOST_FILES)
                 WindowContainerSpecs.fullFileManagerInitialPixels(spatialDensity) else IntSize(1200, 800)
             val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = fallback.width, defaultHeight = fallback.height))
