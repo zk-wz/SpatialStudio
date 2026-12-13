@@ -489,6 +489,7 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         if (not app['builtin'] or app['packageName'] != visible['packageName']
                 or desktop in seen_builtins or (visible['backend'], visible['recipe'], visible['appId'], desktop) not in {
                     ('host-media', 'spatialstudio-player', 'com.zkwz.spatialstudio.player', 'spatialstudio-player.desktop'),
+                    ('host-translation', 'spatialstudio-translation', 'com.zkwz.spatialstudio.translation', 'spatialstudio-translation.desktop'),
                     ('host-files', 'spatialstudio-files', 'com.zkwz.spatialstudio.files', 'spatialstudio-files.desktop')}
                 or visible.get('validation', 'unverified') not in ('unverified', 'verified')):
             raise ValueError('APK内置Host入口身份或后端不合法')

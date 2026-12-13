@@ -114,7 +114,7 @@ class CatalogStore(
             val stamp = fileHandlerStamp()
             if (!force && stamp == fileHandlerStamp && (metadataGeneration == null || metadataGeneration == fileHandlerGeneration)) return@use cachedFileHandlers
             refreshWithAccess()
-            windowEntries.value.filter { !it.hidden && !it.terminal && it.backend !in setOf(BackendPolicy.UNSUPPORTED, BackendPolicy.XWAYLAND_REQUIRED, BackendPolicy.HOST_FILES) }
+            windowEntries.value.filter { !it.hidden && !it.terminal && it.backend !in setOf(BackendPolicy.UNSUPPORTED, BackendPolicy.XWAYLAND_REQUIRED, BackendPolicy.HOST_FILES, BackendPolicy.HOST_TRANSLATION) }
                 .mapNotNull { entry ->
                     val id = entry.desktopId
                     if (!id.endsWith(".desktop") || id.any { it == '/' || it == '\\' || it.isISOControl() }) return@mapNotNull null
@@ -231,11 +231,12 @@ class CatalogStore(
             val expected = when (row.getString("backend")) {
                 "host-media" -> builtinPlayer()
                 "host-files" -> builtinFiles()
+                "host-translation" -> builtinTranslation()
                 else -> error("unknown Host application backend")
             }
             require(row.getString("desktopId") == expected.desktopId && row.getString("packageName") == expected.packageName && row.getString("appId") == expected.appId)
             expected.copy(name = row.getString("name"))
-        }.also { entries -> require(entries.size <= 2 && entries.map { it.desktopId }.distinct().size == entries.size) }
+        }.also { entries -> require(entries.size <= 3 && entries.map { it.desktopId }.distinct().size == entries.size) }
     }
 
     /** APK membership and copy are available before any filesystem scan or server access. */
@@ -314,7 +315,7 @@ class CatalogStore(
     }
 
     private fun desktopExists(entry: AppEntry): Boolean {
-        if (entry.source == AppSource.BUILTIN) return entry.backend in setOf(BackendPolicy.HOST_MEDIA, BackendPolicy.HOST_FILES) || File(rootfsDir(), "usr/bin/foot").isFile
+        if (entry.source == AppSource.BUILTIN) return entry.backend.isHostApplication || File(rootfsDir(), "usr/bin/foot").isFile
         val desktopFile = listOf(
             guestCatalogFile(rootfsDir(), "usr/share/applications/${entry.desktopId}"),
             guestCatalogFile(rootfsDir(), "usr/local/share/applications/${entry.desktopId}"),
@@ -536,6 +537,15 @@ class CatalogStore(
             backend = BackendPolicy.HOST_FILES, validation = ValidationStatus.UNVERIFIED,
             multiInstance = true, backgroundAllowed = false, packageName = "spatialstudio-files",
             categories = listOf("System", "FileManager"), noDisplay = false, hidden = false, tryExec = null,
+        )
+
+        fun builtinTranslation(): AppEntry = AppEntry(
+            appId = "com.zkwz.spatialstudio.translation", desktopId = "spatialstudio-translation.desktop",
+            source = AppSource.BUILTIN, name = "翻译", comment = "翻译文字与识别图片中的文字",
+            icon = "spatialstudio-translation", argv = emptyList(), workingDir = null, env = emptyMap(), terminal = false,
+            backend = BackendPolicy.HOST_TRANSLATION, validation = ValidationStatus.UNVERIFIED,
+            multiInstance = true, backgroundAllowed = false, packageName = "spatialstudio-translation",
+            categories = listOf("Utility"), noDisplay = false, hidden = false, tryExec = null,
         )
 
         fun builtinPlayer(): AppEntry = AppEntry(

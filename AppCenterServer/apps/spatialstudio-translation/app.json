@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "spatialstudio-translation",
+  "packageName": "spatialstudio-translation",
+  "builtin": true,
+  "client": [],
+  "launch": [],
+  "management": {
+    "installPackages": [],
+    "removePackages": []
+  },
+  "adaptation": "APK内置独立翻译窗口，与功能栏分离后的窗口共用翻译服务和界面。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "spatialstudio-translation.desktop",
+      "summary": "翻译文字与识别图片中的文字",
+      "usageInstructions": "",
+      "description": "在独立窗口中输入文字或粘贴图片，选择语言并查看翻译结果。",
+      "descriptionSources": [],
+      "attributes": {
+        "defaultFileHandler": {
+          "enabled": false
+        },
+        "categories": [
+          "Utility"
+        ],
+        "launch": {
+          "backend": "host-translation"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        }
+      },
+      "name": "翻译",
+      "iconResource": "store_spatialstudio_translation",
+      "translations": {
+        "en": {
+          "name": "Translate",
+          "summary": "Translate text and recognize text in images",
+          "description": "Enter text or paste an image in a separate window, choose languages and compare translations."
+        }
+      }
+    }
+  ]
+}

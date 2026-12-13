@@ -47,7 +47,7 @@ internal fun selectHomeWork(
     }
     val active = windows.filter {
         it.state == WindowState.OPEN && when (it.contentSource) {
-            WindowContentSource.LINUX, WindowContentSource.HOST_FILES, WindowContentSource.HOST_MEDIA -> true
+            WindowContentSource.LINUX, WindowContentSource.HOST_FILES, WindowContentSource.HOST_MEDIA, WindowContentSource.HOST_TRANSLATION -> true
             else -> false
         }
     }
@@ -56,6 +56,7 @@ internal fun selectHomeWork(
         for (record in active.asReversed()) {
             val app = when (record.contentSource) {
                 WindowContentSource.HOST_FILES -> store.installed.firstOrNull { it.backend == BackendPolicy.HOST_FILES && it.source == StoreSource.BUILTIN }
+                WindowContentSource.HOST_TRANSLATION -> store.installed.firstOrNull { it.backend == BackendPolicy.HOST_TRANSLATION && it.source == StoreSource.BUILTIN }
                 WindowContentSource.HOST_MEDIA -> store.installed.firstOrNull { it.backend == BackendPolicy.HOST_MEDIA && it.source == StoreSource.BUILTIN }
                 else -> record.appId?.let { id -> installedByDesktop[id] ?: store.installed.firstOrNull { it.appId == id } }
             }

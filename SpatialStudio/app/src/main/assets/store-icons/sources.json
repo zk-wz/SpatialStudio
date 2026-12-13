@@ -415,6 +415,13 @@
         512
       ],
       "transformation": "原创实心文件夹SVG；rsvg-convert输出512×512 PNG"
+    },
+    {
+      "name": "SpatialStudio Translate",
+      "source": "spatialstudio-translation.svg",
+      "license": "项目许可证",
+      "dimensions": [512, 512],
+      "transformation": "原创双语气泡 SVG，librsvg 输出 512×512 PNG"
     }
   ]
 }

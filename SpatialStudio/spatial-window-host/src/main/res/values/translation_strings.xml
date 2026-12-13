@@ -32,4 +32,10 @@
     <string name="translation_image_paste_error">Unable to paste this image. Copy it as PNG and try again.</string>
     <string name="translation_clear_image">Remove image</string>
     <string name="translation_ocr_empty">No text recognized.</string>
+    <string name="translation_settings_selection">Selection translation</string>
+    <string name="translation_settings_input">Toggle translation panel</string>
+    <string name="translation_settings_ocr">Recognize text</string>
+    <string name="translation_settings_screenshot">Screenshot translation</string>
+    <string name="translation_settings_shortcuts">Translation shortcuts</string>
+    <string name="translation_shortcut_unassigned">Not assigned</string>
 </resources>

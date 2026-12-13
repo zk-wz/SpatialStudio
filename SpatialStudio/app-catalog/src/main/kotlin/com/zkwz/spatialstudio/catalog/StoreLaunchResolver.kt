@@ -17,6 +17,6 @@ internal object StoreLaunchResolver {
             ?: return null
         if (!installed.launchable || installed.action != StoreAction.OPEN) return null
         return catalog.installed.singleOrNull { it.desktopId == current.desktopId }
-            ?.takeUnless { it.hidden || it.noDisplay || (it.argv.isEmpty() && !(it.source == AppSource.BUILTIN && it.backend in setOf(BackendPolicy.HOST_MEDIA, BackendPolicy.HOST_FILES))) }
+            ?.takeUnless { it.hidden || it.noDisplay || (it.argv.isEmpty() && !(it.source == AppSource.BUILTIN && it.backend.isHostApplication)) }
     }
 }

@@ -163,6 +163,7 @@ internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, reques
     val id = when (record?.contentSource) {
         WindowContentSource.HOST_FILES -> "spatialstudio-files"
         WindowContentSource.HOST_MEDIA -> "spatialstudio-player"
+        WindowContentSource.HOST_TRANSLATION -> "spatialstudio-translation"
         else -> record?.appId?.removeSuffix(".desktop")
     }
     val item = remember(catalog, id) {

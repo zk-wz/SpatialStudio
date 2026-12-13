@@ -6,7 +6,11 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 /** Where an [AppEntry] came from. AUR is never a source for the store. */
 enum class AppSource { BUILTIN, CURATED, DISCOVERED, USER }
 
-enum class BackendPolicy { HOST_MEDIA, HOST_FILES, NATIVE_WAYLAND, XWAYLAND_REQUIRED, AUTO, UNSUPPORTED }
+enum class BackendPolicy {
+    HOST_MEDIA, HOST_FILES, HOST_TRANSLATION, NATIVE_WAYLAND, XWAYLAND_REQUIRED, AUTO, UNSUPPORTED;
+
+    val isHostApplication get() = this == HOST_MEDIA || this == HOST_FILES || this == HOST_TRANSLATION
+}
 
 enum class ValidationStatus { VERIFIED, UNVERIFIED, INCOMPATIBLE }
 

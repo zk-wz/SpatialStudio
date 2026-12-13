@@ -115,6 +115,20 @@ class CatalogStoreTest {
         assertEquals(BackendPolicy.HOST_FILES, checkNotNull(store.resolveInstalledLauncher(card)).backend)
     }
 
+    @Test fun `built in translator opens offline and belongs to tools without a guest executable`() {
+        val root = tmp.newFolder("translation-root")
+        val home = tmp.newFolder("translation-home")
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
+            guestHome = { "/home/Tester42" }, curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.translation","desktopId":"spatialstudio-translation.desktop","packageName":"spatialstudio-translation","backend":"host-translation","name":"翻译"}]}""" })
+        store.refresh()
+        val card = store.store.value.installed.single { it.desktopId == "spatialstudio-translation.desktop" }
+        assertEquals(StoreSource.BUILTIN, card.source)
+        assertEquals(StoreCategory.TOOLS, card.storeCategory)
+        assertEquals(StoreAction.OPEN, card.action)
+        assertFalse(card.installable)
+        assertEquals(BackendPolicy.HOST_TRANSLATION, checkNotNull(store.resolveInstalledLauncher(card)).backend)
+    }
+
     @Test fun `host player is installed and launchable offline without a Linux executable`() {
         val root = tmp.newFolder("host-root")
         val home = tmp.newFolder("host-home")

@@ -51,6 +51,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pico.spatial.ui.design.*
+import com.pico.spatial.ui.design.windows.rememberSpatialPopupPositionProvider
+import com.pico.spatial.ui.design.windows.popup.HorizontalPlacement
+import com.pico.spatial.ui.design.windows.popup.VerticalPlacement
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.pico.spatial.ui.foundation.geometry.Rotation3D
 import com.pico.spatial.ui.foundation.geometry.RotationAxis3D
@@ -287,6 +290,40 @@ private fun TranslationPanelActions(detach: (Float) -> Unit, height: Dp, close: 
     }
 }
 
+fun TranslationAction.translationLabel() = when (this) {
+    TranslationAction.SELECTION -> R.string.translation_settings_selection
+    TranslationAction.INPUT -> R.string.translation_settings_input
+    TranslationAction.OCR -> R.string.translation_settings_ocr
+    TranslationAction.SCREENSHOT -> R.string.translation_settings_screenshot
+}
+
+@Composable
+private fun TranslationShortcutHint(tint: Color) {
+    var expanded by remember { mutableStateOf(false) }
+    val title = stringResource(R.string.translation_settings_shortcuts)
+    Box {
+        TranslationIcon(R.drawable.ic_workspace_hint, title, tint = tint,
+            modifier = Modifier.semantics { testTag = "translation-shortcuts" }) { expanded = !expanded }
+        FileManagerMenu(visible = expanded, onDismissRequest = { expanded = false }, focusable = false, width = 268.dp,
+            position = rememberSpatialPopupPositionProvider(horizontalPlacement = HorizontalPlacement.alignEnd(),
+                verticalPlacement = VerticalPlacement.below(offset = 4.dp))) {
+            val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
+            val prefs by provider.translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
+            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(title, fontSize = 15.sp)
+                for (action in TranslationAction.entries) {
+                    val binding = prefs.binding(action)?.let(KeyboardShortcut::parse)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(action.translationLabel()), Modifier.weight(1f), fontSize = 13.sp)
+                        Text(binding?.let(::keyboardShortcutLabel) ?: stringResource(R.string.translation_shortcut_unassigned),
+                            Modifier.widthIn(max = 136.dp), fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun TranslationPanelBody(model: TranslationViewModel, state: TranslationUiState, height: Dp, shortcut: (KeyEvent) -> Boolean,
     modifier: Modifier, reserveResizeSpace: Boolean = true, detach: ((Float) -> Unit)? = null, inputController: TranslationInputController,
@@ -348,7 +385,10 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
                                 Modifier.fillMaxWidth().height(inputHeight)
                                     .spatialHoverEffectGroup(inputHover.behavior(SpatialHoverEffectGroup.Behavior.Trigger)).spatialHoverEffect { alpha(1f) }, editorSelection)
                             TranslationExpand(state.recognizing) { Text(stringResource(R.string.translation_recognizing), Modifier.padding(6.dp), fontSize = 13.sp) }
-                            TranslationActions("input", state.text, speech, state.source)
+                            TranslationActions("input", state.text, speech, state.source) { tint ->
+                                Spacer(Modifier.weight(1f))
+                                TranslationShortcutHint(tint)
+                            }
                         }
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TranslationColors.Header), verticalAlignment = Alignment.CenterVertically) {
                             TranslationLanguageButton(state.source, Modifier.weight(1f)) { model.languages(it, state.target) }
@@ -452,22 +492,29 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
     }
 }
 
-@Composable private fun TranslationActions(id: String, text: String, speech: TranslationSpeech, language: TranslationLanguage) {
+@Composable private fun TranslationActions(id: String, text: String, speech: TranslationSpeech, language: TranslationLanguage,
+    trailing: @Composable RowScope.(Color) -> Unit = {}) {
     val context = LocalContext.current
+    val hasText = text.isNotBlank()
+    val tint = if (hasText) FileManagerColors.Ink else FileManagerColors.Ink.copy(alpha = .45f)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        TranslationIcon(R.drawable.ic_translation_speaker, stringResource(R.string.translation_speak), text.isNotBlank(), speech.active == id,
-            Modifier.semantics { testTag = "translation-speak-$id" }) { speech.toggle(id, text, language) }
-        TranslationIcon(R.drawable.ic_translation_copy, stringResource(R.string.translation_copy), text.isNotBlank(), modifier = Modifier.semantics { testTag = "translation-copy-$id" }) {
+        TranslationIcon(R.drawable.ic_translation_speaker, stringResource(R.string.translation_speak), enabled = hasText,
+            tint = if (speech.active == id) Color(windowControlActive) else tint,
+            modifier = Modifier.semantics { testTag = "translation-speak-$id" }) { speech.toggle(id, text, language) }
+        TranslationIcon(R.drawable.ic_translation_copy, stringResource(R.string.translation_copy), enabled = hasText, tint = tint,
+            modifier = Modifier.semantics { testTag = "translation-copy-$id" }) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Translation", text))
         }
+        trailing(tint)
     }
 }
 
-@Composable private fun TranslationIcon(icon: Int, label: String, enabled: Boolean = true, active: Boolean = false, modifier: Modifier = Modifier, click: () -> Unit) {
+@Composable private fun TranslationIcon(icon: Int, label: String, enabled: Boolean = true, tint: Color = FileManagerColors.Ink,
+    modifier: Modifier = Modifier, click: () -> Unit) {
     IconButton(onClick = click, enabled = enabled, modifier = modifier.size(30.dp), size = ButtonDefaults.Small,
         colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent,
-            contentColor = if (active) Color(windowControlActive) else FileManagerColors.Ink)) {
-        Icon(painterResource(icon), label, Modifier.size(19.dp))
+            contentColor = tint)) {
+        Icon(painterResource(icon), label, Modifier.size(19.dp), tint = tint)
     }
 }
 

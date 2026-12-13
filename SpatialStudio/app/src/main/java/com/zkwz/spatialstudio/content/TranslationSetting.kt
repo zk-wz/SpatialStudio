@@ -61,7 +61,7 @@ internal fun TranslationSetting(graph: AppGraph) {
         if (value.enabled) {
             ManagementSubheading(stringResource(R.string.translation_settings_languages))
             TranslationDefaultLanguages(graph, value, enabled)
-            ManagementSubheading(stringResource(R.string.translation_settings_shortcuts))
+            ManagementSubheading(stringResource(com.zkwz.spatialstudio.windowhost.R.string.translation_settings_shortcuts))
             TranslationAction.entries.forEach { action ->
                 val binding = value.binding(action)?.let(KeyboardShortcut::parse)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -218,11 +218,4 @@ internal fun TranslationSetting(graph: AppGraph) {
         }
         if (state.failure != null) ManagementBody(stringResource(R.string.translation_settings_key_error))
     }
-}
-
-private fun TranslationAction.translationLabel() = when (this) {
-    TranslationAction.SELECTION -> R.string.translation_settings_selection
-    TranslationAction.INPUT -> R.string.translation_settings_input
-    TranslationAction.OCR -> R.string.translation_settings_ocr
-    TranslationAction.SCREENSHOT -> R.string.translation_settings_screenshot
 }

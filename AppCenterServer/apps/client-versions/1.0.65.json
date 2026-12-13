@@ -343,6 +343,7 @@
     "org.gnome.Papers.desktop",
     "zotero.desktop",
     "spatialstudio-player.desktop",
+    "spatialstudio-translation.desktop",
     "mpv.desktop",
     "imv.desktop",
     "org.xfce.mousepad.desktop",
@@ -387,6 +388,14 @@
       "appId": "com.zkwz.spatialstudio.files",
       "desktopId": "spatialstudio-files.desktop",
       "packageName": "spatialstudio-files",
+      "validation": "unverified"
+    },
+    {
+      "recipe": "spatialstudio-translation",
+      "version": "1.0.0",
+      "appId": "com.zkwz.spatialstudio.translation",
+      "desktopId": "spatialstudio-translation.desktop",
+      "packageName": "spatialstudio-translation",
       "validation": "unverified"
     }
   ],

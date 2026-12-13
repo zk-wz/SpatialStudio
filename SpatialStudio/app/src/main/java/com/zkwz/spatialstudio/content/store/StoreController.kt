@@ -416,15 +416,17 @@ class StoreController(
         val prerequisites = profile?.installationRequirements.orEmpty()
         if (prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(prerequisites, item.name, item.appId) != true)
             return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.CAPABILITY)
-        if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_FILES) {
-            val result = withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openFileManager(title = entry.name)) }
+        if (entry.source == AppSource.BUILTIN && entry.backend.isHostApplication) {
+            val id = withContext(Dispatchers.Main) {
+                when (entry.backend) {
+                    com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_FILES -> windowHost.openFileManager(title = entry.name)
+                    com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_MEDIA -> windowHost.openMediaLibrary(entry.name)
+                    com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_TRANSLATION -> windowHost.openTranslation()
+                    else -> error("Unknown host application")
+                }
+            } ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.TRANSLATION_DISABLED)
             recentApps?.record(item.desktopId)
-            return result
-        }
-        if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_MEDIA) {
-            val result = withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openMediaLibrary(entry.name)) }
-            recentApps?.record(item.desktopId)
-            return result
+            return StoreLaunchResult.HostWindow(id)
         }
         val builtin = entry.source == AppSource.BUILTIN
         checkChildProcessLimitFor(item)

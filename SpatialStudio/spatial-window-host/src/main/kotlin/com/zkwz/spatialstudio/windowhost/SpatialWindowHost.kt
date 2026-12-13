@@ -707,6 +707,16 @@ class SpatialWindowHost(
     }
     internal fun translationActivityForDebug(id: WindowId): TranslationActivity? = if (BuildConfig.DEBUG) translationActivities[id]?.get() else null
 
+    /** A store launch owns a fresh session and has no attached panel to detach. */
+    fun openTranslation(): WindowId? {
+        if (!(context.applicationContext as SpatialWindowHostProvider).translationPreferences.enabled) return null
+        val full = workspace.state.value.mode == WorkspaceMode.IMMERSIVE
+        val spec = WindowContainerSpecs.TRANSLATION
+        val size = if (full) expectedPx(FULL_TRANSLATION_WIDTH_DP.toInt(), FULL_TRANSLATION_HEIGHT_DP.toInt(), spatialDensity)
+            else expectedPx(spec.widthDp, spec.heightDp, spatialDensity)
+        return openTranslationWindow(size)
+    }
+
     /**
      * Transfer the exact session; source closure cannot cancel the detached window's work.
      * [seed] is the real measured attached-tool geometry in Full Stage, so the new window keeps
@@ -720,7 +730,6 @@ class SpatialWindowHost(
     internal fun detachTranslation(source: WindowId, heightDp: Float, seed: TranslationDetachSeed? = null): WindowId {
         val model = translationSessions.model(source)
         check(model.state.value.visible)
-        check(registry.windows.value.values.count { it.contentSource == WindowContentSource.HOST_TRANSLATION } < 16)
         val immersive = workspace.state.value.mode == WorkspaceMode.IMMERSIVE
         // Full Stage must keep real pose continuity; never fall back to the default front position.
         check(!immersive || seed != null) { "translation seed unavailable" }
@@ -733,27 +742,20 @@ class SpatialWindowHost(
             requireNotNull(seed) { "translation seed unavailable" }
             require(seed.widthPx > 0 && seed.heightPx > 0) { "translation seed size invalid" }
         }
+        val size = if (immersive) IntSize(checkNotNull(seed).widthPx, seed.heightPx)
+            else IntSize((model.state.value.widthDp * spatialDensity).toInt(), (heightDp * spatialDensity).toInt())
+        return openTranslationWindow(size, source, placement)
+    }
+
+    private fun openTranslationWindow(size: IntSize, source: WindowId? = null,
+        placement: ShellPresentationMemory? = null): WindowId {
+        check(registry.windows.value.values.count { it.contentSource == WindowContentSource.HOST_TRANSLATION } < 16)
         val id = Ids.newWindowId()
         val spec = WindowContainerSpecs.TRANSLATION
         val tag = containerTag(sessionId.raw, id.raw)
-        val edge = if (immersive) 0 else childWindowFrameConfig.edgePx(spatialDensity)
-        val widthDp: Float
-        val targetHeightDp: Float
-        val widthPx: Int
-        val heightPx: Int
-        if (immersive) {
-            widthPx = checkNotNull(seed).widthPx
-            heightPx = checkNotNull(seed).heightPx
-            widthDp = widthPx / spatialDensity
-            targetHeightDp = heightPx / spatialDensity
-        } else {
-            widthDp = model.state.value.widthDp
-            targetHeightDp = heightDp
-            widthPx = (widthDp * spatialDensity).toInt()
-            heightPx = (targetHeightDp * spatialDensity).toInt()
-        }
-        val width = widthPx + edge * 2
-        val height = heightPx + edge * 2
+        val edge = if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) 0 else childWindowFrameConfig.edgePx(spatialDensity)
+        val width = size.width + edge * 2
+        val height = size.height + edge * 2
         val bundle = Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, id.raw)
             putInt(BUNDLE_KEY_WINDOW_WIDTH, width)
@@ -764,20 +766,23 @@ class SpatialWindowHost(
             title = context.getString(R.string.translation_title))
         var transferred = false
         try {
-            translationSessions.transfer(source, id)
-            transferred = true
-            if (immersive) {
-                val realPlacement = checkNotNull(placement)
-                check(workspace.rememberPresentation(id,realPlacement)) { "translation seed rejected" }
+            if (source != null) {
+                translationSessions.transfer(source, id)
+                transferred = true
             }
-            // The hosted composition reads the transferred business size on its first frame.
-            model.resize(widthDp, targetHeightDp)
+            if (placement != null) {
+                check(workspace.rememberPresentation(id, placement)) { "translation seed rejected" }
+            }
+            val model = translationSessions.model(id)
+            if (source == null) model.open()
+            model.resize(size.width / spatialDensity, size.height / spatialDensity)
             openTaggedContainer(id, spec.containerName, tag, bundle)
             registry.onContainerOpened(id)
             translationSessions.forgetEndpoint(id)
         } catch (failure: Exception) {
             workspace.forget(id)
-            if (transferred) runCatching { translationSessions.transfer(id, source) }
+            if (source == null) translationSessions.close(id)
+            else if (transferred) runCatching { translationSessions.transfer(id, source) }
             registry.onContainerClosed(id)
             throw failure
         }
