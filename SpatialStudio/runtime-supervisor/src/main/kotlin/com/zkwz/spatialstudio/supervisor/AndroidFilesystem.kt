@@ -14,8 +14,8 @@ object AndroidFilesystem {
     const val ROOT_BIND = "/:$ROOT"
 
     internal fun prepare(rootfs: File) {
-        // Keep host absolute symlinks within one PRoot binding. A second asymmetric
-        // storage bind breaks PRoot's same-binding translation of /sdcard aliases.
+        // Keep host absolute symlinks within one SRT binding. A second asymmetric
+        // storage bind breaks SRT's same-binding translation of /sdcard aliases.
         val entry = File(rootfs, SHARED.removePrefix("/")).toPath()
         Files.createDirectories(entry.parent)
         if (Files.exists(entry, LinkOption.NOFOLLOW_LINKS)) {

@@ -2,10 +2,10 @@ package com.zkwz.spatialstudio.platform
 
 import java.io.InputStream
 
-/** PRoot's kernel executable is its loader. Only the first NUL field is a program name. */
+/** SRT uses a loader as the kernel executable. Only the first NUL field is a program name. */
 internal object PeerExecutable {
     fun basename(kernelExecutable: String, openCommand: () -> InputStream): String? {
-        if (kernelExecutable != "libspatial_proot_loader.so") return kernelExecutable
+        if (kernelExecutable != "libspatial_runtime.so") return kernelExecutable
         return openCommand().use { input ->
             val bytes = ArrayList<Byte>()
             repeat(4096) {

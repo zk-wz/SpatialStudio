@@ -15,7 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import java.io.File
 
 /**
  * Debug-only probe receiver: the explicit Linux full-smoke flow drives
@@ -26,7 +25,6 @@ import java.io.File
 class RuntimeProbeReceiver : BroadcastReceiver() {
 
     companion object {
-        const val ACTION_PROOT_VERSION = "com.zkwz.spatialstudio.action.PROOT_VERSION"
         const val ACTION_INSTALL_ROOTFS = "com.zkwz.spatialstudio.action.INSTALL_ROOTFS"
         const val ACTION_REINSTALL_ROOTFS = "com.zkwz.spatialstudio.action.REINSTALL_ROOTFS"
         const val ACTION_START_SESSION = "com.zkwz.spatialstudio.action.START_SESSION"
@@ -63,7 +61,6 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
         val app = context.applicationContext as? SpatialApplication ?: return
         val graph = app.graph
         when (intent.action) {
-            ACTION_PROOT_VERSION -> scope.launch { probeProotVersion(app) }
             ACTION_INSTALL_ROOTFS -> scope.launch { installRootfs(graph, force = false, accountName = intent.getStringExtra("account")) }
             ACTION_REINSTALL_ROOTFS -> scope.launch { installRootfs(graph, force = true) }
             ACTION_START_SESSION -> scope.launch {
@@ -162,33 +159,6 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
                 val wid = intent.getStringExtra("window_id") ?: return
                 com.zkwz.spatialstudio.compositor.CompositorNative.nativeUnpinVisibility(wid)
             }
-        }
-    }
-
-    private fun probeProotVersion(app: Context) {
-        val proot = File(app.applicationInfo.nativeLibraryDir, "libspatial_proot.so")
-        if (!proot.isFile) {
-            StructuredLog.event(
-                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.PROOT_ACCELERATOR,
-                result = "error", fields = mapOf("detail" to "proot binary missing"),
-            )
-            return
-        }
-        try {
-            val proc = ProcessBuilder(proot.absolutePath, "--version")
-                .redirectErrorStream(true)
-                .start()
-            val output = proc.inputStream.bufferedReader().use { it.readText() }
-            proc.waitFor()
-            StructuredLog.event(
-                LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.PROOT_ACCELERATOR,
-                result = "ok", fields = mapOf("banner" to output.trim().replace('\n', '|')),
-            )
-        } catch (e: Exception) {
-            StructuredLog.event(
-                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.PROOT_ACCELERATOR,
-                result = "error", fields = mapOf("detail" to (e.message ?: e.javaClass.simpleName)),
-            )
         }
     }
 

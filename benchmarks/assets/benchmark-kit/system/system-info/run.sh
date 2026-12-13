@@ -16,7 +16,7 @@ output="$RESULT_DIR/raw/system-info.txt"
             cat "$path" || true
         fi
     done
-    true # Optional sysfs may be entirely hidden by PRoot/SELinux.
+    true # Optional sysfs may be entirely hidden by SRT/SELinux.
 } | tee "$output"
 emit_metric system system-info logical_cpus "$(cpu_count)" count higher OK '完整环境见 raw/system-info.txt'
 memory=$(awk '/MemTotal:/ {print $2 * 1024}' /proc/meminfo 2>/dev/null || echo 0)

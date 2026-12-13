@@ -54,7 +54,7 @@ AdditionalCapabilityWorkflow持有应用稳定ID、名称、完整要求及一�
 
 ApplicationRequirementInstaller接入通用环境和Wine独立记录，已满足要求时只比较最低版本，不取APK目标的最大值。EnvironmentLedger新增不传known集合的读取方式用于应用需求，保留原更新器显式传known时的旧语义及已有连续性处理。EnvironmentPatchPath按已发布补丁的supportedSourceVersions寻找真实可达路径，达到最低要求即停；较新但没有来源路径的补丁不会被当作可升级。
 
-原SpatialApplication中的通用补丁执行体已移入GeneralEnvironmentInstaller，初始化与应用按需升级调用同一实现；初始默认路径保留原白名单、步骤、版本提交及目标，应用路径只执行满足最低要求所需补丁。通用与Wine写入共用一个Mutex串行化，不另建PRoot或组件写入队列；传输仍复用原RemoteEnvironment。已人工对比移出前后的执行体，差异限定于路径参数、同一下载元数据中的进度步骤及对应路径目标。
+原SpatialApplication中的通用补丁执行体已移入GeneralEnvironmentInstaller，初始化与应用按需升级调用同一实现；初始默认路径保留原白名单、步骤、版本提交及目标，应用路径只执行满足最低要求所需补丁。通用与Wine写入共用一个Mutex串行化，不另建SRT会话或组件写入队列；传输仍复用原RemoteEnvironment。已人工对比移出前后的执行体，差异限定于路径参数、同一下载元数据中的进度步骤及对应路径目标。
 
 界面复用WorkspaceAlertDialog/WorkspaceButton及原InitializationProgressPanel，增加系统/组件当前和最低版本、成功自动继续说明、无路径商城提示及手动前往说明；中英文资源齐全，无自定义颜色或新窗口模型。项目Spatial BOM为6.1.9，样式静态扫描同时包含对话框及其实际PicoTheme入口Main.kt，结果零错误，原入口已有两项警告未扩张修改。
 
@@ -76,7 +76,7 @@ assembleDebug、app/package-manager/rootfs-manager既有及新增规格源码编
 
 用户手测修复两次均未释放。只读留存日志确认19:10:09与19:10:13的repair_lock返回7002，底层errno=13；源码把任意同UID进程FD的fstatat失败均视为锁占用。只读检查现有宿主进程的描述符链接可读取，但若干socket/匿名FD及其它目标stat失败，因此上一版扩大了占用判断且隐藏真实错误。当前改为O_PATH定位目标并用readlink/readlinkat比较内核路径，排除定位器自身引用，不再对无关FD目标执行stat；实际拥有者和锁替换保护保持。原生固定detail区分占用、信息读取失败、锁替换和删除权限不足，前端以类型状态分别提示；服务及7006另呈现，不再统一要求盲目重试。
 
-此修订是修复已授权锁恢复的错误判断，未新增下载、版本、摘要或签名准入。补充原生规格中的socket/匿名/设备共存，以及前端失败原因和重试清空状态；仅编译，不执行。当前真实锁未删除、未调用修复RPC，Debug交付后由用户重试原弹窗。依据[open的O_PATH规则](https://man7.org/linux/man-pages/man2/open.2.html)与[proc_pid_fd](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)，只将Linux接口资料用于实现；目标Android/PRoot实际释放仍待用户复验。
+此修订是修复已授权锁恢复的错误判断，未新增下载、版本、摘要或签名准入。补充原生规格中的socket/匿名/设备共存，以及前端失败原因和重试清空状态；仅编译，不执行。当前真实锁未删除、未调用修复RPC，Debug交付后由用户重试原弹窗。依据[open的O_PATH规则](https://man7.org/linux/man-pages/man2/open.2.html)与[proc_pid_fd](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html)，只将Linux接口资料用于实现；目标Android/SRT实际释放仍待用户复验。
 
 6.1交付结果：原生服务、最终Debug、app/package-manager规格源码和模块边界编译通过，原生锁规格以-Werror只编译对象；样式扫描零错误、两项既有Main警告，资源XML、244项TODO及差异检查通过。APK静态读取确认包含独立错误原因及新版修复入口，已保留数据--no-launch安装；安装后只读核对原锁大小/时间不变，没有启动、解锁或运行测试。另对照本项目PRoot的syscall/exit.c与path/proc.c：readlink和readlinkat统一处理/proc描述符链接并应用相同路径还原，避免自行猜测Host/Guest路径；没有修改PRoot源码。实际修复结果待用户复验。
 

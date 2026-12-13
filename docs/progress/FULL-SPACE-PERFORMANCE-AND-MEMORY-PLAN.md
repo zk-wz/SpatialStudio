@@ -18,8 +18,8 @@
 |环境、玻璃、透明几何：`PhotoEnvironmentMesh`、`DeskNoteGlass`、导航球、`VideoMaterial`|自产全景 PNG 的可变 ARGB 位图可直接原位应用遮罩，去除一张 6144×4096×4＝96 MiB 的完整副本。便签按 Stage 共享一对 384² RGBA8 颜色图，解析颜色约 1.125 MiB，另有 2× MSAA、深度及 SDK 内部成本未知，不能乘以便签数。透明弧、粒子和窗口覆盖的像素面积会变。|S6、H2/H3：区分加载峰值与头动时的 GPU 帧时间、无接收者与首次/追加接收者；保留双目与现有抗锯齿。|
 |图库、截图/剪贴板、模型推理：`SpatialApplication`、`image_jni`、`PhotoEnvironmentGenerator`|密封 FD 的 RGBA 直接读入最终软件 Bitmap，不再经完整 Java ByteArray；隔离解码、长度/stride、seal 与失败边界保持。ORT 输入按行填充原生序 direct float buffer，去除整张 ARGB 整数阵列和整张 RGB 浮点堆阵列。缩放、RGB 平面顺序、归一化、模型及输出格式不变。|S6：校验像素、alpha、深度和实际生成尺寸再比临时峰值。该改动不是每个窗口都减 96 MiB，也不会去掉 GPU/ORT 最终输入存储。|
 |文件关联、目录、下载、图标：`managedFileApplications`、`StoreIconDecoder`、`ResourceCacheController`、应用中心服务|“打开方式”同批缺图入口共用一张通用 96² Bitmap，只在未命中时索引安装项。图标解码已有 32 MiB LRU；结果列表若仍持有图标，LRU 预算不是进程总上限。资源包磁盘缓存和 AppCenterServer 主机 HTTP 分块供给不算头显纹理。|S6 区分选择器首开/复用和空闲；安装、下载、编目只在活动时记入，不把 APK/场景压缩包大小当作常驻 RAM。|
-|媒体与 Guest 应用：内置播放器、`native/v4l2-codec/codec_device.c`、PRoot/Guest、共享服务|Surface/解码队列独立于窗口合成。V4L2 桥按队列分配捕获映射，可能取得 dma-heap 导出槽，另有 I420→NV12 重排缓冲；`REQBUFS(0)`/关闭回收，映射地址空间不等于已提交物理页。单 PRoot、单 Smithay，多应用私有堆、Browser 子进程和文件缓存仍分别存在。|S2/S5 按 PID/UPID 区分 Guest 工作集、媒体、Host 与系统；不能把全设备内存下降都算作纹理，也不能用关窗口代替业务进程退出。|
-|包事务、文件关联服务、凭据、Guest 初始化、输入桥与诊断|包服务/凭据服务等待请求；部署、包数据库、文件目录、结构化日志与就绪检查有各自生命周期，不是每眼每帧的分配。环境静默初始化与 Full 首次进入可能重叠。|S0/S1 区分启动活动、GPU/PRoot 就绪与规则性的稳态调用；不打开私有文件、导出按键正文或把打包工具列为设备帧热点。|
+|媒体与 Guest 应用：内置播放器、`native/v4l2-codec/codec_device.c`、SRT/Guest、共享服务|Surface/解码队列独立于窗口合成。V4L2 桥按队列分配捕获映射，可能取得 dma-heap 导出槽，另有 I420→NV12 重排缓冲；`REQBUFS(0)`/关闭回收，映射地址空间不等于已提交物理页。单 SRT、单 Smithay，多应用私有堆、Browser 子进程和文件缓存仍分别存在。|S2/S5 按 PID/UPID 区分 Guest 工作集、媒体、Host 与系统；不能把全设备内存下降都算作纹理，也不能用关窗口代替业务进程退出。|
+|包事务、文件关联服务、凭据、Guest 初始化、输入桥与诊断|包服务/凭据服务等待请求；部署、包数据库、文件目录、结构化日志与就绪检查有各自生命周期，不是每眼每帧的分配。环境静默初始化与 Full 首次进入可能重叠。|S0/S1 区分启动活动、GPU/SRT 就绪与规则性的稳态调用；不打开私有文件、导出按键正文或把打包工具列为设备帧热点。|
 |公共服务已实施的减负|原生 PNG 解码与 RGBA 展开共用一份存储；Exif 2–4 原位翻转，转置仍有目标帧。无 XInclude 的 SVG 不重复解析。Host codec 按连接复用 stride 数组，紧密平面整块复制；媒体关闭释放持有的 Surface 引用而不替所有者销毁。Mesa 归档按 64 KiB 流式暂存后替换；合卷/解包/组件 ZIP 每事务复用缓冲。会话日志、guest-init 的 poll、文件排序/目录扫描、翻译文本与 JSONL 编码减少重复分配，未改变校验、并发、取消或发布条件。|S5/S6；原生像素、Exif/CRC、图标和归档错误分别对照。日志轮转多字节、目录稳定顺序、同 inode 复用与降级错误返回先在主机核对；不为性能测试安装补丁、清缓存或重置 Guest。|
 
 以单张 1920×1080 RGBA8 为例，有效载荷为 7.91 MiB；如果每帧确实完整复制，72 次/秒就是约 570 MiB/s 的有效像素载荷，尚不含行对齐、读写两端和驱动内部流量。这不是当前设备实测。控件的 256×64 拖柄和四个 128² 角合计单份约 320 KiB；256×224 RGBA_FP16 遮罩单张 448 KiB，三张工作图合计 1.3125 MiB，均须与实际创建数量、生命周期、队列和存储类型对应。
@@ -90,7 +90,7 @@ Shared 的 Linux 窗是系统 Planar WindowContainer 内的 SurfaceView，不经
 
 使用第 2 节同一 Windows `pico-cli perf` 入口，场景 ID 换为 `SD0`、`SD1`、`SD2`、`SH1`；结果仍在项目 `tmp/full-space-perf/`。修订 Debug 在阶段边界以 `python3 scripts/full_space_memory_snapshot.py "$session/shared-after.json" --serial "$SERIAL" --shared` 读取注册数、逐端点 View 尺寸及有效 SurfaceHolder 像素，不解析标题、输入或截图；注册数是业务窗口数，不等同于活动 Surface 数。没有该 Debug 接口的改前包只采双方共有的系统轨道及无选项内存快照，新字段记缺失；不为对照启动 Full 的 Stage 探针。此前 [Shared 固定分辨率游戏的实际拖框记录](../research/wine-capability-delivery.md)也说明三种尺寸不能混为一谈。
 
-**区分空会话和窗口残留。** 同一版先采集空窗，再经正常入口启动 Smithay/PRoot、不打开 Linux 窗，记录 Graphics PSS、Native Heap 和实际端点。随后同一 PID 跑 SD1，全关但保留会话采 0/5/30/60 秒，最后单独停止本轮运行时再采。不能把停会话后的下降全归给旧纹理。开窗与退场按实测热状态分组；稳定热态可以做所有权、生命周期和同热态诊断，不与冷态混算或承诺正常温度的帧率。系统实际进入临界保护或终止负载时不绕过保护。
+**区分空会话和窗口残留。** 同一版先采集空窗，再经正常入口启动 Smithay/SRT、不打开 Linux 窗，记录 Graphics PSS、Native Heap 和实际端点。随后同一 PID 跑 SD1，全关但保留会话采 0/5/30/60 秒，最后单独停止本轮运行时再采。不能把停会话后的下降全归给旧纹理。开窗与退场按实测热状态分组；稳定热态可以做所有权、生命周期和同热态诊断，不与冷态混算或承诺正常温度的帧率。系统实际进入临界保护或终止负载时不绕过保护。
 
 不因 Shared 失焦就统一降帧，不假定完全遮挡能从应用侧可靠获知；系统合成、持续重绘、上传带宽或常驻目标哪项占主导，由本项数据决定。若 L1 或 Guest GPU 确占主导，才推进[厂商 Vulkan 与呈现桥的可行性实验](../research/technical-route-analysis.md#android-厂商-vulkan-能否用于-guest)，不与本分支其它改动混做一个 A/B。
 

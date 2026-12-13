@@ -5,7 +5,7 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Chromium/Electron under PRoot: Ozone defaults to X11 unless the session
+ * Chromium/Electron under SRT: Ozone defaults to X11 unless the session
  * looks like Wayland. Select the managed display backend without changing
  * upstream sandbox enforcement or overriding driver blocklists.
  */

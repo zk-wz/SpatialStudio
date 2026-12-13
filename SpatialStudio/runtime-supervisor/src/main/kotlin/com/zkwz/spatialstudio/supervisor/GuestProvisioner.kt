@@ -716,7 +716,7 @@ class GuestProvisioner(
 
         private val LEGACY_GLYCIN_BWRAP_SHIM = """
             |#!/usr/bin/env bash
-            |# PRoot cannot unshare. Skip bubblewrap flags and exec the loader.
+            |# SRT cannot unshare. Skip bubblewrap flags and exec the loader.
             |set -euo pipefail
             |args=("${'$'}@")
             |n=${'$'}{#args[@]}
@@ -758,7 +758,7 @@ class GuestProvisioner(
 
         private val LEGACY_MKINITCPIO_STUB = """
             |#!/usr/bin/env bash
-            |echo "SpatialStudio: mkinitcpio skipped in PRoot" >&2
+            |echo "SpatialStudio: mkinitcpio skipped in SRT" >&2
             |exit 0
             |""".trimMargin()
     }

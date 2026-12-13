@@ -5,9 +5,9 @@
 凭据服务在初始化、会话RUNNING和普通GUI启动前通过同一共享总线入口准备，Keystore封存本机独立随机密钥，只经同UID的SKR1有界连接与libsecret加密会话交付；禁止把密钥写进argv、环境、日志或Guest明文文件。私有离线GNOME组件不改变系统库/包数据库，已有服务不替换。旧默认锁定返回LEGACY_LOCKED并保留原数据，正常解锁后复制核验再切换默认，源保险箱不删；UNAVAILABLE拒绝GUI启动，终端不被此项阻断。源接口版本与证据见[凭据设计](../../docs/research/credential-keyring.md)。
 
 - 普通GUI与终端在每次启动时读取Android系统Locale，与管理页app.language隔离；glibc localedef在受保护供给命令中按需生成UTF-8目录，成功后原子发布并复用，运行中进程保留启动快照。诊断/包服务保持C.UTF-8。无法生成时记录guest_locale_unavailable并使用UTF-8与LANGUAGE回退，不宣称应用缺失的翻译已补齐。
-- 会话启动在已有rootfs使用权内调用`rootfs.ensureFontEnvironment`，离线补齐共享字体及旧底座遗漏的Fontconfig默认规则；共享字体及Host入口供给失败返回`guest_environment_provision_failed`，不得启动PRoot后再冒称环境完整。规则与一次性升级策略归rootfs-manager，启动器不按应用设置字体或字距。
+- 会话启动在已有rootfs使用权内调用`rootfs.ensureFontEnvironment`，离线补齐共享字体及旧底座遗漏的Fontconfig默认规则；共享字体及Host入口供给失败返回`guest_environment_provision_failed`，不得启动SRT后再冒称环境完整。规则与一次性升级策略归rootfs-manager，启动器不按应用设置字体或字距。
 ## 责任
-单一 PRoot 会话：状态机、spawn（argv 数组，绝不 sh -c）、控制 socket 客户端连接、guest 注册表、
+单一 SRT 会话：状态机、spawn（argv 数组，绝不 sh -c）、控制 socket 客户端连接、guest 注册表、
 命令启停（LaunchOutcome，`launchCommand(argv, env, timeoutMs=60_000)`，**超时不杀进程
 也不删 pending 条目**——TimedOut 仅表示等待 Exit 超时，不证明已 Started/exec 成功或仍存活，pending 保留到 Exit 消息，`stopLaunch`
 对长驻 launch 才有效）、
@@ -25,17 +25,17 @@ app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖
 Turnip ICD + `XDG_SESSION_TYPE=wayland` + `MESA_LOADER_DRIVER_OVERRIDE=zink`
 （子进程继承；不设 `DISPLAY`）。Zink override 是 fd-less Kopper
 真机通过的产品入口，不能回退系统 Mesa/DRM。Chromium GUI 的显示后端配置由
-`:app-catalog` `ChromiumLaunch`维护；共享显示适配不隐式关闭沙箱，用户明确接受的降级由限定作用域的结构化启动配置声明，不改变PRoot真实权限或系统调用结果。launchGpuProbe 按
+`:app-catalog` `ChromiumLaunch`维护；共享显示适配不隐式关闭沙箱，用户明确接受的降级由限定作用域的结构化启动配置声明，不改变SRT真实权限或系统调用结果。launchGpuProbe 按
 launch 存活单飞 + VK_DRIVER_FILES/__EGL_VENDOR_LIBRARY_FILENAMES 显式分派 + egl 探针与
 real-app 附 `MESA_LOADER_DRIVER_OVERRIDE=zink`（fd-less Kopper 入口；**禁用
 LIBGL_ALWAYS_SOFTWARE**——zink 会强制 CPU pdev 并失败），不设
 LD_LIBRARY_PATH）。
 诊断用 Wayland/GPU/SHM 探针走命名明确的 probe 入口，不触发普通应用的音频前置条件。
-音频属于单次 PRoot 会话。APK 分发[版本锁定的客户端、核心及图策略](../../scripts/guest-audio/packages.json)，无需更新固定 rootfs。原生应用通过 `pipewire-0`，ALSA 应用经 PipeWire PCM 插件接入 `spatial`；不运行 Pulse 守护进程、协议模块或系统硬件探测。普通应用只在 Guest 没有自身原生模块时补充独立的客户端库目录，不向整个 Guest 注入服务端依赖。旧会话结束后只清理自有端点和锁，保留 Host 的 `audio.pcm`。
+音频属于单次 SRT 会话。APK 分发[版本锁定的客户端、核心及图策略](../../scripts/guest-audio/packages.json)，无需更新固定 rootfs。原生应用通过 `pipewire-0`，ALSA 应用经 PipeWire PCM 插件接入 `spatial`；不运行 Pulse 守护进程、协议模块或系统硬件探测。普通应用只在 Guest 没有自身原生模块时补充独立的客户端库目录，不向整个 Guest 注入服务端依赖。旧会话结束后只清理自有端点和锁，保留 Host 的 `audio.pcm`。
 
 Wine 全版本共用 APK 的 `guest-bin/spatial-wine`；普通供给与 Wine 归档完成自身安装和检查后都刷新同一受管入口，不通过音频归档打第二份启动器。新、旧前缀只在没有显式选择时提供 ALSA 默认值。QEMU 只向被仿真的 amd64 loader 传入独立音频库。Guest 的 `PULSE_SERVER` 显式指定未监听的标准本地地址，是 [libpulse 禁用自动拉起旧服务的契约](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/pulse/client-conf.c)，不是服务地址声明或就绪证据。
 
-普通GUI与终端共用受监管的UID1000会话D-Bus，地址固定于本次runtime；独立应用启动及其子进程继承同一地址，GTK wrapper不另建私有总线。启动准入同时核对真实Started登记和有界认证Ping，未知或取消的创建不重发第二个daemon；失败明确返回session_bus_unavailable，不靠删用户profile锁、另建profile或关闭保护恢复单实例调用。只有确认旧PRoot退出后才清理平台自己的session-bus.sock；非预期目录拒绝删除，进程退出后的恢复由新会话承担。daemon激活日志可能包含登录argv，不能写入Guest输出，状态和失败通过监督结果与Ping记录。
+普通GUI与终端共用受监管的UID1000会话D-Bus，地址固定于本次runtime；独立应用启动及其子进程继承同一地址，GTK wrapper不另建私有总线。启动准入同时核对真实Started登记和有界认证Ping，未知或取消的创建不重发第二个daemon；失败明确返回session_bus_unavailable，不靠删用户profile锁、另建profile或关闭保护恢复单实例调用。只有确认旧SRT退出后才清理平台自己的session-bus.sock；非预期目录拒绝删除，进程退出后的恢复由新会话承担。daemon激活日志可能包含登录argv，不能写入Guest输出，状态和失败通过监督结果与Ping记录。
 
 D-Bus、音频及密钥助手使用常驻服务提交句柄：有效 Started 登记解锁服务就绪流程，Exit 终态仍由同一 pending 登记完成。D-Bus 等待原预算内的认证 Ping；音频等待相同实例的原生注册表发布名为 `spatial` 的 `Audio/Sink`。核心或策略退出时另一端退出，音频失败仍是非阻断降级。密钥助手保留同 UID 握手与登记检查。普通命令、保护供给与退出等待接口不变，见[静默准备](../../docs/progress/LINUX-STARTUP-WARMUP-PLAN.md#公共服务真实就绪优化)。
 ## 并发模型（不可回退）
@@ -46,16 +46,8 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
 不做 rootfs 安装/校验（归 :rootfs-manager）；不接渲染/窗口/Wayland；不解析 guest stdout 当协议。
 ## 约定
 - 错误码段 4006-4011；`runtime/supervisor-state.json` 原子写。
-- PRoot argv：`-0 -r <rootfs> -b <runtime>:/run/spatialdesktop -b <home>:/home
-  -b /dev -b /proc -b /sys -b <runtime>/devshm:/dev/shm -b <runtime>/sysfs-selinux:/sys/fs/selinux
-  -b /:/mnt/android -b <rootfs>:<rootfs> -w <passwd HOME> --link2symlink --kill-on-exit --sysvipc
-  /sbin/guest-init /run/spatialdesktop/control.sock`（整 /dev 覆盖 pts/ptmx/kgsl-3d0/dma_heap/system
-  与 null/zero/urandom/random、/dev/fd→/proc/self/fd；/dev/dri 可见但打开被 SELinux 拒绝；
-  /dev/shm 与 /sys/fs/selinux 由 runtime 目录提供——设备事实：host 无 /dev/shm、app uid 读 /sys EACCES）；
-  env 显式重建（root 进程使用 HOME=/root、USER=root，普通进程使用 UID1000 账户快照的 HOME/USER/LOGNAME/SHELL，`PROOT_L2S_DIR=<rootfs>/.l2s` 宿主路径，会话启动前 mkdir），
-  LD_*/Termux 变量不得继承。`--link2symlink` 不可省略：Android SELinux 拒绝 `file:{link}`，
-  GCC/binutils 等包的 hard link 名会 `Permission denied`。扩展把 hard link 写成指向
-  **宿主绝对路径** 的 symlink，因此 guest `/data` 仍只映射该 rootfs 的同路径入口。
+- 在 rootfs 下以 libspatial_runtime.so session 启动 sbin/guest-init，传入账户身份、会话对端表和 `--links=<rootfs>/.l2s`。挂载 /run/spatialdesktop、/home、/mnt/android、/dev、/proc、/sys，以运行目录提供 /dev/shm 和 /sys/fs/selinux。工作目录为账户 HOME，控制套接字为 /run/spatialdesktop/control.sock，由 guest-init 统一回收退出时的会话后代。
+- 显式重建环境，root 使用 HOME=/root、USER=root，普通进程按 UID 1000 账户快照提供 HOME/USER/LOGNAME/SHELL，不继承宿主 LD_* 或 Termux 变量。启动前准备 .l2s，保留模拟硬链接和原有数据布局。
   用户要求的本机视图独立映射到 `/mnt/android`，实际读写由 Android UID/DAC/SELinux 决定，
   不改 guest `/data` 或 Linux 根目录。`/mnt/shared` 是指向 `/mnt/android/sdcard` 的客体
   软链接；只使用一个宿主根绑定，避免多重非对称 storage bind 破坏绝对软链接解析。
@@ -64,7 +56,7 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
   原 link2symlink 约束见 device-validation-phase2.md；本机文件验证见 device-validation-phase6.md。
 - **launch 级双身份**：`launchCommand(..., uid: Int? = null, gid: Int? = null)`，uid/gid 必须成对；
   launch 默认 root（provision/pacman/GPU 探针）；终端 launch 带 uid/gid=1000（GuestIdentity，Phase 6
-  「终端不自动 root」提前落地）；降权保留 caps_active（PR_SET_KEEPCAPS）供 su 提权；PRoot 假身份
+  「终端不自动 root」提前落地）；降权保留 caps_active（PR_SET_KEEPCAPS）供 su 提权；SRT 模拟身份
   非 Android 级安全边界（guest 全进程共享同一真实 app uid），root 密码是 su 交互 UX 门，首次由用户设置且仅以 shadow 哈希保存。
 - **会话启动责任**：`prepareStartLocked` 调用 `RootfsManager.ensureIdentityDefaults(rootfsDir)`
   （幂等；已装 rootfs 无需重装）。
@@ -143,7 +135,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
   保留句柄/rootfs 使用权；guest EOF 排空实现见 guest-init。非当前版本回执不消费登记。
 - keyring 初始化/填充与 GPU pacman 通过 gpg-agent --homedir /etc/pacman.d/gnupg
   --daemon 携带结构化 argv；agent 原 PID exec 命令，保护监管者保留该命令的失败状态
-  并等待 agent 收敛，不以后台 agent 的零退出覆盖命令结果。不嵌套额外 PRoot。
+  并等待 agent 收敛，不以后台 agent 的零退出覆盖命令结果。不嵌套额外 SRT。
   GPU 配方为 rev-9；正常 ARM GPG/GPU 准备已验证，原始 keyring 再升级和异常矩阵待验。
 
 - 项目仓库公钥只从 APK 提供，在受保护 provision 写租约下导入/本地信任。GPU 受管 pacman 总是使用 appcenter-pacman.conf，配置缺失应失败，不回退镜像；应用中心和 GPU 使用同一个固定文件仓库。
@@ -154,25 +146,25 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 
 - 换到新签名release的file仓库需没有旧受管PackageService驻留；运行中换源拒绝，不能让native旧内存仓库与新配置混用。切版前重启应用/会话，不清rootfs/home；旧包服务停止后删除appcenter/repos和bundles下非当前release的受管下载缓存，拒绝链接/危险目录。
 
-- 应用包装命令从配方的 `guestSetup.wrappers` 生成。真实入口按 Guest 根目录解析绝对/相对软链接，支持PRoot指向本rootfs的link2symlink目标；拒绝越界、循环、缺失及不可执行目标，不用脚本体积判断是否安装。LibreOffice固定GTK3/Wayland并执行原启动器，初始化与重启由原启动链承担；卸载后清自身wrapper，不假装应用仍存在。
+- 应用包装命令从配方的 `guestSetup.wrappers` 生成。真实入口按 Guest 根目录解析绝对/相对软链接，支持指向本rootfs的 .l2s 目标；拒绝越界、循环、缺失及不可执行目标，不用脚本体积判断是否安装。LibreOffice固定GTK3/Wayland并执行原启动器，初始化与重启由原启动链承担；卸载后清自身wrapper，不假装应用仍存在。
 
 - GuestAppLauncher.applicationNames 只保存实际 launchId 对应的 Host 展示名，启动结果/guest 注册身份分别判断；不新增 guest IPC 字段，不把命名关联提升为关闭所有权。新启动清理已退出的名称记录。
 
 - 普通应用在运行时使用权内等待持久偏好，按三档传递SPATIAL_UI_SCALE_PERCENT启动快照，子进程继承；不注入GDK字体DPI或分档foot字号，防止与整体呈现重复放大，不修改rootfs/home或文档。该元数据只由同UID Wayland peer消费，诊断/root/包服务不注入；窗口、渲染及坐标变换仍由compositor负责。
 
-- 公共界面倍率档位为100/125/150%；SettingsRepository负责旧档位迁移。确认保存后的整应用重启仍通过stopSession维护准入与真实PRoot退出观察，不给保护中的供给/包事务添加强杀旁路。
+- 公共界面倍率档位为100/125/150%；SettingsRepository负责旧档位迁移。确认保存后的整应用重启仍通过stopSession维护准入与真实SRT退出观察，不给保护中的供给/包事务添加强杀旁路。
 
 - GuestProvisioner不再替换bubblewrap；精确识别遗留shim，只恢复当前pacman mtree摘要匹配的ELF备份，缺少/旧版备份明确需要修复包。GTK wrapper保留Wayland并继承公共会话D-Bus；LibreOffice交由原始启动器初始化，不直启soffice.bin掩盖/proc权限错误。
 
 GPU rev-9 包含 Mesa surfaceless 的显式 Zink 无 fd Kopper 修复；原始 namespace、seccomp、共享内存及浏览器保护检查保持真实语义。真机范围见 [Chromium 根因验证](../../docs/research/device-validation-phase6.md#chromium-原始沙箱与-gpu-根因处理)。
 
-- GuestAppLauncher为普通GUI/终端及明确诊断入口注入平台codec环境，子进程继承SPATIAL_CODEC_SOCKET；宿主服务实现归codec-bridge，由app组合根延迟启动。本模块不加载Bionic媒体库，不解析stdout充当codec协议，不为视频创建第二PRoot会话。
+- GuestAppLauncher为普通GUI/终端及明确诊断入口注入平台codec环境，子进程继承SPATIAL_CODEC_SOCKET；宿主服务实现归codec-bridge，由app组合根延迟启动。本模块不加载Bionic媒体库，不解析stdout充当codec协议，不为视频创建第二SRT会话。
 
 - stageHostFiles通过注入的prepareApplicationDefaults调用RootfsManager，覆盖会话已启动后才安装应用的首次配置准备；配置内容不放在应用wrapper，执行时沿用本树供给使用权。
 
-- 单一Linux会话在spawn前申请specialUse前台服务，通知展示运行状态；仅真实进程确认不存在或退出后释放，FAILED和未知退出不提前释放。启动被Android拒绝则返回启动失败，不修改系统CPU策略、不自动重建PRoot；长期后台存活仍需真机验证。
+- 单一Linux会话在spawn前申请specialUse前台服务，通知展示运行状态；仅真实进程确认不存在或退出后释放，FAILED和未知退出不提前释放。启动被Android拒绝则返回启动失败，不修改系统CPU策略、不自动重建SRT；长期后台存活仍需真机验证。
 
-- PRoot退出观察独立于控制socket及输出EOF；只确认退出才将活跃会话标FAILED并结算待处理启动，未知观察不释放使用权，旧进程观察不影响替换会话。Android phantom-process数量限制不能由前台服务或启动串行化豁免，设备级资源上限不由产品自动更改。
+- SRT退出观察独立于控制socket及输出EOF；只确认退出才将活跃会话标FAILED并结算待处理启动，未知观察不释放使用权，旧进程观察不影响替换会话。Android phantom-process数量限制不能由前台服务或启动串行化豁免，设备级资源上限不由产品自动更改。
 
 HostOpenBroker拥有独立v1应用启动套接字，验证真实Android UID、8KiB帧、读取总预算及无FD，向组合层交付类型化请求；不自行解释文件绑定或操作PICO窗口。统一Guest环境将客户端Host应用数据目录加入XDG_DATA_DIRS，保留系统目录及用户覆盖；协议见[Host启动v1](../../protocol/host-open/v1.md)，不得将accepted当作实际播放成功。
 
@@ -180,9 +172,9 @@ HostOpenBroker拥有独立v1应用启动套接字，验证真实Android UID、8K
 
 初始应用事务及GPU供给之后，必须完成ensureProvisioned公共启动准备再写初始完成标记；真实desktop和已安装记录不能替代受控启动器。已完成的环境再次准备也执行该幂等公共步骤，以补齐旧版遗漏，同时保持用户主动卸载选择。
 
-启动恢复在actor内于首次启动前执行且每进程只处理一次；已有当前进程持有的PRoot句柄时不清理会话或控制socket，迟到回调不得将新RUNNING/STARTING状态当成旧持久化残留。
+启动恢复在actor内于首次启动前执行且每进程只处理一次；已有当前进程持有的SRT句柄时不清理会话或控制socket，迟到回调不得将新RUNNING/STARTING状态当成旧持久化残留。
 
-GuestImeSession持有单个同UID有界v1输入连接，在现有PRoot以普通Guest UID启动固定Fcitx侧车。APK固定组件只放独立runtime前缀并按清单逐文件验hash，不覆盖系统lib/配置或伪造ALPM安装；插件、词库及局部LD环境只作用于该输入引擎。候选、按键和提交只通过长度受限IPC传输，不使用stdout或日志作为协议。
+GuestImeSession持有单个同UID有界v1输入连接，在现有SRT以普通Guest UID启动固定Fcitx侧车。APK固定组件只放独立runtime前缀并按清单逐文件验hash，不覆盖系统lib/配置或伪造ALPM安装；插件、词库及局部LD环境只作用于该输入引擎。候选、按键和提交只通过长度受限IPC传输，不使用stdout或日志作为协议。
 
 GuestFileAssociations在已有UID1000会话复用单一GIO/GAppInfo原生元数据进程及GAppInfoMonitor，Host以抽象Unix连接与真实Android UID互验；v1帧有容量、UTF-8、MIME及desktopId校验。查询和设置默认均使用公开GIO API且读回确认，断连时原生进程退出，禁止逐次启动shell或解析session日志作为协议；临时ELF在连接建立后清理。只有测试私有构造允许cache中的隔离XDG_CONFIG_HOME，测试关闭连接并删除隔离配置。构建复用项目ARM sysroot及全局Zig，不修改冻结rootfs基线或另打包GLib。
 
@@ -194,9 +186,9 @@ GuestFileAssociations在已有UID1000会话复用单一GIO/GAppInfo原生元数�
 
 完整初始化包在同一包写入租约内按目标顺序执行安装、版本及desktop检查，然后立即执行对应标准IgnorePkg写入与独立验证；当前目标保护未成功不进入下一个目标。已有完整来源的迁移不调用初始安装或重铺覆盖层，只保护实际已安装包。保护脚本仅暂存其小型运行目录，不复制完整环境归档或组件负载到runtime；失败保留真实已安装结果，不回滚或提前提交环境版本。
 
-初始准备、GPU供给与本地脚本补丁共用ensureProvisionSession，在actor gate内核对RUNNING、真实PRoot存活及控制输出后复用唯一会话；新启动沿用原退出/维护约束，不将重复startSession的拒绝误判为准备失败。补丁的维护准入、会话、事务开始、暂存、apply和verify以固定阶段及原因类别记录，失败不提交版本或重放事务。
+初始准备、GPU供给与本地脚本补丁共用ensureProvisionSession，在actor gate内核对RUNNING、真实SRT存活及控制输出后复用唯一会话；新启动沿用原退出/维护约束，不将重复startSession的拒绝误判为准备失败。补丁的维护准入、会话、事务开始、暂存、apply和verify以固定阶段及原因类别记录，失败不提交版本或重放事务。
 
-网络下载与分卷组装归Host下载层，本模块只接受与APK清单匹配且完整校验的本地成品。版本、依赖和受管范围检查后，在唯一PRoot中按序执行；每包后置检查成功才原子提交日期环境版本，失败停止后续安装，不自动回滚。可与后续补丁下载并行，禁止并发Guest写入或由安装脚本联网补齐。
+网络下载与分卷组装归Host下载层，本模块只接受与APK清单匹配且完整校验的本地成品。版本、依赖和受管范围检查后，在唯一SRT中按序执行；每包后置检查成功才原子提交日期环境版本，失败停止后续安装，不自动回滚。可与后续补丁下载并行，禁止并发Guest写入或由安装脚本联网补齐。
 
 基础rootfs永久固定，高级用户终端自行升级不授权产品重装或自动降级。已有版本文件缺失、修改或与Host记录不一致时跳过更新，字体、GPU、IME及其他启动供给不得绕过；下载缓存恢复不授权重放中断的安装事务。契约见[补丁制作与APK构建](../../docs/guides/PATCH-AND-APK-BUILD.md)。
 
@@ -204,7 +196,7 @@ GuestFileAssociations在已有UID1000会话复用单一GIO/GAppInfo原生元数�
 
 - Host/Linux渲染对照已退役；GuestProvisioner不再部署该对照程序，原两个GPU探针及其它正常工具沿既有stageHostFiles路径处理。普通安装不启动或清理用户Guest环境。
 
-applyCapabilityPatch复用既有维护准入、单PRoot和真实apply/verify入口，补丁身份与日期目标版本分别传递；wine-前缀用于日志及暂存目录隔离，版本提交归调用方的独立ledger。该入口不自行写版本、初始化用户prefix、选择应用或联网安装。
+applyCapabilityPatch复用既有维护准入、单SRT和真实apply/verify入口，补丁身份与日期目标版本分别传递；wine-前缀用于日志及暂存目录隔离，版本提交归调用方的独立ledger。该入口不自行写版本、初始化用户prefix、选择应用或联网安装。
 
 
 离线pacman事务调用--prepare-repository前，必须从APK先原子部署package-service，不得依赖初始化末尾的GUI/tools供给；全新环境此时尚未具备共享工具。缺少APK程序明确失败，不跳过仓库处理或依赖旧环境文件。

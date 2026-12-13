@@ -1,12 +1,5 @@
 #![cfg_attr(not(unix), allow(dead_code))] // unix_main is unavailable on non-Unix hosts
-//! guest-init: PRoot session root process.
-//!
-//! Runs INSIDE the guest rootfs (static musl, launched by PRoot as the first
-//! guest program). Connects to the supervisor's control socket and proxies
-//! launch/exit/shutdown. Single-threaded poll loop; children stay in the
-//! session's process group (no setsid/daemonize) so Android force-stop and
-//! --kill-on-exit semantics stay correct.
-//!
+//! Single-threaded Linux session root and protocol writer.
 //! Usage: guest-init <control-socket-path>
 
 mod exec_helpers;
@@ -56,7 +49,7 @@ mod unix_main {
             .nth(1)
             .expect("usage: guest-init <control-socket-path>");
 
-        // guest-init OWNS the control socket (FILESYSTEM namespace): PRoot
+        // guest-init OWNS the control socket (FILESYSTEM namespace): SRT
         // binds the runtime dir into the guest, so a path bound here is the
         // same file the Android-side supervisor connects to. This avoids
         // Android's abstract-only LocalServerSocket limitation.
@@ -247,7 +240,9 @@ mod unix_main {
                 unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
             }
         }
-        if !protected.is_empty() {
+        if protected.is_empty() {
+            reap_session();
+        } else {
             // Ownership was established before any protected command was forked. Continue
             // waiting for wrappers and adopted descendants; no expiry can authorize SIGKILL.
             loop {
@@ -391,8 +386,7 @@ mod unix_main {
             std::process::exit(1);
         }
 
-        // Elevate: setgroups before gid before uid (kernel order). Requires
-        // caps_active kept alive by the launch prelude's PR_SET_KEEPCAPS.
+        // Restore the guest identity in kernel order: groups, gid, then uid.
         let elevated = unsafe {
             libc::setgroups(0, std::ptr::null()) == 0
                 && libc::setresgid(0, 0, 0) == 0
@@ -539,8 +533,12 @@ mod unix_main {
         let group_txt = std::fs::read_to_string("/etc/group").unwrap_or_default();
         let name = unsafe {
             let account = libc::getpwuid(uid);
-            if account.is_null() { return false; }
-            std::ffi::CStr::from_ptr((*account).pw_name).to_string_lossy().into_owned()
+            if account.is_null() {
+                return false;
+            }
+            std::ffi::CStr::from_ptr((*account).pw_name)
+                .to_string_lossy()
+                .into_owned()
         };
         let gids = crate::exec_helpers::supplementary_gids(&group_txt, &name, gid);
         unsafe {
@@ -705,11 +703,8 @@ mod unix_main {
                     libc::close(sock_fd);
                     libc::close(pipefds[0]);
                     let execute = || {
-                        // Launch-level identity drop (PRoot fake_id0 simulation).
-                        // PR_SET_KEEPCAPS first: it makes the simulated permanent
-                        // drop keep caps_active so a later `su` can setuid(0)
-                        // back; execve clears the keep_caps flag but caps_active
-                        // survives along the process tree (fake_id0 semantics).
+                        // SRT records the guest identity's keep flag at the UID
+                        // transition so an authenticated su can restore guest root.
                         if let (Some(u), Some(g)) = (uid, gid) {
                             if !drop_identity(u, g) {
                                 let _ = libc::write(
@@ -794,6 +789,44 @@ mod unix_main {
         }
     }
 
+    // Collect daemonized descendants adopted by the session subreaper.
+    // Called after admission closes, never while a protected tree is active.
+    fn reap_session() {
+        loop {
+            let pid =
+                unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG | libc::__WALL) };
+            if pid > 0 {
+                continue;
+            }
+            if pid < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
+                return;
+            }
+            if let Ok(entries) = std::fs::read_dir("/proc") {
+                for entry in entries.flatten() {
+                    let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
+                        continue;
+                    };
+                    // Ask the kernel for child ownership without consuming an exit.
+                    // A live child gives zero with si_pid=0, an unrelated PID gives ECHILD.
+                    let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
+                    let rc = unsafe {
+                        libc::waitid(
+                            libc::P_PID,
+                            pid as libc::id_t,
+                            &mut info,
+                            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT | libc::__WALL,
+                        )
+                    };
+                    if rc == 0 {
+                        // Single reaper, so this PID cannot be reused before the next wait.
+                        unsafe { libc::kill(pid, libc::SIGKILL) };
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
     fn shutdown(children: &mut HashMap<u32, String>) {
         for &pid in children.keys() {
             unsafe { libc::kill(pid as i32, libc::SIGTERM) };
@@ -812,6 +845,7 @@ mod unix_main {
         for &pid in children.keys() {
             unsafe { libc::kill(pid as i32, libc::SIGKILL) };
         }
+        reap_session();
         std::process::exit(0);
     }
 
@@ -909,6 +943,6 @@ fn main() {
     // protocol/helpers unit tests remain host-runnable.
     #[cfg(not(unix))]
     {
-        eprintln!("guest-init requires unix (Android/PRoot guest only)");
+        eprintln!("guest-init requires unix (Android/SRT guest only)");
     }
 }

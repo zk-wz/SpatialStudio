@@ -27,7 +27,7 @@ Host实际UID通过SO_PEERCRED核验，断连/超时显式失败；v2每五秒�
 |层级|当前结果|剩余合同|
 |---|---|---|
 |普通libc消费者|自编译程序使用未改h264_v4l2m2m，以及设备内原有FFmpeg CLI均取得真实帧|仅诊断配置，不代表所有媒体软件都选择V4L2|
-|标准设备接入|用户态FD与真实缓冲可消费|共享平台/PRoot的路径、getdents/stat、直接系统调用、FD传递和poll/epoll中介；保持宿主和客户端保护|
+|标准设备接入|用户态FD与真实缓冲可消费|共享平台/SRT的路径、getdents/stat、直接系统调用、FD传递和poll/epoll中介；保持宿主和客户端保护|
 |stateful解码器|固定已知尺寸、背压、drain、独立释放与重分配通过部分检查|初始SPS→真实首帧→SOURCE_CHANGE及crop已真机通过；同FD两队列STREAMOFF/ON、保留映射并从另一关键帧恢复已真机通过；仍缺跨包SPS、完整重置/seek、运行时分辨率变化及B帧/异常矩阵|
 |能力枚举|真实硬件名称及4K H.264已验|最少捕获缓冲数控制查询已支持；Host实际profile/level/尺寸能力查询、ENUM_FRAMESIZES及其它控制/格式；不把软件上限当硬件能力|
 |Chromium原包|源码及包保持不变|数字/dev/videoN探测、真实后端选择及GL可呈现格式/SharedImage；Linux可直接呈现时允许解码器分配MMAP，并非必需浏览器分配帧池；当前NV12与浏览器GPU前置条件不匹配，未测试Chrome|

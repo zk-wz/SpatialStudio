@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PeerExecutableTest {
-    @Test fun prootReadsOnlyArgvZeroAndNeverTouchesArguments() {
+    @Test fun runtimeReadsOnlyArgvZeroAndNeverTouchesArguments() {
         val first = "/usr/local/bin/my-editor\u0000".toByteArray()
         var read = 0
         val input = object : InputStream() {
@@ -14,13 +14,13 @@ class PeerExecutableTest {
                 return first[read++].toInt() and 255
             }
         }
-        assertEquals("my-editor", PeerExecutable.basename("libspatial_proot_loader.so") { input })
+        assertEquals("my-editor", PeerExecutable.basename("libspatial_runtime.so") { input })
         assertEquals(first.size, read)
     }
 
     @Test fun ordinaryExecutableDoesNotReadCommandAndMalformedLoaderIsUnknown() {
         assertEquals("my-editor", PeerExecutable.basename("my-editor") { error("must not read") })
-        assertNull(PeerExecutable.basename("libspatial_proot_loader.so") { "no-nul".byteInputStream() })
-        assertNull(PeerExecutable.basename("libspatial_proot_loader.so") { "a".repeat(4096).byteInputStream() })
+        assertNull(PeerExecutable.basename("libspatial_runtime.so") { "no-nul".byteInputStream() })
+        assertNull(PeerExecutable.basename("libspatial_runtime.so") { "a".repeat(4096).byteInputStream() })
     }
 }

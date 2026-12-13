@@ -3,8 +3,8 @@
     <string name="debug_warmup_environment">Linux environment available</string>
     <string name="debug_warmup_compositor">Smithay ready</string>
     <string name="debug_warmup_compositor_failed">Smithay startup failed</string>
-    <string name="debug_warmup_session">PRoot session ready</string>
-    <string name="debug_warmup_session_failed">PRoot startup failed</string>
+    <string name="debug_warmup_session">Spatial Runtime session ready</string>
+    <string name="debug_warmup_session_failed">Spatial Runtime startup failed</string>
     <string name="debug_warmup_provision">Base environment prepared</string>
     <string name="debug_warmup_provision_failed">Base preparation failed</string>
     <string name="debug_warmup_audio">PipeWire output ready</string>

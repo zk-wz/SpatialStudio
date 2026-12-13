@@ -103,7 +103,7 @@ test "$(sha256sum "$BLENDER_BUNDLE" | cut -d' ' -f1)" = '864c399b570ad9561ea71b8
 "$ADB" -s "$SERIAL" push "$BLENDER_BUNDLE" /sdcard/Download/
 ```
 
-在SpatialStudio内置终端中安装；`su -`使用首次创建账户时设置的管理员密码或后来修改的 root 密码，进入的是现有单PRoot会话的root身份，不会创建第二个会话：
+在SpatialStudio内置终端中安装；`su -`使用首次创建账户时设置的管理员密码或后来修改的 root 密码，进入的是现有单SRT会话的root身份，不会创建第二个会话：
 
 ```bash
 su -

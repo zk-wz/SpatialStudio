@@ -51,7 +51,7 @@ internal fun observeSessionProcess(process: Process?): SessionProcessObservation
     }
 }
 
-/** The control socket can outlive its PRoot tracer; observe the process independently. */
+/** The control socket can outlive the session process; observe the process independently. */
 internal suspend fun watchSessionProcess(process: Process, onExit: (Int?) -> Unit) {
     while (observeSessionProcess(process) != SessionProcessObservation.EXITED) delay(250)
     onExit(runCatching { process.exitValue() }.getOrNull())

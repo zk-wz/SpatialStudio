@@ -102,7 +102,7 @@
 
 ## 架构决策
 
-Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作区；不更换容器声明、SDK 或 Linux 架构。Shell 管理稳定窗口身份、桌面拓扑与呈现，不创建第二个 PRoot/Smithay，不合并 Linux 内容纹理。
+Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作区；不更换容器声明、SDK 或 Linux 架构。Shell 管理稳定窗口身份、桌面拓扑与呈现，不创建第二个 SRT/Smithay，不合并 Linux 内容纹理。
 
 已经发出的 Linux 启动可能在 Shared/Full 切换过程中才提交首窗。合成器宿主保留该窗口的最新有效呈现请求，切换结束后在实际生效的空间创建窗口。占位与真实首尺寸、元数据和客体尺寸调整按同一 WindowId 交接。客体关闭、退回父窗内嵌或会话停止时清理尚未呈现的请求。切换前已存在窗口的确认关闭仍沿原生命周期。
 

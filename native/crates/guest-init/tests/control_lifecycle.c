@@ -76,7 +76,7 @@ int main(int argc,char **argv) {
   touch(argv[2]);usleep(atoi(argv[4])==4?2000000:1000000);touch(argv[3]);return 0;
  }
  require(argc==4,"args: guest-init self tmpdir");require(prctl(PR_SET_CHILD_SUBREAPER,1,0,0,0)==0,"test subreaper");
- for(int mode=0;mode<18;mode++) {
+ for(int mode=0;mode<20;mode++) {
   char sockpath[108],ready[256],done[256],otherready[256],otherdone[256];
   snprintf(sockpath,sizeof(sockpath),"%s/control.sock",argv[3]);snprintf(ready,sizeof(ready),"%s/ready",argv[3]);snprintf(done,sizeof(done),"%s/done",argv[3]);snprintf(otherready,sizeof(otherready),"%s/other-ready",argv[3]);snprintf(otherdone,sizeof(otherdone),"%s/other-done",argv[3]);
   unlink(sockpath);unlink(ready);unlink(done);unlink(otherready);unlink(otherdone);
@@ -84,7 +84,17 @@ int main(int argc,char **argv) {
   waitfile(sockpath);int fd=socket(AF_UNIX,SOCK_STREAM,0);require(fd>=0,"socket");struct sockaddr_un a={.sun_family=AF_UNIX};strcpy(a.sun_path,sockpath);require(connect(fd,(void*)&a,sizeof(a))==0,"connect");
   struct timeval tv={.tv_sec=6};setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));FILE*f=fdopen(fd,"r+");require(f!=NULL,"fdopen");setbuf(f,NULL);char line[4096];read_type(f,"hello",line);require(strstr(line,"\"v\":7")!=NULL,"v7 hello");fprintf(f,"{\"v\":7,\"type\":\"ack\"}\n");
   long long start=now();
-  if(mode==6||mode==10) {
+  if(mode>=18) {
+   launch(f,argv[2],ready,done,1,0);
+   read_type(f,"exit",line);
+   waitfile(ready);
+   if(mode==18)fprintf(f,"{\"v\":7,\"type\":\"shutdown\"}\n");
+   fclose(f);
+   int gs=reap(guest);guest=-1;
+   require(WIFEXITED(gs)&&WEXITSTATUS(gs)==0,"session exited");
+   require(waitpid(-1,NULL,WNOHANG)==-1&&errno==ECHILD,"no adopted child escaped");
+   require(access(done,F_OK)!=0,"detached child stopped before write");
+  } else if(mode==6||mode==10) {
    if(mode==6)fprintf(f,"{\"v\":7,\"type\":\"launch\",\"id\":\"launch-main\",\"argv\":[\"/nonexistent-provision-command\"],\"protect_on_disconnect\":true}\n");
    else launch(f,argv[2],ready,done,0,1);
    read_type(f,"exit",line);require(strstr(line,"\"exit_code\":127")&&strstr(line,"\"tree_exited\":true"),"preparation failure terminal");require(access(ready,F_OK)!=0,"failure did not execute writer");fclose(f);
@@ -153,5 +163,5 @@ int main(int argc,char **argv) {
   printf("PASS lifecycle case %d (%lld ms)\n",mode,now()-start);fflush(stdout);
   unlink(sockpath);unlink(ready);unlink(done);unlink(otherready);unlink(otherdone);
  }
- puts("PASS 18 production guest-init lifecycle cases");return 0;
+ puts("PASS 20 production guest-init lifecycle cases");return 0;
 }

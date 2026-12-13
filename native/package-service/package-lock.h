@@ -13,7 +13,7 @@
 
 /* Read fd links, not the unrelated socket/device/anonymous objects behind them.
  * The O_PATH reference gives the same kernel-visible name as another process's
- * fd under PRoot, without reading or changing the mode-0000 ALPM lock. */
+ * fd under SRT, without reading or changing the mode-0000 ALPM lock. */
 static int package_lock_users(uid_t owner, int reference, const char *target, const char **detail) {
     DIR *processes = opendir("/proc");
     if (!processes) { *detail = "lock_inspection_unavailable"; return 7007; }

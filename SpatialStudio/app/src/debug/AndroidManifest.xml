@@ -22,7 +22,6 @@
             android:name="com.zkwz.spatialstudio.supervisor.RuntimeProbeReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.zkwz.spatialstudio.action.PROOT_VERSION" />
                 <action android:name="com.zkwz.spatialstudio.action.INSTALL_ROOTFS" />
                 <action android:name="com.zkwz.spatialstudio.action.REINSTALL_ROOTFS" />
                 <action android:name="com.zkwz.spatialstudio.action.START_SESSION" />

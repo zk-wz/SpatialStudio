@@ -1,7 +1,7 @@
 # guest-init crate 约定
 
 ## 责任
-PRoot 会话根进程（aarch64-unknown-linux-musl 静态，zig 构建）：guest 内 bind FILESYSTEM 控制
+单一 SRT 会话根进程（aarch64-unknown-linux-musl 静态，zig 构建）：guest 内 bind FILESYSTEM 控制
 socket（`/run/spatialdesktop/control.sock`），代理 launch/started/exit/shutdown。
 
 ## 并发与协议（不可回退）
@@ -16,7 +16,7 @@ socket（`/run/spatialdesktop/control.sock`），代理 launch/started/exit/shut
   `-`/`-c CMD`；tty 关回显读密码、非 tty 读 stdin（供 smoke）；3 次失败 `su: authentication failure`。
 
 ## 约定
-不 setsid/daemonize（强停与 --kill-on-exit 语义依赖进程组）；shutdown：SIGTERM→2s→SIGKILL，不发协议 exit；
+不 setsid/daemonize（会话关闭依赖进程组和子进程回收）；shutdown：SIGTERM→2s→SIGKILL，不发协议 exit；
 构建由 `scripts/build-guest-rust.sh guest-init` 完成（cargo-zigbuild 0.23.0 +
 项目内 Linux Zig）。
 
@@ -31,12 +31,11 @@ host 单测：protocol v7/golden、launch 身份序列化、exec_helpers（PATH/
 - EOF 不杀受保护进程：杀普通直接 launch 的进程组，等待监管者/孤儿到 ECHILD。
   tree_exited 只来自正常监管者退出或未 fork 的前置失败；未知 wait 错误不发成功。
   控制自管道非阻塞/CLOEXEC，监管者不持有协议 writer。Android 强停不能由此抵抗。
-- scripts/test-guest-init-linux.sh 的 18 项真实 socket/进程测试纳入宿主总 Gate，
+- scripts/test-guest-init-linux.sh 的 20 项真实 socket/进程测试纳入宿主总 Gate，
   包括根命令非零/信号退出后保留失败状态、未消费 Started 及部分下一帧的失联；
-  native 原生模拟器结果不替代 ARM PRoot 的 subreaper/实际供给验收。
+  native 原生模拟器结果不替代 ARM SRT 的 subreaper/实际供给验收。
 - 异常监管者的未知结果不补成功。控制连接存续时，只有 waitpid(-1, __WALL) 明确
   ECHILD、登记子进程与保护监管者均已回收才自然结束失败会话；有普通应用仍等待，
   不强杀。Host 仍需观察实际 Process 退出才能释放使用权。__WALL 覆盖非 SIGCHLD clone。
-- --with-host-proot 可用项目已有宿主 PRoot 复验同一矩阵，不能继承为 ARM 设备 Gate。
 
 以`spatial-host-open`名称执行同一静态ELF时分派Host应用启动CLI：独立argv与可选本地file URI，真实路径及普通文件检查后发送有界v1请求，校验响应版本/请求ID并真实返回失败。不执行shell，不改变会话控制v7，不打印请求或文件路径；协议见[Host启动v1](../../../protocol/host-open/v1.md)。

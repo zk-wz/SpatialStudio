@@ -3,8 +3,8 @@
     <string name="debug_warmup_environment">Linux 环境可用</string>
     <string name="debug_warmup_compositor">Smithay 合成器已就绪</string>
     <string name="debug_warmup_compositor_failed">Smithay 启动失败</string>
-    <string name="debug_warmup_session">PRoot 会话已就绪</string>
-    <string name="debug_warmup_session_failed">PRoot 启动失败</string>
+    <string name="debug_warmup_session">Spatial Runtime 会话已就绪</string>
+    <string name="debug_warmup_session_failed">Spatial Runtime 启动失败</string>
     <string name="debug_warmup_provision">基础运行环境已准备</string>
     <string name="debug_warmup_provision_failed">基础环境准备失败</string>
     <string name="debug_warmup_audio">PipeWire 音频输出已就绪</string>

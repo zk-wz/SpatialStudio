@@ -30,7 +30,6 @@ python3 "$REPO_ROOT/scripts/test_mesa_upgrade.py"
 bash "$REPO_ROOT/scripts/test-package-identity-linux.sh"
 bash "$REPO_ROOT/scripts/test-package-requests-linux.sh"
 bash "$REPO_ROOT/scripts/test-guest-init-linux.sh"
-bash "$REPO_ROOT/scripts/test-proot-seccomp-linux.sh"
 
 require_file "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
 require_file "$ANDROID_NDK_HOME/source.properties"

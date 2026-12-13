@@ -20,6 +20,8 @@ WSL/Linux Bash 管线构建；Android Studio 2025.1.x 仅作可选 IDE/PICO 插�
 :rootfs-manager → :runtime-supervisor-api, :diagnostics, :artifact-download
 :artifact-download → （纯Kotlin/JVM，无项目依赖）
 :debug-artifact-cache → （可选Debug只读预置APK，无项目依赖；普通安装不依赖，不进入产品Release）
+spatial-runtime → 独立 ARM64 原生运行时，由 :app 构建，:runtime-lab 复用同一二进制
+:runtime-lab → :image-decoder、:compositor-host（仅 Debug JNI 接口，不传递窗口模块权限）
 :diagnostics → :runtime-supervisor-api
 :runtime-supervisor-api → （无依赖，纯 Kotlin JVM）
 :app → :image-decoder

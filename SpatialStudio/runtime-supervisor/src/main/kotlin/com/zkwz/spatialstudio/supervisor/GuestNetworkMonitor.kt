@@ -8,7 +8,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** One notification source per PRoot session. No addresses are exported by Android. */
+/** One notification source per SRT session. No addresses are exported by Android. */
 internal class GuestNetworkMonitor(private val context: Context, private val runtime: File) {
     private val connectivity by lazy { context.getSystemService(ConnectivityManager::class.java)!! }
     private val signal = File(runtime, "network-change")

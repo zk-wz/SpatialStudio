@@ -11,7 +11,7 @@
 1. 在项目根目录使用 WSL2/Linux Bash，复用全局 Linux 工具链和用户缓存；项目源码、下载与产物留在项目内。
 2. 本机参数只写入不提交的 `spatialstudio.local.toml`，设备操作统一经过 `scripts/adb-linux.sh`。
 3. 改代码前先读当前进展、对应有效设计和已有任务；新增产品能力与重构维护正式设计及引用设计的Plan。用户要求修改或实施时，在同一轮完成必要调查、设计/Plan更新和实现，不以等待新会话为由停在方案；只有用户要求分析或规划时才只做对应工作。关键技术改动先核对官方资料与已有真机证据。
-4. 保持单 PRoot 会话、单 Smithay 合成器和 GPU 主路径。
+4. 保持单 SRT 会话、单 Smithay 合成器和 GPU 主路径。
 5. 默认按静态分析、代码修改、Debug 构建、安装及交用户手动测试的流程进行；安装使用 `--no-launch`，不自动启动应用或执行动态测试。只有用户在当前会话明确授权 Agent 测试时才执行测试，具体边界按第 4 节执行。Release 仅在用户当轮明确要求时安排。
 6. 不记录凭据、输入正文和文件正文；机器信息、缓存与本地状态不进入 Git。
 7. 按模块完成静态检查并交接待用户测试项；用户明确要求整理工作时才提交，范围按第 8.1 节执行，未明确要求不 push。
@@ -21,12 +21,12 @@
 
 ## 1. 项目定位
 
-SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux 空间应用。早期真机基线为 PICO OS 6.2.0，后续已有 6.3.0 记录；按[验证索引](docs/research/device-validation.md)区分各项证据的固件，不把 SDK 版本当作固件版本。Android/PICO 承担宿主显示、输入和生命周期；独立 PRoot 中的 Arch Linux ARM 通过 Smithay/Wayland 将 Linux 顶层窗口映射为 Shared Space 的 Planar WindowContainer。
+SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux 空间应用。早期真机基线为 PICO OS 6.2.0，后续已有 6.3.0 记录；按[验证索引](docs/research/device-validation.md)区分各项证据的固件，不把 SDK 版本当作固件版本。Android/PICO 承担宿主显示、输入和生命周期；独立 SRT 中的 Arch Linux ARM 通过 Smithay/Wayland 将 Linux 顶层窗口映射为 Shared Space 的 Planar WindowContainer。
 
 默认技术基线：
 
 - `SpatialStudio/` 是唯一 Android/PICO Gradle 根工程，PICO Spatial SDK BOM `6.2.8` 锁定在[版本目录](SpatialStudio/gradle/libs.versions.toml)与[项目清单](versions/manifest.json)。
-- 单APK，独立构建Termux PRoot分支，运行不依赖Termux App；基础rootfs永久固定为versions/manifest.json中的Arch Linux ARM AArch64 20260815及其原始摘要。APK仅携带国内镜像和补丁成品下载清单；设备只对补丁下载字节比较APK固定摘要，其他资源按传输与归档格式处理。
+- 单APK，使用 [Spatial Runtime](docs/design/LINUX-RUNTIME.md) 作为唯一 Linux 运行时；基础rootfs永久固定为versions/manifest.json中的Arch Linux ARM AArch64 20260815及其原始摘要。APK仅携带国内镜像和补丁成品下载清单；设备只对补丁下载字节比较APK固定摘要，其他资源按传输与归档格式处理。
 - Smithay/Wayland 为显示主线，X11 仅通过后续可选的 rootless XWayland 兼容。
 - Guest Vulkan 使用 Turnip/KGSL，OpenGL 使用 Zink→Turnip；Host 使用 Android vendor GPU 输出 PICO Surface。
 - 默认 Linux buffer 为 1920×1080；主窗口开启毛玻璃，Linux 内容窗口关闭。
@@ -35,7 +35,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 | 术语 | 含义 |
 |---|---|
 | Host / 宿主 | Android/PICO 一侧 |
-| Guest / 客体 | PRoot 中的 Arch Linux ARM 及应用 |
+| Guest / 客体 | SRT 中的 Arch Linux ARM 及应用 |
 | Gate | 阶段必须满足的验证条件 |
 | Smoke | 发现基础故障的快速检查 |
 | Probe / 探针 | 回答特定技术问题的诊断工具 |
@@ -51,7 +51,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 
 ### 2.2 命令行环境
 
-- 构建、安装、smoke 和 benchmark 从 WSL2/Linux Bash 发起，复用全局 Android CLI/SDK/NDK、JDK、Gradle/PICO 制品缓存、Rust/Cargo 与可用的 Meson/Ninja/Zig；Arch 额外复用全局交叉编译器和 pacman，Ubuntu 使用项目内受控 Arch 构建域。项目专用 PRoot、ARM sysroot 和交叉库留在项目内，目标包事务不得修改宿主包数据库或密钥环。两发行版统一使用 `scripts/bootstrap-linux.sh` 和 `scripts/build-linux.sh`；入口见 [README](README.md)。
+- 构建、安装、smoke 和 benchmark 从 WSL2/Linux Bash 发起，复用全局 Android CLI/SDK/NDK、JDK、Gradle/PICO 制品缓存、Rust/Cargo 与可用的 Meson/Ninja/Zig；Arch 额外复用全局交叉编译器和 pacman，Ubuntu 使用项目内受控 Arch 构建域。项目专用 host-proot、ARM sysroot 和交叉库留在项目内，目标包事务不得修改宿主包数据库或密钥环。两发行版统一使用 `scripts/bootstrap-linux.sh` 和 `scripts/build-linux.sh`；入口见 [README](README.md)。
 - Android SDK 与 licenses 由宿主全局工具管理，项目 bootstrap 不安装第二份 SDK/CLI；Gradle资产任务只调用Bash/Linux脚本；APK中的项目程序只使用本轮编译产物，rootfs及环境补丁仅编入已发布成品的下载清单。
 - 本机覆盖项从 `spatialstudio.local.toml` 读取，标准工具链环境变量与 PATH 用于全局自动发现，Git 只分发参考配置。不得硬编码机器路径、设备序列号或 ADB 地址/端口；业务配置不得使用散落环境变量绕过 schema。
 - 设备入口使用 `scripts/adb-linux.sh` 和 Linux adb 客户端；WSL2 NAT 下可按配置启动 Windows adb USB 服务，防火墙仅放行当前 WSL NAT 子网。
@@ -68,7 +68,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 | 持久凭据与密钥 | `.secrets/`；Git忽略，文件0600、目录0700，令牌/签名私钥/开发证书及密钥环不得放在tmp或构建清理目录，独立备份 |
 | 大文件下载 | `downloads/`；不提交下载内容 |
 | 项目专用工具与构建域 | `tools/`；全局工具不复制进项目，不提交工具产物 |
-| 平台上游源码 | `upstream/`；Smithay、PRoot、libandroid-shmem 使用 submodule，补丁放 `upstream/patches/`，tarball 缓存不提交 |
+| 平台上游源码 | `upstream/`；Smithay、宿主构建工具 host-proot 使用 submodule，补丁放 `upstream/patches/`，tarball 缓存不提交 |
 | 应用构建文件 | `AppCenterServer/apps/<应用或套件>/workspace/`；下载、源码、sysroot、编译与产物均留在该目录，不提交 |
 | Android/PICO 工程 | `SpatialStudio/` |
 | 项目文档 | 根目录只保留 `README.md` 和 `AGENTS.md`；中文操作指南放在 `docs/guides/`，目标设计与重构规格放在 `docs/design/`，本机插件生成的 Agent 指令放在 `docs/agent-context/`，研究与进展保留各自目录；项目文档全量提交，本机插件指令沿用安装器管理的本地排除规则 |
@@ -76,9 +76,9 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 - 共享工具及其标准用户缓存可以位于项目外；项目专用下载、源码、产物和临时脚本留在仓库内，脚本中的项目路径使用相对路径。
 - Git 跟踪文件不得包含项目外文件副本、本机绝对路径、设备序列号、IDE/SDK 安装位置或机器枚举结果。本机状态只放在项目内被忽略的配置或上述缓存目录。
 - 入库的上游内容必须使用固定 URL/hash、submodule 或补丁流程；调研记录公开链接和独立结论，不复制项目外本机文件作为输入或证据。
-- PRoot、Mesa、Smithay和第三方依赖锁定版本、commit/hash，记录许可证；补丁制作方法和源码修改进入Git，不要求其他开发者复现补丁构建或取得制作机中间材料。APK构建直接复用已发布补丁成品的清单。
+- 宿主 host-proot、Mesa、Smithay和第三方依赖锁定版本、commit/hash，记录许可证；补丁制作方法和源码修改进入Git，不要求其他开发者复现补丁构建或取得制作机中间材料。APK构建直接复用已发布补丁成品的清单。
 - 原始rootfs固定为20260815、829367415字节及SHA-256 42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319，统一由versions/manifest.json定义；APK或补丁升级均不修改、重制或滚动替换。APK编入多条返回相同字节的国内固定镜像直链，未安装时依次尝试，完整下载后才解包；已有环境不重装。软件仓库镜像不能冒充rootfs镜像，实际直链须在大陆无VPN网络验收；原始摘要作为来源记录，不作rootfs安装门槛。高级用户可在终端自行升级，不能据此改变产品初始基线或覆盖其环境。
-- PRoot guest 保持干净的 PATH、pkg-config 和 LD 配置，避免 Termux Bionic 头文件或库污染 Arch glibc。
+- SRT guest 保持干净的 PATH、pkg-config 和 LD 配置，避免 Termux Bionic 头文件或库污染 Arch glibc。
 
 ## 3. 开发流程
 
@@ -93,7 +93,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 
 ### 3.2 开始编码前的调研
 
-新增模块、依赖、GPU/窗口协议、Android/PICO 生命周期行为、rootfs/镜像/PRoot 机制或性能优化前：
+新增模块、依赖、GPU/窗口协议、Android/PICO 生命周期行为、rootfs/镜像/SRT 机制或性能优化前：
 
 1. 定义具体问题、成功证据和停止线。
 2. 查阅当前版本的一手资料，记录版本与链接，并复用已有真机结论。
@@ -106,7 +106,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 
 - 出现故障后先记录用户提供或已有的操作、结果和证据，区分事实与推断，按[应用问题格式](docs/progress/todo-format.md#应用问题记录)更新 TODO，再决定修改；自行复现、重试或测试须在当前会话已授权范围内。
 - 核对当前固件、普通应用 UID 和已选架构的实际支持范围，定位具体系统调用、权限、共享对象或协议。编译支持不代表 UID 可用，单个错误码不能独自证明缺少内核功能；缺少关键证据时才做最小检查。
-- 按宿主限制、PRoot、Linux 公共环境、共享平台、应用自身的顺序给出建议和依据，修复承担错误语义的层级。公共问题统一修复，不按应用名称、标题或现象特判；应用补丁须说明实际机制及下层为何不承担责任。
+- 按宿主限制、SRT、Linux 公共环境、共享平台、应用自身的顺序给出建议和依据，修复承担错误语义的层级。公共问题统一修复，不按应用名称、标题或现象特判；应用补丁须说明实际机制及下层为何不承担责任。
 - 宿主缺少真实权限、隔离或硬件接口时标“受限”，证据足够后停止该范围的兼容尝试，不自动扩展为固件、虚拟机或替代架构任务。禁止以跳过保护、吞错误、伪造成功、应用倍率补偿或软件路径冒充能力修复；根因明确且用户已接受具体影响的降级仅限已接受版本、配置和能力，不全局关闭其它保护。
 - 临时因果干预使用独立诊断配置，声明影响、预算和停止线，结束后精确清理，不进入产品默认值。复验原故障通过才标“已解决”，原位保留修复摘要和证据；未验标“待验证”，能力缺失仍标“受限”。单项解决不自动完成应用审核。
 
@@ -152,7 +152,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 - 先读[真机验证次数与窗口预算](scripts/AGENTS.md#真机验证次数与窗口预算)，说明受影响检查、轮数、必要开窗数量与停止线；只执行已授权范围，不因公共模块修改附加整套开窗矩阵，不换脚本或参数绕过限制。
 - 在最终交付的 Debug 版本检查已授权的受影响路径；图形应用检查正常入口、实际画面和原故障操作，底层改动检查真实设备行为。优先复用自有窗口，独立用例串行执行，不在两三秒内连续弹窗，达到证据后立即停止。
 - 用户要求减少次数或开窗频率时缩减用例并放慢节奏；要求手动测试、停止或禁止时立即结束对应测试范围，只收尾已授权的安装、文档及必要的自有测试资源清理。
-- GPU、PICO 窗口/Surface、SELinux/执行边界、PRoot、生命周期、性能与热等设备结论必须来自目标真机。编译、安装、签名、枚举、出窗、孤立原语、模拟器或社区案例均不能替代实际运行和产品 Gate；未覆盖项保持待验证。
+- GPU、PICO 窗口/Surface、SELinux/执行边界、SRT、生命周期、性能与热等设备结论必须来自目标真机。编译、安装、签名、枚举、出窗、孤立原语、模拟器或社区案例均不能替代实际运行和产品 Gate；未覆盖项保持待验证。
 - RuntimeProbeReceiver 和 DevProbeReceiver 只放 debug 源集；本轮相关检查实际通过后，才算完成相应设备验证。
 - 仅获测试授权仍不得因签名冲突自行卸载或清数据；获明确数据清除授权后，报告清除范围和恢复结果，rootfs/overlay 运行验证仍按当前会话测试授权执行。
 
@@ -169,7 +169,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 
 - 保持 `app-shell`、`spatial-window-host`、`runtime-supervisor/rootfs-manager`、`app-catalog/package-manager`、`wayland-core/window-model`、`buffer-bridge/host-renderer`、`input-bridge`、`xwayland-bridge`、`diagnostics` 的责任分离。
 - 模块间使用版本化接口和稳定 ID，不用全局单例、裸地址、PICO 临时 container ID 或日志解析代替正式状态/IPC。
-- 单 PRoot session、单 Smithay 承载多个 guest process/toplevel，不为每个空间窗口重复 Linux 会话。
+- 单 SRT session、单 Smithay 承载多个 guest process/toplevel，不为每个空间窗口重复 Linux 会话。
 - 首次安装前创建自定义普通用户（唯一 UID 1000），Guest passwd/group/shadow 为唯一权威源，Host 会话共享身份快照，持久 home 树绑定 `/home`；不保存明文密码或固定默认密码，受管包安装与普通用户交互提权分离。见[Guest 用户身份](docs/design/GUEST-IDENTITY.md)。
 - `xdg_toplevel` 映射空间窗口；popup/subsurface 留在父容器合成，parent/dialog 使用统一 `ToplevelModel`。
 - 跨 Activity、PICO container、Surface generation、Wayland object 和 GPU buffer 的操作处理异步、乱序、重复回调与幂等关闭。
@@ -197,7 +197,7 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 - 每个上架入口的名称、图标、翻译和行为属性集中在应用配方，专属 Guest 适配写在同一配方。上架与更新按[应用属性协作说明](AppCenterServer/apps/APP-ATTRIBUTES.md)填写。有效设计、指南和 Agent 指令直接写适用范围、配置位置、操作及验收，不用迁移回顾解释当前规则。
 
 - 文件浏览由APK内置共享组件提供，截图保存、播放器选片/字幕及独立文件管理器共用浅色工具栏风格和授权路径；系统应用通过依附调用方的SDK空间子窗调用，不另开Guest文件管理器。内置文件管理器为默认目录入口，Thunar仅保留可选下载，不再预装；已有安装与用户明确关联保留。
-- Shared 主窗口包含首页、应用中心、窗口管理和设置；高级说明由「设置 → 关于 → 高级」进入。两种空间的应用中心列表顶部只提供「检查更新」按钮，Debug 和正式版均冷却 5 分钟，期间按钮置灰且不可点击、不显示倒计时，到期自动恢复。目录变化时，同一次条件请求取得完整目录，客户端核对正文摘要，用户确认后应用。 默认安装直接消费 APK 或已应用 OTA 目录的 GitCode 直链；仅 Debug 编译配置 appcenter.debug_packages 标记的合集可走 USB，存在标记时不检查或恢复 OTA。详见[应用中心目录 OTA](docs/design/APP-CENTER-OTA.md)。
+- Shared 主窗口包含首页、应用中心、窗口管理和设置；高级说明由「设置 → 关于 → 高级」进入。仅两种空间的应用中心列表顶部提供「检查更新」按钮，Debug 和正式版均冷却 5 分钟，期间按钮置灰且不可点击、不显示倒计时，到期自动恢复。目录变化时，同一次条件请求取得完整目录，客户端核对正文摘要，用户确认后应用。 默认安装直接消费 APK 或已应用 OTA 目录的 GitCode 直链；仅 Debug 编译配置 appcenter.debug_packages 标记的合集可走 USB，检查及恢复 OTA 时保留标记合集的本地入口和版本，其余使用公开目录。详见[应用中心目录 OTA](docs/design/APP-CENTER-OTA.md)。
 - 小组件、空间物体和「空间组件」页只属 Full。导航球右侧默认第一页为应用快捷启动，第二页用带名称的矢量图标放置小组件；已保存的便签从便签本展开后的左侧历史面板找回，下方一行放置空间物体。空间物体可拖动和支撑物品，不弹业务面板。左栏及应用中心不重复提供入口；桌面物品和便签不注册为 Guest 应用。Shared 不注册物品窗口或维护其专属状态，不得清除 Full 仍用的便签、剪贴板历史、时钟状态、声环偏好或世界存档。环绕编辑器不在当前范围。
 - Full 普通「环境」页管理环境存档、场景选择、环境物体、小组件和透视窗口；环境物体及小组件以独立三维资产渲染预览图呈现内置项并共用导航放置行为，仅环境物体支持 GLB、USDZ、STL 单文件导入及目录删除，保留历史引用。导航球右侧「空间组件」的道具行只负责放置；已放置物体在本体正上方的玻璃工具里旋转、锁定及移除，不设实例列表。旧存档、引用模型及空间内实例操作保留。环境课程的长方体练习只在教学面板放置步骤提供。
 - Vim、GCC、SSH、Make 等终端命令由 rootfs/guest-base 提供，用户在终端管理，不建立应用中心下载、展示、分类、图标或禁用打开规则。
@@ -210,7 +210,7 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 ## 6. 日志、安全与隐私
 
-- Kotlin、Rust、PRoot supervisor、guest launcher 和 Mesa/GPU 从第一阶段使用 roadmap 定义的统一 schema、session/window/launch/process ID 与错误码。
+- Kotlin、Rust、SRT supervisor、guest launcher 和 Mesa/GPU 从第一阶段使用 roadmap 定义的统一 schema、session/window/launch/process ID 与错误码。
 - Release 提供 Logcat 摘要、私有 rolling JSONL 和脱敏导出，设置容量与速率上限。`StructuredLog` 统一门控：Debug 放行 DEBUG，Release 放行 INFO 及以上，业务代码不散落 `BuildConfig.DEBUG` 守卫。
 - 真机 `persist.log.tag=I`，DEBUG 事件只在 JSONL 可见；logcat 断言只用 INFO+。
 - 禁止记录密码、私钥/token、按键正文、IME 正文、剪贴板正文、文件正文和不必要的完整私有路径。
@@ -270,7 +270,7 @@ GitCode制品仅包含最终基础rootfs、应用中心完整安装合集、最�
 
 APK构建只校验并编入rootfs镜像和所选补丁成品的下载清单，不包含rootfs、补丁归档或补丁运行负载。已有完整发布清单时直接使用，不执行补丁制作、不下载或重新打包成品、不要求本机制作材料；缺项时明确停止并由维护者显式制作发布。项目自身代码照常编译。环境兼容按固定基础镜像版本、日期环境版本、runtime、架构及真实依赖判断，仅在补丁下载后对比APK内预置的各卷及整体SHA-256，不比较解包成员或已安装文件摘要。
 
-运行时检查rootfs安装状态和环境版本，仅下载当前路径需要的补丁并按序安装；版本相同或更高不下载、不降级。首次rootfs传输期间不下载补丁；镜像下载完成、进入本地解包复制后启动补丁预取，安装前一包时可下载后续包。到达尚未下载完的补丁时显示真实下载进度，补丁下载摘要比较及组装完成后再安装。下载队列与Guest安装互不阻塞，Guest写入保持单事务和单PRoot。
+运行时检查rootfs安装状态和环境版本，仅下载当前路径需要的补丁并按序安装；版本相同或更高不下载、不降级。首次rootfs传输期间不下载补丁；镜像下载完成、进入本地解包复制后启动补丁预取，安装前一包时可下载后续包。到达尚未下载完的补丁时显示真实下载进度，补丁下载摘要比较及组装完成后再安装。下载队列与Guest安装互不阻塞，Guest写入保持单事务和单SRT。
 
 每个成品包含完整执行内容和依赖，安装阶段仅用本地file仓库，禁用包/数据库签名和内容哈希验证，不生成或导入应用仓库密钥，不执行-Sy/-Su/-Syu或联网取钥。逐包后置检查成功才原子记版，失败即停，保留用户数据，不自动回滚、降级、补偿或恢复旧环境。版本文件缺失、公共声明或路径异常时拒绝更新；通用版本及wine版本分别校验自身行与独立Host记录，某行修改/不匹配只停止对应链及其预取，不补写、不重置，也不通过另一能力改写它。各链只修改自己的行，其余字节保持，文件仍原子发布。覆盖包须验证正式配置代表的来源、用户变体与中断状态；正式配置固定引用成品清单。
 

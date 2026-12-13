@@ -21,12 +21,12 @@ import kotlinx.coroutines.flow.update
 
 
 /**
- * Guest application launcher: starts Wayland clients inside the PRoot session.
+ * Guest application launcher: starts Wayland clients inside the SRT session.
  * Each [launchTerminal] / [launchApp] call allocates a new launchId (Phase 6:
  * multiple foot windows).
  */
 
-/** Launch-level guest identity constants (single PRoot session, dual identity). */
+/** Launch-level guest identity constants (single SRT session, dual identity). */
 object GuestIdentity {
     const val USER_UID = com.zkwz.spatialstudio.runtime.api.GuestAccount.USER_UID
     const val USER_GID = com.zkwz.spatialstudio.runtime.api.GuestAccount.INITIAL_GID

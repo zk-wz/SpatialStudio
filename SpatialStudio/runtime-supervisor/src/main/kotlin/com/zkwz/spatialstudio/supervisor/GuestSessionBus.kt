@@ -37,7 +37,7 @@ internal fun sessionBusCommand(): List<String> = listOf(
     "--address=$SESSION_BUS_ADDRESS",
 )
 
-/** Called only after the preceding PRoot process is confirmed gone. */
+/** Called only after the preceding SRT process is confirmed gone. */
 internal fun cleanupStaleSessionBus(runtime: File): Boolean = runCatching {
     val socket = File(runtime, SESSION_BUS_SOCKET).toPath()
     if (Files.isDirectory(socket, LinkOption.NOFOLLOW_LINKS)) return@runCatching false
@@ -45,7 +45,7 @@ internal fun cleanupStaleSessionBus(runtime: File): Boolean = runCatching {
     true
 }.getOrDefault(false)
 
-/** One supervised bus per PRoot session, shared by independent GUI launches. */
+/** One supervised bus per SRT session, shared by independent GUI launches. */
 internal class GuestSessionBus(
     private val sessionIdentity: suspend () -> String?,
     private val registeredDaemon: () -> GuestProcess?,

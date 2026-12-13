@@ -31,112 +31,20 @@
     }
   },
   "upstream": {
-    "proot": {
-      "status": "debug-denial-validated-compatibility-limited",
+    "hostProot": {
+      "status": "host-build-and-emulator-only",
       "source": "https://github.com/termux/proot",
-      "version": "5.1.107.90-sd1",
+      "version": "5.1.107.90",
       "tag": "v5.1.107.90",
       "commit": "894e5789cd982e53d644bb3a13332f1d35e907ac",
-      "license": "GPL-2.0",
-      "target": "aarch64-linux-android35",
-      "optimization": "O3+ThinLTO",
-      "patches": [
-        {
-          "file": "upstream/patches/proot/0001-bionic-process-vm.patch",
-          "sha256": "d4261675d7680101d4b601a88fe35ef5ab105dc95085b28366d074dbeb3424f7"
-        },
-        {
-          "file": "upstream/patches/proot/0002-makefile-respect-cflags.patch",
-          "sha256": "a4dfaa09c06a257e844d1d39c9eadf6e4373344fa8fd3a34aa0168825b590f05"
-        },
-        {
-          "file": "upstream/patches/proot/0003-android-ashmem-string-header.patch",
-          "sha256": "e20ef743e77c36ef6a1178e6fe2bfdda553864ea0ff7bd7fe9b16ce226e03489"
-        },
-        {
-          "file": "upstream/patches/proot/0004-libandroid-shmem-declarations.patch",
-          "sha256": "5f5f527bb88a9fbedf43db747ca7b1b691645c1269051f6613bb6eed12f5d60d"
-        },
-        {
-          "file": "upstream/patches/proot/0005-deliver-tagged-seccomp-sigsys.patch",
-          "sha256": "d5af4ea89014f558ea3a879952bfc484ba4cc5a7ab1115f2e6a4aa3af3cf7f73"
-        },
-        {
-          "file": "upstream/patches/proot/0006-preserve-real-namespace-results.patch",
-          "sha256": "7abaac0f6c3210225dae9c3a5a2631b44a5593bc5fc31084d9d9f5a021892bc5"
-        },
-        {
-          "file": "upstream/patches/proot/0007-preserve-memfd-kernel-results.patch",
-          "sha256": "9ae87c2edb3c2dd10bf1d3d11e7d365cca59b3280b3997195eaf416570c01b30"
-        },
-        {
-          "file": "upstream/patches/proot/0008-check-kernel-policy-before-emulation.patch",
-          "sha256": "f0f31969021ff3752984d92badacabebbedafa8c0e1ad313eba79a8f341593e0",
-          "note": "内核先过滤原始调用，保留零标记拒绝；无安全中介时拒绝安装过滤器"
-        },
-        {
-          "file": "upstream/patches/proot/0009-preserve-native-statx-results.patch",
-          "sha256": "09644edd57a4123f13a050ee9c6d00fa689e348ac6cd575b56e6acd61b10156f",
-          "note": "保留statx内核错误，成功目录不重复反查路径，SIGSYS兼容不伪造出生时间"
-        },
-        {
-          "file": "upstream/patches/proot/0010-preserve-nofollow-dirfd-leaf.patch",
-          "sha256": "b3b38e6ff33483e498ab6d40fb88d1a4c0470c8ad7b28aad077ea0cb95537386",
-          "note": "完整翻译因祖先路径失败时恢复合法NOFOLLOW目录FD叶项调用，保留真实权限与扩展；无默认通用快路径"
-        },
-        {
-          "file": "upstream/patches/proot/0011-skip-idle-terminated-tracee-sweeps.patch",
-          "sha256": "0b271bfd47c35829bee9bb2616df0175cf482abb1a20104d4c398a4ff6e15013",
-          "note": "仅在有tracee标记退出后执行安全点回收遍历；清理前复位待回收标志，保留析构回调重新触发及Guest ptrace僵尸通知。无退出事件时避免逐系统调用扫描全部线程；不改变应用、调度优先级或内核结果。"
-        },
-        {
-          "file": "upstream/patches/proot/0012-preserve-real-netlink-results.patch",
-          "sha256": "91a66327a4540a93b95d40a2c3f2eddd405832f04a9c570152eeeede9b78695b",
-          "note": "撤除NETLINK_ROUTE替换Unix套接字、合成接口与成功ACK，保留原始socket/消息及内核权限结果，避免地址枚举在假套接字永久阻塞。"
-        },
-        {
-          "file": "upstream/patches/proot/0013-reap-tracees-on-tracer-exit.patch",
-          "sha256": "f42df88eae025ed380d768fe56c138f77f95a805a5e5f91d995ce6d0104e056f",
-          "note": "沿用现有kill-on-exit选项，在tracer异常退出时由内核结束仍被跟踪的客体进程。"
-        },
-        {
-          "file": "upstream/patches/proot/0014-resolve-shared-proc-root-in-guest.patch",
-          "sha256": "023e886fd7efd2a163197ce6d1d2319860f029c143c1d29171b8122f1a90dc40",
-          "note": "同一PRoot中共享根目录的进程将/proc/<pid>/root解析成Guest的/，不将Android宿主路径当作客体路径；不同根和未知进程沿用原处理。"
-        },
-        {
-          "file": "upstream/patches/proot/0015-skip-unused-recvmsg-trace.patch",
-          "sha256": "1417f3ffed71a814de7e2fb6f9700241fec1edd281564eb1de3d18b0d1080673",
-          "note": "0012 移除接收改写后，普通 recvmsg 无需 PRoot 基础跟踪。保留扩展注册、链式调用及内核原始结果。"
-        }
-      ],
-      "artifacts": {
-        "libspatial_proot.so": "41e8c4820ac324cfde8875d2a9e763e292db01d8d52e986a32ef29c2900a7a20",
-        "libspatial_proot_loader.so": "b47aa59668582d89e25b15bf06bd90db4ceef023251f6ef4ce45e1674644593e"
-      },
-      "mainBuildId": "34935b380fcca444aa31ef716d1b2b3738aaf569"
-    },
-    "libandroidShmem": {
-      "source": "https://github.com/termux/libandroid-shmem",
-      "version": "0.7",
-      "tag": "v0.7",
-      "commit": "7f0bd7e25dbdd146265aff7c6a890029e374622d",
-      "license": "BSD-3-Clause",
-      "linkage": "static",
-      "patches": [
-        {
-          "file": "upstream/patches/libandroid-shmem/0001-bound-key-lookup-and-honor-create.patch",
-          "sha256": "d5500240f0b94ca2cd7e0ed4a0bb75bc92d55f71fd603616dc9485040c277842",
-          "note": "遵守key创建与查找语义，使用运行时临时目录并返回权限错误，避免无限重试"
-        }
-      ]
+      "license": "GPL-2.0"
     },
     "talloc": {
       "source": "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz",
       "version": "2.4.3",
       "sha256": "dc46c40b9f46bb34dd97fe41f548b0e8b247b77a918576733c528e83abd854dd",
       "license": "GPL-3.0 (see source LICENSE)",
-      "linkage": "static"
+      "linkage": "host-shared"
     },
     "guestAudio": {
       "buildScript": "scripts/guest-audio/build.sh",

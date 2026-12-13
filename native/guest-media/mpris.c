@@ -213,7 +213,7 @@ static void signal_received(GDBusConnection *c, const char *sender, const char *
 }
 
 /* Never interpret a player-supplied URL on Android. Read regular local Guest covers only;
- * walk each component without following links into PRoot's /mnt/android, /proc or device binds. */
+ * walk each component without following links into SRT's /mnt/android, /proc or device binds. */
 static GBytes *read_art(const char *url) {
     if (!url) return NULL;
     if (g_str_has_prefix(url, "data:image/")) {

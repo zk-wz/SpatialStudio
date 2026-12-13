@@ -23,7 +23,7 @@ import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.Ids
 import java.io.File
 
-/** Dedicated Debug process: no AppGraph, PRoot, downloads or environment preparation. */
+/** Dedicated Debug process: no AppGraph, SRT, downloads or environment preparation. */
 class EnvironmentDemoApplication : Application() {
     internal val controls = EnvironmentDemoController()
 

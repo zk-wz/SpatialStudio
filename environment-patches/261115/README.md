@@ -4,7 +4,7 @@
 
 ## 安装范围与顺序
 
-1. APK公共执行器检查Guest和Host通用版本、pending及维护使用权，复用单PRoot会话，调用本包apply和verify；本包不启动/停止Linux、不修改环境版本文件或Host记录。
+1. APK公共执行器检查Guest和Host通用版本、pending及维护使用权，复用单SRT会话，调用本包apply和verify；本包不启动/停止Linux、不修改环境版本文件或Host记录。
 2. 在已安装的/opt/spatial-gpu及gpu-provision-v1上核对26.2.2/rev18来源，拒绝只有基础镜像或来源不符的环境。Wine已安装与否均保持。
 3. 从本包本地gpu-mesa.tar.zst展开26.3.0到受管临时目录，检查成员路径、链接、尺寸、权限、ICD/EGL配置及实际动态链接依赖；不联网、不调用pacman、不比较解包文件摘要。
 4. 逐个替换本包声明的受管驱动文件，仅删除旧libgallium-26.2.2.so，其它文件和用户配置保持。检查完成后原子写入gpu-rev-19-mesa-26.3.0-incremental供给标记；失败不记通用版本、不自动回滚或重试。

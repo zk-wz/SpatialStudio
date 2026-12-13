@@ -9,7 +9,7 @@
 |[统一运动](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellFrameScheduler.kt)已有窗口、区域目标；[输入仲裁](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellInteraction.kt)按操作所有者、指针和可选窗口捕获|一次操作一个所有者，一次运动一个最终写入者|增加能明确指向物品实例的目标；不造假的窗口 ID，不把窗口尺寸、成员关系或焦点强加给物品|
 |[Full 导航球](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellNavigationBar.kt)右侧第二页「空间组件」|Full 独享小组件、已存便签和空间道具放置/管理；应用中心管理应用，环境页另提供同一物品的截图卡片、模型导入目录及存档、场景背景与透视窗口|不添加第二个导航球或模型库，不把物品伪装成可下载应用；复用[模型放置](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ImmersiveModelPlacement.kt)的实例和输入路径|
 |[Host 内容会话](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/HostContentSessions.kt)在呈现重建时保持文件与媒体状态；[Host 窗口内容](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/HostedModelContent.kt)仍以窗口为单位|保留真实平面应用及其输入、窗口和 Surface 生命周期|需要跨进程保留的便签内容不能放进窗口会话、Compose 记忆或 ECS；模型不是换了外观的业务窗口|
-|[Guest 会话总线](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestSessionBus.kt)由 supervisor 管理，[启动器](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAppLauncher.kt)把同一地址交给应用|一份 PRoot、一份会话总线、一份 Smithay；[Host 启动协议](../../protocol/host-open/v1.md)继续只负责激活已注册的 Host 应用|在现有会话上增加有明确业务语义的能力适配，不新开 D-Bus，不把启动协议改成通用消息总线|
+|[Guest 会话总线](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestSessionBus.kt)由 supervisor 管理，[启动器](../../SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAppLauncher.kt)把同一地址交给应用|一份 SRT、一份会话总线、一份 Smithay；[Host 启动协议](../../protocol/host-open/v1.md)继续只负责激活已注册的 Host 应用|在现有会话上增加有明确业务语义的能力适配，不新开 D-Bus，不把启动协议改成通用消息总线|
 |[窗口吸附](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/ShellWindowSnap.kt)建立窗口间关系；[透视开口](FULL-SPACE-PASSTHROUGH-DEBUG.md)呈现真实环境|窗窗吸附继续服从窗口管理，开口继续使用自己的测距|小组件只认内置道具；桌子、黑板另按当前背景取有限支撑面，见 §6。透视窗本身不是支撑面|
 
 ## 2. 用户面对的是物品，系统管理的是逻辑应用
@@ -50,7 +50,7 @@ Shared 主控室没有「空间组件」页、摆件、附属面板或独立便�
 |Stage 呈现与输入适配|按业务状态及摆位建立实体、命中体与编辑面板；驱动骨骼和材质，撕页结束才展示独立正文窗口；离场解绑|不根据动画播完反推业务成功，不将正文绘入本体或动画纸，不自行保存第二份位姿|
 |资源创作|提供有单位、接触面、动作和材质语义的可复用模型；外观可换而条目不变|模型名不是应用 ID；不在资产里嵌入运行时代码、账户数据或对 Linux 的依赖|
 
-只把两种以上消费者真正共享的机制提到公共路径；物品应用通过类型化边界接入，不建可动态装载的插件系统。实现可在同一进程按依赖方向组织，先不拆新服务。场景只依赖所需能力，具体 Android/PRoot 连接由应用组合层提供，现有根文件系统管理、窗口模型和渲染模块不反向依赖便签。
+只把两种以上消费者真正共享的机制提到公共路径；物品应用通过类型化边界接入，不建可动态装载的插件系统。实现可在同一进程按依赖方向组织，先不拆新服务。场景只依赖所需能力，具体 Android/SRT 连接由应用组合层提供，现有根文件系统管理、窗口模型和渲染模块不反向依赖便签。
 
 ## 4. Linux 桌面能力是来源之一，而非每件物品的后端
 
@@ -61,10 +61,10 @@ Shared 主控室没有「空间组件」页、摆件、附属面板或独立便�
 |时间、日期、时区|Host 系统时钟、时区与时间变更通知|显示到分钟只在下个分钟边界或系统变更时刷新；无需唤醒 Guest。显示秒针才申请相应节奏|
 |媒体信息与控制|Guest 播放器遵循 [MPRIS Player](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html)；Host 内置播放器直接复用已有媒体会话和指令|两类来源有不同身份；用户选定的播放器优先，无来源显示空闲。播放、上一首、下一首、定位按源能力展示，不把所有来源说成支持全部动作|
 |窗口、工作区与导航|业务窗口注册、Smithay 的真实窗口事件和现有 Shell 桌面状态|启动器、导航及物品都引用同一身份；不从屏幕识别标题、轮询进程或向 Guest 暴露第二份工作区|
-|设备电量、网络、音量|设备电量与网络连接取 Host 可见的系统事实；设备音量和 Guest 流音量是不同控制目标|只有对应需求出现才接入，界面明确控制对象；PRoot 中的 `/proc`、电池或声卡枚举不代表整个头显|
+|设备电量、网络、音量|设备电量与网络连接取 Host 可见的系统事实；设备音量和 Guest 流音量是不同控制目标|只有对应需求出现才接入，界面明确控制对象；SRT 中的 `/proc`、电池或声卡枚举不代表整个头显|
 |通知与剪贴板|Android 取应用获焦时系统允许读取的当前剪贴项；Linux 取现有 Smithay 会话的复制事件；两端单向汇入便签历史|自动收录文字和图片，便签历史本身不回写系统剪贴板；Linux→Android 共享由[公共剪贴板桥](SPATIAL-SHELL.md#linux-复制与系统剪贴板)独立负责，不收录已标敏感的项。图片只读系统已授予访问的图像内容或 Guest 主动提供的图像流，不读任意文件、网址或 Intent。[Android 的焦点限制](https://developer.android.com/about/versions/10/privacy/changes#clipboard-data)意味着不能补读离开应用期间已被覆盖的条目。Guest 桌面通知不属于剪贴板服务|
 
-媒体适配绑定到正在运行的 Guest 会话，不为摆出媒体控件而启动 PRoot。需要媒体时建立一条会话连接，先订阅服务所有者和属性变化，再合并初始枚举及快照；播放器退出或同名服务更换所有者时，旧实例不再接受命令。`PropertiesChanged` 更新元数据与状态，`Seeked` 修正进度；可见且正在播放时从上次采样按单调时钟和当前速率推算显示位置，暂停即停。多个物品、导航和编辑面板共享订阅；不逐帧访问总线，不反复执行 `playerctl`。Guest 重启使旧连接、待发命令及旧进度失效；新会话重新发现，不重放控制。离线只影响媒体来源，不使整个资源库变灰。Host 内置播放器无需绕行 Linux。首批不引入跨进程通用 RPC；有实际跨界需要时，只传该领域的状态和动作。
+媒体适配绑定到正在运行的 Guest 会话，不为摆出媒体控件而启动 SRT。需要媒体时建立一条会话连接，先订阅服务所有者和属性变化，再合并初始枚举及快照；播放器退出或同名服务更换所有者时，旧实例不再接受命令。`PropertiesChanged` 更新元数据与状态，`Seeked` 修正进度；可见且正在播放时从上次采样按单调时钟和当前速率推算显示位置，暂停即停。多个物品、导航和编辑面板共享订阅；不逐帧访问总线，不反复执行 `playerctl`。Guest 重启使旧连接、待发命令及旧进度失效；新会话重新发现，不重放控制。离线只影响媒体来源，不使整个资源库变灰。Host 内置播放器无需绕行 Linux。首批不引入跨进程通用 RPC；有实际跨界需要时，只传该领域的状态和动作。
 
 ### 空间音响怎样使用
 

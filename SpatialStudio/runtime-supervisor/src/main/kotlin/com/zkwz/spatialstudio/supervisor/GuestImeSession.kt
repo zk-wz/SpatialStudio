@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
-/** One supervised Fcitx sidecar in the existing PRoot. The private prefix never changes guest libraries. */
+/** One supervised Fcitx sidecar in the existing SRT. The private prefix never changes guest libraries. */
 class GuestImeSession(
     private val runtime: File,
     private val assets: (String) -> InputStream,

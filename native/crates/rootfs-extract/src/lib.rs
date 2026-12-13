@@ -3,7 +3,7 @@
 //! Design goals (see docs/progress/phases/phase-2.md task 3 / plan Stage D):
 //! - streams from a borrowed fd/reader: no temp copy, no double buffering;
 //! - preserves symlinks, hardlinks (fallback: copy), permission bits;
-//! - strips setuid/setgid (Android privilege bits are meaningless in PRoot);
+//! - strips setuid/setgid (Android privilege bits are meaningless in SRT);
 //! - skips device nodes/fifos/sockets with a counter (never fails on them);
 //! - progress callback every >=32 MiB or >=250 ms; cancellation flag checked
 //!   every chunk;
@@ -466,7 +466,7 @@ fn link_to_path(link: &std::path::Path) -> PathBuf {
 
 #[cfg(unix)]
 fn set_mode(path: &Path, mode: u32) {
-    // strip setuid/setgid (Android privilege bits are meaningless in PRoot)
+    // strip setuid/setgid (Android privilege bits are meaningless in SRT)
     if let Ok(perms) = std::fs::metadata(path) {
         let mut p = perms.permissions();
         p.set_mode(mode & 0o777);

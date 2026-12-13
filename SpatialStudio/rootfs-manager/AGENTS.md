@@ -41,7 +41,7 @@ GIMP3.2.6系统gimprc的原厂摘要匹配时，客户端RootfsManager采用上�
 
 `DesktopIntegration`消费APK固定的desktop环境和默认处理器声明，按ALPM真实包身份/精确版本，在现有XDG管理目录生成标准desktop覆盖及目标环境启动器并合并MIME缓存；保留原desktop文件及全部Action/文件占位符。环境赋值只在启动器内以独立argv传递，desktop不内联带引号的env参数，避免xdg-utils generic解析与GIO行为分歧；不按来源应用加例外或扩大保护降级范围。系统`/etc/xdg/mimeapps.list`只补未声明项；唯一升级迁移为带自身托管标记且精确Thunar目录默认改为内置文件管理器，拒绝畸形输入，用户HOME配置保持优先；不把MIME声明当作实际全格式解码证明。移除应用/声明时仅删除自身覆盖和启动器。
 
-`TerminalDefaults`在安装及会话/应用准备时注册内置foot的Xfce helper，并只补缺少的首选终端项；exo4.20无设置组件时只读HOME配置，故系统缺省为foot时也补HOME缺项。用户及系统显式选择、其它首选应用和自定义helper保留；拒绝配置/目录链接重定向，不引入完整桌面组件或另开PRoot会话。
+`TerminalDefaults`在安装及会话/应用准备时注册内置foot的Xfce helper，并只补缺少的首选终端项；exo4.20无设置组件时只读HOME配置，故系统缺省为foot时也补HOME缺项。用户及系统显式选择、其它首选应用和自定义helper保留；拒绝配置/目录链接重定向，不引入完整桌面组件或另开SRT会话。
 
 应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。
 

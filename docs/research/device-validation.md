@@ -1,10 +1,52 @@
 # 真机验证索引
 
+2026-12-13 [ChatGPT 常驻后端启动失败](device-validation-phase6.md#chatgpt-常驻后端启动失败)已定位到 SRT 在共享地址空间的子进程小栈上分派信号时覆盖父帧。独立信号栈修复已安装到 Next Debug，应用中心启动显示登录页，约 36 秒的等待仍待定位。
+
+2026-12-13 [Next 启动 ChatGPT 期间低内存退出](device-validation-phase6.md#next-启动-chatgpt-期间低内存退出)确认设备已处于内存压力下，启动约 2.67 秒后系统终止宿主，各进程贡献待定位。
+
+2026-12-13 [ChatGPT 组织设置读取失败](device-validation-phase6.md#chatgpt-组织设置读取失败)已在[离线对照](device-validation-phase6.md#codex-静态-elf-程序头地址对照)定位到 SRT 将程序头文件偏移当成内存地址，临时修正通过，Next 已合入并安装，后续已在应用中心进入登录页。
+
+2026-12-13 [Next 扩展校验器修复复验](device-validation-phase6.md#next-扩展校验器修复复验)已通过 CLI 原厂签名及三个扩展安装，空白窗口可进入 SSH 主机选择，原工作区仍受限。
+
+2026-12-13 [Spatial Runtime 线程身份](device-validation-phase6.md#spatial-runtime-线程身份)已验证原始身份调用的线程独立性、glibc 跨线程同步、子进程继承与重置。离屏 Tabby 配置列表交互通过。[标准流与会话回收](device-validation-phase6.md#spatial-runtime-标准流与会话回收)已验证独立首装、脱离进程组的后代回收和保留数据前台重启。
+
+2026-12-13 [Spatial Runtime 会话信号量](device-validation-phase6.md#spatial-runtime-会话信号量)独立 Debug 通过批操作、跨进程等待和退出恢复，已有消息、共享段和身份用例通过。[跨挂载改名及硬链接](device-validation-phase6.md#spatial-runtime-跨挂载名称操作)通过，独立首装 24/24 和普通用户跨挂载 mv 已验。
+
+2026-12-13 [Spatial Runtime 消息队列与初始信号](device-validation-phase6.md#spatial-runtime-消息队列与初始信号)独立 Debug 已验证跨进程收发、删除和信号中断，初始会话不继承 Android 启动线程的信号屏蔽，客户 exec 仍继承自身设置。
+
+2026-12-13 [Spatial Runtime 持续运行](device-validation-phase6.md#spatial-runtime-持续运行)在 300 秒内完成 5000 轮操作和 1000 个子进程，采样描述符和映射数稳定，复用共享段槽位后 RSS 持平。桌面长期运行待验。
+
+2026-12-13 [Spatial Runtime 硬链接并发](device-validation-phase6.md#spatial-runtime-硬链接并发)已复现并修复稳定名称偶发 ENOENT，独立 Debug 并发读写、管道和跨后端互读通过，[计数中断恢复](device-validation-phase6.md#spatial-runtime-硬链接中断恢复)在 .next 已写入的四组现场通过，[首次转换](device-validation-phase6.md#spatial-runtime-首次转换)另四组断点通过，[删除与覆盖](device-validation-phase6.md#spatial-runtime-删除与覆盖)新增四组，12 组指定中断现场全部通过。
+
+2026-12-13 [Spatial Runtime 受限打开](device-validation-phase6.md#spatial-runtime-受限打开)真机复现 openat2 的宿主 SIGSYS。独立 Debug 已验证 ENOSYS 和应用自有处理器，原生解析能力受限。
+
+2026-12-13 [Spatial Runtime 共享段回收](device-validation-phase6.md#spatial-runtime-共享段回收)已验证删除、重新附着、键复用、exec、退出和继承映射保活。fork 继承副本同时存在时计数仍偏低。
+
+2026-12-13 [Spatial Runtime 独立构建](device-validation-phase6.md#spatial-runtime-独立构建)已安装至 SpatialStudio Next。独立验证包无 PRoot，空白准备完成 24/24，归属告警已消除。原版保留 PRoot。见[完整桌面与认证](device-validation-phase6.md#spatial-runtime-完整桌面与认证)、[系统回退和 Wine](device-validation-phase6.md#spatial-runtime-系统回退和-wine)、[会话退出与性能复核](device-validation-phase6.md#spatial-runtime-会话退出与性能复核)和[共享内存](device-validation-phase6.md#spatial-runtime-共享内存)。
+
+2026-12-13 [独立运行时应用对照](device-validation-phase6.md#独立运行时应用对照) 同一空白账户条件下，Tabby 配置列表 26.465 → 1.245 秒（新组复测 1.517 秒），新建终端 27.680 → 1.784 秒。五路并发枚举全部结束 74.186 → 2.412 秒。[桌面复验](device-validation-phase6.md#独立运行时桌面兼容复验)通过三种办公编辑界面和 Vulkan、EGL 探针。[操作复验](device-validation-phase6.md#独立运行时-wine-与应用操作复验)确认融合版进入公告页、Firefox 离线脚本与 VS Code 终端输出，音频未接入。保留原应用架构，未做用户迁移。
+
+2026-12-13 [独立运行时首轮对照](device-validation-phase6.md#独立运行时首轮对照) 实验包并存，systemd 261.2-1 枚举 26.084 → 1.303 秒，工作量一致。独立 sysfs 错误分类仍有差异。按[实施计划](../progress/LINUX-RUNTIME-PLAN.md)继续验证，产品底座未切换。
+
 2026-12-13 [Impress 隔离解码进程回收对照](device-validation-phase6.md#impress-隔离解码进程回收对照) 128 次、30 秒已安装，首次呈现样本 1450 ms。35 项隔离、传输及回收检查通过。
 
 2026-12-13 [Guest 小图复用与 Impress 对照](device-validation-phase6.md#guest-小图复用与-impress-对照) 设备保留本地候选。两次切换宿主请求均从 70 降到 0，实测呈现 272、275 ms。首次仍需 2523 ms。
 
 2026-12-13 [Impress 文本框与共享图像解码](device-validation-phase6.md#impress-文本框与共享图像解码) 隔离、传输及失败回收检查通过。首次呈现 3486 ms，暖切换 435、465 ms，延迟问题开放。
+
+2026-12-13 [系统调用通知与追踪往返](device-validation-phase6.md#系统调用通知与追踪往返) 原生通知与单次追踪耗时范围重叠，Guest 接收端增加切换，第二监听器返回 EBUSY。排除全局替换。
+
+2026-12-13 [进程内路径转换与 PRoot 追踪对照](device-validation-phase6.md#进程内路径转换与-proot-追踪对照) 绝对路径转换在改名时失去原对象，句柄引用转换命中 100403 次却未减少追踪往返。两种方案均未接入。
+
+2026-12-13 [逐级解析与跨进程合并请求](device-validation-phase6.md#逐级解析与跨进程合并请求) 同一 PRoot 内委托增加总切换，跨域元数据实验出现权限和身份差异，独立句柄表改变 EMFILE 结果。保留现状。
+
+2026-12-13 [设备枚举的 openat2 调用条件与目录改名](device-validation-phase6.md#设备枚举的-openat2-调用条件与目录改名) 16358 次均要求规范路径，无法使用快捷分支。逐级只查属性在目录改名时返回新文件，未采用。
+
+2026-12-13 [追踪事件容器与设备目录替换对照](device-validation-phase6.md#追踪事件容器与设备目录替换对照) 0018 已安装，完整查询仍耗时 22 至 25 秒。两种目录复用实验存在行为差异，未采用。
+
+2026-12-13 [PRoot 公共路径拼接对照](device-validation-phase6.md#proot-公共路径拼接对照) 0017 已安装，扫描入口和错误数一致。全量查询仍需 21 至 23 秒，未证明稳定提速。分段计时见同册。
+
+2026-12-13 [systemd 全量设备枚举分段计时](device-validation-phase6.md#systemd-全量设备枚举分段计时) 已移除命令特判。Debug 分段实测 23.163 秒中路径解析占 20.532 秒，7302 次父候选创建涉及 694 种路径。保留独立基线，共享层优化待验证。
 
 2026-12-13 [融合版 Wine 音频](device-validation-phase6.md#融合版-wine-重新加载后无声) 261213-1 已发布，Debug 从 261213 升级。32 位和 64 位 Windows 播放检查通过，融合版已测得非静音输出，佩戴听感待用户确认。
 

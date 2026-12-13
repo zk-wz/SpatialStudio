@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 # SpatialStudio-managed Wine launcher v1
 # SpatialStudio Wine preparation protocol v2
-"""Shared Windows x86 and x86-64 entry in the existing PRoot/Wayland session."""
+"""Shared Windows x86 and x86-64 entry in the existing SRT/Wayland session."""
 import argparse
 import filecmp
 import fcntl

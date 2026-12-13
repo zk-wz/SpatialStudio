@@ -13,5 +13,5 @@
 
 ## 约定
 - xdg Close → `running=false` → 干净退出（打印 `clean exit`，exit 0）；连接/协议错误 exit 1/2。
-- 内存格式 little-endian ARGB8888（B,G,R,A 字节序）；池用 memfd_create + shm_open 兜底（PRoot-safe）。
+- 内存格式 little-endian ARGB8888（B,G,R,A 字节序）；池用 memfd_create + shm_open 兜底（SRT-safe）。
 - 修改模式图案必须同步更新 smoke 的 hash/探针断言与 bench 基线记录。

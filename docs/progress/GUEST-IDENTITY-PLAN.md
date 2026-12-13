@@ -38,6 +38,8 @@
 
 ## 首次文件与麦克风授权
 
+欢迎页移除中英文权限说明及其占位，保留“开始”后的系统授权流程。
+
 依据[首次使用](../design/GUEST-IDENTITY.md#首次使用)和[麦克风](../design/SPATIAL-DESKTOP.md#linux-应用麦克风)，先串行处理文件授权返回和录音请求，设置读取同一系统权限，再将前台会话接入现有 PipeWire 1.6.9。按 [Android 运行时权限](https://developer.android.com/training/permissions/requesting)、[AudioRecord](https://developer.android.com/reference/android/media/AudioRecord) 和 [PipeWire 流接口](https://docs.pipewire.org/page_streams.html) 使用系统录音和共享音源。手测覆盖授权、拒绝、返回、已有环境设置、ChatGPT 听写、停止及退出后麦克风释放和播放共存。
 
 ## 普通应用网络接口发现
@@ -45,3 +47,21 @@
 依照[设计](../design/GUEST-IDENTITY.md#普通应用网络接口发现)，先用普通 UID 确认 RTM_GETADDR、接口标志、UDP 及被拒绝的订阅范围，再为受管 Chromium 系列启动提供只读地址观察器，通过[Android 网络回调](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback)触发更新。按 [Chromium 地址跟踪](https://chromium.googlesource.com/chromium/src/+/main/net/base/address_tracker_linux.cc)的读取顺序提供地址与链路状态，保留 PRoot 原始错误和其它客户端路径。静态检查、Debug 编译部署后分别核对零候选 demo 与实际语音。证据见[本机对照](../research/device-validation-phase6.md#webrtc-本机对照)。
 
 已实现并完成 Debug 安装。默认 Chromium 页面从双方零候选恢复到双方各选中一对，双向回显成功。实际语音按用户决定交手测，[结果及未测范围](../research/device-validation-phase6.md#webrtc-默认接口修订)。
+
+## 2026-12-13 设备枚举中的身份映射
+
+依据 [statx 文件身份映射](../design/GUEST-IDENTITY.md#statx-文件身份映射)，先用独立追踪器测量等待，再减少宿主身份重复读取与无用的路径缓冲区清零。以原生、加速、纯 ptrace 和 SIGSYS 兼容回归核对身份、硬链接和拒绝结果，在同一设备对照目录查询、全量设备查询和 tty 查询。路径解析结果改变或吞掉权限错误的方案不进入产品。
+
+0016 已完成 Debug 构建、安装和[专项回归](../research/device-validation-phase6.md#proot-目录属性查询与-tabby-复验)。身份与拒绝行为通过，未证明枚举稳定提速。
+
+## 公共路径解析
+
+按[路径解析与绑定选择](../design/GUEST-IDENTITY.md#路径解析与绑定选择)，对照 [Termux PRoot](https://github.com/termux/proot/tree/master/src/path) 和本地锁定源码，先核对前缀方向、根、尾斜杠和嵌套绑定，再消除普通分量的重复拼接。通过主机路径对照和 Debug 的三种枚举核对结果与耗时，区分解析局部收益与整个枚举耗时。父链和属性不跨调用复用。
+
+0017 已完成主机对照、Debug 构建、覆盖安装及[公共路径验证](../research/device-validation-phase6.md#proot-公共路径拼接对照)。局部字符串工作减少，仍未证明完整扫描稳定提速。
+
+## 追踪事件的临时对象
+
+按[追踪事件的临时对象](../design/GUEST-IDENTITY.md#追踪事件的临时对象)，先测固定次数的 FD 查询与打开关闭在增加休眠线程时的表现，核对 [talloc 官方 API](https://talloc.samba.org/talloc/doc/html/group__talloc.html) 和锁定 2.4.3 的子节点释放实现，再复用每个任务的空容器。用生命周期、目录绑定、身份专项和真机同负载对照。不能以容器复用推断追踪次数下降。
+
+0018 已完成主机和 Debug 真机[追踪事件对照](../research/device-validation-phase6.md#追踪事件容器与设备目录替换对照)。复用容器减少了主机分配成本，完整扫描仍慢。两种缩短属性路径解析的实验分别在目录替换、链接改向时产生差异，未采用。

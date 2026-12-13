@@ -34,7 +34,7 @@
 |四角缩放、灰色半透明、拖动顺滑、松手网格吸附|复用公共外壳与尺寸事务，连续草稿与整数提交分离，同列宽高联合求解|§10|
 |底层不适配时重构，避免特判与过度防御|按职责改公共通路，删被替代驱动，不新增第二桌面/第二时钟/逐应用补丁|§4、§11|
 
-保持单Stage、单PRoot、单Smithay、独立业务WindowId、GPU主路径、真实Surface/generation/revision/ticket/首帧协议、后台驻留与聚焦冻结架。Shared WindowContainer、基础rootfs、环境补丁、网络、应用配方、媒体正文、原生自由窗距离/惯性不在改造范围；用户说暂不处理的文件管理器内部问题也不顺带修。
+保持单Stage、单SRT、单Smithay、独立业务WindowId、GPU主路径、真实Surface/generation/revision/ticket/首帧协议、后台驻留与聚焦冻结架。Shared WindowContainer、基础rootfs、环境补丁、网络、应用配方、媒体正文、原生自由窗距离/惯性不在改造范围；用户说暂不处理的文件管理器内部问题也不顺带修。
 
 ## 2. 版本、资料和可用工具
 

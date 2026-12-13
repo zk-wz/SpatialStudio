@@ -6,6 +6,3 @@
 	path = upstream/proot
 	url = https://github.com/termux/proot.git
 	ignore = dirty
-[submodule "upstream/libandroid-shmem"]
-	path = upstream/libandroid-shmem
-	url = https://github.com/termux/libandroid-shmem.git

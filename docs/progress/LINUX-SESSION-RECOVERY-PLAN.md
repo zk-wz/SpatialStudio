@@ -1,8 +1,8 @@
 # Linux 会话异常退出恢复实施 Plan
 
-依据[Spatial Shell 异常与恢复合同](../design/SPATIAL-SHELL.md#linux-会话异常退出后的恢复)和[头显现场记录](../research/device-validation-phase2.md#系统清理-proot-后的重新打开)，本轮处理系统终止共享 PRoot 后的客体回收与应用重新打开。
+依据[Spatial Shell 异常与恢复合同](../design/SPATIAL-SHELL.md#linux-会话异常退出后的恢复)和[头显现场记录](../research/device-validation-phase2.md#系统清理-proot-后的重新打开)，区分 SRT 正常停止与系统清理后的重新打开。
 
-1. 在 PRoot 现有 `--kill-on-exit` 启用时设置内核 tracer 退出回收选项。依据 Linux 6.12 的[退出路径](https://github.com/torvalds/linux/blob/v6.12/kernel/ptrace.c)及[克隆继承](https://github.com/torvalds/linux/blob/v6.12/include/linux/ptrace.h)，从首个 tracee 传给被跟踪的后代。维持单会话及宿主的供给停止保护。
+1. 按[会话收尾](../design/LINUX-RUNTIME.md#会话收尾)由 guest-init 在受保护事务结束后回收后代。异常退出时由监督器确认原会话退出，下一次打开复用原环境并等待新握手。
 2. 硬解每次创建监听使用新地址，关闭时退役监听及其连接，迟到的 accept 归旧监听关闭。启动环境失败记录缩放、语言或硬解准备项和异常类型，应用中心显示准备阶段的已有提示。
 3. 执行静态检查、Debug 编译和保留数据仅安装。用户手测 Full 中从应用中心打开融合版和一个轻量应用。若系统清理再发生，只重新打开一个应用，核对旧会话客体回收、新会话握手和窗口出图。后续诊断只需核对该次 ActivityManager 与应用事件。保持 Release 和性能验收待独立验证。
 

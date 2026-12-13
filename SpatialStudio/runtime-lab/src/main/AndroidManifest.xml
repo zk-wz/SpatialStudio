@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="SpatialStudio Runtime Lab" android:allowBackup="false">
+        <service android:name="com.zkwz.spatialstudio.platform.HostImageDecodeService" android:exported="false" android:isolatedProcess="true" android:process=":image_decode" />
+    </application>
+    <instrumentation android:name=".Compare" android:targetPackage="com.zkwz.spatialstudio.runtimelab" />
+</manifest>

@@ -799,7 +799,7 @@ static int fetch_cb(void *ctx, const char *url, const char *localpath, int force
     } else {
         snprintf(dest, sizeof(dest), "%s/%s", localpath, base + 1);
     }
-    /* PRoot turns link() into host-path .l2s symlinks that do not resolve in the guest. */
+    /* Use a copy for independent package data outside the .l2s store. */
     struct stat st;
     if (lstat(dest, &st) == 0) {
         if (S_ISLNK(st.st_mode)) {
@@ -846,7 +846,7 @@ static int load_handle(void) {
     }
     handle = alpm_initialize("/", "/var/lib/pacman", &err);
     if (!handle) return err == ALPM_ERR_HANDLE_LOCK ? 7002 : 7001;
-    /* PRoot cannot land libalpm's downloader sandbox / DownloadUser=alpm. */
+    /* SRT cannot land libalpm's downloader sandbox / DownloadUser=alpm. */
     alpm_option_set_disable_sandbox_filesystem(handle, 1);
     alpm_option_set_disable_sandbox_syscalls(handle, 1);
     mkdir("/var/cache/pacman", 0755);

@@ -39,7 +39,7 @@ class GuestProgramPathTest {
         assertEquals(script, guestProgramFile(root, "/usr/bin/app"))
     }
 
-    @Test fun prootLink2SymlinkTargetWithinRootfsIsSupported() {
+    @Test fun emulatedHardLinkTargetWithinRootfsIsSupported() {
         val root = tmp.newFolder("root")
         val program = executable(root, "usr/bin/program")
         link(root, "usr/bin/alias", program.absolutePath)

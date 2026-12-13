@@ -6,7 +6,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 
-/** Preserve the inode backing an executing ELF. In-place truncation can crash mapped PRoot guests. */
+/** Preserve the inode backing an executing ELF. In-place truncation can crash mapped SRT guests. */
 internal fun stageGuestExecutable(target: File, bytes: ByteArray) {
     if (!Files.isSymbolicLink(target.toPath()) && target.isFile && target.length() == bytes.size.toLong() && matchesExecutable(target, bytes)) return
     target.parentFile?.mkdirs()

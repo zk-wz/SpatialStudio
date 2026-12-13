@@ -135,24 +135,6 @@ class DeviceDebugProvider : ContentProvider() {
                         .put("sessionState", graph.supervisor.state.value.name))
                 }
             }
-            "syscall_cost", "syscall_cost_ptrace" -> {
-                val app = requireContext().applicationContext as SpatialApplication
-                app.graph.appScope.launch(Dispatchers.IO) {
-                    val body = runCatching {
-                        val executable = File(app.applicationInfo.nativeLibraryDir, "libspatial_syscall_cost.so")
-                        val command = if (method == "syscall_cost_ptrace") listOf(executable.absolutePath, "--ptrace") else listOf(executable.absolutePath)
-                        val process = ProcessBuilder(command).redirectErrorStream(true).start()
-                        try {
-                            check(process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) { "benchmark timeout" }
-                            val output = process.inputStream.bufferedReader().readText()
-                            check(process.exitValue() == 0 && output.length < 16384) { "benchmark failed" }
-                            JSONObject(output).put("result", "ok")
-                        } finally { if (process.isAlive) process.destroyForcibly() }
-                    }.getOrElse { JSONObject().put("result", "failed").put("reason", it.javaClass.simpleName) }
-                    writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION)
-                        .put("operation", method).put("requestId", requestId))
-                }
-            }
             "image_decoder_rejections" -> {
                 val app = requireContext().applicationContext as SpatialApplication
                 app.graph.appScope.launch(Dispatchers.IO) {

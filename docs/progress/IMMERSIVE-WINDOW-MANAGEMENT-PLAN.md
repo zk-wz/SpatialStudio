@@ -12,7 +12,7 @@
 
 ## 2. 平台依据与停止线
 
-工程`SpatialStudio/gradle/libs.versions.toml`声明Spatial BOM 6.1.9，`spatial-window-host/build.gradle.kts`通过版本目录使用该BOM；不升级SDK或改变单Stage/单PRoot/单Smithay及GPU内容路径。根与工程中未发现项目`.pico-env.json`，不把全局知识配置当项目版本证据。本轮未执行pico-cli或knowledge MCP，不做环境修复、Editor、模拟器或设备操作。
+工程`SpatialStudio/gradle/libs.versions.toml`声明Spatial BOM 6.1.9，`spatial-window-host/build.gradle.kts`通过版本目录使用该BOM；不升级SDK或改变单Stage/单SRT/单Smithay及GPU内容路径。根与工程中未发现项目`.pico-env.json`，不把全局知识配置当项目版本证据。本轮未执行pico-cli或knowledge MCP，不做环境修复、Editor、模拟器或设备操作。
 
 2026-11-15尝试读取[官方中文llms](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)及其[空间容器页面](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_了解空间容器-&-空间状态.md)，两者均不可达；有界回退到[官方6.1.9 TransformComponent](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-transform-component/index.html)，确认其父局部位置为米制、支持位置/旋转/缩放且为MainThread接口。该资料只支持沿用现有Entity变换设施，不证明真实环境光学中心、头显舒适度或跨Stage锚定。
 

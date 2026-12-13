@@ -9,7 +9,7 @@
 //!             2 = protocol/connection error.
 //!
 //! Pixel format: little-endian ARGB8888 (byte order B,G,R,A in memory).
-//! Buffer pool: memfd_create with shm_open fallback (PRoot-safe).
+//! Buffer pool: memfd_create with shm_open fallback (SRT-safe).
 
 use std::cell::Cell;
 use std::os::fd::{BorrowedFd, RawFd};

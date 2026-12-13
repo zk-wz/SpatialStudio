@@ -12,7 +12,7 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 
-/** Hosts an explicitly started Linux session, not an Activity or a new PRoot. */
+/** Hosts an explicitly started Linux session, not an Activity or a new SRT. */
 class RuntimeForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()

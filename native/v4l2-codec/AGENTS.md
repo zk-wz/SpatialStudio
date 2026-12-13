@@ -1,6 +1,6 @@
 # V4L2 codec adapter
 
-该模块实现Host-backed用户态V4L2多平面队列合同，以版本化真实Host codec协议执行解码。它不创建内核设备、不代理无关ioctl、不修改Chromium或Host窗口，也不把memfd伪报为dma-buf；显式队列与libc诊断入口分开；没有完整内核/PRoot设备接入，调用边界须明确记录。应用只消费V4L2结构、队列和真实缓冲，Host身份、预算、错误和断连不得伪造。
+该模块实现Host-backed用户态V4L2多平面队列合同，以版本化真实Host codec协议执行解码。它不创建内核设备、不代理无关ioctl、不修改Chromium或Host窗口，也不把memfd伪报为dma-buf；显式队列与libc诊断入口分开；没有完整内核/SRT设备接入，调用边界须明确记录。应用只消费V4L2结构、队列和真实缓冲，Host身份、预算、错误和断连不得伪造。
 
 依赖Linux UAPI及libc，独立于Android/PICO和应用专属FFmpeg；测试客户端可用FFmpeg解析码流及EGL呈现，但不得把私有FFmpeg decoder当作V4L2消费者。内存有界；显式库单线程拥有，libc入口单worker管理协议，释放/重置须等待在途事务；失败后显式关闭；标准不支持项返回真实errno。CPU上传与Chromium要求的dma-buf导入分开判断。
 

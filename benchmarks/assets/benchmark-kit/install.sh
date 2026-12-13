@@ -35,12 +35,12 @@ if [[ ${BENCH_INSTALL_SKIP_PACKAGES:-0} != 1 ]]; then
     fi
     PACMAN_CONFIG=/etc/pacman.conf
     if grep -qE '^DownloadUser[[:space:]]*=' /etc/pacman.conf; then
-        PACMAN_CONFIG="$CACHE_DIR/pacman-proot.conf"
+        PACMAN_CONFIG="$CACHE_DIR/pacman-guest.conf"
         sed -E 's/^DownloadUser[[:space:]]*=.*/DownloadUser = root/' /etc/pacman.conf > "$PACMAN_CONFIG"
         if ! grep -q '^DisableSandbox$' "$PACMAN_CONFIG"; then
             sed -i '/^DownloadUser = root$/a DisableSandbox' "$PACMAN_CONFIG"
         fi
-        echo '检测到 pacman 下载沙箱配置：PRoot 安装使用 DownloadUser=root + DisableSandbox。'
+        echo '检测到 pacman 下载沙箱配置：SRT 安装使用 DownloadUser=root + DisableSandbox。'
     fi
     pacman --config "$PACMAN_CONFIG" -Syu --needed --noconfirm \
         base-devel curl fio glmark2 mesa-utils python stress-ng sysbench time \

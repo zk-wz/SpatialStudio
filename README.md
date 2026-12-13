@@ -1,6 +1,6 @@
 # SpatialStudio
 
-SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应用平台。Arch Linux ARM 在 PRoot 中运行，Smithay/Wayland 将 Linux 应用窗口映射为空间中的独立平面窗口，Android/PICO 负责显示、输入和生命周期。
+SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应用平台。Arch Linux ARM 在 [Spatial Runtime（SRT）](docs/design/LINUX-RUNTIME.md) 中运行，Smithay/Wayland 将 Linux 应用窗口映射为空间中的独立平面窗口，Android/PICO 负责显示、输入和生命周期。
 
 主窗口提供首页、应用中心、窗口管理和设置；小组件仅在 Full Space 导航球中提供。应用中心通过内置 HTTPS 分发地址提供「检查更新」。高级说明由「设置 → 关于 → 高级」进入。图形主路径为 Vulkan Turnip/KGSL 与 OpenGL Zink→Turnip，支持多窗口、键鼠、输入法、剪贴板和音频。
 

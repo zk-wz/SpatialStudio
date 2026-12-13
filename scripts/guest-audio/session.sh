@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# Keep the core and policy in this PRoot process tree. Their DSOs have private RUNPATHs.
+# Keep the core and policy in this SRT process tree. Their DSOs have private RUNPATHs.
 set -e
 prefix=${BASH_SOURCE[0]%/*}
 export PIPEWIRE_MODULE_DIR="$prefix/modules" SPA_PLUGIN_DIR="$prefix/spa"

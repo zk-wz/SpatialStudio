@@ -67,7 +67,7 @@ internal class GuestServiceLaunch(
 }
 
 /**
- * Owns the single PRoot session: spawn, control socket, guest registry,
+ * Owns the single SRT session: spawn, control socket, guest registry,
  * bounded stop, persistence and recovery.
  *
  * Concurrency model: one actor thread (`dispatcher` = IO.limitedParallelism(1))
@@ -81,8 +81,7 @@ class RuntimeSupervisor internal constructor(
     private val context: Context,
     private val rootfs: RootfsManager,
     private val paths: RootfsPaths,
-    private val prootPath: File,
-    private val loaderPath: File,
+    private val spatialRuntime: File,
     private val guestInitPath: File,
 ) {
 
@@ -134,8 +133,7 @@ class RuntimeSupervisor internal constructor(
                 context = context.applicationContext,
                 rootfs = rootfs,
                 paths = RootfsPaths(File(context.filesDir, "linux")),
-                prootPath = File(nativeDir, "libspatial_proot.so"),
-                loaderPath = File(nativeDir, "libspatial_proot_loader.so"),
+                spatialRuntime = File(nativeDir, "libspatial_runtime.so"),
                 guestInitPath = File(nativeDir, "libspatial_guestinit.so"),
             )
         }
@@ -155,7 +153,7 @@ class RuntimeSupervisor internal constructor(
     val maintenanceState: StateFlow<SessionMaintenanceSnapshot> = maintenance.snapshot
 
     // ---- actor-confined mutable state (touched only on `dispatcher`) ------
-    private var prootProc: Process? = null
+    private var sessionProcess: Process? = null
     private var processWatchJob: Job? = null
     private var rootfsUse: AutoCloseable? = null
     private val foregroundUse = SessionForegroundUse(
@@ -182,10 +180,16 @@ class RuntimeSupervisor internal constructor(
         return use.use { action() }
     }
 
+    private val peerTable = File(context.cacheDir, "spatial-guest-peers")
+
     /** Unknown liveness retains ownership; a failed kill is not permission to replace the tree. */
     private fun releaseRootfsIfExited(): SessionProcessObservation {
-        val observed = observeSessionProcess(prootProc)
+        val observed = observeSessionProcess(sessionProcess)
         if (observed == SessionProcessObservation.NO_PROCESS || observed == SessionProcessObservation.EXITED) {
+            val segments = File(context.cacheDir, "spatial-guest-peers.shm")
+            segments.listFiles()?.forEach { it.delete() }
+            segments.delete()
+            peerTable.delete()
             maintenance.sessionExited()
             rootfsUse?.close()
             rootfsUse = null
@@ -208,10 +212,6 @@ class RuntimeSupervisor internal constructor(
         withContext(dispatcher) { sessionId.takeIf { machine.state == SessionState.RUNNING } }
     }
     private var helloDeferred: CompletableDeferred<Unit>? = null
-
-    /** Flag written from UI before start; read only at spawn time. */
-    @Volatile
-    private var noSeccomp: Boolean = false
 
     private data class PendingLaunch(
         val exit: CompletableDeferred<LaunchOutcome> = CompletableDeferred(),
@@ -251,7 +251,7 @@ class RuntimeSupervisor internal constructor(
         val json = JSONObject()
             .put("schemaVersion", STATE_FILE_SCHEMA)
             .put("state", machine.state.name)
-            .put("prootPid", prootProc?.let { if (runCatching { it.isAlive }.getOrDefault(true)) processPid(it) else 0 } ?: 0)
+            .put("sessionPid", sessionProcess?.let { if (runCatching { it.isAlive }.getOrDefault(true)) processPid(it) else 0 } ?: 0)
             .put("sessionId", sessionId)
         val tmp = File(paths.runtime, "supervisor-state.json.tmp")
         tmp.writeText(json.toString())
@@ -273,7 +273,7 @@ class RuntimeSupervisor internal constructor(
 
     private fun recoverStartupLocked() {
         if (machine.startupRecoveryComplete) return
-        val stale = machine.recoverStartup(hasOwnedProcess = prootProc != null)
+        val stale = machine.recoverStartup(hasOwnedProcess = sessionProcess != null)
         if (stale != null) {
             cleanupSocketFile()
             StructuredLog.event(
@@ -287,10 +287,6 @@ class RuntimeSupervisor internal constructor(
     }
 
     // ---- session lifecycle -------------------------------------------------
-
-    fun setNoSeccomp(enabled: Boolean) {
-        noSeccomp = enabled
-    }
 
     suspend fun startSession(): Boolean {
         val operation = maintenance.tryUse() ?: return false
@@ -308,7 +304,7 @@ class RuntimeSupervisor internal constructor(
             gate.withLock {
                 val reuse = withContext(dispatcher) {
                     reuseRunning && machine.state == SessionState.RUNNING && guestOut != null &&
-                        observeSessionProcess(prootProc) == SessionProcessObservation.RUNNING
+                        observeSessionProcess(sessionProcess) == SessionProcessObservation.RUNNING
                 }
                 if (reuse) return@withLock true
                 val prepared = withContext(dispatcher) { prepareStartLocked() } ?: return@withLock false
@@ -321,10 +317,10 @@ class RuntimeSupervisor internal constructor(
         val hello = CompletableDeferred<Unit>()
     }
 
-    /** State checks + PRoot spawn; runs on the actor thread. */
+    /** State checks + SRT spawn; runs on the actor thread. */
     private fun prepareStartLocked(): StartHandshake? {
         recoverStartupLocked()
-        val oldProcessUnresolved = prootProc?.let { runCatching { it.isAlive }.getOrDefault(true) } ?: false
+        val oldProcessUnresolved = sessionProcess?.let { runCatching { it.isAlive }.getOrDefault(true) } ?: false
         if (!machine.onStartRequest(previousProcessAlive = oldProcessUnresolved)) {
             stateFlow.value = machine.state
             return null
@@ -343,8 +339,8 @@ class RuntimeSupervisor internal constructor(
             return null
         }
         val rootfsDir = paths.rootfsDir(rootfs.installedVersion())
-        if (!rootfsDir.isDirectory || !prootPath.isFile || !loaderPath.isFile) {
-            failSessionLocked(ErrorCode.SESSION_START_FAILED, "missing proot/loader/rootfs")
+        if (!rootfsDir.isDirectory || !spatialRuntime.isFile) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "missing runtime/rootfs")
             return null
         }
         // guest-init re-stage: the rootfs install stages it once, but an app
@@ -381,10 +377,7 @@ class RuntimeSupervisor internal constructor(
             runCatching { android.system.Os.mkfifo(audioFifo.absolutePath, 438) }
         }
         paths.home.mkdirs()
-        // PRoot --link2symlink backing store (host path). Must exist: if
-        // PROOT_L2S_DIR is set but missing, guest link(2) fails instead of
-        // falling back. Android SELinux denies file:{link} for both
-        // untrusted_app and shell (device-validation-phase2 §15).
+        // Shared backing store for emulated hard links in the guest root.
         val l2sDir = File(rootfsDir, ".l2s")
         if (!l2sDir.isDirectory && !l2sDir.mkdirs()) {
             failSessionLocked(ErrorCode.SESSION_START_FAILED, "mkdir rootfs/.l2s failed")
@@ -417,7 +410,7 @@ class RuntimeSupervisor internal constructor(
             return null
         }
         if (!spawnSession(rootfsDir)) {
-            failSessionLocked(ErrorCode.SESSION_START_FAILED, "proot spawn failed")
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "runtime spawn failed")
             return null
         }
         return handshake
@@ -447,53 +440,21 @@ class RuntimeSupervisor internal constructor(
         sessionAccount = account
 
         // guest-init OWNS the FILESYSTEM control socket inside the guest
-        // (PRoot binds the runtime dir, so the path is the same file we see
+        // (SRT binds the runtime dir, so the path is the same file we see
         // host-side). Android's LocalServerSocket cannot create filesystem
         // sockets, so the supervisor connects as a client instead.
         val sockPath = File(paths.runtime, SOCKET_NAME)
         sockPath.delete()
 
         val argv = listOf(
-            prootPath.absolutePath,
-            "-0",
-            "-r", rootfsDir.absolutePath,
-            "-b", "$runtimeDir:/run/spatialdesktop",
-            "-b", "$homeDir:/home",
-            // Separate host filesystem view, including public storage and mounted volumes.
-            // This changes path visibility, never the real Android UID/DAC/SELinux rights.
-            "-b", AndroidFilesystem.ROOT_BIND,
-            // Baseline binds (proot-distro parity, Phase 2 task 4 "最小 bind"):
-            // host /dev supplies pts/ptmx/kgsl-3d0/dma_heap/system plus
-            // null/zero/urandom/random and /dev/fd -> /proc/self/fd
-            // (device-validated symlink). /dev/dri is visible but
-            // SELinux-denied on open - same as physical reality.
-            "-b", "/dev",
-            "-b", "/proc",
-            // /sys is bound but unreadable for the app uid (SELinux); the
-            // selinuxfs subtree is replaced by an empty app dir so guest
-            // probes get ENOENT instead of EACCES (proot-distro parity).
-            "-b", "/sys",
-            // Host /dev/shm does not exist on this device; bind an app
-            // runtime dir instead.
-            "-b", "$runtimeDir/devshm:/dev/shm",
-            "-b", "$runtimeDir/sysfs-selinux:/sys/fs/selinux",
-            // link2symlink writes HOST-absolute targets
-            // (/data/user/0/<pkg>/files/linux/<ver>/rootfs/.l2s/...).
-            // Keep guest /data limited to this rootfs for link2symlink resolution.
-            // The separate /mnt/android host view does not replace guest /data.
-            "-b", "${rootfsDir.absolutePath}:${rootfsDir.absolutePath}",
-            "-w", account.home,
-            // Android SELinux neverallows hard links for the app uid.
-            // termux/proot --link2symlink intercepts link(2) and rewrites it
-            // to symlink + rootfs/.l2s backing files (proot-distro default).
-            // Without this, pacman packages that ship hardlinked names
-            // (gcc/binutils /usr/bin/gcc ↔ g++ ↔ c++ …) fail with
-            // "cannot create ... Permission denied".
-            "--link2symlink",
-            "--kill-on-exit",
-            "--sysvipc",
-            "/sbin/guest-init",
-            "/run/spatialdesktop/control.sock",
+            spatialRuntime.absolutePath, "session", "sbin/guest-init",
+            "0,0,0,0,1,${account.uid},${account.gid},0", peerTable.absolutePath, "--links=$rootfsDir/.l2s",
+            "--mount=/run/spatialdesktop:$runtimeDir", "--mount=/home:$homeDir",
+            "--bind=${AndroidFilesystem.ROOT}:/", "--bind=/dev:/dev",
+            "--bind=/proc:/proc", "--bind=/sys:/sys",
+            "--mount=/dev/shm:$runtimeDir/devshm",
+            "--mount=/sys/fs/selinux:$runtimeDir/sysfs-selinux",
+            account.home, "/sbin/guest-init", "/run/spatialdesktop/control.sock",
         )
         val env = mapOf(
             "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -503,28 +464,24 @@ class RuntimeSupervisor internal constructor(
             "LANG" to "C.UTF-8",
             "TERM" to "xterm-256color",
             "XDG_RUNTIME_DIR" to "/run/spatialdesktop",
-            "PROOT_LOADER" to loaderPath.absolutePath,
-            "PROOT_TMP_DIR" to File(paths.runtime, "tmp").absolutePath,
-            // Host path: the tracer creates .l2s.* files here via host syscalls.
-            "PROOT_L2S_DIR" to File(rootfsDir, ".l2s").absolutePath,
-        ) + if (noSeccomp) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()
+        )
 
         val pb = ProcessBuilder(argv).apply {
-            directory(context.filesDir)
+            directory(rootfsDir)
             environment().clear()
             environment().putAll(env)
             redirectErrorStream(true)
         }
         return try {
             val proc = pb.start()
-            prootProc = proc
+            sessionProcess = proc
             StructuredLog.event(
                 LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
                 result = "ok",
                 fields = mapOf(
-                    "state" to "starting", "prootPid" to processPid(proc).toString(),
-                    "noSeccomp" to noSeccomp.toString(),
-                    "link2symlink" to "true",
+                    "runtime" to "spatial",
+                    "state" to "starting", "sessionPid" to processPid(proc).toString(),
+                    "hardLinkStore" to ".l2s",
                     "androidFilesystem" to AndroidFilesystem.ROOT,
                     "allFilesAccess" to android.os.Environment.isExternalStorageManager().toString(),
                 ),
@@ -535,10 +492,10 @@ class RuntimeSupervisor internal constructor(
             processWatchJob = scope.launch(dispatcher) {
                 watchSessionProcess(proc) { exitCode ->
                     // A late exit from an older session must not affect its replacement.
-                    if (prootProc === proc) {
+                    if (sessionProcess === proc) {
                         releaseRootfsIfExited()
                         if (machine.state == SessionState.STARTING || machine.state == SessionState.RUNNING) {
-                            failSessionLocked(ErrorCode.SESSION_START_FAILED, "PRoot process exited (exitCode=$exitCode)")
+                            failSessionLocked(ErrorCode.SESSION_START_FAILED, "Linux runtime exited (exitCode=$exitCode)")
                         }
                     }
                 }
@@ -608,7 +565,7 @@ class RuntimeSupervisor internal constructor(
                 File(paths.runtime, SOCKET_NAME).absolutePath,
                 LocalSocketAddress.Namespace.FILESYSTEM,
             )
-            // guest-init binds after PRoot bootstrap; connect with retries
+            // guest-init binds after SRT bootstrap; connect with retries
             var sock: LocalSocket? = null
             val deadline = System.currentTimeMillis() + CONNECT_TIMEOUT_MS
             while (sock == null && System.currentTimeMillis() < deadline) {
@@ -783,7 +740,7 @@ class RuntimeSupervisor internal constructor(
         if (machine.state != SessionState.STARTING && machine.state != SessionState.RUNNING && machine.state != SessionState.STOPPING) {
             return
         }
-        if (!maintenance.hasProtectedCommands()) runCatching { prootProc?.destroyForcibly() }
+        if (!maintenance.hasProtectedCommands()) runCatching { sessionProcess?.destroyForcibly() }
         releaseRootfsIfExited()
         controlJob?.cancel()
         controlJob = null
@@ -1024,7 +981,7 @@ class RuntimeSupervisor internal constructor(
             } catch (_: IOException) {
             }
         }
-        val proc = prootProc
+        val proc = sessionProcess
         val stopped = if (proc == null) ProcessStopResult.EXITED else stopSessionProcess(
             proc, STOP_TIMEOUT_MS, FORCE_STOP_TIMEOUT_MS,
         ) {
@@ -1049,7 +1006,7 @@ class RuntimeSupervisor internal constructor(
         closeSocketLocked()
         processWatchJob?.cancel()
         processWatchJob = null
-        prootProc = null
+        sessionProcess = null
         releaseRootfsIfExited()
         helloDeferred = null
         machine.onStopped()

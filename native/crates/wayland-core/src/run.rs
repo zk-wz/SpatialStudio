@@ -63,7 +63,7 @@ fn peer_cred(stream: &UnixStream) -> Option<(u32, u32)> {
 }
 
 /// The Wayland socket lives in the app's private dir; the kernel peer uid must
-/// match the app uid (PRoot does not change uids). Foreign peers are dropped.
+/// match the app uid (SRT does not change uids). Foreign peers are dropped.
 fn peer_is_same_uid(stream: &UnixStream) -> bool {
     // SAFETY: getuid has no preconditions
     let my_uid = unsafe { libc::getuid() };

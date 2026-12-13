@@ -16,7 +16,7 @@ su -c './install.sh'
 安装会使用 `pacman -Syu --needed` 完成一次完整升级并安装依赖，不进行 partial upgrade。
 全新 Arch Linux ARM rootfs 如果没有 pacman 公钥环，安装器会先执行
 `pacman-key --init` 和 `pacman-key --populate archlinuxarm`。
-若镜像启用了 PRoot 内核不支持的 pacman Landlock/下载用户沙箱，安装器会在 `.cache`
+若镜像启用了当前运行环境不支持的 pacman Landlock/下载用户沙箱，安装器会在 `.cache`
 生成临时配置，改用 `DownloadUser=root` 和 `DisableSandbox`；仓库签名策略保持不变。
 Zstd 1.5.7（资产使用 `.tgz` 后缀，避免 Android 构建时透明解压）与固定提交的
 STREAM 源码已随套件提供并在使用前校验 SHA-256，设备无需

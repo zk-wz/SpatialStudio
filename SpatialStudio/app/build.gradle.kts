@@ -37,6 +37,15 @@ if (!selectedNdkProperties.isFile) {
     throw GradleException("Selected Android NDK is missing source.properties: $selectedNdkHome")
 }
 val nativeBinariesDir = layout.buildDirectory.dir("nativeBinaries")
+val buildSpatialRuntime by tasks.registering(Exec::class) {
+    val runtime = rootProject.file("spatial-runtime")
+    val binary = nativeBinariesDir.get().file("arm64-v8a/libspatial_runtime.so").asFile
+    inputs.dir(runtime.resolve("src"))
+    inputs.file(runtime.resolve("build.sh"))
+    outputs.file(binary)
+    doFirst { binary.parentFile.mkdirs() }
+    commandLine("bash", runtime.resolve("build.sh"), binary)
+}
 val initializationGate = providers.gradleProperty("initializationGate").orElse("false").get().let {
     it.toBooleanStrictOrNull() ?: throw GradleException("initializationGate must be true or false")
 }
@@ -60,19 +69,6 @@ if (initializationGate) tasks.matching { it.name == "assembleDebug" }.configureE
         }
     }
 }
-// Debug-only bounded raw-syscall benchmark; never packaged in Release.
-val syscallCostJniDir = layout.buildDirectory.dir("syscallCostJni")
-val buildSyscallCost by tasks.registering(Exec::class) {
-    val output = syscallCostJniDir.get().file("arm64-v8a/libspatial_syscall_cost.so").asFile
-    val source = rootProject.file("../scripts/tests/proot-syscall-cost.c")
-    val compiler = selectedNdkHome.resolve("toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang")
-    inputs.files(source, selectedNdkProperties)
-    inputs.property("ndkHome", selectedNdkHome.absolutePath)
-    outputs.file(output)
-    doFirst { output.parentFile.mkdirs() }
-    commandLine(compiler.absolutePath, "-O2", "-Wall", "-Wextra", "-Werror", "-fPIE", "-pie", source.absolutePath, "-o", output.absolutePath)
-}
-tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(buildSyscallCost) }
 tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn(":debug-artifact-cache:assembleDebug") }
 
 val childWindowTransparentEdgeDp =
@@ -168,24 +164,6 @@ val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
     outputs.file(spatialNativeSo)
 }
 
-val buildProotNative = tasks.register<Exec>("buildProotNative") {
-    group = "build"
-    description = "Builds standalone PRoot + guest loader with the Linux toolchain"
-    workingDir = rootProject.file("..")
-    linuxScript("../scripts/build-proot-linux.sh")
-    // PRoot upstream sources are frozen by versions/manifest.json; changes flow
-    // through the build script or the patch set, so those are the inputs.
-    inputs.files(
-        rootProject.file("../scripts/build-proot-linux.sh"),
-        rootProject.file("../upstream/patches"),
-        rootProject.file("../versions/manifest.json"),
-    )
-    outputs.files(
-        layout.buildDirectory.file("nativeBinaries/arm64-v8a/libspatial_proot.so"),
-        layout.buildDirectory.file("nativeBinaries/arm64-v8a/libspatial_proot_loader.so"),
-    )
-}
-
 val buildGuestInit = tasks.register<Exec>("buildGuestInit") {
     dependsOn(prepareUsvg)
     group = "build"
@@ -257,15 +235,12 @@ tasks.register<Sync>("syncLibmpvJni") {
     outputs.dir(mediaJniDir)
 }
 
-tasks.register<Copy>("syncXkbCommonJni") {
+// nativeBinaries also contains probes and can retain outputs from older builds.
+val runtimeJniDir = layout.buildDirectory.dir("runtimeJniLibs")
+val syncRuntimeJni by tasks.registering(Sync::class) {
     group = "build"
-    description = "Copies libxkbcommon.so into build/nativeBinaries (jniLibs source dir)"
-    dependsOn(buildXkbCommon)
-    from(rootProject.file("../tools/xkbcommon-android/lib"))
-    include("libxkbcommon.so")
-    into(nativeBinariesDir.map { it.dir("arm64-v8a") })
-    inputs.files(buildXkbCommon.map { it.outputs.files })
-    outputs.dir(nativeBinariesDir.map { it.dir("arm64-v8a") })
+    from(buildSpatialRuntime, buildGuestInit, buildXkbCommon)
+    into(runtimeJniDir.map { it.dir("arm64-v8a") })
 }
 
 val buildGuestClient = tasks.register<Exec>("buildGuestClient") {
@@ -297,7 +272,7 @@ val buildGuestClient = tasks.register<Exec>("buildGuestClient") {
 // Shell builders and AGP must use the same explicitly selected host NDK.
 tasks.withType<Exec>().configureEach {
     environment("ANDROID_NDK_HOME", selectedNdkHome.absolutePath)
-    if (name in setOf("buildProotNative", "buildXkbCommon", "buildLibmpvAndroid")) {
+    if (name in setOf("buildXkbCommon", "buildLibmpvAndroid")) {
         inputs.file(selectedNdkProperties)
         inputs.property("ndkHome", selectedNdkHome.absolutePath)
     }
@@ -396,9 +371,7 @@ tasks.named("preBuild") {
     dependsOn(
         verifyNativeJniExports,
         "syncNativeJni",
-        "syncXkbCommonJni",
-        buildProotNative,
-        buildGuestInit,
+        syncRuntimeJni,
         buildGuestClient,
         buildMesa,
         buildGpuClients,
@@ -485,13 +458,11 @@ android {
             pickFirsts += "**/libc++_shared.so"
         }
     }
-    sourceSets["main"].jniLibs.srcDir(nativeBinariesDir)
+    sourceSets["main"].jniLibs.srcDir(runtimeJniDir)
     sourceSets["main"].jniLibs.srcDir(rustJniDir)
     sourceSets["main"].java.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/app"))
     sourceSets["main"].assets.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/app-assets"))
-    // New-engine promotion is gated on Debug device evidence. Release retains framework.
     sourceSets["debug"].jniLibs.srcDir(mediaJniDir)
-    sourceSets["debug"].jniLibs.srcDir(syscallCostJniDir)
     if (fullStageEnvironmentDemo) {
         sourceSets["debug"].manifest.srcFile("src/environmentDemo/AndroidManifest.xml")
         sourceSets["debug"].java.srcDir("src/environmentDemo/java")

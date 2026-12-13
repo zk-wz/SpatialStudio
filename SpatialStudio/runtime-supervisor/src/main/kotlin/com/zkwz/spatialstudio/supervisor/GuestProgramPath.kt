@@ -22,7 +22,7 @@ internal fun guestProgramFile(rootfs: File, guestPath: String): File? {
                 if (Files.isSymbolicLink(next)) {
                     if (++links > 40) return null
                     val target = runCatching { Files.readSymbolicLink(next) }.getOrNull() ?: return null
-                    // PRoot link2symlink also creates host-absolute links into this rootfs.
+                    // SRT hard-link emulation also creates host-absolute links into this rootfs.
                     val relative = if (target.isAbsolute) {
                         current = root
                         if (target.startsWith(root)) root.relativize(target).toString()

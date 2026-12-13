@@ -34,7 +34,7 @@
 
 - `fetch-shared-fonts-linux.sh`：字体制作归显式补丁维护入口，结果随最终补丁成品提供；普通APK构建不通过该入口下载补丁制作材料或重复打包字体负载。
 
-- `bootstrap-linux.sh`：Arch/Ubuntu 共用初始化入口，校验已有全局 SDK/NDK/JDK，复用全局 Rust、Cargo 工具、Meson/Ninja/Zig；缺失 Cargo 工具进入全局 Cargo home，缺失 Zig 进入用户数据目录。带补丁的 host PRoot/talloc 从锁定源码构建到 `tools/host-proot/`，保留 loader 地址约束；Arch 仅准备项目签名 keyring，不下载第二套宿主环境，Ubuntu 才准备固定 `tools/arch-host`。
+- `bootstrap-linux.sh`：Arch/Ubuntu 共用初始化入口，校验已有全局 SDK/NDK/JDK，复用全局 Rust、Cargo 工具、Meson/Ninja/Zig；缺失 Cargo 工具进入全局 Cargo home，缺失 Zig 进入用户数据目录。宿主 PRoot/talloc 从锁定源码构建到 `tools/host-proot/`，保留 loader 地址约束；Arch 仅准备项目签名 keyring，不下载第二套宿主环境，Ubuntu 才准备固定 `tools/arch-host`。
 - 项目Zig编译缓存默认放tools/zig-cache-global，标准ZIG_GLOBAL_CACHE_DIR可显式覆盖；清空项目工具目录即可排除旧Zig对象，已安装的全局编译器保留。
 
 - `fetch-mesa-source-linux.sh`：从统一版本配置取得固定Mesa源码并核对原始摘要，用于源码维护或已授权的源码检查；Guest驱动和依赖由已发布最终补丁成品提供，普通APK构建不重新制作其负载。
@@ -43,14 +43,14 @@
   `test-window-close-linux.sh` 链接生产 peer_process.rs，实测 Unix socket 子进程 pidfd 身份、
   信号与退出；SO_PEERPIDFD 不可用必须报失败，不能把未运行的身份检查算通过。
 - `run-arch-linux.sh`：有全局 pacman 时直接复用 Arch 宿主工具，否则进入固定 Arch 构建域；由 launcher 内部设置构建模式，不作为本机配置入口。ARM 目标依赖统一经 `lib/arch-build-common.sh`，使用项目 keyring、数据库、缓存与 sysroot，不写宿主包状态。
-- `run-arch-native-linux.sh`：在支持用户/挂载命名空间的Linux开发机原生执行同一项目Arch工具链，保持真实UID和固定`/work`，启动构建代码前清除全部命名空间能力。挂载随进程树退出回收，宿主不支持时明确失败；该入口只用于开发机构建，目标设备仍使用单PRoot会话。
+- `run-arch-native-linux.sh`：在支持用户/挂载命名空间的Linux开发机原生执行同一项目Arch工具链，保持真实UID和固定`/work`，启动构建代码前清除全部命名空间能力。挂载随进程树退出回收，宿主不支持时明确失败；该入口只用于开发机构建，目标设备仍使用单SRT会话。
 - Host libmpv 由 Gradle 直接调用 `build-libmpv-android-linux.sh`，复用宿主全局 autotools/Ninja 和 Android NDK，不为这条 Android 交叉编译路径初始化另一份宿主软件包。
 - Gradle资产任务只调用Bash/Linux脚本；读取固定rootfs国内镜像清单和versions/environment-patches.json选中配方的artifact.json，仅编入链接、版本、大小、摘要及有序分卷元数据。已有发布清单直接复用，不下载rootfs/补丁、不执行补丁制作或打包运行负载，缺少有效清单明确中断；补丁制作和上传使用独立显式入口。
 - 项目自身Guest代码从源码编译，编译依赖归项目工具链与正常依赖配置，不绑定补丁制作机的sysroot快照，不要求从GitCode取得中间静态材料。来源、签名与许可证校验保持；基础rootfs固定字节不随编译或补丁维护变化。
 - PackageService 缓存绑定 C/头文件与构建脚本的文件状态；无 stamp 或输入变化必须重编，
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
-- `test-package-pages-linux.sh` 在选定的 Arch 全局宿主或隔离域链接真实 libalpm、运行生产 C 输出；同时校验宿主 libalpm 实际生成的 files 元数据，并覆盖损坏 framing、合法空文件、backup-only、缓存 count 漂移及行长度/合法控制字节，不替代 ARM PRoot 元数据 Gate。
+- `test-package-pages-linux.sh` 在选定的 Arch 全局宿主或隔离域链接真实 libalpm、运行生产 C 输出；同时校验宿主 libalpm 实际生成的 files 元数据，并覆盖损坏 framing、合法空文件、backup-only、缓存 count 漂移及行长度/合法控制字节，不替代 ARM SRT 元数据 Gate。
   database-state-test 通过真实文件变动及 libalpm 验证缓存重载、旧分页/计划/提交拒绝、
   配置保留、并发 reader lock、外部锁保留及非读取 peer 超时后的锁释放；真实 libalpm
   空计划按 no-op 完成，验证丢响应/重载后的终态保留，不下载、安装或删除实际包。
@@ -61,24 +61,18 @@
   请求 schema 状态回归另有 16 项完成标记，坏输入不得改变确认 tx/计划/phase/event fd。
   desc 23 项 framing 与 local integrity 34 条 RPC 完成标记同样必需；prepare 先删除本轮
   reports，不能从上次结果假绿。覆盖 startup 损坏/重载/恢复、特殊文件、目录-cache
-  对应、终态/stale plan、最小 desc/空库与宿主实际 writer，仍不替代 ARM PRoot。
+  对应、终态/stale plan、最小 desc/空库与宿主实际 writer，仍不替代 ARM SRT。
   纳入 assembleDebug 后的主机 Gate；测试夹具免签名不改变产品 Required 签名策略。
 - `test-package-requests-linux.sh` 用项目 Zig 运行 22 项真实 socket framing/输入预算测试，
   纳入 `build-linux.sh`；同源码可用项目 NDK 编译给指定模拟器，不替代 ARM guest Gate。
   另跑 package-request-test 的 65 项请求 schema 边界；test_package_requests.py 用固定
   seed 与 Python JSON parser 独立生成 4000 项语料，C 和 Android 原生都可消费同一文件。
 
-- `build-proot-linux.sh` 的缓存绑定 PRoot 源码、补丁、构建脚本、版本清单及静态依赖的文件状态；缺少主程序或 loader、输入变化时重新编译，并清理旧 `.o/.d` 依赖，不能仅因二进制存在或 GNUmakefile 时间未变化跳过修复。
-- `test-proot-seccomp-linux.sh` 在项目 tmp 构建锁定源码及全部补丁，实测原生内核、PRoot 加速与普通 ptrace 三种路径下的 SIGSYS；检查原始参数、返回值/errno、重复调用、fork/线程、无 handler 与被屏蔽客户端陷阱的 SIGSYS 终止、无编号兼容、fake-root avoider，以及被吞掉的已屏蔽宿主陷阱后处理器与屏蔽状态恢复。客户端零标记陷阱必须保留，宿主陷阱夹具在PRoot启动前安装；内核拒绝不得提前创建SysV对象，覆盖过滤叠加、参数、exec及TSYNC。普通ptrace缺少安全中介时明确拒绝过滤器安装。同时核对setns无效FD不能成功、unshare/clone/clone3原始namespace标志与调用内存保持、宿主拒绝必须报失败；另核对普通、Qt JIT、PHP及apk名称的memfd均使用真实内核结果，封印后pwrite确实被拒绝。新增statx回归核对非法参数/保留mask错误、目录FD及AT_FDCWD空路径、硬/软链接、删除后FD、虚拟UID及seccomp拒绝；宿主陷阱兼容不伪造出生时间。必须匹配父进程完成标记；不创建GUI，不替代ARM Debug真机验证。
-
-PRoot netlink回归在外层安装真实seccomp ERRNO策略，分别拒绝AF_NETLINK创建及只读RTM_GETADDR发送；原生、加速与普通ptrace均须保持EACCES、实际AF_NETLINK描述符、空接收队列及普通Unix socket，禁止替换协议、生成成功ACK或打印接口/地址正文。该检查纳入test-proot-seccomp-linux.sh，不创建GUI，不替代目标设备的应用关闭复验。
-
-补丁系列幂等检查由lib/check-patch-series.py在项目tmp的独立副本逆序验证，处理后续补丁覆盖早期补丁的情况；不在实际工作区反向应用补丁。Android共享内存key检查使用scripts/tests/android-shmem-key.c，核对失败及时返回及真实创建/查找/删除，不创建窗口。
+补丁系列幂等检查由lib/check-patch-series.py在项目tmp的独立副本逆序验证，处理后续补丁覆盖早期补丁的情况；不在实际工作区反向应用补丁。
 
 ## 当前设备入口
 
 GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 制品管理](../docs/guides/GITCODE.md)执行。
-
 
 - Debug management_resize只选择已绑定管理主面板，经:spatial-window-host的PICO适配器请求物理像素尺寸；回执只证明调用完成，必须读取management_windows并查看management_capture核对实际边界、列数及布局，不操作Linux或媒体窗口。
 
@@ -146,7 +140,6 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 
 - appcenter_device_gate.py的audit按当前客户端清单核对全部=官方可下载入口、其他=未收录本地入口，要求来源与分类一致且两者互斥；内置终端保留开发。未知本地入口无需APK图标，使用实际desktop图标或通用图形，不能因缺图标删除用户入口。
 
-
 - 当前APK构建、安装、应用供给接入、smoke、benchmark和其他设备实验统一使用Debug及本地testing来源。只有用户当轮明确要求Android Release专项才进入对应分支；任务完成不自动附Release换装命令。目录releaseId和Guest优化构建不是Android Release，脚本Release分支只验证静态项。
 - PICO OS logcat 只可靠保留 INFO+；DEBUG 事件必须读取 app-private JSONL。
 - JSONL 是轮转文件；段内断言使用唯一 run/request ID 或末行 sentinel，禁止用固定字节
@@ -163,9 +156,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 
 `test-renderer-sync-linux.sh`链接生产同步实现，检查真实FD的超时、就绪、挂断及无效描述符，以及缓存同步瞬态重试和永久错误；Debug构建入口执行，不能替代GPU真机同步检查。
 
-
 ### 真机验证次数与窗口预算
-
 
 - 本节仅约束当前会话已明确授权的 Agent 测试；未获授权时不复现、不启动应用、不运行测试，完成静态检查、构建及仅安装后交用户手动测试。应用降级、最终交付版本和 Gate 的证据要求不构成自动测试授权。
 - 应用故障先按根规范确定目标设备与运行架构的支持范围；只采集能区分具体底层错误和宿主能力限制的证据。已有证据明确缺少能力时标受限并结束该范围的实验，不把启动成功作为继续修改或开窗的强制目标；用户接受降级并改变配置后，仍须实际验证该配置的运行行为。
@@ -214,12 +205,9 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 
 - test-guest-init-linux.sh 用项目 Zig/Rust 静态构建当前宿主架构的生产 guest-init，
   真实 socket 测试供给失联、子树排空、普通命令共存、无效帧与 subreaper 拒绝；
-  仅在项目 tmp 操作，不执行包事务。纳入 build-linux.sh；不替代 ARM PRoot Gate。
-  --with-host-proot 额外通过项目已有宿主 PRoot 复验，同样不代表 ARM ptrace 环境。
+  仅在项目 tmp 操作，不执行包事务。纳入 build-linux.sh；不替代 ARM SRT Gate。
 
 - `appcenter_device_gate.py` 仅 Debug 真机（拒绝 emulator-*），通过 DUMP 保护的 Provider 驱动实际 StoreController；覆盖签名目录、列表、离线卸载、缓存重装、另一候选保留和内置终端，保留选定候选给用户手测。`--mode open` 只请求现有统一启动；Command/TimedOut不等同实际窗口或像素通过。service.py启动时调用AppCenterServer/scripts/device.py恢复来源反向端口并从头显验证实际可达性，USB守护在断连后自动修复；这不启动应用或执行安装事务，也不能替代产品安装Gate。不复制设备序列号到源码。
-
-
 
 - appcenter_device_gate.py 的 --app 来自与 APK 相同的版本选择列表（--selection）；宿主文件锁在ADB/服务操作前拒绝并发Gate；cycle 对实际 StoreController 执行安装→离线卸载→缓存重装，安装和卸载均单次请求直接执行并等待终态；并保持其它候选索引；检查固定共享入口包真实版本，离线/卸载/重装各步不出现当前策略声明的辅助入口。LibreOffice 三入口共包，删除/恢复按整套索引判断；open-twice 核验重复 BUSY 与占用释放，命令 TimedOut 不代表出图。
 
@@ -235,15 +223,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 
 管理窗口Debug截图及滚动检查使用DeviceDebugProvider的management_capture、management_tap和management_swipe，通过scripts/adb-linux.sh调用；只取当前绑定的管理Activity，不选择Linux窗口。先以PixelCopy截图确认坐标，再注入一次对应点击或滑动，结果位于app cache/device-debug；拉回本轮证据后精确清理JSON/PNG，不作为头显最终合成或实体手感证据。
 
-PRoot目录FD回归使用bash scripts/test-proot-seccomp-linux.sh --suite dirfd，覆盖普通用户FD错误恢复、虚拟root旧路径、ptrace、文件/目录绑定及真实拒绝；root撤销祖先权限后的隐藏硬链接类型差异仍属已知旧缺陷，不纳入新增非root断言。
-
-### PRoot系统调用耗时对照
-
-使用当前Debug的python3 scripts/proot_syscall_cost_gate.py执行一次原生、既有单PRoot和最小ptrace对照；需要已准备的Arch ARM sysroot，保持原应用，不新建Linux窗口。入口核对真实UID、SELinux、CPU范围、nice、cpu/cpuset组及结果，任一不同即拒绝耗时判断，不自动重跑。微基准成功不代替原故障操作；设备权限错误保留，不能据单次差值发布性能修复。探针与子进程结束后清理夹具，不改会话亲和性或系统保护。
-
 默认应用仓库由`AppCenterServer/scripts/initial-apps.py`自动从本机已有或公开下载合集生成；不要求历史快照、发布者私钥、既有应用服务或相同底座哈希。保留包原签名，并按本轮文件生成安装清单；Debug使用testing，Android Release仍拒绝testing。流程见[默认软件供给](../AppCenterServer/docs/initial-apps-validation.md)。
-
-PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite lifecycle`，在原生、加速及纯ptrace三种模式分别检查50项线程、fork、信号退出、exec及Guest ptrace通知；完整保护回归入口保持不变，真机须运行最终Debug内的相同ARM用例，不能由主机结果代替。
 
 `initialization_gate.py`只接受`-PinitializationGate=true`生成的独立Debug APK，从ABSENT经正式RootfsInstallWorkflow完成冷初始化；拒绝正常包、Release和已存在的验证安装。cleanup仅卸载有本轮创建记录的`.initialization`包，不能清正常应用数据。验证沿用单会话/单合成器的每个运行时实例和既有IPC，不另造Guest安装命令；素材通过标准上传入口的受限`--package`传入。
 
@@ -251,15 +231,14 @@ PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite 
 
 侧栏保留单个Adaptive Augment及真实小/大窗口尺寸，原生悬停只做箭头/按钮视觉反馈。Debug hand_protection_click的button=handle按当前24×40dp根中心投递真实Android触摸；mouse=true选择鼠标源，否则使用触摸源，direct仅验证功能业务回调，不得视为真实命中。hand_protection_state记录arrowClickable、clickExpanded及autoCollapseAt单调时钟截止值；side_panel_transition仍用于鼠标展开/收回及帧门控，夹具要求启用锁按钮，缺少该入口时使用现有功能按钮的最小专项，不改用户全局设置。点击展开须跨Exit保持，实际取证5秒到期及功能按钮触发后1秒截止、重复点击不延长及真实恢复24×40dp，不能通过隐藏View或单测冒记计时通过；鼠标悬停路径独立取证且无自动收起计时；原生注视/圆环和最终空间碰撞交头显确认，不由注入或View截图冒记通过。仅复用一个自有空播放器，不加载媒体或记录目光/输入正文，完成后按稳定WindowId关闭并精确清理捕获缓存。
 
-`build-file-associations-linux.sh`复用全局Zig和项目ARM sysroot的GLib/GIO头与动态库生成轻量Guest元数据进程，由runtime-supervisor的preBuild打包；不下载第二套运行库。`test-file-associations.py`在项目tmp链接宿主GLib执行生产C源码，核对隔离默认设置读回、GAppInfoMonitor刷新、连续缓存查询、真实peer UID拒绝及断连退出；ARM/PRoot另以最终Debug验证，主机耗时不代替设备延迟。
+`build-file-associations-linux.sh`复用全局Zig和项目ARM sysroot的GLib/GIO头与动态库生成轻量Guest元数据进程，由runtime-supervisor的preBuild打包；不下载第二套运行库。`test-file-associations.py`在项目tmp链接宿主GLib执行生产C源码，核对隔离默认设置读回、GAppInfoMonitor刷新、连续缓存查询、真实peer UID拒绝及断连退出；ARM/SRT另以最终Debug验证，主机耗时不代替设备延迟。
 
 凭据专项使用`keyring_device_gate.py --id initialization.<名称>`，只接受本轮初始化Gate创建记录对应的独立Debug安装；在真实共享总线通过标准libsecret存取固定非真实凭据，验证锁定旧保险箱不切默认、正常解锁后迁移及会话重启，保留源保险箱，不读取或清理用户凭据。`initialization_gate.py --id`与Gradle的`-PinitializationGateId`必须匹配，默认标识保持原值；已有验证安装不覆盖或删除。验证只创建自有数据，不新增图形窗口；最终原应用入口另做一次必要复验。
 
 环境补丁制作与APK清单装配遵循[补丁制作与APK构建](../docs/guides/PATCH-AND-APK-BUILD.md)。普通APK构建仅做元数据和支持路径静态校验，不下载成品、不运行配方；最终补丁和应用合集的发布、分卷、缓存续传及各卷/整体SHA-256按[制品管理](../docs/guides/GITCODE.md)执行。不得用未实现的工具或清单字段宣称能力完成，实施状态记录在阶段TODO。
 
-rootfs及补丁下载由Host下载器负责，首次rootfs下载独占初始化传输队列，本地解包复制时开始预取补丁，前一包安装与后续下载可并行；Guest安装保持单PRoot及串行写入。完整下载、分卷组装和摘要校验后才使用本地签名file仓库，不执行-Sy/-Su/-Syu、远程镜像回退或自动取钥。缺包/依赖/公钥或后置检查失败即停，不自动回滚或恢复旧环境。
+rootfs及补丁下载由Host下载器负责，首次rootfs下载独占初始化传输队列，本地解包复制时开始预取补丁，前一包安装与后续下载可并行；Guest安装保持单SRT及串行写入。完整下载、分卷组装和摘要校验后才使用本地签名file仓库，不执行-Sy/-Su/-Syu、远程镜像回退或自动取钥。缺包/依赖/公钥或后置检查失败即停，不自动回滚或恢复旧环境。
 
 - build-gpuclients-linux.sh仅编译并核对原Vulkan/EGL两个GPU探针，复用Linux构建域及AArch64/动态依赖检查；已退役的渲染对照不再生成或打包。编译不启动Guest或执行GPU验证。
-
 
 独立初始化Debug可用-PinitializationGate=true、-PinitializationGateId=initialization.<用途>及可选-PinitializationGateLabel指定并存身份与名称；仍使用--apk和--no-launch仅安装。已有失败实例保留，不为再次手测删除pending、改写版本或清数据；新增实例在安装前确认包名不存在。

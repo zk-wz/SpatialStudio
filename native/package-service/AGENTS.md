@@ -16,7 +16,7 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
 产物经 `scripts/guest-base/build-package-service-in-wsl.sh` 进 `guest-bin-asset/guest-bin/`。
 
 ## 约定
-- 监听 `/run/spatialdesktop/package.sock`；peer UID == 真实宿主 uid（PRoot fake getuid 不作比较）；协议 `v` 必须为 5
+- 监听 `/run/spatialdesktop/package.sock`；peer UID == 真实宿主 uid（SRT fake getuid 不作比较）；协议 `v` 必须为 5
 - 写事务单飞；ALPM lock 被外部 pacman 占用 → 7002，普通操作不删锁；只有用户在7002弹窗明确确认后，repair_lock才按默认方式释放未被同UID进程使用的遗留db.lck，不终止进程或修改数据库
 - `plan_install` 与 `plan_sysupgrade` 刷新 sync db 后必须带完整 `alpm_sync_sysupgrade(0)` 进 plan（禁止只 -Sy 再装包）
 - 刷新前删除 `/var/lib/pacman/sync/*.db`、`*.db.sig`、`*.db.part`、`*.db.sig.part`，规避 mtime 导致的假“已是最新”；不删 local、不删 pkg cache
@@ -28,7 +28,7 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
 - list/search 每页最多 128 项；后续页校验 generation 与启动时随机 epoch，漂移返回 7003，
   不把固定缓冲截断包装成成功列表。UTF-8 字段截断必须保持完整 codepoint。
 - `scripts/test-package-pages-linux.sh` 在项目 Arch 构建域用真实 libalpm 与合成数据库
-  验证生产输出；该主机测试不替代 Android/PRoot 事务 Gate。
+  验证生产输出；该主机测试不替代 Android/SRT 事务 Gate。
 
 - 已准备 plan 的所有条目必须在 ALPM release 前复制；只在 AwaitingConfirmation 提供
   get_plan_page，身份与 generation 必须匹配。每页 128 项、总量 100000，不能忽略
@@ -62,8 +62,8 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
 - 普通连接共享单调 5 秒输入预算，最多 32 个请求；busy control 每批最多 8 peers
   共享 200 ms 输入预算。字节/帧/peer 进展不续期，接纳的业务不被硬抢占或取消。
 - request-frame-test 用真实 socket 验证输入；request-service-test 链接真实 libalpm
-  验证生产 serve_client/pump_control。后者在非 fake-root 的主机 PRoot 中跑以保持
-  SO_PEERCRED 与 host /proc uid 一致；不替代 ARM PRoot 事务 Gate。
+  验证生产 serve_client/pump_control。后者在非 fake-root 的主机 host-proot 中跑以保持
+  SO_PEERCRED 与 host /proc uid 一致；不替代 ARM SRT 事务 Gate。
 
 - package-request.h 只实现 v5 的平面、已知类型请求 schema；完整解析并校验 op 所需
   字段后才拿锁/修改事务。禁止 strstr 定位字段、截断字符串/目标数组或接受重复键。

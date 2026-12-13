@@ -21,7 +21,7 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.UUID
 import java.util.zip.ZipInputStream
 
-/** One headless credential service in the shared PRoot/bus. Never store a guest plaintext password. */
+/** One headless credential service in the shared SRT/bus. Never store a guest plaintext password. */
 class GuestCredentialSession(private val context: Context, private val supervisor: RuntimeSupervisor,
     private val openComponent: (String) -> java.io.InputStream = com.zkwz.spatialstudio.rootfs.EnvironmentPayload(File(context.filesDir, "environment-payloads"))::open) {
     private val gate = Mutex()

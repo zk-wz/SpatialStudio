@@ -3787,7 +3787,7 @@ Firefox默认Linux音频在Utility进程解码，禁止Utility外音频。[默�
 1. PRoot将所有SYS_SECCOMP SIGSYS作为宿主拒绝处理，openat被返回ENOSYS。Firefox的[seccomp dispatcher](https://raw.githubusercontent.com/mozilla-firefox/firefox/FIREFOX_157_0_RELEASE/security/sandbox/chromium/sandbox/linux/seccomp-bpf/trap.cc)却依靠带正数RET_DATA编号的SIGSYS调用文件broker；处理器未执行导致Utility的libmozavutil.so、libmozavcodec.so和libavcodec.so.63动态加载报Function not implemented。最小C程序在旧PRoot下同样handler次数0、errno=38，排除网站/包缺失判断。
 2. 仅投递带编号信号仍不够。glibc fork/线程准备阶段会屏蔽信号；被屏蔽的宿主SIGSYS由Linux强制产生时，会清除已安装处理器并解除屏蔽，即使ptrace最后吞掉该信号也保留副作用。C fork子进程查询证实处理器变为SIG_DFL，第一次客户端陷阱杀死子进程；[Linux 6.12 force_sig_info_to_task](https://raw.githubusercontent.com/torvalds/linux/v6.12/kernel/signal.c)说明此行为。
 
-[PRoot补丁0005](../../upstream/patches/proot/0005-deliver-tagged-seccomp-sigsys.patch)按[seccomp TRAP语义](https://man7.org/linux/man-pages/man2/seccomp.2.html)保留客户端siginfo、原始参数和内核的调用后PC，交由客户端处理器给出结果；跟踪成功rt_sigaction、fork/CLONE_SIGHAND、exec及SA_RESETHAND。仅对PRoot已吞掉且处理器丢失的陷阱，用原始内核ABI恢复处理器及原屏蔽位；无编号兼容和fake-root avoider保持，不移除过滤器或重执行被拒绝调用。恢复路径目前覆盖原生AArch64/x86_64及支持PTRACE_GET_SYSCALL_INFO的内核，不声称支持全部架构或所有过滤器。客户端自身的被屏蔽陷阱仍按内核规则终止。
+PRoot补丁0005按[seccomp TRAP语义](https://man7.org/linux/man-pages/man2/seccomp.2.html)保留客户端siginfo、原始参数和内核的调用后PC，交由客户端处理器给出结果；跟踪成功rt_sigaction、fork/CLONE_SIGHAND、exec及SA_RESETHAND。仅对PRoot已吞掉且处理器丢失的陷阱，用原始内核ABI恢复处理器及原屏蔽位；无编号兼容和fake-root avoider保持，不移除过滤器或重执行被拒绝调用。恢复路径目前覆盖原生AArch64/x86_64及支持PTRACE_GET_SYSCALL_INFO的内核，不声称支持全部架构或所有过滤器。客户端自身的被屏蔽陷阱仍按内核规则终止。
 
 此修复按信号来源和内核状态工作，无Firefox名称、网站、codec或窗口判断；使用同类带编号SIGSYS协议的其它应用可受益，但未证明所有应用、无编号客户端过滤器、多线程全部竞态或全部沙箱安全。内容沙箱、共享内存sealing、GPU及性能限制不能由本次信号回归消除。
 
@@ -6809,6 +6809,45 @@ Chromium最终通过应用中心正常打开，真实app_id为chromium-browser�
 
 本轮最小原配置启动及命令隔离检查各一次，按接受配置正常入口启动一次，登录修复后单次点击复验，复用用户现有Codex和Chromium窗口，未运行完整矩阵或关闭用户窗口。临时原程序、诊断目录与传输文件按精确路径清理；固定来源、构建回执及脱敏证据保留在忽略的应用workspace和项目tmp。登录完成、本地项目修改、命令隔离、GPU、头显与管理员审核仍未验证，Android Release不在本轮范围；不扩大为关闭Codex命令保护。
 
+## ChatGPT 常驻后端启动失败
+
+2026-12-13，Swan Android 16 增量 20261204022939，Next Debug，ChatGPT 26.1209.32027-1。用户反馈点击无窗口。当地时间 20:27:23.680 宿主收到启动，24.431 创建七参数配置进程，26.020 创建常驻 app-server，26.074 报 SIGSEGV，握手日志耗时 58 毫秒，26.089 报主程序启动失败。26.177 宿主有窗口请求，不能证明窗口可见。Next 和会话仍然存活，最近一次 LOW_MEMORY 为 20:24:37。另见 TLS 连接重置，未证明与段错误有关。
+
+授权后在无网络权限的 Runtime Lab 使用独立目录，直接启动及随包 Node 创建后端均能握手，PRoot 对照也通过。离屏 Electron 在带故障定位和原版 SRT 上均到登录页，握手分别为 539 和 437 毫秒。Next 现有会话用随包 Node、空白 HOME、18 参数和独立管道复现 SIGSEGV。另以实验加载器配合同一 Next 系统目录复现，记录故障 PC 和 LR 均为 0x268，父线程刚恢复信号掩码。对应 arm64 程序的 clone 标志 0x4111，父帧共 5728 字节，子栈顶距父帧底仅 5712 字节，父帧底保存返回地址。扩大 Rust 线程栈未消除故障。
+
+对照修复只在有独立子栈及信号处理表的 CLONE_VM | CLONE_VFORK 路径为 SIGSYS 分派配置临时备用栈，父线程恢复后回收。相同空白 HOME 握手成功。模块边界、Next Debug 编译及保留数据安装通过。最终 Next 会话再做一次无窗口握手，返回有效结果且退出码 0。应用中心目录 1.0.65，使用已装 ChatGPT，未重新下载。通过 Debug app_center_open 调用应用中心控制器一次，20:42:31.069 启动，34.827 创建常驻后端，35.060 报握手成功（229 毫秒），35.222 主程序完成初始化。启动结果曾报 Command:TimedOut，20:43:06.943 才请求容器，07.344 撤下加载层，07.548 系统记录首帧显示。窗口 OPEN、Surface 有效、内容就绪，实际 1090×760 画面为 ChatGPT 登录页，未见组织设置报错。此次无窗口崩溃已消除，约 36 秒延迟仍归 I04。未操作登录或验证联网、低内存回收和 Release。保留登录页，已清理临时目录、截图和诊断库，恢复 Runtime Lab 原安装包。
+
+## Next 启动 ChatGPT 期间低内存退出
+
+2026-12-13，Swan Android 16 增量 20261204022939，Next Debug，ChatGPT 26.1209.32027-1。用户报告点击启动后疑似闪退。仅通过 scripts/adb-linux.sh 读取既有 Android 退出记录、系统事件、宿主与桌面端日志。以下均为头显当地时间。未启动、重试、开窗或改配置。
+
+20:23:00 起已有多次 lowmemorykiller 回收，20:24:32.802 和 32.823 系统仍因严重内存压力终止其他进程。20:24:34.691 Next 记录 ChatGPT 启动，35.926 系统报告交换空间偏低和 61% 抖动，36.377 桌面端记录本地后端启动。37.357 lowmemorykiller 明确以严重内存压力终止前台 Next 主进程，37.645 会话监管者向 ChatGPT 子进程发送终止信号，37.801 Android 退出记录为 LOW_MEMORY。距启动请求到宿主被杀约 2.67 秒。20:11:02 另有一次 Next LOW_MEMORY 记录，未确定当次负载。
+
+启动可能增加已有内存压力。系统退出记录中的 180 MB RSS 仅对应 Next 主进程，缺少同期各 Guest 进程与共享图形内存增量，无法判定主要占用者或内存泄漏。未见本次退出由此前程序头地址错误造成的证据。
+
+## ChatGPT 组织设置读取失败
+
+2026-12-13，Swan Android 16 增量 20261204022939，SpatialStudio Next Debug，Spatial Runtime，ChatGPT 26.1209.32027-1。用户打开应用看到「无法加载组织设置」。桌面端 UTC 12:07:06.683 和 12:07:16.335 启动本地 codex，分别在 29 和 28 毫秒后报告 phase=policy-read、reason=protocol、retrying=false。包内启动逻辑要求本地后端输出符合要求的 JSON 并正常退出，空输出会进入该错误分支。
+
+经用户授权在既有会话用 scripts/adb-linux.sh 及 RuntimeProbeService 以普通用户无窗口调用一次随包 codex 的 app-server --print-startup-config，沿用桌面启动参数，30 秒上限。19 毫秒后子进程返回 -11（SIGSEGV），标准输出为空，无可解析的组织设置。未见外层 SIGSYS 诊断。只取退出状态和错误类别，未保存设置正文。已清理临时脚本和结果。未重启应用、改账号或网络，未测试 Release。已定位独立后端崩溃，原 GUI 两次未保留子进程退出信号。当前无证据归因于网络，后端自身与 SRT 的责任需同版对照及崩溃位置区分。
+
+### Codex 静态 ELF 程序头地址对照
+
+2026-12-13，同台 Swan Android 16 增量 20261204022939，独立 Runtime Lab Debug，无网络权限、无窗口。使用 ChatGPT 26.1209.32027-1 配方工作目录内同一份 ARM64 静态 codex。通过 scripts/adb-linux.sh 和 instrumentation，在专用空白目录中按原厂七参数运行启动配置读取，普通用户 1000，记录退出状态及响应结构，不保存配置正文。未接入 Next 用户目录或登录信息。
+
+| 运行方式 | 耗时 | 子进程结果 |
+|---|---:|---|
+| 当前 SRT | 108 ms | 139，标准输出为空 |
+| 项目 PRoot | 303 ms | 0，返回 appServerVersion 和 configRequirements.requirements |
+| 临时 SRT 信号定位 | 104 ms | SIGSEGV，未映射地址 0x40，指令地址 0xdf10720 |
+| 移除定位处理器，仅修正程序头地址的临时 SRT | 105 ms | 0，返回上述启动结构，标准错误为空 |
+
+程序为 ET_EXEC，没有 PT_PHDR。首个 PT_LOAD 的文件偏移为 0，虚拟地址为 0x400000，e_phoff 为 0x40。当前 [加载器](../../SpatialStudio/spatial-runtime/src/loader.c) 以加载偏移加 e_phoff 初始化 AT_PHDR，本例加载偏移为零，未能从 PT_PHDR 覆盖。崩溃指令在遍历程序头时从 0x40 读取首项类型，尚未完成本地启动。[Linux 6.12 ELF 装载实现](https://github.com/torvalds/linux/blob/v6.12/fs/binfmt_elf.c#L1110-L1119)按覆盖 e_phoff 的可加载段计算地址。临时构建使用已重定位的段虚拟地址加 e_phoff 减段文件偏移，得到 0x400040。单项改动恢复启动，已定位 SRT 加载问题。各组单次耗时只用于区分启动阶段。
+
+已清理专用目录、临时诊断代码和实验库，重新构建无探针实验包并保留数据恢复原 Runtime Lab APK 及库路径。未修改产品加载器或安装 Next，尚未复验用户账户下的组织设置、登录和联网，未测 Release。
+
+2026-12-13 后续交付已将实验通过的地址换算合入 SRT 共用加载器。Next Debug 重新编译运行时、模块边界检查和保留数据覆盖安装成功，未自动启动。应用中心入口、真实账号的组织设置读取和联网结果待用户复验。
+
 ## ChatGPT 麦克风请求失败
 
 2026-12-12 Swan，Android 16，固件增量 20261204022939，Debug，用户在 ChatGPT 26.1209.32027-1 点击语音后提示检查网络，旧版也有同一现象。只读包元数据、应用日志阶段名和宿主权限状态，21:52:24.412 显示应用内部 permission_ready，24.689 请求设备及 get_user_media_requested，24.824 启动失败。未取得具体错误码。原宿主未声明 RECORD_AUDIO，AppOps 为 ignore，原 PipeWire 只有播放出口。没有证据证明该次错误源于网络。
@@ -6867,7 +6906,7 @@ Chromium最终通过应用中心正常打开，真实app_id为chromium-browser�
 同日实施。按软件合成路径排查，视频解码和界面合成是 [Electron 分别报告的功能](https://www.electronjs.org/docs/latest/api/structures/gpu-feature-status)。保留原应用启动配置、沙箱边界、画质和帧率策略。当前问题在启动十余分钟后仍出现，不以强制关闭 GPU 或调整窗口大小替代定位。
 
 1. [PointerFrame](../../native/crates/wayland-core/src/state.rs) 原来只结束协议批次，空闲时可能等到 [16 ms 维护周期](../../native/crates/wayland-core/src/run.rs) 才写套接字。现于批次末调用 [wayland-server 0.31.14 flush_clients](https://docs.rs/wayland-server/0.31.14/wayland_server/struct.DisplayHandle.html#method.flush_clients)。wayland-backend 0.3.17 的全体刷新会忽略单客户端写错误，返回只能视为刷新尝试结束，不能确认应用收包。原周期刷新、聚焦与后台回调节流保持。
-2. Termux PRoot 5.1.107.90 的 0012 补丁已删除收包改写，基础列表仍会为普通 recvmsg 请求 [内核跟踪通知](https://docs.kernel.org/userspace-api/seccomp_filter.html)。[0015](../../upstream/patches/proot/0015-skip-unused-recvmsg-trace.patch) 移除此空通知，只影响启用跟踪加速且扩展未再请求该事件的路径。保留 sendmsg 的身份处理、SysV 共享内存链式调用、扩展注册及真实内核结果。历史目录调用对照不能换算成本次收包收益。
+2. Termux PRoot 5.1.107.90 的 0012 补丁已删除收包改写，基础列表仍会为普通 recvmsg 请求 [内核跟踪通知](https://docs.kernel.org/userspace-api/seccomp_filter.html)。0015 移除此空通知，只影响启用跟踪加速且扩展未再请求该事件的路径。保留 sendmsg 的身份处理、SysV 共享内存链式调用、扩展注册及真实内核结果。历史目录调用对照不能换算成本次收包收益。
 3. Debug 原生 JSONL 在按键及抓取移动的 pointer_frame_detail 记录批次结束与刷新耗时 frame_flush_us。随后两秒内，同一根窗口树的 pointer_surface_commit 记录距最近一次刷新尝试的时间 since_flush_us、准备耗时 prepare_us、绘制分支耗时 dispatch_us、是否需要绘制和合并。pointer_callback_done 记录最早一项回调的排队时间 oldest_queue_us。flush_us 是本次合成器启动以来的单调微秒值，连续拖动时应对齐整个输入序列，不能只看最后一次移动。结合 frame_presented 排除纯效果帧。三者都不记录聊天正文。
 4. 待用户在 Full 打开 ChatGPT 后进行单击、连续拖选和松开，核对选区是否跟手、是否仍有数百毫秒停顿。若回调排队短而下一次内容提交仍晚，继续分离 Guest 调度、Electron 事件处理和软件绘制。若提交及时则检查绘制分支、合并及宿主呈现。尚无新版本运行结论。
 
@@ -7308,6 +7347,18 @@ env DOTNET_GCHeapHardLimit=10000000 /usr/bin/code --user-data-dir=/home/spatiald
 2026-12-12 23:49 用户从 VS Code 界面尝试 SSH 连接。sharedprocess.log 记录 Remote SSH、SSH Config Editor 和 Remote Explorer 均进入签名校验后返回内部码 137，renderer 报 SignatureVerificationInternal。未进入远端认证，未取得本轮校验器 stderr 或编辑器异常退出证据。依据上述真机 GC 对照，[修订8](../../AppCenterServer/apps/vscode/versions/1.140.0-8.json)只给原厂 vsce-sign 的执行环境提供 256 MiB GC 堆上限，GUI 与 CLI 使用同一个包内入口。
 
 2026-12-13 头显通过 Debug 目录 vscode-20261213-r8 取得 code 1.140.0-8 安装信息，HTTPS Range 返回 206，Content-Range 为 bytes 0-0/787136703。Debug 客户端清单 1.0.63 保留其余五款本地供给。APK 保留数据仅安装通过，未操作 Guest 包、安装扩展或连接服务器。待用户安装后复验图形界面安装和远端登录。
+
+### Next 扩展校验器启动失败
+
+2026-12-13，Swan Android 16 增量 20261204022939，SpatialStudio Next Debug，code 1.140.0-9。用户打开 SSH 后，11:33:59 的 sharedprocess.log 中 Remote Explorer、SSH Config Editor 和 Remote SSH 均报 UnknownError、Executed: false，无数字内部码。包内 vsce-sign 入口和原厂程序均可执行，入口仍为子进程设置 DOTNET_GCHeapHardLimit=10000000。
+
+经 scripts/adb-linux.sh 和 RuntimeProbeService 在已有 SRT 会话以普通用户调用一次原入口 --help，零窗口。标准错误记录 external SIGSYS nr=0236 data=00000，Bash 报错误的系统调用，状态 159。按 [Linux 6.12 调用表](https://raw.githubusercontent.com/torvalds/linux/v6.12/include/uapi/asm-generic/unistd.h) 对应 get_mempolicy。SRT [信号分派](../../SpatialStudio/spatial-runtime/src/dispatch.c) 没有为该调用返回 ENOSYS，本次进入未处理信号终止分支。PRoot 的 [默认处理](../../upstream/proot/src/tracee/seccomp.c) 对进入该分支的宿主受限调用返回 ENOSYS。此次未在 PRoot 重跑。微软模块只在收到数字退出码时设置 didExecute，信号终止与界面日志一致。直接复现确认校验器启动受阻，未取得原 GUI 子进程的信号现场，未验证修复、扩展安装或远端连接。已清理临时脚本、输出及目录，未改用户配置，Release 不在范围内。
+
+### Next 扩展校验器修复复验
+
+2026-12-13，同台 Swan Android 16 增量 20261204022939，Next Debug 保留数据安装，本地 testing 的 code 1.140.0-9 未更换。按[内存策略查询](../design/LINUX-RUNTIME.md#内存策略查询)处理宿主拒绝，保持校验器 GC 配置与原厂签名验证。原入口 --help 从信号终止变为返回 3。普通用户通过 /usr/bin/code 的 --install-extension 安装 ms-vscode-remote.remote-ssh，CLI 退出 0。11:45:26 的 cli.log 中 Remote SSH 0.128.0、SSH Config Editor 0.87.0、Remote Explorer 0.5.0 各自签名均为 Success、Executed true、内部码 0，三个安装目录存在。
+
+从应用中心打开 VS Code，命令报告 TimedOut，实际 Surface 显示三个已安装扩展，SSH 详情明确当前工作区未受信任而禁用。保留原信任设置，关闭该窗口后由 /usr/bin/code --new-window 打开空白窗口，左下角远程菜单出现 Remote-SSH 的 Connect to Host，点击后出现 SSH 主机选择输入框，11:48:51 的扩展宿主日志确认激活。两个窗口串行关闭，截图及临时输出已清理，保留已安装扩展。未从 GUI 全新安装或更新，未连接远端、改动原版或测试 Release。
 
 ### VS Code 主目录文件枚举
 
@@ -10465,6 +10516,36 @@ Swan 6.3.0、API36、Wine261202-2原默认Prefix，Debug APK SHA-256 f3c64b50639
 
 从应用中心重开融合版 4.1-2，启动调用先返回 Command:TimedOut，随后真实窗口显示图鉴。原前缀 Z 盘仍为 23 字节普通文件。游戏进程映射 winealsa.so、libasound.so.2、ALSA PipeWire PCM 插件和 libpipewire，当前日志没有 FMOD 初始化失败。PipeWire 唯一输出流与 spatial sink 均 running 且未静音，麦克风源 suspended。只在输出监视端统计 48 kHz 双声道 S16 峰值，加载黑屏期为零，图鉴画面 96256 个样本峰值为 7084，未保存音频。Android AudioFlinger 对应 UID 轨道 active、未静音且服务帧计数前进。证实游戏输出非静音，实际佩戴听感由用户确认。保留当前游戏会话。
 
+## Tabby 设备枚举与公共路径解析
+
+2026-12-13，Swan Android 16 增量 20261204022939，SpatialStudio Debug，Tabby 1.0.238-7，systemd 262.1-1。用户反馈新建终端及配置和连接慢，关闭标签和打开设置快。两个慢入口均等待 getProfiles 的全部提供器，串口插件通过 @serialport/bindings-cpp 执行 udevadm info -e。现有窗口的渲染进程下最多同时观察到四个 udevadm，单个存活超过 73 秒，不代表一次点击启动四个。安装默认策略标记存在，当前未匹配到普通缩进列表形式的 serial 项，不能据此推断用户操作或配置历史。未重写配置。
+
+单会话普通 Guest UID 1000，Debug 结构化命令启动无窗口诊断，串行各一次，输出仅统计字节及错误类别。udevadm info -e 耗时 23.373 秒，子进程 CPU 6.563 秒，退出 1，标准输出 0 字节，标准错误一次权限拒绝。追加 --subsystem-match=tty 后 0.762 秒，退出 0，输出 12386 字节。限定子系统改变查询范围，不能替换公共全量查询。按 [systemd 262.1 枚举代码](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/device-enumerator.c) 和 [导出入口](https://github.com/systemd/systemd/blob/v262.1/src/udev/udevadm-info.c)，扫描设备及父节点时部分错误会保留并继续枚举，扫描失败后不进入导出。权限拒绝本身不能区分 DAC 和 SELinux。
+
+同一静态 ARM64 程序分别经 Android run-as 及当前 PRoot，在 /sys 目录 FD 上逐项执行一万次。打开 class 再关闭分别 18.541 / 1186.011 毫秒，仅对 /sys FD 调用 statx 空路径分别 3.592 / 2279.591 毫秒，打开 class、statx、关闭分别 19.476 / 2534.116 毫秒，均零失败。不同阶段使用不同 FD，频率与负载未锁定，不能按差值相加或外推单按钮耗时。结合此前约 54 万停点记录，公共路径逐段访问代价值得优化。
+
+[sd-device](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/sd-device.c) 要求同时返回规范路径与 FD，[chase](https://github.com/systemd/systemd/blob/v262.1/src/basic/chase.c) 的无路径输出快捷分支不适用。在 Guest 直接调用已装 libsystemd-shared 的 chase，与整路径 O_PATH 打开再读 /proc/self/fd 对照。分别从可列举的 /sys/class、/sys/bus 下按排序等间距各取 256 项，前者 527.5 / 39.6 毫秒，后者 667.5 / 50.6 毫秒。合计 16 项不同，原有 17 个 EACCES 变成 1 个 EACCES、7 个 ENOENT 和 9 个新增路径解析成功。仅表示路径解析差异，未读取设备数据。放弃直接替换，不能宣称完整查询有同等提速。后续优先研究单次枚举内复用公共父目录 FD，保留逐段访问、绑定边界、热拔插与错误语义，先对照全量结果再考虑集成。
+
+设备私有临时目录、脚本、二进制与结果已清理。未改系统配置、运行库、APK 或 Tabby，未执行按钮修复复验、硬件串口或 Release 验收。
+
+## PRoot 目录属性查询与 Tabby 复验
+
+2026-12-13，Swan Android 16 增量 20261204022939，Debug，单 PRoot，Guest UID 1000，Tabby 1.0.238-7、systemd 262.1-1。针对[设备枚举与公共路径解析](#tabby-设备枚举与公共路径解析)的两次进出追踪，先在独立 run-as 最小追踪进程中对每次 statx 出口最多轮询 4 次或 12 次。各 9000 次只命中 319 和 278 次，同轮前后阻塞基线的耗时也有波动，不引入轮询。此对照不代表前台应用的实际调度。
+
+按 [Linux statx 语义](https://man7.org/linux/man-pages/man2/statx.2.html) 保留真实内核返回及实际字段掩码。0016 把追踪器的真实 UID 读取移到 fake_id0 配置初始化，延续既有两个字段的宿主比较规则，子进程仍独立更新虚拟保存身份；原生成功直接读取完整结果，仅兼容模拟清零合成结构，无链接计数字段时无需为 link2symlink 读取路径。未取消入口或出口追踪。主机 test-proot-seccomp-linux.sh 的 statx 专项原生 16、加速 18、纯 ptrace 16、外部 SIGSYS 兼容 15 项均通过，包括加速和纯 ptrace 下 fork 子进程切换保存 UID/GID 后父进程身份不变。Debug 组装、模块边界和同签保留数据安装通过。
+
+在旧版已有会话和新版新启动会话各以相同静态 ARM64 程序串行运行一轮，每项 4500 次，目录打开、空路径 statx 和关闭组合 0.7704 → 0.5888 秒，同目录 FD 查询 0.4122 → 0.2495 秒；受限路径打开 0.4246 → 0.3160 秒，两版均为 4500 次 EACCES。独立全量 udevadm info -e 为 28.1115 → 24.3913 秒，均退出 1、零字节输出、一次权限拒绝。限定 tty 为 0.6444 → 0.7440 秒，均退出 0、12386 字节。前后会话并发负载及 CPU 频率未锁定，旧版另一次为 23.373 秒，不能据此认定补丁稳定提速。
+
+新版本额外实验只在独立普通用户进程调用 [systemd 262.1 chase 和 chaseat](https://github.com/systemd/systemd/blob/v262.1/src/basic/chase.c)。分别从可枚举的 class 与 bus 排序等距取 512 项，同一父目录连续项目复用一次父 FD，从父目录逐段解析剩余部分，再拼合规范路径。class 1.1373 → 1.0278 秒，483 项路径相同，29 项均拒绝；bus 1.4196 → 1.1037 秒，508 项路径相同，4 项均拒绝。仅为路径与错误码对照，未覆盖设备热插拔、并发改名、绑定变化和全量属性导出，未部署至系统库。
+
+应用中心正常打开一个 Tabby，命令返回 TimedOut 后实际 1172×888 画面及工具栏可见于抓帧。启动同时出现三个 udevadm，全部结束后通过 Debug 对该窗口的配置和连接按钮单击一次，新增一个 Tabby 子进程 udevadm，末次观察存活 24 秒。点击时 visibility=0，后续 visibility=1 时抓帧见遮罩和面板，不能作为精确前台延迟。原故障仍在，新建终端未再另点。未改 Tabby、串口设置、系统库或权限，未进行 Release 验收。独立诊断文件、结果、截图与设备临时目录清理，保留已安装的 Debug 和 Tabby 窗口。
+
+## 全量设备导出的首次失败与剩余扫描
+
+2026-12-13，Swan Android 16 增量 20261204022939，Debug 单会话，systemd 262.1-1。确认现有 Tabby 的 pluginBlacklist 为空，历史一次性标记存在，保持用户当前串口插件状态。普通 Guest 单次执行 udevadm --debug info -e，60 秒上限，丢弃标准输出，仅按错误类别统计，不保留设备属性或路径。首个目录打开权限错误出现在 0.031 秒，0.095 秒出现目标解析拒绝，2.018 秒出现 uevent 拒绝，8.103 秒出现扫描失败，最终 22.241 秒退出 1。合计 16 条目录拒绝、76 条目标解析拒绝、248 条 uevent 拒绝、3 条汇总，条数不等于独立设备数。
+
+[systemd v262.1 的 enumerator_scan_dir_and_add_devices 与 enumerator_scan_dir](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/device-enumerator.c#L701-L809) 忽略打开时已消失的目录，保留其余打开错误并继续处理同级项。无过滤全量扫描随后继续另一棵树，后续成功不清除已有失败。[export_devices](https://github.com/systemd/systemd/blob/v262.1/src/udev/udevadm-info.c#L586-L617) 仅当扫描成功才开始打印记录。当前设备上首个不可忽略的目录打开错误已决定全量导出不能成功，后续耗时不能解释为串口连接超时。此判断不适用于带过滤条件、单设备或其它输出模式。
+
 ## Impress 文本框与共享图像解码
 
 2026-12-13，Swan 6.3.1、Android 16、Debug 1.0、已安装 LibreOffice Impress（配方 26.8.0-3，Glycin 2.1.5-8）。用户点击文本框迟滞，光标出现后打字流畅。通过 adb-linux 读取系统与应用日志，原操作 12:11:28.385 按下，鼠标约 2 ms 送达，1742 ms 收到光标位置，1744 ms 呈现。期间三个隔离进程启动到系统空间初始化标记共 1174 ms。该标记不代表解码完成，具体图片来源未知。JNI 传入空字体列表。
@@ -10474,6 +10555,28 @@ Swan 6.3.0、API36、Wine261202-2原默认Prefix，Debug APK SHA-256 f3c64b50639
 API 36 应用 Zygote 候选仅做无窗口对照。九个调试进程启动至系统空间初始化标记 90～116 ms，额外 Zygote 单次 PSS 约 25 MiB。网络、Unix 和信号组合断言与复用隔离断言失败，未细分失败子项。已撤回两个 Manifest 改动，保留原隔离方式。最终配置模块边界、Debug 构建与拒绝缓存 JVM 3 项通过。Debug Provider 失败与回收 11 项、隔离 13 项、传输 11 项通过，包含缓存像素、缩放区分与独立 FD 生命周期。
 
 最终 Debug 保留数据安装，应用中心打开空白 Impress，同窗调至 1785×1208 后关闭模板框。按窗口定向点击标题、正文、标题，以合成器按下记录为起点，分别计时至光标目标和随后呈现。12:30:11 首次 3258/3486 ms，缓存命中 106、未命中 160。12:30:18 正文 401/435 ms、12:30:22 标题 449/465 ms，两次各命中 70、未命中 0。末次窗口像素可见文本工具栏、标题框和插入光标。呈现事件不等同头显光子延迟。测试窗已关闭，未打开用户文档。原操作与新建空白页不同，不计算等条件加速比。首次和暖切换迟滞仍开放，待区分 Guest 请求准备、Glycin 通信与应用布局耗时。未改 Guest 制品，未验证 Release。
+
+## Tabby 全量导出命令入口对照
+
+2026-12-13，Swan Android 16 增量 20261204022939，Debug 同签覆盖安装，Guest UID 1000，systemd 262.1-1，Tabby 1.0.238-7。经用户允许只提前返回原权限失败，保留插件设置，曾在默认路径做命令入口对照（现已撤回）。默认 PATH 的 /usr/local/bin/udevadm 由 guest-init 分派，仅匹配 info -e 和 info --export-db，先打开原版必经的子系统目录，遇到 EACCES 由入口直接报告权限失败。该改动属于命令级适配，不改变 systemd 设备库、PRoot 调度或直接访问 sysfs 的应用。
+
+guest-init 21 项、HostApplicationsTest 4 项、Debug 组装及模块边界通过。相同会话 LC_ALL=C 先运行默认入口再运行 /usr/bin/udevadm，info -e 耗时 0.0052 / 22.4168 秒，均退出 1、标准输出为空、标准错误相同；追加 --subsystem-match=tty 为 0.6715 / 0.7219 秒，均退出 0、输出 12386 字节、标准输出和错误分别一致。未逐一核对其它语言、发行版升级、权限动态变化或所有参数形式。缺少必经目录拒绝时仍调用原版。
+
+应用中心正常打开一个 Tabby，命令返回 TimedOut，实际窗口 1172×888 已出图。初始不可见画面工具栏尚未更新，首次坐标落到已展开标签，不计作按钮验证。恢复同一窗口后按更新坐标点击配置和连接，4.57 秒内含调试请求、重新聚焦和抓帧见面板及遮罩；点空白收起后单击新建，4.60 秒内同样流程见第二个标签和第二个 bash，未观察到持续枚举。visibility 在 0 和 2 间变化，不能将上述上界视作前台精确交互延时。未验证硬件串口实物、完整 SSH 连接和 Release。设备临时脚本、结果及截图已移除，保留 Debug 窗口。用户对命令特定适配提出异议，独立的公共层性能问题仍开放。
+
+## 设备枚举最小复现
+
+2026-12-13，Swan Android 16 增量 20261204022939，Debug，PRoot 0016，Guest UID 1000，systemd 262.1-1。撤回临时命令分派、供给链接及对应测试，删除真机上本轮创建且仍指向 /sbin/guest-init 的 /usr/local/bin/udevadm，保留原有 /usr/bin/udevadm 及串口设置。Debug 组装、模块边界和保留数据覆盖安装通过。重启后确认未重建入口，未启动 Tabby 或开新 Linux 窗口。此前的 5.2 毫秒是提前返回权限失败的时间，不作为设备扫描成绩。
+
+在已运行的 Debug Linux 会话内，通过 adb 包装器和结构化普通用户启动入口串行运行 Tabby 串口依赖的发行版命令和两组对照，每项 90 秒。两组对照分别为 library 和 sysfs。前者通过 ldd 选择发行版命令实际依赖的私有库，再调用与 export_devices 相同的创建、允许未初始化设备和扫描函数，版本变化可能影响私有符号。后者对 bus 和 class 目录项独立打开 O_PATH 并 fstat，别名分别计数，不展开父设备或读取完整属性。该对照工作量不同，不可替换原始查询。脚本不打印设备属性或设备列表。
+
+| 单轮项目 | 墙钟秒 | 进程 CPU 秒 | 主动上下文切换 | 实际结果 |
+|---|---:|---:|---:|---|
+| 原始 udevadm info -e | 23.604 | 7.104 | 543056 | 实际 /usr/bin/udevadm，退出 1，标准输出为空，权限拒绝 |
+| systemd 直接调用 | 23.072 | 7.268 | 542803 | 返回 -13 EACCES，无可用设备总数 |
+| sysfs 独立访问 | 0.806 | 0.237 | 15352 | 尝试 3714 项，成功 3638 项，61 项消失、15 项拒绝，另 16 个目录拒绝 |
+
+首次调试时 Python 的 ctypes 不接受字节串库名，改用文本路径后独立调用成功复现。表中为最终 APK 完整一轮。CPU 和主动上下文切换来自 getrusage，命令取子进程，另两项取探针自身，不含 PRoot 追踪器，不能把切换数等同于追踪停点数。没有 Tabby、图形界面和串口筛选也有同量级耗时。下一次优化按相近前台负载和设备拓扑同时对照原命令、实际设备库和目录查询，核对输出、拒绝和访问数量，排除提前失败、少扫或缓存旧结果，再由原按钮确认实际体验。当前仅完成基线，设备枚举性能问题仍在。设备临时文件已清理。未验证实物串口或 Release。
 
 ## Guest 小图复用与 Impress 对照
 
@@ -10488,6 +10591,70 @@ API 36 应用 Zygote 候选仅做无窗口对照。九个调试进程启动至�
 | 返回标题 | 70 | 0 | 402 / 424 | 268 / 275 |
 
 两轮模板缩略图及编辑工具栏可见，候选末次画面有标题边框和插入光标。已确认两次重复切换不再请求宿主。首次仍有 81 次未命中，暖切换约 270 ms，布局、临时文件与其他应用内开销尚未分离。保留当前 Debug 的 Guest 实际库文件，原件分别保存在设备应用私有目录和项目 user-backups，恢复信息见本地说明。未更改包数据库、通用环境补丁或线上供给，重装环境或升级对应包可能覆盖候选。未做 Release、其他应用或长期测试。
+
+## systemd 全量设备枚举分段计时
+
+2026-12-13，Swan Android 16 增量 20261204022939，Debug，PRoot 0016，普通 Guest，systemd 262.1-1。沿用[未修改的三项基线](#设备枚举最小复现)，独立执行发行版 /usr/bin/udevadm info -e。仅在该进程加载临时计数库，透传参数、返回值和 errno，单调时钟计时，嵌套调用归外层阶段。路径字符串只在进程内按阶段比较，成功 statx 以设备号和 inode 归类，不导出路径或属性。三轮分别测阶段、重复与系统调用、重复结果类别，扫描用时 24.367、23.107、23.163 秒。均返回 -13，命令退出 1，标准输出为空。第二轮 ADB 等待进程退出 143，另行读取已完成的设备端结果。三轮直接设备入口数、父候选数和 statx 数一致。以下表格与明细统一用最后一轮，不将不同轮次、嵌套耗时相加。
+
+| 互斥阶段 | 调用次数 | 阶段秒 | 其中 chaseat 秒 | statx 次数 |
+|---|---:|---:|---:|---:|
+| 从 bus 入口创建设备 | 1345 | 3.633 | 3.368 | 18658 |
+| 从 class 入口创建设备 | 2375 | 5.005 | 4.609 | 28649 |
+| 查找父设备 | 3659 | 6.368 | 5.323 | 35883 |
+| 读取设备所属子系统 | 5330 | 8.052 | 7.232 | 42256 |
+| 设备集合插入和去重 | 5166 | 0.021 | 0 | 0 |
+
+[枚举循环](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/device-enumerator.c#L701-L770)先校验设备路径并匹配，再插入集合。原始 3720 个入口有 324 个创建失败。其余 3396 个和 1934 个成功的父候选共 5330 次判断所属子系统，164 次返回负值，5166 次插入中有 1752 次遇到已有项。插入成本很小，但此时已有设备的路径与属性查询已经发生。该计数不表示可导出的设备总数。
+
+[父设备查找](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/sd-device.c#L1148-L1198)从子设备路径逐级上行，[设备路径校验](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/sd-device.c#L167-L226)检查候选是否具备设备所需的 uevent。遇到 ENODEV 时继续向上。3659 次查找产生 7302 次候选创建，按输入路径仅 694 种。5368 次 ENODEV 中 5131 次重复，重复部分 3.459 秒；1934 次成功中 1477 次重复，重复部分 1.980 秒。重复候选的返回码本轮均未改变，不代表可跨枚举复用，亦不能证明设备身份、父子关系在热插拔时保持不变。
+
+[所属子系统查询](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/sd-device.c#L1254-L1273)先读取 uevent，再按需读取 subsystem 链接。[属性缓存](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/sd-device.c#L2529-L2576)属于设备对象。5330 次 uevent 属性请求用时 7.369 秒，subsystem 属性请求 0.656 秒。属性路径解析中 5079 次 EACCES 对应 7.004 秒，其中 1894 次重复输入用时 2.625 秒。全程所有返回权限拒绝的 statx 本身合计 0.383 秒。部分 uevent 拒绝在[属性读取层](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/sd-device.c#L829-L847)允许继续，和导致全量导出失败的目录打开错误不能混为一谈。
+
+[路径解析](https://github.com/systemd/systemd/blob/v262.1/src/basic/chase.c#L352-L414)需要返回规范路径时逐段打开、检查和关闭。16352 次 chaseat 合计 20.532 秒，占扫描时间约 88.6%。125446 次 statx 中，120367 次成功只涉及 8045 个不同的设备号与 inode 组合，根目录 16352 次、/sys 20072 次、/sys/devices 16352 次。另一种按系统调用分解的口径下，openat64 109170 次用时 6.472 秒，statx 125446 次用时 8.334 秒，close 125697 次用时 4.573 秒，faccessat 10946 次用时 1.156 秒。计时含追踪切换与调度，不能视为纯内核 CPU 时间。这些调用嵌套在上表阶段中，不重复计入总时长。
+
+后续优先验证同一轮枚举内共享父链查找及已解析的目录引用，需覆盖设备移除、重建、绑定变化、权限和链接语义。单次重复耗时不等于可节省的时间。原始命令、设备库、独立 sysfs 访问和实际应用操作共同验收。三个临时计数库、源文件、上游临时文件与设备目录均已清理。未修改产品、设备库、命令、基线脚本和用户设置，未开窗，未进行 Release 验收。
+
+## PRoot 公共路径拼接对照
+
+2026-12-13，Swan Android 16，沿用上述固件和 systemd 262.1-1，普通 UID 1000。PRoot 0017 仅在本次调用复用已拼好的 Guest 分量，按已知长度复制并只判断绑定是否等于路径或为其目录前缀。保留 [PRoot 路径解析](https://github.com/termux/proot/tree/894e5789cd982e53d644bb3a13332f1d35e907ac/src/path)的逐级 lstat、扩展回调和链接处理。
+
+主机从两版源码提取匹配和拼接逻辑，1192464 组短字符串组合和 14196 组长度边界结果一致。合成循环按旧、新、新、旧顺序分别耗用 0.929、0.401、0.399、0.932 秒 CPU，仅测字符串工作。scripts/test-proot-seccomp-linux.sh --suite dirfd 通过加速和纯 ptrace 绑定回归。
+
+Debug 在 0016 和覆盖安装 0017 后分别运行一次上述设备枚举对照。发行版命令 27.100 → 21.325 秒，均退出 1，权限拒绝且无标准输出。直接调库 24.998 → 22.726 秒，均为 -13，自愿上下文切换 543744 → 543735。独立 sysfs 0.890 → 0.968 秒，均尝试 3720、成功 3644、目录拒绝 16、入口不存在 61、入口拒绝 15。新版另在临时目录确认链接替换、目标消失和重建、目录改名后通过旧句柄访问、循环链接及非目录尾斜杠符合预期。设备临时文件已清理。
+
+期间重启了会话，工作区还包含图片解码修改。单轮不能证明整体稳定加速，未覆盖物理热插拔、所有应用、Tabby 交互和 Release。未缓存父设备或权限失败，避免沿用旧结果。
+
+## 追踪事件容器与设备目录替换对照
+
+2026-12-13，Swan Android 16，沿用上述固件和 systemd 262.1-1，Debug 普通 Guest。未开启 Linux 图形应用，未替换系统库。先在 0017 独立进程中调用发行版的 [chase 和 chaseat](https://github.com/systemd/systemd/blob/v262.1/src/basic/chase.c)，模拟 [device_chase](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/sd-device.c#L2482-L2525) 查找 uevent。按相邻入口交替先后顺序，计时仅覆盖属性路径解析，包含候选重新打开目录的时间。比较返回码、规范路径及成功时的设备号和 inode，不读取属性正文。上下文切换计数还包含结果比对所需的 FD 查询与关闭。
+
+| 方案 | 原版秒数 | 候选秒数 | 主动上下文切换 | 结果 |
+|---|---:|---:|---|---|
+| 从已解析目录句柄继续 | 5.201 | 2.082 | 115518 → 42478 | 临时目录同名替换后，均成功但候选取得旧文件 |
+| 重新打开规范目录后继续，打不开时走原路径 | 5.690 | 2.724 | 115521 → 49766 | 同名替换通过，中间目录改成指向改名后原目录的链接时，文件相同但规范路径不同 |
+
+两轮各 3720 个入口，76 个初始目录无法解析，剩余 3644 项配对一致，含 3401 次 EACCES 和 243 次成功。临时目录对照表明静态结果相同不足以支持上线。两种候选都未覆盖原链路的逐段自动挂载检查，均不进入产品。当前 PRoot 的 openat2 翻译会丢弃 resolve 标志，不能依赖该标志保证中间目录没有链接。
+
+0018 保留每个任务的 talloc 容器，按原时机释放其临时子对象。核对锁定 2.4.3 的 talloc.h 与 talloc.c，两条路径均使用 _tc_free_children_internal，容器本身没有注册析构或外部引用。主机按 543735 次清理、每 16 次加入一个有析构的对象模拟，旧版 23.79 和 23.31 毫秒，新版 3.90 和 3.86 毫秒，均执行 33984 次析构。仅代表主机分配开销。scripts/test-proot-seccomp-linux.sh 的 lifecycle、statx 和 dirfd 专项通过，生命周期在原生、加速、纯 ptrace 下各通过 50 项。
+
+真机分别在 0、64、0 个额外休眠线程下做 6000 次已打开目录的 fstat 和 6000 次从该目录打开再关闭子目录，每项均有 12000 次主动上下文切换。0017 的 fstat 分别为 0.461、0.603、0.527 秒，打开关闭 0.624、0.640、0.636 秒。0018 的 fstat 为 0.395、0.388、0.413 秒，打开关闭 0.474、0.582、0.435 秒。两种操作没有一致的线程数量效应。
+
+0018 Debug 覆盖安装后，同一最小复现脚本测得原命令 22.191 秒、退出 1、无标准输出，直接调库 25.475 秒、EACCES、543736 次主动上下文切换，独立扫描 0.792 秒。与 0017 的入口数、成功数和三类错误数一致。命令和库单次均慢于上轮，不能归因于单项改动，也没有整体提速证据。未复验 Tabby 交互、物理热插拔或 Release。已清理诊断目录和临时源文件。
+
+## 设备枚举的 openat2 调用条件与目录改名
+
+2026-12-13，Swan Android 16，沿用上述固件，Debug 普通 Guest UID 1000，systemd 262.1-1。独立 Python 进程加载发行版 libsystemd-shared，按[最小复现](#设备枚举最小复现)直接执行允许未初始化设备的全量扫描。临时动态库仅在该进程统计 chaseat 参数类别。只返回 FD 的对照调用成功，计为一次无路径输出。全量扫描返回 -13，16358 次 chaseat 全部要求规范路径，另有 5330 次同时要求 CHASE_NO_AUTOFS。按 [chaseat 分支](https://github.com/systemd/systemd/blob/v262.1/src/basic/chase.c#L352-L366)和 [sd-device 调用](https://github.com/systemd/systemd/blob/v262.1/src/libsystemd/sd-device/sd-device.c#L2482-L2525)，这些调用均不进入 chase_openat2。该计数只覆盖这条调用链。未测 Android 原生应用进程的调用能力，该能力不改变本轮分支选择。
+
+独立临时目录中，Guest openat2 分别打开真实目录、指向该目录的链接、携带 RESOLVE_NO_SYMLINKS 的相同链接，三次均成功。最后一项不符合 [Linux openat2 语义](https://man7.org/linux/man-pages/man2/openat2.2.html)，与 PRoot 入口和 SIGSYS 兼容翻译均移除 resolve 的实现一致，未区分实际经过哪一处。未改动现有兼容行为。
+
+第二次启动探针时设备 APK 已更新、会话重启，首次启动服务被拒绝，重试后在已有 Impress 窗口的会话完成。未对比不同会话耗时。单次扫描内交替顺序配对，始终向调用者返回原版结果。仅比较从根开始、无特殊标志且同时请求规范路径与 FD 的调用。候选逐级以 statx 查询目录，最后打开并查询目标，遇到链接或异常回到原版。返回码、规范路径、成功时 FD 的设备号和 inode 均对照，计时排除比对工作。扫描仍返回 -13。
+
+| 类别 | 次数 | 原版秒数 | 候选秒数 | 主动上下文切换 | 差异数 |
+|---|---:|---:|---:|---|---:|
+| 普通路径 | 7308 | 5.820 | 3.259 | 136322 → 79124 | 0 |
+| 末端链接回退 | 3720 | 8.392 | 10.225 | 193104 → 240434 | 0 |
+
+上述分段合计只省 0.728 秒。另建两组临时目录，在最后打开文件前将父目录改名并用同名目录替代，两次改名均成功。原版通过已持有的父目录 FD 取得原文件，候选返回同名新文件，两者都报告成功。[statx 的 AT_SYMLINK_NOFOLLOW](https://man7.org/linux/man-pages/man2/statx.2.html) 仅处理最后一个分量，不提供父目录身份保持。排除此方案，不部署。未修改系统库、PRoot、应用、命令和设置，未进行 Tabby 界面或 Release 验收。设备临时目录、诊断库及本地临时源文件已清理。
 
 ## Impress 隔离解码进程回收对照
 
@@ -10504,3 +10671,329 @@ API 36 应用 Zygote 候选仅做无窗口对照。九个调试进程启动至�
 两组均共用两个串行进程，累计 CPU 分别为 1077、1140 ms，30 秒组未进一步减少进程总数。后者末个进程空闲期间 PSS 约 62 MiB，可能多驻留 20 秒。PSS 包含分摊页，不代表净增内存。保留 128 次与 30 秒配置，未改变 1 秒累计 CPU 回收、内核 CPU 软硬限额、地址空间、隔离身份或失败路径。不同轮次的时间差不能单独归因于空闲策略，未测功耗、热或长期内存，未验证 Release。
 
 最终版 Debug 构建、模块边界、3 项 JVM 测试及应用私有数据保留安装通过。Debug Provider 无窗口隔离 13 项、传输 11 项、故障及回收 11 项均通过。独立 129 次请求中首个进程在第 128 次、累计 CPU 551 ms 后回收，下一次由另一个进程完成，空闲退出检查通过。两轮自建测试窗均已关闭。
+
+## 逐级解析与跨进程合并请求
+
+2026-12-13，Swan Android 16，沿用上述固件，现有 Debug 单 PRoot 会话，普通 Guest UID 1000。未重装 APK、打开新窗口或改动系统库。独立 ARM64 静态程序在私有临时目录为每一级执行 openat(O_PATH|O_NOFOLLOW|O_CLOEXEC)、statx(AT_EMPTY_PATH)，成功后才关闭上一级，最后关闭结果。只测普通目录，不实现完整 systemd chase。按[目录句柄语义](https://man7.org/linux/man-pages/man2/open.2.html)保留当前目录引用，使用 Unix SOCK_SEQPACKET 请求和 [SCM_RIGHTS](https://man7.org/linux/man-pages/man7/unix.7.html) 在同一权限域内回传最终句柄。直接、委托、只传已有句柄三项按正反顺序各测一次，一级每次 1200 条、八级 450 条。表内为两次每条均值的范围，单位微秒。每个环境分别核对正常路径、改名后消失、同名重建、恢复四组结果，包括错误、文件身份和成功时的关闭标志。
+
+| 环境与深度 | 直接解析 | 辅助进程解析并交付句柄 | 只传已有句柄 |
+|---|---:|---:|---:|
+| Guest 一级 | 110.69–126.18 | 235.43–261.30 | 170.56–206.57 |
+| Guest 八级 | 942.21–1243.71 | 1281.95–1616.88 | 65.91–88.72 |
+| run-as 一级 | 1.59–2.28 | 20.05–22.60 | 17.27–17.33 |
+| run-as 八级 | 13.50–13.62 | 30.51–32.33 | 17.15–17.28 |
+
+Guest 八级直接执行每条主动切换 32 次，委托后调用方约 2 次、辅助进程约 34 次，仍由同一追踪器处理。计数来自两进程 getrusage，不含追踪器。额外的跨域测量只传固定操作号与元数据，不传句柄或任意路径。同一临时目录每组 450 条，空往返 15.65–22.05 微秒，run-as 进程逐级解析并返回元数据 37.82–39.00 微秒，Guest 直接解析 1525.80–1577.89 微秒。两边 inode 和模式一致、UID 不同。原生进程没有应用 PRoot 的 Guest 保存身份映射。此数据不能作为完整文件访问或应用提速比例。
+
+真实目录用同一程序独立遍历 /sys/class 和 /sys/bus，对入口和 uevent 做打开和空路径 statx，不读属性正文。run-as 域两个根目录都无法列出，域内 ls 同报权限拒绝。普通 Guest 成功列出 175 个子目录、16 个拒绝。3720 个入口中 3644 个打开并查询成功，15 个拒绝、61 个不存在。其后 uevent 打开拒绝 248 次、已打开后 statx 拒绝 3153 次、成功 243 次。Guest 合计 4.9595 秒、28854 次主动切换。此测试不含完整设备库的逐级规范化、父链和匹配。run-as 与实际 APK 应用域不同，不推断正式宿主无权访问。
+
+仅在独立调用进程降低 [RLIMIT_NOFILE](https://man7.org/linux/man-pages/man2/getrlimit.2.html) 软限制至剩一个可用描述符，两级直接解析在持有首级时打开第二级，返回 EMFILE。辅助进程有独立描述符表，解析成功且调用方能接收最终句柄。两种环境均复现差异，已恢复测试进程限制。由此排除直接委托给独立进程并透传结果的方案。
+
+普通应用的逐次系统调用存在返回值和后续调用依赖，[ptrace 停止点](https://man7.org/linux/man-pages/man2/ptrace.2.html)没有完整路径解析意图。后续如验证合并请求，需由知道整个操作的公共库主动发起，先在真实应用域对照目录权限、Guest 身份、绑定、句柄限制和调用方自身策略，保留逐级打开及错误语义。不可让宿主代替调用方绕过访问限制。未作产品接入，未测实际 Tabby 按钮、跨域句柄传递或 Release。设备与主机临时夹具已清理。
+
+## 进程内路径转换与 PRoot 追踪对照
+
+2026-12-13，Swan Android 16，沿用上述固件，现有 Debug 单 PRoot 会话、普通 Guest UID 1000，测试前有游戏窗口，未安装 APK 或创建新窗口。临时 ARM64 程序使用 glibc 动态链接和 musl 静态链接，分别调用 openat、statx、close 的命名接口和 libc syscall 入口。仅在指定测试进程通过 [动态加载器](https://man7.org/linux/man-pages/man8/ld.so.8.html) 加载观测库，不动启动器、应用设置、全局加载配置或追踪策略。
+
+每组 1800 次相对目录句柄打开、空路径元数据查询和关闭。动态命名接口三类计数各 1800，经 syscall 入口时三类各 0。静态程序未加载该库。四种组合均完成，两类未经过组件的操作由现有 PRoot 正常处理。程序比较设备号、inode、UID、GID 和模式。直接系统调用测试只覆盖 libc syscall 入口，未测手写汇编。已有 PRoot 在 [seccomp 过滤表](https://github.com/termux/proot/blob/894e5789cd982e53d644bb3a13332f1d35e907ac/src/syscall/seccomp.c) 按系统调用号请求追踪。进程内组件最终仍调用相同内核入口，符号命中不代表追踪减少。
+
+| 临时目录模式 | 每组主动切换 | 受控父目录改名后结果 |
+|---|---:|---|
+| 原始目录句柄和相对文件名 | 7200 | 原对象 |
+| 动态包装，仅计数 | 7200 | 原对象 |
+| 先读取目录句柄指向的路径，再拼成绝对路径 | 10800 | 返回成功，文件身份不同 |
+| 保留 /proc/self/fd 下的句柄引用，拼接单个分量 | 7200 | 原对象 |
+
+改名对照在最终打开前将原目录改名，再将另一个含同名目标的目录移到旧位置。原始组在 openat 前改名，候选在完成字符串构造后改名。两种转换均限只读 O_PATH、O_NOFOLLOW、O_CLOEXEC 的普通单分量。各模式均得到 ENOENT、末端符号链接自身、EMFILE，两个线程各查询 50 次及 fork 子进程查询未出现对象差异。句柄引用方案另以根目录 FD 打开 sys，与原调用的绑定结果相同。以上不覆盖所有绑定、并发关闭和 FD 复用。
+
+同一会话按[最小复现](#设备枚举最小复现)直接执行 libsystemd-shared-262.1-1.so 全量扫描。仅计数和句柄引用两轮都观察到 openat 系列 109188、statx 125470、close 125721 次。句柄引用轮还允许 O_DIRECTORY、O_NOCTTY 组合，实际转换 100403 次。仅计数和转换使用独立动态库，均只在隔离进程生效。未将失去目录身份的绝对路径变体用于设备扫描。
+
+| 模式 | 秒 | 主动上下文切换 | 库返回 |
+|---|---:|---:|---|
+| 原版 | 39.219 | 543720 | -13 |
+| 仅计数 | 35.388 | 543702 | -13 |
+| 进程内句柄引用 | 36.435 | 543701 | -13 |
+
+计数来自 getrusage，不等同于精确的追踪停点。三轮各一次，游戏与调度负载未固定。无稳定收益证据，错误码和计数相同也不能证明全量逐项等价。按条件停止，未将这两种实现加入产品。该结论只适用于本次动态包装和路径转换，不排除未来调整 PRoot 协作接口的可能性。未复验 Tabby 按钮或 Release。临时库、脚本和目录均已清理。
+
+## 系统调用通知与追踪往返
+
+2026-12-13，Swan Android 16，内核 6.12.58-android16-6，现有 Debug 单 PRoot 会话。独立静态 ARM64 程序在 run-as 域和普通 Guest 中分别运行。只让测试子进程对自己的 getppid 发通知，由父进程接收并让内核继续原调用。每组 3000 次核对真实父进程号，不导出编号。run-as 另用父进程追踪自己的测试子进程，只取事件信息，对比只停入口和再停出口。Guest 没有嵌套 ptrace。未接管任何文件调用，未改变产品过滤表、权限或用户进程。没有新窗口或 APK 安装。
+
+两种环境都支持 [seccomp 用户通知](https://man7.org/linux/man-pages/man2/seccomp_unotify.2.html) 和 [Linux 6.12 同步唤醒选项](https://github.com/torvalds/linux/blob/v6.12/kernel/seccomp.c)。第一轮对比基本往返，第二轮加入出口停顿、接收方主动切换和独立子进程的第二监听器申请。下表为各组平均微秒的范围，未锁定负载。所有已计时组完成，父进程号不匹配数为零。
+
+| 环境 | 方式 | 每次微秒 | 第二轮调用方主动切换 | 第二轮接收方主动切换 |
+|---|---|---:|---:|---:|
+| run-as | 原始调用 | 0.159 | 未测 | 无 |
+| run-as | ptrace 仅入口 | 32.639–34.899 | 3000 | 2909–2926 |
+| run-as | ptrace 入口和出口 | 59.282–87.995 | 6000 | 5803–5829 |
+| run-as | 普通通知 | 28.627–35.514 | 3025 | 3023 |
+| run-as | 同步唤醒通知 | 29.229–36.921 | 3018 | 3016 |
+| Guest | 原始调用 | 0.235 | 未测 | 无 |
+| Guest | 普通通知 | 211.067–438.092 | 3023 | 12495 |
+| Guest | 同步唤醒通知 | 187.974–227.184 | 3014 | 12525 |
+
+每个通知需要接收与应答两次 ioctl，当前 Android PRoot 对 ioctl 请求入口和出口追踪。Guest 内接收方的计数符合这一额外成本，getrusage 不等同于精确的 ptrace 事件计数。run-as 仅代表独立原语实验，不能外推为正式 APK 应用域文件操作的性能。让原调用继续只处理执行前通知，不提供执行后结果回调，不能替代当前 statx 成功后按调用方身份和硬链接调整返回结构的工作。原生单次通知与一次入口追踪范围重叠，没有稳定优势证据。
+
+两种环境的独立测试子进程首次创建监听器均成功，保留首个监听器再申请均为 [EBUSY](https://man7.org/linux/man-pages/man2/seccomp.2.html)。若公共层占用这一能力，则需要自行创建监听器的应用可能失败。项目已有 scripts/tests/proot-seccomp-policy.c 第 17 项涉及首次创建，不能默认牺牲该能力。当前排除全局替换及 Guest 内增加通知进程，不推断某个已安装的应用实际依赖它。没有测设备枚举、Tabby 操作和 Release。临时程序、设备夹具和结果均已清理。
+
+## 独立运行时首轮对照
+
+2026-12-13，Swan Android 16 API 36 增量 20261204022939，Debug runtime-lab v1，独立包名和 UID 已通过包管理器确认。按[实验入口](../progress/LINUX-RUNTIME-PLAN.md#实验入口)执行，无窗口，未进入原应用或使用其文件树。PRoot v5.1.107.90 加本地补丁至 0018，使用 -0、link2symlink、sysvipc 和最小绑定。进程内候选直接使用宿主真实身份。两者同一 Android 应用域，同一批程序，未模拟产品普通用户完整会话。构建和模块边界检查通过。
+
+### 静态 Linux 用例
+
+每行每端 2000 次，均满足测试程序中的预期结果。表中为最终构建单次批量耗时，单位毫秒。先运行 PRoot 再运行候选，未固定频率或清除缓存。getdents64 含目录回卷，openat 含关闭，root-dirfd 通过根目录句柄查询 sys/class。
+
+| 用例 | PRoot | 进程内 |
+|---|---:|---:|
+| pread64 | 0.839 | 0.898 |
+| statx | 162.410 | 7.658 |
+| statx-empty | 136.084 | 4.043 |
+| fstatat | 181.638 | 5.190 |
+| nofollow | 169.064 | 4.582 |
+| readlinkat | 159.025 | 4.987 |
+| missing | 157.962 | 4.437 |
+| notdir | 142.682 | 4.839 |
+| openat-close | 190.349 | 7.244 |
+| getdents64 | 5.603 | 3.611 |
+| root-dirfd | 184.508 | 6.193 |
+
+独立 sysfs 扫描共 3720 个入口，3644 次成功，16 个目录无法枚举，其他错误 0。PRoot 784.27 ms，15 EACCES、61 ENOENT。进程内 43.83 ms，76 EACCES、0 ENOENT。直接内核组共享同一静态 ELF 且不安装分派，81.24 ms，错误分布与候选一致。上游 src/path/canon.c 的 substitute_binding_stat 在中间分量查询失败时返回 ENOENT，与上述差异吻合，未逐条记录设备路径。保持真实拒绝，完整比较器报告 different workload results sysfs，不将此项计入等价提速。单次冷暖差异不能说明比内核更快。
+
+### 动态 Linux 用例
+
+发行版 libsystemd-shared 261.2-1，经 ld-linux-aarch64.so.1 加载，调用 sd_device_enumerator_new、allow_uninitialized、device_enumerator_scan_devices。只计枚举阶段，不含进程启动。第一版通过根目录句柄打开绑定时误入私有空目录，71 ms 结果作废。修正绑定并统计 chaseat 后，候选先行时为 1.074 秒，PRoot 为 24.438 秒。最终构建统一由控制器传入相同参数，PRoot 先行 26.084 秒、543590 次自愿上下文切换，候选 1.303 秒、0 次自愿上下文切换。计数来自调用进程 getrusage，不含追踪器。两组两端均返回 -13，16352 次解析中 11197 次成功，5155 次 EACCES，无其他错误，动态对照通过。最终约 20 倍仅适用于上述负载，不证明设备权限或串口功能恢复。
+
+加载时确认 Android 继承 SIGSYS 零标记调用 99、293、439，固定实验程序对应 set_robust_list、rseq、faccessat2 以 ENOSYS 报告不支持。未验证任意客户过滤器、完整系统调用语义、设备上原版 systemd 262.1-1、Tabby、桌面、Wine 或保留用户数据的升级。无 Release 操作。实验子进程已结束，保留独立 Debug 安装，清理方式见实施计划。
+
+### 独立运行时应用对照
+
+2026-12-13，同一 Swan Android 16 API 36 增量 20261204022939，独立 Debug runtime-lab v1，按[应用验证](../progress/LINUX-RUNTIME-PLAN.md#应用验证)使用空白账户与本地固定程序，未使用产品账户、配置或桌面。单次样本，单位毫秒，含启动开销。系统调用每组 2000 次，11 组结果一致。另取内核、进程内和 PRoot 三组逐路径比较，3720 条中内核成功 3644 条、拒绝 76 条，进程内全部相同，PRoot 把其中 61 条拒绝返回为不存在。比较器仍报告该差异。
+
+| 工作量 | PRoot | 进程内 | 结果 |
+|---|---:|---:|---|
+| guest-base 261125 的 systemd 262.1-1 库枚举 | 27337 | 1233 | 各 16358 次 chaseat，11203 成功，5155 拒绝，最终 -13，自愿切换 543706 和 0 |
+| 同版 udevadm info -e | 26531 | 1527 | 都退出 1，权限拒绝，标准输出为空 |
+| VS Code 1.140.0-9 随附 rg 跟随链接发现 package.json | 268 | 16 | 两侧相同 258 项 |
+| GNU find 跟随链接 | 313 | 23 | 两侧相同 258 项 |
+| Bash 通配符 | 260 | 23 | 两侧相同 256 项 |
+
+线程信号掩码、关闭描述符后 fork 加 exec、posix_spawn 管道通过。初版在清空信号处理器后发生 SIGSYS，实测 clone3 可用，保留内核清空语义并恢复内部调度。终端原先读取扩展属性遭拒，通过传统接口对照标准速率及标志后，伪终端标志往返和单字节传输通过。Smithay 棋盘格读到两种预期颜色。独立空白桌面下 VS Code 实际欢迎页可见，Tabby 两侧均停在启动页，旧组关闭超时后仅停止实验包。Firefox 遇到 GTK 图标加载断言，Impress 缺少动态库。以上均不能认定桌面可用。未做 Release 或原环境迁移。
+
+补齐标准库路径、libsecret、hosts、图标、MIME 与隔离图片服务后，Firefox 已显示地址栏和空白标签，实验包无网络权限。内置终端能执行固定工作目录查询，一次 Ctrl+N 在 VS Code 欢迎页旁生成一个 Untitled-1，仍报告安装异常和 GPU 初始化问题。Tabby 1.0.238 已到达欢迎页。两侧使用同一应用二进制和启动参数，各自空白目录，旧组模拟 UID 1000，新组仍为应用 UID。Smithay 离屏图像 1920×1080，识别欢迎页后等待一秒，按下配置按钮到画面主体采样变化，PRoot 26.464991 秒，进程内 1.245222 秒。人工复核两侧同样列出默认 Shell、Bash、sh 与管理入口，均正常退出。新建终端进程内 1.856171 秒出现新标签并看到提示符，关闭超时后收到终止信号。测试未禁用串口或拦截命令。
+
+旧组配置列表实测同一渲染进程下同时出现五个 udevadm。另用 apps-burst 在同一个 Bash 会话并行启动五次原命令，逐个等到结束。进程内 2.411962 秒，PRoot 74.186376 秒，均得到五次权限拒绝、退出 1、无设备记录。该项统计全部子进程结束，界面无需等待全部结束，不可将这两种耗时混用。Wine 261213-1 的 QEMU 加 Wine 11.21 版本查询通过，进程内 87 毫秒，PRoot 331 毫秒。空前缀首次注册表写入进程内退出 139，未生成系统注册表。以上均为单次样本。
+
+后续在同一独立 Debug 包定位 Wine 11.21 启动。最初崩溃落在 QEMU 10.0.13 的 have_mmap_lock 访问线程本地存储处，加载器放在低 4 GiB 内的两个位置均失败。将固定映射移至 0x4000000000 后不再出现该段错误。随后两个运行时均退出 53。跟踪发现内置 DLL 访问经过 /opt/../desktop，精简实验树缺 /opt。补齐真实目录，按[项目引导流程](wine-capability-delivery.md)对实验前缀执行显式更新，再撤下引导变量调用 reg.exe。进程内引导 51.133 秒，正常模式注册表写入 1.505 秒，均退出 0。两种位宽的 kernel32.dll 已生成，c: 为目录链接，z: 为 23 字节普通文件。离屏记事本窗口可见菜单与空白编辑区，首帧 8.185 秒，退出 0。仍有 c0000135、图形与服务诊断，未验游戏、DXVK、声音和用户前缀。此处没有同条件旧组 Wine 图形性能数据。
+
+地址布局调整后同机复核，结果随设备条目数变化。3708 条逐项核对，内核与进程内 3638 成功、70 拒绝，旧组 56 项拒绝改成不存在，static 比较器仍标有差异。下表为单次经过时间，毫秒。进程内 statx 等路径操作明显减时，pread64 未见改善。systemd 两侧均 16319 次 chaseat，11179 成功、5140 拒绝，返回 -13，自愿切换 542478 → 0。
+
+| 用例 | PRoot | 进程内 |
+|---|---:|---:|
+| statx × 2000 | 175.54 | 6.93 |
+| fstatat × 2000 | 189.81 | 5.25 |
+| openat 与 close × 2000 | 215.15 | 9.17 |
+| pread64 × 2000 | 0.93 | 1.09 |
+| getdents64 × 2000 | 5.40 | 3.88 |
+| systemd 262.1-1 枚举 | 25991.39 | 1255.85 |
+| udevadm info -e | 25763.30 | 1245.30 |
+| VS Code rg | 261.86 | 10.29 |
+| VS Code Electron 43.7.3 递归读目录 | 625.90 | 148.15 |
+| GNU find | 261.77 | 9.79 |
+| Bash 通配符 | 215.77 | 7.20 |
+
+Firefox 157.0.1、Tabby 1.0.238、LibreOffice 26.8.0.3 与 Wine 11.21 版本查询均完成，子进程与终端用例通过。Impress 从上游 soffice 脚本进入 oosplash 和办公主程序，两组在出窗前退出 1。补齐 GTK、图标、语言数据、字体和动态依赖，独立会话总线及空白配置对照仍未解决。受测精简环境与正式安装不同，尚不能归因于新运行时。未触碰产品应用。
+
+最终实验 Debug 复核。旧组和新组在相同 Tabby 欢迎页点加号，主体变化分别为 27.680316 秒与 1.784046 秒，复核两侧出现 Shell 提示符，固定 pwd 返回各自实验目录，发送 exit 后关窗均退出 0。直接关闭仍在运行的 Shell 时两侧都曾超时，单独保留该限制。配置列表新组再测 1.517255 秒，配置列表可见且退出 0。VS Code 恢复上次的 Untitled-1 后单次 Ctrl+N 只新增 Untitled-2，仍有安装异常提示和模块、GPU 诊断。应用输入来自合成器接口，不覆盖实体键盘、Android 输入法或 PICO 空间窗口。实验进程均已退出，目视复核文件和临时诊断源码已删除，保留独立安装和固定夹具。
+
+### 独立运行时桌面兼容复验
+
+2026-12-13，Swan Android 16 API 36 增量 20261204022939，runtime-lab Debug v1，同一独立 UID、私有测试树和离屏 Smithay，按[实验计划](../progress/LINUX-RUNTIME-PLAN.md#应用验证)顺序运行。首次诊断的 LibreOffice GTK 初始化成功，osl_createPipe 在长度 46 的标识上报告 errno 36，再连接报告 2。修复宿主路径过长后出现编号 202 的 SIGSYS。加入 accept4 零标志转发后，确认管道创建成功。apps-socketcase 在同一对进程间检查短路径和长路径、同名绑定失败、真实接收、关闭和删除后找不到，两组通过。随后捕获 CannotActivateFactoryException，确定 libdeployment.so 经过 libhelplinkerlo.so 依赖 CLucene。补入 CLucene 2.3.3.4-17，移除临时诊断。按[上游启动逻辑](https://github.com/LibreOffice/core/blob/master/desktop/source/app/app.cxx)区分初始化和显示，实际使用 26.8.0.3 的 soffice 脚本与 oosplash，GTK3 Wayland，--nologo。Impress、Writer、Calc 分别显示含侧栏的幻灯片、文字编辑区、单元格网格，首个有内容的帧分别 2.145、2.848、2.168 秒，均正常关闭。未验证存盘和播放。
+
+早先 1.140.0-9 工作目录含临时搜索改动。独立实验现使用 1.140.0-8，按 ARM64 原生模块所需补齐 libxkbfile 和 libutil，未修改应用。rg 测试 258 条一致，PRoot 277.62 毫秒，进程内 11.32 毫秒。Electron 递归目录读取分别 636.10 和 190.73 毫秒。空白账户关掉可选登录提示，Ctrl 加反引号后输入 pwd，看到一次回显和实验工作目录。按应用中心 ChromiumLaunch.adjust 的优先级补齐默认启动参数后，原配置再次 Ctrl+N 只新增 Untitled-4，未再见安装异常提示、keymapping 加载失败和 GPU 进程错误，仍有系统总线及文件监控诊断。不同于正式账户，不代表远程连接或完整应用审核通过。
+
+在真实合成器上分别运行项目 guest-vk-probe 与 guest-egl-probe 的 solid 0 255 0 模式。前者报告 Adreno 840、Turnip Mesa 26.3.0、Vulkan 1.4.363，成功创建 1920×1080 交换链。后者报告 EGL 1.5、OpenGL ES 3.2、Zink 和 MESA_TURNIP。两次分别在 78.70、102.51 毫秒收到绿色像素并正常退出。该结果证明客户图形路径可用，不证明各应用全部走硬件、空间输出或零拷贝。
+
+### 独立运行时 Wine 与应用操作复验
+
+同一台 Swan B3110，Android 16 API 36，增量 20261204022939，独立 runtime-lab Debug v1，按[实验计划](../progress/LINUX-RUNTIME-PLAN.md#应用验证)串行执行，空白实验目录。使用本机已有 Wine 261213-1 资产，原 apply.sh 和 verify.sh 耗时分别 6.271、1.507 秒，均退出 0。原受管入口显式初始化实验前缀，耗时 57.357 秒，系统注册表及两种位宽的 kernel32.dll 就绪。只测试脚本及受管入口，未运行产品下载、账户迁移或旧前缀升级。
+
+原融合版 4.1-2 经受管入口启动最初退出 159。apps-signalcase 单独覆盖处理器内和返回后文件访问，初版两个子进程均死于信号 31。按[信号处理期间的文件访问](../design/LINUX-RUNTIME.md#信号处理期间的文件访问)修正后两侧均通过并保留 SIGUSR2 状态。首次复测见游戏进程加载 Turnip、持有 KGSL 描述符，Unity 初始化 Direct3D，约 57 秒采样仍黑屏，测试结束时收到终止信号。调整观察时间并排除黑屏边框后，72.099 秒首次超过 500 个彩色采样点，再观察十秒，实际画面为主菜单和中文版本公告，累计 571 帧，正常退出 0。没有旧组同条件耗时，未测试关卡和帧率。实验包没有产品音频会话，FMOD 明确报告没有音频设备。没有采集麦克风或验证播放。
+
+Firefox 离线页面实际呈现脚本计算结果 42，首个非单色帧 2.088 秒，退出 0，诊断仍有 Exception 与 No such file。VS Code 修订 8 使用应用中心参数，第一次仅见登录对话框，未算成功。实验控制器识别免登录引导后再打开集成终端，复核看到一次 pwd 和工作目录 /home/local，退出 0。apps-watchcase 使用临时文件写入关闭、改名、删除，两侧收到五项事件和对应改名标识。不能据此推断 Chromium 能监控全部系统路径。Tabby 配置按钮最终复测 1.242 秒，复核菜单四项，退出 0。仍有系统总线、文件监控与图形诊断。以上均为实验包内离屏窗口，临时图像已删除。
+
+信号改动后最终 Debug 构建，apps 和 dynamic 各一次，顺序均为 PRoot → 进程内。systemd 枚举器 28.147 → 1.342 秒，自愿上下文切换 543656 → 32。两侧 chaseat 都为 16355 次，其中 11200 成功、5155 拒绝、无缺失或其他错误，均返回 -13。原 udevadm info -e 为 27.902 → 1.332 秒，两侧均退出 1 且无标准输出。修订 8 的 rg 为 235.25 → 10.68 毫秒、find 为 270.52 → 7.84 毫秒，两者均逐项匹配 258 条。Bash 通配符 236.78 → 6.62 毫秒，匹配 256 条。进程、伪终端、套接字、信号与文件事件用例均通过。工具测试包含拉起运行时和进程的开销，枚举器单独计时，以上均为单次样本。
+
+### Spatial Runtime 路径与硬链接
+
+2026-12-13，同一 Swan B3110、Android 16 API 36、增量 20261204022939，独立 runtime-lab Debug，按[产品实施顺序](../progress/LINUX-RUNTIME-PLAN.md#产品实施顺序)使用实验包固定资产。核心移至 spatial-runtime，产物 libspatial_runtime.so。apps-pathcase 初版九处 ENOENT，逐段解析后两组通过，覆盖根的父目录、绝对及相对链接、重命名、循环、非目录、末段不跟随及截断。当前构建进一步用外置空白目录映射 /account，进入目录后 getcwd、父级、绝对链接、/proc/self/fd 和按进程目录描述符读取 cwd 两组一致。未接触产品目录。
+
+首轮逐段解析后 apps 的子进程、伪终端、套接字、信号和监控通过，rg 258 条一致，PRoot 261.81 毫秒，SRT 11.42 毫秒。动态枚举器两组 16366 次 chaseat，11210 成功、5156 拒绝，返回 -13，自愿切换 543886 和 0，耗时 32.750 和 1.985 秒。该数据早于后续硬链接和挂载改动。
+
+apps-linkcase 先由真实 PRoot 开启 link2symlink 创建两个名字。SRT 初版 lstat 错认普通软链接。设备中工作目录和 Java 提供的私有根分别采用 /data/data 和 /data/user/0 表示，故启动时显式给出 PROOT_L2S_DIR 对应目录。复测 PRoot 写入、SRT 增删和改名通过。SRT 新建、PRoot 读取、SRT 继续增删也通过。核对 inode、fstat、statx 空路径、O_NOFOLLOW、EEXIST、删除最后一个名字后仍可通过打开描述符读取，结束时实验存储目录为空。未验证中断恢复、并发写入及完整包事务。
+
+加入外置挂载后 gui-local-tabby-profiles 显示四个选项，按下至主体变化 2.204 秒，退出 0。gui-local-code-shell 首次有旧终端工作目录为宿主路径的恢复错误，新 Shell 可用。补齐相对进程目录描述符的反向路径，沿用同一实验配置，复测看到恢复提示及新一次 pwd 返回 /home/local，退出 0，无工作目录提示。不能区分旧存档刷新与反向路径处理各自的影响。仅离屏窗口，复核后删除临时画面，未验 Release。
+
+### Spatial Runtime 完整系统启动
+
+2026-12-13，Swan B3110、Android 16 API 36 增量 20261204022939。按[实施计划](../progress/LINUX-RUNTIME-PLAN.md#产品实施顺序)切分实验包、Next 和临时初始化包，全部 Debug，分别由包管理器确认独立 UID。Next 已有 Launcher 入口，未用临时账户覆盖其首次引导。apps-idcase 两组通过 root、普通 UID 1000、fork、exec、辅助向量、stat 和 statx 归属，SRT 另验附加组。未用明文凭据，未测试实际用户交互认证。
+
+通过 -PspatialNext=true 与独立初始化包使用 APK 所列本地原始镜像和 261125 补丁，放在各自私有下载缓存，仍经产品安装器。仅使用现有 Debug 广播为测试环境创建随机凭据。第一次后台安装 20260815 成功，Android 前台服务限制导致准备失败。环境保留 pending，产品按原规则拒绝重放。打开主窗口后普通启动与控制握手成功，Bash 对 UID 1000、工作目录和系统版本文件的断言退出 0，停止后会话为 STOPPED。
+
+第二个空环境从前台首次初始化到第 9/24 步后 install-firefox 失败。pacman 创建带尾斜线的目录时返回 ENOENT。最小 mkdir 用例复现，保留最后一级供内核创建后与 PRoot 通过。另见 dbus-daemon 已运行而 Ping 未就绪。apps-peercase 复现跨 exec 的对端身份不匹配。经父进程 fd 重开 memfd 遭拒，使用会话私有共享文件。SO_PEERCRED 转换后 dbus-send 通过。GLib 的 gdbus 报 Error sending credentials，SCM_CREDENTIALS 仅转换本进程自身的发送身份后普通连接成功。凭据服务禁止转储，proc exe 及进程启动时间查询不能可靠确认活跃客户端。增加客户端等待服务端确认，稳定复现原失败。改用记录锁关联 PID 后父子进程对照通过，两个 g_bus_get_sync 测试均成功，真实 credential_keyring_ready。保留转储保护、Android 权限和宿主对端检查。已停止临时会话并清理单独诊断程序。未修改中断环境版本记录。
+
+## Spatial Runtime 首装与账户切换
+
+2026-12-13，Swan B3110 Android 16 API 36，增量版本 20261204022939。独立 Debug 验证包使用 Next 启动链，使用应用私有下载缓存中的原始 20260815 系统和 261125 通用补丁，保留产品解包、补丁检查及包事务。首次后台启动服务被拒绝，此后先将独立验证入口置于前台。未操作原应用，也未使用个人账户。
+
+首次安装 Firefox 时遇到 SIGSYS 452。apps-modecase 验证了 fchmodat 对普通文件与不跟随软链接的差别及同身份 chown，修复后独立包 24 项完成，末段累计约 68 秒，不含下载。此时仍有默认关联缺失和部分包文件所有权告警。首次终端进程已启动，但引导界面占用入口，未取得 Linux Surface，不计画面通过。
+
+受管 runuser 返回 1。apps-idcase 中 PRoot 的审计套接字在 UID 0 和 1000 分别返回 93、13，SRT 最初为 13、13。对齐后两个后端均为 93、13，apps-socketcase 通过。继续切换用户时返回 159，记录 SIGSYS 219，系统会话含可选 pam_keyinit。补充不受支持的 keyctl 返回路径后，最小程序用无效操作号获得 ENOSYS，两个后端通过。未更改 PAM 配置或授予宿主权限。
+
+空白复测时，提前配置已看过引导的测试状态会让 Shared 主窗口在准备途中退至后台，本次在启动前台服务时失败，已有版本事务禁止重放。清理该临时包后，在引导位于前台时走真实准备流程，24/24 完成，runuser 后 UID 为 1000 且用户 HTTPS 默认关联指向 Firefox 的组合检查退出 0。日志仍有 16 项提取时的归属警告，不能视为完整文件权限兼容。
+
+仅在独立验证包完成安装并停止会话后设置测试用的已看过引导偏好，再覆盖安装含扩展属性与 truncate 的 Debug 版。apps-modecase 两组通过，含路径截断、链接和 fd 读取属性、删除。通过产品启动器串行打开终端和 Firefox，分别从实际 Linux Surface 取得 1588×976 的普通账户提示符和 1600×1215 的本地测试页，JavaScript 计算结果正确。关闭后窗口列表为空，两个应用主进程均退出。帧已移除。未以出窗推断 GPU 零拷贝或实际输入通过。
+
+### Spatial Runtime 系统回退和 Wine
+
+同一设备与独立验证包，从应用中心申请融合版，在能力确认时仅缺 Wine。经安装器网络下载 Wine 261213-1，apply 和 verify 均返回 0，能力事务完成后自动继续游戏安装，目录显示 pvz-fusion 4.1-2 已安装。独立 runtimecheck 测试前缀完成初始化，dosdevices/z: 为 23 字节普通文件。受管入口启动 Wine 自带的 x86_64 cmd.exe，只有经 Z 盘找到该账户的测试页才返回 42，实际获得 42。
+
+停止该会话后先覆盖安装同一应用 ID 的普通 PRoot Debug，再停会话覆盖安装 SRT Debug。两次均从已有树启动，分别核对 runtime 字段、RUNNING、UID 1000、用户测试文件、原 Firefox 默认关联、同一 Wine 前缀的 system.reg、Z 盘无根链接和 pacman 包记录，组合命令均返回 0。目录仍识别融合版，Windows 文件检查在两次切换后都返回 42。只证明本轮测试快照，未操作用户旧系统，未证明任意历史版本或异常中断恢复。
+
+apps-pathcase 补测 /dev 描述符相对打开共享内存与重复斜线，首次用只读方式打开 /dev 被拒绝，改用 O_PATH。修正原生挂载路径提前返回后两组通过。apps-processcase 补测执行权限不足、普通文本执行失败后继续创建线程与子进程，两组通过。apps-linkcase 双向互读、apps-peercase、apps-idcase、apps-modecase、apps-signalcase 和 apps-bash 对照通过。
+
+从应用中心首次打开融合版，先见 Wine 初始化窗口，启动器返回 Command:TimedOut（产品按请求已发出处理）。实际进入游戏后约一分钟仍为黑屏，继续观察可见中文更新说明。使用窗口 ID 定向发送一次左键后进入主菜单，确认真实画面。Android AudioTrack 为 started，AudioFlinger 48 kHz 轨道未静音且帧位置前进。没有录音或主观听感结论。关闭后窗口列表为空，随后 QEMU 进程全部退出。未测实体输入、长时间帧率或用户存档。
+
+### Spatial Runtime 会话退出与性能复核
+
+同台独立包运行 setsid sleep 180 并让父命令退出，原先收到 STOPPED 后 sleep 被 PID 1 接管，已单独清理。改由 guest-init 在无保护事务的停止和断连阶段用 waitid 确认子进程并回收。相同设备操作复测，停止前可见该进程由会话根接管，停止后仅 Android 进程存在。宿主 scripts/test-guest-init-linux.sh 原 18 项和新增两种脱离进程组的退出用例全部通过。未验证强制终止会话根进程后的恢复。
+
+最终运行时实验包单次对照，Swan B3110 Android 16 增量 20261204022939。systemd 设备枚举 PRoot 26.492 秒、SRT 2.057 秒，自愿上下文切换 542906 和 0。两侧同为 16330 次 chaseat、11183 成功、5147 拒绝，返回 -13。原 udevadm info -e 分别 26.254 和 2.090 秒，均退出 1、无记录。rg 同样返回 258 条，282.52 和 34.29 毫秒，find 300.86 和 22.27 毫秒。11 组静态操作各 2000 次完成，statx 169.08 和 15.94 毫秒，openat 加关闭 221.04 和 27.62 毫秒，getdents64 4.37 和 4.85 毫秒。静态组仍报 sysfs 差异，3715 条 SRT 与直接内核逐项匹配，PRoot 将其中 61 项 EACCES 返回 ENOENT。不同批次频率、热状态与设备数未固定。
+
+### Spatial Runtime 完整桌面与认证
+
+2026-12-13，沿用同一验证包，Debug 应用中心正常安装 Tabby 1.0.238-7、VS Code 1.140.0-9、Impress 26.8.0-3。VS Code 使用本地 testing 合集，其他两项使用 APK 目录。安装阶段 Completed。只在临时账户启用串口插件，单次启动 Tabby 时观测到四个并发 udevadm。待稳定后点击配置按钮，从发送点击到最后一个枚举进程消失约 2.56 秒，含 adb 采样，不是精确帧延迟。实际列表可见，点击 Bash 后出现普通用户提示符。关闭窗口后 Tabby 和 Bash 进程均退出。
+
+VS Code 跳过登录后从菜单打开集成终端，实际窗口有普通账户 Bash 提示符。仍见安装异常提醒，未修改完整性策略。Impress 从模板页、每日提示进入空白编辑区。三者启动命令均先报告 TimedOut，不能当作启动验收，以上结论来自各自窗口的真实 Surface，窗口串行关闭。未向用户环境写入配置。关窗后未遗留截图。
+
+仅临时包采用一次性测试密码和管道，使用原有系统账户格式。普通进程 UID 1000 经 su 认证后子进程 UID 0，原进程仍为 1000，状态检查成功。未记录凭据，未在原应用或 Next 账户中测试。未覆盖真实键盘输入密码。
+
+### Spatial Runtime 共享内存
+
+同台 Debug 首次运行 scripts/tests/proot-seccomp-policy.c，第一条 shmget 触发 194 号 SIGSYS，退出 159。加入会话私有映射后 apps-shmcase 在 SRT 下完成键冲突、大小、IPC_STAT、跨进程读写、只读映射、删除后读与按旧键查询、IPC_PRIVATE。PRoot 对仍有附着的删除段再次按键查找返回 EINVAL，未通过 ENOENT 断言。保留对照差异。
+
+在同一安装上来回覆盖两个后端，以普通账户执行同一 ARM64 过滤程序。两者普通 Linux 预期均为 10/18，全部 18 项 noObject=1。最初 SRT 的 exec 继承用例为退出 159，恢复系统默认信号处置后两组全部 waitStatus 一致。SRT 此项在子程序启动时第 99 号调用已收到外层信号，不代表后续第 194 号调用已执行；额外过滤器下不能直接采用普通环境回退。不能据此声称任意应用过滤器或全部 System V IPC 已兼容。
+
+补测无执行位、会话身份和共享内存。WSL 普通 Linux 通过初版跨进程映射与删除后按键查找测试。增加切换到 UID 1000 后不得读取 root 的 0600 段和不得删除的步骤，SRT 通过，PRoot 首先在非所有者附着处未满足 EACCES 断言。apps-shmcase 将如实报告该差异。未验证进程非正常退出后的附着数和所有控制命令，未实现 System V 消息队列或信号量。
+
+### Spatial Runtime 独立构建
+
+普通 Debug 的 ARM64 运行时包含 guest-init、PRoot 和 PRoot loader。Next 与独立验证包只含 guest-init 和 Spatial Runtime，Gradle 不执行 buildProotNative。已有环境中 Firefox 测试页重开，计算结果正确，VS Code 再次从菜单打开集成终端，仍有安装异常提醒，未新增 SIGSYS 诊断。模板页、Tabby 和融合版证据来自此前同一独立包使用 SRT 的构建，未重复打开。
+
+卸载本次临时环境，在无 PRoot 二进制的独立包从空白状态重新安装 20260815 和 261125，24/24 成功，catalog 末段累计 76102 ms，不含网络。受管切换普通账户及 HTTPS 关联检查成功。16 项归属告警来自 imv，普通账户可读配置和执行文件，stat 返回 1000:1000。旧后端会对 root 的 chown 权限错误强制返回成功。SRT 只将会话普通账户对应的身份转换成真实宿主身份，由内核决定结果。apps-modecase、apps-idcase、apps-processcase、apps-peercase 在两个后端通过。
+
+修正归属映射后再从空白安装，环境步骤 24/24，catalog 累计 78453 ms，不含下载。状态为 SUCCEEDED、READY、RUNNING。会话输出未见原 16 条 Can't set user，也未见 runuser 错误或外部 SIGSYS。通过 runuser 验证普通 UID 1000 和 Firefox 的 HTTPS 关联，普通用户检查 imv 配置可读、两个程序具有执行权限和程序归属 1000:1000，两组退出码均为 0。停止后状态 STOPPED，临时 UID 无残留进程，卸载本次临时初始化包。独立 Next 已覆盖安装，未替用户初始化；原版和 Runtime Lab 保留，各有独立 UID。
+
+同机 Runtime Lab 再测 apps-processcase，四线程屏障后分别通过 posix_spawn 向各自子进程传递不同环境标记，回读对应的单字节、EOF 与退出状态，两个后端均通过，含串行测试合计 SRT 8.27 ms、PRoot 187.12 ms。只测单轮并发，不代表长时间稳定性。
+
+同一构建 dynamic 对照，systemd 解析 16324 次，成功 11183、拒绝 5141、缺失和其他错误均为 0，均返回 -13。PRoot 26.939 秒、报告的主动切换 542610 次，SRT 2.245 秒、主动切换 0 次。apps-udevadm 的 info -e 分别为 26.821 秒与 2.282 秒，均退出 1、权限拒绝、标准输出 0 行。设备条目总数随状态变动，时间只在同轮内比较。未改命令、未跳过无权访问的设备，也未改变应用配置。
+
+独立构建仍处于开发验证阶段。ELF 加载器的段长度、地址溢出和解释器路径边界尚未完成处理。所有测试均使用已知程序，不用于证明任意输入安全。普通版重新构建后核对仍只带原 PRoot 后端，未安装到原版。
+
+### Spatial Runtime 共享段回收
+
+2026-12-13 同一 Android 16 B3110 真机，独立 Debug Runtime Lab 的 apps-shmcase 通过。标记 IPC_RMID 后原键查找得到 ENOENT，原编号仍能查询 SHM_DEST 和再次附着，同一键可创建不同编号。子进程先分离继承映射，再独立附着，计数从 1 到 2，写入对父进程可见。子进程退出或 exec 后计数回到 1。父进程先分离，子进程仍能读取继承页。子进程退出后原编号查询得到 EINVAL。apps-peercase 在两侧通过。PRoot 在禁止非所有者读取 0600 段的断言已失败，未跑到后续步骤，整组对照未通过。
+
+同一打开文件描述在 fork 后持有同一把锁。两个进程同时持有继承映射时计数仍为 1，无法准确表示同时持有的进程数。异常退出后的标记段文件由下一次编号查询、槽位复用或会话清理回收。没有验证任意 munmap、信号中断或所有 IPC 控制操作。完成 Next Debug 构建、模块边界检查和独立覆盖安装。未启动 Next 用户环境，未覆盖原版，未执行 Release。
+
+### Spatial Runtime 受限打开
+
+2026-12-13，同一 B3110 Android 16 普通 Debug UID，Runtime Lab 的 apps-resolvecase 使用受控目录文件和相对、绝对链接。最初第一次 openat2 即退出 159，external SIGSYS nr=0437 data=00000。相同 C 用例在 WSL 普通 Linux 的原生分支通过 12 项，包括 BENEATH、IN_ROOT、NO_SYMLINKS、NO_MAGICLINKS 和末段 O_PATH。两端结果分列。
+
+在沿用宿主策略、没有额外过滤器或应用信号处理器时，SRT 对此宿主陷阱返回 ENOSYS。修复后 Android 分支逐项要求 12 个 ENOSYS，注册处理器后另一次调用收到 SIGSYS，退出 0。apps-pathcase 与 apps-signalcase 在两个后端通过。未撤销任何 resolve 限制或改用 openat。额外过滤器仍走原有信号链，本轮未单独验证额外策略的组合。目录描述符锚定和保留中间链接的实现没有原生支持该调用的 Android 设备证据，跨客户挂载和竞态仍待验。原版 PRoot 的不同结果见[早期设备枚举](#设备枚举的-openat2-调用条件与目录改名)。
+
+### Spatial Runtime 硬链接并发
+
+2026-12-13，B3110 Android 16，独立 Runtime Lab Debug。apps-linkrace 从普通文件开始，父进程对同一文件的额外名称执行 128 轮创建硬链接、改名和删除，两个读进程各 512 次以 O_NOFOLLOW 打开稳定文件、读取和 lstat。初版两个读进程均打开失败，errno 2。首次转换改为 RENAME_EXCHANGE，已有链接计数修改期间通过 .l2s 目录共享与排他锁协调，读进程在确认文件已转换为硬链接时重新解析。修复后稳定名称始终可读，内容、类型、inode 和计数均通过，最后为一个名称。
+
+补测命名管道的两个名称，读端等待期间写端改名、连接并传送一个字节，两个进程正常退出。非普通文件在可能阻塞的打开操作前释放目录锁和信号掩码。最终构建 apps-linkrace、apps-linkcase 的 PRoot/SRT 双向互读、apps-pathcase、apps-signalcase、apps-watchcase 通过。apps-rg 两侧结果相同，均 258 项，此轮 SRT 16.94 ms、PRoot 265.09 ms。未覆盖修改过程中被杀、目录锁所在描述符被其他线程关闭或存储空间不足等异常。未使用原版环境和真实用户文件，未执行 Release。
+
+### Spatial Runtime 硬链接中断恢复
+
+2026-12-13，Swan B3110 Android 16，Runtime Lab Debug。apps-native-link 在应用自己的私有目录调用 Os.link，返回 EACCES 13。新文件仍需使用受管表示。apps-linkrecovery 的独立原始写入程序构造同格式的固定测试条目，持有目录排他锁，在已写入 .next 的指定步骤向自己发送 SIGKILL。控制器确认写进程状态 137，另起 SRT 进程检查，测试完成逐项检查并清理固定名称。模拟的是准确的磁盘中间状态，未在产品代码插入终止点。
+
+初版数据已从 0003 改为 0002 而中间链接未切换时，读进程的 lstat 返回 ENOENT。恢复使用同一存储目录描述符、相邻计数和已有 .next，在排他锁下继续改名。最终四组均通过，覆盖减计数的数据改名前和改名后、先执行无权限文件得到 EACCES、增计数后先删除新名称。均能继续执行名称、内容、类型、计数及已打开描述符测试，无测试条目遗留。apps-linkrace、apps-linkcase 和 apps-processcase 通过。没有证明 .next 创建前、首次转换中途、最后删除、写满或突然断电可恢复。未触及原版与用户数据。
+
+### Spatial Runtime 首次转换
+
+2026-12-13，同一 Swan B3110 Android 16，Runtime Lab Debug。单名称进入 .0001 后再暂存 .add 和 .next。RENAME_NOREPLACE 发布成功前仍有 .add，恢复时先撤回 .next 再清理 .add。若只有 .add，普通读取维持一个名称，下一次改动时清理。发布后按已提交计数完成改名。与此前恢复测试相同，写进程构造指定现场后自发 SIGKILL，并非对运行中产品进程随机注入故障。
+
+apps-linkrecovery 八项均得到写端 137、读端 0。四个新增断点为首次交换完成、仅 .add、.add 和 .next 均已就绪、第二个名称已出现但数据尚未改名。前三处读者见一个名称，可再次创建第二个名称且 inode 不变。最后一处见两个名称。均通过内容、计数、已打开描述符及删除后无遗留检查。apps-linkrace 新增缺失父目录时 ENOENT 且原 inode 和计数不变，覆盖解析阶段失败，不证明发布时磁盘写满的处理。并发、管道、已存在名称与 apps-linkcase 旧格式互读通过。交换前隐藏条目清理、删除名称后尚未写入 .next 的中断、掉电和写满仍未验证。
+
+### Spatial Runtime 删除与覆盖
+
+2026-12-13，Swan B3110 Android 16，独立 Runtime Lab Debug。受管硬链接操作统一使用 .op 暂存名称操作，.next 暂存计数。删除或覆盖前将原名称记录在受管目录，恢复只读原名称是否仍指向同一中间链接，不通过记录的路径删除文件。真实名称仍由 unlink 或 rename 改动。
+
+apps-linkrecovery 的 12 个指定中断现场均为写端 137、读端 0。四个新增断点覆盖仅写入意图、计数已暂存且原名存在、原名已删和同名目标已被普通文件替换。前两者保持三个名称并能继续删除，监控收到 IN_DELETE。后两者保留两个名称并检查新文件或缺失状态，未留下测试用的中间条目。apps-linkrace 在运行时真实执行缺失源文件改名，返回 ENOENT，目标 inode 和链接数不变。成功覆盖后新名称读取新内容，原描述符读取旧内容，最后一次删除后 fstat 链接数为零且仍能读取。并发、命名管道、跨后端硬链接读写和普通文件监控通过。未模拟最后一个名称删除后的隐藏条目清理中断、介质故障或系统断电。
+
+同版独立初始化 APK 使用普通应用 UID，从 ABSENT、IDLE、STOPPED 开始，前台引导窗口一个，安装缓存为原始 20260815 和 261125，既有补丁检查不变。最终 SUCCEEDED、READY、RUNNING，24/24，catalog 末段累计 75638 ms，不含网络。受管账户切换到 UID 1000、HTTPS 默认关联 Firefox、普通用户读取 imv 配置、程序权限及归属两组退出 0。会话输出未见外层 SIGSYS、runuser 错误或归属警告，受管目录无 .op 和 .next。停止后 STOPPED，无临时 UID 进程，已卸载本轮验证包，Next 独立覆盖安装成功，普通版构建输出恢复为原后端，未覆盖设备原版。
+
+### Spatial Runtime 持续运行
+
+2026-12-13，Swan B3110，Android 16，独立 Runtime Lab Debug，运行 apps-soak。一个 SRT 会话用同一父进程完成 5000 轮，每轮分配、附着、标记删除和分离一个 4096 字节的共享段，创建普通文件、写入序号、创建硬链接、删除两个名称、通过已打开描述符读回序号，检查已分离的段编号失效。每五轮 posix_spawn 一个子进程打开剩余名称，检查链接数及序号并回收，合计 1000 个子进程。60 ms 固定节拍，耗时分位数只统计各轮工作时间。无窗口，无用户数据。
+
+| 累计轮次 | 秒 | 描述符 | 映射 | RSS KiB | P50 微秒 | P95 微秒 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 500 | 30 | 4 | 27 | 1792 | 995 | 2376 |
+| 1000 | 60 | 4 | 27 | 1924 | 996 | 2339 |
+| 1500 | 90 | 4 | 27 | 1996 | 991 | 2415 |
+| 2000 | 120 | 4 | 27 | 2060 | 979 | 2367 |
+| 2500 | 150 | 4 | 27 | 2124 | 989 | 2430 |
+| 3000 | 180 | 4 | 27 | 2188 | 996 | 2375 |
+| 3500 | 210 | 4 | 27 | 2252 | 991 | 2353 |
+| 4000 | 240 | 4 | 27 | 2268 | 961 | 2436 |
+| 4500 | 270 | 4 | 27 | 2268 | 972 | 2614 |
+| 5000 | 300 | 4 | 27 | 2268 | 969 | 2588 |
+
+第 1500 轮附近开始按 smaps 分组采样，soak-peers 会话表映射由 260 KiB 增至 532 KiB，其余映射各次合计 1736 KiB。符合固定表按需触页的表现，跨过 4096 个槽位后两批 RSS 未再增长。末两批 P95 高于之前各批，单轮不足以归因。最后 waitpid 得到 ECHILD，实验 UID 无进程，未留下共享段目录、会话文件或文件操作的暂存条目。只证明本轮五分钟固定工作量下的行为，不能外推到整日桌面、GPU、温控、图形应用常驻或证明完全无泄漏。
+
+### Spatial Runtime 消息队列与初始信号
+
+2026-12-13，同一 Swan B3110 Android 16，Runtime Lab Debug，固定用例 apps-msgcase 在 WSL Linux 普通用户下通过通用分支，初版 SRT 第一次 msgget 收到宿主 SIGSYS，编号 186，退出 159。按[会话消息队列](../design/LINUX-RUNTIME.md#会话消息队列)实现会话共享控制表与按需映射的数据文件。读写等待使用共享 futex 版本字，等候期间不持目录锁。没有替换应用命令或修改宿主策略。
+
+增加信号中断步骤后第一次等待以闹钟退出 142，未清理的队列使夹具清理报目录非空。仅移除实验目录的本次 q1 后补充分段定位，明确停在中断用例。显式解开 SIGUSR1 后退出 0 且检测到进程原先屏蔽了该信号。SRT 首次进入 Linux 时清空宿主线程掩码，客户 exec 仍继承自身掩码。最终用例证实新会话未屏蔽 SIGUSR1、主动屏蔽后 exec 子进程保留该位、恢复后等待返回 EINTR。
+
+真机 SRT 通过按键创建与冲突、非阻塞空读、最小合格类型及同类型顺序、截断与 E2BIG 后消息仍在、控制统计、跨 exec 收发、切换普通用户后拒绝 0600 队列写入和控制、容量限制及阻塞唤醒、删除唤醒 EIDRM 和 IPC_PRIVATE。附加过滤器的子进程保留 SIGSYS，随后同键查询无新对象。PRoot 在类型 5、3、5 中按 -5 选择时未返回预期的类型 3，故对照整体有差异。apps-shmcase 的 SRT 分支仍通过，PRoot 仍在权限断言失败。apps-signalcase、apps-processcase 和 apps-peercase 双方通过。未覆盖所有 msgctl 扩展、无效客户地址、磁盘满、写入中途退出或所有竞态。信号设置失败的错误报告随后补充 errno，未制造该异常。未运行 Tabby 长稳或 Release。
+
+### Spatial Runtime 会话信号量
+
+2026-12-13，同一 Swan B3110 Android 16，Runtime Lab Debug。按[会话信号量](../design/LINUX-RUNTIME.md#会话信号量)使用 apps-semcase。WSL 普通用户分支通过。改动前 SRT 在 semget 收到宿主 SIGSYS 190，退出 159。接入会话映射后，SRT 通过按键查找与冲突、原子批操作和重复索引、等待零与资源、计时等待、控制及权限、删除唤醒、exec 后退出恢复、未回收子进程退出唤醒父进程、撤销量抵消和 SETVAL 清除。PRoot 在已有键以零数量查询时返回 EINVAL，整体对照未通过。apps-peercase 双方通过，apps-msgcase 和 apps-shmcase 的 SRT 通过，PRoot 分别仍在类型选择和权限处失败。
+
+有退出撤销记录的集合在操作时处理死亡进程，等待期间最长每 50 ms 重查。当前按 PID 归属，未处理 PID 快速复用、独立进程共享 CLONE_SYSVSEM、等待者被强制终止后计数残留以及所有扩展控制命令。Debug Next 独立覆盖安装，未启动。普通 Debug 构建恢复为 PRoot，未安装。未做长稳和 Release。
+
+### Spatial Runtime 跨挂载名称操作
+
+2026-12-13，同一 Swan B3110 Android 16，Runtime Lab Debug 的 apps-pathcase 复现根目录向独立账户挂载改名成功且源文件消失，跟随链接后创建跨挂载硬链接也未返回 EXDEV。按[跨挂载名称操作](../design/LINUX-RUNTIME.md#跨挂载名称操作)在解析时返回最终挂载身份，只有双路径操作需要这一结果。改动后 SRT 通过目录句柄改名时的 EXDEV、源文件保留、跟随符号链接、嵌套 /dev/shm 和挂载内改名。PRoot 对照仍失败。apps-linkcase 新旧后端双向互读通过。硬链接测试改用单独临时源，避免旧后端转换共用样本，最终 apps-pathcase 的 SRT 仍通过，PRoot 在四项断言失败。未覆盖 AT_EMPTY_PATH、重叠宿主别名和任意并发改名。
+
+同源码独立初始化 Debug 从 ABSENT 起步，复用 20260815 归档与 261125 补丁缓存，完成 24/24，状态 SUCCEEDED。runuser 进入 UID 1000、Firefox 默认 HTTPS 关联、imv 配置与可执行文件及普通用户归属检查均退出 0。普通账户执行 mv 将一个字节的临时文件从 /tmp 移入 /home/lab，目标长度及源名称消失检查通过，临时文件与目录已清理。停止会话确认 STOPPED 后卸载本次临时包。Next 独立安装保留，普通 Debug 只构建未安装，未做 Release。
+
+### Spatial Runtime 线程身份
+
+2026-12-13，Swan B3110 Android 16，Runtime Lab Debug。依据[线程身份](../design/LINUX-RUNTIME.md#线程身份)，apps-threadid 首次让工作线程单独切换身份后，SRT 主线程在第 71 行未能保留 UID 0 和附加组 7。原实现按进程共享可写变量。改为按内核 TID 索引只读身份快照，在 clone 和 clone3 调用前取得创建者的记录，子任务返回客户代码前绑定自己的槽。相同身份复用，exec 的大小计算和序列化使用同一份记录。会话 IPC 权限及归属按调用者身份计算，宿主 UID 不变。
+
+最终 SRT 通过主线程身份保持、工作线程 UID/GID 1000 与附加组 44、文件归属、嵌套线程及 fork 和 exec 继承、POSIX_SPAWN_RESETIDS 保留父进程有效身份、glibc 跨线程切换到 UID/GID 1000 与组 55。PRoot 在工作线程组合断言第 34 行失败，初次失败后等待到闹钟，改为工作线程失败即退出后仍在相同断言失败。未进一步归因旧后端。
+
+apps-idcase 的 PRoot 分支首次在 fstat 归属断言失败。确认上轮首次跨挂载对照把 Runtime Lab 的单字节 fixture/file 转为两层模拟硬链接。将实验包内这一字节移回原名，删除该链的中间别名后，两边 apps-idcase、apps-processcase、apps-signalcase 均通过。再跑已隔离源文件的 apps-pathcase 后样本仍为普通文件，SRT 通过，PRoot 仍有四处跨挂载差异。apps-peercase 双方通过，apps-semcase、apps-msgcase、apps-shmcase 的 SRT 均通过，PRoot 各自仍在原有断言失败。
+
+一次 gui-local-tabby-profiles 使用独立空白账户和单个离屏合成窗口，按下至主体变化 2.421 秒，复核看到四个列表选项，65 帧，退出 0。仍有设备、总线与权限诊断，画面已删除。Debug Next 已保留数据安装，普通 Debug 保留 PRoot 只构建未安装。无 Release、桌面长稳或完整首装复测。
+
+TID 索引表占用 32 MiB 虚拟地址，实际按页使用。不同身份组合的记录保留至地址空间释放或执行新程序，未评估大量不同身份组合的开销。当前只在既有 ARM64 程序上验证 IP0 和 IP1 传递，不保证任意手写调用约定。对端凭据表仍按进程发布，未验证同一进程的不同身份线程同时连接、嵌套信号在创建期间切换身份等情形。
+
+### Spatial Runtime 标准流与会话回收
+
+2026-12-13，同一 Swan B3110 Android 16。线程身份改动后的独立初始化 Debug 复用 20260815 和 261125 本地归档，从 ABSENT、IDLE、STOPPED 完成 24/24，状态 SUCCEEDED、READY、RUNNING。runuser 切换与 HTTPS 关联检查、普通用户 UID/GID 及 imv 文件归属检查退出 0。普通用户用 setsid 启动一个 90 秒的 sleep，父 shell 正常退出后确认 sleep 已独立成组并由会话监管者接管。随即发送 STOP_SESSION，两秒后状态 STOPPED，本包进程仅剩 Android 应用，sleep、会话总线与密钥环均已退出。观察前未使用 force-stop。
+
+Runtime Lab Debug 的 apps-peercase 增加关闭三个标准流并 exec 的子用例。SRT 初版子进程等待状态 768，对应退出 3，说明标准错误仍然打开。客户程序和根目录占用较小编号后，会话身份表取得了编号 2。按[标准流与会话记录](../design/LINUX-RUNTIME.md#标准流与会话记录)在首次打开或重开表文件时先把低编号移至普通描述符区，再对会话记录加锁。两后端 apps-peercase 和 apps-processcase 通过，覆盖执行后标准流关闭、再关闭普通描述符并改组后标准流仍关闭、下一次打开返回 0、禁止转储的双向身份和并发启动。
+
+在同一个已停止的临时包保留数据安装修复版。后台广播在冷启动准备期间未得到运行中会话，准备完成后后台请求被 Android 拒绝，4006 ForegroundServiceStartNotAllowedException。打开一个前台引导窗口后启动成功，密钥环服务就绪。普通账户 UID/GID 和 Firefox 关联保留，Bash 关闭标准流后执行新 Bash 检查 /proc/self/fd/0 至 2 均不可用，退出 0。停止两秒后仅剩 Android 应用，卸载临时包和空白测试数据。Next 保留数据安装，普通 Debug 只构建未安装。未测 Release。身份表仍使用一个普通 CLOEXEC 描述符，未实现任意描述符隔离，未改变后台启动限制。

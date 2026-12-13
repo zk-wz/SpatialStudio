@@ -17,7 +17,7 @@ def main():
         sysroot = ROOT / 'tools/arch-arm-sysroot'
         binary = work / 'service'
         # The public GLib declarations are platform-independent for these 64-bit Linux APIs.
-        # Link the host GLib implementation; ARM/PRoot remains a separate device check.
+        # Link the host GLib implementation; ARM/SRT remains a separate device check.
         libraries = [Path(subprocess.check_output(['cc', '-print-file-name='+f'lib{name}-2.0.so.0'], text=True).strip()) for name in ['gio', 'gobject', 'glib']]
         if not all(p.is_file() for p in libraries):
             raise RuntimeError('host GLib libraries unavailable')

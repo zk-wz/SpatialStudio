@@ -2,7 +2,7 @@ package com.zkwz.spatialstudio.supervisor
 
 import java.io.File
 
-/** Called only after the previous PRoot exits. The FIFO belongs to the Android output, not the daemon. */
+/** Called only after the previous SRT exits. The FIFO belongs to the Android output, not the daemon. */
 internal fun cleanupStalePipeWireRuntime(runtimeDir: File): Boolean {
     val targets = listOf(
         // Remove endpoints of pre-migration sessions too; never start their server or touch user profiles.

@@ -76,7 +76,6 @@ object Events {
     const val PACKAGE_SOURCE_UNAVAILABLE = "package_source_unavailable"
     const val PACKAGE_TRANSACTION_FAILURE = "package_transaction_failure"
     const val PACKAGE_TRANSACTION_PROBE = "package_transaction_probe"
-    const val PROOT_ACCELERATOR = "proot_accelerator"
     const val SUPERVISOR_RECOVERY = "supervisor_recovery"
     const val GUEST_INIT_READY = "guest_init_ready"
     const val COMPOSITOR_START = "compositor_start"
