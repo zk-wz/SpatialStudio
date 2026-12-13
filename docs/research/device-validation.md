@@ -1,5 +1,11 @@
 # 真机验证索引
 
+2026-12-13 [Impress 隔离解码进程回收对照](device-validation-phase6.md#impress-隔离解码进程回收对照) 128 次、30 秒已安装，首次呈现样本 1450 ms。35 项隔离、传输及回收检查通过。
+
+2026-12-13 [Guest 小图复用与 Impress 对照](device-validation-phase6.md#guest-小图复用与-impress-对照) 设备保留本地候选。两次切换宿主请求均从 70 降到 0，实测呈现 272、275 ms。首次仍需 2523 ms。
+
+2026-12-13 [Impress 文本框与共享图像解码](device-validation-phase6.md#impress-文本框与共享图像解码) 隔离、传输及失败回收检查通过。首次呈现 3486 ms，暖切换 435、465 ms，延迟问题开放。
+
 2026-12-13 [融合版 Wine 音频](device-validation-phase6.md#融合版-wine-重新加载后无声) 261213-1 已发布，Debug 从 261213 升级。32 位和 64 位 Windows 播放检查通过，融合版已测得非静音输出，佩戴听感待用户确认。
 
 2026-12-13 [融合版缩放后尺寸交替](device-validation-phase6.md#融合版缩放后尺寸交替) Shared 固定渲染窗口的布局改用同帧渲染矩形。Debug 构建、模块边界和七项缩放策略测试通过，真机复验待完成。

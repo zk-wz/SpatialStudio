@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+2026-12-13 [共享图像复用](IMAGE-DECODE-REUSE-PLAN.md) [隔离进程复验](../research/device-validation-phase6.md#impress-隔离解码进程回收对照) 128 次、30 秒 Debug 已安装，首次呈现样本 1450 ms，空闲退出及隔离检查通过。Guest 候选仍仅在当前设备生效，首次延迟仍开放。
+
 2026-12-13 [融合版 Wine 音频](../research/device-validation-phase6.md#融合版-wine-重新加载后无声) 261213-1 已发布，Debug 从 261213 升级。32 位和 64 位 Windows 播放检查通过，融合版已测得非静音输出，佩戴听感待用户确认。
 
 2026-12-13 [融合版缩放后尺寸交替](../research/device-validation-phase6.md#融合版缩放后尺寸交替) Shared 固定渲染窗口的布局改用同帧渲染矩形。Debug 构建、模块边界和七项缩放策略测试通过，真机复验待完成。
