@@ -338,7 +338,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
     override fun onCreate() {
         super.onCreate()
-        // Isolated decoders have no private files, PRoot or PICO lifecycle.
+        // Isolated decoders have no private files, SRT or PICO lifecycle.
         if (Process.isIsolated()) {
             NativeBridge.nativeVersion()
             return
@@ -465,19 +465,17 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 ),
             )
 
-            // 5c. runtime supervisor (single PRoot session) + recovery
+            // 5c. runtime supervisor (single SRT session) + recovery
             val supervisor = RuntimeSupervisor.create(this, rootfsManager)
 
             val localAppCenter = if (BuildConfig.DEBUG && assets.list("appcenter")?.contains("config.json") == true)
                 assets.open("appcenter/config.json").use { it.readBytes() } else null
             val publicDirectory = assets.open("appcenter/public-catalog.json").use { it.readBytes() }
             val otaOrigin = assets.open("appcenter/ota-origin.txt").bufferedReader().use { it.readText().trim() }
-            val directoryRepository = if (localAppCenter == null)
-                com.zkwz.spatialstudio.content.store.StoreDirectoryRepository(
-                    otaOrigin, File(filesDir, "appcenter-ota.catalog"), publicDirectory)
-                else null
+            val directoryRepository = com.zkwz.spatialstudio.content.store.StoreDirectoryRepository(
+                otaOrigin, File(filesDir, "appcenter-ota.catalog"), publicDirectory)
             val projectRepository = com.zkwz.spatialstudio.pkgman.ProjectRepository(
-                localAppCenter, { directoryRepository?.currentBody ?: publicDirectory }, otaOrigin,
+                localAppCenter, { directoryRepository.currentBody }, otaOrigin,
             )
             val settings = com.zkwz.spatialstudio.settings.SettingsRepository(
                 com.zkwz.spatialstudio.settings.AtomicSettingsStorage(File(filesDir, "settings-v1.json")),
@@ -504,6 +502,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 homeDir = { rootfsManager.homeDirectory(supervisor.account()) ?: File(filesDir, "linux/home") },
                 guestHome = { supervisor.account()?.home ?: "/home" },
                 locale = catalogLocale,
+                localDownloadPackages = projectRepository.debugPackages,
                 userConfigFile = { File(filesDir, "catalog-user.json") },
                 acquireRootfsUse = rootfsManager::tryAcquireUse,
             )
@@ -693,7 +692,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 catalog = catalog,
                 packageClient = packageClient,
                 storeController = storeController,
-                storeDirectoryUpdate = directoryRepository?.let { source ->
+                storeDirectoryUpdate = directoryRepository.let { source ->
                     val preferences = getSharedPreferences("store-directory-update", MODE_PRIVATE)
                     com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate(
                         nextCheckAt = preferences.getLong("nextCheckAt", 0),

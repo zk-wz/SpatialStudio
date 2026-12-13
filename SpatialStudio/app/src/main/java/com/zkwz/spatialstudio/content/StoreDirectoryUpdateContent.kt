@@ -19,7 +19,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate
 import com.zkwz.spatialstudio.content.store.StoreDirectoryUpdateStage
@@ -31,6 +34,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun StoreDirectoryUpdateContent(update: StoreDirectoryUpdate) {
+    StoreDirectoryUpdatePrompt(update)
     val state by update.state.collectAsStateWithLifecycle()
     var cooldownComplete by remember(update, state.nextCheckAt) { mutableStateOf(update.remainingMillis() == 0L) }
     LaunchedEffect(update, state.nextCheckAt) {
@@ -43,7 +47,18 @@ internal fun StoreDirectoryUpdateContent(update: StoreDirectoryUpdate) {
         cooldownComplete = true
     }
     StoreDirectoryRefreshButton(cooldownComplete && state.stage == StoreDirectoryUpdateStage.IDLE, update::request)
+}
 
+@Composable
+internal fun StoreDirectoryUpdatePrompt(update: StoreDirectoryUpdate) {
+    val state by update.state.collectAsStateWithLifecycle()
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (lifecycle.isAtLeast(Lifecycle.State.STARTED) && state.stage == StoreDirectoryUpdateStage.IDLE) {
+        LaunchedEffect(update, state.nextCheckAt) {
+            delay(update.dailyDelayMillis())
+            update.checkIfDue()
+        }
+    }
     val confirmation = state.stage == StoreDirectoryUpdateStage.AVAILABLE
     val message = when (state.stage) {
         StoreDirectoryUpdateStage.AVAILABLE -> stringResource(R.string.management_store_update_available)

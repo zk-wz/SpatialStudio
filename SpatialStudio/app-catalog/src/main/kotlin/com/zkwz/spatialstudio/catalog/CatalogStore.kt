@@ -19,6 +19,7 @@ class CatalogStore(
     private val curatedJson: () -> String = { readClasspathCurated() },
     private val locale: () -> String = { "zh_CN" },
     private val guestHome: () -> String = { com.zkwz.spatialstudio.runtime.api.GuestAccount.read(rootfsDir())?.home ?: "/home" },
+    private val localDownloadPackages: Set<String> = emptySet(),
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
     private val clientDocument by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { JSONObject(curatedJson()) }
@@ -77,7 +78,7 @@ class CatalogStore(
 
     private fun publishStore(bundled: StoreCatalogSnapshot) {
         bundledStore = bundled
-        storeState.value = downloadDirectory?.let(bundled::withDownloadDirectory) ?: bundled
+        storeState.value = downloadDirectory?.let { bundled.withDownloadDirectory(it, localDownloadPackages) } ?: bundled
     }
     private val windowEntries = MutableStateFlow<List<AppEntry>>(emptyList())
     /** Includes NoDisplay entries: launcher visibility is independent of window identity. */

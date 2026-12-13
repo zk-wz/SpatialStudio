@@ -29,7 +29,7 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
         require(uri.scheme == "https" || (uri.scheme == "http" && uri.host == "127.0.0.1"))
     }
     private val localReleaseId = config?.getString("releaseId")?.let(::releaseName)
-    private val debugPackages = config?.optJSONArray("debugPackages")?.let { rows ->
+    val debugPackages = config?.optJSONArray("debugPackages")?.let { rows ->
         (0 until rows.length()).map(rows::getString).toSet()
     }.orEmpty()
     private fun releaseName(value: String) = value.also { require(it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) }

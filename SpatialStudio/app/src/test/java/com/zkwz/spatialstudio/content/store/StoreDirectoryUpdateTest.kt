@@ -5,9 +5,62 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoreDirectoryUpdateTest {
+    @Test fun dailyCheckIsSilentAndRespectsMidnightCooldownAcrossRestart() = runTest {
+        val midnight = LocalDate.of(2026, 12, 14).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        var now = midnight - 60_000L
+        var deadline = 0L
+        val source = Source()
+        fun create() = StoreDirectoryUpdate(deadline, { deadline = it }, this, source, { _, _ -> }, now = { now })
+        val first = create()
+        first.checkIfDue()
+        first.request()
+        advanceUntilIdle()
+        assertEquals(StoreDirectoryUpdateStage.IDLE, first.state.value.stage)
+        val restarted = create()
+        now = midnight
+        assertEquals(240_000L, restarted.dailyDelayMillis())
+        restarted.checkIfDue()
+        advanceUntilIdle()
+        assertEquals(1, source.checkCount)
+        now = deadline
+        restarted.checkIfDue()
+        advanceUntilIdle()
+        now += 600_000L
+        create().checkIfDue()
+        advanceUntilIdle()
+        assertEquals(2, source.checkCount)
+    }
+
+    @Test fun failedAutomaticCheckIsSilentButManualRetryReportsFailure() = runTest {
+        var now = 1_000L
+        val source = Source(fail = true)
+        val update = StoreDirectoryUpdate(0, {}, this, source, { _, _ -> }, now = { now })
+        update.checkIfDue()
+        advanceUntilIdle()
+        assertEquals(StoreDirectoryUpdateStage.IDLE, update.state.value.stage)
+        now += 300_000L
+        update.checkIfDue()
+        advanceUntilIdle()
+        assertEquals(1, source.checkCount)
+        update.request()
+        advanceUntilIdle()
+        assertEquals(StoreDirectoryUpdateStage.FAILED, update.state.value.stage)
+    }
+
+    @Test fun automaticCheckOffersUpdateWithoutApplyingIt() = runTest {
+        val source = Source(result = StoreDirectorySnapshot("new", byteArrayOf(), emptyList(), "new"))
+        val update = StoreDirectoryUpdate(0, {}, this, source, { _, _ -> error("not confirmed") })
+        update.checkIfDue()
+        advanceUntilIdle()
+        assertEquals(StoreDirectoryUpdateStage.AVAILABLE, update.state.value.stage)
+        assertEquals(null, source.stored)
+    }
+
     @Test fun verifiedDirectoryIsOnlyAppliedAfterConfirmation() = runTest {
         var applied = 0
         val snapshot = StoreDirectorySnapshot("next", byteArrayOf(), emptyList(), "1.0.59-debug")
@@ -90,6 +143,7 @@ class StoreDirectoryUpdateTest {
     private class Source(
         var stored: StoreDirectorySnapshot? = null,
         private val result: StoreDirectorySnapshot? = null,
+        private val fail: Boolean = false,
     ) : StoreDirectorySource {
         var checkedHash: String? = null
         var checkCount = 0
@@ -97,6 +151,7 @@ class StoreDirectoryUpdateTest {
         override fun check(currentHash: String?): StoreDirectorySnapshot? {
             checkedHash = currentHash
             checkCount++
+            if (fail) throw java.io.IOException("offline")
             return result
         }
 

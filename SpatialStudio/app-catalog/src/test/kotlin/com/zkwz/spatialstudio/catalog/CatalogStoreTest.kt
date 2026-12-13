@@ -9,6 +9,24 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class CatalogStoreTest {
+    @Test fun `OTA keeps every desktop of a local package and replaces public downloads`() {
+        fun entry(id: String, pkg: String, version: String) = StoreDirectoryEntry(
+            id, "$id.desktop", setOf(pkg), id, "", "", StoreCategory.MEDIA, version,
+        )
+        val local = entry("editor", "suite", "testing")
+        val companion = entry("viewer", "suite", "testing")
+        val public = entry("player", "player", "1")
+        val bundled = StoreCatalogSnapshot.EMPTY.copy(
+            discover = listOf(local, companion, public).map { it.preview(CatalogGeneration.EMPTY) },
+        )
+        val ota = DownloadDirectory(listOf(local.copy(version = "public"), public.copy(version = "2")), "new")
+        val result = bundled.withDownloadDirectory(ota, setOf("suite"))
+        assertEquals(3, result.discover.size)
+        assertEquals(mapOf("editor" to "testing", "viewer" to "testing", "player" to "2"),
+            result.discover.associate { it.appId to it.version })
+        assertEquals(listOf("public", "2"), bundled.withDownloadDirectory(ota, emptySet()).discover.map { it.version })
+    }
+
     @Test fun `OTA display version survives local catalog refresh and leaves client version unchanged`() {
         val root = tmp.newFolder(); val home = tmp.newFolder()
         val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },

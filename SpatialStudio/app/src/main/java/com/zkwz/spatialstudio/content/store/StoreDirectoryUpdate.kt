@@ -11,6 +11,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 
 internal enum class StoreDirectoryUpdateStage { IDLE, CHECKING, AVAILABLE, CURRENT, APPLYING, UPDATED, FAILED }
 
@@ -43,10 +45,25 @@ class StoreDirectoryUpdate internal constructor(
 
     internal fun remainingMillis(): Long = (state.value.nextCheckAt - now()).coerceAtLeast(0)
 
+    internal fun request() = startCheck(automatic = false)
+
+    internal fun dailyDelayMillis(at: Long = now()): Long {
+        val deadline = state.value.nextCheckAt
+        if (deadline == 0L) return 0L
+        val zone = ZoneId.systemDefault()
+        val checkedOn = Instant.ofEpochMilli(deadline - CHECK_INTERVAL_MILLIS).atZone(zone).toLocalDate()
+        val tomorrow = checkedOn.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return (maxOf(deadline, tomorrow) - at).coerceAtLeast(0L)
+    }
+
+    internal fun checkIfDue() = startCheck(automatic = true)
+
     @Synchronized
-    internal fun request() {
-        if (state.value.stage != StoreDirectoryUpdateStage.IDLE || remainingMillis() > 0) return
-        val deadline = now() + CHECK_INTERVAL_MILLIS
+    private fun startCheck(automatic: Boolean) {
+        val at = now()
+        if (state.value.stage != StoreDirectoryUpdateStage.IDLE || at < state.value.nextCheckAt) return
+        if (automatic && dailyDelayMillis(at) > 0) return
+        val deadline = at + CHECK_INTERVAL_MILLIS
         saveNextCheckAt(deadline)
         mutable.value = StoreDirectoryUpdateState(StoreDirectoryUpdateStage.CHECKING, deadline)
         scope.launch {
@@ -55,8 +72,12 @@ class StoreDirectoryUpdate internal constructor(
                 val candidate = source.check(activeHash)
                 synchronized(this@StoreDirectoryUpdate) {
                     pending = candidate
-                    mutable.value = if (candidate == null) StoreDirectoryUpdateState(StoreDirectoryUpdateStage.CURRENT, deadline)
-                    else StoreDirectoryUpdateState(StoreDirectoryUpdateStage.AVAILABLE, deadline)
+                    val stage = when {
+                        candidate != null -> StoreDirectoryUpdateStage.AVAILABLE
+                        automatic -> StoreDirectoryUpdateStage.IDLE
+                        else -> StoreDirectoryUpdateStage.CURRENT
+                    }
+                    mutable.value = StoreDirectoryUpdateState(stage, deadline)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -64,7 +85,8 @@ class StoreDirectoryUpdate internal constructor(
                 StructuredLog.event(LogLevel.WARN, Component.APP_SHELL, Events.STORE_DIRECTORY_UPDATE,
                     result = "error", fields = mapOf("stage" to "check", "exception" to failure.javaClass.simpleName,
                         "cause" to (failure.cause?.javaClass?.simpleName ?: "none")))
-                mutable.value = StoreDirectoryUpdateState(StoreDirectoryUpdateStage.FAILED, deadline)
+                val stage = if (automatic) StoreDirectoryUpdateStage.IDLE else StoreDirectoryUpdateStage.FAILED
+                mutable.value = StoreDirectoryUpdateState(stage, deadline)
             }
         }
     }

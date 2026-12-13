@@ -34,9 +34,15 @@ data class StoreDirectoryEntry(
 
 internal data class DownloadDirectory(val entries: List<StoreDirectoryEntry>, val catalogVersion: String?)
 
-internal fun StoreCatalogSnapshot.withDownloadDirectory(directory: DownloadDirectory): StoreCatalogSnapshot {
-    val entries = directory.entries
+internal fun StoreCatalogSnapshot.withDownloadDirectory(
+    directory: DownloadDirectory,
+    localPackages: Set<String>,
+): StoreCatalogSnapshot {
     val bundled = discover.filter { it.source == StoreSource.DOWNLOAD }.associateBy { it.desktopId }
+    val local = bundled.filterValues { it.packageNames.any(localPackages::contains) }
+    val entries = directory.entries.filterNot { entry ->
+        entry.desktopId in local || entry.packageNames.any(localPackages::contains)
+    }
     val byDesktop = entries.associateBy { it.desktopId }
     val effectiveInstalled = installed.map { item ->
         val entry = byDesktop[item.desktopId]
@@ -53,7 +59,7 @@ internal fun StoreCatalogSnapshot.withDownloadDirectory(directory: DownloadDirec
     }
     return copy(
         catalogVersion = directory.catalogVersion ?: catalogVersion,
-        discover = discover.filter { it.source != StoreSource.DOWNLOAD } + replacement,
+        discover = discover.filter { it.source != StoreSource.DOWNLOAD } + replacement + local.values,
         installed = effectiveInstalled,
     )
 }

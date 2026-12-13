@@ -63,7 +63,7 @@ pacman-conf IgnorePkg
 
 ## 下载来源与定向 USB 调试
 
-普通 Debug 与正式 APK 均使用编入的公开 GitCode 归档信息或已经确认的 OTA 目录，安装直接读取直链，不请求本地目录。仅测试指定应用时，在不提交的 `spatialstudio.local.toml` 的 `[appcenter]` 中填写真实包名，例如 `debug_packages = ["firefox"]`，重新编译 Debug APK 后只有该合集依赖下述本地服务。共包应用使用同一标记；其他应用继续使用 GitCode。存在标记时不检查或恢复 OTA 目录。调试结束清空列表重新编译，即恢复纯公开供给及 OTA。使用未发布的新应用配方时，另按现有 `appCenterSelection` 选择测试清单。
+普通 Debug 与正式 APK 均使用编入的公开 GitCode 归档信息或已经确认的 OTA 目录，安装直接读取直链，不请求本地目录。仅测试指定应用时，在不提交的 `spatialstudio.local.toml` 的 `[appcenter]` 中填写真实包名，例如 `debug_packages = ["firefox"]`，重新编译 Debug APK 后只有该合集依赖下述本地服务。共包应用使用同一标记；其他应用继续使用 GitCode。每日自动检查保留，手动检查请点击应用中心搜索框右侧的刷新图标。确认更新或离线恢复时保留标记包的测试入口和版本。调试结束清空列表重新编译，即恢复纯公开供给。使用未发布的新应用配方时，另按现有 `appCenterSelection` 选择测试清单。
 
 ## 首次搭建本地调试服务
 

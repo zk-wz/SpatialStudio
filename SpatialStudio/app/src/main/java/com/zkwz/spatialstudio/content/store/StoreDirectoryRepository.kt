@@ -63,6 +63,7 @@ internal class StoreDirectoryRepository(origin: String, file: File, initialBody:
             val digest = sha256(body)
             val expected = "sha-256=:${Base64.getEncoder().encodeToString(digest)}:"
             if (connection.getHeaderField("Content-Digest") != expected) throw IOException("catalog content digest mismatch")
+            if (body.contentEquals(currentBody)) return null
             return parse(body, digest)
         } finally {
             connection.disconnect()

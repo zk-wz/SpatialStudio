@@ -12,7 +12,7 @@
 目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
 `DefaultWindowContainer`入口由`mainApp`呈现ManagementPage；组合根AppGraph由
 SpatialApplication创建。运行环境与GUI启动继续经过既有compositor、provisioner、launcher；
-不因页面导航重复PRoot或取消后台任务。媒体和基准后端只供内部验证入口使用。
+不因页面导航重复SRT或取消后台任务。媒体和基准后端只供内部验证入口使用。
 
 - Shared 首页的立体造型由首页生命周期持有，不另注册窗口。原生 `SpatialView` 只用管理主窗原有的 Activity 上下文；管理 UI 的本地化上下文仅服务二维内容，不能传给场景构造。首页业务操作沿用目录、窗口登记与 `StoreController`。
 
@@ -60,7 +60,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - 未知提交保留原 tx，RecoveryRequired 的检查只读 get_tx，不启动/重启 service；只有
   匹配原 tx 的非 busy 明确终态可收敛。无原 tx、异 tx、仍 busy 或修复态继续阻止新 plan。
 - manifest 必须含 `android.permission.INTERNET`（无它 guest socket 被 paranoid networking 拒绝——device-validation-early.md）。
-- 本机文件管理声明 MANAGE_EXTERNAL_STORAGE，设置“本机文件访问”复用 Application 级 FileAccessController；系统授权及每次 Activity 恢复重新查询，不持久化授权布尔值，不自动重启/停止会话。PRoot 固定入口由 runtime-supervisor 提供，具体约定见 storage/AGENTS.md。
+- 本机文件管理声明 MANAGE_EXTERNAL_STORAGE，设置“本机文件访问”复用 Application 级 FileAccessController；系统授权及每次 Activity 恢复重新查询，不持久化授权布尔值，不自动重启/停止会话。SRT 固定入口由 runtime-supervisor 提供，具体约定见 storage/AGENTS.md。
 - 普通用户终端/GUI 应用只能走 `GuestAppLauncher.launchTerminal/launchApp`；共享音频前置条件
   由 launcher 统一保证，app/debug 调用方不得自行启动音频服务。root 命令与命名明确的
   diagnostic probe 入口不属于用户应用。
@@ -98,7 +98,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - Linux界面大小在既有设置提供大150%/中125%/小100%，linux.fontSize存储键和旧值兼容保留；公共launcher消费快照及子进程继承。Debug font_settings操作同一Repository，非Release IPC。统一Wayland呈现整体缩放并按应用管理中心默认主窗口参考首窗限幅；头显/工具包验收以实际证据为准，不用设置值冒称像素已通过。
 
-- 管理页不提供独立下载更新标签；目录 OTA 由 Shared 和 Full 的应用中心列表顶部「检查更新」进入，按[目录更新设计](../../docs/design/APP-CENTER-OTA.md)处理检查、冷却和确认，不启动系统升级事务。
+- 管理页不提供独立下载更新标签；目录 OTA 手动检查由 Shared 和 Full 的应用中心列表顶部「检查更新」进入，按[目录更新设计](../../docs/design/APP-CENTER-OTA.md)处理检查、冷却和确认，不启动系统升级事务。
   应用中心左侧提供搜索、全部、办公、图像、影音、工具、社交、开发分类；全部按清单顺序展示所有
   软件，首次默认全部。每个入口必须至少归属一个具体分类，全部不计入归属；未知入口归工具，社交位于开发上方。分类条目为带主题矢量图标的透明圆角行；仅选中项显示浅色底和
   深色文字/图标，以选中语义表达状态，不使用前缀箭头。窗口管理仍直接消费窗口注册表并提供显示、正常关闭和强制退出；操作间保留12dp间距。
@@ -129,7 +129,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - 产品停止入口在 supervisor 准入内同步保存 compositor stop token，再通过同一窗口 Handler 复查 Host；finally 由 supervisor 调 finish，并保持商店/运行时维护互斥到恢复或清理结束。Debug provider 的 begin/finish-session-stop 只实验许可；confirm-session-stop 走生产确认流程，不代表真实 ARM 退出 Gate。
 
-- Debug request-session-stop 仅进入生产确认态，不执行 stop；用于在无法运行 ARM 会话的模拟器核验实际确认/取消 UI。该入口的空会话证据不得替代运行中应用保存或 PRoot 退出 Gate。
+- Debug request-session-stop 仅进入生产确认态，不执行 stop；用于在无法运行 ARM 会话的模拟器核验实际确认/取消 UI。该入口的空会话证据不得替代运行中应用保存或 SRT 退出 Gate。
 
 - Debug 本地来源由 validated TOML 生成 assets，仅放行回环 HTTP；Release 不含测试来源/候选安装。StoreController 把签名目录转换为纯目录模型，下载与事务由 Application scope 持有；卸载不依赖服务在线，运行中应用先关闭窗口。Debug Provider 的 app_center_* 仅驱动这些实际入口，不另写测试包事务。
 
@@ -148,7 +148,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - Debug icon_audit 核验完整 installedItems、实际资源解码/绘制与本地图标消费；不得仅用资源文件存在或少数隐藏 ID 当完整列表已验证。未知本地入口不套用APK供给图标，使用实际desktop图标。
 
-- WindowNameController 在 IO 合并当前 Wayland peer、目录及显式启动名称；只读已知 peer 的 /proc stat/exe 并校验 starttime，不扫描进程树、只对受管PRoot loader读到argv[0]首个NUL，不读后续参数/环境。迟到识别以 windowId/app_id/title/pid 校验，关闭后不得复活；运行列表与系统 Task 消费同一显示名。
+- WindowNameController 在 IO 合并当前 Wayland peer、目录及显式启动名称；只读已知 peer 的 /proc stat/exe 并校验 starttime，不扫描进程树、只对受管SRT loader读到argv[0]首个NUL，不读后续参数/环境。迟到识别以 windowId/app_id/title/pid 校验，关闭后不得复活；运行列表与系统 Task 消费同一显示名。
 
 - 文字大小页面的重启操作由ApplicationRestartWorkflow持有单飞/确认令牌；取消或旧确认无副作用。SettingsRepository同步占用保存资格，重启等待保存成功。确认“已全部保存”后，在包/运行时维护互斥中暂停原生派发并允许结束有窗口的旧会话，观察实际退出后清理compositor及全部Linux/Host媒体容器，再重新建立主窗口；忙/未知/失败不得自动重放。普通停止及正常窗口关闭仍遵守原有空窗口/保存交互契约。
 
@@ -165,7 +165,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - Shared键盘保存linux.keyboardMode，缺省隐藏；隐藏模式保留应用内部输入连接与光标锚点。Application经SpatialWindowHostProvider发布已加载偏好，现有窗口即时消费，新建/重建窗口先等加载；不修改系统输入法或全局键盘设置。Debug keyboard_settings输出偏好和窗口模式/编辑焦点，不输出输入正文或候选内容。
 
-- isolatedProcess图像服务在Application初始化入口提前返回，只加载原生库，不访问私有日志或初始化AppGraph、PRoot和PICO。app只注入解析与封印验证；传输及生命周期归image-decoder。DebugImageDecodeService及无窗口Gate只在debug源集；共享供给和实际保护通过前保持原Glycin启动。
+- isolatedProcess图像服务在Application初始化入口提前返回，只加载原生库，不访问私有日志或初始化AppGraph、SRT和PICO。app只注入解析与封印验证；传输及生命周期归image-decoder。DebugImageDecodeService及无窗口Gate只在debug源集；共享供给和实际保护通过前保持原Glycin启动。
 
 - app组合根延迟持有HostCodecBroker，GuestAppLauncher注入实际codec环境；STOPPING/STOPPED/FAILED时关闭所有codec连接，隔离图像进程不初始化服务。协议、硬件codec、YUV plane和线程预算归codec-bridge，app不以日志回执冒充解码或视频出图。
 
@@ -173,7 +173,6 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - 设置的“输入”沿用KEYBOARD导航身份，包含软键盘及触控板滚动速度；减慢/加快每次10%、范围10%～200%，默认/恢复100%。状态来自SettingsRepository，写入成功立即用于所有Linux窗口，不要求重启；保存中、只读及边界禁用相应按钮。中英文资源一起维护。
 
-- Debug syscall_cost/syscall_cost_ptrace只执行固定、有界的只读微基准，用于相同UID/SELinux/调度上下文下比较原生、PRoot与最小追踪机制；无任意命令/路径参数。探针自身限制CPU范围，禁止修改宿主/产品会话，固定30秒结束，无默认监听；结果不代表应用响应已修复。
 
 首次初始化Gate通过Debug专用`initializationGate`构建属性增加独立安装后缀和明确标签，Linux资产及生产初始化流程相同；Release变体禁止该模式。Debug的environment_initialization_start只允许ABSENT且工作流IDLE的空环境，拒绝替换已有树；不得为通过测试在Gate分支预置软件、默认关联或启动脚本。
 
