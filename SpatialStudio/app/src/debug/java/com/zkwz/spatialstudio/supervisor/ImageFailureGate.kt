@@ -60,6 +60,23 @@ object ImageFailureGate {
         test("truncated-png-rejected") { runCatching { decode(png.copyOf(25), 1, decoder()) }.isFailure }
         val external = """<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><image href="https://example.invalid/image.png" width="2" height="2"/></svg>""".toByteArray()
         test("current-svg-external-resource-rejected") { runCatching { decode(external, 2, decoder()) }.isFailure }
+        test("cached-pixels-independent-fds-and-scale") {
+            decoder().use { instance ->
+                ParcelFileDescriptor.adoptFd(NativeBridge.nativeImageCreateInput(png)).use { input ->
+                    instance.decode(input, 1, reusePixels = true).close()
+                    instance.decode(input, 1, 4, 2, reusePixels = true).use { scaled ->
+                        check(scaled.width == 4 && scaled.height == 2)
+                    }
+                    instance.decode(input, 1, reusePixels = true).use { output ->
+                        instance.close()
+                        val pixels = ByteArray(8)
+                        output.width == 2 && output.height == 1 && instance.pixelCacheStats()["entries"] == 0 &&
+                            instance.pixelCacheStats()["hits"] == 1 && Os.pread(output.fd.fileDescriptor, pixels, 0, 8, 0) == 8 &&
+                            pixels.contentEquals(byteArrayOf(-1, 0, 0, -1, 0, -1, 0, -128))
+                    }
+                }
+            }
+        }
         val reuseBegin = SystemClock.elapsedRealtime()
         var reuseElapsed = 0L
         val pids = mutableListOf<Int>()

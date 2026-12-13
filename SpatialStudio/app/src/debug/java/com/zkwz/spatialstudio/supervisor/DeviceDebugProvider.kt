@@ -158,6 +158,7 @@ class DeviceDebugProvider : ContentProvider() {
                 app.graph.appScope.launch(Dispatchers.IO) {
                     writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
                         .put("operation", method).put("requestId", requestId).put("result", "ok")
+                        .put("pixelCache", JSONObject(app.imageDecoder.pixelCacheStats()))
                         .put("rejections", JSONArray(app.imageDecoder.rejectionSnapshot().map { JSONObject(it) })))
                 }
             }

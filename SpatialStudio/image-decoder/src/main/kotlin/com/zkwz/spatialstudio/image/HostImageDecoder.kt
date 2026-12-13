@@ -9,6 +9,8 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.Os
+import android.util.LruCache
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -34,9 +36,9 @@ class HostImageDecoder(
     private val onConnected: (IBinder) -> Unit = {}
 ) : AutoCloseable {
     companion object {
-        const val MAX_REQUESTS = 32
+        const val MAX_REQUESTS = 128
         const val MAX_CPU_MS = 1000L
-        const val IDLE_MS = 10000L
+        const val IDLE_MS = 30000L
         private val instances = AtomicLong()
         private val expiry = ScheduledThreadPoolExecutor(1) { task -> Thread(task, "image-worker-expiry").apply { isDaemon = true } }.apply { removeOnCancelPolicy = true }
     }
@@ -48,6 +50,28 @@ class HostImageDecoder(
     private var idle: ScheduledFuture<*>? = null
     private var closed = false
     private val rejections = ImageRejectionCache()
+    private var executor = Executors.newSingleThreadExecutor()
+
+    // Charge at least 16 KiB per sealed file, bounding both pixels and descriptors (512).
+    private val pixels = object : LruCache<ImageRejectionCache.Key, DecodedImage>(8 * 1024 * 1024) {
+        override fun sizeOf(key: ImageRejectionCache.Key, value: DecodedImage) =
+            maxOf(16 * 1024, value.stride * value.height)
+
+        override fun entryRemoved(evicted: Boolean, key: ImageRejectionCache.Key, oldValue: DecodedImage, newValue: DecodedImage?) {
+            oldValue.close()
+        }
+    }
+
+    private fun DecodedImage.duplicate() = try {
+        copy(fd = ParcelFileDescriptor.dup(fd.fileDescriptor))
+    } catch (_: IOException) {
+        null // Optional reuse must not make a successful decode depend on an extra FD.
+    }
+
+    @Synchronized
+    fun pixelCacheStats() = mapOf("hits" to pixels.hitCount(), "misses" to pixels.missCount(),
+        "entries" to pixels.snapshot().size, "evictions" to pixels.evictionCount(), "chargedBytes" to pixels.size())
+
 
     /** Opaque digests only; the Debug shell provider may inspect these on demand. */
     @Synchronized
@@ -104,16 +128,16 @@ class HostImageDecoder(
     }
 
     /** IO-thread call. Borrowed input is immutable; returned output belongs to the caller. */
-    fun decode(input: ParcelFileDescriptor, kind: Int, width: Int = 0, height: Int = 0): DecodedImage {
+    fun decode(input: ParcelFileDescriptor, kind: Int, width: Int = 0, height: Int = 0, reusePixels: Boolean = false): DecodedImage {
         check(kind == 1 || kind == 2) { "decoder format rejected" }
-        return request(input, kind, width, height)
+        return request(input, kind, width, height, reusePixels)
     }
 
     /** Host clipboard only. The guest socket cannot select platform raster codecs. */
-    fun decodeClipboardRaster(input: ParcelFileDescriptor): DecodedImage = request(input, 3, 0, 0)
+    fun decodeClipboardRaster(input: ParcelFileDescriptor): DecodedImage = request(input, 3, 0, 0, false)
 
     @Synchronized
-    private fun request(input: ParcelFileDescriptor, kind: Int, width: Int, height: Int): DecodedImage {
+    private fun request(input: ParcelFileDescriptor, kind: Int, width: Int, height: Int, reusePixels: Boolean): DecodedImage {
         check(!closed) { "decoder closed" }
         val inputLength = validate(input.fd, 0, 0, 0)
         check(inputLength in 1..(32 * 1024 * 1024)) { "decoder input rejected" }
@@ -123,8 +147,8 @@ class HostImageDecoder(
             if (it.hits == 1L) report("image_rejection_cached", mapOf("kind" to kind.toString(), "code" to it.code.toString()))
             throw ImageDecodeException(it.code)
         }
+        if (reusePixels) pixels.get(key)?.duplicate()?.let { return it }
         idle?.cancel(false)
-        val executor = Executors.newSingleThreadExecutor()
         val abandoned = AtomicBoolean()
         val owned = AtomicReference<DecodedImage?>()
         val pendingInput = AtomicReference<ParcelFileDescriptor?>()
@@ -181,6 +205,9 @@ class HostImageDecoder(
             lease.requests++
             if (lease.requests >= MAX_REQUESTS || lease.cpuMs >= MAX_CPU_MS) release("budget")
             else idle = expiry.schedule({ synchronized(this) { if (worker === lease) release("idle") } }, IDLE_MS, TimeUnit.MILLISECONDS)
+            if (reusePixels && image.stride * image.height <= pixels.maxSize()) {
+                image.duplicate()?.let { pixels.put(key, it) }
+            }
             delivered = true
             owned.set(null)
             return image
@@ -194,10 +221,14 @@ class HostImageDecoder(
         } finally {
             if (!delivered) { abandoned.set(true); owned.getAndSet(null)?.close() }
             pendingInput.getAndSet(null)?.close()
-            executor.shutdownNow()
+            // A timed-out Binder call may still occupy its thread until service death.
+            if (!delivered) {
+                executor.shutdownNow()
+                executor = Executors.newSingleThreadExecutor()
+            }
         }
     }
 
     @Synchronized
-    override fun close() { if (!closed) { closed = true; rejections.clear(); release("close") } }
+    override fun close() { if (!closed) { closed = true; rejections.clear(); pixels.evictAll(); executor.shutdownNow(); release("close") } }
 }

@@ -50,7 +50,7 @@ class ImageSocketBroker(private val path: File, private val decoder: HostImageDe
                         val kind = fields.int
                         val width = fields.int
                         val height = fields.int
-                        ParcelFileDescriptor.dup(descriptors.single()).use { encoded -> image = decoder.decode(encoded, kind, width, height) }
+                        ParcelFileDescriptor.dup(descriptors.single()).use { encoded -> image = decoder.decode(encoded, kind, width, height, reusePixels = true) }
                     } finally {
                         for (fd in descriptors) runCatching { Os.close(fd) }
                     }
