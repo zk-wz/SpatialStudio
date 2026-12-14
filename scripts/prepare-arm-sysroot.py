@@ -48,7 +48,7 @@ def main():
         original=download(rootfs,cache/rootfs['fileName'])
         with original.open('rb') as source: extract_usr(source,staging)
         for descriptor in patches:
-            artifact=download(descriptor,cache/descriptor['fileName'])
+            artifact=download(descriptor,cache/descriptor['fileName'],verify_patch=True)
             with open_tar(artifact) as archive:
                 try: member=archive.getmember('payload/guest-base.tar.zst')
                 except KeyError:

@@ -72,6 +72,14 @@ val generateAppCenterClient by tasks.registering(Exec::class) {
     workingDir(rootProject.file(".."))
 }
 
+// Produce Release inputs in a clean Linux checkout, without assembling or signing a local APK.
+tasks.register("prepareVibeLabRelease") {
+    group = "build"
+    dependsOn(generateAppCenterClient, "checkModuleBoundaries", ":app:preBuild", ":app:preReleaseBuild",
+        ":app:verifyReleaseEnvironmentCoverage", ":app:verifyNativeJniExports",
+        ":codec-bridge:preBuild", ":runtime-supervisor:preBuild")
+}
+
 // Module boundary enforcement: compile-time dependency DAG allow-list.
 // A project dependency that is not listed here fails the build. Direction:
 //   :app -> :spatial-window-host, :diagnostics, :runtime-supervisor-api,

@@ -1,0 +1,11 @@
+# 中国区 Vibe Lab 源码交付
+
+## 两个工程根
+
+开发者选定开发提交，按[发布操作](../guides/VIBELAB.md)导出到不存在的目录。Linux 端在隔离检出中重放固定上游与补丁，从正式环境准备交叉编译输入，生成目录、原生库、Guest 程序和组件，核对发布覆盖。开发树、旧导出和用户配置不作为生成目录，不清空或改写。无法重放的 Smithay 改动先固定为补丁；主机 PRoot 仅用于开发，不参与设备会话或发布。中断、缺项、冲突或来源不明时不发布半份工程。
+
+独立发布提交以 Android 工程为根，只有一个应用，包含审查所需源码、原生复现材料、许可、生产输入与各输出来源记录。构建只需标准 Android 环境、公开 Maven 和 Wrapper。平台签名，唯一 Release 开启代码和资源优化，按真实 JNI、反射及服务发现合同保留入口。运行时仍从已提取的应用库目录启动唯一 SRT，按[制品规则](../guides/ARTIFACT-VALIDATION.md)下载环境；不借用开发缓存或调试媒体库。宿主项目不切换默认变体。
+
+## 验收和送审
+
+从发布提交重新检出，根目录标准构建后核对唯一 APK 的身份、ABI、实际库、资源及优化后的回调，再由维护者在中国区后台手动指定同一个发布提交。开发提交用于定位来源，不作为云构建入口。构建、包检查、平台打包、签名后真机体验和比赛审核分别记录；任何一步失败都不自动送审、换签或清除数据。依据：[云打包要求](https://developer.picoxr.com/zh/document/distribute/pico-vibelab-requirements/)、[发布指南](https://developer.picoxr.com/zh/document/distribute/upload-to-vibelab/)、[Android 资源优化](https://developer.android.com/topic/performance/app-optimization/enable-app-optimization)、[JNI 规则](https://developer.android.com/topic/performance/app-optimization/jni-keep-rules)。
