@@ -62,6 +62,7 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 | [SPATIAL-ENVIRONMENTS.md](docs/guides/SPATIAL-ENVIRONMENTS.md) | Full模式场景选择、共享缓存与场景供给 |
 | [SPATIAL-SHELL.md](docs/guides/SPATIAL-SHELL.md) | Full窗口边框、任务组、布局、收纳与翻译工具 |
 | [PATCH-AND-APK-BUILD.md](docs/guides/PATCH-AND-APK-BUILD.md) | 固定rootfs网络安装、补丁制作发布、APK清单与顺序更新 |
+| [VIBELAB.md](docs/guides/VIBELAB.md) | 导出中国区云构建源码、独立验包与手动提交 |
 | [TEST-CASES.md](docs/guides/TEST-CASES.md) | 测试素材维护、生成和上传 |
 | [DEVICE-APPS.md](docs/guides/DEVICE-APPS.md) | 启动真机管理页、终端、播放器和 Linux 应用 |
 | [LOCAL-EMULATOR.md](docs/guides/LOCAL-EMULATOR.md) | 可选的本地 Linux 图形对照环境 |

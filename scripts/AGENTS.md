@@ -28,6 +28,8 @@
 
 ## 构建入口
 
+中国区云构建使用[独立导出](../docs/guides/VIBELAB.md)。生产输入来自开发提交的干净检出，发布侧不运行开发脚本；工具应用、调试缓存、签名和本机配置不导出。变更模块依赖或生产物时同步 `vibelab/` 的模板、映射和包核对。只有本轮明确要求发布工程构建时执行，不自动送审。
+
 - 空间场景的完整原始Bundle通过publish-spatial-environments.py调用通用最终制品发布器，全部匿名完整摘要核验后原子生成versions/spatial-environments.json；正常APK只复制该目录，不提取固件、不上传/下载场景负载。设备端与rootfs/补丁共用可写共享缓存；主机只有显式预置时才封装无代码asset splits，材料缺失不自动补下载，不在安装过程中授权目录或启动应用；操作见[沉浸场景](../docs/guides/SPATIAL-ENVIRONMENTS.md)。
 
 - `prepare-usvg-linux.sh`：校验manifest固定的公开crate和补丁hash，生成共享SVG库构建源；Gradle的原生/Guest Rust任务和完整构建先执行，直接Cargo操作也需先准备。源码修改只放上游补丁，不改注册表缓存。

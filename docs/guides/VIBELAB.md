@@ -1,0 +1,34 @@
+# PICO 中国区 Vibe Lab 源码导出与送审
+
+## 导出
+
+使用[开发环境](../../README.md#构建与验证)中完成引导的 Linux 工作站，提交本次开发改动，保留上游锁定版本。开发树根执行以下命令，输出必须指向不存在的新目录。隔离生产会准备 ARM sysroot，需要根文件系统、通用补丁、原生源码和音频依赖的缓存或网络。
+
+```bash
+bash scripts/export-vibelab-linux.sh --out tmp/vibelab
+```
+
+将输出内容作为独立 Git 历史的根，不带 `tmp/vibelab` 或 `SpatialStudio` 外层目录。可使用同一 GitHub 仓库的独立 `vibelab` 分支。仅提交导出内容，包含隐藏文件、可执行 `gradlew`、Wrapper、源码、预制库、下载清单、复现材料和 `provenance.json`，不使用 LFS 或子模块。下一次使用新目录导出，将发布分支的旧文件集整体替换为新文件集，不覆盖旧提交。不要合回开发分支。
+
+## 验收
+
+以发布提交独立检出，使用 JDK 17、SDK 36 及标准 Android Build Tools。正式预检用空的 Gradle 用户目录和公开仓库，不挂载本地配置、NDK、开发仓库或密钥。在检出根执行：
+
+```bash
+./gradlew assembleRelease
+git rev-parse HEAD
+```
+
+保留构建目录。回到 `provenance.json` 指定的开发提交根，使用配置好的 SDK、NDK 与 Python 3.11 以上核对实际构建，参数指向发布检出根：
+
+```bash
+python3 scripts/vibelab/verify.py tmp/vibelab-checkout
+```
+
+归档发布 SHA、生产来源、构建日志、APK 和该次 `app/build/outputs/mapping/release/` 到非公开存储。本机构建的映射不代替平台构建的映射。
+
+## 手动提交
+
+在[中国区发布后台指南](https://developer.picoxr.com/zh/document/distribute/upload-to-vibelab/)指定的入口选择 Android Spatial，填写 GitHub 仓库和**发布分支提交的 40 位 SHA**，不是开发版 SHA。私库按后台提示配置该仓库只读 Deploy Key，不把授权信息写入工程。确认应用名、包名、版本及赛事关联后再手动提交。参见[云打包要求](https://developer.picoxr.com/zh/document/distribute/pico-vibelab-requirements/)。
+
+取得平台签名包后，在干净设备确认首启公网下载、存储空间、中断恢复、解包进度、应用中心安装及可选 Wine、窗口合成、输入法、剪贴板、手势和框架播放器。签名不同不要直接卸载有存档的开发版；先另行备份。平台构建和真机验收均不能用本地编译成功代替。
