@@ -1,5 +1,8 @@
 package com.zkwz.spatialstudio
 
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -11,7 +14,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.dsl.DefaultWindowContainer
@@ -45,6 +47,7 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     // One Progressive Stage: the portal supplies passthrough while scenery loads or is cleared.
     Stage(id = IMMERSIVE_WORKSPACE_ID, targetActivity = ImmersiveWorkspaceActivity::class.java,
         immersion = Immersion(default = 100, min = 0, max = 100)) {
+        StudioTaskIcon()
         ImmersiveWorkspace(
             graph.windowHost,
             navigationIcon = { record, requestFrame -> NavigationWindowIcon(graph, record, requestFrame) },
@@ -64,6 +67,7 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
             defaultCaptionBarType = CaptionBarType.AutomaticHide
         },
     ) {
+        StudioTaskIcon()
         // SpatialUI does not inject its audio provider into a custom WindowContainer;
         // provide the SDK implementation so StateSuccess is not a silent no-op.
         val context = LocalContext.current
@@ -91,6 +95,7 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     }
 
     DefaultWindowContainer {
+        StudioTaskIcon()
         val context = LocalContext.current
         val environments = (context.applicationContext as com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider).immersiveEnvironments
         val workspaceState by graph.windowHost.workspace.state.collectAsState()
@@ -125,6 +130,22 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
         } else {
             OnboardingLauncher()
         }
+    }
+}
+
+// Set task metadata on each Studio container, not on guest or utility windows.
+@Composable
+private fun StudioTaskIcon() {
+    val context = LocalContext.current
+    LaunchedEffect(context) {
+        val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().first()
+        activity.setTaskDescription(
+            ActivityManager.TaskDescription.Builder()
+                .setLabel(activity.title.toString())
+                .setIcon(activity.applicationInfo.icon)
+                .build()
+        )
     }
 }
 

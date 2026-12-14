@@ -20,6 +20,7 @@
         android:icon="@mipmap/ic_spatial_launcher"
         android:label="${applicationLabel}"
         android:localeConfig="@xml/locales_config"
+        android:logo="@mipmap/ic_spatial_launcher"
         android:roundIcon="@mipmap/ic_spatial_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.SpatialApp"
