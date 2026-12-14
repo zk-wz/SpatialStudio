@@ -10,6 +10,9 @@
     <string name="onboarding_page_files_body">通过共享文件夹直接读写手机文件，也可以让 Linux 应用打开手机里的文档。</string>
     <string name="onboarding_page_runtime_title">一次准备，随时使用</string>
     <string name="onboarding_page_runtime_body">首次启动会在本机准备运行环境；之后打开即可直接进入应用。</string>
+    <string name="onboarding_foreground_title">初始化期间，请保持应用在前台运行</string>
+    <string name="onboarding_foreground_body">请勿关闭应用，否则可能导致安装失败。</string>
+    <string name="onboarding_continue_countdown">继续（%1$d 秒）</string>
     <string name="onboarding_continue">继续</string>
     <string name="onboarding_finish">完成</string>
     <string name="onboarding_final_done_title">一切就绪</string>
@@ -20,4 +23,10 @@
     <string name="onboarding_failed">运行环境准备失败。</string>
     <string name="onboarding_retry">重试</string>
     <string name="onboarding_page_indicator">%1$d / %2$d</string>
+    <string name="onboarding_permissions_title">权限说明</string>
+    <string name="onboarding_permissions_files">文件管理可让你访问设备上的文件。</string>
+    <string name="onboarding_permissions_microphone">部分应用需要使用麦克风。</string>
+    <string name="onboarding_permissions_settings">你可以随时在设置中调整授权。</string>
+    <string name="onboarding_permissions_continue">去授权</string>
+    <string name="onboarding_permissions_later">暂不授权</string>
 </resources>

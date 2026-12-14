@@ -9,10 +9,18 @@ class OnboardingStore(private val file: File) {
     private val state = MutableStateFlow(readCompleted())
     val completed = state.asStateFlow()
 
+    private val permissionsPending = MutableStateFlow(false)
+    val showPermissions = permissionsPending.asStateFlow()
+
+    fun finishPermissions() {
+        permissionsPending.value = false
+    }
+
     @Synchronized
-    fun markCompleted() {
+    fun markCompleted(firstInstall: Boolean = false) {
         if (state.value) return
         write("1")
+        permissionsPending.value = firstInstall
         state.value = true
     }
 
@@ -20,6 +28,7 @@ class OnboardingStore(private val file: File) {
     @Synchronized
     fun reset() {
         write("0")
+        finishPermissions()
         state.value = false
     }
 

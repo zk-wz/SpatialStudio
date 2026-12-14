@@ -64,7 +64,7 @@ class ApplicationRequirementInstaller(
             use.use {
                 progress.environment()
                 generalInstaller.prepare(progress.reporter(""), path)
-                val last = progress.reporter(path.last().getJSONObject("metadata").getString("id"))
+                val last = general.foregroundSteps(progress.reporter(path.last().getJSONObject("metadata").getString("id")))
                 last.begin("catalog")
                 refreshCatalog()
                 last.done("catalog")

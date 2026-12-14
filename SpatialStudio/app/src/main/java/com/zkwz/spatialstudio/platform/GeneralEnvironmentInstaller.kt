@@ -47,7 +47,7 @@ class GeneralEnvironmentInstaller(
         try {
             for ((index, row) in rows.withIndex()) {
                 val meta = row.getJSONObject("metadata"); val id = meta.getString("id")
-                val reporter = progress.forPatch(id)
+                val reporter = remote.foregroundSteps(progress.forPatch(id))
                 val steps = row.getJSONObject("installPlan")
                 val progressRows = row.getJSONObject("progress").getJSONArray("steps")
                 if (row !in pending) {

@@ -1,8 +1,5 @@
 package com.zkwz.spatialstudio.content.onboarding
 
-import android.content.Intent
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -27,14 +24,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -43,7 +38,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
@@ -60,18 +54,17 @@ import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
 import com.pico.spatial.ui.platform.SpatialSoundEffect
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.zkwz.spatialstudio.R
-import com.zkwz.spatialstudio.content.rememberMicrophoneRequest
 import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
+import com.zkwz.spatialstudio.content.tools.canRecover
 import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.rootfs.NewGuestAccount
 import com.zkwz.spatialstudio.rootfs.RootfsState
-import com.zkwz.spatialstudio.storage.permissionActivityResults
-import com.zkwz.spatialstudio.storage.openFileAccessSettings
-import java.util.UUID
 import kotlinx.coroutines.delay
 
 private const val WELCOME = 0
 private const val ACCOUNT = 1
-private const val FIRST_EXPLANATION = 2
+private const val FOREGROUND_NOTICE = 2
+private const val FIRST_EXPLANATION = 3
 private const val PAGE_COUNT = 3
 private const val FINAL = FIRST_EXPLANATION + PAGE_COUNT
 
@@ -104,7 +97,8 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     }
 
     var createAccount by rememberSaveable { mutableStateOf(false) }
-    var requestingFileAccess by rememberSaveable { mutableStateOf(false) }
+    var pendingAccount by remember { mutableStateOf<NewGuestAccount?>(null) }
+    var firstInstall by rememberSaveable { mutableStateOf(false) }
 
     fun begin() {
         if (started) return
@@ -130,63 +124,8 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
 
     fun continueFromWelcome() {
         if (started || createAccount) return
+        firstInstall = rootfs.state == RootfsState.ABSENT
         if (rootfs.state == RootfsState.READY) begin() else createAccount = true
-    }
-
-    val context = LocalContext.current
-    var requestingMicrophone by rememberSaveable { mutableStateOf(false) }
-    val requestMicrophone = rememberMicrophoneRequest(graph.microphone) {
-        requestingMicrophone = false
-        continueFromWelcome()
-    }
-
-    fun afterFiles() {
-        graph.microphone.refresh()
-        if (!graph.microphone.granted.value) {
-            requestingMicrophone = true
-            if (requestMicrophone()) return
-            requestingMicrophone = false
-        }
-        continueFromWelcome()
-    }
-
-    val fileAccessRegistry = remember(context) { context.permissionActivityResults() }
-    val fileAccessRequestKey = rememberSaveable { "onboarding-file-access:${UUID.randomUUID()}" }
-    var fileAccessLauncher by remember { mutableStateOf<ActivityResultLauncher<Intent>?>(null) }
-    val onFileAccessReturn by rememberUpdatedState<() -> Unit> {
-        if (requestingFileAccess) {
-            requestingFileAccess = false
-            graph.fileAccess.refresh()
-            afterFiles()
-        }
-    }
-    DisposableEffect(fileAccessRegistry, fileAccessRequestKey) {
-        val launcher = fileAccessRegistry?.register(fileAccessRequestKey, ActivityResultContracts.StartActivityForResult()) {
-            onFileAccessReturn()
-        }
-        fileAccessLauncher = launcher
-        onDispose {
-            launcher?.unregister()
-            fileAccessLauncher = null
-        }
-    }
-
-    fun startWelcome() {
-        if (started || createAccount || requestingFileAccess || requestingMicrophone) return
-        if (rootfs.state == RootfsState.ABSENT) {
-            graph.fileAccess.refresh()
-            if (!graph.fileAccess.snapshot.value.granted) {
-                val launcher = fileAccessLauncher
-                if (launcher == null) {
-                    graph.fileAccess.requestAccess()
-                } else {
-                    requestingFileAccess = true
-                    if (openFileAccessSettings(context.packageName) { launcher.launch(it) }) return
-                    requestingFileAccess = false
-                }
-            }
-            afterFiles()
-        } else continueFromWelcome()
     }
 
     fun retry() {
@@ -226,7 +165,16 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     var panelHeight by remember { mutableStateOf(0.dp) }
     val showingProgress = !createAccount && started && !ready && !failed && install.running && install.phase != RootfsInstallPhase.RESETTING
     val progressInset = if (showingProgress) panelHeight + 48.dp else 72.dp
-    val currentPage = if (createAccount) ACCOUNT else if (!started) WELCOME else step
+    val failureMessage = install.issue?.let { stringResource(it.messageResource) }.orEmpty()
+    fun retryInstallation() {
+        if (rootfs.state != RootfsState.READY && install.issue == null) createAccount = true else retry()
+    }
+    val currentPage = when {
+        pendingAccount != null -> FOREGROUND_NOTICE
+        createAccount -> ACCOUNT
+        !started -> WELCOME
+        else -> step
+    }
     PicoTheme {
         Box(Modifier.fillMaxSize()) {
             AnimatedContent(
@@ -239,12 +187,16 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                 label = "onboarding-page-slide",
             ) { page ->
                 when (page) {
-                    WELCOME -> WelcomeScreen(startEnabled = !requestingFileAccess && !requestingMicrophone, onStart = ::startWelcome)
-                    ACCOUNT -> GuestAccountPage(onBack = { createAccount = false }, onConfirm = { account ->
-                        graph.rootfsManager.prepareNewAccount(account)
-                        createAccount = false
-                        if (started) retry() else begin()
-                    })
+                    WELCOME -> WelcomeScreen(onStart = ::continueFromWelcome)
+                    ACCOUNT -> GuestAccountPage(onBack = { createAccount = false }, onConfirm = { pendingAccount = it })
+                    FOREGROUND_NOTICE -> ForegroundNotice {
+                        pendingAccount?.let { account ->
+                            graph.rootfsManager.prepareNewAccount(account)
+                            pendingAccount = null
+                            createAccount = false
+                            if (started) retry() else begin()
+                        }
+                    }
                     in FIRST_EXPLANATION until FINAL -> ExplanationPage(
                         page = page - FIRST_EXPLANATION + 1,
                         onNext = { step = page + 1 },
@@ -254,11 +206,11 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                         ready = ready,
                         failed = failed,
                         modifier = Modifier.padding(bottom = if (showingProgress) progressInset else 0.dp),
-                        onRetry = { if (rootfs.state != RootfsState.READY) createAccount = true else retry() },
-                        onRecovery = if (install.cacheUnavailable) null else ({ graph.tools.environmentRecovery.request(install.request) }),
-                        failureMessage = if (install.cacheUnavailable) stringResource(R.string.environment_cache_unavailable) else "",
+                        onRetry = ::retryInstallation,
+                        onRecovery = if (!install.canRecover(install.request)) null else ({ graph.tools.environmentRecovery.request(install.request) }),
+                        failureMessage = failureMessage,
                         onStartUsing = {
-                            store.markCompleted()
+                            store.markCompleted(firstInstall)
                             navigator.openWindowContainer("launcher", tag = "management")
                             navigator.closeWindowContainer("onboarding-ui", tag = "tour")
                         },
@@ -281,9 +233,9 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                 )
             }
             if (!createAccount && started && step != FINAL && (ready || failed)) {
-                StatusRow(ready, failed,
-                    onRetry = { if (rootfs.state != RootfsState.READY) createAccount = true else retry() },
-                    onRecovery = if (install.cacheUnavailable) null else ({ graph.tools.environmentRecovery.request(install.request) }),
+                StatusRow(ready, failed, failureMessage,
+                    onRetry = ::retryInstallation,
+                    onRecovery = if (!install.canRecover(install.request)) null else ({ graph.tools.environmentRecovery.request(install.request) }),
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
             }
         }
@@ -293,14 +245,19 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
 }
 
 @Composable
-internal fun OnboardingActionButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun OnboardingActionButton(
+    label: String,
+    enabled: Boolean = true,
+    containerColor: Color = Color(0xF2FFFFFF), // design-style: fixed-figma-color onboarding-button-surface
+    onClick: () -> Unit,
+) {
     Button(
         onClick = onClick,
         enabled = enabled,
         size = ButtonDefaults.Regular,
         modifier = Modifier.height(56.dp).widthIn(min = 180.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xF2FFFFFF), // design-style: fixed-figma-color onboarding-button-surface
+            containerColor = containerColor,
             contentColor = Color(0xFF202124), // design-style: fixed-figma-color onboarding-button-ink
         ),
     ) {
@@ -309,7 +266,7 @@ internal fun OnboardingActionButton(label: String, enabled: Boolean = true, onCl
 }
 
 @Composable
-private fun WelcomeScreen(startEnabled: Boolean, onStart: () -> Unit) {
+private fun WelcomeScreen(onStart: () -> Unit) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Column(
         modifier = Modifier
@@ -333,7 +290,47 @@ private fun WelcomeScreen(startEnabled: Boolean, onStart: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(30.dp))
-        OnboardingActionButton(stringResource(R.string.onboarding_start), enabled = startEnabled, onClick = onStart)
+        OnboardingActionButton(stringResource(R.string.onboarding_start), onClick = onStart)
+    }
+}
+
+@Composable
+private fun ForegroundNotice(onContinue: () -> Unit) {
+    var remaining by remember { mutableIntStateOf(3) }
+    LaunchedEffect(Unit) {
+        while (remaining > 0) {
+            delay(1000)
+            remaining--
+        }
+    }
+    val ink = PicoTheme.colorScheme.labelPrimaryLight
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            stringResource(R.string.onboarding_foreground_title),
+            fontSize = 52.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = ink,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(20.dp))
+        Text(
+            stringResource(R.string.onboarding_foreground_body),
+            fontSize = 34.sp,
+            color = ink,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(30.dp))
+        OnboardingActionButton(
+            label = if (remaining > 0) stringResource(R.string.onboarding_continue_countdown, remaining)
+                else stringResource(R.string.onboarding_continue),
+            enabled = remaining == 0,
+            containerColor = if (remaining > 0) Color.LightGray else ink,
+            onClick = onContinue,
+        )
     }
 }
 
@@ -460,11 +457,11 @@ private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, on
 }
 
 @Composable
-private fun StatusRow(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: (() -> Unit)?, modifier: Modifier = Modifier) {
+private fun StatusRow(ready: Boolean, failed: Boolean, failureMessage: String, onRetry: () -> Unit, onRecovery: (() -> Unit)?, modifier: Modifier = Modifier) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (failed) {
-            Text(stringResource(R.string.onboarding_failed), fontSize = 22.sp, color = ink)
+            Text(failureMessage.ifEmpty { stringResource(R.string.onboarding_failed) }, fontSize = 22.sp, color = ink)
             Button(onClick = onRetry) { Text(stringResource(R.string.onboarding_retry)) }
             onRecovery?.let { action -> Button(onClick = action) { Text(stringResource(R.string.environment_reset_action)) } }
         } else if (ready) {

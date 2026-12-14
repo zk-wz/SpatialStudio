@@ -43,6 +43,11 @@
     <string name="management_files">文件</string>
     <string name="management_file_access">文件访问</string>
     <string name="management_about">关于</string>
+    <string name="management_contact_title">联系我们</string>
+    <string name="management_contact_help">如果你遇到 Bug、有使用建议，或希望我们支持某款应用，欢迎通过邮件或者 GitHub Issue 联系开发者。</string>
+    <string name="management_contact_email">开发者邮箱</string>
+    <string name="management_contact_copy">复制</string>
+    <string name="management_contact_copied">已复制</string>
     <string name="management_version_title">应用版本</string>
     <string name="management_font_help">统一调整 Linux 应用内文字、图标和按钮等元素的大小及渲染尺度，重启后生效。</string>
     <string name="management_font_large">大（%1$d%%）</string>

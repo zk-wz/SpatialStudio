@@ -40,6 +40,7 @@ import com.zkwz.spatialstudio.content.onboarding.GuestAccountPrompt
 import com.zkwz.spatialstudio.content.store.StoreAppIcon
 import com.zkwz.spatialstudio.content.store.StoreController
 import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
+import com.zkwz.spatialstudio.content.onboarding.messageResource
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.rootfs.RootfsState
 import com.zkwz.spatialstudio.windowhost.WindowRecord
@@ -219,14 +220,18 @@ private fun HomeRuntimeNotice(graph: AppGraph) {
     )
     if (rootfs.state != RootfsState.READY || install.phase != RootfsInstallPhase.SUCCEEDED) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ManagementBody(stringResource(when {
-                install.cacheUnavailable -> R.string.environment_cache_unavailable
+            ManagementBody(stringResource(install.issue?.messageResource ?: when {
                 install.phase == RootfsInstallPhase.UPDATE_CONFIRMATION || install.phase == RootfsInstallPhase.UPDATE_DEFERRED -> R.string.environment_update_available
                 install.running -> R.string.management_home_runtime_pending
                 else -> R.string.management_home_runtime_failed
             }))
             ManagementButton(onClick = {
                 val phase = workflow.snapshot.value.phase
+                if (phase == RootfsInstallPhase.FAILED && install.issue != null && rootfs.state == RootfsState.ABSENT) {
+                    workflow.request()
+                    workflow.confirm(workflow.snapshot.value.request)
+                    return@ManagementButton
+                }
                 if (rootfs.state == RootfsState.READY && phase != RootfsInstallPhase.REFRESH_FAILED) {
                     workflow.prepareExisting()
                     return@ManagementButton

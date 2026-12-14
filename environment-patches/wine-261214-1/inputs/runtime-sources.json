@@ -1,0 +1,1094 @@
+{
+  "schemaVersion": 1,
+  "runtime": "Wine261214-1",
+  "namespaceRequired": false,
+  "qemu": {
+    "url": "https://download.qemu.org/qemu-10.0.13.tar.xz",
+    "size": 141718608,
+    "sha256": "4a59b74dac7ead8b162a7c4595dcbbeebe989b90c89cfe6bb4dec5447342f6fa",
+    "version": "10.0.13",
+    "license": "GPL-2.0/LGPL-2.1",
+    "patches": [
+      "upstream/patches/qemu/0001-linux-user-forward-known-lp64-gpu-ioctls.patch",
+      "upstream/patches/qemu/0009-linux-user-x86-64-int80-tls-compat.patch",
+      "upstream/patches/qemu/0010-linux-user-x86-preserve-synchronous-signal-trap.patch",
+      "upstream/patches/qemu/0011-linux-user-x86-64-init-compat-user-code-segment.patch",
+      "upstream/patches/qemu/0012-linux-user-x86-decode-current-code-segment.patch"
+    ]
+  },
+  "wineDistribution": {
+    "id": "wine",
+    "filename": "wine-11.21-amd64-wow64.tar.xz",
+    "url": "https://github.com/Kron4ek/Wine-Builds/releases/download/11.21/wine-11.21-amd64-wow64.tar.xz",
+    "apiAssetUrl": "https://api.github.com/repos/Kron4ek/Wine-Builds/releases/assets/696305077",
+    "size": 97860312,
+    "sha256": "33f3c5b56b1deb8f6725539ea006f27b5d781b3b4ae6a8a1f492d8af4fb9dc83",
+    "license": "Wine LGPL-2.1-or-later"
+  },
+  "graphics": {
+    "mesa": {
+      "version": "26.2.2",
+      "url": "https://archive.mesa3d.org/mesa-26.2.2.tar.xz",
+      "sha256": "eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216"
+    },
+    "dxvk": {
+      "version": "3.1.1",
+      "url": "https://github.com/doitsujin/dxvk/releases/download/v3.1.1/dxvk-3.1.1.tar.gz",
+      "size": 18041512,
+      "sha256": "40565b4a724aadc4433fa4e010b4b23916d9b1f1baeee64e17186db94f54e608"
+    },
+    "packages": [
+      {
+        "Package": "libelf-dev",
+        "Version": "0.192-4",
+        "Architecture": "amd64",
+        "Filename": "pool/main/e/elfutils/libelf-dev_0.192-4_amd64.deb",
+        "Size": "93212",
+        "SHA256": "7a67f944281523d6e3c55c1797449bab223b08665cc6ad8b51293056b65d9bd6"
+      },
+      {
+        "Package": "libelf1t64",
+        "Version": "0.192-4",
+        "Architecture": "amd64",
+        "Filename": "pool/main/e/elfutils/libelf1t64_0.192-4_amd64.deb",
+        "Size": "189408",
+        "SHA256": "94497b7e17b6f574a0605b380d454e20d3f01a9c63b70c2a2263f679d30053e1"
+      },
+      {
+        "Package": "libexpat1-dev",
+        "Version": "2.8.3-1~deb13u1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/e/expat/libexpat1-dev_2.8.3-1~deb13u1_amd64.deb",
+        "Size": "178864",
+        "SHA256": "13f69f5290374c8403d2114b91cc8d0e6bb7b74e9e2512b7e04557546c922749"
+      },
+      {
+        "Package": "libdrm-dev",
+        "Version": "2.4.124-2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libd/libdrm/libdrm-dev_2.4.124-2_amd64.deb",
+        "Size": "296368",
+        "SHA256": "83b84b1207c4dda3d64ebad7725a7ad237c69c870668db3b01eabad1052f0dcb"
+      },
+      {
+        "Package": "libdrm2",
+        "Version": "2.4.124-2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libd/libdrm/libdrm2_2.4.124-2_amd64.deb",
+        "Size": "39032",
+        "SHA256": "fe2276901c7cd7b8079de63072d37fe1cbeb4eb001a3bc1f1d662ad89aa0890e"
+      },
+      {
+        "Package": "libffi-dev",
+        "Version": "3.4.8-2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libf/libffi/libffi-dev_3.4.8-2_amd64.deb",
+        "Size": "61136",
+        "SHA256": "76b2b80193a656733e1408ebec5371334be5fd48eb5f50ab99d6baf6081d0f1b"
+      },
+      {
+        "Package": "libegl1",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libegl1_1.7.0-1+b2_amd64.deb",
+        "Size": "34588",
+        "SHA256": "62e7bc8ccd47a60e55aad17f83d8d474310d782eb8589bbce2ab714c31712406"
+      },
+      {
+        "Package": "libgl1",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libgl1_1.7.0-1+b2_amd64.deb",
+        "Size": "89504",
+        "SHA256": "87fa2f6e5abaed4ed385fac879c8dd735af719ee2300222d901793c66e041678"
+      },
+      {
+        "Package": "libglvnd-dev",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libglvnd-dev_1.7.0-1+b2_amd64.deb",
+        "Size": "5148",
+        "SHA256": "3076d220a658adc9f4a505bac97d1ca7a896957c2ea641e058a85a2b384a4367"
+      },
+      {
+        "Package": "libglvnd0",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libglvnd0_1.7.0-1+b2_amd64.deb",
+        "Size": "51960",
+        "SHA256": "887f74008166549ce9e100c906aa937e95d6e5ce1c8d86efe8c95fd953359b9c"
+      },
+      {
+        "Package": "libglx0",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libglx0_1.7.0-1+b2_amd64.deb",
+        "Size": "34892",
+        "SHA256": "2721fdca0fe3bd963cb39482eabc253af52b88f4a7f6dbb69e475549daf5af3b"
+      },
+      {
+        "Package": "libopengl0",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libopengl0_1.7.0-1+b2_amd64.deb",
+        "Size": "30940",
+        "SHA256": "50ea65a1141cbf6b02e41492963656ad0ba71d257cc4066ee9756bca7a6c1ac3"
+      },
+      {
+        "Package": "libpciaccess-dev",
+        "Version": "0.17-3+b3",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libp/libpciaccess/libpciaccess-dev_0.17-3+b3_amd64.deb",
+        "Size": "55448",
+        "SHA256": "dfaa687d4ccb943f5b222261a11a1678992bc499abe472d539aa59c4787a0c33"
+      },
+      {
+        "Package": "libpciaccess0",
+        "Version": "0.17-3+b3",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libp/libpciaccess/libpciaccess0_0.17-3+b3_amd64.deb",
+        "Size": "51920",
+        "SHA256": "d9a0091071635a84e837051e4813005ac445071731becea28fba4d9806df5252"
+      },
+      {
+        "Package": "libzstd-dev",
+        "Version": "1.5.7+dfsg-1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libz/libzstd/libzstd-dev_1.5.7+dfsg-1_amd64.deb",
+        "Size": "371112",
+        "SHA256": "de5f8aabcf4cb5cd1b441495ea4c24838e88ecbb30ae22c032a1b3b68a9d6f1e"
+      },
+      {
+        "Package": "libzstd1",
+        "Version": "1.5.7+dfsg-1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_amd64.deb",
+        "Size": "303836",
+        "SHA256": "2f6a2aeacfc925eba8b00ac9139bc4bfccf8cacb09eb93de067074b26948eef9"
+      },
+      {
+        "Package": "libudev-dev",
+        "Version": "257.13-1~deb13u1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/s/systemd/libudev-dev_257.13-1~deb13u1_amd64.deb",
+        "Size": "75256",
+        "SHA256": "73c3ed98a435ec420b327ef267d89ece81bf23c2c19391265bb4f261cbf5d558"
+      },
+      {
+        "Package": "libudev1",
+        "Version": "257.13-1~deb13u1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/s/systemd/libudev1_257.13-1~deb13u1_amd64.deb",
+        "Size": "152300",
+        "SHA256": "5d41c284f5a93b05bc7d648b61a02dd2bb9ff05b2261ad1a8b7d96044a0cfa88"
+      },
+      {
+        "Package": "libvulkan-dev",
+        "Version": "1.4.309.0-1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/v/vulkan-loader/libvulkan-dev_1.4.309.0-1_amd64.deb",
+        "Size": "1556388",
+        "SHA256": "8d329d465e16168afff58b1bd0dd6db46aac2cc3f56054a481b25a04e90b345a"
+      },
+      {
+        "Package": "libvulkan1",
+        "Version": "1.4.309.0-1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/v/vulkan-loader/libvulkan1_1.4.309.0-1_amd64.deb",
+        "Size": "130128",
+        "SHA256": "f47da79cd140264fe21cceb08bc87a71bc7fec05819e4a421f3f518d21101a37"
+      },
+      {
+        "Package": "libwayland-dev",
+        "Version": "1.23.1-3",
+        "Architecture": "amd64",
+        "Filename": "pool/main/w/wayland/libwayland-dev_1.23.1-3_amd64.deb",
+        "Size": "73892",
+        "SHA256": "66055b7df9a6c4b15fe0b52a42a76680bb4d0f4d1083800e7cd7ba26e59e68ed"
+      },
+      {
+        "Package": "zlib1g-dev",
+        "Version": "1:1.3.dfsg+really1.3.1-1+b1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+b1_amd64.deb",
+        "Size": "919744",
+        "SHA256": "76ed5c858e1aef38b7be93acce5910e457e77bd6271471b9d05fb42e78826224"
+      },
+      {
+        "Package": "libatomic1",
+        "Version": "14.2.0-19",
+        "Architecture": "arm64",
+        "Filename": "pool/main/g/gcc-14/libatomic1_14.2.0-19_arm64.deb",
+        "Size": "10128",
+        "SHA256": "7ccff90234484bf21ae5ecb79d25b6a84b2f4038f65dd139085b2e3a937cd8dc"
+      },
+      {
+        "Package": "libgcc-14-dev",
+        "Version": "14.2.0-19",
+        "Architecture": "arm64",
+        "Filename": "pool/main/g/gcc-14/libgcc-14-dev_14.2.0-19_arm64.deb",
+        "Size": "2358568",
+        "SHA256": "64b8ebc7182a69aa9525df6eab5e7eb849b947e350d821549f8a8a3e9b19e5ba"
+      },
+      {
+        "Package": "libgcc-s1",
+        "Version": "14.2.0-19",
+        "Architecture": "arm64",
+        "Filename": "pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb",
+        "Size": "54104",
+        "SHA256": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851"
+      },
+      {
+        "Package": "libglib2.0-0t64",
+        "Version": "2.84.4-3~deb13u5",
+        "Architecture": "arm64",
+        "Filename": "pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_arm64.deb",
+        "Size": "1428508",
+        "SHA256": "d446f0ea85fb9dc411219ce861e59e5eabe1981c796918771a7d2aa97cc72481"
+      },
+      {
+        "Package": "libglib2.0-dev",
+        "Version": "2.84.4-3~deb13u5",
+        "Architecture": "arm64",
+        "Filename": "pool/main/g/glib2.0/libglib2.0-dev_2.84.4-3~deb13u5_arm64.deb",
+        "Size": "57740",
+        "SHA256": "0fcf8c9e3aaa007ee36e121908d028eb92206b55a5157847e04308b6d61de954"
+      },
+      {
+        "Package": "libc6",
+        "Version": "2.41-12+deb13u4",
+        "Architecture": "arm64",
+        "Filename": "pool/main/g/glibc/libc6_2.41-12+deb13u4_arm64.deb",
+        "Size": "2483572",
+        "SHA256": "8784eda966b189c777a384dac5ce009e8fc9b52d006926c5a013e7fa8aa688cc"
+      },
+      {
+        "Package": "libc6-dev",
+        "Version": "2.41-12+deb13u4",
+        "Architecture": "arm64",
+        "Filename": "pool/main/g/glibc/libc6-dev_2.41-12+deb13u4_arm64.deb",
+        "Size": "1624488",
+        "SHA256": "71e373cb5e9da975b02fb4af555929cb1977560e2dd8245de4eb8a7b03677a08"
+      },
+      {
+        "Package": "libffi-dev",
+        "Version": "3.4.8-2",
+        "Architecture": "arm64",
+        "Filename": "pool/main/libf/libffi/libffi-dev_3.4.8-2_arm64.deb",
+        "Size": "57192",
+        "SHA256": "55f6d389cc954407cdba6e4ba5e7039dd2042d2ca8929d6f5eb49d6b97ba92de"
+      },
+      {
+        "Package": "libffi8",
+        "Version": "3.4.8-2",
+        "Architecture": "arm64",
+        "Filename": "pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb",
+        "Size": "21260",
+        "SHA256": "d84a783b818f2386627604e64b793eb4ac5bb9ea1ba321a194a1c9c82fe09a01"
+      },
+      {
+        "Package": "libselinux1",
+        "Version": "3.8.1-1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/libs/libselinux/libselinux1_3.8.1-1_arm64.deb",
+        "Size": "79352",
+        "SHA256": "fc13da4c7783b8f4361d92ef1045931f298d1b0ac78ed1a85c2232615f49fc6f"
+      },
+      {
+        "Package": "libselinux1-dev",
+        "Version": "3.8.1-1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/libs/libselinux/libselinux1-dev_3.8.1-1_arm64.deb",
+        "Size": "171664",
+        "SHA256": "32b994441e6a445365fd99711e9c2c25aaa492a3ff9729ba3b881fe4e8901ef4"
+      },
+      {
+        "Package": "libsepol-dev",
+        "Version": "3.8.1-1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/libs/libsepol/libsepol-dev_3.8.1-1_arm64.deb",
+        "Size": "355868",
+        "SHA256": "83c6a0333dd9eb04db23a98817a8df09e4c5d2a88c012f900dc809f63c8ad6b8"
+      },
+      {
+        "Package": "libsepol2",
+        "Version": "3.8.1-1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/libs/libsepol/libsepol2_3.8.1-1_arm64.deb",
+        "Size": "266256",
+        "SHA256": "0119cbb4d12a6b5093430a00714019bac87a446f34f21d834453742f1af35b8b"
+      },
+      {
+        "Package": "libzstd-dev",
+        "Version": "1.5.7+dfsg-1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/libz/libzstd/libzstd-dev_1.5.7+dfsg-1_arm64.deb",
+        "Size": "335104",
+        "SHA256": "05cf42de5c9fdf17f49f663b47bfe736f10fbc7080fcc3a86ac43d5d670de149"
+      },
+      {
+        "Package": "libzstd1",
+        "Version": "1.5.7+dfsg-1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_arm64.deb",
+        "Size": "266052",
+        "SHA256": "924540bd59fdbfa77a0604360efdaca54411a43daf11c7e002a3c64791b67448"
+      },
+      {
+        "Package": "linux-libc-dev",
+        "Version": "6.12.107-1",
+        "Architecture": "all",
+        "Filename": "pool/main/l/linux/linux-libc-dev_6.12.107-1_all.deb",
+        "Size": "2919204",
+        "SHA256": "dc68dd53c7356598d005866da0d19d7bd33af2a62971aced624cdf04492902b4"
+      },
+      {
+        "Package": "libpcre2-8-0",
+        "Version": "10.46-1~deb13u2",
+        "Architecture": "arm64",
+        "Filename": "pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u2_arm64.deb",
+        "Size": "262840",
+        "SHA256": "e7d2c997dac145c16457be0fed3d084c98cd030bec7633eec7e5bde6dbb97712"
+      },
+      {
+        "Package": "libpcre2-dev",
+        "Version": "10.46-1~deb13u2",
+        "Architecture": "arm64",
+        "Filename": "pool/main/p/pcre2/libpcre2-dev_10.46-1~deb13u2_arm64.deb",
+        "Size": "755144",
+        "SHA256": "2058dbcfa3839b9adc9a323c726e5fffc0a8dc35b99e255c9df14e42d0d05e00"
+      },
+      {
+        "Package": "libblkid-dev",
+        "Version": "2.41.5-0+deb13u1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/u/util-linux/libblkid-dev_2.41.5-0+deb13u1_arm64.deb",
+        "Size": "212256",
+        "SHA256": "18fc2da74bbbe194cabb96e8870512627434c5d5b2f25f082cc5ede36f502913"
+      },
+      {
+        "Package": "libblkid1",
+        "Version": "2.41.5-0+deb13u1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/u/util-linux/libblkid1_2.41.5-0+deb13u1_arm64.deb",
+        "Size": "166472",
+        "SHA256": "d7d122b4c7a0a8ae6135a1687c9c4ce80a88f9e498c01998f634dd32caab9016"
+      },
+      {
+        "Package": "libmount-dev",
+        "Version": "2.41.5-0+deb13u1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/u/util-linux/libmount-dev_2.41.5-0+deb13u1_arm64.deb",
+        "Size": "30736",
+        "SHA256": "3407555e8f12a76904df25829d8d83d7681823370b48cd3bb6f1c40448d4dc31"
+      },
+      {
+        "Package": "libmount1",
+        "Version": "2.41.5-0+deb13u1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/u/util-linux/libmount1_2.41.5-0+deb13u1_arm64.deb",
+        "Size": "200668",
+        "SHA256": "14e2d555459f3c0b1442bb49dd2d266ea202a003198c86f65508a1dbfaa18732"
+      },
+      {
+        "Package": "zlib1g",
+        "Version": "1:1.3.dfsg+really1.3.1-1+b1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+b1_arm64.deb",
+        "Size": "85116",
+        "SHA256": "209aa5cf671e97b9eb0410844fa6df4cae2e75b0c72e7802ab6c8ece13e6ddef"
+      },
+      {
+        "Package": "zlib1g-dev",
+        "Version": "1:1.3.dfsg+really1.3.1-1+b1",
+        "Architecture": "arm64",
+        "Filename": "pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+b1_arm64.deb",
+        "Size": "916612",
+        "SHA256": "745ebcf1fa115e230af76216355d7290a24f1790fe3780249b519c0e4d30534f"
+      },
+      {
+        "Package": "libgcc-14-dev",
+        "Version": "14.2.0-19",
+        "Architecture": "amd64",
+        "Filename": "pool/main/g/gcc-14/libgcc-14-dev_14.2.0-19_amd64.deb",
+        "Size": "2672328",
+        "SHA256": "ca6f2d36d96b19b3eb71405b0b80134d8c89380b02204a2512e5c58ceb090628"
+      },
+      {
+        "Package": "libstdc++-14-dev",
+        "Version": "14.2.0-19",
+        "Architecture": "amd64",
+        "Filename": "pool/main/g/gcc-14/libstdc++-14-dev_14.2.0-19_amd64.deb",
+        "Size": "2375760",
+        "SHA256": "4b962fac5f1af0bd8b1b3f97e0f47b9d8e9a79e88802143f00ebfbd78ad87a7b"
+      },
+      {
+        "Package": "libstdc++6",
+        "Version": "14.2.0-19",
+        "Architecture": "amd64",
+        "Filename": "pool/main/g/gcc-14/libstdc++6_14.2.0-19_amd64.deb",
+        "Size": "713628",
+        "SHA256": "ab1fa05837aa7a92aae748fd07a18a35f7d18bb4a71c4724fe2bbf0e32089de0"
+      },
+      {
+        "Package": "libc6-dev",
+        "Version": "2.41-12+deb13u4",
+        "Architecture": "amd64",
+        "Filename": "pool/main/g/glibc/libc6-dev_2.41-12+deb13u4_amd64.deb",
+        "Size": "1994660",
+        "SHA256": "1fda734dabcd80b77266a09ab62b0f1e3e16d8091db62899890b2200745632a2"
+      },
+      {
+        "Package": "libegl-dev",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libegl-dev_1.7.0-1+b2_amd64.deb",
+        "Size": "19520",
+        "SHA256": "97fcfff08a5de0a510066d55260a30fbd3ccbd87da6c2f317e6efe17566b9f5a"
+      },
+      {
+        "Package": "libgl-dev",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libgl-dev_1.7.0-1+b2_amd64.deb",
+        "Size": "100680",
+        "SHA256": "2c5044a44bc7cd7a196d554ca6ff78ae0358fbb98b7d2cce49176bdc6a816fe4"
+      },
+      {
+        "Package": "libgles-dev",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libgles-dev_1.7.0-1+b2_amd64.deb",
+        "Size": "50776",
+        "SHA256": "87af52464cb40d54e78ecf2046db019bf1ab19a8bed7511ab282be623d1216de"
+      },
+      {
+        "Package": "libglx-dev",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libglx-dev_1.7.0-1+b2_amd64.deb",
+        "Size": "15804",
+        "SHA256": "93d456321c07009491b942783db8c57065b616db713ef5f6a0c629ca078c4ea0"
+      },
+      {
+        "Package": "libopengl-dev",
+        "Version": "1.7.0-1+b2",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libg/libglvnd/libopengl-dev_1.7.0-1+b2_amd64.deb",
+        "Size": "5388",
+        "SHA256": "fe63853277e05a3b02f9339fff85ab68af1c7ef63c4663b716930b8c88b29d52"
+      },
+      {
+        "Package": "libgio-2.0-dev",
+        "Version": "2.84.4-3~deb13u5",
+        "Architecture": "arm64",
+        "Filename": "pool/main/g/glib2.0/libgio-2.0-dev_2.84.4-3~deb13u5_arm64.deb",
+        "Size": "1710404",
+        "SHA256": "1fe9975a28332e4606eab301902e8ab445365ee0ad7c3ddeba56cd0f658fadad"
+      },
+      {
+        "Package": "glslang-tools",
+        "Version": "15.1.0+1.4.309.0-1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/g/glslang/glslang-tools_15.1.0+1.4.309.0-1_amd64.deb",
+        "Size": "2329504",
+        "SHA256": "c3025c4af63244296bc9d466746763c809d3f3f126408fc2c7b07070886a7759"
+      },
+      {
+        "Package": "spirv-tools",
+        "Version": "2025.1~rc1-1",
+        "Architecture": "amd64",
+        "Filename": "pool/main/s/spirv-tools/spirv-tools_2025.1~rc1-1_amd64.deb",
+        "Size": "4260164",
+        "SHA256": "2cc272ef1340cf0b47de6c5fcccaf91574d7a8f4061abb718d6c639463e85aab"
+      },
+      {
+        "Package": "libwayland-bin",
+        "Version": "1.23.1-3",
+        "Architecture": "amd64",
+        "Filename": "pool/main/w/wayland/libwayland-bin_1.23.1-3_amd64.deb",
+        "Size": "21748",
+        "SHA256": "9360776a0e973ae3cfb601aa6baa72b855f69109532ec06d5acb727ccc4e003b"
+      },
+      {
+        "Package": "libsysprof-capture-4-dev",
+        "Version": "48.0-2",
+        "Architecture": "arm64",
+        "Filename": "pool/main/s/sysprof/libsysprof-capture-4-dev_48.0-2_arm64.deb",
+        "Size": "49588",
+        "SHA256": "73f30f2a5ff7b378f8d47f1a3e1fcfac74043a4612bf0661c3ea4b96e6e27f98"
+      },
+      {
+        "Package": "libcap2",
+        "Version": "1:2.75-10+deb13u1+b3",
+        "Architecture": "amd64",
+        "Filename": "pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_amd64.deb",
+        "Size": "28988",
+        "SHA256": "89fc4d34fc7a28ad6f0fcd0c561ab253b9dedf6f77f5a000b47c276c8295bf67"
+      }
+    ],
+    "compiler": {
+      "mesaC": "GCC 15.2.0",
+      "mesaCxxHeaders": "Debian GCC 14",
+      "qemu": "aarch64-linux-gnu-gcc 16.1.0",
+      "qemuStaticPieRequired": true,
+      "assertionsEnabled": true
+    },
+    "pythonBuildDependencies": [
+      {
+        "name": "Mako",
+        "version": "1.3.10",
+        "download": {
+          "url": "https://files.pythonhosted.org/packages/87/fb/99f81ac72ae23375f22b7afdb7642aba97c00a713c217124420147681a2f/mako-1.3.10-py3-none-any.whl",
+          "archive_info": {
+            "hash": "sha256=baef24a52fc4fc514a0887ac600f9f1cff3d82c61d4d700a1fa84d597b88db59",
+            "hashes": {
+              "sha256": "baef24a52fc4fc514a0887ac600f9f1cff3d82c61d4d700a1fa84d597b88db59"
+            }
+          }
+        }
+      },
+      {
+        "name": "PyYAML",
+        "version": "6.0.3",
+        "download": {
+          "url": "https://files.pythonhosted.org/packages/71/60/917329f640924b18ff085ab889a11c763e0b573da888e8404ff486657602/pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+          "archive_info": {
+            "hash": "sha256=b8bb0864c5a28024fac8a632c443c87c5aa6f215c0b126c449ae1a150412f31d",
+            "hashes": {
+              "sha256": "b8bb0864c5a28024fac8a632c443c87c5aa6f215c0b126c449ae1a150412f31d"
+            }
+          }
+        }
+      },
+      {
+        "name": "MarkupSafe",
+        "version": "3.0.4",
+        "download": {
+          "url": "https://files.pythonhosted.org/packages/81/a5/a513b76c139a3915b43404324e55c0b7979ae4f0d39eb6f075b0282e90a8/markupsafe-3.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+          "archive_info": {
+            "hash": "sha256=6da83a088f8ef93b2d483a8232a4dbf4d69d3d8496b568a03c56becac43e1808",
+            "hashes": {
+              "sha256": "6da83a088f8ef93b2d483a8232a4dbf4d69d3d8496b568a03c56becac43e1808"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "audioDependencies": [
+    {
+      "Package": "libasyncns0",
+      "Version": "0.8-6+b5",
+      "Architecture": "amd64",
+      "Filename": "pool/main/liba/libasyncns/libasyncns0_0.8-6+b5_amd64.deb",
+      "Size": "12028",
+      "SHA256": "e7958777b0e3586349c57ac759a95b68f80d28e5bd1c4225705198b39b436115",
+      "url": "https://deb.debian.org/debian/pool/main/liba/libasyncns/libasyncns0_0.8-6+b5_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libcap2",
+      "Version": "1:2.75-10+deb13u1+b3",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_amd64.deb",
+      "Size": "28988",
+      "SHA256": "89fc4d34fc7a28ad6f0fcd0c561ab253b9dedf6f77f5a000b47c276c8295bf67",
+      "url": "https://deb.debian.org/debian/pool/main/libc/libcap2/libcap2_2.75-10+deb13u1+b3_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libdbus-1-3",
+      "Version": "1.16.2-2",
+      "Architecture": "amd64",
+      "Filename": "pool/main/d/dbus/libdbus-1-3_1.16.2-2_amd64.deb",
+      "Size": "177904",
+      "SHA256": "bbcb711daff7e104b5f80f9b05475b6142674bfe65518a36a56e96a91068a3f5",
+      "url": "https://deb.debian.org/debian/pool/main/d/dbus/libdbus-1-3_1.16.2-2_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libflac14",
+      "Version": "1.5.0+ds-2",
+      "Architecture": "amd64",
+      "Filename": "pool/main/f/flac/libflac14_1.5.0+ds-2_amd64.deb",
+      "Size": "209588",
+      "SHA256": "658b9f77d35638caf75dfaea4f6d5cde196104d5662f0776e23d7cc450bd4cb5",
+      "url": "https://deb.debian.org/debian/pool/main/f/flac/libflac14_1.5.0+ds-2_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libmp3lame0",
+      "Version": "3.100-6+b3",
+      "Architecture": "amd64",
+      "Filename": "pool/main/l/lame/libmp3lame0_3.100-6+b3_amd64.deb",
+      "Size": "362660",
+      "SHA256": "3867319c9fbbc8cc25f2d1dc1d75d13548c84c37fa709c1ac9ca02ac051b63ab",
+      "url": "https://deb.debian.org/debian/pool/main/l/lame/libmp3lame0_3.100-6+b3_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libmpg123-0t64",
+      "Version": "1.32.10-1+deb13u1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/m/mpg123/libmpg123-0t64_1.32.10-1+deb13u1_amd64.deb",
+      "Size": "149184",
+      "SHA256": "31fa6ef638f1fdbe198faee0b6fe50d9dd468077f8247cc3dbf6b2250abb6101",
+      "url": "https://deb.debian.org/debian/pool/main/m/mpg123/libmpg123-0t64_1.32.10-1+deb13u1_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libogg0",
+      "Version": "1.3.5-3+b2",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libo/libogg/libogg0_1.3.5-3+b2_amd64.deb",
+      "Size": "23812",
+      "SHA256": "911aec914f5bda0788164ff8068b682537378bf8d407b1d6c1b377522f96b83b",
+      "url": "https://deb.debian.org/debian/pool/main/libo/libogg/libogg0_1.3.5-3+b2_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libopus0",
+      "Version": "1.5.2-2",
+      "Architecture": "amd64",
+      "Filename": "pool/main/o/opus/libopus0_1.5.2-2_amd64.deb",
+      "Size": "2851932",
+      "SHA256": "794056db33d71b2ac4bd8b5a4eb23b627bcb8a49d123c33b6e841a996253a067",
+      "url": "https://deb.debian.org/debian/pool/main/o/opus/libopus0_1.5.2-2_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libpulse0",
+      "Version": "17.0+dfsg1-2+b1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/p/pulseaudio/libpulse0_17.0+dfsg1-2+b1_amd64.deb",
+      "Size": "275632",
+      "SHA256": "786aca79119cb249562708fd24dcdf817604cfe75bbfcb8cda3464042e17f40e",
+      "url": "https://deb.debian.org/debian/pool/main/p/pulseaudio/libpulse0_17.0+dfsg1-2+b1_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libsndfile1",
+      "Version": "1.2.2-2+deb13u1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libs/libsndfile/libsndfile1_1.2.2-2+deb13u1_amd64.deb",
+      "Size": "199172",
+      "SHA256": "d92263a045554e6f39c6b1c2ee4cca44a3248d9b9339301ff195969bf84b75eb",
+      "url": "https://deb.debian.org/debian/pool/main/libs/libsndfile/libsndfile1_1.2.2-2+deb13u1_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libsystemd0",
+      "Version": "257.13-1~deb13u1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_amd64.deb",
+      "Size": "454648",
+      "SHA256": "ab0d4127b5e46e6f8c015a1db15a62ba9ae274cdefa150083adf90ada0600ea1",
+      "url": "https://deb.debian.org/debian/pool/main/s/systemd/libsystemd0_257.13-1~deb13u1_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libvorbis0a",
+      "Version": "1.3.7-3",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libv/libvorbis/libvorbis0a_1.3.7-3_amd64.deb",
+      "Size": "89960",
+      "SHA256": "0465f7f602f7b00965e58e7273b5876060ab7946f0452a9f95d979046932cc42",
+      "url": "https://deb.debian.org/debian/pool/main/libv/libvorbis/libvorbis0a_1.3.7-3_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libvorbisenc2",
+      "Version": "1.3.7-3",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libv/libvorbis/libvorbisenc2_1.3.7-3_amd64.deb",
+      "Size": "75432",
+      "SHA256": "5fbbf06a5b196235aa2753cd12bbe7f843328571d368f15b1c337578e29f73a2",
+      "url": "https://deb.debian.org/debian/pool/main/libv/libvorbis/libvorbisenc2_1.3.7-3_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libx11-6",
+      "Version": "2:1.8.12-1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libx/libx11/libx11-6_1.8.12-1_amd64.deb",
+      "Size": "815292",
+      "SHA256": "b5a3fd3bf8c8fd0364bfb9bea00dcba7fc301229bd02dded084632d31f5b0fb3",
+      "url": "https://deb.debian.org/debian/pool/main/libx/libx11/libx11-6_1.8.12-1_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libx11-data",
+      "Version": "2:1.8.12-1",
+      "Architecture": "all",
+      "Filename": "pool/main/libx/libx11/libx11-data_1.8.12-1_all.deb",
+      "Size": "343072",
+      "SHA256": "c54f87069888f80ba4da586da6147d74c7598ccdd8b90906dbc4271fa414c738",
+      "url": "https://deb.debian.org/debian/pool/main/libx/libx11/libx11-data_1.8.12-1_all.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libx11-xcb1",
+      "Version": "2:1.8.12-1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libx/libx11/libx11-xcb1_1.8.12-1_amd64.deb",
+      "Size": "247128",
+      "SHA256": "e05f94d21a932fba5b09b9b13d99df776b155d3bc792c0e294451df9ffe1ba25",
+      "url": "https://deb.debian.org/debian/pool/main/libx/libx11/libx11-xcb1_1.8.12-1_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libxau6",
+      "Version": "1:1.0.11-1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libx/libxau/libxau6_1.0.11-1_amd64.deb",
+      "Size": "20392",
+      "SHA256": "689a9f0e0ba3e2c65431f864871e303ee904de69dd28abfc462663fae030227f",
+      "url": "https://deb.debian.org/debian/pool/main/libx/libxau/libxau6_1.0.11-1_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libxcb1",
+      "Version": "1.17.0-2+b1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_amd64.deb",
+      "Size": "144340",
+      "SHA256": "5c222a72d11b866447da31693254f738430726e3e065a384e82687b2fd2f978b",
+      "url": "https://deb.debian.org/debian/pool/main/libx/libxcb/libxcb1_1.17.0-2+b1_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    },
+    {
+      "Package": "libxdmcp6",
+      "Version": "1:1.1.5-1",
+      "Architecture": "amd64",
+      "Filename": "pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_amd64.deb",
+      "Size": "27756",
+      "SHA256": "0740dc760916b2008b45417a42a8fd7dd5de370fb57d31373f15034cda8acf0b",
+      "url": "https://deb.debian.org/debian/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-1_amd64.deb",
+      "license": "Original Debian copyright files retained"
+    }
+  ],
+  "winePulse": {
+    "sources": [
+      {
+        "filename": "pulse.c",
+        "url": "https://raw.githubusercontent.com/wine-mirror/wine/wine-11.21/dlls/winepulse.drv/pulse.c",
+        "sha256": "15be57822c48cdfc446d9682630d0d5307010792bc8d7a9854259a1fe1e88208",
+        "size": 91574
+      },
+      {
+        "filename": "mult.h",
+        "url": "https://raw.githubusercontent.com/wine-mirror/wine/wine-11.21/dlls/winepulse.drv/mult.h",
+        "sha256": "65f56e7c0f4e03c6ebd1c9282ae2b4f16a7f6b85126b38e3f10e4e5f7dff8c92",
+        "size": 170024
+      },
+      {
+        "filename": "unixlib.h",
+        "url": "https://raw.githubusercontent.com/wine-mirror/wine/wine-11.21/dlls/mmdevapi/unixlib.h",
+        "sha256": "0de9fde40d091d82afb74df6d01628b87044fc4e0976289af8872919cea2fc21",
+        "size": 6957
+      },
+      {
+        "filename": "list.h",
+        "url": "https://raw.githubusercontent.com/wine-mirror/wine/wine-11.21/include/wine/list.h",
+        "sha256": "0a26ad30970b147c06f2068e6e419f88b638db03414aed653fc4df594ef73ae7",
+        "size": 8183
+      }
+    ],
+    "pulseDevelopment": {
+      "filename": "libpulse-dev_17.0+dfsg1-2+b1_amd64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/p/pulseaudio/libpulse-dev_17.0+dfsg1-2+b1_amd64.deb",
+      "sha256": "bcbd91aae55d1794f8fe8b1e766ec810173a6415b2165642bf756858e20ab7c4",
+      "size": 90596,
+      "version": "17.0+dfsg1-2+b1",
+      "license": "PulseAudio client headers LGPL-2.1-or-later; original Debian copyright retained"
+    },
+    "localPatch": "upstream/patches/wine/0001-winepulse-pa-mainloop-timers.patch",
+    "upstreamRevision": "9b6b66ddb893e25cba6c2234d8ca9d7487f1f997",
+    "upstreamPatchUrl": "https://github.com/ValveSoftware/wine/commit/9b6b66ddb893e25cba6c2234d8ca9d7487f1f997.patch"
+  },
+  "licenses": [
+    {
+      "package": "fontconfig-config",
+      "version": "2.15.0-2.3",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/fontconfig-config/copyright",
+      "licenseLabels": [
+        "See original copyright notice retained in runtime"
+      ]
+    },
+    {
+      "package": "fonts-dejavu-core",
+      "version": "2.37-8",
+      "architecture": "all",
+      "copyrightPath": "x86/usr/share/doc/fonts-dejavu-core/copyright",
+      "licenseLabels": [
+        "GPL-2+",
+        "bitstream-vera"
+      ]
+    },
+    {
+      "package": "fonts-dejavu-mono",
+      "version": "2.37-8",
+      "architecture": "all",
+      "copyrightPath": "x86/usr/share/doc/fonts-dejavu-mono/copyright",
+      "licenseLabels": [
+        "GPL-2+",
+        "bitstream-vera"
+      ]
+    },
+    {
+      "package": "gcc-14-base",
+      "version": "14.2.0-19",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/gcc-14-base/copyright",
+      "licenseLabels": [
+        "See original copyright notice retained in runtime"
+      ]
+    },
+    {
+      "package": "libbrotli1",
+      "version": "1.1.0-2+b7",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libbrotli1/copyright",
+      "licenseLabels": [
+        "MIT"
+      ]
+    },
+    {
+      "package": "libbz2-1.0",
+      "version": "1.0.8-6",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libbz2-1.0/copyright",
+      "licenseLabels": [
+        "BSD-variant",
+        "GPL-2"
+      ]
+    },
+    {
+      "package": "libc6",
+      "version": "2.41-12+deb13u4",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libc6/copyright",
+      "licenseLabels": [
+        "BSD-2-clause",
+        "BSD-2-clause or GPL-2",
+        "BSD-3-clause-Berkeley",
+        "BSD-3-clause-Berkeley and BSD-3-clause-WIDE",
+        "BSD-3-clause-Berkeley and DEC",
+        "BSD-3-clause-Berkeley and DEC and IBM and ISC",
+        "BSD-3-clause-Berkeley and DEC and ISC",
+        "BSD-3-clause-Berkeley and DEC and ISC and LGPL-2.1+",
+        "BSD-3-clause-Berkeley and DEC and LGPL-2.1+",
+        "BSD-3-clause-Berkeley and ISC",
+        "BSD-3-clause-Berkeley and LGPL-2.1+",
+        "BSD-3-clause-Berkeley and LGPL-2.1+ and Univ-Coimbra",
+        "BSD-3-clause-Carnegie",
+        "BSD-3-clause-Oracle",
+        "BSD-3-clause-WIDE",
+        "BSD-like-Spencer",
+        "BSL-1.0",
+        "CORE-MATH",
+        "Carnegie",
+        "Carnegie and LGPL-2.1+",
+        "DEC",
+        "FSFAP",
+        "GPL-2",
+        "GPL-2+",
+        "GPL-2+-with-link-exception",
+        "GPL-3+",
+        "IBM",
+        "IBM and ISC",
+        "ISC",
+        "ISC and LGPL-2.1+",
+        "Inner-Net",
+        "Inner-Net and LGPL-2.1+",
+        "LGPL-2+",
+        "LGPL-2.1+",
+        "LGPL-2.1+ and GPL-2",
+        "LGPL-2.1+ and SunPro",
+        "LGPL-2.1+-with-link-exception",
+        "LGPL-3+",
+        "MIT-like-Lord",
+        "PCRE",
+        "SunPro",
+        "Unicode-DFS-2016",
+        "Univ-Coimbra",
+        "public-domain"
+      ]
+    },
+    {
+      "package": "libexpat1",
+      "version": "2.8.3-1~deb13u1",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libexpat1/copyright",
+      "licenseLabels": [
+        "MIT"
+      ]
+    },
+    {
+      "package": "libffi8",
+      "version": "3.4.8-2",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libffi8/copyright",
+      "licenseLabels": [
+        "Expat",
+        "GPL",
+        "GPL-2+",
+        "GPL-3+",
+        "MPL-1.1 or GPL-2+ or LGPL-2.1+",
+        "X11",
+        "public-domain"
+      ]
+    },
+    {
+      "package": "libfontconfig1",
+      "version": "2.15.0-2.3",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libfontconfig1/copyright",
+      "licenseLabels": [
+        "See original copyright notice retained in runtime"
+      ]
+    },
+    {
+      "package": "libfreetype6",
+      "version": "2.13.3+dfsg-1+deb13u1",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libfreetype6/copyright",
+      "licenseLabels": [
+        "BSD-3-Clause",
+        "BSL-1.0",
+        "Expat",
+        "FSFAP",
+        "FTL",
+        "FTL and Expat",
+        "GPL-2+",
+        "GPL-3+",
+        "MIT-Modern-Variant",
+        "MIT-SMC",
+        "OpenGroup-MIT",
+        "Public-Domain",
+        "Zlib"
+      ]
+    },
+    {
+      "package": "libgcc-s1",
+      "version": "14.2.0-19",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libgcc-s1/copyright",
+      "licenseLabels": [
+        "See original copyright notice retained in runtime"
+      ]
+    },
+    {
+      "package": "liblzma5",
+      "version": "5.8.1-1+deb13u1",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/liblzma5/copyright",
+      "licenseLabels": [
+        "0BSD",
+        "Different licenses apply to different files in this package. Here",
+        "FSFUL",
+        "FSFULLR",
+        "GPL-2+",
+        "GPL-3.0-or-later-WITH-Autoconf-exception-macro",
+        "LGPL-2.1+",
+        "PD",
+        "PD-debian",
+        "noderivs",
+        "none",
+        "permissive-nowarranty"
+      ]
+    },
+    {
+      "package": "libpng16-16t64",
+      "version": "1.6.48-1+deb13u5",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libpng16-16t64/copyright",
+      "licenseLabels": [
+        "Apache-2.0",
+        "BSD-3-clause",
+        "BSD-like-with-advertising-clause",
+        "GPL-2+",
+        "GPL-2+ or BSD-like-with-advertising-clause",
+        "expat",
+        "libpng",
+        "libpng OR Apache-2.0 OR BSD-3-clause"
+      ]
+    },
+    {
+      "package": "libwayland-client0",
+      "version": "1.23.1-3",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libwayland-client0/copyright",
+      "licenseLabels": [
+        "X11"
+      ]
+    },
+    {
+      "package": "libwayland-egl1",
+      "version": "1.23.1-3",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libwayland-egl1/copyright",
+      "licenseLabels": [
+        "X11"
+      ]
+    },
+    {
+      "package": "libxkbcommon0",
+      "version": "1.7.0-2",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libxkbcommon0/copyright",
+      "licenseLabels": [
+        "See original copyright notice retained in runtime"
+      ]
+    },
+    {
+      "package": "libxkbregistry0",
+      "version": "1.7.0-2",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libxkbregistry0/copyright",
+      "licenseLabels": [
+        "See original copyright notice retained in runtime"
+      ]
+    },
+    {
+      "package": "libxml2",
+      "version": "2.12.7+dfsg+really2.9.14-2.1+deb13u3",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/libxml2/copyright",
+      "licenseLabels": [
+        "ISC",
+        "MIT-1"
+      ]
+    },
+    {
+      "package": "xkb-data",
+      "version": "2.42-1",
+      "architecture": "all",
+      "copyrightPath": "x86/usr/share/doc/xkb-data/copyright",
+      "licenseLabels": [
+        "See original copyright notice retained in runtime"
+      ]
+    },
+    {
+      "package": "zlib1g",
+      "version": "1:1.3.dfsg+really1.3.1-1+b1",
+      "architecture": "amd64",
+      "copyrightPath": "x86/usr/share/doc/zlib1g/copyright",
+      "licenseLabels": [
+        "Zlib"
+      ]
+    },
+    {
+      "package": "qemu-user",
+      "version": "1:10.0.13+ds-0+deb13u1",
+      "architecture": "arm64",
+      "copyrightPath": "QEMU-COPYRIGHT",
+      "licenseLabels": [
+        "QEMU as a whole is released under the GNU General Public License version 2."
+      ]
+    }
+  ],
+  "digestPolicy": "Source SHA values record provenance only; only downloaded environment patches compare APK-fixed digests."
+}

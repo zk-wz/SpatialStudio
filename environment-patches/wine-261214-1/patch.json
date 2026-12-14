@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "wine-261214-1",
+  "version": "261214-1",
+  "artifactFormat": "verified-ustar-download",
+  "effects": [
+    "wine-runtime",
+    "wine-launcher"
+  ],
+  "existingEnvironmentMigration": true,
+  "supportedSourceVersions": [
+    "260815"
+  ],
+  "supersedesVersions": [],
+  "installationBytes": 2147483648
+}

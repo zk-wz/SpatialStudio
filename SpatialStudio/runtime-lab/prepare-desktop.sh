@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=SpatialStudio/runtime-lab/build
-p=environment-patches/261125/workspace/output/payload
+p=environment-patches/$(python3 -c 'import json; print(json.load(open("versions/environment-patches.json"))["selectedPatches"][0])')/workspace/output/payload
 mkdir -p "$work"/{base,linux}
 tar --no-same-owner -xf downloads/archlinuxarm/ArchLinuxARM-aarch64-*.tar.gz -C "$work/base" ./usr/lib ./usr/bin
 tar --no-same-owner -xf "$p/guest-base.tar.zst" -C "$work/linux" ./usr/lib ./usr/bin
@@ -17,7 +17,7 @@ for archive in downloads/appcenter/snapshots/releases/moonlight-codec-r9-final-2
 done
 python3 SpatialStudio/runtime-lab/desktop.py
 mkdir -p "$work/desktop/wine"
-tar --no-same-owner -xf environment-patches/wine-261213-1/workspace/output/payload/wine-runtime.tar.zst -C "$work/desktop/wine"
+tar --no-same-owner -xf "environment-patches/$(python3 -c 'import json; print(json.load(open("versions/wine-patches.json"))["selectedPatches"][0])')/workspace/output/payload/wine-runtime.tar.zst" -C "$work/desktop/wine"
 tar xf downloads/appcenter/snapshots/releases/moonlight-codec-r9-final-20261008/repo/liblangtag-*.xz -C "$work/desktop/share" --strip-components=2 usr/share/liblangtag
 cp --remove-destination "$work/linux/etc/libreoffice/psprint.conf" "$work/desktop/lo/share/psprint/psprint.conf"
 tar xf "$p/guest-base.tar.zst" -C "$work/desktop" ./etc/fonts ./usr/share/fontconfig ./usr/share/fonts

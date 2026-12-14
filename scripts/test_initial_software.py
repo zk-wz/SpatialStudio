@@ -48,7 +48,10 @@ class PatchSelectionTests(unittest.TestCase):
                 'Configure shared component',1048576)
 
     def test_combined_and_script_executors_follow_the_common_contract(self):
-        load_recipe(ROOT/'environment-patches/261105')
+        for name in ('environment', 'wine'):
+            selection = json.loads((ROOT/'versions'/f'{name}-patches.json').read_text())
+            for identity in selection['selectedPatches']:
+                load_recipe(ROOT/'environment-patches'/identity)
         with tempfile.TemporaryDirectory(dir=ROOT/'tmp') as temporary:
             load_recipe(self.local_recipe(temporary))
 

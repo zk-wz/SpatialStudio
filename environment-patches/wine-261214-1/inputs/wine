@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+unset LD_LIBRARY_PATH LD_PRELOAD
+dir=${0%/*}
+runtime=$(cd "$dir/../../../.." && pwd)
+qemu_run() {
+    if [ -n "${SPATIAL_AUDIO_PROFILE_DIR:-}" ]; then
+        exec "$runtime/qemu-x86_64" -E "LD_PRELOAD=$runtime/audio-profile.so" "$@"
+    fi
+    exec "$runtime/qemu-x86_64" "$@"
+}
+qemu_run -L "$runtime/x86" -E "LD_LIBRARY_PATH=${PIPEWIRE_CONFIG_DIR:+$PIPEWIRE_CONFIG_DIR/wine/lib:}$runtime/x86/usr/lib/x86_64-linux-gnu:$runtime/x86/usr/lib/x86_64-linux-gnu/pulseaudio:$dir" -0 "$dir/wine" "$dir/wine.real" "$@"

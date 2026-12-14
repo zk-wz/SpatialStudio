@@ -1,6 +1,6 @@
 # 初始环境成品与制作范围
 
-当前选择为完整环境261105，由[选择配置](../../versions/environment-patches.json)引用单一配方。全新260815逐个安装、检查并保护应用，已有261102-1或261103仅补齐已安装包保护；固定原始rootfs 20260815不变。大小、各卷与整体SHA-256和公开直链以[rootfs清单](../../versions/rootfs-download.json)及[补丁成品清单](../../environment-patches/261105/artifact.json)为准。构造及验证范围见[Phase 8证据](device-validation-phase8.md)。
+当前选择为完整环境261214，由[选择配置](../../versions/environment-patches.json)引用单一配方。全新260815逐个安装、检查并保护应用；固定原始rootfs 20260815不变。大小、各卷与整体SHA-256和公开直链以[rootfs清单](../../versions/rootfs-download.json)及[补丁成品清单](../../environment-patches/261214/artifact.json)为准。构造及验证范围见[Phase 8证据](device-validation-phase8.md)。
 
 ## 制作与消费
 

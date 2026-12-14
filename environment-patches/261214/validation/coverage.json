@@ -1,0 +1,9 @@
+{
+  "artifactSha256": "f52008491c477946b570aa9a63396bdbd9c6d58a5f2bbc634bd6f7ae6054ef55",
+  "result": "pending",
+  "schemaVersion": 1,
+  "scope": "Debug construction and static validation only; device coverage is not executed",
+  "sourceVersions": [
+    "260815"
+  ]
+}

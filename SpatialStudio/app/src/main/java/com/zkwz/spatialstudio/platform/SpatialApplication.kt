@@ -719,7 +719,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                         if (!result.ok) remoteEnvironment.stop()
                         result
                     },
-                    refreshAfterInstall = { catalog.refreshAfterRootfsChange() },
+                    refreshAfterInstall = {
+                        environmentDownloads.awaitForeground(com.zkwz.spatialstudio.rootfs.InitializationReporter.None)
+                        catalog.refreshAfterRootfsChange()
+                    },
                     prepareOwnsOverlay = true,
                     checkEnvironmentUpdate = {
                         val root = checkNotNull(rootfsManager.liveRootfsDir())
@@ -839,6 +842,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
         }
     }
 
+    internal val environmentDownloads by lazy { EnvironmentDownloads(this) }
     private lateinit var remoteEnvironment: RemoteEnvironment
 
     private fun openXkbAssetFd(): Int = try { remoteEnvironment.fileFd("xkb.tar.zst") } catch (_: Exception) {

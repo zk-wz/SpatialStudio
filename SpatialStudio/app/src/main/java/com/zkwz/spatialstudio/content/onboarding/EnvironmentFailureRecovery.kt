@@ -21,7 +21,8 @@ import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.windows.BasicAlertDialog
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.tools.EnvironmentRecoveryPhase
-import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
+import com.zkwz.spatialstudio.content.tools.EnvironmentIssue
+import com.zkwz.spatialstudio.content.tools.canRecover
 import com.zkwz.spatialstudio.platform.AppGraph
 
 /** Shared by first-run onboarding and the existing environment's failure surface. */
@@ -35,8 +36,7 @@ fun EnvironmentFailureRecovery(
     val install by graph.tools.rootfsInstall.snapshot.collectAsStateWithLifecycle()
     val recovery = graph.tools.environmentRecovery
     val state by recovery.snapshot.collectAsStateWithLifecycle()
-    val failed = install.phase in setOf(RootfsInstallPhase.FAILED, RootfsInstallPhase.PREPARE_FAILED,
-        RootfsInstallPhase.REFRESH_FAILED, RootfsInstallPhase.CANCELLED)
+    val failed = install.canRecover(install.request)
     LaunchedEffect(install.request, failed) {
         val current = recovery.snapshot.value
         if (current.phase != EnvironmentRecoveryPhase.CLEARING && (!failed || current.failureRequest != install.request))
@@ -58,7 +58,13 @@ fun EnvironmentFailureRecovery(
                 CircularProgressIndicator()
                 Text(stringResource(R.string.environment_reset_reopen), color = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelSecondary)
             } else {
-                Text(stringResource(R.string.environment_reset_impact), fontSize = 20.sp,
+                if (state.phase == EnvironmentRecoveryPhase.EXPLANATION) {
+                    Text(stringResource(R.string.environment_recovery_reason), fontSize = 20.sp,
+                        color = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary)
+                    Text(stringResource(R.string.environment_reset_question), fontSize = 20.sp,
+                        color = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary)
+                }
+                Text(stringResource(R.string.environment_reset_impact), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                     color = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary)
                 Text(stringResource(R.string.environment_reset_reopen), fontSize = 18.sp,
                     color = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelSecondary)
@@ -88,3 +94,13 @@ fun EnvironmentFailureRecovery(
         }
     }
 }
+
+internal val EnvironmentIssue.messageResource: Int
+    get() = when (this) {
+        EnvironmentIssue.DOWNLOAD -> R.string.environment_issue_download
+        EnvironmentIssue.INVALID_DOWNLOAD -> R.string.environment_issue_invalid
+        EnvironmentIssue.SPACE -> R.string.environment_issue_space
+        EnvironmentIssue.STOPPED -> R.string.environment_issue_stopped
+        EnvironmentIssue.CACHE -> R.string.environment_cache_unavailable
+        EnvironmentIssue.CATALOG -> R.string.environment_issue_catalog
+    }

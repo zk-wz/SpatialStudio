@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "261214",
+  "version": "261214",
+  "artifactFormat": "verified-ustar-download",
+  "effects": [
+    "guest-base",
+    "shared-fonts",
+    "gpu-mesa",
+    "xkb",
+    "chinese-ime",
+    "credential-keyring",
+    "initial-apps",
+    "upgrade-exclusions"
+  ],
+  "existingEnvironmentMigration": true,
+  "supportedSourceVersions": [
+    "260815"
+  ],
+  "supersedesVersions": [],
+  "equivalenceEvidence": [
+    "validation/coverage.json"
+  ]
+}

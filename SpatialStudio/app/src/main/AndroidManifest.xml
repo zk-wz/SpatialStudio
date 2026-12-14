@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -22,6 +24,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.SpatialApp"
         tools:targetApi="31">
+        <service android:name=".platform.EnvironmentDownloadJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
         <service android:name=".platform.HostImageDecodeService" android:exported="false" android:isolatedProcess="true" android:process=":image_decode" />
 
         <meta-data android:name="pico.spatial.use_experimental_api" android:value="1" />

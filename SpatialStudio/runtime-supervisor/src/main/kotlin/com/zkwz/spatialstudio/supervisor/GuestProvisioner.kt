@@ -106,7 +106,7 @@ class GuestProvisioner(
                     }
                     report("ok")
                 }
-                if (patchId.startsWith("wine-") && step == "wine-runtime") refreshManagedWineLauncher()
+                if (patchId.startsWith("wine-") && step == "wine-launcher") refreshManagedWineLauncher()
                 true
             } catch (cancelled: CancellationException) { report("error", "cancelled"); throw cancelled
             } catch (failure: Exception) { report("error", failure.javaClass.simpleName); throw failure }

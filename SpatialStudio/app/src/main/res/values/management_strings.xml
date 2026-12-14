@@ -43,6 +43,14 @@
     <string name="management_files">Files</string>
     <string name="management_file_access">File access</string>
     <string name="management_about">About</string>
+    <string name="management_contact_title">Contact us</string>
+    <string name="management_contact_help">To report a bug, share a suggestion, or request support for an app, email the developer or open an issue on GitHub.</string>
+    <string name="management_contact_email">Developer email</string>
+    <string name="management_contact_copy">Copy</string>
+    <string name="management_contact_copied">Copied</string>
+    <string name="management_contact_github" translatable="false">GitHub</string>
+    <string name="management_contact_email_address" translatable="false">chichen25@m.fudan.edu.cn</string>
+    <string name="management_contact_repository" translatable="false">https://github.com/zk-wz/SpatialStudio</string>
     <string name="management_version_title">App versions</string>
     <string name="management_font_help">Set the base size and rendering scale of text, icons, and controls in Linux apps. Changes apply after restarting.</string>
     <string name="management_font_large">Large (%1$d%%)</string>

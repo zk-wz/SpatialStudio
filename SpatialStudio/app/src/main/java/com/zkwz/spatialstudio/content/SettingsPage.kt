@@ -1,6 +1,8 @@
 package com.zkwz.spatialstudio.content
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.provider.Settings
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
@@ -47,6 +49,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
 import com.zkwz.spatialstudio.windowhost.InputMethodSettings
@@ -72,7 +75,10 @@ import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
 import com.zkwz.spatialstudio.windowhost.MouseWheelMode
 import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
+import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState
+import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
+import kotlinx.coroutines.launch
 
 enum class SettingsSection(val iconResource: Int, val labelResource: Int) {
     GENERAL(R.drawable.ic_settings_language, R.string.management_general),
@@ -153,7 +159,10 @@ private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, g
                     }
                     SettingsSection.KEYBOARD -> KeyboardSetting(graph)
                     SettingsSection.FILES -> FileAccessSetting(graph)
-                    SettingsSection.VERSION -> VersionSetting(graph, onOpenAdvanced)
+                    SettingsSection.VERSION -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        VersionSetting(graph, onOpenAdvanced)
+                        ContactSection()
+                    }
                 }
                 preferences.message?.let { ManagementBody(statusText(it)) }
             }
@@ -533,6 +542,34 @@ private fun VersionSetting(graph: AppGraph, onOpenAdvanced: () -> Unit) {
         ManagementBody(stringResource(R.string.management_center_version, store.catalogVersion.ifBlank { "—" }))
         Spacer(Modifier.height(16.dp))
         ManagementButton(onClick = onOpenAdvanced) { Text(stringResource(R.string.management_advanced)) }
+    }
+}
+
+@Composable
+private fun ContactSection() {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ManagementSectionHeading(stringResource(R.string.management_contact_title))
+        ManagementBody(stringResource(R.string.management_contact_help))
+        ContactRow(stringResource(R.string.management_contact_email), stringResource(R.string.management_contact_email_address))
+        ContactRow(stringResource(R.string.management_contact_github), stringResource(R.string.management_contact_repository))
+    }
+}
+
+@Composable
+private fun ContactRow(label: String, address: String) {
+    val context = LocalContext.current
+    val snackbar = LocalWorkspaceSnackbarHostState.current
+    val scope = rememberCoroutineScope()
+    val copied = stringResource(R.string.management_contact_copied)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        ManagementBody(label, Modifier.width(160.dp))
+        ManagementBody(address, Modifier.weight(1f))
+        ManagementButton(onClick = {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, address))
+            scope.launch { snackbar.show(copied, duration = WorkspaceSnackbarDuration.custom(1500)) }
+        }) {
+            Text(stringResource(R.string.management_contact_copy))
+        }
     }
 }
 

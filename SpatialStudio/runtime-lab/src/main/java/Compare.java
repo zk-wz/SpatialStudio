@@ -307,25 +307,31 @@ public final class Compare extends Instrumentation {
         link("desktop/bin/python", "python3");
         link("desktop/lib", "../lib");
         new File(root, "etc/spatialdesktop").mkdirs();
-        for (String step : new String[]{"apply", "verify"}) {
-            ProcessBuilder b = application("bin/bash", "/desktop/common");
-            b.environment().put("LANG", "C.UTF-8");
-            b.environment().put("HOME", "/home/local");
-            b.command().addAll(Arrays.asList("/wine-package/" + step + ".sh", "260815", "261213-1", "wine-runtime"));
-            long start = System.nanoTime();
-            Process child = b.redirectErrorStream(true).start();
-            String messages = new String(child.getInputStream().readAllBytes());
-            int result = child.waitFor();
-            StringBuilder failure = new StringBuilder();
-            for (String line : messages.split("\n")) {
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("[A-Za-z]+Error|Errno [0-9]+|line [0-9]+|runtime file differs|Runtime file differs|runtime link differs|Unmanaged|No module named|Traceback").matcher(line);
-                while (m.find()) failure.append(' ').append(m.group());
+        org.json.JSONObject patch = new org.json.JSONObject(new String(Files.readAllBytes(new File(root, "wine-package/patch.json").toPath())));
+        String version = patch.getString("version");
+        org.json.JSONArray effects = patch.getJSONArray("effects");
+        for (int index = 0; index < effects.length(); index++) {
+            String component = effects.getString(index);
+            for (String step : new String[]{"apply", "verify"}) {
+                ProcessBuilder b = application("bin/bash", "/desktop/common");
+                b.environment().put("LANG", "C.UTF-8");
+                b.environment().put("HOME", "/home/local");
+                b.command().addAll(Arrays.asList("/wine-package/" + step + ".sh", "260815", version, component));
+                long start = System.nanoTime();
+                Process child = b.redirectErrorStream(true).start();
+                String messages = new String(child.getInputStream().readAllBytes());
+                int result = child.waitFor();
+                StringBuilder failure = new StringBuilder();
+                for (String line : messages.split("\n")) {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("[A-Za-z]+Error|Errno [0-9]+|line [0-9]+|runtime file differs|Runtime file differs|runtime link differs|Unmanaged|No module named|Traceback").matcher(line);
+                    while (m.find()) failure.append(' ').append(m.group());
+                }
+                report("wine package " + component + " " + step + " status=" + result + " ns=" + (System.nanoTime() - start)
+                        + diagnostic(messages) + failure);
+                if (result != 0) throw new Exception("wine package " + component + " " + step);
             }
-            report("wine package " + step + " status=" + result + " ns=" + (System.nanoTime() - start)
-                    + diagnostic(messages) + failure);
-            if (result != 0) throw new Exception("wine package " + step);
         }
-        Files.write(new File(root, "etc/spatialdesktop/.environment-version").toPath(), "wine=261213-1\n".getBytes());
+        Files.write(new File(root, "etc/spatialdesktop/.environment-version").toPath(), ("wine=" + version + "\n").getBytes());
     }
 
     private void gameArgs(ProcessBuilder b, boolean prepare) throws Exception {

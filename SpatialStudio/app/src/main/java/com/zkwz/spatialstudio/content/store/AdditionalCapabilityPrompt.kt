@@ -52,6 +52,8 @@ fun AdditionalCapabilityPrompt(controller: StoreController) {
                 if (state.phase == CapabilityInstallPhase.FAILED) {
                     ManagementBody(stringResource(when (state.failureReason) {
                         "ArtifactUnavailable", "ArtifactMissing", "SocketTimeoutException", "UnknownHostException" -> R.string.management_requirement_download_failed
+                        "ArtifactIntegrityFailure", "ArtifactHashMismatch" -> R.string.environment_issue_invalid
+                        "EnvironmentDownloadStopped" -> R.string.environment_issue_stopped
                         "ArtifactSpaceInsufficient" -> R.string.status_store_space
                         "INTERRUPTED", "HOST_RECORD_MISSING", "HOST_RECORD_INVALID", "GUEST_VERSION_MISSING", "GUEST_VERSION_INVALID",
                         "VERSION_UNKNOWN", "RECORD_MISMATCH", "UNSAFE_PATH", "IO_FAILURE" -> R.string.management_requirement_record_failed

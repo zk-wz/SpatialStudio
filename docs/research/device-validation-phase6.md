@@ -10494,7 +10494,7 @@ Swan 6.3.0、API36、Wine261202-2原默认Prefix，Debug APK SHA-256 f3c64b50639
 
 直接把 Z 盘路径转换成 / 时，主机混合大小写能访问，设备两种位数的小程序均能启动，GetLogicalDrives、GetDriveType、QueryDosDevice、GetDiskFreeSpaceEx 和 C 盘访问成功，但混合大小写的 Z 盘路径找不到 /opt。核对 [QEMU 10.0.13 的 -L 路径选择](https://gitlab.com/qemu-project/qemu/-/blob/v10.0.13/util/path.c)发现其优先命中 x86 运行库中的 /。调整为从 Guest 安装目录 /opt 向上一级取根，Windows 侧保留 DOS 名称查找，winepath 返回 Unix 路径时消去内部前缀。两种位数的 PE 均从 Z 盘启动并退出 0，混合大小写的路径判断后成功写文件，dir 列出 Guest 的 opt、home 和 run，winepath 正反向转换得到 /opt/spatial-wine 和对应 Z 盘路径。直接对 z: 执行 find -L 只返回一个普通文件。已清理头显临时运行库、前缀和测试程序。
 
-最终 [Wine 261213](../../environment-patches/wine-261213/README.md) 为 219422720 字节。主机把安装脚本的系统和主目录定位到隔离目录，260815 与 261204 两个来源均通过 apply 和 verify，默认链接、旧前缀、非根自定义目标、已移除和同名普通文件按预期处理。GitCode 发布与匿名完整下载复核通过。已安装游戏的最低版本低于原 Wine，使用一次性 Debug 入口请求 261213，原有能力确认、下载、安装和账本提交完成，通用仍为 261125。随后移除临时入口，Debug 1.0.64 组装、模块边界、保留数据覆盖安装通过。旧运行库保留，不调整应用最低要求。
+最终 [Wine 261213](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/patches-wine-261213) 为 219422720 字节。主机把安装脚本的系统和主目录定位到隔离目录，260815 与 261204 两个来源均通过 apply 和 verify，默认链接、旧前缀、非根自定义目标、已移除和同名普通文件按预期处理。GitCode 发布与匿名完整下载复核通过。已安装游戏的最低版本低于原 Wine，使用一次性 Debug 入口请求 261213，原有能力确认、下载、安装和账本提交完成，通用仍为 261125。随后移除临时入口，Debug 1.0.64 组装、模块边界、保留数据覆盖安装通过。旧运行库保留，不调整应用最低要求。
 
 最终 Debug 中，原默认前缀 z: 为 23 字节普通文件，c: 仍可访问。直接在前缀运行 find -L dosdevices 返回 1992 项，0.10 秒退出 0，Z 盘后代为零。直接从主目录启动原 npm 发现参数的 rg --files --hidden --no-ignore --follow，保留原有非 Wine 过滤项，不传 Wine 排除项。1.46 秒返回 21 项，Z 盘后代和循环均为零。退出码 2，1052 条均为原有路径不存在错误，与加排除时一致。未清理用户文件，未测长时间切换焦点及其它卡顿来源。已安装的 VS Code 修订 9 仍保留其专用规则，上述两次命令均未经过该规则。未进行 Release 验收。
 
@@ -10512,7 +10512,7 @@ Swan 6.3.0、API36、Wine261202-2原默认Prefix，Debug APK SHA-256 f3c64b50639
 
 首次保留游戏运行并另起测试前缀时，01:59:50 系统以 LOW_MEMORY 结束 SpatialStudio，游戏及第一次对照中断。额外进程增加内存占用，未能量化各项贡献。随后串行测试，复用临时前缀和同一个无窗口 64 位程序，原版加载 winealsa 返回 c0000135，waveOutGetNumDevs 为零；只在 Wine 两个重新加载脚本中补回共享组件的私有库目录后，驱动加载成功，枚举、打开、写入及回收播放缓冲均成功，32 位播放程序也退出 0。已移除设备临时运行库和前缀。
 
-[Wine 261213-1](../../environment-patches/wine-261213-1/README.md) 完整归档 219381760 字节，隔离目录首次和 261213 来源均通过 apply、verify，GitCode 发布和匿名完整下载复核通过。临时 Debug 入口仅请求既有能力工作流，确认从 261213 升级，Host 与 Guest 记版均完成。移除入口后，最终 Debug 组装、模块边界和保留数据安装通过。应用最低要求未变，未进行 Release 验收。
+[Wine 261213-1](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/patches-wine-261213-1) 完整归档 219381760 字节，隔离目录首次和 261213 来源均通过 apply、verify，GitCode 发布和匿名完整下载复核通过。临时 Debug 入口仅请求既有能力工作流，确认从 261213 升级，Host 与 Guest 记版均完成。移除入口后，最终 Debug 组装、模块边界和保留数据安装通过。应用最低要求未变，未进行 Release 验收。
 
 从应用中心重开融合版 4.1-2，启动调用先返回 Command:TimedOut，随后真实窗口显示图鉴。原前缀 Z 盘仍为 23 字节普通文件。游戏进程映射 winealsa.so、libasound.so.2、ALSA PipeWire PCM 插件和 libpipewire，当前日志没有 FMOD 初始化失败。PipeWire 唯一输出流与 spatial sink 均 running 且未静音，麦克风源 suspended。只在输出监视端统计 48 kHz 双声道 S16 峰值，加载黑屏期为零，图鉴画面 96256 个样本峰值为 7084，未保存音频。Android AudioFlinger 对应 UID 轨道 active、未静音且服务帧计数前进。证实游戏输出非静音，实际佩戴听感由用户确认。保留当前游戏会话。
 

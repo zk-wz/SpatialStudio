@@ -96,7 +96,9 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
     val route = navigator.route
     val listVisible = route.tab == ManagementTab.APPS && route.detailDesktopId == null
     StoreCatalogRefresh(graph)
-    if (route.tab == ManagementTab.HOME) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate)
+    val showPermissions by graph.onboarding.showPermissions.collectAsState()
+    if (showPermissions) FirstUsePermissions(graph, route.tab == ManagementTab.HOME)
+    else if (route.tab == ManagementTab.HOME) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate)
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {

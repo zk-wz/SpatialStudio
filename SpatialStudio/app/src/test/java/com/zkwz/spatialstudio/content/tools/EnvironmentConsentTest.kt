@@ -11,6 +11,28 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EnvironmentConsentTest {
+    @Test fun failedPatchDownloadAllowsRetryWithoutDataDeletion() = runTest {
+        var attempts = 0
+        val flow = RootfsInstallWorkflow(this, { error("Existing rootfs must not be extracted") }, {},
+            StandardTestDispatcher(testScheduler), prepare = {
+                if (++attempts == 1) throw com.zkwz.spatialstudio.download.ArtifactUnavailable()
+            }, checkForUpdate = { PendingEnvironmentUpdate("261102-1", "261103", canUseCurrent = true) })
+        flow.prepareExisting()
+        runCurrent()
+        flow.confirmUpdate(flow.snapshot.value.request)
+        runCurrent()
+        val failure = flow.snapshot.value
+        assertEquals(RootfsInstallPhase.PREPARE_FAILED, failure.phase)
+        assertEquals(EnvironmentIssue.DOWNLOAD, failure.issue)
+        assertFalse(failure.canRecover(failure.request))
+        flow.prepareExisting()
+        runCurrent()
+        flow.confirmUpdate(flow.snapshot.value.request)
+        runCurrent()
+        assertEquals(2, attempts)
+        assertEquals(RootfsInstallPhase.SUCCEEDED, flow.snapshot.value.phase)
+    }
+
     @Test fun missingDebugArchiveStopsWithoutOfferingDataDeletion() = runTest {
         val flow = RootfsInstallWorkflow(this, { throw com.zkwz.spatialstudio.download.ArtifactLocalUnavailable() }, {},
             StandardTestDispatcher(testScheduler))

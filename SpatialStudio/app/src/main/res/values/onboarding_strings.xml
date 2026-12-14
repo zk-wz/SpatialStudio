@@ -10,6 +10,9 @@
     <string name="onboarding_page_files_body">Use the shared folder to read and write Android files directly, and open Android documents in your Linux apps.</string>
     <string name="onboarding_page_runtime_title">Prepared once, ready after</string>
     <string name="onboarding_page_runtime_body">The runtime is prepared locally on first launch. After that, open Spatial Studio and go straight to your apps.</string>
+    <string name="onboarding_foreground_title">Keep the app in the foreground during setup</string>
+    <string name="onboarding_foreground_body">Please do not close the app. Installation may fail if you do.</string>
+    <string name="onboarding_continue_countdown">Continue (%1$d s)</string>
     <string name="onboarding_continue">Continue</string>
     <string name="onboarding_finish">Finish</string>
     <string name="onboarding_final_done_title">You are all set</string>
@@ -20,4 +23,10 @@
     <string name="onboarding_failed">The runtime could not be prepared.</string>
     <string name="onboarding_retry">Retry</string>
     <string name="onboarding_page_indicator">%1$d / %2$d</string>
+    <string name="onboarding_permissions_title">App permissions</string>
+    <string name="onboarding_permissions_files">File access lets you open and manage files on your device.</string>
+    <string name="onboarding_permissions_microphone">Some apps need to use the microphone.</string>
+    <string name="onboarding_permissions_settings">You can change permissions anytime in Settings.</string>
+    <string name="onboarding_permissions_continue">Continue</string>
+    <string name="onboarding_permissions_later">Not now</string>
 </resources>

@@ -72,7 +72,7 @@ class InitializationProgress(
 
     @Synchronized private fun transferProgress(transfer: com.zkwz.spatialstudio.download.TransferProgress?, waiting: Boolean) {
         if (closed) return
-        if (transfer != null && transfer.bytes != transfer.total && clock() - lastBytePublish < 100_000_000) return
+        if (transfer != null && transfer.stage == value.transfer?.stage && transfer.bytes != transfer.total && clock() - lastBytePublish < 100_000_000) return
         lastBytePublish = clock()
         value = value.copy(transfer = transfer, waitingForDownload = waiting, elapsedMs = elapsed(imageStarted))
         publish(value)

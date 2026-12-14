@@ -18,6 +18,10 @@
 
 首次完整构建受同时期Full Space透视代码接口不一致阻断，未改动该代码；工作区更新后重试，Kotlin daemon异常由Gradle自动回退编译，最终Debug及模块边界通过。APK 209442593字节，SHA-256 95e9654747927e1dbc852297f9dd41c4daa516e1e3025e7ae8dddb95e14490e4；保留数据仅安装成功。未启动应用、未清数据、未执行本轮动态业务回归或Android Release。先前已完成的用户身份真机测试不改写为本次新APK运行验收。
 
+## 初始化前提醒
+
+按[首次使用](../design/GUEST-IDENTITY.md#首次使用)在账户提交后显示前台运行和请勿关闭应用的提醒。复用引导翻页和按钮，倒计时三秒后允许继续，点击后交给原初始化或重试流程。手测倒计时期间不可点击、到时不自动安装、继续后显示介绍和进度。
+
 ## 2026-11-27 首次引导账户独立页
 
 依据[首次使用设计](../design/GUEST-IDENTITY.md#首次使用)，先复用账户表单和现有输入校验，再统一欢迎、账户、介绍和就绪的横向翻页；提交才触发原有初始化流程，失败重试返回账户页，已有有效环境跳过。调整中英文标题及欢迎提示，保持密码只在非持久化输入状态中，后端账户与制品契约不变。按静态样式、模块边界、Debug 组装及保留数据仅安装交付；用户手动验证页面、返回、错误状态、密码掩码及下一步启动初始化。
@@ -38,7 +42,7 @@
 
 ## 首次文件与麦克风授权
 
-欢迎页移除中英文权限说明及其占位，保留“开始”后的系统授权流程。
+按[首次使用](../design/GUEST-IDENTITY.md#首次使用)将授权从欢迎页移到首次初始化完成后的首页。先由引导传递一次提示，再在首页显示中英文说明，确认后复用系统请求。手测首页先显示、暂不授权、部分或全部已授权和重播跳过。
 
 依据[首次使用](../design/GUEST-IDENTITY.md#首次使用)和[麦克风](../design/SPATIAL-DESKTOP.md#linux-应用麦克风)，先串行处理文件授权返回和录音请求，设置读取同一系统权限，再将前台会话接入现有 PipeWire 1.6.9。按 [Android 运行时权限](https://developer.android.com/training/permissions/requesting)、[AudioRecord](https://developer.android.com/reference/android/media/AudioRecord) 和 [PipeWire 流接口](https://docs.pipewire.org/page_streams.html) 使用系统录音和共享音源。手测覆盖授权、拒绝、返回、已有环境设置、ChatGPT 听写、停止及退出后麦克风释放和播放共存。
 

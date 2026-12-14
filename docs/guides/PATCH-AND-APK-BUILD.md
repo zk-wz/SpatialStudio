@@ -20,7 +20,7 @@
 
 普通pacman软件仓库地址不能充当rootfs下载地址。候选镜像在versions/rootfs-download.json登记；南大、北外和哈工大公开归档均按固定来源记录，公共latest文件名可能指向其他字节，传输失败时继续换源；原始摘要只作来源记录，不设rootfs内容摘要门槛。versions/rootfs-artifact.json登记GitCode中长期保留的原始归档，作为列表末尾的最终保底；大陆无VPN的目标设备网络仍需实际验收。
 
-APK仅编入镜像直链、大小、摘要、版本和归档格式，不包含rootfs归档。启动先检查已安装状态：有效环境直接复用；首次点击开始时，未授权的用户会进入本机文件访问系统授权页。返回后创建用户，再查找完整本地材料或下载到私有临时文件，完整下载后进入staging安装及原子发布。失败或中断状态不能视为未安装而覆盖现有目录，已有环境的版本文件异常也不能触发重新初始化。高级用户可自行在终端执行系统升级命令；该操作不改变产品的基础镜像定义，不自动重置用户环境，也不能据此宣称补丁和应用兼容已通过。
+APK仅编入镜像直链、大小、摘要、版本和归档格式，不包含rootfs归档。启动先检查已安装状态：有效环境直接复用；首次点击“开始”直接创建用户，再查找完整本地材料或下载到私有临时文件，完整下载后进入staging安装及原子发布。失败或中断状态不能视为未安装而覆盖现有目录，已有环境的版本文件异常也不能触发重新初始化。高级用户可自行在终端执行系统升级命令；该操作不改变产品的基础镜像定义，不自动重置用户环境，也不能据此宣称补丁和应用兼容已通过。
 
 ## 补丁版本与目录
 
@@ -44,7 +44,9 @@ versions/environment-patch-releases/
 
 ## 制作与发布补丁
 
-新增增量补丁统一使用[local-script-v1模板](../../environment-patches/templates/local-script-v1/)生成配方，先选择准确的起点、目标、操作步骤及保守空间预算：
+当前未发布阶段只维护通用、Wine 各一份完整包，不提供历史开发版升级。两类制作输入各自独立，替换成品时使用新发布身份，不覆盖旧附件。
+
+以下为执行器模板说明。增量补丁使用[local-script-v1模板](../../environment-patches/templates/local-script-v1/)生成配方，先选择准确的起点、目标、操作步骤及保守空间预算：
 
 ```bash
 python3 scripts/new-environment-patch.py --version 261106 --source 261105 --step configure-component --title-zh 配置共享组件 --title-en 'Configure shared component' --installation-bytes 1048576
@@ -52,7 +54,7 @@ python3 scripts/new-environment-patch.py --version 261106 --source 261105 --step
 
 生成器拒绝覆盖已有目录，不构建、不发布、不选择该补丁。完成steps.py内的apply和verify，按实际用途准备全部本地依赖；build.sh将实现复制到payload并调用统一制作工具。未填充的实现明确失败，制作工具拒绝携带模板占位的Python负载。增加步骤时同时维护install-plan.json的operations、patch.json的effects、progress.json及脚本的参数分派，操作顺序必须与进度步骤一一对应，catalog固定为末段并由APK刷新完成。
 
-完整环境包使用[offline-initialization模板](../../environment-patches/templates/offline-initialization/)，通过生成器的--executor offline-initialization、可重复的--source及--initial-manifest参数创建。initialTargets必须与最终payload中的初始应用目标一致，生成器据此派生逐目标install/protect双语步骤；sourceModes明确规定固定基线执行initialize、已有完整版本执行protect-installed。当前选择为[261125完整初始化](../../environment-patches/261125/README.md)，从260815固定基线创建自定义普通账户后初始化，已合并261115最新驱动及新Firefox安装包。261105→261115为历史选择，不作为当前新装链。
+完整环境包使用[offline-initialization模板](../../environment-patches/templates/offline-initialization/)，通过生成器的--executor offline-initialization、可重复的--source及--initial-manifest参数创建。initialTargets必须与最终payload中的初始应用目标一致，生成器据此派生逐目标install/protect双语步骤；sourceModes明确规定固定基线执行initialize、已有完整版本执行protect-installed。当前使用[通用完整包](../../environment-patches/261214/README.md)，只从 260815 初始化，包含当前 Mesa 驱动及预装应用。
 
 两类执行器共用[配方契约校验](../../scripts/initial-software/contract.py)：schema、身份、起点、离线执行、数据保留、作用范围和双语进度都须匹配。offline-initialization从固定基线准备初始环境，每个应用实际安装及版本/desktop检查后立即写入并独立验证标准IgnorePkg，当前目标保护失败则停止后续目标；已有完整环境只补齐实际已安装包的保护，不重铺环境或补装已卸载应用。local-script-v1在已有环境执行各本地操作及后置检查。制作与APK清单装配均调用同一校验，后者不要求本机制作材料。设备执行前按完整校验后的成品重新比对patch.json、install-plan.json和progress.json与APK清单，元数据不一致拒绝执行。
 
@@ -98,7 +100,7 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 
 ## 可写共享资源缓存
 
-rootfs、最终补丁和虚拟环境使用统一缓存。在“设置→文件→本机文件访问”授予本应用所有文件访问权限后，“下载资源缓存”开关、已用空间和清理按钮才会显示；默认开启的缓存功能会迁移已有下载材料，无需再次选择或授权目录。首次初始化点击欢迎页的开始按钮时，未授权会打开同一授权页面。未授权返回后仍可继续，安装期间使用应用私有下载空间。初始环境及补丁成功提交后释放本次首装的下载归档及对应分卷和断点材料。
+rootfs、最终补丁和虚拟环境使用统一缓存。在“设置→文件→本机文件访问”授予本应用所有文件访问权限后，“下载资源缓存”开关、已用空间和清理按钮才会显示；默认开启的缓存功能会迁移已有下载材料，无需再次选择或授权目录。首次初始化期间未授权时使用应用私有下载空间。初始化完成后点击“开始使用空间工作台”，首页显示权限说明，选择“去授权”可打开同一授权页面。初始环境及补丁成功提交后释放本次首装的下载归档及对应分卷和断点材料。
 
 所有SpatialStudio应用统一使用主共享存储的Documents/SpatialStudio/Resources-v1目录，实际绝对路径显示在设置中。普通版、不同applicationId的调试包和Release各自授予本机文件访问权限一次即可共用；权限以系统实时查询为准，不保存已授权布尔值。应用只管理此目录中符合资源协议的文件，不扫描用户文档或读取其它应用私有数据。
 
@@ -162,7 +164,7 @@ progress.json声明稳定操作id和中英文说明，begin/done/skip必须对�
 ```text
 请不要删除或修改本文件，否则将影响系统升级
 Please do not delete or modify this file, otherwise system upgrades will be affected.
-261103
+261214
 ```
 
 Host在Guest外分别保存通用和Wine最后成功版本与pending事务。文件缺失、公共声明/编码或路径异常时拒绝更新；某条能力版本值缺失、修改、未知或与自己的Host记录不一致时，只停止对应链及其预取，不补写或重置，其它版本行保持。字体、通用GPU和IME等基础供给受通用版本准入，不借另一能力改写目标版本。全新环境在基础rootfs安装事务成功后建立基线版本，所选补丁完成前不宣称整体准备就绪。基线记录写入后必须立即复读；目录刷新后、整体成功前必须重新检查规范版本文件、Host记录及APK目标版本。进度步骤被跳过不代表目标已满足；版本准入拒绝或目标未达到应明确报告准备未完成，不以跳过数量伪造成功，也不自动补写版本或覆盖现有环境。
@@ -177,20 +179,20 @@ Host在Guest外分别保存通用和Wine最后成功版本与pending事务。文
 
 ## Wine独立能力补丁
 
-Wine使用versions/wine-patches.json独立选择版本路径，补丁目录及ID为wine-YYMMDD[-N]，版本字段仍是YYMMDD[-N]。同一APK可列出多包，首次按未安装基线依次执行，已安装时跳过不高于当前版本的包；只在用户确认额外能力安装或升级时下载和执行。系统初始安装和通用更新不加入Wine队列。
+Wine使用versions/wine-patches.json独立选择版本路径，补丁目录及ID为wine-YYMMDD[-N]，版本字段仍是YYMMDD[-N]。当前只选[Wine 完整包](../../environment-patches/wine-261214-1/README.md)，从未安装基线执行运行库、启动器两组操作与后置检查，再由 Host 记版和刷新目录；只在用户确认额外能力安装或升级时下载和执行。系统初始安装和通用更新不加入Wine队列。
 
 两条链共用固定GitCode成品、完整分卷/整体校验、共享资源缓存、单Host传输队列和既有SRT本地执行入口。Wine首次确认后才向版本文件追加wine=260815未安装基线并建立自己的Host记录，不能据此视为Wine已安装；每包后置检查成功才提交自己的目标日期。公共声明和其它版本行原样保留，已有Wine记录缺失或异常时不重新初始化。
 
 制作新Wine补丁仍从共享local-script-v1模板生成，例如：
 
 ```bash
-python3 scripts/new-environment-patch.py --capability wine --version 261112 --source 261111 --step wine-runtime --title-zh 更新Wine运行能力 --title-en 'Update Wine runtime' --installation-bytes 2147483648
+python3 scripts/new-environment-patch.py --capability wine --version 261214-1 --source 260815 --step wine-runtime --title-zh 更新Wine运行能力 --title-en 'Update Wine runtime' --installation-bytes 2147483648
 ```
 
 完成真实apply/verify和成品制作后，按固定wine前缀发布最终包；普通APK编译不运行这些制作步骤：
 
 ```bash
-python3 AppCenterServer/scripts/publish-artifact.py --file environment-patches/wine-261111/workspace/final/wine-environment-patch-261111.tar --tag patches-wine-261111 --descriptor environment-patches/wine-261111/artifact.json --patch-version wine-261111
+python3 AppCenterServer/scripts/publish-artifact.py --file environment-patches/wine-261214-1/workspace/final/wine-environment-patch-261214-1.tar --tag patches-wine-261214-1 --descriptor environment-patches/wine-261214-1/artifact.json --patch-version wine-261214-1
 ```
 
-Wine成品不包含游戏、用户prefix、存档、凭据或诊断观察器。应用通过APK本地prerequisites声明前置能力，成功安装能力后关闭对话框，原应用安装必须由下一次用户点击发起。能力及游戏安装的全新环境、升级、中断和实际运行结果独立验收。
+Wine成品不包含游戏、用户prefix、存档、凭据或诊断观察器。应用通过APK本地prerequisites声明前置能力，成功安装能力后关闭对话框，按应用中心的前置能力流程继续原应用安装。能力及游戏安装的全新环境、升级、中断和实际运行结果独立验收。

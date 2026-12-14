@@ -50,7 +50,7 @@ Debug构建、模块边界及保留数据安装通过。真机从应用中心打
 
 ## GitCode发布与APK清单
 
-用户授权发布已本地实测的Wine261202-2。最终tar保持219627520字节，GitCode单附件匿名完整下载的SHA-256与本地制品一致。默认Wine选择为261202-2，原版本可直接升级。魔女的夜宴最低Wine更新为261202-2，融合版最低版本保持261112-3。APK固定直链和摘要，按需下载扩展包。[制品清单](../../environment-patches/wine-261202-2/artifact.json)
+用户授权发布已本地实测的Wine261202-2。最终tar保持219627520字节，GitCode单附件匿名完整下载的SHA-256与本地制品一致。默认Wine选择为261202-2，原版本可直接升级。魔女的夜宴最低Wine更新为261202-2，融合版最低版本保持261112-3。APK固定直链和摘要，按需下载扩展包。[制品清单](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/patches-wine-261202-2)
 
 标准构建入口完成Debug组装及模块边界检查，核对APK的公开直链、SHA-256、各已知历史来源路径、两个应用需求及公共启动器。Debug APK SHA-256 cba112e98bc6eeab6125675988270e343922c49a14589489a824e835f92bb7e2，保留数据覆盖安装成功。本轮仅安装，设备从正式直链下载、上一代Prefix首次运行迁移及Android Release仍待验。
 
@@ -62,4 +62,4 @@ Debug构建、模块边界及保留数据安装通过。真机从应用中心打
 
 实机从GitCode下载并进入apply，261202-2在未安装基线的入口脚本提前退出1。此前测试路径恰好符合脚本中遗留的单一来源261202-1。Wine261204完整成品219627520字节，SHA-256为8afdff82ef038ec73d92739685363589f3b173f5aadc1cbe8017880f8e8bf305。两个入口将所有原参数交给现有配方校验，复用原运行时二进制。主机隔离目录从空环境实际apply，随后九个声明来源的apply及verify均通过，未声明来源被拒绝。[冷安装记录](../research/wine-capability-delivery.md#wine261202-2冷安装来源版本错误)
 
-用户要求清空现有数据并亲自重装。261204已发布GitCode并经匿名完整下载核对摘要，标准Debug APK只编入此版本的Wine下载描述，覆盖安装后清空普通SpatialStudio数据。设备只读核对APK保留、基础Linux和Wine及失败事务均为空、应用进程未启动。头显复验由用户执行。[制品清单](../../environment-patches/wine-261204/artifact.json)
+用户要求清空现有数据并亲自重装。261204已发布GitCode并经匿名完整下载核对摘要，标准Debug APK只编入此版本的Wine下载描述，覆盖安装后清空普通SpatialStudio数据。设备只读核对APK保留、基础Linux和Wine及失败事务均为空、应用进程未启动。头显复验由用户执行。[制品清单](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/patches-wine-261204)

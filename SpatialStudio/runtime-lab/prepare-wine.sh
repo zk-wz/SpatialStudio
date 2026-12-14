@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=SpatialStudio/runtime-lab/build
-src=environment-patches/wine-261213-1
+src=environment-patches/$(python3 -c 'import json; print(json.load(open("versions/wine-patches.json"))["selectedPatches"][0])')
 out="$work/wine-lab"
 mkdir -p "$out"/{lib,desktop/bin,desktop/common,wine-package/payload}
 cp "$src"/{apply.sh,verify.sh,patch.json} "$out/wine-package/"

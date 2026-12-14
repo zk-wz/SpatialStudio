@@ -31,7 +31,7 @@
 - 上游改动先在 submodule 工作区验证，再生成可独立应用的 `.patch`；禁止只改克隆而不更新 `patches/`。
 - Mesa 是锁定 tarball，不是 submodule。新 GPU 源码改动必须先落 `patches/mesa/000N-*.patch`，再改构建脚本。
 - 升级 submodule：checkout 新 commit，父仓库记录 gitlink，重跑构建并仅安装，真机回归交用户手动执行，当前会话明确授权 Agent 测试时才自行回归。升级 Mesa：先改 `versions/manifest.json` 的 URL/版本/tarball sha256，再对**新** vanilla tarball 重放或重做 `patches/mesa/`。
-- Mesa 26.3.0保留0001 KGSL Wayland WSI、0002 Wayland无fd Kopper、0003有限毫秒截止上限、0004 surfaceless无fd Kopper、0006延迟深度/模板清屏同步、0007 A840 GPU blit清屏及0008 A8xx GMEM存回模式初始化。26.3.0上游已有KGSL零超时轮询与绝对截止处理，以及按交换链图像回收呈现信号量，旧0005已移除；不要在新实现上重复叠加旧算法。当前驱动随通用261115增量包交付，其真实起点是已完成261105的环境；原始rootfs和261105成品不变。源码迁移与本轮证据见[261115验证](../environment-patches/261115/validation/upgrade.md)，旧26.2.2真机结论不自动转授新版或Release。
+- Mesa 26.3.0保留0001 KGSL Wayland WSI、0002 Wayland无fd Kopper、0003有限毫秒截止上限、0004 surfaceless无fd Kopper、0006延迟深度/模板清屏同步、0007 A840 GPU blit清屏及0008 A8xx GMEM存回模式初始化。26.3.0上游已有KGSL零超时轮询与绝对截止处理，以及按交换链图像回收呈现信号量，旧0005已移除；不要在新实现上重复叠加旧算法。当前驱动随通用完整包交付，起点为固定 260815。源码迁移与本轮证据见[261115验证](../docs/research/mesa-261115-upgrade.md)，旧26.2.2真机结论不自动转授新版或Release。
 
 ## Mesa GPU 补丁
 
@@ -87,4 +87,4 @@ Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补�
   enable/disable/leave/destroy 重置相关状态，不传递或记录文档正文。
   0004 为 GLES memory texture 增加显式 pixel stride，复用原有格式转换、纹理 fence
   与 GL 状态恢复，避免 L1 padded rows 每帧压紧复制；不是 Mesa 补丁，不上调 GPU_PROVISION_REV。
-- Mesa 26.3.0：补丁0001–0004、0006–0008；来源、构建配置及补丁以manifest为准，实际增量升级与Debug验证见[261115验证](../environment-patches/261115/validation/upgrade.md)。旧26.2.2的A840清屏与A8xx存回证据分别保留在Phase4/6分册，不作为新版完整矩阵或Release通过。
+- Mesa 26.3.0：补丁0001–0004、0006–0008；来源、构建配置及补丁以manifest为准，实际增量升级与Debug验证见[261115验证](../docs/research/mesa-261115-upgrade.md)。旧26.2.2的A840清屏与A8xx存回证据分别保留在Phase4/6分册，不作为新版完整矩阵或Release通过。

@@ -16,18 +16,18 @@ sync_file请求均为固定8字节flags/fd，无嵌套指针。Vulkan导出的�
 
 依据为[QEMU10.0.13源代码](https://download.qemu.org/qemu-10.0.13.tar.xz)的linux-user/i386/cpu_loop.c、linux-user/syscall.c，以及[Linux x86用户描述符](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/x86/include/uapi/asm/ldt.h)和[32位系统调用表](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/x86/entry/syscalls/syscall_32.tbl)。不调用宿主TLS/LDT，不要求namespace或额外权限，不按Wine或游戏名称特判，不吞异常或跳过Wine配置。
 
-2026-11-12目标真机无窗口对照：原运行时对有效低4GiB描述符返回EFAULT；最终候选通过真实GDT/LDT FS读值、TLS set/get、EFAULT/EINVAL/ENOSYS及原生64位getpid。测试源为[scripts/tests/qemu-int80-compat.c](../../../scripts/tests/qemu-int80-compat.c)，制作入口为[build-qemu.py](../../../environment-patches/wine-261112-3/build-qemu.py)。二进制仅含0001与0009，-O2、保留断言、无LTO和诊断插桩。该原语结果不能独自证明Wine配置窗消失，完整应用证据另见[Wine能力记录](../../../docs/research/wine-capability-delivery.md)。
+2026-11-12目标真机无窗口对照：原运行时对有效低4GiB描述符返回EFAULT；最终候选通过真实GDT/LDT FS读值、TLS set/get、EFAULT/EINVAL/ENOSYS及原生64位getpid。测试源为[scripts/tests/qemu-int80-compat.c](../../../scripts/tests/qemu-int80-compat.c)，制作入口为[build-qemu.py](../../../environment-patches/wine-261214-1/build-qemu.py)。二进制仅含0001与0009，-O2、保留断言、无LTO和诊断插桩。该原语结果不能独自证明Wine配置窗消失，完整应用证据另见[Wine能力记录](../../../docs/research/wine-capability-delivery.md)。
 
 
 ## 本地候选：同步x86信号帧保留真实trap编号
 
 0010适用于QEMU10.0.13 linux-user，继续使用0001及0009。TCG cpu_handle_exception将真实异常通过返回值交给linux-user CPU loop并清除exception_index，原signal frame却读取已清除的execution字段；实际CPU异常在对应同步信号的TaskState中保存，创建信号帧时消费，仅在真实CPU异常分支赋值，普通异步/非CPU来源信号不继承。原异步处理、实际信号类型、si_code、error_code及故障地址、guest读写权限、GPU和INT80逻辑保持，不推断未知trap，不吞异常。
 
-依据为锁定源包的accel/tcg/cpu-exec.c、linux-user/i386/cpu_loop.c、linux-user/signal.c和linux-user/i386/signal.c。用户现场诊断重复trap=-1并栈溢出，与[Wine上游讨论](https://list.winehq.org/hyperkitty/list/wine-gitlab%40list.winehq.org/message/CM7KZDEKOIGZBMHKVNWCRMT4DABG3T2W/)机制一致。当前候选配方为[Wine261202](../../../environment-patches/wine-261202/README.md)，正式选择及真机状态未提升。
+依据为锁定源包的accel/tcg/cpu-exec.c、linux-user/i386/cpu_loop.c、linux-user/signal.c和linux-user/i386/signal.c。用户现场诊断重复trap=-1并栈溢出，与[Wine上游讨论](https://list.winehq.org/hyperkitty/list/wine-gitlab%40list.winehq.org/message/CM7KZDEKOIGZBMHKVNWCRMT4DABG3T2W/)机制一致。当前候选配方为[当前 Wine 配方](../../../environment-patches/wine-261214-1/README.md)，正式选择及真机状态未提升。
 
 
 ## Linux x86-64兼容模式代码段
 
-0011在x86-64 linux-user GDT中初始化Linux ABI的DPL3平坦32位代码描述符0x23，供WoW64的IRETQ返回使用。段权限、原生64位入口和32位linux-user入口沿用原实现。依据为[Linux段定义](https://github.com/torvalds/linux/blob/master/arch/x86/include/asm/segment.h#L172)和[Wine 11.21段选择](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/unix/signal_x86_64.c#L2609)，本地配方为[Wine261202-1](../../../environment-patches/wine-261202-1/README.md)。
+0011在x86-64 linux-user GDT中初始化Linux ABI的DPL3平坦32位代码描述符0x23，供WoW64的IRETQ返回使用。段权限、原生64位入口和32位linux-user入口沿用原实现。依据为[Linux段定义](https://github.com/torvalds/linux/blob/master/arch/x86/include/asm/segment.h#L172)和[Wine 11.21段选择](https://github.com/wine-mirror/wine/blob/wine-11.21/dlls/ntdll/unix/signal_x86_64.c#L2609)，本地配方为[当前 Wine 配方](../../../environment-patches/wine-261214-1/README.md)。
 
-0012使用当前翻译块的CS、SS和段寻址标志，允许Linux x86-64用户态进入兼容模式后采用QEMU既有32位译码。段切换后仍由原断言核对译码状态。发布配方为[Wine261202-2](../../../environment-patches/wine-261202-2/README.md)。
+0012使用当前翻译块的CS、SS和段寻址标志，允许Linux x86-64用户态进入兼容模式后采用QEMU既有32位译码。段切换后仍由原断言核对译码状态。发布配方为[当前 Wine 配方](../../../environment-patches/wine-261214-1/README.md)。

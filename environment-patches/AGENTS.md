@@ -4,6 +4,8 @@
 
 本目录负责补丁制作方法、安装计划、进度声明、最终成品发布清单和覆盖证据。通用目录名、补丁编号和目标环境版本使用YYMMDD或YYMMDD-N，选择入口为versions/environment-patches.json；Wine目录及补丁ID为wine-YYMMDD[-N]，版本字段仍为日期版本，选择入口为versions/wine-patches.json。Wine首次不安装，只有用户明确确认额外能力时才沿独立链安装。完整契约见[补丁构造与APK构建](../docs/guides/PATCH-AND-APK-BUILD.md)。
 
+未发布阶段每类只维护一份当前完整配方。制作输入独立放在本配方 workspace 内，不依赖旧补丁目录。替换已上传成品时使用新身份，完成公开下载核对再切换清单并移除被替代的本地配方，不删除远端旧制品。通用与 Wine 各自只声明 260815 起点。
+
 新增补丁必须通过scripts/new-environment-patch.py选择templates/local-script-v1或templates/offline-initialization生成，再填写操作及后置检查。两类执行器均通过scripts/initial-software/contract.py核对元数据、离线/保留规则及步骤映射，制作与APK装配不得各写一套宽松校验。完整包明确声明各来源的执行模式，逐个初始目标必须先安装校验、再写排除及独立读回验证，不能等全部应用结束才补名单；已有完整环境仅保护实际已安装包。会话复用、维护准入、阶段日志和逐包记版归APK公共执行器，补丁脚本不启动第二个Linux或自行改版本；实际行为仍须独立验收，模板检查不代表运行通过。
 
 每个补丁在本机完成制作，下载、源码、编译缓存和成品放入被忽略的workspace/。制作脚本、操作说明、变更范围、许可证及安装检查进入Git，供开发者阅读维护；不要求其他开发者复现相同构建字节或重新制作补丁，不为复建上传中间组件、sysroot、软件包快照等静态材料，也不保留这些材料的GitCode下载直链。

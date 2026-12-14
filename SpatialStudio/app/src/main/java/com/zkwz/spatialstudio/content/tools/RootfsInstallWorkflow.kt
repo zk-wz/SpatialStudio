@@ -21,14 +21,17 @@ enum class RootfsInstallPhase { IDLE, CONFIRMATION, CHECKING_UPDATE, UPDATE_CONF
 
 data class PendingEnvironmentUpdate(val source: String, val target: String, val canUseCurrent: Boolean = false)
 
+enum class EnvironmentIssue { DOWNLOAD, INVALID_DOWNLOAD, SPACE, STOPPED, CACHE, CATALOG }
+
 data class RootfsInstallState(
     val phase: RootfsInstallPhase = RootfsInstallPhase.IDLE,
     val request: Long = 0,
     val message: String = "",
     val progress: InitializationSnapshot = InitializationSnapshot(),
     val update: PendingEnvironmentUpdate? = null,
-    val cacheUnavailable: Boolean = false,
+    val issue: EnvironmentIssue? = null,
 ) {
+    val cacheUnavailable: Boolean get() = issue == EnvironmentIssue.CACHE
     val running: Boolean get() = phase in setOf(RootfsInstallPhase.CHECKING_UPDATE, RootfsInstallPhase.CONTINUING_EXISTING, RootfsInstallPhase.INSTALLING, RootfsInstallPhase.PREPARING, RootfsInstallPhase.REFRESHING, RootfsInstallPhase.RESETTING)
     val canContinue: Boolean get() = phase == RootfsInstallPhase.SUCCEEDED ||
         (phase == RootfsInstallPhase.UPDATE_DEFERRED && update?.canUseCurrent == true)
@@ -88,7 +91,7 @@ class RootfsInstallWorkflow(
     fun retryRefresh() {
         val old = state.value
         if (old.phase != RootfsInstallPhase.REFRESH_FAILED) return
-        if (!state.compareAndSet(old, old.copy(phase = RootfsInstallPhase.REFRESHING, message = "正在刷新应用目录…"))) return
+        if (!state.compareAndSet(old, old.copy(phase = RootfsInstallPhase.REFRESHING, issue = null, message = "正在刷新应用目录…"))) return
         run(old.request, refreshOnly = true)
     }
 
@@ -191,6 +194,11 @@ class RootfsInstallWorkflow(
                         tracker.failCurrent()
                         change(request) { it.copy(
                             phase = if (result.canceled) RootfsInstallPhase.CANCELLED else RootfsInstallPhase.FAILED,
+                            issue = when {
+                                result.canceled -> EnvironmentIssue.STOPPED
+                                result.errorCode == ErrorCode.ROOTFS_SPACE_INSUFFICIENT -> EnvironmentIssue.SPACE
+                                else -> null
+                            },
                             message = when {
                                 result.canceled -> "已取消安装"
                                 result.errorCode == ErrorCode.ROOTFS_INSTALL_IN_PROGRESS ->
@@ -229,9 +237,25 @@ class RootfsInstallWorkflow(
             StructuredLog.event(LogLevel.ERROR, Component.ROOTFS_MANAGER,
                 Events.ENVIRONMENT_VERSION_CHECK, result = "error", fields = fields)
         }
-        if (failure is com.zkwz.spatialstudio.download.ArtifactLocalUnavailable) {
-            return@change it.copy(phase = RootfsInstallPhase.FAILED, cacheUnavailable = true,
-                message = "调试共享缓存无法读取或校验失败，已停止，未联网下载。请重新准备调试缓存。")
+        val issue = when (failure) {
+            is com.zkwz.spatialstudio.download.ArtifactLocalUnavailable -> EnvironmentIssue.CACHE
+            is com.zkwz.spatialstudio.download.ArtifactUnavailable,
+            is com.zkwz.spatialstudio.download.ArtifactMissing -> EnvironmentIssue.DOWNLOAD
+            is com.zkwz.spatialstudio.download.ArtifactIntegrityFailure -> EnvironmentIssue.INVALID_DOWNLOAD
+            is com.zkwz.spatialstudio.download.ArtifactSpaceInsufficient -> EnvironmentIssue.SPACE
+            is com.zkwz.spatialstudio.platform.EnvironmentDownloadStopped -> EnvironmentIssue.STOPPED
+            else -> null
+        }
+        if (issue != null) {
+            val phase = if (it.phase == RootfsInstallPhase.PREPARING) RootfsInstallPhase.PREPARE_FAILED else RootfsInstallPhase.FAILED
+            return@change it.copy(phase = phase, issue = issue, message = when (issue) {
+                EnvironmentIssue.CACHE -> "调试共享缓存无法读取或校验失败，已停止，未联网下载。请重新准备调试缓存。"
+                EnvironmentIssue.DOWNLOAD -> "下载失败，请检查网络后重试。"
+                EnvironmentIssue.INVALID_DOWNLOAD -> "下载文件异常，请重新下载。"
+                EnvironmentIssue.SPACE -> "存储空间不足，请释放空间后重试。"
+                EnvironmentIssue.STOPPED -> "下载已停止。"
+                EnvironmentIssue.CATALOG -> "应用列表刷新失败。"
+            })
         }
         if (failure is com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejected) {
             return@change it.copy(phase = RootfsInstallPhase.PREPARE_FAILED, message = when (failure.reason) {
@@ -246,7 +270,7 @@ class RootfsInstallWorkflow(
             RootfsInstallPhase.CHECKING_UPDATE, RootfsInstallPhase.CONTINUING_EXISTING,
             RootfsInstallPhase.PREPARING -> it.copy(phase = RootfsInstallPhase.PREPARE_FAILED,
                 message = "环境准备未完成，已停止并保留现有数据。请查看诊断确认失败步骤。")
-            RootfsInstallPhase.REFRESHING -> it.copy(phase = RootfsInstallPhase.REFRESH_FAILED,
+            RootfsInstallPhase.REFRESHING -> it.copy(phase = RootfsInstallPhase.REFRESH_FAILED, issue = EnvironmentIssue.CATALOG,
                 message = "安装已完成，但应用目录刷新失败。重试只刷新目录，不会重新安装。")
             RootfsInstallPhase.INSTALLING -> it.copy(phase = RootfsInstallPhase.FAILED,
                 message = "无法确认安装结果，请查看诊断。再次安装需要重新确认。")

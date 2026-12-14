@@ -19,6 +19,25 @@ class ArtifactTransferFailureTest {
             ))))
     }
 
+    @Test fun interruptedConnectionRetriesSameMirrorBeforeOrdinaryFailover() {
+        val cache = Files.createTempDirectory("artifact-resume").toFile()
+        val hosts = mutableListOf<String>()
+        val network = object : ArtifactNetwork {
+            override fun open(url: java.net.URL): java.net.HttpURLConnection {
+                hosts += url.host
+                throw UnknownHostException()
+            }
+            override fun beforeRead() = Unit
+            override fun retryInterrupted() = hosts.size == 1
+        }
+        try {
+            ArtifactDownloader(cache).obtain(artifact(), network = network)
+            fail("Unavailable mirrors cannot complete")
+        } catch (_: ArtifactUnavailable) {
+            assertEquals(listOf("first.invalid", "first.invalid", "second.invalid"), hosts)
+        } finally { cache.deleteRecursively() }
+    }
+
     @Test fun exhaustedMirrorsPreserveOriginalFailuresWithoutLeakingSignedInputsIntoDiagnostics() {
         val artifact = artifact()
         val cache = Files.createTempDirectory("artifact-failure").toFile()

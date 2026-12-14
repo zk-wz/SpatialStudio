@@ -1,0 +1,4 @@
+QEMU 10.0.13: GPL-2.0/LGPL-2.1; Wine 11.21: LGPL-2.1; Mesa 26.2.2: MIT; DXVK 3.1.1: Zlib.
+Original component notices are retained in runtime. Fixed upstream URLs, hashes and local patches accompany this artifact.
+No game, prefix, user data, namespace runtime or diagnostic observer is included.
+Wine ntdll.so and mountmgr.so modified by SpatialStudio (2026-12-13), LGPL-2.1-or-later. Source: https://github.com/wine-mirror/wine/tree/wine-11.21 plus 0001-virtual-z-root.patch. See build-unix.sh.

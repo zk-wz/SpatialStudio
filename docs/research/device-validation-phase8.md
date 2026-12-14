@@ -94,7 +94,7 @@ Debug构建、共享下载/app/package-manager回归源码编译、模块边界�
 
 新模板与build-combined.py统一派生逐目标安装/保护段、校验payload实际目标并装入保护脚本；独立verifyTarget检查应用desktop但不提前写整组完成标记。覆盖记录绑定新成品摘要且保持pending，没有伪造真机等价证据；按本次用户要求先切换单包Debug，Release构建的prepare和preReleaseBuild均要求全部支持起点的实际passed覆盖。未执行Release构建、主机回归或设备测试。
 
-最终成品[artifact.json](../../environment-patches/261105/artifact.json)为1422919680字节、452个归档成员，整体SHA-256为3db51fabb5d18447a84771af39731d4a42cfcb088bc29b7ed5d820f262397f7a；GitCode的patches-261105已上传且匿名完整下载核验通过。当前selectedPatches仅261105，旧两份受Git管理配方已删除；旧本机制作材料移入忽略的downloads/retired-environment-patches，两个远端旧附件已按用户后续明确授权下架，结果见本页清理记录。旧版本号只作为兼容来源保留，历史验证记录不改写为新包验证结果。
+最终成品[artifact.json](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/patches-261105)为1422919680字节、452个归档成员，整体SHA-256为3db51fabb5d18447a84771af39731d4a42cfcb088bc29b7ed5d820f262397f7a；GitCode的patches-261105已上传且匿名完整下载核验通过。当前selectedPatches仅261105，旧两份受Git管理配方已删除；旧本机制作材料移入忽略的downloads/retired-environment-patches，两个远端旧附件已按用户后续明确授权下架，结果见本页清理记录。旧版本号只作为兼容来源保留，历史验证记录不改写为新包验证结果。
 
 静态检查覆盖新归档大小/整体摘要/成员数、三份元数据及保护调用契约、Python编译、Bash语法、选中路径与24段映射、APK单包清单及环境负载排除；TODO和diff格式检查通过。Debug assemble、模块边界及app/runtime-supervisor/rootfs-manager的回归规格源码编译通过，未执行用例。最终[Debug APK](../../downloads/apks/SpatialStudio-environment-combined-261105-a020ea2025eb43da-debug.apk)为94250558字节，SHA-256为a020ea2025eb43da042b75dfd1802a499f891171cbd76336b4134d93c165e98b；经正式入口保留数据--no-launch安装。有效应用供给沿用既有本地testing，rootfs及唯一补丁按固定公开成品清单；没有Agent启动、Guest命令、更新、清数据、开窗或截图。
 
@@ -187,10 +187,10 @@ GuestProvisioner.runManagedPackageCommand已在调用预处理程序前，使用
 
 2026-11-15，独立通用261115已制作、GitCode发布及匿名完整下载核对，8878080字节；唯一支持起点为过去所有通用补丁完成后的261105，不是干净260815。正式选择保留旧261105成品并后接261115，首次链为260815→261105→261115、已有261105只取得新包。旧初始化仍按其负载使用26.2.2/rev18，新包替换实际驱动及检查后才写26.3.0/rev19，APK仅在成功提交后激活新负载身份；不以新APK全局标记把旧驱动提前记新，也不修改Wine链。
 
-用户授权的现有环境中，操作体apply/verify成功且版本文件所有字节未变；最终Debug的正式入口显示UPDATE_CONFIRMATION、来源261105/目标261115，匹配request确认后真实下载、解包和公共单PRoot执行成功，流程SUCCEEDED/READY/RUNNING；Guest/Host通用版本261115一致、wine=261112-3保持、无pending。最终两个串行GPU窗口及Zink一次同窗缩放通过，范围见[驱动验证](device-validation-phase4.md#mesa-2630-通用增量升级)与[完整记录](../../environment-patches/261115/validation/upgrade.md)。
+用户授权的现有环境中，操作体apply/verify成功且版本文件所有字节未变；最终Debug的正式入口显示UPDATE_CONFIRMATION、来源261105/目标261115，匹配request确认后真实下载、解包和公共单PRoot执行成功，流程SUCCEEDED/READY/RUNNING；Guest/Host通用版本261115一致、wine=261112-3保持、无pending。最终两个串行GPU窗口及Zink一次同窗缩放通过，范围见[驱动验证](device-validation-phase4.md#mesa-2630-通用增量升级)与[完整记录](mesa-261115-upgrade.md)。
 
 Debug94310556字节已安装；用户明确要求清空普通SpatialStudio应用数据，pm clear成功且只读确认rootfs/账本/HOME均移除、APK保留、进程未运行，共享资源缓存（含新补丁）和项目持久备份保留。之后未启动或初始化，完整新装由用户亲自尝试；覆盖包的全部来源、用户变体、中断、低空间与Release仍不外推。
 
 ## 261115全新初始化后的运行结果
 
-2026-11-15，用户自行完成新rootfs初始化后授权驱动复验。读取到rootfs20260815/READY、初始化SUCCEEDED、Guest/Host通用261115且无pending，激活链包含261105和261115，新环境没有Wine行。没有重新安装、执行补丁或清数据；实际Vulkan/Turnip26.3.0、Zink/GLES26.3.0、两种1920×1080实际像素和Zink同窗1600×900缩放通过，测试窗口/进程已清理，用户环境保持RUNNING。正常新装的最终目标及基础图形输出已核对；全部历史来源、用户变体、中断/低空间/下载来源切换和Release不据此补验。详见[新装后驱动记录](../../environment-patches/261115/validation/upgrade.md#用户重新初始化后的驱动复验)。
+2026-11-15，用户自行完成新rootfs初始化后授权驱动复验。读取到rootfs20260815/READY、初始化SUCCEEDED、Guest/Host通用261115且无pending，激活链包含261105和261115，新环境没有Wine行。没有重新安装、执行补丁或清数据；实际Vulkan/Turnip26.3.0、Zink/GLES26.3.0、两种1920×1080实际像素和Zink同窗1600×900缩放通过，测试窗口/进程已清理，用户环境保持RUNNING。正常新装的最终目标及基础图形输出已核对；全部历史来源、用户变体、中断/低空间/下载来源切换和Release不据此补验。详见[新装后驱动记录](mesa-261115-upgrade.md#用户重新初始化后的驱动复验)。

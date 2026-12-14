@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="environment_transfer_title">Environment download</string>
+    <string name="environment_paused_background">Download paused. Return to the app to resume.</string>
+    <string name="environment_waiting_network">Waiting for network access. The download will resume automatically.</string>
+    <string name="environment_paused_install">Installation paused. Return to the app to resume.</string>
+    <string name="environment_issue_download">Download failed. Check your connection and retry.</string>
+    <string name="environment_issue_invalid">Invalid download. Download again.</string>
+    <string name="environment_issue_space">Not enough storage. Free up space and retry.</string>
+    <string name="environment_issue_stopped">Download stopped.</string>
+    <string name="environment_issue_catalog">Could not refresh the app list. Retry.</string>
     <string name="environment_cache_unavailable">The Debug cache is unavailable or invalid. Initialization stopped without downloading. Prepare the Debug cache and retry.</string>
     <string name="environment_prepare_title">Preparing your environment (%1$d/2)</string>
     <string name="environment_image_stage">Setting up the base system</string>
@@ -15,8 +24,10 @@
     <string name="environment_install_notice">Keep this app open during installation or updates</string>
     <string name="environment_recovery_title">Environment installation or update failed</string>
     <string name="environment_reset_action">Clear all data and reinstall</string>
-    <string name="environment_reset_impact">Clear all Spatial Studio app data and reinstall the environment? This permanently deletes the entire Linux environment, installed Linux apps and their data, Linux files, settings and saved credentials. This cannot be undone. Back up anything you need first.</string>
-    <string name="environment_reset_reopen">The system will close this app when you confirm clearing. Open Spatial Studio again from the launcher to install the environment from scratch.</string>
+    <string name="environment_recovery_reason">The app may have been in the background during installation or an update.</string>
+    <string name="environment_reset_question">Clear all data and reinstall the environment?</string>
+    <string name="environment_reset_impact">All data in Spatial Studio will be permanently deleted. This cannot be undone.</string>
+    <string name="environment_reset_reopen">After clearing the data, reopen the app to install the environment.</string>
     <string name="environment_reset_confirm_title">Confirm permanent data deletion</string>
     <string name="environment_reset_countdown">Confirm in %1$d seconds</string>
     <string name="environment_reset_final_action">Permanently delete all data</string>

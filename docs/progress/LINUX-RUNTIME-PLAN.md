@@ -151,3 +151,13 @@ scripts/adb-linux.sh shell am instrument -w -e suite apps-soak com.zkwz.spatials
 ## 构建与清理
 
 按[产品路线](../design/LINUX-RUNTIME.md#产品路线)，由产品任务统一构建 SRT，Runtime Lab 复用其输出。产品 JNI 目录只同步任务产物，移除设备旧子模块、补丁、探针和临时应用配置。保留 Linux 宿主构建域和本地模拟器依赖。联合组装两个 Debug 包，核对模块边界、APK 库和独立实验包隔离，仅部署普通版。
+
+## 未发布阶段的完整补丁
+
+依据[完整补丁设计](../design/LINUX-RUNTIME.md#未发布阶段的完整补丁)，用模板生成通用与 Wine 两份单基线配方，保留组件、来源和许可证，分离 Wine 运行库与启动器步骤。制作后按授权发布、核对匿名下载，再切换选择清单、实验室和维护入口，移除旧配方。按公共契约、APK 内清单和 Debug 构建检查格式。首次初始化、可选 Wine 安装、故障停止和应用刷新由用户手测。
+
+2026-12-14 [通用 261214](../../environment-patches/261214/README.md) 与 [Wine 261214-1](../../environment-patches/wine-261214-1/README.md) 已发布并通过匿名完整下载核对。Wine 首次发布的 261214 直链返回 404，未选用，保留远端记录。通用声明 24 步，密钥环初始化和导入公钥沿用执行器按实际路径跳过的行为。Wine 声明运行库、启动器、目录刷新三步。已核对普通及独立 Debug APK 的清单与成品内的元数据、操作计划、进度一致。旧开发版不在支持起点内，旧设备应用保留，独立包已安装，运行未验。
+
+## Shared Space 环境传输与恢复
+
+依据[环境传输与恢复](../design/LINUX-RUNTIME.md#shared-space-环境传输与恢复)。2026-12-14，设备 incremental 20261204022939，独立 Debug 首次下载在 12:10:25 引导容器转后台后约 5 秒失去联网放行，已收 258719466 字节，随后读连接失败且三个备用源解析失败。12:10:50 恢复放行时请求已经失败。先将系统网络调度与断点恢复接到公共下载器，再在本地步骤之间等待前台，区分下载错误与环境损坏并更新提示。依据 [Android UIDT](https://developer.android.com/develop/background-work/background-tasks/uidt) 和 [NetworkCallback](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback)。手测失焦、实际进入后台、断网恢复、用户停止、前台安装、镜像错误和空间不足。系统是否允许后台持续传输须以目标设备复验。

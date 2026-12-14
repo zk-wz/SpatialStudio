@@ -58,6 +58,12 @@ fun InitializationProgressPanel(
     compact: Boolean = false,
     updating: Boolean = false,
 ) {
+    val pause = when (progress.transfer?.stage) {
+        "PausedBackground" -> R.string.environment_paused_background
+        "WaitingForNetwork" -> R.string.environment_waiting_network
+        "WaitingForForeground" -> R.string.environment_paused_install
+        else -> null
+    }
     val image = progress.stage == InitializationStage.IMAGE && !updating
     val ink = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary
     val width by animateDpAsState(
@@ -73,10 +79,11 @@ fun InitializationProgressPanel(
             .padding(24.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (!expanded) InstallationActivity()
+            if (!expanded && pause == null) InstallationActivity()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = when {
+                        pause != null -> stringResource(pause)
                         !expanded -> stringResource(R.string.environment_installing)
                         updating -> stringResource(R.string.environment_update_title)
                         else -> stringResource(R.string.environment_prepare_title, if (image) 1 else 2)
@@ -102,7 +109,7 @@ fun InitializationProgressPanel(
             color = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelSecondary,
         )
         AnimatedVisibility(
-            visible = expanded,
+            visible = expanded && pause == null,
             enter = expandVertically(tween(INITIALIZATION_PANEL_MOTION_MS, easing = FastOutSlowInEasing), expandFrom = Alignment.Top) +
                 fadeIn(tween(INITIALIZATION_PANEL_MOTION_MS)),
             exit = shrinkVertically(tween(INITIALIZATION_PANEL_MOTION_MS, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top) +

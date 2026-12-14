@@ -20,16 +20,23 @@ class ArtifactLocalUnavailable : IOException("local artifact unavailable or inva
 class ArtifactSpaceInsufficient : IOException("insufficient download space")
 data class TransferProgress(val stage: String, val bytes: Long, val total: Long, val part: Int, val parts: Int)
 
+/** Optional app-owned network selection. Cache, integrity and mirror policy stay here. */
+interface ArtifactNetwork {
+    fun open(url: java.net.URL): HttpURLConnection
+    fun beforeRead()
+    fun retryInterrupted(): Boolean
+}
+
 /** One instance serializes its queue. Callers run blocking work on their IO dispatcher. */
 class ArtifactDownloader(private val cache: File, private val allowNetwork: Boolean = true,
     private val sharedCache: WritableArtifactCache? = null,
     private val diagnostics: ((ArtifactTransferDiagnostic) -> Unit)? = null,
     private val localSource: (Artifact) -> InputStream? = { null }) {
     @Synchronized fun obtain(artifact: Artifact, deadline: Long = Long.MAX_VALUE,
-        cancelled: () -> Boolean = { false }, urlPolicy: (String) -> Unit = {}, progress: (TransferProgress) -> Unit = {}): File {
+        cancelled: () -> Boolean = { false }, urlPolicy: (String) -> Unit = {}, network: ArtifactNetwork? = null, progress: (TransferProgress) -> Unit = {}): File {
         sharedCache?.beginUse()
         try {
-            val result = obtainVerified(artifact, deadline, cancelled, urlPolicy, progress)
+            val result = obtainVerified(artifact, deadline, cancelled, urlPolicy, network, progress)
             val active = {
                 if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("download cancelled")
                 if (System.nanoTime() >= deadline) throw IOException("download deadline")
@@ -44,7 +51,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
     }
 
     private fun obtainVerified(artifact: Artifact, deadline: Long, cancelled: () -> Boolean,
-        urlPolicy: (String) -> Unit, progress: (TransferProgress) -> Unit): File {
+        urlPolicy: (String) -> Unit, network: ArtifactNetwork?, progress: (TransferProgress) -> Unit): File {
         check(!Files.isSymbolicLink(cache.toPath()))
         check(cache.isDirectory || cache.mkdirs())
         val target = safe(artifact.sha256 + ".artifact")
@@ -72,7 +79,8 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                 var integrityFailure = false
                 var hashMismatch = false
                 var failures: MutableList<ArtifactTransferFailure>? = null
-                for (sourceIndex in part.urls.indices) {
+                var sourceIndex = 0
+                while (sourceIndex < part.urls.size) {
                     val url = part.urls[sourceIndex]
                     active()
                     val temporary = safe(part.sha256 + ".partial")
@@ -80,7 +88,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                         Artifact.secureUrl(url), diagnostics)
                     trace.report("begin")
                     try {
-                        transfer(url, temporary, part, ::active, urlPolicy, trace) { bytes ->
+                        transfer(url, temporary, part, ::active, urlPolicy, network, trace) { bytes ->
                             progress(TransferProgress("Downloading", part.offset + bytes, artifact.size, part.index, artifact.parts.size))
                         }
                         trace.phase = "verify"
@@ -105,6 +113,9 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                             is ArtifactIntegrityFailure -> integrityFailure = true
                         }
                         val captured = trace.failed(failure)
+                        if (failure !is ArtifactIntegrityFailure && failure !is ArtifactMissing &&
+                            (trace.phase == "connect" || trace.phase == "read") && network?.retryInterrupted() == true) continue
+                        sourceIndex++
                         val previous = failures
                         if (previous == null) failures = mutableListOf(captured) else previous.add(captured)
                     } catch (failure: Exception) {
@@ -209,7 +220,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         require(!Files.isSymbolicLink(it.toPath()) && it.canonicalFile.parentFile == cache.canonicalFile)
     }
     private fun transfer(url: String, temporary: File, part: ArtifactPart, active: () -> Unit, urlPolicy: (String) -> Unit,
-        trace: ArtifactTransferTrace, progress: (Long) -> Unit) {
+        network: ArtifactNetwork?, trace: ArtifactTransferTrace, progress: (Long) -> Unit) {
         trace.phase = "resume"
         val etagFile = safe(part.sha256 + ".etag")
         if (temporary.length() >= part.size) { Files.deleteIfExists(temporary.toPath()); Files.deleteIfExists(etagFile.toPath()) }
@@ -223,7 +234,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         var uri = trace.initialUri
         var connection: HttpURLConnection? = null
         // A real network attempt is already downloading even before the first response bytes.
-        progress(0)
+        progress(if (network != null) offset else 0)
         try {
             for (redirect in 0..5) {
                 active()
@@ -232,7 +243,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                 trace.httpStatus = null
                 trace.contentLength = null
                 trace.report("begin")
-                val c = uri.toURL().openConnection() as HttpURLConnection
+                val c = network?.open(uri.toURL()) ?: (uri.toURL().openConnection() as HttpURLConnection)
                 connection = c
                 c.instanceFollowRedirects = false; c.connectTimeout = 15000; c.readTimeout = 30000; c.useCaches = false
                 c.setRequestProperty("Accept-Encoding", "identity")
@@ -279,7 +290,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                     val buffer = ByteArray(256 * 1024)
                     while (true) {
                         trace.phase = "read"
-                        active(); val n = input.read(buffer); if (n < 0) break
+                        active(); network?.beforeRead(); val n = input.read(buffer); if (n < 0) break
                         trace.receivedBytes += n
                         if (n > part.size - count) throw ArtifactIntegrityFailure()
                         trace.phase = "cache_write"

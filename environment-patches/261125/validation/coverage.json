@@ -1,9 +1,0 @@
-{
-  "artifactSha256": "25b51379be564b8d1218821d9a390ed7b79d50a7992302bb074fe7dd25506f56",
-  "result": "passed",
-  "schemaVersion": 1,
-  "scope": "Debug target-device fresh initialization from 260815 completed; Release and first-run dialog interaction not tested",
-  "sourceVersions": [
-    "260815"
-  ]
-}

@@ -31,7 +31,7 @@ Guest的/etc/spatialdesktop/.environment-version保存固定双语声明和日�
   - 依赖：P8-001
   - 验收：双语声明和日期版本严格识别；缺失/修改/未知版本或Host不一致拒绝全部更新；已有环境重新打开时只读检测版本，发现更新先显示来源及目标并询问，同意后才下载和执行，稍后不写版本；单PRoot顺序安装、逐包原子记版，失败停止且无自动回滚；覆盖跨版、重复、中断、低空间、用户数据保留及全部支持起点。
   - 进展：2026-11-15｜在已有261105累积环境完成独立261115驱动增量：正式确认→下载→单PRoot apply/verify→通用记版全部通过，Guest/Host261115一致、Wine261112-3保持、无pending；两个实际GPU窗口及同窗缩放通过。最终Debug已安装并按用户明确要求清空应用数据，缓存/项目备份保留，用户随后完成首次初始化，Agent读取READY/SUCCEEDED及261115一致并通过Vulkan/Zink像素与同窗缩放复验；历史base-image来源失败、261105覆盖/全部变体与中断矩阵不据此补通过。
-  - 证据：[261115累积升级](../../../environment-patches/261115/validation/upgrade.md)；[下载诊断交付](../../research/device-validation-phase8.md#下载逐源诊断与错误链静态交付)；[原失败现场](../../research/device-validation-phase8.md#旧环境升级与清数据后初始化重复失败)；[执行规范](../../guides/PATCH-AND-APK-BUILD.md)
+  - 证据：[261115累积升级](../../research/mesa-261115-upgrade.md)；[下载诊断交付](../../research/device-validation-phase8.md#下载逐源诊断与错误链静态交付)；[原失败现场](../../research/device-validation-phase8.md#旧环境升级与清数据后初始化重复失败)；[执行规范](../../guides/PATCH-AND-APK-BUILD.md)
 
 - [ ] `P8-003` 信任与执行边界审核
   - 状态：待办

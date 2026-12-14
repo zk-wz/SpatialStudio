@@ -39,7 +39,9 @@ val buildLab by tasks.registering(Exec::class) {
     inputs.files(listOf("ld-linux-aarch64.so.1", "libc.so.6", "libgcc_s.so.1", "systemd/libsystemd-shared-261.2-1.so").map { libs.resolve(it) })
     inputs.file("build.sh")
     outputs.dir(binaries)
-    val payload = rootProject.file("../environment-patches/261125/workspace/output/payload/guest-base.tar.zst")
+    val selection = JsonSlurper().parse(rootProject.file("../versions/environment-patches.json")) as Map<*, *>
+    val patch = (selection["selectedPatches"] as List<*>).single()
+    val payload = rootProject.file("../environment-patches/$patch/workspace/output/payload/guest-base.tar.zst")
     val rg = rootProject.file("../AppCenterServer/apps/vscode/workspace/1.140.0-8/stage/usr/share/code/resources/app/node_modules.asar.unpacked/@vscode/ripgrep-universal/bin/linux-arm64/rg")
     if (appCases) {
         inputs.files(payload, rg, libs.resolve("../bin/find"), libs.resolve("libncursesw.so.6"), libs.resolve("libm.so.6"))

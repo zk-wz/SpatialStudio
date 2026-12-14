@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {
+      "id": "overlay",
+      "zh": "展开基础组件",
+      "en": "Extract base components"
+    },
+    {
+      "id": "configuration",
+      "zh": "配置系统与共享字体",
+      "en": "Configure system and shared fonts"
+    },
+    {
+      "id": "session",
+      "zh": "准备安装会话",
+      "en": "Prepare installation session"
+    },
+    {
+      "id": "inspect",
+      "zh": "检查预装组件",
+      "en": "Inspect preinstalled components"
+    },
+    {
+      "id": "repository",
+      "zh": "准备离线安装包",
+      "en": "Prepare offline packages"
+    },
+    {
+      "id": "keyring-init",
+      "zh": "初始化签名密钥环",
+      "en": "Initialize package signing keyring"
+    },
+    {
+      "id": "keyring-populate",
+      "zh": "导入发行版公钥",
+      "en": "Import distribution signing keys"
+    },
+    {
+      "id": "trust",
+      "zh": "配置本地仓库信任",
+      "en": "Configure local repository trust"
+    },
+    {
+      "id": "protection-bootstrap",
+      "zh": "保护基础定制组件",
+      "en": "Protect customized base components"
+    },
+    {
+      "id": "install-firefox",
+      "zh": "安装并检查 firefox",
+      "en": "Install and check firefox"
+    },
+    {
+      "id": "protect-firefox",
+      "zh": "保护 firefox 的更新",
+      "en": "Protect upgrades for firefox"
+    },
+    {
+      "id": "install-imv",
+      "zh": "安装并检查 imv",
+      "en": "Install and check imv"
+    },
+    {
+      "id": "protect-imv",
+      "zh": "保护 imv 的更新",
+      "en": "Protect upgrades for imv"
+    },
+    {
+      "id": "install-mousepad",
+      "zh": "安装并检查 mousepad",
+      "en": "Install and check mousepad"
+    },
+    {
+      "id": "protect-mousepad",
+      "zh": "保护 mousepad 的更新",
+      "en": "Protect upgrades for mousepad"
+    },
+    {
+      "id": "install-spatialdesktop-app-entries",
+      "zh": "安装并检查 spatialdesktop-app-entries",
+      "en": "Install and check spatialdesktop-app-entries"
+    },
+    {
+      "id": "protect-spatialdesktop-app-entries",
+      "zh": "保护 spatialdesktop-app-entries 的更新",
+      "en": "Protect upgrades for spatialdesktop-app-entries"
+    },
+    {
+      "id": "gpu-inspect",
+      "zh": "检查图形运行库",
+      "en": "Inspect graphics libraries"
+    },
+    {
+      "id": "gpu-runtime",
+      "zh": "安装图形运行库",
+      "en": "Install graphics libraries"
+    },
+    {
+      "id": "gpu-files",
+      "zh": "安装图形驱动",
+      "en": "Install graphics driver"
+    },
+    {
+      "id": "tools",
+      "zh": "配置应用运行环境",
+      "en": "Configure application runtime"
+    },
+    {
+      "id": "credentials",
+      "zh": "准备凭据服务",
+      "en": "Prepare credential service"
+    },
+    {
+      "id": "upgrade-exclusions",
+      "zh": "核对全部受管更新排除",
+      "en": "Verify all managed upgrade exclusions"
+    },
+    {
+      "id": "catalog",
+      "zh": "刷新应用列表",
+      "en": "Refresh application list"
+    }
+  ]
+}

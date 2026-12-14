@@ -53,6 +53,22 @@ fun EnvironmentUpdatePrompt(
                 }
             }
         }
+    } else if (showProgress && state.issue != null) {
+        var dismissed by remember(state.request) { mutableStateOf(false) }
+        if (dismissed) return
+        dialog({ dismissed = true }) {
+            Column(Modifier.widthIn(max = 620.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(stringResource(requireNotNull(state.issue).messageResource),
+                    color = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Button(onClick = {
+                        if (state.phase == RootfsInstallPhase.REFRESH_FAILED) workflow.retryRefresh()
+                        else workflow.prepareExisting()
+                    }) { Text(stringResource(R.string.onboarding_retry)) }
+                    Button(onClick = { dismissed = true }) { Text(stringResource(R.string.environment_update_later)) }
+                }
+            }
+        }
     } else if (showProgress && state.running && state.phase != RootfsInstallPhase.CONTINUING_EXISTING) {
         var expanded by remember(state.request) { mutableStateOf(false) }
         dialog({}) {

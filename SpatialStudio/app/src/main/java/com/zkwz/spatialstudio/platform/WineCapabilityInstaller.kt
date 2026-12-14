@@ -74,7 +74,7 @@ class WineCapabilityInstaller(
                     val version = meta.getString("version")
                     val sources = meta.getJSONArray("supportedSourceVersions")
                     check((0 until sources.length()).any { sources.getString(it) == current })
-                    val reporter = progress.reporter(id)
+                    val reporter = remote.foregroundSteps(progress.reporter(id))
                     val directory = remote.prepare(id, reporter)
                     var begun = false
                     val steps = row.getJSONObject("progress").getJSONArray("steps")
@@ -98,7 +98,7 @@ class WineCapabilityInstaller(
                     if (index != rows.lastIndex) reporter.skip("catalog")
                 }
                 ledger.requireTarget(null, target)
-                val catalogReporter = rows.lastOrNull()?.getJSONObject("metadata")?.getString("id")?.let(progress::reporter)
+                val catalogReporter = rows.lastOrNull()?.getJSONObject("metadata")?.getString("id")?.let { remote.foregroundSteps(progress.reporter(it)) }
                 catalogReporter?.begin("catalog")
                 refreshCatalog()
                 catalogReporter?.done("catalog")

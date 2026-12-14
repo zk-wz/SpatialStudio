@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="environment_transfer_title">环境下载</string>
+    <string name="environment_paused_background">下载已暂停，回到前台后自动继续。</string>
+    <string name="environment_waiting_network">网络不可用，恢复后自动继续下载。</string>
+    <string name="environment_paused_install">安装已暂停，回到前台后自动继续。</string>
+    <string name="environment_issue_download">下载失败，请检查网络后重试。</string>
+    <string name="environment_issue_invalid">下载文件异常，请重新下载。</string>
+    <string name="environment_issue_space">存储空间不足，请释放空间后重试。</string>
+    <string name="environment_issue_stopped">下载已停止。</string>
+    <string name="environment_issue_catalog">应用列表刷新失败，请重试。</string>
     <string name="environment_cache_unavailable">调试缓存无法读取或校验失败，已停止，未联网下载。请重新准备调试缓存后重试。</string>
     <string name="environment_prepare_title">正在准备环境（%1$d/2）</string>
     <string name="environment_image_stage">构建基础系统</string>
@@ -15,8 +24,10 @@
     <string name="environment_install_notice">安装或升级期间，请勿关闭应用</string>
     <string name="environment_recovery_title">环境安装或升级失败</string>
     <string name="environment_reset_action">清除全部数据并重装</string>
-    <string name="environment_reset_impact">是否清除空间工作台的全部应用数据并重新安装环境？这将永久删除整个 Linux 环境、已安装的 Linux 应用及其数据、Linux 文件、设置和保存的凭据，无法恢复。请先备份需要保留的内容。</string>
-    <string name="environment_reset_reopen">确认清理后，系统会关闭本应用。请从启动器重新打开空间工作台，从头安装环境。</string>
+    <string name="environment_recovery_reason">可能是安装或升级过程中应用进入了后台。</string>
+    <string name="environment_reset_question">是否清除全部数据并重新安装环境？</string>
+    <string name="environment_reset_impact">此操作将永久删除空间工作台内的所有数据，无法恢复。</string>
+    <string name="environment_reset_reopen">清除后，请重新打开应用进行安装。</string>
     <string name="environment_reset_confirm_title">再次确认删除全部数据</string>
     <string name="environment_reset_countdown">%1$d 秒后可确认</string>
     <string name="environment_reset_final_action">永久删除全部数据</string>

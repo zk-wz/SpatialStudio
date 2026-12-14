@@ -85,5 +85,5 @@ class EnvironmentRecoveryWorkflow(
     }
 }
 
-internal fun RootfsInstallState.canRecover(failureRequest: Long): Boolean = !cacheUnavailable && request == failureRequest &&
-    phase in setOf(RootfsInstallPhase.FAILED, RootfsInstallPhase.PREPARE_FAILED, RootfsInstallPhase.REFRESH_FAILED, RootfsInstallPhase.CANCELLED)
+internal fun RootfsInstallState.canRecover(failureRequest: Long): Boolean = issue == null && request == failureRequest &&
+    phase in setOf(RootfsInstallPhase.FAILED, RootfsInstallPhase.PREPARE_FAILED)

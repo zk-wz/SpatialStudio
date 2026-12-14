@@ -176,7 +176,7 @@
 
 按 §4 验收合并后的音频切换：APK 普通启动和 Wine 补丁安装完成后均只供给同一份支持准备/恢复的 Wine 入口；私有 amd64 音频库不进入 ARM 搜索路径。分别用原有和新建 Wine 前缀、浏览器、ALSA 与原生 PipeWire 客户端出声，检查 `spatial` 的播放流且无 `pulseaudio` 或 `pipewire-pulse` 进程；再用真正提供 `org.mpris.MediaPlayer2.*` 的播放器检查发现、暂停、定位与退出后清空。既有节点枚举及旧版出声不计作本次通过。
 
-只读检查已发布归档（未运行 Guest）：通用 [261125](../../environment-patches/261125/artifact.json) 的 `payload/guest-base-manifest.json` 仍列 `pulseaudio`；[Wine 261204](../../environment-patches/wine-261204/artifact.json) 的原始入口还搜索 `pulseaudio` 子目录，其 `payload/runtime-files.json` 同时列出 `x86_64-unix/winealsa.so`（119272 字节）和 `winepulse.so`（98176 字节）。归档有库不等于实际加载：APK 在确认归档安装完成后和日常供给时刷新同一个受管入口；即使客户端覆盖 `LD_LIBRARY_PATH`，普通 ALSA 插件也自带到 PipeWire 客户端库的查找路径。
+只读检查已发布归档（未运行 Guest）：通用 [261125](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/patches-261125) 的 `payload/guest-base-manifest.json` 仍列 `pulseaudio`；[Wine 261204](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/patches-wine-261204) 的原始入口还搜索 `pulseaudio` 子目录，其 `payload/runtime-files.json` 同时列出 `x86_64-unix/winealsa.so`（119272 字节）和 `winepulse.so`（98176 字节）。归档有库不等于实际加载：APK 在确认归档安装完成后和日常供给时刷新同一个受管入口；即使客户端覆盖 `LD_LIBRARY_PATH`，普通 ALSA 插件也自带到 PipeWire 客户端库的查找路径。
 
 按设计 [§4 声环](../design/SPATIAL-SHELL-OBJECTS.md#空间音响怎样使用)验收两端 HSV、振幅、环数和分段。色相按短弧过渡，V 限制可达亮度；向外移动的环以出生时对应方位的频谱触发亮芯和近晕，不加场景后处理，不改变 PipeWire 或 MPRIS。
 

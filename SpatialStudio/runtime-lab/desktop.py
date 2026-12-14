@@ -83,7 +83,8 @@ def electron_arguments():
 
 
 def graphics():
-    payload = repo/'environment-patches/261125/workspace/output/payload'
+    patch, = json.loads((repo/'versions/environment-patches.json').read_text())['selectedPatches']
+    payload = repo/'environment-patches'/patch/'workspace/output/payload'
     for target, archive in [('xkb', 'xkb.tar.zst'), ('gpu', 'gpu-mesa.tar.zst')]:
         (out/target).mkdir(exist_ok=True)
         subprocess.run(['tar', '-xf', payload/archive, '-C', out/target], check=True)

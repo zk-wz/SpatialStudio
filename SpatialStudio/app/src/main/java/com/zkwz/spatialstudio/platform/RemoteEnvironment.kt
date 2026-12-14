@@ -10,6 +10,7 @@ import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.download.Artifact
 import com.zkwz.spatialstudio.download.ArtifactDownloader
+import com.zkwz.spatialstudio.download.ArtifactSpaceInsufficient
 import com.zkwz.spatialstudio.download.TransferProgress
 import com.zkwz.spatialstudio.rootfs.EnvironmentPayload
 import com.zkwz.spatialstudio.rootfs.InitializationReporter
@@ -29,6 +30,7 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
     assetPath: String = "environment-patches/downloads.json", storageKey: String = "environment",
     val transferQueue: ExecutorService = Executors.newSingleThreadExecutor { task -> Thread(task, "environment-transfer").apply { isDaemon = true } },
 ) {
+    private val downloads = (context.applicationContext as SpatialApplication).environmentDownloads
     private val base = File(context.filesDir, "$storageKey-downloads")
     private val downloader = ArtifactDownloader(File(base, "cache"), allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
         sharedCache = resourceCache, diagnostics = { logArtifactTransfer(it,
@@ -46,10 +48,23 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
     @Volatile var patchInProgress = false
     private var rootfs: File? = null
 
+    private fun obtain(artifact: Artifact, publish: (TransferProgress) -> Unit): File =
+        EnvironmentTransfer(downloads, publish).use { transfer ->
+            downloader.obtain(artifact, cancelled = { stopped }, network = transfer, progress = transfer::progress)
+        }
+
+    fun foregroundSteps(reporter: InitializationReporter): InitializationReporter =
+        object : InitializationReporter by reporter {
+            override fun begin(step: String) {
+                downloads.awaitForeground(reporter)
+                reporter.begin(step)
+            }
+        }
+
     fun downloadRootfs(progress: InitializationReporter): RootfsManifest {
         stopped = false
         val source = manifest.getJSONObject("rootfs")
-        rootfs = downloader.obtain(Artifact.parse(source.getJSONObject("artifact")), cancelled = { stopped }) {
+        rootfs = obtain(Artifact.parse(source.getJSONObject("artifact"))) {
             progress.transfer(it, true)
         }
         progress.transfer(null, false)
@@ -60,7 +75,8 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
             val transport = if (row.getJSONArray("parts").length() == 1) row.getLong("size") else Math.multiplyExact(row.getLong("size"), 2L)
             required = Math.addExact(required, Math.addExact(transport, Math.addExact(row.getLong("totalBytes"), row.getLong("installationBytes"))))
         }
-        check(base.usableSpace >= required) { "Insufficient initialization space" }
+        if (base.usableSpace < required) throw ArtifactSpaceInsufficient()
+        downloads.awaitForeground(progress)
         // Only now may the patch queue compete for transport; extraction runs on the caller.
         prefetch()
         return installManifest
@@ -70,11 +86,10 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
         patches.filter { it.getJSONObject("metadata").getString("id") in ids }.forEach { row ->
             val descriptor = row.getJSONObject("artifact")
             val id = descriptor.getString("id")
-            if (jobs[id]?.let { !it.isCancelled && !it.isDone } == true) return@forEach
-            val previous = jobs[id]
-            if (previous != null && runCatching { previous.get().isFile }.getOrDefault(false)) return@forEach
+            // Keep failures until prepare observes them. Only a new install may retry.
+            if (id in jobs) return@forEach
             jobs[id] = transferQueue.submit<File> {
-                downloader.obtain(Artifact.parse(descriptor, verifyDigest = true), cancelled = { stopped }) {
+                obtain(Artifact.parse(descriptor, verifyDigest = true)) {
                     latest = it; waiting?.transfer(it, true)
                 }
             }
@@ -89,12 +104,13 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
         val archive = try { checkNotNull(jobs[id]).get()
         } catch (failure: ExecutionException) { throw (failure.cause ?: failure)
         } finally { waiting = null; progress.transfer(null, false) }
+        downloads.awaitForeground(progress)
         val directory = payload.directory(id, descriptor.getString("sha256"))
         val ready = File(directory, ".verified")
         if (!ready.isFile) {
             val staging = File(directory.path + ".partial")
             if (staging.exists()) check(staging.deleteRecursively())
-            check(base.usableSpace > descriptor.getLong("totalBytes") + 64L * 1024 * 1024) { "Insufficient patch extraction space" }
+            if (base.usableSpace <= descriptor.getLong("totalBytes") + 64L * 1024 * 1024) throw ArtifactSpaceInsufficient()
             check(staging.mkdirs())
             ParcelFileDescriptor.open(archive, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                 val total = descriptor.getLong("totalBytes")
@@ -137,11 +153,12 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
                 samePatchJson(JSONObject(file.readText()), expected)) { "Patch contract differs from APK: $name" }
         }
         progress.transfer(null, false)
+        downloads.awaitForeground(progress)
         directory
     }
     fun requireInstallSpace(id: String) {
         val descriptor = patches.single { it.getJSONObject("metadata").getString("id") == id }.getJSONObject("artifact")
-        check(base.usableSpace >= descriptor.getLong("installationBytes")) { "Insufficient environment installation space" }
+        if (base.usableSpace < descriptor.getLong("installationBytes")) throw ArtifactSpaceInsufficient()
     }
     fun activate(id: String) {
         val row = patches.single { it.getJSONObject("metadata").getString("id") == id }
@@ -170,7 +187,12 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
         }
     }
 
-    @Synchronized fun stop() { stopped = true; jobs.values.forEach { if (!it.isDone) it.cancel(true) } }
+    @Synchronized fun stop() {
+        stopped = true
+        jobs.values.forEach { if (!it.isDone) it.cancel(true) }
+        jobs.clear()
+        latest = null
+    }
 }
 
 /** Object member order is irrelevant; operation and progress array order is part of the contract. */
