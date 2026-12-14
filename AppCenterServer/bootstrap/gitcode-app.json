@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-13",
-  "selection": "AppCenterServer/apps/client-versions/1.0.65.json",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-14",
+  "selection": "AppCenterServer/apps/client-versions/1.0.66.json",
   "catalog": {
     "apps": [
       {
@@ -98,7 +98,7 @@
         "launchProfileId": "vscode-wayland-v3",
         "packageName": "code",
         "validationStatus": "candidate",
-        "version": "1.140.0-7"
+        "version": "1.140.0-8"
       },
       {
         "appId": "moonlight",
@@ -411,22 +411,11 @@
     },
     {
       "packageName": "code",
-      "version": "1.140.0-7",
-      "filename": "vscode-1.140.0-7-105889c37d578b1c-aarch64.tar.gz",
-      "size": 787234251,
-      "sha256": "16300ce7b0bbc65d19c6e9830d2d8e20639f0360ddb5dbc21cc8abbedc103070",
-      "parts": [
-        {
-          "index": 1,
-          "offset": 0,
-          "fileName": "vscode-1.140.0-7-105889c37d578b1c-aarch64.tar.gz",
-          "size": 787234251,
-          "sha256": "16300ce7b0bbc65d19c6e9830d2d8e20639f0360ddb5dbc21cc8abbedc103070",
-          "urls": [
-            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/vscode-1.140.0-7-105889c37d578b1c-aarch64.tar.gz"
-          ]
-        }
-      ]
+      "version": "1.140.0-8",
+      "filename": "vscode-1.140.0-8-6545435860e8b9d8-aarch64.tar.gz",
+      "size": 787136703,
+      "sha256": "3203beaaf18808f44d759da49877ec3278d09e016d927125715819e4628194b5",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-14/vscode-1.140.0-8-6545435860e8b9d8-aarch64.tar.gz"
     },
     {
       "packageName": "moonlight-qt",
