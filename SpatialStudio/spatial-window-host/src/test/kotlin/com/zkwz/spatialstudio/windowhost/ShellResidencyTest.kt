@@ -21,7 +21,7 @@ class ShellResidencyTest {
         override fun hidden(id: WindowId): Boolean = id in hiddenIds
         override fun protections(id: WindowId): Int = protection[id] ?: 0
         override fun restore(id: WindowId): Boolean { endpoints += id; return true }
-        override fun park(id: WindowId): Boolean = endpoints.remove(id)
+        override fun park(id: WindowId, reason: ShellParkReason): Boolean = endpoints.remove(id)
     }
 
     /** The next plan no longer names earlier minimized windows, exactly like a viewport-only plan. */
@@ -30,6 +30,78 @@ class ShellResidencyTest {
 
     private fun openAll(residency: ShellResidency, port: HostEndpoints, ids: List<WindowId>) {
         for (id in ids) { residency.opened(id); port.endpoints += id }
+    }
+
+    @Test fun aTiledBackgroundMemberSurvivesRepeatedFadesAndReturnsWithoutAColdRestore() {
+        val port = HostEndpoints()
+        val residency = ShellResidency(port)
+        val ids = listOf(a, b, c, d)
+        openAll(residency, port, ids)
+        val visible = ids.associateWith { plannedWindow(it, pose = desktopFact(it).pose) }
+        val canopy = desktopPlan(1, topology = ShellDesktopSnapshot(mode = ShellDesktopMode.CANOPY,
+            topology = ShellDesktopTopology(canopy = ids.mapIndexed { index, id ->
+                ShellCanopyMember(id, index * 2.0, 0.0, 1.0, 1.0)
+            })), windows = visible)
+        val tiled = desktopPlan(2, topology = tiledTopology(
+            desktopRow(1, desktopColumn(1, desktopSlot(a))),
+            desktopRow(2, desktopColumn(2, desktopSlot(b)), desktopColumn(3, desktopSlot(c)), desktopColumn(4, desktopSlot(d))),
+            desktopRow(3), active = ShellWorkspaceId(2), selected = b),
+            windows = ShellProjectedWindows(ids.associateWith { plannedWindow(it) }, visible - a))
+        repeat(3) {
+            port.protection[a] = 1 shl ShellResidencyProtection.MOTION.ordinal
+            residency.tick(parkBudget = 0)
+            residency.target(tiled)
+            // The outgoing fade finishes and the actual hide spends this idle frame's slot.
+            port.hiddenIds += a
+            port.protection.remove(a)
+            residency.tick(parkBudget = 0)
+            residency.tick(parkBudget = 1)
+            assertEquals(ShellResidencyState.WARM, residency.state(a))
+            assertEquals(ids.toSet(), port.endpoints)
+            port.hiddenIds -= a
+            residency.target(canopy)
+            residency.tick()
+            assertEquals(ShellResidencyState.VISIBLE, residency.state(a))
+        }
+    }
+
+    @Test fun actualHideOrderOutlivesAReplanAndPlaybackDoesNotConsumeAnOrdinarySlot() {
+        val port = HostEndpoints()
+        val residency = ShellResidency(port)
+        openAll(residency, port, listOf(a, b, c, d))
+        port.hiddenIds += c
+        residency.tick()
+        port.hiddenIds += d
+        residency.tick()
+        // The oldest open window is the most recent to leave the visible set.
+        port.hiddenIds += a
+        port.protection[a] = 1 shl ShellResidencyProtection.MEDIA_PLAYBACK.ordinal
+        residency.target(only(c))
+        residency.tick()
+        assertEquals(setOf(a, b, c, d), port.endpoints)
+        assertFalse(residency.park(a))
+        // Pausing playback needs no new plan. Evict the oldest actual hide, not the player.
+        port.protection.remove(a)
+        residency.tick(parkBudget = 1)
+        assertEquals(setOf(a, b, d), port.endpoints)
+        assertEquals(ShellResidencyState.WARM, residency.state(a))
+        assertEquals(ShellResidencyState.PARKED, residency.state(c))
+    }
+
+    @Test fun coldBackgroundSlotsAreNotRestoredAndAClosedNeighborReleasesItsPlace() {
+        val port = HostEndpoints()
+        val residency = ShellResidency(port)
+        openAll(residency, port, listOf(a, b, c))
+        port.hiddenIds += listOf(a, b, c)
+        residency.tick(parkBudget = 0)
+        residency.closed(b)
+        port.endpoints.remove(b)
+        residency.target(only(d))
+        residency.tick()
+        assertEquals(setOf(a, c), port.endpoints)
+        val visible = plannedWindow(d, pose = desktopFact(d).pose)
+        residency.target(desktopPlan(2, topology = ShellDesktopSnapshot(), windows = mapOf(d to visible)))
+        assertEquals(setOf(a, c, d), port.endpoints)
     }
 
     @Test fun aMovingFrameDoesNoParkingAndIdleFramesSpendAtMostOneSlot() {

@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -171,7 +172,10 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private val canopyEmptyByKey=canopyEmptyPages.values.associateBy {it.key}
     private var preparedCanopyEmpty by mutableStateOf<List<ShellCanopyWorkspace>>(emptyList())
     val allEmptyKeys:List<String> = listOf(emptyKey)+canopyEmptyPages.values.map {it.key}
-    val emptySurfaceKeys get() = if(empty)listOf(emptyKey) else preparedCanopyEmpty.map {canopyEmptyPages.getValue(it).key}
+    private val ordinaryEmptyKeys = listOf(emptyKey)
+    private val canopyEmptyKeys by derivedStateOf { preparedCanopyEmpty.map { canopyEmptyPages.getValue(it).key } }
+    val emptySurfaceKeys get() = if(empty) ordinaryEmptyKeys else canopyEmptyKeys
+    fun isCanopyEmptyKey(key: Any) = key in canopyEmptyByKey
     fun isEmptyKey(key:Any)=key==emptyKey || key in canopyEmptyByKey
     fun emptyOcclusion(key:Any)=canopyEmptyByKey[key]?.occlusion ?: emptyOcclusion
     fun emptyAlpha(key:Any)=canopyEmptyByKey[key]?.alpha ?: 1f
@@ -285,9 +289,21 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private val canopyEmptySurfaces by lazy {canopyEmptyPages.mapValues {(_,page) ->
         Surface(page.key,page.anchor,emptySize,EMPTY_REGION_WIDTH_M)
     }}
-    fun surfaces(): List<Surface> = (if (gestureControlsVisible) gestureSurfaces else compactSurfaces) +
-        (when (menuKey) { canopyOverviewMenuKey -> canopyOverviewMenuSurface; trackOverviewMenuKey -> trackOverviewMenuSurface; ordinaryIndependentMenuKey -> independentMenuSurface; else -> regularMenuSurface })+
-        preparedCanopyEmpty.map {canopyEmptySurfaces.getValue(it)}
+    private val attachedSurfaces by derivedStateOf {
+        val fixed = if (gestureControlsVisible) gestureSurfaces else compactSurfaces
+        val menu = when (menuKey) {
+            canopyOverviewMenuKey -> canopyOverviewMenuSurface
+            trackOverviewMenuKey -> trackOverviewMenuSurface
+            ordinaryIndependentMenuKey -> independentMenuSurface
+            else -> regularMenuSurface
+        }
+        buildList {
+            addAll(fixed)
+            add(menu)
+            for (page in preparedCanopyEmpty) add(canopyEmptySurfaces.getValue(page))
+        }
+    }
+    fun surfaces(): List<Surface> = attachedSurfaces
     fun ownsKey(key: Any) = key == barKey || isMenuKey(key) || isOperationsKey(key) || isEmptyKey(key) || key == tooltipKey || key == desktopBadgeKey
     /** Pre-mount only the at most three real empty pages so their first frames can be ready offstage. */
     fun surfaceAttached(key:Any):Boolean=active && if(isEmptyKey(key))key in emptySurfaceKeys else surfaceVisible(key)
@@ -422,9 +438,23 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
                 (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion))
     }
     private fun syncCanopyEmpty(state:ShellDesktopSnapshot,enabled:Boolean) {
-        val pages=if(enabled && state.mode==ShellDesktopMode.CANOPY)
-            ShellCanopyWorkspace.entries.filter {state.topology.canopyByWorkspace[it].isNullOrEmpty()} else emptyList()
-        if(preparedCanopyEmpty!=pages)preparedCanopyEmpty=pages
+        val showing = enabled && state.mode == ShellDesktopMode.CANOPY
+        // Retain only already requested empty-page rasters on a populated track.
+        // They remain non-interactive, and never participate in the track's orbit.
+        if (!showing && enabled && state.mode == ShellDesktopMode.TILED && !empty) {
+            for (page in canopyEmptyPages.values) if (page.alpha != 0f) {
+                page.alpha = 0f
+                scene.invalidateMasks()
+            }
+            return
+        }
+        val workspaces = ShellCanopyWorkspace.entries
+        val pages = when {
+            !showing -> emptyList()
+            workspaces.all { (it in preparedCanopyEmpty) == state.topology.canopyByWorkspace[it].isNullOrEmpty() } -> preparedCanopyEmpty
+            else -> workspaces.filter { state.topology.canopyByWorkspace[it].isNullOrEmpty() }
+        }
+        if (preparedCanopyEmpty !== pages) preparedCanopyEmpty = pages
         for((workspace,page) in canopyEmptyPages) {
             val before=page.alpha
             val sample=if(workspace in pages)scene.scheduler.canopyPagePresentation(workspace,pose) else null

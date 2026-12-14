@@ -1998,9 +1998,14 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         if(scene.windowFocus.stored(id))protect(ShellResidencyProtection.FOCUS_SHELF)
         return bits
     }
-    override fun hidden(id: WindowId)=id in outgoing || scene.windows[id]?.minimized==true
+    // Outgoing revokes input immediately, but only afterFrame's real hide makes a window parkable.
+    override fun hidden(id: WindowId)=scene.windows[id]?.minimized==true
     override fun restore(id: WindowId)=ensurePresentation(id)
-    override fun park(id: WindowId)=scene.park(id)
+    override fun park(id: WindowId, reason: ShellParkReason): Boolean {
+        if (!android.os.Trace.isEnabled()) return scene.park(id)
+        val source = if (usesHostLayout(id)) "host" else "linux"
+        return ModelRenderTrace.section("ss.window.park.$source.$reason.${id.raw.hashCode()}") { scene.park(id) }
+    }
     override fun close() {
         if(closed)return
         closed=true

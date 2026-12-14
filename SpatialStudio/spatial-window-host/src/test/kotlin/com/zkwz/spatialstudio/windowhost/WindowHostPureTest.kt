@@ -221,6 +221,21 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun hostResizeFitsOnlyTheRasterAndKeepsDensityIndependentOfPixelTruncation() {
+        val small=ModelGeometry(1800,1200,10,1.2f)
+        val large=ModelGeometry(3132,2461,11,2.088f)
+        val fitted=large.hostBodyRaster(2560,1440,1.5f)
+        assertEquals(IntSize(1832,1440),IntSize(fitted.widthPx,fitted.heightPx))
+        assertEquals(1440f/2461f*1.5f,fitted.hostRenderScale,0f)
+        assertEquals(large.widthM,fitted.widthM,0f)
+        assertEquals(large.heightM,fitted.heightM,0f)
+        assertEquals(large.revision,fitted.revision)
+        val restored=small.hostBodyRaster(2560,1440,1.5f)
+        assertEquals(IntSize(1800,1200),IntSize(restored.widthPx,restored.heightPx))
+        assertEquals(1.5f,restored.hostRenderScale,0f)
+    }
+
+    @Test
     fun smallerContainerViewportFitsUsingOneBodyZoomAndTheOriginalMinimum() {
         val sizing=LinuxWindowSizing(1200,800,1040,640)
         val zoom=WindowContainerSpecs.fullHostBodyZoom(WindowContainerSpecs.FULL_HOST_BODY_SCALE,sizing)

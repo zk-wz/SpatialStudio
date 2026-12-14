@@ -37,6 +37,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -257,8 +258,7 @@ fun FileManagerPanel(
                 }
                 LaunchedEffect(directory, hidden) { snapshotFlow { latestContentReady }.first { it }; listState.scrollToItem(0) }
                 var listOrigin by remember { mutableStateOf(Offset.Zero) }
-                val density = LocalDensity.current
-                var rowHeightPx by remember(directory, density.fontScale) { mutableIntStateOf(0) }
+                var rowHeightPx by remember(directory, LocalDensity.current) { mutableIntStateOf(0) }
                 fun showContext(entry: FileEntry?, point: Offset) {
                     val actions = if (enabled && contentReady) contextActions(entry) else emptyList()
                     if (actions.isNotEmpty()) {
@@ -268,7 +268,7 @@ fun FileManagerPanel(
                         lastContextTarget = contextTarget
                     }
                 }
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned { listOrigin = it.positionInWindow() }
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned { listOrigin = it.positionInWindow() }
                     .blankFileActions(enabled && contentReady, { clearSelection() }, { point -> showContext(null, listOrigin + point) })) {
                     when {
                         state.loading && state.path == directory && state.showLoading -> Text(label("正在读取…", "Loading…"))
@@ -276,8 +276,6 @@ fun FileManagerPanel(
                             FileButton({ model.load(directory, request.extensions, hidden) }) { Text(label("重试", "Retry")) }
                         }
                         state.listing != null -> {
-                            val rowHeight = if (rowHeightPx > 0) with(density) { rowHeightPx.toDp() } else 40.dp
-                            val blankHeight = maxOf(96.dp, maxHeight - (rowHeight + 2.dp) * entries.size)
                             LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).workspaceScrollMotion(listState), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 items(entries, key = { it.path }) { entry ->
                                     Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(stiffness = 400f), fadeOutSpec = tween(180))) {
@@ -325,8 +323,16 @@ fun FileManagerPanel(
                                 }
                                 item(key = "file-list-blank-area") {
                                     var blankOrigin by remember { mutableStateOf(Offset.Zero) }
-                                    Box(Modifier.fillMaxWidth().height(blankHeight).onGloballyPositioned { blankOrigin = it.positionInWindow() }
-                                        .blankFileActions(enabled, { clearSelection() }, { point -> showContext(null, blankOrigin + point) }))
+                                    // Only the trailing target needs the viewport. A resize must not
+                                    // subcompose the whole browser or invalidate every row a second time.
+                                    Spacer(Modifier.fillMaxWidth().onGloballyPositioned { blankOrigin = it.positionInWindow() }
+                                        .blankFileActions(enabled, { clearSelection() }, { point -> showContext(null, blankOrigin + point) })
+                                        .layout { measurable, constraints ->
+                                            val viewport = measurable.measure(constraints)
+                                            val row = if (rowHeightPx > 0) rowHeightPx else 40.dp.roundToPx()
+                                            val remaining = viewport.height - (row + 2.dp.roundToPx()) * entries.size
+                                            layout(viewport.width, maxOf(96.dp.roundToPx(), remaining)) { viewport.place(0, 0) }
+                                        }.fillParentMaxHeight())
                                 }
                             }
                             if (listState.canScrollBackward || listState.canScrollForward) BasicScrollIndicator(

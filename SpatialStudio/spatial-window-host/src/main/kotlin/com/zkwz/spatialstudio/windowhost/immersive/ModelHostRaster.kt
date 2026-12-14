@@ -13,6 +13,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.Density
@@ -67,7 +68,14 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     private var source: Source?=null
     private var appliedEffect: ModelHostEffect?=null
     private val redraw=mutableLongStateOf(0L)
-    fun requestFrame() {if(!closed)redraw.longValue++}
+    private var consumedRedraw=0L
+    fun requestFrame() {
+        // A group of animated children can all request the same draw. Only the first
+        // outstanding request writes snapshot state; the requester is not an observer.
+        if(!closed)Snapshot.withoutReadObservation {
+            if(redraw.longValue==consumedRedraw)redraw.longValue=consumedRedraw+1
+        }
+    }
     private fun registerDraw()=scene.drawLayers.register(visual,family,
         {if(visible)active?.drawGeometry else null},
         alwaysOnTop = key is ShellNotificationKey || key==FullSpaceOnboardingKey || key==FullOnboardingCueKey || key==FullOnboardingSuccessKey || key==FullSideControlHintKey,
@@ -358,19 +366,42 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         val local=inputPointMeters(point)?:return null
         return scene.owner.convertPositionFrom(Vector3(local.x,local.y,0f),source)
     }
+    fun drawBody(layer: GraphicsLayer,scope: ContentDrawScope,frame: HostBodyFrame) {
+        consumedRedraw=redraw.longValue
+        val width=scope.size.width.toInt();val height=scope.size.height.toInt()
+        frame.window.hostDrawWidth=width;frame.window.hostDrawHeight=height
+        // Never overwrite the live display-list with an intermediate constrained layout.
+        // A zero-opacity producer still records its real first frame before reveal.
+        if(closed || componentExposure==ShellComponentExposure.NONE ||
+            width!=frame.raster.widthPx || height!=frame.raster.heightPx)return
+        ModelRenderTrace.section("ss.host.body.draw") {
+            ModelRenderTrace.section("ss.host.source") {
+                with(scope) {layer.record {scope.drawContent()}}
+            }
+            submit(layer,width,height,scope,scope.layoutDirection,bodyFrame=frame)
+        }
+    }
     fun draw(layer: GraphicsLayer,width: Int,height: Int,density: Density,direction: LayoutDirection,
-        onCommit: ()->Unit = {},bodyFrame: HostBodyFrame?=null) {
+        onCommit: ()->Unit) {
         if(closed || width<=0 || height<=0)return
-        redraw.longValue
+        consumedRedraw=redraw.longValue
         if(componentExposure==ShellComponentExposure.NONE)return
+        submit(layer,width,height,density,direction,onCommit)
+    }
+    private fun submit(layer: GraphicsLayer,width: Int,height: Int,density: Density,direction: LayoutDirection,
+        onCommit: ()->Unit = {},bodyFrame: HostBodyFrame?=null) {
         val content=scene.content?:return
         val meters=content.convertSize(Vector3(width.toFloat(),height.toFloat(),0f),ViewCoordinateSpace.Local,scene.owner)
         val w=kotlin.math.abs(meters.x);val h=kotlin.math.abs(meters.y)
         if(w<=0 || h<=0)return
         val output=targetFor(width,height,w,h)
-        // Copy scalar density: never retain a DrawScope/ContentDrawScope for a later callback.
-        val captured=Source(layer,output,Density(density.density,density.fontScale),direction,onCommit,bodyFrame)
-        source=captured
+        // Re-recorded pixels live in the layer. Reuse only the immutable routing facts,
+        // never a DrawScope or the previous producer's ticket or completion callback.
+        val current=source
+        val captured=if(current!=null && current.layer===layer && current.target===output &&
+            current.bodyFrame===bodyFrame && current.onCommit===onCommit && current.direction==direction &&
+            current.density.density==density.density && current.density.fontScale==density.fontScale)current
+        else Source(layer,output,Density(density.density,density.fontScale),direction,onCommit,bodyFrame).also {source=it}
         // Stage handles pose, opacity and mask changes independently of the business display-list.
         Snapshot.withoutReadObservation {
             val effect=effects()

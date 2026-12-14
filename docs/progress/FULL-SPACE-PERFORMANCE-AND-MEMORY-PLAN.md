@@ -2,6 +2,8 @@
 
 ## Full 管理模式往返
 
+第四轮按[有限呈现与资源驻留](../design/SPATIAL-SHELL.md#residency)处理旧保护位、实际隐藏与退役的先后关系，复用仍有租约的外壳和穹幕空页。正文按[性能与隐私](../design/SPATIAL-SHELL.md#14-性能与隐私)收敛真实换尺寸的测量与绘制，去掉文件列表因视口变动产生的嵌套组合。对照[第四轮数据](../research/device-validation-phase6.md#full-管理模式往返与手势授权)，按方向同时统计确认后 750ms 及其后至恢复命中的长帧、窗口注册调用及端点冷启动；核对保护解除、用户最小化、快速返回、隐藏命中和关闭释放。
+
 依据[切换和记忆](../design/SPATIAL-SHELL.md#transitions)、[渲染边界](../design/SPATIAL-SHELL.md#14-性能与隐私)和[切换基线](../research/device-validation-phase6.md#full-管理模式往返与手势授权)，先拆分窗口、布局、网格、区域和命中耗时，按几何复用穹幕并后台预备，再减少无效裁切与附件挂载。同一提交链保留目标模式的已提交记忆；真实改尺寸限制在两窗同时准备，逐窗核对首帧，整组提交或恢复。手势按[授权计划](RIGHT-HAND-GESTURE-MODEL-PLAN.md#管理模式授权)处理。
 
 按[二次采集](../research/device-validation-phase6.md#full-管理模式往返与手势授权)分别处理确认、Host 真改尺寸、运动和收尾。优先隔离几何广播、业务状态与附件的重组，收窄菜单、工具条和侧栏更新。由[转换协调与提交语义](../design/SPATIAL-SHELL.md#transitions)中的统一运动事实驱动碰撞与遮挡，保留重定向及输入终态。复测按 90Hz 预算核查全程逐帧分布和落地首击，不用降画质或延长动画换取数字。

@@ -23,6 +23,15 @@ internal fun hostFrameMatchesLogicalSize(requested: ShellContentSize, committed:
     logicalRevision: Long, rasterRevision: Long, confirmedRevision: Long): Boolean =
     committed == requested && confirmedRevision == logicalRevision && confirmedRevision == rasterRevision
 
+/** Fit the real drawing surface, not the logical window. Density uses the unrounded
+ * uniform fit; deriving it again from the truncated pixel width changes dp layout. */
+internal fun ModelGeometry.hostBodyRaster(maxWidth: Int,maxHeight: Int,uiScale: Float): ModelGeometry {
+    val fit=minOf(1f,maxWidth.toFloat()/widthPx,maxHeight.toFloat()/heightPx)
+    if(fit==1f && hostRenderScale==uiScale)return this
+    return ModelGeometry((widthPx*fit).toInt().coerceAtLeast(1),(heightPx*fit).toInt().coerceAtLeast(1),
+        revision,widthM,heightM,hostRenderScale=fit*uiScale)
+}
+
 private val loadingPreviewTint = Color(.48f,.50f,.53f,.58f)
 
 /** One scene-owned resource pool; instance transforms and hit shapes remain independent. */
@@ -688,8 +697,9 @@ internal class ModelWindow(
         (MAX_HOST_PANEL_DP * scene.activity.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
     private fun hostGeometry(value: ModelGeometry): ModelGeometry {
-        val bodyZoom=WindowContainerSpecs.fullHostBodyZoom(scene.host.immersiveBodyZoom(id),
-            sizing.copy(width=value.widthPx,height=value.heightPx))
+        val viewport=if(sizing.width==value.widthPx && sizing.height==value.heightPx)sizing
+            else sizing.copy(width=value.widthPx,height=value.heightPx)
+        val bodyZoom=WindowContainerSpecs.fullHostBodyZoom(scene.host.immersiveBodyZoom(id),viewport)
         val uiScale=scene.host.immersiveContentScale(id)*bodyZoom
         val root=scene.activity.window.decorView
         val metrics=scene.activity.resources.displayMetrics
@@ -702,9 +712,7 @@ internal class ModelWindow(
             return ModelGeometry(pixels.width,pixels.height,value.revision,value.widthM,value.heightM,
                 hostRenderScale=pixels.width.toFloat()/fixed.pixels.width * uiScale)
         }
-        val scale=minOf(1f,maxWidth.toFloat()/value.widthPx,maxHeight.toFloat()/value.heightPx)
-        return ModelGeometry((value.widthPx*scale).toInt().coerceAtLeast(1),(value.heightPx*scale).toInt().coerceAtLeast(1),
-            value.revision,value.widthM,value.heightM,hostRenderScale=scale * uiScale)
+        return value.hostBodyRaster(maxWidth,maxHeight,uiScale)
     }
     private fun createTarget(value: ModelGeometry): Target {
         targetsCreated++
@@ -870,8 +878,10 @@ internal class ModelWindow(
         // Actual frame completion can still finish a pending resize even when its dimensions match.
         revealFrame()
         if(geometryChanged) {
-            scene.hostGeometryCommitted(this)
-            scene.shellForWindow(id).contentCommitted(id)
+            ModelRenderTrace.section("ss.host.body.geometry_commit") {
+                scene.hostGeometryCommitted(this)
+                scene.shellForWindow(id).contentCommitted(id)
+            }
         }
     }
     /** Linux targets carry logical pixels directly; only a framed target defines the committed boundary. */

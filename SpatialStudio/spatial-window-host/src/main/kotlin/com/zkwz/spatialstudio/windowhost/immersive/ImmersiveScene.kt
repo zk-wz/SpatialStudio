@@ -4669,10 +4669,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val position=navigationBar.titlePosition + navigationBar.backgroundOffset
         if(transform.position!=position)transform.position=position
     }
+    private val panelMounts = LongArray(ShellComponentKind.entries.size)
     private fun mountPanel(key: Any,panel: Entity,parent: Entity,window: WindowId?): Boolean {
         var changed=false
         val newPanel=mounted[key]!==panel
         if(newPanel) {
+            if(android.os.Trace.isEnabled()) {
+                val role = componentKind(key,window)
+                ModelRenderTrace.counter("ss.mount.$role", ++panelMounts[role.ordinal])
+            }
             mounted.remove(key)?.let {old ->hostPanelOwners.remove(old);old.enabled=false;old.removeFromParent()}
             mounted[key]=panel
             changed=true

@@ -311,7 +311,7 @@ private fun RegionTextButton(@StringRes label: Int, onClick: () -> Unit, modifie
 @Composable
 internal fun ShellEmptyRegion(scene: ImmersiveScene, region: ShellRegionPresentation,key:String) {
     val raster = rememberModelHostRaster(scene,key,null,inputEnabled=false)
-    val mode = scene.desktopModeForControls()
+    val mode = if (region.isCanopyEmptyKey(key)) ShellDesktopMode.CANOPY else scene.desktopModeForControls()
     ModelRasterScope(raster) {
         ModelPresentationFrame(mode)
         Column(Modifier.fillMaxSize().modelOcclusionLayer(region.emptyOcclusion(key), raster) {region.emptyAlpha(key)}
