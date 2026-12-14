@@ -8,7 +8,9 @@
 
 Smithay 验证 `wl_data_device.start_drag` 的隐式 grab/serial 后，native 产生随机 UUID
 token，并回传源 WindowId 与 evdev 按钮。Host 在接收 upcall 时取得源按钮租约，再在主线程
-调用源 Activity 的 `startDragAndDrop(DRAG_FLAG_GLOBAL)`。
+在 Shared 调用源 Activity 的 `startDragAndDrop(DRAG_FLAG_GLOBAL)`。
+
+Full 的 Linux 正文在同一 Stage 内，接管当前源窗口和按钮匹配的捕获，不发起 Android 全局拖放。同窗拖动使用当前射线与可见正文确定目标，移出时发送空目标，回到正文恢复；松手发送最后位置的 DROP，取消捕获发送 CANCEL，仍使用原令牌和 Smithay 协商。系统拖影与下述 Android ClipData 仅用于 Shared。
 
 Android ClipData 的 MIME 固定为 `application/x-spatialstudio-wayland-dnd`，label 和唯一
 文本 item 都是 token。每个目标必须同时验证 MIME、当前 token 和 DROP item。

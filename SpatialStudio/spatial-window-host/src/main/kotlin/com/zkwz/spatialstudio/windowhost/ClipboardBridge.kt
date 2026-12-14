@@ -4,6 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
+import android.view.KeyEvent
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -52,6 +58,58 @@ object ClipboardBridge {
                 fields = mapOf("clipboard" to "guest_publish_failed", "type" to failure.javaClass.simpleName),
             )
         } finally { imageFile?.let { file -> withContext(Dispatchers.IO) { file.delete() } } }
+    }
+
+    /** Plain Ctrl+V continues through normal key delivery after synchronizing the selection. */
+    internal inline fun handleKey(
+        context: Context, sink: LinuxSurfaceSink, event: KeyEvent, pressed: Set<Int>,
+        hasFocus: () -> Boolean, send: (Int, Boolean) -> Unit,
+    ): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val paste = event.keyCode == LinuxKeycodes.KEYCODE_PASTE ||
+            (event.isCtrlPressed && event.keyCode == LinuxKeycodes.KEYCODE_V)
+        if (down && paste && hasFocus()) offerAndroidClipboard(context, sink)
+        val key = when (event.keyCode) {
+            LinuxKeycodes.KEYCODE_COPY -> LinuxEvdev.KEY_C
+            LinuxKeycodes.KEYCODE_PASTE -> LinuxEvdev.KEY_V
+            LinuxKeycodes.KEYCODE_CUT -> LinuxEvdev.KEY_X
+            else -> return false
+        }
+        if (down) {
+            val ctrl = LinuxEvdev.KEY_LEFTCTRL
+            val held = ctrl in pressed
+            if (!held) send(ctrl, true)
+            send(key, true)
+            send(key, false)
+            if (!held) send(ctrl, false)
+        }
+        return true
+    }
+
+    private fun offerAndroidClipboard(context: Context, sink: LinuxSurfaceSink) {
+        runCatching {
+            val clip = context.getSystemService(ClipboardManager::class.java) ?: return
+            val data = clip.primaryClip ?: return
+            val text = ClipboardBridge.textForGuest(data) ?: return
+            sink.clipboardSet(text, data.description.timestamp)
+            StructuredLog.event(
+                LogLevel.INFO, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
+                fields = mapOf(
+                    "clipboard" to "set",
+                    "mime" to "text/plain",
+                    "bytes" to text.toByteArray(Charsets.UTF_8).size.toString(),
+                ),
+            )
+        }.onFailure {
+            StructuredLog.event(
+                LogLevel.WARN,
+                Component.WINDOW_HOST,
+                Events.ACTIVITY_LIFECYCLE,
+                result = "error",
+                errorCode = ErrorCode.CLIPBOARD_DENIED,
+                fields = mapOf("clipboard" to "read_denied", "type" to it.javaClass.simpleName),
+            )
+        }
     }
 
     fun textForGuest(clip: ClipData?): String? {

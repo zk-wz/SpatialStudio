@@ -202,6 +202,23 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             }
             return false
         }
+        val action = native.actionMasked
+        val button = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_BUTTON_PRESS ||
+            action == MotionEvent.ACTION_BUTTON_RELEASE || action == MotionEvent.ACTION_UP
+        if (mouse && !dispatching && !hasCapture && !scene.modelDragActive && !scene.modelPlacement.hasGrab &&
+            (button || scene.guestPointerCaptured && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_CANCEL)) &&
+            !native.hasTouchpadScroll()) {
+            // Controllers can share SOURCE_MOUSE. Keep their spatial selection on the SDK path.
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_BUTTON_PRESS) {
+                val kind = runCatching { HandInputPolicy.rawKind(native,0) }.getOrNull()
+                if (kind?.startsWith("HANDLE_") == true || kind?.startsWith("GAZE_HANDLE_") == true) return false
+            }
+            val aim = if (action == MotionEvent.ACTION_CANCEL) null else {
+                input?.pointers?.firstOrNull()?.extra?.position3d?.let { scene.framePoint(it,ViewCoordinateSpace.Global) }
+                    ?: pointerSample?.takeIf { it.owner == owner(native) && it.windowPoint == Offset(native.rawX,native.rawY) }?.point
+            }
+            if (scene.guestMouse(native,aim)) return true
+        }
         // Other held model/Guest gestures keep their original Stage input path.
         if(!scene.acceptsContentInput || scene.modelDragActive || scene.modelPlacement.hasGrab || scene.guestPointerCaptured)return false
         if(HandInputPolicy.isHand(native))return false

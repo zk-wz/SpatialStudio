@@ -686,34 +686,6 @@ class LinuxContainerActivity : ComponentActivity() {
         sink()?.onVisibility(id, state?.visibility ?: 1)
     }
 
-    /** Android 16: the source or its leased input-device window must hold focus. Origin token skips loops. */
-    private fun offerAndroidClipboard() {
-        if (!hasWindowFocus() && !sharedKeyboard.hasInputWindowFocus(builtinTarget)) return
-        runCatching {
-            val clip = getSystemService(android.content.ClipboardManager::class.java) ?: return
-            val data = clip.primaryClip ?: return
-            val text = ClipboardBridge.textForGuest(data) ?: return
-            sink()?.clipboardSet(text, data.description.timestamp)
-            StructuredLog.event(
-                LogLevel.INFO, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
-                fields = mapOf(
-                    "clipboard" to "set",
-                    "mime" to "text/plain",
-                    "bytes" to text.toByteArray(Charsets.UTF_8).size.toString(),
-                ),
-            )
-        }.onFailure {
-            StructuredLog.event(
-                LogLevel.WARN,
-                Component.WINDOW_HOST,
-                Events.ACTIVITY_LIFECYCLE,
-                result = "error",
-                errorCode = ErrorCode.CLIPBOARD_DENIED,
-                fields = mapOf("clipboard" to "read_denied", "type" to it.javaClass.simpleName),
-            )
-        }
-    }
-
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         windowInputFocused=hasFocus
@@ -1116,28 +1088,9 @@ class LinuxContainerActivity : ComponentActivity() {
         val pressed = ev.action == KeyEvent.ACTION_DOWN
         observePhysicalKeyboardInput(ev)
         val t = ev.eventTime
-        if (pressed && ev.isCtrlPressed && ev.keyCode == LinuxKeycodes.KEYCODE_V) {
-            // Make the current Android clipboard the Wayland selection before
-            // foot handles its Ctrl+V binding.
-            offerAndroidClipboard()
-        }
-        when (ev.keyCode) {
-            LinuxKeycodes.KEYCODE_COPY -> {
-                if (pressed) injectChord(sink, id, t, LinuxEvdev.KEY_LEFTCTRL, LinuxEvdev.KEY_C)
-                return true
-            }
-            LinuxKeycodes.KEYCODE_PASTE -> {
-                if (pressed) {
-                    offerAndroidClipboard()
-                    injectChord(sink, id, t, LinuxEvdev.KEY_LEFTCTRL, LinuxEvdev.KEY_V)
-                }
-                return true
-            }
-            LinuxKeycodes.KEYCODE_CUT -> {
-                if (pressed) injectChord(sink, id, t, LinuxEvdev.KEY_LEFTCTRL, LinuxEvdev.KEY_X)
-                return true
-            }
-        }
+        if (ClipboardBridge.handleKey(this, sink, ev, pressedKeys,
+                hasFocus = { hasWindowFocus() || sharedKeyboard.hasInputWindowFocus(builtinTarget) },
+                send = { code, down -> forwardKey(sink, id, code, down, t) })) return true
         val scan = LinuxKeycodes.resolve(ev.scanCode, ev.keyCode)
         if (!LinuxKeycodes.isModifier(scan)) {
             syncModifiers(sink, id, ev, t)
@@ -1226,20 +1179,6 @@ class LinuxContainerActivity : ComponentActivity() {
         val isDown = scan in pressedKeys || scan in pcPressedKeys
         if (wasDown != isDown) sink.onKey(id, scan, isDown, t)
         else if (repeat && pressed && isDown && !LinuxKeycodes.isModifier(scan)) sink.onKeyRepeat(id, scan, t)
-    }
-
-    private fun injectChord(
-        sink: LinuxSurfaceSink,
-        id: WindowId,
-        t: Long,
-        modifier: Int,
-        key: Int,
-    ) {
-        val modifierWasPressed = modifier in pressedKeys
-        if (!modifierWasPressed) forwardKey(sink, id, modifier, true, t)
-        forwardKey(sink, id, key, true, t)
-        forwardKey(sink, id, key, false, t)
-        if (!modifierWasPressed) forwardKey(sink, id, modifier, false, t)
     }
 
     private fun releasePressedInput(id: WindowId) {

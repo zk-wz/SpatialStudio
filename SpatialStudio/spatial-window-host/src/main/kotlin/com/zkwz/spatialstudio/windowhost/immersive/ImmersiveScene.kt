@@ -790,6 +790,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private var capture: Pair<Long,ModelWindow>?=null
     private var guestFocusOnly=false
     private val pressed=linkedSetOf<Int>()
+    private var guestMouseDevice: Int? = null
+    private var guestContactPoint: Vector3? = null
+    private var guestDrag: GuestDragRequest? = null
     private val keys=linkedSetOf<Int>()
     private var closed=false
     private var active by mutableStateOf(true)
@@ -1514,17 +1517,19 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
 
     fun rasterOnRay(origin: Vector3,point: Vector3)=rasterByRayHit(entityOnRay(origin,point),origin,point)
-    /** Passive mouse motion/wheel must not wait for the SDK's press-started gesture detector. */
-    fun guestHit(entity: Entity,origin: Vector3,point: Vector3): Pair<ModelWindow,androidx.compose.ui.geometry.Offset>? {
-        if(!acceptsInput || modelDragActive || guestPointerCaptured)return null
-        val window=targets[hitPlanes.canonical(entity)]?.takeIf {it.control==ModelControl.CONTENT}?.window?:return null
-        if(window.hostContent!=null || !window.contentInteractive || window.minimized || panels.modal(window.id))return null
+    private fun guestPlanePoint(window: ModelWindow, origin: Vector3, point: Vector3): Vector3? {
         val h=window.plane.convertPositionFrom(origin,owner)
         val q=window.plane.convertPositionFrom(point,owner)
         if(abs(q.z-h.z)<.00001f)return null
         val t=-h.z/(q.z-h.z)
         if(t<=0f)return null
-        val p=h+(q-h)*t
+        return h+(q-h)*t
+    }
+    fun guestHit(entity: Entity,origin: Vector3,point: Vector3): Pair<ModelWindow,androidx.compose.ui.geometry.Offset>? {
+        if(!acceptsInput || modelDragActive || guestPointerCaptured)return null
+        val window=targets[hitPlanes.canonical(entity)]?.takeIf {it.control==ModelControl.CONTENT}?.window?:return null
+        if(window.hostContent!=null || !window.contentInteractive || window.minimized || panels.modal(window.id))return null
+        val p=guestPlanePoint(window,origin,point) ?: return null
         val surface=window.surfacePixels(p) ?: return null
         if(!window.visiblePixels(surface))return null
         return window to surface
@@ -1534,12 +1539,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val role=targets[hitPlanes.canonical(entity)]?.takeIf {it.control==ModelControl.CONTENT}?:return false
         val window=role.window
         if(window.hostContent!=null || !window.contentInteractive || window.minimized || !shell.isInteractive(window.id) || panels.modal(window.id))return false
-        val h=window.plane.convertPositionFrom(origin,owner)
-        val q=window.plane.convertPositionFrom(point,owner)
-        if(abs(q.z-h.z)<.00001f)return false
-        val t=-h.z/(q.z-h.z)
-        if(t<=0f)return false
-        val p=h+(q-h)*t
+        val p=guestPlanePoint(window,origin,point) ?: return false
         val surface=window.surfacePixels(p) ?: return false
         if(!window.visiblePixels(surface))return false
         val x=surface.x;val y=surface.y
@@ -1693,11 +1693,49 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
 
+    override fun startGuestDrag(request: GuestDragRequest): Boolean {
+        val held = capture ?: return false
+        if (!acceptsInput || held.second.id.raw != request.sourceWindowId || request.button !in pressed) return false
+        guestDrag = request
+        memberClick.cancel(ShellInputOwner.CONTENT_LINUX,held.first)
+        // Offer the target even when the mouse stops immediately after crossing the drag threshold.
+        activity.window.decorView.post {
+            if (guestDrag == request) sendGuestDrag(held.second,request,GuestDragAction.MOTION,android.os.SystemClock.uptimeMillis())
+        }
+        return true
+    }
+
+    override fun endGuestDrag(dragId: String) {
+        if (guestDrag?.dragId != dragId) return
+        guestDrag = null
+        pressed.clear() // Smithay already released the grab.
+        releaseButtons()
+    }
+
+    private fun sendGuestDrag(window: ModelWindow, request: GuestDragRequest, action: GuestDragAction, time: Long) {
+        val position = guestContactPoint
+        val target = if (action == GuestDragAction.CANCEL || position == null || !window.contentInteractive ||
+            !shell.isInteractive(window.id) || panels.modal(window.id) || window.bodyFocusOnly) null else {
+            val eye = head.latestData?.hmdPose?.position?.let { owner.convertPositionFrom(it,null) }
+            val entity = eye?.let { entityOnRay(it,window.plane.convertPositionTo(position,owner)) }
+            val hit = entity?.let { targets[hitPlanes.canonical(it)] }
+            if (hit?.window === window && hit.control == ModelControl.CONTENT)
+                window.surfacePixels(position)?.takeIf(window::visiblePixels)
+            else null
+        }
+        sink.onGuestDragEvent(request.dragId,target?.let { window.id },action,target?.x ?: 0f,target?.y ?: 0f,time)
+    }
+
     private fun finishGuestContact(pointer: Long,time: Long,cancelled: Boolean) {
         val held=capture?:return
         if(held.first!=pointer)return
         val id=held.second.id
         val focusOnly=guestFocusOnly
+        guestDrag?.let { request ->
+            guestDrag = null
+            sendGuestDrag(held.second,request,if (cancelled) GuestDragAction.CANCEL else GuestDragAction.DROP,time)
+            pressed.clear()
+        }
         guestScrollStream?.let {stream ->
             guestScrollStream=null
             val outputs=if(cancelled)guestDragScroll.cancel()else guestDragScroll.end(stream,guestScrollPoint.x,guestScrollPoint.y)
@@ -1706,6 +1744,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         pressed.toList().forEach { sink.onPointerButton(id,it,false,time) }
         if(pressed.isNotEmpty())sink.onPointerFrame(id,time)
         pressed.clear();capture=null;guestFocusOnly=false
+        guestMouseDevice=null
+        guestContactPoint=null
         interactions.finish(ShellInputOwner.CONTENT_LINUX,id,pointer)
         if(cancelled || focusOnly)memberClick.cancel(ShellInputOwner.CONTENT_LINUX,pointer)
         else memberClick.up(ShellInputOwner.CONTENT_LINUX,pointer)?.let(shell::memberConfirmed)
@@ -2373,7 +2413,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }
         }
         val heldCapture=capture
-        if(heldCapture!=null) {
+        if(heldCapture!=null && guestMouseDevice==null) {
             val released=event.changes.firstOrNull {it.id.value==heldCapture.first && !it.pressed}
             if(released!=null &&
                 !event.buttons.isPrimaryPressed && !event.buttons.isSecondaryPressed && !event.buttons.isTertiaryPressed &&
@@ -2387,7 +2427,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
     fun pointer(infos: List<SpatialPointerInfo>): Boolean {
-        if(!acceptsContentInput)return false
+        if(!acceptsContentInput || guestMouseDevice!=null)return false
         if (passthroughDrawing != null && infos.any { it.kind != InteractionKind.Pointer }) return true
         if (acceptsInput || onboarding.environmentObjectInput) modelPlacement.pointer(infos)?.let { return it }
         var hostHandled=false
@@ -2422,16 +2462,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(window.hostContent!=null)continue
             if(capture==null && window.effectiveSideHandLocked && isHandContact(info))continue
             val pointerPacket=metadata[info.pointerId.value]?.takeIf { it.time==info.uptimeMillis }
-            // The SDK contact can be unpressed when a hardware side button is held.
-            val sideButtonHeld=pointerPacket?.let {
-                it.mouse && (LinuxEvdev.BTN_SIDE in it.buttons || LinuxEvdev.BTN_EXTRA in it.buttons)
-            } == true
-            if(capture?.first==info.pointerId.value && (info.isUpEvent() || !info.pressed) && !sideButtonHeld) {
-                if(info.isUpEvent() && guestScrollStream!=null) {
+            val mouseHeld=pointerPacket?.let { it.mouse && it.buttons.isNotEmpty() } == true
+            if(capture?.first==info.pointerId.value && (info.isUpEvent() || !info.pressed) && !mouseHeld) {
+                if(info.isUpEvent() && !guestFocusOnly) {
                     val terminal=guestPointerOnPlane(window,info)
-                    window.surfacePixels(terminal)?.let {guestScrollPoint=it}
+                    guestContactPoint=terminal
+                    window.surfacePixels(terminal)?.let { surface ->
+                        if(guestScrollStream!=null) guestScrollPoint=surface
+                        else if(guestDrag==null && pressed.isNotEmpty()) sink.onPointerMotion(window.id,surface.x,surface.y,info.uptimeMillis)
+                    }
                 }
-                // A normal SDK release keeps the click; only a non-transition unpressed sample is a cancel.
                 finishGuestContact(info.pointerId.value,info.uptimeMillis,
                     cancelled=!info.isUpEvent() && !info.pressed)
                 continue
@@ -2455,63 +2495,126 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(window.minimized || !shell.isInteractive(window.id) || panels.modal(window.id))continue
             val metadata=pointerPacket?:continue
             val p=guestPointerOnPlane(window,info)
-            val surface=window.surfacePixels(p) ?: continue
-            if(capture==null && !window.visiblePixels(surface))continue
-            val x=surface.x;val y=surface.y
-            // Window-local metres for the physical click slop: the plane is the full texture,
-            // the frame root is the visible body.
-            val bodyX=p.x+window.viewportOffset.x
-            val bodyY=p.y+window.viewportOffset.y
-            if(!x.isFinite() || !y.isFinite())continue
-            if(capture?.first==info.pointerId.value)interactions.refresh(ShellInputOwner.CONTENT_LINUX,window.id,info.pointerId.value)
-            val requested=metadata.buttons.toMutableSet()
-            if(!metadata.mouse && info.pressed)requested+=LinuxEvdev.BTN_LEFT
-            if(requested.isNotEmpty() && capture==null) {
-                if (!interactions.begin(ShellInputOwner.CONTENT_LINUX, window.id, info.pointerId.value)) continue
-                if(metadata.mouse && LinuxEvdev.BTN_LEFT in requested)pointerResizeFrameClick(window.id)
-                // An attached Host editor can share the Guest's WindowId. A content press
-                // explicitly returns keyboard ownership to the Guest even in that case.
-                if(focused==window.id && textInput.session!=null) {
-                    textInput.blur()
-                    clearNativeFocus()
-                    sink.onFocus(window.id,true)
-                }
-                activate(window.id)
-                capture=info.pointerId.value to window;ime.offer()
-                shell.pauseNavigationForPress()
-                guestContact=nextContactId()
-                if(dragScrollEnabled && requested==setOf(LinuxEvdev.BTN_LEFT)) {
-                    val stream=DragScrollGesture.Stream(0,DragScrollGesture.Channel.TOUCH,info.uptimeMillis)
-                    guestScrollStream=stream
-                    val slop=android.view.ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
-                    emitGuestDragScroll(window,guestDragScroll.begin(stream,x,y,slop),info.uptimeMillis)
-                }
-                memberClick.down(ShellInputOwner.CONTENT_LINUX,window.id,info.pointerId.value,bodyX,bodyY)
-                inputContact("guest","down",guestContact,info.pointerId.value,window.id,
-                    mapOf("target" to "true","delivered" to "true"))
-            } else if(capture?.first==info.pointerId.value) memberClick.move(ShellInputOwner.CONTENT_LINUX,info.pointerId.value,bodyX,bodyY)
-            guestScrollStream?.let {stream ->
-                guestScrollPoint=surface
-                emitGuestDragScroll(window,guestDragScroll.move(stream,x,y),info.uptimeMillis)
-            }
-            if(guestScrollStream!=null)continue
-            sink.onPointerMotion(window.id,x,y,info.uptimeMillis)
-            if ((LinuxEvdev.BTN_SIDE in pressed) != (LinuxEvdev.BTN_SIDE in requested)) {
-                host.backInputCoordinator.claimKeyDelivery(info.uptimeMillis, android.os.SystemClock.uptimeMillis())
-            }
-            (pressed-requested).forEach {sink.onPointerButton(window.id,it,false,info.uptimeMillis)}
-            (requested-pressed).forEach {sink.onPointerButton(window.id,it,true,info.uptimeMillis)}
-            pressed.clear();pressed.addAll(requested)
-            sink.onPointerFrame(window.id,info.uptimeMillis)
-            if(metadata.scrollX!=0f || metadata.scrollY!=0f) {
-                memberClick.cancel(ShellInputOwner.CONTENT_LINUX,info.pointerId.value)
-                sink.onPointerAxis(window.id,androidScrollToWayland(-metadata.scrollY),androidScrollToWayland(metadata.scrollX),PointerAxisSource.WHEEL,info.uptimeMillis)
-                sink.onPointerFrame(window.id,info.uptimeMillis)
-            }
-            if(requested.isEmpty() && capture?.first==info.pointerId.value)
-                finishGuestContact(info.pointerId.value,info.uptimeMillis,cancelled=false)
+            deliverGuestPointer(window,info.pointerId.value,p,metadata,info.pressed)
         }
         return false
+    }
+
+    /** Physical buttons may arrive only as generic motion, without a spatial select gesture. */
+    internal fun guestMouse(event: MotionEvent, point: Vector3?): Boolean {
+        val action = event.actionMasked
+        val pointer = event.getPointerId(0).toLong()
+        val held = capture
+        if (held == null && action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_BUTTON_PRESS) return false
+        if (held != null && (guestMouseDevice != event.deviceId || held.first != pointer)) return false
+        if (action == MotionEvent.ACTION_CANCEL) {
+            if (held == null) return false
+            releaseButtons()
+            return true
+        }
+        val buttons = linkedSetOf<Int>()
+        for (mask in mouseButtonMasks) {
+            if (event.isButtonPressed(mask)) linuxPointerButton(mask)?.let(buttons::add)
+        }
+        when (action) {
+            MotionEvent.ACTION_BUTTON_PRESS -> linuxPointerButton(event.actionButton)?.let(buttons::add)
+            MotionEvent.ACTION_BUTTON_RELEASE -> linuxPointerButton(event.actionButton)?.let(buttons::remove)
+            MotionEvent.ACTION_UP -> buttons.clear()
+            MotionEvent.ACTION_MOVE -> if (held != null && buttons.isEmpty()) buttons.addAll(pressed)
+        }
+        val eye = head.latestData?.hmdPose?.position?.let { owner.convertPositionFrom(it,null) }
+        val window = held?.second ?: run {
+            if (buttons.isEmpty() || point == null || eye == null || !acceptsInput) return false
+            val entity = entityOnRay(eye,point) ?: return false
+            val hit = targets[hitPlanes.canonical(entity)] ?: return false
+            if (hit.control != ModelControl.CONTENT || hit.window.hostContent != null ||
+                !hit.window.contentInteractive || hit.window.bodyFocusOnly || !shell.isInteractive(hit.window.id) ||
+                panels.modal(hit.window.id) || rasterByRayHit(entity,eye,point) != null) return false
+            hit.window
+        }
+        val local = if (eye != null && point != null) guestPlanePoint(window,eye,point) else null
+        val position = local ?: guestContactPoint ?: return false
+        if (held == null) {
+            val surface = window.surfacePixels(position) ?: return false
+            if (!window.visiblePixels(surface)) return false
+            uiInput.selectInputSource(WorkspaceInputSource.POINTER)
+            panels.dismissOutside(window.id,null)
+        }
+        val sample = Metadata(event.eventTime,buttons,true,0f,0f,false,event.deviceId)
+        deliverGuestPointer(window,pointer,position,sample,false)
+        if (capture != null) guestMouseDevice = event.deviceId
+        // Scroll mode defers its click until Up. A retired Surface also still owes a release.
+        if (capture != null && buttons.isEmpty() && action != MotionEvent.ACTION_MOVE)
+            finishGuestContact(pointer,event.eventTime,cancelled=false)
+        return held != null || capture != null
+    }
+
+    private val mouseButtonMasks = intArrayOf(MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_SECONDARY,
+        MotionEvent.BUTTON_TERTIARY, MotionEvent.BUTTON_BACK, MotionEvent.BUTTON_FORWARD)
+
+    private fun deliverGuestPointer(window: ModelWindow, pointer: Long, p: Vector3, metadata: Metadata, contactPressed: Boolean) {
+        val time = metadata.time
+        val surface=window.surfacePixels(p) ?: return
+        if(capture==null && !window.visiblePixels(surface))return
+        val x=surface.x;val y=surface.y
+        // Window-local metres for the physical click slop: the plane is the full texture,
+        // the frame root is the visible body.
+        val bodyX=p.x+window.viewportOffset.x
+        val bodyY=p.y+window.viewportOffset.y
+        if(!x.isFinite() || !y.isFinite())return
+        if(capture?.first==pointer)interactions.refresh(ShellInputOwner.CONTENT_LINUX,window.id,pointer)
+        val requested=metadata.buttons.toMutableSet()
+        if(!metadata.mouse && contactPressed)requested+=LinuxEvdev.BTN_LEFT
+        if(requested.isNotEmpty() && capture==null) {
+            if (!interactions.begin(ShellInputOwner.CONTENT_LINUX, window.id, pointer)) return
+            if(metadata.mouse && LinuxEvdev.BTN_LEFT in requested)pointerResizeFrameClick(window.id)
+            // An attached Host editor can share the Guest's WindowId. A content press
+            // explicitly returns keyboard ownership to the Guest even in that case.
+            if(focused==window.id && textInput.session!=null) {
+                textInput.blur()
+                clearNativeFocus()
+                sink.onFocus(window.id,true)
+            }
+            activate(window.id)
+            capture=pointer to window;ime.offer()
+            shell.pauseNavigationForPress()
+            guestContact=nextContactId()
+            if(dragScrollEnabled && requested==setOf(LinuxEvdev.BTN_LEFT)) {
+                val stream=DragScrollGesture.Stream(0,DragScrollGesture.Channel.TOUCH,time)
+                guestScrollStream=stream
+                val slop=android.view.ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
+                emitGuestDragScroll(window,guestDragScroll.begin(stream,x,y,slop),time)
+            }
+            memberClick.down(ShellInputOwner.CONTENT_LINUX,window.id,pointer,bodyX,bodyY)
+            inputContact("guest","down",guestContact,pointer,window.id,
+                mapOf("target" to "true","delivered" to "true"))
+        } else if(capture?.first==pointer) memberClick.move(ShellInputOwner.CONTENT_LINUX,pointer,bodyX,bodyY)
+        if (capture?.first == pointer) guestContactPoint = p
+        guestDrag?.let { request ->
+            if (request.button in requested) sendGuestDrag(window,request,GuestDragAction.MOTION,time)
+            else finishGuestContact(pointer,time,cancelled=false)
+            return
+        }
+        guestScrollStream?.let {stream ->
+            guestScrollPoint=surface
+            emitGuestDragScroll(window,guestDragScroll.move(stream,x,y),time)
+        }
+        if(guestScrollStream!=null)return
+        sink.onPointerMotion(window.id,x,y,time)
+        if ((LinuxEvdev.BTN_SIDE in pressed) != (LinuxEvdev.BTN_SIDE in requested)) {
+            host.backInputCoordinator.claimKeyDelivery(time, android.os.SystemClock.uptimeMillis())
+        }
+        (pressed-requested).forEach {sink.onPointerButton(window.id,it,false,time)}
+        (requested-pressed).forEach {sink.onPointerButton(window.id,it,true,time)}
+        pressed.clear();pressed.addAll(requested)
+        sink.onPointerFrame(window.id,time)
+        if(metadata.scrollX!=0f || metadata.scrollY!=0f) {
+            memberClick.cancel(ShellInputOwner.CONTENT_LINUX,pointer)
+            sink.onPointerAxis(window.id,androidScrollToWayland(-metadata.scrollY),androidScrollToWayland(metadata.scrollX),PointerAxisSource.WHEEL,time)
+            sink.onPointerFrame(window.id,time)
+        }
+        if(requested.isEmpty() && capture?.first==pointer)
+            finishGuestContact(pointer,time,cancelled=false)
     }
     private fun guestPointerOnPlane(window: ModelWindow,info: SpatialPointerInfo): Vector3 {
         val point=resolvePointerHit(info).point ?: checkNotNull(content).convertPosition(Vector3(info.x,info.y,info.z),ViewCoordinateSpace.Local,owner)
@@ -3023,6 +3126,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(host.workspace.state.value.switching || panels.modal(id) || LinuxKeycodes.isSystemKey(event.keyCode))return false
         if(event.action!=KeyEvent.ACTION_DOWN && event.action!=KeyEvent.ACTION_UP)return false
         ime.observePhysicalKey(event)
+        if (ClipboardBridge.handleKey(activity, sink, event, keys, activity::hasWindowFocus) { code, down ->
+                sink.onKey(id, code, down, event.eventTime)
+            }) return true
         val scan=LinuxKeycodes.resolve(event.scanCode,event.keyCode)
         if(scan==0)return false
         if(event.isPhysicalKeyboardPress())keyboard.physicalTyping(id)

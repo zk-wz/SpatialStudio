@@ -186,6 +186,8 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
 
 /** Presentation endpoints are replaceable; these methods never create or launch a Guest process. */
 internal interface ImmersiveWindowPresenter : AutoCloseable {
+    fun startGuestDrag(request: GuestDragRequest): Boolean
+    fun endGuestDrag(dragId: String)
     val acceptsInput: Boolean
     fun openOnboarding()
     val modelPlacement: ImmersiveModelPlacement

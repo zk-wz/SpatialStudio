@@ -674,13 +674,16 @@ class SpatialWindowHost(
 
     /** Called on the same main queue as all other window callbacks. */
     fun startGuestDrag(request: GuestDragRequest): Boolean =
-        linuxDragEndpoints[WindowId(request.sourceWindowId)]?.get()?.startGuestDrag(request) == true
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE)
+            workspace.presenter?.startGuestDrag(request) == true
+        else linuxDragEndpoints[WindowId(request.sourceWindowId)]?.get()?.startGuestDrag(request) == true
 
     fun updateGuestDragIcon(request: GuestDragRequest, width: Int, height: Int, rgba: ByteArray) {
         linuxDragEndpoints[WindowId(request.sourceWindowId)]?.get()?.updateGuestDragIcon(request.dragId, width, height, rgba)
     }
 
     fun endGuestDrag(request: GuestDragRequest) {
+        workspace.presenter?.endGuestDrag(request.dragId)
         linuxDragEndpoints[WindowId(request.sourceWindowId)]?.get()?.endGuestDrag(request.dragId)
     }
 

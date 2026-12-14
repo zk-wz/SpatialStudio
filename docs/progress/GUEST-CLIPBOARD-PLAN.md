@@ -9,3 +9,11 @@
 ## 交付状态
 
 2026-12-10 静态差异检查、`:app:assembleDebug checkModuleBoundaries`（318项任务）及 `install-linux.sh --configuration Debug --no-launch` 成功。原生及 Kotlin 调用链完成编译，保留应用数据，未启动或执行主机、真机动态测试；系统粘贴结果待用户手测，Release 不在范围。
+
+## 跨空间粘贴与 Full 鼠标
+
+2026-12-15｜用户确认原问题已解决。用户反馈 Shared 复制后 Full 粘贴失败、Full 中 VS Code 右键无响应、Shared 可重排标签而 Full 不行。静态发现 Full 缺少粘贴前导入，空间接触状态可能提前结束实体键，普通松手未送终点。依据[剪贴板](../design/SPATIAL-SHELL.md#linux-复制与系统剪贴板)与[实体鼠标](../design/SPATIAL-SHELL.md#linux-正文的实体鼠标)，先统一焦点内粘贴，再让 Stage 在原正文捕获中处理[Android 按键](https://developer.android.com/reference/android/view/MotionEvent)与最终投影。模块边界、Debug 构建与仅安装后交用户手测 Android 及 Linux 来源的跨空间粘贴、右键菜单、快慢拖动、滚动模式和窗口控件。
+
+静态追踪发现应用发起 Wayland 拖放后合成器阻止普通按键和移动，原接收端仅在 Shared 注册，Full 请求会取消。复用[拖放协议](../../protocol/guest-drag-v1.md)，由 Full 当前捕获投递同窗移动、离开、放下与取消，按原令牌结束。参照[Shared 真机记录](../research/device-validation-phase6.md#跨空间拖放系统前置与实现边界)，覆盖重排、拖出后返回及取消后的再次点击。
+
+2026-12-15｜两空间共用键盘粘贴及剪贴板专用键处理，Full 已接入实体按键、原窗坐标及同窗 Wayland 拖放。差异静态检查、模块边界、窗口单测源码编译和 Debug 组装通过，常规 Debug 保留数据仅安装成功。用户安装后反馈原问题已解决，未逐项说明测试范围。Agent 未启动应用或执行测试。
