@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.dsl.DefaultWindowContainer
@@ -70,12 +71,11 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
         StudioTaskIcon()
         // SpatialUI does not inject its audio provider into a custom WindowContainer;
         // provide the SDK implementation so StateSuccess is not a silent no-op.
-        val context = LocalContext.current
-        val audioPlayer = remember(context) {
+        val view = LocalView.current
+        val audioPlayer = remember(view) {
             runCatching {
                 val type = Class.forName("com.pico.spatial.ui.platform.SpatialAudioEffectPlayerImpl")
-                type.getConstructor(Long::class.javaPrimitiveType, android.content.Context::class.java)
-                    .newInstance(0L, context) as SpatialAudioEffectPlayer
+                type.getConstructor(android.view.View::class.java).newInstance(view) as SpatialAudioEffectPlayer
             }.getOrNull()
         }
         DisposableEffect(audioPlayer) {
