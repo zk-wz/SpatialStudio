@@ -14,7 +14,9 @@ sys.path.insert(0,str(ROOT/'scripts'))
 from lib.artifact import download,sha,open_tar
 
 def extract_usr(stream,staging):
-    with tarfile.open(fileobj=stream,mode='r|*') as archive:
+    # The base archive contains usr/lib hardlinks to usr/bin. The data filter
+    # must be able to reread their targets even though bin is not extracted.
+    with tarfile.open(fileobj=stream,mode='r:*' if stream.seekable() else 'r|*') as archive:
         for member in archive:
             name=member.name.removeprefix('./')
             if not name.startswith(('usr/include/','usr/lib/','usr/share/pkgconfig/')): continue
