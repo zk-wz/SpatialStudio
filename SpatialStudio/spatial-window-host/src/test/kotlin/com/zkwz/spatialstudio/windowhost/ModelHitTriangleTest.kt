@@ -6,6 +6,85 @@ import kotlin.math.*
 import kotlin.random.Random
 
 class ModelHitTriangleTest {
+    @Test fun clippedFanPreservesPhysicalExtentAndBothSidesOfTheDiagonal() {
+        val mesh=mutableListOf<ModelHitTriangle.Instance>()
+        ModelHitTriangle.appendFan(listOf(
+            ModelHitTriangle.Point(.25f,.125f),ModelHitTriangle.Point(.75f,.125f),
+            ModelHitTriangle.Point(.75f,.5f),ModelHitTriangle.Point(.25f,.5f)
+        ),4f,2f,mesh)
+        assertEquals(2,mesh.size)
+        assertEquals(1.5,mesh.sumOf {it.width.toDouble()*it.height/2},1e-7)
+        assertEquals(setOf(1f to -.75f,-1f to 0f),mesh.map {it.x to it.y}.toSet())
+    }
+
+    private class Target {
+        var geometry: ModelHitTriangle.Instance?=null
+        var enabled=false
+    }
+    private class Aperture(capacity: Int) : ModelHitTriangle.Pool<Target>(capacity) {
+        val targets=mutableSetOf<Target>()
+        var visible=false
+        var transforms=0
+        var switches=0
+        val hits get()=targets.filter {visible && it.enabled}.map {it.geometry}
+        override fun create()=Target().also {targets.add(it)}
+        override fun transform(target: Target,value: ModelHitTriangle.Instance) {
+            transforms++
+            target.geometry=value
+        }
+        override fun enable(target: Target,enabled: Boolean) {
+            switches++
+            target.enabled=enabled
+        }
+        override fun showGroup(enabled: Boolean) {visible=enabled}
+        override fun destroy(target: Target) {targets.remove(target)}
+    }
+
+    @Test fun suspensionAndReturnDoNotRestoreTheOtherApertureOrRewriteAnUnchangedLeaf() {
+        val a=ModelHitTriangle.Instance(0f,0f,1f,1f,0f)
+        val b=a.copy(x=1f)
+        val c=a.copy(x=-1f)
+        val pool=Aperture(3)
+        pool.apply(mutableListOf(a,b))
+        val writes=pool.switches
+        pool.hide()
+        assertTrue(pool.hits.isEmpty())
+        pool.apply(mutableListOf(b,a))
+        assertEquals(writes,pool.switches)
+        assertEquals(2,pool.transforms)
+        pool.hide()
+        pool.apply(mutableListOf(c,b))
+        assertEquals(setOf(c,b),pool.hits.toSet())
+        pool.hide()
+        pool.apply(mutableListOf(a,b))
+        assertEquals(setOf(a,b),pool.hits.toSet())
+        assertEquals(3,pool.transforms)
+        // Even a subpixel change on resume must replace the old physical edge.
+        val narrower=a.copy(width=1f.nextDown())
+        pool.hide()
+        pool.apply(mutableListOf(narrower,b))
+        assertEquals(setOf(narrower,b),pool.hits.toSet())
+        assertEquals(4,pool.transforms)
+        pool.close()
+        assertTrue(pool.targets.isEmpty())
+    }
+
+    @Test fun retainedLimitNeverTruncatesLiveClippingAndMatchesAreConsumedOnce() {
+        val a=ModelHitTriangle.Instance(0f,0f,1f,1f,0f)
+        val b=a.copy(x=1f)
+        val c=a.copy(x=2f)
+        val pool=Aperture(2)
+        pool.apply(mutableListOf(a,b,c))
+        assertEquals(setOf(a,b,c),pool.hits.toSet())
+        pool.apply(mutableListOf(c,c,a))
+        assertEquals(2,pool.hits.count {it==c})
+        assertEquals(1,pool.hits.count {it==a})
+        assertEquals(4,pool.transforms)
+        pool.hide()
+        assertEquals(2,pool.targets.size)
+        pool.apply(mutableListOf(b))
+        assertEquals(listOf(b),pool.hits)
+    }
     @Test fun partitionsKeepAreaAndStayInsideOriginalTriangles() {
         val random=Random(137)
         repeat(2000) {

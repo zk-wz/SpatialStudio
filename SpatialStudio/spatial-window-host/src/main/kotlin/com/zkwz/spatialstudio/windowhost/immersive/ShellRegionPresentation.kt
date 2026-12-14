@@ -213,13 +213,19 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     var hoveredPage by mutableStateOf<ShellRegionPage?>(null); private set
     fun observeBarHover(value: ShellRegionPage?) { hoveredPage = value }
     private val cornerPixels = mutableMapOf<Any, Float>()
+    private data class HitOutline(val width: Float, val height: Float, val radius: Float, val polygons: List<List<Offset>>)
+    private val hitOutlines = mutableMapOf<Any, HitOutline>()
     fun recordCorner(key: Any, pixels: Float) { cornerPixels[key] = pixels }
     fun hitPolygons(key: Any): List<List<Offset>> {
         val geometry = scene.hostRasters[key]?.presentationGeometry ?: return emptyList()
         val w = geometry.widthPx.toFloat()
         val h = geometry.heightPx.toFloat()
         val radius = if (key == barKey) h / 2f else minOf(cornerPixels[key] ?: 0f, w / 2f, h / 2f)
-        return listOf(navigationRoundedOutline(w, h, radius).map { Offset(.5f + it.x / w, .5f - it.y / h) })
+        val cached = hitOutlines[key]
+        if (cached != null && cached.width == w && cached.height == h && cached.radius == radius) return cached.polygons
+        val polygons = listOf(navigationRoundedOutline(w, h, radius).map { Offset(.5f + it.x / w, .5f - it.y / h) })
+        hitOutlines[key] = HitOutline(w, h, radius, polygons)
+        return polygons
     }
     val operationsOpen get() = page == ShellRegionPage.OPERATIONS
     var active by mutableStateOf(false); private set

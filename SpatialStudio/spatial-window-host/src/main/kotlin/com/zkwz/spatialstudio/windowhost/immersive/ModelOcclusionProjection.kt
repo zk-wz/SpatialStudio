@@ -1,9 +1,10 @@
 package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.ui.geometry.Offset
-
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
+
+private fun Vector3.finitePosition() = x.isFinite() && y.isFinite() && z.isFinite()
 
 /** A view aperture intersected with a receiver plane, without a 3D cone, grid or perspective divide. */
 internal class ModelOcclusionProjection(eye: Vector3,origin: Vector3,u: Vector3,v: Vector3,halfWidth: Float,halfHeight: Float,
@@ -13,20 +14,31 @@ internal class ModelOcclusionProjection(eye: Vector3,origin: Vector3,u: Vector3,
     private val planeCount=depthPlane+1
     private val planes=FloatArray(planeCount*3)
     private val valid=abs(eye.z)>.00001f && halfWidth>0 && halfHeight>0 &&
-        listOf(eye,origin,u,v).all {it.x.isFinite() && it.y.isFinite() && it.z.isFinite()}
+        eye.finitePosition() && origin.finitePosition() && u.finitePosition() && v.finitePosition()
     init {
         val sign=if(eye.z>=0)1f else -1f
         // D, Nx, Ny describe intersection coordinates (Nx/D, Ny/D) at the aperture.
-        val d=floatArrayOf(-sign*u.z,-sign*v.z,sign*(eye.z-origin.z))
-        val nx=floatArrayOf(sign*(eye.z*u.x-eye.x*u.z),sign*(eye.z*v.x-eye.x*v.z),sign*(eye.z*origin.x-eye.x*origin.z))
-        val ny=floatArrayOf(sign*(eye.z*u.y-eye.y*u.z),sign*(eye.z*v.y-eye.y*v.z),sign*(eye.z*origin.y-eye.y*origin.z))
+        val dOffset=edgeCount*3
+        planes[dOffset]=-sign*u.z
+        planes[dOffset+1]=-sign*v.z
+        planes[dOffset+2]=sign*(eye.z-origin.z)
+        val ux=sign*(eye.z*u.x-eye.x*u.z)
+        val vx=sign*(eye.z*v.x-eye.x*v.z)
+        val ox=sign*(eye.z*origin.x-eye.x*origin.z)
+        val uy=sign*(eye.z*u.y-eye.y*u.z)
+        val vy=sign*(eye.z*v.y-eye.y*v.z)
+        val oy=sign*(eye.z*origin.y-eye.y*origin.z)
         if(outline==null) {
-            for(i in 0..2) {
-                planes[i]=halfWidth*d[i]+nx[i]
-                planes[3+i]=halfWidth*d[i]-nx[i]
-                planes[6+i]=halfHeight*d[i]+ny[i]
-                planes[9+i]=halfHeight*d[i]-ny[i]
+            fun axis(i: Int,nx: Float,ny: Float) {
+                val d=planes[dOffset+i]
+                planes[i]=halfWidth*d+nx
+                planes[3+i]=halfWidth*d-nx
+                planes[6+i]=halfHeight*d+ny
+                planes[9+i]=halfHeight*d-ny
             }
+            axis(0,ux,uy)
+            axis(1,vx,vy)
+            axis(2,ox,oy)
         } else {
             // A normalized convex outline may be supplied in either winding.
             var signedArea=0f
@@ -39,11 +51,12 @@ internal class ModelOcclusionProjection(eye: Vector3,origin: Vector3,u: Vector3,
                 val a=outline[i];val b=outline[(i+1)%edgeCount]
                 val dx=b.x-a.x;val dy=b.y-a.y
                 val constant=dy*(a.x-.5f)-dx*(a.y-.5f)
-                for(axis in 0..2) planes[i*3+axis]=winding*(dx*ny[axis]-dy*nx[axis]+constant*d[axis])
+                planes[i*3]=winding*(dx*uy-dy*ux+constant*planes[dOffset])
+                planes[i*3+1]=winding*(dx*vy-dy*vx+constant*planes[dOffset+1])
+                planes[i*3+2]=winding*(dx*oy-dy*ox+constant*planes[dOffset+2])
             }
         }
-        d.copyInto(planes,edgeCount*3)
-        planes[edgeCount*3+2]-=.000001f
+        planes[dOffset+2]-=.000001f
         // sign*p.z >= 0 means the receiver is in front of the aperture, between it and the eye.
         planes[depthPlane*3]=sign*u.z;planes[depthPlane*3+1]=sign*v.z;planes[depthPlane*3+2]=sign*origin.z
     }

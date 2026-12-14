@@ -23,15 +23,28 @@ internal data class ShellCanopyOrbitTarget(val id: ShellTargetId, val workspace:
     val pose: ShellPose, val visibility: Float = 1f)
 
 
+/** Navigation uses a window-shaped presentation but owns controls, not an application window. */
+internal fun isWindowMotionFamily(family: Any) = family is WindowId && family != ShellNavigationBar.Window
+
 /** The Stage's only final pose writer. Existing SpatialView frames remain its only clock. */
-internal class ShellFrameScheduler : AutoCloseable {
-    private class Entry(initial: ShellPose, initialAlpha: Float, val present: (Vector3, Quat, Float, Float) -> Unit) {
+internal class ShellFrameScheduler(private val externalWindowMotion: () -> Boolean = { false }) : AutoCloseable {
+    private class Entry(target: ShellTargetId, initial: ShellPose, initialAlpha: Float,
+        private val publish: (Vector3, Quat, Float, Float) -> Unit) {
+        val windowFamily = target is ShellTargetId.Window && isWindowMotionFamily(target.id)
         val motion = ShellMotion(initial)
         val alpha = ShellScalarMotion(initialAlpha)
         var lease: ShellPoseLease? = null
         var pending: ShellTransitionTarget? = null
         var pendingReduced = false
         var dirty = false
+        val automaticTrack get() = alpha.running ||
+            motion.running && (lease == null || lease?.driver == ShellPoseDriver.DESKTOP)
+        // The preference can finish a track after tick. Its endpoint is not on screen until present.
+        var finishing = false
+        fun present(position: Vector3, rotation: Quat, scale: Float, alpha: Float) {
+            publish(position, rotation, scale, alpha)
+            finishing = false
+        }
     }
     private val entries = LinkedHashMap<ShellTargetId, Entry>()
     private class RowMotion(val row: ShellWorkspaceId, val viewport: ShellCurvedViewport,
@@ -69,6 +82,25 @@ internal class ShellFrameScheduler : AutoCloseable {
     val leaseCount get() = entries.values.count { it.lease != null }
     val motionCount get() = entries.values.count { it.motion.running || it.alpha.running } +
         (if (rowMotion != null) 1 else 0) + (if (trackMotion != null) 1 else 0) + (if (canopyMotion != null) 1 else 0)
+    /**
+     * Read after all pose writers, including afterFrame's reveal handoff. A new submit can follow
+     * the final sample in the same frame. Only live group leases count, not an empty page clock,
+     * a preempted epoch, or a captured drag's own grid easing.
+     */
+    val windowMotionActive: Boolean get() {
+        if (closed) return false
+        for ((target, entry) in entries) {
+            if (!entry.windowFamily) continue
+            if (entry.automaticTrack || entry.finishing) return true
+            val pending = entry.pending
+            if (pending != null && !entry.pendingReduced &&
+                (pending.pose != entry.motion.presented || pending.alpha != entry.alpha.value)) return true
+            val lease = entry.lease ?: continue
+            if (rowMotion?.leases?.get(target) === lease || trackMotion?.leases?.get(target) === lease ||
+                canopyMotion?.members?.get(target)?.lease === lease) return true
+        }
+        return externalWindowMotion()
+    }
     val rowMoving get() = rowMotion != null
     val observerCount get() = observerSnapshot.size
     fun leases(driver: ShellPoseDriver) = entries.values.count { it.lease?.driver == driver }
@@ -86,7 +118,7 @@ internal class ShellFrameScheduler : AutoCloseable {
     private fun bindWithAlpha(target: ShellTargetId, initial: ShellPose, alpha: Float,
         present: (Vector3, Quat, Float, Float) -> Unit): AutoCloseable {
         check(!closed)
-        val entry = Entry(initial, alpha, present)
+        val entry = Entry(target, initial, alpha, present)
         // A target bound while the Stage is paused joins the same frozen clock, so resume translates it too.
         pausedAt?.let { entry.motion.pause(it); entry.alpha.pause(it) }
         entries.put(target, entry)?.lease = null
@@ -165,6 +197,7 @@ internal class ShellFrameScheduler : AutoCloseable {
         for (entry in entries.values) {
             if (entry.pending != null) entry.pendingReduced = reduced
             if (!reduced) continue
+            if (entry.automaticTrack) entry.finishing = true
             if (entry.lease?.driver == ShellPoseDriver.DESKTOP || entry.motion.running) entry.motion.finish()
             entry.alpha.finish()
             entry.dirty = true
@@ -187,6 +220,7 @@ internal class ShellFrameScheduler : AutoCloseable {
             // Ownership is renewed now; a not-yet-started clock only defers the target's epoch.
             if (lease == null || lease !== owner) entry.lease = ShellPoseLease(target.id, ShellPoseDriver.DESKTOP, nextEpoch++, this)
             if (!clockStarted) { entry.pending = target; entry.pendingReduced = reduced; entry.dirty = true; continue }
+            if (reduced && entry.automaticTrack) entry.finishing = true
             entry.motion.target(target.pose, now, reduced)
             entry.alpha.target(target.alpha, now, reduced)
             entry.dirty = true
@@ -203,7 +237,7 @@ internal class ShellFrameScheduler : AutoCloseable {
         if (closed) return
         rowMotion?.let(::releaseRowLeases)
         rowMotion = null
-        if (reduced || fromFocus == toFocus || targets.isEmpty()) return
+        if ((reducedOverride ?: reduced) || fromFocus == toFocus || targets.isEmpty()) return
         val accepted = ArrayList<ShellRowTarget>(targets.size)
         val leases = LinkedHashMap<ShellTargetId, ShellPoseLease>(targets.size)
         for (target in targets) {
@@ -261,7 +295,7 @@ internal class ShellFrameScheduler : AutoCloseable {
         reduced: Boolean, rows: List<ShellWorkspaceId> = emptyList()) {
         if (closed) return
         cancelTrackMotion()
-        if (reduced || start == target || members.isEmpty()) return
+        if ((reducedOverride ?: reduced) || start == target || members.isEmpty()) return
         val accepted = ArrayList<ShellTrackMember>(members.size)
         val leases = LinkedHashMap<ShellTargetId, ShellPoseLease>(members.size)
         for (member in members) {

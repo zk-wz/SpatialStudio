@@ -9,6 +9,13 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Bounded spatial candidates: preview transactions show their target slots; background focus tasks
@@ -39,13 +46,59 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     private var lastGridCardCount = -1
     private var closed = false
     private val gridFade=ShellPreviewFade()
+    private val gridScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var gridJob: Job? = null
+    private var gridKey: Pair<Float, Float>? = null
+    private var gridPose: ShellPose? = null
+    private var preparedGrid: ShellPlanarMesh? = null
     private val feedbackFrames=scene.scheduler.registerFrameObserver {now ->
         if(!closed) {
             landingPreview.present(now)
             canopyOutline.present(now)
-            canopyGrid.updateOpacity(gridFade.sample(now))
+            val alpha = gridFade.sample(now)
+            if (alpha > 0f && preparedGrid != null) uploadGrid()
+            canopyGrid.updateOpacity(if (gridPose != null && gridKey?.let(canopyGrid::hasGeometry) == true) alpha else 0f)
         }
     }
+    private fun targetGrid(plan: ShellDesktopPlan?, active: Boolean, reduced: Boolean) {
+        gridPose = plan?.reference
+        if (plan == null) {
+            gridFade.clear()
+            canopyGrid.updateOpacity(0f)
+            return
+        }
+        val preferences = plan.preferences
+        val key = preferences.canopyGeometryKey
+        if (gridKey != key) {
+            gridJob?.cancel()
+            preparedGrid = null
+            gridKey = key
+            if (!canopyGrid.hasGeometry(key)) {
+                canopyGrid.updateOpacity(0f)
+                gridJob = gridScope.launch {
+                    preparedGrid = withContext(Dispatchers.Default) {
+                        ModelRenderTrace.section("ss.canopy.geometry") { preferences.canopySurface.mesh() }
+                    }
+                }
+            }
+        }
+        gridFade.target(active, scene.frameTimeNanos, reduced)
+        if (canopyGrid.hasGeometry(key)) {
+            canopyGrid.update(key, plan.reference, gridFade.value) { null }
+        } else if (active) uploadGrid()
+    }
+
+    // The idle preparation budget and the first visible frame share one upload path.
+    fun uploadGrid(): Boolean {
+        val geometry = preparedGrid ?: return false
+        val pose = gridPose ?: return false
+        ModelRenderTrace.section("ss.canopy.upload") {
+            canopyGrid.update(gridKey, pose, gridFade.value) { geometry }
+        }
+        preparedGrid = null
+        return true
+    }
+
     fun hideCanopyGridForSwitch() {
         gridFade.clear()
         canopyGrid.updateOpacity(0f)
@@ -94,15 +147,11 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         rowHints.update(plan)
         val canopyPlan = plan?.takeIf {it.topology.mode == ShellDesktopMode.CANOPY}
             ?.let {base -> preview?.takeIf {it.topology.mode == ShellDesktopMode.CANOPY} ?: base}
-        if (canopyPlan == null) {canopyGrid.clearGeometry();gridFade.clear()}
-        gridFade.target(canopyPlan!=null && canopyGridActive,scene.frameTimeNanos,reduced)
-        canopyGrid.update(canopyPlan?.preferences?.canopyGeometryKey,canopyPlan?.reference,
-            opacity=gridFade.sample(scene.frameTimeNanos)) {
-            canopyPlan?.let {it.preferences.canopySurface.mesh()}
-        }
+        targetGrid(canopyPlan, canopyGridActive, reduced)
         landingPreview.target(landing, scene.frameTimeNanos, reduced)
         canopyOutline.target(outline, scene.frameTimeNanos, reduced)
-        val specs = shellDesktopCandidateSpecs(preview, expandedMembers() + ghosts).toMutableList()
+        val specs = if (preview == null) mutableListOf()
+            else shellDesktopCandidateSpecs(preview, expandedMembers() + ghosts).toMutableList()
         val tiledActive = mode == ShellDesktopMode.TILED
         val gridCount = if (tiledActive && resizeGrid != null) 1 else 0
         resizeGridPresentation.update(resizeGrid.takeIf { tiledActive })
@@ -230,6 +279,8 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         byTarget.clear()
         cards = emptyList()
         resizeGridPresentation.close()
+        gridScope.cancel()
+        preparedGrid = null
         canopyGrid.close()
         feedbackFrames.close()
         landingPreview.close()

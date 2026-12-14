@@ -85,9 +85,9 @@ class ShellCanopySurfaceTest {
 
     @Test fun glassGridUsesTheSharedFineLineWidthWithoutChangingReferenceCoordinates() {
         val grid = surface.mesh()
-        val interior = (surface.topRow - surface.bottomRow) * 4
-        val (left, _) = surface.coordinates(grid.positions[interior + 1])
-        val (right, _) = surface.coordinates(grid.positions[interior + 2])
+        val interior = (surface.topRow - surface.bottomRow) * 6
+        val (left, _) = surface.coordinates(grid.positions[grid.indices[interior + 1]])
+        val (right, _) = surface.coordinates(grid.positions[grid.indices[interior + 2]])
         assertEquals(ShellPreviewAppearance.gridLineWidth, abs(right - left), 1e-6)
         grid.positions.forEach { point ->
             val (u, v) = surface.coordinates(point)

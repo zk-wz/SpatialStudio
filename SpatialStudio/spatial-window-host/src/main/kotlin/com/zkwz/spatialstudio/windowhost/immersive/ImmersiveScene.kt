@@ -39,7 +39,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 internal data class ModelWindowLayout(val window: ModelWindow,val geometry: ModelGeometry,val minimized: Boolean,
-    val contentGeometry: ModelGeometry,val resizePhase: ModelResizeMotion.Phase)
+    val chrome: List<ModelChromePart>)
 internal data class ModelPanelLayout(val entry: ModelPanelEntry,val size: androidx.compose.ui.unit.IntSize,val alpha: Float,val ownerAlpha: Float,val popupAnchor: androidx.compose.ui.unit.IntRect,val popupViewport: androidx.compose.ui.unit.IntSize,val visualProgress: Float)
 
 /** The visual background commit is distinct from the catalog's durable selection. */
@@ -94,6 +94,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun environmentRegionIds()=passthroughApertures.map {it.id}.toSet()
     internal fun environmentRegionOpening(id:Long?)=passthroughApertures.any {it.id==id && it.openingAnimationRunning}
     internal fun clearEnvironmentOnboarding(baseline:Set<Long>) {
+        if (drawingPermissionRequest?.handReady == false) handPermissionRequested = false
         drawingPermissionRequest=null
         drawingPermissionDenied=false
         modelPlacement.clearLesson()
@@ -313,7 +314,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         drawLayers.windowOrderFacts(visible,ghosts)
         val desired = stack.desired(visible, background, foreground, ghosts, occlusion.containerPolicy)
         stack.update(desired,visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now,occlusion.containerPolicy) {a,b ->
-            (a is WindowId && b is WindowId && overlaps(a,b)) || drawLayers.overlaps(a,b,owner,viewer)
+            !scheduler.windowMotionActive &&
+                ((a is WindowId && b is WindowId && overlaps(a,b)) || drawLayers.overlaps(a,b,owner,viewer))
         }
     }
     private fun syncDrawLeaves() {sortViewer?.let {viewer ->
@@ -692,7 +694,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         (drag ?: controlPress?.second)?.takeIf {it.window.id==id && it.panel===panel}?.control
     val modelDragActive get()=drag!=null
     val guestPointerCaptured get()=capture!=null
-    internal val scheduler = ShellFrameScheduler()
+    internal val scheduler = ShellFrameScheduler(::directWindowMotion)
+
+    private fun directWindowMotion(): Boolean =
+        windowExit.active || windowFocus.animating || windowSnap.landingActive ||
+            frozenFrames.moving || windows.values.any { it.automaticPoseMotion }
     internal val components = ShellComponents()
     private val regionState=lazy {ShellRegionPresentation(this)}
     internal val region by regionState
@@ -871,6 +877,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun bodyRaster(id: WindowId)=hostRasters[contentKey(id)]
     fun rasterByNativeHit(nativeUuid: Long): ModelHostRaster? {
         val uuid=hitPlanes.canonical(nativeUuid)
+        if(hitPlanes.suspended(uuid))return null
         windows.values.firstOrNull {it.root.getUUID()==uuid}?.let {window ->
             val editor=panels.bodyInput(window.id)?.let {hostRasters[it.key]}
             return editor?.takeIf {it.visible && it.framePrepared}?:bodyRaster(window.id)
@@ -1021,7 +1028,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         entryBackdropAttached = true
         reportPresentation("attached")
         binding=host.workspace.bind(this)
-        inputModeObserver.start();startHeadTracking();syncEyeTracking();handTracking.start()
+        inputModeObserver.start();startHeadTracking();syncEyeTracking()
         captureEnvironmentOrigin()
         host.recreateImmersiveEndpoints()
     }
@@ -1074,6 +1081,49 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             prepareHidden=prepareHidden,initialStageOffset=initialStageOffset,bindPlacement=bindPlacement)
         startPresentation(window)
         if(host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_GESTURE_DEBUG)gestures.attach(id)
+    }
+    internal var handPermissionRequested by mutableStateOf(false)
+        private set
+    internal val handPermissionRequired get() = handTracking.permissionRequired
+    internal fun requestGesturePermission() { handPermissionRequested = true }
+    internal fun setGestureEnabled(enabled: Boolean) {
+        gestures.profiles.setEnabled(enabled)
+        if (enabled && handPermissionRequired) requestGesturePermission()
+    }
+    internal fun resumeHandTracking() {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(activity, ShellHandTracking.PERMISSION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        handTracking.resume(granted)
+        if (granted && drawingPermissionDenied) {
+            drawingPermissionDenied = false
+            publishPassthroughRegions()
+        }
+    }
+    internal fun handTrackingCallback(): (Boolean) -> Unit {
+        val request = drawingPermissionRequest
+        return { granted -> handTrackingResult(request, granted) }
+    }
+    private fun handTrackingResult(request: DrawingPermissionRequest?, granted: Boolean) {
+        if (closed) return
+        if (active && activity.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) resumeHandTracking()
+        // The grant is shared, but a retired drawing must never continue a later one.
+        if (drawingPermissionRequest !== request) return
+        handPermissionRequested = false
+        if (request != null && !request.handReady) {
+            if (granted) {
+                request.handReady = true
+                request.handJustGranted = true
+            } else {
+                drawingPermissionRequest = null
+                drawingPermissionDenied = true
+                publishPassthroughRegions()
+            }
+        } else if (!granted && !onboarding.active) {
+            notifications.show(activity.getString(R.string.hand_gesture_permission),
+                activity.getString(R.string.hand_gesture_permission_retry_hint), durationMillis = 5000L)
+        }
+        StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "shell_hand_tracking_permission",
+            result = if (granted) "granted" else "denied")
     }
     private data class DrawingPermissionRequest(val teaching:Boolean,var handReady:Boolean=false,
         var handJustGranted:Boolean=false,var roomRequested:Boolean=false,var roomReady:Boolean=false)
@@ -1129,27 +1179,23 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         // Both authorization results are resolved while the normal environment UI is still visible.
         val request=DrawingPermissionRequest(onboarding.active)
         drawingPermissionRequest=request
-        if(androidx.core.content.ContextCompat.checkSelfPermission(activity,ShellHandTracking.PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED)
+        if(androidx.core.content.ContextCompat.checkSelfPermission(activity,ShellHandTracking.PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (handPermissionRequired) resumeHandTracking()
             request.handReady=true
-        else (activity as ImmersiveWorkspaceActivity).requestDrawingHandTracking {granted ->
-            if(closed || drawingPermissionRequest!==request)return@requestDrawingHandTracking
-            if(granted) {
-                request.handReady=true
-                request.handJustGranted=true
-            } else {
-                drawingPermissionRequest=null
-                drawingPermissionDenied=true
-                publishPassthroughRegions()
-            }
-        }
+        } else requestGesturePermission()
         publishPassthroughRegions()
     }
 
     private fun resumeAuthorizedDrawing() {
         val request=drawingPermissionRequest ?: return
         val relevant=if(request.teaching)onboarding.active && onboarding.page==FullOnboardingPage.ENV_DRAW_ENTRY else !onboarding.active
-        if(!relevant) {drawingPermissionRequest=null;return}
-        if(!request.handReady || !(acceptsInput || onboarding.environmentDrawingInput))return
+        if(!relevant) {
+            if (!request.handReady) handPermissionRequested = false
+            drawingPermissionRequest=null
+            return
+        }
+        if(!request.handReady || activity.lifecycle.currentState != androidx.lifecycle.Lifecycle.State.RESUMED ||
+            !(acceptsInput || onboarding.environmentDrawingInput))return
         if(!request.roomRequested) {
             request.roomRequested=true
             (activity as ImmersiveWorkspaceActivity).requestRoomData {granted ->
@@ -1172,7 +1218,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         drawingPermissionDenied=false
         releasePointerOperations()
         try {
-            handTracking.resumeForDrawing(permissionJustGranted)
+            if (!permissionJustGranted) handTracking.resumeForDrawing()
             passthroughDrawing = PassthroughDrawing(this)
         } catch (failure: Exception) {
             finishPassthroughDrawing()
@@ -1484,11 +1530,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             }.maxWithOrNull(compareBy({ it.second }, { -it.first.distance }))?.first
             pinned ?: panels.minByOrNull { it.first.distance }?.first ?: physical
         } else nearest
+        if(hitPlanes.suspended(hit.entity))return null
         return ResolvedSpatialHit(hitPlanes.canonical(hit.entity), origin + direction * hit.distance)
     }
     fun entityOnRay(origin: Vector3,point: Vector3): Entity? = rayHit(origin, point)?.entity
 
     private fun resolveModelHit(entity: Entity?, point: Vector3?, kind: InteractionKind, rawHand: Offset3D): ResolvedSpatialHit {
+        if(entity!=null && hitPlanes.suspended(entity))return ResolvedSpatialHit(null,point)
         val original = ResolvedSpatialHit(entity, point)
         if (entity == null || point == null || kind == InteractionKind.DirectPinch || !modelPlacement.isDragTarget(entity)) return original
         val viewer = placementPose()?.position?.let { owner.convertPositionFrom(it,null) }
@@ -3157,7 +3205,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             shell.pause(now)
         }
         if(visible)inputModeObserver.start()else inputModeObserver.stop()
-        if(visible)handTracking.start()else {gestures.pause("stage_hidden");handTracking.stop()}
+        if(!visible) {gestures.pause("stage_hidden");handTracking.stop()}
         if(visible)hostRasters.values.toList().forEach {it.requestFrame()}
         if(!visible) {onboarding.pause();drawLayers.pause();presentationReady=false;host.workspace.markNotReady(this)}
         modelPlacement.setStageVisible(visible)
@@ -3259,12 +3307,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         updateControlHover(if(pointerSource)approachMouse else if(gazeInteractionEnabled)gaze else null,
             if(pointerSource)head.latestData?.hmdPose?.position else eye?.position,
             if(pointerSource)WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
-        windows.values.toList().forEach {it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
-        shell.afterFrame(time)
+        ModelRenderTrace.section("ss.windows.tick") {
+            windows.values.toList().forEach {it.tick(time)}
+        }
+        ModelRenderTrace.section("ss.desktop.after_frame") {shell.afterFrame(time)}
         finishTranslation()
         if (presentationReady) {
-            desktopPresentation.sync(shell.currentPlan,shell.presentationPreview)
-            region.sync(shell.currentPlan,shell.preview?.second)
+            ModelRenderTrace.section("ss.desktop.present") {desktopPresentation.sync(shell.currentPlan,shell.presentationPreview)}
+            ModelRenderTrace.section("ss.region.sync") {region.sync(shell.currentPlan,shell.preview?.second)}
         }
         panelVisibility[region.barKey]=region.active
         panelVisibility[region.tooltipKey]=region.surfaceVisible(region.tooltipKey)
@@ -3283,10 +3333,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         updateDrawOrder(time)
         // Chrome is already mounted at its fixed size. Visibility is an ECS presentation value,
         // not an input to the SpatialView attachment composition/layout transaction.
-        windows.values.forEach {window ->ModelChromePart.entries.forEach {part ->
-            panelVisibility[chromeKey(window.id,part)]=window.placed && !window.minimized && window.chromeVisible &&
-                shell.chromeExposure(window,part)!=ShellComponentExposure.NONE
-        }}
+        windows.values.forEach(::syncChromeVisibility)
         syncNavigationCards()
         syncNavigationTitle()
         // Relocation is committed while fully transparent, before raster poses and opacity sync.
@@ -3298,7 +3345,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 }
             }
         }
-        hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
+        ModelRenderTrace.section("ss.attachments.poses") {
+            hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
+        }
         if (navigationAttachmentAllowed) {
             navigationBar.tickEntryFade(this, time, hostRasters[ShellNavigationBar.KEY]?.visible == true,
                 (activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion)
@@ -3308,7 +3357,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         updateShellOverlays(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze,time,eyeSamples?.receivedAt?:0L)
         uiInput.gaze(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze)
         updateSideControlHint(time)
-        occlusion.tick(time,head.latestData?.hmdPose?.position)
+        occlusion.tick(time,head.latestData?.hmdPose?.position,scheduler.windowMotionActive)
         windows.values.toList().forEach {it.presentOcclusion()}
         hostRasters.values.toList().forEach {it.presentEffects()}
         if(!presentationReady) {
@@ -3401,8 +3450,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                                 setOnboardingAlpha(window,onboarding.groupAlpha)
                         } else setOnboardingAlpha(window,(if(onboarding.page>=FullOnboardingPage.MOVE || onboarding.page.appCenterLesson || onboarding.page.environmentLesson || onboarding.leavingChapter)onboarding.groupAlpha else 1f)*onboarding.environmentDrawingUiAlpha)
                     window.tick(time)
-                    if(panels.ownerGeometries[window.id]!=window.contentGeometry)panels.ownerGeometries[window.id]=window.contentGeometry
-                    ModelChromePart.entries.forEach {part ->panelVisibility[chromeKey(window.id,part)]=window.placed && !window.minimized && window.chromeVisible && shell.chromeExposure(window,part)!=ShellComponentExposure.NONE}
+                    syncChromeVisibility(window)
                     onboarding.observeWindow(window)
                 }
                 if(onboarding.page.smallContainerLesson) {
@@ -4119,14 +4167,20 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             panel.targeted(hit?.control,if(pointer)local else hand?:local)
         }}
     }
+    private fun syncChromeVisibility(window: ModelWindow) {
+        val parts=if(window.placed && !window.minimized && window.chromeVisible)shell.chromeParts(window) else emptyList()
+        for(part in ModelChromePart.entries)setPanelVisibility(window.chromeKeys[part.ordinal],part in parts)
+    }
     private var preparationFailed=false
     private val canPrepareRendering: Boolean get()=active && !closed && presentationReady && (acceptsInput || onboarding.active && !host.workspace.state.value.switching) &&
         !modelDragActive && !modelPlacement.hasGrab && !modelPlacement.animating && controlPress==null && !guestPointerCaptured && !uiInput.hasCapture && !occlusion.animating && drawLayers.stack.incoming==null &&
+        !shell.transitions.preparing && !scheduler.windowMotionActive &&
         windows.values.none {it.hasPresentationMotion || it.chromeProgress>0f && it.chromeProgress<1f}
     private fun prepareRendering() {
         if(preparationFailed || !canPrepareRendering)return
         try {
             // One unit per existing display tick; never create a second timer or delay real rendering.
+            if(desktopPresentationState.isInitialized() && desktopPresentation.uploadGrid())return
             if(resources.prepareResizePreviewStep() || resources.prepareControlStep() || hitPlanes.prepareStep() || occlusion.prepareStep())return
             if(occlusion.busy)return
             val mask=occlusion.preparationMask?:return
@@ -4191,14 +4245,17 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         // SDK update observes these values without invalidating the attachment declaration/composition.
         // Read every dependency on each update: no cached geometry may hide resize, popup or proxy changes.
         val navAllowed=navigationAttachmentAllowed
-        val windowLayouts=windows.values.filter {!onboarding.active || onboarding.isDemo(it.id)}.map {ModelWindowLayout(it,it.geometry,it.minimized,it.contentGeometry,it.resizePhase)}
+        val windowLayouts=windows.values.mapNotNull { window ->
+            if(onboarding.active && !onboarding.isDemo(window.id))null
+            else ModelWindowLayout(window,window.geometry,window.minimized,
+                if(window.placed && !window.minimized)shell.chromeParts(window) else emptyList())
+        }
         val panelLayouts=panels.entries.values.filter {(!onboarding.active || onboarding.isDemo(it.owner)) && componentExposure(it.key,it.owner)!=ShellComponentExposure.NONE}
             .sortedBy {it.order}.map {entry ->ModelPanelLayout(entry,entry.size,entry.alpha,
                 windows[entry.owner]?.contentAlpha?:1f,entry.popup?.anchor?:androidx.compose.ui.unit.IntRect.Zero,
                 entry.popup?.viewport?:androidx.compose.ui.unit.IntSize.Zero,entry.visualProgress)}
         val changed=mutableSetOf<Any>()
         val current=windowLayouts.filter {windows[it.window.id]===it.window}
-        val visible=current.filter {!it.minimized && it.window.placed}
         val navigationCards=if(navAllowed)buildList<Any> {
             navigationBar.cardRecords.keys.mapTo(this,::NavigationCardKey)
             if(navigationBar.hasOverflowCardSurface)add(ShellNavigationBar.OVERFLOW_CARD_KEY)
@@ -4214,19 +4271,36 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             else -> setOf(ShellNavigationBar.KEY,ShellNavigationBar.UTILITY_GLASS_KEY,ShellNavigationBar.UTILITY_TOOLTIP_KEY,
                 ShellNavigationBar.SHORTCUTS_KEY,ShellNavigationBar.SHORTCUTS_GLASS_KEY,ShellNavigationBar.TITLE_KEY,ShellNavigationBar.OPERATION_KEY,ShellNavigationBar.UTILITY_RAIL_KEY)
         }
-        val live=(if(onboarding.active)setOf(FullSpaceOnboardingKey,FullOnboardingSuccessKey)+(if(onboarding.page.hasCue)setOf(FullOnboardingCueKey)else emptySet())else emptySet())+panelLayouts.map {it.entry.key}.toSet()+
-            current.filter {it.window.hostContent!=null}.map {contentKey(it.window.id)}+
-            visible.flatMap {layout ->
-                ModelChromePart.entries.filter {shell.chromeExposure(layout.window,it)!=ShellComponentExposure.NONE}.map {chromeKey(layout.window.id,it)}
-            }+(if((!onboarding.active || onboarding.managedRegionVisible) && region.active)setOf(region.barKey,region.tooltipKey)else emptySet())+
-                (if((!onboarding.active || onboarding.managedRegionVisible) && region.surfaceVisible(region.desktopBadgeKey))setOf(region.desktopBadgeKey)else emptySet())+
-                (if(!onboarding.active && region.surfaceVisible(region.menuKey))setOf(region.menuKey)else emptySet())+
-                (if((!onboarding.active || onboarding.managedRegionVisible) && region.surfaceVisible(region.operationsKey))setOf(region.operationsKey)else emptySet())+
-                (if(!onboarding.active || managedOnboardingActive)region.emptySurfaceKeys else emptyList())+
-                (if(onboarding.active)emptyList()else desktopPresentation.cards.map {it.key})+liveNavigation+
-                navigationCards+listOfNotNull(drawing,modelToolbar)+systemNotifications.map {it.key}+
-            (if(!onboarding.active && sideControlHint!=null)setOf(FullSideControlHintKey)else emptySet())
-        mounted.keys.filter {it !in live}.toList().forEach(::unmountPanel)
+        val live=buildSet<Any> {
+            if(onboarding.active) {
+                add(FullSpaceOnboardingKey)
+                add(FullOnboardingSuccessKey)
+                if(onboarding.page.hasCue)add(FullOnboardingCueKey)
+            }
+            for(layout in panelLayouts)add(layout.entry.key)
+            for(layout in current) {
+                val window=layout.window
+                if(window.hostContent!=null)add(contentKey(window.id))
+                for(part in layout.chrome)add(chromeKey(window.id,part))
+            }
+            if(!onboarding.active || onboarding.managedRegionVisible) {
+                if(region.active) {add(region.barKey);add(region.tooltipKey)}
+                if(region.surfaceVisible(region.desktopBadgeKey))add(region.desktopBadgeKey)
+                if(region.surfaceVisible(region.operationsKey))add(region.operationsKey)
+            }
+            if(!onboarding.active && region.surfaceVisible(region.menuKey))add(region.menuKey)
+            if(!onboarding.active || managedOnboardingActive)addAll(region.emptySurfaceKeys)
+            if(!onboarding.active) {
+                for(card in desktopPresentation.cards)add(card.key)
+                if(sideControlHint!=null)add(FullSideControlHintKey)
+            }
+            addAll(liveNavigation)
+            addAll(navigationCards)
+            if(drawing!=null)add(drawing)
+            if(modelToolbar!=null)add(modelToolbar)
+            for(notification in systemNotifications)add(notification.key)
+        }
+        mounted.keys.filter {it !in live}.forEach(::unmountPanel)
         if(!onboarding.active && sideControlHint!=null)attachments.entity(FullSideControlHintKey)?.let {panel ->
             if(mountPanel(FullSideControlHintKey,panel,owner,null))changed+=FullSideControlHintKey
             syncSideControlHint()
@@ -4306,19 +4380,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 attachments.entity(key)?.let { panel ->
                     if(mountPanel(key,panel,window.root,window.id))changed+=key
                     if(setPanelVisibility(key,!layout.minimized))changed+=key
-                    val scale=fittedScale(panel,layout.contentGeometry.widthPx,layout.contentGeometry.heightPx,layout.contentGeometry.widthM)
-                    val rasterHeight=layout.contentGeometry.widthM*layout.contentGeometry.heightPx/layout.contentGeometry.widthPx
-                    if(setPanelTransform(panel,window.contentOffset,
-                        Vector3(scale.x,scale.y*layout.contentGeometry.heightM/rasterHeight,scale.z))) {
+                    if(placeHostBody(window,panel)) {
                         changed+=key;invalidateMasks()
                     }
                 }
             }
-            if(layout.minimized || !window.placed)continue
+            if(layout.chrome.isEmpty())continue
             val title=ShellFrameLayout.titleRect(layout.geometry.heightM)
-            for(part in ModelChromePart.entries) {
+            for(part in layout.chrome) {
                 val key=chromeKey(window.id,part)
-                if(shell.chromeExposure(window,part)==ShellComponentExposure.NONE)continue
                 val partWidth=chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP
                 attachments.entity(key)?.let {panel ->
                     if(mountPanel(key,panel,window.root,window.id))changed+=key
@@ -4328,9 +4398,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                         ModelWindowChrome.WIDTH_M*part.widthDp/ModelWindowChrome.WIDTH_DP))) {
                         changed+=key;invalidateMasks()
                     }
-                    val local=content.convertSize(Vector3(partWidth.toFloat(),chromeSize.height.toFloat(),0f),ViewCoordinateSpace.Local,owner)
-                    val visual=window.chromeOcclusions.getValue(part)
                     if(panelOcclusion[key]?.entity!==panel) {
+                        val local=content.convertSize(Vector3(partWidth.toFloat(),chromeSize.height.toFloat(),0f),ViewCoordinateSpace.Local,owner)
+                        val visual=window.chromeOcclusions.getValue(part)
                         panelOcclusion.remove(key)?.lease?.close()
                         val g=ModelGeometry(partWidth,chromeSize.height,1,abs(local.x),abs(local.y))
                         val lease=occlusion.register(key,window.id,window.id,panel,{g},
@@ -4524,7 +4594,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             changed.forEach {hostRasters[it]?.syncPose()}
             // SDK attachment layout can update after the Stage tick. Publish sorting and ray
             // apertures against these same transforms before the frame is presented.
-            hitPlanes.tick(head.latestData?.hmdPose?.position)
+            ModelRenderTrace.section("ss.attachments.late_hit") {hitPlanes.tick(head.latestData?.hmdPose?.position)}
             syncDrawLeaves()
         }
         ModelRenderTrace.counter("ss.attachments.changed",changed.size.toLong())
@@ -4657,6 +4727,22 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 owner.convertRotationTo(com.pico.spatial.core.math.Quat(),null),owner.convertScaleTo(Vector3(1f),null).x),visualScale=visualScale)
         return TranslationDetachSeed(placement,ShellPose(placement.position,placement.rotation.toQuat(),visualScale),widthPx,heightPx)
     }
+    // A body commit arrives between Stage ticks. Switch only its own proxy and visible leaf
+    // together, before input can use the new texture dimensions with the previous transform.
+    internal fun hostGeometryCommitted(window: ModelWindow) {
+        val key=contentKey(window.id)
+        val panel=mounted[key]?:return
+        if(placeHostBody(window,panel)) {
+            hostRasters[key]?.syncPose()
+            invalidateMasks()
+        }
+    }
+    private fun placeHostBody(window: ModelWindow,panel: Entity): Boolean {
+        val g=window.contentGeometry
+        val scale=fittedScale(panel,g.widthPx,g.heightPx,g.widthM)
+        val rasterHeight=g.widthM*g.heightPx/g.widthPx
+        return setPanelTransform(panel,window.contentOffset,Vector3(scale.x,scale.y*g.heightM/rasterHeight,scale.z))
+    }
     private fun fittedScale(entity: Entity,widthPx: Int,heightPx: Int,widthM: Float): Vector3 {
         val actual=abs(checkNotNull(content).convertSize(Vector3(widthPx.toFloat(),heightPx.toFloat(),0f),ViewCoordinateSpace.Local,owner).x)
         return if(actual>.00001f)Vector3(widthM/actual) else entity.components.get<TransformComponent>()!!.scaleVector
@@ -4715,7 +4801,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         panels.entries.values.forEach {it.resizeController?.close();it.resizeController=null}
         passthroughApertures.toList().forEach(::closePassthroughRegion)
         roomSensing.close()
-        windows.values.toList().forEach {it.close()};windows.clear();onboarding.allDemoIds.forEach {if(it in host.registry.windows.value)host.onHostWindowDestroyed(it)};hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
+        windows.values.toList().forEach {it.close()};windows.clear();onboarding.allDemoIds.forEach {if(it in host.registry.windows.value)host.onHostWindowDestroyed(it)};hitPlanes.close();occlusion.clear();panels.entries.clear()
         scheduler.close()
         components.close()
         binding?.close();stopEyeTracking();stopHeadTracking();backdrop?.close();backdrop=null;defaultLighting.close();keyboard.dispose();owner.destroy();resources.close();content=null

@@ -2,7 +2,6 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.math.EulerAngles
-import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
@@ -224,6 +223,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         var appliedFocusY=-1f
         var occlusionOn=baseAlpha>0f
         var exposure=ShellComponentExposure.NONE
+        val acceptsHit get()=exposure==ShellComponentExposure.INTERACTIVE || exposure==ShellComponentExposure.DISCOVERY
         var hitLease: AutoCloseable?=null
         var occlusionLease: AutoCloseable?=null
         var drawLease: AutoCloseable?=null
@@ -249,7 +249,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         private set
     val resizeControlsVisible get()=if(fixed)0 else parts.count {it.corner && it.exposure!=ShellComponentExposure.NONE}
     val dragHandlePrepared get()=part(ModelControl.DRAG)?.gpu?.prepared==true
-    val activeHitLeases get()=parts.count {it.hitLease!=null}
+    val activeHitLeases get()=parts.count {it.acceptsHit && it.hitLease!=null}
     val activeOcclusionLeases get()=parts.count {it.occlusionLease!=null}
     val activeDrawLeases get()=parts.count {it.drawLease!=null}
     val activeGpuLeaves get()=parts.count {it.gpu!=null}
@@ -316,20 +316,18 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
     }
     private fun setExposure(p: Part,exposure: ShellComponentExposure) {
         if(p.exposure==exposure && p.hitLease!=null)return
-        val oldExposure=p.exposure
+        val hadInput=p.acceptsHit && p.hitLease!=null
         p.exposure=exposure
-        if(exposure!=ShellComponentExposure.INTERACTIVE && exposure!=ShellComponentExposure.DISCOVERY) {
-            // Retire only this part's own operation. A window-level cancel here used to end a
-            // corner grab merely because another part became visual-only.
-            val hadInput=(oldExposure==ShellComponentExposure.INTERACTIVE || oldExposure==ShellComponentExposure.DISCOVERY) && p.hitLease!=null
+        if(!p.acceptsHit) {
+            // Retire input immediately, not the member's geometry pool. NONE ends ownership.
             if(hadInput)scene.releaseFramePart(window,p.control,panel)
-            p.hitLease?.close();p.hitLease=null;p.hit.enabled=false
+            if(exposure==ShellComponentExposure.NONE) {p.hitLease?.close();p.hitLease=null}
             if(hoveredControl==p.control){hoveredControl=null;proximity=null}
         } else if(p.hitLease==null) {
             scene.targets[p.hit]=hit(p.control)
             p.hitLease=scene.hitPlanes.register("frame-hit-${p.control.name}-${identity}",window.id,p.hit,
                 {p.hitGeometry},{
-                    !closed && p.hit.enabled && movable() &&
+                    !closed && p.acceptsHit && p.hit.enabled && movable() &&
                         scene.onboarding.permitsControl(window,p.control) &&
                         (!p.corner || scene.allowsWindowResize(window.id,p.control,panel))
                 },{order(p)},
@@ -354,20 +352,22 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             if(p.drawLease==null)p.drawLease=scene.drawLayers.register(visual,window.id,
                 {if(visual.enabled)p.visualGeometry else null},foregroundResize={foregroundResize(p)},ownsVideoMaterial=true) {order(p)}
         }
-        layout()
+        // Exposure is dispatched per part. It does not change the geometry of its siblings.
+        refreshEnabled(p,fixed)
     }
 
     private fun movable()=!closed && window.placed && !window.minimized && root.enabled && (panel?.visible?:true)
 
     private fun refreshEnabled() {
         val fixed=this.fixed
-        parts.forEach {
-            // The title is a visual child of the permanent drag owner. Its collision lease, not
-            // the parent Entity's enabled bit, gates input while those pixels are still visible.
-            it.hit.enabled=(if(it.control==ModelControl.DRAG)it.exposure!=ShellComponentExposure.NONE
-                else it.exposure==ShellComponentExposure.INTERACTIVE || it.exposure==ShellComponentExposure.DISCOVERY) &&
-                !(it.corner && fixed)
-        }
+        for(part in parts)refreshEnabled(part,fixed)
+    }
+
+    private fun refreshEnabled(part: Part,fixed: Boolean) {
+        // The drag entity also parents the visible title. Its lease alone controls input.
+        val enabled=if(part.control==ModelControl.DRAG)part.exposure!=ShellComponentExposure.NONE
+            else !fixed && part.acceptsHit
+        if(part.hit.enabled!=enabled)part.hit.enabled=enabled
     }
 
     /** Positions are recomputed when the body geometry, the fixed policy, managed role or chrome changes. */
@@ -380,7 +380,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         // Cheap identity check first: an unchanged frame must not allocate maps just to compare them.
         val old=metrics
         if(old!=null && old.widthM==widthM && old.heightM==heightM && old.corners.isEmpty()==fixed &&
-            chromeExpanded==expanded) {refreshEnabled();return}
+            chromeExpanded==expanded)return
         val full=ShellFrameLayout.metrics(widthM,heightM,fixed)
         val next=if(panel==null)full else full.copy(
             corners=full.corners.filterKeys {it.resizeX>0},cornerVisuals=full.cornerVisuals.filterKeys {it.resizeX>0})
@@ -572,6 +572,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
 
     private fun baseline(p: Part)=if(p.baseAlpha>0f) ShellOverlayState.AVAILABLE else ShellOverlayState.HIDDEN
     private fun approach(value: Float,target: Float,dt: Float,tau: Float,snap: Float): Float {
+        if(value==target)return target
         val next=value+(target-value)*(1f-exp(-dt/tau))
         return if(abs(target-next)<snap) target else next
     }

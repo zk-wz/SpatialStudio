@@ -125,7 +125,8 @@ internal class ModelPanelEntry(
     val dismissOnOutside get()=presentation.dismissOnOutside
     val bottomGapM get()=presentation.bottomGapM
     val pose get()=presentation.pose
-    val receivesKeyboardInput get()=presentation.receivesKeyboardInput
+    // The keyboard binding and editor host observe this bit, never placement or popup geometry.
+    val receivesKeyboardInput by derivedStateOf(structuralEqualityPolicy()) {presentation.receivesKeyboardInput}
     val resizeSpec get()=presentation.resize
     var visibilityRevision by mutableLongStateOf(0L)
         private set
@@ -166,7 +167,6 @@ internal class ModelPanelEntry(
 internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val clearOwnerFocus: (WindowId) -> Unit = {}) {
     val entries = mutableStateMapOf<Any, ModelPanelEntry>()
     private var nextOrder=0L
-    val ownerGeometries=mutableStateMapOf<WindowId,ModelGeometry>()
     fun publish(entry: ModelPanelEntry) {
         val newlyModal=entry.modal && entries[entry.key]?.takeUnless {it.retiring}?.modal!=true
         entries[entry.key]?.let {entry.alpha=it.alpha;entry.from=it.alpha}
@@ -230,9 +230,12 @@ internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val
         if(panel.dismissOnBack)panel.onDismiss?.invoke()
         return true
     }
-    fun attachedTranslation(owner: WindowId?) = entries.values
-        .filter {it.owner==owner && it.semanticKey==TRANSLATION_ACCESSORY_PANEL_KEY}
-        .maxByOrNull {it.order}
+    fun attachedTranslation(owner: WindowId?): ModelPanelEntry? {
+        var latest: ModelPanelEntry?=null
+        for(entry in entries.values)if(entry.owner==owner && entry.semanticKey==TRANSLATION_ACCESSORY_PANEL_KEY &&
+            (latest==null || entry.order>latest.order))latest=entry
+        return latest
+    }
     fun modal(owner: WindowId?) = entries.values.any { it.owner == owner && it.modal && !it.retiring }
     fun bodyInput(owner: WindowId): ModelPanelEntry? {
         var current: ModelPanelEntry?=null
@@ -240,14 +243,16 @@ internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val
             (current==null || entry.order>current.order))current=entry
         return current
     }
-    fun removeOwner(owner: WindowId) { entries.keys.filter { entries[it]?.owner == owner }.forEach(entries::remove);ownerGeometries.remove(owner) }
+    fun removeOwner(owner: WindowId) { entries.keys.filter { entries[it]?.owner == owner }.forEach(entries::remove) }
 }
 internal class ModelPanelSourceSpace(val key: Any) {
     var coordinates by mutableStateOf<LayoutCoordinates?>(null)
     var size by mutableStateOf(IntSize.Zero)
     fun update(value: LayoutCoordinates) {coordinates=value;size=value.size}
 }
-internal data class ModelPanelContext(val registry: ModelPanelRegistry, val owner: WindowId?, val geometry: ModelGeometry? = null, val panelKey: Any? = null, val source: ModelPanelSourceSpace? = null)
+// Keep the static context stable across resize. Only explicit match-container layouts
+// observe the owner's live geometry, never every descendant of every attachment.
+internal data class ModelPanelContext(val registry: ModelPanelRegistry, val owner: WindowId?, val window: ModelWindow? = null, val panelKey: Any? = null, val source: ModelPanelSourceSpace? = null)
 internal val LocalModelPanelContext = staticCompositionLocalOf<ModelPanelContext?> { null }
 
 /** Reusable attached panel: leaving composition removes its native attachment and hit area. */
@@ -304,10 +309,10 @@ fun WorkspaceAugment(
         val placement=ModelPanelPlacement(anchor,alignment,
             with(density) {com.pico.spatial.core.math.Vector3(offset.x.toPx(),offset.y.toPx(),offset.z.toPx())},rotation3D)
         ModelPanel(ModelPanelAnchor.CENTER,widthM=null,placement=placement,motion=motion,receivesKeyboardInput=focusable?:false) {
-            val geometry=LocalModelPanelContext.current?.geometry
+            val window=LocalModelPanelContext.current?.window
             val sizing=with(LocalDensity.current) {when(windowSizeBehaviors) {
-                com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.MatchContainerWidth -> Modifier.width((geometry?.widthPx?:1).toDp())
-                com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.MatchContainerHeight -> Modifier.height((geometry?.heightPx?:1).toDp())
+                com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.MatchContainerWidth -> Modifier.width((window?.contentGeometry?.widthPx?:1).toDp())
+                com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.MatchContainerHeight -> Modifier.height((window?.contentGeometry?.heightPx?:1).toDp())
                 else -> Modifier
             }}
             Box(sizing.then(if(enableMaterialBackground)Modifier.workspacePanelBackground(RoundedCornerShape(cornerRadius))else Modifier)) {content()}
@@ -327,10 +332,6 @@ fun WorkspaceAlertDialog(onDismissRequest: () -> Unit, content: @Composable () -
 @Composable
 internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, registry: ModelPanelRegistry) {
     val owner by remember(scene,entry) {derivedStateOf(structuralEqualityPolicy()) {entry.owner?.let {scene.windows[it]}}}
-    val ownerInteractive by remember(owner) {derivedStateOf(structuralEqualityPolicy()) {
-        owner?.let {!it.minimized && it.resizePhase==ModelResizeMotion.Phase.IDLE}?:true
-    }}
-    val geometry by remember(registry,entry) {derivedStateOf(structuralEqualityPolicy()) {registry.ownerGeometries[entry.owner]}}
     val raster=rememberModelHostRaster(scene,entry.key,entry.owner)
     val visibilityRevision=entry.visibilityRevision
     val view=androidx.compose.ui.platform.LocalView.current
@@ -342,7 +343,7 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
         onDispose {entry.resizeController=null;resize?.close()}
     }
     ModelRasterScope(raster) {
-        CompositionLocalProvider(LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=geometry,panelKey=entry.key,source=source)) {
+        CompositionLocalProvider(LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,window=owner,panelKey=entry.key,source=source)) {
             PicoTheme {
                 Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={
                     // Window chrome is independently visible even when the owner's body is occluded.
@@ -350,11 +351,11 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
                 },onCommit={ entry.commitVisibilityFrame(visibilityRevision) }) {
                     val lessonAlpha=if(entry.semanticKey==WINDOW_SIDE_CONTROLS_KEY)scene.onboarding.sideControlsAlpha(entry.owner) else 1f
                     entry.alpha*(owner?.contentAlpha?:1f)*(entry.resizeController?.alpha?:1f)*lessonAlpha
-                }.pointerInput(entry,registry,ownerInteractive) {
+                }.pointerInput(entry,registry,owner) {
                     awaitPointerEventScope {while(true) {
                         val event=awaitPointerEvent(PointerEventPass.Initial)
                         if(event.changes.any {it.isConsumed})continue
-                        val blocked=!entry.presented || !ownerInteractive || registry.blocked(entry)
+                        val blocked=!entry.presented || owner?.let {it.minimized || it.resizePhase!=ModelResizeMotion.Phase.IDLE}==true || registry.blocked(entry)
                         if(event.changes.any {it.pressed && !it.previousPressed}) {
                             registry.dismissOutside(entry.owner,entry.key)
                             if(!blocked)entry.owner?.let(registry.activateOwner)
@@ -397,18 +398,7 @@ fun WorkspaceSpatialPopup(
         val popup=remember(popupPositionProvider,direction,source.key,properties.clippingEnabled) {
             ModelPopupPlacement(popupPositionProvider,direction,source.key,properties.clippingEnabled)
         }
-        var marker by remember {mutableStateOf<LayoutCoordinates?>(null)}
-        fun updateAnchor(coordinates: LayoutCoordinates?) {
-            val root=source.coordinates
-            if(root==null || !root.isAttached || coordinates?.isAttached!=true)return
-            val parent=coordinates.parentLayoutCoordinates?:coordinates
-            val bounds=root.localBoundingBoxOf(parent,clipBounds=false)
-            popup.anchor=IntRect(kotlin.math.floor(bounds.left).toInt(),kotlin.math.floor(bounds.top).toInt(),
-                kotlin.math.ceil(bounds.right).toInt(),kotlin.math.ceil(bounds.bottom).toInt())
-            popup.viewport=source.size
-        }
-        LaunchedEffect(source.coordinates,source.size,marker) {updateAnchor(marker)}
-        Box(Modifier.onGloballyPositioned {marker=it;updateAnchor(it)})
+        ModelPopupAnchor(source,popup)
         ModelPanel(ModelPanelAnchor.CENTER,widthM=null,modal=properties.focusable,onDismiss=onDismissRequest,
             popup=popup,motion=motion,dismissOnBack=properties.dismissOnBackPress,dismissOnOutside=properties.dismissOnClickOutside,
             receivesKeyboardInput=properties.focusable,retainedVisibility=retainedVisibility) {
@@ -418,4 +408,21 @@ fun WorkspaceSpatialPopup(
                 Modifier.workspacePanelBackground(RoundedCornerShape(cornerRadius))),content=content)
         }
     }
+}
+
+/** A resized source repositions its popup without republishing the popup's business content. */
+@Composable
+private fun ModelPopupAnchor(source: ModelPanelSourceSpace,popup: ModelPopupPlacement) {
+    var marker by remember {mutableStateOf<LayoutCoordinates?>(null)}
+    fun updateAnchor(coordinates: LayoutCoordinates?) {
+        val root=source.coordinates
+        if(root==null || !root.isAttached || coordinates?.isAttached!=true)return
+        val parent=coordinates.parentLayoutCoordinates?:coordinates
+        val bounds=root.localBoundingBoxOf(parent,clipBounds=false)
+        popup.anchor=IntRect(kotlin.math.floor(bounds.left).toInt(),kotlin.math.floor(bounds.top).toInt(),
+            kotlin.math.ceil(bounds.right).toInt(),kotlin.math.ceil(bounds.bottom).toInt())
+        popup.viewport=source.size
+    }
+    LaunchedEffect(popup,source.coordinates,source.size,marker) {updateAnchor(marker)}
+    Box(Modifier.onGloballyPositioned {marker=it;updateAnchor(it)})
 }

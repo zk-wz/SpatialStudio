@@ -97,6 +97,7 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
     private val progress = FloatArray(style.rings) { -1f }
     private val waveInk = IntArray(style.rings) { -1 }
     private val shownPins = FloatArray(segments)
+    private val pinAngles = FloatArray(segments) { 2f * PI.toFloat() * it / segments }
     private var idlePhase = 0f
     private var idleLight = 0f
     private val shown = Array(style.rings) { FloatArray(segments) }
@@ -153,21 +154,22 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
 
     private fun initialiseInk() {
         // Every surface at this angle samples the same hue, even on the return half of the circle.
-        fun paint(vertex: Int, station: Int) {
-            val offset = vertex * RECORD + 3
-            vertices[offset] = AudioDiscPalette.u(station, STATIONS)
-        }
         for (s in 0 until STATIONS) {
+            val u = AudioDiscPalette.u(s, STATIONS)
             for (ring in shown.indices) {
                 val a = (ring*STATIONS+s)*SECTION
-                for (k in 0 until SECTION) paint(a+k,s)
+                for (k in 0 until SECTION) vertices[(a+k)*RECORD+3] = u
                 vertices[(a+SIDES+1)*RECORD+4] = 1f
                 vertices[(a+SIDES+3)*RECORD+4] = 1f
             }
         }
-        for (band in 0 until segments) for (k in 0 until PIN_SIDES) {
-            val a = pins+(band*PIN_SIDES+k)*2
-            paint(a,band*subdivisions); paint(a+1,band*subdivisions)
+        for (band in 0 until segments) {
+            val u = AudioDiscPalette.u(band*subdivisions, STATIONS)
+            for (k in 0 until PIN_SIDES) {
+                val a = pins+(band*PIN_SIDES+k)*2
+                vertices[a*RECORD+3] = u
+                vertices[(a+1)*RECORD+3] = u
+            }
         }
     }
 
@@ -204,9 +206,11 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
             // Keep the crest and valley tangents flat; square the eased distance away from the valley.
             // Pick the high endpoint first so falling and rising shoulders are symmetric.
             if (to >= from) {
-                for (i in 0 until subdivisions) out[start+i] = from + (to-from)*riseBlend[i]
+                val span = to-from
+                for (i in 0 until subdivisions) out[start+i] = from + span*riseBlend[i]
             } else {
-                for (i in 0 until subdivisions) out[start+i] = to + (from-to)*riseBlend[subdivisions-i]
+                val span = from-to
+                for (i in 0 until subdivisions) out[start+i] = to + span*riseBlend[subdivisions-i]
             }
             from = to
         }
@@ -216,15 +220,21 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
         val lift = SPECTRUM_LIFT * amplitude
         for (band in 0 until segments) {
             val rise = shownPins[band] * lift
-            val sweep = .5f + .5f * cos(2f * PI.toFloat() * band / segments - idlePhase)
+            val excitation = AudioDiscPalette.excitation(rise)
             // Modulate the existing HSV palette along the meter, not the measured column height.
-            val energy = maxOf(AudioDiscPalette.excitation(rise), idleLight * (.12f + .46f * sweep * sweep))
+            val ambient = if (idleLight == 0f) 0f else {
+                val sweep = .5f + .5f * cos(pinAngles[band] - idlePhase)
+                idleLight * (.12f + .46f * sweep * sweep)
+            }
+            val energy = maxOf(excitation, ambient)
             val tip = restHeightM + PIN_REVEAL + rise
+            val footV = .18f + .13f*energy
+            val tipV = AudioDiscPalette.ridgeV(energy)
             for (k in 0 until PIN_SIDES) {
                 val base = (pins+(band*PIN_SIDES+k)*2)*RECORD
-                vertices[base+4] = .18f + .13f*energy
+                vertices[base+4] = footV
                 vertices[base+RECORD+1] = tip
-                vertices[base+RECORD+4] = AudioDiscPalette.ridgeV(energy)
+                vertices[base+RECORD+4] = tipV
             }
         }
     }
@@ -269,6 +279,8 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
             val sn = sinAngle[s]; val cs = cosAngle[s]
             val slope = (heights[(s+1)%STATIONS]-heights[(s+STATIONS-1)%STATIONS])*inverseChord
             val up = 1f/sqrt(1f+slope*slope)
+            val alongSlope = -slope*up
+            val baseHeight = restHeightM+heights[s]
             val energy = AudioDiscPalette.excitation(heights[s])
             val ridge = AudioDiscPalette.ridgeV(energy)
             // Cross the two spill ribbons so the halo stays visible even edge-on to the platter.
@@ -278,9 +290,9 @@ internal class AudioDiscShape(style: AudioDiscStyle) {
                 val size = if (k < SIDES) width else spill
                 val r = radius + radial[k]*size
                 val height = vertical[k]*size
-                val along = -slope*up*height
+                val along = alongSlope*height
                 vertices[out] = sn*r+cs*along
-                vertices[out+1] = restHeightM+heights[s]+up*height
+                vertices[out+1] = baseHeight+up*height
                 vertices[out+2] = cs*r-sn*along
                 if (k < SIDES) vertices[out+4] = ridge
                 out += RECORD

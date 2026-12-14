@@ -32,6 +32,10 @@ internal data class ShellDesktopRow(val id: ShellWorkspaceId, val columns: List<
         val emptyTracks = ShellWorkspaceId.tracks.map { ShellDesktopRow(it, emptyList()) }
     }
 }
+/** Inactive viewports only. The old arc samples are immutable and carry no window or scene state. */
+internal data class ShellTiledReading(val active: ShellWorkspaceId, val tracks: Map<ShellWorkspaceId, Track>) {
+    data class Track(val focusU: Double, val columns: List<ShellColumnId?>, val arcs: List<Double>)
+}
 internal data class ShellTaskMember(val id: WindowId, val xM: Double, val yM: Double)
 internal data class ShellTask(val id: ShellTaskId, val members: List<ShellTaskMember>)
 /** Three stable, ordered canopy workspaces; empty pages are implicit, never deleted. */
@@ -39,7 +43,9 @@ internal enum class ShellCanopyWorkspace { FIRST, SECOND, THIRD;
     fun adjacent(delta: Int): ShellCanopyWorkspace? = entries.getOrNull(ordinal + delta)
 }
 internal data class ShellCanopyMember(val id: WindowId, val x: Double, val y: Double, val width: Double, val height: Double,
-    val workspace: ShellCanopyWorkspace = ShellCanopyWorkspace.FIRST)
+    val workspace: ShellCanopyWorkspace = ShellCanopyWorkspace.FIRST,
+    /** Exact pixel target, independent of the grid envelope. New placements start at the live size. */
+    val contentSize: ShellContentSize? = null)
 internal sealed interface ShellMembership {
     data class Canopy(val workspace: ShellCanopyWorkspace) : ShellMembership
     data class Tiled(val workspace: ShellWorkspaceId, val column: ShellColumnId) : ShellMembership
@@ -105,6 +111,7 @@ internal data class ShellDesktopSnapshot(
     val activeTask: ShellTaskId? = null,
     val selected: WindowId? = null,
     val activeCanopy: ShellCanopyWorkspace = ShellCanopyWorkspace.FIRST,
+    val tiledReading: ShellTiledReading? = null,
 ) {
     val rows get() = topology.rows
     val tasks get() = topology.tasks

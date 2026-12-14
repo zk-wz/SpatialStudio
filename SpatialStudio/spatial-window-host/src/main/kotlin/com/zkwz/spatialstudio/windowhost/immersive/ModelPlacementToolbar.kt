@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 internal object ModelPlacementToolbarLayout {
@@ -59,13 +61,16 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
     val visual = remember { ModelOcclusionVisual() }
     val placement = scene.modelPlacement
     val tutorial=scene.onboarding.active
-    val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
+    val reducedMotion = windowControlsReducedMotion(scene)
     val turnEnabled = !tutorial || scene.onboarding.environmentTurnInput
     val deleteEnabled = !tutorial || scene.onboarding.environmentDeleteInput
-    val menuOpen = if (key.widgetId != null) {
-        val windows by scene.host.registry.windows.collectAsStateWithLifecycle()
-        windows.values.any { it.widgetMenu?.widgetId == key.widgetId && it.widgetMenu.libraryFor == null &&
-            (it.state == WindowState.OPEN || it.state == WindowState.OPENING) }
+    val menuOpen = if (key.widgetId != null && !key.locked) {
+        val windows = scene.host.registry.windows
+        val menu = remember(windows, key.widgetId) {
+            windows.map { records -> records.values.any { it.isOpenMenu(key.widgetId) } }.distinctUntilChanged()
+        }
+        val initial = remember(menu) { windows.value.values.any { it.isOpenMenu(key.widgetId) } }
+        menu.collectAsStateWithLifecycle(initialValue = initial).value
     } else false
     ModelRasterScope(raster) {
         ModelPresentationFrame(key.locked, menuOpen, turnEnabled, deleteEnabled, tutorial, reducedMotion)
@@ -103,6 +108,10 @@ internal fun ModelPlacementToolbar(scene: ImmersiveScene, key: ModelPlacementToo
         }
     }
 }
+
+private fun WindowRecord.isOpenMenu(widgetId: String) =
+    widgetMenu?.widgetId == widgetId && widgetMenu.libraryFor == null &&
+        (state == WindowState.OPEN || state == WindowState.OPENING)
 
 @Composable
 private fun ModelLockButton(placement: ImmersiveModelPlacement, key: ModelPlacementToolbarKey, reducedMotion: Boolean) {

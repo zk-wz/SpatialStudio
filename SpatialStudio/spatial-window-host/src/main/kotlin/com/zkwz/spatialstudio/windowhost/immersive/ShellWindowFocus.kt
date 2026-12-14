@@ -184,6 +184,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     private var preview: Drop? = null
     private var transfer: Transfer? = null
     private val switches = mutableStateMapOf<WindowId, MainSwitch>()
+    val animating get() = switches.isNotEmpty() && switches.values.any { it.animating }
     var landing: ShellLandingTarget? = null
         private set
 

@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -37,6 +39,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Icon
@@ -59,50 +62,62 @@ private sealed interface NavigationFace {
 internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: WorkspaceExitPrompt) {
     val bar = scene.navigationBar
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.OPERATION_KEY, null)
-    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val selection = scene.modeSelection
-    val flow = selection.flow?.takeUnless { it.additive }
     val page = bar.operationPage
-    val provider = scene.activity.applicationContext as SpatialWindowHostProvider
-    val quickPreferences = remember(provider) { provider.navigationQuickState }
-    val quickState by quickPreferences.collectAsStateWithLifecycle(initialValue = NavigationQuickState())
-    var leaveManaged by remember(bar.operationOpen, page) { mutableStateOf(false) }
+    val open = bar.operationOpen
     val spacePage = page == NavigationOperationPage.SPACE_MANAGEMENT
-    val face = when {
-        spacePage && flow != null -> NavigationFace.Members(flow)
-        spacePage && leaveManaged -> NavigationFace.LeaveManaged
-        else -> NavigationFace.Root(page)
-    }
-    val shown = bar.operationOpen || bar.operationProgress > 0f
-    val tutorial=scene.onboarding.active
-    val enabled = bar.operationInputEnabled && (scene.acceptsInput || scene.onboarding.managedModeInput)
-    val reducedMotion = provider.desktopPreferences.reducedMotion
-    val duration = if (reducedMotion) 100 else 280
-    LaunchedEffect(bar.operationOpen, page) {
+    LaunchedEffect(open, page) {
         if ((!bar.operationOpen || !spacePage) && selection.flow?.additive == false) {
             scene.shell.cancelPreview()
             selection.finish()
         }
     }
-    val density = LocalDensity.current
+    val provider = scene.activity.applicationContext as SpatialWindowHostProvider
+    val quickPreferences = remember(provider) { provider.navigationQuickState }
+    val quickState by quickPreferences.collectAsStateWithLifecycle(initialValue = NavigationQuickState())
+    val opacity = remember(bar) { { minOf(bar.operationProgress, bar.revealProgress) } }
+    if (bar.operationFading) {
+        // Detach the Compose source, not the raster. Stage fades the last committed face;
+        // clearing the selection must not start a return transition beneath that fade.
+        ModelRasterEffects(raster, bar.visual, alpha = opacity)
+        Box(Modifier.fillMaxSize())
+        return
+    }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(bar.operationProgress, bar.revealProgress, enabled, face,
-            quickState, exitPrompt.enabled, state.revision, selection.selected, scene.shell.result)
+        // Clear the fixed canvas only once fully hidden, so a later opening cannot flash the old face.
+        ModelPresentationFrame(open)
         // design-style: transparent-root Only the rounded operation face is visible and hit-tested.
-        Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
-            minOf(bar.operationProgress, bar.revealProgress)
-        }, contentAlignment = Alignment.Center) {
-            if (shown) {
+        Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster, alpha = opacity),
+            contentAlignment = Alignment.Center) {
+            if (open) {
+                val flow = if (spacePage) selection.flow?.takeUnless { it.additive } else null
+                var leaveManaged by remember(page) { mutableStateOf(false) }
+                val face = when {
+                    flow != null -> NavigationFace.Members(flow)
+                    leaveManaged -> NavigationFace.LeaveManaged
+                    else -> NavigationFace.Root(page)
+                }
+                val tutorial = scene.onboarding.active
+                val inputReady by remember(bar) { derivedStateOf(structuralEqualityPolicy()) { bar.operationInputEnabled } }
+                val enabled = inputReady && (scene.acceptsInput || scene.onboarding.managedModeInput)
+                val reducedMotion = provider.desktopPreferences.reducedMotion
+                val duration = if (reducedMotion) 100 else 280
+                val density = LocalDensity.current
+                ModelPresentationFrame(enabled, face, tutorial, reducedMotion)
                 // A newly opened surface starts directly on the requested face, not the hidden default.
                 val transition = updateTransition(face, label = "navigation-face")
-                val height by transition.animateDp(transitionSpec = { tween(duration, easing = FastOutSlowInEasing) },
+                val height = transition.animateDp(transitionSpec = { tween(duration, easing = FastOutSlowInEasing) },
                     label = "navigation-face-height") { it.height }
-                val shade by transition.animateFloat(transitionSpec = { tween(duration) }, label = "navigation-face-shade") {
+                val shade = transition.animateFloat(transitionSpec = { tween(duration) }, label = "navigation-face-shade") {
                     if (it.detail) .38f else 0f
                 }
-                ModelPresentationFrame(height, shade, face, transition.isRunning)
+                NavigationFaceFrame(transition, height, shade)
                 val corner = ShellNavigationBar.OperationCorner
-                Box(Modifier.fillMaxWidth().height(height)
+                Box(Modifier.fillMaxWidth().modelMeasureTrace("ss.nav.operation.measure").layout { measurable, constraints ->
+                    val pixels = height.value.roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
+                    val measured = measurable.measure(constraints.copy(minHeight = pixels, maxHeight = pixels))
+                    layout(measured.width, measured.height) { measured.placeRelative(0, 0) }
+                }
                     // Descendant animation/layout can advance without recomposing this outer scope.
                     // Publish the actually measured face every time it grows or shrinks.
                     .onSizeChanged { size ->
@@ -110,9 +125,13 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                         raster.requestFrame()
                     }
                     .clip(RoundedCornerShape(corner))
-                    .workspaceClearGlassBackground(corner).background(Color.Black.copy(alpha = shade))) {
+                    .workspaceClearGlassBackground(corner).drawBehind {
+                        drawRect(Color.Black, alpha = shade.value)
+                    }) {
                     transition.AnimatedContent(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                        // Measure both pages at their settled size; the outer glass clips the viewport.
+                        modifier = Modifier.fillMaxWidth().wrapContentHeight(unbounded = true)
+                            .height(ShellNavigationBar.OperationHeight),
                         transitionSpec = {
                             val direction = if (targetState.detail) 1 else -1
                             val slide = if (reducedMotion) 0f else .35f
@@ -124,11 +143,13 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                     ) { target ->
                         // The outgoing page remains visual only; controls belong to the incoming route.
                         val active = enabled && target == face
+                        val pageLayout = Modifier.fillMaxSize().wrapContentHeight().height(target.height)
+                            .modelMeasureTrace("ss.nav.page.measure").padding(horizontal = 12.dp, vertical = 8.dp)
                         when (target) {
                             is NavigationFace.Members -> ShellWindowSelectionPage(scene, target.flow,
-                                Modifier.fillMaxSize().onGloballyPositioned { raster.requestFrame() },
+                                pageLayout.onGloballyPositioned { raster.requestFrame() },
                                 enabled = active, reducedMotion = reducedMotion, onAccepted = bar::closeOperation)
-                            NavigationFace.LeaveManaged -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NavigationFace.LeaveManaged -> Column(pageLayout, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NavigationOperationHeader({ leaveManaged = false }, active, reducedMotion)
                                 Text(stringResource(R.string.desktop_leave_managed), color = Color.White, style = PicoTheme.typography.bodyMedium)
                                 Spacer(Modifier.weight(1f))
@@ -143,9 +164,10 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                                     }, Modifier.weight(1f), primary = true, enabled = active, reducedMotion = reducedMotion)
                                 }
                             }
-                            is NavigationFace.Root -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            is NavigationFace.Root -> Column(pageLayout, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 NavigationOperationHeader(bar::closeOperation, active && !tutorial, reducedMotion)
                                 if (target.page == NavigationOperationPage.EXIT_WORKSPACE) {
+                                    ModelPresentationFrame(exitPrompt.enabled, exitPrompt.title, exitPrompt.warning, exitPrompt.cancel, exitPrompt.confirm)
                                     Text(exitPrompt.title, color = Color.White, style = PicoTheme.typography.titleSmall)
                                     Text(exitPrompt.warning, color = Color.White, style = PicoTheme.typography.bodyMedium)
                                     Spacer(Modifier.weight(1f))
@@ -158,30 +180,33 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                                 } else Row(Modifier.fillMaxWidth().weight(1f).padding(bottom = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     when (target.page) {
-                                        NavigationOperationPage.CUSTOMIZE -> NavigationQuickAction.entries.forEach { action ->
-                                            val pinned = action in quickState.pinned
-                                            NavigationOperationButton(stringResource(action.labelRes()), action.iconRes(),
-                                                selected = pinned, enabled = active && quickState.editable, reducedMotion = reducedMotion,
-                                                modifier = Modifier.weight(1f).fillMaxHeight(), iconSize = DpSize(46.dp, 46.dp),
-                                                checkbox = true) { provider.setNavigationQuickAction(action, !pinned) }
+                                        NavigationOperationPage.CUSTOMIZE -> {
+                                            ModelPresentationFrame(quickState.pinned, quickState.editable)
+                                            NavigationQuickAction.entries.forEach { action ->
+                                                val pinned = action in quickState.pinned
+                                                NavigationOperationButton(stringResource(action.labelRes()), action.iconRes(),
+                                                    selected = pinned, enabled = active && quickState.editable, reducedMotion = reducedMotion,
+                                                    modifier = Modifier.weight(1f).fillMaxHeight(), iconSize = DpSize(46.dp, 46.dp),
+                                                    checkbox = true) { provider.setNavigationQuickAction(action, !pinned) }
+                                            }
                                         }
-                                        NavigationOperationPage.SPACE_MANAGEMENT -> listOf(
-                                            ShellDesktopMode.FREEFORM to R.drawable.ic_space_mode_freeform,
-                                            ShellDesktopMode.CANOPY to R.drawable.ic_space_mode_canopy,
-                                            ShellDesktopMode.TILED to R.drawable.ic_space_mode_multitrack,
-                                        ).forEach { (mode, icon) ->
-                                            val lessonMode=tutorial && mode==scene.onboarding.page.managedMode
-                                            val modifier=Modifier.weight(1f).fillMaxHeight().then(
-                                                if(lessonMode)Modifier.onGloballyPositioned {scene.onboarding.recordManagedModeBounds(it.boundsInRoot())}
-                                                else Modifier)
-                                            NavigationOperationButton(stringResource(mode.productNameRes()), icon, state.mode == mode,
-                                                active && (!tutorial || lessonMode), reducedMotion, modifier) {
-                                                if(lessonMode)scene.onboarding.enterManagedLesson()
-                                                else if (mode == ShellDesktopMode.FREEFORM) {
-                                                    if (state.mode == mode) bar.closeOperation() else leaveManaged = true
-                                                } else {
-                                                    scene.shell.cancelPreview()
-                                                    selection.begin(mode, additive = false, initial = state.membership.keys)
+                                        NavigationOperationPage.SPACE_MANAGEMENT -> {
+                                            val currentMode = scene.desktopModeForControls()
+                                            ModelPresentationFrame(currentMode)
+                                            for ((mode, icon) in navigationModes) {
+                                                val lessonMode=tutorial && mode==scene.onboarding.page.managedMode
+                                                val modifier=Modifier.weight(1f).fillMaxHeight().then(
+                                                    if(lessonMode)Modifier.onGloballyPositioned {scene.onboarding.recordManagedModeBounds(it.boundsInRoot())}
+                                                    else Modifier)
+                                                NavigationOperationButton(stringResource(mode.productNameRes()), icon, currentMode == mode,
+                                                    active && (!tutorial || lessonMode), reducedMotion, modifier) {
+                                                    if(lessonMode)scene.onboarding.enterManagedLesson()
+                                                    else if (mode == ShellDesktopMode.FREEFORM) {
+                                                        if (scene.shell.desktop.state.value.mode == mode) bar.closeOperation() else leaveManaged = true
+                                                    } else ModelRenderTrace.section("ss.nav.members.open") {
+                                                        scene.shell.cancelPreview()
+                                                        selection.begin(mode, additive = false, initial = scene.shell.desktop.state.value.membership.keys)
+                                                    }
                                                 }
                                             }
                                         }
@@ -196,6 +221,18 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
             }
         }
     }
+}
+
+private val navigationModes = listOf(
+    ShellDesktopMode.FREEFORM to R.drawable.ic_space_mode_freeform,
+    ShellDesktopMode.CANOPY to R.drawable.ic_space_mode_canopy,
+    ShellDesktopMode.TILED to R.drawable.ic_space_mode_multitrack,
+)
+
+/** Display-list submission stays explicit without making the page observe animation samples. */
+@Composable
+private fun NavigationFaceFrame(transition: Transition<NavigationFace>, height: State<Dp>, shade: State<Float>) {
+    ModelPresentationFrame(height.value, shade.value, transition.targetState, transition.isRunning)
 }
 
 @Composable
@@ -244,8 +281,9 @@ private fun NavigationOperationButton(label: String, icon: Int, selected: Boolea
 @Composable
 private fun RowScope.NavigationInputControls(scene: ImmersiveScene, provider: SpatialWindowHostProvider, value: NavigationQuickState,
     enabled: Boolean, reducedMotion: Boolean) {
-    val workspace by scene.host.workspace.state.collectAsStateWithLifecycle()
-    ModelPresentationFrame(workspace.immersiveInputMethod, value)
+    val workspace = scene.host.workspace.state.collectAsStateWithLifecycle()
+    val inputMethod by remember(workspace) { derivedStateOf(structuralEqualityPolicy()) { workspace.value.immersiveInputMethod } }
+    ModelPresentationFrame(inputMethod, value.keyboardVisible, value.keyboardEditable)
     NavigationControlGroup(R.string.full_navigation_keyboard, Modifier.weight(1f).fillMaxHeight()) {
         NavigationSettingOption(R.string.full_navigation_show, R.drawable.ic_navigation_keyboard, value.keyboardVisible,
             enabled && value.keyboardEditable, reducedMotion) { provider.setImmersiveKeyboardEntryVisible(true) }
@@ -255,11 +293,11 @@ private fun RowScope.NavigationInputControls(scene: ImmersiveScene, provider: Sp
     NavigationGroupDivider()
     NavigationControlGroup(R.string.full_navigation_input_method, Modifier.weight(1f).fillMaxHeight()) {
         NavigationSettingOption(R.string.full_navigation_pinyin, R.drawable.ic_quick_pinyin,
-            workspace.immersiveInputMethod == LinuxInputMethod.BUILTIN, enabled && value.keyboardEditable, reducedMotion) {
+            inputMethod == LinuxInputMethod.BUILTIN, enabled && value.keyboardEditable, reducedMotion) {
             scene.host.workspace.selectImmersiveInputMethod(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN)
         }
         NavigationSettingOption(R.string.full_navigation_english, R.drawable.ic_quick_english,
-            workspace.immersiveInputMethod == LinuxInputMethod.ENGLISH, enabled && value.keyboardEditable, reducedMotion) {
+            inputMethod == LinuxInputMethod.ENGLISH, enabled && value.keyboardEditable, reducedMotion) {
             scene.host.workspace.selectImmersiveInputMethod(LinuxInputMethod.ENGLISH)
         }
     }

@@ -22,5 +22,18 @@ internal class ShellModeSelection {
         selected = initial.toSet()
         flow = Flow(mode, additive)
     }
+    /** Snapshot the checked IDs on click, in selection order, before finish clears the page. */
+    fun confirmation(flow: Flow, candidates: List<WindowId>, desktop: ShellDesktopSnapshot): ShellDesktopCommand? {
+        val ids = selected.filter(candidates.toHashSet()::contains)
+        if (!flow.additive) return ShellDesktopCommand.SwitchMode(flow.mode, ids)
+        if (ids.isEmpty()) return null
+        return when (flow.mode) {
+            ShellDesktopMode.TILED -> ShellDesktopCommand.Join(ids, ShellDestination.Workspace(desktop.activeRow))
+            ShellDesktopMode.CANOPY -> ShellDesktopCommand.Join(ids, ShellDestination.Canopy())
+            ShellDesktopMode.FOCUS -> desktop.activeTask?.let { ShellDesktopCommand.MergeTask(ids, it) }
+                ?: ShellDesktopCommand.CreateTask(ids)
+            ShellDesktopMode.FREEFORM -> null
+        }
+    }
     fun finish() { flow = null; clear() }
 }

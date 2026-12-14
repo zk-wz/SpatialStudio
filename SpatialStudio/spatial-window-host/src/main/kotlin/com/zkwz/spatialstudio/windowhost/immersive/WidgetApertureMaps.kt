@@ -44,6 +44,7 @@ internal class WidgetApertureMaps(owner: Entity, private val materials: WidgetAp
     private val frame by lazy(LazyThreadSafetyMode.NONE) { WidgetApertureFrame(owner.convertTransformTo(Transform(), null)) }
     private var shown = emptyList<EnvironmentCutoutOpening>()
     private var tiles = emptyList<Tile>()
+    private var firstProjection: WidgetApertureProjection? = null
     private var planes: TextureResource? = null
     private var coverage: TextureResource? = null
     private val raw = TextureCreateOption().apply {
@@ -89,24 +90,37 @@ internal class WidgetApertureMaps(owner: Entity, private val materials: WidgetAp
             close()
             return
         }
-        val rebuild = shown.size != openings.size || openings.indices.any { i ->
-            val a = shown[i]; val b = openings[i]
-            a.polygon != b.polygon || a.distance != b.distance || a.widthDegrees != b.widthDegrees || a.heightDegrees != b.heightDegrees
-        }
+        val countChanged = shown.size != openings.size
+        val rebuild = countChanged || openings.indices.any { !shown[it].sameTile(openings[it]) }
+        // Opening zero is sent as uniforms. Animating only that opening must not replace the
+        // descriptor texture for the other openings, even when its coverage tile changes.
+        val replacePlanes = openings.size > 1 && (countChanged ||
+            (1 until openings.size).any { !shown[it].sameProjection(openings[it]) })
         val nextTiles = if (rebuild) openings.map(::Tile) else tiles
         val atlas = if (rebuild) atlas(nextTiles) else coverage!!
         var next: TextureResource? = null
-        try {
-            val first = projection(openings.first(), nextTiles.first())
-            if (openings.size > 1) next = descriptors(openings, nextTiles)
-            materials.update(openings.size, next ?: atlas, atlas, first)
+        val first = try {
+            val opening = openings.first()
+            val projection = firstProjection?.takeIf { shown.first().sameProjection(opening) }
+                ?: projection(opening, nextTiles.first())
+            val map = when {
+                openings.size == 1 -> atlas
+                replacePlanes -> descriptors(openings, nextTiles).also { next = it }
+                else -> planes
+            }
+            materials.update(openings.size, map, atlas, projection)
+            projection
         } catch (failure: Throwable) {
             next?.close()
             if (rebuild) atlas.close()
             throw failure
         }
-        planes?.close(); planes = next
+        if (replacePlanes || openings.size == 1) {
+            planes?.close()
+            planes = next
+        }
         if (rebuild) { coverage?.close(); coverage = atlas; tiles = nextTiles }
+        firstProjection = first
         shown = openings
     }
 
@@ -121,6 +135,14 @@ internal class WidgetApertureMaps(owner: Entity, private val materials: WidgetAp
             return upload(image)
         } finally { image.recycle() }
     }
+
+    private fun EnvironmentCutoutOpening.sameTile(other: EnvironmentCutoutOpening) =
+        polygon == other.polygon && distance == other.distance &&
+            widthDegrees == other.widthDegrees && heightDegrees == other.heightDegrees
+
+    private fun EnvironmentCutoutOpening.sameProjection(other: EnvironmentCutoutOpening) =
+        this === other || (sameTile(other) && origin == other.origin && direction == other.direction &&
+            presentationScale.compareTo(other.presentationScale) == 0)
 
     private fun projection(o: EnvironmentCutoutOpening, tile: Tile) =
         frame.project(o, tile.left, tile.bottom, tile.width, tile.height)
@@ -145,6 +167,7 @@ internal class WidgetApertureMaps(owner: Entity, private val materials: WidgetAp
     override fun close() {
         planes?.close(); planes = null
         coverage?.close(); coverage = null
+        firstProjection = null
         shown = emptyList(); tiles = emptyList()
     }
 

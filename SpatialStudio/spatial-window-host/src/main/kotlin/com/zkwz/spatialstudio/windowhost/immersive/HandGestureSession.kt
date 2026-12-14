@@ -52,7 +52,6 @@ internal class HandGestureSession(private val tracking: ShellHandTracking, val t
     }
     fun cancelPersonal() { profiles.cancelRecording(owner) }
     fun clearPersonal(direction: GestureDirection) { profiles.clear(direction) }
-    fun setEnabled(enabled: Boolean) { profiles.setEnabled(enabled) }
     fun personalCueComposed(id: String) { profiles.cueComposed(id) }
     fun startTrace(direction: GestureDirection) {
         val store = traces ?: return
@@ -93,7 +92,12 @@ internal class HandGestureSession(private val tracking: ShellHandTracking, val t
         if (!debugVisible && recordingMode == HandTraceMode.GUIDED) stopDiagnostic("hidden")
         if (recordingMode != null && traces?.state?.value?.active == null) { tracking.traceSink = null; recordingMode = null }
         val profile = profiles.state.value
-        val desired = HandGestureActivation.resolve(mode, profile.enabled || tutorialNavigation, debugVisible)
+        val requested = HandGestureActivation.resolve(mode, profile.enabled || tutorialNavigation, debugVisible)
+        val personal = profiles.recording.value?.takeIf { it.active }
+        val trace = traces?.takeIf { it.state.value.active != null }
+        val missingPermission = (requested != HandGestureActivation.INACTIVE || personal != null || trace != null) &&
+            tracking.needsPermission()
+        val desired = if (missingPermission) HandGestureActivation.INACTIVE else requested
         val recalibrated = parameters != profile.parameters
         if (recalibrated) {
             parameters = profile.parameters
@@ -109,16 +113,16 @@ internal class HandGestureSession(private val tracking: ShellHandTracking, val t
         val model = recognizer
         val running = model != null && activation != HandGestureActivation.INACTIVE
         // Report activation edges, not hand positions or every tracking sample.
-        if (navigation != mutable.value.navigationEnabled || running != mutable.value.recognitionActive)
+        val permissionNeeded = missingPermission && requested != HandGestureActivation.INACTIVE
+        if (navigation != mutable.value.navigationEnabled || running != mutable.value.recognitionActive ||
+            permissionNeeded && mutable.value.status != HandGestureStatus.PERMISSION)
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "hand_gesture_activation",
-                result = activation.name.lowercase(),
+                result = if (permissionNeeded) "permission_required" else activation.name.lowercase(),
                 fields = tracking.status() + mapOf("mode" to mode.name, "enabled" to profile.enabled.toString(),
                     "model_available" to (model != null).toString(), "recognition_active" to running.toString()))
-        val personal = profiles.recording.value?.takeIf { it.active }
-        val trace = traces?.takeIf { it.state.value.active != null }
-        if (!running && !debugVisible && personal == null && trace == null) {
+        if (!running && (!debugVisible || permissionNeeded) && personal == null && trace == null) {
             lastPersonalId = null
-            publish(HandGestureStatus.PAUSED, navigation, running)
+            publish(if (permissionNeeded) HandGestureStatus.PERMISSION else HandGestureStatus.PAUSED, navigation, running)
             return
         }
         val sample = tracking.latest(now)
@@ -126,7 +130,7 @@ internal class HandGestureSession(private val tracking: ShellHandTracking, val t
         val length = viewerRight?.let { sqrt(it.x * it.x + it.z * it.z) } ?: 0f
         val axis = if (length > .001f) HandMotionPoint(viewerRight!!.x / length, 0f, viewerRight.z / length) else null
         val status = when {
-            tracking.needsPermission() -> HandGestureStatus.PERMISSION
+            missingPermission -> HandGestureStatus.PERMISSION
             tracking.support == DataProvider.SupportState.DEVICE_NOT_SUPPORTED -> HandGestureStatus.UNSUPPORTED
             sample?.data?.right == null || axis == null -> HandGestureStatus.WAITING
             else -> HandGestureStatus.TRACKING

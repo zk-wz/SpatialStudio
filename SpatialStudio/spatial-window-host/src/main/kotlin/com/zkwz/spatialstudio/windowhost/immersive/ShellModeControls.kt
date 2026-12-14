@@ -12,32 +12,55 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.zkwz.spatialstudio.runtime.api.WindowId
 
-internal fun shellSelectionCandidates(scene: ImmersiveScene, records: Map<com.zkwz.spatialstudio.runtime.api.WindowId, WindowRecord>,
-    state: ShellDesktopSnapshot, flow: ShellModeSelection.Flow) = records.keys.filter { id ->
-    scene.shell.facts(id)?.let { it.manageable && it.canJoinEnvironment } == true &&
-        (!flow.additive || id !in state.membership)
+@Composable
+internal fun ImmersiveScene.desktopModeForControls(): ShellDesktopMode {
+    val desktop = shell.desktop.state.collectAsStateWithLifecycle()
+    return remember(desktop) { derivedStateOf(structuralEqualityPolicy()) { desktop.value.mode } }.value
+}
+
+internal data class ShellSelectionWindows(val records: Map<WindowId, WindowRecord>, val candidates: List<WindowId>)
+
+/** The glass height and its list must use the same candidate pass. Only Add excludes current members. */
+@Composable
+internal fun rememberShellSelectionWindows(scene: ImmersiveScene, flow: ShellModeSelection.Flow): ShellSelectionWindows {
+    val records = scene.host.registry.windows.collectAsStateWithLifecycle()
+    val desktop = if (flow.additive) scene.shell.desktop.state.collectAsStateWithLifecycle() else null
+    val candidates by remember(scene, records, desktop, flow) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            ModelRenderTrace.section("ss.nav.members.candidates") {
+                val members = desktop?.value?.membership
+                records.value.keys.filter { id ->
+                    (members == null || id !in members) && scene.shell.canSelectEnvironmentWindow(id)
+                }
+            }
+        }
+    }
+    return remember(records.value, candidates) { ShellSelectionWindows(records.value, candidates) }
 }
 
 /** One shared, bounded selector. Full mode replacement and incremental Add have explicit scopes. */
 @Composable
 internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSelection.Flow,
     modifier: Modifier = Modifier, enabled: Boolean = true,
-    reducedMotion: Boolean = false, onCancelled: () -> Unit = {}, onAccepted: () -> Unit = {}) {
-    val records by scene.host.registry.windows.collectAsStateWithLifecycle()
-    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
+    reducedMotion: Boolean = false, onCancelled: () -> Unit = {}, onAccepted: () -> Unit = {},
+    windows: ShellSelectionWindows = rememberShellSelectionWindows(scene, flow)) {
     val selection = scene.modeSelection
     val secondary = androidx.compose.ui.graphics.Color.White.copy(alpha = .84f)
-    val candidates = shellSelectionCandidates(scene, records, state, flow)
-    val selected = selection.selected.intersect(candidates.toSet())
-    val allSelected = candidates.isNotEmpty() && selected.size == candidates.size
+    val (records, candidates) = windows
+    val currentCandidates by rememberUpdatedState(candidates)
+    val allSelected by remember(selection, candidates) {
+        derivedStateOf(structuralEqualityPolicy()) { candidates.isNotEmpty() && candidates.all { it in selection.selected } }
+    }
     val fallback = stringResource(R.string.model_application_window)
     fun cancel() { scene.shell.cancelPreview(); selection.finish(); onCancelled() }
     fun toggleAll() {
         if (scene.shell.preview != null) scene.shell.cancelPreview()
-        if (allSelected) selection.clear() else selection.selectAll(candidates)
+        if (currentCandidates.all { it in selection.selected }) selection.clear() else selection.selectAll(currentCandidates)
     }
-    ModelPresentationFrame(flow, selected, candidates, records, scene.shell.result)
+    ModelPresentationFrame(flow, windows, enabled)
+    SelectionCheckFrame(selection)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         NavigationOperationHeader(::cancel, enabled, reducedMotion) {
             NavigationSelectAll(allSelected, enabled && candidates.isNotEmpty(), reducedMotion, ::toggleAll)
@@ -53,9 +76,12 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSele
                     items(candidates, key = { it.raw }) { id ->
                         val title = records[id]?.title.orEmpty()
                         val name = modelWindowTitle(records, id, fallback)
+                        val checked by remember(selection, id) {
+                            derivedStateOf(structuralEqualityPolicy()) { id in selection.selected }
+                        }
                         ShellWindowSelectionRow(
                             title = name, detail = title.takeIf { it.isNotBlank() && it != name },
-                            selected = id in selected, enabled = enabled,
+                            selected = checked, enabled = enabled,
                             onSelectedChange = {
                                 if (scene.shell.preview != null) scene.shell.cancelPreview()
                                 selection.toggle(id, it)
@@ -66,19 +92,9 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSele
             }
         }
         SelectionFailure(scene)
-        fun confirm() {
-            val requested = if (flow.additive && selected.isEmpty()) ShellCommandResult.Unchanged
-            else if (flow.additive && flow.mode == ShellDesktopMode.FOCUS) scene.shell.addToCurrentTask(selected.toList())
-            else {
-                val command = if (!flow.additive) ShellDesktopCommand.SwitchMode(flow.mode, selected.toList())
-                else when (flow.mode) {
-                    ShellDesktopMode.TILED -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Workspace(state.activeRow))
-                    ShellDesktopMode.CANOPY -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Canopy())
-                    ShellDesktopMode.FOCUS -> ShellDesktopCommand.Join(selected.toList(), ShellDestination.Task(state.activeTask))
-                    ShellDesktopMode.FREEFORM -> return
-                }
-                scene.shell.request(command)
-            }
+        fun confirm() = ModelRenderTrace.section<Unit>("ss.nav.members.confirm") {
+            val command = selection.confirmation(flow, currentCandidates, scene.shell.desktop.state.value)
+            val requested = command?.let(scene.shell::request) ?: ShellCommandResult.Unchanged
             val outcome = if (requested is ShellCommandResult.Preview) scene.shell.applyPreview() else requested
             if (outcome is ShellCommandResult.Accepted || outcome == ShellCommandResult.Unchanged) {
                 selection.finish()
@@ -93,8 +109,19 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSele
 }
 
 @Composable
+private fun SelectionCheckFrame(selection: ShellModeSelection) {
+    ModelPresentationFrame(selection.selected)
+}
+
+@Composable
+internal fun ImmersiveScene.selectionRejection(): ShellPlanRejection? =
+    remember(this) { derivedStateOf(structuralEqualityPolicy()) { (shell.result as? ShellCommandResult.Rejected)?.reason } }.value
+
+@Composable
 internal fun SelectionFailure(scene: ImmersiveScene) {
-    val result = scene.shell.result as? ShellCommandResult.Rejected ?: return
-    Text(stringResource(result.reason.labelRes()), style = PicoTheme.typography.bodySmall,
+    val reason = scene.selectionRejection()
+    ModelPresentationFrame(reason)
+    if (reason == null) return
+    Text(stringResource(reason.labelRes()), style = PicoTheme.typography.bodySmall,
         color = androidx.compose.ui.graphics.Color.White.copy(alpha = .84f))
 }

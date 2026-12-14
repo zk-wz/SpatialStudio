@@ -11,22 +11,32 @@ internal class ShellCanopyLayout : ShellLayoutStrategy {
         val surface=input.preferences.canopySurface
         val windows=LinkedHashMap<WindowId,ShellPlannedWindow>()
         val mutations=ArrayList<WindowMetadataMutation>()
-        val sizes=LinkedHashMap<WindowId,ShellContentSize>()
+        val automatic = HashSet<WindowId>()
         val normalized=input.target.canopy.map {member ->
             val fact=input.facts[member.id] ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(member.id))
             if(!fact.constraintsValid)return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS,listOf(member.id))
-            val requested=input.canopyEdit?.takeIf {it.id==member.id}?.size
-            // Grid spans describe the reference only. Actual resize pixels come from the gesture.
-            val size=ShellTilingLayout.contentSize(fact,
-                requested?.width?.toDouble()?.div(fact.pixelsPerMeter) ?: fact.widthM,
-                requested?.height?.toDouble()?.div(fact.pixelsPerMeter) ?: fact.heightM,
-                input.allowResize && requested!=null)
-            val slot=ShellCanopyBounds.confine(member.copy(
+            val home = input.source.membership[member.id] as? ShellMembership.Canopy
+            // Automatic additions require a gap, but two hand-positioned homes may share an edge.
+            if (home?.workspace != member.workspace && (home != null || member.contentSize == null))
+                automatic += member.id
+            val requested = input.canopyEdit?.takeIf { it.id == member.id }?.size
+            val cold = home?.workspace != input.source.activeCanopy || fact.minimized ||
+                input.geometrySource?.windows?.get(member.id)?.interactive == false
+            // A cold page can still have the other mode's last frame. Keep its pixel target until
+            // the page is presented; a live body's subsequent native size changes take precedence.
+            val saved = member.contentSize?.takeIf { cold && it.width in fact.sizing.minWidth..fact.sizing.maxWidth &&
+                it.height in fact.sizing.minHeight..fact.sizing.maxHeight }
+            val size = when {
+                requested != null -> ShellTilingLayout.contentSize(fact, requested.width.toDouble() / fact.pixelsPerMeter,
+                    requested.height.toDouble() / fact.pixelsPerMeter, input.allowResize)
+                saved != null -> fact.resizePolicy.constrain(fact.sizing, saved.width, saved.height)
+                    .let { if (it.width == saved.width && it.height == saved.height) saved else ShellContentSize(it.width, it.height) }
+                else -> ShellContentSize(fact.sizing.width, fact.sizing.height)
+            }
+            ShellCanopyBounds.confine(member.copy(
                 width=span(size.width.toDouble()/fact.pixelsPerMeter),
-                height=span(size.height.toDouble()/fact.pixelsPerMeter)))
+                height=span(size.height.toDouble()/fact.pixelsPerMeter), contentSize = size))
                 ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(member.id))
-            sizes[slot.id]=size
-            slot
         }
         val edit=input.canopyEdit
         val insertion = input.canopyInsertion
@@ -37,20 +47,21 @@ internal class ShellCanopyLayout : ShellLayoutStrategy {
             val packed = when {
                 edit != null && group.any { it.id == edit.id } -> ShellCanopyPacking.edit(source, group, edit.id, edit.drag)
                 insertion != null && group.any { it.id == insertion.id } -> ShellCanopyPacking.insert(source, group, insertion.id, insertion.drag)
-                else -> ShellCanopyPacking.restore(group)
+                else -> ShellCanopyPacking.restore(group, automatic)
             } ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,group.map {it.id})
             members += packed
         }
         for(slot in members) {
-            val fact=input.facts.getValue(slot.id);val size=sizes.getValue(slot.id)
-            val pose=surface.regionPose(slot.x,slot.y,slot.width,slot.height)
+            val fact = input.facts.getValue(slot.id)
+            val size = if (fact.minimized || !input.allowResize) ShellContentSize(fact.sizing.width, fact.sizing.height)
+                else checkNotNull(slot.contentSize)
             val width=size.width.toDouble()/fact.pixelsPerMeter
             val height=size.height.toDouble()/fact.pixelsPerMeter
             val rect=ShellRect((slot.x+slot.width/2.0)*surface.step,(slot.y+slot.height/2.0)*surface.step,width,height)
             val active = slot.workspace == input.target.activeCanopy
             val visible = active && !fact.minimized
-            windows[slot.id]=ShellPlannedWindow(slot.id,rect,size,
-                if(active)input.reference.compose(pose) else null,visible,
+            val pose = if (active) input.reference.compose(surface.regionPose(slot.x, slot.y, slot.width, slot.height)) else null
+            windows[slot.id]=ShellPlannedWindow(slot.id,rect,size,pose,visible,
                 visibility=if(visible)1f else 0f)
             mutations+=WindowMetadataMutation.Put(slot.id,ShellMetadata.canopyLayout,slot)
         }
@@ -70,9 +81,11 @@ internal class ShellCanopyLayout : ShellLayoutStrategy {
         }
 
         fun span(meters: Double)=ceil(meters/ShellDesktopDefaults.SNAP_STEP_M)
-        fun member(id: WindowId,fact: ShellWindowFacts): ShellCanopyMember {
-            val w=span(fact.widthM);val h=span(fact.heightM)
-            return ShellCanopyMember(id,-floor(w/2),-floor(h/2),w,h)
+        fun member(id: WindowId, fact: ShellWindowFacts, workspace: ShellCanopyWorkspace = ShellCanopyWorkspace.FIRST,
+            size: ShellContentSize? = null): ShellCanopyMember {
+            val w = span(size?.width?.toDouble()?.div(fact.pixelsPerMeter) ?: fact.widthM)
+            val h = span(size?.height?.toDouble()?.div(fact.pixelsPerMeter) ?: fact.heightM)
+            return ShellCanopyMember(id, -floor(w/2), -floor(h/2), w, h, workspace, size)
         }
 
         /** Central-first finite spiral, preserving the existing one-cell gap for automatic adds. */

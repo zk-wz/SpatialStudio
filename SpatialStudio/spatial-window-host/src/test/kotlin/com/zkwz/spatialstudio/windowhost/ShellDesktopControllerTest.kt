@@ -23,6 +23,7 @@ class ShellDesktopControllerTest {
         var onPublish: ((ShellDesktopPlan) -> Unit)? = null
         val requested = ArrayList<Pair<WindowId, ShellContentSize>>()
         override fun facts(id: WindowId) = factsById[id]
+        override fun usesHostLayout(id: WindowId) = false
         override fun ensurePresentation(id: WindowId) = true
         override fun requestSize(id: WindowId, size: ShellContentSize): Boolean { requested += id to size; return true }
         override fun contentPrepared(id: WindowId, size: ShellContentSize) = prepared
@@ -50,6 +51,25 @@ class ShellDesktopControllerTest {
         val transitions = ShellTransitionCoordinator(desktop, metadata, port)
         val controller = ShellDesktopController(desktop, metadata, { factReads++; factsById }, reference,
             { preferences }, transitions, recallPose = recallPose, viewerFrame = viewerFrame)
+        private var tick = 0L
+
+        /** Only interactive windows acquire the new pixels; cold pages keep their previous frame. */
+        fun commit(command: ShellDesktopCommand): ShellDesktopPlan {
+            val result = controller.request(command)
+            val accepted = if (result is ShellCommandResult.Preview)
+                controller.request(ShellDesktopCommand.Apply(result.id)) else result
+            val plan = (accepted as ShellCommandResult.Accepted).plan!!
+            repeat(plan.windows.size + 1) { transitions.tick(tick++) }
+            assertSame(plan, port.published)
+            factsById = factsById.mapValues { (id, fact) ->
+                val size = plan.windows[id]?.takeIf { it.interactive }?.size
+                fact.copy(sizing = if (size == null) fact.sizing else fact.sizing.copy(width = size.width, height = size.height),
+                    minimized = metadata.get(id, ShellMetadata.windowOptions)?.minimized ?: fact.minimized)
+            }
+            port.factsById = factsById
+            port.committedSizes = factsById.mapValues { (_, fact) -> ShellContentSize(fact.sizing.width, fact.sizing.height) }
+            return plan
+        }
     }
 
     private fun tiled(vararg rows: ShellDesktopRow, active: Long, selected: WindowId): ShellDesktopSnapshot =
@@ -300,6 +320,45 @@ class ShellDesktopControllerTest {
         assertEquals(leftCenter, shellFreeWindowSnapDestination(source, viewer, leftPose, 1.12f, .4f, rightCenter))
     }
 
+    @Test fun freeformSelectAllCommitsEveryCheckedWindowToTheActiveCanopyAfterPageClose() {
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
+        val selection = ShellModeSelection()
+        val candidates = listOf(a, b, c)
+        selection.begin(ShellDesktopMode.CANOPY, additive = false)
+        val flow = requireNotNull(selection.flow)
+        val confirm = { requireNotNull(selection.confirmation(flow, candidates, rig.desktop.state.value)) }
+        selection.selectAll(candidates)
+        val preview = rig.controller.request(confirm()) as ShellCommandResult.Preview
+        assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+        selection.finish()
+        repeat(4) { rig.transitions.tick(it.toLong()) }
+
+        val plan = requireNotNull(rig.port.published)
+        assertEquals(ShellDesktopMode.CANOPY, rig.desktop.state.value.mode)
+        assertEquals(candidates.toSet(), rig.desktop.state.value.activeMembers().toSet())
+        for (id in candidates) {
+            assertTrue(plan.windows.getValue(id).interactive)
+            assertNotNull(plan.windows.getValue(id).pose)
+        }
+    }
+
+    @Test fun confirmationUsesLatestChecksAndDistinguishesEmptyReplacementFromEmptyAddition() {
+        val selection = ShellModeSelection()
+        val desktop = ShellDesktopSnapshot()
+        val candidates = listOf(a, b, c)
+        selection.begin(ShellDesktopMode.CANOPY, additive = false)
+        val flow = requireNotNull(selection.flow)
+        selection.selectAll(candidates)
+        selection.toggle(b, false)
+        assertEquals(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a)),
+            selection.confirmation(flow, listOf(a, b), desktop))
+        selection.clear()
+        assertEquals(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY),
+            selection.confirmation(flow, candidates, desktop))
+        selection.begin(ShellDesktopMode.CANOPY, additive = true)
+        assertNull(selection.confirmation(requireNotNull(selection.flow), candidates, desktop))
+    }
+
     @Test fun canopyJoinPushesFromTheRequestedSlotAndReturnsANeighbourPastContact() {
         val rig = Rig(desktopFact(a), desktopFact(b))
         val initial = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a)))
@@ -422,6 +481,150 @@ class ShellDesktopControllerTest {
         assertTrue(removed.topology.activeCanopyMembers.isEmpty())
         assertEquals(setOf(b,c), removed.topology.membership.keys)
         assertEquals(3, ShellCanopyWorkspace.entries.size)
+    }
+
+    @Test fun returningFromTracksRestoresThreePagesTouchingSlotsAndExactPixelsOnReveal() {
+        val d = WindowId("win-d")
+        val rig = Rig(desktopFact(a, 445, 317), desktopFact(b), desktopFact(c, 401, 209), desktopFact(d, 320, 160))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a)))
+        rig.commit(ShellDesktopCommand.EditCanopyMember(a, -7.0, -5.0, ShellContentSize(479, 333)))
+        rig.commit(ShellDesktopCommand.Join(listOf(d), ShellDestination.Canopy(13 to 0)))
+        rig.commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
+        rig.commit(ShellDesktopCommand.Join(listOf(b), ShellDestination.Canopy()))
+        rig.commit(ShellDesktopCommand.EditCanopyMember(b, 9.0, 1.0, ShellContentSize(451, 243)))
+        rig.commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
+        rig.commit(ShellDesktopCommand.Join(listOf(c), ShellDestination.Canopy()))
+        val saved = rig.commit(ShellDesktopCommand.Navigate(DesktopAction.PREVIOUS_CONTEXT))
+        val homes = saved.topology.canopy.associateBy { it.id }
+        assertEquals(homes.getValue(a).x + homes.getValue(a).width, homes.getValue(d).x, 0.0)
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(a, b, c, d)))
+        assertNotEquals(401, rig.factsById.getValue(c).sizing.width)
+        rig.port.requested.clear()
+        val restored = rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(d, c, b, a)))
+        assertEquals(ShellCanopyWorkspace.SECOND, restored.topology.activeCanopy)
+        assertEquals(homes, restored.topology.canopy.associateBy { it.id })
+        assertEquals(setOf(b), restored.windows.values.filter { it.interactive }.map { it.id }.toSet())
+        assertEquals(listOf(b to ShellContentSize(451, 243)), rig.port.requested)
+        val third = rig.commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
+        assertEquals(ShellContentSize(401, 209), third.windows.getValue(c).size)
+        assertEquals(c to ShellContentSize(401, 209), rig.port.requested.last())
+        val first = rig.commit(ShellDesktopCommand.Restore(a))
+        assertEquals(ShellCanopyWorkspace.FIRST, first.topology.activeCanopy)
+        assertEquals(ShellContentSize(479, 333), first.windows.getValue(a).size)
+        assertEquals(homes, first.topology.canopy.associateBy { it.id })
+    }
+
+    @Test fun inactiveCanopySurvivesFreeformWithoutUnminimizingOrReplacingItsPixels() {
+        val rig = Rig(desktopFact(a, 445, 317), desktopFact(b), desktopFact(c))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a)))
+        val home = rig.commit(ShellDesktopCommand.EditCanopyMember(a, 4.0, 6.0, ShellContentSize(471, 281)))
+            .topology.canopy.single()
+        rig.commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
+        rig.commit(ShellDesktopCommand.Join(listOf(b), ShellDestination.Canopy()))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(a, b)))
+        rig.commit(ShellDesktopCommand.Minimize(a))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FREEFORM))
+        rig.port.requested.clear()
+        val back = rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(c, a)))
+        assertEquals(ShellCanopyWorkspace.SECOND, back.topology.activeCanopy)
+        assertEquals(listOf(c), back.topology.activeMembers())
+        assertEquals(home, back.topology.canopy.first { it.id == a })
+        assertTrue(a !in rig.port.requested.map { it.first })
+        assertTrue(b !in back.topology.membership)
+        assertTrue(rig.factsById.getValue(a).minimized)
+        val restored = rig.commit(ShellDesktopCommand.Restore(a))
+        assertEquals(ShellContentSize(471, 281), restored.windows.getValue(a).size)
+        assertTrue(restored.windows.getValue(a).interactive)
+        val replacement = rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(b, a)))
+        assertEquals(listOf(a, b), replacement.topology.activeMembers())
+        assertEquals(home, replacement.topology.canopy.first { it.id == a })
+        assertTrue(c !in replacement.topology.membership)
+    }
+
+    @Test fun returningFromCanopyRestoresEachTrackReadingAndEditsNotTheOtherModesSelection() {
+        val d = WindowId("win-d")
+        val e = WindowId("win-e")
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c), desktopFact(d), desktopFact(e))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(a, b, c)))
+        rig.commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_WINDOW))
+        rig.commit(ShellDesktopCommand.Join(listOf(d, e), ShellDestination.Workspace(ShellWorkspaceId(1)), keepViewport = true))
+        rig.commit(ShellDesktopCommand.Navigate(DesktopAction.PREVIOUS_CONTEXT))
+        val saved = rig.commit(ShellDesktopCommand.ResizeMemberSpan(e, widthCells = 30, heightCells = 14))
+        assertTrue(saved.topology.rows.take(2).all { it.focusU > 0.0 })
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a, b, c, d, e)))
+        rig.controller.request(ShellDesktopCommand.Select(b))
+        val back = rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(c, a, e, b, d)))
+        assertEquals(ShellWorkspaceId(1), back.topology.activeRow)
+        assertEquals(saved.topology.rows, back.topology.rows)
+        assertEquals(e, back.topology.selected)
+        assertEquals(saved.windows.getValue(e).size, back.windows.getValue(e).size)
+        assertEquals(c, rig.commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT)).topology.selected)
+    }
+
+    @Test fun freeformRoundTripReanchorsAfterCloseAndDropsOnlyAnObsoleteSpanLock() {
+        val d = WindowId("win-d")
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c), desktopFact(d))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(a, b, c)))
+        rig.commit(ShellDesktopCommand.ResizeMemberSpan(c, widthCells = 34, heightCells = 16))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FREEFORM))
+        rig.metadata.removeWindow(b)
+        rig.desktop.remove(b)
+        rig.factsById = rig.factsById - b + (c to desktopFact(c, width = 400, maxWidth = 432))
+        rig.port.factsById = rig.factsById
+        val back = rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(d, c, a)))
+        assertEquals(listOf(a, c, d), back.topology.orderedMembers())
+        assertEquals(a, back.topology.selected)
+        assertEquals(0f, back.reference.relative(back.windows.getValue(a).pose!!).position.x, 1e-5f)
+        val slot = back.topology.rows[1].columns[1].slot
+        assertTrue(!slot.widthLocked && slot.heightLocked)
+        assertEquals(16, slot.heightCells)
+        assertTrue(back.windows.getValue(c).size.width <= 432)
+        assertNull(rig.metadata.get(b, ShellMetadata.tiledLayout))
+    }
+
+    @Test fun returningToAnEmptyActivePageKeepsItEmptyAndUsesLivePixelsWhenMemoryNoLongerFits() {
+        val rig = Rig(desktopFact(a, 509, 277), desktopFact(b))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a, b)))
+        rig.commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FREEFORM))
+        rig.factsById = rig.factsById + (a to desktopFact(a, width = 373, height = 211, maxWidth = 400))
+        rig.port.factsById = rig.factsById
+        val back = rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a)))
+        assertEquals(ShellCanopyWorkspace.SECOND, back.topology.activeCanopy)
+        assertTrue(back.topology.activeMembers().isEmpty())
+        assertNull(back.topology.selected)
+        assertEquals(setOf(a), back.topology.membership.keys)
+        assertTrue(a in back.affected)
+        val restored = rig.commit(ShellDesktopCommand.Restore(a))
+        assertEquals(ShellContentSize(373, 211), restored.windows.getValue(a).size)
+        assertEquals(12.0, restored.topology.canopy.single().width, 0.0)
+    }
+
+    @Test fun addingToTheSameModeDoesNotRevealASelectedSideWindowOrRotateTheReadingTrack() {
+        val d = WindowId("win-d")
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c), desktopFact(d))
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(a, b, c)))
+        val reading = rig.commit(ShellDesktopCommand.Navigate(DesktopAction.NEXT_WINDOW))
+        rig.controller.request(ShellDesktopCommand.Select(a))
+        val added = rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(d, c, b, a)))
+        assertEquals(reading.topology.rows[1].focusU, added.topology.rows[1].focusU, 1e-8)
+        assertEquals(a, added.topology.selected)
+        assertEquals(listOf(a, b, c, d), added.topology.activeMembers())
+    }
+
+    @Test fun cancelledAndInterruptedCanopyEditsNeverBecomeReturnTargets() {
+        val rig = Rig(desktopFact(a, 441, 303))
+        val original = rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a)))
+        val edit = ShellDesktopCommand.EditCanopyMember(a, 5.0, 2.0, ShellContentSize(511, 347))
+        assertTrue(rig.controller.request(edit) is ShellCommandResult.Preview)
+        rig.controller.request(ShellDesktopCommand.Cancel)
+        val preview = rig.controller.request(edit) as ShellCommandResult.Preview
+        rig.controller.request(ShellDesktopCommand.Apply(preview.id))
+        rig.transitions.interrupt(a, ShellPlanRejection.CONTENT_NOT_READY)
+        rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(a)))
+        val back = rig.commit(ShellDesktopCommand.SwitchMode(ShellDesktopMode.CANOPY, listOf(a)))
+        assertEquals(original.topology.canopy, back.topology.canopy)
+        assertEquals(ShellContentSize(441, 303), back.windows.getValue(a).size)
     }
 
     @Test fun canopyUsesTheSharedEmptySelectionAddMoveAndLeaveTransactions() {
@@ -556,7 +759,9 @@ class ShellDesktopControllerTest {
 
     @Test fun blockedCanopyDragCanResumeALegalPreviewBeforeReleaseWithoutCommittingTheOldOne() {
         val rig=Rig(desktopFact(a,width=320,height=160),desktopFact(b,width=320,height=160))
-        val members=listOf(ShellCanopyMember(a,-38.0,0.0,10.0,5.0),ShellCanopyMember(b,-26.0,0.0,10.0,5.0))
+        val size = ShellContentSize(320, 160)
+        val members=listOf(ShellCanopyMember(a,-38.0,0.0,10.0,5.0,contentSize=size),
+            ShellCanopyMember(b,-26.0,0.0,10.0,5.0,contentSize=size))
         rig.desktop.commit(0,ShellDesktopSnapshot(mode=ShellDesktopMode.CANOPY,topology=ShellDesktopTopology(canopy=members)))
         rig.port.committedSizes=rig.factsById.mapValues {(_,fact)->ShellContentSize(fact.sizing.width,fact.sizing.height)}
         val first=rig.controller.request(ShellDesktopCommand.EditCanopyMember(b,-27.0,0.0)) as ShellCommandResult.Preview

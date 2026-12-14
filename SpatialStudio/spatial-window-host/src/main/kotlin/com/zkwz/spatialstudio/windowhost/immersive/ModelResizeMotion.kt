@@ -21,6 +21,7 @@ internal class ModelResizeMotion {
      * normal resize into a timeout; only direct user resize previews fade.
      */
     private var desktopHold = false
+    val holdsCommittedFrame get() = desktopHold && busy
     /** A managed size draft previews only; its release must never commit a Guest request. */
     private var commitOnRelease = true
     val busy get() = phase != Phase.IDLE && phase != Phase.FAILED

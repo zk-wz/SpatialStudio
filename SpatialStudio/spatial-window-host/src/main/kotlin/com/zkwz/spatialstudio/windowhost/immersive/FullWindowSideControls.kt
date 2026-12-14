@@ -42,47 +42,84 @@ private const val REVEAL_MS = 220
 
 @Composable
 internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, source: WindowContentSource) {
-    val provider = scene.activity.applicationContext as SpatialWindowHostProvider
-    val protection = scene.handProtectionEnabled
-    val translationSettings by provider.translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
-    val tutorial=source==WindowContentSource.HOST_ONBOARDING_DEMO && scene.onboarding.active
-    val keyboardOpen = scene.keyboard.visible
-    val translation = scene.panels.attachedTranslation(window.id)
-    val managed by remember(scene, window.id) {
-        scene.shell.desktop.state.map { window.id in it.membership }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = window.managed)
-    val snapEnabled = scene.windowSnap.enabled(window.id)
-    val focusEnabled = scene.windowFocus.mainGroup(window.id) != null
-    val hiddenTags=if(tutorial) emptySet() else buildSet {
-        if(managed || focusEnabled) add("window-snap")
-        if(managed || snapEnabled) add("window-focus")
-    }
     ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,semanticKey=WINDOW_SIDE_CONTROLS_KEY,
         motion=WorkspacePanelMotion(0,0,1f,0f)) {
-        FullSideControlsPanel(scene, window, translation, hiddenTags,
-            zoomPercent = if (tutorial) null else provider.windowHost.windowZoomPercent(window.id),
-            onZoom = { provider.windowHost.selectWindowZoom(window.id,it) }) { activated ->
-            if(tutorial) {
-                listOf(
-                    NativeSideControl("full-keyboard-shortcut",scene.onboarding.page.sideIndex==0,R.drawable.ic_full_keyboard,R.string.side_control_keyboard_hint) {},
-                    NativeSideControl("window-translation",scene.onboarding.page.sideIndex==1,R.drawable.ic_window_translate,R.string.side_control_translation_hint) {},
-                    NativeSideControl("window-snap",snapEnabled || scene.onboarding.page.sideIndex==2,R.drawable.ic_window_snap,R.string.window_snap_enable) {
+        FullSideControlsPanel(scene, window, source==WindowContentSource.HOST_ONBOARDING_DEMO && scene.onboarding.active)
+    }
+}
+
+@Composable
+private fun FullSideControlsPanel(scene: ImmersiveScene, window: ModelWindow, tutorial: Boolean) {
+    val provider = scene.activity.applicationContext as SpatialWindowHostProvider
+    val protection = !tutorial && scene.handProtectionEnabled
+    val translationEnabled = if(tutorial) true else {
+        val enabled = remember(provider) { provider.translationSettings.map { it.enabled }.distinctUntilChanged() }
+        enabled.collectAsStateWithLifecycle(initialValue = remember(provider) { provider.translationPreferences.enabled }).value
+    }
+    val zoomPercent = if (tutorial) null else provider.windowHost.windowZoomPercent(window.id)
+    // The arrow keeps the same centre and raster as the expanded group: keyboard, two management
+    // slots, and the optional tools. Only the two management slots can animate out of this extent.
+    val geometry = remember(protection,translationEnabled,zoomPercent!=null) {
+        sidePanelGeometry(3 + (if(protection) 1 else 0) + (if(translationEnabled) 1 else 0) + (if(zoomPercent!=null) 1 else 0))
+    }
+    val raster = checkNotNull(LocalModelHoverRaster.current)
+    val currentEntry by remember(scene,raster) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.entries[raster.key]}}
+    val entry = currentEntry ?: return
+    val translation by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.attachedTranslation(window.id)}}
+    val resizing = translation?.attachmentResizing == true
+    // The real panel is prepared before the cue, but its arrow must not discover/open while invisible.
+    val available by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {
+        scene.onboarding.sideControlsEnabled(window.id) && !scene.panels.modal(window.id) &&
+            window.resizePhase == ModelResizeMotion.Phase.IDLE
+    }}
+    val interactive = !resizing && available
+    var zoomMenu by remember(translation, resizing, interactive) { mutableStateOf(false) }
+    var open by remember(translation, resizing, interactive) { mutableStateOf(false) }
+    var manualUntil by remember(translation, resizing, interactive) { mutableLongStateOf(0L) }
+    val captured by remember(scene,raster) {derivedStateOf(structuralEqualityPolicy()) {scene.uiInput.captures(raster)}}
+    val pressing = open && captured
+    val region = rememberModelHoverRegion()
+    val progress by animateFloatAsState(if (open) 1f else 0f, tween(REVEAL_MS), label = "window-side-controls")
+    // A collapsed panel only displays the arrow. Subscribe to the current management and button
+    // state at the start of reveal, and keep the same rows alive through the entire exit.
+    val showing = open || progress > 0f
+    val managed = showing && !tutorial && windowControlsManaged(scene,window)
+    val snapEnabled by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.windowSnap.enabled(window.id)}}
+    val focusEnabled by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.windowFocus.mainGroup(window.id)!=null}}
+    val snapTarget = if(showing && (tutorial || !managed && !focusEnabled)) 1f else 0f
+    val focusTarget = if(showing && (tutorial || !managed && !snapEnabled)) 1f else 0f
+    val snapRow = if(showing) animateFloatAsState(snapTarget,tween(REVEAL_MS),label="side-row-window-snap").value else 0f
+    val focusRow = if(showing) animateFloatAsState(focusTarget,tween(REVEAL_MS),label="side-row-window-focus").value else 0f
+    val rowsSettled = snapRow==snapTarget && focusRow==focusTarget
+    val allControls: List<NativeSideControl> = if(!showing) emptyList() else {
+        val activated: () -> Unit = {
+            if (manualUntil != 0L) manualUntil = minOf(manualUntil, android.os.SystemClock.uptimeMillis() + 1_000L)
+        }
+        val page = if(tutorial) scene.onboarding.page.sideIndex else null
+        val locked = protection && window.sideHandLocked
+        val keyboardOpen = !tutorial && scene.keyboard.visible
+        val translationOpen = !tutorial && translation?.retiring == false
+        remember(scene,window,page,protection,locked,keyboardOpen,translationEnabled,translationOpen,
+            snapEnabled,focusEnabled,zoomPercent,zoomMenu,activated,interactive) {
+            buildList {
+                if(page!=null) {
+                    add(NativeSideControl("full-keyboard-shortcut",page==0,R.drawable.ic_full_keyboard,R.string.side_control_keyboard_hint) {})
+                    add(NativeSideControl("window-translation",page==1,R.drawable.ic_window_translate,R.string.side_control_translation_hint) {})
+                    add(NativeSideControl("window-snap",snapEnabled || page==2,R.drawable.ic_window_snap,R.string.window_snap_enable) {
                         if(scene.onboarding.canToggleSnap(window.id)) {scene.windowSnap.toggle(window.id);activated()}
-                    },
-                    NativeSideControl("window-focus",focusEnabled || scene.onboarding.page.sideIndex==3,R.drawable.ic_window_focus,
+                    })
+                    add(NativeSideControl("window-focus",focusEnabled || page==3,R.drawable.ic_window_focus,
                         if(focusEnabled)R.string.window_focus_disable else R.string.window_focus_enable) {
                         if(scene.onboarding.canToggleFocus(window.id)) {scene.onboarding.toggleFocus(window);activated()}
-                    },
-                )
-            } else {
-                val controls = windowSideButtons(protection, window.sideHandLocked, true, keyboardOpen,
-                    onLock = { window.sideHandLocked = !window.sideHandLocked },
-                    onKeyboard = { if (scene.keyboard.visible) scene.keyboard.close() else scene.openKeyboard() },
-                    translationOpen = translation?.retiring == false,
-                    onTranslation = if (translationSettings.enabled) ({ scene.toggleTranslation(window.id) }) else null,
-                    onActivated = activated)
-                buildList {
-                    addAll(controls)
+                    })
+                } else {
+                    addAll(windowSideButtons(protection, locked, true, keyboardOpen,
+                        onLock = { window.sideHandLocked = !window.sideHandLocked },
+                        onKeyboard = { if (scene.keyboard.visible) scene.keyboard.close() else scene.openKeyboard() },
+                        translationOpen = translationOpen,
+                        onTranslation = if (translationEnabled) ({ scene.toggleTranslation(window.id) }) else null,
+                        onActivated = activated))
+                    if(zoomPercent!=null)add(windowZoomControl(zoomPercent, zoomMenu) { zoomMenu = !zoomMenu })
                     add(NativeSideControl("window-snap", snapEnabled, R.drawable.ic_window_snap,
                         if(snapEnabled) R.string.window_snap_disable else R.string.window_snap_enable) {
                         scene.windowSnap.toggle(window.id)
@@ -97,52 +134,10 @@ internal fun FullWindowSideControls(scene: ImmersiveScene, window: ModelWindow, 
             }
         }
     }
-}
-
-@Composable
-private fun FullSideControlsPanel(
-    scene: ImmersiveScene, window: ModelWindow, translation: ModelPanelEntry?,
-    hiddenTags: Set<String>,
-    zoomPercent: Int?, onZoom: (Int) -> Unit,
-    buttons: (() -> Unit) -> List<NativeSideControl>,
-) {
-    val raster = checkNotNull(LocalModelHoverRaster.current)
-    val entry = scene.panels.entries[raster.key] ?: return
-    val resizing = translation?.attachmentResizing == true
-    val presented by remember(scene,window) {derivedStateOf {scene.onboarding.sideControlsEnabled(window.id)}}
-    // The real panel is prepared before the cue, but its arrow must not discover/open while invisible.
-    val interactive = presented && !resizing && !scene.panels.modal(window.id) && window.resizePhase == ModelResizeMotion.Phase.IDLE
-    var zoomMenu by remember(translation, resizing, interactive) { mutableStateOf(false) }
-    var open by remember(translation, resizing, interactive) { mutableStateOf(false) }
-    var manualUntil by remember(translation, resizing, interactive) { mutableLongStateOf(0L) }
-    val pressing by remember(scene,raster) { derivedStateOf { scene.uiInput.captures(raster) } }
-    val region = rememberModelHoverRegion()
-    val controls = buttons {
-        if (manualUntil != 0L) manualUntil = minOf(manualUntil, android.os.SystemClock.uptimeMillis() + 1_000L)
-    }
-    val (managementControls, functionControls) = controls.partition {
-        it.tag == "window-snap" || it.tag == "window-focus"
-    }
-    val functions = functionControls + listOfNotNull(
-        zoomPercent?.let { windowZoomControl(it, zoomMenu) { zoomMenu = !zoomMenu } })
-    val allControls = functions + managementControls
-    // Keep the two mutually exclusive mode slots on one stable raster. Their occupied row
-    // heights, not the Surface dimensions, animate from the current presentation.
-    val geometry = sidePanelGeometry(allControls.size)
-    val rows = allControls.map { control ->
-        key(control.tag) {
-            val fraction by animateFloatAsState(if(control.tag in hiddenTags) 0f else 1f,
-                tween(REVEAL_MS), label = "side-row-${control.tag}")
-            fraction
-        }
-    }
-    val shownHeight = 8f + rows.sumOf { (56f * it).toDouble() }.toFloat()
-    // The existing eight-dp gap is enough for a separator: no extra row, raster or hit target.
-    val groupBoundaryDp = 56f * rows.take(functions.size).sum()
-    val managementVisibility = rows.drop(functions.size).maxOrNull() ?: 0f
-    val rowsSettled = allControls.indices.all { rows[it] == if(allControls[it].tag in hiddenTags) 0f else 1f }
-    val progress by animateFloatAsState(if (open) 1f else 0f, tween(REVEAL_MS), label = "window-side-controls")
-    ModelPresentationFrame(progress,rows,allControls.map {it.tag to it.active})
+    val groupBoundaryDp = if(showing) 56f * (allControls.size - 2) else 0f
+    val managementVisibility = maxOf(snapRow,focusRow)
+    val shownHeight = 8f + groupBoundaryDp + 56f * (snapRow + focusRow)
+    ModelPresentationFrame(progress,snapRow,focusRow,allControls)
     val expanded = interactive && open && progress == 1f
     val ready = expanded && rowsSettled
     val compact = interactive && !open && progress == 0f
@@ -152,7 +147,7 @@ private fun FullSideControlsPanel(
     LaunchedEffect(hover, pressing, manualUntil, interactive, translation, closing,forceOpen,zoomMenu) {
         if(forceOpen && interactive) {open=true;return@LaunchedEffect}
         if (!interactive || closing) return@LaunchedEffect
-        if (zoomMenu || hover || pressing && open) {
+        if (zoomMenu || hover || pressing) {
             open = true
             return@LaunchedEffect
         }
@@ -171,7 +166,10 @@ private fun FullSideControlsPanel(
         if(ready && raster.framePrepared)scene.onboarding.sideExpanded(window.id)
         val aperture = (if(expanded) shownHeight else geometry.handleHeight.toFloat()) / geometry.height
         entry.sideHintItems=if(ready && !scene.onboarding.active)
-            allControls.filter {it.tag !in hiddenTags}.map {it.hintItem()} else emptyList()
+            allControls.mapNotNull {control ->
+                if(control.tag=="window-snap" && snapTarget==0f || control.tag=="window-focus" && focusTarget==0f) null
+                else control.hintItem()
+            } else emptyList()
         entry.sideControlsHitMask = if(!interactive) ModelHitMask.EMPTY else
             ModelHitMask(right = if(expanded) 1f else geometry.handleWidth.toFloat() / geometry.width,
                 bottom = (1f - aperture) / 2f, top = (1f + aperture) / 2f)
@@ -207,7 +205,7 @@ private fun FullSideControlsPanel(
                         manualUntil = android.os.SystemClock.uptimeMillis() + 5_000L
                     } else Modifier)
                 .graphicsLayer { alpha = 1f - progress; translationX = -14.dp.toPx() * progress }.padding(5.dp))
-        Column(Modifier.align(Alignment.CenterStart)
+        if(showing) Column(Modifier.align(Alignment.CenterStart)
             .graphicsLayer { alpha = progress; translationX = -20.dp.toPx() * (1f - progress) }
             .padding(horizontal=8.dp,vertical=4.dp)
             .drawBehind {
@@ -217,10 +215,14 @@ private fun FullSideControlsPanel(
                     Offset(size.width / 2f - halfWidth, centerY),
                     Offset(size.width / 2f + halfWidth, centerY), strokeWidth = 1.dp.toPx())
             }) {
-            allControls.forEachIndexed { index, control ->
-                val fraction=rows[index]
+            allControls.forEach { control ->
+                val fraction=when(control.tag) {
+                    "window-snap" -> snapRow
+                    "window-focus" -> focusRow
+                    else -> 1f
+                }
                 if(fraction>0f) {
-                    val actionReady=ready && control.tag !in hiddenTags && (!scene.onboarding.active ||
+                    val actionReady=ready && (!scene.onboarding.active ||
                         control.tag=="window-snap" && scene.onboarding.canToggleSnap(window.id) ||
                         control.tag=="window-focus" && scene.onboarding.canToggleFocus(window.id))
                     key(control.tag) {
@@ -230,7 +232,7 @@ private fun FullSideControlsPanel(
                                 .graphicsLayer { alpha=fraction },glass=true)
                             if (control.tag == WINDOW_ZOOM_TAG && zoomMenu && actionReady && zoomPercent != null) {
                                 WindowZoomMenu(zoomPercent, onDismiss = { zoomMenu = false },
-                                    onSelect = { zoomMenu = false; onZoom(it) })
+                                    onSelect = { zoomMenu = false; provider.windowHost.selectWindowZoom(window.id,it) })
                             }
                         }
                     }

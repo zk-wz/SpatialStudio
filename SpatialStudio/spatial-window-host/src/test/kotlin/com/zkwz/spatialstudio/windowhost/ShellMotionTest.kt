@@ -133,6 +133,7 @@ class ShellMotionTest {
         assertTrue(aNow.position.x<0f)
         assertEquals(9f,kotlin.math.hypot(aNow.position.x,aNow.position.z),.0001f)
         scheduler.submitCanopyOrbit(orbit,ShellCanopyWorkspace.SECOND,ShellCanopyWorkspace.FIRST,targets)
+        assertTrue(scheduler.windowMotionActive)
         assertEquals(aNow,scheduler.presented(a))
         assertEquals(bNow,scheduler.presented(b))
         scheduler.tick(2_000_000_000)
@@ -141,6 +142,7 @@ class ShellMotionTest {
         assertEquals(1f,alpha[a]!!,0f)
         assertEquals(0f,alpha[b]!!,0f)
         assertFalse(scheduler.canopyMoving)
+        assertFalse(scheduler.windowMotionActive)
         scheduler.close()
     }
 
@@ -151,6 +153,7 @@ class ShellMotionTest {
         scheduler.tick(0)
         scheduler.submitCanopyOrbit(orbit,ShellCanopyWorkspace.FIRST,ShellCanopyWorkspace.SECOND,emptyList())
         assertTrue(scheduler.canopyMoving)
+        assertFalse("empty-page controls are not moving windows",scheduler.windowMotionActive)
         assertEquals(base,scheduler.canopyPagePresentation(ShellCanopyWorkspace.FIRST,base)?.first)
         assertEquals(0f,scheduler.canopyPagePresentation(ShellCanopyWorkspace.SECOND,base)!!.second,0f)
         scheduler.tick(100_000_000)
@@ -185,11 +188,13 @@ class ShellMotionTest {
         val captured = scheduler.presented(b)!!
         val lease = scheduler.acquire(b,ShellPoseDriver.DIRECT)!!
         assertTrue(lease.valid)
+        assertTrue("the outgoing window still owns an orbit lease",scheduler.windowMotionActive)
         scheduler.configureMotion(true)
         scheduler.tick(110_000_000)
         assertEquals(captured,scheduler.presented(b))
         assertEquals(orbit.pose(base,1f),scheduler.presented(a))
         assertFalse(scheduler.canopyMoving)
+        assertFalse(scheduler.windowMotionActive)
         assertTrue(lease.valid)
         lease.close()
         scheduler.close()
@@ -531,10 +536,10 @@ class ShellMotionTest {
             assertEquals(count + 5, slots.size)
             assertEquals(ShellNavigationBar.ShortcutBounds.bottom, rail.bounds(count).bottom, .0001f)
             assertTrue(rail.bodyHeight(count) <= rail.Height)
-            slots.forEachIndexed { i, slot -> assertEquals(i, rail.slotAt(slot.center, count)) }
+            slots.forEachIndexed { i, slot -> assertEquals(i, rail.slotAt(slot.center, slots)) }
             val divider = rail.dividers(count).single()
             assertEquals((slots[3].bottom+slots[4].top)/2f, divider, .0001f)
-            assertNull(rail.slotAt(Offset(rail.Width/2f, divider), count))
+            assertNull(rail.slotAt(Offset(rail.Width/2f, divider), slots))
             for (index in 4 until slots.lastIndex) {
                 assertEquals(slots[1].top-slots[0].bottom, slots[index+1].top-slots[index].bottom, .0001f)
             }
@@ -629,6 +634,34 @@ class ShellMotionTest {
         nav.tickOrb(1_200_000_000L, true, null, true, null)
         assertTrue(nav.backgroundInputEnabled)
         assertEquals(normal, nav.utilityPosition)
+    }
+
+    @Test fun navigationDetailFadesWithoutInputAndCanBeReplacedBeforeItDisappears() {
+        val nav = ShellNavigationBar()
+        nav.open(pointer = false)
+        nav.tickOrb(0L, true, null, true, null)
+        nav.openOperation(NavigationOperationPage.SPACE_MANAGEMENT)
+        nav.tickOrb(1_000_000_000L, true, null, true, null)
+        nav.presentOperationHeight(ShellNavigationBar.OperationHeight)
+        nav.closeOperation()
+        nav.tickOrb(1_100_000_000L, true, null, false, null)
+        nav.tickOrb(1_250_000_000L, true, null, false, null)
+        assertTrue(nav.operationFading)
+        assertEquals(ShellNavigationBar.OperationHeight, nav.operationHeight)
+        assertFalse(nav.navigationInputEnabled(ShellNavigationBar.OPERATION_KEY))
+        assertFalse(nav.backgroundInputEnabled)
+
+        nav.tickOrb(1_450_000_000L, true, null, false, null)
+        assertTrue(nav.operationFading)
+        assertTrue(nav.backgroundInputEnabled)
+        nav.openOperation(NavigationOperationPage.INPUT_SETTINGS)
+        assertFalse(nav.operationFading)
+        assertEquals(ShellNavigationBar.OperationSettingsHeight, nav.operationHeight)
+        assertFalse(nav.backgroundInputEnabled)
+        nav.closeOperation()
+        nav.tickOrb(1_500_000_000L, true, null, true, null)
+        assertFalse(nav.operationFading)
+        assertTrue(nav.backgroundInputEnabled)
     }
 
     @Test fun navigationOperationMeasuredDetailIncludesHeaderAndFooterAfterExpansion() {

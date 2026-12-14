@@ -150,9 +150,50 @@ internal class ShellCanopySurface(preferences: DesktopPreferences) {
     private fun dot(a: Vector3,b: Vector3)=a.x.toDouble()*b.x+a.y.toDouble()*b.y+a.z.toDouble()*b.z
 
     /** Fine line strips tessellate a single continuous surface; they do not own input. */
-    fun mesh(): ShellPlanarMesh =
-        regionMesh(ShellCanopyBounds.LEFT.toDouble(), ShellCanopyBounds.RIGHT.toDouble(),
-            bottomRow.toDouble(), topRow.toDouble(), ShellPreviewAppearance.gridLineWidth)
+    fun mesh(): ShellPlanarMesh {
+        val columns = ShellCanopyBounds.LEFT..ShellCanopyBounds.RIGHT
+        val rows = bottomRow..topRow
+        val width = columns.last - columns.first
+        val height = rows.last - rows.first
+        val half = ShellPreviewAppearance.gridLineWidth / 2
+        val vertices = ArrayList<Vector3>(4 * (width + 1) * (height + 1))
+        val indices = IntArray(6 * ((width + 1) * height + (height + 1) * width))
+        var index = 0
+        fun face(a: Int, b: Int, c: Int, d: Int) {
+            indices[index++] = a; indices[index++] = b; indices[index++] = c
+            indices[index++] = a; indices[index++] = c; indices[index++] = d
+        }
+        // Each strip shares its two edge vertices between adjacent cells. Evaluate the
+        // meridian once per latitude and the rotation once per longitude, not per vertex.
+        class Longitude(u: Double) {
+            val s = sin(u / radius)
+            val c = cos(u / radius)
+            fun at(p: Meridian) = Vector3((p.radius * s).toFloat(), p.height.toFloat(), (radius - p.radius * c).toFloat())
+        }
+        val latitudes = rows.map { section(it * step) }
+        for (x in columns) {
+            val left = Longitude(max(columns.first * step, x * step - half))
+            val right = Longitude(min(columns.last * step, x * step + half))
+            for (y in latitudes.indices) {
+                val n = vertices.size
+                vertices.add(left.at(latitudes[y]))
+                vertices.add(right.at(latitudes[y]))
+                if (y > 0) face(n - 2, n, n + 1, n - 1)
+            }
+        }
+        val longitudes = columns.map { Longitude(it * step) }
+        for (y in rows) {
+            val lower = section(max(bottomRow * step, y * step - half))
+            val upper = section(min(topRow * step, y * step + half))
+            for (x in longitudes.indices) {
+                val n = vertices.size
+                vertices.add(longitudes[x].at(lower))
+                vertices.add(longitudes[x].at(upper))
+                if (x > 0) face(n - 2, n, n + 1, n - 1)
+            }
+        }
+        return ShellPlanarMesh(vertices, indices.asList())
+    }
 
     /** Glass face uses the exact existing curved coordinates and continuous cell tessellation. */
     fun previewFace(member: ShellCanopyMember): ShellPlanarMesh {
@@ -183,34 +224,4 @@ internal class ShellCanopySurface(preferences: DesktopPreferences) {
         return ShellPlanarMesh(positions, indices, uv)
     }
 
-    private fun regionMesh(x0: Double,x1: Double,y0: Double,y1: Double,lineWidth: Double): ShellPlanarMesh {
-        val vertices=ArrayList<Vector3>();val indices=ArrayList<Int>()
-        val halfLine=lineWidth/2
-        fun clippedPoint(u: Double,v: Double)=point(u.coerceIn(ShellCanopyBounds.LEFT*step,ShellCanopyBounds.RIGHT*step),
-            v.coerceIn(bottomRow*step,topRow*step))
-        fun strip(u0: Double,v0: Double,u1: Double,v1: Double,horizontal: Boolean) {
-            val n=vertices.size
-            if(horizontal) {
-                vertices+=clippedPoint(u0,v0-halfLine);vertices+=clippedPoint(u1,v1-halfLine)
-                vertices+=clippedPoint(u1,v1+halfLine);vertices+=clippedPoint(u0,v0+halfLine)
-            } else {
-                vertices+=clippedPoint(u0-halfLine,v0);vertices+=clippedPoint(u1-halfLine,v1)
-                vertices+=clippedPoint(u1+halfLine,v1);vertices+=clippedPoint(u0+halfLine,v0)
-            }
-            indices+=n;indices+=n+1;indices+=n+2;indices+=n;indices+=n+2;indices+=n+3
-        }
-        val columns=(ceil(x0).toInt()..floor(x1).toInt()).map {it.toDouble()}
-        val rows=(ceil(y0).toInt()..floor(y1).toInt()).map {it.toDouble()}
-        val verticalSegments=ceil(y1-y0).toInt()
-        val horizontalSegments=ceil(x1-x0).toInt()
-        for(x in columns)for(i in 0 until verticalSegments) {
-            val a=y0+(y1-y0)*i/verticalSegments;val b=y0+(y1-y0)*(i+1)/verticalSegments
-            strip(x*step,a*step,x*step,b*step,false)
-        }
-        for(y in rows)for(i in 0 until horizontalSegments) {
-            val a=x0+(x1-x0)*i/horizontalSegments;val b=x0+(x1-x0)*(i+1)/horizontalSegments
-            strip(a*step,y*step,b*step,y*step,true)
-        }
-        return ShellPlanarMesh(vertices,indices)
-    }
 }

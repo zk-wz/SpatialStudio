@@ -94,7 +94,7 @@ internal object NavigationUtilityLayout {
         val slots = slots(pinnedCount)
         return groupEnds(pinnedCount).map { (slots[it-1].bottom+slots[it].top)/2f }
     }
-    fun slotAt(point: Offset, pinnedCount: Int) = slots(pinnedCount).indexOfFirst { it.contains(point) }.takeIf { it >= 0 }
+    fun slotAt(point: Offset, slots: List<Rect>) = slots.indexOfFirst { it.contains(point) }.takeIf { it >= 0 }
     fun globalY(localY: Float) = Bottom-Height+localY
 
 }
@@ -116,18 +116,28 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
     val settingsTitle = stringResource(R.string.full_navigation_settings)
     val environmentTitle = stringResource(R.string.full_navigation_library)
     val density = LocalDensity.current
-    val pointer = if (scene.host.workspace.inputSource == WorkspaceInputSource.POINTER) raster.hoverPosition else raster.gazePosition
-    val hover = if (enabled) pointer?.let { p ->
-        val local = p-raster.inputOrigin
-        NavigationUtilityLayout.slotAt(with(density) { Offset(local.x.toDp().value, local.y.toDp().value) }, pinned.size)
-    } else null
+    val slots = remember(pinned.size) { NavigationUtilityLayout.slots(pinned.size) }
+    val dividers = remember(pinned.size) { NavigationUtilityLayout.dividers(pinned.size) }
+    val items = remember(pinned) { NavigationUtilityLayout.items(pinned) }
+    val hover = remember(scene, raster, enabled, density, slots) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            if (!enabled) null else {
+                val pointer = if (scene.host.workspace.inputSource == WorkspaceInputSource.POINTER) raster.hoverPosition else raster.gazePosition
+                pointer?.let { p ->
+                    val local = p - raster.inputOrigin
+                    val point = with(density) { Offset(local.x.toDp().value, local.y.toDp().value) }
+                    NavigationUtilityLayout.slotAt(point, slots)
+                }
+            }
+        }
+    }.value
     SideEffect { bar.observeUtilityHover(hover) }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(pinned, progress, enabled, guideIndex, bar.alwaysVisible, bar.operationProgress, quickState.gazeCursorEnabled, quickState.gazeEditable,scrollEnabled)
+        ModelPresentationFrame(pinned, progress, enabled, guideIndex, bar.alwaysVisible, quickState.gazeCursorEnabled, quickState.gazeEditable, scrollEnabled, quickState.editable)
         // design-style: transparent-root The single glass plate is a separate visual attachment.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) { bar.backgroundAlpha }.drawBehind {
             val alpha = ((progress-.17f)/.83f).coerceIn(0f, 1f)
-            NavigationUtilityLayout.dividers(pinned.size).forEach { divider ->
+            dividers.forEach { divider ->
                 // Keep the sole group separator on the icon plane, readable against light and dark scenery.
                 val y = divider.dp.toPx()
                 val start = Offset(size.width*.25f, y)
@@ -137,8 +147,7 @@ internal fun ShellNavigationUtilityRail(scene: ImmersiveScene) {
             }
         }) {
             if (progress > 0f) {
-                val items = NavigationUtilityLayout.items(pinned)
-                NavigationUtilityLayout.slots(pinned.size).forEachIndexed { index, slot ->
+                slots.forEachIndexed { index, slot ->
                     val item = items[index]
                     key(item) {
                         val start = if (reducedMotion) .17f else .12f + .035f * index
@@ -182,17 +191,15 @@ internal fun ShellNavigationUtilityGlass(scene: ImmersiveScene) {
     val bar = scene.navigationBar
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.UTILITY_GLASS_KEY, null, inputEnabled = false)
     val count = bar.quickActions.size
-    val progress = scene.onboarding.navigationPanelRevealProgress(bar.revealProgress)
+    val shown = scene.navigationPanelShown()
     val corner = (NavigationUtilityLayout.Width/2f).dp
     val bodyHeight = NavigationUtilityLayout.bodyHeight(count)
     val top = NavigationUtilityLayout.Height-bodyHeight
     ModelRasterScope(raster) {
-        ModelPresentationFrame(count, progress, bar.operationProgress)
+        ModelPresentationFrame(count, shown)
         // design-style: transparent-root Unused height above the bottom-aligned plate is invisible.
-        Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
-            ((progress-.17f)/.83f).coerceIn(0f, 1f)*bar.backgroundAlpha
-        }) {
-            if (progress > 0f) Box(Modifier.absoluteOffset(y = top.dp).fillMaxWidth().height(bodyHeight.dp)
+        Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster, alpha = scene::navigationBackgroundOpacity)) {
+            if (shown) Box(Modifier.absoluteOffset(y = top.dp).fillMaxWidth().height(bodyHeight.dp)
                 .clip(RoundedCornerShape(corner)).workspaceClearGlassBackground(corner))
         }
     }

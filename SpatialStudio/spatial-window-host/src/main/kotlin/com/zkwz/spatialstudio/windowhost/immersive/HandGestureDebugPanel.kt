@@ -34,14 +34,21 @@ internal fun HandGestureDebugPanel() {
         if (active != null) HandGestureTraceOverlay(session, active, Modifier.matchParentSize())
         else Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.hand_gesture_debug_title), style = PicoTheme.typography.titleMedium, color = colors.labelPrimary)
-            Text(stringResource(state.status.textRes()), style = PicoTheme.typography.bodyMedium, color = colors.labelSecondary)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(state.status.textRes()), Modifier.weight(1f), style = PicoTheme.typography.bodyMedium,
+                    color = colors.labelSecondary)
+                if (state.status == HandGestureStatus.PERMISSION) WorkspaceButton(onClick = raster.scene::requestGesturePermission,
+                    size = ButtonDefaults.Small, colors = shellControlPrimaryButtonColors()) {
+                    Text(stringResource(R.string.hand_gesture_permission_request))
+                }
+            }
             Text(stringResource(when {
                 !state.modelAvailable -> R.string.hand_gesture_model_unavailable
                 !state.recognitionActive -> R.string.hand_gesture_model_ready
                 state.navigationEnabled -> R.string.hand_gesture_model_running
                 else -> R.string.hand_gesture_model_debug_only
             }), style = PicoTheme.typography.bodySmall, color = colors.labelSecondary)
-            HandGestureTraceControls(session, trace, personalActive)
+            HandGestureTraceControls(raster.scene, trace, personalActive)
             HandGestureIndicators(state.litDirections)
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (trace != null) items(trace.rounds.asReversed(), key = { "trace-${it.number}" }) { round ->
@@ -80,19 +87,24 @@ private fun HandGestureIndicators(litDirections: Set<GestureDirection>) {
 }
 
 @Composable
-private fun HandGestureTraceControls(session: HandGestureSession, trace: HandTraceState?, personalActive: Boolean) {
+private fun HandGestureTraceControls(scene: ImmersiveScene, trace: HandTraceState?, personalActive: Boolean) {
+    val session = scene.gestures
     val active = trace?.rounds?.firstOrNull { it.number == trace.active }
     val canStart = trace != null && active == null && !personalActive
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (directions in GestureDirection.entries.chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (direction in directions) WorkspaceButton(onClick = { session.startTrace(direction) },
+            for (direction in directions) WorkspaceButton(onClick = {
+                if (scene.handPermissionRequired) scene.requestGesturePermission() else session.startTrace(direction)
+            },
                 enabled = canStart, modifier = Modifier.weight(1f),
                 size = ButtonDefaults.Small, colors = shellControlPrimaryButtonColors()) {
                 Text(stringResource(direction.startRes()), style = PicoTheme.typography.labelMedium)
             }
         }
         val negative = active?.mode == HandTraceMode.NO_INTENT
-        WorkspaceButton(onClick = session::toggleNoIntentTrace,
+        WorkspaceButton(onClick = {
+            if (!negative && scene.handPermissionRequired) scene.requestGesturePermission() else session.toggleNoIntentTrace()
+        },
             enabled = negative || canStart, modifier = Modifier.fillMaxWidth(),
             size = ButtonDefaults.Small, colors = shellControlSelectedColors(negative)) {
             Text(stringResource(if (negative) R.string.hand_trace_no_intent_stop else R.string.hand_trace_no_intent_start),

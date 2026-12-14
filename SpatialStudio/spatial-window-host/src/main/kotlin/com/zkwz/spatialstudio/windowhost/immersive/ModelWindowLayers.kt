@@ -190,6 +190,13 @@ internal class ModelWindowLayers {
     fun sync(owner: Entity,viewer: Vector3,forward: Vector3,eyeBaseline: ()->Vector3?) {
         var maxRadiusSquared=1f
         for(leaf in leaves.values) {
+            // Disabled renderables (notably resting resize corners and previews) do not
+            // participate in depth or order. The first enabled frame resolves them anew.
+            if(!leaf.entity.enabled) {
+                leaf.point=null
+                leaf.overlay?.let {if(it.enabled)it.enabled=false}
+                continue
+            }
             val point=leaf.entity.convertPositionTo(Vector3.ZERO,owner)-viewer
             if(point.x.isFinite() && point.y.isFinite() && point.z.isFinite()) {
                 leaf.point=point
@@ -255,12 +262,12 @@ internal class ModelWindowLayers {
             childSpan=maxOf(childSpan,offset)
         }
         for(leaf in leaves.values) {
+            val point=leaf.point?:continue
             val foregroundResize=leaf.foregroundResize()
             if (leaf.updateSceneDepth(!foregroundResize && !leaf.alwaysOnTop && leaf.family.key in readDepth)) {
                 leaf.overlay?.let {copyRenderable(leaf.entity,it)}
             }
             val rank=leaf.family.rank
-            val point=leaf.point?:continue
             val offset=leaf.offset
             // Only the selected corner draws above the family stack, including during a stack blend.
             val target=when {

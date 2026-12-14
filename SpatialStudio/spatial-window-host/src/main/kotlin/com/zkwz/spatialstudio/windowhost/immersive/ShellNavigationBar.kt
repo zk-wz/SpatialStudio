@@ -73,8 +73,10 @@ internal class ShellNavigationBar {
     var quickActions by mutableStateOf(NavigationQuickAction.defaultPinned)
         private set
     var shortcutPage by mutableStateOf(NavigationShortcutPage.APPS)
-    val utilityRailHitPolygons get() = NavigationUtilityLayout.slots(quickActions.size).map { slot ->
-        slot.navigationOutline().map { Offset(it.x / NavigationUtilityLayout.Width, 1f - it.y / NavigationUtilityLayout.Height) }
+    val utilityRailHitPolygons by derivedStateOf {
+        NavigationUtilityLayout.slots(quickActions.size).map { slot ->
+            slot.navigationOutline().map { Offset(it.x / NavigationUtilityLayout.Width, 1f - it.y / NavigationUtilityLayout.Height) }
+        }
     }
     fun updateQuickActions(actions: List<NavigationQuickAction>) {
         val ordered=NavigationQuickAction.ordered(actions)
@@ -90,6 +92,7 @@ internal class ShellNavigationBar {
         NavigationUtilityLayout.Left + utilityOffsetX - 8f - UtilityTooltipWidth.value / 2f, tooltipY), .008f)
 
     fun observeUtilityHover(index: Int?) {
+        if (hoveredUtility == index) return
         hoveredUtility = index
         if (index != null) {
             tooltipLabel = NavigationUtilityLayout.items(quickActions)[index].labelRes
@@ -131,7 +134,10 @@ internal class ShellNavigationBar {
         private set
     var operationHeight by mutableStateOf(OperationHomeHeight)
         private set
-    val backgroundInputEnabled get() = expanded && controlsReady && !operationOpen && operationProgress < .08f
+    val operationFading by derivedStateOf(structuralEqualityPolicy()) { !operationOpen && operationProgress > 0f }
+    val backgroundInputEnabled by derivedStateOf(structuralEqualityPolicy()) {
+        expanded && controlsReady && !operationOpen && operationProgress < .08f
+    }
     val operationInputEnabled get() = expanded && controlsReady && operationOpen && operationProgress >= .5f
     val backgroundAlpha get() = 1f - .44f * operationProgress
     val backgroundOffset get() = Vector3(0f, -.052f * operationProgress, -.115f * operationProgress)
@@ -141,8 +147,11 @@ internal class ShellNavigationBar {
         .105f * operationProgress)
     /** Update from the measured Compose face, including descendant-only animation layouts. */
     fun presentOperationHeight(height: Dp) { operationHeight = height }
-    val operationHitPolygons get() = listOf(navigationRoundedOutline(OperationWidth.value, operationHeight.value, OperationCorner.value)
-        .map { Offset(.5f+it.x/OperationWidth.value, .5f-it.y/OperationHeight.value) })
+    val operationHitPolygons by derivedStateOf {
+        val height = operationHeight.value
+        listOf(navigationRoundedOutline(OperationWidth.value, height, OperationCorner.value)
+            .map { Offset(.5f+it.x/OperationWidth.value, .5f-it.y/OperationHeight.value) })
+    }
     fun invokeQuickAction(action: NavigationQuickAction, onToggleDragScroll: () -> Unit = {}, onToggleGazeCursor: () -> Unit) {
         when (action) {
             NavigationQuickAction.KEEP_OPEN -> toggleAlwaysVisible()
@@ -153,7 +162,7 @@ internal class ShellNavigationBar {
             NavigationQuickAction.EXIT_WORKSPACE -> openOperation(NavigationOperationPage.EXIT_WORKSPACE)
         }
     }
-    fun openOperation(page: NavigationOperationPage) {
+    fun openOperation(page: NavigationOperationPage) = ModelRenderTrace.section("ss.nav.operation.open") {
         operationPage = page
         if (!operationOpen) operationHeight = page.rootHeight
         operationOpen = true
@@ -464,18 +473,28 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.KEY, null, inputEnabled = false)
     val provider = scene.activity.applicationContext as SpatialWindowHostProvider
     val quickPreferences = remember(provider) { provider.navigationQuickState }
-    val quickState by quickPreferences.collectAsStateWithLifecycle(initialValue = NavigationQuickState())
-    val tutorial=scene.onboarding.active
-    SideEffect { bar.updateQuickActions(if(tutorial)NavigationQuickAction.defaultPinned else quickState.pinned) }
-    val records by scene.host.registry.windows.collectAsStateWithLifecycle()
+    val quickState = quickPreferences.collectAsStateWithLifecycle(initialValue = NavigationQuickState())
+    val tutorial = scene.onboarding.active
+    val pinned = if (tutorial) NavigationQuickAction.defaultPinned else remember(quickState) {
+        derivedStateOf(structuralEqualityPolicy()) { quickState.value.pinned }
+    }.value
+    SideEffect { bar.updateQuickActions(pinned) }
+    val records = scene.host.registry.windows.collectAsStateWithLifecycle()
     val metadata = scene.host.workspace.metadata
-    val revision by metadata.revisions.collectAsStateWithLifecycle()
-    val minimized = if(tutorial)scene.onboarding.demoIds.filter {scene.windows[it]?.minimized==true} else remember(records, revision) {
-        buildList {
-            records.values.forEach { record ->
-                if (record.parentId == PARENT_ID_MAIN && record.state != WindowState.CLOSING &&
-                    record.state != WindowState.CLOSED && metadata.get(record.windowId, ShellMetadata.windowOptions)?.minimized == true) {
-                    add(record.windowId)
+    val revision = metadata.revisions.collectAsStateWithLifecycle()
+    val minimized by remember(scene, metadata, tutorial, records, revision) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            if (tutorial) scene.onboarding.demoIds.filter { scene.windows[it]?.minimized == true }
+            else {
+                // A layout commit also advances the metadata revision. Only a changed deck affects the fan.
+                revision.value
+                buildList {
+                    records.value.values.forEach { record ->
+                        if (record.parentId == PARENT_ID_MAIN && record.state != WindowState.CLOSING &&
+                            record.state != WindowState.CLOSED && metadata.get(record.windowId, ShellMetadata.windowOptions)?.minimized == true) {
+                            add(record.windowId)
+                        }
+                    }
                 }
             }
         }
@@ -534,7 +553,7 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
     val enabled = bar.backgroundInputEnabled
 
     ModelRasterScope(raster) {
-        ModelPresentationFrame(progress, pressed, alwaysVisible, order.isEmpty(), bar.utilityOffsetX, bar.operationProgress)
+        ModelPresentationFrame(progress, order.isEmpty(), bar.utilityOffsetX)
         // design-style: transparent-root The utility column and cards have individual surfaces.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) { bar.backgroundAlpha }) {
             if (progress > 0f) {
@@ -548,7 +567,18 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
                             textAlign = TextAlign.Center)
                     }
                 }
-                ShellNavigationFan(visibleOrder, records, bar, progress, reducedMotion,
+                // Resize/readiness updates of live windows must not rebuild the minimized fan.
+                val visibleRecords by remember(visibleOrder, records) {
+                    derivedStateOf<Map<WindowId, WindowRecord>>(structuralEqualityPolicy()) {
+                        if (visibleOrder.isEmpty()) emptyMap() else {
+                            val current = records.value
+                            buildMap(visibleOrder.size) {
+                                for (id in visibleOrder) current[id]?.let { put(id, it) }
+                            }
+                        }
+                    }
+                }
+                ShellNavigationFan(visibleOrder, visibleRecords, bar, progress, reducedMotion,
                     enabled, extracting, extraction.value, overflowInsertions)
             }
         }
@@ -578,23 +608,33 @@ internal fun ShellNavigationUtilityTooltip(scene: ImmersiveScene) {
     }
 }
 
+/** The Stage consumes continuous opacity; only mounting or removing the face changes its pixels. */
+@Composable
+internal fun ImmersiveScene.navigationPanelShown(): Boolean = remember(this) {
+    derivedStateOf(structuralEqualityPolicy()) { onboarding.navigationPanelRevealProgress(navigationBar.revealProgress) > 0f }
+}.value
+
+internal fun ImmersiveScene.navigationBackgroundOpacity(): Float {
+    val progress = onboarding.navigationPanelRevealProgress(navigationBar.revealProgress)
+    return ((progress - .17f) / .83f).coerceIn(0f, 1f) * navigationBar.backgroundAlpha
+}
+
 @Composable
 internal fun ShellNavigationShortcuts(scene: ImmersiveScene) {
     val bar = scene.navigationBar
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.SHORTCUTS_KEY, null)
     val provider = scene.activity.applicationContext as SpatialWindowHostProvider
-    val progress = scene.onboarding.navigationPanelRevealProgress(bar.revealProgress)
+    val shown = scene.navigationPanelShown()
     val tutorial=scene.onboarding.active
     val enabled = bar.backgroundInputEnabled && (scene.acceptsInput || scene.onboarding.launchEnabled)
     val page = bar.shortcutPage
     val reducedMotion = provider.desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
-        ModelPresentationFrame(progress, enabled, bar.operationProgress, page, reducedMotion,tutorial,scene.onboarding.shortcutAlpha)
-        if (progress > 0f) {
+        ModelPresentationFrame(shown, enabled, page, reducedMotion, tutorial, scene.onboarding.shortcutAlpha)
+        if (shown) {
             val pages = rememberSaveableStateHolder()
-            Column(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
-                ((progress - .17f) / .83f).coerceIn(0f, 1f) * bar.backgroundAlpha
-            }.clip(RoundedCornerShape(ShellNavigationBar.ShortcutCorner))) {
+            Column(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster, alpha = scene::navigationBackgroundOpacity)
+                .clip(RoundedCornerShape(ShellNavigationBar.ShortcutCorner))) {
                 if(tutorial) {
                     Row(Modifier.fillMaxWidth().padding(horizontal=10.dp).padding(top=6.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         for(target in NavigationShortcutPage.entries) {
@@ -654,14 +694,13 @@ private fun NavigationShortcutTab(label: String, selected: Boolean, enabled: Boo
 internal fun ShellNavigationShortcutsGlass(scene: ImmersiveScene) {
     val bar = scene.navigationBar
     val raster = rememberModelHostRaster(scene, ShellNavigationBar.SHORTCUTS_GLASS_KEY, null, inputEnabled = false)
-    val progress = scene.onboarding.navigationPanelRevealProgress(bar.revealProgress)
+    val shown = scene.navigationPanelShown()
     ModelRasterScope(raster) {
-        ModelPresentationFrame(progress, bar.operationProgress)
-        if (progress > 0f) {
+        ModelPresentationFrame(shown)
+        if (shown) {
             val shape = RoundedCornerShape(ShellNavigationBar.ShortcutCorner)
-            Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster) {
-                ((progress - .17f) / .83f).coerceIn(0f, 1f) * bar.backgroundAlpha
-            }.clip(shape).workspaceClearGlassBackground(ShellNavigationBar.ShortcutCorner))
+            Box(Modifier.fillMaxSize().modelOcclusionLayer(bar.visual, raster, alpha = scene::navigationBackgroundOpacity)
+                .clip(shape).workspaceClearGlassBackground(ShellNavigationBar.ShortcutCorner))
         }
     }
 }

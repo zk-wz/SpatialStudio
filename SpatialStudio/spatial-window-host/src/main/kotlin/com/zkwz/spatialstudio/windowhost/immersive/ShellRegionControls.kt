@@ -36,20 +36,25 @@ import com.pico.spatial.ui.design.SegmentControlDefaults
 import com.pico.spatial.ui.design.SegmentItem
 import com.pico.spatial.ui.design.Text
 import java.util.Locale
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Container controls use exactly the navigation rail's glyphs and interaction feedback. */
 @Composable
 internal fun ShellRegionBar(scene: ImmersiveScene, region: ShellRegionPresentation) {
     val raster = rememberModelHostRaster(scene, region.barKey, null)
-    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
+    val mode = scene.desktopModeForControls()
     val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     val slots = remember { mutableStateMapOf<ShellRegionPage, androidx.compose.ui.geometry.Rect>() }
-    val pointer = if (scene.host.workspace.inputSource == WorkspaceInputSource.POINTER) raster.hoverPosition else raster.gazePosition
-    val hovered = pointer?.let { p -> ShellRegionPage.entries.firstOrNull { slots[it]?.contains(p) == true } }
+    val hovered = remember(scene, raster) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val pointer = if (scene.host.workspace.inputSource == WorkspaceInputSource.POINTER) raster.hoverPosition else raster.gazePosition
+            pointer?.let { p -> ShellRegionPage.entries.firstOrNull { slots[it]?.contains(p) == true } }
+        }
+    }.value
     SideEffect { region.observeBarHover(hovered) }
     DisposableEffect(region) { onDispose { region.observeBarHover(null) } }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(region.page, hovered, state.mode,scene.onboarding.managedBarInput)
+        ModelPresentationFrame(region.page, hovered, mode, scene.onboarding.managedBarInput)
         BoxWithConstraints(Modifier.fillMaxSize().modelOcclusionLayer(region.barOcclusion, raster) { 1f }) {
             val corner = maxHeight / 2
             Row(Modifier.fillMaxSize().clip(RoundedCornerShape(corner))
@@ -87,16 +92,18 @@ internal fun ShellRegionTooltip(scene: ImmersiveScene, region: ShellRegionPresen
 @Composable
 internal fun ShellRegionDesktopBadge(scene: ImmersiveScene, region: ShellRegionPresentation) {
     val raster = rememberModelHostRaster(scene,region.desktopBadgeKey,null,inputEnabled = false)
-    val notice = region.canopyNotice
+    val workspace by remember(region) { derivedStateOf(structuralEqualityPolicy()) { region.canopyNotice?.workspace } }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(notice)
+        ModelPresentationFrame(workspace)
         // design-style: transparent-root The desktop switch notification is text, not a control.
         Box(Modifier.fillMaxSize().modelOcclusionLayer(region.desktopBadgeOcclusion,raster) {
             region.canopyNotice?.alpha ?: 0f
         },contentAlignment = Alignment.Center) {
-            if (notice != null) Text(stringResource(R.string.desktop_canopy_number,notice.workspace.ordinal+1),
-                color = Color.White,maxLines = 1,style = PicoTheme.typography.bodyMedium.copy(
-                    shadow = Shadow(Color.Black,Offset(0f,1f),2f)))
+            workspace?.let {
+                Text(stringResource(R.string.desktop_canopy_number, it.ordinal + 1),
+                    color = Color.White, maxLines = 1, style = PicoTheme.typography.bodyMedium.copy(
+                        shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)))
+            }
         }
     }
 }
@@ -112,10 +119,10 @@ private fun RegionGlassFace(region: ShellRegionPresentation, key: Any, raster: M
     LaunchedEffect(region.page, key) { shown = true }
     val alpha by animateFloatAsState(if (shown) 1f else 0f,
         tween(if (reducedMotion) 100 else 280), label = "region-glass-open")
-    ModelPresentationFrame(alpha, region.page)
-    SideEffect {
-        region.recordCorner(key, with(density) { corner.toPx() })
-        if(region.isOperationsKey(key))region.recordOperationsReveal(alpha)
+    ModelPresentationFrame(region.page)
+    SideEffect { region.recordCorner(key, with(density) { corner.toPx() }) }
+    if (region.isOperationsKey(key)) {
+        LaunchedEffect(region, key) { snapshotFlow { alpha }.collect { region.recordOperationsReveal(it) } }
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val faceHeight = height?.coerceAtMost(maxHeight)
@@ -149,17 +156,17 @@ private fun RegionHeader(title: String, close: () -> Unit, reducedMotion: Boolea
 internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentation, surfaceKey: String,
     appIcon: @Composable (WindowRecord?, () -> Unit) -> Unit) {
     val raster = rememberModelHostRaster(scene, surfaceKey, null)
-    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
-    val records by scene.host.registry.windows.collectAsStateWithLifecycle()
+    val mode = scene.desktopModeForControls()
     val preferencesProvider = LocalContext.current.applicationContext as SpatialWindowHostProvider
-    val preferences by preferencesProvider.desktopSettings.collectAsStateWithLifecycle(initialValue = preferencesProvider.desktopPreferences)
-    val selection = scene.modeSelection
-    val flow = selection.flow?.takeIf { it.additive && region.page == ShellRegionPage.ADD }
-    val result = scene.shell.result
-    val reducedMotion = preferences.reducedMotion
+    val settings = preferencesProvider.desktopSettings.collectAsStateWithLifecycle(initialValue = preferencesProvider.desktopPreferences)
+    val reducedMotion by remember(settings) { derivedStateOf(structuralEqualityPolicy()) { settings.value.reducedMotion } }
     ModelRasterScope(raster) {
-        ModelPresentationFrame(state.revision, preferences, flow, selection.selected, result, records)
+        ModelPresentationFrame(mode, reducedMotion)
         if (region.overviewOpen) {
+            val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
+            val records by scene.host.registry.windows.collectAsStateWithLifecycle()
+            val rejection = scene.selectionRejection()
+            ModelPresentationFrame(rejection)
             val overviewHeight = if(state.mode==ShellDesktopMode.TILED)
                 (62+59*shellOverviewRows(state,state.topology).size.coerceAtMost(5)).dp
                 else with(LocalDensity.current) { region.menuSize.height.toDp() }
@@ -173,21 +180,25 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
                 }
                 val requestFrame = remember(raster) { raster::requestFrame }
                 ShellRegionOverview(scene,state,records,requestFrame,appIcon,Modifier.weight(1f))
-                if (result is ShellCommandResult.Rejected) Text(stringResource(result.reason.labelRes()),
+                if (rejection != null) Text(stringResource(rejection.labelRes()),
                     style = PicoTheme.typography.bodySmall,color = Color.White)
             }
-        } else if (flow != null) {
-            val candidates = shellSelectionCandidates(scene, records, state, flow)
+        } else if (region.page == ShellRegionPage.ADD) {
+            val flow = scene.modeSelection.flow?.takeIf { it.additive } ?: return@ModelRasterScope
+            val windows = rememberShellSelectionWindows(scene, flow)
             // A short list gets a short glass face; only the list scrolls when it reaches the budget.
-            val height = (118 + 49 * maxOf(1, candidates.size)).dp
+            val height = (118 + 49 * maxOf(1, windows.candidates.size)).dp
             RegionGlassFace(region, surfaceKey, raster, region.menuOcclusion, height, reducedMotion) {
-                ShellWindowSelectionPage(scene, flow, Modifier.fillMaxSize(),
+                ShellWindowSelectionPage(scene, flow, Modifier.fillMaxSize(), windows = windows,
                     reducedMotion = reducedMotion, onCancelled = region::closePanels, onAccepted = region::closePanels)
             }
         } else if (region.page == ShellRegionPage.SETTINGS) {
+            val preferences = settings.value
+            val rejection = if (mode == ShellDesktopMode.CANOPY) scene.selectionRejection() else null
+            ModelPresentationFrame(preferences, rejection)
             RegionGlassFace(region, surfaceKey, raster, region.menuOcclusion, reducedMotion = reducedMotion) {
-                RegionHeader(stringResource(state.mode.productNameRes()), region::closePanels, reducedMotion)
-                val showContainerTools = state.mode == ShellDesktopMode.CANOPY || state.mode == ShellDesktopMode.TILED
+                RegionHeader(stringResource(mode.productNameRes()), region::closePanels, reducedMotion)
+                val showContainerTools = mode == ShellDesktopMode.CANOPY || mode == ShellDesktopMode.TILED
                 Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (showContainerTools) {
@@ -200,13 +211,12 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
                         }
                         RegionDivider()
                     }
-                    SurfacePreferences(preferences, state.mode, onChange = { value ->
+                    SurfacePreferences(preferences, mode, onChange = { value ->
                         preferencesProvider.setDesktopPreferences(value)
                         scene.shell.immediatePreferenceApply = true
                     })
-                    if (state.mode == ShellDesktopMode.CANOPY && result is ShellCommandResult.Rejected &&
-                        result.reason == ShellPlanRejection.NO_FEASIBLE_LAYOUT)
-                        Text(stringResource(result.reason.labelRes()), style = PicoTheme.typography.bodySmall,
+                    if (rejection == ShellPlanRejection.NO_FEASIBLE_LAYOUT)
+                        Text(stringResource(rejection.labelRes()), style = PicoTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = .84f))
                 }
             }
@@ -218,11 +228,23 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
 @Composable
 internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPresentation) {
     val raster = rememberModelHostRaster(scene, region.operationsKey, null)
-    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
-    val profiles by scene.gestures.profiles.state.collectAsStateWithLifecycle()
+    val desktop = scene.shell.desktop.state
+    val directions = remember(desktop) {
+        desktop.distinctUntilChanged { a, b ->
+            a.mode == b.mode && a.activeCanopy == b.activeCanopy && a.activeRow == b.activeRow &&
+                (a.adjacentTrack(1) != null) == (b.adjacentTrack(1) != null) &&
+                (a.adjacentTrack(-1) != null) == (b.adjacentTrack(-1) != null)
+        }
+    }
+    val state by directions.collectAsStateWithLifecycle(initialValue = desktop.value)
+    val profiles = scene.gestures.profiles.state.collectAsStateWithLifecycle()
+    val gestureEnabled by remember(profiles) { derivedStateOf(structuralEqualityPolicy()) { profiles.value.enabled } }
+    val loading by remember(profiles) { derivedStateOf(structuralEqualityPolicy()) { profiles.value.phase == GestureProfilePhase.LOADING } }
     val reducedMotion = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
-        ModelPresentationFrame(state.mode, state.activeCanopy, profiles, region.gestureControlsVisible,scene.onboarding.managedDirectionInput)
+        val permissionNeeded = !scene.onboarding.active && gestureEnabled && !loading && scene.handPermissionRequired
+        ModelPresentationFrame(state, gestureEnabled, loading, region.gestureControlsVisible,
+            scene.onboarding.managedDirectionInput, permissionNeeded, scene.acceptsInput)
         RegionGlassFace(region, region.operationsKey, raster, region.operationsOcclusion, reducedMotion = reducedMotion) {
             RegionHeader(stringResource(region.pageLabel(ShellRegionPage.OPERATIONS)), region::closePanels, reducedMotion,closeEnabled=scene.acceptsInput)
             ShellDirectionalOperations(scene, state, reducedMotion)
@@ -230,10 +252,16 @@ internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPre
                 RegionDivider()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.hand_control_enabled_label), Modifier.weight(1f), color = Color.White,
-                        style = PicoTheme.typography.bodyMedium)
-                    WorkspaceSwitch(checked = profiles.enabled, onCheckedChange = scene.gestures::setEnabled,
-                        enabled = scene.acceptsInput && profiles.phase != GestureProfilePhase.LOADING)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.hand_control_enabled_label), color = Color.White,
+                            style = PicoTheme.typography.bodyMedium)
+                        if (permissionNeeded) Text(stringResource(R.string.hand_gesture_permission),
+                            color = Color.White, style = PicoTheme.typography.bodySmall)
+                    }
+                    if (permissionNeeded) RegionTextButton(R.string.hand_gesture_permission_request,
+                        scene::requestGesturePermission, enabled = scene.acceptsInput)
+                    WorkspaceSwitch(checked = gestureEnabled, onCheckedChange = scene::setGestureEnabled,
+                        enabled = scene.acceptsInput && !loading)
                 }
                 RegionGestureHint(if(state.mode==ShellDesktopMode.TILED) R.string.hand_control_track_help_text
                     else R.string.hand_control_help_text)
@@ -283,16 +311,16 @@ private fun RegionTextButton(@StringRes label: Int, onClick: () -> Unit, modifie
 @Composable
 internal fun ShellEmptyRegion(scene: ImmersiveScene, region: ShellRegionPresentation,key:String) {
     val raster = rememberModelHostRaster(scene,key,null,inputEnabled=false)
-    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
+    val mode = scene.desktopModeForControls()
     ModelRasterScope(raster) {
-        ModelPresentationFrame(state.mode, state.revision)
+        ModelPresentationFrame(mode)
         Column(Modifier.fillMaxSize().modelOcclusionLayer(region.emptyOcclusion(key), raster) {region.emptyAlpha(key)}
             .clip(RoundedCornerShape(ShellNavigationBar.OperationCorner))
             .workspaceClearGlassBackground(ShellNavigationBar.OperationCorner).background(Color.Black.copy(alpha = .38f)).padding(24.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(state.mode.productNameRes()), style = PicoTheme.typography.titleMedium, color = Color.White)
+            Text(stringResource(mode.productNameRes()), style = PicoTheme.typography.titleMedium, color = Color.White)
             Spacer(Modifier.height(16.dp))
-            Text(stringResource(if (state.mode == ShellDesktopMode.CANOPY) R.string.desktop_empty_canopy_hint else R.string.desktop_empty_container_hint), style = PicoTheme.typography.bodyMedium,
+            Text(stringResource(if (mode == ShellDesktopMode.CANOPY) R.string.desktop_empty_canopy_hint else R.string.desktop_empty_container_hint), style = PicoTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = .84f))
         }
     }

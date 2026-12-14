@@ -55,6 +55,19 @@ class ModelProjectionOrbitTest {
     @Test fun disjointProjectedFootprintsHaveNoRelation() {
         assertEquals(0f,parallel(1f,3f).region(receiverInFront=true).area,0f)
     }
+    @Test fun rayBoundsKeepSlantedThinOverlapsAndBypassTheEyePlane() {
+        val across=Vector3(1f,0f,0f)
+        val up=Vector3(0f,1f,0f)
+        val near=checkNotNull(modelHitViewBounds(eye,Vector3(-.5f,-.5f,1f),across,up))
+        // The far window meets the same rays only near its tilted lower-left edge.
+        val slanted=checkNotNull(modelHitViewBounds(eye,Vector3(1.4999f,0f,-1f),Vector3(1f,0f,.5f),up))
+        assertTrue(near.overlaps(slanted))
+        val separate=checkNotNull(modelHitViewBounds(eye,Vector3(2f,0f,-1f),across,up))
+        assertFalse(near.overlaps(separate))
+        assertNull(modelHitViewBounds(eye,Vector3(1f,0f,1f),Vector3(1f,0f,2f),up))
+        assertNull(modelHitViewBounds(eye,Vector3(1f,0f,1f),across,up,
+            listOf(listOf(Offset(-1f,0f),Offset(1f,0f),Offset(0f,1f)))))
+    }
     @Test fun aThinOverlapIsDetectedWithoutAGridSampleHittingIt() {
         val region=parallel(1f,halfWidth=.0005f).region(receiverInFront=true)
         assertTrue(region.area>0f)

@@ -22,6 +22,28 @@ class HandGestureNavigationTest {
         assertNull(GestureDirection.DOWN.navigationAction(ShellDesktopMode.CANOPY))
     }
 
+    @Test fun firstPromptRequiresRestoredEnabledNavigationOrAnActualGestureLesson() {
+        val loading = GestureProfileState()
+        val enabled = loading.copy(phase = GestureProfilePhase.READY)
+        for (mode in ShellDesktopMode.entries) {
+            assertFalse(shouldRequestHandTracking(mode, loading, false, false, false, false))
+            assertFalse(shouldRequestHandTracking(mode, enabled.copy(enabled = false), false, false, false, false))
+            assertEquals(mode == ShellDesktopMode.TILED || mode == ShellDesktopMode.CANOPY,
+                shouldRequestHandTracking(mode, enabled, false, false, false, false))
+            assertFalse(shouldRequestHandTracking(mode, enabled, true, false, false, false))
+        }
+        assertTrue(shouldRequestHandTracking(ShellDesktopMode.CANOPY, enabled.copy(enabled = false), true, true, false, false))
+    }
+
+    @Test fun denialSurvivesModeChangesButAllowsUserInitiatedRetryOrDrawing() {
+        val profile = GestureProfileState(phase = GestureProfilePhase.READY)
+        for (mode in ShellDesktopMode.entries) {
+            assertFalse(shouldRequestHandTracking(mode, profile, false, false, true, false))
+            assertFalse(shouldRequestHandTracking(mode, profile, true, true, true, false))
+            assertTrue(shouldRequestHandTracking(mode, profile, false, false, true, true))
+        }
+    }
+
     @Test fun openingDebugActivatesRecognitionEvenWithShortcutsDisabled() {
         for (mode in ShellDesktopMode.entries) {
             assertEquals(HandGestureActivation.DEBUG, HandGestureActivation.resolve(mode, false, true))

@@ -77,6 +77,9 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     private val attachments = mutableStateMapOf<WindowId, Placement>()
     private val leases = mutableMapOf<WindowId, ShellPoseLease>()
     private val landings = mutableMapOf<WindowId, ShellSnapMotion>()
+    val landingActive get() = landings.any { (id, track) ->
+        track.running && scene.windows[id]?.let { it.placed && !it.manipulating && !it.minimized } == true
+    }
     private val hiddenWithOwner = mutableSetOf<WindowId>()
     private var preview: Preview? = null
     private var dragStart: Pair<WindowId, ShellPose>? = null

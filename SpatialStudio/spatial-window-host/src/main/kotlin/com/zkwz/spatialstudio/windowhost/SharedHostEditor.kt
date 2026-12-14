@@ -50,15 +50,14 @@ internal fun SharedHostEditorContent(content: @Composable () -> Unit) {
     val input=binding.input
     val editor=remember(binding) {if((managed || physicalSystem) && owner!=null)HostEditorContext(input,owner,{view.invalidate()},systemKeyboard=!managed || transport==LinuxKeyboardMode.FULL,
         appManaged=managed,autoShowKeyboard=false,keyboardFocusRetained={shared.serves(binding.target)})else null}
-    var nativeFocused by remember(view) {mutableStateOf(view.hasWindowFocus())}
-    val focused=nativeFocused || shared.serves(binding.target)
+    val nativeFocused=remember(view) {mutableStateOf(view.hasWindowFocus())}
     val nativeWindow=LocalWindowInfo.current
     val editorWindow=remember(nativeWindow,binding) {object: WindowInfo by nativeWindow {
         override val isWindowFocused get()=nativeWindow.isWindowFocused || shared.serves(binding.target)
     }}
     DisposableEffect(binding,view) {
         val observer=view.viewTreeObserver
-        val listener=android.view.ViewTreeObserver.OnWindowFocusChangeListener {value ->nativeFocused=value;binding.focus(value)}
+        val listener=android.view.ViewTreeObserver.OnWindowFocusChangeListener {value ->nativeFocused.value=value;binding.focus(value)}
         observer.addOnWindowFocusChangeListener(listener)
         if(view.hasWindowFocus())binding.focus(true)
         onDispose {if(observer.isAlive)observer.removeOnWindowFocusChangeListener(listener);binding.close()}
@@ -73,14 +72,14 @@ internal fun SharedHostEditorContent(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalWindowInfo provides editorWindow,androidx.compose.ui.platform.LocalSoftwareKeyboardController provides software,LocalHostEditor provides editor, LocalHostKeyboardController provides keyboard,
         LocalHostFullKeyboard provides (transport==LinuxKeyboardMode.FULL)) {
         content()
-        SharedHostCandidates(engine,binding,editor,owner,focused,mode,shared)
+        SharedHostCandidates(engine,binding,editor,owner,nativeFocused,mode,shared)
     }
 }
 
 @Composable
 private fun SharedHostCandidates(engine: ChineseInputController?,binding: SharedHostKeyboardBinding,
-    editor: HostEditorContext?,owner: WindowId?,focused: Boolean,mode: LinuxKeyboardMode,shared: SharedKeyboardController) {
-    if(!focused || editor==null)return
+    editor: HostEditorContext?,owner: WindowId?,nativeFocused: State<Boolean>,mode: LinuxKeyboardMode,shared: SharedKeyboardController) {
+    if(editor==null || !(nativeFocused.value || shared.serves(binding.target)))return
     val session=binding.input.session?.takeIf {it.context===editor} ?: return
     val cursor=editor.cursor ?: return
     val panel=engine?.panel?.collectAsStateWithLifecycle()?.value?:ChineseCandidatePanel()

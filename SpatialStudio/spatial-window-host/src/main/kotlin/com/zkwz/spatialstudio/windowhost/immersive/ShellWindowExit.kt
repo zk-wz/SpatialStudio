@@ -12,6 +12,7 @@ internal class ShellWindowExit(private val scene: ImmersiveScene) {
     private val exits = linkedMapOf<WindowId, Exit>()
     private val reduced get() = (scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
 
+    val active get() = exits.isNotEmpty()
     fun running(id: WindowId) = id in exits
     fun closing(id: WindowId) = exits[id]?.minimizing == false
 

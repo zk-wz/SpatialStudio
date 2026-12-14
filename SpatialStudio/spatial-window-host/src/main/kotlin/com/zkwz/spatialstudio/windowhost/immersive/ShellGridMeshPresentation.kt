@@ -37,7 +37,7 @@ internal class ShellGridMeshPresentation(scene: ImmersiveScene,private val name:
 
     fun update(key: Any?,pose: ShellPose?,opacity: Float=1f,geometry: ()->ShellPlanarMesh?) {
         if(closed)return
-        if(key==null || pose==null) {visible=false;visual.enabled=false;return}
+        if(key==null || pose==null) {setVisible(false);return}
         if(key!=geometryKey) {
             val geometry=geometry()
             val current=mesh
@@ -49,7 +49,7 @@ internal class ShellGridMeshPresentation(scene: ImmersiveScene,private val name:
                 visual.components.get<ModelComponent>()!!.mesh=current
                 layers.refresh(visual)
             } else {
-                visual.enabled=false
+                setVisible(false)
                 mesh=model?.let {MeshResource.createWithMeshModel(it,name=name).also {it.toGlobal()}}
                 mesh?.let {visual.components.set(ModelComponent(it,material));layers.refresh(visual)}
                 if(mesh==null)StructuredLog.event(LogLevel.DEBUG,Component.WINDOW_HOST,"desktop_grid",
@@ -69,11 +69,14 @@ internal class ShellGridMeshPresentation(scene: ImmersiveScene,private val name:
     fun updateOpacity(value: Float) {
         if(closed)return
         if(opacity!=value) {opacity=value;material.setOpacity(appliedAlpha*value)}
-        visible=mesh!=null && value>0f;visual.enabled=visible
+        setVisible(mesh!=null && value>0f)
     }
-    fun clearGeometry() {
-        visible=false;visual.enabled=false;mesh?.close();mesh=null;geometryKey=null
+    private fun setVisible(value: Boolean) {
+        if(visible==value)return
+        visual.enabled=value
+        visible=value
     }
+    fun hasGeometry(key: Any) = key == geometryKey
     override fun close() {
         if(closed)return
         closed=true;visible=false;visual.enabled=false

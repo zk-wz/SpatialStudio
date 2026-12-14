@@ -16,6 +16,55 @@ class ShellFrameSchedulerTest {
         val present: (Vector3, Quat, Float, Float) -> Unit = { p, q, s, a -> pose = ShellPose(p, q, s); alpha = a }
     }
 
+    @Test fun onlyAutomaticWindowTracksSuspendHitsAndARevealCanStartAfterTick() {
+        val scheduler = ShellFrameScheduler()
+        val region = ShellTargetId.Region(ShellRegionId(17))
+        val navigation = ShellTargetId.Window(ShellNavigationBar.Window)
+        val sink = Sink()
+        scheduler.bind(region, pose(0f), Sink().present)
+        scheduler.bind(navigation, pose(0f), Sink().present)
+        scheduler.bind(target, pose(0f), sink.present)
+        scheduler.tick(1)
+        scheduler.submit(ShellTransitionBatch(listOf(
+            ShellTransitionTarget(region, pose(1f)), ShellTransitionTarget(navigation, pose(1f), 0f))))
+        assertTrue(scheduler.motionCount > 0)
+        assertFalse(scheduler.windowMotionActive)
+
+        scheduler.fade(target, 0f)
+        scheduler.tick(100_000_000)
+        assertTrue(scheduler.windowMotionActive)
+        scheduler.currentLease(target)!!.close()
+        assertTrue("the alpha handoff outlives its lease", scheduler.windowMotionActive)
+        scheduler.tick(3_000_000_000)
+        assertEquals(0f, sink.alpha, 0f)
+        assertFalse(scheduler.windowMotionActive)
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(2f)))))
+        assertTrue("afterFrame can redirect the last sample", scheduler.windowMotionActive)
+        scheduler.tick(3_100_000_000)
+        scheduler.configureMotion(true)
+        assertTrue("the endpoint has not yet been presented", scheduler.windowMotionActive)
+        scheduler.tick(3_110_000_000)
+        assertEquals(2f, sink.pose.position.x, 0f)
+        assertEquals(1f, sink.alpha, 0f)
+        assertFalse(scheduler.windowMotionActive)
+        scheduler.close()
+    }
+
+    @Test fun windowRetirementAndExternalLandingReleaseTheLastMotionWithoutAnExtraFrame() {
+        var landing = false
+        val scheduler = ShellFrameScheduler { landing }
+        val binding = scheduler.bind(target, pose(0f), Sink().present)
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(1f)))))
+        assertTrue(scheduler.windowMotionActive)
+        scheduler.tick(1)
+        landing = true
+        binding.close()
+        assertTrue(scheduler.windowMotionActive)
+        landing = false
+        assertFalse(scheduler.windowMotionActive)
+        scheduler.close()
+    }
+
     @Test fun desktopBatchRenewsOwnershipWithoutResettingCurrentVelocity() {
         val scheduler = ShellFrameScheduler()
         val sink = Sink()
@@ -44,6 +93,7 @@ class ShellFrameSchedulerTest {
         val lease=checkNotNull(scheduler.acquire(target,ShellPoseDriver.DIRECT))
         assertTrue(scheduler.animateOwned(lease,pose(4f)))
         scheduler.tick(50_000_001)
+        assertFalse("the captured drag owns this easing",scheduler.windowMotionActive)
         val first=sink.pose.position.x
         assertTrue(first>0 && first<4)
         scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target,pose(-4f)))))
@@ -51,9 +101,11 @@ class ShellFrameSchedulerTest {
         assertTrue(lease.valid);assertTrue(sink.pose.position.x>first)
         val before=sink.pose.position.x
         lease.close();scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target,pose(4f)))))
+        assertTrue(scheduler.windowMotionActive)
         assertEquals(before,sink.pose.position.x,0f)
         scheduler.tick(110_000_001);assertTrue(sink.pose.position.x>=before)
         scheduler.tick(2_000_000_001);assertEquals(4f,sink.pose.position.x,1e-5f)
+        assertFalse(scheduler.windowMotionActive)
         scheduler.close()
     }
 
@@ -240,14 +292,20 @@ class ShellFrameSchedulerTest {
         scheduler.tick(100_000_000)
         val presented = firstSink.pose
         assertTrue(scheduler.rowMoving)
+        assertTrue(scheduler.windowMotionActive)
         scheduler.cancelRowMotion(setOf(row))
         assertFalse(scheduler.rowMoving)
+        assertFalse(scheduler.windowMotionActive)
         assertEquals(0, scheduler.motionCount)
         assertEquals(presented, firstSink.pose)
         assertNull(scheduler.rowFocus(row))
-        // Direct gestures own their targets and are never cleared by a later row attempt.
+        // An interrupted row clock no longer owns a window once every member has a new writer.
+        scheduler.submitRow(row, viewport, .6, 0.0, ShellPose(Vector3.ZERO), targets, reduced = false)
         val direct = checkNotNull(scheduler.acquire(first, ShellPoseDriver.DIRECT))
+        assertTrue(scheduler.windowMotionActive)
         val directSecond = checkNotNull(scheduler.acquire(second, ShellPoseDriver.DIRECT))
+        assertFalse(scheduler.windowMotionActive)
+        // Direct gestures own their targets and are never cleared by a later row attempt.
         scheduler.submitRow(row, viewport, 0.0, .6, ShellPose(Vector3.ZERO), targets, reduced = false)
         assertTrue(direct.valid)
         assertTrue(directSecond.valid)
@@ -306,6 +364,7 @@ class ShellFrameSchedulerTest {
         }
         scheduler.submitTracks(viewport, reference, heights, mid, start, reverse, false, rows)
         scheduler.tick(900_000_001)
+        assertTrue(scheduler.windowMotionActive)
         for (index in sinks.indices) {
             assertEquals(actual[index].second, sinks[index].alpha, 1e-6f)
             assertEquals(actual[index].first.position.y, sinks[index].pose.position.y, 1e-5f)
@@ -313,6 +372,7 @@ class ShellFrameSchedulerTest {
         }
         scheduler.configureMotion(true)
         scheduler.tick(900_000_002)
+        assertFalse(scheduler.windowMotionActive)
         assertEquals(1f, sinks[0].alpha, 0f)
         assertEquals(0f, sinks[2].alpha, 0f)
         assertEquals(0, scheduler.motionCount)

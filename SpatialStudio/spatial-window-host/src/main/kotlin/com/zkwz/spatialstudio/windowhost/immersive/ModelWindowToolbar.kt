@@ -56,44 +56,73 @@ internal enum class ModelChromePart(val widthDp: Int,val offsetDp: Int) {
 @Composable
 internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: ModelChromePart) {
     val raster=rememberModelHostRaster(scene,scene.chromeKey(window.id,part),window.id)
-    val switchingFlow=remember(scene) {scene.host.workspace.state.map {it.switching}.distinctUntilChanged()}
-    val switching by switchingFlow.collectAsStateWithLifecycle(initialValue=scene.host.workspace.state.value.switching)
-    val modal by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.modal(window.id)}}
-    val enabled=!modal && !switching && !scene.onboarding.active
-    val minimizeEnabled=!modal && !switching && (enabled || scene.onboarding.canMinimizeDemo(window.id))
-    val detachEnabled=!modal && !switching && (!scene.onboarding.active || scene.onboarding.canDetachSnap(window.id))
-    val removeEnabled=!modal && !switching && (!scene.onboarding.active || scene.onboarding.canRemoveManaged(window.id))
-    val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
-    val managed=window.id in desktop.membership
-    val reducedMotion=(scene.activity.applicationContext as SpatialWindowHostProvider).desktopPreferences.reducedMotion
     ModelRasterScope(raster) {
-        ModelPresentationFrame(minimizeEnabled,detachEnabled,removeEnabled)
         val titlePadding=if(part==ModelChromePart.TITLE) 8.dp else 0.dp
         // Read reveal progress in the draw phase to avoid recomposition on every frame.
         val modifier=Modifier.fillMaxSize().graphicsLayer {alpha=window.chromeProgress}
             .modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster,edge={window.edgeFadeFor(part)}) {window.chromeProgress*scene.onboarding.frameControlAlpha(window.id,ModelControl.DRAG)}
         ModelChromePlate(modifier,part,
             contentPadding=PaddingValues(horizontal=titlePadding)) {
-            if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled,windowChrome=true,reducedMotion=reducedMotion) {scene.backWindow(window.id)}
-                ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),minimizeEnabled,windowChrome=true,reducedMotion=reducedMotion) {scene.minimize(window.id)}
-            }
             if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)
-            if(part==ModelChromePart.RIGHT)Row(Modifier.fillMaxWidth().padding(end=ModelWindowChrome.ACTION_PADDING_DP.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
-                if (scene.windowSnap.owner(window.id) != null) {
-                    ChromeButton(R.drawable.ic_translation_detach, stringResource(R.string.window_snap_detach), detachEnabled,
-                        modifier=Modifier.graphicsLayer {alpha=scene.onboarding.detachControlAlpha(window.id)},windowChrome=true,reducedMotion=reducedMotion) {
-                        if(scene.onboarding.active)scene.onboarding.detachPractice(window.id) else scene.windowSnap.detach(window.id)
-                    }
-                } else if(managed) ChromeButton(R.drawable.ic_translation_detach,stringResource(R.string.desktop_remove_free),removeEnabled,windowChrome=true,reducedMotion=reducedMotion) {
-                    val outcome=scene.shell.request(ShellDesktopCommand.Remove(listOf(window.id)))
-                    if(outcome is ShellCommandResult.Preview)scene.shell.applyPreview()
-                } else ChromeButton(R.drawable.ic_workspace_pin,
-                    stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
-                    enabled,window.pinned,windowChrome=true,reducedMotion=reducedMotion) {scene.togglePinned(window.id)}
-                ModelChromeClose(enabled,reducedMotion) {scene.closeWindow(window.id)}
-            }
+            else ModelChromeActions(scene,window,part)
         }
+    }
+}
+
+/** Controls depend on membership, not the active mode, selection, or placement revision. */
+@Composable
+internal fun windowControlsManaged(scene: ImmersiveScene,window: ModelWindow): Boolean {
+    val desktop=scene.shellForWindow(window.id).desktop.state
+    val membership=remember(desktop,window) {desktop.map {window.id in it.membership}.distinctUntilChanged()}
+    return membership.collectAsStateWithLifecycle(initialValue=window.id in desktop.value.membership).value
+}
+
+@Composable
+internal fun windowControlsReducedMotion(scene: ImmersiveScene): Boolean {
+    val provider=scene.activity.applicationContext as SpatialWindowHostProvider
+    val motion=remember(provider) {provider.desktopSettings.map {it.reducedMotion}.distinctUntilChanged()}
+    return motion.collectAsStateWithLifecycle(initialValue=provider.desktopPreferences.reducedMotion).value
+}
+
+@Composable
+private fun ModelChromeActions(scene: ImmersiveScene,window: ModelWindow,part: ModelChromePart) {
+    val switchingFlow=remember(scene) {scene.host.workspace.state.map {it.switching}.distinctUntilChanged()}
+    val switching by switchingFlow.collectAsStateWithLifecycle(initialValue=scene.host.workspace.state.value.switching)
+    val modal by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.modal(window.id)}}
+    val available=!modal && !switching
+    val enabled=available && !scene.onboarding.active
+    val reducedMotion=windowControlsReducedMotion(scene)
+    if(part==ModelChromePart.LEFT) {
+        val minimizeEnabled=enabled || available && scene.onboarding.canMinimizeDemo(window.id)
+        ModelPresentationFrame(enabled,minimizeEnabled,reducedMotion)
+        Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled,windowChrome=true,reducedMotion=reducedMotion) {scene.backWindow(window.id)}
+            ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),minimizeEnabled,windowChrome=true,reducedMotion=reducedMotion) {scene.minimize(window.id)}
+        }
+        return
+    }
+    val snapped by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.windowSnap.owner(window.id)!=null}}
+    Row(Modifier.fillMaxWidth().padding(end=ModelWindowChrome.ACTION_PADDING_DP.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
+        if(snapped) {
+            val detachEnabled=enabled || available && scene.onboarding.canDetachSnap(window.id)
+            ModelPresentationFrame(enabled,detachEnabled,reducedMotion)
+            ChromeButton(R.drawable.ic_translation_detach, stringResource(R.string.window_snap_detach), detachEnabled,
+                modifier=Modifier.graphicsLayer {alpha=scene.onboarding.detachControlAlpha(window.id)},windowChrome=true,reducedMotion=reducedMotion) {
+                if(scene.onboarding.active)scene.onboarding.detachPractice(window.id) else scene.windowSnap.detach(window.id)
+            }
+        } else if(windowControlsManaged(scene,window)) {
+            val removeEnabled=enabled || available && scene.onboarding.canRemoveManaged(window.id)
+            ModelPresentationFrame(enabled,removeEnabled,reducedMotion)
+            ChromeButton(R.drawable.ic_translation_detach,stringResource(R.string.desktop_remove_free),removeEnabled,windowChrome=true,reducedMotion=reducedMotion) {
+                val outcome=scene.shell.request(ShellDesktopCommand.Remove(listOf(window.id)))
+                if(outcome is ShellCommandResult.Preview)scene.shell.applyPreview()
+            }
+        } else {
+            ModelPresentationFrame(enabled,window.pinned,reducedMotion)
+            ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
+                enabled,window.pinned,windowChrome=true,reducedMotion=reducedMotion) {scene.togglePinned(window.id)}
+        }
+        ModelChromeClose(enabled,reducedMotion) {scene.closeWindow(window.id)}
     }
 }
 
@@ -116,6 +145,7 @@ private fun ModelWindowTitle(scene: ImmersiveScene,window: ModelWindow) {
 
 @Composable
 private fun ModelChromeTitleText(title: String) {
+    ModelPresentationFrame(title)
     val modifier=Modifier.fillMaxWidth().modelMeasureTrace("ss.ui.chrome.title_measure").semantics {contentDescription=title}
     Text(title,modifier=modifier,color=ShellWindowControlAppearance.contentColor,
             style=PicoTheme.typography.bodyMedium.copy(shadow=Shadow(Color.Black.copy(alpha=.65f),Offset(0f,1f),2f)),

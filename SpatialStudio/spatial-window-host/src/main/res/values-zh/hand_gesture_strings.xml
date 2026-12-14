@@ -5,6 +5,9 @@
     <string name="hand_gesture_tracking">右手追踪中</string>
     <string name="hand_gesture_paused">已暂停</string>
     <string name="hand_gesture_permission">需要手部追踪权限</string>
+    <string name="hand_gesture_permission_request">申请权限</string>
+    <string name="hand_gesture_permission_retry_hint">可在「设置 → 输入 → 手势」重试</string>
+    <string name="hand_gesture_permission_help">手势导航和录制需要手部追踪权限。如未弹出授权提示，请在系统设置中允许 SpatialStudio 使用手部追踪。</string>
     <string name="hand_gesture_unsupported">当前设备无法提供手部追踪</string>
     <string name="hand_trace_start_left">右手左挥</string>
     <string name="hand_trace_start_right">右手右挥</string>

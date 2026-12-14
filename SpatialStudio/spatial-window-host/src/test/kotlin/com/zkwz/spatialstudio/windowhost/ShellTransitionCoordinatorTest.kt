@@ -12,6 +12,9 @@ import org.junit.Test
 class ShellTransitionCoordinatorTest {
     private val a = WindowId("win-a")
     private val b = WindowId("win-b")
+    private val c = WindowId("win-c")
+    private val d = WindowId("win-d")
+    private val resized = ShellContentSize(400, 140)
 
     @Test fun hostReadinessMatchesTheCommittedLogicalSizeAndBothRevisions() {
         val logical = ShellContentSize(1600, 1120)
@@ -39,15 +42,19 @@ class ShellTransitionCoordinatorTest {
         /** Requests accepted but not yet committed, exactly like a live target awaiting its frame. */
         val pendingTargets = LinkedHashMap<WindowId, ShellContentSize>()
         var failed: Set<WindowId> = emptySet()
+        var rejected: WindowId? = null
         /** Real exit-state of the pure model: true until a test simulates a still-fading source. */
         var handoffReady = true
         var handoffFailed=false
         override fun facts(id: WindowId) = factsById[id]
         override fun committedPresentationSize(id: WindowId) = committed[id]
         override fun contentPreparationPending(id: WindowId, size: ShellContentSize) = pendingTargets[id] == size
+        var hosts: Set<WindowId> = emptySet()
+        override fun usesHostLayout(id: WindowId) = id in hosts
         override fun ensurePresentation(id: WindowId) = true
         override fun requestSize(id: WindowId, size: ShellContentSize): Boolean {
             requests += id to size
+            if (id == rejected) return false
             pendingTargets[id] = size
             onRequest(id)
             return true
@@ -69,8 +76,9 @@ class ShellTransitionCoordinatorTest {
         }
     }
 
-    private fun topology(first: WindowId,second: WindowId?=null): ShellDesktopSnapshot {
-        val ids=listOfNotNull(first,second)
+    private fun topology(first: WindowId, second: WindowId? = null) = topology(listOfNotNull(first, second))
+
+    private fun topology(ids: List<WindowId>): ShellDesktopSnapshot {
         val row = desktopRow(1, *ids.mapIndexed { i, id -> desktopColumn(i + 1L, desktopSlot(id), width = 30) }.toTypedArray())
         return tiledTopology(row, desktopRow(2), desktopRow(3), active = row.id, selected = ids.first())
     }
@@ -80,6 +88,236 @@ class ShellTransitionCoordinatorTest {
 
     private fun coordinator(port: FakePort) =
         ShellTransitionCoordinator(ShellDesktop { true }, WindowMetadataStore { true }, port)
+
+    private fun resizePlan(ids: List<WindowId>) = desktopPlan(0, topology = topology(ids),
+        windows = ids.associateWith { plannedWindow(it, ShellPose(Vector3.ZERO), size = resized) })
+
+    private fun waitingPort(ids: List<WindowId>) = FakePort(ids.associateWith { desktopFact(it) }).apply {
+        prepared = { committed[it] == resized }
+    }
+
+    @Test fun hostLayoutWaitsForItsOwnFrameWhileLinuxCanProgress() {
+        val ids = listOf(a, b, c)
+        val port = waitingPort(ids).apply { hosts = setOf(a, b) }
+        val coordinator = coordinator(port)
+        coordinator.submit(1, resizePlan(ids))
+        coordinator.tick(0)
+        coordinator.tick(1)
+        assertEquals(listOf(c to resized, a to resized), port.requests)
+        port.commit(c, resized)
+        coordinator.tick(2)
+        assertEquals(setOf(a), port.pendingTargets.keys)
+        assertNull(port.published)
+        port.commit(a, resized)
+        coordinator.tick(3)
+        assertEquals(setOf(b), port.pendingTargets.keys)
+        assertNull(port.published)
+        port.commit(b, resized)
+        coordinator.tick(4)
+        assertNotNull(port.published)
+    }
+
+    @Test fun failureDoesNotStartQueuedHostOrLeaveItInTheNextTransaction() {
+        val port = waitingPort(listOf(a, b)).apply { hosts = setOf(a, b) }
+        val coordinator = coordinator(port)
+        coordinator.submit(1, resizePlan(listOf(a, b)))
+        coordinator.tick(0)
+        port.failed = setOf(a)
+        coordinator.tick(1)
+        assertEquals(ShellTransitionPhase.FAILED, coordinator.phase)
+        assertEquals(listOf(a to resized), port.requests)
+        port.failed = emptySet()
+        port.commit(a, resized)
+        coordinator.submit(2, resizePlan(listOf(a)))
+        coordinator.tick(2)
+        assertEquals(listOf(a to resized), port.requests)
+        assertNotNull(port.published)
+    }
+
+    @Test fun fourWindowsOverlapInPairsAndOnlyPublishAfterAllRealFramesAndHandoff() {
+        val ids = listOf(d, c, b, a)
+        val port = waitingPort(ids).apply { handoffReady = false }
+        val desktop = ShellDesktop { true }
+        val metadata = WindowMetadataStore { true }.also(ShellMetadata::register)
+        val coordinator = ShellTransitionCoordinator(desktop, metadata, port)
+        val options = ShellWindowOptions(pinned = true)
+        val plan = resizePlan(ids).copy(metadata = listOf(WindowMetadataMutation.Put(a, ShellMetadata.windowOptions, options)))
+        assertTrue(coordinator.submit(1, plan) is ShellCommandResult.Accepted)
+        coordinator.tick(0)
+        assertEquals(listOf(a to resized), port.requests)
+        coordinator.tick(1)
+        coordinator.tick(2)
+        assertEquals(listOf(a, b), port.requests.map { it.first })
+        // The second member finishes first. Its slot is reusable without waiting for a.
+        port.commit(b, resized)
+        coordinator.tick(3)
+        assertEquals(setOf(a, c), port.pendingTargets.keys)
+        assertTrue(ids.all { coordinator.preparing(it) })
+        port.commit(c, resized)
+        coordinator.tick(4)
+        assertEquals(setOf(a, d), port.pendingTargets.keys)
+        port.commit(d, resized)
+        coordinator.tick(5)
+        assertEquals(ShellTransitionPhase.PREPARING_CONTENT, coordinator.phase)
+        assertNull(port.published)
+        port.commit(a, resized)
+        coordinator.tick(6)
+        assertEquals(ShellTransitionPhase.COMMITTING, coordinator.phase)
+        assertEquals(0L, desktop.state.value.revision)
+        assertNull(metadata.get(a, ShellMetadata.windowOptions))
+        port.handoffReady = true
+        coordinator.tick(7)
+        assertEquals(listOf(a, b, c, d), port.requests.map { it.first })
+        assertEquals(plan, port.published)
+        assertEquals(1L, desktop.state.value.revision)
+        assertEquals(options, metadata.get(a, ShellMetadata.windowOptions))
+        assertFalse(ids.any { coordinator.preparing(it) })
+    }
+
+    @Test fun simultaneousFramesOnlyStartOneMoreEndpointPerTickAndReuseAnExactPendingTarget() {
+        val ids = listOf(a, b, c, d)
+        val port = waitingPort(ids)
+        val coordinator = coordinator(port)
+        coordinator.submit(1, resizePlan(ids))
+        coordinator.tick(0)
+        coordinator.tick(1)
+        port.commit(a, resized)
+        port.commit(b, resized)
+        coordinator.tick(2)
+        assertEquals(listOf(a, b, c), port.requests.map { it.first })
+        port.pendingTargets[d] = resized
+        coordinator.tick(3)
+        port.commit(c, resized)
+        coordinator.tick(4)
+        assertNull(port.published)
+        port.commit(d, resized)
+        coordinator.tick(5)
+        assertNotNull(port.published)
+        assertEquals(listOf(a, b, c), port.requests.map { it.first })
+    }
+
+    @Test fun pauseShiftsBothDeadlinesWithoutGivingTheSecondWindowTheFirstDeadline() {
+        val ids = listOf(a, b)
+        val port = waitingPort(ids)
+        val coordinator = coordinator(port)
+        coordinator.submit(1, resizePlan(ids))
+        coordinator.tick(0)
+        coordinator.tick(2_000_000_000)
+        coordinator.pause(3_000_000_000)
+        coordinator.tick(23_000_000_000)
+        coordinator.resume(23_000_000_000)
+        port.commit(a, resized)
+        coordinator.tick(28_000_000_000)
+        coordinator.tick(29_000_000_000)
+        assertEquals(ShellTransitionPhase.PREPARING_CONTENT, coordinator.phase)
+        coordinator.tick(30_000_000_001)
+        assertEquals("frame_timeout", coordinator.failureDetail)
+        assertEquals(b, coordinator.failureWindow)
+        assertEquals(setOf(a) to ShellPlanRejection.CONTENT_NOT_READY, port.repaired)
+        assertNull(port.published)
+    }
+
+    @Test fun youngerFrameCannotRefillBeforeAnOlderTimeoutIsHandled() {
+        val ids = listOf(a, b, c)
+        val port = waitingPort(ids)
+        val coordinator = coordinator(port)
+        coordinator.submit(1, resizePlan(ids))
+        coordinator.tick(0)
+        coordinator.tick(1_000_000_000)
+        port.commit(b, resized)
+        coordinator.tick(CONTENT_TIMEOUT_NANOS + 1)
+        assertEquals(a, coordinator.failureWindow)
+        assertEquals("frame_timeout", coordinator.failureDetail)
+        assertEquals(listOf(a, b), port.requests.map { it.first })
+        assertEquals(setOf(b) to ShellPlanRejection.CONTENT_NOT_READY, port.repaired)
+    }
+
+    @Test fun secondProducerMismatchRepairsEveryMovedBoundaryIncludingReusedSlots() {
+        val ids = listOf(a, b, c, d)
+        val port = waitingPort(ids)
+        val coordinator = coordinator(port)
+        coordinator.submit(1, resizePlan(ids))
+        coordinator.tick(0)
+        coordinator.tick(1)
+        port.commit(a, resized)
+        coordinator.tick(2)
+        port.commit(b, resized)
+        port.commit(c, ShellContentSize(600, 200))
+        coordinator.tick(3)
+        assertEquals("content_size_mismatch", coordinator.failureDetail)
+        assertEquals(c, coordinator.failureWindow)
+        assertEquals(setOf(a, b, c) to ShellPlanRejection.INVALID_CONSTRAINTS, port.repaired)
+        assertEquals(listOf(a, b, c), port.requests.map { it.first })
+        assertNull(port.published)
+    }
+
+    @Test fun rejectionInTheSecondSlotPreservesOnlyTheAcceptedPeersLateFrame() {
+        val ids = listOf(a, b, c)
+        val port = waitingPort(ids).apply { rejected = b }
+        val coordinator = coordinator(port)
+        coordinator.submit(1, resizePlan(ids))
+        coordinator.tick(0)
+        coordinator.tick(1)
+        assertEquals(b, coordinator.failureWindow)
+        assertEquals("size_request_rejected", coordinator.failureDetail)
+        assertTrue(port.repaired!!.first.isEmpty())
+        port.commit(b, resized)
+        coordinator.contentCommitted(b)
+        assertTrue(port.repaired!!.first.isEmpty())
+        port.commit(a, resized)
+        coordinator.contentCommitted(a)
+        assertEquals(setOf(a) to ShellPlanRejection.INVALID_CONSTRAINTS, port.repaired)
+        assertNull(port.published)
+    }
+
+    @Test fun interruptDuringSecondRequestKeepsIndependentLateFrameMarkersAndStopsRefill() {
+        val ids = listOf(a, b, c)
+        val port = waitingPort(ids)
+        val coordinator = coordinator(port)
+        val originalB = ShellContentSize(560, 180)
+        port.committed[b] = originalB
+        port.onRequest = { if (it == b) coordinator.interrupt(b, ShellPlanRejection.MODAL_ACTIVE) }
+        coordinator.submit(1, resizePlan(ids))
+        coordinator.tick(0)
+        coordinator.tick(1)
+        coordinator.tick(2)
+        assertEquals(ShellTransitionPhase.FAILED, coordinator.phase)
+        assertEquals(b, coordinator.failureWindow)
+        assertFalse(ids.any { coordinator.preparing(it) })
+        assertEquals(listOf(a, b), port.requests.map { it.first })
+        port.commit(b, originalB)
+        coordinator.contentCommitted(b)
+        assertTrue(port.repaired!!.first.isEmpty())
+        port.commit(b, resized)
+        coordinator.contentCommitted(b)
+        assertEquals(setOf(b) to ShellPlanRejection.MODAL_ACTIVE, port.repaired)
+        port.commit(a, resized)
+        coordinator.contentCommitted(a)
+        coordinator.contentCommitted(b)
+        assertEquals(setOf(a) to ShellPlanRejection.MODAL_ACTIVE, port.repaired)
+        assertNull(coordinator.applied)
+        assertNull(port.published)
+    }
+
+    @Test fun closingWithTwoPendingFramesRetiresBothAndNeverStartsTheQueueTail() {
+        val ids = listOf(a, b, c)
+        val port = waitingPort(ids)
+        val coordinator = coordinator(port)
+        coordinator.submit(1, resizePlan(ids))
+        coordinator.tick(0)
+        coordinator.tick(1)
+        coordinator.close()
+        for (id in listOf(a, b)) {
+            port.commit(id, resized)
+            coordinator.contentCommitted(id)
+        }
+        coordinator.tick(2)
+        assertEquals(listOf(a, b), port.requests.map { it.first })
+        assertFalse(ids.any { coordinator.preparing(it) })
+        assertEquals(ShellTransitionPhase.IDLE, coordinator.phase)
+        assertNull(port.repaired)
+        assertNull(port.published)
+    }
 
     @Test fun contentHandoffAndJointCommitHappenOnlyAfterRealReadiness() {
         val fact = desktopFact(a)

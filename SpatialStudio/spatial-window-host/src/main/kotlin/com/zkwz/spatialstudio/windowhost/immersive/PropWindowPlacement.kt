@@ -27,6 +27,7 @@ internal class PropWindowPlacement(private val window: ModelWindow) : AutoClosea
     private var resizing = false
     private var sizeCommitted = false
     private var deferred: ShellPose? = null
+    val landingActive get() = deferred != null && snapMotion.running && !window.resizeMotion.busy
     var raw: ShellPose? = null; private set
 
     fun restoreLoadedBinding(attachmentKey: String) {

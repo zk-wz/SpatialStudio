@@ -4,7 +4,10 @@
     <string name="hand_gesture_waiting">Waiting for hand tracking</string>
     <string name="hand_gesture_tracking">Tracking right hand</string>
     <string name="hand_gesture_paused">Paused</string>
-    <string name="hand_gesture_permission">Hand tracking permission is required</string>
+    <string name="hand_gesture_permission">Hand tracking permission needed</string>
+    <string name="hand_gesture_permission_request">Allow access</string>
+    <string name="hand_gesture_permission_retry_hint">Retry in Settings → Input → Gestures</string>
+    <string name="hand_gesture_permission_help">Gesture navigation and recording use hand tracking. If no prompt appears, allow hand tracking for SpatialStudio in system settings.</string>
     <string name="hand_gesture_unsupported">Hand tracking is unavailable on this device</string>
     <string name="hand_trace_start_left">Right hand · left</string>
     <string name="hand_trace_start_right">Right hand · right</string>

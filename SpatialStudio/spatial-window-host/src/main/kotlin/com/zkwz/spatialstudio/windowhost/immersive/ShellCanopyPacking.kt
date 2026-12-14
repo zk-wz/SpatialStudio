@@ -13,10 +13,11 @@ internal object ShellCanopyPacking {
         a.x<b.x+b.width && a.x+a.width>b.x && a.y<b.y+b.height && a.y+a.height>b.y
 
     /** Restored overlaps use the same finite placement as an ordinary add. */
-    fun restore(members: List<ShellCanopyMember>): List<ShellCanopyMember>? {
+    fun restore(members: List<ShellCanopyMember>, automatic: Set<WindowId> = emptySet()): List<ShellCanopyMember>? {
         val result=ArrayList<ShellCanopyMember>(members.size)
         for(member in members) {
-            val slot=if(result.none {overlaps(it,member)})member else ShellCanopyLayout.place(member,result)?:return null
+            val slot = if (member.id !in automatic && result.none { overlaps(it, member) }) member
+                else ShellCanopyLayout.place(member, result) ?: return null
             result+=slot
         }
         return result

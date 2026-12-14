@@ -94,6 +94,35 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         return viewport.bodyArc(arcs[position], rects[position].y - offset.y, -offset.x.toDouble(), track)
     }
 
+    /** A missing reading column is replaced from the left first, then the right. */
+    private inline fun retainedIndex(middle: Int, count: Int, available: (Int) -> Boolean): Int? =
+        (middle downTo 0).firstOrNull(available) ?: (middle + 1 until count).firstOrNull(available)
+
+    /** Resolve saved column identities against this solve, not against another mode's geometry. */
+    private fun restoreFocus(saved: ShellTiledReading.Track, row: ShellDesktopRow, data: ShellTiledRowGeometry,
+        input: ShellLayoutInput, track: ShellRowTrack): Double {
+        val columns = row.columns
+        val unchanged = columns.size == saved.columns.size && columns.indices.all { columns[it].id == saved.columns[it] }
+        if (unchanged) return remapFocus(saved.arcs, data.arcs, saved.focusU)
+        fun readable(index: Int) = !input.facts.getValue(data.ids[index]).minimized
+        val middle = saved.arcs.indices.minByOrNull { abs(saved.arcs[it] - saved.focusU) }
+        if (middle != null) {
+            val positions = buildMap { columns.forEachIndexed { index, column -> put(column.id, index) } }
+            val index = retainedIndex(middle, saved.columns.size) { old ->
+                positions[saved.columns[old]]?.let(::readable) == true
+            }
+            if (index != null) {
+                val position = positions.getValue(checkNotNull(saved.columns[index]))
+                if (index == middle) return data.arcs[position] + (saved.focusU - saved.arcs[index])
+                return data.bodyCenter(position, ShellCurvedViewport(input.preferences), track)
+            }
+        }
+        // A completely new set of columns is a first placement, not the old viewport in metres.
+        val visible = data.ids.indices.filter(::readable)
+        val position = visible.getOrNull(visible.size / 2) ?: return 0.0
+        return data.bodyCenter(position, ShellCurvedViewport(input.preferences), track)
+    }
+
     /** Structural changes retain the reading window even when its column index changes. */
     private fun remapFocus(before: ShellTiledRowGeometry, after: ShellTiledRowGeometry, focus: Double,
         moved: Set<WindowId>, viewport: ShellCurvedViewport, track: ShellRowTrack,
@@ -107,9 +136,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 val id = before.ids[index]
                 return id in after.positions && readable(id)
             }
-            val index = (middle downTo 0).firstOrNull(::available)
-                ?: (middle + 1 until before.ids.size).firstOrNull(::available)
-                ?: return focus
+            val index = retainedIndex(middle, before.ids.size, ::available) ?: return focus
             return after.bodyCenter(after.positions.getValue(before.ids[index]), viewport, track)
         }
         val sourceOrder = compareBy<WindowId>(
@@ -355,7 +382,8 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     ((fact.topExtentM - fact.bottomExtentM) / 2).toFloat(), 0f)
                 plans[id] = ShellPlannedWindow(id, rect, size, null, false, visibility = 0f)
                 memories += WindowMetadataMutation.Put(id, ShellMetadata.tiledLayout,
-                    ShellTiledLayoutMemory(row.id.raw, rowIndex, column.id.raw, columnOrder, width, height))
+                    ShellTiledLayoutMemory(row.id.raw, rowIndex, column.id.raw, columnOrder, width, height,
+                        slot.widthLocked, slot.heightLocked))
                 solvedColumns += column.copy(slot = slot.copy(widthCells = width, heightCells = height))
                 left += columnWidth + ShellDesktopDefaults.TILED_GAP_M
             }
@@ -364,12 +392,28 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             val current = ShellTiledRowGeometry(rowIds,rowRects,rowArcs,rowOffsets,bodyWidths)
             geometryRows[row.id]=current
             val before = input.geometrySource?.tiledGeometry?.rows?.get(row.id)
-            val focus = if (before != null) remapFocus(before,current,row.focusU,input.tiledMoved,
-                ShellCurvedViewport(input.preferences), bandRows[rowIndex],
-                readable = { input.facts[it]?.minimized != true }) else row.focusU
+            val saved = input.source.tiledReading?.tracks?.get(row.id)
+            val focus = when {
+                saved != null -> restoreFocus(saved, row, current, input, bandRows[rowIndex])
+                before != null -> remapFocus(before,current,row.focusU,input.tiledMoved,
+                    ShellCurvedViewport(input.preferences), bandRows[rowIndex],
+                    readable = { input.facts[it]?.minimized != true })
+                else -> row.focusU
+            }
             solvedRows += row.copy(columns = solvedColumns, focusU = focus)
         }
-        return reproject(input.copy(target=target.withTopology(rows=solvedRows)),ShellTiledGeometry(plans,geometryRows,input.preferences,rows.mapIndexed { index,row -> row.id to bandRows[index] }.toMap()),memories)
+        var solved = target.withTopology(rows = solvedRows)
+        val active = solvedRows[activeIndex]
+        if (input.source.tiledReading?.tracks?.containsKey(active.id) == true && active.columns.isNotEmpty()) {
+            val data = geometryRows.getValue(active.id)
+            val selected = data.ids.indices.minByOrNull { index ->
+                if (input.facts.getValue(data.ids[index]).minimized) Double.POSITIVE_INFINITY
+                else abs(data.arcs[index] - active.focusU)
+            }?.let { data.ids[it] }?.takeUnless { input.facts.getValue(it).minimized }
+            solved = solved.copy(selected = selected)
+        }
+        return reproject(input.copy(target = solved), ShellTiledGeometry(plans, geometryRows, input.preferences,
+            rows.mapIndexed { index, row -> row.id to bandRows[index] }.toMap()), memories)
     }
 
     /**

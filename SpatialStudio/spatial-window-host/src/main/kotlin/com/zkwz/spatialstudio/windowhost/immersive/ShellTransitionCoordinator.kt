@@ -9,6 +9,7 @@ import kotlin.math.abs
 /** Legal Wayland configure rounding that must not turn a committed frame into a failed transition. */
 internal const val CONTENT_SIZE_TOLERANCE_PX = 2
 internal const val CONTENT_TIMEOUT_NANOS = 8_000_000_000L
+private const val MAX_IN_FLIGHT_CONTENT = 2
 
 internal enum class ShellTransitionPhase { IDLE, PRECHECK, PREPARING_CONTENT, COMMITTING, MOVING, FAILED }
 internal interface ShellTransitionPort {
@@ -17,6 +18,8 @@ internal interface ShellTransitionPort {
     fun committedPresentationSize(id: WindowId): ShellContentSize?
     /** True while a real size transaction for exactly this target is already in flight. */
     fun contentPreparationPending(id: WindowId, size: ShellContentSize): Boolean
+    /** Host content shares Main for layout. Guest producers can overlap that work. */
+    fun usesHostLayout(id: WindowId): Boolean
     fun ensurePresentation(id: WindowId): Boolean
     /** Starts exactly one real size transaction. Accepted is not content readiness. */
     fun requestSize(id: WindowId, size: ShellContentSize): Boolean
@@ -58,22 +61,27 @@ internal class ShellTransitionCoordinator(
     var failureWindow: WindowId? = null; private set
     val preparing get() = phase == ShellTransitionPhase.PRECHECK || phase == ShellTransitionPhase.PREPARING_CONTENT || phase == ShellTransitionPhase.COMMITTING
     /** Bounded body-content set of the current transaction; residency consults this, never a global phase. */
-    fun preparing(id: WindowId): Boolean = id in preparingIds
+    fun preparing(id: WindowId): Boolean = id in preparingWindows
     /** Last committed plan; commands compare against it to keep affected strictly presentation-sized. */
     var applied: ShellDesktopPlan? = null; private set
     /** Plan being prepared or committed; a drag preview keeps its ghosts until this publishes. */
     internal val pendingPlan: ShellDesktopPlan? get() = pending
     private var pending: ShellDesktopPlan? = null
     /** Affected windows that really own body content: readonly previews never prepare or keep a body. */
-    private var preparingWindows: List<ShellPlannedWindow> = emptyList()
-    private var preparingIds: Set<WindowId> = emptySet()
-    private var index = 0
-    private var requested = false
-    private var deadline = 0L
-    /** Real committed size captured immediately before each request; acceptance alone is never a change. */
+    private val preparingWindows = sortedMapOf<WindowId, ShellPlannedWindow>(compareBy { it.raw })
+    private val hostQueue = ArrayDeque<ShellPlannedWindow>()
+    private val guestQueue = ArrayDeque<ShellPlannedWindow>()
+    private val queued get() = hostQueue.isNotEmpty() || guestQueue.isNotEmpty()
+    private class Preparation(
+        val window: ShellPlannedWindow,
+        val host: Boolean,
+        val baseline: ShellContentSize,
+        var deadline: Long,
+    )
+    private val inFlight = ArrayList<Preparation>(MAX_IN_FLIGHT_CONTENT)
+    /** Keep each original boundary through handoff, even after its preparation slot is reused. */
     private val baselines = LinkedHashMap<WindowId, ShellContentSize>()
-    private var lateSource: ShellDesktopPlan?=null
-    private var lateBaselines=emptyMap<WindowId,ShellContentSize>()
+    private var lateSource: ShellDesktopPlan? = null
     fun affects(id: WindowId)=pending?.affected?.contains(id)==true
     /**
      * A viewport/pose-only move keeps the already certified body interactive: the same real size and
@@ -89,18 +97,19 @@ internal class ShellTransitionCoordinator(
         if (committed.width != window.size.width || committed.height != window.size.height) return true
         return !port.contentPrepared(window.id, window.size)
     }
-    fun interrupt(id: WindowId,reason: ShellPlanRejection) {if(affects(id))fail(reason)}
+    fun interrupt(id: WindowId, reason: ShellPlanRejection) {
+        if (affects(id)) fail(reason, window = id)
+    }
     /** A failed size request may still frame later; repair its real fact, never revive its topology. */
     fun contentCommitted(id: WindowId) {
-        val baseline=lateBaselines[id]?:return
-        val current=port.committedPresentationSize(id)?:return
-        // The old Surface can still report a frame at its original size. Keep the marker: only the
-        // real target frame may consume it, or that later repair would never be observed.
-        if(current==baseline)return
-        lateBaselines=lateBaselines-id
-        val source=lateSource
-        if(source!=null)port.repair(source,setOf(id),failure?:ShellPlanRejection.CONTENT_NOT_READY)
-        if(lateBaselines.isEmpty())lateSource=null
+        val source = lateSource ?: return
+        val baseline = baselines[id] ?: return
+        val current = port.committedPresentationSize(id) ?: return
+        // An old Surface frame must not consume this member's marker or any of its peers'.
+        if (current == baseline) return
+        baselines.remove(id)
+        if (baselines.isEmpty()) lateSource = null
+        port.repair(source, setOf(id), failure ?: ShellPlanRejection.CONTENT_NOT_READY)
     }
     private var closed = false
     private var paused = false
@@ -137,12 +146,16 @@ internal class ShellTransitionCoordinator(
         }
         transitionId = id; pending = plan; failure = null; baselines.clear()
         failureDetail=null;failureWindow=null
-        lateSource=null;lateBaselines=emptyMap()
-        preparingWindows = plan.affected.mapNotNull(plan.windows::get)
-            .filter { it.pose != null && it.interactive && needsContentPreparation(it) }
-            .sortedBy { it.id.raw }
-        preparingIds = preparingWindows.mapTo(LinkedHashSet()) { it.id }
-        index = 0; requested = false; deadline = 0
+        lateSource = null
+        for (member in plan.affected) {
+            val window = plan.windows.getValue(member)
+            if (window.pose != null && window.interactive && needsContentPreparation(window)) {
+                preparingWindows[window.id] = window
+            }
+        }
+        for (window in preparingWindows.values) {
+            if (port.usesHostLayout(window.id)) hostQueue.addLast(window) else guestQueue.addLast(window)
+        }
         setPhase(ShellTransitionPhase.PRECHECK)
         return ShellCommandResult.Accepted(id, plan)
     }
@@ -154,53 +167,57 @@ internal class ShellTransitionCoordinator(
         if (desktop.state.value.revision != plan.sourceRevision || metadata.revision != plan.metadataRevision) {
             fail(ShellPlanRejection.STALE_REVISION); return
         }
-        if (index < preparingWindows.size) {
+        if (inFlight.isNotEmpty() || queued) {
             setPhase(ShellTransitionPhase.PREPARING_CONTENT)
-            val window = preparingWindows[index]
-            if (!requested) {
-                if (!port.ensurePresentation(window.id)) { fail(ShellPlanRejection.PRESENTATION_UNAVAILABLE); return }
-                val fact = port.facts(window.id) ?: run { fail(ShellPlanRejection.UNKNOWN_WINDOW); return }
-                // Capture the real committed boundary first: an accepted request is not a commit.
-                baselines[window.id] = port.committedPresentationSize(window.id)
+            // Poll every occupied slot before starting more work. A slow window must neither block
+            // its neighbour's first frame nor hide a failure that should stop the whole batch.
+            for (slot in inFlight.lastIndex downTo 0) {
+                pollContent(slot, nowNanos)
+                if (pending !== plan) return
+            }
+            // Start asynchronous Guest work first. Never put two Host layout transactions
+            // on Main together; the first real frame, not a timer, releases that lane.
+            if (inFlight.size < MAX_IN_FLIGHT_CONTENT && queued) {
+                val host = hostQueue.isNotEmpty() && inFlight.none { it.host } &&
+                    (guestQueue.isEmpty() || inFlight.isNotEmpty())
+                if (!host && guestQueue.isEmpty()) return
+                val window = if (host) hostQueue.removeFirst() else guestQueue.removeFirst()
+                val available = port.ensurePresentation(window.id)
+                if (pending !== plan) return
+                if (!available) return fail(ShellPlanRejection.PRESENTATION_UNAVAILABLE, window = window.id)
+                val fact = port.facts(window.id) ?: return fail(ShellPlanRejection.UNKNOWN_WINDOW, window = window.id)
+                val baseline = port.committedPresentationSize(window.id)
                     ?: ShellContentSize(fact.sizing.width, fact.sizing.height)
-                // The fact may already carry the target while its real frame does not. Only a request
-                // that is already in flight for this exact target may be awaited without a new one.
-                if (!port.contentPreparationPending(window.id, window.size) &&
-                    !port.requestSize(window.id, window.size)) { fail(ShellPlanRejection.INVALID_CONSTRAINTS,"size_request_rejected"); return }
-                deadline = nowNanos + CONTENT_TIMEOUT_NANOS
-                requested = true
+                baselines[window.id] = baseline
+                // An accepted request is not a commit. Only reuse a pending request for this target.
+                val accepted = port.contentPreparationPending(window.id, window.size) ||
+                    port.requestSize(window.id, window.size)
+                if (pending !== plan) return
+                if (!accepted) {
+                    baselines.remove(window.id)
+                    return fail(ShellPlanRejection.INVALID_CONSTRAINTS, "size_request_rejected", window.id)
+                }
+                inFlight.add(Preparation(window, host, baseline, nowNanos + CONTENT_TIMEOUT_NANOS))
+                pollContent(inFlight.lastIndex, nowNanos)
+                if (pending !== plan) return
             }
-            if (port.presentationFailed(window.id)) { fail(ShellPlanRejection.CONTENT_NOT_READY,"producer_failed"); return }
-            if (nowNanos > deadline) { fail(ShellPlanRejection.CONTENT_NOT_READY,"frame_timeout"); return }
-            // The app may legally choose a different size (minimum constraints or configure rounding).
-            // Once it really committed a different boundary, reconcile immediately instead of fading
-            // the window for the whole timeout and leaving a stale logical geometry behind.
-            val committed=port.committedPresentationSize(window.id)
-            val baseline=baselines[window.id]
-            if(committed!=null && baseline!=null && committed!=baseline &&
-                (abs(committed.width-window.size.width)>CONTENT_SIZE_TOLERANCE_PX ||
-                    abs(committed.height-window.size.height)>CONTENT_SIZE_TOLERANCE_PX)) {
-                fail(ShellPlanRejection.INVALID_CONSTRAINTS,"content_size_mismatch",window.id); return
-            }
-            if (!port.contentPrepared(window.id, window.size)) return
-            index++; requested = false
-            if (index < preparingWindows.size) return
+            if (inFlight.isNotEmpty() || queued) return
         }
         setPhase(ShellTransitionPhase.COMMITTING)
         // Earlier members may have been changed or resized again while later content prepared.
-        for (window in preparingWindows) {
-            val fact = port.facts(window.id) ?: run { fail(ShellPlanRejection.UNKNOWN_WINDOW); return }
+        for (window in preparingWindows.values) {
+            val fact = port.facts(window.id) ?: return fail(ShellPlanRejection.UNKNOWN_WINDOW, window = window.id)
             if (window.size.width !in fact.sizing.minWidth..fact.sizing.maxWidth ||
                 window.size.height !in fact.sizing.minHeight..fact.sizing.maxHeight) {
-                fail(ShellPlanRejection.INVALID_CONSTRAINTS); return
+                return fail(ShellPlanRejection.INVALID_CONSTRAINTS, window = window.id)
             }
             if (!port.contentPrepared(window.id, window.size)) { fail(ShellPlanRejection.CONTENT_NOT_READY,"committed_frame_changed",window.id); return }
         }
         // Async close, modal or capture can appear while content prepares; validate once at the handoff.
         for (window in plan.affected) {
-            val fact = port.facts(window) ?: run { fail(ShellPlanRejection.UNKNOWN_WINDOW); return }
-            if (plan.blocksModal(window, fact.modal, fact.dependentWindow)) { fail(ShellPlanRejection.MODAL_ACTIVE); return }
-            if (fact.captured || fact.guestDrag) { fail(ShellPlanRejection.BUSY); return }
+            val fact = port.facts(window) ?: return fail(ShellPlanRejection.UNKNOWN_WINDOW, window = window)
+            if (plan.blocksModal(window, fact.modal, fact.dependentWindow)) return fail(ShellPlanRejection.MODAL_ACTIVE, window = window)
+            if (fact.captured || fact.guestDrag) return fail(ShellPlanRejection.BUSY, window = window)
         }
         if (desktop.state.value.revision != plan.sourceRevision || metadata.revision != plan.metadataRevision) {
             fail(ShellPlanRejection.STALE_REVISION); return
@@ -219,9 +236,34 @@ internal class ShellTransitionCoordinator(
         if (!metadata.commit(plan.metadataRevision, plan.metadata)) { fail(ShellPlanRejection.STALE_REVISION); return }
         check(desktop.commit(plan.sourceRevision, plan.topology)) { "validated desktop transaction became invalid on Main" }
         applied = plan
-        pending = null; preparingWindows = emptyList(); preparingIds = emptySet(); baselines.clear()
+        clearPending()
+        baselines.clear()
         port.publish(plan)
         setPhase(if (port.moving()) ShellTransitionPhase.MOVING else ShellTransitionPhase.IDLE)
+    }
+
+    private fun pollContent(slot: Int, nowNanos: Long) {
+        val request = inFlight[slot]
+        val window = request.window
+        if (port.presentationFailed(window.id)) return fail(ShellPlanRejection.CONTENT_NOT_READY, "producer_failed", window.id)
+        if (nowNanos > request.deadline) return fail(ShellPlanRejection.CONTENT_NOT_READY, "frame_timeout", window.id)
+        // A producer can choose a different minimum. Reconcile its real boundary immediately;
+        // unchanged source frames and legal configure rounding do not certify a new target.
+        val committed = port.committedPresentationSize(window.id)
+        if (committed != null && committed != request.baseline &&
+            (abs(committed.width - window.size.width) > CONTENT_SIZE_TOLERANCE_PX ||
+                abs(committed.height - window.size.height) > CONTENT_SIZE_TOLERANCE_PX)) {
+            return fail(ShellPlanRejection.INVALID_CONSTRAINTS, "content_size_mismatch", window.id)
+        }
+        if (port.contentPrepared(window.id, window.size)) inFlight.removeAt(slot)
+    }
+
+    private fun clearPending() {
+        pending = null
+        preparingWindows.clear()
+        hostQueue.clear()
+        guestQueue.clear()
+        inFlight.clear()
     }
 
     /** A repair that publishes its own validated plan keeps future affected sets accurate. */
@@ -236,22 +278,23 @@ internal class ShellTransitionCoordinator(
     fun resume(nowNanos: Long) {
         if (!paused) return
         paused = false
-        if (deadline > 0) deadline += (nowNanos - pausedAt).coerceAtLeast(0)
+        val elapsed = (nowNanos - pausedAt).coerceAtLeast(0)
+        for (request in inFlight) request.deadline += elapsed
         pausedAt = 0
     }
 
-    private fun fail(reason: ShellPlanRejection,detail: String=reason.name,window: WindowId?=preparingWindows.getOrNull(index)?.id) {
-        val source = pending
-        failureDetail=detail;failureWindow=window
+    private fun fail(reason: ShellPlanRejection, detail: String = reason.name, window: WindowId? = null) {
+        val source = pending ?: return
+        failureDetail = detail
+        failureWindow = window
         val changed = committedChanges()
         // Keep the pre-transaction free size of still-live windows before the target metadata dies.
-        source?.let(::retainSourceFreeLayout)
-        lateSource=source
-        lateBaselines=baselines.filterKeys {it !in changed}
-        pending = null; preparingWindows = emptyList(); preparingIds = emptySet(); requested = false
-        failure = reason; setPhase(ShellTransitionPhase.FAILED)
-        if (source != null) port.repair(source, changed, reason)
-        baselines.clear()
+        retainSourceFreeLayout(source)
+        lateSource = source.takeIf { baselines.isNotEmpty() }
+        clearPending()
+        failure = reason
+        setPhase(ShellTransitionPhase.FAILED)
+        port.repair(source, changed, reason)
     }
 
     /**
@@ -274,20 +317,28 @@ internal class ShellTransitionCoordinator(
         metadata.commit(metadata.revision, keeps.values.toList())
     }
 
-    /** Only a real committed boundary that actually moved from its pre-request baseline is reported. */
+    /** Consume only real changes; the remaining boundaries are the late-frame repair markers. */
     private fun committedChanges(): Set<WindowId> {
         if (baselines.isEmpty()) return emptySet()
         val changed = LinkedHashSet<WindowId>()
-        for ((id, baseline) in baselines) {
+        val entries = baselines.iterator()
+        while (entries.hasNext()) {
+            val (id, baseline) = entries.next()
             val committed = port.committedPresentationSize(id) ?: continue
-            if (committed != baseline) changed += id
+            if (committed != baseline) {
+                changed += id
+                entries.remove()
+            }
         }
         return changed
     }
 
     override fun close() {
         pending?.let(::retainSourceFreeLayout)
-        closed = true; pending = null; preparingWindows = emptyList(); preparingIds = emptySet()
-        baselines.clear();lateSource=null;lateBaselines=emptyMap();setPhase(ShellTransitionPhase.IDLE)
+        closed = true
+        clearPending()
+        baselines.clear()
+        lateSource = null
+        setPhase(ShellTransitionPhase.IDLE)
     }
 }

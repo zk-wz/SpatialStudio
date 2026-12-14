@@ -36,7 +36,8 @@ fun WorkspaceHandGestureSettings(modifier: Modifier = Modifier, button: Workspac
     val diagnostic = session.traces?.state?.collectAsStateWithLifecycle()?.value
     var clearing by remember { mutableStateOf(false) }
     var debugFailed by remember { mutableStateOf(false) }
-    ModelPresentationFrame(profile, recording, diagnostic, clearing, debugFailed)
+    val permissionNeeded = scene.handPermissionRequired
+    ModelPresentationFrame(profile, recording, diagnostic, clearing, debugFailed, permissionNeeded)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             subheading(stringResource(R.string.hand_control_right), Modifier.weight(1f))
@@ -48,11 +49,20 @@ fun WorkspaceHandGestureSettings(modifier: Modifier = Modifier, button: Workspac
                 if (clearing) WorkspaceManagementButtonTone.PRIMARY else WorkspaceManagementButtonTone.SECONDARY) { clearing = !clearing }
         }
         if (debugFailed) body(stringResource(R.string.desktop_reject_presentation_unavailable))
+        if (permissionNeeded) {
+            body(stringResource(R.string.hand_gesture_permission_help))
+            button(stringResource(R.string.hand_gesture_permission_request), Modifier, true,
+                WorkspaceManagementButtonTone.PRIMARY, scene::requestGesturePermission)
+        }
         for (directions in GestureDirection.entries.chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             for (direction in directions) button(stringResource(if (clearing) direction.clearRes() else direction.recordRes()),
                 Modifier.weight(1f), profile.phase != GestureProfilePhase.LOADING && (clearing || session.recordingAvailable()),
                 if (clearing) WorkspaceManagementButtonTone.DANGER else WorkspaceManagementButtonTone.SECONDARY) {
-                if (clearing) session.clearPersonal(direction) else session.startPersonal(direction)
+                when {
+                    clearing -> session.clearPersonal(direction)
+                    scene.handPermissionRequired -> scene.requestGesturePermission()
+                    else -> session.startPersonal(direction)
+                }
             }
         }
         body(sampleSummary(profile))

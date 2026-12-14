@@ -223,8 +223,22 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
         invalidate()
     }
     fun invalidate() {version++}
-    fun tick(now: Long,viewer: Vector3?) {
-        members.values.filterNot {priority.isPinned(it.family)}.forEach {it.visual.tick(now)}
+    // Only the Stage starts an epoch. Let already-submitted GPU work drain before reusing
+    // scratch; neither a resumed worker nor its main-thread callback may publish old poses.
+    @Volatile private var stationaryEpoch: Any? = Any()
+
+    fun tick(now: Long,viewer: Vector3?,windowMotionActive: Boolean) {
+        if(windowMotionActive) {
+            if(stationaryEpoch!=null) {
+                stationaryEpoch=null
+                relations=emptyList()
+                for(part in members.values)part.visual.clearOcclusion()
+                invalidate()
+            }
+            return
+        }
+        val epoch=stationaryEpoch ?: Any().also {stationaryEpoch=it}
+        for(part in members.values)if(part.visual.animating && !priority.isPinned(part.family))part.visual.tick(now)
         if(viewer==null)return
         val previousViewer=lastViewer
         if(viewerDrifted(previousViewer,viewer)) {
@@ -239,7 +253,7 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
         evaluation=scope.launch {
           val owned=mutableListOf<Result>()
           try {
-            val result=try {withContext(renderer.dispatcher) {evaluate(active,viewer,order,owned,policy)}}
+            val result=try {withContext(renderer.dispatcher) {evaluate(active,viewer,order,owned,policy,epoch)}}
                 catch(cancelled: CancellationException){throw cancelled}
                 catch(error: Exception) {
                     com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
@@ -250,7 +264,7 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
                     return@launch
                 }
             retryAfter=0L
-            if(priority.revision!=priorityVersion || active.any {members[it.part.key]!==it.part}) {
+            if(result==null || stationaryEpoch!==epoch || priority.revision!=priorityVersion || active.any {members[it.part.key]!==it.part}) {
                 return@launch
             }
             var stale=false
@@ -277,7 +291,7 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
     }
     private data class Result(val target: Snapshot,val mask: ModelFeatherMask?,val coverage: Float,val origin: ModelFeatherMask?,var claimed: Boolean=false)
     private suspend fun evaluate(active: List<Snapshot>,viewer: Vector3,order: List<Any>,results: MutableList<Result>,
-        policy: ModelContainerPolicy?): Pair<List<Result>,List<ModelOcclusionRelation>> {
+        policy: ModelContainerPolicy?,epoch: Any): Pair<List<Result>,List<ModelOcclusionRelation>>? {
         val nextRelations=mutableListOf<ModelOcclusionRelation>()
         val families=active.groupBy {it.part.family};val ranks=order.withIndex().associate {it.value to it.index}
         val casters=mutableMapOf<Any,Pair<ModelContourFrame,ModelMaskImage>>()
@@ -288,6 +302,7 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
                 val dim=targets.associateWith {mutableListOf<ModelOverlapRegion>()}
                 val sourcesForFamily=mutableListOf<Triple<Any,ModelContourFrame,ModelMaskImage>>()
                 for((sourceFamily,sources) in families) {
+                    if(stationaryEpoch!==epoch)return null
                     if (sourceFamily == family || policy?.canCast(sourceFamily, family) == false) continue
                     val above = (ranks[sourceFamily] ?: -1) > (ranks[family] ?: -1)
                     if (!above && policy?.controlsPrecedeMember(sourceFamily, family) != true &&
@@ -322,6 +337,7 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
                 }
                 val coverage=ModelOverlapRegion.unionCoverage(dim.getValue(reference))
                 for(target in targets) {
+                    if(stationaryEpoch!==epoch)return null
                     val samples=sourcesForFamily.map {(sourceFamily,frame,image) ->ModelContourSample(image,
                         frame.matrix(target.point(0f,0f),target.x*target.width,target.y*(-target.height)),sourceFamily)}
                     var mask=if(samples.isEmpty())null else ModelFeatherMask(samples)

@@ -18,6 +18,8 @@ import com.pico.spatial.ui.foundation.window.Augment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import com.pico.spatial.ui.foundation.window.WindowSizeBehaviors
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** Business binding for a single content-sized companion window. */
 @Composable
@@ -66,9 +68,10 @@ internal fun WindowSideControls(
     }
     val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
     val keyboard=provider.windowHost.sharedKeyboard
-    val translationSettings = remember(provider) { provider.translationSettings }
-    val settings by translationSettings.collectAsStateWithLifecycle(initialValue = provider.translationPreferences)
-    val translationAvailable = onOpenTranslation != null && settings.enabled
+    val translationAvailable = if (onOpenTranslation != null) {
+        val enabled = remember(provider) { provider.translationSettings.map { it.enabled }.distinctUntilChanged() }
+        enabled.collectAsStateWithLifecycle(initialValue = provider.translationPreferences.enabled).value
+    } else false
     val count = (if (protectionEnabled == true) 1 else 0) + 1 + (if (translationAvailable) 1 else 0)
     if (count == 0) return
     val translation = translationState?.collectAsStateWithLifecycle()?.value

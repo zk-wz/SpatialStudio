@@ -1519,7 +1519,15 @@ internal fun FullSpaceOnboardingSurface(scene: ImmersiveScene) {
                         GuideHeading(stringResource(heading))
                         GuideCaption(stringResource(hint),20)
                         ManagedSwipeIllustrations(direction)
-                        Box(Modifier.guideActionsReveal(guide.actionsAlpha,reducedMotion)) {
+                        val permissionNeeded = scene.handPermissionRequired
+                        ModelPresentationFrame(permissionNeeded)
+                        Row(Modifier.guideActionsReveal(guide.actionsAlpha,reducedMotion),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            if (permissionNeeded) {
+                                GuideCaption(stringResource(R.string.hand_gesture_permission), 16)
+                                GuideAction(R.string.hand_gesture_permission_request,R.drawable.ic_window_side_arrow,
+                                    guide.managedGestureInput,reducedMotion,true,onClick=scene::requestGesturePermission)
+                            }
                             GuideAction(R.string.full_onboarding_canopy_gesture_skip,R.drawable.ic_workspace_close,guide.managedGestureInput,reducedMotion,false,onClick=guide::skipManagedGesture)
                         }
                     }

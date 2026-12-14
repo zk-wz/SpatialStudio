@@ -218,10 +218,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
 
     fun request(command: ShellDesktopCommand): ShellCommandResult = execute(command,false)
     internal fun zoomMember(window: ModelWindow): Boolean = replan(zoomedId = window.id)
-    fun addToCurrentTask(ids: List<WindowId>): ShellCommandResult {
-        val task = desktop.state.value.activeTask
-        return request(if (task == null) ShellDesktopCommand.CreateTask(ids) else ShellDesktopCommand.MergeTask(ids, task))
-    }
     private fun execute(command: ShellDesktopCommand,fromDrag: Boolean): ShellCommandResult {
         // One size gesture owns the topology until it releases; Cancel is the only way out.
         if(spanEdit!=null && !fromDrag && command!=ShellDesktopCommand.Cancel)
@@ -264,7 +260,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             else -> windowFocus?.let(ShellTargetId::Window)
         }
         val frameGestureOwner = if (fromDrag) spanEdit?.id ?: grabbed?.window?.id else null
-        val value = controller.request(command, frameGestureOwner)
+        val value = if (command is ShellDesktopCommand.SwitchMode && android.os.Trace.isEnabled()) {
+            ModelRenderTrace.section("ss.desktop.switch.${desktop.state.value.mode}.${command.mode}") {
+                controller.request(command, frameGestureOwner)
+            }
+        } else controller.request(command, frameGestureOwner)
         result = value; preview = controller.pendingPreview
         if(value is ShellCommandResult.Preview && !fromDrag)
             presentPreview(value.plan, holdDeparting = command is ShellDesktopCommand.Remove && !command.retainPlacement)
@@ -402,6 +402,19 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         val eyeHeight = scene.environmentEyeHeight ?: return null
         return provider.desktopPreferences.forMode(desktop.state.value.mode).centralReference(eyeHeight)
     }
+    private fun manageable(record: WindowRecord, window: ModelWindow?): Boolean =
+        (record.contentSource.independentlyManaged || teaching && scene.onboarding.isDemo(record.windowId)) &&
+            record.parentId == PARENT_ID_MAIN && window?.placed != false
+
+    /** Selection needs a restorable identity, not layout facts or accessory bounds. */
+    internal fun canSelectEnvironmentWindow(id: WindowId): Boolean {
+        val record = scene.host.registry.windows.value[id] ?: return false
+        if (record.state == WindowState.CLOSING || record.state == WindowState.CLOSED) return false
+        val window = scene.windows[id]
+        if (!manageable(record, window) || !scene.canJoinEnvironment(id)) return false
+        return window != null || metadata.get(id, ShellMetadata.presentation) != null && scene.host.immersiveWindowSizing(id) != null
+    }
+
     override fun facts(id: WindowId): ShellWindowFacts? = facts(id,null)
     private fun facts(id: WindowId,reference: ShellStageReference?): ShellWindowFacts? {
         val record = scene.host.registry.windows.value[id] ?: return null
@@ -435,7 +448,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         if (window != null) scene.windowSnap.addBounds(window, ::include)
         return ShellWindowFacts(id,sizing,ppm,pose,options?.minimized ?: false,
             record.contentReady && window?.currentContentPrepared == true,
-            manageable = (record.contentSource.independentlyManaged || teaching && scene.onboarding.isDemo(id)) && record.parentId == PARENT_ID_MAIN && (window?.placed != false),
+            manageable = manageable(record, window),
             modal = scene.panels.modal(id), captured = (scene.interactions.capture?.window == id && grabbed?.window?.id != id),
             guestDrag = scene.sink.hasActiveGuestDrag(id),
             resizing = (window?.resizeMotion?.busy == true && window.managedSpanDrafting != true) || spanEdit?.id == id,
@@ -516,9 +529,15 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             old.modal==modal && old.captured==capture && old.managementBlocked==blocked)return old
         return ShellComponentContext(role,ready,visible,selected,modal,capture,blocked,handleReady,frameReady).also { contexts[key]=it }
     }
-    fun chromeExposure(window: ModelWindow,part: ModelChromePart): ShellComponentExposure =
-        if(!window.hasExpandableChrome || !scene.windowSnap.titleAllowed(window.id)) ShellComponentExposure.NONE
-        else scene.componentExposure(scene.chromeKey(window.id,part),window.id)
+    /** All three crops share one owner. Resolve its live state once per declaration or mount. */
+    fun chromeParts(window: ModelWindow): List<ModelChromePart> {
+        if (!window.hasExpandableChrome || !scene.windowSnap.titleAllowed(window.id)) return emptyList()
+        val context = componentContext(window)
+        val title = ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, context) != ShellComponentExposure.NONE
+        val actions = ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context) != ShellComponentExposure.NONE
+        if (title == actions) return if (title) ModelChromePart.entries else emptyList()
+        return ModelChromePart.entries.filter { (it == ModelChromePart.TITLE) == title }
+    }
     fun beforeFrame(time: Long) {
         if (closed) return
         val retired=occupyingPanels.iterator()
@@ -682,6 +701,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         } else if(result is ShellPlanResult.Rejected)this.result=ShellCommandResult.Rejected(result.reason,result.windows)
         return false
     }
+    override fun usesHostLayout(id: WindowId) =
+        scene.host.registry.windows.value[id]?.contentSource != WindowContentSource.LINUX
     override fun ensurePresentation(id: WindowId): Boolean {
         var window=scene.windows[id]
         if(window==null) {
