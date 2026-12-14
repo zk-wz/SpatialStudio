@@ -1,5 +1,7 @@
 # SpatialStudio 功能范围与验收路线图
 
+[中国区 Vibe Lab](../design/VIBELAB.md)以独立的单应用源码提交为云构建输入。Linux 生产、公开依赖构建、静态验包、平台签名和真机验收分别记录；不改变日常 Debug 或既有设备 Gate。
+
 2026-12-13 [产品运行时主线](../design/LINUX-RUNTIME.md#产品路线)统一为 SRT，产品与 Runtime Lab 均移除设备 PRoot。原版 Debug 重新安装及清空完成，首次初始化、长期使用与 Release 分别待验。以下 Next 和双后端记录保留历史范围。
 
 2026-12-13 [ChatGPT 常驻后端启动失败](../research/device-validation-phase6.md#chatgpt-常驻后端启动失败)已定位到 SRT 在共享地址空间的子进程小栈上分派信号时覆盖父帧。独立信号栈修复已安装到 Next Debug，应用中心启动显示登录页，约 36 秒的等待仍待定位。

@@ -41,6 +41,22 @@ def output(*command, data=None):
     return subprocess.check_output(command, input=data).decode('utf-8')
 
 
+def verify_checkout(root):
+    manifest = json.loads((root / 'provenance.json').read_text())
+    inputs = manifest['files']
+    tracked = set(output('git', '-C', root, 'ls-files', '-z').split('\0')) - {''}
+    difference = tracked ^ (inputs.keys() | {'provenance.json'})
+    check(not difference, f'发布跟踪文件与来源清单不符：{sorted(difference)}')
+    for name, entry in inputs.items():
+        path = root / name
+        check(not path.is_symlink() and path.is_file() and path.stat().st_size == entry['size'] > 0,
+              f'文件缺失、链接或大小不符：{name}')
+        with path.open('rb') as stream:
+            check(hashlib.file_digest(stream, 'sha256').hexdigest() == entry['sha256'], f'检出内容不符：{name}')
+    check((root / 'gradlew').stat().st_mode & 0o111, 'gradlew 缺失执行位')
+    print(f'开发提交 {manifest["sourceCommit"]} → 发布提交 {output("git", "-C", root, "rev-parse", "HEAD").strip()}，{len(inputs)} 份输入一致')
+
+
 def verify_manifest(aapt, apk):
     android = json.loads((ROOT / 'versions/manifest.json').read_text())['android']
     app = (ROOT / 'SpatialStudio/app/build.gradle.kts').read_text()
@@ -111,6 +127,12 @@ def verify_resources(root, archive, readelf):
                  'guest-bin/spatial-ime-helper.py', 'spatial-environments.json', 'environment-samples.json',
                  'photo-depth-model.json'):
         verify_file(archive, 'assets/' + name, assets / name)
+    for path in assets.rglob('*'):
+        if path.suffix in ('.bundle', '.ktx', '.zst') or path.name.endswith('.scenes.json'):
+            entry = 'assets/' + path.relative_to(assets).as_posix()
+            verify_file(archive, entry, path)
+            if path.suffix != '.json':
+                check(archive.getinfo(entry).compress_type == zipfile.ZIP_STORED, f'需要原样存储：{entry}')
     for path in (assets / 'benchmark-kit').rglob('*'):
         entry = path.relative_to(assets)
         if path.is_file() and not any(part.startswith('.') for part in entry.parts):
@@ -275,6 +297,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path, help='已执行 assembleRelease 的独立工程根目录')
     root = parser.parse_args().root.resolve()
+    verify_checkout(root)
     apks = list(root.glob('**/build/outputs/apk/**/*.apk'))
     check(len(apks) == 1 and apks[0].parent == root / 'app/build/outputs/apk/release',
           f'独立工程应只有 app 的一份 Release APK，实际：{apks}')

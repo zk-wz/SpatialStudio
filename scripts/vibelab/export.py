@@ -72,12 +72,17 @@ class Project:
 
     def sources(self):
         emit(ROOT, self.put)
+        for path in ('gradlew', 'gradlew.bat', 'gradle/wrapper/gradle-wrapper.jar',
+                     'gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml'):
+            self.copy(ANDROID / path, path)
         for name in run('git', 'ls-files', '-z').split('\0'):
             if not name or name.endswith('/AGENTS.md'):
                 continue
             src = ROOT / name
-            if name.startswith(('SpatialStudio/gradle/', 'SpatialStudio/gradlew')):
-                self.copy(src, str(src.relative_to(ANDROID)))
+            if name.startswith('SpatialStudio/gradle/'):
+                path = str(src.relative_to(ANDROID))
+                if path not in self.files:
+                    self.copy(src, path)
             elif name.startswith('benchmarks/assets/benchmark-kit/') and not src.name.startswith('.'):
                 self.copy(src, f'{ASSETS}/{src.relative_to(ROOT / "benchmarks/assets")}')
             elif name.startswith(('native/', 'SpatialStudio/spatial-runtime/', 'scripts/guest-audio/',

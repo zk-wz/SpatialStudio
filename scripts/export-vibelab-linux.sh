@@ -49,6 +49,11 @@ for file in "$source_root"/downloads/{guest-audio/*.deb,usvg/*.crate,xkbcommon/*
     cp --reflink=auto "$file" "downloads/${folder/archlinuxarm/build-sysroot}/"
 done
 bash scripts/prepare-arm-sysroot-linux.sh
+# 在解包前核对固定上游源码，开发侧现有的 xkbcommon 校验仍由原脚本执行。
+mapfile -t usvg < <(python3 -c 'import json; u=json.load(open("versions/manifest.json"))["upstream"]["usvg"]; print(u["version"],u["url"],u["sha256"],sep="\n")')
+crate="downloads/usvg/usvg-${usvg[0]}.crate"
+download_file "${usvg[1]}" "$crate"
+printf '%s  %s\n' "${usvg[2]}" "$crate" | sha256sum -c -
 export RUSTFLAGS="--remap-path-prefix=$stage=/src --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup"
 bash SpatialStudio/gradlew -p SpatialStudio prepareVibeLabRelease --no-build-cache --console=plain
 git diff --exit-code --quiet HEAD -- native/Cargo.lock || die '生产过程中 Cargo.lock 变化，请先锁定依赖'
