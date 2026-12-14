@@ -344,10 +344,10 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
     }
 
     private fun verifyDownload(file: File, expected: String, deadline: Long, cancelled: () -> Boolean,
-                               progress: (String, Long, Long) -> Unit) {
+                               progress: ((String, Long, Long) -> Unit)?) {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         var count = 0L
-        progress("Verifying", count, file.length())
+        progress?.invoke("Verifying", count, file.length())
         file.inputStream().use { input ->
             val buffer = ByteArray(256 * 1024)
             while (true) {
@@ -355,14 +355,15 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
                 check(System.nanoTime() < deadline)
                 val n = input.read(buffer); if (n < 0) break
                 digest.update(buffer, 0, n); count += n
-                progress("Verifying", count, file.length())
+                progress?.invoke("Verifying", count, file.length())
             }
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
         if (actual != expected) throw ProjectRepositoryHashMismatchException()
     }
 
-    private fun download(row: JSONObject, target: File, deadline: Long, cancelled: () -> Boolean = { false }, progress: (String, Long, Long) -> Unit = { _, _, _ -> }) {
+    private fun download(row: JSONObject, target: File, deadline: Long, cancelled: () -> Boolean,
+                         progress: ((String, Long, Long) -> Unit)? = null) {
         check(!cancelled() && System.nanoTime() < deadline)
         val expected = expectedHash(row)
         val size = row.getLong("size")
@@ -384,7 +385,7 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
                             com.zkwz.spatialstudio.diagnostics.Events.ARTIFACT_TRANSFER,
                             durationMs = diagnostic.durationMs, result = diagnostic.result, fields = fields)
                     }).obtain(
-                artifact, deadline, cancelled, urlPolicy = { downloadUrl(it) }) { value -> progress(value.stage, value.bytes, value.total) }
+                artifact, deadline, cancelled, urlPolicy = { downloadUrl(it) }) { value -> progress?.invoke(value.stage, value.bytes, value.total) }
             } catch (failure: com.zkwz.spatialstudio.download.ArtifactMissing) {
                 throw ProjectRepositoryApplicationMissingException().also { it.initCause(failure) }
             } catch (failure: com.zkwz.spatialstudio.download.ArtifactHashMismatch) {
@@ -420,7 +421,7 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
                     while (true) {
                         check(System.nanoTime() < deadline && !cancelled())
                         val n = try { input.read(buffer) } catch (_: java.io.IOException) { throw ProjectRepositoryConnectionException() }; if (n < 0) break
-                        count += n; require(count <= size); output.write(buffer, 0, n); progress("Downloading", count, size)
+                        count += n; require(count <= size); output.write(buffer, 0, n); progress?.invoke("Downloading", count, size)
                     }
                     output.fd.sync()
                 }

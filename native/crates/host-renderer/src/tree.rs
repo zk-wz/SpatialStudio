@@ -467,8 +467,8 @@ pub fn assemble_elements<'a>(
 /// One toplevel tree in a host target. Entries are supplied in top-first
 /// stacking order so transient children cover their parent exactly like a
 /// desktop compositor.
-pub struct TreeSurface {
-    pub surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+pub struct TreeSurface<'a> {
+    pub surface: &'a smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
     pub content_origin: Point<i32, Physical>,
 }
 
@@ -490,7 +490,7 @@ pub struct TreeRenderRequest<'a> {
     pub window_id: &'a runtime_ipc::WindowId,
     /// False replays only a certified content FBO with current presentation effects.
     pub repaint_content: bool,
-    pub trees: Vec<TreeSurface>,
+    pub trees: Vec<TreeSurface<'a>>,
     /// Logical-to-pixel scale used by geometry, subsurfaces, popups and input.
     pub scale: f64,
     /// Actual per-window PICO Surface size.

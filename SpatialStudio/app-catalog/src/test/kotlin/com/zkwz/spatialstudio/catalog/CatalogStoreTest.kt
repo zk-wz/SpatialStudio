@@ -41,6 +41,27 @@ class CatalogStoreTest {
         assertEquals("1.0.59", store.store.value.catalogVersion)
     }
 
+    @Test fun `package ownership and installed versions have independent metadata requirements`() {
+        val root = tmp.newFolder(); val home = tmp.newFolder()
+        val pacman = File(root, "var/lib/pacman/local")
+        File(pacman, "foot-1.0-1/desc").apply {
+            parentFile.mkdirs(); writeText("%NAME%\nfoot\n\n%VERSION%\n1.0-1\n")
+        }
+        val local = File(pacman, "viewer-invalid").apply { mkdirs() }
+        File(local, "desc").writeText("%NAME%\nviewer\n\n%VERSION%\ninvalid version\n")
+        File(local, "files").writeText("%FILES%\nusr/share/applications/viewer.desktop\n")
+        File(root, "usr/share/applications/viewer.desktop").apply {
+            parentFile.mkdirs(); writeText("[Desktop Entry]\nType=Application\nName=Viewer\nExec=/usr/bin/viewer\n")
+        }
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, curatedJson = { """{"apps":[]}""" })
+        store.refresh()
+        val installed = store.store.value.installed.associateBy { it.desktopId }
+        assertEquals("1.0-1", installed.getValue("spatialdesktop-terminal.desktop").version)
+        val viewer = installed.getValue("viewer.desktop")
+        assertEquals(setOf("viewer"), viewer.packageNames)
+        org.junit.Assert.assertNull(viewer.version)
+    }
+
 
     @Test fun `NoDisplay MIME handlers remain eligible but missing binaries and desktop exclusions do not`() {
         val root = tmp.newFolder(); val home = tmp.newFolder()

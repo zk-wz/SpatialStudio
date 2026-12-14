@@ -734,7 +734,7 @@ impl RenderBackend for EglBackend {
             );
             let mut elements = Vec::new();
             for tree in &request.trees {
-                tree::assemble_elements(&mut elements, &mut wrapper, &tree.surface, tree.content_origin, request.scale);
+                tree::assemble_elements(&mut elements, &mut wrapper, tree.surface, tree.content_origin, request.scale);
             }
             // Smithay omits elements whose import failed. Do not clear/blit
             // that incomplete tree: retain the Android target's previous frame.
@@ -952,7 +952,7 @@ impl RenderBackend for EglBackend {
                 request
                     .trees
                     .first()
-                    .and_then(|tree| tree::toplevel_buffer_path(&tree.surface))
+                    .and_then(|tree| tree::toplevel_buffer_path(tree.surface))
             })
             .unwrap_or(BufferPath::L0);
         if request.repaint_content {

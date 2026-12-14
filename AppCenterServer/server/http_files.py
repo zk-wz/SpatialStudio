@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import re
+from stat import S_ISLNK, S_ISREG
 import threading
 
 
@@ -70,15 +71,23 @@ class Handler(BaseHTTPRequestHandler):
         if body and self.server.role == 'catalog' and self.path.endswith('/install'):
             self.server.install_requests += 1
         path, sha = match
-        if path.is_symlink(): return self.error(503)
-        if not path.is_file(): return self.error(404)
+        try:
+            metadata = path.lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return self.error(404)
+        except OSError:
+            # Preserve pathlib's version-specific treatment of inaccessible paths.
+            if not path.is_file(): return self.error(404)
+            raise
+        if S_ISLNK(metadata.st_mode): return self.error(503)
+        if not S_ISREG(metadata.st_mode): return self.error(404)
         etag = '"' + sha + '"'
         if self.headers.get('If-None-Match') == etag:
             self.send_response(304)
             self.send_header('ETag', etag)
             self.end_headers()
             return
-        size = path.stat().st_size
+        size = metadata.st_size
         start, end, status = 0, size - 1, 200
         value = self.headers.get('Range')
         if value and self.headers.get('If-Range', etag) == etag:

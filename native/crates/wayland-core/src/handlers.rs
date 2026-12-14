@@ -86,16 +86,17 @@ impl CompositorHandler for CoreState {
             return;
         }
 
-        let window_id = match self.surface_to_window.get(&surface.id()).cloned() {
-            Some(w) => w,
+        let surface_id = surface.id();
+        let (window_id, is_toplevel) = match self.surface_to_window.get(&surface_id) {
+            Some(w) => (w.clone(), true),
             // popup/subsurface surface: route to its owning toplevel window
             None => match self.owning_window(surface) {
-                Some(w) => w,
+                Some(w) => (w, false),
                 None => return,
             },
         };
         let mut throttle_render = false;
-        if let Ok(client) = self.dh.get_client(surface.id()) {
+        if let Ok(client) = self.dh.get_client(surface_id.clone()) {
             if let Some(cs) = client.get_data::<ClientState>() {
                 match cs.limiter.lock().record(Instant::now()) {
                     RateVerdict::Throttled { report } => {
@@ -159,10 +160,10 @@ impl CompositorHandler for CoreState {
                 d.buffer().is_some()
             })
             .unwrap_or(false);
-        self.update_surface_output(surface, has_buffer);
+        self.update_surface_output(surface, has_buffer, Some(&window_id));
         // The initial empty commit has published parent/metadata. Prepare only
         // independent windows now; embedded dialogs never get a loading container.
-        if !has_buffer && self.surface_to_window.contains_key(&surface.id()) {
+        if !has_buffer && is_toplevel {
             self.refresh_app_id(&window_id);
             let request = self
                 .models
@@ -204,7 +205,7 @@ impl CompositorHandler for CoreState {
         // The initial configure intentionally carries 0x0 so the client can
         // choose its natural size. Its first buffer reconciles the loading
         // container's geometry and publishes the client's real resize bounds.
-        if has_buffer && self.surface_to_window.contains_key(&surface.id()) {
+        if has_buffer && is_toplevel {
             self.refresh_app_id(&window_id);
             let natural_size =
                 smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| {
@@ -362,7 +363,8 @@ impl CompositorHandler for CoreState {
                 );
             }
         }
-        if self.popup_manager.find_popup(surface).is_some() {
+        let is_popup = self.popup_manager.find_popup(surface).is_some();
+        if is_popup {
             tracing::info!(
                 name: "popup_commit",
                 window_id = window_id.0,
@@ -389,13 +391,11 @@ impl CompositorHandler for CoreState {
         // new-buffer commits consumed their damage into smithay's surface
         // state: the commit counter change is the render trigger; same-buffer
         // damage commits keep their damage in attrs (checked below)
-        let commit_changed = {
-            let mut changed = false;
-            let _ = smithay::backend::renderer::utils::with_renderer_surface_state(surface, |d| {
-                changed = self.rendered_commits.get(&surface.id()) != Some(&d.current_commit());
-            });
-            changed
-        };
+        let commit_changed =
+            smithay::backend::renderer::utils::with_renderer_surface_state(surface, |d| {
+                self.rendered_commits.get(&surface_id) != Some(&d.current_commit())
+            })
+            .unwrap_or(false);
 
         // damage left in attrs = same-buffer partial commit (new-buffer
         // commits were consumed by update_buffer above); frame callbacks
@@ -423,7 +423,6 @@ impl CompositorHandler for CoreState {
             .get(&window_id)
             .map(|m| m.surface_ready())
             .unwrap_or(false);
-        let is_popup = self.popup_manager.find_popup(surface).is_some();
         // A popup/subsurface buffer commit must redraw the owning toplevel
         // even when the parent's commit counter did not move. New-buffer
         // commits have their attrs.damage consumed by on_commit_buffer_handler,
@@ -468,8 +467,7 @@ impl CompositorHandler for CoreState {
             // Record consumed damage for both immediate and scheduled work.
             // The dirty root retains the final state until the timer presents it.
             let _ = smithay::backend::renderer::utils::with_renderer_surface_state(surface, |d| {
-                self.rendered_commits
-                    .insert(surface.id(), d.current_commit());
+                self.rendered_commits.insert(surface_id, d.current_commit());
             });
         }
         // Frame callbacks consume at most one permission per pacing tick.
@@ -490,7 +488,7 @@ impl CompositorHandler for CoreState {
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
-        self.update_surface_output(surface, false);
+        self.update_surface_output(surface, false, None);
         self.rendered_commits.remove(&surface.id());
         if let Some(backend) = self.backend.as_mut() {
             backend.surface_destroyed();

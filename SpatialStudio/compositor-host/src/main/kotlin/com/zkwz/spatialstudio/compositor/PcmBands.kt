@@ -9,18 +9,24 @@ import kotlin.math.sin
 
 /** One complex FFT measures two real channels without cancelling opposite-phase stereo. */
 internal class PcmBands {
-    companion object { const val FRAMES = 2048; const val BYTES = FRAMES * 4 }
+    companion object {
+        const val FRAMES = 2048
+        const val BYTES = FRAMES * 4
+
+        // These tables are independent of the PCM and survive periods with no subscribers.
+        private val window = DoubleArray(FRAMES) { (0.5 - 0.5 * cos(2 * PI * it / FRAMES)) / 32768 }
+        private val c = DoubleArray(FRAMES / 2) { cos(-2 * PI * it / FRAMES) }
+        private val s = DoubleArray(FRAMES / 2) { sin(-2 * PI * it / FRAMES) }
+        private val reverse = IntArray(FRAMES) { Integer.reverse(it) ushr (32 - Integer.numberOfTrailingZeros(FRAMES)) }
+        private val bands = IntArray(FRAMES / 2) { k ->
+            // The first independent frequency is one bin above DC.
+            (ln(1 + (k - 1).coerceAtLeast(0) / 7.0) / ln(1 + 768.0 / 7) * GuestSpectrum.BANDS)
+                .toInt().coerceAtMost(GuestSpectrum.BANDS - 1)
+        }
+    }
+
     private val re = DoubleArray(FRAMES)
     private val im = DoubleArray(FRAMES)
-    private val window = DoubleArray(FRAMES) { (0.5 - 0.5 * cos(2 * PI * it / FRAMES)) / 32768 }
-    private val c = DoubleArray(FRAMES / 2) { cos(-2 * PI * it / FRAMES) }
-    private val s = DoubleArray(FRAMES / 2) { sin(-2 * PI * it / FRAMES) }
-    private val reverse = IntArray(FRAMES) { Integer.reverse(it) ushr (32 - Integer.numberOfTrailingZeros(FRAMES)) }
-    private val bands = IntArray(FRAMES / 2) { k ->
-        // The first independent frequency is one bin above DC.
-        (ln(1 + (k - 1).coerceAtLeast(0) / 7.0) / ln(1 + 768.0 / 7) * GuestSpectrum.BANDS)
-            .toInt().coerceAtMost(GuestSpectrum.BANDS - 1)
-    }
     private val power = DoubleArray(GuestSpectrum.BANDS)
     val levels = FloatArray(GuestSpectrum.BANDS)
 

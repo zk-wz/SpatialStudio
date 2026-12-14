@@ -151,7 +151,8 @@ def prepare_prefix(prefix, legacy, runtime, version, command, env, reinitialize,
                         replacement.unlink(missing_ok=True)
             installed[key] = ownership
         installed["runtimeVersion"] = version
-        atomic_json(marker, installed)
+        if installed != previous or marker.is_symlink():
+            atomic_json(marker, installed)
         pending.unlink(missing_ok=True)
     except (subprocess.CalledProcessError, OSError) as failure:
         reason = f"exit={failure.returncode}" if isinstance(failure, subprocess.CalledProcessError) else type(failure).__name__

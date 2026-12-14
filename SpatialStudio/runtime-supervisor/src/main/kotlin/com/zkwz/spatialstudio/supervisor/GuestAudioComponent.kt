@@ -48,11 +48,18 @@ internal fun prepareGuestAudio(assets: AssetManager, runtime: File, revision: St
         val staging = Files.createTempDirectory(root.toPath(), "stage-").toFile()
         try {
             assets.open("guest-audio/$revision.zip").use { raw -> ZipInputStream(raw).use { zip ->
+                val block = ByteArray(DEFAULT_BUFFER_SIZE)
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val target = File(staging, entry.name)
                     Files.createDirectories(target.parentFile!!.toPath())
-                    target.outputStream().use { zip.copyTo(it) }
+                    target.outputStream().use { output ->
+                        while (true) {
+                            val count = zip.read(block)
+                            if (count < 0) break
+                            output.write(block, 0, count)
+                        }
+                    }
                     if (entry.name.startsWith("bin/") && !target.setExecutable(true, true)) {
                         throw IOException("cannot stage audio executable")
                     }

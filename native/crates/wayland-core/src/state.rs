@@ -621,7 +621,7 @@ impl CoreState {
         if !window_model::callback_due(self.last_callback_tick.get(window).copied(), tick, pace) {
             return false;
         }
-        let Some(pending) = self.pending_callbacks.remove(window) else {
+        let Some((queued_window, pending)) = self.pending_callbacks.remove_entry(window) else {
             return false;
         };
         let now_ms = self.now_ms();
@@ -639,7 +639,7 @@ impl CoreState {
                 count,
             );
         }
-        self.last_callback_tick.insert(window.clone(), tick);
+        self.last_callback_tick.insert(queued_window, tick);
         true
     }
 
@@ -1288,9 +1288,10 @@ impl CoreState {
             .get(&root_id)
             .copied()
             .filter(|fade| fade.fraction > 0.0);
+        let toplevels = &self.toplevels;
         let trees = if repaint_content {
             self.embedded_children_top_first(&root_id).chain(std::iter::once(&root_id)).filter_map(|id| {
-                let surface = self.toplevels.get(id)?.wl_surface().clone();
+                let surface = toplevels.get(id)?.wl_surface();
                 let origin = if id == &root_id && !self.is_embedded(id) {
                     root_origin
                 } else {

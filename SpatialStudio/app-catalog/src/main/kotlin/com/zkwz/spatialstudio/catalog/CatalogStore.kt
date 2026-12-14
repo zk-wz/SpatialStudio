@@ -92,48 +92,56 @@ class CatalogStore(
         return StoreLaunchResolver.resolve(selection, storeState.value, current)
     }
 
+    private class LocalCatalog(val rootfs: File, val home: File, val locale: String, guestHome: () -> String) {
+        val guestHome by lazy(LazyThreadSafetyMode.NONE, guestHome)
+    }
+
+    private fun localCatalog() = LocalCatalog(rootfsDir(), homeDir(), locale(), guestHome)
+
     private var fileHandlerStamp: List<String>? = null
     private var fileHandlerGeneration: Long? = null
     private var cachedFileHandlers: List<InstalledFileApplication> = emptyList()
-    private fun fileHandlerStamp(): List<String> = buildList {
-        add(rootfsDir().canonicalPath); add(homeDir().canonicalPath); add(locale())
-        for (directory in listOf(File(rootfsDir(), "usr/share/applications"), File(rootfsDir(), "usr/local/share/applications"),
-            File(rootfsDir(), "usr/local/share/spatialstudio/host-apps/applications"), File(homeDir(), ".local/share/applications"))) {
+    private fun fileHandlerStamp(local: LocalCatalog): List<String> = buildList {
+        add(local.rootfs.canonicalPath); add(local.home.canonicalPath); add(local.locale)
+        for (directory in listOf(File(local.rootfs, "usr/share/applications"), File(local.rootfs, "usr/local/share/applications"),
+            File(local.rootfs, "usr/local/share/spatialstudio/host-apps/applications"), File(local.home, ".local/share/applications"))) {
             add(directory.path)
             directory.listFiles { f -> f.name.endsWith(".desktop") }?.sortedBy { it.name }?.forEach { file ->
                 add("${file.name}:${file.lastModified()}:${file.length()}")
             }
         }
-        add(File(rootfsDir(), "var/lib/pacman/local").lastModified().toString())
+        add(File(local.rootfs, "var/lib/pacman/local").lastModified().toString())
     }
     /** Cached metadata; launches force a fresh validation. Desktop edits/install/uninstall retire the cache. */
     @Synchronized
     fun fileApplications(force: Boolean = false, metadataGeneration: Long? = null): List<InstalledFileApplication> {
         val lease = checkNotNull(acquireRootfsUse()) { "rootfs maintenance in progress" }
         return lease.use {
-            val stamp = fileHandlerStamp()
+            val local = localCatalog()
+            val stamp = fileHandlerStamp(local)
             if (!force && stamp == fileHandlerStamp && (metadataGeneration == null || metadataGeneration == fileHandlerGeneration)) return@use cachedFileHandlers
-            refreshWithAccess()
+            refreshWithAccess(local)
             windowEntries.value.filter { !it.hidden && !it.terminal && it.backend !in setOf(BackendPolicy.UNSUPPORTED, BackendPolicy.XWAYLAND_REQUIRED, BackendPolicy.HOST_FILES, BackendPolicy.HOST_TRANSLATION) }
                 .mapNotNull { entry ->
                     val id = entry.desktopId
                     if (!id.endsWith(".desktop") || id.any { it == '/' || it == '\\' || it.isISOControl() }) return@mapNotNull null
                     val candidates = listOf(
-                        File(homeDir(), ".local/share/applications/$id") to "${guestHome()}/.local/share/applications/$id",
-                        guestCatalogFile(rootfsDir(), "usr/local/share/spatialstudio/host-apps/applications/$id") to "/usr/local/share/spatialstudio/host-apps/applications/$id",
-                        guestCatalogFile(rootfsDir(), "usr/local/share/applications/$id") to "/usr/local/share/applications/$id",
-                        guestCatalogFile(rootfsDir(), "usr/share/applications/$id") to "/usr/share/applications/$id",
+                        File(local.home, ".local/share/applications/$id") to "${local.guestHome}/.local/share/applications/$id",
+                        guestCatalogFile(local.rootfs, "usr/local/share/spatialstudio/host-apps/applications/$id") to "/usr/local/share/spatialstudio/host-apps/applications/$id",
+                        guestCatalogFile(local.rootfs, "usr/local/share/applications/$id") to "/usr/local/share/applications/$id",
+                        guestCatalogFile(local.rootfs, "usr/share/applications/$id") to "/usr/share/applications/$id",
                     )
                     val selected = candidates.firstOrNull { (file, _) -> file != null && file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) } ?: return@mapNotNull null
                     val file = checkNotNull(selected.first)
-                    if (selected.second.startsWith("${guestHome()}/") && !file.canonicalFile.toPath().startsWith(homeDir().canonicalFile.toPath())) return@mapNotNull null
+                    val userDesktop = selected.second.startsWith("${local.guestHome}/")
+                    if (userDesktop && !file.canonicalFile.toPath().startsWith(local.home.canonicalFile.toPath())) return@mapNotNull null
                     if (file.length() > DesktopEntryParser.MAX_FILE_CHARS) return@mapNotNull null
                     val text = file.readText()
-                    val parsed = DesktopEntryParser.parse(id, text, locale()) ?: return@mapNotNull null
-                    if (parsed.hidden || parsed.terminal || !DesktopEntryParser.fileHandlerAllowed(text) || !tryExecAvailable(parsed.tryExec)) return@mapNotNull null
+                    val parsed = DesktopEntryParser.parse(id, text, local.locale) ?: return@mapNotNull null
+                    if (parsed.hidden || parsed.terminal || !DesktopEntryParser.fileHandlerAllowed(text) || !tryExecAvailable(parsed.tryExec, local)) return@mapNotNull null
                     val group = DesktopEntryParser.firstGroup(text, "Desktop Entry").orEmpty()
                     // User launchers and Exec substitutions that depend on entry identity stay distinct.
-                    val identity = if (selected.second.startsWith("${guestHome()}/") || group["DBusActivatable"].equals("true", true) || Regex("%[ick]").containsMatchIn(group["Exec"].orEmpty())) listOf(id)
+                    val identity = if (userDesktop || group["DBusActivatable"].equals("true", true) || Regex("%[ick]").containsMatchIn(group["Exec"].orEmpty())) listOf(id)
                         else listOf(group["Exec"].orEmpty(), parsed.workingDir.orEmpty(), group["DBusActivatable"].orEmpty(),
                             group["StartupWMClass"].orEmpty(), group["TryExec"].orEmpty(), group["StartupNotify"].orEmpty(),
                             group["PrefersNonDefaultGPU"].orEmpty(), parsed.name, parsed.icon) + entry.argv + entry.env.toSortedMap().map { "${it.key}=${it.value}" }
@@ -165,43 +173,35 @@ class CatalogStore(
         return refresh()
     }
 
-    private fun refreshWithAccess(): CatalogSnapshot {
-        val hostBuiltin = hostBuiltins()
-        val builtin = (listOf(builtinTerminal(guestHome())) + hostBuiltin).map { it.copy(name = CatalogTranslations.text(it.desktopId, "name", locale(), it.name)) }
-        val curated = loadCurated()
-        val discovered = scanDesktops()
+    private fun refreshWithAccess(local: LocalCatalog = localCatalog()): CatalogSnapshot {
+        val builtin = (listOf(builtinTerminal(local.guestHome)) + hostBuiltins()).map {
+            it.copy(name = CatalogTranslations.text(it.desktopId, "name", local.locale, it.name))
+        }
+        val curated = loadCurated(local.locale)
+        val packages = scanLocalPackages(local.rootfs)
+        val discovered = scanDesktops(local, packages.desktopOwners)
         val user = loadUserEntries()
         val byId = LinkedHashMap<String, AppEntry>()
         for (e in discovered + curated + user + builtin) {
-            val local = byId[e.desktopId]
-            if (e.source == AppSource.CURATED && local != null && local.packageName != e.packageName) continue
+            val scanned = byId[e.desktopId]
+            if (e.source == AppSource.CURATED && scanned != null && scanned.packageName != e.packageName) continue
             byId[e.desktopId] = e
         }
-        val all = byId.values.toList()
-        windowEntries.value = all.filter { !it.hidden && (
-            it.source == AppSource.BUILTIN || it.source == AppSource.USER ||
-                it.source == AppSource.DISCOVERED || desktopExists(it)
+        val present = byId.values.filter { !it.hidden && (
+            it.source != AppSource.CURATED || curatedDesktopExists(it.desktopId, local)
         ) }
-        val installed = all.filter { entry ->
-            val visible = entry.hidden.not() && entry.noDisplay.not()
-            visible && (
-                entry.source == AppSource.BUILTIN ||
-                    entry.source == AppSource.USER ||
-                    desktopExists(entry) ||
-                    entry.source == AppSource.DISCOVERED
-                )
-        }
-        val localeTag = locale()
+        windowEntries.value = present
+        val installed = present.filterNot { it.noDisplay }
         val generation = CatalogGeneration(
-            rootfsVersion = rootfsDir().name,
+            rootfsVersion = local.rootfs.name,
             metadataHash = clientDocument.optString("clientVersion"),
             localDbGeneration = snapshot.generation + 1,
             syncIndexGeneration = 0L,
             desktopGeneration = snapshot.generation + 1,
-            locale = localeTag,
+            locale = local.locale,
             compatibilityVersion = "2",
         )
-        val storeSnap = compiledStore(generation, installed, installedPackageVersions())
+        val storeSnap = compiledStore(generation, installed, packages.versions, local.locale, curated)
         publishStore(storeSnap)
 
         val discover = curated.filter { c ->
@@ -244,10 +244,9 @@ class CatalogStore(
         generation: CatalogGeneration,
         launchers: List<AppEntry>? = null,
         versions: Map<String, String> = emptyMap(),
+        localeTag: String = locale(),
+        curated: List<AppEntry> = loadCurated(localeTag),
     ): StoreCatalogSnapshot {
-        val curated = loadCurated()
-        val localeTag = locale()
-        val hostBuiltin = hostBuiltins()
         val components = curated.map { entry ->
             val row = clientDocument.getJSONArray("apps").let { rows ->
                 (0 until rows.length()).map(rows::getJSONObject).single { it.getString("desktopId") == entry.desktopId }
@@ -266,7 +265,7 @@ class CatalogStore(
         val storeSnap = StoreMerger.merge(
             components = components,
             armNames = armNames,
-            launchers = launchers ?: hostBuiltin,
+            launchers = launchers ?: hostBuiltins(),
             curated = curated,
             locale = localeTag,
             generation = generation,
@@ -314,37 +313,11 @@ class CatalogStore(
         return refresh().installed.first { it.appId == entry.appId }
     }
 
-    private fun desktopExists(entry: AppEntry): Boolean {
-        if (entry.source == AppSource.BUILTIN) return entry.backend.isHostApplication || File(rootfsDir(), "usr/bin/foot").isFile
-        val desktopFile = listOf(
-            guestCatalogFile(rootfsDir(), "usr/share/applications/${entry.desktopId}"),
-            guestCatalogFile(rootfsDir(), "usr/local/share/applications/${entry.desktopId}"),
-            File(homeDir(), ".local/share/applications/${entry.desktopId}"),
-        ).any { it?.isFile == true }
-        if (desktopFile) return true
-        // APK launch overrides may begin with env or a pre-staged wrapper.
-        // Those executables do not prove that the application's desktop is installed.
-        if (entry.source == AppSource.CURATED) return false
-        fun guestBinary(path: String): File? {
-            // Host-staged /usr/local/bin wrappers exist before the package is
-            // installed; they must not mark curated cards as installed.
-            if (path.startsWith("/usr/local/bin/")) return null
-            return if (path.startsWith("/")) {
-                guestCatalogFile(rootfsDir(), path)
-            } else {
-                guestCatalogFile(rootfsDir(), "usr/bin/$path")
-            }
-        }
-        val tryExec = entry.tryExec
-        if (!tryExec.isNullOrBlank()) {
-            val f = guestBinary(tryExec) ?: return false
-            return f.isFile
-        }
-        val bin = entry.argv.firstOrNull() ?: return false
-        if (!bin.startsWith("/")) return true
-        val f = guestBinary(bin) ?: return false
-        return f.isFile
-    }
+    private fun curatedDesktopExists(desktopId: String, local: LocalCatalog): Boolean =
+        // APK launch overrides may be present even before their app is installed.
+        guestCatalogFile(local.rootfs, "usr/share/applications/$desktopId")?.isFile == true ||
+            guestCatalogFile(local.rootfs, "usr/local/share/applications/$desktopId")?.isFile == true ||
+            File(local.home, ".local/share/applications/$desktopId").isFile
 
     private fun packageDescription(desc: File): Pair<String?, String?> {
         var name: String? = null
@@ -358,82 +331,67 @@ class CatalogStore(
         return name to version
     }
 
-    private fun installedPackageVersions(): Map<String, String> {
-        val local = File(rootfsDir(), "var/lib/pacman/local")
-        val result = HashMap<String, String>()
+    private data class LocalPackages(val versions: Map<String, String>, val desktopOwners: Map<String, String>)
+
+    private fun scanLocalPackages(rootfs: File): LocalPackages {
+        val local = File(rootfs, "var/lib/pacman/local")
+        val versions = HashMap<String, String>()
+        val desktopOwners = HashMap<String, String>()
         for (dir in local.listFiles().orEmpty().asSequence().take(10000)) {
             val desc = File(dir, "desc")
             if (!desc.isFile || desc.length() > 1024 * 1024) continue
             val (name, version) = packageDescription(desc)
-            if (name != null && version != null && PACKAGE_NAME.matches(name) && PACKAGE_VERSION.matches(version)) {
-                result[name] = version
-            }
-        }
-        return result
-    }
+            if (name == null || !PACKAGE_NAME.matches(name)) continue
+            if (version != null && PACKAGE_VERSION.matches(version)) versions[name] = version
 
-    private fun desktopOwners(): Map<String, String> {
-        val local = File(rootfsDir(), "var/lib/pacman/local")
-        val result = HashMap<String, String>()
-        for (dir in local.listFiles().orEmpty().asSequence().take(10000)) {
+            // A valid name establishes ownership even when the version is absent or invalid.
             if (!dir.isDirectory) continue
-            val files = File(dir, "files"); val desc = File(dir, "desc")
-            if (!files.isFile || !desc.isFile || files.length() > 16*1024*1024 || desc.length() > 1024*1024) continue
-            val name = packageDescription(desc).first?.takeIf(PACKAGE_NAME::matches) ?: continue
-            files.useLines { paths -> paths.filter { it.endsWith(".desktop") }.forEach { result[it] = name } }
+            val files = File(dir, "files")
+            if (!files.isFile || files.length() > 16 * 1024 * 1024) continue
+            files.useLines { paths -> paths.filter { it.endsWith(".desktop") }.forEach { desktopOwners[it] = name } }
         }
-        return result
+        return LocalPackages(versions, desktopOwners)
     }
 
-    private fun tryExecAvailable(tryExec: String?): Boolean = runCatching { tryExec.isNullOrBlank() || if (tryExec.startsWith('/')) {
-                    val binary = if (tryExec.startsWith("${guestHome()}/")) {
-                        val home = homeDir().canonicalFile.toPath()
-                        File(homeDir(),tryExec.removePrefix("${guestHome()}/")).canonicalFile
-                            .takeIf { it.toPath().startsWith(home) }
-                    } else guestCatalogFile(rootfsDir(), tryExec)
-                    binary?.let { it.isFile && it.canExecute() } == true
-                } else if ('/' !in tryExec) {
-                    listOf("usr/local/bin", "usr/bin", "bin").any { path ->
-                        guestCatalogFile(rootfsDir(), "$path/$tryExec")?.let { it.isFile && it.canExecute() } == true
-                    }
-                } else false }.getOrDefault(false)
+    private fun tryExecAvailable(tryExec: String?, local: LocalCatalog): Boolean = runCatching {
+        tryExec.isNullOrBlank() || if (tryExec.startsWith('/')) {
+            val binary = if (tryExec.startsWith("${local.guestHome}/")) {
+                val home = local.home.canonicalFile.toPath()
+                File(local.home, tryExec.removePrefix("${local.guestHome}/")).canonicalFile
+                    .takeIf { it.toPath().startsWith(home) }
+            } else guestCatalogFile(local.rootfs, tryExec)
+            binary?.let { it.isFile && it.canExecute() } == true
+        } else if ('/' !in tryExec) {
+            listOf("usr/local/bin", "usr/bin", "bin").any { path ->
+                guestCatalogFile(local.rootfs, "$path/$tryExec")?.let { it.isFile && it.canExecute() } == true
+            }
+        } else false
+    }.getOrDefault(false)
 
-    private fun scanDesktops(): List<AppEntry> {
+    private fun scanDesktops(local: LocalCatalog, owners: Map<String, String>): List<AppEntry> {
         val dirs = listOf(
-            File(rootfsDir(), "usr/share/applications"),
-            File(rootfsDir(), "usr/local/share/applications"),
-            File(homeDir(), ".local/share/applications"),
+            File(local.rootfs, "usr/share/applications"),
+            File(local.rootfs, "usr/local/share/applications"),
+            File(local.home, ".local/share/applications"),
         )
         val out = ArrayList<AppEntry>()
-        val root = rootfsDir().toPath().toAbsolutePath().normalize()
-        val owners = desktopOwners()
-        val localeTag = locale()
+        val root = local.rootfs.toPath().toAbsolutePath().normalize()
         for (dir in dirs) {
             val nominal = dir.toPath().toAbsolutePath().normalize()
             val guestRelative = if (nominal.startsWith(root)) root.relativize(nominal).toString() else null
-            val resolvedDir = if (guestRelative != null) guestCatalogFile(root.toFile(), guestRelative) ?: continue else dir
+            val resolvedDir = if (guestRelative != null) guestCatalogFile(local.rootfs, guestRelative) ?: continue else dir
             val files = resolvedDir.listFiles { f -> f.name.endsWith(".desktop") } ?: continue
+            val source = if (dir.absolutePath.contains("${File.separator}.local${File.separator}")) AppSource.USER else AppSource.DISCOVERED
             for (listed in files.sortedBy { it.name }) {
-                val f = File(dir, listed.name)
                 val desktopFile = if (guestRelative != null) {
-                    guestCatalogFile(root.toFile(), "$guestRelative/${listed.name}") ?: continue
+                    guestCatalogFile(local.rootfs, "$guestRelative/${listed.name}") ?: continue
                 } else listed
                 if (!desktopFile.isFile) continue
                 val text = runCatching { desktopFile.readText() }.getOrNull() ?: continue
-                val entry = DesktopEntryParser.parse(f.name, text, localeTag) ?: continue
-                val executable = tryExecAvailable(entry.tryExec)
-                val parsed = if (executable) entry else entry.copy(noDisplay = true)
-                val source = if (dir.absolutePath.contains("${File.separator}.local${File.separator}")) {
-                    AppSource.USER
-                } else {
-                    AppSource.DISCOVERED
-                }
-                val relative = f.toPath().toAbsolutePath().normalize().let { path ->
-                val root = rootfsDir().toPath().toAbsolutePath().normalize()
-                if (path.startsWith(root)) root.relativize(path).toString() else null
-            }
-            val owner = relative?.let { owners[it] }
-            out += parsed.copy(source = source, packageName = owner ?: parsed.packageName)
+                val entry = DesktopEntryParser.parse(listed.name, text, local.locale) ?: continue
+                val parsed = if (tryExecAvailable(entry.tryExec, local)) entry else entry.copy(noDisplay = true)
+                val owner = guestRelative?.let { owners[root.relativize(nominal.resolve(listed.name)).toString()] }
+                out += parsed.copy(source = source, packageName = owner ?: parsed.packageName)
             }
         }
         return out
@@ -443,8 +401,8 @@ class CatalogStore(
         .filter { it.kind == IconKind.LOCAL || it.kind == IconKind.STOCK }
         .mapNotNull { DesktopIconResolver.resolve(rootfsDir(), homeDir(), it.fileName, guestHome()) }.firstOrNull()
 
-    private fun loadCurated(): List<AppEntry> = curatedEntries.map { entry ->
-        entry.copy(name = CatalogTranslations.text(entry.desktopId, "name", locale(), entry.name))
+    private fun loadCurated(localeTag: String): List<AppEntry> = curatedEntries.map { entry ->
+        entry.copy(name = CatalogTranslations.text(entry.desktopId, "name", localeTag, entry.name))
     }
 
     private fun parseCurated(): List<AppEntry> {

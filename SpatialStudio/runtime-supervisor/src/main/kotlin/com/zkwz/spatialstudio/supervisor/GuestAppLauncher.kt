@@ -58,14 +58,15 @@ class GuestAppLauncher(
     @Volatile private var audioComponent: GuestAudioComponent? = null
     private var audioLaunch: GuestServiceLaunch? = null
     private var readyAudio: GuestProcess? = null
+    private val busCommand = sessionBusCommand()
     private val sessionBus = GuestSessionBus(
         sessionIdentity = supervisor::runningSessionIdentity,
         registeredDaemon = {
-            supervisor.guests.value.singleOrNull { it.argv == sessionBusCommand() }
+            supervisor.guests.value.singleOrNull { it.argv == busCommand }
         },
         start = {
             val service = supervisor.launchService(
-                sessionBusCommand(), buildMap {
+                busCommand, buildMap {
                     put("XDG_RUNTIME_DIR", "/run/spatialdesktop")
                     // Activated processes inherit the same client ABI and PCM as direct launches.
                     supervisor.guestAudioComponent()?.configureClient(this)

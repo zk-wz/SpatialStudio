@@ -37,7 +37,12 @@ impl CoreState {
             .unwrap_or_default()
     }
 
-    pub(crate) fn update_surface_output(&self, surface: &WlSurface, mapped: bool) {
+    pub(crate) fn update_surface_output(
+        &self,
+        surface: &WlSurface,
+        mapped: bool,
+        owner: Option<&WindowId>,
+    ) {
         fn is_mapped(states: &SurfaceData, parent_mapped: bool) -> bool {
             parent_mapped
                 && states
@@ -47,7 +52,9 @@ impl CoreState {
         }
         // A synchronized child's state becomes current at its parent's commit.
         // Null/destroyed parents unmap descendants even if their buffers survive.
-        let scale = self.preferred_surface_scale(surface);
+        let scale = owner
+            .map(|id| self.ui_scale(id))
+            .unwrap_or_else(|| self.preferred_surface_scale(surface));
         smithay::wayland::compositor::with_surface_tree_upward(
             surface,
             mapped,

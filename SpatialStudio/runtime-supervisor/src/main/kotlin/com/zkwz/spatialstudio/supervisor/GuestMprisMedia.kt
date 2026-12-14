@@ -133,8 +133,9 @@ class GuestMprisMedia(
         val reader = launch {
             val input = DataInputStream(socket.inputStream.buffered())
             if (input.readInt() != 0x534D5031) throw IOException("MPRIS worker version mismatch")
+            val events = MprisReader(input)
             while (true) {
-                val event = input.readMprisEvent()
+                val event = events.readEvent()
                 synchronized(lock) {
                     if (active === book) when (event) {
                         is MprisEvent.Update -> { book.update(event); visible.value = book.snapshot() }

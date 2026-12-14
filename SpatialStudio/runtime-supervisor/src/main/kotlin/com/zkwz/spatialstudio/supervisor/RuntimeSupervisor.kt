@@ -587,27 +587,31 @@ class RuntimeSupervisor internal constructor(
             try {
                 channel.send(ControlEvent.Connected(s))
                 val reader = s.inputStream
+                // Only lines split across reads need the accumulator.
                 val buffer = ByteArrayOutputStream()
                 val chunk = ByteArray(4096)
                 while (true) {
                     val n = reader.read(chunk)
                     if (n < 0) break
+                    var start = 0
                     for (i in 0 until n) {
-                        val b = chunk[i]
-                        if (b == '\n'.code.toByte()) {
-                            val line = buffer.toString("UTF-8")
-                            buffer.reset()
-                            val msg = try {
-                                SessionCtlCodec.decode(line)
-                            } catch (e: Exception) {
-                                channel.send(ControlEvent.ProtocolError(e.message ?: "decode failed"))
-                                null
-                            }
-                            if (msg != null) channel.send(ControlEvent.Msg(msg))
+                        if (chunk[i] != '\n'.code.toByte()) continue
+                        val line = if (buffer.size() == 0) {
+                            String(chunk, start, i - start, Charsets.UTF_8)
                         } else {
-                            buffer.write(b.toInt())
+                            buffer.write(chunk, start, i - start)
+                            buffer.toString("UTF-8").also { buffer.reset() }
                         }
+                        start = i + 1
+                        val msg = try {
+                            SessionCtlCodec.decode(line)
+                        } catch (e: Exception) {
+                            channel.send(ControlEvent.ProtocolError(e.message ?: "decode failed"))
+                            null
+                        }
+                        if (msg != null) channel.send(ControlEvent.Msg(msg))
                     }
+                    if (start < n) buffer.write(chunk, start, n - start)
                     if (buffer.size() > SessionCtlCodec.MAX_LINE_BYTES) {
                         channel.send(ControlEvent.ProtocolError("line exceeds 64 KiB"))
                         buffer.reset()
