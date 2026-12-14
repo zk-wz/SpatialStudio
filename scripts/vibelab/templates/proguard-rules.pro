@@ -57,6 +57,9 @@
 -keep class com.awxkee.jxlcoder.InvalidJXLException { <init>(); }
 -keep class com.awxkee.jxlcoder.InvalidColorSpaceException { <init>(); }
 
+# Woodstox 6.5.1 的可选 OSGi 构建注解（provided，RuntimeInvisibleAnnotations），不参与 Android 服务发现。
+-dontwarn aQute.bnd.annotation.spi.ServiceProvider
+
 # META-INF/services 的文件名与内容都是类名。目录 JSON 和 hand-gesture 由 Java resources 原样打包。
 -keep,allowoptimization class javax.xml.stream.XMLEventFactory
 -keep,allowoptimization class javax.xml.stream.XMLInputFactory
