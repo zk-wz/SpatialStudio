@@ -234,10 +234,18 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     } }
 
     override fun deletePhotoImage(id: String) { scope.launch(Dispatchers.Main.immediate) {
-        val image = mutable.value.photoImages.firstOrNull { it.id == id && it.builtInIndex == null } ?: return@launch
+        val image = mutable.value.photoImages.firstOrNull { it.id == id } ?: return@launch
         try {
             withContext(Dispatchers.IO) { photoLibraries.getValue(image.kind).delete(image) }
-            mutable.update { it.copy(photoImages = it.photoImages.filterNot { image -> image.id == id }) }
+            mutable.update { state ->
+                state.copy(photoImages = state.photoImages.mapNotNull { row ->
+                    when {
+                        row.id != id -> row
+                        row.builtInIndex != null -> row.copy(originalAvailable = false)
+                        else -> null
+                    }
+                })
+            }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
             mutable.update { it.copy(error = "save") }
@@ -256,12 +264,28 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         val ticket = generation.incrementAndGet()
         val existing = mutable.value.choices.mapNotNull { it.photoDirectory }
         transfer?.cancel()
-        mutable.value = mutable.value.copy(pendingId = id, pendingPhoto = WorkspacePendingPhoto(id, image.name, image.file, image.kind),
-            candidate = null, stage = if (isPanorama) "Loading" else "Generating", bytes = 0, total = 0, error = null)
+        val conversionStage = if (isPanorama) "Loading" else "Generating"
+        mutable.value = mutable.value.copy(pendingId = id, pendingPhoto = WorkspacePendingPhoto(id, image.name, image.preview, image.kind),
+            candidate = null, stage = if (image.originalAvailable) conversionStage else "Downloading", bytes = 0, total = 0, error = null)
         transfer = scope.launch(Dispatchers.IO) {
             val directory = File(photoRoot, id)
             var published = false
             try {
+                if (image.builtInIndex != null) {
+                    val job = currentCoroutineContext()
+                    photoLibraries.getValue(image.kind).obtain(image, cancelled = { !job.isActive || generation.get() != ticket }) { progress ->
+                        if (progress.stage == "Downloading") mutable.update { state ->
+                            if (state.pendingId == id) state.copy(stage = progress.stage, bytes = progress.bytes, total = progress.total)
+                            else state
+                        }
+                    }
+                    mutable.update { state ->
+                        val images = state.photoImages.map { if (it.id == image.id) it.copy(originalAvailable = true) else it }
+                        if (state.pendingId == id) state.copy(photoImages = images, stage = conversionStage, bytes = 0, total = 0)
+                        else state.copy(photoImages = images)
+                    }
+                    job.ensureActive()
+                }
                 val sha = photoSourceSha256(image.file)
                 val key = PhotoConversionKey(sha, longEdge)
                 val reused = if (isPanorama) photoGenerator.findImportedPanorama(sha, existing)
@@ -297,7 +321,8 @@ class SpatialEnvironmentController(private val context: Context, private val sco
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 withContext(Dispatchers.Main.immediate) {
-                    if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = "prepare")
+                    if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null,
+                        stage = "Idle", error = if (failure is ArtifactUnavailable) "network" else "prepare")
                 }
                 report("photo_generation_failed", id, failure.javaClass.simpleName)
             } finally { if (!published) directory.deleteRecursively() }

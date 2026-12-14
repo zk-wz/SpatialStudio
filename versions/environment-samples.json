@@ -1,0 +1,141 @@
+{
+  "photo": [
+    {
+      "fileName": "photo-01.png",
+      "size": 9588753,
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "photo-01.png",
+          "size": 9588753,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-12-14/photo-01.png"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "photo-02.png",
+      "size": 12937716,
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "photo-02.png",
+          "size": 12937716,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-12-14/photo-02.png"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "photo-03.png",
+      "size": 11073658,
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "photo-03.png",
+          "size": 11073658,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-12-14/photo-03.png"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "photo-04.png",
+      "size": 14350097,
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "photo-04.png",
+          "size": 14350097,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-12-14/photo-04.png"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "photo-05.png",
+      "size": 18213120,
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "photo-05.png",
+          "size": 18213120,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-12-14/photo-05.png"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "photo-06.png",
+      "size": 15948667,
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "photo-06.png",
+          "size": 15948667,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-12-14/photo-06.png"
+          ]
+        }
+      ]
+    }
+  ],
+  "panorama": [
+    {
+      "fileName": "panorama-01.jpg",
+      "size": 2605182,
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "panorama-01.jpg",
+          "size": 2605182,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-12-14/panorama-01.jpg"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "panorama-02.jpg",
+      "size": 4392956,
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "panorama-02.jpg",
+          "size": 4392956,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-12-14/panorama-02.jpg"
+          ]
+        }
+      ]
+    },
+    {
+      "fileName": "panorama-03.jpg",
+      "size": 5371315,
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "panorama-03.jpg",
+          "size": 5371315,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-12-14/panorama-03.jpg"
+          ]
+        }
+      ]
+    }
+  ]
+}

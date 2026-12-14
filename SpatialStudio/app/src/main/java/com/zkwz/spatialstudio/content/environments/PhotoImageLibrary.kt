@@ -1,6 +1,9 @@
 package com.zkwz.spatialstudio.content.environments
 
 import android.content.Context
+import com.zkwz.spatialstudio.download.Artifact
+import com.zkwz.spatialstudio.download.ArtifactDownloader
+import com.zkwz.spatialstudio.download.TransferProgress
 import com.zkwz.spatialstudio.windowhost.WorkspacePhotoImage
 import com.zkwz.spatialstudio.windowhost.WorkspacePhotoKind
 import java.io.File
@@ -24,17 +27,30 @@ internal class PhotoImageLibrary(private val context: Context, private val kind:
     private val builtIn = File(root, "built-in")
     private val imported = File(root, "imported")
     private val lock = Mutex()
+    private val downloader = ArtifactDownloader(File(root, "downloads"))
+    private val originals by lazy {
+        val rows = context.assets.open("environment-samples.json").bufferedReader().use {
+            JSONObject(it.readText()).getJSONArray(if (isPanorama) "panorama" else "photo")
+        }
+        List(rows.length()) { Artifact.parse(rows.getJSONObject(it)) }
+    }
+
     suspend fun read(): List<WorkspacePhotoImage> = lock.withLock {
         builtIn.mkdirs()
-        val samples = (1..(if (isPanorama) 3 else 6)).map { index ->
+        val samples = originals.mapIndexed { position, artifact ->
+            val index = position + 1
             val name = (if (isPanorama) "sample_%02d.jpg" else "sample_%02d.png").format(java.util.Locale.ROOT, index)
             val file = File(builtIn, name)
-            if (!file.isFile) {
-                val partial = File(builtIn, "$name.part")
-                context.assets.open("${if (isPanorama) "panorama-samples" else "photo-samples"}/$name").use { input -> partial.outputStream().use { input.copyTo(it) } }
-                Files.move(partial.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            val preview = File(builtIn, artifact.fileName.substringBeforeLast('.') + ".jpg")
+            if (!preview.isFile) {
+                val partial = File(builtIn, preview.name + ".part")
+                context.assets.open("environment-thumbnails/${preview.name}").use { input ->
+                    partial.outputStream().use { input.copyTo(it) }
+                }
+                Files.move(partial.toPath(), preview.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
-            WorkspacePhotoImage("${if (isPanorama) "panorama-" else ""}builtin-$index", "示例 $index", file, index, kind)
+            WorkspacePhotoImage("${if (isPanorama) "panorama-" else ""}builtin-$index", "示例 $index",
+                file, index, kind, preview, file.isFile)
         }
         samples + imported.listFiles().orEmpty().sortedBy { it.lastModified() }.mapNotNull { directory ->
             val manifest = File(directory, "image.json")
@@ -57,8 +73,22 @@ internal class PhotoImageLibrary(private val context: Context, private val kind:
         } catch (failure: Throwable) { directory.deleteRecursively(); throw failure }
     }
 
+    suspend fun obtain(image: WorkspacePhotoImage, cancelled: () -> Boolean, progress: (TransferProgress) -> Unit) {
+        val index = image.builtInIndex ?: return
+        lock.withLock {
+            if (image.file.isFile) return
+            val downloaded = downloader.obtain(originals[index - 1], cancelled = cancelled, progress = progress)
+            Files.move(downloaded.toPath(), image.file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
     suspend fun delete(image: WorkspacePhotoImage) = lock.withLock {
-        // Product deletion only applies to imported copies, never the shipped samples.
-        if (image.builtInIndex == null) File(imported, image.id).deleteRecursively()
+        val index = image.builtInIndex
+        if (index == null) {
+            File(imported, image.id).deleteRecursively()
+        } else {
+            downloader.discard(originals[index - 1])
+            Files.deleteIfExists(image.file.toPath())
+        }
     }
 }

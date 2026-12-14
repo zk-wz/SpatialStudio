@@ -17,7 +17,8 @@ data class WorkspacePhotoCapability(val stage: WorkspacePhotoCapabilityStage = W
     val downloadBytes: Long = 0, val percent: Int = 0)
 
 data class WorkspacePhotoImage(val id: String, val name: String, val file: File, val builtInIndex: Int? = null,
-    val kind: WorkspacePhotoKind = WorkspacePhotoKind.PHOTO)
+    val kind: WorkspacePhotoKind = WorkspacePhotoKind.PHOTO,
+    val preview: File = file, val originalAvailable: Boolean = true)
 data class WorkspacePendingPhoto(val id: String, val name: String, val preview: File,
     val kind: WorkspacePhotoKind = WorkspacePhotoKind.PHOTO)
 

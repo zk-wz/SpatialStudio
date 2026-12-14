@@ -12,7 +12,7 @@ val buildVersions = JsonSlurper().parse(rootProject.file("../versions/manifest.j
 val androidBuildVersions = buildVersions["android"] as Map<*, *>
 val spatialEnvironmentAssets = layout.buildDirectory.dir("generated/spatial-environments")
 val prepareSpatialEnvironments by tasks.registering(Sync::class) {
-    from(rootProject.files("../versions/spatial-environments.json", "../versions/photo-depth-model.json"))
+    from(rootProject.files("../versions/spatial-environments.json", "../versions/environment-samples.json", "../versions/photo-depth-model.json"))
     into(spatialEnvironmentAssets)
 }
 tasks.named("preBuild") { dependsOn(prepareSpatialEnvironments) }

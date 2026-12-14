@@ -6,7 +6,7 @@
 
 ## 制品范围
 
-GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集、最终环境补丁、完整空间环境Bundle、2D转全景模型成品及这些制品的分卷。每个附件绑定明确版本；不上传用于复建补丁的组件快照、sysroot、编译缓存、原始包集合等中间静态材料，不在有效配置和文档中保留这些材料的GitCode直链。
+GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集、最终环境补丁、内置环境示例原图、完整空间环境Bundle、2D转全景模型成品及这些制品的分卷。每个附件绑定明确版本；不上传用于复建补丁的组件快照、sysroot、编译缓存、原始包集合等中间静态材料，不在有效配置和文档中保留这些材料的GitCode直链。
 
 | 类别 | 完整逻辑制品 | Git中的消费入口 |
 |---|---|---|
@@ -146,3 +146,14 @@ python3 scripts/publish-spatial-environments.py --input downloads/pico-firmware-
 清理按用户审核通过的附件身份精确执行，不扩大仓库、Release 或文件范围；未获批准的候选继续保留。
 
 Wine能力补丁归patches类别，使用patches-wine-日期版本标签及wine-environment-patch-日期版本.tar附件名；--patch-version传wine-日期版本，清单id保留wine前缀而version仅保存日期。它与通用补丁具有独立的选择清单和版本行，复用本指南的分卷、匿名完整核验及只发布最终成品规则。
+
+## 环境图库原图
+
+[示例清单](../../versions/environment-samples.json)将六张 2D PNG 和三张 180° JPEG 分别指向独立 GitCode 附件。原图按 photo-01.png 至 photo-06.png、panorama-01.jpg 至 panorama-03.jpg 放入项目下载目录。原图由发布工具逐张上传并匿名确认公开地址与传输长度，已有附件不覆盖，修改原图时使用新批次。APK 内保留按相同文件名主干生成的 512 像素宽缩略图。全景图来源见[许可说明](../../SpatialStudio/app/src/main/assets/panorama-samples/NOTICE.txt)。
+
+```bash
+java -Djava.awt.headless=true scripts/EnvironmentSampleThumbnails.java downloads/environment-samples/261214/*
+python3 scripts/publish-environment-samples.py scenes-2026-12-14 downloads/environment-samples/261214
+```
+
+客户端按需使用独立图库下载目录，点击示例才取得原图，删除图库中的内置项只释放原图和对应下载材料。普通 APK 构建只依赖清单及缩略图。

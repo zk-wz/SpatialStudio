@@ -160,7 +160,12 @@ internal fun ImmersiveModelPlacementWindow(
                     onClick = if(onboarding==null)({ if (sceneDeleteMode) environments.deletePhoto(choice.id) else environments.select(choice.id) }) else null))
             }
             environment.pendingPhoto?.takeIf {onboarding==null}?.let { pending ->
-                add(EnvironmentCard(stringResource(if (pending.kind == WorkspacePhotoKind.PANORAMA) R.string.panorama_environment_pending else R.string.photo_environment_pending), previewFile = pending.preview,
+                val label = when {
+                    environment.stage == "Downloading" -> R.string.photo_sample_pending
+                    pending.kind == WorkspacePhotoKind.PANORAMA -> R.string.panorama_environment_pending
+                    else -> R.string.photo_environment_pending
+                }
+                add(EnvironmentCard(stringResource(label), previewFile = pending.preview,
                     loading = true, onClick = environments::cancel))
             }
             add(EnvironmentCard(stringResource(R.string.environment_add_panorama),
@@ -193,13 +198,20 @@ internal fun ImmersiveModelPlacementWindow(
                 PhotoImageLibraryPage(environments, environment, inPhotos, photoQuality, { photoQuality = it }, onBack = { photoPage = null })
             } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ManagementPageHeading(stringResource(R.string.full_navigation_library))
+                if (environment.pendingPhoto != null && environment.stage == "Downloading") {
+                    val fraction = environment.downloadFraction ?: 0f
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ManagementBody(stringResource(R.string.photo_sample_downloading, (fraction * 100).toInt()))
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
                 Box(Modifier.weight(1f).fillMaxWidth().environmentLessonViewport(onboarding)) {
                 Column(Modifier.fillMaxSize().workspaceScrollMotion(scroll).verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     ManagementSectionHeading(stringResource(R.string.model_world_title))
                     EnvironmentCardGrid(saved,onboarding)
                     ManagementSectionHeading(stringResource(R.string.environment_scene_selection))
-                    environment.downloadFraction?.let {download ->
+                    if (environment.pendingPhoto == null) environment.downloadFraction?.let {download ->
                         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             ManagementBody(stringResource(R.string.system_scene_downloading,(download*100).toInt()))
                             LinearProgressIndicator(progress={download},modifier=Modifier.fillMaxWidth())

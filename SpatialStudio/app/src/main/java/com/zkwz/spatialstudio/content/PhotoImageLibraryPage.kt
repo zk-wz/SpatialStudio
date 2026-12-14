@@ -101,10 +101,9 @@ internal fun PhotoImageLibraryPage(environments: WorkspaceEnvironmentSource, sta
             if (!state.photoLibraryReady) ManagementBody(stringResource(R.string.photo_library_loading))
             EnvironmentCardGrid(buildList {
                 for (image in state.photoImages.filter { it.kind == kind }) {
-                    val builtIn = image.builtInIndex != null
                     val title = image.builtInIndex?.let { stringResource(R.string.photo_library_sample, it) } ?: image.name
-                    add(EnvironmentCard(title, previewFile = image.file, enabled = canInteract && (!deleteMode || !builtIn),
-                        deletion = deleteMode && !builtIn, nonDeletable = deleteMode && builtIn,
+                    add(EnvironmentCard(title, previewFile = image.preview, enabled = canInteract && (!deleteMode || image.originalAvailable),
+                        deletion = deleteMode && image.originalAvailable,
                         onClick = {
                             if (deleteMode) environments.deletePhotoImage(image.id)
                             else { environments.generatePhoto(image, longEdge); onBack() }
