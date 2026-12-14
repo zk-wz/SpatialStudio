@@ -24,6 +24,12 @@ def extract_usr(stream,staging):
             member.name=name
             if member.issym() and member.linkname.startswith('/'):
                 member.linkname=posixpath.relpath(member.linkname.lstrip('/'),posixpath.dirname(name))
+            # An overlay replaces the directory entry, not the earlier symlink's
+            # referent (which may intentionally be outside the extracted subset).
+            dest = staging / name
+            if not member.isdir() and (dest.is_symlink() or dest.is_file()):
+                tarfile.data_filter(member, staging)
+                dest.unlink()
             archive.extract(member,staging,filter='data')
 
 def zstd_extract(path,staging):
