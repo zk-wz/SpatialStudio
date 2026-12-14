@@ -15,26 +15,24 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.windows.BasicAlertDialog
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
-import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.content.tools.RootfsInstallState
+import com.zkwz.spatialstudio.content.tools.RootfsInstallWorkflow
 
 /** Detection reads the ledger only. The matching button grants permission to prepare a patch. */
 @Composable
-fun EnvironmentUpdatePrompt(
-    graph: AppGraph,
+internal fun EnvironmentUpdatePrompt(
+    workflow: RootfsInstallWorkflow,
+    state: RootfsInstallState,
     showProgress: Boolean = true,
     dialog: @Composable (onDismissRequest: () -> Unit, content: @Composable () -> Unit) -> Unit = { dismiss, content ->
         BasicAlertDialog(onDismissRequest = dismiss, dialogContent = content)
     },
 ) {
-    val workflow = graph.tools.rootfsInstall
-    val state by workflow.snapshot.collectAsStateWithLifecycle()
     val update = state.update ?: return
     if (state.phase == RootfsInstallPhase.UPDATE_CONFIRMATION) {
         dialog({ workflow.deferUpdate(state.request) }) {

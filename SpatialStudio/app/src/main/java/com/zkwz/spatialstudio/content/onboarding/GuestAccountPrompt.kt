@@ -33,10 +33,14 @@ import com.zkwz.spatialstudio.rootfs.NewGuestAccount
 
 /** The first-run account form is a full page of the existing transparent tour. */
 @Composable
-internal fun GuestAccountPage(onBack: () -> Unit, onConfirm: (NewGuestAccount) -> Unit) {
+internal fun GuestAccountPage(
+    onBack: () -> Unit,
+    onConfirm: (NewGuestAccount) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 48.dp),
+        modifier = modifier.fillMaxSize().padding(horizontal = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

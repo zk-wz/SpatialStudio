@@ -14,11 +14,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,8 +38,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,13 +55,12 @@ import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.content.tools.canRecover
 import com.zkwz.spatialstudio.platform.AppGraph
-import com.zkwz.spatialstudio.rootfs.NewGuestAccount
 import com.zkwz.spatialstudio.rootfs.RootfsState
 import kotlinx.coroutines.delay
 
 private const val WELCOME = 0
-private const val ACCOUNT = 1
-private const val FOREGROUND_NOTICE = 2
+private const val FOREGROUND_NOTICE = 1
+private const val ACCOUNT = 2
 private const val FIRST_EXPLANATION = 3
 private const val PAGE_COUNT = 3
 private const val FINAL = FIRST_EXPLANATION + PAGE_COUNT
@@ -76,12 +73,18 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     val rootfs by graph.rootfsManager.snapshot.collectAsStateWithLifecycle()
     val install by graph.tools.rootfsInstall.snapshot.collectAsStateWithLifecycle()
     val ready = rootfs.state == RootfsState.READY && install.canContinue
-    var step by rememberSaveable { mutableIntStateOf(WELCOME) }
-    var started by remember { mutableStateOf(install.phase !in setOf(RootfsInstallPhase.IDLE, RootfsInstallPhase.CONFIRMATION, RootfsInstallPhase.SUCCEEDED)) }
+    val workflow = graph.tools.rootfsInstall
+    var step by rememberSaveable {
+        mutableIntStateOf(when {
+            install.awaitingAccount -> ACCOUNT
+            install.running || install.progress.failed -> FIRST_EXPLANATION
+            else -> WELCOME
+        })
+    }
+    var firstInstall by rememberSaveable { mutableStateOf(install.awaitingAccount) }
     val audio = LocalAudioEffectPlayer.current
     val navigator = LocalSpatialNavigator.current
     var sounded by remember { mutableStateOf(false) }
-    var progressExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(install.request, install.phase) {
         if (install.phase == RootfsInstallPhase.UPDATE_DEFERRED) {
@@ -90,61 +93,33 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                 navigator.openWindowContainer("launcher", tag = "management")
                 navigator.closeWindowContainer("onboarding-ui", tag = "tour")
             } else {
-                started = false
                 step = WELCOME
             }
-        } else if (install.update != null && install.running) started = true
+        } else if (install.update != null && install.running && step == WELCOME) {
+            step = FIRST_EXPLANATION
+        }
     }
 
-    var createAccount by rememberSaveable { mutableStateOf(false) }
-    var pendingAccount by remember { mutableStateOf<NewGuestAccount?>(null) }
-    var firstInstall by rememberSaveable { mutableStateOf(false) }
-
-    fun begin() {
-        if (started) return
-        step = FIRST_EXPLANATION
-        started = true
-        if (ready) return
-        val workflow = graph.tools.rootfsInstall
-        if (rootfs.state == RootfsState.READY) {
-            workflow.prepareExisting()
-            return
-        }
-        when (workflow.snapshot.value.phase) {
-            RootfsInstallPhase.CONFIRMATION -> workflow.confirm(workflow.snapshot.value.request)
-            RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting()
-            RootfsInstallPhase.IDLE, RootfsInstallPhase.FAILED,
-            RootfsInstallPhase.CANCELLED, RootfsInstallPhase.SUCCEEDED -> {
-                workflow.request()
-                workflow.confirm(workflow.snapshot.value.request)
-            }
-            else -> Unit
-        }
+    fun startDownload(awaitingAccount: Boolean) {
+        workflow.request()
+        workflow.confirm(workflow.snapshot.value.request, awaitingAccount)
     }
 
     fun continueFromWelcome() {
-        if (started || createAccount) return
         firstInstall = rootfs.state == RootfsState.ABSENT
-        if (rootfs.state == RootfsState.READY) begin() else createAccount = true
+        if (rootfs.state == RootfsState.READY) {
+            step = FIRST_EXPLANATION
+            if (!ready) workflow.prepareExisting()
+        } else step = FOREGROUND_NOTICE
     }
 
     fun retry() {
-        val workflow = graph.tools.rootfsInstall
         when (workflow.snapshot.value.phase) {
             RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting()
             RootfsInstallPhase.REFRESH_FAILED -> workflow.retryRefresh()
-            RootfsInstallPhase.FAILED, RootfsInstallPhase.CANCELLED -> {
-                workflow.request()
-                workflow.confirm(workflow.snapshot.value.request)
-            }
+            RootfsInstallPhase.FAILED, RootfsInstallPhase.CANCELLED -> startDownload(step == ACCOUNT)
             else -> Unit
         }
-    }
-
-    LaunchedEffect(started, step) {
-        if (!started || step != WELCOME) return@LaunchedEffect
-        delay(1020)
-        step = FIRST_EXPLANATION
     }
 
     LaunchedEffect(step, ready) {
@@ -154,31 +129,33 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
         }
     }
 
-    val failed = started && !ready && (
+    // A restored page number is not consent to replay a lost process's download or credentials.
+    val currentPage = if (install.phase == RootfsInstallPhase.IDLE && step >= ACCOUNT) WELCOME else step
+    val failed = currentPage >= ACCOUNT && !ready && (
         install.phase == RootfsInstallPhase.FAILED ||
             install.phase == RootfsInstallPhase.CANCELLED ||
             install.phase == RootfsInstallPhase.PREPARE_FAILED ||
             install.phase == RootfsInstallPhase.REFRESH_FAILED
         )
 
-    val density = LocalDensity.current
-    var panelHeight by remember { mutableStateOf(0.dp) }
-    val showingProgress = !createAccount && started && !ready && !failed && install.running && install.phase != RootfsInstallPhase.RESETTING
-    val progressInset = if (showingProgress) panelHeight + 48.dp else 72.dp
+    val showingProgress = currentPage >= ACCOUNT && !failed && (install.running || ready && firstInstall) &&
+        install.phase != RootfsInstallPhase.RESETTING
+    val waiting = currentPage == FINAL && showingProgress && !ready
     val failureMessage = install.issue?.let { stringResource(it.messageResource) }.orEmpty()
     fun retryInstallation() {
-        if (rootfs.state != RootfsState.READY && install.issue == null) createAccount = true else retry()
-    }
-    val currentPage = when {
-        pendingAccount != null -> FOREGROUND_NOTICE
-        createAccount -> ACCOUNT
-        !started -> WELCOME
-        else -> step
+        if (rootfs.state != RootfsState.READY && install.issue == null) step = ACCOUNT
+        retry()
     }
     PicoTheme {
-        Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             AnimatedContent(
                 targetState = currentPage,
+                modifier = Modifier.weight(1f, fill = false),
+                contentAlignment = Alignment.Center,
                 transitionSpec = {
                     val direction = if (targetState > initialState) 1 else -1
                     (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { direction * it } + fadeIn(tween(220)))
@@ -188,24 +165,27 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
             ) { page ->
                 when (page) {
                     WELCOME -> WelcomeScreen(onStart = ::continueFromWelcome)
-                    ACCOUNT -> GuestAccountPage(onBack = { createAccount = false }, onConfirm = { pendingAccount = it })
                     FOREGROUND_NOTICE -> ForegroundNotice {
-                        pendingAccount?.let { account ->
-                            graph.rootfsManager.prepareNewAccount(account)
-                            pendingAccount = null
-                            createAccount = false
-                            if (started) retry() else begin()
-                        }
+                        if (!workflow.snapshot.value.awaitingAccount) startDownload(awaitingAccount = true)
+                        step = ACCOUNT
                     }
+                    ACCOUNT -> GuestAccountPage(
+                        onBack = { step = FOREGROUND_NOTICE },
+                        onConfirm = { account ->
+                            graph.rootfsManager.prepareNewAccount(account)
+                            val request = workflow.snapshot.value
+                            step = FIRST_EXPLANATION
+                            workflow.accountPrepared(request.request)
+                        },
+                    )
                     in FIRST_EXPLANATION until FINAL -> ExplanationPage(
                         page = page - FIRST_EXPLANATION + 1,
                         onNext = { step = page + 1 },
-                        modifier = Modifier.padding(bottom = progressInset),
                     )
                     FINAL -> FinalScreen(
                         ready = ready,
                         failed = failed,
-                        modifier = Modifier.padding(bottom = if (showingProgress) progressInset else 0.dp),
+                        modifier = if (waiting) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
                         onRetry = ::retryInstallation,
                         onRecovery = if (!install.canRecover(install.request)) null else ({ graph.tools.environmentRecovery.request(install.request) }),
                         failureMessage = failureMessage,
@@ -220,27 +200,28 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
             // One stable owner outside page branches: page transitions never recreate the panel.
             AnimatedVisibility(
                 visible = showingProgress,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 48.dp, end = 48.dp),
+                modifier = Modifier.padding(horizontal = 48.dp).then(
+                    if (waiting) Modifier.padding(top = 48.dp) else Modifier.padding(vertical = 24.dp)
+                ),
                 enter = fadeIn(tween(INITIALIZATION_PANEL_MOTION_MS)) + scaleIn(tween(INITIALIZATION_PANEL_MOTION_MS), initialScale = 0.96f),
                 exit = fadeOut(tween(INITIALIZATION_PANEL_MOTION_MS)) + scaleOut(tween(INITIALIZATION_PANEL_MOTION_MS), targetScale = 0.96f),
             ) {
-                InitializationProgressPanel(
+                OnboardingProgressTrack(
                     progress = install.progress,
-                    expanded = progressExpanded,
-                    onExpandedChange = { progressExpanded = it },
-                    modifier = Modifier.onSizeChanged { panelHeight = with(density) { it.height.toDp() } },
-                    compact = true,
+                    awaitingAccount = install.awaitingAccount,
+                    ready = ready,
+                    prominent = waiting,
                 )
             }
-            if (!createAccount && started && step != FINAL && (ready || failed)) {
+            if (!showingProgress && currentPage in ACCOUNT until FINAL && (ready || failed)) {
                 StatusRow(ready, failed, failureMessage,
                     onRetry = ::retryInstallation,
                     onRecovery = if (!install.canRecover(install.request)) null else ({ graph.tools.environmentRecovery.request(install.request) }),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+                    modifier = Modifier.padding(vertical = 24.dp))
             }
         }
         EnvironmentFailureRecovery(graph)
-        EnvironmentUpdatePrompt(graph, showProgress = false)
+        EnvironmentUpdatePrompt(workflow, install, showProgress = false)
     }
 }
 
@@ -386,12 +367,10 @@ private fun ExplanationPage(page: Int, onNext: () -> Unit, modifier: Modifier = 
 }
 
 @Composable
-private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: (() -> Unit)?, failureMessage: String, onStartUsing: () -> Unit, modifier: Modifier = Modifier) {
+private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: (() -> Unit)?, failureMessage: String, onStartUsing: () -> Unit, modifier: Modifier) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 48.dp),
+        modifier = modifier.padding(horizontal = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -472,7 +451,7 @@ private fun StatusRow(ready: Boolean, failed: Boolean, failureMessage: String, o
 }
 
 @Composable
-private fun SuccessMark(size: Dp, animated: Boolean) {
+internal fun SuccessMark(size: Dp, animated: Boolean) {
     val progress = remember { Animatable(if (animated) 0f else 1f) }
     LaunchedEffect(animated) {
         if (animated) progress.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))

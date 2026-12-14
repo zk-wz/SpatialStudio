@@ -61,14 +61,18 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
             }
         }
 
-    fun downloadRootfs(progress: InitializationReporter): RootfsManifest {
+    fun downloadRootfs(progress: InitializationReporter) {
         stopped = false
         val source = manifest.getJSONObject("rootfs")
         rootfs = obtain(Artifact.parse(source.getJSONObject("artifact"))) {
             progress.transfer(it, true)
         }
+        progress.image(0, source.getJSONObject("installManifest").getLong("totalBytes"))
         progress.transfer(null, false)
-        val installManifest = RootfsManifest.parse(source.getJSONObject("installManifest").toString())
+    }
+
+    fun prepareExtraction(progress: InitializationReporter): RootfsManifest {
+        val installManifest = RootfsManifest.parse(manifest.getJSONObject("rootfs").getJSONObject("installManifest").toString())
         var required = Math.addExact(installManifest.totalBytes, 512L * 1024 * 1024)
         for (patch in patches) {
             val row = patch.getJSONObject("artifact")
@@ -78,10 +82,11 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
         if (base.usableSpace < required) throw ArtifactSpaceInsufficient()
         downloads.awaitForeground(progress)
         // Only now may the patch queue compete for transport; extraction runs on the caller.
-        prefetch()
+        prefetch(preview = progress)
         return installManifest
     }
-    @Synchronized fun prefetch(ids: Set<String> = patches.map { it.getJSONObject("metadata").getString("id") }.toSet()) {
+    @Synchronized fun prefetch(ids: Set<String> = patches.map { it.getJSONObject("metadata").getString("id") }.toSet(),
+        preview: InitializationReporter? = null) {
         stopped = false
         patches.filter { it.getJSONObject("metadata").getString("id") in ids }.forEach { row ->
             val descriptor = row.getJSONObject("artifact")
@@ -90,7 +95,9 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
             if (id in jobs) return@forEach
             jobs[id] = transferQueue.submit<File> {
                 obtain(Artifact.parse(descriptor, verifyDigest = true)) {
-                    latest = it; waiting?.transfer(it, true)
+                    latest = it
+                    val receiver = waiting
+                    if (receiver != null) receiver.transfer(it, true) else preview?.transfer(it, false)
                 }
             }
         }

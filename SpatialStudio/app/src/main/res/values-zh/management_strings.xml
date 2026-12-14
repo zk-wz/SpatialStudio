@@ -33,11 +33,6 @@
     <string name="management_advanced_root_password">请输入首次创建用户时设置的管理员密码；如已修改 root 密码，请使用新密码。</string>
     <string name="management_advanced_root_commands">进入后，可以执行 passwd 修改密码，执行 exit 返回普通用户。</string>
     <string name="management_advanced_root_scope">此 root 仅用于管理 Linux Guest，不会获得 Android 系统权限，也不能解除宿主限制。</string>
-    <string name="management_advanced_contact">联系我们</string>
-    <string name="management_advanced_contact_apps">如果你希望在空间工作台中使用新的应用，欢迎联系我们。我们会评估兼容性，并在审核通过后上架应用中心。</string>
-    <string name="management_advanced_contact_contribute">如果你希望参与空间工作台的维护，欢迎向我们的 GitHub 仓库提交 Pull Request（PR）。</string>
-    <string name="management_advanced_contact_email">邮箱：[邮箱地址待补充]</string>
-    <string name="management_advanced_contact_github">GitHub：[仓库链接待补充]</string>
     <string name="management_general">通用</string>
     <string name="management_font_size">应用界面大小</string>
     <string name="management_files">文件</string>
@@ -85,6 +80,7 @@
     <string name="management_store_update_applied">应用中心已更新</string>
     <string name="management_loading_settings">正在加载设置…</string>
     <string name="management_prepare_runtime">准备应用运行环境</string>
+    <string name="management_runtime_update">运行环境更新</string>
     <string name="management_confirm">确认</string>
     <string name="management_all">全部</string>
     <string name="management_office">办公</string>

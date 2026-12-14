@@ -33,11 +33,6 @@
     <string name="management_advanced_root_password">Use the administrator password you chose during initial setup, or the updated root password.</string>
     <string name="management_advanced_root_commands">Once logged in, run passwd to change the password, or exit to return to the regular user.</string>
     <string name="management_advanced_root_scope">This root identity only manages the Linux Guest. It does not grant Android system privileges or remove host restrictions.</string>
-    <string name="management_advanced_contact">Contact us</string>
-    <string name="management_advanced_contact_apps">If you would like to use a new app in Spatial Studio, please contact us. We will assess compatibility and add it to App Center after approval.</string>
-    <string name="management_advanced_contact_contribute">To help maintain Spatial Studio, submit a Pull Request (PR) to our GitHub repository.</string>
-    <string name="management_advanced_contact_email">Email: [address to be added]</string>
-    <string name="management_advanced_contact_github">GitHub: [repository link to be added]</string>
     <string name="management_general">General</string>
     <string name="management_font_size">App interface size</string>
     <string name="management_files">Files</string>
@@ -50,6 +45,7 @@
     <string name="management_contact_copied">Copied</string>
     <string name="management_contact_github" translatable="false">GitHub</string>
     <string name="management_contact_email_address" translatable="false">chichen25@m.fudan.edu.cn</string>
+    <string name="management_contact_email_outlook" translatable="false">zk-wz@outlook.com</string>
     <string name="management_contact_repository" translatable="false">https://github.com/zk-wz/SpatialStudio</string>
     <string name="management_version_title">App versions</string>
     <string name="management_font_help">Set the base size and rendering scale of text, icons, and controls in Linux apps. Changes apply after restarting.</string>
@@ -88,6 +84,7 @@
     <string name="management_store_update_applied">App catalog updated</string>
     <string name="management_loading_settings">Loading settings…</string>
     <string name="management_prepare_runtime">Set up the app environment</string>
+    <string name="management_runtime_update">Update runtime</string>
     <string name="management_confirm">Confirm</string>
     <string name="management_all">All</string>
     <string name="management_office">Office</string>

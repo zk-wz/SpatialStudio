@@ -11,6 +11,37 @@ import org.junit.Test
 class RootfsInstallWorkflowTest {
     private val ok = InstallOutcome(true, null, false, null)
 
+    @Test fun downloadedImageWaitsForTheMatchingAccountWithoutRestarting() = runTest {
+        val operations = mutableListOf<String>()
+        val flow = RootfsInstallWorkflow(this, { operations += "extract"; ok }, { operations += "refresh" },
+            StandardTestDispatcher(testScheduler), downloadImage = { operations += "download" })
+        flow.request()
+        val request = flow.snapshot.value.request
+        flow.confirm(request, awaitingAccount = true)
+        runCurrent()
+        flow.accountPrepared(request - 1)
+        flow.confirm(request)
+        runCurrent()
+        assertEquals(listOf("download"), operations)
+        flow.accountPrepared(request)
+        runCurrent()
+        assertEquals(listOf("download", "extract", "refresh"), operations)
+        assertTrue(flow.snapshot.value.canContinue)
+    }
+
+    @Test fun accountSubmittedBeforeImageDoesNotSkipOrRepeatDownload() = runTest {
+        val operations = mutableListOf<String>()
+        val flow = RootfsInstallWorkflow(this, { operations += "extract"; ok }, {},
+            StandardTestDispatcher(testScheduler), downloadImage = { operations += "download" })
+        flow.request()
+        val request = flow.snapshot.value.request
+        flow.confirm(request, awaitingAccount = true)
+        flow.accountPrepared(request)
+        runCurrent()
+        assertEquals(listOf("download", "extract"), operations)
+        assertTrue(flow.snapshot.value.canContinue)
+    }
+
     @Test fun skippedPatchStepsCannotDeclareAnUnmetTargetReady() = runTest {
         val plan = listOf("overlay", "configuration", "catalog").map {
             com.zkwz.spatialstudio.rootfs.InitializationSegment("261102-1/$it", it)

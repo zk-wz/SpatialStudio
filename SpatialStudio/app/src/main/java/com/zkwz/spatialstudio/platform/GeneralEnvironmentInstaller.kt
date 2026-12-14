@@ -122,8 +122,9 @@ class GeneralEnvironmentInstaller(
                 remote.patchInProgress = false
                 if (index != rows.lastIndex) reporter.skip("catalog")
             }
-            ledger.requireTarget(known, applicationPath?.lastOrNull()?.getJSONObject("metadata")?.getString("version") ?: remote.selection.getString("targetVersion"))
+            val installed = ledger.requireTarget(known, applicationPath?.lastOrNull()?.getJSONObject("metadata")?.getString("version") ?: remote.selection.getString("targetVersion"))
             if (firstInitialization) remote.finishInitialDownloads(pending)
+            installed
         } catch (failure: Exception) { remote.stop(); throw failure }
         finally { remote.patchInProgress = false }
     }

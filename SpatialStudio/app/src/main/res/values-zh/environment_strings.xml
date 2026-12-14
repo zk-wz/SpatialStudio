@@ -11,7 +11,7 @@
     <string name="environment_issue_catalog">应用列表刷新失败，请重试。</string>
     <string name="environment_cache_unavailable">调试缓存无法读取或校验失败，已停止，未联网下载。请重新准备调试缓存后重试。</string>
     <string name="environment_prepare_title">正在准备环境（%1$d/2）</string>
-    <string name="environment_image_stage">构建基础系统</string>
+    <string name="environment_image_stage">正在安装基础系统</string>
     <string name="environment_components_stage">更新基础组件中</string>
     <string name="environment_update_title">正在更新环境</string>
     <string name="environment_update_available">发现环境更新</string>

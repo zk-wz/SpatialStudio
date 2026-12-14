@@ -58,7 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButtonDefaults
@@ -67,6 +67,9 @@ import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 import com.zkwz.spatialstudio.windowhost.ModelAnimationFrames
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
 import com.zkwz.spatialstudio.BuildConfig
+import com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt
+import com.zkwz.spatialstudio.content.onboarding.messageResource
+import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.content.tools.ApplicationRestartPhase
 import com.zkwz.spatialstudio.content.tools.ApplicationRestartResult
 import com.zkwz.spatialstudio.platform.AppGraph
@@ -540,9 +543,33 @@ private fun VersionSetting(graph: AppGraph, onOpenAdvanced: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         ManagementBody(stringResource(R.string.management_app_version, BuildConfig.VERSION_NAME))
         ManagementBody(stringResource(R.string.management_center_version, store.catalogVersion.ifBlank { "—" }))
+        RuntimeUpdateSetting(graph)
         Spacer(Modifier.height(16.dp))
         ManagementButton(onClick = onOpenAdvanced) { Text(stringResource(R.string.management_advanced)) }
     }
+}
+
+@Composable
+private fun RuntimeUpdateSetting(graph: AppGraph) {
+    val workflow = graph.tools.rootfsInstall
+    val state by workflow.snapshot.collectAsStateWithLifecycle()
+    com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(state.phase, state.update)
+    if (state.update == null) return
+    state.availableUpdate?.let { update ->
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            ManagementButton(onClick = { workflow.prepareExisting() }) {
+                Text(stringResource(R.string.management_runtime_update))
+            }
+            ManagementBody("${update.source} → ${update.target}")
+        }
+    }
+    if (state.phase == RootfsInstallPhase.PREPARE_FAILED || state.phase == RootfsInstallPhase.REFRESH_FAILED) {
+        ManagementBody(stringResource(state.issue?.messageResource ?: R.string.management_home_runtime_failed))
+        ManagementButton(onClick = {
+            if (state.phase == RootfsInstallPhase.REFRESH_FAILED) workflow.retryRefresh() else workflow.prepareExisting()
+        }) { Text(stringResource(R.string.onboarding_retry)) }
+    }
+    EnvironmentUpdatePrompt(workflow, state, dialog = { dismiss, content -> BasicAlertDialog(dismiss, content) })
 }
 
 @Composable
@@ -550,25 +577,33 @@ private fun ContactSection() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ManagementSectionHeading(stringResource(R.string.management_contact_title))
         ManagementBody(stringResource(R.string.management_contact_help))
-        ContactRow(stringResource(R.string.management_contact_email), stringResource(R.string.management_contact_email_address))
-        ContactRow(stringResource(R.string.management_contact_github), stringResource(R.string.management_contact_repository))
+        ContactGroup(
+            stringResource(R.string.management_contact_email),
+            stringResource(R.string.management_contact_email_address),
+            stringResource(R.string.management_contact_email_outlook),
+        )
+        ContactGroup(stringResource(R.string.management_contact_github), stringResource(R.string.management_contact_repository))
     }
 }
 
 @Composable
-private fun ContactRow(label: String, address: String) {
+private fun ContactGroup(label: String, vararg addresses: String) {
     val context = LocalContext.current
     val snackbar = LocalWorkspaceSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val copied = stringResource(R.string.management_contact_copied)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        ManagementBody(label, Modifier.width(160.dp))
-        ManagementBody(address, Modifier.weight(1f))
-        ManagementButton(onClick = {
-            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, address))
-            scope.launch { snackbar.show(copied, duration = WorkspaceSnackbarDuration.custom(1500)) }
-        }) {
-            Text(stringResource(R.string.management_contact_copy))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ManagementSubheading(label)
+        for (address in addresses) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                ManagementBody(address, Modifier.weight(1f))
+                ManagementButton(onClick = {
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, address))
+                    scope.launch { snackbar.show(copied, duration = WorkspaceSnackbarDuration.custom(1500)) }
+                }) {
+                    Text(stringResource(R.string.management_contact_copy))
+                }
+            }
         }
     }
 }

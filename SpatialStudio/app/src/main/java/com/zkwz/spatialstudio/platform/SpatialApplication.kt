@@ -645,7 +645,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 refreshCatalog = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { catalog.refresh() } },
                 english = { resources.configuration.locales[0].language != "zh" }, writes = environmentPatchWrites)
             val requirementInstaller = ApplicationRequirementInstaller(filesDir, rootfsManager, remoteEnvironment,
-                wineRemote, generalInstaller, wineInstaller, refreshCatalog = { catalog.refreshAfterRootfsChange() },
+                wineRemote, generalInstaller, wineInstaller, refreshCatalog = { version ->
+                    catalog.refreshAfterRootfsChange()
+                    graph.tools.rootfsInstall.onSystemUpgrade(version)
+                },
                 english = { resources.configuration.locales[0].language != "zh" })
             val capabilities = com.zkwz.spatialstudio.content.tools.AdditionalCapabilityWorkflow(appScope,
                 inspect = requirementInstaller::inspect, install = requirementInstaller::install,
@@ -710,11 +713,14 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     clearApplicationData = {
                         getSystemService(android.app.ActivityManager::class.java)?.clearApplicationUserData() == true
                     },
-                    installRootfs = { progress ->
+                    downloadImage = { progress ->
                         check(rootfsManager.currentState() == com.zkwz.spatialstudio.rootfs.RootfsState.ABSENT) {
                             "Existing or interrupted environment must not be overwritten"
                         }
-                        val manifest = remoteEnvironment.downloadRootfs(progress)
+                        remoteEnvironment.downloadRootfs(progress)
+                    },
+                    installRootfs = { progress ->
+                        val manifest = remoteEnvironment.prepareExtraction(progress)
                         val result = rootfsManager.install(manifest, force = false, progress = progress)
                         if (!result.ok) remoteEnvironment.stop()
                         result
@@ -815,11 +821,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
             // 6. PICO spatial app entry (SpatialApp.initialize + DSL scope)
             if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY) {
-                graph.tools.rootfsInstall.prepareExisting()
+                graph.tools.rootfsInstall.prepareExisting(promptForUpdate = !onboarding.completed.value)
             }
             // Cold-start recovery and prewarm share the app lifetime; no app/window is launched here.
             LinuxStartupWarmup(this, graph).start()
-            // A new installation chooses its shared resource directory before the welcome action starts transport.
             launch { mainApp(this, graph, onboarding) }
 
             appScope.launch {

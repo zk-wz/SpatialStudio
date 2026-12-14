@@ -26,7 +26,7 @@ class ApplicationRequirementInstaller(
     private val wine: RemoteEnvironment,
     private val generalInstaller: GeneralEnvironmentInstaller,
     private val wineInstaller: WineCapabilityInstaller,
-    private val refreshCatalog: suspend () -> Unit,
+    private val refreshCatalog: suspend (String) -> Unit,
     private val english: () -> Boolean,
 ) {
     fun inspect(requirement: CapabilityRequirement): CapabilityAvailability {
@@ -63,10 +63,10 @@ class ApplicationRequirementInstaller(
             val use = checkNotNull(rootfs.tryAcquireUse()) { "Environment maintenance is busy" }
             use.use {
                 progress.environment()
-                generalInstaller.prepare(progress.reporter(""), path)
+                val installed = generalInstaller.prepare(progress.reporter(""), path)
                 val last = general.foregroundSteps(progress.reporter(path.last().getJSONObject("metadata").getString("id")))
                 last.begin("catalog")
-                refreshCatalog()
+                refreshCatalog(installed)
                 last.done("catalog")
             }
         } catch (failure: Exception) {

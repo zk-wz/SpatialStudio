@@ -177,9 +177,6 @@ internal fun StoreManagementFeedback(graph: AppGraph, openAdvanced: () -> Unit) 
     StoreWineRecoveryPrompt(wineRecovery, controller)
     AdditionalCapabilityPrompt(controller)
     ChildProcessLimitPrompt(controller, openAdvanced)
-    com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt(graph, dialog = { dismiss, content ->
-        WorkspaceAlertDialog(dismiss, content)
-    })
     com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph, dialog = { dismiss, content ->
         WorkspaceAlertDialog(dismiss, content)
     })

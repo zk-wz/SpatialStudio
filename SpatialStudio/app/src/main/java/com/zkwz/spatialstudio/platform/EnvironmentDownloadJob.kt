@@ -72,7 +72,7 @@ internal class EnvironmentTransfer(
     private val online = MutableStateFlow(false)
     private val job = MutableStateFlow<JobParameters?>(null)
     private var service: EnvironmentDownloadJob? = null
-    private var registered = false
+    @Volatile private var registered = false
     private var attempted = false
     @Volatile private var userStopped = false
     @Volatile private var interrupted = false
@@ -87,15 +87,30 @@ internal class EnvironmentTransfer(
         override fun onLost(network: Network) {
             if (network == current) availability(false)
         }
-        private fun availability(available: Boolean) {
-            if (!available) interrupted = true
-            online.value = available
-        }
     }
 
-    fun progress(value: TransferProgress) {
+    // A socket read can still be blocked when Android reports loss of access.
+    // Serialize that signal with byte updates so it cannot replace a later verification step.
+    @Synchronized private fun availability(available: Boolean) {
+        if (!available) interrupted = true
+        val changed = online.value != available
+        online.value = available
+        if (changed && registered && latest.stage == "Downloading") publishLatest()
+    }
+
+    private fun publishLatest() {
+        val value = latest
+        publish(when {
+            value.stage != "Downloading" || !registered -> value
+            pausedInBackground() -> value.copy(stage = "PausedBackground")
+            !online.value -> value.copy(stage = "WaitingForNetwork")
+            else -> value
+        })
+    }
+
+    @Synchronized fun progress(value: TransferProgress) {
         latest = value
-        publish(value)
+        publishLatest()
         if (value.stage != "Downloading" || job.value == null) return
         val percent = (100L * value.bytes / value.total).toInt()
         if (percent != lastPercent) {
@@ -132,17 +147,19 @@ internal class EnvironmentTransfer(
         return (job.value?.network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
     }
 
+    private fun pausedInBackground() = !owner.visible.value && job.value == null
+
     private fun awaitAccess() {
         var paused = false
         while (true) {
             if (userStopped) throw EnvironmentDownloadStopped()
-            val background = !owner.visible.value && job.value == null
+            val background = pausedInBackground()
             if (!background && online.value) {
-                if (paused) publish(latest)
+                if (paused) synchronized(this) { publishLatest() }
                 return
             }
             paused = true
-            publish(latest.copy(stage = if (background) "PausedBackground" else "WaitingForNetwork"))
+            synchronized(this) { publishLatest() }
             runBlocking {
                 combine(online, owner.visible, job) { connected, visible, active ->
                     userStopped || (connected && (visible || active != null)) || background != (!visible && active == null)
@@ -153,7 +170,7 @@ internal class EnvironmentTransfer(
 
     override fun beforeRead() {
         if (userStopped) throw EnvironmentDownloadStopped()
-        if (!online.value || (!owner.visible.value && job.value == null)) {
+        if (!online.value || pausedInBackground()) {
             interrupted = true
             throw IOException("Environment transfer suspended")
         }
@@ -204,8 +221,11 @@ internal class EnvironmentTransfer(
             result = result, fields = mapOf("stage" to "uidt", "job_id" to id.toString(), "reason" to (reason?.toString() ?: "")))
     }
 
-    override fun close() {
-        if (registered) connectivity.unregisterNetworkCallback(callback)
+    @Synchronized override fun close() {
+        if (registered) {
+            registered = false
+            connectivity.unregisterNetworkCallback(callback)
+        }
         if (attempted) main.post {
             owner.sessions.remove(id)
             val params = job.value

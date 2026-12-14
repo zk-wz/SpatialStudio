@@ -19,8 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.R
 
 /** Read-only guidance; opening this page never starts or changes the Linux runtime. */
@@ -31,9 +29,7 @@ fun AdvancedPage() {
         Modifier.fillMaxSize().workspaceScrollMotion(scroll).managementScrollbar(scroll).verticalScroll(scroll).padding(end = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ManagementBody(stringResource(R.string.management_advanced_intro))
-        }
+        AdvancedParagraph(R.string.management_advanced_intro)
         AdvancedSection(R.string.management_advanced_architecture) {
             AdvancedParagraph(R.string.management_advanced_architecture_body)
             AdvancedParagraph(R.string.management_advanced_shared_kernel)
@@ -63,12 +59,6 @@ fun AdvancedPage() {
             AdvancedParagraph(R.string.management_advanced_root_password)
             AdvancedParagraph(R.string.management_advanced_root_commands)
             AdvancedParagraph(R.string.management_advanced_root_scope)
-        }
-        AdvancedSection(R.string.management_advanced_contact) {
-            AdvancedParagraph(R.string.management_advanced_contact_apps)
-            AdvancedParagraph(R.string.management_advanced_contact_contribute)
-            AdvancedParagraph(R.string.management_advanced_contact_email)
-            AdvancedParagraph(R.string.management_advanced_contact_github)
         }
     }
 }

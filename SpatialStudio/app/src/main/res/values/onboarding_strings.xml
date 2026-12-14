@@ -11,7 +11,7 @@
     <string name="onboarding_page_runtime_title">Prepared once, ready after</string>
     <string name="onboarding_page_runtime_body">The runtime is prepared locally on first launch. After that, open Spatial Studio and go straight to your apps.</string>
     <string name="onboarding_foreground_title">Keep the app in the foreground during setup</string>
-    <string name="onboarding_foreground_body">Please do not close the app. Installation may fail if you do.</string>
+    <string name="onboarding_foreground_body">Select Continue to download while you create your account.\nKeep the app open so setup can finish.</string>
     <string name="onboarding_continue_countdown">Continue (%1$d s)</string>
     <string name="onboarding_continue">Continue</string>
     <string name="onboarding_finish">Finish</string>

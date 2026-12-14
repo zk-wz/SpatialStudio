@@ -208,6 +208,13 @@ private fun HomeRuntimeNotice(graph: AppGraph) {
     val rootfs by graph.rootfsManager.snapshot.collectAsStateWithLifecycle()
     val workflow = graph.tools.rootfsInstall
     val install by workflow.snapshot.collectAsStateWithLifecycle()
+    if (install.update != null) return
+    if (rootfs.state == RootfsState.READY && install.phase != RootfsInstallPhase.PREPARE_FAILED &&
+        install.phase != RootfsInstallPhase.REFRESH_FAILED) return
+    if (install.running) {
+        ManagementBody(stringResource(R.string.management_home_runtime_pending))
+        return
+    }
     var accountPrompt by remember { mutableStateOf(false) }
     if (accountPrompt) GuestAccountPrompt(
         onDismiss = { accountPrompt = false },
@@ -218,34 +225,20 @@ private fun HomeRuntimeNotice(graph: AppGraph) {
             workflow.confirm(workflow.snapshot.value.request)
         },
     )
-    if (rootfs.state != RootfsState.READY || install.phase != RootfsInstallPhase.SUCCEEDED) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ManagementBody(stringResource(install.issue?.messageResource ?: when {
-                install.phase == RootfsInstallPhase.UPDATE_CONFIRMATION || install.phase == RootfsInstallPhase.UPDATE_DEFERRED -> R.string.environment_update_available
-                install.running -> R.string.management_home_runtime_pending
-                else -> R.string.management_home_runtime_failed
-            }))
-            ManagementButton(onClick = {
-                val phase = workflow.snapshot.value.phase
-                if (phase == RootfsInstallPhase.FAILED && install.issue != null && rootfs.state == RootfsState.ABSENT) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ManagementBody(stringResource(install.issue?.messageResource ?: R.string.management_home_runtime_failed))
+        ManagementButton(onClick = {
+            val current = workflow.snapshot.value
+            when (current.phase) {
+                RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting(promptForUpdate = false)
+                RootfsInstallPhase.REFRESH_FAILED -> workflow.retryRefresh()
+                RootfsInstallPhase.FAILED -> if (current.issue != null && rootfs.state == RootfsState.ABSENT) {
                     workflow.request()
                     workflow.confirm(workflow.snapshot.value.request)
-                    return@ManagementButton
-                }
-                if (rootfs.state == RootfsState.READY && phase != RootfsInstallPhase.REFRESH_FAILED) {
-                    workflow.prepareExisting()
-                    return@ManagementButton
-                }
-                when (phase) {
-                    RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting()
-                    RootfsInstallPhase.REFRESH_FAILED -> workflow.retryRefresh()
-                    else -> Unit
-                }
-                when (workflow.snapshot.value.phase) {
-                    RootfsInstallPhase.IDLE, RootfsInstallPhase.FAILED, RootfsInstallPhase.CANCELLED -> accountPrompt = true
-                    else -> Unit
-                }
-            }) { Text(stringResource(R.string.management_prepare_runtime)) }
-        }
+                } else accountPrompt = true
+                RootfsInstallPhase.IDLE, RootfsInstallPhase.CANCELLED -> accountPrompt = true
+                else -> Unit
+            }
+        }) { Text(stringResource(R.string.management_prepare_runtime)) }
     }
 }

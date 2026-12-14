@@ -39,6 +39,8 @@ data class InitializationSnapshot(
     val failed: Boolean = false,
     val transfer: com.zkwz.spatialstudio.download.TransferProgress? = null,
     val waitingForDownload: Boolean = false,
+    val componentDownloadFraction: Float = 0f,
+    val componentUnpackFraction: Float = 0f,
 ) {
     val completed: Int get() = segments.count { it.status in setOf(SegmentStatus.DONE, SegmentStatus.SKIPPED) }
     val fraction: Float get() = if (stage == InitializationStage.IMAGE) imageFraction
@@ -74,7 +76,18 @@ class InitializationProgress(
         if (closed) return
         if (transfer != null && transfer.stage == value.transfer?.stage && transfer.bytes != transfer.total && clock() - lastBytePublish < 100_000_000) return
         lastBytePublish = clock()
-        value = value.copy(transfer = transfer, waitingForDownload = waiting, elapsedMs = elapsed(imageStarted))
+        // During image extraction an overlapping transfer belongs to the component archive.
+        // Keep its byte milestones when the UI switches to local operations or a pause.
+        val component = transfer?.takeIf { !waiting || value.stage == InitializationStage.ENVIRONMENT }
+        val fraction = if (component != null && component.total > 0)
+            (component.bytes.toDouble() / component.total).toFloat() else 0f
+        value = value.copy(transfer = transfer, waitingForDownload = waiting, elapsedMs = elapsed(imageStarted),
+            componentDownloadFraction = when (component?.stage) {
+                "Downloading", "Importing", "Downloaded" -> fraction
+                "Assembling", "Caching", "Unpacking" -> 1f
+                else -> value.componentDownloadFraction
+            },
+            componentUnpackFraction = if (component?.stage == "Unpacking") fraction else value.componentUnpackFraction)
         publish(value)
     }
 

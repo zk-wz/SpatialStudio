@@ -11,7 +11,7 @@
     <string name="onboarding_page_runtime_title">一次准备，随时使用</string>
     <string name="onboarding_page_runtime_body">首次启动会在本机准备运行环境；之后打开即可直接进入应用。</string>
     <string name="onboarding_foreground_title">初始化期间，请保持应用在前台运行</string>
-    <string name="onboarding_foreground_body">请勿关闭应用，否则可能导致安装失败。</string>
+    <string name="onboarding_foreground_body">点击“继续”开始下载，你可以同时创建用户。\n请勿关闭应用，否则可能导致安装失败。</string>
     <string name="onboarding_continue_countdown">继续（%1$d 秒）</string>
     <string name="onboarding_continue">继续</string>
     <string name="onboarding_finish">完成</string>
