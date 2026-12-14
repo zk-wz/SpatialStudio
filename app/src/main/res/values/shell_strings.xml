@@ -1,0 +1,5 @@
+<resources>
+    <string name="shell_interaction_settings_title">Eye-hand control</string>
+    <string name="shell_gaze_cursor_settings_enabled">Gaze cursor</string>
+    <string name="shell_gaze_cursor_settings_help">When enabled, a cursor follows your gaze to indicate where you are looking, without affecting click targeting.</string>
+</resources>

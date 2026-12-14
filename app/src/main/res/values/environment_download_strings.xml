@@ -1,0 +1,16 @@
+<resources>
+    <string name="environment_download_stage">Downloading %1$d / %2$d MiB · volume %3$d/%4$d</string>
+    <string name="environment_download_preparing">Preparing installation</string>
+    <string name="environment_node_system">Base system</string>
+    <string name="environment_node_components">Components</string>
+    <string name="environment_wait_account">Base system downloaded. Create a user to continue.</string>
+    <string name="environment_downloading">Downloading %1$s · %2$d / %3$d MiB</string>
+    <string name="environment_volume">Part %1$d of %2$d</string>
+    <string name="environment_download_speed">%1$s/s</string>
+    <string name="environment_background_download_speed">Background download: %1$s</string>
+    <string name="environment_importing">Reading local files</string>
+    <string name="environment_unpacking">Unpacking components</string>
+    <string name="environment_verifying">Checking files</string>
+    <string name="environment_assembling">Combining parts</string>
+    <string name="environment_caching">Saving files</string>
+</resources>

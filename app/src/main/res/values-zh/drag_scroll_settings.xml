@@ -1,0 +1,4 @@
+<resources>
+    <string name="drag_scroll_settings_enabled">拖动滚动模式</string>
+    <string name="drag_scroll_settings_help">开启后使用眼手和鼠标拖动窗口内容时，窗口上下滚动而非选中文本</string>
+</resources>

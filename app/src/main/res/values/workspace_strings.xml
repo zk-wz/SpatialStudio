@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workspace_settings_title">Switch mode</string>
+    <string name="workspace_settings_full">Immersive mode</string>
+    <string name="workspace_settings_shared">Shared mode</string>
+    <string name="workspace_enter_shared">Shared mode</string>
+    <string name="workspace_enter_full">Click to enter immersive space</string>
+    <string name="workspace_switching">Switching…</string>
+    <string name="workspace_switch_title">Switch workspace?</string>
+    <string name="workspace_switch_warning">Switching closes all open Spatial Studio windows. Save your work before continuing.</string>
+    <string name="workspace_switch_confirm">Saved, close windows and switch</string>
+    <string name="workspace_switch_failed">Workspace switch failed. Some windows may already be closed. Please try again.</string>
+</resources>

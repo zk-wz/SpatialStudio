@@ -1,0 +1,21 @@
+{
+  "fileName": "photo-depth-da3-0b6a7f3bf5595f9950b91389e0da3a0de130324c.zip",
+  "format": "zip",
+  "id": "photo-depth-da3",
+  "parts": [
+    {
+      "fileName": "photo-depth-da3-0b6a7f3bf5595f9950b91389e0da3a0de130324c.zip",
+      "index": 1,
+      "offset": 0,
+      "sha256": "def2a187133874eaa4e37dbda30692959a6482e3f16a166edfe2fd9b72b952bf",
+      "size": 97308455,
+      "urls": [
+        "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/models-photo-depth-da3-0b6a7f3bf5595f9950b91389e0da3a0de130324c/photo-depth-da3-0b6a7f3bf5595f9950b91389e0da3a0de130324c.zip"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "sha256": "def2a187133874eaa4e37dbda30692959a6482e3f16a166edfe2fd9b72b952bf",
+  "size": 97308455,
+  "version": "0b6a7f3bf5595f9950b91389e0da3a0de130324c"
+}

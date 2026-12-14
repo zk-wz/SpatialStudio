@@ -1,0 +1,5 @@
+<resources>
+    <string name="runtime_notification_channel">Linux environment</string>
+    <string name="runtime_notification_title">Linux environment is running</string>
+    <string name="runtime_notification_text">Tap to open Spatial Studio</string>
+</resources>

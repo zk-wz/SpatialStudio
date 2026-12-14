@@ -1,0 +1,16 @@
+SpatialStudio screenshot components
+
+PhotoEditor 3.0.2 (unmodified Maven AAR)
+Source: https://github.com/burhanrashid52/PhotoEditor/tree/v.3.0.2
+Artifact: https://repo.maven.apache.org/maven2/com/burhanrashid52/photoeditor/3.0.2/photoeditor-3.0.2.aar
+SHA-256: ab5f57363e3c38729b067c342dcbe1e56f60ed7d3c3f05f02fe45f392a49fbb3
+License: PhotoEditor-MIT.txt
+Used for annotation shapes, text, undo/redo and native-pixel export. SpatialStudio provides capture, region selection, toolbar, clipboard, storage and spatial window integration.
+
+OpenCV Android 4.12.0 (unmodified Maven AAR, arm64-v8a)
+Source: https://github.com/opencv/opencv/tree/4.12.0
+Artifact: https://repo.maven.apache.org/maven2/org/opencv/opencv/4.12.0/opencv-4.12.0.aar
+SHA-256: f71846a313388d9da667a59be1e921669fcf792d1ba264b3898253ca789bc3f0
+License: OpenCV-Apache-2.0.txt
+Third-party notices: adjacent OpenCV-*.txt files, obtained from the same 4.12.0 upstream source tag.
+Used for a bounded, on-demand Canny/contour analysis of the explicitly captured image. No camera, screen recording service, cloud inference, additional GPU renderer or background capture is used.

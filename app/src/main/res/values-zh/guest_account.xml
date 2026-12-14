@@ -1,0 +1,10 @@
+<resources>
+    <string name="guest_account_title">创建用户</string>
+    <string name="guest_account_name">用户名（英文字母和数字）</string>
+    <string name="guest_account_password">密码（可为空） · 同时用作初始管理员密码</string>
+    <string name="guest_account_confirm_password">确认密码</string>
+    <string name="guest_account_cancel">取消</string>
+    <string name="guest_account_create">创建并安装</string>
+    <string name="guest_account_back">返回</string>
+    <string name="guest_account_next">下一步</string>
+</resources>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="calendar_previous_month">上个月</string>
+    <string name="calendar_next_month">下个月</string>
+    <string name="calendar_today">今天</string>
+    <string name="calendar_today_date">今天：%1$s</string>
+    <string name="calendar_lunar_detail">中国农历：%1$d 年 · %2$s</string>
+    <string name="calendar_leap_month">闰%1$s</string>
+    <string name="calendar_lunar_month_day">%1$s%2$s</string>
+    <string-array name="calendar_lunar_months">
+        <item>正月</item><item>二月</item><item>三月</item><item>四月</item><item>五月</item><item>六月</item>
+        <item>七月</item><item>八月</item><item>九月</item><item>十月</item><item>冬月</item><item>腊月</item>
+    </string-array>
+    <string-array name="calendar_lunar_days">
+        <item>初一</item><item>初二</item><item>初三</item><item>初四</item><item>初五</item><item>初六</item><item>初七</item><item>初八</item><item>初九</item><item>初十</item>
+        <item>十一</item><item>十二</item><item>十三</item><item>十四</item><item>十五</item><item>十六</item><item>十七</item><item>十八</item><item>十九</item><item>二十</item>
+        <item>廿一</item><item>廿二</item><item>廿三</item><item>廿四</item><item>廿五</item><item>廿六</item><item>廿七</item><item>廿八</item><item>廿九</item><item>三十</item>
+    </string-array>
+</resources>

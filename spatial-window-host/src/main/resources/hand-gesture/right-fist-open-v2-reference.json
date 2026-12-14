@@ -1,0 +1,36 @@
+{
+  "id": "right-fist-open-v2-reference-f42d3c902a81",
+  "model": "right-fist-open-v2",
+  "sample_count": 16,
+  "candidates_version": 1,
+  "candidate_matches": [
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16,
+    16
+  ],
+  "negative_events": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]
+}

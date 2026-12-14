@@ -1,0 +1,6 @@
+Depth Anything 3 Small — ByteDance Seed / Depth Anything
+https://github.com/ByteDance-Seed/Depth-Anything-3
+https://huggingface.co/depth-anything/DA3-SMALL
+ONNX export: onnx-community/depth-anything-v3-small, revision 0b6a7f3bf5595f9950b91389e0da3a0de130324c
+https://huggingface.co/onnx-community/depth-anything-v3-small/tree/0b6a7f3bf5595f9950b91389e0da3a0de130324c
+Licensed under the Apache License, Version 2.0 (LICENSE.txt).

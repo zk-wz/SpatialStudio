@@ -1,0 +1,16 @@
+diff --git a/src/wayland/selection/source.rs b/src/wayland/selection/source.rs
+--- a/src/wayland/selection/source.rs
++++ b/src/wayland/selection/source.rs
+@@ -15,6 +15,12 @@ use super::SelectionTarget;
+ 
++impl IsAlive for SelectionSource {
++    fn alive(&self) -> bool {
++        self.provider.alive()
++    }
++}
++
+ /// The source of the selection data.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct SelectionSource {
+     /// The selection source provider.
+     pub(crate) provider: SelectionSourceProvider,

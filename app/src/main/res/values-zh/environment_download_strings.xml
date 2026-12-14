@@ -1,0 +1,16 @@
+<resources>
+    <string name="environment_download_stage">正在下载 %1$d / %2$d MiB · 分卷 %3$d/%4$d</string>
+    <string name="environment_download_preparing">正在准备安装</string>
+    <string name="environment_node_system">基础系统</string>
+    <string name="environment_node_components">环境组件</string>
+    <string name="environment_wait_account">基础系统已下载，等待创建用户</string>
+    <string name="environment_downloading">正在下载%1$s · %2$d / %3$d MiB</string>
+    <string name="environment_volume">第 %1$d / %2$d 卷</string>
+    <string name="environment_download_speed">%1$s/s</string>
+    <string name="environment_background_download_speed">后台下载速度 %1$s</string>
+    <string name="environment_importing">正在读取本地资源</string>
+    <string name="environment_unpacking">正在解包环境组件</string>
+    <string name="environment_verifying">正在检查文件</string>
+    <string name="environment_assembling">正在合并分卷</string>
+    <string name="environment_caching">正在保存资源</string>
+</resources>

@@ -1,0 +1,25 @@
+{
+  "project": "lobehub/lobe-icons",
+  "commit": "8b7bbc433d38437fa2b0cca58ae896917162b812",
+  "license": "MIT",
+  "icons": [
+    {
+      "name": "deepseek",
+      "source": "https://raw.githubusercontent.com/lobehub/lobe-icons/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons/deepseek-color.svg",
+      "sourceSha256": "deba5f98a5c1796e20fcac3149bcd7eb8a32f0bdd04d048819400b1f28bd1439",
+      "drawableSha256": "45589d7e0a9124a91694e18ae5a35223b07af7c4cce7197bf00c31ac0ad9b100"
+    },
+    {
+      "name": "bing",
+      "source": "https://raw.githubusercontent.com/lobehub/lobe-icons/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons/bing.svg",
+      "sourceSha256": "8617fc476d203eabfdf1814ff7f6ea524a35968f7ba03401cab0a08612732f98",
+      "drawableSha256": "1340beb73e46b3a4ddcc40c50b37632de84e1bffaef156ca168dc3194f8e7c8b"
+    },
+    {
+      "name": "google",
+      "source": "https://raw.githubusercontent.com/lobehub/lobe-icons/8b7bbc433d38437fa2b0cca58ae896917162b812/packages/static-svg/icons/google-color.svg",
+      "sourceSha256": "4e6aa8892ef15a6b431f40f2c9045979bf7e2357524e7bbb89b353cf4f32a5ac",
+      "drawableSha256": "6fcc662dfd3d0dd75d91eb169096dda8ebb0e9ad63dd9d803a82a6c05188609a"
+    }
+  ]
+}

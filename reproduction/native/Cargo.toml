@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[patch.crates-io]
+smithay = { path = "../upstream/smithay" }
+usvg = { path = "../upstream/build/usvg-0.48.1" }
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+jni = "0.21"
+smithay = { version = "0.7.0", default-features = false, features = ["wayland_frontend", "renderer_gl", "desktop"] }
+
+# Fixed release profile per SpatialDesktop build conventions:
+# optimize for size/performance on device, abort on panic (no unwinding in JNI boundary).
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

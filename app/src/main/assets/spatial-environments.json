@@ -1,0 +1,286 @@
+{
+  "schemaVersion": 1,
+  "sourceFirmware": "6.3.0-202611131156-RELEASE-user-swan-b18279-b4caf40c9e",
+  "sourceApkSha256": "1cdd0d9e5143544b0b4d7983cb028e735457786d9b1306dbd2b321a86f3e738a",
+  "scenes": [
+    {
+      "id": "ArtGallery",
+      "version": "261001-1",
+      "nameZh": "艺术馆",
+      "nameEn": "Art Gallery",
+      "modelName": "PICO_gallery_001_03",
+      "modelCount": 15,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/ArtGallery/ArtGallery.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-ArtGallery-261001-1.bundle",
+        "format": "spatial-bundle",
+        "id": "ArtGallery",
+        "parts": [
+          {
+            "fileName": "spatial-scene-ArtGallery-261001-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "d2e20d331cc93ecf92e5bfc07204327e9f44e9e2248ca295315ed852878a4a6f",
+            "size": 276172461,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-04/spatial-scene-ArtGallery-261001-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "d2e20d331cc93ecf92e5bfc07204327e9f44e9e2248ca295315ed852878a4a6f",
+        "size": 276172461,
+        "version": "261001-1"
+      }
+    },
+    {
+      "id": "BeachfrontCinema",
+      "version": "261113-1",
+      "nameZh": "海滩剧院",
+      "nameEn": "Beachfront Cinema",
+      "modelName": "guanying_new1020_effectLTCBF",
+      "modelCount": 33,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/BeachfrontCinema/BeachfrontCinema.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-BeachfrontCinema-261113-1.bundle",
+        "format": "spatial-bundle",
+        "id": "BeachfrontCinema",
+        "parts": [
+          {
+            "fileName": "spatial-scene-BeachfrontCinema-261113-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "0cefb3a44a9c7c9589bafc349bc94655db91a89b4917f537f1c5260af2bd0d9d",
+            "size": 168393176,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-15/spatial-scene-BeachfrontCinema-261113-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "0cefb3a44a9c7c9589bafc349bc94655db91a89b4917f537f1c5260af2bd0d9d",
+        "size": 168393176,
+        "version": "261113-1"
+      }
+    },
+    {
+      "id": "CoastalRetreat",
+      "version": "261001-1",
+      "nameZh": "海滨别院",
+      "nameEn": "Coastal Retreat",
+      "modelName": "hubianbieshu_0630_all_VRS",
+      "modelCount": 69,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/CoastalRetreat/CoastalRetreat.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-CoastalRetreat-261001-1.bundle",
+        "format": "spatial-bundle",
+        "id": "CoastalRetreat",
+        "parts": [
+          {
+            "fileName": "spatial-scene-CoastalRetreat-261001-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "a78e923c4c67c05c71c3abb61d1ff5a7a0f5dbfd0ad9cc9c2a94f7fde06e898a",
+            "size": 182111959,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-04/spatial-scene-CoastalRetreat-261001-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "a78e923c4c67c05c71c3abb61d1ff5a7a0f5dbfd0ad9cc9c2a94f7fde06e898a",
+        "size": 182111959,
+        "version": "261001-1"
+      }
+    },
+    {
+      "id": "HeiduMountain",
+      "version": "261001-1",
+      "nameZh": "黑独山",
+      "nameEn": "Heidu Mountain",
+      "modelName": "heidushan_0411",
+      "modelCount": 14,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/HeiduMountain/HeiduMountain.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-HeiduMountain-261001-1.bundle",
+        "format": "spatial-bundle",
+        "id": "HeiduMountain",
+        "parts": [
+          {
+            "fileName": "spatial-scene-HeiduMountain-261001-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "53574e2cb6709be24787cabf48be7da21f58e44fdfef63c2ff6eefe8eda3d95e",
+            "size": 87247084,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-04/spatial-scene-HeiduMountain-261001-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "53574e2cb6709be24787cabf48be7da21f58e44fdfef63c2ff6eefe8eda3d95e",
+        "size": 87247084,
+        "version": "261001-1"
+      }
+    },
+    {
+      "id": "MadagascarIsland",
+      "version": "261001-1",
+      "nameZh": "马达加斯加岛",
+      "nameEn": "Madagascar Island",
+      "modelName": "mada_0812_VRS",
+      "modelCount": 89,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/MadagascarIsland/MadagascarIsland.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-MadagascarIsland-261001-1.bundle",
+        "format": "spatial-bundle",
+        "id": "MadagascarIsland",
+        "parts": [
+          {
+            "fileName": "spatial-scene-MadagascarIsland-261001-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "b4b5e504f7c60726cbda7b2bb4ca4d325012e167994aa332eb56398307b54773",
+            "size": 169475315,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-04/spatial-scene-MadagascarIsland-261001-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "b4b5e504f7c60726cbda7b2bb4ca4d325012e167994aa332eb56398307b54773",
+        "size": 169475315,
+        "version": "261001-1"
+      }
+    },
+    {
+      "id": "MinimalistBlack",
+      "version": "261001-1",
+      "nameZh": "极简黑",
+      "nameEn": "Minimalist Black",
+      "modelName": "JiHei_0709",
+      "modelCount": 3,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/MinimalistBlack/MinimalistBlack.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-MinimalistBlack-261001-1.bundle",
+        "format": "spatial-bundle",
+        "id": "MinimalistBlack",
+        "parts": [
+          {
+            "fileName": "spatial-scene-MinimalistBlack-261001-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "ece99b46b1410a42a2dbe4d54a9bd198ec78a07d62b35b4b3cef99f507a409a1",
+            "size": 37493796,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-04/spatial-scene-MinimalistBlack-261001-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "ece99b46b1410a42a2dbe4d54a9bd198ec78a07d62b35b4b3cef99f507a409a1",
+        "size": 37493796,
+        "version": "261001-1"
+      }
+    },
+    {
+      "id": "Seychelles",
+      "version": "261001-1",
+      "nameZh": "塞舌尔",
+      "nameEn": "Seychelles",
+      "modelName": "saisheer_0806VRS",
+      "modelCount": 347,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/Seychelles/saisheer.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-Seychelles-261001-1.bundle",
+        "format": "spatial-bundle",
+        "id": "Seychelles",
+        "parts": [
+          {
+            "fileName": "spatial-scene-Seychelles-261001-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "2000b1b44b6d2957257709d683c986c8c009adb4fb1f5a2e1f6a0514c76bdd88",
+            "size": 334147496,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-04/spatial-scene-Seychelles-261001-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "2000b1b44b6d2957257709d683c986c8c009adb4fb1f5a2e1f6a0514c76bdd88",
+        "size": 334147496,
+        "version": "261001-1"
+      }
+    },
+    {
+      "id": "XiataAncientPath",
+      "version": "261113-1",
+      "nameZh": "夏塔古道",
+      "nameEn": "Xiata Ancient Path",
+      "modelName": "xiata_0728_yuguangchuli",
+      "modelCount": 170,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/XiataAncientPath/XiaTaBundle.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-XiataAncientPath-261113-1.bundle",
+        "format": "spatial-bundle",
+        "id": "XiataAncientPath",
+        "parts": [
+          {
+            "fileName": "spatial-scene-XiataAncientPath-261113-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "331048b84be10d24ed1ca985ce3e7e62daf27b15cfb1871dd014060c90f75d81",
+            "size": 358877538,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-15/spatial-scene-XiataAncientPath-261113-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "331048b84be10d24ed1ca985ce3e7e62daf27b15cfb1871dd014060c90f75d81",
+        "size": 358877538,
+        "version": "261113-1"
+      }
+    },
+    {
+      "id": "YangShuo",
+      "version": "261001-1",
+      "nameZh": "阳朔",
+      "nameEn": "Yangshuo",
+      "modelName": "yangshuo_0713_audio",
+      "modelCount": 50,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/YangShuo/YangShuo.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-YangShuo-261001-1.bundle",
+        "format": "spatial-bundle",
+        "id": "YangShuo",
+        "parts": [
+          {
+            "fileName": "spatial-scene-YangShuo-261001-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "1e0a97243b22a6b7a91e77e1176ac20e2bb4aa11128f7071a82264e653a79246",
+            "size": 118508080,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-04/spatial-scene-YangShuo-261001-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "1e0a97243b22a6b7a91e77e1176ac20e2bb4aa11128f7071a82264e653a79246",
+        "size": 118508080,
+        "version": "261001-1"
+      }
+    }
+  ]
+}

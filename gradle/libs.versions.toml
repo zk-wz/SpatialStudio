@@ -1,0 +1,55 @@
+[versions]
+agp = "8.13.2"
+kotlin = "2.0.0"
+coreKtx = "1.13.0"
+spatialBom = "6.2.8"
+junit = "4.13.2"
+junitVersion = "1.3.0"
+testRunner = "1.7.0"
+espressoCore = "3.7.0"
+annotation = "1.7.0"
+coroutines = "1.8.1"
+appcompat = "1.6.1"
+jxlCoder = "2.2.0"
+woodstox = "6.5.1"
+stax2Api = "4.2.2"
+staxApi = "1.0-2"
+photoeditor = "3.0.2"
+opencv = "4.12.0"
+mlkitText = "16.0.1"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+spatial-bom = { group = "com.pico.spatial", name = "bom", version.ref = "spatialBom" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "testRunner" }
+androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
+core = { group = "com.pico.spatial.core", name = "core" }
+platform = { group = "com.pico.spatial.ui", name = "platform" }
+foundation = { group = "com.pico.spatial.ui", name = "foundation" }
+design = { group = "com.pico.spatial.ui", name = "design" }
+sense = { group = "com.pico.spatial.sense", name = "sense" }
+tracking = { group = "com.pico.spatial.tracking", name = "tracking" }
+androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "annotation" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
+jxl-coder = { group = "io.github.awxkee", name = "jxl-coder", version.ref = "jxlCoder" }
+orgjson = { group = "org.json", name = "json", version = "20240303" }
+stax-api = { group = "javax.xml.stream", name = "stax-api", version.ref = "staxApi" }
+stax2-api = { group = "org.codehaus.woodstox", name = "stax2-api", version.ref = "stax2Api" }
+woodstox-core = { group = "com.fasterxml.woodstox", name = "woodstox-core", version.ref = "woodstox" }
+photoeditor = { group = "com.burhanrashid52", name = "photoeditor", version.ref = "photoeditor" }
+opencv = { group = "org.opencv", name = "opencv", version.ref = "opencv" }
+mlkit-text-chinese = { group = "com.google.mlkit", name = "text-recognition-chinese", version.ref = "mlkitText" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+

@@ -1,0 +1,32 @@
+<resources>
+    <string name="screenshot_failed">截图操作失败，请重试。</string>
+    <string name="screenshot_snap_unavailable">自动识别暂不可用，仍可拖拽框选。</string>
+    <string name="screenshot_brush">画笔</string>
+    <string name="screenshot_rectangle">矩形</string>
+    <string name="screenshot_oval">椭圆</string>
+    <string name="screenshot_line">直线</string>
+    <string name="screenshot_arrow">箭头</string>
+    <string name="screenshot_text">文字</string>
+    <string name="screenshot_undo">撤销</string>
+    <string name="screenshot_redo">重做</string>
+    <string name="screenshot_color">颜色%1$d</string>
+    <string name="screenshot_stroke">线条粗细</string>
+    <string name="screenshot_copy">复制</string>
+    <string name="screenshot_save">保存</string>
+    <string name="screenshot_pin">贴图</string>
+    <string name="screenshot_cancel">取消</string>
+    <string name="screenshot_text_hint">输入标注文字</string>
+    <string name="screenshot_add_text">添加</string>
+    <string name="screenshot_copied">图片已复制</string>
+    <string name="screenshot_saved">图片已保存</string>
+    <string name="screenshot_pin_title">截图贴图</string>
+    <string name="screenshot_zoom_in">放大</string>
+    <string name="screenshot_zoom_out">缩小</string>
+    <string name="screenshot_reset_zoom">适应</string>
+    <string name="screenshot_opacity">图片透明度</string>
+    <string name="screenshot_close_pin">关闭</string>
+    <string name="screenshot_clipboard_empty">剪贴板中没有可贴图的PNG图片或文字</string>
+    <string name="screenshot_select_tool">选区</string>
+    <string name="screenshot_thinner">细一些</string>
+    <string name="screenshot_thicker">粗一些</string>
+</resources>

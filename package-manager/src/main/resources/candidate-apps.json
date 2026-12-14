@@ -1,0 +1,641 @@
+{
+  "apps": [
+    {
+      "appId": "org.xfce.mousepad",
+      "categories": [
+        "Office",
+        "TextEditor"
+      ],
+      "desktopId": "org.xfce.mousepad.desktop",
+      "extraPackages": [],
+      "homepage": "https://docs.xfce.org/apps/mousepad/start",
+      "iconResource": "store_mousepad",
+      "launchProfileId": "mousepad-wayland-v2",
+      "license": "GPL-2.0-or-later",
+      "name": "Mousepad 文本编辑器",
+      "packageName": "mousepad",
+      "version": "0.7.0-1"
+    },
+    {
+      "appId": "chromium",
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "desktopId": "chromium.desktop",
+      "extraPackages": [],
+      "homepage": "https://www.chromium.org/Home",
+      "iconResource": "store_chromium",
+      "launchProfileId": "chromium-spatial-codec-r9-v1",
+      "license": "BSD-3-Clause",
+      "name": "Chromium特供版",
+      "packageName": "chromium",
+      "version": "153.0.8010.36-8"
+    },
+    {
+      "appId": "firefox",
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "desktopId": "firefox.desktop",
+      "extraPackages": [],
+      "homepage": "https://www.firefox.com/",
+      "iconResource": "store_firefox",
+      "launchProfileId": "firefox-wayland-unsandboxed-v3",
+      "license": "MPL-2.0",
+      "name": "Firefox 火狐浏览器",
+      "packageName": "firefox",
+      "version": "157.0.1-5"
+    },
+    {
+      "appId": "thunar",
+      "categories": [
+        "System",
+        "FileManager"
+      ],
+      "desktopId": "thunar.desktop",
+      "extraPackages": [],
+      "homepage": "https://docs.xfce.org/xfce/thunar/start",
+      "iconResource": "store_thunar",
+      "launchProfileId": "thunar-wayland-v2",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-only",
+      "name": "Thunar 文件管理器",
+      "packageName": "thunar",
+      "version": "4.20.10-1"
+    },
+    {
+      "appId": "gimp",
+      "categories": [
+        "Graphics",
+        "RasterGraphics",
+        "2DGraphics"
+      ],
+      "desktopId": "gimp.desktop",
+      "extraPackages": [],
+      "homepage": "https://www.gimp.org/",
+      "iconResource": "store_gimp",
+      "launchProfileId": "gimp-wayland-v2",
+      "license": "GPL-3.0-or-later",
+      "name": "GIMP 图像编辑器",
+      "packageName": "gimp",
+      "version": "3.2.6-2"
+    },
+    {
+      "appId": "mpv",
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
+      "desktopId": "mpv.desktop",
+      "extraPackages": [],
+      "homepage": "https://mpv.io/",
+      "iconResource": "store_mpv",
+      "launchProfileId": "mpv-wayland-v1",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+      "name": "mpv 媒体播放器",
+      "packageName": "mpv",
+      "version": "1:0.41.0-6"
+    },
+    {
+      "appId": "imv",
+      "categories": [
+        "Graphics",
+        "Viewer"
+      ],
+      "desktopId": "imv.desktop",
+      "extraPackages": [],
+      "homepage": "https://sr.ht/~exec64/imv/",
+      "iconResource": "store_image",
+      "launchProfileId": "imv-wayland-v2",
+      "license": "MIT",
+      "name": "imv 图片查看器",
+      "packageName": "imv",
+      "version": "5.0.1-4"
+    },
+    {
+      "appId": "libreoffice-writer",
+      "categories": [
+        "Office",
+        "WordProcessor"
+      ],
+      "desktopId": "libreoffice-writer.desktop",
+      "extraPackages": [],
+      "homepage": "https://www.libreoffice.org/",
+      "iconResource": "store_libreoffice_writer",
+      "launchProfileId": "libreoffice-writer-wayland-v2",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "name": "LibreOffice Writer",
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-3"
+    },
+    {
+      "appId": "libreoffice-calc",
+      "categories": [
+        "Office",
+        "Spreadsheet"
+      ],
+      "desktopId": "libreoffice-calc.desktop",
+      "extraPackages": [],
+      "homepage": "https://www.libreoffice.org/",
+      "iconResource": "store_libreoffice_calc",
+      "launchProfileId": "libreoffice-calc-wayland-v2",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "name": "LibreOffice Calc",
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-3"
+    },
+    {
+      "appId": "libreoffice-impress",
+      "categories": [
+        "Office",
+        "Presentation"
+      ],
+      "desktopId": "libreoffice-impress.desktop",
+      "extraPackages": [],
+      "homepage": "https://www.libreoffice.org/",
+      "iconResource": "store_libreoffice_impress",
+      "launchProfileId": "libreoffice-impress-wayland-v2",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "name": "LibreOffice Impress",
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-3"
+    },
+    {
+      "appId": "qq",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "desktopId": "qq.desktop",
+      "extraPackages": [],
+      "homepage": "https://im.qq.com/linuxqq/",
+      "iconResource": "store_qq",
+      "launchProfileId": "qq-wayland-unsandboxed-v4",
+      "license": "LicenseRef-QQ",
+      "name": "QQ",
+      "packageName": "linuxqq",
+      "version": "5:3.2.34_53644-3"
+    },
+    {
+      "appId": "vscode",
+      "categories": [
+        "TextEditor",
+        "Development",
+        "IDE"
+      ],
+      "desktopId": "com.microsoft.VSCode.desktop",
+      "extraPackages": [],
+      "homepage": "https://code.visualstudio.com/",
+      "iconResource": "store_vscode",
+      "launchProfileId": "vscode-wayland-v3",
+      "license": "LicenseRef-Microsoft-VSCode",
+      "name": "Visual Studio Code",
+      "packageName": "code",
+      "version": "1.140.0-8"
+    },
+    {
+      "appId": "moonlight",
+      "categories": [
+        "Utility",
+        "RemoteAccess"
+      ],
+      "desktopId": "com.moonlight_stream.Moonlight.desktop",
+      "extraPackages": [
+        "qt6-wayland"
+      ],
+      "homepage": "https://moonlight-stream.org/",
+      "iconResource": "store_moonlight",
+      "launchProfileId": "moonlight-wayland-v1",
+      "license": "GPL-3.0-or-later",
+      "name": "Moonlight",
+      "packageName": "moonlight-qt",
+      "version": "6.1.0-9"
+    },
+    {
+      "appId": "remmina",
+      "categories": [
+        "Network",
+        "RemoteAccess"
+      ],
+      "desktopId": "org.remmina.Remmina.desktop",
+      "extraPackages": [
+        "libvncserver",
+        "freerdp"
+      ],
+      "homepage": "https://remmina.org/",
+      "iconResource": "store_remmina",
+      "launchProfileId": "remmina-wayland-v1",
+      "license": "GPL-2.0-or-later",
+      "name": "Remmina",
+      "packageName": "remmina",
+      "version": "1:1.4.43-3"
+    },
+    {
+      "appId": "postman",
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "desktopId": "postman.desktop",
+      "extraPackages": [],
+      "homepage": "https://www.postman.com/",
+      "iconResource": "store_postman",
+      "launchProfileId": "postman-wayland-unsandboxed-v1",
+      "license": "LicenseRef-Postman",
+      "name": "Postman",
+      "packageName": "postman",
+      "version": "12.32.1-1"
+    },
+    {
+      "appId": "obsidian",
+      "categories": [
+        "Office",
+        "Utility"
+      ],
+      "desktopId": "obsidian.desktop",
+      "extraPackages": [],
+      "homepage": "https://obsidian.md/",
+      "iconResource": "store_obsidian",
+      "launchProfileId": "obsidian-wayland-unsandboxed-v1",
+      "license": "LicenseRef-Obsidian",
+      "name": "Obsidian",
+      "packageName": "obsidian",
+      "version": "1.14.4-1"
+    },
+    {
+      "appId": "vesktop",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "desktopId": "vesktop.desktop",
+      "extraPackages": [],
+      "homepage": "https://github.com/Vencord/Vesktop",
+      "iconResource": "store_vesktop",
+      "launchProfileId": "vesktop-wayland-unsandboxed-v1",
+      "license": "GPL-3.0-only",
+      "name": "Discord",
+      "packageName": "vesktop",
+      "version": "1.6.7-2"
+    },
+    {
+      "appId": "slack-web",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "desktopId": "slacky.desktop",
+      "extraPackages": [],
+      "homepage": "https://github.com/andirsun/Slacky",
+      "iconResource": "store_slacky",
+      "launchProfileId": "slacky-wayland-unsandboxed-v1",
+      "license": "MIT",
+      "name": "Slack",
+      "packageName": "slacky",
+      "version": "1.0.0-2"
+    },
+    {
+      "appId": "wechat",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "desktopId": "wechat.desktop",
+      "extraPackages": [],
+      "homepage": "https://linux.weixin.qq.com/",
+      "iconResource": "store_wechat",
+      "launchProfileId": "wechat-qt-wayland-v1",
+      "license": "LicenseRef-WeChat",
+      "name": "微信",
+      "packageName": "wechat",
+      "version": "4.1.13.26-2"
+    },
+    {
+      "appId": "codex",
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "desktopId": "chatgpt.desktop",
+      "extraPackages": [],
+      "homepage": "https://learn.chatgpt.com/docs/linux/linux-app",
+      "iconResource": "store_codex",
+      "launchProfileId": "chatgpt-wayland-unsandboxed-v1",
+      "license": "LicenseRef-OpenAI-Proprietary",
+      "name": "ChatGPT",
+      "packageName": "chatgpt",
+      "version": "26.1209.32027-1"
+    },
+    {
+      "appId": "deepseek-harness",
+      "categories": [
+        "Development"
+      ],
+      "desktopId": "deepseek-harness.desktop",
+      "extraPackages": [],
+      "homepage": "https://github.com/deepseek-ai/deepseek-harness",
+      "iconResource": "store_deepseek_harness",
+      "launchProfileId": "deepseek-harness-wayland-unsandboxed-v2",
+      "license": "MIT",
+      "name": "DeepSeek Harness",
+      "packageName": "deepseek-harness",
+      "version": "0.2.1.alpha3-3"
+    },
+    {
+      "appId": "tabby",
+      "categories": [
+        "Development",
+        "TerminalEmulator"
+      ],
+      "desktopId": "tabby.desktop",
+      "extraPackages": [],
+      "homepage": "https://tabby.sh/",
+      "iconResource": "store_tabby",
+      "launchProfileId": "tabby-wayland-unsandboxed-v1",
+      "license": "MIT",
+      "name": "Tabby",
+      "packageName": "tabby-terminal",
+      "version": "1.0.238-7"
+    },
+    {
+      "appId": "evince",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "desktopId": "org.gnome.Evince.desktop",
+      "extraPackages": [],
+      "homepage": "https://help.gnome.org/evince/",
+      "iconResource": "store_evince",
+      "launchProfileId": "evince-wayland-v1",
+      "license": "GPL-2.0-or-later",
+      "name": "Evince",
+      "packageName": "evince",
+      "version": "1:48.4-1"
+    },
+    {
+      "appId": "okular",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "desktopId": "org.kde.okular.desktop",
+      "extraPackages": [
+        "qt6-wayland"
+      ],
+      "homepage": "https://apps.kde.org/okular/",
+      "iconResource": "store_okular",
+      "launchProfileId": "okular-wayland-v1",
+      "license": "GPL-2.0-or-later AND LGPL-2.0-or-later",
+      "name": "Okular",
+      "packageName": "okular",
+      "version": "26.08.1-1"
+    },
+    {
+      "appId": "papers",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "desktopId": "org.gnome.Papers.desktop",
+      "extraPackages": [],
+      "homepage": "https://apps.gnome.org/Papers/",
+      "iconResource": "store_papers",
+      "launchProfileId": "papers-wayland-v1",
+      "license": "GPL-2.0-or-later",
+      "name": "Papers",
+      "packageName": "papers",
+      "version": "50.3-1"
+    },
+    {
+      "appId": "zotero",
+      "categories": [
+        "Office",
+        "Education"
+      ],
+      "desktopId": "zotero.desktop",
+      "extraPackages": [],
+      "homepage": "https://www.zotero.org/",
+      "iconResource": "store_zotero",
+      "launchProfileId": "zotero-wayland-v1",
+      "license": "AGPL-3.0-or-later",
+      "name": "Zotero",
+      "packageName": "zotero",
+      "version": "10.0.7-3"
+    },
+    {
+      "appId": "pvz-fusion",
+      "categories": [
+        "Game"
+      ],
+      "desktopId": "spatialstudio-pvz-fusion.desktop",
+      "extraPackages": [],
+      "homepage": "",
+      "iconResource": "store_pvz_fusion",
+      "launchProfileId": "pvz-fusion-wine-v1",
+      "license": "LicenseRef-PvZ-Fusion",
+      "name": "植物大战僵尸融合版",
+      "packageName": "pvz-fusion",
+      "prerequisites": [
+        {
+          "capability": "wine",
+          "minVersion": "261112-3"
+        }
+      ],
+      "version": "4.1-2"
+    },
+    {
+      "appId": "osu",
+      "categories": [
+        "Game"
+      ],
+      "desktopId": "osu-arm64-trial.desktop",
+      "extraPackages": [],
+      "homepage": "https://osu.ppy.sh/",
+      "iconResource": "store_osu",
+      "launchProfileId": "osu-arm64-v1",
+      "license": "MIT, LicenseRef-osu-Trademark, LicenseRef-BASS",
+      "name": "osu! lazer",
+      "packageName": "osu-lazer",
+      "version": "2026.1005-2"
+    }
+  ],
+  "desktopIntegration": {
+    "environments": [
+      {
+        "desktopId": "firefox.desktop",
+        "environment": {
+          "MOZ_DISABLE_CONTENT_SANDBOX": "1",
+          "MOZ_DISABLE_GMP_SANDBOX": "1",
+          "MOZ_DISABLE_RDD_SANDBOX": "1",
+          "MOZ_DISABLE_SOCKET_PROCESS_SANDBOX": "1",
+          "MOZ_DISABLE_UTILITY_SANDBOX": "1"
+        },
+        "packageName": "firefox",
+        "version": "157.0.1-5"
+      },
+      {
+        "desktopId": "org.kde.okular.desktop",
+        "environment": {
+          "QT_QPA_PLATFORM": "wayland"
+        },
+        "packageName": "okular",
+        "version": "26.08.1-1"
+      }
+    ],
+    "handlers": [
+      {
+        "desktopId": "imv.desktop",
+        "mimePrefixes": [
+          "image/"
+        ]
+      },
+      {
+        "desktopId": "spatialstudio-player.desktop",
+        "mimePrefixes": [
+          "video/"
+        ]
+      },
+      {
+        "desktopId": "org.xfce.mousepad.desktop",
+        "mimePrefixes": [
+          "text/"
+        ]
+      },
+      {
+        "desktopId": "spatialstudio-files.desktop",
+        "mimePrefixes": [
+          "inode/directory"
+        ]
+      },
+      {
+        "desktopId": "firefox.desktop",
+        "mimePrefixes": [
+          "text/html",
+          "application/xhtml+xml",
+          "x-scheme-handler/http",
+          "x-scheme-handler/https"
+        ]
+      }
+    ],
+    "schemaVersion": 1
+  },
+  "entryPolicy": {
+    "buildDate": 1792627200,
+    "entries": [
+      {
+        "desktopId": "foot-server.desktop",
+        "exec": "foot --server",
+        "name": "Foot Server",
+        "reason": "后台终端服务，不是独立窗口入口"
+      },
+      {
+        "desktopId": "footclient.desktop",
+        "exec": "footclient",
+        "name": "Foot Client",
+        "reason": "需要已运行的 Foot Server；平台使用内置独立终端"
+      },
+      {
+        "desktopId": "avahi-discover.desktop",
+        "exec": "/usr/bin/avahi-discover",
+        "name": "Avahi Zeroconf Browser",
+        "reason": "当前平台未提供 Avahi 服务发现会话"
+      },
+      {
+        "desktopId": "bssh.desktop",
+        "exec": "/usr/bin/bssh",
+        "name": "Avahi SSH Server Browser",
+        "reason": "当前平台未提供 Avahi 服务发现会话"
+      },
+      {
+        "desktopId": "bvnc.desktop",
+        "exec": "/usr/bin/bvnc",
+        "name": "Avahi VNC Server Browser",
+        "reason": "当前平台未提供 Avahi 服务发现会话"
+      },
+      {
+        "desktopId": "foot.desktop",
+        "exec": "foot",
+        "name": "Foot",
+        "reason": "与平台内置终端重复，终端只保留一个主入口"
+      },
+      {
+        "desktopId": "libreoffice-base.desktop",
+        "exec": "libreoffice --base",
+        "name": "LibreOffice Base",
+        "reason": "当前套件供给仅公开 Writer/Calc/Impress；Base 尚无平台功能审核"
+      },
+      {
+        "desktopId": "libreoffice-draw.desktop",
+        "exec": "libreoffice --draw",
+        "name": "LibreOffice Draw",
+        "reason": "当前套件供给仅公开 Writer/Calc/Impress；Draw 尚无平台功能审核"
+      },
+      {
+        "desktopId": "libreoffice-math.desktop",
+        "exec": "libreoffice --math",
+        "name": "LibreOffice Math",
+        "reason": "公式编辑作为文档内功能，不单列应用卡片"
+      },
+      {
+        "desktopId": "libreoffice-startcenter.desktop",
+        "exec": "libreoffice",
+        "name": "LibreOffice",
+        "reason": "套件启动中心与 Writer/Calc/Impress 主入口重复"
+      },
+      {
+        "desktopId": "lstopo.desktop",
+        "exec": "lstopo",
+        "name": "Hardware Locality lstopo",
+        "reason": "hwloc 依赖附带的硬件拓扑诊断工具"
+      },
+      {
+        "desktopId": "qv4l2.desktop",
+        "exec": "qv4l2",
+        "name": "Qt V4L2 test Utility",
+        "reason": "依赖附带的 Linux V4L2 诊断；平台不提供该设备接口"
+      },
+      {
+        "desktopId": "qvidcap.desktop",
+        "exec": "qvidcap",
+        "name": "Qt V4L2 video capture utility",
+        "reason": "依赖附带的 Linux V4L2 采集；平台不提供该设备接口"
+      },
+      {
+        "desktopId": "thunar-bulk-rename.desktop",
+        "exec": "thunar --bulk-rename",
+        "name": "Thunar Bulk Rename",
+        "reason": "文件管理器子功能，由 Thunar 内部访问，不单列卡片"
+      },
+      {
+        "desktopId": "thunar-settings.desktop",
+        "exec": "thunar-settings",
+        "name": "Thunar Preferences",
+        "reason": "文件管理器设置，由 Thunar 内部访问，不单列卡片"
+      },
+      {
+        "desktopId": "xfce4-about.desktop",
+        "exec": "xfce4-about",
+        "name": "About Xfce",
+        "reason": "Xfce 桌面关于工具，当前会话不是 Xfce"
+      },
+      {
+        "desktopId": "blender.desktop",
+        "exec": "/usr/lib/blender/blender --gpu-backend opengl %f",
+        "name": "Blender",
+        "reason": "该版本可触发平台级GPU恢复，仅保留显式命令行使用，不在应用中心或本地应用列表展示"
+      }
+    ],
+    "packageName": "spatialdesktop-app-entries",
+    "version": "1.0.55-1",
+    "visibleEntries": [
+      {
+        "desktopId": "spatialdesktop-terminal.desktop",
+        "iconResource": "store_foot",
+        "reason": "平台内置终端主入口"
+      }
+    ]
+  },
+  "schemaVersion": 1
+}

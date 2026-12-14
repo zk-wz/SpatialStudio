@@ -1,0 +1,57 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="400dp" android:height="230dp"
+    android:viewportWidth="400" android:viewportHeight="230">
+    <!-- Side elevation: rear fabric band, side arm, facial interface and front visor. -->
+    <path android:pathData="M130,106 C139,75 155,46 183,30 Q200,20 215,32 C242,45 269,73 280,94 L267,119 Z"
+        android:fillColor="#C52B4055" android:strokeColor="#77B4D7ED" android:strokeWidth="1.6" android:strokeLineJoin="round" />
+    <path android:pathData="M142,101 C155,66 175,43 199,34 C226,45 251,67 269,96"
+        android:strokeColor="#5C9DBBD0" android:strokeWidth="1.8" android:strokeLineCap="round" />
+    <path android:pathData="M154,98 C169,72 185,53 203,45 M168,98 C182,74 194,59 214,53 M182,98 C195,78 206,65 225,62 M197,98 C207,83 220,73 236,71 M212,98 Q228,84 247,81 M228,98 Q244,91 255,91"
+        android:strokeColor="#477C98B0" android:strokeWidth="1.25" android:strokeLineCap="round" />
+    <path android:pathData="M35,91 H113 Q129,91 135,105 V143 Q130,156 114,156 H35 Q24,156 24,144 V103 Q24,91 35,91 Z"
+        android:fillColor="#E3384C61" android:strokeColor="#84B9DDF2" android:strokeWidth="1.6" />
+    <path android:pathData="M42,97 Q36,118 42,150 M53,97 Q47,118 53,150 M64,97 Q58,118 64,150 M75,97 Q69,118 75,150 M86,97 Q80,118 86,150 M97,97 Q91,118 97,150 M108,97 Q102,118 108,150 M119,99 Q113,118 119,148"
+        android:strokeColor="#91A3B9CD" android:strokeWidth="2.4" android:strokeLineCap="round" />
+    <!-- Fabric cushion behind the front visor. -->
+    <path android:pathData="M266,107 C253,119 250,151 254,172 Q256,189 273,200 L302,211 L319,197 L298,117 Z"
+        android:fillColor="#E42C4052" android:strokeColor="#748CAABF" android:strokeWidth="1.5" />
+    <path android:pathData="M261,141 L262,177 Q265,190 279,197 M269,133 L270,176 Q273,191 286,199"
+        android:strokeColor="#6489A3B8" android:strokeWidth="1.4" android:strokeLineCap="round" />
+    <!-- Continuous rigid side arm; the physical circular button sits near the rear joint. -->
+    <path android:pathData="M126,104 L237,104 C263,104 280,98 299,90 L320,96 L309,110 C293,115 280,133 272,146 L126,146 Z"
+        android:fillColor="#E9658099" android:strokeColor="#C1C8E9FA" android:strokeWidth="1.8" android:strokeLineJoin="round" />
+    <path android:pathData="M128,107 L236,107 C262,107 280,101 299,94 L315,97"
+        android:strokeColor="#DFC7E5F6" android:strokeWidth="2" android:strokeLineCap="round" />
+    <path android:pathData="M127,143 L266,143" android:strokeColor="#C63C5167" android:strokeWidth="2" />
+    <!-- Curved dark glass front, with a pale outer rim and subtle optical reflection. -->
+    <path android:pathData="M320,96 C339,100 352,117 355,144 C359,170 350,197 334,214 Q330,218 322,215 C299,207 279,188 277,162 C275,137 286,115 320,96 Z"
+        android:fillColor="#F01A293B" android:strokeColor="#D5A9C5DF" android:strokeWidth="2" android:strokeLineJoin="round" />
+    <path android:pathData="M325,101 C337,103 347,118 350,143 C353,168 344,196 332,209 C318,203 304,191 301,169 C298,144 306,119 325,101 Z"
+        android:fillColor="#C83C5973" />
+    <path android:pathData="M330,109 C342,126 345,154 337,176 M343,181 Q339,195 331,204"
+        android:strokeColor="#79D1E9FA" android:strokeWidth="2" android:strokeLineCap="round" />
+    <path android:pathData="M289,145 A5,7 0,1 1 299,145 A5,7 0,1 1 289,145 Z"
+        android:fillColor="#F0101928" android:strokeColor="#7C6A92B2" android:strokeWidth="1.2" />
+    <path android:pathData="M292,144 A1.7,2.4 0,1 1 295.4,144 A1.7,2.4 0,1 1 292,144 Z"
+        android:fillColor="#B38AD7FA" />
+    <!-- Actual round side button; halo and leader indicate the long-press target without obscuring it. -->
+    <path android:pathData="M149,126 A19,19 0,1 1 187,126 A19,19 0,1 1 149,126 Z"
+        android:fillColor="#8C263B4D" />
+    <path android:pathData="M151,124 A17,17 0,1 1 185,124 A17,17 0,1 1 151,124 Z"
+        android:fillColor="#F0526880" android:strokeColor="#D8D4EFFF" android:strokeWidth="1.4" />
+    <path android:pathData="M156,119 Q158,112 169,111" android:strokeColor="#C3C6E5F8" android:strokeWidth="1.4" android:strokeLineCap="round" />
+    <path android:pathData="M141,124 A27,27 0,1 1 195,124 A27,27 0,1 1 141,124 Z"
+        android:strokeColor="#2795E7FF" android:strokeWidth="9" />
+    <path android:pathData="M145,124 A23,23 0,1 1 191,124 A23,23 0,1 1 145,124 Z"
+        android:strokeColor="#A044D9FF" android:strokeWidth="4" />
+    <path android:pathData="M145,124 A23,23 0,1 1 191,124 A23,23 0,1 1 145,124 Z"
+        android:strokeColor="#FFCDF8FF" android:strokeWidth="1.8" />
+    <path android:pathData="M132,124 A36,36 0,0 1 168,88 M204,124 A36,36 0,0 1 168,160"
+        android:strokeColor="#BD80DBFF" android:strokeWidth="1.6" android:strokeLineCap="round" />
+    <path android:pathData="M100,30 L131,30 Q139,30 143,37 L164,83"
+        android:strokeColor="#3599E6FF" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M100,30 L131,30 Q139,30 143,37 L164,83 M153,77 L164,83 L166,70"
+        android:strokeColor="#FFB2F1FF" android:strokeWidth="2.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M97,30 A3,3 0,1 1 103,30 A3,3 0,1 1 97,30 Z"
+        android:fillColor="#FFE2FAFF" />
+</vector>

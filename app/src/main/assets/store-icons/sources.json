@@ -1,0 +1,427 @@
+{
+  "schemaVersion": 1,
+  "icons": [
+    {
+      "name": "foot",
+      "source": "https://codeberg.org/dnkl/foot/src/tag/1.28.0/icons/hicolor/scalable/apps/foot.svg",
+      "package": "foot-1.28.0-2-aarch64.pkg.tar.xz",
+      "packageSha256": "f941e7955c4ac814e99c3f2f91179c64c9de0c8fe26e3ab341e911e8cdbd83b6",
+      "member": "usr/share/icons/hicolor/scalable/apps/foot.svg",
+      "sourceSha256": "afd748355f6feffb2203982abc963d9c503121b8fb394c23dbbcc9ba546e6e04",
+      "license": "CC-BY-SA-4.0",
+      "author": "Lennard Hofmann",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "b4d397e2478df18241eaef92aaa6ece85d4aba196ea68ed0fc046358f77b0053",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "mousepad",
+      "source": "https://gitlab.xfce.org/apps/mousepad/-/blob/mousepad-0.7.0/icons/scalable/org.xfce.mousepad.svg",
+      "package": "mousepad-0.7.0-1-aarch64.pkg.tar.xz",
+      "packageSha256": "8fc8ee298385c23ae2d1badffae1dbeb5b107c67e41a329cc6628e7fe0e42010",
+      "member": "usr/share/icons/hicolor/scalable/apps/org.xfce.mousepad.svg",
+      "sourceSha256": "6af2a4728e5329af9b3b9acba1032fc6d919ac704fd4c6e5e366c7f76544d88d",
+      "license": "GPL-2.0-or-later",
+      "author": "Maurizio Galli / Xfce contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "d8218883c355410bae9bf187ea4133b2bcf019f9f81c4b5bd2e42fb3bf14e7c5",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "thunar",
+      "source": "https://gitlab.xfce.org/xfce/thunar",
+      "package": "thunar-4.20.10-1-aarch64.pkg.tar.xz",
+      "packageSha256": "3fa7a91f2a2719be35e9a3fad603bc6ad42a48d0a2e60c9034c3dba26b013376",
+      "member": "usr/share/icons/hicolor/scalable/apps/org.xfce.thunar.svg",
+      "sourceSha256": "f475521446244b0c30a39b04ddb8cc5cfed372507095abe9cad678823e9e5f39",
+      "license": "GPL-2.0-or-later",
+      "author": "Xfce contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "3b3ddc4d03fb10174e9cd852edfeaf8544cbf00927df0b6d944881d72f702711",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "gimp",
+      "source": "https://www.gimp.org/about/linking.html",
+      "package": "gimp-3.2.6-2-aarch64.pkg.tar.xz",
+      "packageSha256": "89d8633fb54a04fcf5d910323ad81b5ffbecf4672d79d1338539974c1e549df5",
+      "member": "usr/share/icons/hicolor/scalable/apps/gimp.svg",
+      "sourceSha256": "f16e91ac7ad855e30e5bf7b14eb734ece683ea65c743fb5ccdb7514aa2f549c6",
+      "license": "CC-BY-SA-4.0",
+      "author": "Aryeom Han / GIMP team",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "aaf7e63f072bf7a0a3bfbc3c7e196a75b64aee8fdeef782708af0cf9fc34ffe2",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "mpv",
+      "source": "https://github.com/mpv-player/mpv/blob/v0.41.0/etc/mpv.svg",
+      "package": "mpv-1:0.41.0-6-aarch64.pkg.tar.xz",
+      "packageSha256": "6c89d00736820210a3c7f32af4cf95d155191d463f9df8bd22137c45f30a554a",
+      "member": "usr/share/icons/hicolor/scalable/apps/mpv.svg",
+      "sourceSha256": "bf6082c81dcc8b8c6351326b53530f461258af9ca71c4642372654eba29c598f",
+      "license": "GPL-2.0-or-later",
+      "author": "mpv contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "5c1b1e9046b9ed4b7c3d5d4a878d504e6c9bebcbe9cb19ea2f044849b6d77e61",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "libreoffice_writer",
+      "source": "https://github.com/LibreOffice/core/tree/libreoffice-26.8.0.2/sysui/desktop/icons",
+      "package": "libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+      "packageSha256": "ff2589e80e37ef6b05be4992ec06c35f7559dd4c914ee068c210784c86c9a516",
+      "member": "usr/share/icons/hicolor/scalable/apps/libreoffice-writer.svg",
+      "sourceSha256": "970ccdf16be181e13266f94b4ec3c2fe76e6846d4284151dd1f846ae7e4cece2",
+      "license": "MPL-2.0",
+      "author": "The Document Foundation / LibreOffice contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "a6c9188820e96a91b128fabfd17ba9947104f2d04ee90c855f81456e276da270",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "libreoffice_calc",
+      "source": "https://github.com/LibreOffice/core/tree/libreoffice-26.8.0.2/sysui/desktop/icons",
+      "package": "libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+      "packageSha256": "ff2589e80e37ef6b05be4992ec06c35f7559dd4c914ee068c210784c86c9a516",
+      "member": "usr/share/icons/hicolor/scalable/apps/libreoffice-calc.svg",
+      "sourceSha256": "65fbdcda3f83f2b9bcd207449ee96891713bd93a5511304a291be2afd29f148a",
+      "license": "MPL-2.0",
+      "author": "The Document Foundation / LibreOffice contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "66b4191682fb49710831ff20fd4433961658cc03acff586b7b0a7a81a44d5013",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "libreoffice_impress",
+      "source": "https://github.com/LibreOffice/core/tree/libreoffice-26.8.0.2/sysui/desktop/icons",
+      "package": "libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+      "packageSha256": "ff2589e80e37ef6b05be4992ec06c35f7559dd4c914ee068c210784c86c9a516",
+      "member": "usr/share/icons/hicolor/scalable/apps/libreoffice-impress.svg",
+      "sourceSha256": "799f3abba40d498ff67766b7bf2776fd9d3d9de367fd7e90ea6a38369eff309e",
+      "license": "MPL-2.0",
+      "author": "The Document Foundation / LibreOffice contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "deb4e45725640f2aa1dac1e0340951a5f78b8b2aab1cc866a3f7fd0db47e2d70",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "chromium",
+      "source": "https://chromium.googlesource.com/chromium/src/+/153.0.8010.36/chrome/app/theme/chromium/product_logo.svg",
+      "sourceSha256": "8d258980e03725a15d842cce436f566ec9de945f9c306b547325458ac1efd900",
+      "license": "BSD-3-Clause",
+      "author": "The Chromium Authors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "dfd244e09f80c68d64bf3cc135df96ab4dcefde3a9221b722b1484a84f715f20",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "firefox",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/firefox-157.0-1-aarch64.pkg.tar.xz",
+      "package": "firefox-157.0-1-aarch64.pkg.tar.xz",
+      "packageSha256": "3087f45d5bd9dbc5df31c242ce79e03cb7cad7d84177b440a5ca92c107dec126",
+      "member": "usr/share/icons/hicolor/scalable/apps/firefox.svg",
+      "sourceSha256": "f31b10673f2e62510a18cb79c32555d88aa806ede13b128e3e7e3072bfc05cbc",
+      "license": "MPL-2.0; Mozilla Trademark Guidelines",
+      "author": "Mozilla contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "124ca8054dd0abb6472787efe2aba980268406403cab9d7be291e001e2a3948b",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "qq",
+      "source": "https://qqdl.gtimg.cn/qqfile/QQNT/9.9.36/beta/9ee04bef/linuxqq_3.2.34-53644_arm64.deb",
+      "package": "linuxqq_3.2.34-53644_arm64.deb",
+      "packageSha256": "181b895cb573548e396e54bb0548cca92ffdc1b1a4b018fa4551bb062385fdca",
+      "member": "usr/share/icons/hicolor/512x512/apps/qq.png",
+      "sourceSha256": "528af132230a1a5bdc2bffe57bc6665b424c972a612daedb1399be759c503f05",
+      "license": "LicenseRef-QQ",
+      "author": "Tencent",
+      "transformation": "厂商512×512 PNG原样保留",
+      "pngSha256": "528af132230a1a5bdc2bffe57bc6665b424c972a612daedb1399be759c503f05",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "wechat",
+      "source": "https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_arm64.deb",
+      "package": "wechat_4.1.13.26_arm64.deb",
+      "packageSha256": "374732eda88a6f3a7e4eb315e64e5fac73ef17923d504d242964f19ed1b80c75",
+      "member": "usr/share/icons/hicolor/512x512/apps/wechat.png",
+      "sourceSha256": "cfe2d26bdea25d218794e96b6e05eec5173311313f5e472bb23fd46384001a9d",
+      "license": "LicenseRef-WeChat",
+      "author": "Tencent",
+      "transformation": "厂商512×512 PNG原样保留",
+      "pngSha256": "cfe2d26bdea25d218794e96b6e05eec5173311313f5e472bb23fd46384001a9d",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "codex",
+      "source": "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_arm64.deb",
+      "package": "chatgpt_26.1007.71326_arm64.deb",
+      "packageSha256": "d9fbd854a1522edb2b53c755a3ea5ecfa67b3f8c035313405b50967242efba0a",
+      "member": "usr/share/pixmaps/chatgpt.png",
+      "sourceSha256": "cfe031774dd6aabdceca35338f329bc4844592767d043b7b4a56d8fb097dffd0",
+      "license": "LicenseRef-OpenAI-Proprietary; OpenAI trademarks",
+      "author": "OpenAI",
+      "transformation": "厂商PNG等比例缩放至512×512",
+      "pngSha256": "1ff91ad6f119757c94191e6d3ed883b47eac8f9c577dabc324d9bbbe2a918443",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "DeepSeek Harness",
+      "source": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/2fbf4359b82fb94c03dcce0b831660d87f12ea5c/apps/desktop/resources/icon-windows.png",
+      "license": "MIT；DeepSeek商标仅用于应用识别",
+      "sourceSha256": "12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972",
+      "pngSha256": "f6f48f1e28a1bc0fde00fc04a861115c0492d6204be11c8666cc17b3bf2d955e",
+      "dimensions": [
+        512,
+        512
+      ],
+      "transformation": "官方Windows圆角版1024×1024 PNG原样保留于deepseek-harness-windows.png，Lanczos等比例缩放至512×512用于商店"
+    },
+    {
+      "name": "Typora",
+      "source": "https://downloads.typora.io/linux/typora_1.14.9_arm64.deb",
+      "package": "typora_1.14.9_arm64.deb",
+      "packageSha256": "4574902b011f7d371680547f3f4e1427f7b8d66af6e9819c182d9bc8dc86002c",
+      "member": "usr/share/typora/resources/assets/icon/icon_512x512.png",
+      "sourceSha256": "0d54bc6d4e471caa887a74da88afc1d424cdca97769f3f4c5fc0c05be76a781c",
+      "license": "LicenseRef-Typora",
+      "author": "Typora / Qiyun (Shanghai) Technology Ltd.",
+      "transformation": "厂商512×512 PNG原样保留，仅用于应用识别",
+      "pngSha256": "0d54bc6d4e471caa887a74da88afc1d424cdca97769f3f4c5fc0c05be76a781c",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "tabby",
+      "source": "https://github.com/Eugeny/tabby/releases/download/v1.0.238/tabby-1.0.238-linux-arm64.deb",
+      "package": "tabby-1.0.238-linux-arm64.deb",
+      "packageSha256": "a79e381455b8e1d9f4e253aa342323e2eb4d33ea204e7ec2d51dcd9dc7a137d0",
+      "member": "usr/share/icons/hicolor/512x512/apps/tabby.png",
+      "sourceSha256": "28055562b649cadf0c626fbf87387a9f62b713311a4317750469e9932aab6ccc",
+      "license": "MIT",
+      "author": "Tabby Developers",
+      "transformation": "官方512×512 PNG原样保留",
+      "pngSha256": "28055562b649cadf0c626fbf87387a9f62b713311a4317750469e9932aab6ccc",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "zotero",
+      "source": "https://www.zotero.org/support/_media/logo/zotero_512x512x32.png",
+      "sourceSha256": "83668c039474e48dec9bbfbe5c6c45ce31538f33a8125a4554d36ac5bc434e99",
+      "pngSha256": "83668c039474e48dec9bbfbe5c6c45ce31538f33a8125a4554d36ac5bc434e99",
+      "license": "LicenseRef-Zotero-Artwork",
+      "author": "Corporation for Digital Scholarship / Zotero contributors",
+      "transformation": "官方512×512 PNG原样保留，仅用于识别Zotero；品牌使用依据https://www.zotero.org/support/brand",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "evince",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/evince-1:48.4-1-aarch64.pkg.tar.xz",
+      "package": "evince-1:48.4-1-aarch64.pkg.tar.xz",
+      "packageSha256": "dceac4f7fca4bdde91fb58028c2949c24acf7c155b7b471b482548b68f92d009",
+      "member": "usr/share/icons/hicolor/scalable/apps/org.gnome.Evince.svg",
+      "sourceSha256": "0d2596135d3b2de4c32cd332f325faabe68c36912886ba2804d27c5b09b624c3",
+      "license": "GPL-2.0-or-later",
+      "author": "GNOME contributors",
+      "transformation": "SVG原样保留，rsvg-convert输出512×512 PNG",
+      "dimensions": [
+        512,
+        512
+      ],
+      "pngSha256": "64eaf941763469b5a32a8359f9a527523f0b2661cd834aeb16d9f2c522b3d054"
+    },
+    {
+      "name": "okular",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/breeze-icons-6.30.0-1-aarch64.pkg.tar.xz",
+      "package": "breeze-icons-6.30.0-1-aarch64.pkg.tar.xz",
+      "packageSha256": "4bae4689032501156687a227024e56554820747644953c67fc8d2e2b6b0b045a",
+      "member": "usr/share/icons/breeze/apps/48/okular.svg",
+      "sourceSha256": "f049e5ddc1e7843ad55ae60f1873da793a8d6de2649fa37bd4c6a7a6288d3ff6",
+      "license": "LGPL-3.0-or-later AND LGPL-2.1-only",
+      "author": "KDE contributors",
+      "transformation": "SVG原样保留，rsvg-convert输出512×512 PNG",
+      "dimensions": [
+        512,
+        512
+      ],
+      "pngSha256": "a61a146206c3d9df70fe6e3c946673c2c5963c0575ae245b6deae258ad37ba38",
+      "licenseSources": [
+        "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/core/licenses-20240728-1-any.pkg.tar.xz"
+      ],
+      "licensePackageSha256": "a5c4e6248f2b733a5def2ea84c885a8a6a538406bacd1ebd0fd241e37cf0b56b"
+    },
+    {
+      "name": "papers",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/papers-50.3-1-aarch64.pkg.tar.xz",
+      "package": "papers-50.3-1-aarch64.pkg.tar.xz",
+      "packageSha256": "489fbff28dddd493d4c77794d627a356da6acc9bfac1afbf9e333d480f2b6e11",
+      "member": "usr/share/icons/hicolor/scalable/apps/org.gnome.Papers.svg",
+      "sourceSha256": "8262ba8f8e9e588270146e50a393117d06766b8c18d663ce2db1b0c1a4c28575",
+      "license": "GPL-2.0-or-later",
+      "author": "GNOME contributors",
+      "transformation": "SVG原样保留，rsvg-convert输出512×512 PNG",
+      "dimensions": [
+        512,
+        512
+      ],
+      "pngSha256": "6e382b3c45d2abcfd2fa0d4c85f834b18dd2b821bb5f0550ca002df48ed5b942"
+    },
+    {
+      "name": "pvz-fusion",
+      "source": "user-provided Plants vs. Zombies Fusion 4.1 archive",
+      "package": "pvz-fusion-4.1.zip",
+      "packageSha256": "0bf81ad9c5a1c80be259a8d4a74abe4f04d073e40ef6b05441577330cba671af",
+      "member": "╓▓╬∩┤≤╒╜╜⌐╩¼╚┌║╧░µ4.1/PlantsVsZombiesRH.exe:RT_GROUP_ICON",
+      "sourceSha256": "34cd5aa27337a5fa83ad436c0c88e71074ce88cbaea4ab9108bff1abc12d76b7",
+      "executableSha256": "d38afabdc98f8d910dba495fc8eb0868965aa0251a96db190ffba3773704f5b1",
+      "license": "LicenseRef-PvZ-Fusion",
+      "author": "Original game authors and asset rights holders",
+      "transformation": "Original PE icon extracted; largest embedded 256×256 image decoded to PNG without scaling",
+      "pngSha256": "76f5aa31e740346cfdaffae0aa6bef46036ebe1dbfd4340a490e8e30f82d0604",
+      "dimensions": [
+        256,
+        256
+      ]
+    },
+    {
+      "name": "osu!",
+      "source": "https://raw.githubusercontent.com/ppy/osu/2026.1005.0-lazer/assets/lazer.png",
+      "package": "osu-2026.1005.0-lazer-source.tar.gz",
+      "packageSha256": "cd72172d683cbd3afd45f82f4f62e5201f580c237ca99700cfde2eaff43d0a10",
+      "member": "assets/lazer.png",
+      "sourceSha256": "30cf4df3fd76006b08a0bcb6a325fb2fdcf6a4371f77001da3c38cbce871bd51",
+      "pngSha256": "30cf4df3fd76006b08a0bcb6a325fb2fdcf6a4371f77001da3c38cbce871bd51",
+      "license": "LicenseRef-osu-Trademark",
+      "author": "ppy Pty Ltd",
+      "transformation": "Official 1024×1024 PNG preserved without modification; used to identify osu!",
+      "dimensions": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "name": "Adwaita text-x-generic",
+      "source": "https://raw.githubusercontent.com/GNOME/adwaita-icon-theme/48.0/Adwaita/scalable/mimetypes/text-x-generic.svg",
+      "member": "Adwaita/scalable/mimetypes/text-x-generic.svg",
+      "sourceSha256": "4440894b5c881149687df39ce667d1003f5e3c0003fb9a9bf1bd40555dfc75df",
+      "license": "LGPL-3.0-only",
+      "author": "GNOME Project",
+      "transformation": "Adwaita 48.0 SVG 原样保留，rsvg-convert 输出 512×512 PNG，教学用通用文档图标",
+      "pngSha256": "751a73a9106a7941bff158e8e2b651a19886e640d1e9814416aa736256a6acf2",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "sabbat-of-the-witch",
+      "source": "User-provided Sabbat of the Witch archive",
+      "package": "sanoba-witch.zip",
+      "packageSha256": "886843768054b32ec8f98664803742983a975a16d8f5adaac15e78981aeb149b",
+      "member": "sanoba witch/SabbatOfTheWitch_start.exe:RT_GROUP_ICON",
+      "sourceSha256": "7eabef00300ba2593e3a6d229f65b6deaa5b49619d0330c9c96d567ff32a31a3",
+      "executableSha256": "dce3f8501c3f9cacd50cf39eb090a44207aedd8754f0aee1aa88c95c200fc2ba",
+      "license": "LicenseRef-SabbatOfTheWitch",
+      "author": "YUZUSOFT and original asset rights holders",
+      "transformation": "Original PE icon extracted; largest embedded 256×256 image decoded to PNG without scaling",
+      "pngSha256": "595219f52df68e472a1686da99b8524c8caa903ed74b3ecd4bb64501f92d1ad8",
+      "dimensions": [
+        256,
+        256
+      ]
+    }
+  ],
+  "localVectors": [
+    {
+      "name": "imv / generic image viewer",
+      "source": "项目原创 store_image.xml",
+      "license": "项目许可证",
+      "reason": "imv 5.0.1-2 的 desktop 声明 multimedia-photo-viewer，发行包未附品牌图标"
+    },
+    {
+      "name": "generic application",
+      "source": "项目原创 store_generic.xml",
+      "license": "项目许可证"
+    },
+    {
+      "name": "SpatialStudio player",
+      "source": "spatialstudio-player.svg",
+      "license": "项目许可证",
+      "sourceSha256": "ac979b52ed93f2809c83c17c5c1826bc7ba607c101a1655f86b9557f6c97e0bc",
+      "pngSha256": "20429971548d6245a9b77c6d89c4666b1c0c4ee91b881e585d5b80674078bf9c",
+      "dimensions": [
+        512,
+        512
+      ],
+      "transformation": "原创SVG，经管理员审核；rsvg-convert输出512×512 PNG"
+    },
+    {
+      "name": "SpatialStudio file manager",
+      "source": "spatialstudio-files.svg",
+      "license": "项目许可证",
+      "sourceSha256": "89b3306df0b27789871a8919fd677dceb5177c6399c2fc6966141443d1b60cf1",
+      "pngSha256": "01381f0ffaeba1c1033add60fb037f5effb684f8df4b4d168e5bf4e2514a22c6",
+      "dimensions": [
+        512,
+        512
+      ],
+      "transformation": "原创实心文件夹SVG；rsvg-convert输出512×512 PNG"
+    },
+    {
+      "name": "SpatialStudio Translate",
+      "source": "spatialstudio-translation.svg",
+      "license": "项目许可证",
+      "dimensions": [512, 512],
+      "transformation": "原创双语气泡 SVG，librsvg 输出 512×512 PNG"
+    }
+  ]
+}

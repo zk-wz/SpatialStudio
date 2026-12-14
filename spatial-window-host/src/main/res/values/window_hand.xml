@@ -1,0 +1,5 @@
+<resources>
+    <item name="window_hand_guard" type="id" />
+    <string name="lock_window_hand">Enable accidental touch protection</string>
+    <string name="unlock_window_hand">Disable accidental touch protection</string>
+</resources>

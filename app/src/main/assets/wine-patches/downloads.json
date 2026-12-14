@@ -1,0 +1,105 @@
+{
+  "patches": [
+    {
+      "artifact": {
+        "entryCount": 24,
+        "fileName": "wine-environment-patch-261214-1.tar",
+        "format": "tar",
+        "id": "wine-261214-1",
+        "installationBytes": 2147483648,
+        "parts": [
+          {
+            "fileName": "wine-environment-patch-261214-1.tar",
+            "index": 1,
+            "offset": 0,
+            "sha256": "ca3c9bea61625e044d241b5d5f600ba33fa1de729fc72a946a180b67542a5149",
+            "size": 218961920,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-wine-261214-1/wine-environment-patch-261214-1.tar"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "ca3c9bea61625e044d241b5d5f600ba33fa1de729fc72a946a180b67542a5149",
+        "size": 218961920,
+        "totalBytes": 218937370,
+        "version": "261214-1"
+      },
+      "installPlan": {
+        "executor": "local-script-v1",
+        "existingEnvironmentMigration": true,
+        "id": "wine-261214-1",
+        "networkAtRuntime": false,
+        "operations": [
+          {
+            "action": "apply-and-verify-local-change",
+            "component": "wine-runtime"
+          },
+          {
+            "action": "apply-and-verify-local-change",
+            "component": "wine-launcher"
+          }
+        ],
+        "preserve": [
+          "user-home",
+          "user-configuration",
+          "user-application-data",
+          "unmanaged-packages"
+        ],
+        "schemaVersion": 1,
+        "version": "261214-1"
+      },
+      "metadata": {
+        "artifactFormat": "verified-ustar-download",
+        "effects": [
+          "wine-runtime",
+          "wine-launcher"
+        ],
+        "existingEnvironmentMigration": true,
+        "id": "wine-261214-1",
+        "installationBytes": 2147483648,
+        "schemaVersion": 1,
+        "supersedesVersions": [],
+        "supportedSourceVersions": [
+          "260815"
+        ],
+        "version": "261214-1"
+      },
+      "progress": {
+        "schemaVersion": 1,
+        "steps": [
+          {
+            "en": "Install and check Wine runtime",
+            "id": "wine-runtime",
+            "zh": "安装并检查 Wine 运行库"
+          },
+          {
+            "en": "Install and check Wine launcher",
+            "id": "wine-launcher",
+            "zh": "安装并检查 Wine 启动器"
+          },
+          {
+            "en": "Refresh application list",
+            "id": "catalog",
+            "zh": "刷新应用列表"
+          }
+        ]
+      }
+    }
+  ],
+  "schemaVersion": 1,
+  "selection": {
+    "baselineVersion": "260815",
+    "capability": "wine",
+    "knownVersions": [
+      "260815",
+      "261214-1"
+    ],
+    "schemaVersion": 1,
+    "selectedPatches": [
+      "wine-261214-1"
+    ],
+    "targetVersion": "261214-1",
+    "versionFile": "etc/spatialdesktop/.environment-version"
+  }
+}

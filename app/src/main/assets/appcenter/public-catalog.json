@@ -1,0 +1,688 @@
+{
+  "apps": [
+    {
+      "appId": "org.xfce.mousepad",
+      "desktopId": "org.xfce.mousepad.desktop",
+      "name": "Mousepad 文本编辑器",
+      "packageName": "mousepad",
+      "version": "0.7.0-1"
+    },
+    {
+      "appId": "chromium",
+      "desktopId": "chromium.desktop",
+      "name": "Chromium特供版",
+      "packageName": "chromium",
+      "version": "153.0.8010.36-8"
+    },
+    {
+      "appId": "firefox",
+      "desktopId": "firefox.desktop",
+      "name": "Firefox 火狐浏览器",
+      "packageName": "firefox",
+      "version": "157.0.1-5"
+    },
+    {
+      "appId": "thunar",
+      "desktopId": "thunar.desktop",
+      "name": "Thunar 文件管理器",
+      "packageName": "thunar",
+      "version": "4.20.10-1"
+    },
+    {
+      "appId": "gimp",
+      "desktopId": "gimp.desktop",
+      "name": "GIMP 图像编辑器",
+      "packageName": "gimp",
+      "version": "3.2.6-2"
+    },
+    {
+      "appId": "mpv",
+      "desktopId": "mpv.desktop",
+      "name": "mpv 媒体播放器",
+      "packageName": "mpv",
+      "version": "1:0.41.0-6"
+    },
+    {
+      "appId": "imv",
+      "desktopId": "imv.desktop",
+      "name": "imv 图片查看器",
+      "packageName": "imv",
+      "version": "5.0.1-4"
+    },
+    {
+      "appId": "libreoffice-writer",
+      "desktopId": "libreoffice-writer.desktop",
+      "name": "LibreOffice Writer",
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-3"
+    },
+    {
+      "appId": "libreoffice-calc",
+      "desktopId": "libreoffice-calc.desktop",
+      "name": "LibreOffice Calc",
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-3"
+    },
+    {
+      "appId": "libreoffice-impress",
+      "desktopId": "libreoffice-impress.desktop",
+      "name": "LibreOffice Impress",
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-3"
+    },
+    {
+      "appId": "qq",
+      "desktopId": "qq.desktop",
+      "name": "QQ",
+      "packageName": "linuxqq",
+      "version": "5:3.2.34_53644-3"
+    },
+    {
+      "appId": "vscode",
+      "desktopId": "com.microsoft.VSCode.desktop",
+      "name": "Visual Studio Code",
+      "packageName": "code",
+      "version": "1.140.0-8"
+    },
+    {
+      "appId": "moonlight",
+      "desktopId": "com.moonlight_stream.Moonlight.desktop",
+      "name": "Moonlight",
+      "packageName": "moonlight-qt",
+      "version": "6.1.0-9"
+    },
+    {
+      "appId": "remmina",
+      "desktopId": "org.remmina.Remmina.desktop",
+      "name": "Remmina",
+      "packageName": "remmina",
+      "version": "1:1.4.43-3"
+    },
+    {
+      "appId": "postman",
+      "desktopId": "postman.desktop",
+      "name": "Postman",
+      "packageName": "postman",
+      "version": "12.32.1-1"
+    },
+    {
+      "appId": "obsidian",
+      "desktopId": "obsidian.desktop",
+      "name": "Obsidian",
+      "packageName": "obsidian",
+      "version": "1.14.4-1"
+    },
+    {
+      "appId": "vesktop",
+      "desktopId": "vesktop.desktop",
+      "name": "Discord",
+      "packageName": "vesktop",
+      "version": "1.6.7-2"
+    },
+    {
+      "appId": "slack-web",
+      "desktopId": "slacky.desktop",
+      "name": "Slack",
+      "packageName": "slacky",
+      "version": "1.0.0-2"
+    },
+    {
+      "appId": "wechat",
+      "desktopId": "wechat.desktop",
+      "name": "微信",
+      "packageName": "wechat",
+      "version": "4.1.13.26-2"
+    },
+    {
+      "appId": "codex",
+      "desktopId": "chatgpt.desktop",
+      "name": "ChatGPT",
+      "packageName": "chatgpt",
+      "version": "26.1209.32027-1"
+    },
+    {
+      "appId": "deepseek-harness",
+      "desktopId": "deepseek-harness.desktop",
+      "name": "DeepSeek Harness",
+      "packageName": "deepseek-harness",
+      "version": "0.2.1.alpha3-3"
+    },
+    {
+      "appId": "tabby",
+      "desktopId": "tabby.desktop",
+      "name": "Tabby",
+      "packageName": "tabby-terminal",
+      "version": "1.0.238-7"
+    },
+    {
+      "appId": "evince",
+      "desktopId": "org.gnome.Evince.desktop",
+      "name": "Evince",
+      "packageName": "evince",
+      "version": "1:48.4-1"
+    },
+    {
+      "appId": "okular",
+      "desktopId": "org.kde.okular.desktop",
+      "name": "Okular",
+      "packageName": "okular",
+      "version": "26.08.1-1"
+    },
+    {
+      "appId": "papers",
+      "desktopId": "org.gnome.Papers.desktop",
+      "name": "Papers",
+      "packageName": "papers",
+      "version": "50.3-1"
+    },
+    {
+      "appId": "zotero",
+      "desktopId": "zotero.desktop",
+      "name": "Zotero",
+      "packageName": "zotero",
+      "version": "10.0.7-3"
+    },
+    {
+      "appId": "pvz-fusion",
+      "desktopId": "spatialstudio-pvz-fusion.desktop",
+      "name": "植物大战僵尸融合版",
+      "packageName": "pvz-fusion",
+      "version": "4.1-2"
+    },
+    {
+      "appId": "osu",
+      "desktopId": "osu-arm64-trial.desktop",
+      "name": "osu! lazer",
+      "packageName": "osu-lazer",
+      "version": "2026.1005-2"
+    }
+  ],
+  "catalogVersion": "1.0.66",
+  "files": [
+    {
+      "filename": "mousepad-0.7.0-1-dbdc9c5d7316daac-aarch64.tar.gz",
+      "packageName": "mousepad",
+      "parts": [
+        {
+          "fileName": "mousepad-0.7.0-1-dbdc9c5d7316daac-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "859d4e1f8cf49c90781372ed5ddc15e5f6e8ba18d2a27ec954637994461620c5",
+          "size": 521509719,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/mousepad-0.7.0-1-dbdc9c5d7316daac-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "859d4e1f8cf49c90781372ed5ddc15e5f6e8ba18d2a27ec954637994461620c5",
+      "size": 521509719,
+      "version": "0.7.0-1"
+    },
+    {
+      "filename": "chromium-153.0.8010.36-8-1630d5b8765174c6-aarch64.tar.gz",
+      "packageName": "chromium",
+      "parts": [
+        {
+          "fileName": "chromium-153.0.8010.36-8-1630d5b8765174c6-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "0275ac6ef7a13a7e1bde75dfbee3716d84e55418c9e280fc4f96cd584db776b6",
+          "size": 696987672,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-26/chromium-153.0.8010.36-8-1630d5b8765174c6-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "0275ac6ef7a13a7e1bde75dfbee3716d84e55418c9e280fc4f96cd584db776b6",
+      "size": 696987672,
+      "version": "153.0.8010.36-8"
+    },
+    {
+      "filename": "firefox-157.0.1-5-a9743d1dcf1661d8-aarch64.tar.gz",
+      "packageName": "firefox",
+      "parts": [
+        {
+          "fileName": "firefox-157.0.1-5-a9743d1dcf1661d8-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "b42048a9c62e246df2e6f5d735455a9a91ee3ecda3b1aa3d9394a9c952bb0d6d",
+          "size": 647492009,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-26/firefox-157.0.1-5-a9743d1dcf1661d8-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "b42048a9c62e246df2e6f5d735455a9a91ee3ecda3b1aa3d9394a9c952bb0d6d",
+      "size": 647492009,
+      "version": "157.0.1-5"
+    },
+    {
+      "filename": "thunar-4.20.10-1-74bca021d8e9f732-aarch64.tar.gz",
+      "packageName": "thunar",
+      "parts": [
+        {
+          "fileName": "thunar-4.20.10-1-74bca021d8e9f732-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "8e3f7d28dedcbbc0bb09394457a09d33493ab237571029b48de0a733ecb61f71",
+          "size": 523479832,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/thunar-4.20.10-1-74bca021d8e9f732-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "8e3f7d28dedcbbc0bb09394457a09d33493ab237571029b48de0a733ecb61f71",
+      "size": 523479832,
+      "version": "4.20.10-1"
+    },
+    {
+      "filename": "gimp-3.2.6-2-d43ffd6778b28093-aarch64.tar.gz",
+      "packageName": "gimp",
+      "parts": [
+        {
+          "fileName": "gimp-3.2.6-2-d43ffd6778b28093-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "14267134508c51e0eb64b91cbaa83fcf13f856a6295d579ce34177428302d280",
+          "size": 595934255,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/gimp-3.2.6-2-d43ffd6778b28093-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "14267134508c51e0eb64b91cbaa83fcf13f856a6295d579ce34177428302d280",
+      "size": 595934255,
+      "version": "3.2.6-2"
+    },
+    {
+      "filename": "mpv-1_0.41.0-6-a7f0d8d030676ecb-aarch64.tar.gz",
+      "packageName": "mpv",
+      "parts": [
+        {
+          "fileName": "mpv-1_0.41.0-6-a7f0d8d030676ecb-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "076f6b96a215f700e811dc93d24994ca133c8f5cc836729fbf2e021deee3a797",
+          "size": 536961226,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/mpv-1_0.41.0-6-a7f0d8d030676ecb-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "076f6b96a215f700e811dc93d24994ca133c8f5cc836729fbf2e021deee3a797",
+      "size": 536961226,
+      "version": "1:0.41.0-6"
+    },
+    {
+      "filename": "imv-5.0.1-4-e3e1c17d4c26dcfb-aarch64.tar.gz",
+      "packageName": "imv",
+      "parts": [
+        {
+          "fileName": "imv-5.0.1-4-e3e1c17d4c26dcfb-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "f41e2db8254b6ee1089b4c7295adb7116aa06170c42779291985634231d431f7",
+          "size": 505326362,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/imv-5.0.1-4-e3e1c17d4c26dcfb-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "f41e2db8254b6ee1089b4c7295adb7116aa06170c42779291985634231d431f7",
+      "size": 505326362,
+      "version": "5.0.1-4"
+    },
+    {
+      "filename": "libreoffice-26.8.0-3-06802345398b6364-aarch64.tar.gz",
+      "packageName": "libreoffice-fresh",
+      "parts": [
+        {
+          "fileName": "libreoffice-26.8.0-3-06802345398b6364-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "ad59e309bba597e5b96016934b925d05aeead8e3206600fd10a6ac54bf2f6d2e",
+          "size": 655868219,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/libreoffice-26.8.0-3-06802345398b6364-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "ad59e309bba597e5b96016934b925d05aeead8e3206600fd10a6ac54bf2f6d2e",
+      "size": 655868219,
+      "version": "26.8.0-3"
+    },
+    {
+      "filename": "linuxqq-5_3.2.34_53644-3-c8f8a1469c8449a8-aarch64.tar.gz",
+      "packageName": "linuxqq",
+      "parts": [
+        {
+          "fileName": "linuxqq-5_3.2.34_53644-3-c8f8a1469c8449a8-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "3961a19e3c3e312d48687667d9b72141a7bb52afd8d647234274246cd013d94a",
+          "size": 759539350,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/linuxqq-5_3.2.34_53644-3-c8f8a1469c8449a8-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "3961a19e3c3e312d48687667d9b72141a7bb52afd8d647234274246cd013d94a",
+      "size": 759539350,
+      "version": "5:3.2.34_53644-3"
+    },
+    {
+      "filename": "vscode-1.140.0-8-6545435860e8b9d8-aarch64.tar.gz",
+      "packageName": "code",
+      "sha256": "3203beaaf18808f44d759da49877ec3278d09e016d927125715819e4628194b5",
+      "size": 787136703,
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-14/vscode-1.140.0-8-6545435860e8b9d8-aarch64.tar.gz",
+      "version": "1.140.0-8"
+    },
+    {
+      "filename": "moonlight-6.1.0-9-3210f0eef8d14492-aarch64.tar.gz",
+      "packageName": "moonlight-qt",
+      "parts": [
+        {
+          "fileName": "moonlight-6.1.0-9-3210f0eef8d14492-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "e673253ccc25da09aef13748378fb030324ee7bb68cf287e30f7aebc0cc624a5",
+          "size": 576810433,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/moonlight-6.1.0-9-3210f0eef8d14492-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "e673253ccc25da09aef13748378fb030324ee7bb68cf287e30f7aebc0cc624a5",
+      "size": 576810433,
+      "version": "6.1.0-9"
+    },
+    {
+      "filename": "remmina-1_1.4.43-3-428490c9f7b3d2e6-aarch64.tar.gz",
+      "packageName": "remmina",
+      "parts": [
+        {
+          "fileName": "remmina-1_1.4.43-3-428490c9f7b3d2e6-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "1c94f51fbbd550f7f9186308c3b8f5ced217f003658a1238a8d6e6dcb35aef60",
+          "size": 558902331,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/remmina-1_1.4.43-3-428490c9f7b3d2e6-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "1c94f51fbbd550f7f9186308c3b8f5ced217f003658a1238a8d6e6dcb35aef60",
+      "size": 558902331,
+      "version": "1:1.4.43-3"
+    },
+    {
+      "filename": "postman-12.32.1-1-0789f8ce032085c9-aarch64.tar.gz",
+      "packageName": "postman",
+      "parts": [
+        {
+          "fileName": "postman-12.32.1-1-0789f8ce032085c9-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "59dbe245a791fedb1c5f5414d77c0338890fb801ad17288c78e8517efa99bf89",
+          "size": 690185589,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/postman-12.32.1-1-0789f8ce032085c9-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "59dbe245a791fedb1c5f5414d77c0338890fb801ad17288c78e8517efa99bf89",
+      "size": 690185589,
+      "version": "12.32.1-1"
+    },
+    {
+      "filename": "obsidian-1.14.4-1-47f812743a3e97e5-aarch64.tar.gz",
+      "packageName": "obsidian",
+      "parts": [
+        {
+          "fileName": "obsidian-1.14.4-1-47f812743a3e97e5-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "54f4b87f96e75dffcff4efd91ee33cc6c2b7ddf7d8ec6766594b463eea885df3",
+          "size": 629620300,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/obsidian-1.14.4-1-47f812743a3e97e5-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "54f4b87f96e75dffcff4efd91ee33cc6c2b7ddf7d8ec6766594b463eea885df3",
+      "size": 629620300,
+      "version": "1.14.4-1"
+    },
+    {
+      "filename": "vesktop-1.6.7-2-5147a7c8a072e703-aarch64.tar.gz",
+      "packageName": "vesktop",
+      "parts": [
+        {
+          "fileName": "vesktop-1.6.7-2-5147a7c8a072e703-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "6a47ce225551fe9010e97d8b1591e6bdcf7007547968edab8704b51264c75308",
+          "size": 624517728,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/vesktop-1.6.7-2-5147a7c8a072e703-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "6a47ce225551fe9010e97d8b1591e6bdcf7007547968edab8704b51264c75308",
+      "size": 624517728,
+      "version": "1.6.7-2"
+    },
+    {
+      "filename": "slack-web-1.0.0-2-f9f5b77cdf7438b2-aarch64.tar.gz",
+      "packageName": "slacky",
+      "parts": [
+        {
+          "fileName": "slack-web-1.0.0-2-f9f5b77cdf7438b2-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "97555ca21ea8dccce1db4e9e0c102bfb566eba074cb198f88660421c23dc4764",
+          "size": 617001624,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/slack-web-1.0.0-2-f9f5b77cdf7438b2-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "97555ca21ea8dccce1db4e9e0c102bfb566eba074cb198f88660421c23dc4764",
+      "size": 617001624,
+      "version": "1.0.0-2"
+    },
+    {
+      "filename": "wechat-4.1.13.26-2-24d7f858669b4dfe-aarch64.tar.gz",
+      "packageName": "wechat",
+      "parts": [
+        {
+          "fileName": "wechat-4.1.13.26-2-24d7f858669b4dfe-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "124d7e6b442b782c5773162aa2a678cfb6fd14c704e59bff85ff4fabcf956acf",
+          "size": 785515452,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/wechat-4.1.13.26-2-24d7f858669b4dfe-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "124d7e6b442b782c5773162aa2a678cfb6fd14c704e59bff85ff4fabcf956acf",
+      "size": 785515452,
+      "version": "4.1.13.26-2"
+    },
+    {
+      "filename": "codex-26.1209.32027-1-c357a1fe4156d11c-aarch64.tar.gz",
+      "packageName": "chatgpt",
+      "parts": [
+        {
+          "fileName": "codex-26.1209.32027-1-c357a1fe4156d11c-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "b0a6d3aa2eb3d3964f3937c34a0b2659c8fc04c182758bbec215b7ee6b6ecfba",
+          "size": 1104775642,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-13/codex-26.1209.32027-1-c357a1fe4156d11c-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "b0a6d3aa2eb3d3964f3937c34a0b2659c8fc04c182758bbec215b7ee6b6ecfba",
+      "size": 1104775642,
+      "version": "26.1209.32027-1"
+    },
+    {
+      "filename": "deepseek-harness-0.2.1.alpha3-3-626f375ae859d3fc-aarch64.tar.gz",
+      "packageName": "deepseek-harness",
+      "parts": [
+        {
+          "fileName": "deepseek-harness-0.2.1.alpha3-3-626f375ae859d3fc-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "bfa71ac2f33aea751a7f17b108e752db35ca73fd7609e4471dcd43cbc92a30a5",
+          "size": 803329930,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/deepseek-harness-0.2.1.alpha3-3-626f375ae859d3fc-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "bfa71ac2f33aea751a7f17b108e752db35ca73fd7609e4471dcd43cbc92a30a5",
+      "size": 803329930,
+      "version": "0.2.1.alpha3-3"
+    },
+    {
+      "filename": "tabby-1.0.238-7-5428bbc499322f22-aarch64.tar.gz",
+      "packageName": "tabby-terminal",
+      "parts": [
+        {
+          "fileName": "tabby-1.0.238-7-5428bbc499322f22-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "1a87d578a69e261ca8bfa5f4ca727ef4674a73fa29cf5440ae651672d461d1b8",
+          "size": 655553776,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-26/tabby-1.0.238-7-5428bbc499322f22-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "1a87d578a69e261ca8bfa5f4ca727ef4674a73fa29cf5440ae651672d461d1b8",
+      "size": 655553776,
+      "version": "1.0.238-7"
+    },
+    {
+      "filename": "evince-1_48.4-1-31475b00c52199a1-aarch64.tar.gz",
+      "packageName": "evince",
+      "parts": [
+        {
+          "fileName": "evince-1_48.4-1-31475b00c52199a1-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "3ebe20066c926d45f88a087b99da2c0bf39f03cb9f9fcb966d54c975757e7789",
+          "size": 564546705,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/evince-1_48.4-1-31475b00c52199a1-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "3ebe20066c926d45f88a087b99da2c0bf39f03cb9f9fcb966d54c975757e7789",
+      "size": 564546705,
+      "version": "1:48.4-1"
+    },
+    {
+      "filename": "okular-26.08.1-1-b68daece1799926a-aarch64.tar.gz",
+      "packageName": "okular",
+      "parts": [
+        {
+          "fileName": "okular-26.08.1-1-b68daece1799926a-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "419b4faee8793f92c1812789b4598f4950df189f4fc15c75a88bf4697b294c65",
+          "size": 742324021,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/okular-26.08.1-1-b68daece1799926a-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "419b4faee8793f92c1812789b4598f4950df189f4fc15c75a88bf4697b294c65",
+      "size": 742324021,
+      "version": "26.08.1-1"
+    },
+    {
+      "filename": "papers-50.3-1-32319b21f32f9928-aarch64.tar.gz",
+      "packageName": "papers",
+      "parts": [
+        {
+          "fileName": "papers-50.3-1-32319b21f32f9928-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "810f887477d65bbc645bfe458839416539009b10afb731be06cb54511141d2ca",
+          "size": 570140704,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/papers-50.3-1-32319b21f32f9928-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "810f887477d65bbc645bfe458839416539009b10afb731be06cb54511141d2ca",
+      "size": 570140704,
+      "version": "50.3-1"
+    },
+    {
+      "filename": "zotero-10.0.7-3-1f6c56d86f670be9-aarch64.tar.gz",
+      "packageName": "zotero",
+      "parts": [
+        {
+          "fileName": "zotero-10.0.7-3-1f6c56d86f670be9-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "5f1d68790b8ec10023e030c9570da938b4d72f297eb4b33af1219e2abc16d48e",
+          "size": 639024045,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/zotero-10.0.7-3-1f6c56d86f670be9-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "5f1d68790b8ec10023e030c9570da938b4d72f297eb4b33af1219e2abc16d48e",
+      "size": 639024045,
+      "version": "10.0.7-3"
+    },
+    {
+      "filename": "pvz-fusion-4.1-2-2f59b9ade38477e3-aarch64.tar.gz",
+      "packageName": "pvz-fusion",
+      "parts": [
+        {
+          "fileName": "pvz-fusion-4.1-2-2f59b9ade38477e3-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "95e04a6413a16b169d1a1858fc0b40f83ee5022892570597cfc02897a6d0cb54",
+          "size": 920870133,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-26/pvz-fusion-4.1-2-2f59b9ade38477e3-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "95e04a6413a16b169d1a1858fc0b40f83ee5022892570597cfc02897a6d0cb54",
+      "size": 920870133,
+      "version": "4.1-2"
+    },
+    {
+      "filename": "osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz",
+      "packageName": "osu-lazer",
+      "parts": [
+        {
+          "fileName": "osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "a45e24e27d23ad49bec73c8e05555314ebd9216816db84c117f1ec7ba92c8305",
+          "size": 652289047,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-12/osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz"
+          ]
+        }
+      ],
+      "sha256": "a45e24e27d23ad49bec73c8e05555314ebd9216816db84c117f1ec7ba92c8305",
+      "size": 652289047,
+      "version": "2026.1005-2"
+    }
+  ],
+  "releaseId": "apps-2026-12-14",
+  "schemaVersion": 1
+}

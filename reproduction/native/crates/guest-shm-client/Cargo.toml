@@ -1,0 +1,17 @@
+[package]
+name = "guest-shm-client"
+version = "0.1.0"
+edition = "2021"
+
+# Static musl test client for the Phase 3 wl_shm device verification.
+# dlopen: the musl-static binary loads the guest's libwayland-client.so.0 at
+# runtime (Arch rootfs provides it); no NEEDED entries in the final ELF.
+
+[[bin]]
+name = "guest-shm-client"
+path = "src/main.rs"
+
+[dependencies]
+wayland-client = { version = "0.31.10", features = ["dlopen"] }
+wayland-protocols = { version = "0.32.8", features = ["client"] }
+libc = "0.2"

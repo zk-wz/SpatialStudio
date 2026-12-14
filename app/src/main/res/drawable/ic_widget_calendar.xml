@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Native rendition of design-assets/icons/ic_widget_calendar.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#354D73" android:fillType="evenOdd" android:pathData="M4,6h16l2,14.5H2Z" />
+    <path android:fillColor="#A7D7F1" android:fillType="evenOdd" android:pathData="M5,5h13a2,2 0,0 1,2 2v11a1.5,1.5 0,0 1,-1.5 1.5h-15V7a2,2 0,0 1,1.5 -2Z" />
+    <path android:fillColor="#F3F9FF" android:fillType="evenOdd" android:pathData="M6,4h12a1.5,1.5 0,0 1,1.5 1.5v12a1.5,1.5 0,0 1,-1.5 1.5H4.5V5.5A1.5,1.5 0,0 1,6 4Z" />
+    <path android:fillColor="#168BB8" android:fillType="evenOdd" android:pathData="M5,4h1.9v15H5Z" />
+    <path android:fillColor="#49658A" android:fillType="evenOdd" android:pathData="M8,2a.8,.8 0,0 1,.8 .8v2.6a.8,.8 0,0 1,-1.6 0V2.8A.8,.8 0,0 1,8 2Zm8,0a.8,.8 0,0 1,.8 .8v2.6a.8,.8 0,0 1,-1.6 0V2.8A.8,.8 0,0 1,16 2Z" />
+    <path android:fillColor="#7891B1" android:fillType="evenOdd" android:pathData="M8.7,8.2h8.8v.8H8.7Zm0,2.9h1.9v1.6H8.7Zm3.5,0h1.9v1.6h-1.9Zm3.4,0h1.9v1.6h-1.9Zm-6.9,3.4h1.9v1.6H8.7Zm6.9,0h1.9v1.6h-1.9Z" />
+    <path android:fillColor="#F7AD62" android:fillType="evenOdd" android:pathData="M13.2,13.9a1.5,1.5 0,1 1,0 3a1.5,1.5 0,1 1,0 -3Z" />
+</vector>

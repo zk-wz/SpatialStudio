@@ -1,0 +1,25 @@
+{
+  "patches": [
+    {
+      "id": "wine-261214-1",
+      "steps": [
+        {
+          "en": "Install and check Wine runtime",
+          "id": "wine-runtime",
+          "zh": "安装并检查 Wine 运行库"
+        },
+        {
+          "en": "Install and check Wine launcher",
+          "id": "wine-launcher",
+          "zh": "安装并检查 Wine 启动器"
+        },
+        {
+          "en": "Refresh application list",
+          "id": "catalog",
+          "zh": "刷新应用列表"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 1
+}

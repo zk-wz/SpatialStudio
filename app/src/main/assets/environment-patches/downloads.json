@@ -1,0 +1,307 @@
+{
+  "patches": [
+    {
+      "artifact": {
+        "entryCount": 451,
+        "fileName": "environment-patch-261214.tar",
+        "format": "tar",
+        "id": "261214",
+        "installationBytes": 6528153244,
+        "overlayExpandedBytes": 2628317857,
+        "parts": [
+          {
+            "fileName": "environment-patch-261214.tar",
+            "index": 1,
+            "offset": 0,
+            "sha256": "f52008491c477946b570aa9a63396bdbd9c6d58a5f2bbc634bd6f7ae6054ef55",
+            "size": 1423032320,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-261214/environment-patch-261214.tar"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "f52008491c477946b570aa9a63396bdbd9c6d58a5f2bbc634bd6f7ae6054ef55",
+        "size": 1423032320,
+        "totalBytes": 1422640024,
+        "version": "261214"
+      },
+      "installPlan": {
+        "executor": "offline-initialization",
+        "existingEnvironmentMigration": true,
+        "id": "261214",
+        "initialTargets": [
+          "firefox",
+          "imv",
+          "mousepad",
+          "spatialdesktop-app-entries"
+        ],
+        "networkAtRuntime": false,
+        "operations": [
+          {
+            "action": "install-overlay-with-alpm-records",
+            "component": "guest-base",
+            "scope": "fresh-rootfs-only"
+          },
+          {
+            "action": "ensure-private-versioned-component",
+            "component": "shared-fonts"
+          },
+          {
+            "action": "ensure-private-versioned-component",
+            "component": "gpu-mesa"
+          },
+          {
+            "action": "ensure-private-versioned-component",
+            "component": "xkb"
+          },
+          {
+            "action": "ensure-private-versioned-component",
+            "component": "chinese-ime"
+          },
+          {
+            "action": "ensure-private-versioned-component",
+            "component": "credential-keyring"
+          },
+          {
+            "action": "install-verify-protect-each-target",
+            "component": "initial-apps",
+            "scope": "fresh-rootfs-only"
+          },
+          {
+            "action": "protect-and-verify-installed-managed-packages",
+            "component": "upgrade-exclusions"
+          }
+        ],
+        "preserve": [
+          "user-home",
+          "user-configuration",
+          "user-application-data",
+          "unmanaged-packages"
+        ],
+        "schemaVersion": 1,
+        "sourceModes": {
+          "260815": "initialize"
+        },
+        "version": "261214"
+      },
+      "metadata": {
+        "artifactFormat": "verified-ustar-download",
+        "effects": [
+          "guest-base",
+          "shared-fonts",
+          "gpu-mesa",
+          "xkb",
+          "chinese-ime",
+          "credential-keyring",
+          "initial-apps",
+          "upgrade-exclusions"
+        ],
+        "equivalenceEvidence": [
+          "validation/coverage.json"
+        ],
+        "existingEnvironmentMigration": true,
+        "id": "261214",
+        "schemaVersion": 1,
+        "supersedesVersions": [],
+        "supportedSourceVersions": [
+          "260815"
+        ],
+        "version": "261214"
+      },
+      "progress": {
+        "schemaVersion": 1,
+        "steps": [
+          {
+            "en": "Extract base components",
+            "id": "overlay",
+            "zh": "展开基础组件"
+          },
+          {
+            "en": "Configure system and shared fonts",
+            "id": "configuration",
+            "zh": "配置系统与共享字体"
+          },
+          {
+            "en": "Prepare installation session",
+            "id": "session",
+            "zh": "准备安装会话"
+          },
+          {
+            "en": "Inspect preinstalled components",
+            "id": "inspect",
+            "zh": "检查预装组件"
+          },
+          {
+            "en": "Prepare offline packages",
+            "id": "repository",
+            "zh": "准备离线安装包"
+          },
+          {
+            "en": "Initialize package signing keyring",
+            "id": "keyring-init",
+            "zh": "初始化签名密钥环"
+          },
+          {
+            "en": "Import distribution signing keys",
+            "id": "keyring-populate",
+            "zh": "导入发行版公钥"
+          },
+          {
+            "en": "Configure local repository trust",
+            "id": "trust",
+            "zh": "配置本地仓库信任"
+          },
+          {
+            "en": "Protect customized base components",
+            "id": "protection-bootstrap",
+            "zh": "保护基础定制组件"
+          },
+          {
+            "en": "Install and check firefox",
+            "id": "install-firefox",
+            "zh": "安装并检查 firefox"
+          },
+          {
+            "en": "Protect upgrades for firefox",
+            "id": "protect-firefox",
+            "zh": "保护 firefox 的更新"
+          },
+          {
+            "en": "Install and check imv",
+            "id": "install-imv",
+            "zh": "安装并检查 imv"
+          },
+          {
+            "en": "Protect upgrades for imv",
+            "id": "protect-imv",
+            "zh": "保护 imv 的更新"
+          },
+          {
+            "en": "Install and check mousepad",
+            "id": "install-mousepad",
+            "zh": "安装并检查 mousepad"
+          },
+          {
+            "en": "Protect upgrades for mousepad",
+            "id": "protect-mousepad",
+            "zh": "保护 mousepad 的更新"
+          },
+          {
+            "en": "Install and check spatialdesktop-app-entries",
+            "id": "install-spatialdesktop-app-entries",
+            "zh": "安装并检查 spatialdesktop-app-entries"
+          },
+          {
+            "en": "Protect upgrades for spatialdesktop-app-entries",
+            "id": "protect-spatialdesktop-app-entries",
+            "zh": "保护 spatialdesktop-app-entries 的更新"
+          },
+          {
+            "en": "Inspect graphics libraries",
+            "id": "gpu-inspect",
+            "zh": "检查图形运行库"
+          },
+          {
+            "en": "Install graphics libraries",
+            "id": "gpu-runtime",
+            "zh": "安装图形运行库"
+          },
+          {
+            "en": "Install graphics driver",
+            "id": "gpu-files",
+            "zh": "安装图形驱动"
+          },
+          {
+            "en": "Configure application runtime",
+            "id": "tools",
+            "zh": "配置应用运行环境"
+          },
+          {
+            "en": "Prepare credential service",
+            "id": "credentials",
+            "zh": "准备凭据服务"
+          },
+          {
+            "en": "Verify all managed upgrade exclusions",
+            "id": "upgrade-exclusions",
+            "zh": "核对全部受管更新排除"
+          },
+          {
+            "en": "Refresh application list",
+            "id": "catalog",
+            "zh": "刷新应用列表"
+          }
+        ]
+      }
+    }
+  ],
+  "rootfs": {
+    "artifact": {
+      "fileName": "ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
+      "format": "tar.gz",
+      "parts": [
+        {
+          "fileName": "ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+          "size": 829367415,
+          "urls": [
+            "https://mirrors.nju.edu.cn/archlinuxarm/os/ArchLinuxARM-aarch64-latest.tar.gz",
+            "https://mirrors.bfsu.edu.cn/archlinuxarm/os/ArchLinuxARM-aarch64-latest.tar.gz",
+            "https://mirrors.hit.edu.cn/archlinuxarm/os/ArchLinuxARM-aarch64-latest.tar.gz",
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/rootfs-20260815/ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz"
+          ]
+        }
+      ],
+      "schemaVersion": 1,
+      "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+      "size": 829367415
+    },
+    "installManifest": {
+      "assetSha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+      "entryCount": 49104,
+      "fetchedAt": "2026-11-01",
+      "requiredElfs": [
+        "usr/bin/bash",
+        "usr/lib/ld-linux-aarch64.so.1"
+      ],
+      "requiredSymlinks": [
+        {
+          "name": "bin",
+          "target": "usr/bin"
+        },
+        {
+          "name": "lib",
+          "target": "usr/lib"
+        },
+        {
+          "name": "sbin",
+          "target": "usr/bin"
+        }
+      ],
+      "rootfsVersion": "20260815",
+      "schemaVersion": 1,
+      "sourceSha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+      "sourceUrl": "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+      "totalBytes": 2112939831
+    },
+    "rootfsVersion": "20260815",
+    "schemaVersion": 1
+  },
+  "schemaVersion": 1,
+  "selection": {
+    "baselineVersion": "260815",
+    "knownVersions": [
+      "260815",
+      "261214"
+    ],
+    "schemaVersion": 1,
+    "selectedPatches": [
+      "261214"
+    ],
+    "targetVersion": "261214",
+    "versionFile": "etc/spatialdesktop/.environment-version"
+  }
+}

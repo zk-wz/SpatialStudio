@@ -1,0 +1,33 @@
+<resources>
+    <string name="model_environments">Scenes</string>
+    <string name="model_environment_passthrough">Passthrough</string>
+    <string name="model_environment_passthrough_error">Could not display the passthrough window.</string>
+    <string name="model_environment_passthrough_draw">Add passthrough window</string>
+    <string name="model_environment_passthrough_draw_cancel">Cancel drawing</string>
+    <string name="model_environment_passthrough_draw_hint">Pinch and draw a frame in the real world. Release to create a passthrough window.</string>
+    <string name="model_environment_passthrough_creating">Creating passthrough window…</string>
+    <string name="model_environment_passthrough_title">Passthrough window</string>
+    <string name="model_environment_current">Current</string>
+    <string name="model_environment_size">%1$d MiB</string>
+    <string name="model_environment_cache_error">Scene missing from Debug cache. Update the resource package and retry.</string>
+    <string name="model_environment_catalog_error">Scene list unavailable.</string>
+    <string name="model_environment_save_error">Scene loaded, but selection could not be saved.</string>
+    <string name="model_environment_load_error">Scene could not be loaded. Select it to retry.</string>
+    <string name="model_environment_stage_error">Scene mode could not be changed. Select the scene to retry.</string>
+    <string name="model_environment_prepare_error">Scene preparation failed. Check storage and connection, then retry.</string>
+    <string name="environment_passthrough_selected">Selected</string>
+    <string name="environment_delete_passthrough">Delete</string>
+    <string name="environment_passthrough_regions">Passthrough windows</string>
+    <string name="environment_cannot_delete">Cannot delete</string>
+    <string name="system_scene_loading">Loading scene</string>
+    <string name="system_scene_downloading">Downloading environment · %1$d%%</string>
+    <string name="model_environment_network_error">Environment download failed. Check your network connection and try again.</string>
+    <string name="system_scene_wait">Please wait</string>
+    <string name="model_environment_cancel_loading">Cancel loading</string>
+    <string name="widget_book_label">Notebook</string>
+    <string name="widget_book_unavailable">The notebook could not be displayed.</string>
+    <string name="note_relocate_failed">Could not move the note here.</string>
+    <string name="model_environment_hand_permission_required">Allow hand tracking to draw a passthrough window. If no permission prompt appears, enable it in system app permissions.</string>
+    <string name="photo_sample_pending">Downloading · tap to cancel</string>
+    <string name="photo_sample_downloading">Downloading original image · %1$d%%</string>
+</resources>

@@ -1,0 +1,10 @@
+<resources>
+    <string name="guest_account_title">Create user</string>
+    <string name="guest_account_name">Username (English letters and digits)</string>
+    <string name="guest_account_password">Password (optional; also the initial admin password)</string>
+    <string name="guest_account_confirm_password">Confirm password</string>
+    <string name="guest_account_cancel">Cancel</string>
+    <string name="guest_account_create">Create and install</string>
+    <string name="guest_account_back">Back</string>
+    <string name="guest_account_next">Next</string>
+</resources>

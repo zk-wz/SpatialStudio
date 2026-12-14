@@ -1,0 +1,32 @@
+<resources>
+    <string name="note_editor_title">Write a note</string>
+    <string name="note_content_editing">Edit content</string>
+    <string name="note_paper_title">Note</string>
+    <string name="note_body">Note text</string>
+    <string name="note_page_markdown">Markdown</string>
+    <string name="note_page_rich">Rich text</string>
+    <string name="note_page_preview">Preview</string>
+    <string name="note_format_heading">Heading</string>
+    <string name="note_format_bold">Bold</string>
+    <string name="note_format_list">List</string>
+    <string name="note_preview_empty">Your formatted note will appear here.</string>
+    <string name="note_image_count">Images: %1$d</string>
+    <string name="note_cancel">Cancel</string>
+    <string name="note_confirm">Confirm</string>
+    <string name="note_save">Save</string>
+    <string name="note_edit">Edit</string>
+    <string name="note_delete">Delete note</string>
+    <string name="note_delete_prompt">Delete this note and its saved text?</string>
+    <string name="note_save_failed">Could not save. Your text is still here; try again.</string>
+    <string name="note_delete_failed">Could not finish deleting the note. Try again.</string>
+    <string name="note_not_found">Note is not available.</string>
+    <string name="note_editor_unavailable">Could not open the editor beside this notebook.</string>
+    <string name="note_tearing">The page is being released.</string>
+    <string name="note_library_title">Saved notes</string>
+    <string name="note_library_empty">Notes you tear off the pad will appear here.</string>
+    <string name="note_library_untitled">Untitled note</string>
+    <string name="note_library_relocate">Place here</string>
+    <string name="note_library_load_error">Could not read your saved notes.</string>
+    <string name="note_library_retry">Retry</string>
+    <string name="note_saved_not_shown">Note saved. Reopen it from the notebook.</string>
+</resources>

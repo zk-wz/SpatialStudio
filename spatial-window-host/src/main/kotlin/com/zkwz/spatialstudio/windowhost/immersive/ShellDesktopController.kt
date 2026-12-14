@@ -1,0 +1,981 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlin.math.abs
+
+/**
+ * Every UI/input/debug action builds the same pure plan; only the coordinator publishes. External
+ * commands validate once here; internal solvers trust live facts and never keep a second state map.
+ */
+internal class ShellDesktopController(
+    val desktop: ShellDesktop,
+    private val metadata: WindowMetadataStore,
+    private val facts: () -> Map<WindowId, ShellWindowFacts>,
+    private val reference: () -> ShellPose?,
+    private val preferences: () -> DesktopPreferences,
+    private val transitions: ShellTransitionCoordinator,
+    private val reuseGeometry: ()->Boolean = {false},
+    private val viewer: ()->com.pico.spatial.core.math.Vector3? = {null},
+    private val recallPose: (ShellWindowFacts) -> ShellPose? = { null },
+    private val viewerFrame: () -> ShellPose? = { null },
+) {
+    private val tiled = ShellTilingLayout()
+    private val focus = ShellFocusLayout()
+    private val strategies: Map<ShellDesktopMode, ShellLayoutStrategy> =
+        mapOf(ShellDesktopMode.TILED to tiled, ShellDesktopMode.FOCUS to focus, ShellDesktopMode.CANOPY to ShellCanopyLayout())
+    private var preview: Pair<Long, ShellDesktopPlan>? = null
+    private var nextPreview = 1L
+    val pendingPreview get() = preview
+
+    /** Directly presented members still need a desktop target when the logical layout is unchanged. */
+    fun request(command: ShellDesktopCommand, frameGestureOwner: WindowId? = null): ShellCommandResult {
+        if (command == ShellDesktopCommand.Cancel) { if (preview != null) preview = null; return ShellCommandResult.Unchanged }
+        if (command is ShellDesktopCommand.Apply) {
+            val candidate = preview?.takeIf { it.first == command.previewId }
+                ?: return rejected(ShellPlanRejection.STALE_REVISION)
+            if (transitions.preparing) return rejected(ShellPlanRejection.BUSY)
+            preview = null
+            return transitions.submit(candidate.first, candidate.second)
+        }
+        // A running size transaction owns the revision; publishing state now would fail its commit.
+        if (transitions.preparing) return rejected(ShellPlanRejection.BUSY)
+        val source = desktop.state.value
+        // State/keys below never read the full fact map, plan a layout or rebuild the topology index.
+        when (command) {
+            is ShellDesktopCommand.Navigate -> navigateState(command.action, source)?.let { return it }
+            is ShellDesktopCommand.Select -> {
+                if (command.id in source.membership) {
+                    val owner = source.membership.getValue(command.id)
+                    val contextChanged = (owner is ShellMembership.Tiled && owner.workspace != source.activeRow) ||
+                        (owner is ShellMembership.Focus && owner.task != source.activeTask) ||
+                        (owner is ShellMembership.Canopy && owner.workspace != source.activeCanopy)
+                    // Selection never navigates a tiled row. Rotation and vertical movement belong
+                    // only to explicit navigation commands; Focus still opens a selected task.
+                    if (owner is ShellMembership.Tiled || !contextChanged)
+                        return stateOnly(source.copy(selected = command.id))
+                } else {
+                    // A free window has no topology entry; only its own fact decides existence/eligibility.
+                    val fact = facts()[command.id] ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                    if (!fact.manageable) return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                    return stateOnly(source.copy(selected = command.id))
+                }
+            }
+            else -> Unit
+        }
+        val actual = facts()
+        val joining = when (command) {
+            is ShellDesktopCommand.SwitchMode -> command.selection.takeUnless { command.mode == ShellDesktopMode.FREEFORM }.orEmpty()
+            is ShellDesktopCommand.Join -> command.ids
+            is ShellDesktopCommand.CreateTask -> command.ids
+            is ShellDesktopCommand.MergeTask -> command.ids
+            else -> emptyList()
+        }
+        val snapMembers = joining.distinct().filter { it !in source.membership && actual[it]?.canJoinEnvironment == false }
+        if (snapMembers.isNotEmpty()) return rejected(ShellPlanRejection.SNAP_GROUP, snapMembers)
+        val storedPreferences = preferences()
+        val targetMode = (command as? ShellDesktopCommand.SwitchMode)?.mode ?: source.mode
+        val configure = command as? ShellDesktopCommand.Configure
+        val prefs = (configure?.preferences ?: storedPreferences).forMode(targetMode)
+        val reference = configure?.reference ?: reference()
+            ?: return rejected(ShellPlanRejection.PRESENTATION_UNAVAILABLE)
+        val anchor = if (configure?.reference == null && prefs.distanceM != storedPreferences.forMode(source.mode).distanceM)
+            prefs.centralReference(reference.position.y) else reference
+        var target = source
+        var workingFacts = actual
+        var needsPreview = true
+        var navigation: ShellNavigation? = null
+        var freeVisible: List<WindowId> = emptyList()
+        var freeMinimized: Set<WindowId> = LinkedHashSet()
+        var freeReflow = true
+        var forced: Set<WindowId> = emptySet()
+        var focusEdit: WindowId? = null
+        var recalledWindow: WindowId? = null
+        val extra = ArrayList<WindowMetadataMutation>()
+
+        fun manageable(ids: List<WindowId>): ShellCommandResult.Rejected? = when {
+            ids.isEmpty() -> rejected(ShellPlanRejection.EMPTY_SELECTION)
+            else -> ids.firstOrNull { actual[it]?.manageable != true }?.let {
+                rejected(ShellPlanRejection.UNKNOWN_WINDOW, ids.filter { id -> actual[id]?.manageable != true })
+            }
+        }
+
+        when (command) {
+            is ShellDesktopCommand.EditCanopyMember -> {
+                val members = source.canopy.map {
+                    if (it.id == command.id) it.copy(x = command.x, y = command.y) else it
+                }
+                target = source.withTopology(canopy = members)
+                forced = setOf(command.id)
+            }
+            is ShellDesktopCommand.SwitchMode -> {
+                val ids = if (command.mode == ShellDesktopMode.FREEFORM) emptyList() else command.selection.distinct()
+                if (ids.isNotEmpty()) manageable(ids)?.let { return it }
+                val checked = ids.toSet()
+                if (command.mode == source.mode && checked == source.membership.keys)
+                    return ShellCommandResult.Unchanged
+                val removed = source.orderedMembers().filter { it !in checked }
+                val active = source.activeMembers().toSet()
+                freeVisible = removed.filter { it in active && actual[it]?.minimized != true }
+                freeMinimized = LinkedHashSet(removed.filter { it !in freeVisible })
+                // Newly checked free windows must relinquish presentation even on a cold page/track.
+                forced = ids.filterNotTo(LinkedHashSet(removed)) { it in source.membership }
+                var selected = source.selected?.takeIf { it in checked } ?: ids.firstOrNull()
+                when (command.mode) {
+                    ShellDesktopMode.FREEFORM -> {
+                        target = source.withTopology(emptyList(), emptyList(), emptyList()).copy(mode = ShellDesktopMode.FREEFORM,
+                            activeRow = null, activeTask = null, selected = selected)
+                    }
+                    ShellDesktopMode.TILED -> {
+                        target = (if (ids.isEmpty()) emptyMode(source, command.mode)
+                            else if (source.mode == command.mode) replaceMembers(source, ids, actual, anchor)
+                            else tiledTarget(ids, source, actual, selected, anchor))
+                            ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
+                        val activeRow = target.rows.first { it.id == target.activeRow }
+                        val prior = source.rows.firstOrNull { it.id == activeRow.id }
+                        val reading = source.tiledReading?.tracks?.get(activeRow.id)
+                        // Selecting a window in another mode or in the upper visible row isn't a
+                        // navigation command. Only a newly populated track needs initial centering.
+                        selected = when {
+                            reading != null -> null // The solver resolves the old centre against the new columns.
+                            prior != null && prior.columns.any { it.slot.id in checked } ->
+                                source.selected?.takeIf { it in checked && actual[it]?.minimized == false }
+                                    ?: activeRow.columns.firstOrNull { actual[it.slot.id]?.minimized == false }?.slot?.id
+                            else -> initialTiledWindow(activeRow, actual)?.also { navigation = ShellNavigation(center = it) }
+                        }
+                        target = target.copy(selected = selected, tiledReading = null)
+                    }
+                    ShellDesktopMode.CANOPY -> {
+                        val active = source.activeCanopy
+                        val members = ArrayList<ShellCanopyMember>(ids.size)
+                        val additions = ArrayList<WindowId>()
+                        // Reserve valid homes before packing new windows, regardless of checkbox order.
+                        // Same-mode additions, like explicit joins, go to the current page.
+                        if (source.mode == ShellDesktopMode.CANOPY) {
+                            source.canopy.filterTo(members) { it.id in checked }
+                            ids.filterTo(additions) { it !in source.membership }
+                        } else for (id in ids) {
+                            val saved = metadata.get(id, ShellMetadata.canopyLayout)
+                            if (saved != null) members += saved else additions += id
+                        }
+                        for (id in additions) members += ShellCanopyLayout.member(id, actual.getValue(id), active)
+                        selected = selected?.takeIf { id -> actual[id]?.minimized == false &&
+                            members.any {it.id == id && it.workspace == active} }
+                            ?: members.firstOrNull {it.workspace == active && actual[it.id]?.minimized != true}?.id
+                        target = source.withTopology(emptyList(), emptyList(), members).copy(
+                            mode = ShellDesktopMode.CANOPY, activeRow = null, activeTask = null, selected = selected, activeCanopy = active)
+                    }
+                    ShellDesktopMode.FOCUS -> {
+                        // Only a tiled band keeps its remembered focus geometry/size; leaving freeform
+                        // uses the current readable size and one explicit task.
+                        val factsForFocus = if (source.mode == ShellDesktopMode.TILED) restoreFocusSizes(ids, actual) else actual
+                        val converted = when {
+                            ids.isEmpty() -> Conversion(emptyMode(source, command.mode))
+                            source.mode == command.mode -> Conversion(replaceMembers(source, ids, factsForFocus, anchor))
+                            else -> focusTarget(ids, source, factsForFocus, selected, anchor)
+                        }
+                        if (converted.unmigratable.isNotEmpty())
+                            return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, converted.unmigratable)
+                        target = converted.target ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
+                        workingFacts = factsForFocus
+                    }
+                }
+                if (source.mode == ShellDesktopMode.TILED && command.mode != ShellDesktopMode.TILED)
+                    target = target.copy(tiledReading = tiledReading(source))
+                if (selected != null && command.mode == ShellDesktopMode.FOCUS)
+                    target = select(target, selected, changeContext = true)
+            }
+            is ShellDesktopCommand.Join -> {
+                val ids = command.ids.distinct()
+                manageable(ids)?.let { return it }
+                if (source.mode == ShellDesktopMode.FREEFORM) return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, ids)
+                if (ids.any { it in source.membership }) return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, ids)
+                val joined=joinLayout(source,ids,command.destination,command.keepViewport,actual,anchor)
+                    ?: return rejected(if(command.destination is ShellDestination.Canopy)ShellPlanRejection.NO_FEASIBLE_LAYOUT
+                        else ShellPlanRejection.UNKNOWN_WINDOW, ids)
+                target=joined.first
+                navigation=joined.second
+                // A newly managed resident free window must be hidden even when its new row is cold.
+                forced=ids.toSet()
+            }
+            is ShellDesktopCommand.Move -> {
+                val ids = command.ids.distinct()
+                manageable(ids)?.let { return it }
+                if (ids.any { it !in source.membership }) return rejected(ShellPlanRejection.UNKNOWN_WINDOW, ids)
+                val sourceColumns = ids.mapNotNull { id ->
+                    val owner = source.membership[id] as? ShellMembership.Tiled ?: return@mapNotNull null
+                    val row = source.rows[source.topology.rowPositions.getValue(owner.workspace)]
+                    val column = row.columns.first { it.id == owner.column }
+                    id to (row.id to column)
+                }.toMap()
+                target = insert(moveBase(source, ids, command.destination), ids, command.destination, actual, anchor, sourceColumns)
+                    ?: return rejected(if(command.destination is ShellDestination.Canopy)ShellPlanRejection.NO_FEASIBLE_LAYOUT
+                        else ShellPlanRejection.UNKNOWN_WINDOW, ids)
+                if (command.keepViewport && source.mode == ShellDesktopMode.TILED) {
+                    target = if (target.rows == source.rows) {
+                        target.copy(topology = source.topology, activeRow = source.activeRow)
+                    } else target.copy(activeRow = source.activeRow)
+                }
+                val drop = command.destination as? ShellDestination.Workspace
+                if (drop?.centerOnDrop == true) {
+                    navigation = ShellNavigation(center = ids.first())
+                } else if (drop?.replacementCenter != null) {
+                    navigation = ShellNavigation(center = drop.replacementCenter)
+                }
+                if (command.overviewMove) {
+                    // Overview moves keep the workspace the user is working on, not the moved body's owner.
+                    target = target.copy(selected = source.selected?.takeIf { it in target.activeMembers() }
+                        ?: target.activeMembers().firstOrNull { actual[it]?.minimized != true })
+                    forced = ids.toSet()
+                    needsPreview = false
+                }
+            }
+            is ShellDesktopCommand.Remove -> {
+                val ids = command.ids.distinct()
+                manageable(ids)?.let { return it }
+                if (ids.any { it !in source.membership }) return rejected(ShellPlanRejection.UNKNOWN_WINDOW, ids)
+                target = source.without(ids.toSet())
+                freeVisible = ids.filter { actual[it]?.minimized != true }
+                freeMinimized = LinkedHashSet(ids - freeVisible.toSet())
+                freeReflow = !command.retainPlacement
+                forced = ids.toSet()
+                navigation = null
+            }
+            is ShellDesktopCommand.CreateTask -> {
+                val ids = command.ids.distinct()
+                manageable(ids)?.let { return it }
+                if (source.mode != ShellDesktopMode.FOCUS) return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, ids)
+                val ordered = readingOrder(ids, actual, anchor)
+                val task = ShellTask(desktop.taskId(), ordered.map { ShellTaskMember(it, 0.0, 0.0) })
+                val base = source.without(ids.toSet())
+                target = base.withTopology(emptyList(), base.tasks + task).copy(mode = ShellDesktopMode.FOCUS,
+                    activeRow = null, activeTask = task.id, selected = ordered.first())
+            }
+            is ShellDesktopCommand.MergeTask -> {
+                val ids = command.ids.distinct()
+                manageable(ids)?.let { return it }
+                if (source.mode != ShellDesktopMode.FOCUS ||
+                    source.tasks.none { it.id == command.task })
+                    return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, ids)
+                val destination = ShellDestination.Task(command.task)
+                target = insert(moveBase(source, ids, destination), ids, destination, actual, anchor, emptyMap())
+                    ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
+                navigation = ShellNavigation(reveal = ids.first())
+            }
+            is ShellDesktopCommand.MoveFocusMember -> {
+                val (member, _) = focusEditTarget(source, actual, command.id)
+                    ?: return rejected(focusEditRejection(source, actual, command.id), listOf(command.id))
+                if (!command.xM.isFinite() || !command.yM.isFinite())
+                    return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                if (member.xM == command.xM && member.yM == command.yM) return ShellCommandResult.Unchanged
+                val owner = source.membership.getValue(command.id) as ShellMembership.Focus
+                target = source.withTopology(tasks = source.tasks.map { task ->
+                    if (task.id != owner.task) task else task.copy(members = task.members.map {
+                        if (it.id == command.id) it.copy(xM = command.xM, yM = command.yM) else it
+                    })
+                })
+                focusEdit = command.id
+                forced = setOf(command.id)
+            }
+            is ShellDesktopCommand.ResizeMemberSpan -> {
+                val owner = source.membership[command.id] as? ShellMembership.Tiled
+                    ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                val row = source.rows.firstOrNull { it.id == owner.workspace }
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                val column = row.columns.firstOrNull { it.id == owner.column }
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                val slot = column.slot
+                val fact = actual[command.id]
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                val widths = tiled.widthRange(fact) ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
+                val widthCells = command.widthCells ?: slot.widthCells
+                val heightCells = command.heightCells ?: slot.heightCells
+                if (widthCells <= 0 || heightCells <= 0) return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                if (widthCells !in widths) return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(command.id))
+                val heights = tiled.heightRange(fact)
+                    ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                if (heightCells !in heights) return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(command.id))
+                target = source.withTopology(rows = source.rows.map { candidate ->
+                    if (candidate.id != row.id) candidate else candidate.copy(columns = candidate.columns.map { existing ->
+                        if (existing.id != column.id) existing else existing.copy(
+                            slot = slot.copy(widthCells = widthCells, widthLocked = true,
+                                heightCells = heightCells, heightLocked = true))
+                    })
+                })
+            }
+            is ShellDesktopCommand.Select -> {
+                // Tiled selections were handled as state-only above; only a Focus task switch
+                // reaches the layout path.
+                target = select(source, command.id, changeContext = true)
+                needsPreview = false
+            }
+            is ShellDesktopCommand.Navigate -> {
+                when (command.action) {
+                    DesktopAction.PREVIOUS_WINDOW, DesktopAction.NEXT_WINDOW -> {
+                        // FOCUS selection already published as state; this path is the tiled viewport reveal.
+                        val applied=transitions.applied
+                        val rowData=if(source.topology===applied?.topology?.topology)
+                            applied.tiledGeometry?.rows?.get(source.activeRow) else null
+                        val members=rowData?.ids?:source.activeMembers()
+                        if (members.isEmpty()) return rejected(ShellPlanRejection.EMPTY_SELECTION)
+                        val delta = if (command.action == DesktopAction.PREVIOUS_WINDOW) -1 else 1
+                        val current=rowData?.positions?.get(source.selected)?:members.indexOf(source.selected)
+                        val index = if (current < 0) (if (delta > 0) 0 else members.lastIndex)
+                            else (current + delta).coerceIn(0, members.lastIndex)
+                        if (members[index] == source.selected) return ShellCommandResult.Unchanged
+                        target = select(source, members[index], changeContext = false)
+                        navigation = ShellNavigation(center = members[index])
+                        needsPreview = false
+                    }
+                    DesktopAction.PREVIOUS_CONTEXT, DesktopAction.NEXT_CONTEXT -> {
+                        if (source.mode == ShellDesktopMode.FREEFORM) return ShellCommandResult.Unchanged
+                        val delta = if (command.action == DesktopAction.PREVIOUS_CONTEXT) -1 else 1
+                        if (source.mode == ShellDesktopMode.TILED) {
+                            if (source.rows.isEmpty()) return rejected(ShellPlanRejection.EMPTY_SELECTION)
+                            target = rowSwitch(source, delta) ?: return ShellCommandResult.Unchanged
+                            navigation = null
+                        } else if (source.mode == ShellDesktopMode.CANOPY) {
+                            val workspace = source.activeCanopy.adjacent(delta) ?: return ShellCommandResult.Unchanged
+                            val selected = source.topology.canopyByWorkspace[workspace].orEmpty()
+                                .firstOrNull { actual[it.id]?.minimized != true }?.id
+                            target = source.copy(activeCanopy = workspace, selected = selected)
+                            navigation = null
+                        } else {
+                            // The active task decides what the focus field presents, so this needs a plan.
+                            val tasks = source.tasks
+                            if (tasks.isEmpty()) return rejected(ShellPlanRejection.EMPTY_SELECTION)
+                            val index=((source.activeTask?.let {source.topology.taskPositions[it]}?:-1)+delta).coerceIn(0,tasks.lastIndex)
+                            val task = tasks[index]
+                            if (task.members.isEmpty()) return rejected(ShellPlanRejection.EMPTY_SELECTION)
+                            target = source.copy(activeTask = task.id, selected = task.members.first().id)
+                        }
+                        if (target == source) return ShellCommandResult.Unchanged
+                        needsPreview = false
+                    }
+                }
+            }
+            is ShellDesktopCommand.Configure -> {
+                if (source.mode == ShellDesktopMode.FREEFORM) return ShellCommandResult.Unchanged
+                target = source
+                // Tuning geometry preserves the reading position; only explicit navigation may
+                // rotate a selected side window towards the user.
+                navigation = null
+            }
+            is ShellDesktopCommand.Minimize -> {
+                val fact = actual[command.id] ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                if (!fact.manageable) return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                if (fact.minimized) return ShellCommandResult.Unchanged
+                workingFacts=FactOverrides(actual,mapOf(command.id to fact.copy(minimized=true)))
+                forced = setOf(command.id)
+                if (command.id in source.membership) {
+                    extra += WindowMetadataMutation.Put(command.id, ShellMetadata.windowOptions,
+                        (metadata.get(command.id, ShellMetadata.windowOptions) ?: ShellWindowOptions()).copy(minimized = true))
+                    target = source
+                } else {
+                    freeMinimized = linkedSetOf(command.id)
+                    freeReflow = false
+                }
+                needsPreview = false
+            }
+            is ShellDesktopCommand.Restore -> {
+                val requested=actual[command.id]?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(command.id))
+                if(!requested.manageable)return rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(command.id))
+                var id=command.id
+                var fact=requested
+                val followed=requested.snapOwner
+                if(followed!=null) {
+                    val ownerFact=actual[followed]?:return rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(followed))
+                    val hidden = if (followed in source.membership)
+                        transitions.applied?.windows?.get(followed)?.interactive!=true || !ownerFact.contentReady
+                    else ownerFact.minimized
+                    if(hidden) {
+                        val options=metadata.get(id,ShellMetadata.windowOptions)
+                        if(options?.minimized==true)extra+=WindowMetadataMutation.Put(id,ShellMetadata.windowOptions,options.copy(minimized=false))
+                        id=followed;fact=ownerFact
+                    }
+                }
+                val owner=source.membership[id]
+                forced=setOf(id)
+                val poseProtected = fact.captured || fact.guestDrag || fact.resizing || fact.modal || fact.dependentWindow
+                val recalled = if (command.recall && !poseProtected && (owner == null || owner is ShellMembership.Tiled))
+                    recallPose(fact) else null
+                if(owner==null) {
+                    if (recalled != null) {
+                        workingFacts = FactOverrides(actual, mapOf(id to fact.copy(pose = recalled)))
+                        recalledWindow = id
+                    } else if(!fact.minimized && fact.contentReady)return ShellCommandResult.Unchanged
+                    freeVisible=listOf(id);freeReflow=false
+                } else {
+                    if(fact.minimized)workingFacts=FactOverrides(actual,mapOf(id to fact.copy(minimized=false)))
+                    val options=metadata.get(id,ShellMetadata.windowOptions)
+                    if(options?.minimized==true)
+                        extra+=WindowMetadataMutation.Put(id,ShellMetadata.windowOptions,options.copy(minimized=false))
+                    val contextChanged=(owner is ShellMembership.Tiled && owner.workspace!=source.activeRow) ||
+                        (owner is ShellMembership.Focus && owner.task!=source.activeTask) ||
+                        (owner is ShellMembership.Canopy && owner.workspace!=source.activeCanopy)
+                    val revealTrack = command.recall && owner is ShellMembership.Tiled &&
+                        (recalled != null || transitions.applied?.windows?.get(id)?.interactive != true)
+                    if(!fact.minimized && fact.contentReady && options?.minimized!=true && !contextChanged &&
+                        !revealTrack && extra.isEmpty())
+                        return stateOnly(source.copy(selected=id))
+                    target=select(source,id,changeContext=true)
+                    navigation=if (revealTrack && recalled != null) ShellNavigation(center=id) else ShellNavigation(reveal=id)
+                }
+                needsPreview = false
+            }
+            is ShellDesktopCommand.Apply, ShellDesktopCommand.Cancel -> error("handled above")
+        }
+        if(command is ShellDesktopCommand.CreateTask || command is ShellDesktopCommand.MergeTask ||
+            command is ShellDesktopCommand.SwitchMode && target.mode == ShellDesktopMode.FOCUS && target.tasks.isNotEmpty()) {
+            val task=target.tasks.first {it.id==target.activeTask}
+            val fitted=focus.fit(task,workingFacts)
+                ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,task.members.map {it.id})
+            target=target.withTopology(tasks=target.tasks.map {if(it.id==task.id)fitted.first else it})
+            if(fitted.second.isNotEmpty())workingFacts=FactOverrides(workingFacts,fitted.second)
+        }
+        return layout(command, source, target, anchor, prefs, workingFacts, needsPreview, navigation, freeVisible, freeMinimized,
+            freeReflow, extra, forced, focusEdit, actual, frameGestureOwner, recalledWindow)
+    }
+
+    private fun layout(
+        command: ShellDesktopCommand, source: ShellDesktopSnapshot, target: ShellDesktopSnapshot, anchor: ShellPose,
+        prefs: DesktopPreferences, workingFacts: Map<WindowId, ShellWindowFacts>, previewRequested: Boolean,
+        navigation: ShellNavigation? = null, freeVisible: List<WindowId> = emptyList(),
+        freeMinimized: Set<WindowId> = LinkedHashSet(), freeReflow: Boolean = true,
+        extra: List<WindowMetadataMutation> = emptyList(), forced: Set<WindowId> = emptySet(),
+        focusEdit: WindowId? = null,
+        sourceFacts: Map<WindowId,ShellWindowFacts> = workingFacts,
+        frameGestureOwner: WindowId? = null,
+        recalledWindow: WindowId? = null,
+    ): ShellCommandResult {
+        val base: ShellDesktopPlan? = if (target.mode == ShellDesktopMode.FREEFORM) null else {
+            val applied=transitions.applied
+            val reuse=reuseGeometry()
+            val invalidated=if(command is ShellDesktopCommand.Restore)
+                forced.filterTo(LinkedHashSet()) {metadata.get(it,ShellMetadata.windowOptions)?.minimized==true}
+                else forced
+            val canopyInsertion = (command as? ShellDesktopCommand.Join)?.let { join ->
+                (join.destination as? ShellDestination.Canopy)?.takeIf { it.center != null }
+                    ?.let { ShellCanopyInsertion(join.ids.first(), it.drag) }
+            }
+            val input=ShellLayoutInput(source,target,metadata.revision,workingFacts,anchor,prefs,
+                target.membership.keys,navigation,focusEdit=focusEdit,
+                geometrySource=applied,invalidated=invalidated,reuseGeometry=reuse,
+                canopyEdit=command as? ShellDesktopCommand.EditCanopyMember, canopyInsertion=canopyInsertion,
+                tiledMoved=(command as? ShellDesktopCommand.Move)?.ids?.toSet().orEmpty())
+            val viewportOnly=command is ShellDesktopCommand.Move && target.topology === source.topology ||
+                command is ShellDesktopCommand.Navigate ||
+                command is ShellDesktopCommand.Select ||
+                command is ShellDesktopCommand.Configure ||
+                command is ShellDesktopCommand.Restore && invalidated.isEmpty()
+            val geometry=applied?.tiledGeometry
+            // A row switch changes only activeRow. Reusing the committed row geometry keeps it a
+            // pose-only transaction instead of re-solving sizes and waiting on content preparation.
+            val rowSwitchOnly = target.mode == ShellDesktopMode.TILED && source.mode == ShellDesktopMode.TILED &&
+                target.activeRow != source.activeRow && target.membership === source.membership &&
+                target.rows.map { it.id } == source.rows.map { it.id } &&
+                target.rows.indices.all { target.rows[it].columns === source.rows[it].columns }
+            val canReuse=viewportOnly && reuse && (target.topology===source.topology || rowSwitchOnly) &&
+                applied?.topology?.topology===source.topology
+            val planned=when {
+                canReuse && target.mode==ShellDesktopMode.TILED && geometry!=null ->tiled.reproject(input,geometry)
+                canReuse && target.mode==ShellDesktopMode.FOCUS && applied?.focusGeometry!=null ->focus.reproject(input,applied.focusGeometry)
+                else ->strategies.getValue(target.mode).plan(input)
+            }
+            when (val result = planned) {
+                is ShellPlanResult.Rejected -> return ShellCommandResult.Rejected(result.reason, result.windows)
+                is ShellPlanResult.Success -> result.plan
+            }
+        }
+        val freeResult = if (freeVisible.isNotEmpty() || freeMinimized.isNotEmpty()) {
+            val all = freeVisible + freeMinimized
+            val memories = all.associateWith { id ->
+                workingFacts[id]?.let { fact ->
+                    // Moving an already visible window keeps the pixels it is currently displaying.
+                    if (command is ShellDesktopCommand.Remove && command.retainPlacement ||
+                        id == recalledWindow && fact.contentReady && !fact.minimized) null else freeMemory(fact)
+                }
+            }
+            if (source.mode != ShellDesktopMode.FREEFORM && target.mode != ShellDesktopMode.FREEFORM && freeReflow) {
+                val eye = viewer() ?: anchor.compose(ShellPose(com.pico.spatial.core.math.Vector3(0f, 0f,
+                    prefs.distanceM / anchor.scale))).position
+                ShellDetachedLayout.plan(freeVisible, freeMinimized, workingFacts, memories, base!!, eye,
+                    releaseInPlace = command is ShellDesktopCommand.Remove)
+            } else {
+                val occupied = if (freeReflow) sourceFacts.values.filter {
+                    it.id !in source.membership && it.id !in all && !it.minimized
+                } else emptyList()
+                val ordered = if (freeReflow && source.selected in freeVisible)
+                    listOfNotNull(source.selected) + freeVisible.filter { it != source.selected } else freeVisible
+                ShellFreeLayout.plan(ordered, freeMinimized, workingFacts, memories, anchor, prefs, freeReflow,
+                    if (freeReflow) viewerFrame() else null, occupied)
+            }
+        } else null
+        if (freeResult != null && freeResult.rejected.isNotEmpty())
+            return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, freeResult.rejected)
+        val windows=if(freeResult==null)base?.windows.orEmpty() else LinkedHashMap<WindowId,ShellPlannedWindow>(base?.windows.orEmpty())
+            .also {it.putAll(freeResult.windows)}
+        val mutations = ArrayList<WindowMetadataMutation>(base?.metadata ?: emptyList())
+        mutations += extra
+        // Entering management stores the untouched free size once; quantization never overwrites it later.
+        if(target.membership !== source.membership)for (id in target.membership.keys) {
+            if(id in source.membership)continue
+            val fact = sourceFacts[id] ?: continue
+            if (freeMemory(fact) != null) continue
+            val presentation = metadata.get(id, ShellMetadata.presentation)
+            mutations += WindowMetadataMutation.Put(id, ShellMetadata.freeLayout,
+                ShellFreeLayoutMemory(fact.sizing.width, fact.sizing.height, fact.pixelsPerMeter,
+                    fact.freeReferenceDistance ?: presentation?.referenceDistance, fact.freeDistanceScaleBase ?: presentation?.distanceScaleBase ?: 1f))
+        }
+        if (freeResult != null) {
+            for (id in freeVisible) {
+                val fact = workingFacts[id] ?: continue
+                val size = windows[id]?.size ?: continue
+                if (freeMemory(fact) == null) {
+                    val presentation = metadata.get(id, ShellMetadata.presentation)
+                    mutations += WindowMetadataMutation.Put(id, ShellMetadata.freeLayout,
+                        ShellFreeLayoutMemory(size.width, size.height, fact.pixelsPerMeter,
+                            fact.freeReferenceDistance ?: presentation?.referenceDistance, fact.freeDistanceScaleBase ?: presentation?.distanceScaleBase ?: 1f))
+                }
+                val options = metadata.get(id, ShellMetadata.windowOptions) ?: ShellWindowOptions()
+                if (options.minimized) mutations += WindowMetadataMutation.Put(id, ShellMetadata.windowOptions, options.copy(minimized = false))
+            }
+            for (id in freeMinimized) {
+                val options = metadata.get(id, ShellMetadata.windowOptions) ?: ShellWindowOptions()
+                if (!options.minimized) mutations += WindowMetadataMutation.Put(id, ShellMetadata.windowOptions, options.copy(minimized = true))
+            }
+        }
+        val limited = LinkedHashMap<WindowId, ShellPlanRejection>(base?.limited ?: emptyMap())
+        freeResult?.limited?.let(limited::putAll)
+        val plan = (base?.copy(windows = windows, metadata = mutations, limited = limited)
+            ?: ShellDesktopPlan(source.revision, metadata.revision, target, windows, emptySet(), mutations, anchor, prefs, limited))
+        val affected = LinkedHashSet(affectedPlanWindows(transitions.applied, windows))
+        affected += forced.filter { it in windows }
+        // This is presentation ownership, not geometry invalidation or a content-size change.
+        if (frameGestureOwner != null && frameGestureOwner in windows) affected += frameGestureOwner
+        val complete = plan.copy(affected = affected, frameGestureOwner = frameGestureOwner, recalledWindow = recalledWindow)
+        val id = nextPreview++
+        if (previewRequested) {
+            preview = id to complete
+            return ShellCommandResult.Preview(id, complete)
+        }
+        preview = null
+        return transitions.submit(id, complete)
+    }
+
+    private fun stateOnly(target: ShellDesktopSnapshot): ShellCommandResult {
+        preview = null
+        if (target == desktop.state.value) return ShellCommandResult.Unchanged
+        if (!desktop.commit(desktop.state.value.revision, target)) return rejected(ShellPlanRejection.STALE_REVISION)
+        return ShellCommandResult.Accepted(nextPreview++)
+    }
+
+    /**
+     * Navigation that only moves selection/context state, published without facts or a layout plan.
+     * Null means the action still needs a planned viewport/presentation transaction.
+     */
+    private fun navigateState(action: DesktopAction, source: ShellDesktopSnapshot): ShellCommandResult? = when (action) {
+        DesktopAction.PREVIOUS_WINDOW, DesktopAction.NEXT_WINDOW ->
+            if (source.mode == ShellDesktopMode.FOCUS || source.mode == ShellDesktopMode.CANOPY) focusStep(source, action == DesktopAction.NEXT_WINDOW) else null
+        DesktopAction.PREVIOUS_CONTEXT, DesktopAction.NEXT_CONTEXT -> when (source.mode) {
+            ShellDesktopMode.FREEFORM -> ShellCommandResult.Unchanged
+            ShellDesktopMode.TILED, ShellDesktopMode.FOCUS -> null
+            ShellDesktopMode.CANOPY -> null
+        }
+    }
+
+    /** Only the active bounded task is visited; no cold member/fact scan. */
+    private fun focusStep(source: ShellDesktopSnapshot, forward: Boolean): ShellCommandResult {
+        val members = source.activeMembers()
+        if (members.isEmpty()) return rejected(ShellPlanRejection.EMPTY_SELECTION)
+        val current = members.indexOf(source.selected)
+        val index = if (current < 0) (if (forward) 0 else members.lastIndex)
+            else (current + (if (forward) 1 else -1)).coerceIn(0, members.lastIndex)
+        return stateOnly(source.copy(selected = members[index]))
+    }
+    /** Local changes do not enumerate unrelated cold records. Explicit full iteration stays lazy. */
+    private class FactOverrides(
+        private val base: Map<WindowId,ShellWindowFacts>,
+        private val changes: Map<WindowId,ShellWindowFacts>,
+    ): AbstractMap<WindowId,ShellWindowFacts>() {
+        override fun get(key: WindowId)=changes[key]?:base[key]
+        override fun containsKey(key: WindowId)=key in changes || key in base
+        override val entries: Set<Map.Entry<WindowId,ShellWindowFacts>> = object: AbstractSet<Map.Entry<WindowId,ShellWindowFacts>>() {
+            override val size get()=base.size
+            override fun iterator(): Iterator<Map.Entry<WindowId,ShellWindowFacts>> {
+                val source=base.entries.iterator()
+                return object: Iterator<Map.Entry<WindowId,ShellWindowFacts>> {
+                    override fun hasNext()=source.hasNext()
+                    override fun next(): Map.Entry<WindowId,ShellWindowFacts> {
+                        val entry=source.next()
+                        return changes[entry.key]?.let {java.util.AbstractMap.SimpleImmutableEntry(entry.key,it)}?:entry
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * A valid focus memory restores the real content target; the coordinator still performs the
+     * resize. Illegal memory is ignored so the strategy derives a fresh layout instead.
+     */
+    private fun restoreFocusSizes(ids: List<WindowId>,
+        facts: Map<WindowId, ShellWindowFacts>): Map<WindowId, ShellWindowFacts> {
+        val restored=LinkedHashMap<WindowId,ShellWindowFacts>()
+        for (id in ids) {
+            val fact = facts[id] ?: continue
+            val memory = metadata.get(id, ShellMetadata.focusLayout)?.takeIf(::validFocusMemory) ?: continue
+            if (memory.widthPx !in fact.sizing.minWidth..fact.sizing.maxWidth ||
+                memory.heightPx !in fact.sizing.minHeight..fact.sizing.maxHeight) continue
+            if (memory.widthPx == fact.sizing.width && memory.heightPx == fact.sizing.height) continue
+            restored[id]=fact.copy(sizing=fact.sizing.copy(width=memory.widthPx,height=memory.heightPx))
+        }
+        return if(restored.isEmpty())facts else FactOverrides(facts,restored)
+    }
+
+    private fun rowSwitch(source: ShellDesktopSnapshot, delta: Int): ShellDesktopSnapshot? {
+        val row = source.adjacentTrack(delta) ?: return null
+        return source.copy(activeRow = row.id, selected = selectedForRow(source, row))
+    }
+
+    /** Preserve a selection already in the target row; otherwise take the column nearest its focus. */
+    private fun selectedForRow(source: ShellDesktopSnapshot, row: ShellDesktopRow): WindowId? {
+        val current = source.selected
+        if (current != null && source.membership[current]?.let {
+                it is ShellMembership.Tiled && it.workspace == row.id
+            } == true) return current
+        if (row.columns.isEmpty()) return null
+        val applied = transitions.applied
+        val geometry = applied?.tiledGeometry?.rows?.get(row.id)
+        val column = if (geometry == null) row.columns.first() else {
+            row.columns.indices.minByOrNull { index ->
+                val first = geometry.positions[row.columns[index].slot.id]
+                if (first == null) Double.POSITIVE_INFINITY else abs(geometry.arcs[first] - row.focusU)
+            }?.let(row.columns::get) ?: row.columns.first()
+        }
+        return column.slot.id
+    }
+
+    private fun select(source: ShellDesktopSnapshot, id: WindowId, changeContext: Boolean): ShellDesktopSnapshot {
+        val owner = source.membership[id]
+        return when {
+            owner is ShellMembership.Tiled && changeContext -> source.copy(selected = id, activeRow = owner.workspace)
+            owner is ShellMembership.Focus && changeContext -> source.copy(selected = id, activeTask = owner.task)
+            owner is ShellMembership.Canopy && changeContext -> source.copy(selected = id, activeCanopy = owner.workspace)
+            else -> source.copy(selected = id)
+        }
+    }
+
+    private data class Conversion(val target: ShellDesktopSnapshot?, val unmigratable: List<WindowId> = emptyList())
+
+    private fun emptyMode(source: ShellDesktopSnapshot, mode: ShellDesktopMode): ShellDesktopSnapshot {
+        val tiled = mode == ShellDesktopMode.TILED
+        val rows = if (tiled) ShellDesktopRow.emptyTracks else emptyList()
+        return source.withTopology(rows, emptyList(), emptyList()).copy(mode = mode,
+            activeRow = if (tiled) source.activeRow ?: source.tiledReading?.active ?: ShellWorkspaceId.defaultTrack else null,
+            activeTask = null, selected = null)
+    }
+
+    private fun initialTiledWindow(row: ShellDesktopRow?, facts: Map<WindowId, ShellWindowFacts>): WindowId? {
+        val visible = row?.columns.orEmpty().map { it.slot.id }.filter { facts[it]?.minimized == false }
+        return visible.getOrNull(visible.size / 2)
+    }
+
+    /** Full-set editing preserves surviving topology and adds only newly checked free windows. */
+    private fun replaceMembers(source: ShellDesktopSnapshot, ids: List<WindowId>,
+        facts: Map<WindowId, ShellWindowFacts>, anchor: ShellPose): ShellDesktopSnapshot? {
+        val base = source.without(source.membership.keys - ids.toSet())
+        val added = ids.filter { it !in source.membership }
+        if (added.isEmpty()) return base
+        val destination = if (source.mode == ShellDesktopMode.TILED) ShellDestination.Workspace(base.activeRow)
+            else ShellDestination.Task(base.activeTask)
+        return insert(base, added, destination, facts, anchor, emptyMap())
+    }
+
+    /** Only the outgoing committed viewport is retained. A cancelled plan never publishes it. */
+    private fun tiledReading(source: ShellDesktopSnapshot): ShellTiledReading {
+        val geometry = transitions.applied?.tiledGeometry
+        val tracks = buildMap {
+            for (row in source.rows) {
+                if (row.columns.isEmpty()) continue
+                val data = geometry?.rows?.get(row.id)
+                // A close may have removed a column before the next scene reflow.
+                val columns = data?.ids?.map { (source.membership[it] as? ShellMembership.Tiled)?.column }
+                    ?: row.columns.map { it.id }
+                put(row.id, ShellTiledReading.Track(row.focusU, columns, data?.arcs.orEmpty()))
+            }
+        }
+        return ShellTiledReading(checkNotNull(source.activeRow), tracks)
+    }
+
+    /** Discard only the obsolete axis of a historical edit, never relax a live slot lock. */
+    private fun restoredSlot(id: WindowId, memory: ShellTiledLayoutMemory, fact: ShellWindowFacts): ShellSlot {
+        val width = tiled.widthRange(fact)?.contains(memory.widthCells) == true
+        val height = tiled.heightRange(fact)?.contains(memory.heightCells) == true
+        return ShellSlot(id, if (height) memory.heightCells else 0, height && memory.heightLocked,
+            if (width) memory.widthCells else 0, width && memory.widthLocked)
+    }
+
+    private fun tiledTarget(ids: List<WindowId>, source: ShellDesktopSnapshot,
+        facts: Map<WindowId, ShellWindowFacts>, selected: WindowId?, anchor: ShellPose): ShellDesktopSnapshot {
+        val columnsByTrack = ShellWorkspaceId.tracks.associateWith { ArrayList<ShellColumn>() }
+        val remembered = ids.mapNotNull { id ->
+            metadata.get(id, ShellMetadata.tiledLayout)?.takeIf(::validTiledMemory)?.let { it to id }
+        }
+        val workspaces = remembered.groupBy { it.first.workspace }.values.sortedWith(compareBy(
+            { group -> group.minOf { it.first.rowOrder } }, { group -> group.first().first.workspace }))
+        val reserved = remembered.mapTo(HashSet()) { ShellColumnId(it.first.column) }
+        val restored = HashSet<ShellColumnId>()
+        fun nextColumn(): ShellColumnId {
+            var column: ShellColumnId
+            do { column = desktop.columnId() } while (!reserved.add(column))
+            return column
+        }
+        for (workspace in workspaces) {
+            val order = workspace.minOf { it.first.rowOrder }
+            val track = ShellWorkspaceId.tracks[order.coerceAtMost(ShellWorkspaceId.tracks.lastIndex)]
+            val columns = columnsByTrack.getValue(track)
+            for ((memory, id) in workspace.sortedWith(compareBy({ it.first.columnOrder }, { it.first.column }, { it.second.raw }))) {
+                val savedColumn = ShellColumnId(memory.column)
+                val column = if (restored.add(savedColumn)) savedColumn else nextColumn()
+                columns += ShellColumn(column, restoredSlot(id, memory, facts.getValue(id)))
+            }
+        }
+        val covered = remembered.mapTo(HashSet()) { it.second }
+        val fresh = ids.filter { it !in covered }
+        fun add(track: ShellWorkspaceId, order: List<WindowId>) {
+            columnsByTrack.getValue(track).addAll(order.map { id -> ShellColumn(nextColumn(), ShellSlot(id, 0)) })
+        }
+        if (source.mode == ShellDesktopMode.FOCUS) {
+            source.tasks.forEachIndexed { index, task ->
+                val track = ShellWorkspaceId.tracks[index.coerceAtMost(ShellWorkspaceId.tracks.lastIndex)]
+                val members = task.members.filter { it.id in fresh }
+                add(track, tiledReadingOrder(members.map { Triple(it.id, it.xM, it.yM) }))
+            }
+            add(ShellWorkspaceId.defaultTrack, tiledReadingOrder(entries(fresh.filter { it !in source.membership }, facts, anchor)))
+        } else {
+            add(source.tiledReading?.active ?: ShellWorkspaceId.defaultTrack, tiledReadingOrder(entries(fresh, facts, anchor)))
+        }
+        val rows = columnsByTrack.map { (track, columns) -> ShellDesktopRow(track, columns) }
+        val active = source.tiledReading?.active ?: rows.firstOrNull { row -> row.columns.any { it.slot.id == selected } }?.id
+            ?: ShellWorkspaceId.defaultTrack
+        return source.withTopology(rows, emptyList(), emptyList()).copy(mode = ShellDesktopMode.TILED, activeRow = active,
+            activeTask = null, selected = selected?.takeIf { it in ids } ?: ids.firstOrNull())
+    }
+
+    private fun focusTarget(ids: List<WindowId>, source: ShellDesktopSnapshot,
+        facts: Map<WindowId, ShellWindowFacts>, selected: WindowId?, anchor: ShellPose): Conversion {
+        // Freeform has no task structure: entering focus is one explicit task, never a silent split.
+        if (source.mode == ShellDesktopMode.FREEFORM) {
+            val ordered = readingOrder(ids, facts, anchor)
+            // SwitchMode and task edits share the existing legal real-size fit below request().
+            val single = ShellTask(desktop.taskId(), ordered.map { ShellTaskMember(it, 0.0, 0.0) })
+            return Conversion(focusTargetOf(source, listOf(single), ids, selected))
+        }
+        val tasks = ArrayList<ShellTask>()
+        val fallback = LinkedHashSet<WindowId>()
+        val byTask = LinkedHashMap<Long, MutableList<Pair<ShellFocusLayoutMemory, WindowId>>>()
+        for (id in ids) {
+            val memory = metadata.get(id, ShellMetadata.focusLayout)?.takeIf(::validFocusMemory)
+            if(memory==null) {fallback+=id;continue}
+            byTask.getOrPut(memory.task) { ArrayList() } += memory to id
+        }
+        for ((raw, entries) in byTask.entries.sortedBy { it.key }) {
+            val ordered = entries.sortedWith(compareBy({ it.first.order }, { it.second.raw }))
+            val task = ShellTask(ShellTaskId(raw), ordered.map { (memory, id) -> ShellTaskMember(id, memory.xM, memory.yM) })
+            val arranged = focus.arrange(task, facts)
+            if (arranged == null) ordered.forEach { fallback += it.second } else tasks += arranged
+        }
+        if (fallback.isNotEmpty()) {
+            // Whole tiled columns stay the unit; a wide band legitimately fills one task across columns.
+            val units = (if (source.mode == ShellDesktopMode.TILED) focus.unitsFromTiled(source.rows, fallback) else emptyList()) +
+                readingOrder(fallback.filter { it !in source.membership }, facts, anchor).map { listOf(it) }
+            val converted = focus.convert(units, facts, desktop::taskId)
+            if (converted.unmigratable.isNotEmpty()) return Conversion(null, converted.unmigratable)
+            tasks += converted.tasks
+        }
+        if (tasks.isEmpty()) return Conversion(null)
+        return Conversion(focusTargetOf(source, tasks, ids, selected))
+    }
+
+    private fun focusTargetOf(source: ShellDesktopSnapshot, tasks: List<ShellTask>, ids: List<WindowId>,
+        selected: WindowId?): ShellDesktopSnapshot {
+        val active = tasks.firstOrNull { task -> task.members.any { it.id == selected } }?.id ?: tasks.first().id
+        return source.withTopology(emptyList(), tasks, emptyList()).copy(mode = ShellDesktopMode.FOCUS, activeRow = null,
+            activeTask = active, selected = selected?.takeIf { it in ids } ?: ids.firstOrNull(),
+        )
+    }
+
+    /** A move may temporarily empty its destination row or task before reinserting the window. */
+    private fun moveBase(source: ShellDesktopSnapshot, ids: List<WindowId>, destination: ShellDestination): ShellDesktopSnapshot {
+        val base = source.without(ids.toSet())
+        return when (destination) {
+            is ShellDestination.Canopy -> base
+            is ShellDestination.Workspace -> base
+            is ShellDestination.Task -> {
+                val taskId = destination.id ?: return base
+                val original = source.tasks.firstOrNull { it.id == taskId } ?: return base
+                if (base.tasks.any { it.id == taskId }) return base
+                base.withTopology(tasks = base.tasks + original.copy(members = emptyList())).copy(activeTask = taskId)
+            }
+        }
+    }
+
+    /** One Join intent for the production transaction and its read-only tutorial landing guide. */
+    private fun joinLayout(source:ShellDesktopSnapshot,ids:List<WindowId>,destination:ShellDestination,
+        keepViewport:Boolean,actual:Map<WindowId,ShellWindowFacts>,anchor:ShellPose,
+        hypothetical:Boolean=false):Pair<ShellDesktopSnapshot,ShellNavigation?>? {
+        var nextId=-1L
+        var target=insert(source,ids,destination,actual,anchor,emptyMap(),
+            newColumnId=if(hypothetical)({ShellColumnId(nextId--)}) else desktop::columnId) ?: return null
+        if(keepViewport)target=target.copy(activeRow=source.activeRow)
+        val receiver=destination as? ShellDestination.Workspace
+        val occupied=receiver?.id?.let {id ->source.rows.firstOrNull {it.id==id}}?.columns?.isNotEmpty()==true
+        var navigation:ShellNavigation?=null
+        if(receiver?.centerOnDrop==true)navigation=ShellNavigation(center=ids.first())
+        else if(target.mode==ShellDesktopMode.TILED && !occupied) {
+            val rowId = receiver?.id ?: target.activeRow
+            val center=initialTiledWindow(target.rows.firstOrNull {it.id==rowId},actual)
+            if(center!=null) {target=target.copy(selected=center);navigation=ShellNavigation(center=center)}
+        } else if(!keepViewport && target.mode!=ShellDesktopMode.TILED)navigation=ShellNavigation(center=ids.first())
+        return target to navigation
+    }
+
+    /** No preview publication, metadata write or stable-ID allocation for an instructional highlight. */
+    fun lessonTiledJoinPlan(id:WindowId,destination:ShellDestination,base:ShellDesktopPlan):ShellDesktopPlan? {
+        val source=desktop.state.value
+        val actual=facts()
+        val (target,navigation)=joinLayout(source,listOf(id),destination,true,actual,base.reference,hypothetical=true) ?: return null
+        return (tiled.plan(ShellLayoutInput(source,target,metadata.revision,actual,base.reference,base.preferences,
+            navigation=navigation,geometrySource=base,reuseGeometry=reuseGeometry())) as? ShellPlanResult.Success)?.plan
+    }
+
+    private fun insert(source: ShellDesktopSnapshot, ids: List<WindowId>, destination: ShellDestination,
+        facts: Map<WindowId, ShellWindowFacts>, anchor: ShellPose,
+        sourceColumns: Map<WindowId, Pair<ShellWorkspaceId, ShellColumn>>,
+        newColumnId:()->ShellColumnId=desktop::columnId): ShellDesktopSnapshot? {
+        val usedColumns by lazy {
+            source.rows.flatMapTo(hashSetOf()) { row -> row.columns.map { it.id } }
+                .apply { sourceColumns.values.forEach { add(it.second.id) } }
+        }
+        fun column(id: WindowId, workspace: ShellWorkspaceId? = null): ShellColumn {
+            val previous = sourceColumns[id]
+            if (previous != null && previous.first == workspace) return previous.second
+            var columnId: ShellColumnId
+            do { columnId = newColumnId() } while (!usedColumns.add(columnId))
+            val slot = previous?.second?.slot ?: metadata.get(id, ShellMetadata.tiledLayout)
+                ?.takeIf(::validTiledMemory)?.let { restoredSlot(id, it, facts.getValue(id)) } ?: ShellSlot(id, 0)
+            return ShellColumn(columnId, slot)
+        }
+        return when (destination) {
+            is ShellDestination.Canopy -> {
+                val members = source.canopy.toMutableList()
+                val workspace = destination.workspace ?: source.activeCanopy
+                val previous = desktop.state.value
+                for (id in ids) {
+                    val fact = facts.getValue(id)
+                    val home = previous.membership[id] as? ShellMembership.Canopy
+                    val size = if (home != null && (home.workspace != previous.activeCanopy || fact.minimized))
+                        previous.topology.canopyByWorkspace.getValue(home.workspace).first { it.id == id }.contentSize else null
+                    val natural = ShellCanopyLayout.member(id, fact, workspace, size)
+                    val center = destination.center
+                    val slot = if (center == null) natural
+                        else ShellCanopyBounds.confine(natural.copy(
+                            x = kotlin.math.round(center.first - natural.width / 2),
+                            y = kotlin.math.round(center.second - natural.height / 2)))
+                    members += slot ?: return null
+                }
+                source.withTopology(canopy = members).copy(selected = ids.first())
+            }
+            is ShellDestination.Workspace -> {
+                if (source.mode == ShellDesktopMode.FOCUS) return null
+                val rows = if (source.mode == ShellDesktopMode.TILED) source.rows else ShellDesktopRow.emptyTracks
+                val rowId = destination.id ?: source.activeRow ?: ShellWorkspaceId.defaultTrack
+                val row = rows.firstOrNull { it.id == rowId } ?: return null
+                val columns = row.columns.toMutableList()
+                val additions = tiledReadingOrder(entries(ids, facts, anchor)).map { id -> column(id, row.id) }
+                columns.addAll(destination.index.coerceIn(0, columns.size), additions)
+                source.withTopology(rows.map { if (it.id == rowId) it.copy(columns = columns) else it }, emptyList())
+                    .copy(mode = ShellDesktopMode.TILED, activeRow = rowId, activeTask = null, selected = ids.first())
+            }
+            is ShellDestination.Task -> {
+                if (source.mode == ShellDesktopMode.TILED) return null
+                val ordered = readingOrder(ids, facts, anchor)
+                if (destination.id == null) {
+                    val task = ShellTask(desktop.taskId(), ordered.map { ShellTaskMember(it, 0.0, 0.0) })
+                    source.withTopology(emptyList(), source.tasks + task).copy(mode = ShellDesktopMode.FOCUS,
+                        activeRow = null, activeTask = task.id, selected = ordered.first())
+                } else {
+                    val task = source.tasks.firstOrNull { it.id == destination.id } ?: return null
+                    val members = task.members.toMutableList()
+                    val at = if (destination.index != Int.MAX_VALUE) destination.index.coerceIn(0, members.size) else members.size
+                    members.addAll(at, ordered.map { ShellTaskMember(it, 0.0, 0.0) })
+                    source.withTopology(tasks = source.tasks.map {
+                        if (it.id == task.id) it.copy(members = members) else it
+                    }).copy(mode = ShellDesktopMode.FOCUS, activeTask = task.id, selected = ordered.first())
+                }
+            }
+        }
+    }
+
+    private fun entries(ids: List<WindowId>, facts: Map<WindowId, ShellWindowFacts>,
+        anchor: ShellPose): List<Triple<WindowId, Double, Double>> =
+        ids.map { id -> local(id, facts, anchor)?.let { Triple(id, it.first, it.second) } ?: Triple(id, 0.0, 0.0) }
+
+    private fun local(id: WindowId, facts: Map<WindowId, ShellWindowFacts>, anchor: ShellPose): Pair<Double, Double>? {
+        val fact = facts[id] ?: return null
+        val local = anchor.relative(fact.pose).position
+        if (!local.x.isFinite() || !local.y.isFinite()) return null
+        return local.x.toDouble() to local.y.toDouble()
+    }
+
+    private fun readingOrder(ids: List<WindowId>, facts: Map<WindowId, ShellWindowFacts>, anchor: ShellPose): List<WindowId> {
+        val entries = ids.map { id -> local(id, facts, anchor)?.let { Triple(id, it.first, it.second) } ?: Triple(id, 0.0, 0.0) }
+        return entries.sortedWith(compareByDescending<Triple<WindowId, Double, Double>> { it.third }
+            .thenBy { it.second }.thenBy { it.first.raw }).map { it.first }
+    }
+
+    private fun tiledReadingOrder(entries: List<Triple<WindowId, Double, Double>>): List<WindowId> =
+        entries.sortedWith(compareBy({ it.second }, { it.first.raw })).map { it.first }
+
+    /**
+     * In-place editing is limited to the visible member of the active focus task; a background or
+     * non-focus target is an explicit rejection instead of a preview the layout would not honour.
+     */
+    private fun focusEditTarget(source: ShellDesktopSnapshot, facts: Map<WindowId, ShellWindowFacts>,
+        id: WindowId): Pair<ShellTaskMember, ShellWindowFacts>? {
+        if (source.mode != ShellDesktopMode.FOCUS) return null
+        val fact = facts[id] ?: return null
+        if (!fact.manageable || fact.minimized) return null
+        val owner = source.membership[id] as? ShellMembership.Focus ?: return null
+        if (owner.task != source.activeTask) return null
+        val member = source.tasks.firstOrNull { it.id == owner.task }?.members?.firstOrNull { it.id == id }
+            ?: return null
+        return member to fact
+    }
+
+    private fun focusEditRejection(source: ShellDesktopSnapshot, facts: Map<WindowId, ShellWindowFacts>,
+        id: WindowId): ShellPlanRejection = when {
+        source.mode != ShellDesktopMode.FOCUS -> ShellPlanRejection.INVALID_CONSTRAINTS
+        facts[id]?.manageable != true -> ShellPlanRejection.UNKNOWN_WINDOW
+        else -> ShellPlanRejection.INVALID_CONSTRAINTS
+    }
+
+    private fun validTiledMemory(memory: ShellTiledLayoutMemory): Boolean =
+        memory.workspace >= 0 && memory.rowOrder >= 0 && memory.column >= 0 &&
+            memory.columnOrder >= 0 &&
+            memory.widthCells in 1..ShellDesktopDefaults.MAX_WIDTH &&
+            memory.heightCells in 1..ShellDesktopDefaults.MAX_HEIGHT
+
+    private fun validFocusMemory(memory: ShellFocusLayoutMemory): Boolean =
+        memory.task >= 0 && memory.order >= 0 && memory.xM.isFinite() && memory.yM.isFinite() &&
+            memory.widthPx > 0 && memory.heightPx > 0
+
+    private fun freeMemory(fact: ShellWindowFacts): ShellFreeLayoutMemory? =
+        metadata.get(fact.id, ShellMetadata.freeLayout)?.takeIf {
+            it.widthPx in fact.sizing.minWidth..fact.sizing.maxWidth &&
+                it.heightPx in fact.sizing.minHeight..fact.sizing.maxHeight
+        }
+
+    private fun rejected(reason: ShellPlanRejection, windows: List<WindowId> = emptyList()) =
+        ShellCommandResult.Rejected(reason, windows)
+}

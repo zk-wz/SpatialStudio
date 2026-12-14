@@ -1,0 +1,33 @@
+<resources>
+    <string name="audio_widget_no_player">No Guest player</string>
+    <string name="audio_widget_no_player_hint">Open a player that supports media controls in Linux.</string>
+    <string name="audio_widget_no_title">Track title unavailable</string>
+    <string name="audio_widget_no_artist">Artist unavailable</string>
+    <string name="audio_widget_read_only">%1$s · Controls unavailable</string>
+    <string name="audio_widget_change_player">Switch player · %1$s</string>
+    <string name="audio_widget_unknown_time">–:––</string>
+    <string name="audio_widget_time_pair">%1$s / %2$s</string>
+    <string name="audio_widget_seek">Playback position</string>
+    <string name="audio_widget_mode_list">In order</string>
+    <string name="audio_widget_mode_track">Repeat one</string>
+    <string name="audio_widget_mode_playlist">Repeat all</string>
+    <string name="audio_widget_mode_shuffle">Shuffle</string>
+    <string name="audio_widget_mode_unavailable">No mode</string>
+    <string name="audio_widget_change_mode">Playback mode: %1$s</string>
+    <string name="audio_widget_previous">Previous track</string>
+    <string name="audio_widget_play">Play</string>
+    <string name="audio_widget_pause">Pause</string>
+    <string name="audio_widget_next">Next track</string>
+    <string name="audio_widget_settings">Spatial speaker settings</string>
+    <string name="audio_widget_start_color">Start color</string>
+    <string name="audio_widget_end_color">End color</string>
+    <string name="audio_widget_hue">Hue</string>
+    <string name="audio_widget_saturation">Saturation</string>
+    <string name="audio_widget_value">Brightness</string>
+    <string name="audio_widget_hue_value">%1$d°</string>
+    <string name="audio_widget_amplitude">Amplitude</string>
+    <string name="audio_widget_percent">%1$d%%</string>
+    <string name="audio_widget_rings">Rings</string>
+    <string name="audio_widget_segments">Bands</string>
+    <string name="audio_widget_count_choice">%1$s: %2$d</string>
+</resources>

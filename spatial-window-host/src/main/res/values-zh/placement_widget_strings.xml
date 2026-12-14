@@ -1,0 +1,5 @@
+<resources>
+    <string name="placement_widget_remove">移除小组件</string>
+    <string name="placement_widget_expand">展开面板</string>
+    <string name="placement_widget_collapse">收起面板</string>
+</resources>

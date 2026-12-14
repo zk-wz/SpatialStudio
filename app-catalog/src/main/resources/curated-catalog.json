@@ -1,0 +1,1333 @@
+{
+  "apps": [
+    {
+      "appId": "org.xfce.mousepad",
+      "backend": "native-wayland",
+      "categories": [
+        "Office",
+        "TextEditor"
+      ],
+      "comment": "轻量级 GTK 3 Wayland 文本编辑器",
+      "desktopId": "org.xfce.mousepad.desktop",
+      "execOverride": [
+        "/usr/local/bin/mousepad"
+      ],
+      "homepage": "https://docs.xfce.org/apps/mousepad/start",
+      "icon": "org.xfce.mousepad",
+      "license": "GPL-2.0-or-later",
+      "name": "Mousepad 文本编辑器",
+      "packageName": "mousepad",
+      "validation": "unverified"
+    },
+    {
+      "appId": "chromium",
+      "backend": "native-wayland",
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "comment": "支持PICO Space Pro视频硬件解码",
+      "desktopId": "chromium.desktop",
+      "execOverride": [
+        "/usr/bin/chromium",
+        "--no-sandbox"
+      ],
+      "homepage": "https://www.chromium.org/Home",
+      "icon": "chromium",
+      "license": "BSD-3-Clause",
+      "name": "Chromium特供版",
+      "packageName": "chromium",
+      "validation": "unverified"
+    },
+    {
+      "appId": "firefox",
+      "backend": "native-wayland",
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "comment": "网页浏览、书签与下载管理",
+      "desktopId": "firefox.desktop",
+      "execOverride": [
+        "/usr/bin/env",
+        "MOZ_DISABLE_CONTENT_SANDBOX=1",
+        "MOZ_DISABLE_RDD_SANDBOX=1",
+        "MOZ_DISABLE_UTILITY_SANDBOX=1",
+        "MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1",
+        "MOZ_DISABLE_GMP_SANDBOX=1",
+        "/usr/bin/firefox"
+      ],
+      "homepage": "https://www.firefox.com/",
+      "icon": "firefox",
+      "license": "MPL-2.0",
+      "name": "Firefox 火狐浏览器",
+      "packageName": "firefox",
+      "validation": "unverified"
+    },
+    {
+      "appId": "thunar",
+      "backend": "native-wayland",
+      "categories": [
+        "System",
+        "FileManager"
+      ],
+      "comment": "轻量级 GTK 3 Wayland 文件管理器",
+      "desktopId": "thunar.desktop",
+      "execOverride": [
+        "/usr/local/bin/thunar"
+      ],
+      "homepage": "https://docs.xfce.org/xfce/thunar/start",
+      "icon": "org.xfce.thunar",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-only",
+      "name": "Thunar 文件管理器",
+      "packageName": "thunar",
+      "validation": "unverified"
+    },
+    {
+      "appId": "gimp",
+      "backend": "native-wayland",
+      "categories": [
+        "Graphics",
+        "RasterGraphics",
+        "2DGraphics"
+      ],
+      "comment": "GIMP 3 原生 Wayland 图像编辑器",
+      "desktopId": "gimp.desktop",
+      "execOverride": [
+        "/usr/local/bin/gimp",
+        "--no-splash"
+      ],
+      "homepage": "https://www.gimp.org/",
+      "icon": "gimp",
+      "license": "GPL-3.0-or-later",
+      "name": "GIMP 图像编辑器",
+      "packageName": "gimp",
+      "validation": "unverified"
+    },
+    {
+      "appId": "mpv",
+      "backend": "native-wayland",
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
+      "comment": "Wayland 视频播放器",
+      "desktopId": "mpv.desktop",
+      "execOverride": [
+        "/usr/bin/mpv",
+        "--player-operation-mode=pseudo-gui"
+      ],
+      "homepage": "https://mpv.io/",
+      "icon": "mpv",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+      "name": "mpv",
+      "packageName": "mpv",
+      "validation": "verified"
+    },
+    {
+      "appId": "imv",
+      "backend": "native-wayland",
+      "categories": [
+        "Graphics",
+        "Viewer"
+      ],
+      "comment": "Wayland 图片查看器",
+      "desktopId": "imv.desktop",
+      "execOverride": [
+        "/usr/bin/imv"
+      ],
+      "homepage": "https://sr.ht/~exec64/imv/",
+      "icon": "imv",
+      "license": "MIT",
+      "name": "imv",
+      "packageName": "imv",
+      "validation": "unverified"
+    },
+    {
+      "appId": "libreoffice-writer",
+      "backend": "native-wayland",
+      "categories": [
+        "Office",
+        "WordProcessor"
+      ],
+      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
+      "desktopId": "libreoffice-writer.desktop",
+      "execOverride": [
+        "/usr/local/bin/lowriter"
+      ],
+      "homepage": "https://www.libreoffice.org/",
+      "icon": "libreoffice-writer",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "name": "LibreOffice Writer",
+      "packageName": "libreoffice-fresh",
+      "validation": "unverified"
+    },
+    {
+      "appId": "libreoffice-calc",
+      "backend": "native-wayland",
+      "categories": [
+        "Office",
+        "Spreadsheet"
+      ],
+      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
+      "desktopId": "libreoffice-calc.desktop",
+      "execOverride": [
+        "/usr/local/bin/localc"
+      ],
+      "homepage": "https://www.libreoffice.org/",
+      "icon": "libreoffice-calc",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "name": "LibreOffice Calc",
+      "packageName": "libreoffice-fresh",
+      "validation": "unverified"
+    },
+    {
+      "appId": "libreoffice-impress",
+      "backend": "native-wayland",
+      "categories": [
+        "Office",
+        "Presentation"
+      ],
+      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
+      "desktopId": "libreoffice-impress.desktop",
+      "execOverride": [
+        "/usr/local/bin/loimpress"
+      ],
+      "homepage": "https://www.libreoffice.org/",
+      "icon": "libreoffice-impress",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "name": "LibreOffice Impress",
+      "packageName": "libreoffice-fresh",
+      "validation": "unverified"
+    },
+    {
+      "appId": "qq",
+      "backend": "native-wayland",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "comment": "即时通讯工具",
+      "desktopId": "qq.desktop",
+      "execOverride": [
+        "/opt/QQ/qq",
+        "--no-sandbox",
+        "--disable-gpu-sandbox",
+        "--use-angle=opengles",
+        "--ignore-gpu-blocklist"
+      ],
+      "homepage": "https://im.qq.com/linuxqq/",
+      "icon": "qq",
+      "license": "LicenseRef-QQ",
+      "name": "QQ",
+      "packageName": "linuxqq",
+      "validation": "unverified"
+    },
+    {
+      "appId": "vscode",
+      "backend": "native-wayland",
+      "categories": [
+        "TextEditor",
+        "Development",
+        "IDE"
+      ],
+      "comment": "代码编辑与项目开发",
+      "desktopId": "com.microsoft.VSCode.desktop",
+      "execOverride": [
+        "/usr/share/code/code",
+        "--no-sandbox"
+      ],
+      "homepage": "https://code.visualstudio.com/",
+      "icon": "vscode",
+      "license": "LicenseRef-Microsoft-VSCode",
+      "name": "Visual Studio Code",
+      "packageName": "code",
+      "validation": "unverified"
+    },
+    {
+      "appId": "moonlight",
+      "backend": "native-wayland",
+      "categories": [
+        "Utility",
+        "RemoteAccess"
+      ],
+      "comment": "远程游戏与桌面串流",
+      "desktopId": "com.moonlight_stream.Moonlight.desktop",
+      "execOverride": [
+        "/usr/bin/moonlight"
+      ],
+      "homepage": "https://moonlight-stream.org/",
+      "icon": "moonlight",
+      "license": "GPL-3.0-or-later",
+      "name": "Moonlight",
+      "packageName": "moonlight-qt",
+      "validation": "unverified"
+    },
+    {
+      "appId": "remmina",
+      "backend": "native-wayland",
+      "categories": [
+        "Network",
+        "RemoteAccess"
+      ],
+      "comment": "RDP / VNC 远程桌面客户端",
+      "desktopId": "org.remmina.Remmina.desktop",
+      "execOverride": [
+        "/usr/bin/remmina"
+      ],
+      "homepage": "https://remmina.org/",
+      "icon": "org.remmina.Remmina",
+      "license": "GPL-2.0-or-later",
+      "name": "Remmina",
+      "packageName": "remmina",
+      "validation": "unverified"
+    },
+    {
+      "appId": "postman",
+      "backend": "native-wayland",
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "comment": "Postman 是 API 开发与测试工具",
+      "desktopId": "postman.desktop",
+      "execOverride": [
+        "/usr/lib/postman/app/postman",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ],
+      "homepage": "https://www.postman.com/",
+      "icon": "postman",
+      "license": "LicenseRef-Postman",
+      "name": "Postman",
+      "packageName": "postman",
+      "validation": "unverified"
+    },
+    {
+      "appId": "obsidian",
+      "backend": "native-wayland",
+      "categories": [
+        "Office",
+        "Utility"
+      ],
+      "comment": "Obsidian 是基于本地 Markdown 文件的笔记与知识管理工具",
+      "desktopId": "obsidian.desktop",
+      "execOverride": [
+        "/usr/lib/obsidian/obsidian",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ],
+      "homepage": "https://obsidian.md/",
+      "icon": "obsidian",
+      "license": "LicenseRef-Obsidian",
+      "name": "Obsidian",
+      "packageName": "obsidian",
+      "validation": "unverified"
+    },
+    {
+      "appId": "vesktop",
+      "backend": "native-wayland",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "comment": "语音、聊天与社区交流",
+      "desktopId": "vesktop.desktop",
+      "execOverride": [
+        "/opt/Vesktop/vesktop",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ],
+      "homepage": "https://github.com/Vencord/Vesktop",
+      "icon": "vesktop",
+      "license": "GPL-3.0-only",
+      "name": "Discord",
+      "packageName": "vesktop",
+      "validation": "unverified"
+    },
+    {
+      "appId": "slack-web",
+      "backend": "native-wayland",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "comment": "团队消息与工作协作",
+      "desktopId": "slacky.desktop",
+      "execOverride": [
+        "/opt/Slacky/slacky",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ],
+      "homepage": "https://github.com/andirsun/Slacky",
+      "icon": "slacky",
+      "license": "MIT",
+      "name": "Slack",
+      "packageName": "slacky",
+      "validation": "unverified"
+    },
+    {
+      "appId": "wechat",
+      "backend": "native-wayland",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "comment": "即时通讯与文件分享",
+      "desktopId": "wechat.desktop",
+      "execOverride": [
+        "/usr/bin/wechat",
+        "-platform",
+        "wayland"
+      ],
+      "homepage": "https://linux.weixin.qq.com/",
+      "icon": "wechat",
+      "license": "LicenseRef-WeChat",
+      "name": "微信",
+      "packageName": "wechat",
+      "validation": "unverified"
+    },
+    {
+      "appId": "codex",
+      "backend": "native-wayland",
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "comment": "OpenAI 桌面助手与 Codex 编程工作区",
+      "desktopId": "chatgpt.desktop",
+      "execOverride": [
+        "/usr/lib/chatgpt/ChatGPT",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ],
+      "homepage": "https://learn.chatgpt.com/docs/linux/linux-app",
+      "icon": "chatgpt",
+      "license": "LicenseRef-OpenAI-Proprietary",
+      "name": "ChatGPT",
+      "packageName": "chatgpt",
+      "validation": "unverified"
+    },
+    {
+      "appId": "deepseek-harness",
+      "backend": "native-wayland",
+      "categories": [
+        "Development"
+      ],
+      "comment": "An open-source agent harness",
+      "desktopId": "deepseek-harness.desktop",
+      "execOverride": [
+        "/usr/bin/deepseek-harness"
+      ],
+      "homepage": "https://github.com/deepseek-ai/deepseek-harness",
+      "icon": "deepseek-harness",
+      "license": "MIT",
+      "name": "DeepSeek Harness",
+      "packageName": "deepseek-harness",
+      "validation": "unverified"
+    },
+    {
+      "appId": "tabby",
+      "backend": "native-wayland",
+      "categories": [
+        "Development",
+        "TerminalEmulator"
+      ],
+      "comment": "SSH 连接管理与分屏终端",
+      "desktopId": "tabby.desktop",
+      "execOverride": [
+        "/opt/Tabby/tabby",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=vulkan",
+        "--disable-features=Vulkan"
+      ],
+      "homepage": "https://tabby.sh/",
+      "icon": "tabby",
+      "license": "MIT",
+      "name": "Tabby",
+      "packageName": "tabby-terminal",
+      "validation": "unverified"
+    },
+    {
+      "appId": "evince",
+      "backend": "native-wayland",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "comment": "PDF 阅读与批注",
+      "desktopId": "org.gnome.Evince.desktop",
+      "execOverride": [
+        "/usr/bin/evince"
+      ],
+      "homepage": "https://help.gnome.org/evince/",
+      "icon": "org.gnome.Evince",
+      "license": "GPL-2.0-or-later",
+      "name": "Evince",
+      "packageName": "evince",
+      "validation": "unverified"
+    },
+    {
+      "appId": "okular",
+      "backend": "native-wayland",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "comment": "文档阅读、批注与表单",
+      "desktopId": "org.kde.okular.desktop",
+      "execOverride": [
+        "/usr/bin/env",
+        "QT_QPA_PLATFORM=wayland",
+        "/usr/bin/okular"
+      ],
+      "homepage": "https://apps.kde.org/okular/",
+      "icon": "okular",
+      "license": "GPL-2.0-or-later AND LGPL-2.0-or-later",
+      "name": "Okular",
+      "packageName": "okular",
+      "validation": "unverified"
+    },
+    {
+      "appId": "papers",
+      "backend": "native-wayland",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "comment": "现代文档阅读与批注",
+      "desktopId": "org.gnome.Papers.desktop",
+      "execOverride": [
+        "/usr/bin/papers"
+      ],
+      "homepage": "https://apps.gnome.org/Papers/",
+      "icon": "org.gnome.Papers",
+      "license": "GPL-2.0-or-later",
+      "name": "Papers",
+      "packageName": "papers",
+      "validation": "unverified"
+    },
+    {
+      "appId": "zotero",
+      "backend": "native-wayland",
+      "categories": [
+        "Office",
+        "Education"
+      ],
+      "comment": "文献管理与PDF阅读批注",
+      "desktopId": "zotero.desktop",
+      "execOverride": [
+        "/usr/bin/zotero"
+      ],
+      "homepage": "https://www.zotero.org/",
+      "icon": "/usr/lib/zotero/icons/icon128.png",
+      "license": "AGPL-3.0-or-later",
+      "name": "Zotero",
+      "packageName": "zotero",
+      "validation": "unverified"
+    },
+    {
+      "appId": "pvz-fusion",
+      "backend": "native-wayland",
+      "categories": [
+        "Game"
+      ],
+      "comment": "融合植物搭配与僵尸防守的策略塔防游戏。",
+      "desktopId": "spatialstudio-pvz-fusion.desktop",
+      "execOverride": [
+        "/usr/local/bin/spatial-wine",
+        "/opt/spatial-apps/pvz-fusion/PlantsVsZombiesRH.exe",
+        "-screen-fullscreen",
+        "0",
+        "-screen-width",
+        "1920",
+        "-screen-height",
+        "1080"
+      ],
+      "homepage": "",
+      "icon": "pvz-fusion",
+      "license": "LicenseRef-PvZ-Fusion",
+      "name": "植物大战僵尸融合版",
+      "packageName": "pvz-fusion",
+      "validation": "unverified",
+      "windowResize": {
+        "mode": "aspect-locked-fixed",
+        "waylandAppId": "plantsvszombiesrh.exe"
+      }
+    },
+    {
+      "appId": "osu",
+      "backend": "native-wayland",
+      "categories": [
+        "Game"
+      ],
+      "comment": "跟随音乐节奏点击、滑动与演奏的节奏游戏",
+      "desktopId": "osu-arm64-trial.desktop",
+      "execOverride": [
+        "/usr/bin/python3",
+        "/usr/lib/osu-lazer/launch.py"
+      ],
+      "homepage": "https://osu.ppy.sh/",
+      "icon": "osu-lazer",
+      "license": "MIT, LicenseRef-osu-Trademark, LicenseRef-BASS",
+      "name": "osu! lazer",
+      "packageName": "osu-lazer",
+      "validation": "verified"
+    }
+  ],
+  "builtinApps": [
+    {
+      "appId": "com.zkwz.spatialstudio.player",
+      "backend": "host-media",
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
+      "desktopId": "spatialstudio-player.desktop",
+      "iconResource": "store_spatialstudio_player",
+      "name": "空间工作台播放器",
+      "packageName": "spatialstudio-player",
+      "recipe": "spatialstudio-player",
+      "validation": "unverified",
+      "version": "1.0.0"
+    },
+    {
+      "appId": "com.zkwz.spatialstudio.files",
+      "backend": "host-files",
+      "categories": [
+        "System",
+        "FileManager"
+      ],
+      "desktopId": "spatialstudio-files.desktop",
+      "iconResource": "store_spatialstudio_files",
+      "name": "文件管理器",
+      "packageName": "spatialstudio-files",
+      "recipe": "spatialstudio-files",
+      "validation": "unverified",
+      "version": "1.0.0"
+    },
+    {
+      "appId": "com.zkwz.spatialstudio.translation",
+      "backend": "host-translation",
+      "categories": [
+        "Utility"
+      ],
+      "desktopId": "spatialstudio-translation.desktop",
+      "iconResource": "store_spatialstudio_translation",
+      "name": "翻译",
+      "packageName": "spatialstudio-translation",
+      "recipe": "spatialstudio-translation",
+      "validation": "unverified",
+      "version": "1.0.0"
+    }
+  ],
+  "clientVersion": "1.0.66",
+  "localLaunchers": [],
+  "presentations": [
+    {
+      "categories": [
+        "Office",
+        "TextEditor"
+      ],
+      "communityClient": false,
+      "description": "Mousepad 是轻量的文本编辑器，适合快速查看和修改纯文本文件。界面简单，提供查找、替换、自动缩进和换行设置，可用于记录文字、整理笔记和编辑配置文件。",
+      "desktopId": "org.xfce.mousepad.desktop",
+      "launchNotice": "",
+      "name": "Mousepad 文本编辑器",
+      "notice": "",
+      "packageName": "mousepad",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "0.7.0-1": "0.7.0"
+      },
+      "summary": "轻量级文本编辑器",
+      "usageInstructions": "",
+      "version": "0.7.0-1"
+    },
+    {
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "communityClient": false,
+      "description": "Chromium 是开源网页浏览器，旨在提供安全、快速、稳定的网页浏览体验。可用于浏览网页、查找资料和使用在线应用。",
+      "desktopId": "chromium.desktop",
+      "launchNotice": "",
+      "name": "Chromium特供版",
+      "notice": "特供版提升了解码能力，支持硬件解码",
+      "packageName": "chromium",
+      "resourceIntensive": true,
+      "softwareVersions": {
+        "153.0.8010.36-5": "153.0.8010.36",
+        "153.0.8010.36-6": "153.0.8010.36",
+        "153.0.8010.36-7": "153.0.8010.36"
+      },
+      "summary": "网页浏览器",
+      "usageInstructions": "",
+      "version": "153.0.8010.36-8"
+    },
+    {
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "communityClient": false,
+      "description": "Firefox 是 Mozilla 的开源网页浏览器，提供多标签浏览、书签和下载管理，适合阅读网页与搜索资料。浏览器还提供隐私保护、扩展和网页开发工具，可按自己的习惯调整日常浏览体验。",
+      "desktopId": "firefox.desktop",
+      "launchNotice": "",
+      "name": "Firefox 火狐浏览器",
+      "notice": "",
+      "packageName": "firefox",
+      "resourceIntensive": true,
+      "softwareVersions": {
+        "157.0-1": "157.0",
+        "157.0-2": "157.0",
+        "157.0.1-2": "157.0.1",
+        "157.0.1-3": "157.0.1",
+        "157.0.1-4": "157.0.1"
+      },
+      "summary": "网页浏览器",
+      "usageInstructions": "",
+      "version": "157.0.1-5"
+    },
+    {
+      "categories": [
+        "System",
+        "FileManager"
+      ],
+      "communityClient": false,
+      "description": "Thunar 是界面简洁的文件管理器，用于浏览文件夹和整理本地文件。支持复制、移动、重命名等常见操作，并可通过关联程序打开文档与图片，适合日常文件管理。",
+      "desktopId": "thunar.desktop",
+      "launchNotice": "",
+      "name": "Thunar 文件管理器",
+      "notice": "",
+      "packageName": "thunar",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "4.20.10-1": "4.20.10"
+      },
+      "summary": "文件管理工具",
+      "usageInstructions": "",
+      "version": "4.20.10-1"
+    },
+    {
+      "categories": [
+        "Graphics",
+        "RasterGraphics",
+        "2DGraphics"
+      ],
+      "communityClient": false,
+      "description": "GIMP 是开源图像编辑工具，用于照片修整、图像合成和绘图。可以对画面进行裁剪、色彩调整和局部编辑，结合图层组织复杂作品，适合处理照片和制作图片素材。",
+      "desktopId": "gimp.desktop",
+      "launchNotice": "",
+      "name": "GIMP 图像编辑器",
+      "notice": "",
+      "packageName": "gimp",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "3.2.6-2": "3.2.6"
+      },
+      "summary": "图片编辑与绘图工具",
+      "usageInstructions": "",
+      "version": "3.2.6-2"
+    },
+    {
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
+      "communityClient": false,
+      "description": "mpv 是开源音视频播放器，支持多种视频、音频格式和字幕。简洁的播放界面与键盘控制方便快速播放媒体，也支持通过配置文件和脚本扩展播放行为。",
+      "desktopId": "mpv.desktop",
+      "launchNotice": "",
+      "name": "mpv 媒体播放器",
+      "notice": "",
+      "packageName": "mpv",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "1:0.41.0-6": "0.41.0"
+      },
+      "summary": "音视频播放器",
+      "usageInstructions": "",
+      "version": "1:0.41.0-6"
+    },
+    {
+      "categories": [
+        "Graphics",
+        "Viewer"
+      ],
+      "communityClient": false,
+      "description": "imv 是轻量的图片查看器，支持 PNG、JPEG、WebP 等常见格式。适合浏览单张图片或连续查看文件夹中的图片，可通过快捷键控制浏览，也支持按时间自动切换图片。",
+      "desktopId": "imv.desktop",
+      "launchNotice": "",
+      "name": "imv 图片查看器",
+      "notice": "",
+      "packageName": "imv",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "5.0.1-4": "5.0.1"
+      },
+      "summary": "轻量级图片查看器",
+      "usageInstructions": "",
+      "version": "5.0.1-4"
+    },
+    {
+      "categories": [
+        "Office",
+        "WordProcessor"
+      ],
+      "communityClient": false,
+      "description": "LibreOffice 的文字处理工具，适合撰写笔记、报告和长篇文档。通过样式、表格和图片组织内容，完成从文字编辑到页面排版的工作，并可将文档导出为 PDF。",
+      "desktopId": "libreoffice-writer.desktop",
+      "launchNotice": "",
+      "name": "LibreOffice Writer",
+      "notice": "",
+      "packageName": "libreoffice-fresh",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "26.8.0-2": "26.8.0",
+        "26.8.0-3": "26.8.0"
+      },
+      "summary": "文本编辑高效工具",
+      "usageInstructions": "",
+      "version": "26.8.0-3"
+    },
+    {
+      "categories": [
+        "Office",
+        "Spreadsheet"
+      ],
+      "communityClient": false,
+      "description": "LibreOffice 的电子表格工具，用表格整理数据，通过公式计算和图表呈现结果。适合制作预算、清单和统计报表，也可用于分析数据，并与套件中的其他工具配合使用。",
+      "desktopId": "libreoffice-calc.desktop",
+      "launchNotice": "",
+      "name": "LibreOffice Calc",
+      "notice": "",
+      "packageName": "libreoffice-fresh",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "26.8.0-2": "26.8.0",
+        "26.8.0-3": "26.8.0"
+      },
+      "summary": "电子表格编辑工具",
+      "usageInstructions": "",
+      "version": "26.8.0-3"
+    },
+    {
+      "categories": [
+        "Office",
+        "Presentation"
+      ],
+      "communityClient": false,
+      "description": "LibreOffice 的演示文稿工具，可以将文字、图片和图表组织成幻灯片。通过版式和模板安排内容，制作工作汇报、课程讲义和演示材料，并为演讲准备备注。",
+      "desktopId": "libreoffice-impress.desktop",
+      "launchNotice": "",
+      "name": "LibreOffice Impress",
+      "notice": "",
+      "packageName": "libreoffice-fresh",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "26.8.0-2": "26.8.0",
+        "26.8.0-3": "26.8.0"
+      },
+      "summary": "演示文稿制作工具",
+      "usageInstructions": "",
+      "version": "26.8.0-3"
+    },
+    {
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "communityClient": false,
+      "description": "QQ 是腾讯提供的即时通讯工具，可用于好友聊天、群组交流和文件分享。Linux 版提供适合桌面使用的聊天界面，方便在电脑上联系好友、参与群组讨论，并与其他设备上的 QQ 配合使用。",
+      "desktopId": "qq.desktop",
+      "launchNotice": "",
+      "name": "QQ",
+      "notice": "",
+      "packageName": "linuxqq",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "5:3.2.34_53644-1": "3.2.34-53644",
+        "5:3.2.34_53644-2": "3.2.34-53644",
+        "5:3.2.34_53644-3": "3.2.34-53644"
+      },
+      "summary": "即时通讯与社交工具",
+      "usageInstructions": "",
+      "version": "5:3.2.34_53644-3"
+    },
+    {
+      "categories": [
+        "TextEditor",
+        "Development",
+        "IDE"
+      ],
+      "communityClient": false,
+      "description": "Visual Studio Code 是微软提供的代码编辑器，支持语法高亮、代码补全、项目搜索、集成终端和扩展。可用于编辑多种语言的源代码与配置文件，并通过扩展连接远程开发环境。",
+      "desktopId": "com.microsoft.VSCode.desktop",
+      "launchNotice": "",
+      "name": "Visual Studio Code",
+      "notice": "",
+      "packageName": "code",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "1.140.0-7": "1.140.0",
+        "1.140.0-8": "1.140.0"
+      },
+      "summary": "代码编辑与项目开发",
+      "usageInstructions": "",
+      "version": "1.140.0-8"
+    },
+    {
+      "categories": [
+        "Utility",
+        "RemoteAccess"
+      ],
+      "communityClient": false,
+      "description": "Moonlight 可连接运行 Sunshine 或兼容 GameStream 服务的电脑，将游戏和桌面画面串流到本机，并回传键盘、鼠标和手柄输入。提供分辨率、帧率与码率设置，适合局域网远程使用电脑。",
+      "desktopId": "com.moonlight_stream.Moonlight.desktop",
+      "launchNotice": "",
+      "name": "Moonlight",
+      "notice": "",
+      "packageName": "moonlight-qt",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "6.1.0-9": "6.1.0"
+      },
+      "summary": "远程游戏与桌面串流",
+      "usageInstructions": "",
+      "version": "6.1.0-9"
+    },
+    {
+      "categories": [
+        "Network",
+        "RemoteAccess"
+      ],
+      "communityClient": false,
+      "description": "Remmina 是远程桌面客户端，可保存连接配置，通过 RDP 或 VNC 查看并操作远程电脑，支持画面缩放与连接选项。Windows 系统远程桌面请选择 RDP；VNC 连接需在被连接的电脑运行 VNC 服务端。",
+      "desktopId": "org.remmina.Remmina.desktop",
+      "launchNotice": "",
+      "name": "Remmina",
+      "notice": "",
+      "packageName": "remmina",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "1:1.4.43-3": "1.4.43"
+      },
+      "summary": "RDP / VNC 远程桌面客户端",
+      "usageInstructions": "",
+      "version": "1:1.4.43-3"
+    },
+    {
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "communityClient": false,
+      "description": "Postman 是 API 开发与测试工具，可以发送 HTTP 请求、查看响应、整理请求集合并编写自动化测试。通过工作区协作和同步功能，方便团队设计、调试与维护 API。",
+      "desktopId": "postman.desktop",
+      "launchNotice": "",
+      "name": "Postman",
+      "notice": "",
+      "packageName": "postman",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "12.32.1-1": "12.32.1",
+        "12.32.1-2": "12.32.1"
+      },
+      "summary": "API 开发与请求测试",
+      "usageInstructions": "",
+      "version": "12.32.1-1"
+    },
+    {
+      "categories": [
+        "Office",
+        "Utility"
+      ],
+      "communityClient": false,
+      "description": "Obsidian 使用本地 Markdown 文件保存笔记，支持双向链接、关系图谱和画布，方便整理资料与构建个人知识库。主题和插件可按需要扩展编辑与浏览体验。",
+      "desktopId": "obsidian.desktop",
+      "launchNotice": "",
+      "name": "Obsidian",
+      "notice": "",
+      "packageName": "obsidian",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "1.14.4-1": "1.14.4",
+        "1.14.4-2": "1.14.4"
+      },
+      "summary": "本地 Markdown 笔记与知识管理",
+      "usageInstructions": "",
+      "version": "1.14.4-1"
+    },
+    {
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "communityClient": true,
+      "description": "Discord 汇集好友、群组和社区交流，可以使用文字频道、语音频道和私信保持联系，也支持分享图片、文件与屏幕。通过服务器和频道组织不同话题，方便一起聊天、协作或游玩。",
+      "desktopId": "vesktop.desktop",
+      "launchNotice": "",
+      "name": "Discord",
+      "notice": "",
+      "packageName": "vesktop",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "1.6.7-2": "1.6.7"
+      },
+      "summary": "语音、聊天与社区交流",
+      "usageInstructions": "",
+      "version": "1.6.7-2"
+    },
+    {
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "communityClient": true,
+      "description": "Slack 将团队对话集中在工作区和频道中，支持私信、文件分享、搜索和消息通知，便于跟进项目进展与日常沟通。还可连接常用工作工具，在同一处查看相关消息与更新。",
+      "desktopId": "slacky.desktop",
+      "launchNotice": "",
+      "name": "Slack",
+      "notice": "",
+      "packageName": "slacky",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "1.0.0-2": "1.0.0"
+      },
+      "summary": "团队消息与工作协作",
+      "usageInstructions": "",
+      "version": "1.0.0-2"
+    },
+    {
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "communityClient": false,
+      "description": "微信是腾讯提供的即时通讯工具，支持与好友聊天、参与群聊和分享文件。Linux 版提供桌面聊天界面，可与手机上的微信配合使用，方便在桌面环境中保持联系和处理交流中的文件。",
+      "desktopId": "wechat.desktop",
+      "launchNotice": "",
+      "name": "微信",
+      "notice": "",
+      "packageName": "wechat",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "4.1.13.26-2": "4.1.13.26"
+      },
+      "summary": "即时通讯与文件分享",
+      "usageInstructions": "",
+      "version": "4.1.13.26-2"
+    },
+    {
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "communityClient": false,
+      "description": "ChatGPT 桌面应用集成 Codex 图形工作区，可围绕本地项目与文件组织对话，协助阅读代码、修改项目、执行开发任务并检查变更。通过 ChatGPT 账号登录，在桌面界面中管理项目和编程工作。",
+      "desktopId": "chatgpt.desktop",
+      "launchNotice": "",
+      "name": "ChatGPT",
+      "notice": "",
+      "packageName": "chatgpt",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "26.1007.71326-2": "26.1007.71326",
+        "26.1007.71326-3": "26.1007.71326",
+        "26.1209.32027-1": "26.1209.32027"
+      },
+      "summary": "桌面 AI 助手与 Codex 编程工作区",
+      "usageInstructions": "",
+      "version": "26.1209.32027-1"
+    },
+    {
+      "categories": [
+        "Development"
+      ],
+      "communityClient": false,
+      "description": "DeepSeek Harness 是 DeepSeek AI 开发的开源智能体框架。采用一切皆插件的架构，由 Cordis 驱动，支持通过插件扩展智能体能力，并在桌面界面中管理工作区、会话与开发任务。",
+      "desktopId": "deepseek-harness.desktop",
+      "launchNotice": "",
+      "name": "DeepSeek Harness",
+      "notice": "",
+      "packageName": "deepseek-harness",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "0.2.1.alpha3-1": "0.2.1-alpha.3",
+        "0.2.1.alpha3-2": "0.2.1-alpha.3",
+        "0.2.1.alpha3-3": "0.2.1-alpha.3"
+      },
+      "summary": "开源智能体框架",
+      "usageInstructions": "",
+      "version": "0.2.1.alpha3-3"
+    },
+    {
+      "categories": [
+        "Development",
+        "TerminalEmulator"
+      ],
+      "communityClient": false,
+      "description": "Tabby 是开源的终端与 SSH 客户端，支持连接配置、多标签、分屏、SFTP 文件传输、端口转发及跳板连接，也可在同一界面使用本地终端。可自定义主题、字体和快捷键，适合管理多台服务器与日常远程开发。",
+      "desktopId": "tabby.desktop",
+      "launchNotice": "",
+      "name": "Tabby",
+      "notice": "",
+      "packageName": "tabby-terminal",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "1.0.238-1": "1.0.238",
+        "1.0.238-5": "1.0.238",
+        "1.0.238-6": "1.0.238"
+      },
+      "summary": "SSH 连接管理与分屏终端",
+      "usageInstructions": "",
+      "version": "1.0.238-7"
+    },
+    {
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "communityClient": false,
+      "description": "Evince 是 GNOME 的文档阅读器，支持 PDF、PostScript、DjVu 等格式。提供文本搜索、目录导航、缩放、书签与 PDF 批注，适合日常阅读和查阅资料。",
+      "desktopId": "org.gnome.Evince.desktop",
+      "launchNotice": "",
+      "name": "Evince",
+      "notice": "",
+      "packageName": "evince",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "1:48.4-1": "48.4"
+      },
+      "summary": "PDF 阅读与批注",
+      "usageInstructions": "",
+      "version": "1:48.4-1"
+    },
+    {
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "communityClient": false,
+      "description": "Okular 是 KDE 的多格式文档阅读器，支持 PDF、DjVu、EPUB 等格式。提供目录、缩略图、文本选择、书签和批注，可用于阅读资料、填写 PDF 表单及保存阅读标记。",
+      "desktopId": "org.kde.okular.desktop",
+      "launchNotice": "",
+      "name": "Okular",
+      "notice": "",
+      "packageName": "okular",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "26.08.1-1": "26.08.1"
+      },
+      "summary": "文档阅读、批注与表单",
+      "usageInstructions": "",
+      "version": "26.08.1-1"
+    },
+    {
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "communityClient": false,
+      "description": "Papers 是 GNOME 的现代文档阅读器，支持 PDF、DjVu、TIFF 和漫画归档。通过简洁界面提供文本搜索、缩略图导航、缩放和批注，适合阅读电子文档。",
+      "desktopId": "org.gnome.Papers.desktop",
+      "launchNotice": "",
+      "name": "Papers",
+      "notice": "",
+      "packageName": "papers",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "50.3-1": "50.3"
+      },
+      "summary": "现代文档阅读与批注",
+      "usageInstructions": "",
+      "version": "50.3-1"
+    },
+    {
+      "categories": [
+        "Office",
+        "Education"
+      ],
+      "communityClient": false,
+      "description": "Zotero 是开源的研究资料管理工具，可整理文献、附件、标签和笔记，并内置 PDF 阅读与批注功能。支持搜索资料、管理引用与参考文献，云同步和浏览器采集需要另行配置相应服务或扩展。",
+      "desktopId": "zotero.desktop",
+      "launchNotice": "",
+      "name": "Zotero",
+      "notice": "",
+      "packageName": "zotero",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "10.0.6-1": "10.0.6",
+        "10.0.6-2": "10.0.6",
+        "10.0.7-1": "10.0.7",
+        "10.0.7-2": "10.0.7",
+        "10.0.7-3": "10.0.7",
+        "10.0.7-4": "10.0.7"
+      },
+      "summary": "文献管理与 PDF 阅读批注",
+      "usageInstructions": "",
+      "version": "10.0.7-3"
+    },
+    {
+      "categories": [
+        "Game"
+      ],
+      "communityClient": false,
+      "description": "在植物大战僵尸玩法基础上加入植物融合与组合策略，包含冒险关卡、图鉴和多种植物搭配。通过布局与资源管理抵御僵尸进攻。",
+      "desktopId": "spatialstudio-pvz-fusion.desktop",
+      "launchNotice": "该应用启动等待时间较长，请耐心等待，窗口出现前请勿重复点击。",
+      "name": "植物大战僵尸融合版",
+      "notice": "",
+      "packageName": "pvz-fusion",
+      "resourceIntensive": true,
+      "softwareVersions": {
+        "4.1-1": "4.1"
+      },
+      "summary": "融合植物搭配与僵尸防守的策略塔防游戏。",
+      "usageInstructions": "",
+      "version": "4.1-2"
+    },
+    {
+      "categories": [
+        "Game"
+      ],
+      "communityClient": false,
+      "description": "osu! lazer 是开放源码的节奏游戏，提供 osu!、taiko、catch 和 mania 四种玩法，可导入谱面并调节游玩设置。此安装包从上游源码构建 Linux ARM64 原生程序。",
+      "desktopId": "osu-arm64-trial.desktop",
+      "launchNotice": "",
+      "name": "osu! lazer",
+      "notice": "",
+      "packageName": "osu-lazer",
+      "resourceIntensive": false,
+      "softwareVersions": {
+        "2026.1005-2": "2026.1005",
+        "2026.1005-3": "2026.1005"
+      },
+      "summary": "跟随音乐节奏点击、滑动与演奏的节奏游戏",
+      "usageInstructions": "",
+      "version": "2026.1005-2"
+    },
+    {
+      "categories": [
+        "System",
+        "TerminalEmulator"
+      ],
+      "communityClient": false,
+      "description": "基于 foot 的命令行终端，提供轻量的 Linux 命令行环境。可以运行命令、查看程序输出和使用终端工具，适合文件操作、脚本执行与开发工作。",
+      "desktopId": "spatialdesktop-terminal.desktop",
+      "launchNotice": "",
+      "name": "终端",
+      "notice": "",
+      "packageName": "foot",
+      "resourceIntensive": false,
+      "summary": "命令行终端",
+      "usageInstructions": "",
+      "version": "1.28.0-2"
+    },
+    {
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
+      "communityClient": false,
+      "description": "空间工作台内置的视频播放器，用于浏览和播放本地视频。",
+      "desktopId": "spatialstudio-player.desktop",
+      "launchNotice": "",
+      "name": "空间工作台播放器",
+      "notice": "",
+      "packageName": "spatialstudio-player",
+      "resourceIntensive": false,
+      "summary": "空间工作台默认播放工具",
+      "usageInstructions": "",
+      "version": "1.0.0"
+    },
+    {
+      "categories": [
+        "System",
+        "FileManager"
+      ],
+      "communityClient": false,
+      "description": "浏览Linux主目录和共享存储，创建文件夹、复制、移动、重命名和删除文件，并用默认应用打开文件。",
+      "desktopId": "spatialstudio-files.desktop",
+      "launchNotice": "",
+      "name": "文件管理器",
+      "notice": "",
+      "packageName": "spatialstudio-files",
+      "resourceIntensive": false,
+      "summary": "浏览和管理本地文件",
+      "usageInstructions": "",
+      "version": "1.0.0"
+    },
+    {
+      "categories": [
+        "Utility"
+      ],
+      "communityClient": false,
+      "description": "在独立窗口中输入文字或粘贴图片，选择语言并查看翻译结果。",
+      "desktopId": "spatialstudio-translation.desktop",
+      "launchNotice": "",
+      "name": "翻译",
+      "notice": "",
+      "packageName": "spatialstudio-translation",
+      "resourceIntensive": false,
+      "summary": "翻译文字与识别图片中的文字",
+      "usageInstructions": "",
+      "version": "1.0.0"
+    }
+  ],
+  "recommendationOrder": [
+    "spatialstudio-files.desktop",
+    "firefox.desktop",
+    "thunar.desktop",
+    "libreoffice-writer.desktop",
+    "libreoffice-calc.desktop",
+    "libreoffice-impress.desktop",
+    "org.gnome.Evince.desktop",
+    "org.kde.okular.desktop",
+    "org.gnome.Papers.desktop",
+    "zotero.desktop",
+    "spatialstudio-player.desktop",
+    "spatialstudio-translation.desktop",
+    "mpv.desktop",
+    "imv.desktop",
+    "org.xfce.mousepad.desktop",
+    "chromium.desktop",
+    "gimp.desktop",
+    "com.microsoft.VSCode.desktop",
+    "chatgpt.desktop",
+    "deepseek-harness.desktop",
+    "postman.desktop",
+    "obsidian.desktop",
+    "qq.desktop",
+    "wechat.desktop",
+    "vesktop.desktop",
+    "slacky.desktop",
+    "com.moonlight_stream.Moonlight.desktop",
+    "tabby.desktop",
+    "org.remmina.Remmina.desktop",
+    "spatialstudio-pvz-fusion.desktop",
+    "osu-arm64-trial.desktop",
+    "spatialdesktop-terminal.desktop"
+  ],
+  "schemaVersion": 2,
+  "storeOpenPolicies": []
+}

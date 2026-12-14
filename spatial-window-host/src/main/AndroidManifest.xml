@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="com.picovr.permission.EYE_TRACKING" />
+    <uses-permission android:name="com.picovr.permission.HAND_TRACKING" />
+    <uses-permission android:name="com.picovr.permission.SPATIAL_DATA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application>
+        <receiver android:name=".RetiredDeskTasksReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".ClockWidgetReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <activity android:name="com.zkwz.spatialstudio.windowhost.SharedKeyboardActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+        <activity android:name="com.zkwz.spatialstudio.windowhost.ImmersiveWorkspaceActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+        <activity android:name="com.zkwz.spatialstudio.windowhost.TranslationActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+        <activity android:name="com.zkwz.spatialstudio.windowhost.FileManagerActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+        <activity android:name="com.zkwz.spatialstudio.windowhost.ScreenshotPinActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.screenshots"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/screenshot_paths" />
+        </provider>
+        <activity
+            android:name="com.zkwz.spatialstudio.windowhost.LinuxContainerActivity"
+            android:exported="false"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+
+        <activity
+            android:name="com.zkwz.spatialstudio.windowhost.MediaPlayerActivity"
+            android:exported="false"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+
+
+    </application>
+
+</manifest>

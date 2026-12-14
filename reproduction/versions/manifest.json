@@ -1,0 +1,448 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-08-22",
+  "android": {
+    "gradle": "8.13",
+    "agp": "8.13.2",
+    "kotlin": "2.0.0",
+    "compileSdk": 36,
+    "targetSdk": 36,
+    "minSdk": 35,
+    "jdk": "Linux JDK 21",
+    "ndkSelection": "global-side-by-side",
+    "abi": [
+      "arm64-v8a"
+    ],
+    "versionCode": 1,
+    "versionName": "1.0"
+  },
+  "pico": {
+    "spatialSdkBom": "6.2.8"
+  },
+  "rust": {
+    "toolchain": "1.88.0",
+    "cargoNdk": "4.1.2",
+    "target": "aarch64-linux-android",
+    "guestInit": {
+      "crate": "native/crates/guest-init",
+      "version": "0.1.0",
+      "target": "aarch64-unknown-linux-musl",
+      "binary": "libspatial_guestinit.so"
+    }
+  },
+  "upstream": {
+    "hostProot": {
+      "status": "host-build-and-emulator-only",
+      "source": "https://github.com/termux/proot",
+      "version": "5.1.107.90",
+      "tag": "v5.1.107.90",
+      "commit": "894e5789cd982e53d644bb3a13332f1d35e907ac",
+      "license": "GPL-2.0"
+    },
+    "talloc": {
+      "source": "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz",
+      "version": "2.4.3",
+      "sha256": "dc46c40b9f46bb34dd97fe41f548b0e8b247b77a918576733c528e83abd854dd",
+      "license": "GPL-3.0 (see source LICENSE)",
+      "linkage": "host-shared"
+    },
+    "guestAudio": {
+      "buildScript": "scripts/guest-audio/build.sh",
+      "arm64Packages": "scripts/guest-audio/packages.json",
+      "wineAmd64Packages": "scripts/wine-audio/packages.json",
+      "playback": "Guest PipeWire native or ALSA plugin, one mixed PCM FIFO to Android AudioTrack",
+      "mediaControl": "MPRIS on the Guest session D-Bus"
+    },
+    "libmpvAndroid": {
+      "status": "source-locked",
+      "version": "0.41.0",
+      "license": "LGPL-2.1-or-later build; dependency audit required",
+      "target": "arm64-v8a / Android API 35 / NDK 29.0.13599879",
+      "buildScript": "scripts/build-libmpv-android-linux.sh",
+      "features": [
+        "libmpv",
+        "MediaCodec",
+        "Android EGL/OpenGL",
+        "AudioTrack/OpenSL ES",
+        "libass/fontconfig",
+        "local files only",
+        "no Lua/JavaScript/cplugins/network"
+      ],
+      "sources": {
+        "gperf": {
+          "version": "3.3",
+          "url": "https://ftp.gnu.org/gnu/gperf/gperf-3.3.tar.gz",
+          "sha256": "fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed9d8d9604ad8",
+          "license": "GPL-3.0-or-later (build tool only; not linked)"
+        },
+        "libplacebo": {
+          "version": "7.360.1",
+          "url": "https://github.com/haasn/libplacebo/archive/refs/tags/v7.360.1.tar.gz",
+          "sha256": "d05fdf90bea2f629eaa2d115e909fd356388ac639e54f77b87a018a6d76224bd",
+          "license": "LGPL-2.1-or-later"
+        },
+        "glad": {
+          "version": "73db193f853e2ee079bf3ca8a64aa2eaf6459043",
+          "url": "https://github.com/Dav1dde/glad/archive/73db193f853e2ee079bf3ca8a64aa2eaf6459043.tar.gz",
+          "sha256": "33dbeae44d8315ece57e14eba4b1b4a02ac5406d1c4f49cd20048c91522a6b9a",
+          "license": "MIT"
+        },
+        "jinja": {
+          "version": "15206881c006c79667fe5154fe80c01c65410679",
+          "url": "https://github.com/pallets/jinja/archive/15206881c006c79667fe5154fe80c01c65410679.tar.gz",
+          "sha256": "b88a20dcc2e34072fcf4159325bc6c34cd4b29a81a8b83d15d2f28ba561da296",
+          "license": "BSD-3-Clause"
+        },
+        "markupsafe": {
+          "version": "297fc8e356e6836a62087949245d09a28e9f1b13",
+          "url": "https://github.com/pallets/markupsafe/archive/297fc8e356e6836a62087949245d09a28e9f1b13.tar.gz",
+          "sha256": "da7c010c9c81a66ac73036558c1fcb6212b50482f43211cd1254035b94f82414",
+          "license": "BSD-3-Clause"
+        },
+        "fast_float": {
+          "version": "97b54ca9e75f5303507699d27c6b4f4efe4641a1",
+          "url": "https://github.com/fastfloat/fast_float/archive/97b54ca9e75f5303507699d27c6b4f4efe4641a1.tar.gz",
+          "sha256": "2b132274539286e41f37857cac22aa8441d21bd86d55de825a3342b149f66801",
+          "license": "Apache-2.0 OR MIT"
+        },
+        "mpv": {
+          "version": "0.41.0",
+          "url": "https://github.com/mpv-player/mpv/archive/refs/tags/v0.41.0.tar.gz",
+          "sha256": "ee21092a5ee427353392360929dc64645c54479aefdb5babc5cfbb5fad626209",
+          "license": "LGPL-2.1-or-later with gpl=false and source audit"
+        },
+        "ffmpeg": {
+          "version": "9.0.1",
+          "url": "https://ffmpeg.org/releases/ffmpeg-9.0.1.tar.xz",
+          "sha256": "cf38e0e28c7e5605942c4a77755349b0145804a397af37eb1fb4c77cb237f635",
+          "license": "LGPL-2.1-or-later; GPL/version3/nonfree disabled"
+        },
+        "libass": {
+          "version": "0.17.5",
+          "url": "https://github.com/libass/libass/archive/refs/tags/0.17.5.tar.gz",
+          "sha256": "fa286fc9ee1ba3b932703a3df7b8474d01dc8abe29ec69b6fa68781dc4bf7acc",
+          "license": "ISC"
+        },
+        "freetype": {
+          "version": "2.14.3",
+          "url": "https://github.com/freetype/freetype/archive/refs/tags/VER-2-14-3.tar.gz",
+          "sha256": "dc49de6b01a266eef4876a4dd34d9842c475d3e28ff2eff63bd2fb760ab56261",
+          "license": "FTL OR GPL-2.0-only"
+        },
+        "fribidi": {
+          "version": "1.0.16",
+          "url": "https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz",
+          "sha256": "1b1cde5b235d40479e91be2f0e88a309e3214c8ab470ec8a2744d82a5a9ea05c",
+          "license": "LGPL-2.1-or-later"
+        },
+        "harfbuzz": {
+          "version": "14.3.1",
+          "url": "https://github.com/harfbuzz/harfbuzz/releases/download/14.3.1/harfbuzz-14.3.1.tar.xz",
+          "sha256": "9dae9538aae2ffdf70cec31f2c27bf68e2aaeeae3112688467697d5faf6194f7",
+          "license": "MIT"
+        },
+        "libunibreak": {
+          "version": "7.0",
+          "url": "https://github.com/adah1972/libunibreak/releases/download/libunibreak_7_0/libunibreak-7.0.tar.gz",
+          "sha256": "8c9a6e121736cd0d5c890ae3ae96f3f4010a19aa040f1dbded833a62a87717d3",
+          "license": "Zlib"
+        },
+        "libxml2": {
+          "version": "2.15.3",
+          "url": "https://gitlab.gnome.org/GNOME/libxml2/-/archive/v2.15.3/libxml2-v2.15.3.tar.gz",
+          "sha256": "0da50c1415f4ec0364569d2119b1436ba837b31df44af28569d234272c23cf1f",
+          "license": "MIT"
+        },
+        "fontconfig": {
+          "version": "2.18.2",
+          "url": "https://gitlab.freedesktop.org/fontconfig/fontconfig/-/archive/2.18.2/fontconfig-2.18.2.tar.gz",
+          "sha256": "a84d41b57cfb015783d7973b398c26d8763a64b803f97f31fa126fd2aa5eaaca",
+          "license": "MIT"
+        }
+      }
+    },
+    "mesa": {
+      "status": "built-cross-wsl",
+      "source": "https://archive.mesa3d.org/mesa-26.3.0.tar.xz",
+      "version": "26.3.0",
+      "sha256": "91d729aa68bb89e4ec857841300bbe922bcb3e52b1f97566ca83930d3b28343a",
+      "license": "MIT",
+      "mesonOptions": [
+        "platforms=wayland",
+        "vulkan-drivers=freedreno",
+        "freedreno-kmds=kgsl",
+        "gallium-drivers=zink",
+        "egl=enabled",
+        "gles2=enabled",
+        "glvnd=enabled",
+        "glx=disabled",
+        "gbm=disabled",
+        "llvm=disabled",
+        "libunwind=disabled",
+        "spirv-tools=disabled",
+        "gallium-va=disabled",
+        "video-codecs=",
+        "tools=",
+        "build-tests=false"
+      ],
+      "buildHost": "WSL2 archlinux x86_64 (aarch64-linux-gnu-gcc + Arch Linux ARM sysroot)",
+      "artifact": "SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst",
+      "patches": [
+        {
+          "file": "upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch",
+          "sha256": "112243b741f714bb2da148b055c0fac8dacff04f65c824fde87ad19c9b11ffba",
+          "note": "Keep system_has_kms_drm for KGSL-only Turnip + Wayland WSI so wsi_common's DRM image path stays compiled in. meson.build only. Rebased on Mesa 26.3.0; previous 26.2.2 device evidence does not establish validation of this build."
+        },
+        {
+          "file": "upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch",
+          "sha256": "b85cccda2192d8729b6dea74251dc8d1c48b2e00a23242c8dcfc9da860eb92e1",
+          "note": "Enter fd-less Wayland Kopper for explicitly selected Zink, using Mesa 26.3 loader_funcs and software-device bookkeeping without selecting software rendering."
+        },
+        {
+          "file": "upstream/patches/mesa/0003-kgsl-nonblocking-timestamp-poll.patch",
+          "sha256": "64fcb3936093088ec2abbb24270fae41697231e6fb63687bb2e206b65fb06715",
+          "note": "Mesa 26.3 incorporates retired-timestamp polling, timeout rounding and saturated absolute deadlines. Retain finite millisecond clamping only; device validation belongs to environment patch 261115."
+        },
+        {
+          "file": "upstream/patches/mesa/0004-surfaceless-fdless-zink-kopper.patch",
+          "sha256": "5ab8f53cff73fac7afb8373f21947abd8cc8655af680c4413b065fcc222d6fcf",
+          "note": "Allow explicitly selected Zink to initialize fd-less surfaceless Kopper; the Vulkan ICD still selects the actual GPU. Rebased on Mesa 26.3.0; previous 26.2.2 device evidence does not establish validation of this build."
+        },
+        {
+          "file": "upstream/patches/mesa/0006-sync-deferred-depth-stencil-clears.patch",
+          "sha256": "116ec4158021d6d1418f0da8dcea2342b5697acbc8ac1091d5bc1a3ea585048a",
+          "note": "Preserve combined READ/WRITE attachment access for deferred and final depth/stencil clears. Rebased on 26.3.0; target validation is recorded separately."
+        },
+        {
+          "file": "upstream/patches/mesa/0007-a840-use-gpu-blit-clears.patch",
+          "sha256": "d24ba73bb253096ad9e8cab0c799f60249d707e206e6b43d5463a62a3631f81a",
+          "note": "Keep the existing GPU blit clear path for identified Adreno 840; preserves the 26.2.2 original-fault fix, with 26.3.0 validation recorded separately."
+        },
+        {
+          "file": "upstream/patches/mesa/0008-restore-a8xx-gmem-resolve-mode.patch",
+          "sha256": "69a94e8d959cef0a0bfac57984fb37e772a3aaca9255f59d2a480f19dd938f2b",
+          "note": "Restore disabled full-frame GMEM resolve mode on A8xx static and bin restore paths; 26.3.0 device validation is recorded separately."
+        }
+      ],
+      "guestPrefix": "/opt/spatial-gpu",
+      "note": "glvnd build ships libEGL_mesa only (no libGLESv2_mesa in Mesa 26); guest GLESv2 routes through the glvnd libGLESv2.so.2 dispatcher to the EGL vendor; libEGL_mesa carries an $ORIGIN RUNPATH (patchelf post-install) so glvnd's dlopen resolves the co-located libgallium without LD_LIBRARY_PATH; 50_spatial.json sets BOTH the top-level and the nested ICD.library_path to the prefix-relative path (glvnd reads the nested key only)",
+      "artifactSha256": "52a25b8d9ef2a7b01b6ebeb107676f9691c8478d6757ce996f1cd727815e3e62"
+    },
+    "smithay": {
+      "status": "vendored",
+      "source": "https://github.com/Smithay/smithay",
+      "version": "0.7.0",
+      "tag": "v0.7.0",
+      "commit": "a166cf4c94b5aedc332a65aa1dd753e8148829c3",
+      "license": "MIT",
+      "features": [
+        "wayland_frontend",
+        "renderer_gl"
+      ],
+      "patches": [
+        {
+          "file": "upstream/patches/smithay/0001-egl-load-libegl-so-on-android.patch",
+          "sha256": "9a5ec909d53f95d3581d8eb73cf16efa4300bf0f7868c59a8d337bb05593bfb0"
+        },
+        {
+          "file": "upstream/patches/smithay/0002-compositor-as-text-input-ime.patch",
+          "sha256": "cd6d59b6d73542b25e33b96d89a4ab07a11b0957080c689c67e3cf62de6ac05b",
+          "note": "Compositor-as-IME text-input-v3, committed cursor bounds and editor generation for Android IME anchoring"
+        },
+        {
+          "file": "upstream/patches/smithay/0003-selection-source-send.patch",
+          "sha256": "d7cdb4e60645263e2eaa60234f87e93d396ec49793a7d8da6bba5bb402da9a42",
+          "note": "expose SelectionSource::send so the compositor can read a guest wl_data_source clipboard"
+        },
+        {
+          "file": "upstream/patches/smithay/0004-gles-strided-memory-update.patch",
+          "sha256": "4d3acc832ace6d07701440917e7203f272603821ca9f54a33e3f3ba097da28b3",
+          "note": "GLES strided texture refresh avoids per-frame row packing while preserving texture fences and format conversion"
+        },
+        {
+          "file": "upstream/patches/smithay/0005-gles-strided-memory-import.patch",
+          "sha256": "83c692c6395e0c3c463e7074e871a67d5b8639b7aeffd19f0c1348318ccb8696",
+          "note": "Use pixel row length on the first GLES upload of an aligned padded buffer; retain original texture size, fourcc and fence semantics"
+        },
+        {
+          "file": "upstream/patches/smithay/0006-selection-source-lifetime.patch",
+          "sha256": "e25be4a80865f8baad3b1e22192a736cd535e68bbcfa3662d9271f15b6643956",
+          "note": "Query whether a Guest selection source is still live before arbitrating an explicit paste"
+        }
+      ]
+    },
+    "xkbcommon": {
+      "status": "frozen",
+      "source": "https://xkbcommon.org/download/libxkbcommon-1.7.0.tar.xz",
+      "version": "1.7.0",
+      "md5": "b05b1a0d473189efb2dd995dd944f152",
+      "license": "MIT",
+      "target": "aarch64-linux-android35",
+      "linkage": "dynamic",
+      "artifact": "tools/xkbcommon-android/lib/libxkbcommon.so"
+    },
+    "rootfs": {
+      "url": "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+      "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+      "asset": "rootfs-20260815.tar.zst",
+      "rootfsVersion": "20260815",
+      "sourceArchive": "ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
+      "note": "Download the original image from the official Arch Linux ARM endpoint and require the selected source checksum. The upstream public endpoint uses a latest filename; no official dated historical URL has been established. Preinstalled software is supplied separately through fixed GitCode compiled inputs.",
+      "officialDownloadPage": "https://archlinuxarm.org/about/downloads",
+      "sourceBytes": 829367415
+    },
+    "xkeyboardConfig": {
+      "status": "staged-host",
+      "version": "2.44",
+      "url": "https://xorg.freedesktop.org/releases/individual/data/xkeyboard-config/xkeyboard-config-2.44.tar.xz",
+      "md5": "623a88fe63c6aefe3621bdfd5ba72764",
+      "asset": "xkb.tar.zst",
+      "assetSha256": "93e8abcc6e4f87c38170470a9baf0bcd89d3f1361745b56353376fdf6b7c13ac",
+      "fetchedAt": "2026-08-15"
+    },
+    "guestBase": {
+      "script": "scripts/fetch-guest-base-linux.sh",
+      "artifact": "SpatialStudio/app/guest-base-asset/guest-base.tar.zst",
+      "yay": {
+        "version": "13.0.1",
+        "url": "https://github.com/Jguer/yay/releases/download/v13.0.1/yay_13.0.1_aarch64.tar.gz",
+        "license": "GPL-3.0",
+        "installPath": "/usr/local/bin/yay"
+      },
+      "packages": [
+        "foot",
+        "foot-terminfo",
+        "ttf-dejavu",
+        "wqy-microhei",
+        "git",
+        "base-devel",
+        "alsa-lib",
+        "archlinux-appstream-data"
+      ],
+      "note": "Default APK builds consume fixed compiled inputs from the selected initial-software patch on GitCode. Repository and yay source settings are maintenance inputs for a new patch revision only. Keep original package signatures; never resolve rolling repositories when assembling the published patch. Existing environments require targeted in-place patches, not a replacement clean rootfs.",
+      "revision": "guest-base-v1",
+      "repositories": [
+        "core",
+        "extra",
+        "alarm"
+      ],
+      "mirrors": [
+        "http://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo",
+        "http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/$repo",
+        "http://mirrors.hit.edu.cn/archlinuxarm/aarch64/$repo",
+        "http://tw.mirror.archlinuxarm.org/aarch64/$repo",
+        "http://tw2.mirror.archlinuxarm.org/aarch64/$repo"
+      ]
+    },
+    "usvg": {
+      "version": "0.48.1",
+      "url": "https://static.crates.io/crates/usvg/usvg-0.48.1.crate",
+      "sha256": "977d0a4abdef933f424a99fe09f95576e089b90aebc6f016a3bc813762493e91",
+      "license": "Apache-2.0 OR MIT",
+      "patches": [
+        {
+          "file": "upstream/patches/usvg/0001-author-important-cascade.patch",
+          "sha256": "bc427647c02f775bfeb21e3ee5b3f74a60bbe7df0df6c4ffba5decab14cb3d3e",
+          "note": "保持同一作者来源下important声明的特异性与源码顺序"
+        }
+      ]
+    },
+    "photoEditor": {
+      "version": "3.0.2",
+      "source": "https://github.com/burhanrashid52/PhotoEditor/tree/v.3.0.2",
+      "artifact": "https://repo.maven.apache.org/maven2/com/burhanrashid52/photoeditor/3.0.2/photoeditor-3.0.2.aar",
+      "sha256": "ab5f57363e3c38729b067c342dcbe1e56f60ed7d3c3f05f02fe45f392a49fbb3",
+      "license": "MIT",
+      "use": "Host screenshot annotation, text, shapes and undo/redo"
+    },
+    "mlkitTextChinese": {
+      "version": "16.0.1",
+      "artifact": "https://dl.google.com/dl/android/maven2/com/google/mlkit/text-recognition-chinese/16.0.1/text-recognition-chinese-16.0.1.aar",
+      "sha256": "cb81f8036a6410e036cff88350ee8548e5258ff6f9e2ffbc7455defa7f672dbe",
+      "license": "ML Kit Terms of Service",
+      "licenseUrl": "https://developers.google.com/ml-kit/terms",
+      "use": "Bundled Chinese and Latin OCR for explicit region translation; no GMS model download"
+    },
+    "opencvAndroid": {
+      "version": "4.12.0",
+      "source": "https://github.com/opencv/opencv/tree/4.12.0",
+      "artifact": "https://repo.maven.apache.org/maven2/org/opencv/opencv/4.12.0/opencv-4.12.0.aar",
+      "sha256": "f71846a313388d9da667a59be1e921669fcf792d1ba264b3898253ca789bc3f0",
+      "license": "Apache-2.0",
+      "use": "One bounded image-contour analysis per explicit screenshot; arm64-v8a only"
+    }
+  },
+  "benchmarks": {
+    "suiteVersion": "1.0.4",
+    "zstd": {
+      "version": "1.5.7",
+      "url": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+      "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
+      "license": "BSD-3-Clause OR GPL-2.0"
+    },
+    "stream": {
+      "commit": "6703f7504a38a8da96b353cadafa64d3c2d7a2d3",
+      "url": "https://raw.githubusercontent.com/jeffhammond/STREAM/6703f7504a38a8da96b353cadafa64d3c2d7a2d3/stream.c",
+      "sha256": "c388924eb140fda95f534cdb808ae7f1f8ebb18da41d8aec1b512a3c8d303c9b",
+      "license": "STREAM source license"
+    }
+  },
+  "tools": {
+    "cargoZigbuild": "0.23.0",
+    "linux": {
+      "androidCommandLineTools": {
+        "revision": "16111833",
+        "url": "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip",
+        "sha256": "0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
+      },
+      "androidBuildTools": [
+        "35.0.0",
+        "36.0.0"
+      ],
+      "zig": {
+        "version": "0.16.0",
+        "url": "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz",
+        "sha256": "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
+      },
+      "meson": "1.11.0",
+      "ninja": "1.13.0",
+      "archBootstrap": {
+        "version": "2026.08.01",
+        "url": "https://archive.archlinux.org/iso/2026.08.01/archlinux-bootstrap-2026.08.01-x86_64.tar.zst",
+        "sha256": "9600cef264af08899eff8f8b9bb2dd141c748a0038b651256d335e489a8dd2f6",
+        "repositorySnapshot": "2026/08/20"
+      },
+      "qemuUserAarch64": {
+        "version": "10.2.1+ds-1ubuntu3.2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/universe/q/qemu/qemu-user_10.2.1+ds-1ubuntu3.2_amd64.deb",
+        "sha256": "f0585a9676a039f46607f185b3657c1e78c1ba4187595724cc567fcc1ae0d1b9",
+        "binarySha256": "e1dc1eb07f2c205a22ac489240578d14d396d767a35bb3734a5ef12f1848ed20",
+        "license": "GPL-2.0-or-later",
+        "purpose": "AArch64 user-mode script validation only; benchmark scores are not comparable"
+      },
+      "localGuiWeston": {
+        "version": "15.0.1-3",
+        "url": "https://archive.archlinux.org/packages/w/weston/weston-15.0.1-3-x86_64.pkg.tar.zst",
+        "sha256": "92fe0bfe2cf1ae02105b0e6573f6695c6bbd4637c9a6b20299a6fea8c3d23b4d",
+        "binarySha256": "92eb1efcb198121871916f6de2899fc7671bfe4f6b72a89c05c904ba26306ae3",
+        "license": "MIT",
+        "repositorySnapshot": "2026/08/20",
+        "backend": "wayland/x11/headless + pixman",
+        "purpose": "Host-only nested Wayland/X11 adapter; never packaged into the guest and never performance-comparable"
+      },
+      "localGuiBubblewrap": {
+        "validatedVersion": "0.11.1",
+        "source": "https://github.com/containers/bubblewrap",
+        "license": "LGPL-2.0-or-later",
+        "purpose": "Unprivileged mount namespace for the project-local Arch Weston runtime"
+      },
+      "archArmKeyring": {
+        "version": "20240419-1",
+        "commit": "ae2857c9688a4bf41b0e26358aeb3ee096baee66",
+        "url": "https://raw.githubusercontent.com/archlinuxarm/PKGBUILDs/ae2857c9688a4bf41b0e26358aeb3ee096baee66/core/archlinuxarm-keyring/archlinuxarm.gpg",
+        "sha256": "6ce771e853f04a38a5b533cb33e61f877b9b06b58b6db051eb8a15d737a2332f",
+        "file": "versions/trust/archlinuxarm.gpg"
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>SpatialStudio 翻译</title>
+  <defs><linearGradient id="sky" x2="0.8" y2="1"><stop stop-color="#36A8EB"/><stop offset="1" stop-color="#3153C7"/></linearGradient></defs>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#sky)"/>
+  <path fill="#FFF" d="M110 88h172q30 0 30 30v132q0 30-30 30h-99l-60 43v-43h-13q-30 0-30-30V118q0-30 30-30Z"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#236DCE" stroke-width="17" d="M195 124v21m-65 4h130m-18 0q-22 74-104 100m16-78q31 56 91 78"/>
+    <path fill="#193E94" stroke="#498ADD" stroke-width="9" d="M262 213h145q30 0 30 30v124q0 30-30 30h-8v39l-56-39h-81q-30 0-30-30V243q0-30 30-30Z"/>
+    <path stroke="#FFF" stroke-width="20" d="M281 361l50-111h8l49 111m-88-37h69"/>
+  </g>
+</svg>

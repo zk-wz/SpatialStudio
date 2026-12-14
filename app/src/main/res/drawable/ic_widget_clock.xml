@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Native rendition of design-assets/icons/ic_widget_clock.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#38486C" android:fillType="evenOdd" android:pathData="M4.3,5h14.3a2.4,2.4 0,0 1,2.4 2.4v10.2a2.4,2.4 0,0 1,-2.4 2.4H4.3a2.4,2.4 0,0 1,-2.4 -2.4V7.4A2.4,2.4 0,0 1,4.3 5Z" />
+    <path android:fillColor="#8DBDDE" android:fillType="evenOdd" android:pathData="M4.1,5.3h13.8a1.9,1.9 0,0 1,1.9 1.9v9.3a1.9,1.9 0,0 1,-1.9 1.9H4.1a1.9,1.9 0,0 1,-1.9 -1.9V7.2a1.9,1.9 0,0 1,1.9 -1.9Z" />
+    <path android:fillColor="#4E729B" android:fillType="evenOdd" android:pathData="M4.3,7h13.3a.8,.8 0,0 1,.8 .8v8.1a.8,.8 0,0 1,-.8 .8H4.3a.8,.8 0,0 1,-.8 -.8V7.8a.8,.8 0,0 1,.8 -.8Z" />
+    <path android:fillColor="#F3F9FF" android:fillType="evenOdd" android:pathData="M4.7,10l1.6,-.9v6H5.2v-4.5l-.5,.2ZM7.3,9.1h3.1v6H7.3Zm1,1.1V14h1.1v-3.8ZM11.3,10.3h1v1.2h-1Zm0,2.6h1v1.2h-1ZM13,10l1.5,-.9v6h-1.1v-4.5l-.4,.2ZM15.2,9.1h2.6v6h-2.6Zm.9,1.1V14h.8v-3.8Z" />
+    <path android:fillColor="#F8B367" android:fillType="evenOdd" android:pathData="M20.6,9.1h.7a1,1 0,0 1,1 1v3.4a1,1 0,0 1,-1 1h-.7Z" />
+</vector>

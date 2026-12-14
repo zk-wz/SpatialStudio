@@ -1,0 +1,19 @@
+{
+  "project": "google/material-design-icons",
+  "commit": "10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7",
+  "license": "Apache-2.0",
+  "icons": [
+    {
+      "name": "translate",
+      "source": "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/src/action/translate/materialicons/24px.svg",
+      "sourceSha256": "47ad13d770cae855a2884e0d3ff87a2bdeb92974b088bf83530f91b3102bfa15",
+      "drawableSha256": "668fcebec86769ccc661f7acc129d653fafaff8574db35457d423bf7d84049e3"
+    },
+    {
+      "name": "open_in_new",
+      "source": "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/src/action/open_in_new/materialicons/24px.svg",
+      "sourceSha256": "fe2c764701d194a633c6d1c904adc07ae445323c77ae16fa49ad96d1b17127e2",
+      "drawableSha256": "82e0ce0b15412db9b9866ba90b43c6bc4f866e2ab19dd4112b91a49e003507aa"
+    }
+  ]
+}
