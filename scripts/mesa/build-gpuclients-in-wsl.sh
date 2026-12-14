@@ -36,7 +36,14 @@ if [[ $NATIVE == 0 ]]; then
     exit 2
   }
   CC="aarch64-linux-gnu-gcc"
-  EXTRA=(-I"$SYSROOT/usr/include")
+  # Final Guest packages ship the loader but not vulkan-headers. Expose only
+  # Khronos headers after the target includes, never Bionic or Android libraries.
+  khronos="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
+  mkdir -p "$BUILD_DIR/khronos"
+  for group in vulkan vk_video; do
+    ln -sfnT "$khronos/$group" "$BUILD_DIR/khronos/$group"
+  done
+  EXTRA=(-I"$SYSROOT/usr/include" -idirafter "$BUILD_DIR/khronos")
   VK_LIB="$SYSROOT/usr/lib/libvulkan.so"
   EGL_LIB="$SYSROOT/usr/lib/libEGL.so"
   GLES_LIB="$SYSROOT/usr/lib/libGLESv2.so"
