@@ -1,4 +1,5 @@
 """Validate the staged launcher ABI and produce the canonical offline Wine archive."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -17,10 +18,23 @@ def output(*command):
 def complete_x86(runtime):
     # The previous dependency tree contains the SONAME links but not their target.
     usr = WORK / 'amd64/usr'
-    elf = (usr / 'lib/x86_64-linux-gnu/libelf.so.1').resolve(strict=True)
+    libraries = usr / 'lib/x86_64-linux-gnu'
+    elf = (libraries / 'libelf.so.1').resolve(strict=True)
     for directory in ('lib', 'usr/lib'):
-        shutil.copy(elf, runtime / 'x86' / directory / 'x86_64-linux-gnu' / elf.name)
-    shutil.copyfile(usr / 'share/doc/libelf1t64/copyright', runtime / 'libelf1t64-copyright')
+        dest = runtime / 'x86' / directory / 'x86_64-linux-gnu'
+        shutil.copy(elf, dest / elf.name)
+        # Wine's Wayland driver requires wl_fixes_interface. Both search
+        # roots in the inherited x86 tree still advertise the older ABI.
+        for soname in ('libwayland-client.so.0', 'libwayland-egl.so.1'):
+            source = (libraries / soname).resolve(strict=True)
+            for stale in dest.glob(soname + '.*'):
+                stale.unlink()
+            shutil.copy(source, dest / source.name)
+            link = dest / soname
+            link.unlink(missing_ok=True)
+            link.symlink_to(source.name)
+    for package in ('libelf1t64', 'libwayland-client0', 'libwayland-egl1'):
+        shutil.copyfile(usr / 'share/doc' / package / 'copyright', runtime / (package + '-copyright'))
 
 
 def check_wine(runtime):
@@ -59,16 +73,22 @@ def check_abi(runtime):
     needed = output('readelf', '-d', driver)
     if 'libdrm.so.2' not in needed or 'libwayland-client.so.0' not in needed:
         raise ValueError('Turnip lacks DRM or Wayland WSI')
-    # Resolve versioned ELF imports with the same private loader and search path as QEMU -L.
-    # --list does not enter Wine, create a prefix or execute any application.
+    # Like ldd -r, force relocations in trace mode without entering Wine.
+    # --list alone misses drivers whose SONAME exists but whose symbols don't.
     unix = runtime / 'wine/lib/wine/x86_64-unix'
     lib = runtime / 'x86/usr/lib/x86_64-linux-gnu'
     loader = runtime / 'x86/lib64/ld-linux-x86-64.so.2'
     libs = f'{lib}:{lib}/pulseaudio:{unix}'
-    modules = ('wine.real', 'ntdll.so', 'mountmgr.so', 'winepulse.so', 'winewayland.so', 'winevulkan.so')
+    modules = ('wine.real', 'ntdll.so', 'win32u.so', 'mountmgr.so', 'winepulse.so', 'winewayland.so', 'winevulkan.so')
+    trace = dict(os.environ, LC_ALL='C', LD_TRACE_LOADED_OBJECTS='1', LD_BIND_NOW='1', LD_WARN='1')
     for path in (runtime / 'wine/bin/wine', runtime / 'wine/bin/wineserver.real', driver,
                  lib / 'libvulkan.so.1', *(unix / name for name in modules)):
-        dependencies = output(loader, '--inhibit-cache', '--library-path', libs, '--list', path)
+        dependencies = subprocess.check_output(
+            [loader, '--inhibit-cache', '--library-path', libs, path],
+            env=trace, text=True, stderr=subprocess.STDOUT)
+        for line in dependencies.splitlines():
+            if 'not found' in line or 'undefined symbol:' in line:
+                raise ValueError(f'Unresolved import in {path.name}: {line.strip()}')
         for dep in re.findall(r'=> (/.*?) \(0x', dependencies):
             if not Path(dep).resolve(strict=True).is_relative_to(runtime):
                 raise ValueError(f'Host library used by {path}: {dep}')
@@ -100,7 +120,11 @@ def package(runtime):
     (payload / 'runtime-files.json').write_text(json.dumps(rows, sort_keys=True, separators=(',', ':')) + '\n')
     shutil.copyfile(HERE / 'steps.py', payload / 'steps.py')
     shutil.copyfile(ROOT / 'SpatialStudio/app/src/main/assets/guest-bin/spatial-wine', payload / 'launcher.py')
-    run('tar', '--hard-dereference', '--sort=name', '--mtime=@0', '--owner=0', '--group=0', '--zstd',
+    # Wine compares wine.inf mtime with each prefix's .update-timestamp.
+    # Use a deterministic release time, not zero across every generation.
+    day, _, revision = json.loads((HERE / 'patch.json').read_text())['version'].partition('-')
+    timestamp = int(datetime.strptime(day, '%y%m%d').replace(tzinfo=timezone.utc).timestamp()) + int(revision or 0)
+    run('tar', '--hard-dereference', '--sort=name', f'--mtime=@{timestamp}', '--owner=0', '--group=0', '--zstd',
         '-cf', payload / 'wine-runtime.tar.zst', '-C', runtime, '.')
     provenance = payload / 'sources'
     shutil.copytree(HERE / 'inputs', provenance / 'inputs')

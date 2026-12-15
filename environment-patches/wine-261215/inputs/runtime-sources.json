@@ -361,28 +361,34 @@
       "sha256": "5d41c284f5a93b05bc7d648b61a02dd2bb9ff05b2261ad1a8b7d96044a0cfa88"
     },
     {
-      "filename": "libwayland-bin_1.23.1-3_amd64.deb",
-      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-bin_1.23.1-3_amd64.deb",
-      "size": 21748,
-      "sha256": "9360776a0e973ae3cfb601aa6baa72b855f69109532ec06d5acb727ccc4e003b"
+      "filename": "libwayland-bin_1.26.0-1~bpo13+1_amd64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-bin_1.26.0-1~bpo13+1_amd64.deb",
+      "size": 22376,
+      "sha256": "a579c245bf8bf40e45299317ff6421d80932adc68a142c9ea1ed4ccd4b2a65b3"
     },
     {
-      "filename": "libwayland-client0_1.23.1-3_amd64.deb",
-      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-client0_1.23.1-3_amd64.deb",
-      "size": 26816,
-      "sha256": "d1607e1db1a7c5378a2e5c6ae7b20f64dc6acf134f953d84a7f5204b74339f33"
+      "filename": "libwayland-client0_1.26.0-1~bpo13+1_amd64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-client0_1.26.0-1~bpo13+1_amd64.deb",
+      "size": 29900,
+      "sha256": "450701a854e307fd7d37d5e4e6dda4afe706bf5e3bf9fbe8c7d31e1d7f39d705"
     },
     {
-      "filename": "libwayland-dev_1.23.1-3_amd64.deb",
-      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-dev_1.23.1-3_amd64.deb",
-      "size": 73892,
-      "sha256": "66055b7df9a6c4b15fe0b52a42a76680bb4d0f4d1083800e7cd7ba26e59e68ed"
+      "filename": "libwayland-dev_1.26.0-1~bpo13+1_amd64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-dev_1.26.0-1~bpo13+1_amd64.deb",
+      "size": 78608,
+      "sha256": "c953c84be93e433eb12ad369a64c4dd1afd9f4fc613f5005eba59b832ed4c1fc"
     },
     {
-      "filename": "libwayland-server0_1.23.1-3_amd64.deb",
-      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-server0_1.23.1-3_amd64.deb",
-      "size": 34432,
-      "sha256": "2967212bd582e0dffca443fdc44f4c660e7368d41f7ee3a7f6314e0c3abfe9ea"
+      "filename": "libwayland-egl1_1.26.0-1~bpo13+1_amd64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-egl1_1.26.0-1~bpo13+1_amd64.deb",
+      "size": 6316,
+      "sha256": "fe16fe578991a3022a8fbf4c7e4865b35034651c299ecb37057c59107a67d8c5"
+    },
+    {
+      "filename": "libwayland-server0_1.26.0-1~bpo13+1_amd64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-server0_1.26.0-1~bpo13+1_amd64.deb",
+      "size": 36920,
+      "sha256": "7101739c9ec2315a8ce07623e99de913d7d2d749c687f9b04cbfc8b0a2d1ad95"
     },
     {
       "filename": "libzstd-dev_1.5.7+dfsg-1_amd64.deb",
