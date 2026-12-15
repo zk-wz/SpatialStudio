@@ -1,3 +1,8 @@
+# Worktree bytes are also inputs to the Linux builder and release checksums.
+* -text
+/sbk text eol=lf
+**/gradlew text eol=lf
+
 # 测试文档按原始字节保存，PDF xref 的空格属于文件格式。
 test-cases/**/*.pdf binary
 

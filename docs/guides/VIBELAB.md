@@ -2,17 +2,24 @@
 
 ## 导出
 
-使用[开发环境](../../README.md)中完成引导的 Linux 工作站，提交本次开发改动，保留上游锁定版本。开发树根执行以下命令，输出必须指向不存在的新目录。隔离生产会准备 ARM sysroot，需要根文件系统、通用补丁、原生源码和音频依赖的缓存或网络。生成目标使用 Spatial SDK 6.3.4，对应 PICO OS 6.3 或更高版本。
+使用 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit)，以已提交的开发版本及 [组件锁](../../spatial-build.toml) 为准。Spatial SDK 6.3.4 需要 PICO OS 6.3 或更高版本。日常 Kotlin 改动复用已验组件，无需下载完整 Linux 文件系统、补丁或安装交叉工具。应用首次运行时仍按清单下载环境。
 
 ```bash
-bash scripts/export-vibelab-linux.sh --out tmp/vibelab
+./sbk --local snapshot --pinned   # 只导出；需要 Git、Bash、Python 3.11.4+ 和已授权 gh
+./sbk release --pinned            # 或：首次 ./sbk init 后，隔离构建并验包
 ```
 
-将输出内容作为独立 Git 历史的根，不带 `tmp/vibelab` 或 `SpatialStudio` 外层目录。可使用同一 GitHub 仓库的独立 `vibelab` 分支。仅提交导出内容，包含隐藏文件、可执行 `gradlew`、Wrapper、源码、预制库、下载清单、复现材料和 `provenance.json`，不使用 LFS 或子模块。下一次使用新目录导出，将发布分支的旧文件集整体替换为新文件集，不覆盖旧提交。不要合回开发分支。
+`tmp/sbk/snapshot/` 的内容就是发布工程根；重复导出会替换该目录，先保存需要保留的结果。`vibelab` 只收录未构建的快照，包括隐藏文件、可执行 `gradlew`、Wrapper、源码、预制库、下载清单、复现材料和 `provenance.json`。不使用 LFS 或子模块，不将发布分支合回开发分支。
+
+## GitHub Actions
+
+普通开发分支推送只构建和验包。确认稳定版本后，从默认分支手动运行 Android 工作流并勾选 `publish`，或推送 `v` 开头的版本标签。只有验包成功才快进 `vibelab`。摘要中的 `Manual VibeLab SHA` 是用户手动填写的提交号；工作流不代送审。不需要发布时不要勾选 `publish` 或推送版本标签。
+
+预制输入变更时选择 `rebuild`，留空 `components`。生产机使用固定的 ARM 头文件和链接库子集，不构建完整根文件系统。成功后在本仓 `components-<开发 SHA>` Release 保存 `prebuilt.json` 和 `prebuilt.tar.gz`，将标签和清单 SHA-256 更新到 `spatial-build.toml` 后再走常规流程。也可以在有权限的 Linux 生产机执行 `./sbk prepare`、`./sbk release --prebuilt tmp/sbk`，核对后发布同一对文件。不要把凭据、rootfs、调试包或原始构建目录上传。`--tag` 可显式试验其他已发布的组件，但不能越过输入指纹和资产校验。
 
 ## 分步生产和复用
 
-日常从源码调试使用 `scripts/spatial-build.sh debug`，可追加 Gradle 参数。生产发布预制目录需在独立、干净并可写的 Linux 原生构建检出中执行；它不像上述一次性导出器那样再克隆工作树。生产端使用 JDK 17、SDK 36、Build Tools 36.1.0、NDK 30.0.16248370 和开发工具链，自动运行 `scripts/prepare-native.sh`。预制目录不是可构建工程，不含调试播放器或签名。
+日常从源码调试使用 `./sbk debug`，可追加 Gradle 参数。自部署 Linux 可用 `./sbk --local init` 和 `./sbk --local debug`。以下为底层分步接口，需在独立、干净且可写的 Linux 原生检出中准备好 `SPATIAL_INPUTS`、JDK 17、SDK 36、Build Tools 36.1.0、NDK 30.0.16248370 和开发工具链。预制目录不是可构建工程，不含调试播放器或签名。
 
 ```bash
 scripts/spatial-build.sh prepare "$PWD/tmp/release-overlay"

@@ -17,25 +17,19 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 ## 首次配置
 
-按[本机配置指南](docs/guides/CONFIGURATION.md)创建 `spatialstudio.local.toml`，配置设备连接；PICO CLI 和 Agent 插件按[专项安装步骤](docs/guides/CONFIGURATION.md#pico-cli-与-agent-插件)单独准备。
+默认使用 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit)：宿主只需 x86-64 Linux、Git、Python 3.11+、Docker 与可读取本仓 Release 的 `gh`。无需宿主 SDK、IDE 或 `spatialstudio.local.toml`。设备需要 PICO OS 6.3+。非默认配置见[本机配置指南](docs/guides/CONFIGURATION.md)。
 
 ## 构建与验证
 
-Arch 与 Ubuntu 使用同一个初始化入口，复用全局 Android SDK/NDK、Java、Gradle/PICO 依赖缓存、Rust 与可用的宿主工具；路径选择见[本机配置](docs/guides/CONFIGURATION.md)。
-
 ```bash
-./scripts/bootstrap-linux.sh
+./sbk init device                 # 首次：共享 SDK/NDK、容器 PICO CLI；只开发可用 ./sbk init
+./sbk debug                       # tmp/sbk/app-debug.apk
+./sbk pico device list
 ```
 
-### 构建 Debug APK
+默认从本仓 Release 获取按 SHA-256 锁定的 ARM 头文件和链接库，不在日常构建或 Actions 里解包整个 rootfs。设备首次安装仍按清单下载运行环境。需重制编译输入时，在生产机依次执行 `scripts/prepare-arm-sysroot-linux.sh` 和 `scripts/package-arm-sysroot.py tmp/arm-sysroot.tar.zst`，更新锁及私有 Release；见[补丁指南](docs/guides/PATCH-AND-APK-BUILD.md)。
 
-APK仅编入固定rootfs的国内镜像及所选最终环境补丁清单。rootfs依次尝试南大、北外、哈工大及GitCode保底，使用固定来源记录；只有补丁下载后比较APK固定摘要，其他资源不验签或比较哈希；补丁直接下载已发布成品。制作与发布见[补丁指南](docs/guides/PATCH-AND-APK-BUILD.md)，分卷见[GitCode规范](docs/guides/GITCODE.md)，运行验收见[Phase 8](docs/progress/phases/phase-8.md)。首次缺少ARM编译依赖时显式执行`bash scripts/prepare-arm-sysroot-linux.sh`；已有成品清单及工具链直接复用，不制作补丁。Debug编译打包与模块边界检查使用：
-
-```bash
-source scripts/lib/linux-common.sh
-configure_java_proxy
-bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain
-```
+已部署交叉工具链的 Linux 主机用 `./sbk --local debug`。只构建正式 Android 版本时，`./sbk --local release --tag <组件标签>` 不需要交叉工具链。生成独立源码、验包及手动选择 SHA 见 [VibeLab](docs/guides/VIBELAB.md)。
 
 `./scripts/build-linux.sh --skip-bootstrap` 包含主机测试，是完整 Debug Gate；Agent 仅在当前会话明确获准测试时运行。
 

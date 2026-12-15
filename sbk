@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Run the pinned SpatialBuildKit from an adjacent checkout or a private local cache."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parent
+os.chdir(ROOT)
+pin = tomllib.loads((ROOT / 'spatial-build.toml').read_text())['kit']
+if not re.fullmatch('[0-9a-f]{40}', pin):
+    raise SystemExit('Expected a full SpatialBuildKit commit ID')
+
+
+def matches(path):
+    return ((path / '.git').exists() and (path / 'sbk').is_file() and
+            subprocess.check_output(['git', '-C', path, 'rev-parse', 'HEAD'], text=True).strip() == pin)
+
+
+kit = ROOT.parent / 'SpatialBuildKit'
+if not matches(kit):
+    kit = ROOT / 'tmp/sbk/kit' / pin
+    if not kit.exists():
+        kit.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=kit.parent) as stage:
+            source = Path(stage) / 'checkout'
+            subprocess.run(['git', 'init', '-q', source], check=True)
+            subprocess.run(['git', 'fetch', '-q', '--depth=1', '--no-tags',
+                            'https://github.com/zk-wz/SpatialBuildKit.git', pin], cwd=source, check=True)
+            subprocess.run(['git', '-c', 'core.autocrlf=false', 'checkout', '-q', '--detach', pin],
+                           cwd=source, check=True)
+            if not kit.exists():
+                source.rename(kit)
+    if not matches(kit):
+        raise SystemExit(f'Unexpected build kit checkout: {kit}')
+os.execv(sys.executable, [sys.executable, str(kit / 'sbk'), *sys.argv[1:]])
