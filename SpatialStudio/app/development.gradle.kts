@@ -102,11 +102,12 @@ val prepareInitialBuildSysroot = tasks.register<Exec>("prepareInitialBuildSysroo
 val prepareGuestIme = tasks.register("prepareGuestIme") { dependsOn(prepareInitialSoftware) }
 tasks.named("preBuild") { dependsOn(prepareGuestIme) }
 
+val usvgSource = rootProject.file("../upstream/build/usvg-0.51.0")
 val prepareUsvg = tasks.register<Exec>("prepareUsvg") {
     workingDir = rootProject.file("..")
     linuxScript("../scripts/prepare-usvg-linux.sh")
     inputs.files(rootProject.file("../scripts/prepare-usvg-linux.sh"), rootProject.file("../scripts/lib/apply-patch.sh"), rootProject.file("../versions/manifest.json"), rootProject.file("../upstream/patches/usvg"))
-    outputs.dir(rootProject.file("../upstream/build/usvg-0.48.1"))
+    outputs.dir(usvgSource)
 }
 
 val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
@@ -142,8 +143,8 @@ val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
         rootProject.file("../upstream/smithay/src"),
         rootProject.file("../upstream/smithay/Cargo.toml"),
         rootProject.file("../upstream/patches/smithay"),
-        rootProject.file("../upstream/build/usvg-0.48.1/src"),
-        rootProject.file("../upstream/build/usvg-0.48.1/Cargo.toml"),
+        usvgSource.resolve("src"),
+        usvgSource.resolve("Cargo.toml"),
         rootProject.file("../upstream/patches/usvg"),
         rootProject.file("../tools/xkbcommon-android/lib/libxkbcommon.so"),
     )

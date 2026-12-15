@@ -92,7 +92,7 @@ Host/Guest 是不同链路，不可将硬解 Host 成绩当成 Guest Mesa 提升
 python3 scripts/video_decode_ab.py
 ```
 
-对照要求已安装带诊断开关的Debug APK，使用同一Host libmpv0.41.0、OpenGL GPU输出、默认窗口和BALANCED质量，固定影片30秒起点、预热5秒、每模式三个30秒样本；第二组交换顺序。HARDWARE选择MediaCodec并禁止软件回退，SOFTWARE选择FFmpeg软件解码；两种模式都禁止初始化时回退到framework播放器。结果留在项目`tmp/video-decode-ab/`，保存逐秒原始事件、codec名称、热状态、JSON和Markdown汇总；未知解码总数与光学帧数记为null。
+对照要求已安装带诊断开关的Debug APK，使用同一Host libmpv（版本见[构建清单](../../../versions/manifest.json)的 `upstream.libmpvAndroid`）、OpenGL GPU输出、默认窗口和BALANCED质量，固定影片30秒起点、预热5秒、每模式三个30秒样本；第二组交换顺序。HARDWARE选择MediaCodec并禁止软件回退，SOFTWARE选择FFmpeg软件解码；两种模式都禁止初始化时回退到framework播放器。结果留在项目`tmp/video-decode-ab/`，保存逐秒原始事件、codec名称、热状态、JSON和Markdown汇总；未知解码总数与光学帧数记为null。
 
 主要比较指标是TextureView接收GPU输出的更新次数/单调时间，不能称为独立视频帧、解码总数或头显光学帧。mpv的VO/decoder丢帧计数分别记录，零计数不证明源60帧全部显示。Android宿主链路结果不自动授予Guest标准硬解接口或Chromium可用性。
 

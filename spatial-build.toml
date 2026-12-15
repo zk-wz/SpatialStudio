@@ -6,10 +6,14 @@ producer_inputs = [
     "AppCenterServer/apps", "AppCenterServer/bootstrap/gitcode-app.json",
     "SpatialStudio/spatial-runtime", "SpatialStudio/codec-bridge/src/main/c",
     "SpatialStudio/*/development.gradle.kts", "SpatialStudio/development.gradle.kts",
+    "SpatialStudio/gradle/libs.versions.toml", "SpatialStudio/gradle/wrapper/gradle-wrapper.properties",
     "scripts/guest-*", "scripts/initial-software", "scripts/mesa/build-gpuclients-in-wsl.sh",
     "scripts/build-*.sh", "scripts/prepare-*.sh", "scripts/vibelab/export.py", "scripts/spatial-build.sh",
     "scripts/prepare-arm-sysroot.py", "scripts/package-arm-sysroot.py", "scripts/fetch-xkbdata-linux.sh",
-    "scripts/lib/linux-common.sh", "scripts/lib/arch-build-common.sh", "scripts/sync-submodules.sh"
+    "scripts/lib/linux-common.sh", "scripts/lib/arch-build-common.sh", "scripts/lib/bootstrap-linux-common.sh",
+    "scripts/lib/apply-patch.sh", "scripts/lib/check-patch-series.py", "scripts/lib/build-inputs.sh",
+    "scripts/lib/project-config.sh", "scripts/lib/build_state.py", "scripts/lib/project_config.py",
+    "scripts/lib/artifact.py", "scripts/lib/environment_identity.py", "scripts/sync-submodules.sh"
 ]
 
 [release]

@@ -55,7 +55,7 @@
     },
     "libmpvAndroid": {
       "status": "source-locked",
-      "version": "0.41.0",
+      "version": "0.42.0",
       "license": "LGPL-2.1-or-later build; dependency audit required",
       "target": "arm64-v8a / Android API 35 / NDK 30.0.16248370",
       "buildScript": "scripts/build-libmpv-android-linux.sh",
@@ -76,9 +76,10 @@
           "license": "GPL-3.0-or-later (build tool only; not linked)"
         },
         "libplacebo": {
-          "version": "7.360.1",
-          "url": "https://github.com/haasn/libplacebo/archive/refs/tags/v7.360.1.tar.gz",
-          "sha256": "d05fdf90bea2f629eaa2d115e909fd356388ac639e54f77b87a018a6d76224bd",
+          "version": "7.387.0",
+          "url": "https://github.com/haasn/libplacebo/archive/refs/tags/v7.387.0.tar.gz",
+          "size": 972798,
+          "sha256": "f9e62d3774a9c4cfd198ec3abaa88294aaade2e31c04d5ab02bcf4abc98b1df5",
           "license": "LGPL-2.1-or-later"
         },
         "glad": {
@@ -106,15 +107,17 @@
           "license": "Apache-2.0 OR MIT"
         },
         "mpv": {
-          "version": "0.41.0",
-          "url": "https://github.com/mpv-player/mpv/archive/refs/tags/v0.41.0.tar.gz",
-          "sha256": "ee21092a5ee427353392360929dc64645c54479aefdb5babc5cfbb5fad626209",
+          "version": "0.42.0",
+          "url": "https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz",
+          "size": 7515468,
+          "sha256": "bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd",
           "license": "LGPL-2.1-or-later with gpl=false and source audit"
         },
         "ffmpeg": {
-          "version": "9.0.1",
-          "url": "https://ffmpeg.org/releases/ffmpeg-9.0.1.tar.xz",
-          "sha256": "cf38e0e28c7e5605942c4a77755349b0145804a397af37eb1fb4c77cb237f635",
+          "version": "9.1",
+          "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+          "size": 12557532,
+          "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
           "license": "LGPL-2.1-or-later; GPL/version3/nonfree disabled"
         },
         "libass": {
@@ -335,9 +338,9 @@
       ]
     },
     "usvg": {
-      "version": "0.48.1",
-      "url": "https://static.crates.io/crates/usvg/usvg-0.48.1.crate",
-      "sha256": "977d0a4abdef933f424a99fe09f95576e089b90aebc6f016a3bc813762493e91",
+      "version": "0.51.0",
+      "url": "https://static.crates.io/crates/usvg/usvg-0.51.0.crate",
+      "sha256": "df9fda038c83cfdaa2e872e0ca3256df6e5c31961285e316e642520c66d72074",
       "license": "Apache-2.0 OR MIT",
       "patches": [
         {

@@ -259,8 +259,9 @@ def callback_methods():
     for file, listener in [('lib.rs', BRIDGE + '$RootfsProgressListener'),
                            ('compositor_jni.rs', COMPOSITOR + '$CompositorListener')]:
         rust = (source / file).read_text()
-        methods = re.findall(r'\.get_method_id\(\s*&?(?:listener_)?class,\s*"(on\w+)",\s*"([^"]+)"', rust)
-        check(methods, f'{file} 未找到 JNI 回调')
+        call = r'\.get_method_id\(\s*&?(?:listener_)?class\s*,\s*'
+        methods = re.findall(call + r'jni_str!\(\s*"(on\w+)"\s*\)\s*,\s*jni_sig!\(\s*"([^"]+)"\s*\)', rust)
+        check(methods and len(methods) == len(re.findall(call, rust)), f'{file} 无法完整解析 JNI 回调')
         result[listener] = set(methods)
     return result
 

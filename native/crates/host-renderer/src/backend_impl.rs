@@ -13,6 +13,9 @@ use crate::tree::{
 };
 use crate::window::{SurfaceHandle, TargetError, WindowTarget};
 use buffer_bridge::{BufferPath, FormatInfo};
+use jni::objects::JObject;
+use jni::refs::Global;
+use jni::Env;
 use runtime_ipc::WindowId;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::Fourcc;
@@ -91,9 +94,9 @@ pub trait RenderBackend {
     /// (the old EGLSurface + ANativeWindow are dropped).
     fn attach(
         &mut self,
-        env: &mut jni::JNIEnv,
+        env: &Env,
         window_id: &WindowId,
-        surface: &jni::objects::JObject,
+        surface: &JObject,
         handle: SurfaceHandle,
         width: i32,
         height: i32,
@@ -210,7 +213,7 @@ fn set_blit_uniforms(
 
 struct FrozenTarget {
     _target: WindowTarget,
-    _surface: jni::objects::GlobalRef,
+    _surface: Global<JObject<'static>>,
     fence: smithay::backend::renderer::sync::SyncPoint,
 }
 
@@ -276,8 +279,8 @@ fn gl_reqs() -> smithay::backend::egl::context::PixelFormatRequirements {
 
 impl EglBackend {
     /// Copy the certified FBO on its owning GL queue; no tree import or Guest configure.
-    pub fn freeze_frame(&mut self, env: &mut jni::JNIEnv, id: &WindowId, width: i32, height: i32,
-        full: jni::objects::GlobalRef, thumbnail: jni::objects::GlobalRef, tw: i32, th: i32,
+    pub fn freeze_frame(&mut self, env: &Env, id: &WindowId, width: i32, height: i32,
+        full: Global<JObject<'static>>, thumbnail: Global<JObject<'static>>, tw: i32, th: i32,
         reply: std::sync::mpsc::SyncSender<bool>) -> Result<(), RenderError> {
         let (texture, rect, radius) = self.fbo.get(id)
             .and_then(|fbo| fbo.certified.map(|(rect, radius, _)| (&fbo.texture, rect, radius)))
@@ -286,9 +289,9 @@ impl EglBackend {
             return Err(RenderError::FrameDeferred("snapshot size changed"));
         }
         let pixel_format = self.pixel_format();
-        let mut copy = |surface: jni::objects::GlobalRef, w: i32, h: i32| -> Result<FrozenTarget, RenderError> {
+        let mut copy = |surface: Global<JObject<'static>>, w: i32, h: i32| -> Result<FrozenTarget, RenderError> {
             let mut target = unsafe { WindowTarget::attach(env, &self.egl.display, pixel_format,
-                self.egl.config, surface.as_obj(), w, h, SurfaceHandle(0))? };
+                self.egl.config, &surface, w, h, SurfaceHandle(0))? };
             let size = Size::from((w, h));
             let damage = [Rectangle::from_size(size)];
             let mut bound = self.egl.renderer.bind(target.egl_surface()).map_err(RenderError::Import)?;
@@ -565,15 +568,15 @@ impl EglBackend {
 impl RenderBackend for EglBackend {
     fn attach(
         &mut self,
-        env: &mut jni::JNIEnv,
+        env: &Env,
         window_id: &WindowId,
-        surface: &jni::objects::JObject,
+        surface: &JObject,
         handle: SurfaceHandle,
         width: i32,
         height: i32,
     ) -> Result<(), RenderError> {
         let pf = self.pixel_format();
-        // SAFETY: caller guarantees a live Surface GlobalRef + compositor thread
+        // SAFETY: caller holds the Surface global reference on the compositor thread.
         let target = unsafe {
             WindowTarget::attach(
                 env,

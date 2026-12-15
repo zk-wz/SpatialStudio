@@ -155,7 +155,7 @@ fn setup_dmabuf(
 }
 pub fn run(
     config: CompositorConfig,
-    vm: std::sync::Arc<jni::JavaVM>,
+    vm: jni::JavaVM,
     callbacks: Arc<dyn CompositorCallbacks>,
     ready_tx: ReadySender<Result<StartResult, StartError>>,
 ) {
@@ -469,13 +469,17 @@ pub fn run(
                 let certified = state.submitted_surface_handles.get(&window_id).is_some_and(|(h, r, _)| *h == handle && *r == revision) &&
                     state.active_surface_handles.get(&window_id) == Some(&handle) &&
                     state.physical_surface_sizes.get(&window_id) == Some(&(width, height));
-                let result = if certified {
-                    match (state.backend.as_mut(), state.vm.attach_current_thread_as_daemon()) {
-                        (Some(backend), Ok(mut env)) => backend.freeze_frame(&mut env, &window_id, width, height,
-                            full, thumbnail, thumbnail_width, thumbnail_height, reply.clone()),
-                        _ => Err(host_renderer::RenderError::FrameDeferred("snapshot backend unavailable")),
-                    }
-                } else { Err(host_renderer::RenderError::FrameDeferred("snapshot source changed")) };
+                let unavailable = host_renderer::RenderError::FrameDeferred("snapshot backend unavailable");
+                let result = if !certified {
+                    Err(host_renderer::RenderError::FrameDeferred("snapshot source changed"))
+                } else if let Some(backend) = state.backend.as_mut() {
+                    state.vm.attach_current_thread(|env| -> jni::errors::Result<_> {
+                        Ok(backend.freeze_frame(env, &window_id, width, height, full, thumbnail,
+                            thumbnail_width, thumbnail_height, reply.clone()))
+                    }).unwrap_or(Err(unavailable))
+                } else {
+                    Err(unavailable)
+                };
                 if let Err(error) = result {
                     tracing::warn!(name: "frozen_frame_failed", detail = %error);
                     let _ = reply.send(false);

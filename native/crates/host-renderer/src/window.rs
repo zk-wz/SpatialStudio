@@ -45,10 +45,10 @@ impl WindowTarget {
     /// # Safety
     ///
     /// - `surface` must be a live android.view.Surface JObject (the caller
-    ///   holds a GlobalRef for its lifetime).
+    ///   holds a global reference until the NDK acquires the native window).
     /// - Must run on the compositor thread.
     pub unsafe fn attach(
-        env: &mut jni::JNIEnv,
+        env: &jni::Env,
         display: &EGLDisplay,
         pixel_format: smithay::backend::egl::display::PixelFormat,
         config: smithay::backend::egl::ffi::egl::types::EGLConfig,
@@ -57,7 +57,8 @@ impl WindowTarget {
         height: i32,
         handle: SurfaceHandle,
     ) -> Result<Self, TargetError> {
-        let native = NativeWindow::from_surface(env.get_raw(), surface.as_raw()).ok_or(
+        // ndk 0.9 uses jni-sys 0.3's declaration of the same opaque JNIEnv*.
+        let native = NativeWindow::from_surface(env.get_raw().cast(), surface.as_raw()).ok_or(
             TargetError::Geometry("ANativeWindow_fromSurface returned null".into()),
         )?;
         // The format matches the chosen RGBA8888 config.

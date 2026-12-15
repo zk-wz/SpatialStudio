@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use jni::objects::GlobalRef;
+use jni::objects::JObject;
+use jni::refs::Global;
 use runtime_ipc::WindowId;
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::desktop::WindowSurfaceType;
@@ -181,7 +182,7 @@ pub struct CoreState {
     /// can import dmabuf - capability evidence lives in the startup
     /// gpu_capability event and files/linux/runtime/gpu-capability.json)
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
-    pub vm: std::sync::Arc<jni::JavaVM>,
+    pub vm: jni::JavaVM,
     pub models: HashMap<WindowId, ToplevelModel>,
     /// Globally unique Wayland object id → window. `protocol_id()` alone is
     /// client-local and collides as soon as two applications both create
@@ -1543,7 +1544,7 @@ impl CoreState {
     pub(crate) fn handle_surface_ready(
         &mut self,
         window_id: WindowId,
-        surface: GlobalRef,
+        surface: Global<JObject<'static>>,
         handle: host_renderer::SurfaceHandle,
         width: i32,
         height: i32,
@@ -1560,22 +1561,17 @@ impl CoreState {
         let Some(backend) = self.backend.as_mut() else {
             return;
         };
-        // SAFETY: the compositor thread attaches to the JVM for its lifetime
-        let mut env = match self.vm.attach_current_thread_as_daemon() {
-            Ok(env) => env,
+        let attached = self.vm.attach_current_thread(|env| -> jni::errors::Result<_> {
+            Ok(backend.attach(env, &window_id, &surface, handle, width, height))
+        });
+        let result = match attached {
+            Ok(result) => result,
             Err(e) => {
                 warn!(name: "jni_attach_failed", detail = format!("{e}"));
                 return;
             }
         };
-        if let Err(e) = backend.attach(
-            &mut env,
-            &window_id,
-            surface.as_obj(),
-            handle,
-            width,
-            height,
-        ) {
+        if let Err(e) = result {
             warn!(
                 name: "surface_attach_failed",
                 window_id = window_id.0,

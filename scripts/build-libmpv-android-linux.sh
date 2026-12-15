@@ -17,6 +17,8 @@ readonly API_LEVEL=35
 readonly CC="$NDK_BIN/${TARGET_TRIPLE}${API_LEVEL}-clang"
 readonly CXX="$NDK_BIN/${TARGET_TRIPLE}${API_LEVEL}-clang++"
 readonly CROSS_FILE="$BUILD_ROOT/android-arm64.ini"
+readonly REPO_MAP="-ffile-prefix-map=$REPO_ROOT=."
+readonly NDK_MAP="-ffile-prefix-map=$ANDROID_NDK_HOME=ndk"
 readonly JOBS="${SPATIAL_BUILD_JOBS:-$(nproc)}"
 
 require_file "$MANIFEST"
@@ -55,16 +57,10 @@ PY
 fetch_source() {
     local component="$1"
     local archive="$2"
-    local url sha actual
+    local url sha
     url="$(component_field "$component" url)"
     sha="$(component_field "$component" sha256)"
-    mkdir -p "$CACHE_DIR"
-    if [[ ! -f "$CACHE_DIR/$archive" ]]; then
-        log "Downloading $component"
-        curl -fL --retry 2 --connect-timeout 15 -o "$CACHE_DIR/$archive.tmp" "$url"
-        mv "$CACHE_DIR/$archive.tmp" "$CACHE_DIR/$archive"
-    fi
-    actual="$(sha256sum "$CACHE_DIR/$archive" | awk '{print $1}')"
+    download_file "$url" "$CACHE_DIR/$archive" "$sha"
 }
 
 extract_source() {
@@ -117,13 +113,13 @@ build_autotools() {
 
 readonly -a SOURCES=(
     "gperf:gperf-3.3.tar.gz"
-    "libplacebo:libplacebo-7.360.1.tar.gz"
+    "libplacebo:libplacebo-7.387.0.tar.gz"
     "glad:glad-73db193f.tar.gz"
     "jinja:jinja-15206881.tar.gz"
     "markupsafe:markupsafe-297fc8e3.tar.gz"
     "fast_float:fast_float-97b54ca9.tar.gz"
-    "mpv:mpv-0.41.0.tar.gz"
-    "ffmpeg:ffmpeg-9.0.1.tar.xz"
+    "mpv:mpv-0.42.0.tar.gz"
+    "ffmpeg:ffmpeg-9.1.tar.xz"
     "libass:libass-0.17.5.tar.gz"
     "freetype:freetype-2.14.3.tar.gz"
     "fribidi:fribidi-1.0.16.tar.xz"
@@ -179,8 +175,8 @@ buildtype = 'release'
 default_library = 'static'
 wrap_mode = 'nodownload'
 prefix = '/usr/local'
-c_args = ['-fPIC']
-cpp_args = ['-fPIC']
+c_args = ['-fPIC', '$REPO_MAP', '$NDK_MAP']
+cpp_args = ['-fPIC', '$REPO_MAP', '$NDK_MAP']
 c_link_args = ['-Wl,-O1,--icf=safe', '-Wl,-z,max-page-size=16384']
 cpp_link_args = ['-Wl,-O1,--icf=safe', '-Wl,-z,max-page-size=16384']
 
@@ -213,8 +209,8 @@ export RANLIB="$NDK_BIN/llvm-ranlib"
 export STRIP="$NDK_BIN/llvm-strip"
 export PKG_CONFIG_SYSROOT_DIR="$PREFIX_DIR"
 export PKG_CONFIG_LIBDIR="$PREFIX_DIR/lib/pkgconfig"
-export CFLAGS="-fPIC"
-export CXXFLAGS="-fPIC"
+export CFLAGS="-fPIC $REPO_MAP $NDK_MAP"
+export CXXFLAGS="$CFLAGS"
 export LDFLAGS="-Wl,-O1,--icf=safe -Wl,-z,max-page-size=16384"
 
 build_meson freetype \
@@ -257,14 +253,16 @@ if [[ ! -f "$ffmpeg_build/.spatial-installed" ]]; then
     mkdir -p "$ffmpeg_build"
     (
         cd "$ffmpeg_build"
+        # FFmpeg embeds configure arguments in every shared library.
+        export PATH="$NDK_BIN:$PATH"
+        export CPPFLAGS="-I$PREFIX_DIR/include"
+        export LDFLAGS="-L$PREFIX_DIR/lib $LDFLAGS"
         "$ffmpeg_source/configure" \
             --target-os=android --enable-cross-compile \
-            --cross-prefix="$TARGET_TRIPLE-" --cc="$CC" --cxx="$CXX" \
-            --ar="$AR" --nm="$NM" --ranlib="$RANLIB" --strip="$STRIP" \
+            --cross-prefix="$TARGET_TRIPLE-" --cc="${CC##*/}" --cxx="${CXX##*/}" \
+            --ar="${AR##*/}" --nm="${NM##*/}" --ranlib="${RANLIB##*/}" --strip="${STRIP##*/}" \
             --pkg-config=pkg-config --arch=aarch64 --cpu=armv8-a \
-            --prefix=/usr/local \
-            --extra-cflags="-I$PREFIX_DIR/include -fPIC" \
-            --extra-ldflags="-L$PREFIX_DIR/lib $LDFLAGS" \
+            --prefix=/usr/local --extra-cflags=-fPIC \
             --enable-jni --enable-mediacodec --disable-vulkan \
             --disable-static --enable-shared --enable-pic \
             --disable-gpl --disable-version3 --disable-nonfree \
@@ -272,29 +270,30 @@ if [[ ! -f "$ffmpeg_build/.spatial-installed" ]]; then
             --disable-avdevice --disable-network --disable-autodetect \
             --disable-protocols --enable-protocol=file,fd \
             --disable-muxers --disable-encoders --disable-devices
+        make -j"$JOBS"
+        make DESTDIR="$PREFIX_DIR" install
     )
-    make -C "$ffmpeg_build" -j"$JOBS"
-    make -C "$ffmpeg_build" DESTDIR="$PREFIX_DIR" install
     touch "$ffmpeg_build/.spatial-installed"
 fi
 
 mpv_build="$BUILD_ROOT/build/mpv"
 if [[ ! -f "$mpv_build/.spatial-installed" ]]; then
     rm -rf "$mpv_build"
-    "${MESON[@]}" setup "$mpv_build" "$BUILD_ROOT/src/mpv" --cross-file "$CROSS_FILE" \
+    # mpv exposes meson.build_options() through its configuration property.
+    (cd "$BUILD_ROOT" && "${MESON[@]}" setup "$mpv_build" "$BUILD_ROOT/src/mpv" --cross-file "${CROSS_FILE##*/}" \
         --default-library=shared \
         -Dlibmpv=true -Dcplayer=false -Dgpl=false -Dbuild-date=false \
         -Dmanpage-build=disabled -Dtests=false \
         -Dlua=disabled -Djavascript=disabled -Dcplugins=disabled \
-        -Dlibarchive=disabled -Dlibbluray=disabled \
-        -Dcdda=disabled -Ddvdnav=disabled -Ddvbin=disabled \
+        -Dlibarchive=disabled -Dlibbluray=disabled -Dlibcurl=disabled \
+        -Dcdda=disabled -Ddvda=disabled -Ddvdnav=disabled -Ddvbin=disabled \
         -Dvulkan=disabled -Dshaderc=disabled \
         -Dspirv-cross=disabled -Dwayland=disabled -Dx11=disabled \
         -Ddrm=disabled -Dgbm=disabled -Degl=disabled -Degl-android=enabled \
         -Dgl=enabled -Dplain-gl=disabled \
         -Daudiotrack=enabled -Daaudio=disabled -Dopensles=enabled \
         -Dalsa=disabled -Dpulse=disabled -Dpipewire=disabled \
-        -Dandroid-media-ndk=enabled -Diconv=disabled
+        -Dandroid-media-ndk=enabled -Diconv=disabled)
     ninja -C "$mpv_build" -j"$JOBS"
     DESTDIR="$PREFIX_DIR" ninja -C "$mpv_build" install
     touch "$mpv_build/.spatial-installed"
@@ -317,7 +316,7 @@ done
 cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
     "$OUTPUT_DIR.tmp/libc++_shared.so"
 
-"$CXX" -shared -fPIC -std=c++20 \
+"$CXX" -shared -fPIC -std=c++20 "$REPO_MAP" "$NDK_MAP" \
     -I"$PREFIX_DIR/include" -L"$PREFIX_DIR/lib" \
     -Wl,--no-undefined -Wl,-O1,--icf=safe -Wl,-z,max-page-size=16384 \
     -Wl,-soname,libspatial_media.so \

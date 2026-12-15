@@ -35,7 +35,7 @@ Guest /usr/bin/mpv → Turnip/Vulkan → Wayland → L1 → Host（独立兼容�
    会话 HandlerThread；UI 只读不可变快照。避免 native handle 销毁与事件线程竞态，
    不在主线程等待解码器退出。
 2. **Surface 所有权完成通知**：先停止旧 producer，再回调释放 Surface/SurfaceTexture。
-   mpv 0.41.0 Android EGL 在 VO 创建时读取 `wid`，其 control 返回 `VO_NOTIMPL`；
+   mpv 0.42.0 Android EGL 在 VO 创建时读取 `wid`，其 control 返回 `VO_NOTIMPL`；
    不能靠运行中修改 `wid` 证明完成重绑。当前实际 Surface teardown 时重建原生实例，
    保留位置、暂停、音量、速度、画质、音轨和受控字幕；普通布局缩放不重建会话。
    实例重建成本与各种格式的精确续播仍需真机矩阵，不称无缝重建。
@@ -53,9 +53,10 @@ Guest /usr/bin/mpv → Turnip/Vulkan → Wayland → L1 → Host（独立兼容�
 ## 依赖与可复现性
 
 版本/hash/许可证候选锁在 `versions/manifest.json: upstream.libmpvAndroid`：
-mpv 0.41.0、FFmpeg 9.0.1、libplacebo 7.360.1、libass 0.17.5，API 35/NDK 29，
-arm64-only、16 KiB ELF LOAD。mpv 0.41.0 必需 libplacebo，不能假设旧 GL VO
-就无需该依赖。FFmpeg 不启用 GPL/version3/nonfree，mpv `gpl=false`；这不是最终法律审核。
+mpv 0.42.0、FFmpeg 9.1、libplacebo 7.387.0、libass 0.17.5，API 35/NDK 30，
+arm64-only、16 KiB ELF LOAD。mpv 0.42.0 即便只用 GL VO 也要求 libplacebo ≥ 7.387.0。
+禁用 mpv 的 libcurl 流后端及 FFmpeg 网络；硬解模式用 `hwdec-software-fallback=no` 禁止软解回退。
+FFmpeg 不启用 GPL/version3/nonfree，mpv `gpl=false`；这不是最终法律审核。
 公开分发前仍须提供实际对应源码、修改与重链接材料，并完成依赖及字体许可审计。
 
 构建：`bash scripts/build-libmpv-android-linux.sh`，仅由 app Debug Gradle 自动依赖。
@@ -86,11 +87,11 @@ AHardwareBuffer 的共享能力不能单独证明 PICO Surface/BufferQueue 的�
 
 ## 上游依据
 
-- [mpv 0.41.0 Android EGL](https://github.com/mpv-player/mpv/blob/v0.41.0/video/out/opengl/context_android.c)
-  与 [Android Surface 适配](https://github.com/mpv-player/mpv/blob/v0.41.0/video/out/android_common.c)：
+- [mpv 0.42.0 Android EGL](https://github.com/mpv-player/mpv/blob/v0.42.0/video/out/opengl/context_android.c)
+  与 [Android Surface 适配](https://github.com/mpv-player/mpv/blob/v0.42.0/video/out/android_common.c)：
   直接核对锁定源码的 wid、reconfig 与 native window 引用生命周期。
 - [mpv 手册](https://mpv.io/manual/stable/)：hwdec、fd://、属性/命令与 option 的编译条件；
-  [构建声明](https://github.com/mpv-player/mpv/blob/v0.41.0/meson.build) 为版本化依据。
+  [构建声明](https://github.com/mpv-player/mpv/blob/v0.42.0/meson.build) 为版本化依据。
 - [Android MediaCodecInfo](https://developer.android.com/reference/android/media/MediaCodecInfo)：
   API 与实际 codec 的 hardware/software 属性应分开。
 - [AHardwareBuffer](https://developer.android.com/ndk/reference/group/a-hardware-buffer)

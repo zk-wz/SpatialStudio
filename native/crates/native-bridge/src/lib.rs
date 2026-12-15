@@ -8,31 +8,44 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use jni::errors::LogErrorAndDefault;
+use jni::ids::JMethodID;
 use jni::objects::{JObject, JString};
 use jni::sys::{jint, jlong, jstring};
-use jni::JNIEnv;
+use jni::{jni_sig, jni_str, Env, EnvUnowned};
 use serde_json::json;
 
 mod compositor_jni;
 mod image_jni;
 mod logging;
+
+/// Downcalls borrow the JVM's current frame. Preserve pending Java exceptions
+/// and the existing null/false/zero results for JNI failures. Calls with a
+/// different failure sentinel (e.g. an FD) return an Option from the closure.
+fn with_caller_env<'local, T: Default>(
+    mut caller: EnvUnowned<'local>,
+    f: impl FnOnce(&mut Env<'local>) -> jni::errors::Result<T>,
+) -> T {
+    caller.with_env(f).resolve::<LogErrorAndDefault>()
+}
+
 /// Initializes the native tracing bridge: logcat (INFO+) + rolling JSONL.
 /// Idempotent. `minLevel`: "debug" | "info" (release passes "info").
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeInitLogging(
-    env: JNIEnv,
+    env: EnvUnowned,
     _this: JObject,
     logs_dir: JString,
     min_level: JString,
 ) {
-    logging::jni_init_logging(env, &logs_dir, &min_level);
+    with_caller_env(env, |env| logging::jni_init_logging(env, &logs_dir, &min_level));
 }
 
 /// Returns an opaque version string: `spatial_native=<ver> runtime_ipc=<ver>
 /// ipc_version=<n> rustc=<rustc --version>`. Never parsed for control flow.
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeVersion(
-    env: JNIEnv,
+    env: EnvUnowned,
     _this: JObject,
 ) -> jstring {
     let version = format!(
@@ -42,17 +55,14 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeVersion(
         runtime_ipc::RUNTIME_IPC_VERSION,
         env!("RUSTC_VERSION"),
     );
-    match env.new_string(version) {
-        Ok(s) => s.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
+    with_caller_env(env, |env| env.new_string(version).map(JString::into_raw))
 }
 
 /// Reads Android's persistent override for phantom process monitoring.
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeChildProcessLimitingEnabled(
-    _env: JNIEnv,
+    _env: EnvUnowned,
     _this: JObject,
 ) -> jni::sys::jboolean {
     let key = c"persist.sys.fflag.override.settings_enable_monitor_phantom_procs";
@@ -63,9 +73,9 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeChildProce
         // On the target firmware this property is in system_prop. A missing override
         // uses the enabled default only when that area is readable.
         let area = c"/dev/__properties__/u:object_r:system_prop:s0";
-        return u8::from(unsafe { libc::access(area.as_ptr(), libc::R_OK) } == 0);
+        return unsafe { libc::access(area.as_ptr(), libc::R_OK) } == 0;
     }
-    u8::from(value.eq_ignore_ascii_case(b"true"))
+    value.eq_ignore_ascii_case(b"true")
 }
 
 /// Extracts a tar.zst rootfs asset (streamed from a borrowed fd) into
@@ -78,7 +88,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeChildProce
 ///   {"ok":false,"errorCode":-4002,"detail":"..."}
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeExtractRootfs(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _this: JObject,
     fd: jint,
     start_offset: jlong,
@@ -87,33 +97,34 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeExtractRoo
     listener: JObject,
     cancel_flag: JObject,
 ) -> jstring {
-    match extract_impl(
-        &mut env,
-        fd,
-        start_offset,
-        &dest_path,
-        expected_total,
-        &listener,
-        &cancel_flag,
-    ) {
-        Ok(stats) => {
-            let payload = json!({
+    with_caller_env(env, |env| {
+        let payload = match extract_impl(
+            env,
+            fd,
+            start_offset,
+            &dest_path,
+            expected_total,
+            &listener,
+            &cancel_flag,
+        ) {
+            Ok(stats) => json!({
                 "ok": true,
                 "canceled": false,
                 "wroteBytes": stats.wrote_bytes,
                 "entryCount": stats.entry_count,
                 "problems": stats.problems,
                 "degradedCopies": stats.degraded_copies,
-            });
-            to_jstring(&env, &payload.to_string())
-        }
-        Err(ExtractError::Canceled) => to_jstring(&env, r#"{"ok":false,"canceled":true}"#),
-        Err(ExtractError::Io(detail)) => {
-            let payload =
-                json!({ "ok": false, "canceled": false, "errorCode": -4002, "detail": detail });
-            to_jstring(&env, &payload.to_string())
-        }
-    }
+            }),
+            Err(ExtractError::Canceled) => {
+                return JString::from_jni_str(env, jni_str!(r#"{"ok":false,"canceled":true}"#))
+                    .map(JString::into_raw);
+            }
+            Err(ExtractError::Io(detail)) => {
+                json!({ "ok": false, "canceled": false, "errorCode": -4002, "detail": detail })
+            }
+        };
+        env.new_string(payload.to_string()).map(JString::into_raw)
+    })
 }
 
 enum ExtractError {
@@ -121,18 +132,7 @@ enum ExtractError {
     Canceled,
 }
 
-fn to_jstring(env: &JNIEnv, s: &str) -> jstring {
-    match env.new_string(s) {
-        Ok(j) => j.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
-}
-
-fn kotlin_canceled(
-    env: &mut JNIEnv,
-    cancel_flag: &JObject,
-    get_id: jni::objects::JMethodID,
-) -> bool {
+fn kotlin_canceled(env: &mut Env, cancel_flag: &JObject, get_id: JMethodID) -> bool {
     unsafe {
         env.call_method_unchecked(
             cancel_flag,
@@ -148,7 +148,7 @@ fn kotlin_canceled(
 
 #[cfg(unix)]
 fn extract_impl(
-    env: &mut JNIEnv,
+    env: &mut Env,
     fd: jint,
     start_offset: jlong,
     dest_path: &JString,
@@ -168,24 +168,27 @@ fn extract_impl(
         };
     }
 
-    let dest: String = env
-        .get_string(dest_path)
-        .map_err(|e| ExtractError::Io(format!("dest path: {e}")))?
-        .into();
+    let dest = dest_path
+        .try_to_string(env)
+        .map_err(|e| ExtractError::Io(format!("dest path: {e}")))?;
     let dest = std::path::PathBuf::from(dest);
 
     let listener_class = env
         .get_object_class(listener)
         .map_err(|e| ExtractError::Io(format!("listener class: {e}")))?;
     let on_progress = env
-        .get_method_id(&listener_class, "onProgress", "(JJLjava/lang/String;)V")
+        .get_method_id(
+            &listener_class,
+            jni_str!("onProgress"),
+            jni_sig!("(JJLjava/lang/String;)V"),
+        )
         .map_err(|e| ExtractError::Io(format!("listener method: {e}")))?;
 
     let cancel_class = env
         .get_object_class(cancel_flag)
         .map_err(|e| ExtractError::Io(format!("cancel class: {e}")))?;
     let cancel_get = env
-        .get_method_id(&cancel_class, "get", "()Z")
+        .get_method_id(&cancel_class, jni_str!("get"), jni_sig!("()Z"))
         .map_err(|e| ExtractError::Io(format!("cancel method: {e}")))?;
 
     // The extractor checks this flag every chunk; the JNI progress callback
@@ -203,15 +206,16 @@ fn extract_impl(
         {
             return;
         }
-        let name_j = env
+        let Ok(name_j) = env
             .new_string(name)
-            .unwrap_or_else(|_| JString::from(env.new_string("").unwrap()));
-        let obj: JObject = name_j.into();
-        let raw = obj.as_raw();
+            .or_else(|_| JString::from_jni_str(env, jni_str!("")))
+        else {
+            return;
+        };
         let args: [jni::sys::jvalue; 3] = [
             jni::sys::jvalue { j: bytes as i64 },
             jni::sys::jvalue { j: total as i64 },
-            jni::sys::jvalue { l: raw },
+            jni::sys::jvalue { l: name_j.as_raw() },
         ];
         let _ = unsafe {
             env.call_method_unchecked(
@@ -221,6 +225,8 @@ fn extract_impl(
                 &args,
             )
         };
+        // All progress callbacks share the extraction downcall's local frame.
+        env.delete_local_ref(name_j);
     };
 
     // diagnostics: peek the first 4 bytes so a wrong-position fd is visible
@@ -269,7 +275,7 @@ fn extract_impl(
 
 #[cfg(not(unix))]
 fn extract_impl(
-    _env: &mut JNIEnv,
+    _env: &mut Env,
     _fd: jint,
     _start_offset: jlong,
     _dest_path: &JString,
