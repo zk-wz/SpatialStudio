@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import runpy
+import sys
 import tempfile
 import unittest
 
@@ -35,7 +36,35 @@ class WineUpgradeTest(unittest.TestCase):
                                            'system32/d3d11.dll': True, 'syswow64/d3d9.dll': '261214-1'}))
 
     def upgrade(self, d3d9=True):
-        launcher['prepare_prefix'](self.prefix, self.new, '261215', [], {}, False, d3d9, None)
+        # Observe the first client's environment and the prefix visible to it.
+        # Exclusive creation catches a second bootstrap of the same version.
+        command = [sys.executable, '-c', """
+import os
+from pathlib import Path
+prefix = Path(os.environ['WINEPREFIX'])
+with (prefix / 'boot').open('x') as receipt:
+    print(os.environ['WINEDLLOVERRIDES'], file=receipt)
+    receipt.write((prefix / 'drive_c/windows/system32/d3d11.dll').read_text())
+"""]
+        env = {'WINEPREFIX': str(self.prefix), 'WINEDLLOVERRIDES': 'dxgi,d3d11=n'}
+        launcher['prepare_prefix'](self.prefix, self.new, '261215', command, env, False, d3d9, None)
+        self.assertEqual(env['WINEDLLOVERRIDES'], 'dxgi,d3d11=n')
+
+    def test_offline_boot_before_dxvk_only_on_version_change(self):
+        self.upgrade()
+        self.assertEqual((self.prefix / 'boot').read_text(), 'mscoree,mshtml=\n261214-1d3d11.dll')
+        self.upgrade()
+        self.assertFalse(self.prefix.with_suffix('.spatialstudio-initializing').exists())
+
+    def test_failed_boot_does_not_publish_or_repeat_an_upgrade(self):
+        with self.assertRaises(launcher['InitializationFailed']):
+            launcher['prepare_prefix'](self.prefix, self.new, '261215', [str(self.new / 'missing')],
+                                       {}, False, True, None)
+        self.assertEqual(json.loads(self.marker.read_text())['runtimeVersion'], '261214-1')
+        self.assertEqual((self.windows / 'system32/d3d11.dll').read_text(), '261214-1d3d11.dll')
+        with self.assertRaises(launcher['InitializationFailed']):
+            self.upgrade()
+        self.assertFalse((self.prefix / 'boot').exists())
 
     def test_updates_untouched_modules_only_when_requested(self):
         d3d9 = self.windows / 'syswow64/d3d9.dll'
@@ -68,6 +97,7 @@ class WineUpgradeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Custom DXVK'):
             self.upgrade()
         self.assertEqual(dll.read_bytes(), custom)
+        self.assertFalse((self.prefix / 'boot').exists())
         self.assertEqual((self.windows / 'system32/dxgi.dll').read_text(), '261214-1dxgi.dll')
         self.assertEqual(json.loads(self.marker.read_text())['runtimeVersion'], '261214-1')
 
