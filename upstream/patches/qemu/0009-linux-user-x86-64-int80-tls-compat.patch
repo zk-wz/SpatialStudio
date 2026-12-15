@@ -25,14 +25,12 @@ cases. Unsupported compat calls return ENOSYS.
              ret = do_syscall(env,
                               env->regs[R_EAX],
                               env->regs[R_EBX],
-@@ -232,6 +239,7 @@
-                              env->regs[R_EDI],
+@@ -233,4 +240,5 @@
                               env->regs[R_EBP],
                               0, 0);
 +#endif
              if (ret == -QEMU_ERESTARTSYS) {
                  env->eip -= 2;
-             } else if (ret != -QEMU_ESIGRETURN) {
 --- a/linux-user/i386/target_cpu.h
 +++ b/linux-user/i386/target_cpu.h
 @@ -34,6 +34,12 @@

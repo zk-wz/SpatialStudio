@@ -6,6 +6,8 @@
 
 ## 固定基础rootfs
 
+仅在制作新初始补丁时运行 `./scripts/fetch-guest-base-linux.sh`。它使用 SpatialBuildKit 的 x86-64 Docker 镜像，校验固定的原始 rootfs、ARM 签名公钥及 yay 归档，从原镜像本地数据库生成增量。包事务不执行目标安装脚本或钩子；yay 需要的 libalpm 主版本必须与升级后的库或保留的基础库相符。结果在 `downloads/guest-base/guest-base.tar.zst` 和同目录的 `guest-base-manifest.json`。此操作读取动态 ARM 软件源，不替换已发布补丁，也不修改设备。日常 APK 构建只读取正式清单。
+
 普通用户的首次安装永久使用同一份Arch Linux ARM AArch64原始镜像。基础身份由[versions/manifest.json](../../versions/manifest.json)统一记录，APK升级、环境补丁或上游滚动更新均不改变这些值，也不触发重制基础镜像。
 
 | 字段 | 固定值 |
@@ -44,7 +46,11 @@ versions/environment-patch-releases/
 
 ## 制作与发布补丁
 
-当前未发布阶段只维护通用、Wine 各一份完整包，不提供历史开发版升级。两类制作输入各自独立，替换成品时使用新发布身份，不覆盖旧附件。
+通用环境保留 261214 完整包，261215 只包含 `/opt/spatial-gpu`、内置 yay 和宿主 XKB 数据的更新，不进入交叉编译 sysroot。Wine 是独立能力，261215 可从 260815 或 261214-1 安装，不必先下载旧 Wine。旧用户的 Wine 前缀、注册表和未托管 DLL 不能用新版模板覆盖。
+
+制作 261215 通用更新：在锁定的构建镜像内执行 `scripts/build-mesa-linux.sh`、`scripts/fetch-xkbdata-linux.sh`，将 `gpu-mesa.tar.zst`、`xkb.tar.zst`、`mesa-26.3.2.tar.xz`、`xkeyboard-config-2.49.tar.gz`、`yay_13.1.0_aarch64.tar.gz`、`yay_13.1.0_LICENSE` 放进同一个缓存目录。来源和摘要见 `versions/manifest.json`。运行 `python3 environment-patches/261215/build.py --cache <目录>`。Wine 单独使用 `bash environment-patches/wine-261215/build.sh`，两个产物分别在各自的 `workspace/final/`。
+
+先在隔离安装标识验证，正式发布仍用 `AppCenterServer/scripts/publish-artifact.py` 及匿名下载复核。两份 `artifact.json` 都落盘并核对后，通用清单 `knownVersions` 追加 `261215`、`selectedPatches` 追加 `261215`；Wine 清单 `knownVersions` 追加 `261215`、`selectedPatches` 改为 `["wine-261215"]`。两者 `targetVersion` 均改为 `261215`，再运行 `python3 scripts/initial-software/prepare.py --require-verified-coverage` 并重新制作组件。未发布前不得填写推测的下载地址，也不要把工作区成品装入 APK。
 
 以下为执行器模板说明。增量补丁使用[local-script-v1模板](../../environment-patches/templates/local-script-v1/)生成配方，先选择准确的起点、目标、操作步骤及保守空间预算：
 

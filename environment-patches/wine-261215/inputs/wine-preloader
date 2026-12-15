@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+unset LD_LIBRARY_PATH LD_PRELOAD
+dir=${0%/*}
+runtime=$(cd "$dir/../../../.." && pwd)
+shift
+lib="$runtime/x86/usr/lib/x86_64-linux-gnu"
+exec "$runtime/qemu-x86_64" -L "$runtime/x86" \
+    -E "LD_LIBRARY_PATH=${PIPEWIRE_CONFIG_DIR:+$PIPEWIRE_CONFIG_DIR/wine/lib:}$lib:$lib/pulseaudio:$dir" \
+    -0 "$dir/wine-preloader" "$dir/wine-preloader.real" "$dir/wine.real" "$@"

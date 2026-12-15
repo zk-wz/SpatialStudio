@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Prefix ownership regressions. Never invoke Wine, a game, or a device."""
+import json
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+launcher = runpy.run_path(str(ROOT / 'SpatialStudio/app/src/main/assets/guest-bin/spatial-wine'))
+
+
+class WineUpgradeTest(unittest.TestCase):
+    def setUp(self):
+        (ROOT / 'tmp').mkdir(exist_ok=True)
+        temp = tempfile.TemporaryDirectory(dir=ROOT / 'tmp')
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.old = root / 'versions/261214-1/runtime'
+        self.new = root / 'versions/261215/runtime'
+        self.prefix = root / 'prefix'
+        self.windows = self.prefix / 'drive_c/windows'
+        self.marker = self.prefix / '.spatialstudio-dxvk.json'
+        for arch, name, key in [('x64', 'dxgi.dll', 'system32'), ('x64', 'd3d11.dll', 'system32'),
+                                ('x32', 'd3d9.dll', 'syswow64')]:
+            for runtime in (self.old, self.new):
+                source = runtime / 'dxvk' / arch / name
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text(runtime.parent.name + name)
+            target = self.windows / key / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((self.old / 'dxvk' / arch / name).read_bytes())
+        (self.prefix / 'system.reg').touch()
+        self.marker.write_text(json.dumps({'runtimeVersion': '261214-1', 'system32/dxgi.dll': True,
+                                           'system32/d3d11.dll': True, 'syswow64/d3d9.dll': '261214-1'}))
+
+    def upgrade(self, d3d9=True):
+        launcher['prepare_prefix'](self.prefix, self.new, '261215', [], {}, False, d3d9, None)
+
+    def test_updates_untouched_modules_only_when_requested(self):
+        d3d9 = self.windows / 'syswow64/d3d9.dll'
+        self.upgrade(d3d9=False)
+        self.assertEqual(d3d9.read_text(), '261214-1d3d9.dll')
+        for name in ('dxgi.dll', 'd3d11.dll'):
+            self.assertEqual((self.windows / 'system32' / name).read_text(), '261215' + name)
+        self.upgrade()
+        self.assertEqual(d3d9.read_text(), '261215d3d9.dll')
+        self.assertEqual(json.loads(self.marker.read_text())['syswow64/d3d9.dll'], '261215')
+
+    def test_first_optional_install_recognizes_builtin_from_before_upgrade(self):
+        previous = json.loads(self.marker.read_text())
+        del previous['syswow64/d3d9.dll']
+        self.marker.write_text(json.dumps(previous))
+        builtin = self.old / 'wine/lib/wine/i386-windows/d3d9.dll'
+        builtin.parent.mkdir(parents=True)
+        builtin.write_text('old Wine builtin')
+        target = self.windows / 'syswow64/d3d9.dll'
+        target.write_bytes(builtin.read_bytes())
+        self.upgrade(d3d9=False)
+        self.assertEqual(target.read_text(), 'old Wine builtin')
+        self.upgrade()
+        self.assertEqual(target.read_text(), '261215d3d9.dll')
+
+    def test_marker_cannot_authorize_overwriting_replaced_module(self):
+        dll = self.windows / 'syswow64/d3d9.dll'
+        dll.write_bytes(b'X' * dll.stat().st_size)
+        custom = dll.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'Custom DXVK'):
+            self.upgrade()
+        self.assertEqual(dll.read_bytes(), custom)
+        self.assertEqual((self.windows / 'system32/dxgi.dll').read_text(), '261214-1dxgi.dll')
+        self.assertEqual(json.loads(self.marker.read_text())['runtimeVersion'], '261214-1')
+
+    def test_dangling_custom_link_survives(self):
+        dll = self.windows / 'system32/d3d11.dll'
+        dll.unlink()
+        dll.symlink_to('user-d3d11.dll')
+        with self.assertRaisesRegex(ValueError, 'Custom DXVK'):
+            self.upgrade()
+        self.assertEqual(dll.readlink(), Path('user-d3d11.dll'))
+
+    def test_previous_builtin_and_interrupted_new_copy_are_managed(self):
+        builtin = self.old / 'wine/lib/wine/x86_64-windows/d3d11.dll'
+        builtin.parent.mkdir(parents=True)
+        builtin.write_text('old builtin')
+        (self.windows / 'system32/d3d11.dll').write_bytes(builtin.read_bytes())
+        (self.windows / 'system32/dxgi.dll').write_bytes((self.new / 'dxvk/x64/dxgi.dll').read_bytes())
+        self.upgrade()
+        self.assertEqual((self.windows / 'system32/d3d11.dll').read_text(), '261215d3d11.dll')
+        self.assertEqual(json.loads(self.marker.read_text())['runtimeVersion'], '261215')
+
+
+if __name__ == '__main__':
+    unittest.main()

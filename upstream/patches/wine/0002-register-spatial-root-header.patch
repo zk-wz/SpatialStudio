@@ -1,0 +1,14 @@
+Subject: [PATCH] include: register the virtual Z: root header with Wine makedep
+
+Wine 11.23 resolves include/wine headers from the declared source list.
+
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -1146,6 +1146,7 @@
+ 	wine/schrpc.idl \
+ 	wine/server.h \
+ 	wine/server_protocol.h \
++	wine/spatial_root.h \
+ 	wine/strmbase.h \
+ 	wine/svcctl.idl \
+ 	wine/test.h \

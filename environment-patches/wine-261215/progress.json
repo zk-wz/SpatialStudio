@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {
+      "id": "wine-runtime",
+      "zh": "安装并检查 Wine 运行库",
+      "en": "Install and check Wine runtime"
+    },
+    {
+      "id": "wine-launcher",
+      "zh": "安装并检查 Wine 启动器",
+      "en": "Install and check Wine launcher"
+    },
+    {
+      "id": "catalog",
+      "zh": "刷新应用列表",
+      "en": "Refresh application list"
+    }
+  ]
+}

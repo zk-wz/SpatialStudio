@@ -1,0 +1,16 @@
+SpatialStudio Wine 261215, 2026-12-15
+
+Wine 11.23 (Kron4ek amd64 WoW64): LGPL-2.1-or-later. SpatialStudio modifies
+ntdll.so and mountmgr.so for the virtual Z: root, and winepulse.so for PulseAudio
+mainloop timers. The PulseAudio change is derived from Valve Wine 9b6b66d.
+QEMU 11.1.4 x86_64-linux-user: GPL-2.0 with LGPL components. Local changes
+cover KGSL and DMA ioctls, INT80, synchronous traps and x86 compatibility mode.
+Mesa 26.3.2 Turnip: MIT and individual component licenses. Local changes retain
+DRM Wayland WSI, KGSL nonblocking polling and Adreno 8xx clear/resolve fixes.
+DXVK 3.2.1: zlib license.
+
+The archive contains the upstream notices, source URLs, checksums, build scripts
+and changes. The unmodified Debian x86 dependency tree and copyright notices
+come from the pinned Wine 261214-1 archive; missing libelf targets and copyright
+are restored from Debian libelf1t64 0.192-4. See inputs/runtime-sources.json.
+No game, prefix, user data, diagnostic observer or namespace runtime is included.

@@ -1,4 +1,4 @@
-"""Private amd64 client for the released Wine 11.21 WoW64 Unix ABI; no new Wine tree."""
+"""Private amd64 client shared by the x86 and x64 PE sides of Wine WoW64."""
 import json
 from pathlib import Path
 
