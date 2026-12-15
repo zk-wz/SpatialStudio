@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {"id": "yay", "zh": "更新内置 yay 工具", "en": "Update bundled yay"},
+    {"id": "xkb", "zh": "检查新键盘映射", "en": "Check updated keyboard layouts"},
+    {"id": "gpu-mesa", "zh": "更新 Mesa 图形驱动", "en": "Update Mesa graphics drivers"},
+    {"id": "catalog", "zh": "刷新应用列表", "en": "Refresh application list"}
+  ]
+}

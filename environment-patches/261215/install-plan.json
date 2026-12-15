@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "261215",
+  "version": "261215",
+  "executor": "local-script-v1",
+  "operations": [
+    {"component": "yay", "action": "apply-and-verify-local-change"},
+    {"component": "xkb", "action": "apply-and-verify-local-change"},
+    {"component": "gpu-mesa", "action": "apply-and-verify-local-change"}
+  ],
+  "preserve": ["user-home", "user-configuration", "user-application-data", "unmanaged-packages"],
+  "networkAtRuntime": false,
+  "existingEnvironmentMigration": true
+}

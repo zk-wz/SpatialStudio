@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "261215",
+  "version": "261215",
+  "artifactFormat": "verified-ustar-download",
+  "effects": ["yay", "xkb", "gpu-mesa"],
+  "existingEnvironmentMigration": true,
+  "supportedSourceVersions": ["261214"],
+  "supersedesVersions": [],
+  "installationBytes": 268435456
+}
