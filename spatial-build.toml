@@ -1,5 +1,5 @@
 repository = "zk-wz/SpatialStudio"
-kit = "1704a8a5c22d54cca2da0f26e1bcb774a79869b6"
+kit = "7deebe1e5b1411102d235d55d855596375c432be"
 android = "SpatialStudio"
 producer_inputs = [
     "native", "upstream", "versions", "environment-patches", "wine-patches",
