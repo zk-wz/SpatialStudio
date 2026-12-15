@@ -19,7 +19,8 @@ extra["selectedNdkHome"] = selectedNdkHome
 subprojects {
     for (plugin in listOf("com.android.application", "com.android.library")) {
         plugins.withId(plugin) {
-            extensions.configure<com.android.build.gradle.BaseExtension> {
+            val android = extensions.getByName("android") as com.android.build.api.dsl.CommonExtension<*, *, *, *, *, *>
+            android.apply {
                 buildToolsVersion = "36.1.0"
                 ndkPath = selectedNdkHome.absolutePath
                 ndkVersion = selectedNdkVersion

@@ -1,5 +1,15 @@
 repository = "zk-wz/SpatialStudio"
 android = "SpatialStudio"
+producer_inputs = [
+    "native", "upstream", "versions", "environment-patches", "wine-patches",
+    "AppCenterServer/apps", "AppCenterServer/bootstrap/gitcode-app.json",
+    "SpatialStudio/spatial-runtime", "SpatialStudio/codec-bridge/src/main/c",
+    "SpatialStudio/*/development.gradle.kts", "SpatialStudio/development.gradle.kts",
+    "scripts/guest-*", "scripts/initial-software", "scripts/mesa/build-gpuclients-in-wsl.sh",
+    "scripts/build-*.sh", "scripts/prepare-*.sh", "scripts/vibelab/export.py", "scripts/spatial-build.sh",
+    "scripts/prepare-arm-sysroot.py", "scripts/package-arm-sysroot.py", "scripts/fetch-xkbdata-linux.sh",
+    "scripts/lib/linux-common.sh", "scripts/lib/arch-build-common.sh", "scripts/sync-submodules.sh"
+]
 
 [[asset]]
 name = "arm-sysroot.tar.zst"
