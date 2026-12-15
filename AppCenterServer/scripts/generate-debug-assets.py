@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """仅生成 Debug 公钥与本地测试配置，私钥和开发者凭据不得进入 APK。"""
 import json
+import os
 from pathlib import Path
 import sys
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts'))
-from lib.project_config import load_config
+from lib.project_config import CONFIG_ENV, DEFAULT_CONFIG, load_config
 from local_setup import prepare
 def write_changed(path, data):
     if not path.is_file() or path.read_bytes() != data:
@@ -16,8 +17,11 @@ def write_changed(path, data):
         part.replace(path)
 
 
-cfg=load_config(); output=ROOT/'SpatialStudio/app/build/generated/appcenter-assets/appcenter'
-debug_packages = cfg.data.get('appcenter', {}).get('debug_packages', [])
+# A clean checkout uses the public catalogue. An explicitly requested local
+# configuration must still exist and pass the normal validation.
+cfg = load_config() if DEFAULT_CONFIG.exists() or os.environ.get(CONFIG_ENV) else None
+output = ROOT / 'SpatialStudio/app/build/generated/appcenter-assets/appcenter'
+debug_packages = cfg.data.get('appcenter', {}).get('debug_packages', []) if cfg else []
 if debug_packages:
     prepare(cfg, ['catalog'])
     if 'appcenter_files' in cfg.data and not cfg.path_value('appcenter_files.tls_certificate').exists():
@@ -33,7 +37,7 @@ else:
         (output/legacy).unlink(missing_ok=True)
 
 ota_origin = output / 'ota-origin.txt'
-if 'appcenter_ota' in cfg.data:
+if cfg and 'appcenter_ota' in cfg.data:
     write_changed(ota_origin, cfg.get('appcenter_ota.device_base_url').rstrip('/').encode())
 else:
     ota_origin.unlink(missing_ok=True)

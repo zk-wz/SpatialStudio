@@ -50,6 +50,9 @@ class Project:
         self.target = target
         self.files = {}
         self.versions = read_json('versions/manifest.json')
+        # Guest scripts also use paths relative to shell variables ($KIT_DIR/work/…).
+        root_path = re.escape(os.fsencode(ROOT) + b'/')
+        self.checkout = re.compile(rb'(?<![\w}])' + root_path if ROOT == Path('/work') else root_path)
         self.host_paths = tuple(os.fsencode(path) + b'/' for path in (
             Path.home(), os.getenv('ANDROID_NDK_HOME'), os.getenv('ANDROID_HOME'), os.getenv('JAVA_HOME')) if path)
 
@@ -61,7 +64,7 @@ class Project:
             raise ValueError(f'空文件或 LFS 指针：{source}')
         # /work is also the documented mount point in tracked Arch build scripts.
         mounted_script = ROOT == Path('/work') and path.startswith(f'{REPRO}/') and dest.suffix == '.sh'
-        if ((not mounted_script and os.fsencode(ROOT) + b'/' in data) or
+        if ((not mounted_script and self.checkout.search(data)) or
                 any(prefix in data for prefix in self.host_paths) or b'/mnt/c/' in data or
                 re.search(rb'-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----', data) or
                 dest.name in ('local.properties', 'spatialstudio.local.toml', 'keystore.properties') or
