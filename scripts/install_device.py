@@ -52,8 +52,7 @@ def main() -> int:
         if not args.no_launch:
             adb.start_app()
         print(
-            f"INSTALL OK: {selected} -> {adb.serial} "
-            f"(adb 由 spatialstudio.local.toml 配置)"
+            f"INSTALL OK: {selected} -> {adb.serial}"
         )
         if reset:
             print("已因签名冲突卸载旧应用：rootfs、Linux home、已装Linux应用和设置已删除；重装rootfs只恢复基础环境，用户文件需从已有备份恢复。")

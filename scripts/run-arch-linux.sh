@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reuse Arch host tools, or run the same script in the Ubuntu build domain.
+# Use available cross tools for APK targets. Only package production needs pacman.
 
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
@@ -9,8 +9,18 @@ arch_script="$1"
 shift
 require_file "$REPO_ROOT/$arch_script"
 
-if command -v pacman >/dev/null 2>&1; then
-    log "using global Arch host tools: $arch_script"
+apk_cross_tools() {
+    command -v aarch64-linux-gnu-gcc >/dev/null || return 1
+    case "$arch_script" in
+        scripts/guest-base/build-package-service-in-wsl.sh) return 0 ;;
+        scripts/mesa/build-gpuclients-in-wsl.sh)
+            command -v wayland-scanner >/dev/null &&
+                [[ -f /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml ]] ;;
+        *) return 1 ;;
+    esac
+}
+if apk_cross_tools || command -v pacman >/dev/null 2>&1; then
+    log "using host tools: $arch_script"
     export SPATIAL_BUILD_DOMAIN=host REPO_DIR="$REPO_ROOT"
     exec bash "$REPO_ROOT/$arch_script" "$@"
 fi

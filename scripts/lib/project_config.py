@@ -262,7 +262,8 @@ def toolchain_values(config: ProjectConfig | None) -> tuple[Path, Path, Path, Pa
         ]
         if not candidates:
             _fail(f"全局 SDK 未安装 NDK：{sdk}/ndk；请配置 toolchain.android_ndk")
-        ndk = max(candidates, key=lambda path: tuple(map(int, path.name.split("."))))
+        pinned = json.loads((REPO_ROOT / "versions/manifest.json").read_text())["android"]["ndk"]
+        ndk = max(candidates, key=lambda path: (path.name == pinned, tuple(map(int, path.name.split(".")))))
     if not (ndk / "source.properties").is_file():
         _fail(f"Android NDK 缺少 source.properties：{ndk}")
 

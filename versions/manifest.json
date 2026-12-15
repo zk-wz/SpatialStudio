@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "frozenAt": "2026-08-22",
+  "frozenAt": "2026-12-15",
   "android": {
     "gradle": "8.13",
     "agp": "8.13.2",
-    "kotlin": "2.0.0",
+    "kotlin": "2.3.21",
     "compileSdk": 36,
     "targetSdk": 36,
     "minSdk": 35,
-    "jdk": "Linux JDK 21",
-    "ndkSelection": "global-side-by-side",
+    "jdk": "Linux JDK 17",
+    "ndk": "30.0.16248370",
     "abi": [
       "arm64-v8a"
     ],
@@ -17,10 +17,10 @@
     "versionName": "1.0"
   },
   "pico": {
-    "spatialSdkBom": "6.2.8"
+    "spatialSdkBom": "6.3.4"
   },
   "rust": {
-    "toolchain": "1.88.0",
+    "toolchain": "1.100.1",
     "cargoNdk": "4.1.2",
     "target": "aarch64-linux-android",
     "guestInit": {
@@ -57,7 +57,7 @@
       "status": "source-locked",
       "version": "0.41.0",
       "license": "LGPL-2.1-or-later build; dependency audit required",
-      "target": "arm64-v8a / Android API 35 / NDK 29.0.13599879",
+      "target": "arm64-v8a / Android API 35 / NDK 30.0.16248370",
       "buildScript": "scripts/build-libmpv-android-linux.sh",
       "features": [
         "libmpv",
@@ -275,7 +275,7 @@
       "status": "frozen",
       "source": "https://xkbcommon.org/download/libxkbcommon-1.7.0.tar.xz",
       "version": "1.7.0",
-      "md5": "b05b1a0d473189efb2dd995dd944f152",
+      "sha256": "65782f0a10a4b455af9c6baab7040e2f537520caa2ec2092805cdfd36863b247",
       "license": "MIT",
       "target": "aarch64-linux-android35",
       "linkage": "dynamic",
@@ -388,24 +388,24 @@
     }
   },
   "tools": {
-    "cargoZigbuild": "0.23.0",
+    "cargoZigbuild": "0.25.0",
     "linux": {
       "androidCommandLineTools": {
-        "revision": "16111833",
-        "url": "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip",
-        "sha256": "0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
+        "revision": "17093898",
+        "url": "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip",
+        "sha256": "c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
       },
       "androidBuildTools": [
         "35.0.0",
-        "36.0.0"
+        "36.1.0"
       ],
       "zig": {
-        "version": "0.16.0",
-        "url": "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz",
-        "sha256": "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
+        "version": "0.17.1",
+        "url": "https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz",
+        "sha256": "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
       },
-      "meson": "1.11.0",
-      "ninja": "1.13.0",
+      "meson": "1.12.1",
+      "ninja": "1.13.2",
       "archBootstrap": {
         "version": "2026.08.01",
         "url": "https://archive.archlinux.org/iso/2026.08.01/archlinux-bootstrap-2026.08.01-x86_64.tar.zst",

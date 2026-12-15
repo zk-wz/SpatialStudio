@@ -11,7 +11,8 @@ schema_version = 1
 serial = ""
 
 [adb]
-mode = "windows"
+# Docker 默认无需此文件；自部署可用 local，显式选择 windows 才经 Windows 服务。
+mode = "local"
 linux_executable = "~/Android/Sdk/platform-tools/adb"
 windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"
 server_host = "auto"

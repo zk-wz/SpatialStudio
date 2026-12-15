@@ -4,6 +4,14 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_READER="$REPO_DIR/scripts/lib/project_config.py"
 
+# No device credentials, extra config file or Windows relay required for the standard workflow.
+if [[ -z "${SPATIALSTUDIO_CONFIG_PATH:-}" && ! -f "$REPO_DIR/spatialstudio.local.toml" ]]; then
+  if [[ -n "${ANDROID_HOME:-}" && -x "$ANDROID_HOME/platform-tools/adb" ]]; then
+    exec "$ANDROID_HOME/platform-tools/adb" "$@"
+  fi
+  exec "$REPO_DIR/sbk" adb "$@"
+fi
+
 if adb_config_output="$(python3 "$CONFIG_READER" adb-values)"; then
   mapfile -t ADB_CONFIG <<<"$adb_config_output"
 else

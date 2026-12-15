@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-from .project_config import ConfigError, load_config
+from .project_config import CONFIG_ENV, DEFAULT_CONFIG, EXAMPLE_CONFIG, ConfigError, load_config
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -58,7 +58,7 @@ class Adb:
         if executable is None:
             raise DeviceError("找不到 scripts/adb-linux.sh")
         try:
-            config = load_config()
+            config = load_config(None if os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG.exists() else EXAMPLE_CONFIG)
         except ConfigError as error:
             raise DeviceError(str(error)) from error
         if not serial:
@@ -241,6 +241,9 @@ class Adb:
 
 def apk_path(configuration: str) -> Path:
     variant = configuration.lower()
+    exported = REPO_ROOT / "tmp/sbk/app-debug.apk"
+    if variant == "debug" and exported.is_file():
+        return exported
     return STUDIO_ROOT / f"app/build/outputs/apk/{variant}/app-{variant}.apk"
 
 

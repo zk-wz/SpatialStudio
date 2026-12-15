@@ -1,13 +1,12 @@
 # Shared WSL/Linux host bootstrap steps. Callers must already source
 # scripts/lib/linux-common.sh and have set -euo pipefail.
 
-source "$REPO_ROOT/scripts/lib/build-inputs.sh"
 ZIG_VERSION="$(build_input tools.linux.zig.version)"
 ZIG_SHA256="$(build_input tools.linux.zig.sha256)"
 ARCH_BOOTSTRAP_SHA256="$(build_input tools.linux.archBootstrap.sha256)"
 ARCH_HOST_SNAPSHOT="$(build_input tools.linux.archBootstrap.repositorySnapshot)"
 ARCH_ARM_KEY_SHA256="$(build_input tools.linux.archArmKeyring.sha256)"
-RUST_VERSION="$(build_input rust.toolchain)"
+RUST_VERSION=$RUSTUP_TOOLCHAIN
 # Keep x86_64 loader text and rodata close on current Binutils, including probes.
 HOST_PROOT_LOADER_LDFLAGS='-static -nostdlib -Wl,--build-id=none,--section-start=.text=0x600000000000,--section-start=.rodata=0x600000001000,--rosegment,-z,noexecstack'
 
@@ -30,7 +29,7 @@ bootstrap_validate_android_sdk() {
     fi
     if [[ ! -f "$ANDROID_NDK_HOME/source.properties" || \
           ! -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
-        missing+=("ndk/29.0.13599879")
+        missing+=("ndk/$(build_input android.ndk)")
     fi
     if (( ${#missing[@]} )); then
         local package

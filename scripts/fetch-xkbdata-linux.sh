@@ -32,7 +32,7 @@ require_file "$xkb_root/rules/evdev"
 require_file "$xkb_root/symbols/us"
 mkdir -p "$(dirname "$asset")"
 if [[ ! -f "$asset" ]]; then
-    cargo +1.88.0 run --release --quiet \
+    cargo run --release --quiet --locked \
         --manifest-path "$REPO_ROOT/native/crates/rootfs-transcode/Cargo.toml" -- \
         --pack-xkb "$xkb_root" "$asset"
 fi

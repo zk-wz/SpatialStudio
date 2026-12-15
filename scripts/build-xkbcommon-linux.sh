@@ -3,7 +3,7 @@
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
-version="1.7.0"
+version="$(build_input upstream.xkbcommon.version)"
 tarball="$DOWNLOADS_DIR/xkbcommon/libxkbcommon-$version.tar.xz"
 src_dir="$DOWNLOADS_DIR/xkbcommon/libxkbcommon-$version"
 build_dir="$src_dir/build-android-linux"
@@ -11,9 +11,7 @@ out_dir="$TOOLS_DIR/xkbcommon-android"
 out_lib="$out_dir/lib/libxkbcommon.so"
 cross_file="$DOWNLOADS_DIR/xkbcommon/cross-android-linux.ini"
 
-download_file "https://xkbcommon.org/download/libxkbcommon-$version.tar.xz" "$tarball"
-printf 'b05b1a0d473189efb2dd995dd944f152  %s\n' "$tarball" | md5sum -c - >/dev/null || \
-    die "libxkbcommon MD5 mismatch"
+download_file "$(build_input upstream.xkbcommon.source)" "$tarball" "$(build_input upstream.xkbcommon.sha256)"
 if [[ ! -f "$src_dir/meson.build" ]]; then
     tar -xf "$tarball" -C "$(dirname "$src_dir")"
 fi

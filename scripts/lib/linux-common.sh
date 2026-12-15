@@ -21,6 +21,8 @@ if [[ "${REPO_DIR:-}" != /work ]]; then
 fi
 CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+source "$SCRIPT_LIB_DIR/build-inputs.sh"
+export RUSTUP_TOOLCHAIN="$(build_input rust.toolchain)"
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/native/target}"
 if command -v zig >/dev/null 2>&1; then
     ZIG_DIR="$(dirname "$(command -v zig)")"
@@ -60,7 +62,16 @@ download_file() {
     mkdir -p "$(dirname "$path")"
     if [[ ! -f "$path" ]]; then
         log "downloading $url"
-        curl --retry 5 --retry-delay 3 -C - -L -o "$path" "$url"
+        curl --fail --retry 5 --retry-delay 3 -C - -L -o "$path.part" "$url"
+        if [[ -n "$sha256" ]]; then
+            printf '%s  %s\n' "$sha256" "$path.part" | sha256sum -c - || {
+                rm -f -- "$path.part"
+                die "SHA-256 mismatch: $url"
+            }
+        fi
+        mv "$path.part" "$path"
+    elif [[ -n "$sha256" ]]; then
+        printf '%s  %s\n' "$sha256" "$path" | sha256sum -c - || die "SHA-256 mismatch: $path"
     fi
 }
 

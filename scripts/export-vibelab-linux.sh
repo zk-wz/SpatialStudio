@@ -23,9 +23,21 @@ for name in smithay proot; do
 done
 mkdir -p tmp tools downloads/{guest-audio,usvg,xkbcommon,build-sysroot}
 unset CARGO_TARGET_DIR ZIG_GLOBAL_CACHE_DIR
-source scripts/lib/linux-common.sh
-configure_java_proxy
-GIT_ALLOW_PROTOCOL=file:https bash scripts/sync-submodules.sh
+export SPATIAL_INPUTS="${SPATIAL_INPUTS:-$source_root/tmp/sbk/inputs}"
+# 仅复用下载文件；软链接、构建树和 sysroot 不作为缓存复制。
+shopt -s nullglob
+for file in "$source_root"/downloads/{guest-audio/*.deb,usvg/*.crate,xkbcommon/*.tar.xz,archlinuxarm/ArchLinuxARM-*.tar.gz,build-sysroot/ArchLinuxARM-*.tar.gz,build-sysroot/environment-patch-*.tar}; do
+    [[ ! -L "$file" ]] || continue
+    folder=$(basename "$(dirname "$file")")
+    cp --reflink=auto "$file" "downloads/${folder/archlinuxarm/build-sysroot}/"
+done
+if [[ ! -f "$SPATIAL_INPUTS/arm-sysroot.tar.zst" ]]; then
+    bash scripts/prepare-arm-sysroot-linux.sh
+fi
+overlay="$stage/tmp/release-overlay"
+GIT_ALLOW_PROTOCOL=file:https scripts/spatial-build.sh prepare "$overlay"
+
+# Compare the actual replay used for production before publishing any output.
 old="$source_root/upstream/smithay"
 if [[ -e "$old/.git" ]]; then
     git -C "$old" diff --binary HEAD >tmp/local.diff
@@ -38,23 +50,4 @@ fi
 if [[ -e "$source_root/upstream/proot/.git" ]] && ! git -C "$source_root/upstream/proot" diff --quiet HEAD; then
     log '主机 PRoot 有本地修改，不作为发布输入，保留原工作树'
 fi
-if ! command -v pacman >/dev/null; then
-    ln -s "$source_root/tools/host-proot" "$source_root/tools/arch-host" tools/
-fi
-# 仅复用下载文件；软链接、构建树和 sysroot 不作为缓存复制。
-shopt -s nullglob
-for file in "$source_root"/downloads/{guest-audio/*.deb,usvg/*.crate,xkbcommon/*.tar.xz,archlinuxarm/ArchLinuxARM-*.tar.gz,build-sysroot/ArchLinuxARM-*.tar.gz,build-sysroot/environment-patch-*.tar}; do
-    [[ ! -L "$file" ]] || continue
-    folder=$(basename "$(dirname "$file")")
-    cp --reflink=auto "$file" "downloads/${folder/archlinuxarm/build-sysroot}/"
-done
-bash scripts/prepare-arm-sysroot-linux.sh
-# 在解包前核对固定上游源码，开发侧现有的 xkbcommon 校验仍由原脚本执行。
-mapfile -t usvg < <(python3 -c 'import json; u=json.load(open("versions/manifest.json"))["upstream"]["usvg"]; print(u["version"],u["url"],u["sha256"],sep="\n")')
-crate="downloads/usvg/usvg-${usvg[0]}.crate"
-download_file "${usvg[1]}" "$crate"
-printf '%s  %s\n' "${usvg[2]}" "$crate" | sha256sum -c -
-export RUSTFLAGS="--remap-path-prefix=$stage=/src --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup"
-bash SpatialStudio/gradlew -p SpatialStudio prepareVibeLabRelease --no-build-cache --console=plain
-git diff --exit-code --quiet HEAD -- native/Cargo.lock || die '生产过程中 Cargo.lock 变化，请先锁定依赖'
-python3 scripts/vibelab/export.py "$out"
+scripts/spatial-build.sh snapshot "$overlay" "$out"

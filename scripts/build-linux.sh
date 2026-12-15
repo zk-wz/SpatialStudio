@@ -18,6 +18,7 @@ configure_java_proxy
 write_local_properties
 bash "$REPO_ROOT/scripts/sync-submodules.sh"
 bash "$REPO_ROOT/scripts/prepare-usvg-linux.sh"
+python3 "$REPO_ROOT/scripts/prepare-arm-sysroot.py" --apk
 python3 "$REPO_ROOT/scripts/test_build_input_installation.py"
 python3 "$REPO_ROOT/scripts/test_initial_software.py"
 python3 "$REPO_ROOT/scripts/test_install_device.py"
@@ -35,13 +36,13 @@ require_file "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
 require_file "$ANDROID_NDK_HOME/source.properties"
 require_command cargo-ndk
 require_command cargo-zigbuild
-cargo +1.88.0 ndk --version
+cargo ndk --version
 cargo-zigbuild --version
 
 (
     cd "$REPO_ROOT/native"
-    cargo +1.88.0 fmt --all -- --check
-    cargo +1.88.0 test --workspace \
+    cargo fmt --all -- --check
+    cargo test --workspace \
         --exclude wayland-core \
         --exclude host-renderer \
         --exclude native-bridge \
@@ -57,7 +58,7 @@ bash "$REPO_ROOT/scripts/test-renderer-sync-linux.sh"
 # This production policy is dependency-free; test it even though the Android compositor crate
 # is excluded from the host workspace suite above.
 mkdir -p "$REPO_ROOT/tmp/stop-barrier-tests"
-rustc +1.88.0 --edition=2021 --test "$REPO_ROOT/native/crates/wayland-core/src/stop_barrier.rs" \
+rustc --edition=2021 --test "$REPO_ROOT/native/crates/wayland-core/src/stop_barrier.rs" \
     -o "$REPO_ROOT/tmp/stop-barrier-tests/host"
 "$REPO_ROOT/tmp/stop-barrier-tests/host"
 

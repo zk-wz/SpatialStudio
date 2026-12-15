@@ -140,7 +140,7 @@ class ProjectConfigTest(unittest.TestCase):
 
     def test_invalid_adb_mode_is_rejected(self) -> None:
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8").replace(
-            'mode = "windows"', 'mode = "unsupported"', 1
+            'mode = "local"', 'mode = "unsupported"', 1
         )
         with self.assertRaisesRegex(ConfigError, "local 或 windows"):
             load_config(self.write_config(text))
@@ -218,7 +218,6 @@ class ProjectConfigTest(unittest.TestCase):
 
     def test_local_adb_does_not_require_windows_fields(self) -> None:
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
-        text = text.replace('mode = "windows"', 'mode = "local"', 1)
         text = text.replace('windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"\n', "", 1)
         text = text.replace('server_host = "auto"\n', "", 1)
         config = load_config(self.write_config(text))
@@ -269,7 +268,7 @@ class ProjectConfigTest(unittest.TestCase):
             thread = threading.Thread(target=serve)
             thread.start()
             try:
-                text = EXAMPLE_CONFIG.read_text().replace(
+                text = EXAMPLE_CONFIG.read_text().replace('mode = "local"', 'mode = "windows"', 1).replace(
                     'linux_executable = "~/Android/Sdk/platform-tools/adb"', f'linux_executable = "{fake_linux}"', 1
                 ).replace('windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"',
                           f'windows_executable = "{fake_windows}"', 1)
@@ -295,7 +294,6 @@ class ProjectConfigTest(unittest.TestCase):
         )
         fake_adb.chmod(0o755)
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
-        text = text.replace('mode = "windows"', 'mode = "local"', 1)
         text = text.replace(
             'linux_executable = "~/Android/Sdk/platform-tools/adb"',
             f'linux_executable = "{fake_adb}"',

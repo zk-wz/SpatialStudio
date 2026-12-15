@@ -6,8 +6,10 @@ case "$(uname -m)" in
     aarch64) guest_test_target=aarch64-unknown-linux-musl; guest_test_zig=aarch64-linux-musl ;;
     *) die "unsupported host architecture for guest-init lifecycle tests" ;;
 esac
-rustup target add --toolchain 1.88.0 "$guest_test_target"
-cargo +1.88.0 zigbuild --manifest-path "$REPO_ROOT/native/crates/guest-init/Cargo.toml" --target "$guest_test_target" --release
+if ! rustup target list --installed | grep -qx "$guest_test_target"; then
+    rustup target add "$guest_test_target"
+fi
+cargo zigbuild --locked --manifest-path "$REPO_ROOT/native/crates/guest-init/Cargo.toml" --target "$guest_test_target" --release
 mkdir -p "$REPO_ROOT/tmp/guest-init-lifecycle"
 "$ZIG_DIR/zig" cc -target "$guest_test_zig" -static -O2 \
     "$REPO_ROOT/native/crates/guest-init/tests/control_lifecycle.c" -o "$REPO_ROOT/tmp/guest-init-lifecycle/test"
