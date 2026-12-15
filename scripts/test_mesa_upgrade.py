@@ -2,7 +2,6 @@
 """Host regressions for driver upgrade identity and locked build inputs."""
 import hashlib
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -14,6 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 class MesaUpgradeTest(unittest.TestCase):
     def test_mesa_patch_hashes(self):
         mesa = json.loads((ROOT / "versions/manifest.json").read_text())["upstream"]["mesa"]
+        self.assertEqual(
+            [p["file"] for p in mesa["patches"]],
+            sorted(str(p.relative_to(ROOT)) for p in (ROOT / "upstream/patches/mesa").glob("*.patch")),
+        )
         for patch in mesa["patches"]:
             self.assertEqual(
                 hashlib.sha256((ROOT / patch["file"]).read_bytes()).hexdigest(),
@@ -33,16 +36,8 @@ class MesaUpgradeTest(unittest.TestCase):
 
     def test_locked_build_inputs_agree(self):
         mesa = json.loads((ROOT / "versions/manifest.json").read_text())["upstream"]["mesa"]
-        for path, version_key in (
-            ("scripts/build-mesa-linux.sh", "version"),
-            ("scripts/mesa/build-in-wsl.sh", "MESA_VERSION"),
-        ):
-            source = (ROOT / path).read_text()
-            self.assertIn(f'{version_key}="{mesa["version"]}"', source)
-            self.assertIn(mesa["sha256"], source)
-        provision = (ROOT / "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestProvisioner.kt").read_text()
-        self.assertIn(f'mesa-{mesa["version"]}', provision)
-        self.assertRegex(provision, r'GPU_PROVISION_REV\s*=\s*"[^"\n]*' + re.escape(mesa["version"]))
+        self.assertEqual(mesa["source"], f'https://archive.mesa3d.org/mesa-{mesa["version"]}.tar.xz')
+        self.assertRegex(mesa["sha256"], r"^[a-f0-9]{64}$")
 
 
 if __name__ == "__main__":

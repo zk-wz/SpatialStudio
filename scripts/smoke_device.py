@@ -15,9 +15,18 @@ from pathlib import Path
 from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT, Report, apk_path
 
 
-def mesa_version() -> str:
-    manifest = json.loads((REPO_ROOT / "versions/manifest.json").read_text(encoding="utf-8"))
-    return manifest["upstream"]["mesa"]["version"]
+def selected_gpu() -> tuple[str, str]:
+    # The build input can be ahead of the anonymously available release.
+    selection = json.loads((REPO_ROOT / "versions/environment-patches.json").read_text())
+    for identity in reversed(selection["selectedPatches"]):
+        directory = REPO_ROOT / "environment-patches" / identity
+        if "gpu-mesa" not in json.loads((directory / "patch.json").read_text())["effects"]:
+            continue
+        if identity == "261214":
+            return "26.3.0", "gpu-rev-19-mesa-26.3.0-incremental"
+        provision = json.loads((directory / "gpu-provision.json").read_text())
+        return provision["version"], provision["revision"]
+    raise DeviceError("环境清单未声明 GPU 供给版本")
 
 
 def matches_mesa_driver(output: str, probe: str, version: str) -> bool:
@@ -30,21 +39,6 @@ def matches_mesa_driver(output: str, probe: str, version: str) -> bool:
     else:
         return False
     return re.search(pattern, output, re.MULTILINE) is not None
-
-
-def gpu_provision_rev() -> str:
-    source = (
-        REPO_ROOT
-        / "SpatialStudio/runtime-supervisor/src/main/kotlin/"
-        "com/zkwz/spatialstudio/supervisor/GuestProvisioner.kt"
-    )
-    match = re.search(
-        r'GPU_PROVISION_REV\s*=\s*"([^"]+)"',
-        source.read_text(encoding="utf-8"),
-    )
-    if not match:
-        raise DeviceError(f"无法读取 GPU_PROVISION_REV：{source}")
-    return match.group(1)
 
 
 def owned_window_probe_ids(existing: set[str], windows: list[dict], events: list[dict]) -> list[str]:
@@ -86,7 +80,8 @@ def inspect_rootfs(adb: Adb, report: Report, *, full: bool) -> None:
     report.note(f"rootfs版本：{version}；只读已安装文件，不执行Guest命令")
     if full:
         marker = private_read(adb, root + "/usr/local/share/spatialdesktop/gpu-provision-v1").splitlines()
-        report.item("GPU供给marker修订与版本", gpu_provision_rev() in marker and f"mesa-{mesa_version()}" in marker)
+        mesa, revision = selected_gpu()
+        report.item("GPU供给marker修订与版本", revision in marker and f"mesa-{mesa}" in marker)
         report.item("Turnip资产存在", private_exists(adb, root + "/opt/spatial-gpu/lib/libvulkan_freedreno.so"))
         report.note("GPU项仅证明静态供给，不证明实际渲染或窗口行为")
 

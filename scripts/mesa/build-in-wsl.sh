@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
-# Mesa 26.3.0 cross build for the SpatialDesktop guest GPU stack.
-# Runs INSIDE a Linux host, never on the device (root AGENTS.md):
-#   - x86_64 host (WSL2 archlinux): cross-compile with aarch64-linux-gnu-gcc
-#     against an Arch Linux ARM aarch64 package sysroot.
-#   - aarch64 host (docker archlinux:latest fallback): native build.
-# All repo writes go through REPO_DIR, either the absolute host repository
-# path or /work in the isolated Arch fallback.
+# SBK Arch x86_64 -> Arch Linux ARM guest. Never install host or target packages.
 set -euo pipefail
-
-REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
-# shellcheck source=../lib/arch-build-common.sh
+export LC_ALL=C
+REPO="${REPO_DIR:?run scripts/build-mesa-linux.sh in SBK}"
 source "$REPO/scripts/lib/arch-build-common.sh"
-# shellcheck source=../lib/apply-patch.sh
-source "$REPO/scripts/lib/apply-patch.sh"
-MESA_VERSION="26.3.0"
-MESA_SHA256="91d729aa68bb89e4ec857841300bbe922bcb3e52b1f97566ca83930d3b28343a"
+source "$REPO/scripts/lib/build-inputs.sh"
+MESA_VERSION="$(build_input upstream.mesa.version)"
+MESA_SHA256="$(build_input upstream.mesa.sha256)"
 
 TARBALL="$REPO/downloads/mesa/mesa-$MESA_VERSION.tar.xz"
 OUT_DIR="$REPO/downloads/mesa-artifacts"
@@ -30,101 +22,68 @@ if [[ ! -f "$TARBALL" ]]; then
   exit 2
 fi
 
-NATIVE=0
-[[ "$(uname -m)" == "aarch64" ]] && NATIVE=1
+[[ "$MESA_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "FATAL: invalid Mesa source digest" >&2; exit 2; }
+printf '%s  %s\n' "$MESA_SHA256" "$TARBALL" | sha256sum -c -
+python3 - "$REPO" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
 
-# 全局宿主只检查并复用现有工具；仅隔离 Arch 安装宿主构建依赖。
-if [[ ${SPATIAL_BUILD_DOMAIN:-arch} == host ]]; then
-  HOST_TOOLS=(meson ninja bison flex python3 glslangValidator pkg-config tar zstd patchelf readelf curl sha256sum pacman)
-  if [[ $NATIVE == 1 ]]; then
-    HOST_TOOLS+=(cc c++ ar strip)
-  else
-    HOST_TOOLS+=(aarch64-linux-gnu-gcc aarch64-linux-gnu-g++ aarch64-linux-gnu-ar aarch64-linux-gnu-strip)
-  fi
-  for tool in "${HOST_TOOLS[@]}"; do
-    command -v "$tool" >/dev/null || { echo "FATAL: global host tool missing: $tool" >&2; exit 2; }
-  done
-  python3 -c 'import mako, yaml, packaging'
-else
-  # A partial upgrade can break the isolated Python/glibc pair.
-  pacman -Syu --noconfirm || {
-    pacman-key --init
-    pacman-key --populate archlinux
-    pacman -Syu --noconfirm
-  }
-  if [[ $NATIVE == 1 ]]; then
-    pacman -S --needed --noconfirm \
-      base-devel meson ninja python python-packaging python-mako python-pyyaml \
-      glslang libarchive zstd wayland wayland-protocols libdrm expat zlib libffi \
-      vulkan-headers libxml2 libglvnd patchelf
-  else
-    pacman -S --needed --noconfirm \
-      base-devel meson ninja bison flex python python-packaging python-mako \
-      python-pyyaml glslang pkg-config aarch64-linux-gnu-gcc libarchive zstd wayland patchelf
-  fi
-fi
+root = Path(sys.argv[1])
+locked = json.loads((root / "versions/manifest.json").read_text())["upstream"]["mesa"]["patches"]
+patches = sorted((root / "upstream/patches/mesa").glob("*.patch"))
+if not patches or [str(p.relative_to(root)) for p in patches] != [p["file"] for p in locked]:
+    sys.exit("FATAL: Mesa patch series does not match manifest")
+for patch, entry in zip(patches, locked):
+    if hashlib.sha256(patch.read_bytes()).hexdigest() != entry["sha256"]:
+        sys.exit(f"FATAL: Mesa patch hash mismatch: {patch}")
+PY
 
-# Target libraries remain pinned to the already layered environment artifacts.
-# Driver maintenance must not roll the ARM sysroot forward through pacman -Sy.
-if [[ $NATIVE == 0 ]]; then
-  for probe in usr/include/wayland-client.h usr/lib/libwayland-client.so usr/include/vulkan/vulkan.h usr/include/libdrm/drm.h usr/include/zstd.h usr/include/EGL/egl.h; do
-    [[ -f "$SYSROOT/$probe" ]] || { echo "FATAL: prepare the fixed ARM sysroot: $probe" >&2; exit 3; }
-  done
-fi
+for tool in meson ninja bison flex glslangValidator pkg-config wayland-scanner tar patch zstd patchelf readelf \
+    aarch64-linux-gnu-{gcc,g++,ar,strip}; do
+  command -v "$tool" >/dev/null || { echo "FATAL: missing SBK tool: $tool" >&2; exit 2; }
+done
+python3 -c 'import mako, yaml, packaging'
+for probe in usr/include/wayland-client.h usr/lib/libwayland-client.so \
+    usr/include/libdrm/drm.h usr/include/zstd.h usr/include/EGL/egl.h; do
+  [[ -f "$SYSROOT/$probe" ]] || { echo "FATAL: prepare the fixed ARM sysroot: $probe" >&2; exit 3; }
+done
 
-# --- build configuration -----------------------------------------------------
+# Restored mtimes cannot tell Ninja about a removed patch or changed sysroot.
 mkdir -p "$BUILD_ROOT"
-# Always start from the locked tarball so the patch directory is the only delta.
-rm -rf "$MESA_SRC"
+rm -rf "$MESA_SRC" "$MESA_BUILD" "$STAGE"
 tar -xf "$TARBALL" -C "$BUILD_ROOT"
-apply_patches_dir "$MESA_SRC" "$REPO/upstream/patches/mesa"
+for patch in "$REPO"/upstream/patches/mesa/*.patch; do
+  patch -p1 --force --fuzz=0 --no-backup-if-mismatch -d "$MESA_SRC" -i "$patch"
+done
+options="$(build_input upstream.mesa.mesonOptions)"
+mapfile -t MESON_OPTS <<< "$options"
 
-# Extracting the tarball restores old header mtimes. Ninja cannot detect a
-# removed patch by timestamp alone, so do not reuse objects from other inputs.
-MESA_INPUT_STATE="$(python3 "$REPO/scripts/lib/build_state.py" --tag "$NATIVE" "$TARBALL" "$REPO/scripts/mesa/build-in-wsl.sh" "$REPO"/upstream/patches/mesa/*.patch)"
-MESA_INPUT_STAMP="$MESA_BUILD/.source-input-state.json"
-if [[ ! -f "$MESA_INPUT_STAMP" ]] || [[ "$(cat "$MESA_INPUT_STAMP")" != "$MESA_INPUT_STATE" ]]; then
-  rm -rf "$MESA_BUILD"
-fi
-
-MESON_OPTS=(
-  -Dplatforms=wayland
-  -Dvulkan-drivers=freedreno
-  -Dfreedreno-kmds=kgsl
-  -Dgallium-drivers=zink
-  -Degl=enabled
-  -Dgles2=enabled
-  -Dglx=disabled
-  -Dglvnd=enabled
-  -Dgbm=disabled
-  -Dllvm=disabled
-  -Dlibunwind=disabled
-  -Dspirv-tools=disabled
-  -Dgallium-va=disabled
-  -Dvideo-codecs=
-  -Dbuild-tests=false
-)
-
-if [[ $NATIVE == 0 ]]; then
-  # Wrapper pkg-config: hard-pins sysroot so meson's own env cannot leak
-  # x86_64 host .pc paths into a cross build (Termux-pollution lesson).
-  cat > "$BUILD_ROOT/pkg-config-arm" <<EOF
+# SBK supplies the architecture-independent XML for wayland-scanner. A target
+# SYSROOT would rewrite its pkgdatadir. All linked dependencies stay ARM-only.
+cat > "$BUILD_ROOT/pkg-config-arm" <<EOF
 #!/bin/sh
+unset PKG_CONFIG_PATH
+for arg do
+  if [ "\$arg" = wayland-protocols ]; then
+    unset PKG_CONFIG_SYSROOT_DIR
+    PKG_CONFIG_LIBDIR=/usr/share/pkgconfig exec '$(command -v pkg-config)' "\$@"
+  fi
+done
 PKG_CONFIG_SYSROOT_DIR='$SYSROOT' \\
 PKG_CONFIG_LIBDIR='$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig' \\
 exec '$(command -v pkg-config)' "\$@"
 EOF
-  chmod +x "$BUILD_ROOT/pkg-config-arm"
-  # No --sysroot flag: Arch's aarch64-linux-gnu-gcc already targets
-  # /usr/aarch64-linux-gnu for glibc; extra deps come via pkg-config
-  # cflags/libs (sysroot-prefixed by the wrapper above).
-  cat > "$BUILD_ROOT/mesa-cross.ini" <<EOF
+chmod +x "$BUILD_ROOT/pkg-config-arm"
+# Arch's cross GCC supplies glibc. Target dependencies use the ARM .pc files.
+cat > "$BUILD_ROOT/mesa-cross.ini" <<EOF
 [binaries]
 c = 'aarch64-linux-gnu-gcc'
 cpp = 'aarch64-linux-gnu-g++'
 ar = 'aarch64-linux-gnu-ar'
 strip = 'aarch64-linux-gnu-strip'
-pkgconfig = '$BUILD_ROOT/pkg-config-arm'
+pkg-config = '$BUILD_ROOT/pkg-config-arm'
 
 [host_machine]
 system = 'linux'
@@ -142,28 +101,15 @@ strip = true
 # no LD_LIBRARY_PATH in the guest.
 c_link_args = ['-Wl,-rpath,\$ORIGIN']
 EOF
-  MESON_SETUP_EXTRA=(--cross-file "$BUILD_ROOT/mesa-cross.ini")
-else
-  cat > "$BUILD_ROOT/mesa-native.ini" <<'EOF'
-[built-in options]
-c_link_args = ['-Wl,-rpath,$ORIGIN']
-EOF
-  MESON_SETUP_EXTRA=(--native-file "$BUILD_ROOT/mesa-native.ini")
-fi
-
-RECONF=()
-if [[ -f "$MESA_BUILD/build.ninja" ]]; then
-  RECONF=(--reconfigure)
-fi
-meson setup "$MESA_BUILD" "$MESA_SRC" "${MESON_SETUP_EXTRA[@]}" "${RECONF[@]}" "${MESON_OPTS[@]}"
-ninja -C "$MESA_BUILD"
-printf '%s\n' "$MESA_INPUT_STATE" > "$MESA_INPUT_STAMP"
+meson setup "$MESA_BUILD" "$MESA_SRC" --wrap-mode=nofallback \
+  --cross-file "$BUILD_ROOT/mesa-cross.ini" "${MESON_OPTS[@]/#/-D}"
 # 0001 keeps libdrm for KGSL+wayland WSI. A build that silently dropped it
 # produces a driver that crashes every dmabuf swapchain creation on device.
 grep -qE "(Run-time )?[Dd]ependency libdrm.*found: YES" "$MESA_BUILD/meson-logs/meson-log.txt" || {
   echo "FATAL: libdrm not found - KGSL Turnip WSI would be broken" >&2
   exit 4
 }
+ninja -C "$MESA_BUILD" -j "${SPATIAL_BUILD_JOBS:-2}"
 # --- stage + reshape ---------------------------------------------------------
 # Packaging is not a Mesa source patch: glvnd/Vulkan JSON and RUNPATH are
 # rewritten on the installed prefix after meson install.
@@ -200,7 +146,7 @@ reshape_mesa_prefix() {
     "$prefix/lib/libEGL_mesa.so"; do
     [[ -f "$f" ]] || { echo "FATAL: missing build product: $f" >&2; exit 3; }
   done
-  compgen -G "$prefix/lib/libgallium*.so" > /dev/null || {
+  [[ -f "$prefix/lib/libgallium-$MESA_VERSION.so" ]] || {
     echo "FATAL: libgallium missing in $prefix/lib" >&2
     exit 3
   }
@@ -230,12 +176,12 @@ reshape_mesa_prefix() {
   rewrite_loader_json "$egl_src" "$egl_dst" '../../../lib/libEGL_mesa.so'
 }
 
-rm -rf "$STAGE"
-DESTDIR="$STAGE" meson install -C "$MESA_BUILD"
+DESTDIR="$STAGE" meson install --no-rebuild -C "$MESA_BUILD"
 PREFIX="$STAGE/usr/local"
 reshape_mesa_prefix "$PREFIX"
 
 mkdir -p "$OUT_DIR"
-tar --zstd -cf "$OUT_TAR" -C "$PREFIX" .
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --zstd -cf "$OUT_TAR.part" -C "$PREFIX" .
+mv -f "$OUT_TAR.part" "$OUT_TAR"
 echo "BUILD-OK: $OUT_TAR"
 sha256sum "$OUT_TAR"

@@ -30,7 +30,7 @@ def environment():
 
 
 def submodules():
-    return {n: run('git', 'rev-parse', f'HEAD:upstream/{n}') for n in ('smithay', 'proot')}
+    return {'smithay': run('git', 'rev-parse', 'HEAD:upstream/smithay')}
 
 
 def overlay_files(folder):
@@ -171,18 +171,17 @@ class Project:
         add(catalog / 'app-assets/appcenter/public-catalog.json', f'{ASSETS}/appcenter/public-catalog.json')
         for module, name in [('app-catalog', 'curated-catalog.json'), ('app-catalog', 'catalog-translations.json'), ('package-manager', 'candidate-apps.json')]:
             add(catalog / module / name, f'{module}/src/main/resources/{name}')
-        for name, prefix, licenses in [('xkbcommon', 'libxkbcommon', ['LICENSE']), ('usvg', 'usvg', ['LICENSE-APACHE', 'LICENSE-MIT'])]:
-            version = self.versions['upstream'][name]['version']
-            src = ROOT / ('downloads/xkbcommon' if name == 'xkbcommon' else 'upstream/build') / f'{prefix}-{version}'
-            for license_file in licenses:
-                add(src / license_file, f'{REPRO}/licenses/{name}/{license_file}')
+        add(ROOT / 'tools/xkbcommon-android/LICENSE', f'{REPRO}/licenses/xkbcommon/LICENSE')
+        usvg = ROOT / 'upstream/build' / f'usvg-{self.versions["upstream"]["usvg"]["version"]}'
+        for license_file in ('LICENSE-APACHE', 'LICENSE-MIT'):
+            add(usvg / license_file, f'{REPRO}/licenses/usvg/{license_file}')
         add(ROOT / 'upstream/smithay/LICENSE.txt', f'{REPRO}/licenses/smithay/LICENSE.txt')
 
     def prepare(self):
         self.artifacts()
         upstream = self.versions['upstream']
         archives = {}
-        for name, prefix, suffix in [('xkbcommon', 'libxkbcommon', 'tar.xz'), ('usvg', 'usvg', 'crate')]:
+        for name, prefix, suffix in [('xkbcommon', 'libxkbcommon', 'tar.gz'), ('usvg', 'usvg', 'crate')]:
             archive = ROOT / 'downloads' / name / f'{prefix}-{upstream[name]["version"]}.{suffix}'
             with archive.open('rb') as stream:
                 archives[archive.name] = hashlib.file_digest(stream, 'sha256').hexdigest()

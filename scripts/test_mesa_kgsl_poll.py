@@ -14,14 +14,15 @@ mesa = json.loads((repo / 'versions/manifest.json').read_text())['upstream']['me
 tarball = repo / 'downloads/mesa' / ('mesa-' + mesa['version'] + '.tar.xz')
 if not tarball.is_file():
     subprocess.run(['bash', str(repo / 'scripts/fetch-mesa-source-linux.sh')], check=True)
-if hashlib.sha256(tarball.read_bytes()).hexdigest() != mesa['sha256']:
-    raise SystemExit('Mesa tarball hash mismatch')
+with tarball.open('rb') as stream:
+    if hashlib.file_digest(stream, 'sha256').hexdigest() != mesa['sha256']:
+        raise SystemExit('Mesa tarball hash mismatch')
 (repo / 'tmp').mkdir(exist_ok=True)
 temporary = tempfile.TemporaryDirectory(prefix='kgsl-poll-test-', dir=repo / 'tmp')
 root = Path(temporary.name)
 member = 'mesa-' + mesa['version'] + '/src/freedreno/vulkan/tu_knl_kgsl.cc'
 subprocess.run(['tar', '-xf', str(tarball), '-C', str(root), member], check=True)
-subprocess.run(['patch', '--batch', '-p1', '-d', str(root / ('mesa-' + mesa['version'])),
+subprocess.run(['patch', '--force', '--fuzz=0', '-p1', '-d', str(root / ('mesa-' + mesa['version'])),
                 '-i', str(repo / 'upstream/patches/mesa/0003-kgsl-nonblocking-timestamp-poll.patch')],
                check=True)
 src = (root / member).read_text()

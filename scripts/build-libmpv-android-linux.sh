@@ -121,12 +121,12 @@ readonly -a SOURCES=(
     "mpv:mpv-0.42.0.tar.gz"
     "ffmpeg:ffmpeg-9.1.tar.xz"
     "libass:libass-0.17.5.tar.gz"
-    "freetype:freetype-2.14.3.tar.gz"
-    "fribidi:fribidi-1.0.16.tar.xz"
-    "harfbuzz:harfbuzz-14.3.1.tar.xz"
-    "libunibreak:libunibreak-7.0.tar.gz"
-    "libxml2:libxml2-2.15.3.tar.gz"
-    "fontconfig:fontconfig-2.18.2.tar.gz"
+    "freetype:freetype-2.15.0.tar.gz"
+    "fribidi:fribidi-1.0.18.tar.xz"
+    "harfbuzz:harfbuzz-15.2.0.tar.xz"
+    "libunibreak:libunibreak-8.0.1.tar.gz"
+    "libxml2:libxml2-2.15.4.tar.xz"
+    "fontconfig:fontconfig-2.18.4.tar.xz"
 )
 
 for entry in "${SOURCES[@]}"; do
@@ -215,19 +215,20 @@ export LDFLAGS="-Wl,-O1,--icf=safe -Wl,-z,max-page-size=16384"
 
 build_meson freetype \
     -Dbrotli=disabled -Dbzip2=disabled -Dpng=disabled -Dharfbuzz=disabled \
-    -Dtests=disabled
+    -Dzlib=system -Dtests=disabled
 build_meson fribidi -Ddocs=false -Dbin=false -Dtests=false
 build_meson harfbuzz \
-    -Dtests=disabled -Ddocs=disabled \
+    -Dtests=disabled -Ddocs=disabled -Dutilities=disabled \
     -Dfreetype=disabled -Dglib=disabled -Dgobject=disabled -Dcairo=disabled \
-    -Dicu=disabled -Draster=disabled -Dvector=disabled -Dsubset=disabled
+    -Dicu=disabled -Draster=disabled -Dvector=disabled -Dsubset=disabled \
+    -Dgpu=disabled -Dgpu_demo=disabled
 build_autotools libunibreak --enable-static --disable-shared
 build_meson libxml2 \
     -Dminimum=true -Dpush=enabled -Dreader=enabled -Dsax1=enabled \
     -Diso8859x=enabled -Dpattern=enabled -Dpython=disabled
 build_meson fontconfig \
     -Dtests=disabled -Ddoc=disabled -Dtools=disabled -Dnls=disabled \
-    -Dxml-backend=libxml2
+    -Dtests-external-fonts=disabled -Dcache-build=disabled -Dxml-backend=libxml2
 build_autotools libass \
     --enable-static --disable-shared --enable-libunibreak --enable-fontconfig
 

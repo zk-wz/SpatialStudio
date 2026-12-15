@@ -64,13 +64,25 @@ def apk_root(target,identity):
         if target.exists(): shutil.rmtree(target)
         staging.replace(target)
 
+def sysroot_inputs(root, selection):
+    for identity in selection['selectedPatches']:
+        directory = root / 'environment-patches' / identity
+        plan = json.loads((directory / 'install-plan.json').read_text())
+        # /opt drivers, host keymaps and the /usr/local helper are not link inputs.
+        # Preserve the APK-only sysroot fingerprint across these runtime updates.
+        components = {operation['component'] for operation in plan['operations']}
+        if plan['executor'] == 'local-script-v1' and components and components <= {'gpu-mesa', 'xkb', 'yay'}:
+            continue
+        yield json.loads((directory / 'artifact.json').read_text())
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apk',action='store_true',help='Reuse a full sysroot or install the pinned APK-only subset')
     args=parser.parse_args()
     rootfs=json.loads((ROOT/'versions/rootfs-download.json').read_text())['artifact']
     selection=json.loads((ROOT/'versions/environment-patches.json').read_text())
-    patches=[json.loads((ROOT/'environment-patches'/v/'artifact.json').read_text()) for v in selection['selectedPatches']]
+    patches=list(sysroot_inputs(ROOT, selection))
     target=ROOT/'tools/arch-arm-sysroot'
     identity=json.dumps([rootfs['sha256']]+[p['sha256'] for p in patches])
     if not (target/'.apk-only').exists() and (target/'.final-artifacts').is_file() and (target/'.final-artifacts').read_text()==identity: return
@@ -87,10 +99,8 @@ def main():
             artifact=download(descriptor,cache/descriptor['fileName'],verify_patch=True)
             with open_tar(artifact) as archive:
                 try: member=archive.getmember('payload/guest-base.tar.zst')
-                except KeyError:
-                    meta=json.loads((ROOT/'environment-patches'/descriptor['id']/'patch.json').read_text())
-                    if set(meta['effects'])=={'gpu-mesa'}: continue  # The private driver has no system headers/libraries.
-                    raise ValueError('Selected patch does not provide a supported build sysroot payload')
+                except KeyError as error:
+                    raise ValueError('Selected patch does not provide a supported build sysroot payload') from error
                 overlay=cache/'guest-base.tar.zst'
                 with archive.extractfile(member) as source,overlay.open('wb') as sink: shutil.copyfileobj(source,sink,1024*1024)
                 zstd_extract(overlay,staging)

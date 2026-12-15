@@ -83,11 +83,15 @@ def electron_arguments():
 
 
 def graphics():
-    patch, = json.loads((repo/'versions/environment-patches.json').read_text())['selectedPatches']
-    payload = repo/'environment-patches'/patch/'workspace/output/payload'
+    patches = json.loads((repo/'versions/environment-patches.json').read_text())['selectedPatches']
+    layers = [repo/'environment-patches'/patch/'workspace/output/payload' for patch in patches]
+    payload = layers[0]
     for target, archive in [('xkb', 'xkb.tar.zst'), ('gpu', 'gpu-mesa.tar.zst')]:
-        (out/target).mkdir(exist_ok=True)
-        subprocess.run(['tar', '-xf', payload/archive, '-C', out/target], check=True)
+        source = next(layer/archive for layer in reversed(layers) if (layer/archive).is_file())
+        if (out/target).exists():
+            shutil.rmtree(out/target)
+        (out/target).mkdir()
+        subprocess.run(['tar', '-xf', source, '-C', out/target], check=True)
     shutil.copytree(payload/'shared-fonts', out/'fonts', dirs_exist_ok=True)
     (out/'bin').mkdir(exist_ok=True)
     for exe in ('getent', 'which', 'grep'):
@@ -95,8 +99,9 @@ def graphics():
     shutil.copytree(lib.parent/'libexec/spatialstudio-image', out/'libexec/spatialstudio-image', dirs_exist_ok=True)
     for exe in ('foot', 'bash', 'cat', 'env', 'id', 'uname', 'ls', 'basename', 'dirname', 'sed', 'readlink'):
         shutil.copy2(lib.parent/'bin'/exe, out/'bin'/exe)
+    gallium, = (out/'gpu/lib').glob('libgallium-*.so')
     libraries = ['libEGL.so.1', 'libGL.so.1', 'libGLESv2.so.2', 'libvulkan.so.1',
-                 'libEGL_mesa.so.0', 'libvulkan_freedreno.so', 'libgallium-26.3.0.so']
+                 'libEGL_mesa.so.0', 'libvulkan_freedreno.so', gallium.name]
     libraries.extend(['libpackage2.so', 'libdeployment.so', 'libcuilo.so', 'libnumbertextlo.so', 'libsecret-1.so.0', 'oosplash', 'libvclplug_gtk3lo.so', 'libsdlo.so', 'libswlo.so', 'libsclo.so'])
     for path in (out/'code/resources/app/node_modules.asar.unpacked').rglob('*.node'):
         libraries.extend(needed(path))

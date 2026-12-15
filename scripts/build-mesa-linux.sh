@@ -3,41 +3,20 @@
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
-version="26.3.0"
-tarball="$DOWNLOADS_DIR/mesa/mesa-$version.tar.xz"
+version="$(build_input upstream.mesa.version)"
 artifact="$DOWNLOADS_DIR/mesa-artifacts/gpu-mesa.tar.zst"
-asset="$REPO_ROOT/SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst"
-download_file "https://archive.mesa3d.org/mesa-$version.tar.xz" "$tarball" \
-    "91d729aa68bb89e4ec857841300bbe922bcb3e52b1f97566ca83930d3b28343a"
-
-require_command patch
-require_command tar
-verify_dir="$TMPDIR/mesa-patch-check-$$"
-rm -rf "$verify_dir"
-mkdir -p "$verify_dir"
-mapfile -t mesa_patch_files < <(sed -n 's|^+++ b/||p' "$REPO_ROOT"/upstream/patches/mesa/*.patch | LC_ALL=C sort -u)
-tar_members=()
-for rel in "${mesa_patch_files[@]}"; do
-    tar_members+=("mesa-$version/$rel")
-done
-(( ${#tar_members[@]} > 0 )) || die "Mesa patches list no files"
-tar -xf "$tarball" -C "$verify_dir" "${tar_members[@]}"
-apply_patches_dir "$verify_dir/mesa-$version" "$REPO_ROOT/upstream/patches/mesa"
-apply_patches_dir "$verify_dir/mesa-$version" "$REPO_ROOT/upstream/patches/mesa"
-rm -rf "$verify_dir"
-log "Mesa $version patches apply cleanly"
-
-if [[ ! -f "$artifact" ]]; then
-    bash "$REPO_ROOT/scripts/run-arch-linux.sh" scripts/mesa/build-in-wsl.sh
-fi
+asset="$REPO_ROOT/$(build_input upstream.mesa.artifact)"
+mkdir -p "$TMPDIR"
+bash "$REPO_ROOT/scripts/fetch-mesa-source-linux.sh"
+# An existing archive may belong to another sysroot, patch set or toolchain.
+SPATIAL_BUILD_DOMAIN=host REPO_DIR="$REPO_ROOT" bash "$REPO_ROOT/scripts/mesa/build-in-wsl.sh"
 require_file "$artifact"
 
-check_dir="$DOWNLOADS_DIR/mesa-artifacts/elf-check-linux"
-rm -rf "$check_dir"
-mkdir -p "$check_dir"
+check_dir="$(mktemp -d "$TMPDIR/mesa-elf.XXXXXXXX")"
+trap 'rm -rf "$check_dir"' EXIT
 tar -xf "$artifact" -C "$check_dir"
 require_file "$check_dir/lib/libgallium-$version.so"
-readelf_bin="$(ndk_bin llvm-readelf)"
+require_command readelf
 mapfile -t libs < <(find "$check_dir/lib" -maxdepth 1 -type f -name '*.so*' -print)
 (( ${#libs[@]} > 0 )) || die "Mesa artifact contains no shared libraries"
 declare -A needed_allowlist=()
@@ -50,13 +29,13 @@ for needed in \
     needed_allowlist["$needed"]=1
 done
 for lib in "${libs[@]}"; do
-    elf_header="$($readelf_bin -h "$lib")"
+    elf_header="$(readelf -h "$lib")"
     grep -q 'Machine:.*AArch64' <<<"$elf_header" || die "not AArch64: $lib"
     grep -q 'Type:.*DYN' <<<"$elf_header" || die "not DYN: $lib"
-    dynamic="$($readelf_bin -d "$lib")"
+    dynamic="$(readelf -d "$lib")"
     while IFS= read -r needed; do
         [[ -n "$needed" ]] || continue
-        [[ -n "${needed_allowlist[$needed]:-}" || "$needed" =~ ^libgallium-[0-9.]+\.so$ ]] || \
+        [[ -n "${needed_allowlist[$needed]:-}" || "$needed" == "libgallium-$version.so" ]] || \
             die "$(basename "$lib"): NEEDED $needed not in whitelist"
     done < <(sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p' <<<"$dynamic")
     while IFS= read -r rpath; do
@@ -67,7 +46,7 @@ for lib in "${libs[@]}"; do
         die "$(basename "$lib"): forbidden Android/Termux path"
     fi
 done
-rm -rf "$check_dir"
 mkdir -p "$(dirname "$asset")"
-cp "$artifact" "$asset"
+install -m 0644 "$artifact" "$asset.part"
+mv -f "$asset.part" "$asset"
 log "Mesa asset ready: $asset"

@@ -33,7 +33,8 @@ class ReadOnlyAdb:
             if args[3] == "files/linux/rootfs-state.json":
                 return json.dumps(dict(state="READY" if self.ready else "ABSENT", rootfsVersion="20261001"))
             if args[3].endswith("/gpu-provision-v1"):
-                return smoke.gpu_provision_rev() + "\nmesa-" + smoke.mesa_version()
+                version, revision = smoke.selected_gpu()
+                return revision + "\nmesa-" + version
         raise AssertionError("回归调用了未授权的设备命令：" + repr(args))
 
     def command(self, args, **kwargs):

@@ -3,11 +3,6 @@
   "tag": "vulkan-sdk-1.4.363.0",
   "commit": "4401228c791b11fb7ea15b93795cbd1e938307c0",
   "license": "MIT",
-  "cmake": {
-    "url": "https://files.pythonhosted.org/packages/77/a7/f845c1e129ad37059612e5d66ffe3dac824fdfd7dec58918a802f38650ff/cmake-4.0.3-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl",
-    "sha256": "d41b83d061bcc375a7a5f2942ba523a7563368d296d91260f9d8a53a10f5e5e5",
-    "license": "BSD-3-Clause"
-  },
   "submodules": {
     "external/Vulkan-Headers": "6802bb4733b63ed5efd3adb308a6c885ef180ea1",
     "external/SPIRV-Headers": "02c0394e57af6dfdda7f68973df6aa20fc3f5def",

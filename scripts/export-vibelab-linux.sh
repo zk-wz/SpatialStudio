@@ -15,18 +15,16 @@ trap 'rm -rf -- "$stage"' EXIT
 git clone -q --local --no-checkout --no-recurse-submodules . "$stage"
 cd "$stage"
 git switch -q --detach "$sha"
-for name in smithay proot; do
-    local_repo="$source_root/upstream/$name"
-    if [[ -e "$local_repo/.git" ]]; then
-        git config "submodule.upstream/$name.url" "$local_repo"
-    fi
-done
+old="$source_root/upstream/smithay"
+if [[ -e "$old/.git" ]]; then
+    git config submodule.upstream/smithay.url "$old"
+fi
 mkdir -p tmp tools downloads/{guest-audio,usvg,xkbcommon,build-sysroot}
 unset CARGO_TARGET_DIR ZIG_GLOBAL_CACHE_DIR
 export SPATIAL_INPUTS="${SPATIAL_INPUTS:-$source_root/tmp/sbk/inputs}"
 # 仅复用下载文件；软链接、构建树和 sysroot 不作为缓存复制。
 shopt -s nullglob
-for file in "$source_root"/downloads/{guest-audio/*.deb,usvg/*.crate,xkbcommon/*.tar.xz,archlinuxarm/ArchLinuxARM-*.tar.gz,build-sysroot/ArchLinuxARM-*.tar.gz,build-sysroot/environment-patch-*.tar}; do
+for file in "$source_root"/downloads/{guest-audio/*.deb,usvg/*.crate,xkbcommon/*.tar.gz,archlinuxarm/ArchLinuxARM-*.tar.gz,build-sysroot/ArchLinuxARM-*.tar.gz,build-sysroot/environment-patch-*.tar}; do
     [[ ! -L "$file" ]] || continue
     folder=$(basename "$(dirname "$file")")
     cp --reflink=auto "$file" "downloads/${folder/archlinuxarm/build-sysroot}/"
@@ -38,7 +36,6 @@ overlay="$stage/tmp/release-overlay"
 GIT_ALLOW_PROTOCOL=file:https scripts/spatial-build.sh prepare "$overlay"
 
 # Compare the actual replay used for production before publishing any output.
-old="$source_root/upstream/smithay"
 if [[ -e "$old/.git" ]]; then
     git -C "$old" diff --binary HEAD >tmp/local.diff
     git -C upstream/smithay diff --binary HEAD >tmp/replay.diff
@@ -46,8 +43,5 @@ if [[ -e "$old/.git" ]]; then
         cmp -s tmp/local.diff tmp/replay.diff || die 'Smithay 工作树与锁定补丁重放不符，请先固化差异'
     fi
     [[ -z $(git -C "$old" ls-files --others --exclude-standard) ]] || die 'Smithay 存在未固化的新文件'
-fi
-if [[ -e "$source_root/upstream/proot/.git" ]] && ! git -C "$source_root/upstream/proot" diff --quiet HEAD; then
-    log '主机 PRoot 有本地修改，不作为发布输入，保留原工作树'
 fi
 scripts/spatial-build.sh snapshot "$overlay" "$out"

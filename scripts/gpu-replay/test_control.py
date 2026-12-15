@@ -28,8 +28,12 @@ class ControlTest(unittest.TestCase):
                 control.claim(directory, 'replay')
 
     def test_only_explicit_test_content_is_selected(self):
-        config = control.configuration('/home/spatialdesktop/.cache/gpu-replay-20261018000000')
-        self.assertIn(control.MODEL, config['capture']['argv'])
+        home = '/home/guest'
+        guest = home + '/.cache/gpu-replay-20261018000000'
+        config = control.configuration(guest)
+        self.assertIn(home + '/' + control.MODEL, config['capture']['argv'])
+        reload_config = control.configuration(guest, scenario='reload')
+        self.assertNotIn(home + '/' + control.MODEL, reload_config['capture']['argv'])
         self.assertIn('--disable-autoexec', config['capture']['argv'])
         self.assertNotIn('--factory-startup', config['capture']['argv'])
         self.assertNotIn('TU_DEBUG', config['capture']['environment'])

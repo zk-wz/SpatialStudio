@@ -4,34 +4,32 @@ set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
 version="$(build_input upstream.xkbcommon.version)"
-tarball="$DOWNLOADS_DIR/xkbcommon/libxkbcommon-$version.tar.xz"
-src_dir="$DOWNLOADS_DIR/xkbcommon/libxkbcommon-$version"
-build_dir="$src_dir/build-android-linux"
+target="$(build_input upstream.xkbcommon.target)"
+source_sha="$(build_input upstream.xkbcommon.sha256)"
+tarball="$DOWNLOADS_DIR/xkbcommon/libxkbcommon-$version.tar.gz"
 out_dir="$TOOLS_DIR/xkbcommon-android"
 out_lib="$out_dir/lib/libxkbcommon.so"
-cross_file="$DOWNLOADS_DIR/xkbcommon/cross-android-linux.ini"
 
-download_file "$(build_input upstream.xkbcommon.source)" "$tarball" "$(build_input upstream.xkbcommon.sha256)"
-if [[ ! -f "$src_dir/meson.build" ]]; then
-    tar -xf "$tarball" -C "$(dirname "$src_dir")"
-fi
-
+download_file "$(build_input upstream.xkbcommon.source)" "$tarball" "${source_sha:?missing xkbcommon SHA-256}"
 require_command meson
 require_command ninja
-meson_bin="$(command -v meson)"
-ninja_bin="$(command -v ninja)"
 require_command bison
 require_command m4
 
 llvm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-clang="$llvm/clang"
+clang="$llvm/$target-clang"
 readelf_bin="$llvm/llvm-readelf"
 [[ -x "$clang" && -x "$readelf_bin" ]] || die "Linux NDK toolchain missing"
-require_file "$ANDROID_NDK_HOME/source.properties"
-ndk_identity="$(printf '%s\n' "$ANDROID_NDK_HOME"; cat "$ANDROID_NDK_HOME/source.properties")"
-if [[ ! -f "$build_dir/.spatial-ndk" ]] || [[ "$(<"$build_dir/.spatial-ndk")" != "$ndk_identity" ]]; then
-    rm -rf "$build_dir"
-fi
+
+# Gradle caches the finished library. Never reuse a Meson tree across toolchains or flags.
+mkdir -p "$TMPDIR"
+work="$(mktemp -d "$TMPDIR/xkbcommon.XXXXXXXX")"
+trap 'rm -rf "$work"' EXIT
+src_dir="$work/src"
+build_dir="$work/build"
+cross_file="$work/cross.ini"
+mkdir "$src_dir"
+tar -xf "$tarball" --strip-components=1 -C "$src_dir"
 cat > "$cross_file" <<EOF
 [binaries]
 c = '$clang'
@@ -46,29 +44,29 @@ cpu = 'aarch64'
 endian = 'little'
 
 [built-in options]
-c_args = ['--target=aarch64-linux-android35']
-c_link_args = ['--target=aarch64-linux-android35', '-shared']
+c_args = ['-ffile-prefix-map=$work=.', '-ffile-prefix-map=$ANDROID_NDK_HOME=ndk']
+c_link_args = ['-Wl,-z,max-page-size=16384']
 c_std = 'c11'
 buildtype = 'release'
 default_library = 'shared'
 EOF
 
-if [[ ! -f "$build_dir/build.ninja" ]]; then
-    "$meson_bin" setup "$build_dir" "$src_dir" --cross-file "$cross_file" \
-        -Denable-x11=false -Denable-wayland=false -Denable-docs=false \
-        -Denable-tools=false -Denable-xkbregistry=false \
-        -Denable-bash-completion=false -Dxkb-config-root=/nonexistent
-fi
+# The compositor supplies XKB_CONFIG_ROOT at runtime, not a host X11 data path.
+meson setup "$build_dir" "$src_dir" --cross-file "$cross_file" --wrap-mode=nodownload \
+    -Denable-x11=false -Denable-wayland=false -Denable-docs=false \
+    -Denable-tools=false -Denable-xkbregistry=false \
+    -Denable-bash-completion=false -Dxkb-config-root=/nonexistent \
+    -Dxkb-config-extra-path=/nonexistent -Dx-locale-root=/nonexistent
 # Honor the selected host m4 instead of bison's compiled-in default.
-M4="$(command -v m4)" "$ninja_bin" -C "$build_dir" libxkbcommon.so
+M4="$(command -v m4)" ninja -C "$build_dir" -j"${SPATIAL_BUILD_JOBS:-$(nproc)}" libxkbcommon.so
 built_lib="$build_dir/libxkbcommon.so"
 elf_header="$($readelf_bin -h "$built_lib")"
 elf_dynamic="$($readelf_bin -d "$built_lib")"
 grep -q 'Machine:.*AArch64' <<<"$elf_header" || die "libxkbcommon is not AArch64"
-grep -q 'SONAME.*libxkbcommon.so' <<<"$elf_dynamic" || die "libxkbcommon SONAME missing"
+grep -q 'SONAME.*\[libxkbcommon\.so\]' <<<"$elf_dynamic" || die "unexpected libxkbcommon SONAME"
 mkdir -p "$out_dir/lib"
 cp "$built_lib" "$out_lib"
-printf '%s\n' "$ndk_identity" > "$build_dir/.spatial-ndk"
+install -m644 "$src_dir/LICENSE" "$out_dir/LICENSE"
 rm -rf "$out_dir/include"
 cp -a "$src_dir/include" "$out_dir/include"
 log "build-xkbcommon OK: $out_lib"

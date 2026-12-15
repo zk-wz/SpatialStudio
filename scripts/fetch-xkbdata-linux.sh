@@ -3,37 +3,36 @@
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
-version="2.44"
-cache_dir="$DOWNLOADS_DIR/xkeyboard-config"
-tarball="$cache_dir/xkeyboard-config-$version.tar.xz"
-src_dir="$cache_dir/xkeyboard-config-$version"
-build_dir="$src_dir/build-native-linux"
-stage="$cache_dir/staged-linux"
-xkb_root="$stage/usr/local/share/X11/xkb"
-asset="$REPO_ROOT/SpatialStudio/app/xkb-asset/xkb.tar.zst"
+version="$(build_input upstream.xkeyboardConfig.version)"
+source_sha="$(build_input upstream.xkeyboardConfig.sha256)"
+tarball="$DOWNLOADS_DIR/xkeyboard-config/xkeyboard-config-$version.tar.gz"
+asset="$REPO_ROOT/SpatialStudio/app/xkb-asset/$(build_input upstream.xkeyboardConfig.asset)"
+asset_sha="$(build_input upstream.xkeyboardConfig.assetSha256)"
 
-download_file "https://xorg.freedesktop.org/releases/individual/data/xkeyboard-config/xkeyboard-config-$version.tar.xz" "$tarball"
-printf '623a88fe63c6aefe3621bdfd5ba72764  %s\n' "$tarball" | md5sum -c - >/dev/null || \
-    die "xkeyboard-config MD5 mismatch"
-if [[ ! -f "$src_dir/meson.build" ]]; then
-    tar -xf "$tarball" -C "$cache_dir"
+download_file "$(build_input upstream.xkeyboardConfig.url)" "$tarball" "${source_sha:?missing xkeyboardConfig SHA-256}"
+if [[ -f "$asset" ]] && printf '%s  %s\n' "$asset_sha" "$asset" | sha256sum --status -c -; then
+    log "xkb data ready: $asset"
+    exit 0
 fi
+
 require_command meson
 require_command ninja
-meson_bin="$(command -v meson)"
-ninja_bin="$(command -v ninja)"
-if [[ ! -f "$xkb_root/rules/evdev" ]]; then
-    rm -rf "$build_dir" "$stage"
-    "$meson_bin" setup "$build_dir" "$src_dir"
-    "$ninja_bin" -C "$build_dir"
-    DESTDIR="$stage" "$meson_bin" install -C "$build_dir"
-fi
+mkdir -p "$TMPDIR" "$(dirname "$asset")"
+work="$(mktemp -d "$TMPDIR/xkeyboard-config.XXXXXXXX")"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/src"
+tar -xf "$tarball" --strip-components=1 -C "$work/src"
+meson setup "$work/build" "$work/src" --prefix=/usr --wrap-mode=nodownload -Dnls=false
+ninja -C "$work/build" -j"${SPATIAL_BUILD_JOBS:-$(nproc)}"
+DESTDIR="$work/stage" meson install -C "$work/build" --no-rebuild
+
+# Since 2.45, share/X11/xkb is an absolute symlink outside DESTDIR.
+xkb_root="$work/stage/usr/share/xkeyboard-config-${version%%.*}"
 require_file "$xkb_root/rules/evdev"
 require_file "$xkb_root/symbols/us"
-mkdir -p "$(dirname "$asset")"
-if [[ ! -f "$asset" ]]; then
-    cargo run --release --quiet --locked \
-        --manifest-path "$REPO_ROOT/native/crates/rootfs-transcode/Cargo.toml" -- \
-        --pack-xkb "$xkb_root" "$asset"
-fi
+cargo run --release --quiet --locked \
+    --manifest-path "$REPO_ROOT/native/crates/rootfs-transcode/Cargo.toml" -- \
+    --pack-xkb "$xkb_root" "$work/xkb.tar.zst"
+printf '%s  %s\n' "$asset_sha" "$work/xkb.tar.zst" | sha256sum -c - || die "xkb asset SHA-256 mismatch"
+mv "$work/xkb.tar.zst" "$asset"
 log "xkb data ready: $asset"

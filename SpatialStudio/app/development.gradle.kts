@@ -171,7 +171,7 @@ val buildGuestInit = tasks.register<Exec>("buildGuestInit") {
 }
 val buildXkbCommon = tasks.register<Exec>("buildXkbCommon") {
     group = "build"
-    description = "Cross-compiles libxkbcommon 1.7.0 with the Linux toolchain"
+    description = "Cross-compiles the pinned libxkbcommon with the Linux toolchain"
     workingDir = rootProject.file("..")
     linuxScript("../scripts/build-xkbcommon-linux.sh")
     inputs.files(
@@ -179,6 +179,7 @@ val buildXkbCommon = tasks.register<Exec>("buildXkbCommon") {
         rootProject.file("../versions/manifest.json"),
     )
     outputs.file(rootProject.file("../tools/xkbcommon-android/lib/libxkbcommon.so"))
+    outputs.file(rootProject.file("../tools/xkbcommon-android/LICENSE"))
 }
 
 val libmpvOutputDir = rootProject.file("../tools/libmpv-android/arm64-v8a")
@@ -294,7 +295,6 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     inputs.files(
         rootProject.file("../scripts/build-gpuclients-linux.sh"),
         rootProject.file("../scripts/mesa/build-gpuclients-in-wsl.sh"),
-        rootProject.file("../scripts/run-arch-linux.sh"),
         rootProject.file("../scripts/lib/arch-build-common.sh"),
         rootProject.file("../tools/arch-arm-sysroot/.final-artifacts"),
         rootProject.file("../native/gpu-probes"),
@@ -316,7 +316,6 @@ val buildPackageService = tasks.register<Exec>("buildPackageService") {
         rootProject.file("../scripts/build-package-service-linux.sh"),
         rootProject.file("../scripts/lib/build_state.py"),
         rootProject.file("../scripts/guest-base/build-package-service-in-wsl.sh"),
-        rootProject.file("../scripts/run-arch-linux.sh"),
         rootProject.file("../scripts/lib/arch-build-common.sh"),
         rootProject.file("../tools/arch-arm-sysroot/.final-artifacts"),
         rootProject.file("../native/package-service"),

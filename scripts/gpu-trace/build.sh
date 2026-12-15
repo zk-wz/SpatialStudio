@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "${REPO_DIR:?run through the project Arch build entry}"
+source scripts/lib/build-inputs.sh
+bash scripts/fetch-mesa-source-linux.sh
+mesa="mesa-$(build_input upstream.mesa.version)"
 trace_output="$REPO_DIR/tmp/gpu-trace"
 trace_sysroot="$REPO_DIR/tools/arch-arm-sysroot"
 mkdir -p "$trace_output"
-tar -xf downloads/mesa/mesa-26.2.2.tar.xz -C "$trace_output" mesa-26.2.2/include mesa-26.2.2/src/freedreno/vulkan/msm_kgsl.h
-trace_mesa="$trace_output/mesa-26.2.2"
+headers="$(mktemp -d "$trace_output/headers.XXXXXXXX")"
+trap 'rm -rf "$headers"' EXIT
+tar -xf "downloads/mesa/$mesa.tar.xz" -C "$headers" "$mesa/include" "$mesa/src/freedreno/vulkan/msm_kgsl.h"
+trace_mesa="$headers/$mesa"
 aarch64-linux-gnu-gcc --sysroot="$trace_sysroot" -B"$trace_sysroot/usr/lib/" -std=c11 -O2 -fPIC -shared -Wall -Wextra -Werror -Wno-misleading-indentation -I"$trace_mesa/include" -I"$trace_mesa/src/freedreno/vulkan" scripts/gpu-trace/trace.c -o "$trace_output/libspatial_gpu_trace.so" -ldl -lpthread
 cc -std=c11 -O1 -g -fPIC -shared -Wall -Wextra -Werror -Wno-misleading-indentation -I"$trace_mesa/include" -I"$trace_mesa/src/freedreno/vulkan" scripts/gpu-trace/trace.c -o "$trace_output/libspatial_gpu_trace-host.so" -ldl -lpthread
 cc -std=c11 -O1 -g -Wall -Wextra -Werror -Wno-misleading-indentation -I"$trace_mesa/include" -I"$trace_mesa/src/freedreno/vulkan" scripts/gpu-trace/test_trace.c -o "$trace_output/test-trace-host" -ldl -lpthread

@@ -27,7 +27,7 @@ NATIVE = 'libspatial_native.so'
 CODEC = 'libspatial_codec_pixels.so'
 PROJECT_LIBS = {NATIVE, CODEC, 'libspatial_runtime.so', 'libspatial_guestinit.so', 'libxkbcommon.so'}
 AAR_LIBS = {
-    'libandroidx.graphics.path.so', 'libc++_shared.so', 'libopencv_java4.so',
+    'libandroidx.graphics.path.so', 'libc++_shared.so', 'libopencv_java5.so',
     'libmlkit_google_ocr_pipeline.so', 'libonnxruntime.so', 'libonnxruntime4j_jni.so',
     'libbrotlicommon.so', 'libbrotlidec.so', 'libbrotlienc.so',
     'libjxl.so', 'libjxl_cms.so', 'libjxl_threads.so', 'libjxlcoder.so',

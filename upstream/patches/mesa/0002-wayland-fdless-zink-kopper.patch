@@ -1,17 +1,6 @@
 --- a/src/egl/drivers/dri2/platform_wayland.c
 +++ b/src/egl/drivers/dri2/platform_wayland.c
-@@ -2799,6 +2799,10 @@
- 
-    dri2_detect_swrast_kopper(disp);
- 
-+   /* Without a DRM render node, EGLDevice bookkeeping must use the
-+    * software-device path. The Vulkan ICD still selects the actual GPU. */
-+   const bool fdless_kopper = dri2_dpy->kopper && dri2_dpy->fd_render_gpu < 0;
-+
-    dri2_dpy->loader_funcs = dri2_dpy->kopper ? &kopper_loader_funcs
-                                              : &dri2_loader_funcs;
- 
-@@ -3297,13 +3301,17 @@
+@@ -3301,13 +3301,17 @@
     dri2_dpy->driver_name = strdup(disp->Options.Zink ? "zink" : "swrast");
     dri2_detect_swrast_kopper(disp);
  
@@ -30,7 +19,7 @@
        _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
        goto cleanup;
     }
-@@ -3338,7 +3346,8 @@
+@@ -3342,7 +3346,8 @@
  EGLBoolean
  dri2_initialize_wayland(_EGLDisplay *disp)
  {
