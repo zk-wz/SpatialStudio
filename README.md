@@ -19,6 +19,14 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 默认使用 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit)：宿主只需 x86-64 Linux、Git、Python 3.11+、Docker 与可读取本仓 Release 的 `gh`。无需宿主 SDK、IDE 或 `spatialstudio.local.toml`。设备需要 PICO OS 6.3+。非默认配置见[本机配置指南](docs/guides/CONFIGURATION.md)。
 
+## 2026-12-15 迁移记录
+
+- **构建与设备分离。** Spatial SDK 升至 6.3.4，目标设备需 PICO OS 6.3+。在 x86-64 Docker 环境使用 `./sbk init`、`./sbk debug`，产物为 `tmp/sbk/app-debug.apk`。`./sbk pico device list` 使用宿主机的 PICO CLI 和 ADB，不要求构建容器直连 USB。
+- **运行环境与 APK 分离。** Arch Linux ARM 客体改由 SRT 承载，不再经 PRoot 启动。构建客体时才需要容器内的 pacman 和 fakeroot；使用锁定组件构建 APK 不会重建客体。Windows 应用仍需 QEMU 用户态翻译，不能把移除 PRoot 理解为移除 QEMU。显示链使用 Smithay `96e0fa26` 的 Android EGL 适配及 xkbcommon 1.13.3。
+- **发布边界。** [独立快照构建](https://github.com/zk-wz/SpatialStudio/actions/runs/49571080996)与运行环境发布是两件事。`261215` 环境及 Wine 候选仅在隔离包验证；默认仍为环境 `261214`、Wine `261214-1`。更新前先看 [GitCode 与旧版兼容规则](docs/guides/GITCODE.md)和 [Windows 运行链](docs/research/wine-windows-compatibility.md)。
+
+在 B3110 上覆盖安装 Debug 包后，验证了 12 次页面切换和 4 个终端。隔离包另测了新旧 Wine 前缀的 64 位 D3D11 和 32 位 D3D9；不代表线上包已切换，也没有可报告的应用帧率样本。
+
 ## 构建与验证
 
 ```bash

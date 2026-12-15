@@ -15,7 +15,7 @@
 ```mermaid
 flowchart LR
     Client[应用中心] -->|默认直接下载| GitCode[GitCode 安装包]
-    Client -->|手动检查目录| OTA[OTA 目录服务]
+    Client -->|按日或手动检查目录，确认后生效| OTA[OTA 目录服务]
     Client -->|仅标记合集请求链接| Catalog[本地目录服务]
     Client -->|仅标记合集 USB 下载| Files[本地 HTTPS 文件服务]
 ```
