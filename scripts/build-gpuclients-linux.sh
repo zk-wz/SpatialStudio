@@ -7,7 +7,10 @@ python3 "$REPO_ROOT/scripts/initial-software/prepare.py" --group sysroot
 tool_dir="$TOOLS_DIR/gpu-probes"
 asset_dir="$REPO_ROOT/SpatialStudio/app/guest-bin-asset/guest-bin"
 out_dir="$REPO_ROOT/SpatialStudio/app/build/nativeBinaries/arm64-v8a"
-if [[ ! -x "$tool_dir/guest-vk-probe" || ! -x "$tool_dir/guest-egl-probe" || "$REPO_ROOT/native/gpu-probes/vk_probe.c" -nt "$tool_dir/guest-vk-probe" || "$REPO_ROOT/native/gpu-probes/egl_probe.c" -nt "$tool_dir/guest-egl-probe" || "$REPO_ROOT/native/gpu-probes/common.h" -nt "$tool_dir/guest-vk-probe" || "$REPO_ROOT/scripts/mesa/build-gpuclients-in-wsl.sh" -nt "$tool_dir/guest-vk-probe" || "${BASH_SOURCE[0]}" -nt "$tool_dir/guest-vk-probe" ]]; then
+stamp="$tool_dir/inputs-state.json"
+input_state="$(python3 "$REPO_ROOT/scripts/lib/build_state.py" "$TOOLS_DIR/arch-arm-sysroot/.final-artifacts" \
+    "$REPO_ROOT"/native/gpu-probes/*.[ch] "${BASH_SOURCE[0]}" "$REPO_ROOT/scripts/mesa/build-gpuclients-in-wsl.sh")"
+if [[ ! -x "$tool_dir/guest-vk-probe" || ! -x "$tool_dir/guest-egl-probe" || ! -f "$stamp" || $(cat "$stamp") != "$input_state" ]]; then
     bash "$REPO_ROOT/scripts/run-arch-linux.sh" scripts/mesa/build-gpuclients-in-wsl.sh
 fi
 readelf_bin="$(ndk_bin llvm-readelf)"
@@ -22,4 +25,5 @@ for name in guest-vk-probe guest-egl-probe; do
     cp "$binary" "$asset_dir/$name"
     cp "$binary" "$out_dir/$name"
 done
+printf '%s\n' "$input_state" > "$stamp"
 log "GPU clients ready"

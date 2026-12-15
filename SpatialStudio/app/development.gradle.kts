@@ -295,6 +295,7 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
         rootProject.file("../scripts/mesa/build-gpuclients-in-wsl.sh"),
         rootProject.file("../scripts/run-arch-linux.sh"),
         rootProject.file("../scripts/lib/arch-build-common.sh"),
+        rootProject.file("../tools/arch-arm-sysroot/.final-artifacts"),
         rootProject.file("../native/gpu-probes"),
     )
     outputs.files(
@@ -316,6 +317,7 @@ val buildPackageService = tasks.register<Exec>("buildPackageService") {
         rootProject.file("../scripts/guest-base/build-package-service-in-wsl.sh"),
         rootProject.file("../scripts/run-arch-linux.sh"),
         rootProject.file("../scripts/lib/arch-build-common.sh"),
+        rootProject.file("../tools/arch-arm-sysroot/.final-artifacts"),
         rootProject.file("../native/package-service"),
     )
     outputs.files(

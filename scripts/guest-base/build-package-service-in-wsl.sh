@@ -41,6 +41,8 @@ if [[ $NATIVE == 0 ]]; then
     "$SYSROOT/usr/lib/libcurl.so"
     "$SYSROOT/usr/lib/libssl.so"
     "$SYSROOT/usr/lib/libcrypto.so"
+    # Arch libraries can require newer GLIBC symbols than the cross compiler ships.
+    "$SYSROOT/usr/lib/libc.so.6"
   )
 else
   if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then

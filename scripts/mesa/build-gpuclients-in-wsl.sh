@@ -74,27 +74,24 @@ wayland-scanner private-code \
   /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
   "$BUILD_DIR/xdg-shell-client-protocol.c"
 
-# Cross mode links the target libs by explicit path: -L$SYSROOT/usr/lib would
-# put the sysroot's libc.so linker script (absolute /usr/lib GROUP paths) into
-# the search path and break the link. glibc itself resolves from the cross
-# gcc's own sysroot (/usr/aarch64-linux-gnu).
+# Use the guest's versioned libc for target symbol versions, not the host
+# cross toolchain's libc or Arch's linker script with absolute GROUP paths.
+LIBC=()
 CFLAGS=(-O2 -std=c11 -Wall -Wextra -I"$BUILD_DIR" "${EXTRA[@]}")
 if [[ $NATIVE == 0 ]]; then
-  # resolve DT_NEEDED of the explicit target .so files (libwayland-client
-  # needs libffi.so.8) without putting the sysroot's libc.so script on the
-  # regular -L path
+  LIBC=("$SYSROOT/usr/lib/libc.so.6")
   CFLAGS+=(-Wl,-rpath-link,"$SYSROOT/usr/lib")
 fi
 
 "$CC" "${CFLAGS[@]}" \
   -o "$BUILD_DIR/guest-vk-probe" \
   "$SRC_DIR/vk_probe.c" "$BUILD_DIR/xdg-shell-client-protocol.c" \
-  "$VK_LIB" "$WAYLAND_LIB"
+  "$VK_LIB" "$WAYLAND_LIB" "${LIBC[@]}"
 
 "$CC" "${CFLAGS[@]}" \
   -o "$BUILD_DIR/guest-egl-probe" \
   "$SRC_DIR/egl_probe.c" "$BUILD_DIR/xdg-shell-client-protocol.c" \
-  "$EGL_LIB" "$GLES_LIB" "$WAYLAND_LIB" "$WAYLAND_EGL_LIB"
+  "$EGL_LIB" "$GLES_LIB" "$WAYLAND_LIB" "$WAYLAND_EGL_LIB" "${LIBC[@]}"
 
 cp "$BUILD_DIR/guest-vk-probe" "$BUILD_DIR/guest-egl-probe" "$OUT_DIR/"
 echo "PROBES-OK: $OUT_DIR"

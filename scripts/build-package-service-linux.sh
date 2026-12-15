@@ -7,7 +7,9 @@ python3 "$REPO_ROOT/scripts/initial-software/prepare.py" --group sysroot
 binary="$TOOLS_DIR/package-service/package-service"
 asset_dir="$REPO_ROOT/SpatialStudio/app/guest-bin-asset/guest-bin"
 stamp="$TOOLS_DIR/package-service/inputs-state.json"
-input_state="$(python3 "$REPO_ROOT/scripts/lib/build_state.py" "$REPO_ROOT/native/package-service/package-service.c" "$REPO_ROOT"/native/package-service/*.h "$REPO_ROOT/scripts/build-package-service-linux.sh" "$REPO_ROOT/scripts/guest-base/build-package-service-in-wsl.sh")"
+input_state="$(python3 "$REPO_ROOT/scripts/lib/build_state.py" "$TOOLS_DIR/arch-arm-sysroot/.final-artifacts" \
+    "$REPO_ROOT/native/package-service/package-service.c" "$REPO_ROOT"/native/package-service/*.h \
+    "$REPO_ROOT/scripts/build-package-service-linux.sh" "$REPO_ROOT/scripts/guest-base/build-package-service-in-wsl.sh")"
 if [[ ! -x "$binary" || ! -f "$stamp" || "$(cat "$stamp")" != "$input_state" ]]; then
     bash "$REPO_ROOT/scripts/run-arch-linux.sh" scripts/guest-base/build-package-service-in-wsl.sh
     require_file "$binary"
