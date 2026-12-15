@@ -18,7 +18,7 @@
 
 ## 当前实现
 
-[实验模块](../../SpatialStudio/runtime-lab/)独立构建。Java 控制器选择固定 ELF 和参数，加载器处理固定的 ET_EXEC、PIE、PT_INTERP 与单层脚本解释器。用只读文件映射承载可执行段，私有匿名映射承载可写段，传入参数、测试环境与辅助向量。动态程序和依赖由发行版 ld.so 加载。Linux 程序接管线程本地存储后，处理器只使用原始系统调用和当前信号帧。路径调度覆盖 openat、openat2、newfstatat、statx、readlinkat、faccessat 和 faccessat2。进程内过滤器识别自身转发指令，内核继续执行 Android 继承策略。固定镜像无客户过滤器，宿主对 set_robust_list、rseq、faccessat2 和 io_uring_setup 的零标记 TRAP 返回 ENOSYS。客户注册的 SIGSYS 处理器可接收其他外部事件，无处理器时记录并终止。尚未覆盖任意自设过滤器、并发注册、嵌套信号和信号栈。
+[实验模块](../../SpatialStudio/runtime-lab/)独立构建。Java 控制器选择固定 ELF 和参数，加载器处理固定的 ET_EXEC、PIE、PT_INTERP 与单层脚本解释器。用只读文件映射承载可执行段，私有匿名映射承载可写段，传入参数、测试环境与辅助向量。动态程序和依赖由发行版 ld.so 加载。Linux 程序接管线程本地存储后，处理器只使用原始系统调用和当前信号帧。路径调度覆盖 openat、openat2、newfstatat、statx、readlinkat、faccessat 和 faccessat2。进程内过滤器识别自身转发指令，内核继续执行 Android 继承策略。固定镜像无客户过滤器，宿主对 set_robust_list、rseq、faccessat2 和 io_uring_setup 的零标记 TRAP 返回 ENOSYS。客户注册的 SIGSYS 处理器可接收其他外部事件，无处理器时记录并终止。尚未覆盖任意自设过滤器、并发注册及任意信号嵌套。
 
 绝对路径按会话根解析，初始化后关闭根目录描述符，sys、proc、dev 使用宿主绑定。相对路径按调用方目录句柄解析。父目录回退、绝对链接重定位及嵌套挂载由[路径解析](#文件系统语义)负责，身份由[会话身份](#会话身份)负责。内部描述符的可见性、无效客户指针和异常 ELF 输入仍未满足切换要求。进程内代码没有引用 Tabby、systemd、命令参数或设备名。测试程序在同一发行版库的 chaseat 调用前后只计数，原样转发参数与结果。
 
@@ -53,6 +53,8 @@
 Swan 在实验程序直接调用 accept 时触发编号 202 的系统调用限制。按 [accept4 接口](https://man7.org/linux/man-pages/man2/accept.2.html)使用 flags 为零的 accept4，保留内核返回的描述符、对端地址和错误。程序名和连接内容不参与分派。办公套件使用上游启动脚本及 oosplash，实验界面选 GTK3 和 Wayland。编辑器测试资产使用应用中心维护的修订 8，避开历史实验修订的搜索改动。集成终端测试使用独立空白配置，不登录外部账户。
 
 ### 信号处理期间的文件访问
+
+客户为 SIGSYS 处理器请求 `SA_ONSTACK` 时，SRT 也在对应线程的备用栈上接收信号，避免在 Go 等运行时的小栈上建立过大的 ARM64 信号帧。取消请求后恢复普通栈。实验包的 `apps-signalcase` 同时检查 2 KiB 栈边界、处理器栈位置和取消后的行为。
 
 在实验进程中为同步路径调度保留 SIGSYS。客户设置全屏蔽信号处理器或显式改写返回现场时，仅为该内部信号保留可达性，其他位按客户设置恢复。对使用默认返回入口的固定 ARM64 程序，按 [Linux 6.12 信号帧](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/signal.c)与 [sigreturn](https://man7.org/linux/man-pages/man2/sigreturn.2.html)在恢复前处理现场。客户自带返回入口的约定不改，不声称覆盖任意信号 ABI。
 

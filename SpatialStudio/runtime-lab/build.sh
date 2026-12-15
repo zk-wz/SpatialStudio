@@ -28,8 +28,18 @@ libs="$sysroot/usr/lib"
 cp "$libs/ld-linux-aarch64.so.1" "$out/libldguest.so"
 cp "$libs/libc.so.6" "$out/libcguest.so"
 cp "$libs/libgcc_s.so.1" "$out/libgccguest.so"
-cp "$libs/systemd/libsystemd-shared-261.2-1.so" "$out/libsystemd-shared-261.2-1.so"
-zig cc -target aarch64-linux-gnu.2.38 --sysroot "$sysroot" -O2 -Wall -Wextra -Werror -Wl,--export-dynamic src/main/c/enumerate.c "$out/libsystemd-shared-261.2-1.so" -o "$out/libenumerate.so"
+
+# The APK sysroot intentionally contains link inputs only. Test fixtures
+# belong to the lab, not the APK producer or its GitHub Actions job.
+archive=$(cd ../.. && PYTHONPATH=scripts python3 - <<'PY'
+import json
+from pathlib import Path
+from lib.artifact import download
+
+row = json.loads(Path('versions/rootfs-download.json').read_text())['artifact']
+print(download(row, Path('downloads/archlinuxarm') / row['fileName'], verify_patch=True).resolve())
+PY
+)
 if [[ $# == 4 ]]; then
     stage="$2/../lab-guest"
     mkdir -p "$stage"
@@ -37,10 +47,15 @@ if [[ $# == 4 ]]; then
     cp "$stage/usr/bin/udevadm" "$out/libudevadm.so"
     cp "$stage/usr/bin/bash" "$out/libbash.so"
     cp "$stage/usr/lib/libreadline.so.8.3" "$out/libreadlineguest.so"
-    cp "$stage/usr/lib/systemd/libsystemd-shared-262.1-1.so" "$out/"
-    cp "$libs/libncursesw.so.6" "$out/libncursesguest.so"
+    systemd=libsystemd-shared-262.1-1.so
+    cp "$stage/usr/lib/systemd/$systemd" "$out/"
+    tar -xzf "$archive" --no-same-owner -C "$stage" ./usr/bin/find ./usr/lib/libncursesw.so.6.6
+    cp "$stage/usr/lib/libncursesw.so.6.6" "$out/libncursesguest.so"
     cp "$libs/libm.so.6" "$out/libmguest.so"
-    cp "$sysroot/usr/bin/find" "$out/libfind.so"
+    cp "$stage/usr/bin/find" "$out/libfind.so"
     cp "$4" "$out/librg.so"
-    zig cc -target aarch64-linux-gnu.2.38 --sysroot "$sysroot" -O2 -Wall -Wextra -Werror -Wl,--export-dynamic src/main/c/enumerate.c "$out/libsystemd-shared-262.1-1.so" -o "$out/libenumerate.so"
+else
+    systemd=libsystemd-shared-261.2-1.so
+    tar -xOzf "$archive" "./usr/lib/systemd/$systemd" > "$out/$systemd"
 fi
+zig cc -target aarch64-linux-gnu.2.38 -O2 -Wall -Wextra -Werror -Wl,--export-dynamic src/main/c/enumerate.c "$out/$systemd" -o "$out/libenumerate.so"

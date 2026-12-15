@@ -33,6 +33,8 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 `./sbk exec bash scripts/build-linux.sh --skip-bootstrap` 包含主机测试，是完整 Debug Gate；Agent 仅在当前会话明确获准测试时运行。
 
+单独验证 SRT 可用 `./sbk debug :runtime-lab:assembleDebug`。实验包及包含该包的完整 Debug Gate 需要从锁定的 ARM 底包提取测试程序或发行版私有库，首次会下载并缓存该归档。日常 `./sbk debug`、组件生产和 VibeLab 构建均不走实验包路径。
+
 ### Debug 真机
 
 连接头显后默认仅安装 APK，启动、初始化和测试由用户手动进行：

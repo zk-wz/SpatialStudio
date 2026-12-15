@@ -695,7 +695,21 @@ static void dispatch(int sig, siginfo_t *info, void *frame) {
             return;
         }
         struct disposition saved = guest_sys;
-        long rc = invoke(SYS_rt_sigaction, SIGSYS, 0, 0, mc->regs[3], 0);
+        // Go registers SIGSYS on a per-thread alternate stack. Even the
+        // kernel's arm64 signal frame can overwrite a 2 KiB goroutine stack
+        // before dispatch starts. Mirror only the requested stack policy;
+        // the runtime still owns the actual entry point, mask and restorer.
+        struct disposition adjusted = runtime_sys;
+        long replacement = 0;
+        if (next && mc->regs[3] == sizeof adjusted.mask) {
+            unsigned long before = saved.handler > 1 ? saved.flags & SA_ONSTACK : 0;
+            unsigned long after = next->handler > 1 ? next->flags & SA_ONSTACK : 0;
+            if (before != after) {
+                adjusted.flags |= after;
+                replacement = (long)&adjusted;
+            }
+        }
+        long rc = invoke(SYS_rt_sigaction, SIGSYS, replacement, 0, mc->regs[3], 0);
         if (!rc && next) guest_sys = *next;
         if (!rc && previous) *previous = saved;
         mc->regs[0] = rc;

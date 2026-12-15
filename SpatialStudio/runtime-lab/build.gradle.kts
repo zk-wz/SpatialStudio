@@ -36,18 +36,20 @@ val buildLab by tasks.registering(Exec::class) {
     inputs.file(reference.resolve("libspatial_runtime.so"))
     inputs.files(reference.resolve("guest-shm-client"), rootProject.file("../native/target/aarch64-linux-android/release/libspatial_native.so"), rootProject.file("../tools/xkbcommon-android/lib/libxkbcommon.so"))
     val libs = rootProject.file("../tools/arch-arm-sysroot/usr/lib")
-    inputs.files(listOf("ld-linux-aarch64.so.1", "libc.so.6", "libgcc_s.so.1", "systemd/libsystemd-shared-261.2-1.so").map { libs.resolve(it) })
+    inputs.files(listOf("ld-linux-aarch64.so.1", "libc.so.6", "libgcc_s.so.1").map { libs.resolve(it) })
+    inputs.files(rootProject.file("../versions/rootfs-download.json"), rootProject.file("../scripts/lib/artifact.py"))
     inputs.file("build.sh")
     outputs.dir(binaries)
-    val selection = JsonSlurper().parse(rootProject.file("../versions/environment-patches.json")) as Map<*, *>
-    val patch = (selection["selectedPatches"] as List<*>).single()
-    val payload = rootProject.file("../environment-patches/$patch/workspace/output/payload/guest-base.tar.zst")
-    val rg = rootProject.file("../AppCenterServer/apps/vscode/workspace/1.140.0-8/stage/usr/share/code/resources/app/node_modules.asar.unpacked/@vscode/ripgrep-universal/bin/linux-arm64/rg")
-    if (appCases) {
-        inputs.files(payload, rg, libs.resolve("../bin/find"), libs.resolve("libncursesw.so.6"), libs.resolve("libm.so.6"))
-    }
     commandLine("bash", "build.sh", reference, binaries.get().asFile)
-    if (appCases) args(payload, rg)
+    if (appCases) {
+        // The initial image supplies the tools; subsequent deltas need not contain a guest base.
+        val selection = JsonSlurper().parse(rootProject.file("../versions/environment-patches.json")) as Map<*, *>
+        val patch = (selection["selectedPatches"] as List<*>).first()
+        val payload = rootProject.file("../environment-patches/$patch/workspace/output/payload/guest-base.tar.zst")
+        val rg = rootProject.file("../AppCenterServer/apps/vscode/workspace/1.140.0-8/stage/usr/share/code/resources/app/node_modules.asar.unpacked/@vscode/ripgrep-universal/bin/linux-arm64/rg")
+        inputs.files(payload, rg, libs.resolve("libm.so.6"))
+        args(payload, rg)
+    }
 }
 android {
     sourceSets["main"].jniLibs.srcDir(binaries)

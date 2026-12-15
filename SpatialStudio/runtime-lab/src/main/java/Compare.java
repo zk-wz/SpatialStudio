@@ -194,7 +194,7 @@ public final class Compare extends Instrumentation {
         compareTool("processcase", 4);
         compareTool("terminal", 1);
         compareTool("socketcase", 1);
-        compareTool("signalcase", 2);
+        compareTool("signalcase", 3);
         compareTool("watchcase", 1);
         compareTool("pathcase", 1);
         if (suite.equals("apps-resolvecase")) {
@@ -542,9 +542,10 @@ public final class Compare extends Instrumentation {
             link("lib/libc.so.6", "../native/libcguest.so");
             link("lib/ld-linux-aarch64.so.1", "../native/libldguest.so");
             link("lib/libgcc_s.so.1", "../native/libgccguest.so");
-            link("lib/libsystemd-shared-261.2-1.so", "../native/libsystemd-shared-261.2-1.so");
-            if (new File(lib, "libudevadm.so").exists()) {
-                link("lib/libsystemd-shared-262.1-1.so", "../native/libsystemd-shared-262.1-1.so");
+            boolean appCases = new File(lib, "libudevadm.so").exists();
+            String systemd = appCases ? "libsystemd-shared-262.1-1.so" : "libsystemd-shared-261.2-1.so";
+            link("lib/" + systemd, "../native/" + systemd);
+            if (appCases) {
                 link("lib/libncursesw.so.6", "../native/libncursesguest.so");
                 link("lib/libreadline.so.8", "../native/libreadlineguest.so");
                 link("lib/libm.so.6", "../native/libmguest.so");
