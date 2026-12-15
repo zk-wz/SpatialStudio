@@ -2,7 +2,3 @@
 	path = upstream/smithay
 	url = https://github.com/Smithay/smithay.git
 	ignore = dirty
-[submodule "upstream/proot"]
-	path = upstream/proot
-	url = https://github.com/termux/proot.git
-	ignore = dirty
