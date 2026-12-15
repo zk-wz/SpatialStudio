@@ -9,6 +9,7 @@ usvg = { path = "../upstream/build/usvg-0.51.0" }
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 jni = "0.22.5"
+zstd = "0.14.5"
 smithay = { version = "0.7.0", default-features = false, features = ["wayland_frontend", "renderer_gl", "desktop"] }
 
 # Fixed release profile per SpatialDesktop build conventions:

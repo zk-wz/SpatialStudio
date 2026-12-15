@@ -1,27 +1,16 @@
-//! Smithay trait implementations (CompositorHandler, XdgShellHandler,
-//! SeatHandler, OutputHandler, BufferHandler/ShmHandler, data-device) and the
-//! delegate_*! macro invocations. Kept separate from the state struct so each
-//! file stays under the 1000-line budget.
-
-//! CoreState: the single-threaded compositor state + smithay handler impls +
-//! the calloop run function.
+//! Smithay protocol dispatch and handlers for the single-threaded compositor.
 
 use std::time::Instant;
 
 use runtime_ipc::WindowId;
 use smithay::backend::allocator::Buffer as _;
-use smithay::delegate_compositor;
-use smithay::delegate_data_device;
-use smithay::delegate_output;
-use smithay::delegate_seat;
-use smithay::delegate_shm;
-use smithay::delegate_text_input_manager;
-use smithay::delegate_xdg_shell;
 use smithay::desktop::{PopupKeyboardGrab, PopupPointerGrab, PopupUngrabStrategy};
 use smithay::input::pointer::Focus;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
-use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+use smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_v3::{
+    ContentHint, ContentPurpose,
+};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::Resource;
@@ -33,17 +22,16 @@ use smithay::wayland::compositor::{
 use smithay::wayland::output::OutputHandler;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::{
-    set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState,
-    ServerDndGrabHandler,
+    set_data_device_focus, DataDeviceHandler, DataDeviceState,
 };
 use smithay::wayland::selection::SelectionHandler;
-use smithay::wayland::shell::xdg::dialog::{XdgDialogHandler, XdgDialogState};
+use smithay::wayland::shell::xdg::dialog::{ToplevelDialogHint, XdgDialogHandler};
 use smithay::wayland::shell::xdg::{
     Configure, PopupSurface, PositionerState, ShellClient, SurfaceCachedState, ToplevelSurface,
-    XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
+    ToplevelCachedState, XdgShellHandler, XdgShellState,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
-use smithay::wayland::text_input::TextInputSeat;
+use smithay::wayland::text_input::{TextInputActivation, TextInputSeat};
 
 use tracing::{info, warn};
 use window_model::{
@@ -225,11 +213,14 @@ impl CompositorHandler for CoreState {
                             .unwrap_or_else(|| Rectangle::<i32, Logical>::from_size(natural_size)),
                         current.min_size,
                         current.max_size,
+                        // The role's last ack can be newer than this surface commit.
                         states
-                            .data_map
-                            .get::<XdgToplevelSurfaceData>()
-                            .and_then(|data| data.lock().unwrap().current_serial)
-                            .map(u32::from),
+                            .cached_state
+                            .get::<ToplevelCachedState>()
+                            .current()
+                            .last_acked
+                            .as_ref()
+                            .map(|configure| u32::from(configure.serial)),
                     )
                 });
             if let Some(serial) = committed_serial {
@@ -566,13 +557,7 @@ impl CompositorHandler for CoreState {
     }
 }
 
-impl AsMut<CompositorState> for CoreState {
-    fn as_mut(&mut self) -> &mut CompositorState {
-        &mut self.compositor_state
-    }
-}
-
-delegate_compositor!(CoreState);
+smithay::delegate_dispatch2!(CoreState);
 
 // ---------------------------------------------------------------------------
 // wl_shm global
@@ -595,15 +580,13 @@ impl ShmHandler for CoreState {
     }
 }
 
-delegate_shm!(CoreState);
-
 // ---------------------------------------------------------------------------
 // wl_data_device_manager + text clipboard (Phase 6)
 // ---------------------------------------------------------------------------
 
 impl DataDeviceHandler for CoreState {
-    fn data_device_state(&self) -> &DataDeviceState {
-        &self.data_device_state
+    fn data_device_state(&mut self) -> &mut DataDeviceState {
+        &mut self.data_device_state
     }
 }
 
@@ -668,7 +651,7 @@ impl SelectionHandler for CoreState {
         };
         use std::sync::atomic::Ordering;
         let readers = self.clipboard_readers.clone();
-        if readers.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < 4).then_some(n + 1)).is_err() {
+        if readers.try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < 4).then_some(n + 1)).is_err() {
             return;
         }
         let callbacks = self.callbacks.clone();
@@ -709,42 +692,20 @@ impl SelectionHandler for CoreState {
     }
 }
 
-impl ClientDndGrabHandler for CoreState {
-    fn started(
-        &mut self,
-        source: Option<WlDataSource>,
-        icon: Option<WlSurface>,
-        _seat: Seat<Self>,
-    ) {
-        info!(
-            name: "dnd_started",
-            has_source = source.is_some(),
-            has_icon = icon.is_some()
-        );
-        self.begin_client_drag(source, icon);
-    }
-
-    fn dropped(&mut self, target: Option<WlSurface>, validated: bool, _seat: Seat<Self>) {
-        info!(
-            name: "dnd_dropped",
-            has_target = target.is_some(),
-            validated
-        );
-        self.client_drag_dropped(target, validated);
+impl TextInputActivation for CoreState {
+    fn activated(&mut self, _content_type: Option<(ContentHint, ContentPurpose)>) {
+        // A new editor may become active on the same surface between maintenance ticks.
+        self.ime_generation = self.ime_generation.wrapping_add(1);
     }
 }
-impl ServerDndGrabHandler for CoreState {}
-
-delegate_data_device!(CoreState);
 
 impl smithay::wayland::selection::primary_selection::PrimarySelectionHandler for CoreState {
     fn primary_selection_state(
-        &self,
-    ) -> &smithay::wayland::selection::primary_selection::PrimarySelectionState {
-        &self.primary_selection_state
+        &mut self,
+    ) -> &mut smithay::wayland::selection::primary_selection::PrimarySelectionState {
+        &mut self.primary_selection_state
     }
 }
-smithay::delegate_primary_selection!(CoreState);
 
 // ---------------------------------------------------------------------------
 // xdg shell handler
@@ -804,7 +765,7 @@ impl XdgShellHandler for CoreState {
                             attrs.app_id.clone().unwrap_or_default(),
                             attrs.title.clone().unwrap_or_default(),
                             attrs.parent.clone(),
-                            attrs.modal,
+                            attrs.dialog_hint == ToplevelDialogHint::Modal,
                         )
                     })
                     .unwrap_or_default()
@@ -1221,16 +1182,9 @@ impl XdgShellHandler for CoreState {
     fn new_client(&mut self, _client: ShellClient) {}
 }
 
-impl AsMut<XdgShellState> for CoreState {
-    fn as_mut(&mut self) -> &mut XdgShellState {
-        &mut self.xdg_state
-    }
-}
-
-delegate_xdg_shell!(CoreState);
-
 impl XdgDialogHandler for CoreState {
-    fn modal_changed(&mut self, toplevel: ToplevelSurface, is_modal: bool) {
+    fn dialog_hint_changed(&mut self, toplevel: ToplevelSurface, hint: ToplevelDialogHint) {
+        let is_modal = hint == ToplevelDialogHint::Modal;
         let Some(window_id) = self
             .surface_to_window
             .get(&toplevel.wl_surface().id())
@@ -1252,14 +1206,6 @@ impl XdgDialogHandler for CoreState {
         }
     }
 }
-
-impl AsMut<XdgDialogState> for CoreState {
-    fn as_mut(&mut self) -> &mut XdgDialogState {
-        &mut self.xdg_dialog_state
-    }
-}
-
-smithay::delegate_xdg_dialog!(CoreState);
 
 // ---------------------------------------------------------------------------
 // seat handler
@@ -1308,17 +1254,13 @@ impl SeatHandler for CoreState {
     }
 }
 
-delegate_seat!(CoreState);
-delegate_text_input_manager!(CoreState);
-smithay::delegate_viewporter!(CoreState);
+impl smithay::wayland::pointer_constraints::PointerConstraintsHandler for CoreState {}
 
 // ---------------------------------------------------------------------------
 // output handler
 // ---------------------------------------------------------------------------
 
 impl OutputHandler for CoreState {}
-
-delegate_output!(CoreState);
 
 // ---------------------------------------------------------------------------
 // linux-dmabuf handler
@@ -1392,5 +1334,3 @@ impl smithay::wayland::dmabuf::DmabufHandler for CoreState {
         }
     }
 }
-
-smithay::delegate_dmabuf!(CoreState);

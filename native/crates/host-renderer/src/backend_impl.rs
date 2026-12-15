@@ -256,27 +256,6 @@ pub struct EglBackend {
     frozen_frames: Vec<FrozenFrameCopy>,
 }
 
-fn gl_attrs() -> smithay::backend::egl::context::GlAttributes {
-    smithay::backend::egl::context::GlAttributes {
-        version: (3, 0),
-        profile: None,
-        debug: false,
-        vsync: false,
-    }
-}
-
-fn gl_reqs() -> smithay::backend::egl::context::PixelFormatRequirements {
-    smithay::backend::egl::context::PixelFormatRequirements {
-        hardware_accelerated: Some(true),
-        color_bits: Some(24),
-        float_color_buffer: false,
-        alpha_bits: Some(8),
-        depth_bits: Some(0),
-        stencil_bits: Some(0),
-        multisampling: Some(0),
-    }
-}
-
 impl EglBackend {
     /// Copy the certified FBO on its owning GL queue; no tree import or Guest configure.
     pub fn freeze_frame(&mut self, env: &Env, id: &WindowId, width: i32, height: i32,
@@ -545,23 +524,9 @@ impl EglBackend {
         }
     }
 
-    /// Pixel format of the shared config (drivers report it via the visual
-    /// id; choose_config returns the canonical smithay pixel format).
+    /// Pixel format paired with the shared context's EGLConfig.
     pub fn pixel_format(&self) -> smithay::backend::egl::display::PixelFormat {
-        self.egl
-            .display
-            .choose_config(gl_attrs(), gl_reqs())
-            .map(|(pf, _)| pf)
-            .unwrap_or(smithay::backend::egl::display::PixelFormat {
-                hardware_accelerated: true,
-                color_bits: 24,
-                alpha_bits: 8,
-                depth_bits: 0,
-                stencil_bits: 0,
-                stereoscopy: false,
-                multisampling: None,
-                srgb: false,
-            })
+        self.egl.pixel_format
     }
 }
 

@@ -1,18 +1,22 @@
 diff --git a/src/wayland/selection/source.rs b/src/wayland/selection/source.rs
-index 345e1ff..5b04c66 100644
+index 795d6c3d..f76926d7 100644
 --- a/src/wayland/selection/source.rs
 +++ b/src/wayland/selection/source.rs
-@@ -26,6 +26,14 @@ impl SelectionSource {
+@@ -25,6 +25,18 @@ impl SelectionSource {
      pub fn mime_types(&self) -> Vec<String> {
          self.provider.mime_types()
      }
 +
-+    /// SpatialDesktop: request the source to write `mime_type` into `fd`.
-+    ///
-+    /// `provider` is crate-private in Smithay 0.7; compositors that read a
-+    /// guest clipboard need this wrapper.
++    /// Request a copy directly from this source, before the seat selection changes.
 +    pub fn send(&self, mime_type: String, fd: OwnedFd) {
 +        self.provider.send(mime_type, fd)
++    }
++}
++
++impl crate::utils::IsAlive for SelectionSource {
++    fn alive(&self) -> bool {
++        let provider = &self.provider;
++        selection_dispatch!(provider; SelectionSourceProvider(source) => source.is_alive())
 +    }
  }
  

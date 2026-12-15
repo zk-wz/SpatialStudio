@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use jni::objects::JObject;
 use jni::refs::Global;
 use runtime_ipc::WindowId;
-use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
+use smithay::backend::input::{Axis, AxisSource, ButtonState, InputTime, KeyState};
 use smithay::desktop::WindowSurfaceType;
 use smithay::input::keyboard::KeyboardHandle;
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle};
@@ -161,7 +161,6 @@ pub struct CoreState {
         smithay::wayland::selection::primary_selection::PrimarySelectionState,
     pub xdg_state: XdgShellState,
     pub(crate) stop_barrier: crate::stop_barrier::StopBarrier,
-    pub xdg_dialog_state: smithay::wayland::shell::xdg::dialog::XdgDialogState,
     /// Held so the wp_viewporter global is not destroyed.
     #[allow(dead_code)]
     pub(crate) viewporter_state: smithay::wayland::viewporter::ViewporterState,
@@ -286,6 +285,7 @@ pub struct CoreState {
     pub(crate) last_ime_window: Option<WindowId>,
     pub(crate) last_ime_config: (u32, u32),
     pub(crate) last_ime_cursor: Option<[i32; 6]>,
+    pub(crate) ime_generation: u64,
     pub(crate) last_ime_generation: u64,
     pub(crate) clipboard_transfers: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) clipboard_readers: Arc<std::sync::atomic::AtomicUsize>,
@@ -795,7 +795,7 @@ impl CoreState {
             // clock. Mixing compositor-relative now_ms() with
             // MotionEvent.eventTime makes protocol timestamps jump backwards
             // around a button event.
-            time: time_ms,
+            time: InputTime::from_millis(time_ms),
         };
         let pointer = self.pointer.clone();
         pointer.motion(&mut *self, target, &event);
@@ -907,7 +907,7 @@ impl CoreState {
                 let event = MotionEvent {
                     location: Point::from((x, y)),
                     serial: self.next_serial(),
-                    time: time_ms,
+                    time: InputTime::from_millis(time_ms),
                 };
                 pointer.motion(&mut *self, focus, &event);
             }
@@ -960,7 +960,7 @@ impl CoreState {
                 }
                 let event = ButtonEvent {
                     serial: self.next_serial(),
-                    time: time_ms,
+                    time: InputTime::from_millis(time_ms),
                     button,
                     state: if pressed {
                         ButtonState::Pressed
@@ -1013,7 +1013,7 @@ impl CoreState {
                 } else {
                     (vertical, horizontal)
                 };
-                let mut frame = AxisFrame::new(time_ms).source(axis_source);
+                let mut frame = AxisFrame::new(InputTime::from_millis(time_ms)).source(axis_source);
                 // A zero finger batch is the host's explicit gesture end/cancel.
                 // wl_pointer requires axis_stop on release; wheel zero remains a no-op.
                 if source == crate::input::PointerAxisSource::Finger
@@ -1076,9 +1076,14 @@ impl CoreState {
                     KeyState::Released
                 };
                 let serial = self.next_serial();
-                keyboard.input(&mut *self, keycode, state, serial, time_ms, |_, _, _| {
-                    smithay::input::keyboard::FilterResult::<()>::Forward
-                });
+                keyboard.input(
+                    self,
+                    keycode,
+                    state,
+                    serial,
+                    InputTime::from_millis(time_ms),
+                    |_, _, _| smithay::input::keyboard::FilterResult::<()>::Forward,
+                );
             }
         }
     }
@@ -2511,7 +2516,7 @@ impl CoreState {
         use smithay::wayland::text_input::TextInputSeat;
         let handle = self.seat.text_input().clone();
         let (enabled, purpose, hint) = handle.ime_state();
-        let generation = handle.ime_generation();
+        let generation = self.ime_generation;
         let focused = handle
             .focus()
             .and_then(|surface| self.owning_window(&surface))
@@ -2633,9 +2638,12 @@ impl CoreState {
             info!(name: "ime_fallback", fallback = "preedit_without_enable");
             return;
         }
-        self.seat
-            .text_input()
-            .send_preedit(text, cursor_begin, cursor_end);
+        let handle = self.seat.text_input();
+        let mut text = Some(text);
+        handle.with_active_text_input(|input, _| {
+            input.preedit_string(text.take(), cursor_begin, cursor_end);
+        });
+        handle.done(false);
         let _ = self.dh.flush_clients();
     }
 
@@ -2648,7 +2656,10 @@ impl CoreState {
         }
         let len = text.len();
         info!(name: "ime_commit", bytes = len as u32);
-        self.seat.text_input().send_commit(text);
+        let handle = self.seat.text_input();
+        let mut text = Some(text);
+        handle.with_active_text_input(|input, _| input.commit_string(text.take()));
+        handle.done(false);
         let _ = self.dh.flush_clients();
     }
 
@@ -2659,7 +2670,9 @@ impl CoreState {
             info!(name: "ime_fallback", fallback = "delete_without_enable");
             return;
         }
-        self.seat.text_input().send_delete(before, after);
+        let handle = self.seat.text_input();
+        handle.with_active_text_input(|input, _| input.delete_surrounding_text(before, after));
+        handle.done(false);
         let _ = self.dh.flush_clients();
     }
 

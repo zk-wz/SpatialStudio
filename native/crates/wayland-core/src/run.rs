@@ -234,6 +234,8 @@ pub fn run(
             return;
         }
     };
+    let _dialog_global =
+        smithay::wayland::shell::xdg::dialog::XdgDialogState::new::<CoreState>(&dh);
     let _text_input_global =
         smithay::wayland::text_input::TextInputManagerState::new::<CoreState>(&dh);
     {
@@ -248,6 +250,7 @@ pub fn run(
             subpixel: Subpixel::Unknown,
             make: "PICO".into(),
             model: "SpatialDesktop-Linux-1".into(),
+            serial_number: "PICO-1".into(),
         },
     );
     let output_mode = smithay::output::Mode {
@@ -286,9 +289,6 @@ pub fn run(
         shm_state: ShmState::new::<CoreState>(&dh, []),
         output,
         xdg_state: XdgShellState::new::<CoreState>(&dh),
-        xdg_dialog_state: smithay::wayland::shell::xdg::dialog::XdgDialogState::new::<CoreState>(
-            &dh,
-        ),
         data_device_state: DataDeviceState::new::<CoreState>(&dh),
         primary_selection_state:
             smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<CoreState>(
@@ -362,6 +362,7 @@ pub fn run(
         last_ime_window: None,
         last_ime_config: (0, 0),
         last_ime_cursor: None,
+        ime_generation: 0,
         last_ime_generation: 0,
         clipboard_transfers: Arc::default(),
         clipboard_readers: Arc::default(),

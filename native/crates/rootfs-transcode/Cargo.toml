@@ -5,7 +5,7 @@ edition = "2021"
 
 [dependencies]
 flate2 = "1"
-zstd = { version = "0.13", features = ["zstdmt"] }
+zstd = { workspace = true, features = ["zstdmt"] }
 serde_json = "1"
 
 [dev-dependencies]
