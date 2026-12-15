@@ -257,6 +257,21 @@ val buildGuestClient = tasks.register<Exec>("buildGuestClient") {
         file("guest-bin-asset/guest-bin/guest-window-probe"),
     )
 }
+
+// Debug and the release producer share these outputs. Keep Rust source
+// locations portable even if Gradle reuses an earlier Debug build.
+val rustRemaps = listOf(
+    "--remap-path-prefix=${rootProject.file("..").canonicalPath}=/src",
+    "--remap-path-prefix=${System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"}=/cargo",
+    "--remap-path-prefix=${System.getenv("RUSTUP_HOME") ?: "${System.getProperty("user.home")}/.rustup"}=/rustup",
+).joinToString("\u001f")
+listOf(cargoBuildNative, buildGuestInit, buildGuestClient).forEach { producer ->
+    producer.configure {
+        inputs.property("rustRemaps", rustRemaps)
+        environment("CARGO_ENCODED_RUSTFLAGS", rustRemaps)
+    }
+}
+
 // Shell builders and AGP must use the same explicitly selected host NDK.
 tasks.withType<Exec>().configureEach {
     environment("ANDROID_NDK_HOME", selectedNdkHome.absolutePath)

@@ -32,7 +32,6 @@ if [[ $1 == debug ]]; then
     exec SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug "$@"
 fi
 
-export RUSTFLAGS="--remap-path-prefix=$REPO_ROOT=/src --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUSTUP_HOME=/rustup"
 SpatialStudio/gradlew -p SpatialStudio prepareVibeLabRelease --no-build-cache --console=plain
 git diff --exit-code --quiet HEAD -- native/Cargo.lock || die '生产过程中 Cargo.lock 变化，请先锁定依赖'
 exec python3 scripts/vibelab/export.py prepare "$2"
