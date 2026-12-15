@@ -1,0 +1,40 @@
+---
+name: spatialstudio-vibelab
+description: 准备 SpatialStudio 参加 PICO 中国区 Space Program 的 Vibe Lab（VibeLab）Android Spatial 源码交付。用于查询比赛提交 ID、更新 GitHub 的 vibelab 分支、导出独立工程、复验云构建与 Release APK、排查 Gradle/R8/JNI 故障或交接手动送审。不是应用中心 OTA、日常 Debug 安装或自动提交审核。
+---
+
+# SpatialStudio 中国区 Vibe Lab 交付
+
+先读[发布指南](../../../docs/guides/VIBELAB.md)，涉及交付范围或工程结构时再读[设计](../../../docs/design/VIBELAB.md)和[实施计划](../../../docs/progress/VIBELAB-PLAN.md)。从开发仓库根操作。按用户要求选择起点和停止位置，不把查询、导出、Git 提交、GitHub 推送、云端草稿和送审视为同一授权。
+
+## 只查提交或交接已有版本
+
+- 只问「比赛填哪个 SHA」时，查询远端分支，不重新构建或提交。用户指定历史版本时按目标提交核对，不用最新分支头替代。
+
+```bash
+git ls-remote --exit-code origin refs/heads/vibelab
+```
+
+- 用发布提交根的 `provenance.json` 中 `sourceCommit` 追溯开发版本。它不是送审 ID。核对已有验包记录对应的发布 SHA；只有远端分支头而没有同一提交的证据时，只报告远端可见，不称已验包。不要硬编码上次的 SHA、版本、包大小或本机路径。
+- 交付无凭据的 GitHub 仓库地址、`vibelab`、完整 40 位发布 SHA、包名及版本。分别说明本地构建、验包、远端可见、平台构建、真机运行和审核结果。未执行的步骤明确标注，不把 Git 推送当成平台已拉取。
+
+## 导出或更新源码
+
+1. 根据[项目约定](../../../AGENTS.md)核对本轮授权、开发提交及工作区归属。开发树有未提交修改时，不擅自提交、藏起或丢弃；需要导出指定已提交版本时使用独立干净检出。工具链、输入来源和官方要求有变化时按指南中的官方链接复核。
+2. 使用[导出器](../../../scripts/export-vibelab-linux.sh)，在 `tmp/` 下分配本轮专用目录，输出子目录必须尚不存在。只要求导出时，交付目录和来源清单后停止。
+
+```bash
+run=$(mktemp -d tmp/vibelab.XXXXXXXX)
+bash scripts/export-vibelab-linux.sh --out "$run/export"
+```
+
+3. 保留开发端锁定的 Smithay 补丁、主机 PRoot 和现有工作树。生产失败时按首个错误检查上游重放、ARM sysroot、环境覆盖和 JNI 导出，不用旧二进制替换，不手改通过标记。云端不得执行这些生产任务。
+4. 获得提交授权后，在本轮新建的独立检出中沿用 `origin/vibelab` 历史。用导出树整体替换该检出的发布内容，保留 `.git`，纳入已删旧文件、隐藏文件、Wrapper 执行位和预制库。只提交这次导出的差异；不要在开发工作区切换分支、每次新建孤立历史、强推或把发布分支合回开发分支。远端不存在时先区分首次发布、网络和访问权限问题。
+
+## 验证候选并交接
+
+- 按[独立验收](../../../docs/guides/VIBELAB.md#验收)从候选提交另行检出，禁用 LFS 自动下载和子模块递归。使用 JDK 17、SDK 36、标准 Build Tools、空 Gradle 用户目录和公开仓库；不要引入开发机签名、NDK 路径、私有仓库或额外预处理。快速 `:app:compileReleaseKotlin` 只用于诊断。正式构建在发布检出根执行 `./gradlew assembleRelease`，保留构建目录。
+- 回到 `sourceCommit` 对应的开发仓库运行[验包器](../../../scripts/vibelab/verify.py)，参数传发布检出根，不是 APK。核对跟踪文件和摘要、单一 APK、环境清单、空间资产、ELF、R8 后的 JNI、反射和服务发现。验包器需要开发工具链，不属于云端任务。
+- 模块或生产物变更时同步[模块依赖](../../../scripts/vibelab/gradle_project.py)、[模板](../../../scripts/vibelab/templates/)、[文件映射](../../../scripts/vibelab/export.py)和验包器。R8 报错先查实际 AAR、JVM 签名、依赖作用域和缺类报告，不全包保留或全局忽略警告。修复回开发树重新导出，别只改临时检出。
+- 仅在用户明确要求推送时，将实际验收的提交快进推送到 `vibelab`，再核对远端 SHA。远端已前进或写入结果不明时先只读核实，不能覆盖他人版本。保留本次构建日志、APK 及对应映射，不随源码推送。
+- 默认按[手动提交](../../../docs/guides/VIBELAB.md#手动提交)交给用户。私库按平台提示使用只读 Deploy Key，不输出凭据。只有明确要求代传草稿或代送审才转交 `release-to-vibelab`，使用已核实的发布工程根和提交；不代签协议，不擅自换签、卸载或清除头显数据。

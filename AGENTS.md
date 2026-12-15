@@ -226,6 +226,8 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 生成、上传或核对远程应用中心 OTA 目录时，自动读取并应用[OTA 目录发布 skill](.agents/skills/spatialstudio-ota-publish/SKILL.md)；目录准备不自动授权远程发布。
 
+处理 PICO 中国区 Space Program / Vibe Lab 源码导出、云构建排障、独立验包、更新 `vibelab` 分支或查询送审提交时，自动读取并应用[Vibe Lab 交付 skill](.agents/skills/spatialstudio-vibelab/SKILL.md)。默认由用户手动送审；源码准备不授权 Git 推送，Git 推送不授权上传草稿或提交审核。
+
 ### 7.1 PICO 官方资料
 
 涉及 PICO OS 6、Spatial SDK、WindowContainer/Stage、空间模式、Spatial UI、生命周期、焦点、Plugin/Editor/Emulator 或 SDK 兼容时，使用宿主提供的 PICO Spatial skill（如 `spatial-sdk-guideline`、`pico-cli`）。联网读取官方中文 llms.txt 与直接相关页面，核对语料版本和真机证据；网络失败按 skill 有界回退并注明未证明项，不整套复制动态语料。
