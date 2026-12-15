@@ -16,15 +16,16 @@ apply_patch_once() {
         if git -C "$target" apply --check --reverse "$patch" >/dev/null 2>&1; then
             return 0
         fi
-        git -C "$target" apply --check "$patch"
-        git -C "$target" apply "$patch"
+        # git apply is atomic without --reject. Propagate its status even
+        # when the caller runs the series in a shell conditional.
+        git -C "$target" apply "$patch" || return 1
         return 0
     fi
     if patch -p1 -d "$target" --dry-run -R -f -s --no-backup-if-mismatch -r /dev/null \
             < "$patch" >/dev/null 2>&1; then
         return 0
     fi
-    patch -p1 -d "$target" --dry-run -f -s --no-backup-if-mismatch -r /dev/null < "$patch"
+    patch -p1 -d "$target" --dry-run -f -s --no-backup-if-mismatch -r /dev/null < "$patch" || return 1
     patch -p1 -d "$target" -f -s --no-backup-if-mismatch -r /dev/null < "$patch"
 }
 
@@ -57,6 +58,13 @@ apply_patches_dir() {
         fi
     done
     for patch in "${sorted[@]:applied}"; do
-        apply_patch_once "$target" "$patch"
+        # An independent patch can be inserted before an already applied
+        # suffix. Overlapping patches in that suffix only reverse as a group.
+        if ((applied > 0 && applied + 1 < ${#sorted[@]})) &&
+            python3 "$series_check" "$target" "${sorted[@]:applied}"; then
+            return 0
+        fi
+        apply_patch_once "$target" "$patch" || return 1
+        ((applied += 1))
     done
 }

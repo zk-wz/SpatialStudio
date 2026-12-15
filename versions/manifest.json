@@ -230,6 +230,11 @@
       ],
       "patches": [
         {
+          "file": "upstream/patches/smithay/0001-egl-load-libegl-so-on-android.patch",
+          "sha256": "8276435352688375736c762a02a4a7da953136f32beef3439cd2f02698c0ac9c",
+          "note": "Load Android's system libEGL.so rather than the desktop Linux SONAME"
+        },
+        {
           "file": "upstream/patches/smithay/0002-text-input-editor-state.patch",
           "sha256": "c9968f6ee4ba6af3cf4bb0a48f7f6495401735fa95891520bffcd99004e352fb",
           "note": "Extend the upstream compositor IME with lazy binding, active editor lifetime, committed content hints and caret bounds"

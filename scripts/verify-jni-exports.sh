@@ -7,6 +7,12 @@ library="${1:-$REPO_ROOT/native/target/aarch64-linux-android/release/libspatial_
 require_file "$library"
 readelf_bin="$(ndk_bin llvm-readelf)"
 
+# Smithay opens EGL lazily. A Linux SONAME won't show up in DT_NEEDED, but
+# loading it aborts the Android compositor before the first window is created.
+if LC_ALL=C grep -aFq 'libEGL.so.1' "$library"; then
+    die 'Android compositor uses desktop libEGL.so.1; check the Smithay Android EGL patch'
+fi
+
 declare -a specs=(
     "$REPO_ROOT/SpatialStudio/app/src/main/java/com/zkwz/spatialstudio/NativeBridge.kt|Java_com_zkwz_spatialstudio_NativeBridge_"
     "$REPO_ROOT/SpatialStudio/compositor-host/src/main/kotlin/com/zkwz/spatialstudio/compositor/CompositorNative.kt|Java_com_zkwz_spatialstudio_compositor_CompositorNative_"

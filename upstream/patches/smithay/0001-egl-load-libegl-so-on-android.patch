@@ -1,0 +1,12 @@
+diff --git a/src/backend/egl/ffi.rs b/src/backend/egl/ffi.rs
+--- a/src/backend/egl/ffi.rs
++++ b/src/backend/egl/ffi.rs
+@@ -144,7 +144,7 @@ pub mod egl {
+     use libloading::Library;
+     use std::sync::{LazyLock, Once};
+ 
+-    const LIB_NAME: &'static str = if cfg!(target_os = "openbsd") {
++    const LIB_NAME: &'static str = if cfg!(any(target_os = "android", target_os = "openbsd")) {
+         "libEGL.so"
+     } else {
+         "libEGL.so.1"
