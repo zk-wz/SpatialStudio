@@ -15,7 +15,7 @@ description: 准备 SpatialStudio 参加 PICO 中国区 Space Program 的 Vibe L
 git ls-remote --exit-code origin refs/heads/vibelab
 ```
 
-- 用发布提交根的 `provenance.json` 中 `sourceCommit` 追溯开发版本。它不是送审 ID。核对已有验包记录对应的发布 SHA；只有远端分支头而没有同一提交的证据时，只报告远端可见，不称已验包。不要硬编码上次的 SHA、版本、包大小或本机路径。
+- 用发布提交根的 `provenance.json` 中 `sourceCommit` 追溯开发版本，`prebuiltCommit` 追溯预制物（旧版无该字段时为同一开发提交）。两者都不是送审 ID。核对已有验包记录对应的发布 SHA；只有远端分支头而没有同一提交的证据时，只报告远端可见，不称已验包。不要硬编码上次的 SHA、版本、包大小或本机路径。
 - 交付无凭据的 GitHub 仓库地址、`vibelab`、完整 40 位发布 SHA、包名及版本。分别说明本地构建、验包、远端可见、平台构建、真机运行和审核结果。未执行的步骤明确标注，不把 Git 推送当成平台已拉取。
 
 ## 导出或更新源码
@@ -34,7 +34,7 @@ bash scripts/export-vibelab-linux.sh --out "$run/export"
 ## 验证候选并交接
 
 - 按[独立验收](../../../docs/guides/VIBELAB.md#验收)从候选提交另行检出，禁用 LFS 自动下载和子模块递归。使用 JDK 17、SDK 36、标准 Build Tools、空 Gradle 用户目录和公开仓库；不要引入开发机签名、NDK 路径、私有仓库或额外预处理。快速 `:app:compileReleaseKotlin` 只用于诊断。正式构建在发布检出根执行 `./gradlew assembleRelease`，保留构建目录。
-- 回到 `sourceCommit` 对应的开发仓库运行[验包器](../../../scripts/vibelab/verify.py)，参数传发布检出根，不是 APK。核对跟踪文件和摘要、单一 APK、环境清单、空间资产、ELF、R8 后的 JNI、反射和服务发现。验包器需要开发工具链，不属于云端任务。
-- 模块或生产物变更时同步[模块依赖](../../../scripts/vibelab/gradle_project.py)、[模板](../../../scripts/vibelab/templates/)、[文件映射](../../../scripts/vibelab/export.py)和验包器。R8 报错先查实际 AAR、JVM 签名、依赖作用域和缺类报告，不全包保留或全局忽略警告。修复回开发树重新导出，别只改临时检出。
+- 回到 `sourceCommit` 对应的开发仓库运行 `scripts/spatial-build.sh verify <已构建目录绝对路径>`，参数传发布检出根，不是 APK。核对跟踪文件和摘要、唯一未签名 APK、环境清单、空间资产、ELF、R8 后的 JNI、反射和服务发现。验包器使用 Python 3.11+、JDK、Build Tools 和 `llvm-readelf`，不属于云端任务。无 `.git` 的快照核实实际文件而非 Git 索引，只记为快照验包。
+- 开发与发布共享 [模块边界](../../../SpatialStudio/gradle/modules.properties)、各模块构建脚本、依赖目录和 [R8 规则](../../../SpatialStudio/app/proguard-rules.pro)。预制物变更时同步[文件映射](../../../scripts/vibelab/export.py)和[验包器](../../../scripts/vibelab/verify.py)，从干净独立检出按[分步生产和复用](../../../docs/guides/VIBELAB.md#分步生产和复用)重新生产。R8 报错先查实际 AAR、JVM 签名、依赖作用域和缺类报告，不全包保留或全局忽略警告。修复回开发树重新导出，别只改临时检出。
 - 仅在用户明确要求推送时，将实际验收的提交快进推送到 `vibelab`，再核对远端 SHA。远端已前进或写入结果不明时先只读核实，不能覆盖他人版本。保留本次构建日志、APK 及对应映射，不随源码推送。
 - 默认按[手动提交](../../../docs/guides/VIBELAB.md#手动提交)交给用户。私库按平台提示使用只读 Deploy Key，不输出凭据。只有明确要求代传草稿或代送审才转交 `release-to-vibelab`，使用已核实的发布工程根和提交；不代签协议，不擅自换签、卸载或清除头显数据。

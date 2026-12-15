@@ -1,5 +1,5 @@
 plugins {
-    alias(libs.plugins.android.library)
+    id("com.android.library")
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
@@ -16,10 +16,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = "11"
-    }
     buildFeatures {
+        compose = true
         buildConfig = true
     }
     // These JVM tests exercise Compose state lifetime, not Android platform rendering or tracing.
@@ -39,6 +37,7 @@ dependencies {
     implementation(project(":diagnostics"))
     implementation(project(":runtime-supervisor-api"))
     implementation(project(":media-bridge"))
+    implementation(libs.androidx.activity)
     implementation(libs.androidx.appcompat)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.photoeditor)

@@ -1,6 +1,6 @@
 import groovy.json.JsonSlurper
 
-plugins { alias(libs.plugins.android.application) }
+plugins { id("com.android.application") }
 
 val versions = (JsonSlurper().parse(rootProject.file("../versions/manifest.json")) as Map<*, *>)["android"] as Map<*, *>
 android {
@@ -12,6 +12,7 @@ android {
         targetSdk = (versions["targetSdk"] as Number).toInt()
         versionCode = 1
         versionName = "1"
+        ndk { abiFilters.add("arm64-v8a") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

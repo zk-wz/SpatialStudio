@@ -5,7 +5,9 @@ import argparse
 import hashlib
 import json
 import mmap
+import os
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -41,20 +43,44 @@ def output(*command, data=None):
     return subprocess.check_output(command, input=data).decode('utf-8')
 
 
+def snapshot_inputs(root):
+    # A freshly exported snapshot may be nested in the developer checkout.
+    # Do not let Git walk up to its parent. Skip only Gradle's output locations.
+    files = set()
+    for directory, dirs, names in os.walk(root):
+        folder = Path(directory)
+        for name in dirs.copy():
+            path = folder / name
+            check(not path.is_symlink(), f'发布目录包含链接：{path}')
+            if ((folder == root and name in ('.gradle', '.kotlin', 'build')) or
+                    (folder.parent == root and name == 'build' and (folder / 'build.gradle.kts').is_file())):
+                dirs.remove(name)
+        files.update(str((folder / name).relative_to(root)) for name in names)
+    return files
+
+
 def verify_checkout(root):
-    manifest = json.loads((root / 'provenance.json').read_text())
+    provenance = root / 'provenance.json'
+    check(not provenance.is_symlink(), '来源清单不能是链接')
+    manifest = json.loads(provenance.read_text())
     inputs = manifest['files']
-    tracked = set(output('git', '-C', root, 'ls-files', '-z').split('\0')) - {''}
+    if (root / '.git').exists():
+        tracked = set(output('git', '-C', root, 'ls-files', '-z').split('\0')) - {''}
+        release = '发布提交 ' + output('git', '-C', root, 'rev-parse', 'HEAD').strip()
+    else:
+        tracked = snapshot_inputs(root)
+        release = '未提交快照'
     difference = tracked ^ (inputs.keys() | {'provenance.json'})
-    check(not difference, f'发布跟踪文件与来源清单不符：{sorted(difference)}')
+    check(not difference, f'发布文件与来源清单不符：{sorted(difference)}')
     for name, entry in inputs.items():
         path = root / name
-        check(not path.is_symlink() and path.is_file() and path.stat().st_size == entry['size'] > 0,
+        check(path.resolve().is_relative_to(root) and not path.is_symlink() and path.is_file()
+              and path.stat().st_size == entry['size'] > 0,
               f'文件缺失、链接或大小不符：{name}')
         with path.open('rb') as stream:
             check(hashlib.file_digest(stream, 'sha256').hexdigest() == entry['sha256'], f'检出内容不符：{name}')
     check((root / 'gradlew').stat().st_mode & 0o111, 'gradlew 缺失执行位')
-    print(f'开发提交 {manifest["sourceCommit"]} → 发布提交 {output("git", "-C", root, "rev-parse", "HEAD").strip()}，{len(inputs)} 份输入一致')
+    print(f'开发提交 {manifest["sourceCommit"]} → {release}，{len(inputs)} 份输入一致')
 
 
 def verify_manifest(aapt, apk):
@@ -111,6 +137,11 @@ def verify_file(archive, entry, source):
 def verify_resources(root, archive, readelf):
     names = archive.namelist()
     check(len(names) == len(set(names)), 'APK 存在重复 ZIP 条目')
+    check(not any(re.fullmatch(r'META-INF/[^/]+\.(RSA|DSA|EC)', name, re.I) for name in names),
+          '独立 Release APK 不应包含本地 v1 签名')
+    with Path(archive.filename).open('rb') as apk:
+        apk.seek(archive.start_dir - 16)
+        check(apk.read(16) != b'APK Sig Block 42', '独立 Release APK 不应包含本地签名块')
     # 与 verify-apk-environment.py 保持相同的环境负载排除范围，另排除 Debug 专属输入。
     blocked = ('assets/rootfs/', 'assets/initial-apps/', 'assets/shared-fonts/', 'assets/chinese-ime/',
                'assets/credential-keyring/', 'assets/archives/', 'assets/third-party/libmpv/')
@@ -203,7 +234,13 @@ def native_methods(root, javap, exports):
     result = {}
     for module, owner, library in [('app', BRIDGE, NATIVE), ('compositor-host', COMPOSITOR, NATIVE),
                                    ('codec-bridge', PIXELS, CODEC)]:
-        compiled = root / module / f'build/tmp/kotlin-classes/release/{owner}.class'
+        # KGP can relocate the Kotlin compiler output between versions. Never
+        # substitute a debug class or an optimized class from another build.
+        build = root / module / 'build'
+        compiled = build / f'tmp/kotlin-classes/release/{owner}.class'
+        if not compiled.is_file():
+            compiled, = (path for path in build.rglob(f'{owner}.class')
+                         if 'compileReleaseKotlin' in path.relative_to(build).parts)
         declarations = output(javap, '-p', '-s', compiled)
         methods = set(re.findall(r'\bnative \S+ (\w+)\([^\n]*\);\s+descriptor: (\S+)', declarations))
         check(methods, f'{owner} 没有 native 声明')
@@ -293,6 +330,16 @@ def verify_dex(dexdump, apk, natives, callbacks, reflection):
           f'{sum(map(len, callbacks.values()))} 个回调及实现、PICO 反射和 XML 服务签名一致')
 
 
+def verification_tools():
+    sdk = os.getenv('ANDROID_HOME') or os.getenv('ANDROID_SDK_ROOT')
+    java = os.getenv('JAVA_HOME')
+    readelf = shutil.which('llvm-readelf')
+    if sdk and java and readelf:
+        return Path(sdk), Path(java), Path(readelf)
+    sdk, ndk, java, _ = toolchain_values(load_config() if config_path().is_file() else None)
+    return sdk, java, ndk / 'toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path, help='已执行 assembleRelease 的独立工程根目录')
@@ -302,12 +349,12 @@ def main():
     check(len(apks) == 1 and apks[0].parent == root / 'app/build/outputs/apk/release',
           f'独立工程应只有 app 的一份 Release APK，实际：{apks}')
     apk = apks[0]
-    sdk, ndk, java, _ = toolchain_values(load_config() if config_path().is_file() else None)
+    check((root / 'app/build/outputs/mapping/release/mapping.txt').stat().st_size > 0, '缺少 Release R8 映射')
+    sdk, java, readelf = verification_tools()
     candidates = [p for p in (sdk / 'build-tools').iterdir() if re.fullmatch(r'\d+(?:\.\d+)*', p.name)
                   and (p / 'aapt2').is_file() and (p / 'dexdump').is_file()]
     check(candidates, 'Android Build Tools 缺少 aapt2 或 dexdump')
     tools = max(candidates, key=lambda p: tuple(map(int, p.name.split('.'))))
-    readelf = ndk / 'toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf'
     verify_manifest(tools / 'aapt2', apk)
     with zipfile.ZipFile(apk) as archive:
         verify_resources(root, archive, readelf)

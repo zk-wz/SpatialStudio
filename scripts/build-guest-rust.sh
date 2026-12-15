@@ -17,7 +17,7 @@ mkdir -p "$out_dir" "$asset_dir"
 build_one() {
     local name="$1"
     local staged_name="$2"
-    cargo +1.88.0 zigbuild --target aarch64-unknown-linux-musl --release \
+    cargo zigbuild --target aarch64-unknown-linux-musl --release --locked \
         --manifest-path "$REPO_ROOT/native/crates/$name/Cargo.toml"
     local built="$CARGO_TARGET_DIR/aarch64-unknown-linux-musl/release/$name"
     require_file "$built"

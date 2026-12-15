@@ -1,5 +1,5 @@
 plugins {
-    alias(libs.plugins.android.library)
+    id("com.android.library")
     alias(libs.plugins.kotlin.android)
 }
 
@@ -14,9 +14,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = "11"
-    }
 }
 
 dependencies {
@@ -30,9 +27,11 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
 }
 
-android.sourceSets["main"].resources.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/package-manager"))
-tasks.configureEach {
-    if (name.endsWith("JavaRes") || name.endsWith("JavaResource")) {
-        dependsOn(rootProject.tasks.named("generateAppCenterClient"))
+if (rootProject.file("development.gradle.kts").isFile) {
+    android.sourceSets["main"].resources.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/package-manager"))
+    tasks.configureEach {
+        if (name.endsWith("JavaRes") || name.endsWith("JavaResource")) {
+            dependsOn(rootProject.tasks.named("generateAppCenterClient"))
+        }
     }
 }

@@ -9,13 +9,15 @@ java {
 }
 
 kotlin {
-    sourceSets["main"].kotlin.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/runtime-supervisor-api"))
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
     }
 }
 
-tasks.named("compileKotlin") { dependsOn(rootProject.tasks.named("generateAppCenterClient")) }
+if (rootProject.file("development.gradle.kts").isFile) {
+    kotlin.sourceSets["main"].kotlin.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/runtime-supervisor-api"))
+    tasks.named("compileKotlin") { dependsOn(rootProject.tasks.named("generateAppCenterClient")) }
+}
 
 dependencies {
     api(libs.kotlinx.coroutines.core)

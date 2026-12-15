@@ -2,7 +2,7 @@
 
 ## 导出
 
-使用[开发环境](../../README.md#构建与验证)中完成引导的 Linux 工作站，提交本次开发改动，保留上游锁定版本。开发树根执行以下命令，输出必须指向不存在的新目录。隔离生产会准备 ARM sysroot，需要根文件系统、通用补丁、原生源码和音频依赖的缓存或网络。
+使用[开发环境](../../README.md)中完成引导的 Linux 工作站，提交本次开发改动，保留上游锁定版本。开发树根执行以下命令，输出必须指向不存在的新目录。隔离生产会准备 ARM sysroot，需要根文件系统、通用补丁、原生源码和音频依赖的缓存或网络。生成目标使用 Spatial SDK 6.3.4，对应 PICO OS 6.3 或更高版本。
 
 ```bash
 bash scripts/export-vibelab-linux.sh --out tmp/vibelab
@@ -10,20 +10,35 @@ bash scripts/export-vibelab-linux.sh --out tmp/vibelab
 
 将输出内容作为独立 Git 历史的根，不带 `tmp/vibelab` 或 `SpatialStudio` 外层目录。可使用同一 GitHub 仓库的独立 `vibelab` 分支。仅提交导出内容，包含隐藏文件、可执行 `gradlew`、Wrapper、源码、预制库、下载清单、复现材料和 `provenance.json`，不使用 LFS 或子模块。下一次使用新目录导出，将发布分支的旧文件集整体替换为新文件集，不覆盖旧提交。不要合回开发分支。
 
+## 分步生产和复用
+
+日常从源码调试使用 `scripts/spatial-build.sh debug`，可追加 Gradle 参数。生产发布预制目录需在独立、干净并可写的 Linux 原生构建检出中执行；它不像上述一次性导出器那样再克隆工作树。生产端使用 JDK 17、SDK 36、Build Tools 36.1.0、NDK 30.0.16248370 和开发工具链，自动运行 `scripts/prepare-native.sh`。预制目录不是可构建工程，不含调试播放器或签名。
+
+```bash
+scripts/spatial-build.sh prepare "$PWD/tmp/release-overlay"
+scripts/spatial-build.sh snapshot "$PWD/tmp/release-overlay" "$PWD/tmp/vibelab"
+```
+
+若仅改 Android 源码，可复用已核对版本、摘要与来源的预制目录，直接执行第二条。此步只需 Bash、Python 3.11+、Git 和当前开发检出，不需子模块、原生工具链、本地构建结果或系统包管理器。路径必须是绝对路径，输出目录不能已存在。源码按 Git 跟踪清单从当前工作树读取；新增未跟踪文件不导出，先纳入索引或走 `debug`。预制目录不得改写或混入其他文件。修改原生输入、Guest 工具、应用目录、下载描述、模型清单或其他生成输入后重新生产；手动拼接或只改摘要不能代替生产检查。
+
+`provenance.json` 中 `sourceCommit` 是当前开发 HEAD，`prebuiltCommit` 是预制物的开发 HEAD。未提交开发改动只反映在逐文件摘要中，不会产生新的提交号。正式送审用干净的开发提交并留存两份来源，按 `prebuiltCommit` 复现预制物。
+
 ## 验收
 
-以发布提交独立检出，使用 JDK 17、SDK 36 及标准 Android Build Tools。正式预检用空的 Gradle 用户目录和公开仓库，不挂载本地配置、NDK、开发仓库或密钥。在检出根执行：
+以发布提交独立检出，使用 JDK 17、SDK 36 及 AGP 默认 Build Tools 35.0.0。正式预检用空的 Gradle 用户目录和公开仓库，不挂载本地配置、NDK、开发仓库或密钥。在检出根执行：
 
 ```bash
 ./gradlew assembleRelease
 git rev-parse HEAD
 ```
 
-保留构建目录。回到 `provenance.json` 指定的开发提交根，使用配置好的 SDK、NDK 与 Python 3.11 以上核对实际构建，参数指向发布检出根：
+保留构建目录。回到 `provenance.json` 指定的开发提交根，设置 `JAVA_HOME`、`ANDROID_HOME`，使用 Python 3.11+、Build Tools（含 `aapt2`、`dexdump`）和 `llvm-readelf`（系统 PATH 或开发端 NDK）核对实际构建，参数指向发布检出根：
 
 ```bash
-python3 scripts/vibelab/verify.py tmp/vibelab-checkout
+scripts/spatial-build.sh verify "$PWD/tmp/vibelab-checkout"
 ```
+
+也可继续运行 `python3 scripts/vibelab/verify.py tmp/vibelab-checkout`。尚未提交的导出快照可跳过 `git rev-parse HEAD`，构建后直接将其目录传给同一个验包入口；无 `.git` 时按实际输入文件集合和摘要核验，不借用父仓库的索引，不把结果记作已验发布提交。不要在快照内存放额外日志或预制目录。
 
 归档发布 SHA、生产来源、构建日志、APK 和该次 `app/build/outputs/mapping/release/` 到非公开存储。本机构建的映射不代替平台构建的映射。
 

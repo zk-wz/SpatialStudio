@@ -1,11 +1,12 @@
 import groovy.json.JsonSlurper
 
 plugins {
-    alias(libs.plugins.android.application)
+    id("com.android.application")
     alias(libs.plugins.kotlin.android)
 }
 
-dependencies { implementation(project(":compositor-host")) { isTransitive = false } }
+// Only the compositor bridge is used here; the lab does not include SpatialUI.
+dependencies { implementation(project(path = ":compositor-host")) { isTransitive = false } }
 
 val versions = (JsonSlurper().parse(rootProject.file("../versions/manifest.json")) as Map<*, *>)["android"] as Map<*, *>
 android {
@@ -19,7 +20,6 @@ android {
         versionName = "1"
         ndk { abiFilters += "arm64-v8a" }
     }
-    kotlinOptions { jvmTarget = "11" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11

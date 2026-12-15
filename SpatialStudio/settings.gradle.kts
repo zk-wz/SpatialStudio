@@ -9,10 +9,7 @@ pluginManagement {
         }
         mavenCentral()
         gradlePluginPortal()
-        maven {
-            url = uri("https://artifact.bytedance.com/repository/Volcengine")
-            name = ""
-        }
+        maven("https://artifact.bytedance.com/repository/Volcengine")
     }
 }
 dependencyResolutionManagement {
@@ -20,29 +17,21 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven {
-            url = uri("https://artifact.bytedance.com/repository/Volcengine")
-            name = ""
-        }
+        maven("https://artifact.bytedance.com/repository/Volcengine")
     }
 }
 
 rootProject.name = "SpatialStudio"
-include(":app")
-include(":artifact-download")
-include(":debug-artifact-cache")
-include(":diagnostics")
-include(":runtime-supervisor-api")
-include(":spatial-window-host")
-include(":rootfs-manager")
-include(":runtime-supervisor")
-include(":compositor-host")
-include(":app-catalog")
-include(":package-manager")
-include(":benchmark-kit")
-include(":media-bridge")
-include(":image-decoder")
-include(":codec-bridge")
-include(":file-manager")
-include(":translation")
-include(":runtime-lab")
+// One release graph for configuration, dependency checks and source export.
+val graph = java.util.Properties().apply {
+    file("gradle/modules.properties").inputStream().use { load(it) }
+    if (file("development.gradle.kts").isFile) {
+        setProperty("runtime-lab", "compositor-host,image-decoder")
+        setProperty("debug-artifact-cache", "")
+    }
+}
+val boundaries = graph.stringPropertyNames().associateWith { name ->
+    graph.getProperty(name).split(',').filter(String::isNotEmpty).toSet()
+}
+gradle.extra["moduleBoundaries"] = boundaries
+include(boundaries.keys.sorted().map { ":$it" })
