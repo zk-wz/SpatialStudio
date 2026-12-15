@@ -14,12 +14,17 @@ class MesaArchiveInstallerTest {
 
     @Test fun historicalPayloadKeepsItsOwnIdentityUntilIncrementActivation() {
         val old = "v1\nmesa-26.2.2\ngpu-rev-18-mesa-26.2.2-offline-install\n"
-        val current = "v1\nmesa-26.3.0\ngpu-rev-19-mesa-26.3.0-incremental\n"
+        val initialRevision = "gpu-rev-19-mesa-26.3.0-incremental"
+        val initial = "v1\nmesa-26.3.0\n$initialRevision\n"
+        val current = "v1\nmesa-26.3.2\ngpu-rev-20-mesa-26.3.2-incremental\n"
         assertTrue(GuestProvisioner.MESA_BASELINE.matches(old))
         assertFalse(GuestProvisioner.MESA_CURRENT.matches(old))
+        assertTrue(GuestProvisioner.mesaForPayload("26.3.0", initialRevision).matches(initial))
+        assertFalse(GuestProvisioner.MESA_CURRENT.matches(initial))
         assertTrue(GuestProvisioner.MESA_CURRENT.matches(current))
         assertFalse(GuestProvisioner.MESA_BASELINE.matches(current))
-        assertFalse(GuestProvisioner.MESA_CURRENT.matches(current.replace("26.3.0", "26.3.00")))
+        assertFalse(GuestProvisioner.MESA_CURRENT.matches(current.replace("26.3.2", "26.3.20")))
+        assertThrows(IllegalStateException::class.java) { GuestProvisioner.mesaForPayload("26.3.2", initialRevision) }
     }
 
     @Test fun successDeletesArchiveThenPublishesMarkerOnce() = runBlocking {

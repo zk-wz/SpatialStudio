@@ -512,7 +512,15 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             val xkbDir = File(filesDir, "xkb")
             val xkbManager = com.zkwz.spatialstudio.compositor.XkbManager(
                 xkbDir = xkbDir,
-                openAssetFd = { openXkbAssetFd() },
+                archive = {
+                    try {
+                        remoteEnvironment.payload.file("xkb.tar.zst")
+                    } catch (_: java.io.FileNotFoundException) {
+                        File(filesDir, "xkb-cache.tar.zst").takeIf {
+                            it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath())
+                        }
+                    }
+                },
             )
             val compositorHost = com.zkwz.spatialstudio.compositor.CompositorHost(
                 windowHost = windowHost,
@@ -553,10 +561,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     else {
                         check(metadata.length() in 1..4096)
                         val body = org.json.JSONObject(metadata.readText())
-                        val spec = com.zkwz.spatialstudio.supervisor.GuestProvisioner.MESA_CURRENT
-                        check(body.getInt("schemaVersion") == 1 && body.getString("version") == spec.version &&
-                            body.getString("revision") == spec.revision)
-                        spec
+                        check(body.getInt("schemaVersion") == 1)
+                        com.zkwz.spatialstudio.supervisor.GuestProvisioner.mesaForPayload(
+                            body.getString("version"), body.getString("revision"))
                     }
                 },
                 openMesaAsset = {
@@ -849,12 +856,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
     internal val environmentDownloads by lazy { EnvironmentDownloads(this) }
     private lateinit var remoteEnvironment: RemoteEnvironment
-
-    private fun openXkbAssetFd(): Int = try { remoteEnvironment.fileFd("xkb.tar.zst") } catch (_: Exception) {
-        val cache = File(filesDir, "xkb-cache.tar.zst")
-        if (cache.isFile && !java.nio.file.Files.isSymbolicLink(cache.toPath()))
-            ParcelFileDescriptor.open(cache, ParcelFileDescriptor.MODE_READ_ONLY).detachFd() else -1
-    }
 
     /**
      * Reads a packaged guest test client binary (guest-bin/guest-shm-client or

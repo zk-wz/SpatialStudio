@@ -92,8 +92,7 @@ class WineCapabilityInstaller(
                         reporter.done(step)
                     }
                     check(begun)
-                    ledger.commit(current, version)
-                    remote.activate(id)
+                    ledger.commit(current, version) { remote.activate(id) }
                     current = version
                     if (index != rows.lastIndex) reporter.skip("catalog")
                 }

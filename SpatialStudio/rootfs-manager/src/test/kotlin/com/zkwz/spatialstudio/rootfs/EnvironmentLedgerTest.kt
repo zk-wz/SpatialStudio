@@ -34,6 +34,17 @@ class EnvironmentLedgerTest {
         return Triple(EnvironmentLedger(host, root), root, host)
     }
 
+    @Test fun failedPayloadActivationCannotExposeNewVersionWithStaleFiles() {
+        val (ledger, root, host) = ledger()
+        ledger.initialize("260815")
+        ledger.begin("260815", "261102-1")
+        assertThrows(java.io.IOException::class.java) {
+            ledger.commit("260815", "261102-1") { throw java.io.IOException("cannot persist active index") }
+        }
+        assertEquals(EnvironmentVersionRejection.INTERRUPTED, ledger.inspect(known).rejection)
+        assertEquals(EnvironmentVersionRejection.INTERRUPTED, EnvironmentLedger(host, root).inspect(known).rejection)
+    }
+
     @Test fun applicationVersionReadsDoNotImposeTheUpdaterKnownVersionList() {
         val (ledger, _, _) = ledger()
         ledger.initialize("270101")

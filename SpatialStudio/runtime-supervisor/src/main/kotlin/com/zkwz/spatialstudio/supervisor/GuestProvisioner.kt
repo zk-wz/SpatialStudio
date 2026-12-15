@@ -705,14 +705,24 @@ class GuestProvisioner(
     companion object {
         private const val WINE_MANAGED_HEADER = "#!/usr/bin/python3\n# SpatialStudio-managed Wine launcher v1\n"
         private const val WINE_PREPARATION_HEADER = "# SpatialStudio Wine preparation protocol v2\n"
-        /** Bump when the Mesa artifact or provision recipe changes: forces guest re-provision. */
         private val GPU_RUNTIME_PACKAGES = listOf(
             "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",
             "libxml2", "zstd", "systemd-libs",
         )
-        private const val GPU_PROVISION_REV = "gpu-rev-19-mesa-26.3.0-incremental"
-        val MESA_CURRENT = MesaProvision("26.3.0", GPU_PROVISION_REV)
         val MESA_BASELINE = MesaProvision("26.2.2", "gpu-rev-18-mesa-26.2.2-offline-install")
+        private val MESA_INITIAL = MesaProvision("26.3.0", "gpu-rev-19-mesa-26.3.0-incremental")
+        val MESA_CURRENT = MesaProvision("26.3.2", "gpu-rev-20-mesa-26.3.2-incremental")
+
+        // The initial archive remains active until the update transaction commits.
+        fun mesaForPayload(version: String, revision: String): MesaProvision {
+            val mesa = when (version) {
+                MESA_INITIAL.version -> MESA_INITIAL
+                MESA_CURRENT.version -> MESA_CURRENT
+                else -> error("Unsupported Mesa payload: $version")
+            }
+            check(mesa.revision == revision) { "Mesa revision does not match payload" }
+            return mesa
+        }
 
         private val LEGACY_GLYCIN_BWRAP_SHIM = """
             |#!/usr/bin/env bash

@@ -537,7 +537,8 @@ class DeviceDebugProvider : ContentProvider() {
                         .put("granted", state.granted).put("feedback", state.message ?: ""))
                 }
             }
-            "app_center_request_install", "app_center_capability_state", "app_center_capability_confirm" -> {
+            "app_center_request_install", "app_center_capability_state", "app_center_capability_confirm",
+            "environment_wine_request" -> {
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 graph.appScope.launch(Dispatchers.IO) {
                     val body = JSONObject().put("schemaVersion", SCHEMA_VERSION)
@@ -545,6 +546,20 @@ class DeviceDebugProvider : ContentProvider() {
                     try {
                         val controller = graph.storeController
                         val workflow = checkNotNull(controller.additionalCapabilities)
+                        if (method == "environment_wine_request") {
+                            // Exercise the normal confirmation and installer in the isolated
+                            // gate without continuing into a third-party application install.
+                            val context = requireContext()
+                            val gate = "com.zkwz.spatialstudio.initialization"
+                            check(context.packageName == gate || context.packageName.startsWith("$gate."))
+                            val target = context.assets.open("wine-patches/downloads.json").bufferedReader().use {
+                                JSONObject(it.readText()).getJSONObject("selection").getString("targetVersion")
+                            }
+                            workflow.checkAndRequest(
+                                listOf(com.zkwz.spatialstudio.pkgman.CapabilityRequirement("wine", target)),
+                                appName = "Wine", appId = "wine",
+                            )
+                        }
                         if (method == "app_center_request_install") {
                             val appId = requireNotNull(extras?.getString("app_id"))
                             require(com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.any { it.appId == appId })

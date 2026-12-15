@@ -104,7 +104,7 @@ class EnvironmentLedger(private val host: File, private val root: File,
             check(requireVersion(setOf(baseline)) == baseline)
         }
     }
-    fun commit(expected: String?, target: String): Unit = synchronized(versionFileLock) {
+    fun commit(expected: String?, target: String, activatePayload: (() -> Unit)? = null): Unit = synchronized(versionFileLock) {
         val value = EnvironmentVersion.parse(target)
         if (expected != null) check(owned == (expected to target)) { "Patch transaction was not admitted" }
         if (expected != null) check(read(setOf(expected)) == expected) { "Environment opted out or interrupted" }
@@ -124,7 +124,10 @@ class EnvironmentLedger(private val host: File, private val root: File,
         val next = File(host.path + ".partial")
         next.writeText(JSONObject().put("version", target).toString())
         Files.move(next.toPath(), host.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        check(pending.delete())
+        // A committed version must never admit the previous driver's metadata
+        // or keyboard archive. Leave the interruption guard in place on failure.
         owned = null
+        activatePayload?.invoke()
+        check(pending.delete())
     }
 }
