@@ -26,6 +26,12 @@ import kotlinx.coroutines.withTimeout
 class DeviceDebugProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
+    private fun isInitializationGate(): Boolean {
+        val gate = "com.zkwz.spatialstudio.initialization"
+        val packageName = requireContext().packageName
+        return packageName == gate || packageName.startsWith("$gate.")
+    }
+
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         enforceShellCaller()
         val requestId = requireRequestId(extras?.getString(EXTRA_REQUEST_ID))
@@ -115,13 +121,19 @@ class DeviceDebugProvider : ContentProvider() {
                     if (method == "environment_initialization_start") {
                         // A cold-install gate must never authorize replacing an existing environment.
                         val workflow = graph.tools.rootfsInstall
-                        if (graph.rootfsManager.currentState() != com.zkwz.spatialstudio.rootfs.RootfsState.ABSENT ||
+                        if (!isInitializationGate() ||
+                            graph.rootfsManager.currentState() != com.zkwz.spatialstudio.rootfs.RootfsState.ABSENT ||
                             workflow.snapshot.value.phase != com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.IDLE) {
                             writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
                                 .put("operation", method).put("requestId", requestId).put("result", "rejected")
-                                .put("reason", "environment_not_empty"))
+                                .put("reason", if (isInitializationGate()) "environment_not_empty" else "not_initialization_gate"))
                             return@launch
                         }
+                        // The gate has no onboarding form. Use the same account setup as a fresh
+                        // installation, with a one-off password that never leaves this process.
+                        graph.rootfsManager.prepareNewAccount(
+                            com.zkwz.spatialstudio.rootfs.NewGuestAccount.create("Tester", java.util.UUID.randomUUID().toString())
+                        )
                         workflow.request()
                         workflow.confirm(workflow.snapshot.value.request)
                     }
@@ -549,10 +561,8 @@ class DeviceDebugProvider : ContentProvider() {
                         if (method == "environment_wine_request") {
                             // Exercise the normal confirmation and installer in the isolated
                             // gate without continuing into a third-party application install.
-                            val context = requireContext()
-                            val gate = "com.zkwz.spatialstudio.initialization"
-                            check(context.packageName == gate || context.packageName.startsWith("$gate."))
-                            val target = context.assets.open("wine-patches/downloads.json").bufferedReader().use {
+                            check(isInitializationGate())
+                            val target = requireContext().assets.open("wine-patches/downloads.json").bufferedReader().use {
                                 JSONObject(it.readText()).getJSONObject("selection").getString("targetVersion")
                             }
                             workflow.checkAndRequest(
