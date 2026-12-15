@@ -285,7 +285,7 @@ internal class ScreenshotEditor(
                 if (existing == null) {
                     textOrigin = (input.left+input.paddingLeft).toFloat() to (input.top+input.paddingTop).toFloat()
                     addingText = true
-                    try { editor.addText(text,color) } finally { addingText = false; textOrigin = null }
+                    try { editor.addText(text, colorCodeTextView = color) } finally { addingText = false; textOrigin = null }
                 } else {
                     selectedText = existing
                     val oldColor = label?.currentTextColor ?: color

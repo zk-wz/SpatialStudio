@@ -277,7 +277,12 @@ def reflective_methods(archive):
             ('getSpatialContainerStateObservable', f'(Landroid/app/Activity;)L{container}SpatialContainerStateObservable;'),
         },
         container + 'SpatialContainer': {('getContainerId$spatialsdk_core_core', '()I')},
+        'org/opencv/core/MatOfInt': {('<init>', '(J)V')},
+        'org/opencv/core/CvException': {('<init>', '(Ljava/lang/String;)V')},
+        'com/awxkee/jxlcoder/InvalidImageSizeException': {('<init>', '(Ljava/lang/String;)V')},
     }
+    for exception in ('LockPixels', 'InvalidCompressionOption', 'JXLCoderCompression', 'InvalidJXL', 'InvalidColorSpace'):
+        result[f'com/awxkee/jxlcoder/{exception}Exception'] = {('<init>', '()V')}
     # Woodstox 的服务实现通过 META-INF/services 实例化，不能只保留工厂类名。
     schema = 'org.codehaus.stax2.validation.XMLValidationSchemaFactory'
     for service in ('com.ctc.wstx.shaded.msv.relaxng_datatype.DatatypeLibraryFactory',
@@ -318,7 +323,8 @@ def verify_dex(dexdump, apk, natives, callbacks, reflection):
                 if owner in natives:
                     valid = 'NATIVE' in flags and 'STATIC' not in flags
                 else:
-                    valid = ('PUBLIC' in flags and ('STATIC' in flags) == owner.endswith('/ContextExtKt')
+                    visible = 'PUBLIC' in flags or (owner == 'org/opencv/core/MatOfInt' and 'PROTECTED' in flags)
+                    valid = (visible and ('STATIC' in flags) == owner.endswith('/ContextExtKt')
                              and ('ABSTRACT' not in flags or owner in callbacks))
                 if valid:
                     found.setdefault(owner, set()).add((name, descriptor))

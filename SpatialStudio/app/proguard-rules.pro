@@ -48,16 +48,17 @@
     <init>(java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String,long,java.lang.String[]);
 }
 
-# OpenCV 4.12 与 JXL 2.2 原生异常和 Mat 封装。
+# OpenCV、JXL 原生库通过 FindClass 和 GetMethodID 创建异常及 Mat 封装。
 -keep class org.opencv.core.CvException { <init>(java.lang.String); }
 -keep class org.opencv.core.MatOfInt { <init>(long); }
 -keep class com.awxkee.jxlcoder.LockPixelsException { <init>(); }
 -keep class com.awxkee.jxlcoder.InvalidCompressionOptionException { <init>(); }
+-keep class com.awxkee.jxlcoder.InvalidImageSizeException { <init>(java.lang.String); }
 -keep class com.awxkee.jxlcoder.JXLCoderCompressionException { <init>(); }
 -keep class com.awxkee.jxlcoder.InvalidJXLException { <init>(); }
 -keep class com.awxkee.jxlcoder.InvalidColorSpaceException { <init>(); }
 
-# Woodstox 6.5.1 的可选 OSGi 构建注解（provided，RuntimeInvisibleAnnotations），不参与 Android 服务发现。
+# Woodstox 的可选 OSGi 构建注解（provided，RuntimeInvisibleAnnotations），不参与 Android 服务发现。
 -dontwarn aQute.bnd.annotation.spi.ServiceProvider
 
 # META-INF/services 的文件名与内容都是类名。目录 JSON 和 hand-gesture 由 Java resources 原样打包。
