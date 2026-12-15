@@ -17,8 +17,8 @@ producer_inputs = [
 ]
 
 [release]
-tag = "components-d7801b3339d8ab3b81e066a131d77c71fcd4a6d1"
-manifest_sha256 = "c4ea6c45146e80e2929684dcb7e1bee73556c6ddd9ddaffd01d6e9b5fed27d5c"
+tag = "components-e925a251b3b0ee35458f0e2b4558809f0fbea602"
+manifest_sha256 = "72a67c8d3aa1f7cd5165857f069f95b5c5d66d37f255e1055b13faa9b12d0cd7"
 
 [[asset]]
 name = "arm-sysroot.tar.zst"
