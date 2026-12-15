@@ -5,20 +5,16 @@ REPO_ROOT="$(cd "$SCRIPT_LIB_DIR/../.." && pwd)"
 
 TOOLS_DIR="$REPO_ROOT/tools"
 DOWNLOADS_DIR="$REPO_ROOT/downloads"
-# Host installations and caches remain shared with other projects. The isolated
-# Arch build domain receives only the Android paths explicitly bound by its launcher.
-if [[ "${REPO_DIR:-}" != /work ]]; then
-    toolchain_values="$(python3 "$SCRIPT_LIB_DIR/project_config.py" toolchain-values)" || return "$?"
-    mapfile -t toolchain_paths <<< "$toolchain_values"
-    ANDROID_HOME="${toolchain_paths[0]}"
-    ANDROID_SDK_ROOT="$ANDROID_HOME"
-    ANDROID_NDK_HOME="${toolchain_paths[1]}"
-    JAVA_HOME="${toolchain_paths[2]}"
-    GRADLE_USER_HOME="${toolchain_paths[3]}"
-    export ANDROID_HOME JAVA_HOME GRADLE_USER_HOME
-    export PATH="$JAVA_HOME/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH"
-    unset toolchain_values toolchain_paths
-fi
+toolchain_values="$(python3 "$SCRIPT_LIB_DIR/project_config.py" toolchain-values)" || return "$?"
+mapfile -t toolchain_paths <<< "$toolchain_values"
+ANDROID_HOME="${toolchain_paths[0]}"
+ANDROID_SDK_ROOT="$ANDROID_HOME"
+ANDROID_NDK_HOME="${toolchain_paths[1]}"
+JAVA_HOME="${toolchain_paths[2]}"
+GRADLE_USER_HOME="${toolchain_paths[3]}"
+export ANDROID_HOME JAVA_HOME GRADLE_USER_HOME
+export PATH="$JAVA_HOME/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH"
+unset toolchain_values toolchain_paths
 CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 source "$SCRIPT_LIB_DIR/build-inputs.sh"

@@ -4507,8 +4507,6 @@ SHA-256校验。样例及生成/校验脚本保存在本地测试目录和 `tmp/
 复用/传输命令：
 
 ```bash
-scripts/local-emulator-linux.sh gui
-scripts/local-emulator-linux.sh gui-exec /usr/bin/dbus-run-session -- /usr/bin/thunar /home/spatialdesktop/SpatialStudioTestCases/window-size-comparison
 scripts/push-test-case-linux.sh device window-size-comparison
 ```
 
@@ -5028,10 +5026,7 @@ python3 scripts/test_push_test_cases.py
 python3 scripts/test_project_config.py
 ./scripts/init-test-cases.sh
 ./scripts/push-test-case-linux.sh device diff
-./scripts/push-test-case-linux.sh local diff
 ./scripts/push-test-case-linux.sh device text/utf8-sample.txt
-./scripts/push-test-case-linux.sh local images
-./scripts/local-emulator-linux.sh exec /bin/sh -c 'test -f /home/spatialdesktop/SpatialStudioTestCases/text/utf8-sample.txt'
 ```
 
 Android Release未安装或运行；`run-as`上传只支持Debug，Release不开放同一ADB私有目录写入。
@@ -8822,7 +8817,7 @@ Linux doctor 概览原值为 CLI=`0.6.0 (public)`、Plugin=`null`、SDK=`found/6
 
 主代理亲审 Host 的 GraphicsLayer→Main RenderNode/HardwareRenderer→SurfaceRenderTexture 和 native 每窗FBO/最终blit：现有共享VideoMaterial仍是实时源，Debug PixelCopy/Bitmap不能直接变成冻结缩略图。Guest的tree.rs/linear.rs明确含CPU mmap与纹理上传，之后才GPU合成/输出；已修正协作规则里“L1 GPU copy”的误导简称，不据路径名宣称GPU-only或零拷贝，也未把这项调查扩成导入路线重写。新冻结方案必须从已有合成结果一次GPU降采样，源帧认证、fence、取消/退役与预算留在实际生产者边界；尚无低清冻结成品，不能标为已实现。
 
-调试载体选择真机。既有[Windows PICO模拟器记录](#pico-emulator-61-管理页窗口化导航)记录x86_64/无KGSL、空间screencap不含合成窗口和Stage默认面板不渲染；[本地模拟器](../guides/LOCAL-EMULATOR.md)只运行QEMU/PRoot/Weston Guest，不运行Android/PICO宿主，不能代验Full。此处依据已有版本记录，未枚举当前Windows模拟器或假定新版永远不支持；由于真机已有实际GPU取图入口，本轮不下载/启动模拟器碰运气。光学、近手和最终动画仍必须目标真机取证，静图不证明连续运动。
+调试载体选择真机。既有[Windows PICO模拟器记录](#pico-emulator-61-管理页窗口化导航)记录x86_64/无KGSL、空间screencap不含合成窗口和Stage默认面板不渲染；旧版 Linux Guest 对照环境不运行Android/PICO宿主，不能代验Full。此处依据已有版本记录，未枚举当前Windows模拟器或假定新版永远不支持；由于真机已有实际GPU取图入口，本轮不下载/启动模拟器碰运气。光学、近手和最终动画仍必须目标真机取证，静图不证明连续运动。
 
 官方[台前调度说明](https://support.apple.com/zh-cn/guide/mac-help/mchl534ba392/mac)确认一个群组的多个App共同展开、其它组在左侧；冻结低清图是本项目用户要求，不假称Apple采用同一实现。已读[PICO中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)（语料OS6.1）、[空间手势](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_空间手势.md)和[HandTrackingProvider API6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/trackingpack/tracking/com.pico.spatial.tracking.hand/-hand-tracking-provider/index.html)：关节姿态不等于确认pinch，直接近手需要核对真实SDK事件及目标，不用接近推断抓握。
 

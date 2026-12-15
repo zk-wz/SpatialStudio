@@ -169,7 +169,7 @@ def standalone_source(lock):
             or any(not isinstance(v, str) or not re.fullmatch(r'[a-z0-9][a-z0-9_+.:<>=-]{0,127}', v)
                    for v in dependencies)):
         raise ValueError('独立源码包依赖无效')
-    if lock['build'].get('executor', 'arch') not in ('arch', 'arch-native', 'linux-host'):
+    if lock['build'].get('executor', 'arch') not in ('arch', 'linux-host'):
         raise ValueError('源码构建执行域无效')
     return True
 

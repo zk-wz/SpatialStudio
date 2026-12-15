@@ -22,7 +22,7 @@
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A0-001
-  - 验收：提取本项目 APK base/overlay 受管包清单，核对 GPU/keyring/PRoot/libalpm 边界，定义唯一首版 runtime 与来源。
+  - 验收：提取本项目 APK base/overlay 受管包清单，核对 GPU/keyring/SRT/libalpm 边界，定义唯一首版 runtime 与来源。
   - 进展：2026-11-03｜目录v6兼容v5、合集schema 2按环境版本声明兼容；537包身份及签名核对后重新构造261103本地24合集和签名目录并切换本机选择，程序版本保持。公开恢复清单仍对应261102-1，不冒充新环境供给；下载、安装及运行待用户确认。
   - 证据：[环境供给记录](environment-supply.md)
 

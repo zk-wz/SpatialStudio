@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# APK-only producer. Full rootfs, pacman, PRoot and emulator setup are separate workflows.
+# APK-only producer. Rootfs and guest-base maintenance are separate workflows.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source scripts/lib/linux-common.sh

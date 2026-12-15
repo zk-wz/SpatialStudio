@@ -16,6 +16,8 @@ APK 内置默认目录和专属启动、卸载策略；用户确认 OTA 后使�
 产物放在该款被 Git 忽略的 `workspace/`。源码补丁同时保存修改理由和适用性检查。
 终端等内置能力随客户端提供，不作为下载安装项。
 
+需要固定 `/work` 目录的源码编译、仓库生成和依赖求解由 `scripts/run-arch-linux.sh` 在非 root Docker 中执行。默认复用 SpatialBuildKit 选定的镜像；需要专用构建工具时用 `SBK_IMAGE` 选择包含对应工具的 x86-64 镜像，例如 Blender 交叉编译时运行目标代码生成器需要 `qemu-aarch64`，osu! 需要配方指定的 .NET SDK 与 ICU。Firefox 和 Glycin 需要镜像预装配方要求的 Rust 工具链和 ARM64 目标，LibreOffice 按自身配方核对交叉编译器包版本。这些不是普通 APK 的构建依赖。
+
 `apps/client-versions/<客户端版本>.json` 保存支持的应用 ID、安装包版本、配方版本和
 入口显示规则。生成工具读取这份清单及对应应用配方，输出客户端的安装身份与启动规则；
 服务端按实际应用ID及版本提供链接；客户端更新不要求服务目录或旧合集同步更新，不作APK版本绑定。

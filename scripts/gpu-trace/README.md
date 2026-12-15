@@ -2,10 +2,10 @@
 
 此工具只用于Debug进程内故障定位。它在原有Guest与GPU路径中增加显式Vulkan层、同进程ioctl旁观记录及Blender视口CPU阶段标记；不更新应用包、Mesa制品、APK或系统设置。使用前按`scripts/AGENTS.md`确定开窗与故障预算，已用完的一次故障授权不自动扩大。
 
-先准备项目Arch工具链、Mesa26.2.2固定归档及现有ARM sysroot，再从仓库根运行：
+先准备 Docker、Mesa26.2.2 固定归档及现有 ARM sysroot，再从仓库根运行：
 
 ```bash
-bash scripts/run-arch-native-linux.sh scripts/gpu-trace/build.sh
+bash scripts/run-arch-linux.sh scripts/gpu-trace/build.sh
 python3 scripts/gpu-trace/device.py stage
 ```
 
@@ -19,7 +19,7 @@ python3 scripts/gpu-trace/device.py launch --directory tmp/spatial-device-debug/
 python3 scripts/gpu-trace/device.py status --directory tmp/spatial-device-debug/gpu-trace-YYYYMMDDhhmmss
 ```
 
-launch要求没有已有Linux窗口、采集进程仍存活及全部上传文件摘要匹配；启动意图只允许发出一次，失败不会自动重试。包装器把诊断库和显式层加入当前进程环境，保留已有LD_PRELOAD与层路径。该Debug诊断入口使用原单PRoot、单Smithay及Guest用户身份，绕过普通应用音频启动约束，不是应用中心入口验收。
+launch要求没有已有Linux窗口、采集进程仍存活及全部上传文件摘要匹配；启动意图只允许发出一次，失败不会自动重试。包装器把诊断库和显式层加入当前进程环境，保留已有LD_PRELOAD与层路径。该Debug诊断入口沿用同一SRT、Smithay及Guest用户身份，绕过普通应用音频启动约束，不是应用中心入口验收。
 
 先用当前精确windowId恢复显示并检查真实Surface，同时确认同一Blender PID的vulkan_instance、vulkan_device、vulkan_submit和kgsl_submit事件存在，kgsl_submit的vkSubmit可关联到Vulkan编号，argReadable=1，视口心跳仍报告Adreno/Zink/Turnip。仅有环境变量或KGSL日志不代表Vulkan层已加载。采集库正在使用时禁止覆盖或截断对应.so文件；修订使用新的独立目录，按预算关闭唯一自有窗口后才重新启动。
 

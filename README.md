@@ -10,7 +10,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 ## 开发前必读
 
-- 从项目根目录的 WSL2/Linux Bash 执行命令，复用全局 Linux 工具链和用户缓存；项目源码、下载与产物留在项目内。
+- 从项目根目录的 WSL2/Linux Bash 执行命令，默认由 SpatialBuildKit 提供 Docker 工具链和缓存。
 - 本机参数写入不提交的 `spatialstudio.local.toml`，设备操作统一使用 `scripts/adb-linux.sh`。
 - 当前开发与实验使用Debug。新能力与重构先完善[正式设计](docs/design/SPATIAL-DESKTOP.md)，再制定引用设计的Plan并由新会话实施；开工先读[当前进展](docs/progress/progress.md)及相关已有任务，不默认继续追加Phase。构建/仅安装及测试授权按协作约定执行。
 - Git 提交由用户明确要求整理工作时触发；完整协作要求见 [AGENTS.md](AGENTS.md)。
@@ -22,7 +22,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 ## 构建与验证
 
 ```bash
-./sbk init device                 # 首次：共享 SDK/NDK、容器 PICO CLI；只开发可用 ./sbk init
+./sbk init                        # 首次：共享 SDK/NDK，设备工具走宿主 PATH
 ./sbk debug                       # tmp/sbk/app-debug.apk
 ./sbk pico device list
 ```
@@ -31,7 +31,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 已部署交叉工具链的 Linux 主机用 `./sbk --local debug`。只构建正式 Android 版本时，`./sbk --local release --tag <组件标签>` 不需要交叉工具链。生成独立源码、验包及手动选择 SHA 见 [VibeLab](docs/guides/VIBELAB.md)。
 
-`./scripts/build-linux.sh --skip-bootstrap` 包含主机测试，是完整 Debug Gate；Agent 仅在当前会话明确获准测试时运行。
+`./sbk exec bash scripts/build-linux.sh --skip-bootstrap` 包含主机测试，是完整 Debug Gate；Agent 仅在当前会话明确获准测试时运行。
 
 ### Debug 真机
 
@@ -49,7 +49,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 | 指南 | 用途 |
 |---|---|
-| [CONFIGURATION.md](docs/guides/CONFIGURATION.md) | 本机配置、ADB 连接和本地显示环境 |
+| [CONFIGURATION.md](docs/guides/CONFIGURATION.md) | 本机配置、构建环境和 ADB 连接 |
 | [APP-CENTER.md](docs/guides/APP-CENTER.md) | 搭建应用供给、维护发布版本与配置入口 |
 | [应用属性](AppCenterServer/apps/APP-ATTRIBUTES.md) | 填写各入口的名称、图标、行为与 Guest 适配 |
 | [GITCODE.md](docs/guides/GITCODE.md) | 最终制品发布、分卷校验、凭据、直链与清理 |
@@ -59,7 +59,6 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 | [VIBELAB.md](docs/guides/VIBELAB.md) | 导出中国区云构建源码、独立验包与手动提交 |
 | [TEST-CASES.md](docs/guides/TEST-CASES.md) | 测试素材维护、生成和上传 |
 | [DEVICE-APPS.md](docs/guides/DEVICE-APPS.md) | 启动真机管理页、终端、播放器和 Linux 应用 |
-| [LOCAL-EMULATOR.md](docs/guides/LOCAL-EMULATOR.md) | 可选的本地 Linux 图形对照环境 |
 
 空间桌面设计从[产品与交互](docs/design/SPATIAL-DESKTOP.md)进入：描述最终体验、实际使用和状态转换；[Spatial Shell架构](docs/design/SPATIAL-SHELL.md)定义系统责任、运动、挂件、元数据与驻留合同；[实施映射](docs/design/SPATIAL-SHELL-IMPLEMENTATION.md)区分现有代码和目标差距。设计目标不冒充已实现功能；开发进展与事实见[路线图](docs/progress/roadmap.md)、[当前进展](docs/progress/progress.md)、[应用任务](docs/progress/phases/phase-6.3.md)、[真机验证](docs/research/device-validation.md)及[应用供给服务](AppCenterServer/README.md)。
 

@@ -1,203 +1,159 @@
 #!/usr/bin/env bash
-# Build the offline guest-base overlay (foot, fonts, git, base-devel and
-# yay) for the Arch ARM guest. Runs inside WSL2 archlinux or an aarch64
-# container. Never runs on the headset.
-#
-# Overlay = pacman -S of extra packages into a root that only contains the
-# official rootfs local db, so already-installed packages are not re-extracted.
-# Result: downloads/guest-base/guest-base.tar.zst
+# Maintenance only: build a delta against the pinned ARM image, not the APK sysroot.
 set -euo pipefail
-
-REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
-source "$REPO/scripts/lib/arch-build-common.sh"
-CACHE="$REPO/downloads/guest-base"
-WORK="$BUILD_ROOT/guest-base"
-ROOT="$WORK/root"
-CONF="$WORK/pacman.conf"
-EMPTY_HOOKS="$WORK/empty-hooks"
-LOCAL_DB_BEFORE="$WORK/local-db-before.txt"
-ASSET_SRC="$REPO/SpatialStudio/app/rootfs-asset/rootfs"
-source "$REPO/scripts/lib/build-inputs.sh"
-YAY_VER="$(build_input upstream.guestBase.yay.version)"
+[[ -f /.dockerenv && $EUID != 0 ]] || { echo 'Use scripts/fetch-guest-base-linux.sh' >&2; exit 2; }
+cd "$(dirname "$0")/../.."
+source scripts/lib/build-inputs.sh
+export LC_ALL=C
+CACHE=$PWD/downloads/guest-base
+mkdir -p "$CACHE"
+exec 9<"$CACHE"
+flock 9
+WORK=$(mktemp -d /tmp/guest-base.XXXXXXXX)
+STAGE=$(mktemp -d "$CACHE/.stage.XXXXXXXX")
+trap 'rm -rf -- "$WORK" "$STAGE"' EXIT
+ROOT=$WORK/root
+CONF=$WORK/pacman.conf
+export GNUPGHOME=$WORK/keys
+mkdir -m 700 "$GNUPGHOME" "$WORK/hooks" "$WORK/packages"
+# This directory becomes the guest's / when the delta is unpacked.
+mkdir -m 755 "$ROOT"
+REVISION=$(build_input upstream.guestBase.revision)
+YAY_VER=$(build_input upstream.guestBase.yay.version)
 YAY_TGZ="yay_${YAY_VER}_aarch64.tar.gz"
-YAY_URL="$(build_input upstream.guestBase.yay.url)"
-REVISION="$(build_input upstream.guestBase.revision)"
-package_config="$(build_input upstream.guestBase.packages)"
+YAY_LICENSE="yay_${YAY_VER}_LICENSE"
+yay_alpm=$(build_input upstream.guestBase.yay.libalpm)
+package_config=$(build_input upstream.guestBase.packages)
 mapfile -t PACKAGES <<< "$package_config"
 
-mkdir -p "$CACHE/pkg" "$WORK" "$EMPTY_HOOKS"
-rm -rf "$ROOT"
-mkdir -p "$ROOT"
+# yay 13 uses dyalpm/dlopen rather than an ELF DT_NEEDED for libalpm. Check
+# the actual official ARM binary, including when reusing a cached archive.
+fetch_yay() {
+    local name=$1 url=$2 sha=$3 path=$CACHE/$1
+    if [[ ! -f $path ]]; then
+        path=$STAGE/$name
+        curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$path" "$url"
+    fi
+    printf '%s  %s\n' "$sha" "$path" | sha256sum -c -
+    if [[ $path == "$STAGE/$name" ]]; then mv -T "$path" "$CACHE/$name"; fi
+}
+fetch_yay "$YAY_TGZ" "$(build_input upstream.guestBase.yay.url)" "$(build_input upstream.guestBase.yay.sha256)"
+fetch_yay "$YAY_LICENSE" "$(build_input upstream.guestBase.yay.licenseUrl)" "$(build_input upstream.guestBase.yay.licenseSha256)"
+tar -xzOf "$CACHE/$YAY_TGZ" "${YAY_TGZ%.tar.gz}/yay" > "$WORK/yay"
+printf '%s  %s\n' "$(build_input upstream.guestBase.yay.binarySha256)" "$WORK/yay" | sha256sum -c -
+readelf -h "$WORK/yay" | grep 'Machine:.*AArch64'
+[[ $(grep -aoE 'libalpm\.so\.[0-9]+' "$WORK/yay" | sort -u) == "$yay_alpm" ]] || {
+    echo "Unexpected yay libalpm ABI; expected $yay_alpm" >&2; exit 4;
+}
 
-zst=""
-for f in "$ASSET_SRC/$(build_input upstream.rootfs.asset)"; do
-  [[ -f "$f" ]] || continue
-  zst="$f"
-done
-if [[ -z "$zst" ]]; then
-  echo "FATAL: rootfs asset missing under $ASSET_SRC (run scripts/fetch-rootfs-linux.sh)" >&2
-  exit 2
-fi
-recipe_sha="$(sha256sum "$0" | awk '{print $1}')"
-rootfs_asset_sha="$(sha256sum "$zst" | awk '{print $1}')"
+# Verify the original (not a potentially stale transcode). Extract only the
+# local package database; retain the baseline library separately for the ABI check.
+rootfs_sha=$(build_input upstream.rootfs.sha256)
+PYTHONPATH=scripts python3 - "$ROOT" "$rootfs_sha" <<'PY'
+import json, re, shutil, sys, tarfile
+from pathlib import Path
+from lib.artifact import download
+root = Path(sys.argv[1])
+row = json.loads(Path('versions/rootfs-download.json').read_text())['artifact']
+if row['sha256'] != sys.argv[2]:
+    raise ValueError('Rootfs download and guest-base pins disagree')
+archive = download(row, Path('downloads/archlinuxarm') / row['fileName'], verify_patch=True)
+with tarfile.open(archive, 'r|gz') as source:
+    for member in source:
+        if not member.isfile():
+            continue
+        name = member.name.removeprefix('./')
+        if name.startswith('var/lib/pacman/local/'):
+            source.extract(member, root, filter='data')
+        elif re.fullmatch(r'usr/lib/libalpm\.so\.[0-9.]+', name):
+            with (root.parent / 'baseline-alpm').open('xb') as target:
+                shutil.copyfileobj(source.extractfile(member), target)
+PY
+local_db=$ROOT/var/lib/pacman/local
+[[ -s $local_db/ALPM_DB_VERSION ]]
+list_db() { find "$local_db" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort; }
+list_db > "$WORK/before"
 
-echo "seeding pacman local db from $(basename "$zst")"
-# Only the ALPM local database: lets -S skip packages already in the tarball.
-# Official rootfs tar entries are prefixed with ./
-tar --zstd --warning=no-unknown-keyword -xf "$zst" -C "$ROOT" ./var/lib/pacman
-find "$ROOT/var/lib/pacman/local" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
-  | LC_ALL=C sort > "$LOCAL_DB_BEFORE"
-
+# Only the pinned Arch Linux ARM signer is trusted; the host keyring is never used.
+key=$(build_input tools.linux.archArmKeyring.file)
+printf '%s  %s\n' "$(build_input tools.linux.archArmKeyring.sha256)" "$key" | sha256sum -c -
+gpg --batch --no-default-keyring --keyring "$GNUPGHOME/pubring.gpg" --import "$key"
+printf '68B3537F39A313B3E574D06777193F152BDBE6A6:6:\n' | gpg --batch --import-ownertrust
+gpg --batch --check-trustdb
 cat > "$CONF" <<EOF
 [options]
 Architecture = aarch64
-SigLevel = Never
-LocalFileSigLevel = Never
-CheckSpace
-HoldPkg = pacman glibc
-DownloadUser = root
+SigLevel = Required DatabaseOptional
 DisableSandbox
-HookDir = $EMPTY_HOOKS
-
+HookDir = $WORK/hooks
 EOF
-
-repositories="$(build_input upstream.guestBase.repositories)"
-mirrors="$(build_input upstream.guestBase.mirrors)"
-while IFS= read -r repository; do
-  printf '[%s]\n' "$repository" >> "$CONF"
-  while IFS= read -r mirror; do
-    printf 'Server = %s\n' "$mirror" >> "$CONF"
-  done <<< "$mirrors"
+repositories=$(build_input upstream.guestBase.repositories)
+mirrors=$(build_input upstream.guestBase.mirrors)
+while IFS= read -r repo; do
+    printf '[%s]\n' "$repo" >> "$CONF"
+    while IFS= read -r mirror; do printf 'Server = %s\n' "$mirror" >> "$CONF"; done <<< "$mirrors"
 done <<< "$repositories"
 
-# All transactions target the overlay; the shared helper keeps target package
-# trust and logs in the project rather than touching the host pacman state.
-arch_pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" -Sy
+# fakeroot supplies filesystem metadata, not privileges. Mask every packaged
+# hook before extraction: --noscriptlet alone does not disable ALPM hooks.
+pac=(pacman --config "$CONF" --root "$ROOT" --cachedir "$WORK/packages"
+     --logfile "$WORK/pacman.log" --gpgdir "$GNUPGHOME" --noconfirm --needed --noscriptlet)
+fakeroot "${pac[@]}" -Syuw "${PACKAGES[@]}"
+for package in "$WORK"/packages/*.pkg.tar.*; do
+    [[ $package != *.sig ]] || continue
+    bsdtar -tf "$package" | sed -nE 's@^(\./)?usr/share/libalpm/hooks/([^/]+\.hook)$@\2@p' >> "$WORK/hooks.txt"
+done
+while IFS= read -r hook; do ln -sfT /dev/null "$WORK/hooks/$hook"; done < "$WORK/hooks.txt"
+fakeroot -s "$WORK/owners" "${pac[@]}" -Su "${PACKAGES[@]}"
 
-arch_pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" \
-  --noconfirm --noscriptlet --needed -Su "${PACKAGES[@]}"
+# If pacman was not upgraded the baseline supplies libalpm. Compare SONAME,
+# not the fully versioned filename (e.g. libalpm.so.16.0.1).
+lib=$ROOT/usr/lib/$yay_alpm
+if [[ ! -f $lib ]]; then
+    [[ ! -e $ROOT/usr/lib/libalpm.so && ! -e $ROOT/usr/bin/pacman ]] || {
+        echo "Overlay pacman does not provide $yay_alpm" >&2; exit 4;
+    }
+    lib=$WORK/baseline-alpm
+fi
+readelf -h "$lib" | grep 'Machine:.*AArch64'
+soname=$(readelf -d "$lib" | sed -n 's/.*(SONAME).*\[\([^]]*\)\].*/\1/p')
+[[ $soname == "$yay_alpm" ]] || { echo "yay requires $yay_alpm, got $soname" >&2; exit 4; }
 
-# This delta contains no baseline shell and its packages are ARM binaries:
-# host pacman cannot execute their chroot hooks. Fontconfig's configuration
-# hook is pure Bash/file operations, so run the installed upstream script on
-# the host with guest-relative inputs. It emits guest-absolute symlinks for
-# the overlay; no guest executable, font alias or application override needed.
-(
-  cd "$ROOT"
-  [[ -f usr/share/libalpm/scripts/40-fontconfig-config ]]
-  defaults=(usr/share/fontconfig/conf.default/*.conf)
-  [[ -e "${defaults[0]}" ]]
-  printf '%s\n' "${defaults[@]}" | \
-    bash -e usr/share/libalpm/scripts/40-fontconfig-config "$ROOT/etc/fonts/conf.d"
-  for config in "${defaults[@]}"; do
-    [[ -L "etc/fonts/conf.d/${config##*/}" ]]
-  done
-)
-
-# foot default theme: Latin + CJK fallback, no DPI scaling (XR 1920x1080).
-mkdir -p "$ROOT/etc/xdg/foot"
+# Recreate the default links as data; never execute package shell code.
+mkdir -p "$ROOT/etc/fonts/conf.d" "$ROOT/etc/xdg/foot"
+for config in "$ROOT"/usr/share/fontconfig/conf.default/*.conf; do
+    [[ -f $config ]]
+    ln -sfT "${config#"$ROOT"}" "$ROOT/etc/fonts/conf.d/${config##*/}"
+done
 cat > "$ROOT/etc/xdg/foot/foot.ini" <<'EOF'
 [main]
 font=DejaVu Sans Mono:size=14,WenQuanYi Micro Hei:size=14
 dpi-aware=no
 EOF
+install -Dm755 "$WORK/yay" "$ROOT$(build_input upstream.guestBase.yay.installPath)"
+install -Dm644 "$CACHE/$YAY_LICENSE" "$ROOT/usr/local/share/licenses/yay/LICENSE"
+metadata=$ROOT/usr/local/share/spatialdesktop
+mkdir -p "$metadata"
+"${pac[@]}" -Sql | sort -u > "$metadata/arm-sync-names-v1.txt"
+rm -rf -- "$ROOT/var/lib/pacman/sync"
+printf '%s\n' "$REVISION" "yay=$YAY_VER" "${PACKAGES[@]}" > "$metadata/guest-base-v1"
+# Tar overlays cannot remove superseded per-version local database directories.
+list_db > "$WORK/after"
+comm -23 "$WORK/before" "$WORK/after" > "$metadata/guest-base-superseded-local-db-v1"
+[[ -x $ROOT/usr/bin/foot && -s $ROOT/usr/share/swcatalog/xml/extra.xml.gz ]]
 
-# yay aarch64 official binary (GPL-3.0). Not an ALPM package: lives next to
-# guest-init under /usr/local so pacman upgrades cannot clobber it.
-if [[ ! -f "$CACHE/$YAY_TGZ" ]]; then
-  curl -fsSL --retry 5 -o "$CACHE/$YAY_TGZ" "$YAY_URL"
-fi
-mkdir -p "$WORK/yay"
-tar -xzf "$CACHE/$YAY_TGZ" -C "$WORK/yay" --strip-components=1
-install -Dm755 "$WORK/yay/yay" "$ROOT/usr/local/bin/yay"
-if [[ -f "$WORK/yay/LICENSE" ]]; then
-  install -Dm644 "$WORK/yay/LICENSE" "$ROOT/usr/local/share/licenses/yay/LICENSE"
-fi
-
-mkdir -p "$ROOT/usr/local/share/spatialdesktop"
-# ARM sync package names for the store offline filter. Must run before the
-# sync databases are deleted from the overlay root.
-arch_pacman --config "$CONF" -r "$ROOT" -Sql | LC_ALL=C sort -u \
-  > "$ROOT/usr/local/share/spatialdesktop/arm-sync-names-v1.txt"
-# Product overlay must not ship pacman sync databases: their filenames go
-# stale and later on-device transactions 404. Keep the local database.
-rm -f "$ROOT/var/lib/pacman/sync"/*.db \
-  "$ROOT/var/lib/pacman/sync"/*.db.sig \
-  "$ROOT/var/lib/pacman/sync"/*.db.part \
-  "$ROOT/var/lib/pacman/sync"/*.db.sig.part
-{
-  echo "$REVISION"
-  echo "foot"
-  echo "yay=$YAY_VER"
-  printf '%s\n' "${PACKAGES[@]}"
-} > "$ROOT/usr/local/share/spatialdesktop/guest-base-v1"
-
-# A tar overlay can replace files and add the new ALPM entry, but it cannot
-# express deletion of the old per-version local database directory. Record the
-# exact directories removed by pacman while building this delta. RootfsManager
-# deletes only these validated basenames after extraction, keeping the local
-# database at one entry per installed package.
-find "$ROOT/var/lib/pacman/local" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
-  | LC_ALL=C sort > "$WORK/local-db-after.txt"
-comm -23 "$LOCAL_DB_BEFORE" "$WORK/local-db-after.txt" \
-  > "$ROOT/usr/local/share/spatialdesktop/guest-base-superseded-local-db-v1"
-
-if [[ ! -x "$ROOT/usr/bin/foot" ]]; then
-  echo "FATAL: overlay missing /usr/bin/foot" >&2
-  exit 3
-fi
-if [[ ! -x "$ROOT/usr/local/bin/yay" ]]; then
-  echo "FATAL: overlay missing /usr/local/bin/yay" >&2
-  exit 3
-fi
-if [[ ! -f "$ROOT/usr/share/swcatalog/xml/extra.xml.gz" ]]; then
-  echo "FATAL: overlay missing /usr/share/swcatalog/xml/extra.xml.gz" >&2
-  exit 3
-fi
-
-# SONAME gate: yay must link the same libalpm as the overlay/rootfs pacman.
-if command -v llvm-readelf >/dev/null 2>&1; then
-  READELF=llvm-readelf
-elif command -v aarch64-linux-gnu-readelf >/dev/null 2>&1; then
-  READELF=aarch64-linux-gnu-readelf
-else
-  READELF=readelf
-fi
-yay_alpm="$($READELF -d "$ROOT/usr/local/bin/yay" | sed -n 's/.*NEEDED.*\[\(libalpm\.so\.[0-9]*\)\].*/\1/p' | head -n1)"
-root_alpm=""
-if [[ -e "$ROOT/usr/lib/libalpm.so" ]]; then
-  root_alpm="$(basename "$(readlink -f "$ROOT/usr/lib/libalpm.so")")"
-fi
-# libalpm may live only in the official rootfs, not the overlay. Record the
-# yay NEEDED either way; mismatch against overlay libalpm is fatal when present.
-if [[ -n "$root_alpm" && -n "$yay_alpm" && "$root_alpm" != "$yay_alpm" ]]; then
-  echo "FATAL: yay NEEDED $yay_alpm but overlay libalpm is $root_alpm" >&2
-  exit 4
-fi
-echo "yay NEEDED ${yay_alpm:-unknown}; overlay libalpm ${root_alpm:-not-in-overlay}"
-
-echo "packing overlay tar.zst"
-out="$CACHE/guest-base.tar.zst"
-rm -f "$out"
-tar -C "$ROOT" -cf - . | zstd -T0 -19 -o "$out"
-sha="$(sha256sum "$out" | awk '{print $1}')"
-size="$(stat -c%s "$out")"
-entries="$(tar --zstd -tf "$out" | wc -l)"
-
-cat > "$CACHE/guest-base-manifest.json" <<EOF
-{
-  "schemaVersion": 1,
-  "revision": "$REVISION",
-  "recipeSha256": "$recipe_sha",
-  "rootfsAssetSha256": "$rootfs_asset_sha",
-  "yayVersion": "$YAY_VER",
-  "yayAlpmNeeded": "${yay_alpm:-}",
-  "asset": "guest-base.tar.zst",
-  "assetSha256": "$sha",
-  "assetBytes": $size,
-  "entryCount": $entries,
-  "packages": [$(printf '"%s",' "${PACKAGES[@]}" | sed 's/,$//')]
-}
-EOF
-
-echo "guest-base OK: $out sha256=$sha bytes=$size entries=$entries"
+out=$STAGE/guest-base.tar.zst
+fakeroot -i "$WORK/owners" tar --numeric-owner -C "$ROOT" -cf - . | zstd -T2 -19 -o "$out"
+sha=$(sha256sum "$out" | cut -d' ' -f1)
+size=$(stat -c%s "$out")
+entries=$(tar --zstd -tf "$out" | wc -l)
+jq -n --arg revision "$REVISION" --arg recipe "$(sha256sum "$0" | cut -d' ' -f1)" \
+    --arg rootfs "$rootfs_sha" --arg yay "$YAY_VER" --arg alpm "$yay_alpm" --arg sha "$sha" \
+    --argjson size "$size" --argjson entries "$entries" --args \
+    '{schemaVersion:1, revision:$revision, recipeSha256:$recipe, rootfsAssetSha256:$rootfs,
+      yayVersion:$yay, yayAlpmNeeded:$alpm, asset:"guest-base.tar.zst", assetSha256:$sha,
+      assetBytes:$size, entryCount:$entries, packages:$ARGS.positional}' "${PACKAGES[@]}" \
+    > "$STAGE/guest-base-manifest.json"
+mv -T "$out" "$CACHE/guest-base.tar.zst"
+mv -T "$STAGE/guest-base-manifest.json" "$CACHE/guest-base-manifest.json"
+echo "guest-base OK: $CACHE/guest-base.tar.zst sha256=$sha bytes=$size entries=$entries"

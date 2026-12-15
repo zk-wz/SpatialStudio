@@ -3,18 +3,18 @@
 set -euo pipefail
 app_dir="$(cd "$(dirname "$0")" && pwd)"
 work="$app_dir/workspace/$1"
-project="$(cd "$app_dir/../../.." && pwd)"
 sysroot="$work/sysroot"
-llvm="$project/tools/android-sdk/ndk/29.0.13599879/toolchains/llvm/prebuilt/linux-x86_64/bin"
-rust="$project/tools/rustup-home/toolchains/1.90.0-x86_64-unknown-linux-gnu/bin"
-[[ -f "$sysroot/.recipe-input.json" && -d "$work/source" ]]
-[[ "$($rust/rustc --version)" == 'rustc 1.90.0 '* ]]
+llvm="${ANDROID_NDK_HOME:?}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+crt=$(aarch64-linux-gnu-gcc -print-file-name=crtbeginS.o)
+[[ -f "$crt" && -f "$sysroot/.recipe-input.json" && -d "$work/source" ]]
+export CARGO_HOME="$work/cargo-home"
+RUSTUP_TOOLCHAIN=$(jq -er .build.rustVersion "$app_dir/versions/$1.json")
+export RUSTUP_TOOLCHAIN
+rustc=$(rustup which rustc)
+rust=${rustc%/*}
 export TMPDIR="$work/tmp"
 export XDG_CACHE_HOME="$work/cache"
 export MOZBUILD_STATE_PATH="$work/mozbuild"
-export CARGO_HOME="$project/tools/cargo-home"
-export RUSTUP_HOME="$project/tools/rustup-home"
-export RUSTUP_TOOLCHAIN=1.90.0
 export MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=pip
 export MOZ_NOSPAM=1
 mkdir -p "$TMPDIR" "$XDG_CACHE_HOME" "$MOZBUILD_STATE_PATH" "$work/host-tools"
@@ -50,8 +50,8 @@ fi
 export PKG_CONFIG_PATH=""
 export PKG_CONFIG_SYSROOT_DIR="$sysroot"
 export PKG_CONFIG_LIBDIR="$sysroot/usr/lib/pkgconfig:$sysroot/usr/share/pkgconfig"
-export CC="$llvm/clang --target=aarch64-linux-gnu --sysroot=$sysroot --gcc-install-dir=/usr/lib/gcc/aarch64-linux-gnu/16.1.0 -L$sysroot/usr/lib -B$sysroot/usr/lib/"
-export CXX="$llvm/clang++ --target=aarch64-linux-gnu --sysroot=$sysroot --gcc-install-dir=/usr/lib/gcc/aarch64-linux-gnu/16.1.0 -L$sysroot/usr/lib -B$sysroot/usr/lib/"
+export CC="$llvm/clang --target=aarch64-linux-gnu --sysroot=$sysroot --gcc-install-dir=${crt%/*} -L$sysroot/usr/lib -B$sysroot/usr/lib/"
+export CXX="$llvm/clang++ --target=aarch64-linux-gnu --sysroot=$sysroot --gcc-install-dir=${crt%/*} -L$sysroot/usr/lib -B$sysroot/usr/lib/"
 export HOST_CC="$llvm/clang"
 export HOST_CXX="$llvm/clang++"
 export AR="$llvm/llvm-ar"

@@ -27,8 +27,7 @@ local.properties
 # --- docs/ 全量上传，不要在此排除 ---
 
 # --- 上游：git 仓库走 submodule；tarball / 构建缓存仍忽略 ---
-# smithay / proot 由 .gitmodules 固定 commit；补丁在 patches/
-upstream/talloc-2.4.3/
+# Smithay 由 .gitmodules 固定 commit；补丁在 patches/
 # foot 源码不是产品构建输入（guest-base 走 pacman overlay）
 upstream/foot-1.27.0/
 upstream/build/

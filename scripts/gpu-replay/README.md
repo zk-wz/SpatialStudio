@@ -6,7 +6,7 @@
 
 ```bash
 python3 scripts/gpu-replay/prepare.py
-bash scripts/run-arch-native-linux.sh scripts/gpu-replay/build.sh 4
+bash scripts/run-arch-linux.sh scripts/gpu-replay/build.sh 4
 python3 scripts/gpu-replay/test_control.py
 python3 scripts/gpu-replay/device.py stage --scenario reload
 ```

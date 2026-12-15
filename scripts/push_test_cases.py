@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the prepared test tree to Debug Android or the persistent local guest home."""
+"""Copy the prepared test tree to the Debug Android guest home."""
 from __future__ import annotations
 
 import argparse
@@ -14,7 +14,6 @@ import uuid
 from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT
 
 DATASET = REPO_ROOT / "SpatialStudioTestCases"
-LOCAL_HOME = REPO_ROOT / "tmp/benchmark-emulator/home"
 TREE_NAME = "SpatialStudioTestCases"
 
 
@@ -39,7 +38,7 @@ def entries(root: Path, selection: str) -> list[Path]:
 
 def operation_script(home: str, archive: str, stage: str, mode: str, selection: str,
                      paths: list[Path], root: Path) -> str:
-    """All destinations use this shell operation, including the local emulator."""
+    """Prepare a run-as script with checked guest home and destination paths."""
     q = shlex.quote
     base = f"{home}/{TREE_NAME}"
     lines = ["set -eu"]
@@ -89,20 +88,13 @@ def device_script(adb: Adb, script: str, *, binary: bool = False, package: str =
     return result.stdout
 
 
-def sync(target: str, mode: str, selection: str, *, root: Path = DATASET,
-         local_home: Path = LOCAL_HOME, dry_run: bool = False, package: str = PACKAGE,
-         adb: Adb | None = None) -> int:
-    if package not in (PACKAGE, PACKAGE + ".initialization") or (target == "local" and package != PACKAGE):
-        raise ValueError("只允许正式Debug应用或独立初始化验证应用；本地模拟器不接受package覆盖。")
+def sync(mode: str, selection: str, *, root: Path = DATASET, dry_run: bool = False,
+         package: str = PACKAGE, adb: Adb | None = None) -> int:
+    if package not in (PACKAGE, PACKAGE + ".initialization"):
+        raise ValueError("只允许正式Debug应用或独立初始化验证应用。")
     paths = entries(root, selection)
-    home = str(local_home) if target == "local" else ""
     guest_home = "~"
-    if target == "local":
-        if not local_home.is_dir() or not (local_home.parent / "state.json").is_file():
-            raise ValueError("本地模拟器未初始化；先运行 ./scripts/local-emulator-linux.sh import-apk。")
-        existing = {p.relative_to(local_home / TREE_NAME).as_posix()
-                    for p in (local_home / TREE_NAME).rglob("*")}
-    elif not dry_run:
+    if not dry_run:
         if adb is None:
             adb = Adb.connect()
         _, guest_home, home = adb.guest_account(package)
@@ -116,8 +108,8 @@ def sync(target: str, mode: str, selection: str, *, root: Path = DATASET,
     if mode == "diff":
         paths = [path for path in paths if path.relative_to(root).as_posix() not in existing]
     count = sum(path.is_file() for path in paths)
-    print(f"目标：{target}；方式：{mode}；Guest：{guest_home}/{TREE_NAME}/{selection}")
-    print(f"待复制 {count} 个文件。" + ("（设备 dry-run 未读取目标，列出本地候选）" if dry_run and target == "device" else ""))
+    print(f"目标：device；方式：{mode}；Guest：{guest_home}/{TREE_NAME}/{selection}")
+    print(f"待复制 {count} 个文件。" + ("（设备 dry-run 未读取目标，列出本地候选）" if dry_run else ""))
     if dry_run:
         return count
     tmp = REPO_ROOT / "tmp"
@@ -128,27 +120,23 @@ def sync(target: str, mode: str, selection: str, *, root: Path = DATASET,
         with tarfile.open(archive, "w", format=tarfile.GNU_FORMAT) as bundle:
             for path in paths:
                 bundle.add(path, arcname=path.relative_to(root).as_posix(), recursive=False)
-        if target == "local":
-            script = operation_script(home, str(archive), str(work / "stage"), mode, selection, paths, root)
-            subprocess.run(["bash", "-c", script], check=True)
-        else:
-            remote = f"/data/local/tmp/spatial-test-cases-{uuid.uuid4().hex}"
-            stage = f"files/.test-case-transfer-{uuid.uuid4().hex}"
-            script_path = work / "copy.sh"
-            script_path.write_text(operation_script(home, remote + ".tar", stage, mode, selection, paths, root))
-            try:
-                adb.command(["push", str(archive), remote + ".tar"], timeout=600)
-                adb.command(["push", str(script_path), remote + ".sh"])
-                device_script(adb, f"sh {shlex.quote(remote + '.sh')}", package=package)
-            finally:
-                adb.shell(f"rm -f {remote}.tar {remote}.sh", check=False)
+        remote = f"/data/local/tmp/spatial-test-cases-{uuid.uuid4().hex}"
+        stage = f"files/.test-case-transfer-{uuid.uuid4().hex}"
+        script_path = work / "copy.sh"
+        script_path.write_text(operation_script(home, remote + ".tar", stage, mode, selection, paths, root))
+        try:
+            adb.command(["push", str(archive), remote + ".tar"], timeout=600)
+            adb.command(["push", str(script_path), remote + ".sh"])
+            device_script(adb, f"sh {shlex.quote(remote + '.sh')}", package=package)
+        finally:
+            adb.shell(f"rm -f {remote}.tar {remote}.sh", check=False)
     print("复制完成。")
     return count
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="上传测试集；diff 仅比较相对路径名称，不覆盖同名文件、不删除目标独有文件。")
-    parser.add_argument("target", choices=["device", "local"], help="Debug 应用或本地模拟器")
+    parser.add_argument("target", choices=["device"], help="Debug 应用")
     parser.add_argument("action", nargs="?", default="diff", help="all、diff 或测试集内要替换的相对路径")
     parser.add_argument("--dry-run", action="store_true", help="只显示计划，不复制")
     parser.add_argument("--package", choices=(PACKAGE, PACKAGE + ".initialization"), default=PACKAGE,
@@ -161,7 +149,7 @@ def main() -> None:
     if mode == "replace" and str(PurePosixPath(action)) == ".":
         parser.error("整体替换请使用 all。")
     try:
-        sync(args.target, mode, "." if mode in ("all", "diff") else str(PurePosixPath(action)), dry_run=args.dry_run, package=args.package)
+        sync(mode, "." if mode in ("all", "diff") else str(PurePosixPath(action)), dry_run=args.dry_run, package=args.package)
     except (ValueError, DeviceError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"测试集复制失败：{error}\n")
 

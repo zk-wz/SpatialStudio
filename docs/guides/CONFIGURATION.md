@@ -4,7 +4,7 @@
 
 ## 首次配置
 
-Docker 的 `./sbk init device`、`./sbk debug` 和 `./sbk pico device list` 不需要手工配置。仅在自部署、指定特殊设备连接或使用本地应用中心等功能时复制参考配置；已有 `spatialstudio.local.toml` 时直接编辑，避免覆盖本机设置。
+Docker 构建用 `./sbk init`、`./sbk debug`。设备操作用宿主 PICO CLI 和 ADB。仅在自部署、非标准服务端口或本地应用中心等场景复制参考配置；已有 `spatialstudio.local.toml` 时直接编辑，避免覆盖本机设置。
 
 ```bash
 cp spatialstudio.local.example.toml spatialstudio.local.toml
@@ -25,11 +25,7 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 | 配置项 | 如何选择 |
 |---|---|
 | `device.serial` | 默认设备序列号；使用真机指南中的显式 `-s` 命令时必须填写 |
-| `adb.mode` | USB 由 Windows 持有时用 `windows`，已附加到 WSL/Linux 时用 `local` |
-| `adb.linux_executable` / `adb.windows_executable` | 对应平台的 adb 路径，示例路径按本机修改 |
-| `adb.server_host` / `adb.server_port` | Windows 模式通常用 `auto` 取得 WSL 默认网关，端口通常为 `5037` |
-| `windows.xserver.display` | `inherit` 优先用宿主 Wayland，否则复用 `DISPLAY`；`auto` 或固定地址选择 X11 |
-| `windows.xserver.auto_start` | 是否自动启动配置的 X Server；默认 `false` |
+| `adb.server_port` | `scripts/adb-linux.sh` 使用的宿主 ADB 端口，默认 `5037`；旧配置 `[adb]` 下仅保留此项 |
 | `timeouts.*` | 设备连接、应用开窗和媒体播放的等待时间，通常保留默认值 |
 | `gitcode.owner` / `gitcode.repo` / `gitcode.token_file` | GitCode 目标仓库与项目内令牌文件路径；凭据、发布及清理统一见[GitCode 制品管理](GITCODE.md) |
 
@@ -37,7 +33,9 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 
 以下仅用于非容器自部署。`./sbk --local debug` 需要 JDK 17、SDK 36、Build Tools 36.1.0、NDK 30.0.16248370、Rust 1.100.1 和 `versions/manifest.json` 中的工具；安装 GNU AArch64 交叉编译器、wayland-scanner 和 wayland-protocols 后不需要 pacman。Android SDK 按可选 `toolchain.android_sdk`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android info sdk` 的顺序解析；没有 Android CLI 时尝试 `~/Android/Sdk`。NDK 优先使用可选 `toolchain.android_ndk` 或标准 NDK 环境变量，否则优先定位锁定版本。JDK 使用可选 `toolchain.java_home`、`JAVA_HOME` 或 PATH 中 `javac` 所属安装。
 
-默认复用 `~/.gradle` 中的 Wrapper、Android/PICO Maven 制品，以及全局 Rust/Cargo、Meson/Ninja 和 Zig；已有 `GRADLE_USER_HOME`、`CARGO_HOME`、`RUSTUP_HOME` 保持有效。项目 bootstrap 不安装 Android/PICO CLI 或局部 skill，不改全局 skill 配置；PICO CLI 及插件按下节单独准备。缺失 Zig 时将锁定版本安装到用户数据目录，并通过 `~/.local/bin/zig` 共享。Arch 复用全局交叉编译器和 pacman；Ubuntu 使用项目内固定 Arch 构建域。Linux 宿主工具 host-proot、签名目标包的独立 keyring/sysroot 与构建产物仍留在项目内。
+自部署复用 `~/.gradle` 中的 Wrapper、Android/PICO Maven 制品，以及全局 Rust/Cargo、Meson/Ninja 和 Zig；已有 `GRADLE_USER_HOME`、`CARGO_HOME`、`RUSTUP_HOME` 保持有效。项目 bootstrap 不安装 Android/PICO CLI 或局部 skill，不改全局 skill 配置。PICO CLI 及插件按下节单独准备。缺失 Zig 时将锁定版本安装到用户数据目录，并通过 `~/.local/bin/zig` 共享。
+
+`./scripts/test-package-pages-linux.sh` 和 `./scripts/fetch-guest-base-linux.sh` 使用非 root Docker 容器，不需要宿主 pacman、Android SDK 或本机配置。前者离线测试容器 libalpm；后者仅供[初始补丁维护](PATCH-AND-APK-BUILD.md#固定基础rootfs)，不属于日常构建。已有本机配置请移除旧的 `[windows.xserver]` 表，保留独立的 `[windows.network]`。
 
 需要覆盖自动发现时，在不提交的 `spatialstudio.local.toml` 添加所需字段；未覆盖的字段保持自动发现：
 
@@ -57,7 +55,7 @@ bash SpatialStudio/gradlew -p SpatialStudio assembleDebug
 
 ## PICO CLI 与 Agent 插件
 
-`./sbk init device` 单独配置设备工具卷，凭据不挂进构建容器。`./sbk pico` 后直接跟官方 CLI 参数。仅使用 omp 的现有插件；无需为绕过 CLI 的 Host 检测而初始化其他 Agent。Linux 的 Primer 不支持完整环境探测，使用实际入口核验：
+在宿主安装 PICO CLI 和 ADB，见 [SpatialBuildKit 设备说明](https://github.com/zk-wz/SpatialBuildKit#设备)。`./sbk pico` 后直接跟官方 CLI 参数。仅使用 omp 的现有插件；无需为绕过 CLI 的 Host 检测而初始化其他 Agent。Linux 的 Primer 不支持完整环境探测，使用实际入口核验：
 
 ```bash
 ./sbk pico --version
@@ -69,35 +67,7 @@ bash SpatialStudio/gradlew -p SpatialStudio assembleDebug
 
 ## ADB 连接
 
-容器调试使用 `./sbk pico device connect IP:端口`，或通过 `SBK_USB` 指向 Linux 中已附加的 USB 设备节点。`./sbk adb` 共享同一个隔离的设备服务。以下为原生自部署时的可选配置。
-
-按 USB 所在环境选择一份配置片段，路径替换为本机工具路径。
-
-### Windows USB ADB
-
-适用于 WSL2 NAT 网络、设备 USB 由 Windows 持有的环境。
-
-```toml
-[adb]
-mode = "windows"
-linux_executable = "~/Android/Sdk/platform-tools/adb"
-windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"
-server_host = "auto"
-server_port = 5037
-```
-
-脚本自动启动 Windows adb，必要时重启服务以允许 WSL 连接。Windows 防火墙只放行当前 WSL NAT 子网，配置方法见[开发环境说明](../research/development-environment.md#6-ide-与真机工具)。
-
-### WSL/Linux USB ADB
-
-适用于设备 USB 已附加到 WSL/Linux 的环境。
-
-```toml
-[adb]
-mode = "local"
-linux_executable = "~/Android/Sdk/platform-tools/adb"
-server_port = 5037
-```
+`./sbk adb` 和 `scripts/adb-linux.sh` 默认用宿主 PATH 中的 `adb`，也可用 `ADB_PATH` 覆盖。Linux 原生 USB 使用 Platform Tools；WSL 若由 Windows 持有 USB，在 WSL PATH 中将 SpatialBuildKit 的 `wsl-adb` 安装为 `adb`，并提供 `adb.exe`。不需要添加 USB 设备节点、改防火墙或重启 ADB。应用中心专用的 `windows.network.loopback_relay_executable` 仅在确实需要跨宿主回环转发时配置。
 
 ### 检查连接
 
@@ -108,26 +78,3 @@ server_port = 5037
 ```
 
 列表为空时检查 USB 归属和连接配置；显示 `unauthorized` 时在设备上允许调试。
-
-## 本地显示环境
-
-仅使用[本地模拟器](LOCAL-EMULATOR.md)时需要。模拟器通过宿主 Wayland 或 X Server 显示桌面。
-
-### 继承宿主显示
-
-默认 `display="inherit"` 优先使用 WSLg Wayland，没有有效 Wayland 时复用 `DISPLAY`。不需要独立 Windows X Server 时，可删除整个 `[windows.xserver]` 配置表。
-
-### 独立 Windows X Server
-
-需要 X11 时可安装 [VcXsrv](https://sourceforge.net/projects/vcxsrv/)，并配置：
-
-```toml
-[windows.xserver]
-auto_start = false
-executable = "/mnt/c/Program Files/VcXsrv/xlaunch.exe"
-arguments = []
-display = "auto"
-startup_wait_seconds = 5
-```
-
-`auto` 通过 WSL 默认网关连接，也可改为固定 X11 地址。默认需要手动启动 X Server；自动启动时将 `auto_start` 改为 `true`，并填写可无交互执行的 `executable` 和 `arguments`。配置完成后按模拟器指南启动桌面。

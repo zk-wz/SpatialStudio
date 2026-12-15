@@ -27,7 +27,7 @@ git ls-remote --exit-code origin refs/heads/vibelab
 ./sbk --local snapshot --pinned
 ```
 
-3. 保留开发端锁定的 Smithay 补丁、主机 PRoot 和现有工作树。生产失败时按首个错误检查上游重放、ARM sysroot、环境覆盖和 JNI 导出，不用旧二进制替换，不手改通过标记。云端不得执行这些生产任务。
+3. 保留开发端锁定的 Smithay 补丁和现有工作树。生产失败时按首个错误检查上游重放、ARM sysroot、环境覆盖和 JNI 导出，不用旧二进制替换，不手改通过标记。云端不得执行这些生产任务。
 4. 只验包时用 `./sbk release --pinned`，或运行默认 Android 工作流且不发布。指纹失效要从已提交输入 `./sbk prepare` 或在工作流勾选 `rebuild`，验包后按指南锁定新组件。只有明确授权更新 `vibelab` 才从默认分支勾选 `publish` 或发布版本标签。核对工作流显示的 SHA 与远端一致。不能把普通开发仓库的 push 授权当成发布授权；不覆盖旧提交、不强推、不合并回开发分支。
 
 ## 验证候选并交接

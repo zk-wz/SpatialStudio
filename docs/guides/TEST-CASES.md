@@ -22,14 +22,10 @@
 
 ## 上传测试集
 
-真机先完成 Debug APK 与 rootfs 安装，本地模拟器先完成 APK 导入。真机上传目标为当前 UID 1000 账户的 `$HOME/SpatialStudioTestCases/`；独立本地模拟器仍按其测试夹具路径供给。
+真机先完成 Debug APK 与 rootfs 安装。上传目标为当前 UID 1000 账户的 `$HOME/SpatialStudioTestCases/`。
 
 ```text
-用法：./scripts/push-test-case-linux.sh {device|local} {all|diff|<file_path>}
-
-目标：
-    device       真机
-    local        本地模拟器
+用法：./scripts/push-test-case-linux.sh device {all|diff|<file_path>}
 
 方式：
     all          删除目标旧测试集，再上传全部内容
@@ -45,16 +41,16 @@
 
 ## 更新测试集
 
-临时添加文件时，放入 `SpatialStudioTestCases/` 后补充上传；更新同名文件时，指定其相对路径。下面两种命令按需选择，模拟器将 `device` 改为 `local`：
+临时添加文件时，放入 `SpatialStudioTestCases/` 后补充上传；更新同名文件时，指定其相对路径。下面两种命令按需选择：
 
 ```bash
 ./scripts/push-test-case-linux.sh device diff
 ./scripts/push-test-case-linux.sh device text/utf8-sample.txt
 ```
 
-需要长期保留的素材按上方维护规则加入 `test-cases/`，再生成并上传。设备或模拟器中的编辑不会回写本地目录，需要保留时先取回文件。
+需要长期保留的素材按上方维护规则加入 `test-cases/`，再生成并上传。设备中的编辑不会回写本地目录，需要保留时先取回文件。
 
-上传后按[真机应用指南](DEVICE-APPS.md)或[本地模拟器指南](LOCAL-EMULATOR.md)打开文件。
+上传后按[真机应用指南](DEVICE-APPS.md)打开文件。
 
 独立首次初始化验证使用相同上传入口，明确指定该Debug安装标识；默认仍为正常应用，其他package会被拒绝：
 

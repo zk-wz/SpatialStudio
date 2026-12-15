@@ -11,5 +11,5 @@ for candidate in "$@"; do
     targets+=("$candidate")
 done
 mkdir -p "$cache"
-pacman --config "$config" --root "$root" --dbpath "$root/var/lib/pacman" --cachedir "$cache" --noconfirm -Syyuw --needed "${targets[@]}"
+fakeroot pacman --config "$config" --root "$root" --dbpath "$root/var/lib/pacman" --cachedir "$cache" --noconfirm -Syyuw --needed "${targets[@]}"
 pacman --config "$config" --root "$root" --dbpath "$root/var/lib/pacman" --cachedir "$cache" -Sup --print-format '%r|%n|%v|%f' "${targets[@]}" > /work/tmp/appcenter-first/solution.txt

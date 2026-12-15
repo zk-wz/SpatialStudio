@@ -58,7 +58,7 @@ Swan 在实验程序直接调用 accept 时触发编号 202 的系统调用限�
 
 ## 产品路线
 
-Spatial Runtime（SRT）是唯一产品后端。Debug 和 Release 由同一 spatial-runtime 源码构建 libspatial_runtime.so。普通包从各构建任务收集 SRT、guest-init 与 libxkbcommon，实验包复用同一份 SRT 二进制并独立提供样本、对照和测量。宿主 Linux 上用于构建域和本地模拟器的工具不进入 APK。数据清除仅限明确要求的设备操作，日常升级沿用原目录。
+Spatial Runtime（SRT）是唯一产品后端。Debug 和 Release 由同一 spatial-runtime 源码构建 libspatial_runtime.so。普通包从各构建任务收集 SRT、guest-init 与 libxkbcommon，实验包复用同一份 SRT 二进制并独立提供样本、对照和测量。构建及补丁维护工具不进入 APK。数据清除仅限明确要求的设备操作，日常升级沿用原目录。
 
 ### 文件系统语义
 

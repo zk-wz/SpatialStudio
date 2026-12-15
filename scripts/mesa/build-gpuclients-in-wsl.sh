@@ -1,69 +1,21 @@
 #!/usr/bin/env bash
 # Cross-build the GPU probe clients (guest-vk-probe, guest-egl-probe) for the
-# Arch ARM guest. Runs INSIDE a Linux host (WSL2 archlinux x86_64 cross path,
-# or aarch64 container native fallback). Never run on the device.
+# Arch ARM guest on the x86-64 build machine. Never run on the device.
 # Links against the fixed ARM sysroot supplied by the selected initial patch.
 set -euo pipefail
 
-REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$REPO/scripts/lib/arch-build-common.sh"
 SRC_DIR="$REPO/native/gpu-probes"
 OUT_DIR="$REPO/tools/gpu-probes"
 BUILD_DIR="$BUILD_ROOT/gpu-probes"
 
-NATIVE=0
-[[ "$(uname -m)" == "aarch64" ]] && NATIVE=1
-
-# Only the isolated fallback provisions a separate host toolchain.
-if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
-  if ! command -v gcc >/dev/null || ! command -v wayland-scanner >/dev/null || [[ ! -f /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml ]]; then
-    pacman -Syu --needed --noconfirm gcc wayland wayland-protocols
-  fi
-  if [[ $NATIVE == 0 ]] && ! command -v aarch64-linux-gnu-gcc >/dev/null; then
-    pacman -S --needed --noconfirm aarch64-linux-gnu-gcc
-  fi
-fi
-for tool in wayland-scanner gcc; do
-  command -v "$tool" >/dev/null || { echo "FATAL: missing host tool: $tool" >&2; exit 2; }
+# The guest ships the Vulkan loader but not its headers. Do not expose Bionic.
+khronos="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
+mkdir -p "$BUILD_DIR/khronos" "$OUT_DIR"
+for group in vulkan vk_video; do
+  ln -sfnT "$khronos/$group" "$BUILD_DIR/khronos/$group"
 done
-
-if [[ $NATIVE == 0 ]]; then
-  command -v aarch64-linux-gnu-gcc >/dev/null || { echo "FATAL: missing global aarch64-linux-gnu-gcc" >&2; exit 2; }
-
-  # Sysroot must exist (Mesa build ran first). Fail fast if not.
-  [[ -d "$SYSROOT/usr/include" ]] || {
-    echo "FATAL: sysroot missing: $SYSROOT (run scripts/build-mesa-linux.sh first)" >&2
-    exit 2
-  }
-  CC="aarch64-linux-gnu-gcc"
-  # Final Guest packages ship the loader but not vulkan-headers. Expose only
-  # Khronos headers after the target includes, never Bionic or Android libraries.
-  khronos="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
-  mkdir -p "$BUILD_DIR/khronos"
-  for group in vulkan vk_video; do
-    ln -sfnT "$khronos/$group" "$BUILD_DIR/khronos/$group"
-  done
-  EXTRA=(-I"$SYSROOT/usr/include" -idirafter "$BUILD_DIR/khronos")
-  VK_LIB="$SYSROOT/usr/lib/libvulkan.so"
-  EGL_LIB="$SYSROOT/usr/lib/libEGL.so"
-  GLES_LIB="$SYSROOT/usr/lib/libGLESv2.so"
-  WAYLAND_LIB="$SYSROOT/usr/lib/libwayland-client.so"
-  WAYLAND_EGL_LIB="$SYSROOT/usr/lib/libwayland-egl.so"
-else
-  if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
-    pacman -S --needed --noconfirm \
-      base-devel wayland wayland-protocols vulkan-icd-loader libglvnd mesa libffi
-  fi
-  CC="gcc"
-  EXTRA=()
-  VK_LIB="-lvulkan"
-  EGL_LIB="-lEGL"
-  GLES_LIB="-lGLESv2"
-  WAYLAND_EGL_LIB="-lwayland-egl"
-  WAYLAND_LIB="-lwayland-client"
-fi
-
-mkdir -p "$BUILD_DIR" "$OUT_DIR"
 
 # xdg-shell client code is generated at build time, never committed.
 # (wayland-scanner 1.26 requires explicit input+output file args.)
@@ -76,22 +28,18 @@ wayland-scanner private-code \
 
 # Use the guest's versioned libc for target symbol versions, not the host
 # cross toolchain's libc or Arch's linker script with absolute GROUP paths.
-LIBC=()
-CFLAGS=(-O2 -std=c11 -Wall -Wextra -I"$BUILD_DIR" "${EXTRA[@]}")
-if [[ $NATIVE == 0 ]]; then
-  LIBC=("$SYSROOT/usr/lib/libc.so.6")
-  CFLAGS+=(-Wl,-rpath-link,"$SYSROOT/usr/lib")
-fi
+CFLAGS=(-O2 -std=c11 -Wall -Wextra -I"$BUILD_DIR" -I"$SYSROOT/usr/include"
+        -idirafter "$BUILD_DIR/khronos" -Wl,-rpath-link,"$SYSROOT/usr/lib")
 
-"$CC" "${CFLAGS[@]}" \
+aarch64-linux-gnu-gcc "${CFLAGS[@]}" \
   -o "$BUILD_DIR/guest-vk-probe" \
   "$SRC_DIR/vk_probe.c" "$BUILD_DIR/xdg-shell-client-protocol.c" \
-  "$VK_LIB" "$WAYLAND_LIB" "${LIBC[@]}"
+  "$SYSROOT"/usr/lib/{libvulkan.so,libwayland-client.so,libc.so.6}
 
-"$CC" "${CFLAGS[@]}" \
+aarch64-linux-gnu-gcc "${CFLAGS[@]}" \
   -o "$BUILD_DIR/guest-egl-probe" \
   "$SRC_DIR/egl_probe.c" "$BUILD_DIR/xdg-shell-client-protocol.c" \
-  "$EGL_LIB" "$GLES_LIB" "$WAYLAND_LIB" "$WAYLAND_EGL_LIB" "${LIBC[@]}"
+  "$SYSROOT"/usr/lib/{libEGL.so,libGLESv2.so,libwayland-client.so,libwayland-egl.so,libc.so.6}
 
 cp "$BUILD_DIR/guest-vk-probe" "$BUILD_DIR/guest-egl-probe" "$OUT_DIR/"
 echo "PROBES-OK: $OUT_DIR"

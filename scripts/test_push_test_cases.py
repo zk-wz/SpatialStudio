@@ -17,11 +17,9 @@ import push_test_cases as cases
 
 
 class CopyTest(unittest.TestCase):
-    def test_unknown_device_package_and_local_package_override_are_rejected(self):
+    def test_unknown_device_package_is_rejected(self):
         with self.assertRaises(ValueError):
-            cases.sync("device", "diff", ".", package="org.example.unknown", dry_run=True)
-        with self.assertRaises(ValueError):
-            cases.sync("local", "diff", ".", package=cases.PACKAGE + ".initialization", dry_run=True)
+            cases.sync("diff", ".", package="org.example.unknown", dry_run=True)
 
     def setUp(self):
         self.work = tempfile.TemporaryDirectory(dir=cases.REPO_ROOT / "tmp")
@@ -29,9 +27,8 @@ class CopyTest(unittest.TestCase):
         self.base = Path(self.work.name)
         self.source = self.base / "SpatialStudioTestCases"
         self.source.mkdir()
-        self.home = self.base / "emulator/home"
+        self.home = self.base / "android/files/linux/home/Tester42"
         self.home.mkdir(parents=True)
-        (self.home.parent / "state.json").write_text("{}")
         self.dest = self.home / cases.TREE_NAME
         self.dest.mkdir()
         (self.source / "中文 空格 '$().txt").write_text("local")
@@ -45,7 +42,7 @@ class CopyTest(unittest.TestCase):
 
     def copy(self, mode, selection="."):
         with contextlib.redirect_stdout(io.StringIO()):
-            return cases.sync("local", mode, selection, root=self.source, local_home=self.home)
+            return cases.sync(mode, selection, root=self.source, adb=self.transport())
 
     def test_diff_preserves_same_names_and_guest_only_files(self):
         self.assertEqual(self.copy("diff"), 1)
@@ -105,17 +102,10 @@ class CopyTest(unittest.TestCase):
         self.assertEqual(outside.read_text(), "protected")
         self.assertFalse((self.dest / "folder/same.txt").is_symlink())
 
-    def test_uninitialized_emulator_is_rejected(self):
-        (self.home.parent / "state.json").unlink()
-        with self.assertRaises(ValueError):
-            self.copy("all")
-
-    def test_device_shell_transport_all_diff_and_replace(self):
+    def transport(self):
         root = self.base / "android"
-        home = root / "files/linux/home/Tester42"
-        home.mkdir(parents=True)
         remote_tmp = root / "data/local/tmp"
-        remote_tmp.mkdir(parents=True)
+        remote_tmp.mkdir(parents=True, exist_ok=True)
 
         class Transport:
             def guest_account(_self, package):
@@ -140,9 +130,15 @@ class CopyTest(unittest.TestCase):
             def shell(_self, script, **kwargs):
                 subprocess.run(["sh", "-c", script.replace("/data/local/tmp/", str(remote_tmp) + "/")], check=True)
 
-        with patch.object(cases.Adb, "connect", return_value=Transport()), contextlib.redirect_stdout(io.StringIO()):
+        return Transport()
+
+    def test_device_shell_transport_all_diff_and_replace(self):
+        root = self.base / "android"
+        home = self.home
+        remote_tmp = root / "data/local/tmp"
+        with patch.object(cases.Adb, "connect", return_value=self.transport()), contextlib.redirect_stdout(io.StringIO()):
             for mode, selection in [("all", "."), ("diff", "."), ("replace", "folder")]:
-                cases.sync("device", mode, selection, root=self.source)
+                cases.sync(mode, selection, root=self.source)
                 if mode == "all":
                     (home / cases.TREE_NAME / "folder/same.txt").write_text("edited")
                     (home / cases.TREE_NAME / "folder/guest.txt").write_text("keep")
@@ -156,14 +152,14 @@ class CopyTest(unittest.TestCase):
 
     def test_cli_prefixed_reserved_name_is_a_path(self):
         for name in ["all", "diff"]:
-            with patch.object(sys, "argv", ["push", "local", "SpatialStudioTestCases/" + name]), patch.object(cases, "sync") as copy:
+            with patch.object(sys, "argv", ["push", "device", "SpatialStudioTestCases/" + name]), patch.object(cases, "sync") as copy:
                 cases.main()
-                copy.assert_called_once_with("local", "replace", name, dry_run=False, package=cases.PACKAGE)
+                copy.assert_called_once_with("replace", name, dry_run=False, package=cases.PACKAGE)
 
     def test_cli_defaults_to_name_only_diff(self):
         with patch.object(sys, "argv", ["push", "device"]), patch.object(cases, "sync") as copy:
             cases.main()
-            copy.assert_called_once_with("device", "diff", ".", dry_run=False, package=cases.PACKAGE)
+            copy.assert_called_once_with("diff", ".", dry_run=False, package=cases.PACKAGE)
 
     def test_init_rebuilds_tree_and_checks_remote_download(self):
         project = self.base / "project"

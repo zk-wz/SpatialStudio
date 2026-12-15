@@ -11,7 +11,7 @@ stamp="$tool_dir/inputs-state.json"
 input_state="$(python3 "$REPO_ROOT/scripts/lib/build_state.py" "$TOOLS_DIR/arch-arm-sysroot/.final-artifacts" \
     "$REPO_ROOT"/native/gpu-probes/*.[ch] "${BASH_SOURCE[0]}" "$REPO_ROOT/scripts/mesa/build-gpuclients-in-wsl.sh")"
 if [[ ! -x "$tool_dir/guest-vk-probe" || ! -x "$tool_dir/guest-egl-probe" || ! -f "$stamp" || $(cat "$stamp") != "$input_state" ]]; then
-    bash "$REPO_ROOT/scripts/run-arch-linux.sh" scripts/mesa/build-gpuclients-in-wsl.sh
+    bash "$REPO_ROOT/scripts/mesa/build-gpuclients-in-wsl.sh"
 fi
 readelf_bin="$(ndk_bin llvm-readelf)"
 mkdir -p "$asset_dir" "$out_dir"

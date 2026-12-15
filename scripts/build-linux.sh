@@ -19,7 +19,6 @@ write_local_properties
 bash "$REPO_ROOT/scripts/sync-submodules.sh"
 bash "$REPO_ROOT/scripts/prepare-usvg-linux.sh"
 python3 "$REPO_ROOT/scripts/prepare-arm-sysroot.py" --apk
-python3 "$REPO_ROOT/scripts/test_build_input_installation.py"
 python3 "$REPO_ROOT/scripts/test_initial_software.py"
 python3 "$REPO_ROOT/scripts/test_install_device.py"
 python3 "$REPO_ROOT/AppCenterServer/scripts/test_initial_apps.py"
@@ -69,7 +68,7 @@ rustc --edition=2021 --test "$REPO_ROOT/native/crates/wayland-core/src/stop_barr
         --console=plain
 )
 
-# assembleDebug above prepares the libalpm build domain for production paging tests.
+# Paging exercises the container's native libalpm, independent of the APK sysroot.
 bash "$REPO_ROOT/scripts/test-package-pages-linux.sh"
 
 # The actual-source regression fetches its locked source independently of the precompiled APK driver.

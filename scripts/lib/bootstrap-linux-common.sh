@@ -3,12 +3,7 @@
 
 ZIG_VERSION="$(build_input tools.linux.zig.version)"
 ZIG_SHA256="$(build_input tools.linux.zig.sha256)"
-ARCH_BOOTSTRAP_SHA256="$(build_input tools.linux.archBootstrap.sha256)"
-ARCH_HOST_SNAPSHOT="$(build_input tools.linux.archBootstrap.repositorySnapshot)"
-ARCH_ARM_KEY_SHA256="$(build_input tools.linux.archArmKeyring.sha256)"
 RUST_VERSION=$RUSTUP_TOOLCHAIN
-# Keep x86_64 loader text and rodata close on current Binutils, including probes.
-HOST_PROOT_LOADER_LDFLAGS='-static -nostdlib -Wl,--build-id=none,--section-start=.text=0x600000000000,--section-start=.rodata=0x600000001000,--rosegment,-z,noexecstack'
 
 bootstrap_validate_android_sdk() {
     [[ -n "${ANDROID_SDK_ROOT:-}" && -d "$ANDROID_SDK_ROOT" ]] || \
@@ -78,77 +73,4 @@ bootstrap_prepare_zig() {
     fi
     mkdir -p "$ZIG_DIR"
     ln -s "$zig_home/zig" "$ZIG_DIR/zig"
-}
-
-bootstrap_prepare_arch_build_domain() {
-    arch_tar="$DOWNLOADS_DIR/arch-host/archlinux-bootstrap-x86_64.tar.zst"
-    if ! command -v pacman >/dev/null 2>&1 && [[ ! -x "$TOOLS_DIR/arch-host/usr/bin/pacman" ]]; then
-        download_file \
-            "$(build_input tools.linux.archBootstrap.url)" \
-            "$arch_tar" "$ARCH_BOOTSTRAP_SHA256"
-        mkdir -p "$TOOLS_DIR/arch-host"
-        # The archive contains a read-only generated CA hash directory before its
-        # entries. Skip it and bind the WSL host CA directory in run-arch-linux.sh.
-        tar --zstd --strip-components=1 --no-same-owner \
-            --exclude='root.x86_64/etc/ca-certificates/extracted/cadir' \
-            -xf "$arch_tar" -C "$TOOLS_DIR/arch-host"
-    fi
-
-    if ! command -v pacman >/dev/null 2>&1; then
-        # Both PRoot and the native namespace runner use this project mountpoint.
-        mkdir -p "$TOOLS_DIR/arch-host/work"
-        # Pin only the isolated x86_64 host; Arch reuses its global tools.
-        cat > "$TOOLS_DIR/arch-host/etc/pacman.d/mirrorlist" <<EOF
-Server = https://archive.archlinux.org/repos/$ARCH_HOST_SNAPSHOT/\$repo/os/\$arch
-EOF
-        pacman_conf="$TOOLS_DIR/arch-host/etc/pacman.conf"
-        sed -i \
-            -e 's/^ParallelDownloads = .*/ParallelDownloads = 2/' \
-            -e 's/^DownloadUser = .*/DownloadUser = root/' \
-            "$pacman_conf"
-        # Keep downloader sandbox directives inside [options] under PRoot.
-        sed -i \
-            -e '/^DisableSandbox$/d' \
-            -e '/^DisableDownloadTimeout$/d' \
-            -e '/^DownloadUser = /a DisableSandbox' \
-            "$pacman_conf"
-    fi
-
-    # GnuPG agent sockets cannot be created reliably from inside an unprivileged
-    # host PRoot. Initialize the disposable host pacman keyring with WSL's GnuPG;
-    # package verification inside Arch still uses SigLevel=Required.
-    keyring_source="$TOOLS_DIR/arch-host/usr/share/pacman/keyrings"
-    if command -v pacman >/dev/null 2>&1; then
-        keyring_source=/usr/share/pacman/keyrings
-    fi
-    key_dir="$TOOLS_DIR/arch-host/etc/pacman.d/gnupg"
-    if ! gpg --homedir "$key_dir" --batch --list-secret-keys >/dev/null 2>&1; then
-        rm -rf "$key_dir"
-        mkdir -m 700 -p "$key_dir"
-        gpg --homedir "$key_dir" --batch --pinentry-mode loopback --passphrase '' \
-            --quick-generate-key \
-            'SpatialStudio Host Pacman Key <build@spatialstudio.invalid>' \
-            rsa2048 sign 0 >/dev/null 2>&1
-        gpg --homedir "$key_dir" --batch --import \
-            "$keyring_source/archlinux.gpg" \
-            >/dev/null 2>&1
-        while IFS=: read -r key_id _; do
-            [[ -n "$key_id" && "${key_id:0:1}" != '#' ]] || continue
-            gpg --homedir "$key_dir" --batch --yes --pinentry-mode loopback \
-                --passphrase '' --quick-lsign-key "$key_id" >/dev/null 2>&1
-        done < "$keyring_source/archlinux-trusted"
-        gpg --homedir "$key_dir" --batch --import-ownertrust \
-            "$keyring_source/archlinux-trusted" \
-            >/dev/null 2>&1
-
-        arm_key="$REPO_ROOT/$(build_input tools.linux.archArmKeyring.file)"
-        require_file "$arm_key"
-        gpg --homedir "$key_dir" --batch --import "$arm_key" >/dev/null 2>&1
-        gpg --homedir "$key_dir" --batch --yes --pinentry-mode loopback \
-            --passphrase '' --quick-lsign-key \
-            68B3537F39A313B3E574D06777193F152BDBE6A6 >/dev/null 2>&1
-        touch "$key_dir/pubring.gpg" "$key_dir/secring.gpg"
-        chmod 644 "$key_dir/pubring.gpg" "$key_dir/trustdb.gpg"
-        chmod 600 "$key_dir/secring.gpg"
-    fi
 }

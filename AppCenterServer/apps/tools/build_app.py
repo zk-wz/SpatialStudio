@@ -375,17 +375,11 @@ def main():
         write(work / 'basis.json', row)
         (work / 'snapshot-path').write_text('/work/' + str(snapshot.relative_to(ROOT)) + '\n')
         patched_source(directory, lock, work)
-        if standalone_source(lock) and lock['build'].get('executor') == 'linux-host':
-            # A fixed virtual project path also stabilizes upstream CSS module hashes.
-            subprocess.run([str(ROOT / 'tools/host-proot/usr/bin/proot'), '-r', '/',
-                            '-b', str(ROOT) + ':/work', '-w', '/work', '/bin/bash',
-                            '/work/' + str((directory / lock['build']['script']).relative_to(ROOT)),
-                            args.version], cwd=ROOT, check=True)
-        else:
+        if not (standalone_source(lock) and lock['build'].get('executor') == 'linux-host'):
             prepare_sysroot(work, snapshot, catalog)
-            runner = 'run-arch-native-linux.sh' if standalone_source(lock) and lock['build'].get('executor') == 'arch-native' else 'run-arch-linux.sh'
-            subprocess.run([str(ROOT / 'scripts' / runner),
-                            str((directory / lock['build']['script']).relative_to(ROOT)), args.version], check=True)
+        # The same /work path also stabilizes upstream CSS module hashes.
+        subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
+                        str((directory / lock['build']['script']).relative_to(ROOT)), args.version], check=True)
         package = pack(directory, lock, work, basis)
     artifact = record_package_artifact(directory, app, lock, work, package, catalog)
     if not app['client']:

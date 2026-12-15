@@ -34,9 +34,9 @@ class SourcePackageTest(unittest.TestCase):
         lock['mode'] = 'binary'
         with self.assertRaises(ValueError): standalone_source(lock)
         lock = self.new_lock()
-        lock['build']['executor'] = 'arch-native'
+        lock['build']['executor'] = 'arch'
         self.assertTrue(standalone_source(lock))
-        lock['build']['executor'] = 'arch-native;true'
+        lock['build']['executor'] = 'arch;true'
         with self.assertRaises(ValueError): standalone_source(lock)
 
     def test_standalone_package_has_real_identity_dependencies_and_root_owners(self):

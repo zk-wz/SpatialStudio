@@ -44,7 +44,7 @@ def mappings(adb):
 
 
 def relay_ports(cfg, *, check_only=False, restart=False):
-    if cfg.get('adb.mode') != 'windows' or 'loopback_relay_executable' not in cfg.data.get('windows', {}).get('network', {}):
+    if 'loopback_relay_executable' not in cfg.data.get('windows', {}).get('network', {}):
         return {}
     script = str(ROOT/'AppCenterServer/scripts/windows-loopback.py')
     if restart:

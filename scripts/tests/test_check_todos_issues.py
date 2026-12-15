@@ -38,7 +38,7 @@ class ApplicationIssueValidationTest(unittest.TestCase):
 """
 
     def issue(self, identity="P6.3-004-I01", state="待定位", updated="2026-10-08",
-              handling="待核对PRoot信号传递", verification="未执行", evidence="—"):
+              handling="待核对SRT信号传递", verification="未执行", evidence="—"):
         return (f"    | `{identity}` | {state} | {updated} | 问题：启动崩溃；"
                 f"处理：{handling}；验证：{verification} | {evidence} |\n")
 
@@ -53,13 +53,13 @@ class ApplicationIssueValidationTest(unittest.TestCase):
         self.assertEqual([], self.run_check())
 
     def test_verified_fix_can_be_retained_under_unfinished_application(self):
-        row = self.issue(state="已解决", handling="PRoot修正信号传递", verification="原崩溃复验通过",
+        row = self.issue(state="已解决", handling="SRT修正信号传递", verification="原崩溃复验通过",
                          evidence="[证据](../../research/proof.md)")
         self.assertEqual([], self.run_check(row))
 
     def test_fix_without_reproduction_or_proof_cannot_close(self):
         self.assertTrue(self.run_check(self.issue(state="已解决", handling="已修改代码")))
-        row = self.issue(state="已解决", handling="PRoot修正信号传递", verification="待复验",
+        row = self.issue(state="已解决", handling="SRT修正信号传递", verification="待复验",
                          evidence="[证据](../../research/proof.md)")
         self.assertTrue(self.run_check(row))
 
@@ -67,7 +67,7 @@ class ApplicationIssueValidationTest(unittest.TestCase):
         for evidence in ("[日志](../../../tmp/proof.md)", "[证据](../../research/missing.md)",
                          "[证据](../../../outside.md)"):
             with self.subTest(evidence=evidence):
-                row = self.issue(state="已解决", handling="PRoot修正信号传递", verification="原崩溃复验通过",
+                row = self.issue(state="已解决", handling="SRT修正信号传递", verification="原崩溃复验通过",
                                  evidence=evidence)
                 self.assertTrue(self.run_check(row))
 

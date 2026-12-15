@@ -13,7 +13,6 @@ import zipfile
 
 APP = Path(__file__).resolve().parent
 WORK = APP / 'workspace' / sys.argv[1]
-ROOT = APP.parents[2]
 LOCK = json.loads((APP / 'locks/build-inputs.json').read_text())
 
 
@@ -115,6 +114,5 @@ with zipfile.ZipFile(wheel) as archive:
     archive.extractall(host)
 for path in (host / 'cmake/data/bin').iterdir():
     path.chmod(0o755)
-qemu = ROOT / 'tools/qemu-user-10.2.1+ds-1ubuntu3.2/usr/bin/qemu-aarch64'
 
 print('Blender build tools verified', flush=True)

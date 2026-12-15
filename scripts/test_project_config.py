@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""Host-only tests for local configuration, ADB routing and GUI selection."""
+"""Host-only tests for local configuration and ADB routing."""
 
 from __future__ import annotations
 
 import os
-import socket
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -20,7 +17,6 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from lib.project_config import ConfigError, load_config, toolchain_values  # noqa: E402
-from lib.emulator_gui import parent_wayland_socket, select_backend  # noqa: E402
 
 
 EXAMPLE_CONFIG = REPO_ROOT / "spatialstudio.local.example.toml"
@@ -130,19 +126,12 @@ class ProjectConfigTest(unittest.TestCase):
             with self.subTest(old=old), self.assertRaises(ConfigError):
                 load_config(self.write_config(text.replace(old, '../../outside', 1)))
 
-    def test_windows_network_tools_are_optional_validated_and_independent_of_xserver(self):
+    def test_windows_network_tools_are_optional_and_validated(self):
         text = EXAMPLE_CONFIG.read_text()
         config = load_config(self.write_config(text))
         self.assertTrue(config.get('windows.network.ipconfig_executable').endswith('ipconfig.exe'))
         text = text.replace('[windows.network]', '[windows.unrecognized]')
         with self.assertRaises(ConfigError):
-            load_config(self.write_config(text))
-
-    def test_invalid_adb_mode_is_rejected(self) -> None:
-        text = EXAMPLE_CONFIG.read_text(encoding="utf-8").replace(
-            'mode = "local"', 'mode = "unsupported"', 1
-        )
-        with self.assertRaisesRegex(ConfigError, "local 或 windows"):
             load_config(self.write_config(text))
 
     def test_loopback_relay_stays_in_project_and_requires_control_port(self):
@@ -161,67 +150,12 @@ class ProjectConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "windows_auto_start 已删除"):
             load_config(self.write_config(text))
 
-    def test_windows_xserver_section_is_optional(self) -> None:
+    def test_windows_network_section_is_optional(self) -> None:
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
-        start = text.index("[windows.xserver]")
+        start = text.index("[windows.network]")
         end = text.index("[timeouts]")
         config = load_config(self.write_config(text[:start] + text[end:]))
         self.assertNotIn("windows", config.data)
-
-    def test_gui_uses_resolved_wayland_socket_with_inherited_display(self) -> None:
-        target = self.work_dir / "host-socket"
-        alias = self.work_dir / "wayland-0"
-        with socket.socket(socket.AF_UNIX) as server:
-            server.bind(str(target))
-            alias.symlink_to(target)
-            environ = {"XDG_RUNTIME_DIR": str(self.work_dir), "WAYLAND_DISPLAY": alias.name}
-            self.assertEqual(parent_wayland_socket(environ), target)
-            self.assertEqual(select_backend(load_config(EXAMPLE_CONFIG), environ), "wayland")
-
-    def test_gui_absolute_wayland_socket_does_not_require_runtime_dir(self) -> None:
-        target = self.work_dir / "wayland-0"
-        with socket.socket(socket.AF_UNIX) as server:
-            server.bind(str(target))
-            self.assertEqual(parent_wayland_socket({"WAYLAND_DISPLAY": str(target)}), target)
-
-    def test_gui_explicit_windows_display_keeps_x11(self) -> None:
-        target = self.work_dir / "wayland-0"
-        with socket.socket(socket.AF_UNIX) as server:
-            server.bind(str(target))
-            environ = {"WAYLAND_DISPLAY": str(target)}
-            for value in ("auto", "example.invalid:1.0"):
-                text = EXAMPLE_CONFIG.read_text().replace('display = "inherit"', f'display = "{value}"')
-                self.assertEqual(select_backend(load_config(self.write_config(text)), environ), "x11")
-
-    def test_gui_missing_invalid_or_regular_file_socket_uses_x11(self) -> None:
-        regular = self.work_dir / "not-a-socket"
-        regular.write_text("regular file")
-        for environ in (
-            {},
-            {"WAYLAND_DISPLAY": "wayland-0"},
-            {"WAYLAND_DISPLAY": "wayland-0", "XDG_RUNTIME_DIR": "relative"},
-            {"WAYLAND_DISPLAY": str(self.work_dir / "missing")},
-            {"WAYLAND_DISPLAY": str(regular)},
-            {"WAYLAND_DISPLAY": "invalid\nsocket"},
-        ):
-            with self.subTest(environ=environ):
-                self.assertIsNone(parent_wayland_socket(environ))
-                self.assertEqual(select_backend(load_config(EXAMPLE_CONFIG), environ), "x11")
-
-    def test_gui_wayland_does_not_require_optional_xserver_section(self) -> None:
-        text = EXAMPLE_CONFIG.read_text()
-        config = load_config(self.write_config(text[:text.index("[windows.xserver]")] + text[text.index("[timeouts]"):]))
-        target = self.work_dir / "wayland-0"
-        with socket.socket(socket.AF_UNIX) as server:
-            server.bind(str(target))
-            self.assertEqual(select_backend(config, {"WAYLAND_DISPLAY": str(target)}), "wayland")
-
-    def test_local_adb_does_not_require_windows_fields(self) -> None:
-        text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
-        text = text.replace('windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"\n', "", 1)
-        text = text.replace('server_host = "auto"\n', "", 1)
-        config = load_config(self.write_config(text))
-        self.assertEqual(config.get("adb.mode"), "local")
 
     def test_missing_config_explains_copy_step(self) -> None:
         missing = self.work_dir / "missing.toml"
@@ -237,81 +171,24 @@ class ProjectConfigTest(unittest.TestCase):
             result.stderr,
         )
 
-    def test_windows_adb_cold_start_can_take_more_than_two_seconds(self) -> None:
-        ready = self.work_dir / "daemon-ready"
-        fake_windows = self.work_dir / "windows-adb"
-        fake_windows.write_text(
-            f"#!{sys.executable}\nimport sys,time\nfrom pathlib import Path\n"
-            f"if 'start-server' in sys.argv:\n time.sleep(3)\n Path({str(ready)!r}).touch()\n",
-            encoding="utf-8",
-        )
-        fake_windows.chmod(0o755)
-        fake_linux = self.work_dir / "linux-adb"
-        fake_linux.write_text("#!/usr/bin/env bash\nprintf '%s\\n' \"$*\"\n", encoding="utf-8")
-        fake_linux.chmod(0o755)
-        stop = threading.Event()
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
-            server.bind(("127.0.0.1", 0))
-            port = server.getsockname()[1]
-            def serve() -> None:
-                while not ready.exists():
-                    if stop.wait(0.01):
-                        return
-                server.listen()
-                server.settimeout(0.1)
-                while not stop.is_set():
-                    try:
-                        client, _ = server.accept()
-                        client.close()
-                    except socket.timeout:
-                        pass
-            thread = threading.Thread(target=serve)
-            thread.start()
-            try:
-                text = EXAMPLE_CONFIG.read_text().replace('mode = "local"', 'mode = "windows"', 1).replace(
-                    'linux_executable = "~/Android/Sdk/platform-tools/adb"', f'linux_executable = "{fake_linux}"', 1
-                ).replace('windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"',
-                          f'windows_executable = "{fake_windows}"', 1)
-                text = text.replace('server_host = "auto"', 'server_host = "127.0.0.1"', 1)
-                text = text.replace('server_port = 5037', f'server_port = {port}', 1)
-                config_path = self.write_config(text)
-                start = time.monotonic()
-                result = subprocess.run([str(ADB_WRAPPER), "devices"],
-                    env={**os.environ, "SPATIALSTUDIO_CONFIG_PATH": str(config_path)},
-                    text=True, capture_output=True, timeout=15)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout.strip(), f"-H 127.0.0.1 -P {port} devices")
-                self.assertGreaterEqual(time.monotonic() - start, 3)
-                self.assertLess(time.monotonic() - start, 15)
-            finally:
-                stop.set()
-                thread.join(timeout=1)
-
-    def test_local_adb_mode_uses_configured_linux_client_and_port(self) -> None:
+    def test_host_adb_preserves_target_and_uses_configured_port(self) -> None:
         fake_adb = self.work_dir / "fake-adb"
         fake_adb.write_text(
             "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\"\n", encoding="utf-8"
         )
         fake_adb.chmod(0o755)
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
-        text = text.replace(
-            'linux_executable = "~/Android/Sdk/platform-tools/adb"',
-            f'linux_executable = "{fake_adb}"',
-            1,
-        )
-        text = text.replace('windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"\n', "", 1)
-        text = text.replace('server_host = "auto"\n', "", 1)
         text = text.replace("server_port = 5037", "server_port = 5041", 1)
         config_path = self.write_config(text)
         result = subprocess.run(
-            [str(ADB_WRAPPER), "devices", "-l"],
-            env={**os.environ, "SPATIALSTUDIO_CONFIG_PATH": str(config_path)},
+            [str(ADB_WRAPPER), "-s", "test-device", "shell", "ls", "/sdcard/"],
+            env={**os.environ, "SPATIALSTUDIO_CONFIG_PATH": str(config_path), "ADB_PATH": str(fake_adb)},
             text=True,
             capture_output=True,
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "-P 5041 devices -l")
+        self.assertEqual(result.stdout.strip(), "-P 5041 -s test-device shell ls /sdcard/")
 
 
 if __name__ == "__main__":

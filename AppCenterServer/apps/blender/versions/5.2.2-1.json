@@ -77,7 +77,6 @@
       {
         "file": "locks/patch-checks.json"
       }
-    ],
-    "executor": "arch-native"
+    ]
   }
 }

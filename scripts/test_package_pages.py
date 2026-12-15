@@ -6,7 +6,7 @@ import tarfile
 import io
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent / 'tmp/package-pages-test'
+ROOT = Path(sys.argv[2])
 
 def desktop_path(i):
     # Legal 255-byte Linux basenames; escaping forces pages to hit the byte budget.
@@ -21,17 +21,12 @@ def desktop_path(i):
     return 'usr/share/applications/' + basename
 
 if sys.argv[1] == 'prepare':
-    for report in ['integrity-report.txt', 'desc-report.txt', 'request-service-report.txt']:
-        (ROOT / report).unlink(missing_ok=True)
-    (ROOT / 'root').mkdir(parents=True, exist_ok=True)
+    (ROOT / 'root').mkdir()
     etc = ROOT / 'root/etc'
     (etc / 'pacman.d').mkdir(parents=True, exist_ok=True)
     (etc / 'pacman.conf').write_text('[options]\n# user setting retained\nArchitecture = aarch64\nIgnorePkg = user-managed-*\nIgnoreGroup = user-group\n')
-    (etc / 'pacman.d/spatialstudio-ignore.conf').unlink(missing_ok=True)
     local = ROOT / 'db/local'
-    if local.exists():
-        shutil.rmtree(local)
-    local.mkdir(parents=True, exist_ok=True)
+    local.mkdir(parents=True)
     (local / 'ALPM_DB_VERSION').write_text('9\n')
     for i in range(2000):
         name = f'fixture-{i:04d}'
@@ -53,8 +48,6 @@ if sys.argv[1] == 'prepare':
             entry.size = len(data)
             archive.addfile(entry, io.BytesIO(data))
     external = ROOT / 'db-external'
-    if external.exists():
-        shutil.rmtree(external)
     shutil.copytree(ROOT / 'db', external)
     with tarfile.open(external / 'fixture-next.db', 'w:gz') as archive, tarfile.open(sync / 'fixture.db', 'r:gz') as original:
         for i in range(2000):
@@ -64,14 +57,11 @@ if sys.argv[1] == 'prepare':
             entry.size = len(data)
             archive.addfile(entry, io.BytesIO(data))
     empty_db = ROOT / 'db-empty'
-    if empty_db.exists():
-        shutil.rmtree(empty_db)
     (empty_db / 'local').mkdir(parents=True)
     (empty_db / 'local/ALPM_DB_VERSION').write_text('9\n')
     (empty_db / 'sync').mkdir()
     shutil.copyfile(sync / 'fixture.db', empty_db / 'sync/fixture.db')
 elif sys.argv[1] == 'verify':
-    # A traced orphan may outlive a failed parent; do not trust the wrapper status alone.
     assert 'local desc framing: 23 cases PASS' in (ROOT / 'desc-report.txt').read_text()
     integrity = (ROOT / 'integrity-report.txt').read_text()
     assert 'local integrity: 34 production RPC cases and host writer PASS' in integrity, integrity

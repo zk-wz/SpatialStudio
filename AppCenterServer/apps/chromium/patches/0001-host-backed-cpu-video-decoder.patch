@@ -120,7 +120,7 @@
 +        deadline_ - std::chrono::steady_clock::now()).count();
 +    if (ms <= 0) break;
 +    // Nonblocking I/O first: readiness polling before every successful word or
-+    // payload chunk doubles intercepted syscalls in PRoot. Poll only on EAGAIN.
++    // payload chunk doubles the syscall count. Poll only on EAGAIN.
 +    auto wait = [&]() {
 +      pollfd p{fd_, static_cast<short>(sending ? POLLOUT : POLLIN), 0};
 +      ++metrics_.polls;

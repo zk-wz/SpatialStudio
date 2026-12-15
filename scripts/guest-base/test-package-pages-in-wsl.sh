@@ -1,33 +1,27 @@
 #!/usr/bin/env bash
+# All fixtures, including the writable copy of the native database, are disposable.
 set -euo pipefail
+[[ -f /.dockerenv && $EUID != 0 ]] || { echo 'Use scripts/test-package-pages-linux.sh' >&2; exit 2; }
 ulimit -c 0
-REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
-source "$REPO/scripts/lib/arch-build-common.sh"
-gcc -O2 -std=c11 -Wall -Wextra \
-    "$REPO/native/package-service/package-pages-test.c" -lalpm \
-    -o "$REPO/tmp/package-pages-test/test"
-"$REPO/tmp/package-pages-test/test" \
-    "$REPO/tmp/package-pages-test/root/" "$REPO/tmp/package-pages-test/db/" "$REPO/tmp/package-pages-test/db-empty/" \
-    > "$REPO/tmp/package-pages-test/pages.jsonl"
-gcc -O2 -std=c11 -Wall -Wextra \
-    "$REPO/native/package-service/database-state-test.c" -lalpm \
-    -o "$REPO/tmp/package-pages-test/database-state-test"
-"$REPO/tmp/package-pages-test/database-state-test" \
-    "$REPO/tmp/package-pages-test/root/" "$REPO/tmp/package-pages-test/db-external/" \
-    >> "$REPO/tmp/package-pages-test/pages.jsonl"
-gcc -O2 -std=c11 -Wall -Wextra \
-    "$REPO/native/package-service/request-service-test.c" -lalpm \
-    -o "$REPO/tmp/package-pages-test/request-service-test"
-gcc -O2 -std=c11 -Wall -Wextra "$REPO/native/package-service/local-desc-test.c" -o "$REPO/tmp/package-pages-test/desc-test" > "$REPO/tmp/package-pages-test/desc-report.txt"
-cat "$REPO/tmp/package-pages-test/desc-report.txt"
-"$REPO/tmp/package-pages-test/desc-test" > "$REPO/tmp/package-pages-test/desc-report.txt"
-cat "$REPO/tmp/package-pages-test/desc-report.txt"
-mkdir -p "$REPO/tmp/package-pages-test/integrity-root" "$REPO/tmp/package-pages-test/integrity-db/local/sample-1.0-1"
-printf '9\n' > "$REPO/tmp/package-pages-test/integrity-db/local/ALPM_DB_VERSION"
-gcc -O2 -std=c11 -Wall -Wextra "$REPO/native/package-service/local-integrity-test.c" -lalpm -o "$REPO/tmp/package-pages-test/integrity-test"
-writer_db="$REPO/tmp/package-pages-test/host-writer-db"
-rm -rf "$writer_db"
-mkdir -p "$writer_db"
-cp -a /var/lib/pacman/local "$writer_db/"
-"$REPO/tmp/package-pages-test/integrity-test" "$REPO/tmp/package-pages-test/integrity-root/" "$REPO/tmp/package-pages-test/integrity-db/" "$writer_db/" > "$REPO/tmp/package-pages-test/integrity-report.txt"
-cat "$REPO/tmp/package-pages-test/integrity-report.txt"
+work=$(mktemp -d /tmp/package-pages.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cd "$(dirname "$0")/../.."
+python3 scripts/test_package_pages.py prepare "$work"
+compile() {
+    local name=$1
+    gcc -O2 -std=c11 -Wall -Wextra -pthread "native/package-service/$name-test.c" -lalpm -larchive -o "$work/$name"
+}
+compile package-pages
+"$work/package-pages" "$work/root/" "$work/db/" "$work/db-empty/" > "$work/pages.jsonl"
+compile database-state
+"$work/database-state" "$work/root/" "$work/db-external/" >> "$work/pages.jsonl"
+compile local-desc
+"$work/local-desc" | tee "$work/desc-report.txt"
+compile local-integrity
+mkdir -p "$work/integrity-root" "$work/integrity-db/local/sample-1.0-1" "$work/host-writer-db"
+printf '9\n' > "$work/integrity-db/local/ALPM_DB_VERSION"
+cp -R /var/lib/pacman/local "$work/host-writer-db/"
+"$work/local-integrity" "$work/integrity-root/" "$work/integrity-db/" "$work/host-writer-db/" | tee "$work/integrity-report.txt"
+compile request-service
+"$work/request-service" "$work/request-control.sock" | tee "$work/request-service-report.txt"
+python3 scripts/test_package_pages.py verify "$work"

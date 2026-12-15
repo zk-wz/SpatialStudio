@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 app_dir="$(cd "$(dirname "$0")" && pwd)"
-project="$(cd "$app_dir/../../.." && pwd)"
 work="$app_dir/workspace/$1"
 python3 "$app_dir/prepare-build.py" "$1"
-export CARGO_HOME="$project/tools/cargo-home"
-export RUSTUP_HOME="$project/tools/rustup-home"
+export CARGO_HOME="$work/cargo-home"
 export RUSTUP_TOOLCHAIN=1.92.0
 export CARGO_TARGET_DIR="$work/target"
-export PATH="$CARGO_HOME/bin:$project/tools/rustup-home/toolchains/1.92.0-x86_64-unknown-linux-gnu/bin:$PATH"
 export TMPDIR="$work/tmp"
 mkdir -p "$TMPDIR" "$work/product/lib" "$work/product/libexec" "$work/product/conf"
 export PKG_CONFIG_ALLOW_CROSS=1

@@ -11,8 +11,7 @@ input_state="$(python3 "$REPO_ROOT/scripts/lib/build_state.py" "$TOOLS_DIR/arch-
     "$REPO_ROOT/native/package-service/package-service.c" "$REPO_ROOT"/native/package-service/*.h \
     "$REPO_ROOT/scripts/build-package-service-linux.sh" "$REPO_ROOT/scripts/guest-base/build-package-service-in-wsl.sh")"
 if [[ ! -x "$binary" || ! -f "$stamp" || "$(cat "$stamp")" != "$input_state" ]]; then
-    bash "$REPO_ROOT/scripts/run-arch-linux.sh" scripts/guest-base/build-package-service-in-wsl.sh
-    require_file "$binary"
+    bash "$REPO_ROOT/scripts/guest-base/build-package-service-in-wsl.sh"
 fi
 require_file "$binary"
 readelf_bin="$(ndk_bin llvm-readelf)"

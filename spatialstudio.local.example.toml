@@ -11,19 +11,8 @@ schema_version = 1
 serial = ""
 
 [adb]
-# Docker 默认无需此文件；自部署可用 local，显式选择 windows 才经 Windows 服务。
-mode = "local"
-linux_executable = "~/Android/Sdk/platform-tools/adb"
-windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"
-server_host = "auto"
+# 宿主 PATH 中的 adb（或 ADB_PATH）；Windows 持有 USB 时使用 SpatialBuildKit/wsl-adb。
 server_port = 5037
-
-[windows.xserver]
-auto_start = false
-executable = "/mnt/c/Program Files/VcXsrv/xlaunch.exe"
-arguments = []
-display = "inherit"
-startup_wait_seconds = 5
 
 # 可选：WSL NAT 局域网诊断；仅使用配置的工具，不调用 PowerShell/cmd。
 [windows.network]

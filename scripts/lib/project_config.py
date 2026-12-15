@@ -126,32 +126,13 @@ def validate_data(data: dict[str, Any]) -> None:
     serial = _require_text(data, "device.serial", allow_empty=True)
     if serial and re.search(r"\s", serial):
         _fail("device.serial 不能包含空白字符")
-    mode = _require_text(data, "adb.mode")
-    if mode not in {"local", "windows"}:
-        _fail("adb.mode 只能是 local 或 windows")
-    _require_text(data, "adb.linux_executable")
     _require_positive_int(data, "adb.server_port", maximum=65535)
-    for obsolete in ("windows_auto_start", "windows_restart_if_unreachable"):
-        if obsolete in data["adb"]:
-            _fail(f"配置项 adb.{obsolete} 已删除，请从本机配置移除")
-    if mode == "windows":
-        host = _require_text(data, "adb.server_host")
-        if re.search(r"\s", host):
-            _fail("adb.server_host 不能包含空白字符")
-        _require_text(data, "adb.windows_executable")
+    for obsolete in data["adb"].keys() - {"server_port"}:
+        _fail(f"配置项 adb.{obsolete} 已删除；请仅保留 server_port，用宿主 PATH 或 ADB_PATH 选择客户端")
     windows = data.get("windows")
     if windows is not None:
-        if not isinstance(windows, dict) or set(windows) - {"xserver", "network"}:
-            _fail("windows 仅支持 xserver/network table")
-        if "xserver" in windows:
-            _require_type(data, "windows.xserver.auto_start", bool)
-            _require_text(data, "windows.xserver.executable")
-            arguments = _require_type(data, "windows.xserver.arguments", list)
-            for index, argument in enumerate(arguments):
-                if type(argument) is not str or "\x00" in argument or "\n" in argument or "\r" in argument:
-                    _fail(f"windows.xserver.arguments[{index}] 必须是无换行字符串")
-            _require_text(data, "windows.xserver.display")
-            _require_positive_int(data, "windows.xserver.startup_wait_seconds", maximum=120)
+        if not isinstance(windows, dict) or set(windows) - {"network"}:
+            _fail("windows 仅支持 network table")
         if "network" in windows:
             for key in ("ipconfig_executable", "netsh_executable"):
                 _require_text(data, "windows.network." + key)
@@ -162,8 +143,6 @@ def validate_data(data: dict[str, Any]) -> None:
                 control = _require_type(data, "windows.network.loopback_relay_control_port", int)
                 if control < 0 or control > 65535:
                     _fail("windows.network.loopback_relay_control_port 必须为 0..65535，0表示自动端口")
-    if "local_emulator" in data:
-        _fail("配置项 local_emulator 已删除；import-apk 默认使用标准 Debug APK")
     if "appcenter" in data:
         _require_text(data, "appcenter.listen_host")
         packages = data["appcenter"].get("debug_packages", [])
@@ -287,41 +266,6 @@ def _format_scalar(value: Any) -> str:
     _fail("get 只支持 string/int/bool 字段")
 
 
-def _print_adb_values(config: ProjectConfig) -> None:
-    adb = config.data["adb"]
-    windows_executable = (
-        str(_resolve_path(adb["windows_executable"]))
-        if "windows_executable" in adb
-        else ""
-    )
-    values = (
-        config.get("adb.mode"),
-        str(config.path_value("adb.linux_executable")),
-        adb.get("server_host", ""),
-        config.get("adb.server_port"),
-        windows_executable,
-    )
-    for value in values:
-        print(_format_scalar(value))
-
-
-def _print_xserver_values(config: ProjectConfig) -> None:
-    if "xserver" not in config.data.get("windows", {}):
-        for value in (False, "", "inherit", 5):
-            print(_format_scalar(value))
-        return
-    values = (
-        config.get("windows.xserver.auto_start"),
-        str(config.path_value("windows.xserver.executable")),
-        config.get("windows.xserver.display"),
-        config.get("windows.xserver.startup_wait_seconds"),
-    )
-    for value in values:
-        print(_format_scalar(value))
-    for argument in config.get("windows.xserver.arguments"):
-        print(argument)
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", help="显式选择本机 TOML；主要供测试和迁移使用")
@@ -332,8 +276,6 @@ def main(argv: list[str] | None = None) -> int:
     path_parser = subparsers.add_parser("path", help="读取并解析一个路径字段")
     path_parser.add_argument("key")
     subparsers.add_parser("show", help="输出规范化 JSON（不含额外隐式值）")
-    subparsers.add_parser("adb-values", help=argparse.SUPPRESS)
-    subparsers.add_parser("xserver-values", help=argparse.SUPPRESS)
     subparsers.add_parser("toolchain-values", help="解析全局 Android/JDK/Gradle 路径；本机配置可选")
     args = parser.parse_args(argv)
     try:
@@ -354,10 +296,6 @@ def main(argv: list[str] | None = None) -> int:
             print(config.path_value(args.key))
         elif args.command == "show":
             print(json.dumps(config.data, ensure_ascii=False, indent=2, sort_keys=True))
-        elif args.command == "adb-values":
-            _print_adb_values(config)
-        elif args.command == "xserver-values":
-            _print_xserver_values(config)
         return 0
     except ConfigError as error:
         print(f"配置错误：{error}", file=sys.stderr)

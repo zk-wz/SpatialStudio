@@ -1,6 +1,6 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前约定：2026-11-03。WSL2/Linux Bash使用全局宿主工具和共享用户缓存；产品源码、项目专用构建域、下载及产物留在仓库内。
+> 当前入口见[构建与验证](../../README.md#构建与验证)。本文保留历次开发环境验证记录，旧版实测不代表当前构建要求。
 
 ## 初始化构建配置与日常升级
 
@@ -10,7 +10,7 @@ APK构建规范读取[补丁选择](../../versions/environment-patches.json)及�
 
 基础原始归档大小为829367415字节，SHA-256为42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319。国内固定镜像必须返回相同字节；终端高级用户自主升级不会改变普通用户首次安装基线。下载成品大小及摘要是传输完整性约束，环境兼容按基础版本、日期环境版本、runtime及真实依赖判断。
 
-Arch ARM公钥是发行版公开的签名验证材料，pacman用它确认软件包由官方构建系统签发；它不是用户凭据，也不要求其它开发者持有原开发机私钥。这份约3KB的公钥随Git放在versions/trust/archlinuxarm.gpg，配置记录官方来源commit和摘要；bootstrap直接导入，不再联网下载公钥，保留包签名验证。上游说明见[包签名](https://archlinuxarm.org/about/package-signing)。
+Arch ARM公钥是发行版公开的签名验证材料，pacman用它确认软件包由官方构建系统签发；它不是用户凭据，也不要求其它开发者持有原开发机私钥。公钥随Git放在versions/trust/archlinuxarm.gpg，配置记录官方来源commit和摘要；仅在制作初始覆盖包时导入容器内的临时密钥环。上游说明见[包签名](https://archlinuxarm.org/about/package-signing)。
 
 基础镜像出处见[官方页面](https://archlinuxarm.org/about/downloads)。南大、北外、哈工大公开归档均在主机完整核对固定大小和SHA-256；公共latest内容不匹配时继续换源，GitCode中的固定原始归档作为最后保底，下载清单见[versions/rootfs-download.json](../../versions/rootfs-download.json)。大陆无VPN的目标设备网络和运行仍待用户验收，见[交付记录](network-initialization-20261103.md)。
 
@@ -52,130 +52,28 @@ Debug编译、529项JVM、模块边界及原生/资产后置检查通过，真�
 
 ## 1. 工具与缓存边界
 
-Arch 与 Ubuntu 共用 `scripts/bootstrap-linux.sh` 和 `scripts/build-linux.sh`，不再分发行版维护包装入口。宿主必须提供 Linux JDK、Android SDK/NDK、Rustup、Meson/Ninja 以及基础 C/C++ 构建工具；PICO Spatial SDK 仍按项目 BOM 从 Maven 解析，缓存使用全局 Gradle 用户目录，不复制其它项目的 SDK 或修改全局 skill。
-
-| 内容 | 使用位置 |
-|---|---|
-| Android CLI、SDK/NDK、platform-tools | 全局安装；通过可选 `[toolchain]`、标准环境变量或 Android CLI 发现 |
-| Java | 全局 `JAVA_HOME` 或 PATH 中 `javac` 所属 JDK |
-| Gradle Wrapper、Android/PICO Maven 制品 | `GRADLE_USER_HOME`，默认 `~/.gradle` |
-| Rustup/Cargo 与 crate 缓存 | 标准全局用户目录；已有环境变量保持有效 |
-| Meson/Ninja、Zig | 优先 PATH；Zig 缺失时将锁定版本安装到 `${XDG_DATA_HOME:-~/.local/share}/zig/`，通过 `~/.local/bin/zig` 共享 |
-| host PRoot/talloc、目标包 keyring | `tools/host-proot/`、`tools/arch-host/etc/pacman.d/gnupg/`；Ubuntu 另需固定 Arch 构建域，不得用缺少项目补丁的普通 PRoot 代替 |
-| 目标交叉库、上游源码与下载 | `tools/`、`upstream/`、`downloads/` |
-| 构建产物与临时文件 | 模块 `build/`、`native/target/`、项目 `tmp/` |
-
-Java、Android、XDG 与全局 skill 保持其标准用户配置，不重定向 `user.home` 或初始化项目私有状态目录。Windows SDK/NDK 不能用于 WSL Linux 编译；Windows adb 只按本机配置作为可选 USB transport bridge。Arch 直接使用全局交叉编译器、pacman 与构建工具，目标事务通过项目 PRoot 模拟所有者，使用独立 keyring/数据库/sysroot，不能修改宿主包状态。Ubuntu 使用固定 Arch 构建域，并由 launcher 显式绑定全局 Android SDK/NDK；不注册另一套 WSL 发行版。
+默认由 SpatialBuildKit 在 x86-64 Docker 中管理 Android SDK、JDK、交叉编译器和缓存；PICO Spatial SDK 按项目 BOM 从 Maven 解析。普通 APK 构建使用已发布的 ARM sysroot，不触碰宿主包数据库或密钥环。根文件系统、应用中心供给与 APK 是不同的生产流程。
 
 ## 2. 宿主准备
 
-预先提供 `bash`、`curl`、`unzip`、`tar`、`zstd`、`sha256sum`、`md5sum`、`gcc`、`make`、`git`、`gpg`、`bison`、`m4`、`pkg-config`、`python3`、`rustup`、`java`、`javac`、`meson`、`ninja`、`autoconf`、`automake`、`libtoolize` 与 `flock`。打包 Guest 音频组件还需 GNU `ar`、`patch` 和 `patchelf`；这些工具不在头显上运行。两发行版均从锁定源码构建项目 PRoot/talloc，不请求 sudo。
-
-Arch 还需全局 `aarch64-linux-gnu-gcc/g++`、`glslangValidator`、`flex`、`wayland-scanner`、Wayland 协议 XML 与 Python `mako`、`yaml`、`packaging`。有全局 pacman 时不再下载或升级第二套宿主工具链；ARM 目标依赖保持包签名验证，安装在项目 sysroot。Ubuntu 的宿主包安装仍限定在固定隔离域中。
-
-Android SDK 需安装 Platform 36、可用 Build Tools 和 NDK；缺包由 bootstrap 报出全局 `android sdk install` 命令，不下载安装第二份 SDK。JDK 以项目 AGP 兼容范围为准，当前使用 JDK 21。项目固定 Rust 1.88.0 toolchain/targets 在全局 rustup 中按需补齐，缺少的 cargo-ndk/cargo-zigbuild 安装到全局 Cargo home，已有工具不强制替换。
-
-SDK/NDK/JDK/Gradle 路径解析与本机覆盖方法统一见[本机配置指南](../guides/CONFIGURATION.md#全局编译工具链)。初始化会生成被忽略的 `SpatialStudio/local.properties`，不把机器路径提交到 Git。
+按[本机配置指南](../guides/CONFIGURATION.md)准备 Docker 或自部署工具链。只构建 APK 无需宿主 pacman、PICO 设备或本机配置。设备工具单独初始化。
 
 ## 3. 构建入口
 
-两发行版使用同一条命令：
-
 ```bash
-./scripts/build-linux.sh
+./sbk init
+./sbk debug
 ```
 
-仅校验和准备工具及必要的目标包签名环境：
+已经准备好 ARM 编译输入时，完整 Debug 检查用 `./sbk exec bash scripts/build-linux.sh --skip-bootstrap`，分页回归可单独运行 `./scripts/test-package-pages-linux.sh`。后者在容器临时目录内生成 libalpm 夹具，以真实非 root 用户验证套接字凭据。
 
-```bash
-./scripts/bootstrap-linux.sh
-```
+## 4. 项目内目录
 
-工具已就绪时：
-
-```bash
-./scripts/build-linux.sh --skip-bootstrap
-```
-
-构建保留 submodule 补丁、Rust fmt/test、Debug assemble、JVM 测试、模块边界、JNI 导出、AArch64/16 KiB ELF、APK arm64-only 与关键 Linux 资产 Gate，默认不 `clean`，让 Gradle/Cargo 复用增量结果。
-
-单独运行 Gradle 前加载同一全局环境：
-
-```bash
-source scripts/lib/linux-common.sh
-configure_java_proxy
-bash SpatialStudio/gradlew -p SpatialStudio assembleDebug testDebugUnitTest checkModuleBoundaries
-```
-
-PICO SDK 依赖来源与 BOM 声明遵循[官方依赖配置](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_项目结构与依赖配置.md)；全局缓存遵循 [Gradle 用户目录](https://docs.gradle.org/8.13/userguide/directory_layout.html)。项目使用 BOM 6.2.8；Windows 资产工具、WSL Gradle 缓存和开发知识库分别管理，不以工具安装状态或知识库版本替代项目 BOM。
-
-## 4. 项目内目录与本地 GUI
-
-项目专用下载和生成项由 `.gitignore` 排除；`versions/manifest.json`、源码与补丁仍提交。共享宿主缓存不在项目清理范围内，尤其不能因清理本项目删除全局 Android SDK、`~/.gradle`、`~/.cargo` 或 `~/.rustup`。
-
-独立源码应用可显式选择`arch-native`构建：`scripts/run-arch-native-linux.sh`通过开发机临时用户与挂载命名空间，把同一项目Arch构建域和仓库映射到固定`/work`，保持真实UID，清除全部能力后运行构建脚本；挂载随进程树退出回收。入口要求`unshare`支持`--map-current-user`和`--keep-caps`，不满足时明确失败，其语义见[util-linux手册](https://man7.org/linux/man-pages/man1/unshare.1.html)。真实UID、空能力、路径、参数、失败码与退出清理已由主机集成检查覆盖；目标Android应用仍使用原有单PRoot会话。
-
-本地 AArch64 GUI 入口额外要求宿主提供无特权 user namespace 与 `bwrap`。当前已验证
-Bubblewrap 0.11.1；它只为项目内 Arch Weston 建立临时 mount namespace，不修改 guest
-镜像。Weston 版本和包/二进制 SHA 固定在 `versions/manifest.json`，通过
-`scripts/bootstrap-local-emulator-gui-linux.sh` 安装到 `tools/arch-host/`。
-GUI 启动通过根目录 `spatialstudio.local.toml` 的可选 `[windows.xserver]` 读取显示策略。
-`display="inherit"` 或未配置该 table 时，优先使用有效的标准 `WAYLAND_DISPLAY`
-socket；相对名称从 `XDG_RUNTIME_DIR` 解析，软链接解析后将实际父目录绑定进 Weston
-namespace。无有效 Wayland socket 时继承 `DISPLAY`。显式 `display="auto"` 或固定地址
-选择 X11；只有 `auto_start=true` 才执行配置的 X Server 与参数。X11 路径需通过
-`xserver-linux.sh ensure` 的可达性检查。
-APK 资产只由 `scripts/local-emulator-linux.sh import-apk [APK]` 显式导入；日常 `gui`
-只启动 `tmp/benchmark-emulator/` 中已有的持久 rootfs/home，不读取 APK。再次导入会在
-新镜像验证成功后替换 rootfs/home，但不删除仓库的 `SpatialStudioTestCases/`。
-测试集通过 `scripts/push-test-case-linux.sh local all|diff` 复制到模拟器的持久 home，
-不再直接绑定仓库目录；重新导入 APK 后需要重新上传。
-运行中可从另一个 WSL 终端使用 `gui-shell` 或 `gui-exec` 绑定同一 Wayland socket；这两条
-命令不启动第二个 Weston，也不经过桌面窗口内的终端输入。
-
-### 本地 GUI 输入验证
-
-2026-10-05 的宿主对照使用 Weston 15.0.1-3、Bubblewrap 0.11.1、WSLg 1.0.73.2，
-Weston 两个后端均保持 Pixman、1920×1080；同一原生 Wayland 小窗口测试按钮计数、
-指针坐标、跨窗与拖拽，以避免 AArch64 QEMU 和应用加载影响输入判断。
-采样未见 CPU、内存、交换或 I/O 压力，不能将本次鼠标失效归因于 WSL 资源配额。
-
-|路径|当前证据|
-|---|---|
-|A：直接连接 WSLg|用户确认点击正常|
-|B：WSLg XWayland → Weston X11|一次点击后 Weston SIGABRT；重启后曾正常单击，但交替切窗出现外部点击仍计入 B、坐标冻结，日志仍收到成对 press/release|
-|C：WSLg Wayland → Weston Wayland|用户确认各项操作正常、无鼠标劫持；日志记录跨窗 enter/leave、成对点击及拖拽 motion|
-
-此证据支持默认绕过 WSLg 的 Weston X11 输入路径；尚未定位 SIGABRT 的具体断言或
-上游根因，也未证明长期稳定性。正式入口的 headless、Wayland、X11 smoke 均验证
-AArch64 foot 连上 compositor 并正常退出；X11 smoke 不证明其鼠标问题已修复。
-复现入口为 `./scripts/local-emulator-linux.sh gui`，自动检查可用 Wayland 后端。
-独立后端检查使用 `gui-smoke`、`gui-wayland-smoke`、`gui-x11-smoke`。
-
-本轮只调整宿主输入路径，仍保留软件合成。客体 EGL 实测为 llvmpipe，mpv 本地包装器
-也使用软件渲染；高分辨率图片/视频的性能限制另行判断，不能从此次点击正常推导 GPU
-加速或性能 Gate 通过。[Weston 官方说明](https://wayland.pages.freedesktop.org/weston/toc/running-weston.html)
-区分嵌套 Wayland/X11 后端与 Pixman 软件合成；
-[Mesa llvmpipe 文档](https://docs.mesa3d.org/drivers/llvmpipe.html)说明其软件光栅化路径。
-以上均为宿主证据，不替代 Android/PICO 真机输入、GPU 或 Release 验收。
+`versions/manifest.json`、源码和补丁随 Git 提交。独立应用配方使用非 root Docker 入口，固定容器内仓库路径为 `/work`，生成物写入相应配方的工作区。初始覆盖包制作及使用边界见[补丁指南](../guides/PATCH-AND-APK-BUILD.md#固定基础rootfs)。
 
 ## 5. 冻结版本
 
-|项|版本|
-|---|---|
-|Gradle / AGP|8.13 / 8.13.2|
-|Kotlin|2.0.0|
-|compileSdk / targetSdk / minSdk|36 / 36 / 35|
-|NDK / ABI|所选全局 side-by-side NDK / arm64-v8a|
-|PICO Spatial SDK BOM|6.2.8|
-|Rust / cargo-ndk / cargo-zigbuild|1.88.0 / 4.1.2 / 0.23.0|
-|Zig 缺省安装 / Meson / Ninja|0.16.0 / 宿主安装 / 宿主安装|
-|Arch host bootstrap / 仓库快照|2026.08.01 / 2026-08-20|
-
-固定源码、补丁与工具来源及hash以`versions/manifest.json`和bootstrap入口为准；只取消rootfs、guest-base和系统初始化资源的原开发机字节约束，工具链、驱动、播放器、应用配方和补丁校验保持。Android NDK 使用所选全局 side-by-side 安装，Gradle `ndkPath` 与脚本共享同一路径，不自动拉取旧 NDK。官方参考：
-[sdkmanager](https://developer.android.com/tools/sdkmanager)、
-[安装 NDK](https://developer.android.com/studio/projects/install-ndk)、
-[Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)。
+工具和下载版本以[构建清单](../../versions/manifest.json)、[容器工具链及制品选择](../../spatial-build.toml)为准。Android NDK 使用选定的 side-by-side 安装，Gradle `ndkPath` 与脚本共享同一路径。官方参考：[sdkmanager](https://developer.android.com/tools/sdkmanager)、[安装 NDK](https://developer.android.com/studio/projects/install-ndk)、[Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)。
 
 初始桌面软件从本机已有合集或公开下载自动准备，包含Firefox、imv及Mousepad，文件管理器与播放器由APK内置。构建不要求历史rootfs、guest-base或默认应用快照；Guest内真实包事务及GPU供给完成后才报告准备成功。已有环境保留个人资料和后续主动卸载选择，见[默认软件供给](../../AppCenterServer/docs/initial-apps-validation.md)。
 
@@ -209,21 +107,18 @@ keystore；不得用 debug 签名冒充。Release 构建、安装和真机目视
 构建说明统一使用 Linux 入口。真机自动化按 `scripts/AGENTS.md` 中登记的设备
 脚本执行。
 
-Debug 的 Host libmpv 由 Gradle 直接调用 `scripts/build-libmpv-android-linux.sh`，复用全局 Meson、autotools/Ninja 与 Android NDK；全局 gperf 存在时直接复用，仅缺失时构建锁定来源的配方工具。目标源码和产物仍留在项目内。Mesa、GPU probes、guest-base 与 PackageService 通过同一 launcher 优先使用全局 Arch 宿主工具；共享的 ARM sysroot/包数据库/缓存独立放在项目内，不污染宿主 pacman。Ubuntu 仍使用固定 Arch 域。Mesa 26.2.2 使用独立版本构建目录，避免旧 Meson 源码路径缓存。
+Debug 的 Host libmpv 由 Gradle 调用 `scripts/build-libmpv-android-linux.sh`。GPU probes、PackageService 直接使用交叉编译器和独立 ARM sysroot，不触发仓库同步或目标包安装。
 
 ## 8. 缓存与清理
 
 可重建且 gitignored 的主要目录：
 
 - `SpatialStudio/**/build/`、`native/target/`；
-- `tools/arch-host/`、`tools/host-proot/`；
+- `tools/arch-arm-sysroot/`；
 - `downloads/` 中的大文件和包缓存；
 - `SpatialStudio/app/*-asset/` 的生成资产。
 
-删除这些目录会触发大规模重下载或重编译。清理前必须确认没有 Gradle、Cargo、
-pacman 或 Arch PRoot 构建仍在运行；不要使用面向仓库根目录的递归删除命令。
-
-Arch 不再下载第二套宿主 bootstrap；Ubuntu 已初始化的固定构建域不重复获取 bootstrap 归档。已验证的 rootfs 资产与转码统计命中时，不再下载原始 rootfs 源包；资产缺失或损坏时才重新获取并验证源包。全局 Zig 安装完成后可删除项目内归档与暂存目录。目标包安装完成且离线资产通过后，可清理目标包下载缓存和临时编译树；后续重建相应资产时需要重新解包或获取依赖，不删除全局工具和共享缓存。
+删除这些目录会触发大规模重下载或重编译。清理前必须确认没有构建仍在运行；不要使用面向仓库根目录的递归删除命令，也不要删除共享工具或用户缓存。
 
 ## 9. 全局工具链主机验证
 
@@ -276,7 +171,7 @@ Windows ADB恢复由`scripts/adb-linux.sh`统一处理：首次冷启动允许8�
 
 2026-11-01，统一配置经Gradle任务配置检查通过，实际rootfs producer匹配原镜像摘要并复用本机转码产物；guest-base重新执行完整包事务并成功打包。8项初始化资源回归与6项默认应用回归通过，包含原镜像不匹配拒绝、本机输出与历史不同仍接受、配置版本传入、无冻结底座、仅APK版本变化不重装基础包，以及模拟器接受其它构建的APK、拒绝损坏和错配资源。213项应用供给检查通过（7项跳过）。公开公钥与官方固定commit摘要一致，GPG可解析；曾核对Codex厂商安装器会执行全系统Syu，按固定底座要求不采用，未执行其联网安装。198项TODO及diff空白检查通过。
 
-本地模拟器校验所选APK与本轮生成清单的内部一致性，QEMU工具使用自身固定输入校验。原始官方rootfs严格核对来源摘要，本机转码结果记录实际摘要；预装软件按所选补丁的固定输入和完整归档摘要验证。
+原始官方rootfs严格核对来源摘要，本机转码结果记录实际摘要；预装软件按所选补丁的固定输入和完整归档摘要验证。
 
 ## 系统初始化资源与干净目录验证
 

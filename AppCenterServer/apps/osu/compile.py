@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-import os
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
@@ -61,17 +60,7 @@ def main():
         sdk = subprocess.check_output([dotnet, '--version'], text=True).strip()
         if sdk != lock['build']['sdkVersion']:
             raise ValueError('Use the pinned .NET SDK ' + lock['build']['sdkVersion'])
-        env = os.environ.copy()
-        icu = build / 'host-icu'
-        icu.mkdir(exist_ok=True)
-        for library in (ROOT / 'tools/arch-host/usr/lib').glob('libicu*.so.*'):
-            if library.is_file():
-                link = icu / library.name
-                if not link.exists():
-                    link.symlink_to(library.resolve())
-        if list(icu.iterdir()):
-            env['LD_LIBRARY_PATH'] = str(icu)
-        subprocess.run([dotnet, 'publish', str(work / 'source/osu.Desktop/osu.Desktop.csproj'), '-c', 'Release', '-r', 'linux-arm64', '--self-contained', 'true', '-o', str(product), '-p:PublishReadyToRun=false', '-p:RunAnalyzers=false', '--nologo'], env=env, check=True)
+        subprocess.run([dotnet, 'publish', str(work / 'source/osu.Desktop/osu.Desktop.csproj'), '-c', 'Release', '-r', 'linux-arm64', '--self-contained', 'true', '-o', str(product), '-p:PublishReadyToRun=false', '-p:RunAnalyzers=false', '--nologo'], check=True)
         receipt.write_text(json.dumps(dict(source=lock['source'], origin='source build', sdk=sdk)))
     if json.loads(receipt.read_text())['source'] != lock['source']:
         raise ValueError('Cached publish belongs to another source version')

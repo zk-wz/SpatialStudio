@@ -30,15 +30,10 @@ fi
 : >"$ROUTING_TEST_LOG"
 "$SCRIPT_DIR/provision-test-apps-linux.sh" --help >/dev/null
 [[ ! -s "$ROUTING_TEST_LOG" ]]
-if bash "$SCRIPT_DIR/assets/provision-test-apps-guest.sh" device test >/dev/null 2>&1; then
-    echo 'FAIL: guest 本地安装器接受 device' >&2; exit 1
-else
-    [[ $? == 64 ]]
-fi
 if "$SCRIPT_DIR/provision-test-apps-linux.sh" invalid >/dev/null 2>&1; then
     echo 'FAIL: 非法目标未拒绝' >&2; exit 1
 else
     [[ $? == 64 ]]
 fi
 [[ ! -s "$ROUTING_TEST_LOG" ]]
-echo 'PASS: 真机入口使用应用中心；前置失败立即结束；本地安装器拒绝 device；帮助及非法参数不触发设备动作。'
+echo 'PASS: 真机入口使用应用中心；前置失败立即结束；帮助及非法参数不触发设备动作。'

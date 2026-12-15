@@ -3,6 +3,8 @@ set -euo pipefail
 app_dir="$(cd "$(dirname "$0")" && pwd)"
 project="$(cd "$app_dir/../../.." && pwd)"
 work=$app_dir/workspace/$1
+# Cross-built generators are part of Blender's build, not guest validation.
+command -v qemu-aarch64 >/dev/null || { echo 'Blender builder image requires qemu-aarch64' >&2; exit 2; }
 python3 "$app_dir/prepare-build.py" "$1"
 sysroot=$work/sysroot
 libdir=$work/libraries
@@ -32,7 +34,7 @@ set(CMAKE_CROSSCOMPILING_EMULATOR $work/qemu-target)
 EOF
 cat > "$work/qemu-target" <<EOF
 #!/bin/bash
-exec $project/tools/qemu-user-10.2.1+ds-1ubuntu3.2/usr/bin/qemu-aarch64 -L $sysroot -E LD_LIBRARY_PATH=$(find -L "$libdir" -type d -name lib -printf "%p:")$sysroot/usr/lib "\$@"
+exec qemu-aarch64 -L $sysroot -E LD_LIBRARY_PATH=$(find -L "$libdir" -type d -name lib -printf "%p:")$sysroot/usr/lib "\$@"
 EOF
 chmod +x "$work/qemu-target"
 "$cmake" -S "$work/source" -B "$work/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$work/cross.cmake" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/lib/blender -DLIBDIR="$libdir" -DWITH_LIBS_PRECOMPILED=ON -DWITH_GHOST_WAYLAND=ON -DWITH_GHOST_X11=OFF -DWITH_VULKAN_BACKEND=OFF -DWITH_CYCLES_OSL=OFF -DWITH_LLVM=OFF -DWITH_OPENIMAGEDENOISE=OFF -DWITH_CYCLES_DEVICE_CUDA=OFF -DWITH_CYCLES_DEVICE_OPTIX=OFF -DWITH_CYCLES_DEVICE_HIP=OFF -DWITH_CYCLES_DEVICE_ONEAPI=OFF -DWITH_CYCLES_DEVICE_HIPRT=OFF -DWITH_COMPILER_ASAN=OFF -DWITH_COMPILER_CCACHE=OFF -DWITH_GTESTS=OFF -DWITH_BUILDINFO=OFF -DWITH_BLENDER_THUMBNAILER=OFF -DPYTHON_EXECUTABLE=/usr/bin/python3 -DWITH_INSTALL_PORTABLE=ON -DWITH_CPU_CHECK=OFF -DWITH_STRICT_BUILD_OPTIONS=ON -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DNINJA_MAX_NUM_PARALLEL_COMPILE_HEAVY_JOBS=3

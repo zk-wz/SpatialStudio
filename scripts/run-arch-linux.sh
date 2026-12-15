@@ -1,66 +1,58 @@
 #!/usr/bin/env bash
-# Use available cross tools for APK targets. Only package production needs pacman.
-
+# AppCenter and guest maintenance only. Preserve /work for paths in build recipes.
 set -euo pipefail
-source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
-
-[[ $# -ge 1 ]] || die "usage: $0 <repo-relative-script> [args...]"
-arch_script="$1"
+cd "$(dirname "$0")/.."
+[[ $# -gt 0 && $EUID != 0 ]] || { echo 'Run as a non-root user: run-arch-linux.sh <recipe> [args...]' >&2; exit 2; }
+recipe=$1
 shift
-require_file "$REPO_ROOT/$arch_script"
+[[ -f "$recipe" && $(realpath -- "$recipe") == "$PWD/$recipe" ]] || exit 2
+if [[ -f /.dockerenv && $PWD == /work ]]; then
+    # Already in the unprivileged SpatialBuildKit worker; never mount a Docker socket.
+    export REPO_DIR=/work
+    exec bash "$recipe" "$@"
+fi
 
-apk_cross_tools() {
-    command -v aarch64-linux-gnu-gcc >/dev/null || return 1
-    case "$arch_script" in
-        scripts/guest-base/build-package-service-in-wsl.sh) return 0 ;;
-        scripts/mesa/build-gpuclients-in-wsl.sh)
-            command -v wayland-scanner >/dev/null &&
-                [[ -f /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml ]] ;;
-        *) return 1 ;;
-    esac
+options=(--rm --init --platform linux/amd64 --user "$(id -u):$(id -g)" --cap-drop ALL
+         --security-opt no-new-privileges --workdir /work --env HOME=/tmp --env REPO_DIR=/work
+         --env PYTHONDONTWRITEBYTECODE=1 --entrypoint /bin/bash)
+output() {
+    # Do not let symlinked workspace directories redirect a writable bind.
+    [[ -n $1 && $(realpath -m -- "$1") == "$PWD/$1" ]] || exit 2
+    mkdir -p -- "$1"
+    options+=(--mount "type=bind,src=$PWD/$1,dst=/work/$1")
 }
-if apk_cross_tools || command -v pacman >/dev/null 2>&1; then
-    log "using host tools: $arch_script"
-    export SPATIAL_BUILD_DOMAIN=host REPO_DIR="$REPO_ROOT"
-    exec bash "$REPO_ROOT/$arch_script" "$@"
-fi
-
-proot_bin="$TOOLS_DIR/host-proot/usr/bin/proot"
-arch_root="$TOOLS_DIR/arch-host"
-[[ -x "$proot_bin" && -x "$arch_root/usr/bin/pacman" ]] || \
-    die "Arch build domain missing; run scripts/bootstrap-linux.sh"
-
-env_args=(
-    HOME=/root
-    LANG=C.UTF-8
-    PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
-    REPO_DIR=/work
-    SPATIAL_BUILD_DOMAIN=arch
-    ANDROID_SDK_ROOT=/opt/android-sdk
-    ANDROID_HOME=/opt/android-sdk
-    ANDROID_NDK_HOME=/opt/android-ndk
-)
-for name in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; do
-    if [[ -n "${!name:-}" ]]; then
-        env_args+=("$name=${!name}")
-    fi
-done
-
-binds=(-b /proc -b /dev -b /sys -b "$REPO_ROOT:/work")
-require_file "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
-require_file "$ANDROID_NDK_HOME/source.properties"
-binds+=(-b "$ANDROID_SDK_ROOT:/opt/android-sdk" -b "$ANDROID_NDK_HOME:/opt/android-ndk")
-if [[ -d "$CARGO_HOME" ]]; then
-    binds+=(-b "$CARGO_HOME:/opt/host-cargo")
-    env_args+=(CARGO_HOME=/opt/host-cargo PATH=/opt/host-cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/bin)
-fi
-if [[ -d "$RUSTUP_HOME" ]]; then
-    binds+=(-b "$RUSTUP_HOME:/opt/host-rustup")
-    env_args+=(RUSTUP_HOME=/opt/host-rustup)
-fi
-[[ -f /etc/resolv.conf ]] && binds+=(-b /etc/resolv.conf:/etc/resolv.conf)
-[[ -d /etc/ssl/certs ]] && binds+=(-b /etc/ssl/certs:/etc/ssl/certs)
-
-"$proot_bin" -0 -r "$arch_root" \
-    "${binds[@]}" -w /work /usr/bin/env -i "${env_args[@]}" \
-    /bin/bash "/work/$arch_script" "$@"
+input() {
+    options+=(--mount "type=bind,src=$PWD/$1,dst=/work/$1,readonly")
+}
+case "$recipe" in
+    scripts/guest-base/build-in-wsl.sh)
+        input scripts; input versions
+        output downloads/archlinuxarm; output downloads/guest-base ;;
+    scripts/guest-base/test-package-pages-in-wsl.sh)
+        input scripts; input native/package-service
+        options+=(--network none) ;;
+    *)
+        options+=(--mount "type=bind,src=$PWD,dst=/work,readonly")
+        if [[ -d .secrets ]]; then options+=(--tmpfs /work/.secrets:ro); fi
+        case "$recipe" in
+            AppCenterServer/scripts/desktop-audit-stream.sh) ;;
+            AppCenterServer/scripts/snapshot-in-arch.sh)
+                output tmp/appcenter-first; output downloads/appcenter/input ;;
+            AppCenterServer/apps/tools/solve-bundle.sh|AppCenterServer/apps/tools/update-bundle-db.sh|AppCenterServer/scripts/repository-in-arch.sh)
+                output "$1" ;;
+            AppCenterServer/apps/*/compile*.sh)
+                output "${recipe%/*}/workspace"
+                case "$recipe" in
+                    AppCenterServer/apps/firefox/*|AppCenterServer/apps/moonlight/*)
+                        options+=(-v spatial-android-sdk:/opt/android-sdk:ro) ;;
+                esac ;;
+            native/v4l2-codec/build-in-arch.sh)
+                [[ $3 == tmp/* || $3 == tools/* ]] || exit 2
+                output "$3"; options+=(-v spatial-android-sdk:/opt/android-sdk:ro) ;;
+            scripts/gpu-trace/build.sh) output tmp/gpu-trace ;;
+            scripts/gpu-replay/build.sh) output tools/gpu-replay; output tmp/gpu-replay ;;
+            *) echo "Unknown Docker recipe: $recipe" >&2; exit 2 ;;
+        esac ;;
+esac
+image=${SBK_IMAGE:-$(./sbk image --print)}
+exec docker run "${options[@]}" "$image" "$recipe" "$@"
