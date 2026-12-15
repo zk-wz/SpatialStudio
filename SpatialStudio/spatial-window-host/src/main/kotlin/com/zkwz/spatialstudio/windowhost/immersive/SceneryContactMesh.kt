@@ -71,7 +71,7 @@ internal class SceneryMeshPart(val entity: Entity, val positions: FloatArray, va
 internal suspend fun readSceneryParts(scene: String, renderables: List<Entity>): List<SceneryMeshPart> {
     val inputs = ArrayList<Triple<Entity, MeshResource, SceneryRole>>()
     for (entity in renderables) {
-        if (!entity.enabled) continue
+        if (!entity.enabledInHierarchy) continue
         val role = sceneryRole(scene, entity.getName(), entity.getParent()?.getName()) ?: continue
         val model = entity.components[ModelComponent::class.java] ?: continue
         if (model.isVisible && model.meshInstances == null) inputs += Triple(entity, model.mesh, role)

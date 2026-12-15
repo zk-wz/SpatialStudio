@@ -327,7 +327,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             scene.targets[p.hit]=hit(p.control)
             p.hitLease=scene.hitPlanes.register("frame-hit-${p.control.name}-${identity}",window.id,p.hit,
                 {p.hitGeometry},{
-                    !closed && p.acceptsHit && p.hit.enabled && movable() &&
+                    !closed && p.acceptsHit && p.hit.enabledInHierarchy && movable() &&
                         scene.onboarding.permitsControl(window,p.control) &&
                         (!p.corner || scene.allowsWindowResize(window.id,p.control,panel))
                 },{order(p)},
@@ -350,13 +350,13 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             if(p.occlusionLease==null)p.occlusionLease=scene.occlusion.register("frame-occ-${p.control.name}-${identity}",window.id,window.id,
                 visual,{p.visualGeometry},{!closed && p.occlusionOn && movable()},p.occlusion,caster=false,receiver=true,contours=p.contours)
             if(p.drawLease==null)p.drawLease=scene.drawLayers.register(visual,window.id,
-                {if(visual.enabled)p.visualGeometry else null},foregroundResize={foregroundResize(p)},ownsVideoMaterial=true) {order(p)}
+                {if(visual.enabledInHierarchy)p.visualGeometry else null},foregroundResize={foregroundResize(p)},ownsVideoMaterial=true) {order(p)}
         }
         // Exposure is dispatched per part. It does not change the geometry of its siblings.
         refreshEnabled(p,fixed)
     }
 
-    private fun movable()=!closed && window.placed && !window.minimized && root.enabled && (panel?.visible?:true)
+    private fun movable()=!closed && window.placed && !window.minimized && root.enabledInHierarchy && (panel?.visible?:true)
 
     private fun refreshEnabled() {
         val fixed=this.fixed
@@ -367,7 +367,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         // The drag entity also parents the visible title. Its lease alone controls input.
         val enabled=if(part.control==ModelControl.DRAG)part.exposure!=ShellComponentExposure.NONE
             else !fixed && part.acceptsHit
-        if(part.hit.enabled!=enabled)part.hit.enabled=enabled
+        if(part.hit.selfEnabled!=enabled)part.hit.enabled=enabled
     }
 
     /** Positions are recomputed when the body geometry, the fixed policy, managed role or chrome changes. */

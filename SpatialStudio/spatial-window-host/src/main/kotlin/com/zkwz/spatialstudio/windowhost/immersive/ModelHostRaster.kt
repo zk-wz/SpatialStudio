@@ -88,7 +88,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         for((target,_) in retired)result.awaitingRetirement.add(target.width,target.height)
     }
     val hitEntity get()=drawable
-    val visible get()=drawable.enabled && active?.framed==true && scene.panels.entries[key]?.presented!=false
+    val visible get()=drawable.enabledInHierarchy && active?.framed==true && scene.panels.entries[key]?.presented!=false
     // A title drawable is below its hit owner; that owner's input gate must not certify its own pixels.
     val contentFrameCommitted get()=active?.framed==true
     val framePrepared get()=contentFrameCommitted && parent!=null && scene.panelVisible(key)
@@ -297,8 +297,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         val source=parent
         if(source==null || componentExposure==ShellComponentExposure.NONE || !scene.panelVisible(key) ||
             (liveOwner!=null && semanticOwner !is ShellTargetId.Region &&
-                scene.windows[liveOwner]?.let { !it.minimized && it.root.enabled && !it.waitingForDesktopReveal }!=true)) {
-            if(drawable.enabled)drawable.enabled=false
+                scene.windows[liveOwner]?.let { !it.minimized && it.root.enabledInHierarchy && !it.waitingForDesktopReveal }!=true)) {
+            if(drawable.selfEnabled)drawable.enabled=false
             hoverPosition=null;gazePosition=null;return
         }
         // Keep the visible drawable in the Stage model hierarchy, outside the SDK attachment RenderGroup.
@@ -315,7 +315,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
             if(it.quaternion!=rotation)it.quaternion=rotation
             if(it.scaleVector!=size)it.scaleVector=size
         }
-        if(!drawable.enabled) {
+        if(!drawable.selfEnabled) {
             applyOpacity(effects().alpha)
             drawable.enabled=true
         }
@@ -324,7 +324,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         val source=parent?:return null
         val output=active?:return null
         // Selection follows the visible geometry. Temporary input readiness must not expose a lower family.
-        if(closed || !drawable.enabled || scene.panels.entries[key]?.presented==false)return null
+        if(closed || !drawable.enabledInHierarchy || scene.panels.entries[key]?.presented==false)return null
         val h=source.convertPositionFrom(origin,scene.owner)
         val q=source.convertPositionFrom(point,scene.owner)
         val dz=q.z-h.z
@@ -341,7 +341,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
     fun pixelsAt(point: Vector3,inside: Boolean=true): androidx.compose.ui.geometry.Offset? {
         val source=parent?:return null
         val output=active?:return null
-        if(closed || !drawable.enabled || scene.panels.entries[key]?.presented==false)return null
+        if(closed || !drawable.enabledInHierarchy || scene.panels.entries[key]?.presented==false)return null
         val p=source.convertPositionFrom(point,scene.owner)
         val x=(p.x/output.widthM+.5f)*output.width;val y=(.5f-p.y/output.heightM)*output.height
         if(!x.isFinite() || !y.isFinite() || inside && (x<0f || y<0f || x>output.width || y>output.height))return null
@@ -467,7 +467,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,private va
         // A hidden, already committed attachment needs no mask-only submissions. Its own draw()
         // still handles content, visibility revisions, and size changes. On reveal syncPose enables
         // the leaf before this pass, which compares the current effect with the last real submission.
-        if(!body && !drawable.enabled && appliedEffect!=null && candidate==null && active?.framed==true)return
+        if(!body && !drawable.enabledInHierarchy && appliedEffect!=null && candidate==null && active?.framed==true)return
         val effect=effects()
         applyOpacity(effect.alpha)
         val captured=source?:return

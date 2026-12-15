@@ -51,7 +51,7 @@ internal class ModelWindowLayers {
     private var windowOrderFacts=emptyMap<Any,ModelWindowStack.Window>()
     private var feedbackFamilies=emptySet<Any>()
     private var inputRanks=emptyMap<Any,Float>()
-    private val reservedTopSlot get()=if(leaves.values.any {it.alwaysOnTop && it.entity.enabled})1 else 0
+    private val reservedTopSlot get()=if(leaves.values.any {it.alwaysOnTop && it.entity.enabledInHierarchy})1 else 0
     val maximumSortDistance get()=depth(mixedCount+reservedTopSlot,0f,extent,childSpan)
     fun register(entity: Entity,family: Any?,geometry: ()->ModelGeometry? = {null},
         foregroundResize: ()->Boolean = {false},alwaysOnTop: Boolean = false,spatialAnchor: Entity? = null,
@@ -123,7 +123,7 @@ internal class ModelWindowLayers {
                 (key !in windowOrderFacts || key in feedbackFamilies)) continue
             val planes=buildList {
                 for (leaf in family.members) {
-                    if (!leaf.entity.enabled || leaf.alwaysOnTop || leaf.foregroundResize()) continue
+                    if (!leaf.entity.enabledInHierarchy || leaf.alwaysOnTop || leaf.foregroundResize()) continue
                     val geometry=leaf.geometry() ?: continue
                     val center=(leaf.point ?: continue)+viewer
                     val right=leaf.entity.convertPositionTo(Vector3(geometry.widthM/2f,0f,0f),owner)-center
@@ -176,8 +176,8 @@ internal class ModelWindowLayers {
     }
     /** Include attachments, so a menu/control crossing also gets the same family transition. */
     fun overlaps(first: Any,second: Any,owner: Entity,viewer: Vector3): Boolean {
-        val a=families[first]?.members?.mapNotNull {leaf ->if(leaf.entity.enabled)leaf.geometry()?.let {leaf to it} else null}?:return false
-        val b=families[second]?.members?.mapNotNull {leaf ->if(leaf.entity.enabled)leaf.geometry()?.let {leaf to it} else null}?:return false
+        val a=families[first]?.members?.mapNotNull {leaf ->if(leaf.entity.enabledInHierarchy)leaf.geometry()?.let {leaf to it} else null}?:return false
+        val b=families[second]?.members?.mapNotNull {leaf ->if(leaf.entity.enabledInHierarchy)leaf.geometry()?.let {leaf to it} else null}?:return false
         for((receiver,rg) in a)for((source,sg) in b) {
             fun point(x: Float,y: Float)=receiver.entity.convertPositionFrom(source.entity.convertPositionTo(Vector3(x,y,0f),owner),owner)
             val origin=point(-sg.widthM/2,-sg.heightM/2)
@@ -192,9 +192,9 @@ internal class ModelWindowLayers {
         for(leaf in leaves.values) {
             // Disabled renderables (notably resting resize corners and previews) do not
             // participate in depth or order. The first enabled frame resolves them anew.
-            if(!leaf.entity.enabled) {
+            if(!leaf.entity.enabledInHierarchy) {
                 leaf.point=null
-                leaf.overlay?.let {if(it.enabled)it.enabled=false}
+                leaf.overlay?.let {if(it.selfEnabled)it.enabled=false}
                 continue
             }
             val point=leaf.entity.convertPositionTo(Vector3.ZERO,owner)-viewer
@@ -206,7 +206,7 @@ internal class ModelWindowLayers {
         extent=kotlin.math.sqrt(maxRadiusSquared)
         val objects=LinkedHashMap<Any,ModelObjectLayer>()
         val accessories=LinkedHashMap<Any,Float>()
-        val panels=if (families.values.any {it.objectBounds!=null && it.spatialAnchor?.enabled==true}) {
+        val panels=if (families.values.any {it.objectBounds!=null && it.spatialAnchor?.enabledInHierarchy==true}) {
             val halfBaseline=eyeBaseline()?.times(.5f)
             val eyes=if (halfBaseline!=null) listOf(viewer-halfBaseline,viewer,viewer+halfBaseline) else listOf(viewer)
             projectedPanels(owner,viewer,eyes)
@@ -214,7 +214,7 @@ internal class ModelWindowLayers {
         for (family in families.values) {
             val anchor=family.spatialAnchor ?: continue
             family.physicalDepth=Vector3.dot(anchor.convertPositionTo(Vector3.ZERO,owner)-viewer,forward)
-            if (anchor.enabled) {
+            if (anchor.enabledInHierarchy) {
                 val key=family.key ?: anchor
                 if(key is ModelPlacementToolbarKey)accessories[key]=family.physicalDepth
                 else objects[key]=objectLayer(family,panels)

@@ -675,7 +675,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         val right = rotation.rotateVector(Vector3(1f, 0f, 0f))
         place(model, lesson = lesson) { size ->
             var position = start
-            while (instances.values.any { it.root.enabled && dot(it.pose.position - position, it.pose.position - position) < .64f * .64f }) {
+            while (instances.values.any { it.root.enabledInHierarchy && dot(it.pose.position - position, it.pose.position - position) < .64f * .64f }) {
                 position += right * .72f
             }
             ShellPose(position, rotation, model.defaultScale(size))
@@ -720,7 +720,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 instance.describeTools(false)
                 scene.content?.setAccessibilityActions(instance.root, "prop.${kind.name.lowercase()}.$id") {
                     onClick(label = scene.activity.getString(R.string.model_placement_tools)) {
-                        if (!instance.root.enabled || !scene.acceptsInput || onboardingSuspended) false
+                        if (!instance.root.enabledInHierarchy || !scene.acceptsInput || onboardingSuspended) false
                         else { toggleToolbar(instance); true }
                     }
                 }
@@ -865,7 +865,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     fun deskNoteBounds(widgetId: String): WidgetBounds? {
-        val instance = widgets[widgetId]?.takeIf { it.root.enabled } ?: return null
+        val instance = widgets[widgetId]?.takeIf { it.root.enabledInHierarchy } ?: return null
         return instance.displayBounds()
     }
 
@@ -901,7 +901,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
         }
 
         fun includeVisible(bounds: ContactBounds, body: ShellPose): ContactBounds =
-            if (window.root.enabled && window.plane.enabled && window.desktopAlpha > 0f && window.hostBodyVisible)
+            if (window.root.enabledInHierarchy && window.plane.enabledInHierarchy && window.desktopAlpha > 0f && window.hostBodyVisible)
                 target?.let { bounds.includePanel(body.relative(it), window.geometry) } ?: bounds
             else bounds
     }
@@ -943,7 +943,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     }
 
     fun tearDeskNote(widgetId: String, onComplete: () -> Unit): Boolean {
-        val instance = widgets[widgetId]?.takeIf { it.root.enabled && !it.failed } ?: return false
+        val instance = widgets[widgetId]?.takeIf { it.root.enabledInHierarchy && !it.failed } ?: return false
         if (instance.motion?.issue(System.nanoTime(), onComplete) != true) return false
         instance.wake()
         return true
@@ -1363,7 +1363,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
     fun resumeMouse(anchor: MouseAnchor, device: Int, time: Long): Boolean {
         val instance = instances[anchor.target.getUUID()] ?: return false
         // Resume only the captured live, unlocked widget; its own tools may remain open.
-        if (grab != null || selected != null && selected !== instance || instance.locked || instance.root !== anchor.target || !instance.root.enabled) return false
+        if (grab != null || selected != null && selected !== instance || instance.locked || instance.root !== anchor.target || !instance.root.enabledInHierarchy) return false
         if (!scene.interactions.begin(ShellInputOwner.MODEL_PLACEMENT, null, anchor.pointer, widgetId = instance.widgetId)) return false
         instance.finishEntrance()
         val interrupted = instance.interruptSnap()
@@ -1926,7 +1926,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
 
         fun setMenuOpen(open: Boolean): Boolean {
             val item = widget ?: return false
-            if (!root.enabled || !scene.acceptsInput || motion?.issuing == true) return false
+            if (!root.enabledInHierarchy || !scene.acceptsInput || motion?.issuing == true) return false
             if (!scene.setWidgetMenuOpen(item.widgetId, item.kind, open)) return false
             rememberMenu(open)
             return true
@@ -1948,7 +1948,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             })
             scene.content?.setAccessibilityActions(root, "widget.$role.$id") {
                 onClick(label = scene.activity.getString(R.string.model_placement_tools)) {
-                    if (!root.enabled || !scene.acceptsInput || onboardingSuspended) false
+                    if (!root.enabledInHierarchy || !scene.acceptsInput || onboardingSuspended) false
                     else { toggleToolbar(this@Instance); true }
                 }
             }
@@ -2143,7 +2143,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                     position = visualTransform.position
                     scaleVector = visualTransform.scaleVector
                 }
-                replica.enabled = root.enabled
+                replica.enabled = root.selfEnabled
                 // Animated mirrors have their own model slots. copyVisualTree already shares the Stage paints;
                 // binding those graphs a second time would mistake replacements for authored donors.
                 val mask = if (face != null || rig != null) apertureMaterials.bind(copy) else null
@@ -2176,7 +2176,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
                 // Blend the glass once on the Stage, over the composed Portal background.
                 if (child != apertureBody?.stageGlass) copyVisualTree(child, target)
             }
-            target.enabled = source.enabled
+            target.enabled = source.selfEnabled
             return target
         }
 
@@ -2357,7 +2357,7 @@ internal class ImmersiveModelPlacement(private val scene: ImmersiveScene) : Auto
             updateScale(instance)
         }
 
-        fun updateScales() { for (instance in sets.keys) if (instance.root.enabled) updateScale(instance) }
+        fun updateScales() { for (instance in sets.keys) if (instance.root.enabledInHierarchy) updateScale(instance) }
 
         fun updateScale(instance: Instance) {
             val set = sets[instance] ?: return

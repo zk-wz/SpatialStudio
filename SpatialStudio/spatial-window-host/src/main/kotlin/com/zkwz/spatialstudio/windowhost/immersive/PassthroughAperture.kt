@@ -197,7 +197,7 @@ private class PassthroughRegionHighlight(scene: ImmersiveScene, family: Passthro
     }
 
     fun tick(time: Long) {
-        if (!surface.entity.enabled) return
+        if (!surface.entity.enabledInHierarchy) return
         val elapsed = time - (start ?: time.also { start = it })
         val fadeIn = (elapsed / 120_000_000f).coerceIn(0f, 1f)
         val fadeOut = ((elapsed - 800_000_000L) / 420_000_000f).coerceIn(0f, 1f)

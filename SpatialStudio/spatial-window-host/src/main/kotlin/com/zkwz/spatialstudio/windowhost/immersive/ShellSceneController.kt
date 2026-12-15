@@ -1550,7 +1550,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             val pose = planned.pose ?: continue
             if (!planned.interactive) continue
             val window = scene.windows[id] ?: continue
-            if (window.minimized || !window.placed || !window.root.enabled) continue
+            if (window.minimized || !window.placed || !window.root.enabledInHierarchy) continue
             targets += ShellTransitionTarget(window.poseTarget, pose)
         }
         if (targets.isNotEmpty()) scene.scheduler.submit(
@@ -1578,7 +1578,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         for (id in touched) {
             if (id == dragged) continue
             val window = scene.windows[id] ?: continue
-            if (window.minimized || !window.placed || !window.root.enabled) continue
+            if (window.minimized || !window.placed || !window.root.enabledInHierarchy) continue
             val planned = candidate.windows[id]
             if (planned != null && planned.interactive && planned.pose != null &&
                 id in candidate.topology.membership) {

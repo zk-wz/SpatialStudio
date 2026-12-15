@@ -13,7 +13,6 @@ import com.pico.spatial.core.ecs.resource.AssetBundle
 import com.pico.spatial.core.ecs.resource.Material
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PortalMaterial
-import com.pico.spatial.core.math.Color3
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.CancellationException
@@ -25,7 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** One scene-owned portal world. Windows remain outside it and keep their existing input/ordering. */
-@OptIn(ExperimentalSpatialApi::class)
 internal class PassthroughBackdrop private constructor(
     private val root: Entity,
     private val world: Entity,
@@ -186,8 +184,7 @@ internal class PassthroughBackdrop private constructor(
             update(openings)
             val background = checkNotNull((photo ?: surface).components.get<DrawOrderGroupComponent>())
             fun portal(leaf: Entity, target: Entity, slot: Int) {
-                leaf.components.set(PortalComponent(target, doubleSide = true, allowClipping = false,
-                    allowEntityCrossing = false, backgroundMode = PortalBackgroundMode.PASSTHROUGH))
+                leaf.components.set(passthroughPortal(target))
                 leaf.components.set(DrawOrderGroupComponent(background.drawOrderGroup, background.order + slot))
             }
             // The real core wins over any intersecting photo band. The virtual target also needs
@@ -213,9 +210,9 @@ internal class PassthroughBackdrop private constructor(
         }
 
         fun present(visible: Boolean, opacity: Float) {
-            if (corePortal.enabled != visible) corePortal.enabled = visible
-            if (bandOwner.enabled != visible) bandOwner.enabled = visible
-            photoBandPortal?.let { if (it.enabled != visible) it.enabled = visible }
+            if (corePortal.selfEnabled != visible) corePortal.enabled = visible
+            if (bandOwner.selfEnabled != visible) bandOwner.enabled = visible
+            photoBandPortal?.let { if (it.selfEnabled != visible) it.enabled = visible }
             photoAlpha?.let { if (it.opacity != opacity) it.opacity = opacity }
         }
 
@@ -257,6 +254,13 @@ internal class PassthroughBackdrop private constructor(
         const val RADIUS_M = 32f
         private const val FEATHER_KEY = "Scenes/Feather/Root/Coverage"
 
+        // The stable constructor uses solid color, which would black out the openings at full immersion.
+        @OptIn(ExperimentalSpatialApi::class)
+        private fun passthroughPortal(target: Entity) = PortalComponent(
+            targetEntity = target, doubleSide = true, allowClipping = false,
+            allowEntityCrossing = false, backgroundMode = PortalBackgroundMode.PASSTHROUGH,
+        )
+
         /** Prepare before entering Full, so unsupported experimental APIs fail before closing Shared. */
         fun create(): PassthroughBackdrop {
             var root: Entity? = null
@@ -272,9 +276,7 @@ internal class PassthroughBackdrop private constructor(
                 val portal = PortalMaterial().also { material = it; it.toGlobal() }
                 check(sphere.valid && portal.valid)
                 surface.components.set(ModelComponent(sphere, portal))
-                surface.components.set(PortalComponent(targetEntity = world, doubleSide = true,
-                    allowClipping = false, allowEntityCrossing = false, panelColor = Color3(0f, 0f, 0f),
-                    backgroundMode = PortalBackgroundMode.PASSTHROUGH))
+                surface.components.set(passthroughPortal(world))
                 return PassthroughBackdrop(owner, world, surface, sphere, portal)
             } catch (failure: Exception) {
                 try { root?.takeIf { it.valid }?.destroy() }

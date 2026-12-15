@@ -49,7 +49,7 @@ internal suspend fun prepareEnvironment(candidate: WorkspaceEnvironmentCandidate
         // model; close the archive and its preload cache instead of pinning them until exit.
         loadedBundle.close()
         bundle = null
-        val initiallyEnabled = loaded.enabled
+        val initiallyEnabled = loaded.selfEnabled
         val pending = ArrayDeque<Entity>().apply { add(loaded) }
         val renderables = mutableListOf<Entity>()
         var models = 0

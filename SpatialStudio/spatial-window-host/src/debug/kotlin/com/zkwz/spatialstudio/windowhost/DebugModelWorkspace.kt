@@ -36,10 +36,10 @@ object DebugModelWorkspace {
                     .put("geometryRevision",w.geometry.revision).put("contentRevision",w.contentGeometry.revision)
                     .put("prepared",w.currentContentPrepared)
                     .put("desktopAlpha",w.desktopAlpha.toDouble()).put("titleFrameReady",w.titleDragReady)
-                    .put("chromeVisible",w.chromeVisible).put("chromeState",JSONObject(w.chromeState())).put("rootEnabled",w.root.enabled)
+                    .put("chromeVisible",w.chromeVisible).put("chromeState",JSONObject(w.chromeState())).put("rootEnabled",w.root.enabledInHierarchy)
                     .put("title",scene.hostRasters[scene.chromeKey(w.id,ModelChromePart.TITLE)]?.let {title ->
                         JSONObject().put("bound",title.presentationPlane!=null).put("panelVisible",scene.panelVisible(title.key))
-                            .put("enabled",title.hitEntity.enabled).put("hasTarget",title.presentationGeometry!=null).put("framePrepared",title.framePrepared)
+                            .put("enabled",title.hitEntity.enabledInHierarchy).put("hasTarget",title.presentationGeometry!=null).put("framePrepared",title.framePrepared)
                     })
                     .put("handoffBlocked",scene.shell.presentationBlocked(w.id))
                     .put("transitionAffected",scene.shell.transitions.affects(w.id)).put("desktopInputEnabled",scene.shell.isInteractive(w.id))

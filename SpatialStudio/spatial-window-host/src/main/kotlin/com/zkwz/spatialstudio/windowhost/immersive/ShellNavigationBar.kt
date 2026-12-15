@@ -245,7 +245,7 @@ internal class ShellNavigationBar {
 
     fun tickEntryFade(scene: ImmersiveScene, time: Long, frameReady: Boolean, reduced: Boolean) {
         val window = presentation ?: return
-        if (entranceShown || !frameReady || !window.placed || !window.root.enabled) return
+        if (entranceShown || !frameReady || !window.placed || !window.root.enabledInHierarchy) return
         val alpha = if (reduced) 1f else (entranceFade ?: EnvironmentFade(durationMillis = 360L)
             .also { entranceFade = it }).advance(time)
         if (alpha == 1f) finishEntryFade(scene)
@@ -272,7 +272,7 @@ internal class ShellNavigationBar {
         val geometry = ModelGeometry((width * (OrbDiameter / Width)).toInt(),
             (height * (OrbDiameter / Height)).toInt(), 1, diameter, diameter)
         orbHitLease = scene.hitPlanes.register("navigation-orb", Window, sphere, { geometry },
-            { window.placed && window.root.enabled &&
+            { window.placed && window.root.enabledInHierarchy &&
                 (if (scene.onboarding.active) scene.onboarding.navigationMoveEnabled else window.desktopAlpha > .15f) }, { 1L },
             fullShape = { listOf(ShapeResource.createSphere(it.widthM / 2)) }, depthM = diameter)
         orb = sphere

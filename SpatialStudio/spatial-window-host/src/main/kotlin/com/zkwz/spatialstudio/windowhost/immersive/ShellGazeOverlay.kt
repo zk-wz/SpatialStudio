@@ -72,7 +72,7 @@ internal class ShellGazeOverlay(private val scene: ImmersiveScene) : AutoCloseab
         node.enabled=true
         if(drawLease==null || drawFamily!=window?.id) {
             drawLease?.close();drawFamily=window?.id
-            drawLease=scene.drawLayers.register(node,drawFamily,{if(node.enabled)geometry else null}) {3_000_001L}
+            drawLease=scene.drawLayers.register(node,drawFamily,{if(node.enabledInHierarchy)geometry else null}) {3_000_001L}
         }
         lastTime=time
     }

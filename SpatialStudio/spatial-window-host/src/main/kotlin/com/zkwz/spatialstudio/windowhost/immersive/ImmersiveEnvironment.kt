@@ -21,7 +21,7 @@ private class EnvironmentInstance(val root: Entity, val drawOrder: EnvironmentDr
     val model: PreparedEnvironment, val opacity: OpacityControllerComponent, val geometry: SceneryContactMesh?) : AutoCloseable {
     var alpha = 0f; private set
     val providesLighting get() = model.lights > 0 && model.initiallyEnabled
-    val lightingActive get() = providesLighting && root.valid && root.enabled
+    val lightingActive get() = providesLighting && root.valid && root.enabledInHierarchy
     fun show(value: Float) {
         if (!root.valid) return
         alpha = value.coerceIn(0f, 1f)

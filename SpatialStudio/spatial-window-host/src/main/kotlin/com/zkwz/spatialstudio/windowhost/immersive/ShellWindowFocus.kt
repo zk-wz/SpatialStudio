@@ -271,7 +271,7 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     }
 
     private fun shown(window: ModelWindow): Boolean = window.placed && !window.minimized &&
-        window.root.enabled && window.desktopAlpha > .001f
+        window.root.enabledInHierarchy && window.desktopAlpha > .001f
 
     private fun contentPrepared(window: ModelWindow): Boolean = window.currentContentPrepared &&
         (window.hostContent == null || scene.bodyRaster(window.id)?.framePrepared == true)

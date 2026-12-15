@@ -156,9 +156,9 @@ internal class OnboardingDragArrow(private val scene: ImmersiveScene) : AutoClos
             val visualSize=Vector3(width*scale,height*scale,1f)
             if(transform.scaleVector!=visualSize)transform.scaleVector=visualSize
             if(alpha.opacity!=opacity)alpha.opacity=opacity
-            if(entity.enabled!=(opacity>0f))entity.enabled=opacity>0f
+            if(entity.selfEnabled!=(opacity>0f))entity.enabled=opacity>0f
         }
-        fun hide() {if(entity.enabled)entity.enabled=false}
+        fun hide() {if(entity.selfEnabled)entity.enabled=false}
         override fun close() {draw.close();entity.destroy()}
     }
 

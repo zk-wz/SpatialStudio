@@ -182,7 +182,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val result = LinkedHashSet<WindowId>(membership.size)
         for (id in membership.keys) {
             val window = scene.windows[id] ?: continue
-            if (window.placed && !window.minimized && window.root.enabled) result += id
+            if (window.placed && !window.minimized && window.root.enabledInHierarchy) result += id
         }
         return result
     }

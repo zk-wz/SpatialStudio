@@ -530,14 +530,14 @@ internal class ModelWindow(
         },ownsVideoMaterial=true){0L}
         // The grey size preview replaces the body, below the window's actual controls and panels.
         bodyDrawLeases+=scene.drawLayers.register(preview,id,
-            {geometry.takeIf {bodyVisible && preview.enabled}?.copy(widthM=1f,physicalHeightM=1f)},sceneDepth={read ->
+            {geometry.takeIf {bodyVisible && preview.enabledInHierarchy}?.copy(widthM=1f,physicalHeightM=1f)},sceneDepth={read ->
                 preview.components.get<ModelComponent>()?.materials?.set(0,scene.resources.previewMaterial(previewGlassFace,read))
             }){1L}
-        bodyDrawLeases+=scene.drawLayers.register(cursor,id,{if(bodyVisible && cursor.enabled)ModelGeometry(32,48,1,.022f,.033f)else null},
+        bodyDrawLeases+=scene.drawLayers.register(cursor,id,{if(bodyVisible && cursor.enabledInHierarchy)ModelGeometry(32,48,1,.022f,.033f)else null},
             sceneDepth={read ->cursor.components.get<ModelComponent>()?.materials?.set(0,scene.resources.cursorMaterial(read))}){3_000_000L}
     }
     private fun releaseBodyDrawLeases() {bodyDrawLeases.forEach {it.close()};bodyDrawLeases.clear()}
-    private fun bodyHitVisible()=!closed && placed && !minimized && !resizeMotion.busy && root.enabled &&
+    private fun bodyHitVisible()=!closed && placed && !minimized && !resizeMotion.busy && root.enabledInHierarchy &&
         bodyInput && (hostContent==null || scene.bodyRaster(id)?.visible==true)
 
     internal fun pointerSupportVisible(kind: ModelPointerSupport): Boolean =
@@ -556,7 +556,7 @@ internal class ModelWindow(
         registerBodyDrawLeases()
         if(closed)return
         if(occlusionLease==null)occlusionLease=scene.occlusion.register(id,id,null,root,{geometry},
-            {!closed && !minimized && !resizeMotion.busy && root.enabled && !waitingForDesktopReveal && bodyOccluding &&
+            {!closed && !minimized && !resizeMotion.busy && root.enabledInHierarchy && !waitingForDesktopReveal && bodyOccluding &&
                 (hostContent!=null || firstContentFrame)},
             occlusion,nativeMask=hostContent==null)
         if(contentHitLease==null)contentHitLease=scene.hitPlanes.register(id,id,root,{geometry},
@@ -967,14 +967,15 @@ internal class ModelWindow(
         val loading=hostContent==null && !firstContentFrame
         // A desktop hold shows the committed body at full opacity. There is no glass to draw.
         if(resizeMotion.holdsCommittedFrame && !loading && !draftSpan) {
-            if(preview.enabled)preview.enabled=false
+            if(preview.selfEnabled)preview.enabled=false
             return
         }
         preview.enabled=bodyVisible && (resizeMotion.busy || loading || draftSpan)
+        val previewVisible = preview.enabledInHierarchy
         // Loading remains the original placeholder; only actual manipulation uses the glass appearance.
-        val face = if (preview.enabled && !loading)
+        val face = if (previewVisible && !loading)
             ShellPreviewAppearance.resizeFace(managed) else null
-        if(hasWindowFrame && !roundedResizePreview.ready || preview.enabled || previewGlassFace!=face) {
+        if(hasWindowFrame && !roundedResizePreview.ready || previewVisible || previewGlassFace!=face) {
             previewGlassFace=face
             if(roundedResizePreview.update(preview,presentedGeometry.widthM,presentedGeometry.heightM,previewCornerRadiusM,scene.resources.previewMaterial(face)))
                 scene.drawLayers.refresh(preview)

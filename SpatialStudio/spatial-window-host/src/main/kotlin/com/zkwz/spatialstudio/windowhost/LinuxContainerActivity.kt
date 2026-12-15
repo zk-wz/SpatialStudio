@@ -23,6 +23,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -551,10 +552,17 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     @Composable
-    internal fun LinuxContent() {
+    internal fun LinuxContent(windowConstraints: (Modifier, LinuxWindowSizing) -> Modifier) {
         var handLocked by androidx.compose.runtime.remember { mutableStateOf(false) }
+        val sizing = picoWindowSizing
+        val boundary = sizing?.boundary
+        val frame = Modifier.fillMaxSize()
+        val modifier = if (sizing == null || boundary == null) frame else {
+            windowConstraints(frame, boundary.bounds.container)
+                .onPlaced { sizing.onBoundaryPlaced(boundary, it.size) }
+        }
         androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked) {
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+        androidx.compose.foundation.layout.Box(modifier) {
             LinuxSurfaceContent()
             screenshot?.ControlsPanel()
             screenshotSave.notice.Content()

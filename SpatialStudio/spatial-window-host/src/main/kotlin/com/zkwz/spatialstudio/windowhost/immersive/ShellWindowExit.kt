@@ -18,7 +18,7 @@ internal class ShellWindowExit(private val scene: ImmersiveScene) {
 
     fun start(window: ModelWindow, minimizing: Boolean, complete: (Boolean) -> Unit) {
         if (reduced || !(scene.acceptsInput || minimizing && scene.onboarding.canMinimizeDemo(window.id)) || !window.placed || window.minimized ||
-            !window.root.enabled || window.desktopAlpha <= .001f) {
+            !window.root.enabledInHierarchy || window.desktopAlpha <= .001f) {
             complete(false)
             return
         }

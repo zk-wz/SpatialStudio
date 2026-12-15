@@ -276,7 +276,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 visible+=ModelWindowStack.Window(id,false,kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z),
                     d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z)
             } else (id as? WindowId)?.let(windows::get)?.takeIf {
-                it.placed && !it.minimized && it.root.enabled && !it.waitingForDesktopReveal
+                it.placed && !it.minimized && it.root.enabledInHierarchy && !it.waitingForDesktopReveal
             }?.let {window ->
                 val anchor = windowSnap.owner(window.id)?.let(windows::get) ?: window
                 val d=anchor.root.convertPositionTo(Vector3.ZERO,owner)-viewer
@@ -287,7 +287,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         families.forEach(::append)
         desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.forEach {append(it.id)}
         frozenFrames.appendStack(visible,viewer,sortForward)
-        navigationBar.presentation?.takeIf { it.placed && it.root.enabled && (!onboarding.active || onboarding.teachingNavigation) }?.let {window ->
+        navigationBar.presentation?.takeIf { it.placed && it.root.enabledInHierarchy && (!onboarding.active || onboarding.teachingNavigation) }?.let {window ->
             val position=window.shellPose().position
             val delta=position-viewer
             visible+=ModelWindowStack.Window(window.id,false,sqrt(delta.x*delta.x+delta.y*delta.y+delta.z*delta.z),
@@ -2681,7 +2681,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val hit=targets[target]?:return false
         val window=hit.window
         if(onboarding.active && (!onboarding.permitsControl(window,hit.control) || window.isNavigationBar && target!=navigationBar.orb))return false
-        return hit.control!=ModelControl.CONTENT && window.placed && window.root.enabled && !window.minimized &&
+        return hit.control!=ModelControl.CONTENT && window.placed && window.root.enabledInHierarchy && !window.minimized &&
             shell.isInteractive(window.id) && (hit.control.isMove ||
                 (hit.panel?.canResize ?: window.canResize) && allowsWindowResize(window.id,hit.control,hit.panel)) &&
             (hit.panel==null || !panels.modal(window.id))
@@ -3290,7 +3290,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             val gestureWindow=gestures.windowId?.let(windows::get)
             ModelRenderTrace.section("ss.gesture.tick") {
                 gestures.tick(java.lang.System.nanoTime(),
-                    gestureWindow?.let {!it.minimized && it.placed && it.root.enabled}==true,
+                    gestureWindow?.let {!it.minimized && it.placed && it.root.enabledInHierarchy}==true,
                     shell.desktop.state.value.mode,
                     placementPose(),
                     passthroughDrawing != null || (modelDragActive || modelPlacement.hasGrab) && host.workspace.inputSource==WorkspaceInputSource.SPATIAL)
@@ -3365,7 +3365,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             val reason=when {
                 placementPose()==null -> "hmd_sample"
                 !entryWorkspaceEnvironmentPresented -> "entry_environment"
-                navigation==null || !navigation.placed || !navigation.root.enabled || navigationBar.orb==null -> "navigation_placement"
+                navigation==null || !navigation.placed || !navigation.root.enabledInHierarchy || navigationBar.orb==null -> "navigation_placement"
                 hostRasters[ShellNavigationBar.KEY]?.visible!=true -> "navigation_frame"
                 navigation.desktopAlpha < 1f -> "navigation_fade"
                 else -> "ready"
@@ -4139,7 +4139,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val now=java.lang.System.nanoTime()
         fun updateFrame(window: ModelWindow) {
             val hit=target?.takeIf {it.window===window && (held==null || held==window.id)}
-            val hand=if(window.placed && !window.minimized && window.root.enabled)
+            val hand=if(window.placed && !window.minimized && window.root.enabledInHierarchy)
                 handProximity.nearest(window.root,window.geometry.widthM,window.geometry.heightM,now)else null
             val bodyHit=hit?.takeIf {it.panel==null}
             val approach=nearbyCorner?.owner==window.id
@@ -4404,7 +4404,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                         panelOcclusion.remove(key)?.lease?.close()
                         val g=ModelGeometry(partWidth,chromeSize.height,1,abs(local.x),abs(local.y))
                         val lease=occlusion.register(key,window.id,window.id,panel,{g},
-                            {panelVisible(key) && window.placed && !window.minimized && window.root.enabled},visual)
+                            {panelVisible(key) && window.placed && !window.minimized && window.root.enabledInHierarchy},visual)
                         panelOcclusion[key]=PanelOcclusion(panel,visual,lease)
                     }
                 }
@@ -4582,7 +4582,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val rootKey=if(keyboardPart && entry.semanticKey==ModelKeyboard.BODY)keyboard.family else entry.key
                 val lease=occlusion.register(rootKey,family,entry.parentKey?:entry.owner,panel,
                     {checkNotNull(entry.occlusionGeometry)},
-                    {panelVisible(entry.key) && !entry.retiring && entry.resizeController?.busy!=true && entry.alpha>.15f && entry.owner?.let {windows[it]?.let {w -> !w.minimized && w.root.enabled && w.contentInteractive}}!=false},entry.occlusion,
+                    {panelVisible(entry.key) && !entry.retiring && entry.resizeController?.busy!=true && entry.alpha>.15f && entry.owner?.let {windows[it]?.let {w -> !w.minimized && w.root.enabledInHierarchy && w.contentInteractive}}!=false},entry.occlusion,
                     // Like ordinary window handles, the transparent grab plane receives effects but never casts them.
                     caster=focusGroup==null && componentKind(entry.key,entry.owner)!=ShellComponentKind.WINDOW_ACTIONS &&
                         entry.semanticKey!=ModelKeyboard.HANDLE)
@@ -4689,7 +4689,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         hostRasters[key]?.bind(panel)
         // The SDK proxy retains measurement/recording; only Stage hit planes participate in native picking.
-        if(panel.enabled){panel.enabled=false;changed=true}
+        if(panel.selfEnabled){panel.enabled=false;changed=true}
         return changed
     }
     private fun unmountPanel(key: Any) {
