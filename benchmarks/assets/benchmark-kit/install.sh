@@ -12,8 +12,8 @@ CACHE_DIR="$KIT_DIR/.cache"
 SOURCE_DIR="$CACHE_DIR/sources"
 BIN_DIR="$CACHE_DIR/bin"
 BUNDLED_SOURCE_DIR="$KIT_DIR/vendor/sources"
-ZSTD_URL=https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
-ZSTD_SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+ZSTD_URL=https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
+ZSTD_SHA256=2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
 STREAM_URL=https://raw.githubusercontent.com/jeffhammond/STREAM/6703f7504a38a8da96b353cadafa64d3c2d7a2d3/stream.c
 STREAM_SHA256=c388924eb140fda95f534cdb808ae7f1f8ebb18da41d8aec1b512a3c8d303c9b
 
@@ -70,8 +70,8 @@ seed_or_fetch_checked() {
     fetch_checked "$url" "$expected" "$output"
 }
 
-seed_or_fetch_checked "$BUNDLED_SOURCE_DIR/zstd-1.5.7.tgz" \
-    "$ZSTD_URL" "$ZSTD_SHA256" "$SOURCE_DIR/zstd-1.5.7.tar.gz"
+seed_or_fetch_checked "$BUNDLED_SOURCE_DIR/zstd-1.6.0.tgz" \
+    "$ZSTD_URL" "$ZSTD_SHA256" "$SOURCE_DIR/zstd-1.6.0.tar.gz"
 seed_or_fetch_checked "$BUNDLED_SOURCE_DIR/stream.c" \
     "$STREAM_URL" "$STREAM_SHA256" "$SOURCE_DIR/stream.c"
 
