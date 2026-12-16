@@ -569,12 +569,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(windows[id]?.minimized!=false || panels.modal(id))return false
         return translationTool(windowSnap.rootId(id))?.key(event)==true
     }
-    private val desktopPressActions=mutableMapOf<Int,DesktopAction>()
+    private val repeatingDesktopActions=mutableMapOf<Int,DesktopAction>()
     private var desktopBindingsSource: DesktopPreferences?=null
     private val desktopBindingCodes=IntArray(DesktopAction.entries.size) {-1}
-    private fun desktopInputAllowed(): Boolean =
+    private fun desktopNavigationAllowed(): Boolean =
         acceptsInput && !modelDragActive && interactions.capture==null && host.workspace.desktop.state.value.mode!=ShellDesktopMode.FREEFORM &&
-            !host.recordingShortcut && !shell.transitions.preparing && !panels.modal(focused) &&
+            !host.recordingShortcut && !shell.transitions.preparing && !panels.modal(focused)
+    private fun desktopInputAllowed(): Boolean =
+        desktopNavigationAllowed() &&
             activity.currentFocus?.onCheckIsTextEditor()!=true && textInput.session==null && focused?.let(::imeActive)!=true
     fun desktopShortcutCandidate(event: KeyEvent): DesktopAction? {
         if(event.action!=KeyEvent.ACTION_DOWN || event.repeatCount!=0 || !desktopInputAllowed())return null
@@ -590,18 +592,36 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         for(index in desktopBindingCodes.indices)if(desktopBindingCodes[index]==code)return DesktopAction.entries[index]
         return null
     }
-    fun desktopKey(event: KeyEvent,claim: DesktopAction?=null): Boolean {
+    private fun containerShortcut(event: KeyEvent): DesktopAction? {
+        if(event.action!=KeyEvent.ACTION_DOWN || event.repeatCount!=0 ||
+            event.shortcutModifiers!=(KeyboardShortcut.CTRL or KeyboardShortcut.ALT))return null
+        val mode=host.workspace.desktop.state.value.mode
+        return ShellOperation.entries.firstOrNull {it.keyCode==event.keyCode}?.targetAction(mode)
+    }
+
+    // An independent attachment can own the Android window without a focused Compose child.
+    internal fun attachmentNavigationKey(event: KeyEvent): Boolean {
+        if(onboarding.active || textInput.deliveringToEditor)return false
+        return desktopKey(event)
+    }
+
+    private fun desktopKey(event: KeyEvent,configured: DesktopAction?=null): Boolean {
         if(host.desktopShortcutPresses.consumeExisting(event.keyCode,event.downTime,
                 event.action==KeyEvent.ACTION_UP,event.repeatCount>0)) {
-            if(event.action==KeyEvent.ACTION_UP)desktopPressActions.remove(event.keyCode)
-            else if(event.repeatCount>0 && desktopInputAllowed())desktopPressActions[event.keyCode]?.let {action ->
+            if(event.action==KeyEvent.ACTION_UP)repeatingDesktopActions.remove(event.keyCode)
+            else if(event.repeatCount>0 && desktopInputAllowed())repeatingDesktopActions[event.keyCode]?.let {action ->
                 if(action.ordinal<=DesktopAction.NEXT_CONTEXT.ordinal)shell.enqueue(action)
             }
             return true
         }
-        if(claim==null || !desktopInputAllowed())return false
+        // Container navigation belongs to the stage even when a text editor owns focus.
+        val claim=configured ?: containerShortcut(event) ?: return false
+        if(configured==null) {
+            if(!desktopNavigationAllowed())return false
+        } else if(!desktopInputAllowed())return false
         host.desktopShortcutPresses.claim(event.keyCode,event.downTime)
-        desktopPressActions[event.keyCode]=claim
+        if(configured!=null)repeatingDesktopActions[event.keyCode]=claim
+        else repeatingDesktopActions.remove(event.keyCode)
         shell.enqueue(claim)
         return true
     }
@@ -3163,12 +3183,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             return platformBeforeShortcut?.invoke(event)?:false
         }
         if(textInput.deliveringToEditor)return platformBeforeShortcut?.invoke(event)?:false
-        if(screenshotKey(event))return true
         if(desktopKey(event))return true
+        if(screenshotKey(event))return true
         if(translationKey(event))return true
         val desktopAction=desktopShortcutCandidate(event)
         if(desktopAction!=null && platformBeforeShortcut?.invoke(event)==true)return true
-        if(desktopKey(event,desktopAction))return true
+        if(desktopAction!=null && desktopKey(event,desktopAction))return true
         val system=event.keyCode==KeyEvent.KEYCODE_BACK || LinuxKeycodes.isSystemKey(event.keyCode)
         if(!system && textInput.previewKey(event))return true
         if(key(event))return true

@@ -64,9 +64,9 @@
     <string name="full_onboarding_tracks_remove">Click Remove to make the window free-floating again.</string>
     <string name="full_onboarding_tracks_preparing">Preparing demo windows (%1$d/15)</string>
     <string name="full_onboarding_tracks_switch_panel">Open the track switching panel</string>
-    <string name="full_onboarding_tracks_switch_explain">Rotate the current track with the left and right buttons; switch tracks with up and down.</string>
-    <string name="full_onboarding_tracks_rotate">Click the left arrow to rotate the current track and browse other windows.</string>
-    <string name="full_onboarding_tracks_switch">Click the down arrow to switch to Track 1.</string>
+    <string name="full_onboarding_tracks_switch_explain">Use the left and right arrows to select neighboring windows and the up and down arrows to switch tracks.</string>
+    <string name="full_onboarding_tracks_rotate">Click the left arrow to select the window to the left.</string>
+    <string name="full_onboarding_tracks_switch">Click the up arrow to switch to Track 1.</string>
     <string name="full_onboarding_tracks_gesture_choice">Use right-hand swipes to rotate the current track or switch tracks. Would you like to learn?</string>
     <string name="full_onboarding_tracks_swipe_up">Swipe up</string>
     <string name="full_onboarding_tracks_swipe_down">Swipe down</string>
@@ -123,8 +123,8 @@
     <string name="desktop_no_windows">No windows</string>
     <string name="desktop_select_all">Select all</string>
     <string name="desktop_cancel">Cancel</string>
-    <string name="desktop_move_up">Up</string>
-    <string name="desktop_move_down">Down</string>
+    <string name="desktop_move_up">Track above</string>
+    <string name="desktop_move_down">Track below</string>
     <string name="desktop_remove_free">Move out of container</string>
     <string name="desktop_debug">Debug</string>
     <string name="desktop_reject_empty_selection">Select at least one window.</string>
@@ -149,8 +149,8 @@
     <string name="desktop_empty_container_hint">No windows yet. Open an app, then add its window.</string>
     <string name="desktop_add_windows_label">Add windows</string>
     <string name="desktop_leave_managed">Return managed windows to freeform. Applications remain open.</string>
-    <string name="desktop_rotate_left">Rotate left</string>
-    <string name="desktop_rotate_right">Rotate right</string>
+    <string name="desktop_rotate_left">Window to the left</string>
+    <string name="desktop_rotate_right">Window to the right</string>
     <string name="full_navigation_library">Environment</string>
     <string name="full_onboarding_practice_cuboid">Practice cuboid</string>
     <string name="model_placement_left">Turn left</string>

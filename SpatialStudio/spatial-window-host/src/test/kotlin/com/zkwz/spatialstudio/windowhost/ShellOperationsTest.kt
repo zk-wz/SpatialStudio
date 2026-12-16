@@ -13,6 +13,16 @@ class ShellOperationsTest {
         assertEquals(4,ShellOperation.entries.size)
     }
 
+    @Test fun buttonsAndKeyboardArrowsSelectTheAdjacentWindowOrTrack() {
+        val mode = ShellDesktopMode.TILED
+        assertEquals(DesktopAction.PREVIOUS_WINDOW, ShellOperation.ROTATE_LEFT.targetAction(mode))
+        assertEquals(DesktopAction.NEXT_WINDOW, ShellOperation.ROTATE_RIGHT.targetAction(mode))
+        assertEquals(DesktopAction.PREVIOUS_CONTEXT, ShellOperation.MOVE_UP.targetAction(mode))
+        assertEquals(DesktopAction.NEXT_CONTEXT, ShellOperation.MOVE_DOWN.targetAction(mode))
+        assertNull(ShellOperation.MOVE_UP.targetAction(ShellDesktopMode.CANOPY))
+        assertNull(ShellOperation.MOVE_DOWN.targetAction(ShellDesktopMode.CANOPY))
+    }
+
     @Test fun regionUsesOneThreeEntryToolbarAndModeSpecificDirectionSet() {
         assertEquals(listOf(ShellRegionPage.ADD, ShellRegionPage.SETTINGS, ShellRegionPage.OPERATIONS), ShellRegionPage.entries)
         assertEquals(ShellOperation.entries, shellRegionOperations(ShellDesktopMode.TILED))

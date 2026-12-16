@@ -153,7 +153,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     fun surfaceFamily(key: Any): Any = if (key == ordinaryIndependentMenuKey || key == canopyOverviewMenuKey || key == trackOverviewMenuKey) key else id
     private data class OperationsLayout(val key: String, val heightM: Float)
     private val compactOperations = OperationsLayout("region-operations-${id.raw}", .36f)
-    private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", .86f)
+    private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", 1.06f)
     private var operationsLayout by mutableStateOf(compactOperations)
     val operationsKey get() = operationsLayout.key
     var operationsReveal by mutableFloatStateOf(0f); private set

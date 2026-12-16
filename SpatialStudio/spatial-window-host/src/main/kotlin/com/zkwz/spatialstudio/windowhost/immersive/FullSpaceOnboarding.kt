@@ -398,7 +398,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     private fun operationForPage(page:FullOnboardingPage)=when(page) {
         FullOnboardingPage.CANOPY_SWITCH_SECOND -> ShellOperation.ROTATE_RIGHT
         FullOnboardingPage.TRACK_ROTATE -> ShellOperation.ROTATE_LEFT
-        FullOnboardingPage.TRACK_SWITCH -> ShellOperation.MOVE_DOWN
+        FullOnboardingPage.TRACK_SWITCH -> ShellOperation.MOVE_UP
         else -> null
     }
     fun managedRegionBounds(page:FullOnboardingPage)=when {
@@ -444,7 +444,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     }
     fun clickManagedOperation(operation:ShellOperation) {
         if(!managedOperationInput(operation))return
-        val action=if(page.canopyLesson)DesktopAction.NEXT_CONTEXT else operation.action
+        val action=operation.targetAction(page.managedMode) ?: return
         requestManagedNavigation(action)
     }
     fun managedGestureRecognized(direction:GestureDirection) {
