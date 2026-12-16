@@ -13,7 +13,8 @@ ANDROID_NDK_HOME="${toolchain_paths[1]}"
 JAVA_HOME="${toolchain_paths[2]}"
 GRADLE_USER_HOME="${toolchain_paths[3]}"
 export ANDROID_HOME JAVA_HOME GRADLE_USER_HOME
-export PATH="$JAVA_HOME/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH"
+# Preserve the host adb selection (including SpatialBuildKit wsl-adb).
+export PATH="$JAVA_HOME/bin:$PATH:$ANDROID_SDK_ROOT/platform-tools"
 unset toolchain_values toolchain_paths
 CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"

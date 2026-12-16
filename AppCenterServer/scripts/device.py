@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """修复并验证头显到应用中心的链路；不启动应用、不执行安装事务。"""
 import argparse
+import base64
 import contextlib
 import fcntl
 import importlib.util
@@ -103,11 +104,14 @@ class DeviceHttp:
             args += ['--cacert', self.remote_ca]
         if byte_range: args += ['--range', byte_range]
         if headers: args += ['--include']
-        result = self.adb.command(['shell', shlex.join([*args, url])], check=False, binary=True, timeout=12)
+        # Windows adb shell expands LF to CRLF. Preserve the HTTP bytes and curl exit status.
+        command = 'set -o pipefail; ' + shlex.join([*args, url]) + ' | base64'
+        result = self.adb.command(['shell', command], check=False, binary=True, timeout=12)
         if result.returncode:
             raise CurlError(urlsplit(url).scheme, result.returncode)
-        if len(result.stdout) > limit + (8192 if headers else 0): raise RuntimeError('服务响应超过检查上限')
-        return result.stdout
+        response = base64.b64decode(result.stdout)
+        if len(response) > limit + (8192 if headers else 0): raise RuntimeError('服务响应超过检查上限')
+        return response
 
     def health(self):
         for section in self.selected:

@@ -77,4 +77,4 @@ bash SpatialStudio/gradlew -p SpatialStudio assembleDebug
 ./scripts/adb-linux.sh devices -l
 ```
 
-列表为空时检查 USB 归属和连接配置；显示 `unauthorized` 时在设备上允许调试。
+列表为空时，运行 `./scripts/adb-linux.sh server-status` 查看服务端的 `os`。由 Windows 持有 USB 时应显示 Windows。若显示 Linux，检查 WSL 中的 `adb` 是否为 SpatialBuildKit 的 `wsl-adb`，以及 Windows 的 ADB 端口是否被 WSL 转发到 Linux 服务。加载 `scripts/lib/linux-common.sh` 后仍优先使用宿主 PATH 中的客户端，SDK 的 Platform Tools 作为后备。设备显示 `unauthorized` 时在头显上允许调试。
