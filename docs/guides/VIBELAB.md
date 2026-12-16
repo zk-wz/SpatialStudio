@@ -4,7 +4,7 @@
 
 ## GitHub Actions
 
-向 `master` 推送或从本仓向 `master` 提 PR，默认不填参数。[Android 工作流](../../.github/workflows/android.yml)先选组件，再交给 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit) 导出独立源码、编译 Release 并验包。外部 fork 的 PR 不运行这条链。
+向 `master` 推送或从本仓向 `master` 提 PR，默认不填参数。[Android 工作流](../../.github/workflows/android.yml)调用 [SpatialBuildKit 共享工作流](https://github.com/zk-wz/SpatialBuildKit#github-actions) 选择组件、导出独立源码、编译 Release 并验包。外部 fork 的 PR 不运行这条链。
 
 ### 提交前看改了什么
 
@@ -17,7 +17,10 @@
 
 ### 推送后怎么看结果
 
-在 [Actions → Android](https://github.com/zk-wz/SpatialStudio/actions/workflows/android.yml) 选中本次提交。`components` 优先选输入相同的锁定标签，再找当前历史中匹配的 `components-<开发 SHA>`；都没有就重建。`android / snapshot` 生成独立源码，日志里 `Snapshot: … (prebuilt from …)` 指明组件来源；`android / build` 在干净环境编译并核对 APK。以这次验包结果为准，不以本地 Debug 或组件选择成功代替。
+在 [Actions → Android](https://github.com/zk-wz/SpatialStudio/actions/workflows/android.yml) 按**本次提交号**打开对应运行，先看失败的是哪一步：
+
+- `android / snapshot` 优先复用输入相同的锁定组件，再找当前历史中匹配的 `components-<开发 SHA>`；都没有就重建。日志中的 `Snapshot: … (prebuilt from …)` 指明最终组件来源。
+- `android / build` 在干净环境编译并核对 APK。只有这步通过才算验包成功；本地 Debug 或快照成功不能代替。
 
 重建且验包通过后，`master` 和 `v*` 标签才会保存 GitHub 组件预发布（`prebuilt.json`、`prebuilt.tar.gz`）。PR 不发布；普通复用时 `android / publish` 跳过是正常的。**组件预发布不会上传 GitCode、变更 OTA 目录或送审。**
 
