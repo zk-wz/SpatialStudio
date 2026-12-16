@@ -94,6 +94,7 @@ object StoreMerger {
                 launchNotice = copy?.launchNotice?.trim().orEmpty(),
                 resourceIntensive = copy?.resourceIntensive ?: false,
                 version = packageVersion,
+                installedPackageVersion = actualVersion,
                 softwareVersion = packageVersion?.let { copy?.softwareVersions?.get(it) },
                 usageInstructions = copy?.usageInstructions?.trim().orEmpty())
         }

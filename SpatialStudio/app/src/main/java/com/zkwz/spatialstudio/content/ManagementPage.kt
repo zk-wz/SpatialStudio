@@ -99,7 +99,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
     StoreCatalogRefresh(graph)
     val showPermissions by graph.onboarding.showPermissions.collectAsState()
     if (showPermissions) FirstUsePermissions(graph, route.tab == ManagementTab.HOME)
-    else if (route.tab == ManagementTab.HOME) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate)
+    else if (route.tab == ManagementTab.HOME) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store)
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
@@ -108,7 +108,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
                     if (route.tab == ManagementTab.SETTINGS) SettingsPageHeading(settingsNavigator)
                     else ManagementPageHeading(stringResource(route.tab.labelResource))
                     if (listVisible) {
-                        StoreListControls(controller, installedOnly, query, directoryUpdate = graph.storeDirectoryUpdate) { query = it }
+                        StoreListControls(controller, store, installedOnly, query, directoryUpdate = graph.storeDirectoryUpdate) { query = it }
                     }
                 }
                 Spacer(Modifier.height(16.dp))

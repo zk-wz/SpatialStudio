@@ -97,6 +97,11 @@
     <string name="management_unsupported">不支持</string>
     <string name="management_unavailable">不可用</string>
     <string name="management_install">安装</string>
+    <string name="management_app_update_available">可更新</string>
+    <string name="management_app_updates_intro">以下应用有更新 更新时请进入应用详情页 卸载 后 安装</string>
+    <string name="management_app_update_steps">请在应用详情页点击「卸载」，卸载完成后再点击「安装」。</string>
+    <string name="management_app_update_row">%1$s  %2$s → %3$s</string>
+    <string name="management_app_update_versions">%1$s → %2$s</string>
     <string name="management_installed">已安装</string>
     <string name="management_starting">正在启动…</string>
     <string name="management_system_update">系统更新</string>

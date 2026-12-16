@@ -183,6 +183,11 @@ fun StoreDetailPage(
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(
                 if (workspaceUsesRaster()) ManagementOutline else PicoTheme.colorScheme.dividerLine))
+            item.availableUpdate?.let { target ->
+                DetailSection(stringResource(R.string.management_app_update_available),
+                    stringResource(R.string.management_app_update_versions, item.installedPackageVersion.orEmpty(), target))
+                ManagementBody(stringResource(R.string.management_app_update_steps))
+            }
             if (item.description.isNotBlank() || item.communityClient || item.notice.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (item.description.isNotBlank()) DetailSection(stringResource(R.string.management_intro),

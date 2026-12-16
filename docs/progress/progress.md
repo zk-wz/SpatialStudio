@@ -1,5 +1,11 @@
 # SpatialStudio 当前进展
 
+2026-12-16 [已安装应用更新提示](../design/APP-CENTER-OTA.md#已安装应用的更新提示)已接入 Shared 和 Full。目录应用成功后列出可更新的已装应用，卡片用圆圈上箭头和「可更新」标记状态，点击卡片进入详情，用户手动卸载后再安装。Debug 构建、模块边界检查和覆盖安装通过，未启动，弹窗与重装后的标记刷新待手测。
+
+2026-12-16 [应用中心 OTA 分版发布](APP-CENTER-OTA-PLAN.md#2026-12-16-工作台版本分流)已部署。默认和工作台 1.0 保持 21 个入口，工作台 1.1 的目录 1.1.0 仅增加 DeepSeek Harness。服务分流及线上条件读取已核对。工作台 1.1（versionCode 2）Debug 已通过模块边界检查和构建，关闭本地 USB 合集覆盖，已覆盖安装未启动。头显更新确认与应用下载待手测。
+
+2026-12-16 [应用正式供给核查](../../AppCenterServer/docs/app-release-audit-20261216.md)完成 26 包、28 入口复核。独立清单 1.0.68 的 10 个新合集已上传 GitCode，71 卷公开 Range、本地重组、续传和头显直链检查通过。默认 Debug 1.0.67 补齐四款显示版本，覆盖安装后未启动。在架的 9 个合集已发布 OTA，Guest 安装和运行未验。
+
 2026-12-16 [入场顺序与退出载入选择](IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#2026-12-16-入场恢复顺序与退出选择)已实施并保留数据安装 Debug。环境与导航完成后逐个恢复自由窗，再显示环境物体。退出可选择保留在沉浸后台。入场时序、间距及后台恢复待用户手测。
 
 2026-12-16 [Shared 与 Full 双向窗口交接](IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#2026-12-16-双向切换保留应用)已实施，切换不再请求终止 Linux 应用。Debug 已保留数据安装。运行中的应用、窗口布局、播放和输入交接待用户真机复验。
@@ -7,6 +13,10 @@
 2026-12-16 用户手测确认[独立快捷启动器](PINNED-APP-SHORTCUTS-PLAN.md)有效。应用详情页支持编辑图标名称并安装独立启动器，使用现有工作台会话和窗口。
 
 2026-12-16 [Chromium 特供版启动无窗口](../research/device-validation-phase6.md#chromium-启动时路径解析栈溢出)已定位到 SRT 路径解析栈溢出。改用固定 128 KiB 工作栈后，用户确认 Chromium 已能正常启动。
+
+2026-12-16 [Wayland 窗口映射](IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md)已编入 Debug。应用取消映射时撤下 Shared 和 Full 旧窗口，重新映射后再呈现。用户确认旧版 DeepSeek Harness 关闭空窗已解决。[0.3.0-rc.2 修订 2](../../AppCenterServer/docs/deepseek-harness-validation.md#030-rc2-修订-2) 已部署本地 USB 供给并覆盖安装配套 Debug APK，应用安装与启动待用户复验。
+
+2026-12-16 [持久主目录硬链接](../design/LINUX-RUNTIME.md#持久主目录硬链接)已随 SRT 编入 Debug 并保留数据覆盖安装。DeepSeek Harness 发送消息曾在创建会话日志硬链接时返回 EACCES，原操作及重启续写待用户复验。未更新环境补丁或发布远程制品，旧版回退读取未验证。
 
 2026-12-15 [Vibe Lab 交付](VIBELAB-PLAN.md)采用隔离的单应用导出，[操作指南](../guides/VIBELAB.md)区分开发与发布提交。JDK 17 独立 Release 已完成本地构建与 APK、JNI 及 DEX 核对；平台签名、运行、审核与赛事提交尚未验证。
 

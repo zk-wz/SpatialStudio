@@ -97,7 +97,7 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
                         Spacer(Modifier.width(10.dp))
                     }
                     ManagementPageHeading(stringResource(R.string.management_apps))
-                    if (page == null) StoreListControls(controller, installedOnly, query,onboarding,
+                    if (page == null) StoreListControls(controller, store, installedOnly, query, onboarding,
                         directoryUpdate = graph.storeDirectoryUpdate.takeIf { onboarding == null },
                         onInstalled={lessonInstalled=it;onboarding?.installedSelected()}) { query = it }
                 }
@@ -112,7 +112,7 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
 
 /** List header shared by the Shared Space app center and its Full Space system window. */
 @Composable
-internal fun RowScope.StoreListControls(controller: StoreController, installedOnly: Boolean, query: String,
+internal fun RowScope.StoreListControls(controller: StoreController, store: StoreCatalogSnapshot, installedOnly: Boolean, query: String,
     onboarding: AppCenterOnboarding?=null, directoryUpdate: StoreDirectoryUpdate? = null,
     onInstalled: (Boolean)->Unit=controller::setInstalledOnly,onQuery: (String) -> Unit) {
     Spacer(Modifier.weight(1f))
@@ -128,7 +128,7 @@ internal fun RowScope.StoreListControls(controller: StoreController, installedOn
         contentAlignment=Alignment.CenterStart) {ManagementBody(stringResource(R.string.management_search_apps))}
     if (directoryUpdate != null) {
         Spacer(Modifier.width(8.dp))
-        StoreDirectoryUpdateContent(directoryUpdate)
+        StoreDirectoryUpdateContent(directoryUpdate, store)
     }
 }
 

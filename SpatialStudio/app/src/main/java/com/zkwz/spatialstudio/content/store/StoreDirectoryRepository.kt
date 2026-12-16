@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.content.store
 
 import android.util.AtomicFile
+import com.zkwz.spatialstudio.BuildConfig
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.catalog.StoreDirectoryEntry
 import org.json.JSONObject
@@ -9,6 +10,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Base64
@@ -29,7 +31,8 @@ internal interface StoreDirectorySource {
 internal class StoreDirectoryRepository(origin: String, file: File, initialBody: ByteArray) : StoreDirectorySource {
     @Volatile var currentBody: ByteArray = initialBody
         private set
-    private val endpoint = URI("$origin/v1/store/catalog.json")
+    private val workbenchVersion = URLEncoder.encode(BuildConfig.VERSION_NAME, "UTF-8")
+    private val endpoint = URI("$origin/v1/store/catalog.json?workbenchVersion=$workbenchVersion")
     private val cache = AtomicFile(file)
 
     override fun restore(): StoreDirectorySnapshot? {

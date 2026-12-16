@@ -1,4 +1,4 @@
-"""WSGI application for the current SpatialStudio store catalog."""
+"""WSGI application for SpatialStudio store catalogs by workbench version."""
 
 from base64 import b64encode
 from dataclasses import dataclass, field
@@ -78,26 +78,69 @@ class Snapshot:
         return cls(json_bytes({"catalogRevision": revision}), body)
 
 
-class Store:
-    def __init__(self, path):
-        self.path = path
-        self.lock = Lock()
-        try:
-            self.current = Snapshot.from_saved(path.read_bytes())
-        except FileNotFoundError:
-            self.current = None
+def version_key(value):
+    if len(value) > 64 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?", value):
+        raise ValueError("invalid workbench version")
+    if "-" in value:
+        return value
+    parts = [int(part) for part in value.split(".")]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
 
-    def publish(self, snapshot):
+
+def request_version(query):
+    if not query:
+        return None
+    name, _, value = query.partition("=")
+    if name != "workbenchVersion":
+        raise ValueError("invalid version parameter")
+    return version_key(value)
+
+
+def target_name(key):
+    if key is None:
+        return "default"
+    return key if isinstance(key, str) else ".".join(map(str, key))
+
+
+class Store:
+    def __init__(self, directory):
+        self.directory = directory
+        self.versions = directory / "versions"
+        self.lock = Lock()
+        self.snapshots = {}
+        try:
+            self.snapshots[None] = Snapshot.from_saved((directory / "catalog.json").read_bytes())
+        except FileNotFoundError:
+            pass
+        for path in self.versions.glob("*.json"):
+            self.snapshots[version_key(path.stem)] = Snapshot.from_saved(path.read_bytes())
+
+    def select(self, key):
         with self.lock:
-            temporary = NamedTemporaryFile(dir=self.path.parent, prefix=".catalog-", delete=False)
+            if key not in self.snapshots:
+                if isinstance(key, tuple):
+                    key = max((v for v in self.snapshots if isinstance(v, tuple) and v <= key), default=None)
+                else:
+                    key = None
+            return key, self.snapshots.get(key)
+
+    def publish(self, key, snapshot):
+        with self.lock:
+            path = self.directory / "catalog.json"
+            if key is not None:
+                self.versions.mkdir(exist_ok=True)
+                path = self.versions / f"{target_name(key)}.json"
+            temporary = NamedTemporaryFile(dir=path.parent, prefix=".catalog-", delete=False)
             staged = Path(temporary.name)
             try:
                 with temporary:
                     temporary.write(snapshot.catalog)
                     temporary.flush()
                     os.fsync(temporary.fileno())
-                staged.replace(self.path)
-                self.current = snapshot
+                staged.replace(path)
+                self.snapshots[key] = snapshot
             finally:
                 staged.unlink(missing_ok=True)
 
@@ -116,45 +159,54 @@ def create_application(state_directory=None, password_file=None):
     password = credentials.read_bytes().rstrip(b"\r\n")
     if not password:
         raise ValueError("OTA upload password file is empty")
-    store = Store(directory / "catalog.json")
+    store = Store(directory)
 
     def application(environ, start_response):
         method = environ["REQUEST_METHOD"]
         path = environ["PATH_INFO"]
-        if method == "GET" and path == PUBLIC_CATALOG:
-            snapshot = store.current
-            if snapshot is None:
-                return send(start_response, HTTPStatus.NOT_FOUND, json_bytes({"error": "catalog_unpublished"}))
-            provided_tags = environ.get("HTTP_IF_NONE_MATCH", "").split(",")
-            if any(tag.strip().removeprefix("W/") in ("*", snapshot.etag) for tag in provided_tags):
-                return send(start_response, HTTPStatus.NOT_MODIFIED, b"", [("ETag", snapshot.etag)])
-            return send(start_response, HTTPStatus.OK, snapshot.catalog,
-                        [("ETag", snapshot.etag), ("Content-Digest", snapshot.content_digest)])
-
-        if method == "PUT" and path == UPLOAD:
+        uploading = method == "PUT" and path == UPLOAD
+        if uploading:
             if not compare_digest(environ.get("HTTP_X_OTA_PASSWORD", "").encode("latin-1"), password):
                 return send(start_response, HTTPStatus.FORBIDDEN, json_bytes({"error": "invalid_upload_password"}))
-            try:
-                length = int(environ.get("CONTENT_LENGTH", ""))
-                if length <= 0:
-                    raise ValueError
-                body = environ["wsgi.input"].read(length)
-                if len(body) != length:
-                    raise ValueError
-            except (OSError, ValueError):
-                return send(start_response, HTTPStatus.BAD_REQUEST, json_bytes({"error": "请上传完整的目录文件。"}))
-            try:
-                snapshot = Snapshot.from_upload(body)
-            except CatalogFormatError as error:
-                return send(start_response, HTTPStatus.BAD_REQUEST, json_bytes({"error": str(error)}))
-            except (ValueError, RecursionError):
-                return send(start_response, HTTPStatus.BAD_REQUEST, json_bytes({"error": "目录 JSON 不符合发布格式。"}))
-            try:
-                store.publish(snapshot)
-            except OSError:
-                return send(start_response, HTTPStatus.INTERNAL_SERVER_ERROR, json_bytes({"error": "目录保存失败。"}))
-            return send(start_response, HTTPStatus.OK, snapshot.revision)
+        elif method != "GET" or path != PUBLIC_CATALOG:
+            return send(start_response, HTTPStatus.NOT_FOUND, json_bytes({"error": "not_found"}))
 
-        return send(start_response, HTTPStatus.NOT_FOUND, json_bytes({"error": "not_found"}))
+        try:
+            key = request_version(environ.get("QUERY_STRING", ""))
+        except ValueError:
+            return send(start_response, HTTPStatus.BAD_REQUEST, json_bytes({"error": "invalid_workbench_version"}))
+
+        if not uploading:
+            selected, snapshot = store.select(key)
+            if snapshot is None:
+                return send(start_response, HTTPStatus.NOT_FOUND, json_bytes({"error": "catalog_unpublished"}))
+            headers = [("X-OTA-Catalog-Target", target_name(selected)), ("ETag", snapshot.etag)]
+            provided_tags = environ.get("HTTP_IF_NONE_MATCH", "").split(",")
+            if any(tag.strip().removeprefix("W/") in ("*", snapshot.etag) for tag in provided_tags):
+                return send(start_response, HTTPStatus.NOT_MODIFIED, b"", headers)
+            return send(start_response, HTTPStatus.OK, snapshot.catalog,
+                        [*headers, ("Content-Digest", snapshot.content_digest)])
+
+        try:
+            length = int(environ.get("CONTENT_LENGTH", ""))
+            if length <= 0:
+                raise ValueError
+            body = environ["wsgi.input"].read(length)
+            if len(body) != length:
+                raise ValueError
+        except (OSError, ValueError):
+            return send(start_response, HTTPStatus.BAD_REQUEST, json_bytes({"error": "请上传完整的目录文件。"}))
+        try:
+            snapshot = Snapshot.from_upload(body)
+        except CatalogFormatError as error:
+            return send(start_response, HTTPStatus.BAD_REQUEST, json_bytes({"error": str(error)}))
+        except (ValueError, RecursionError):
+            return send(start_response, HTTPStatus.BAD_REQUEST, json_bytes({"error": "目录 JSON 不符合发布格式。"}))
+        try:
+            store.publish(key, snapshot)
+        except OSError:
+            return send(start_response, HTTPStatus.INTERNAL_SERVER_ERROR, json_bytes({"error": "目录保存失败。"}))
+        return send(start_response, HTTPStatus.OK, snapshot.revision,
+                    [("X-OTA-Catalog-Target", target_name(key))])
 
     return application

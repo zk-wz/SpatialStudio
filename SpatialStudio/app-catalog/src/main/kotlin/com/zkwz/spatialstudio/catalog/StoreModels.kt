@@ -214,6 +214,8 @@ data class StoreItemSnapshot(
     val notice: String = "",
     val launchNotice: String = "",
     val resourceIntensive: Boolean = false,
+    val installedPackageVersion: String? = null,
+    val updateVersion: String? = null,
 ) {
     val includedInAll: Boolean get() = source != StoreSource.LOCAL
 }

@@ -97,6 +97,7 @@ import kotlin.math.ceil
 val StoreNavWidth = 144.dp
 private val CardShape = RoundedCornerShape(16.dp)
 private val InstalledMarkGreen = Color(0xFF40FF80) // design-style: fixed-figma-color installed-mark
+private val UpdateMarkAmber = Color(0xFFFFA000)
 
 @Composable
 fun categoryLabel(category: StoreCategory): String = when (category) {
@@ -263,6 +264,9 @@ internal fun Modifier.managementCatalogCard(enabled: Boolean = true, onClick: ()
     return clip(CardShape).background(managementContentFill()).then(hover).then(feedback).padding(16.dp)
 }
 
+internal val StoreItemSnapshot.availableUpdate: String?
+    get() = updateVersion?.takeUnless { packageNames.any(StoreController.PROTECTED_PACKAGES::contains) }
+
 @Composable
 internal fun StoreAppCard(
     item: StoreItemSnapshot,
@@ -305,10 +309,11 @@ internal fun StoreAppCard(
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.installed) {
+                val hasUpdate = item.availableUpdate != null
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(painterResource(R.drawable.ic_store_installed), contentDescription = null,
-                        modifier = Modifier.size(18.dp), tint = InstalledMarkGreen)
-                    ManagementBody(stringResource(R.string.management_installed))
+                    Icon(painterResource(if (hasUpdate) R.drawable.ic_store_update else R.drawable.ic_store_installed), contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = if (hasUpdate) UpdateMarkAmber else InstalledMarkGreen)
+                    ManagementBody(stringResource(if (hasUpdate) R.string.management_app_update_available else R.string.management_installed))
                 }
             }
             Spacer(Modifier.weight(1f))

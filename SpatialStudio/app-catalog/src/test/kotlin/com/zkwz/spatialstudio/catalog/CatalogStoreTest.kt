@@ -9,6 +9,25 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class CatalogStoreTest {
+    @Test fun `OTA offers only newer versions of a matching installed package`() {
+        val entry = StoreDirectoryEntry("editor", "editor.desktop", setOf("suite"), "Editor", "", "", StoreCategory.MEDIA, "1.9-2")
+        val app = entry.preview(CatalogGeneration.EMPTY).copy(installed = true, installedPackageVersion = entry.version)
+        fun offer(target: String, installed: StoreItemSnapshot = app, local: Set<String> = emptySet()): String? {
+            val store = StoreCatalogSnapshot.EMPTY.copy(discover = listOf(app), installed = listOf(installed))
+            val ota = DownloadDirectory(listOf(entry.copy(version = target)), "new")
+            return StoreLibrary.items(store.withDownloadDirectory(ota, local)).single().updateVersion
+        }
+        assertEquals("1.10-1", offer("1.10-1"))
+        assertEquals("1.9-3", offer("1.9-3"))
+        assertEquals("2:1.0-1", offer("2:1.0-1"))
+        assertEquals(null, offer("1.9-2"))
+        assertEquals(null, offer("1.9rc-3"))
+        assertEquals(null, offer("1.8-9"))
+        assertEquals(null, offer("2", app.copy(installedPackageVersion = null)))
+        assertEquals(null, offer("2", app.copy(packageNames = setOf("other"))))
+        assertEquals(null, offer("2", local = setOf("suite")))
+    }
+
     @Test fun `OTA keeps every desktop of a local package and replaces public downloads`() {
         fun entry(id: String, pkg: String, version: String) = StoreDirectoryEntry(
             id, "$id.desktop", setOf(pkg), id, "", "", StoreCategory.MEDIA, version,

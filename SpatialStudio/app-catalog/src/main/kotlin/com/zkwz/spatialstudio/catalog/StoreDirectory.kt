@@ -18,6 +18,10 @@ data class StoreDirectoryEntry(
         name = name, summary = summary, description = description, storeCategory = category,
         localizedNames = item.localizedNames + name,
         version = if (item.installed) item.version else version,
+        updateVersion = version?.takeIf { target ->
+            val current = item.installedPackageVersion
+            item.installed && current != null && target.isNotBlank() && comparePackageVersions(target, current) > 0
+        },
         softwareVersion = item.softwareVersion.takeIf { item.installed || item.version == version },
     )
 

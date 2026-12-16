@@ -101,6 +101,11 @@
     <string name="management_unsupported">Unsupported</string>
     <string name="management_unavailable">Unavailable</string>
     <string name="management_install">Install</string>
+    <string name="management_app_update_available">Update available</string>
+    <string name="management_app_updates_intro">Updates are available for the apps below. To update an app, open its details page, select Uninstall, then select Install.</string>
+    <string name="management_app_update_steps">On the app details page, select Uninstall. Once it finishes, select Install.</string>
+    <string name="management_app_update_row">%1$s  %2$s → %3$s</string>
+    <string name="management_app_update_versions">%1$s → %2$s</string>
     <string name="management_installed">Installed</string>
     <string name="management_starting">Starting…</string>
     <string name="management_system_update">System update</string>

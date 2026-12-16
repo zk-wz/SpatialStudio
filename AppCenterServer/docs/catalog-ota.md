@@ -1,6 +1,6 @@
 # 应用中心目录 OTA 服务
 
-OTA 服务实现位于 [ota 目录](../ota/)。用户通过应用中心发出条件请求，目录变化时在同一响应取得完整目录，核对完整性并确认后应用。发布方通过一条带密码头的 HTTPS 请求上传完整 JSON，替换当前目录。服务保存一份当前快照，GitCode 或其他独立 HTTPS 文件源传输安装归档。 [服务设计](plan.md#应用中心目录-ota)
+OTA 服务实现位于 [ota 目录](../ota/)。用户通过应用中心发出条件请求，目录变化时在同一响应取得完整目录，核对完整性并确认后应用。发布方通过一条带密码头的 HTTPS 请求上传完整 JSON，替换目标目录。每个工作台版本与独立默认目录各保存一份快照，GitCode 或其他独立 HTTPS 文件源传输安装归档。 [服务设计](plan.md#应用中心目录-ota)
 
 ## 端口与部署准备
 
@@ -14,19 +14,23 @@ OTA 服务实现位于 [ota 目录](../ota/)。用户通过应用中心发出条
 
 ## 上传与分发接口
 
-项目内 Agent 发布操作使用 [OTA 目录发布 skill](../../.agents/skills/spatialstudio-ota-publish/SKILL.md)，发布时指定显示版本和完整目录。
+项目内 Agent 发布操作使用 [OTA 目录发布 skill](../../.agents/skills/spatialstudio-ota-publish/SKILL.md)，发布时分别指定工作台版本或默认目录、显示版本和完整目录。
 
 | 公网入口 | 用途 | 方法和路径 | 响应 |
 |---|---|---|---|
 | 分发域名 | 检查及下载目录 | `GET /v1/store/catalog.json` | `If-None-Match` 匹配当前正文 SHA-256 时返回 `304`。否则返回 `200`、完整目录及 `Content-Digest`。 |
 | 上传域名 | 上传目录 | `PUT /v1/store/upload` | 请求头携带 `X-OTA-Password`，请求体是完整目录 JSON。成功后返回已发布的 `catalogRevision`。 |
 
-发布前公开接口返回 `404 catalog_unpublished`。发布时将新目录原子替换到 `/var/lib/spatialstudio-ota/catalog.json`。目录修订值按 JSON 内容生成，上传同样的内容复用同一修订值。客户端确认的是这次检查收到并核对过的目录，服务在随后发生替换时由下一次检查取回。发布方可自行保管旧目录副本，回退时重新上传。
+两个路径均可附加 `?workbenchVersion=1.0`，取工作台的 APK versionName。无查询串的 PUT 只更新默认目录，GET 只读默认目录。带参数的 PUT 始终只写该版本。GET 精确优先，纯数字点分版本按整数段向下取最近版本，前导零及冗余尾零段忽略。例如 1.9、1.10 同时存在时，1.9.1 取 1.9，1.11 取 1.10。带后缀版本如 1.0-environment-demo 只精确匹配。无匹配取默认目录，仍无目录返回 `404 catalog_unpublished`。成功响应及 304 的 `X-OTA-Catalog-Target` 为实际目标，数字使用规范形式（1.0.0 为 1），默认目录为 `default`。
 
-用 curl 从权限受限的文件生成请求头，发送一次上传请求。目前正式分发域名为 `shop.v50to.cc`，上传域名为 `upshop.v50to.cc`。以下为实际上传入口。
+查询串只接受一个 `workbenchVersion`，值为 1 至 64 个 ASCII 字符，数字段用点分隔，可用短横线追加由点或短横线分隔的非空字母数字段。空值、重复、其他字段或格式不符返回 400。上传先核对密码。服务使用原路径 `/var/lib/spatialstudio-ota/catalog.json` 保存默认目录，分版文件在相邻的 `versions/<规范版本>.json`，同目录原子替换，单 worker 重启加载全部目录。升级时仅替换 server.py 并重启 spatialstudio-ota.service，保留状态目录。现有 Nginx 原样传递查询串。首次按版本上传前先确认公开 GET 已返回目标头，旧服务忽略查询串，会覆盖默认目录。
+
+目录修订值按 JSON 内容生成，上传同样的内容复用同一修订值。客户端确认的是这次检查收到并核对过的目录，服务在随后发生替换时由下一次检查取回。发布方可自行保管旧目录副本，回退时重新上传。
+
+用 curl 从权限受限的文件生成请求头，发送一次上传请求。目前正式分发域名为 `shop.v50to.cc`，上传域名为 `upshop.v50to.cc`。以下示例只更新工作台 1.0，更新默认目录时去掉整个查询串。
 
 ```bash
-{ printf 'X-OTA-Password: '; cat .secrets/spatialstudio-ota/upload-password; } | curl --fail-with-body --header @- --request PUT --header 'Content-Type: application/json' --data-binary @catalog.json https://upshop.v50to.cc/v1/store/upload
+{ printf 'X-OTA-Password: '; cat .secrets/spatialstudio-ota/upload-password; } | curl --fail-with-body --header @- --request PUT --header 'Content-Type: application/json' --data-binary @catalog.json 'https://upshop.v50to.cc/v1/store/upload?workbenchVersion=1.0'
 ```
 
 ## 上传文件

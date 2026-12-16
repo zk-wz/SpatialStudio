@@ -134,6 +134,14 @@ def run(nginx, stream_module, directory):
         assert request("upshop.example.com", "PUT", upload, json.dumps(fixture).encode(), headers)[0] == 200
         assert request("shop.example.com", "GET", catalog, headers={"If-None-Match": version_headers["ETag"]})[0] == 304
 
+        target = "?workbenchVersion=1.1"
+        assert request("upshop.example.com", "PUT", upload + target, payload, headers)[0] == 200
+        status, selected, selected_body = request("shop.example.com", "GET", catalog + "?workbenchVersion=1.2")
+        assert status == 200 and selected["X-OTA-Catalog-Target"] == "1.1" and selected_body == body
+        assert request("shop.example.com", "GET", catalog + "?workbenchVersion=1.0")[2] == version_body
+        assert request("shop.example.com", "GET", catalog + "?workbenchVersion=")[0] == 400
+        assert request("shop.example.com", "GET", catalog + target + "&workbenchVersion=2")[0] == 400
+
         with socket.create_connection(("127.0.0.1", ingress), timeout=4) as connection:
             connection.sendall(b"\x03" + b"\x00" * 1536)
             assert connection.recv(5) == b"media"
@@ -142,7 +150,7 @@ def run(nginx, stream_module, directory):
             with socket.create_connection(("127.0.0.1", ingress), timeout=4) as raw:
                 with context.wrap_socket(raw, server_hostname=host) as tls:
                     assert tls.selected_alpn_protocol() == "acme-tls/1"
-        print("PASS: SNI, upload password, digest, 304, replacement, plain media fallback and ACME route")
+        print("PASS: SNI, upload password, digest, 304, replacement, version routing, plain media fallback and ACME route")
     finally:
         process.terminate()
         process.wait(timeout=5)
