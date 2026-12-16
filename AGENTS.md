@@ -4,7 +4,7 @@
 
 ## 构建与交付速查
 
-- **先看[当前版本与兼容性](README.md#当前版本与兼容性)。** 1.0 已发布。改 1.1 时保留旧用户数据、附件和兼容目录；[环境补丁](docs/guides/PATCH-AND-APK-BUILD.md#apk选择与构建)与[应用中心 OTA](docs/design/APP-CENTER-OTA.md)独立更新。
+- **先看[当前版本与兼容性](README.md#当前版本与兼容性)。** 1.0 已发布。1.1 保留用户数据与旧版附件；[资源缓存](docs/guides/PATCH-AND-APK-BUILD.md#私有资源缓存)只写私有目录，旧公共缓存只读。[环境补丁](docs/guides/PATCH-AND-APK-BUILD.md#apk选择与构建)与[应用中心 OTA](docs/design/APP-CENTER-OTA.md)独立更新。
 - **改 APK：** 在有 `sbk` 的仓库根目录操作。首次 `./sbk init`，日常 `./sbk debug checkModuleBoundaries`。Docker 构建、宿主连接头显；[产物与安装](README.md#构建与验证)按第 4 节执行。
 - **改构建或排查 CI：** 先读 [GitHub Actions](docs/guides/VIBELAB.md#github-actions)。默认自动复用匹配组件或重建，不逐次改锁。新增生成输入要检查 [producer_inputs](spatial-build.toml)；推送代码不等于发布 GitCode、更新目录或送审。
 
