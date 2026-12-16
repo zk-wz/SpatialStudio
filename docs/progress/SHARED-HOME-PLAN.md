@@ -4,11 +4,11 @@
 
 1. 同步两种语言下的应用显示名，覆盖启动器、通知、Full 引导、播放器、目录配方与 Guest 桌面入口；保留软件 ID、文件关联和路径。「接下来」与「探索新应用」继续按[有效设计](../design/SPATIAL-DESKTOP.md#20-shared-space-入口与首页)的历史分界切换，数据与业务动作不变。
 2. 保留主卡原生薄玻璃，在插画区内布置单个 [Portal](https://developer.picoxr.com/spatial-api/6.2.8/spatialpack/core/com.pico.spatial.core.ecs/-portal-component/index.html)。以 Shared 平面窗口的二维原点转换到开口坐标空间，不用立体视图的前沿定位；开口后方布置三扇窗，保持相邻包络分离。内侧用中性浅灰布景，不启用实验背景模式。
-3. 开口和透明命中面共用尺寸、上下居中；圆弧按实测宽高构建。默认摆位保留左后终端、右上文件窗和偏下编辑器。表面下沿的「点击进入沉浸空间」复用左侧按钮字号，使用[原生悬停分组](https://developer.picoxr.com/spatial-api/6.2.8/spatialui/foundation/com.pico.spatial.ui.foundation.hover/spatial-hover-effect-group.html) 联动垂直位移与淡入淡出，不增加胶囊或高亮框。鼠标与键盘继续驱动 Portal 内模型的独立位移，检查全程包络分离；Shared 纯注视不申请追踪权限，减弱动态保留无位移提示。
+3. 开口和透明命中面共用尺寸、上下居中；圆弧按实测宽高构建。默认摆位保留左后终端、右上文件窗和偏下编辑器。表面下沿常驻显示「点击进入沉浸空间」，复用左侧按钮字号，移除提示文字的悬停分组和浮入淡出动画，不增加胶囊或高亮框。鼠标与键盘继续驱动 Portal 内模型的独立位移，检查全程包络分离；Shared 纯注视不申请追踪权限。
    - 3D 所有权只属于可见 Shared 首页。切页、WindowContainer 停止或交接给系统打开 Full Stage 时卸载，禁用 Portal 并释放实体和资源。切换取消或失败后，只在可见首页保留或恢复。验证从同一首页切到其他标签、停留、返回，核对释放与重建。有安全测试条件时验证一次 Full 进出期间没有首页场景。
 4. 复查 Shared 四标签及共用组件。系统根磨砂和 TabBar 继续使用原生实现；用 [ColorScheme 6.2.8](https://developer.picoxr.com/spatial-api/6.2.8/spatialui/design/com.pico.spatial.ui.design/-color-scheme/index.html) 的语义角色替代 Shared 次按钮、危险操作、文字、导航图标和目录卡的固定色，保留 Full 栅格呈现分支。SDK 的 [zOffset](https://developer.picoxr.com/spatial-api/6.2.8/spatialui/foundation/com.pico.spatial.ui.foundation.layout/z-offset.html) 可以按状态驱动真实深度，但 [6.2.8 原生悬停 DSL](https://developer.picoxr.com/spatial-api/6.2.8/spatialui/foundation/com.pico.spatial.ui.foundation.hover/-spatial-hover-effect-scope/index.html) 的位移仅有 X、Y，注视状态在系统进程，不将视觉放大冒充 Z 轴上浮。
 5. 删除首页头部的旧切换按钮。使用同一工作区事务：直接入场只允许空窗口登记，有窗口或准备期间出现窗口时复用原关闭确认；保留切换中与包事务、启动占用禁用状态。Full 退出确认不变。
-6. 验证默认主窗右侧的三层遮挡、下方填充、提示文字预留及左侧控制不受影响；佩戴时以主卡表面文字为参考，正视及轻微侧看确认最前的文件窗也在玻璃后方且仍清晰可见，再验证悬停提示、命中区内外及沉浸入口原事务。单视野截图不能代替双眼深度验收。
+6. 验证默认主窗右侧的三层遮挡、下方填充、提示文字预留及左侧控制不受影响；佩戴时以主卡表面文字为参考，正视及轻微侧看确认最前的文件窗也在玻璃后方且仍清晰可见，再验证未聚焦、悬停及移开后提示始终可见，并检查命中区内外及沉浸入口原事务。单视野截图不能代替双眼深度验收。
 7. 按[Shared 主窗与侧栏设计](../design/SPATIAL-DESKTOP.md#20-shared-space-入口与首页)把成品主窗大小固定在现有默认规格，保持原生容器；设置分区按侧栏顺序上下切换，两处侧栏共用原生条目和对称内边距。核对主窗默认和越界尺寸请求、设置上下两个方向及侧栏画面；首次引导、外部窗口与 Full 不参与该调整。
 
 ## Shared 与 Full 共用设置

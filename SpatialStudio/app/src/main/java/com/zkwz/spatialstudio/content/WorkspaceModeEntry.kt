@@ -26,10 +26,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
-import com.pico.spatial.ui.foundation.hover.tween
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.OpenStageResult
 import com.zkwz.spatialstudio.content.environments.prepareWorkspaceStageEntry
@@ -107,7 +103,6 @@ internal fun SharedImmersiveEntry(
         onFinished = finishEntry,
     )
     val label = stringResource(R.string.workspace_enter_full)
-    val hoverGroup = remember { SpatialHoverEffectGroup.obtain() }
     val showPortal = showArtwork && (!switching || entryAnimation != null)
     val enabled = showArtwork && !switching && canSwitch
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -127,9 +122,6 @@ internal fun SharedImmersiveEntry(
                 }
                 Box(
                     Modifier.matchParentSize().clip(RoundedCornerShape(percent = HomePortalCornerPercent))
-                        .spatialHoverEffectGroup(hoverGroup.behavior(SpatialHoverEffectGroup.Behavior.Trigger), enable = enabled)
-                        // Use a custom trigger with no tint; only the sibling label draws hover feedback.
-                        .spatialHoverEffect { alpha(1f) }
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
@@ -159,15 +151,6 @@ internal fun SharedImmersiveEntry(
             }
 
             if (showPortal || switching) {
-                val reveal = if (switching || focused) Modifier else Modifier
-                    .spatialHoverEffectGroup(hoverGroup.behavior(SpatialHoverEffectGroup.Behavior.Responder))
-                    .spatialHoverEffect {
-                        val duration = if (reducedMotion) 0 else if (it.isActive) 500 else 320
-                        animation(tween(durationMillis = duration)) {
-                            alpha(if (it.isActive) 1f else 0f)
-                            offset(y = if (it.isActive || reducedMotion) 0.dp else 12.dp)
-                        }
-                    }
                 Box(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).spatialOffset(z = 4.dp).clipToBounds()
                         // The compositor punches this layer through the portal; match its recess.
@@ -175,7 +158,7 @@ internal fun SharedImmersiveEntry(
                 ) {
                     Text(
                         if (switching) stringResource(R.string.workspace_switching) else label,
-                        modifier = Modifier.clearAndSetSemantics { }.then(reveal),
+                        modifier = Modifier.clearAndSetSemantics { },
                         color = PicoTheme.colorScheme.labelPrimary,
                         style = ManagementTypography.Body,
                         maxLines = 1,
