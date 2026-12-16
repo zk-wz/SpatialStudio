@@ -146,7 +146,7 @@ scripts/adb-linux.sh shell am instrument -w -e suite apps-soak com.zkwz.spatials
 
 按[标准流与会话记录](../design/LINUX-RUNTIME.md#标准流与会话记录)用 apps-peercase 独立子进程关闭标准流并 exec，验证三个位置的 F_GETFD 均返回 EBADF。再关闭继承的普通描述符并切换模拟身份，检查会话记录重新打开后不占标准流。复核原有禁止转储客户端的双向凭据。
 
-按[调度栈使用](../design/LINUX-RUNTIME.md#调度栈使用)拆分调度入口和各分支的临时空间，静态核对 ARM64 生成代码，运行结果按实际版本分开记录。
+按[调度栈使用](../design/LINUX-RUNTIME.md#调度栈使用)处理 [Chromium 启动栈溢出](../research/device-validation-phase6.md#chromium-启动时路径解析栈溢出)。区分信号接收和内部工作，固定工作栈大小，复用现有派生子进程栈。扩展信号实验的文件访问，静态核对 ARM64 切栈与返回，构建 Debug 并仅安装产品包。Chromium 出窗交用户手测，小栈、并发和派生实验分别待验。
 
 ## 构建与清理
 

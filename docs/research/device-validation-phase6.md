@@ -11026,3 +11026,13 @@ Trace 确认两次一级打开、四次二级入口。一级动作切片本身�
 最后可核实的选窗入口在 19.61s；22.15s 有一个 Runtime Miss Frame，但旧版没有确认事务标记，不能将它归因于三窗穹幕提交，也不能说最后操作未发生。fast-perf 系统 FPS 显示 90，App FPS 字段为 0（不提供可用应用帧率），不能据此否定 App 侧长帧。窗口外围未被独立操作，本段不能分摊侧栏、底栏和角标成本。修订版及实际模式切换复验见[性能 Plan](../progress/FULL-SPACE-PERFORMANCE-AND-MEMORY-PLAN.md#6-本轮菜单取证与既有线索复核)。
 
 修订 Debug `cc5fcd6a601b` 经 Windows ADB 保留数据安装，正常 Launcher 冷启动；用现有结构化 Debug 入口只打开一个自有真实 Guest 终端，取得 1588×976 的 Surface 像素并确认正常终端画面，按同一 WindowId 正常关闭，清除本轮设备端截图。设备热等级仍为 3，实际 Full 菜单及三窗确认链路未自动复验；未抓第二段充当 A/B，未测 Release。
+
+## Chromium 启动时路径解析栈溢出
+
+2026-12-16，Swan 6.3.2，Android 16 BQ2A.260122.002-BP2A.250705.008，SpatialStudio Debug 1.0，Chromium 特供版 153.0.8010.36-8。用户点击后没有窗口。14:15:10、14:16:08、14:16:42 的三次 /usr/bin/chromium 启动均在约 3 秒结束退出等待，约 5.2 秒收到进程退出信号 11，未见对应顶层窗口创建。会话的 stack_trace_posix 警告在历史成功启动中也出现过。
+
+获准单次诊断后，经 scripts/adb-linux.sh 和 RuntimeProbeService 的 LAUNCH_ARGV 在现有会话以普通用户运行一次包内启动器，沿用地址监控库。临时 Python 父进程只跟踪本次子进程和线程，限时 25 秒。主线程首个 SIGSEGV 为 SEGV_MAPERR，PC 0x40000154e8 位于 libspatial_runtime.so，SP 0x75d2ac9b00，故障地址 0x75d2ac9b60。对照本机 Debug 的 LLVM 反汇编，map_name 入口预留 0x60、0x3000 和 0xf0 字节，故障指令 str x0, [sp, #0x60]。分配前栈指针 0x75d2accc50 位于两侧有保护页的 16 KiB 可写区 [0x75d2acb000, 0x75d2acf000)，写入落在下界以下 5280 字节。vfs.h 中该函数包含三个 PATH_MAX 数组。
+
+直接故障是路径解析耗尽当前栈。结合 dispatch.c 对 SIGSYS 的 SA_ONSTACK 处理，优先核对客户备用信号栈，尚未取得注册调用或版本对照，不能确定引入故障的提交。已传递原信号并停止跟踪，确认本次浏览器进程退出，删除临时诊断输出。诊断期间没有重启会话、清除资料或改动产品。
+
+后续按[调度栈使用](../design/LINUX-RUNTIME.md#调度栈使用)将内部文件操作等分派到固定 128 KiB 工作栈，空闲栈最多缓存八个。ARM64 反汇编已核对保存、切换和恢复 SP，64 KiB 与 16 KiB 备用栈文件访问用例已编译。Debug 组装及模块边界检查通过，保留数据安装后，用户手动复验确认 Chromium 特供版启动成功。Go 小栈、并发及派生进程专项仍待验证，Release 不在本轮范围。

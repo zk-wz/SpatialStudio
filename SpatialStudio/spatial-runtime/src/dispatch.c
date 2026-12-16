@@ -245,7 +245,7 @@ static long open_program(const char *name, char *header) {
     return n == -EISDIR ? -EACCES : n < 0 ? n : -ENOEXEC;
 }
 
-static __attribute__((noinline)) long execute(const char *guest_name, char *const *argv, long env) {
+static __attribute__((noinline)) long execute(const char *guest_name, char *const *argv, long env, int spawn) {
     const char *name = guest_name;
     if (equals(name, "/proc/self/exe")) name = guest_exe;
     _Alignas(Elf64_Ehdr) char line[257];
@@ -286,9 +286,21 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     int n = 0;
     while (argv[n]) ++n;
     const struct identity *who = current_identity();
-    char state[(8 + who->count) * 11];
+    // Neither argv nor the supplementary group list is bounded by the work stack.
+    size_t vector_bytes = (n + 12UL + mount_count) * sizeof(char *);
+    size_t bytes = vector_bytes + (8UL + who->count) * 11;
+    // A successful vfork child exec leaves its old mappings with the parent.
+    // Keep its original argument storage on the parent-reclaimed spawn stack.
+    _Alignas(void *) char local[spawn ? bytes : 1];
+    long mem = spawn ? (long)local :
+        invoke(SYS_mmap, 0, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1);
+    if (mem < 0) {
+        invoke(SYS_close, fd, 0, 0, 0, 0);
+        return mem;
+    }
+    const char **child = (void *)mem;
+    char *state = (char *)mem + vector_bytes;
     export_identity(state, who);
-    const char *child[n + 12 + mount_count];
     child[0] = name;
     child[1] = "child";
     child[2] = cursor;
@@ -305,6 +317,7 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     }
     for (int i = script && n ? 1 : 0; i <= n; ++i) child[pos++] = argv[i];
     long rc = invoke(SYS_execve, (long)"/proc/self/exe", (long)child, env, 0, 0);
+    if (!spawn) invoke(SYS_munmap, mem, bytes, 0, 0, 0);
     invoke(SYS_close, fd, 0, 0, 0, 0);
     return rc;
 }
@@ -592,7 +605,9 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     }
 }
 
-static void dispatch(int sig, siginfo_t *info, void *frame) {
+static void spawn_dispatch(int sig, siginfo_t *info, void *frame);
+
+static void dispatch(int sig, siginfo_t *info, void *frame, int spawn_stack) {
     mcontext_t *mc = &((ucontext_t *)frame)->uc_mcontext;
     int nr = info->si_syscall;
     if (info->si_code == SYS_SECCOMP && !info->si_errno && semaphores &&
@@ -747,6 +762,8 @@ static void dispatch(int sig, siginfo_t *info, void *frame) {
             area->saved_x15 = mc->regs[15];
             area->stack = (stack_t){ .ss_sp = area + 1, .ss_size = SPAWN_BYTES - sizeof *area };
             area->action = runtime_sys;
+            // The suspended parent already owns and reclaims this dedicated stack.
+            area->action.handler = (unsigned long)spawn_dispatch;
             area->action.flags |= SA_ONSTACK;
             mc->regs[15] = addr;
         }
@@ -757,7 +774,7 @@ static void dispatch(int sig, siginfo_t *info, void *frame) {
         return;
     }
     if (info->si_syscall == SYS_execve) {
-        mc->regs[0] = execute((const char *)mc->regs[0], (char *const *)mc->regs[1], mc->regs[2]);
+        mc->regs[0] = execute((const char *)mc->regs[0], (char *const *)mc->regs[1], mc->regs[2], spawn_stack);
         return;
     }
     if (info->si_syscall == SYS_getcwd) {
@@ -765,6 +782,94 @@ static void dispatch(int sig, siginfo_t *info, void *frame) {
         return;
     }
     file_call(mc, nr);
+}
+
+static void spawn_dispatch(int sig, siginfo_t *info, void *frame) {
+    dispatch(sig, info, frame, 1);
+}
+
+// Idle slots are a cache, not a limit on simultaneous calls. No thread-local
+// state: a nested trap must never borrow the interrupted call's stack.
+enum { WORK_BYTES = 128 * 1024, IDLE_STACKS = 8 };
+static long idle_stacks[IDLE_STACKS];
+
+static long take_stack(void) {
+    for (int i = 0; i < IDLE_STACKS; ++i) {
+        long addr = __atomic_exchange_n(&idle_stacks[i], 0, __ATOMIC_ACQUIRE);
+        if (addr) return addr;
+    }
+    return invoke(SYS_mmap, 0, WORK_BYTES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1);
+}
+
+static void put_stack(long addr) {
+    for (int i = 0; i < IDLE_STACKS; ++i) {
+        long empty = 0;
+        if (__atomic_compare_exchange_n(&idle_stacks[i], &empty, addr, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+            return;
+    }
+    invoke(SYS_munmap, addr, WORK_BYTES, 0, 0, 0);
+}
+
+__attribute__((used, noinline)) static void work_dispatch(int sig, siginfo_t *info, ucontext_t *ctx,
+                                                         const unsigned long *mask) {
+    if (mask) {
+        // SP has left the alternate stack. A subsequent SA_ONSTACK delivery
+        // would otherwise restart at its top and overwrite the live frame.
+        // rt_sigreturn restores uc_stack from the untouched original frame.
+        stack_t off = { .ss_flags = SS_DISABLE };
+        long rc = invoke(SYS_sigaltstack, (long)&off, 0, 0, 0, 0);
+        if (rc < 0) {
+            ctx->uc_mcontext.regs[0] = rc;
+            return;
+        }
+        rc = invoke(SYS_rt_sigprocmask, SIG_SETMASK, (long)mask, 0, sizeof *mask, 0);
+        if (rc < 0) {
+            ctx->uc_mcontext.regs[0] = rc;
+            return;
+        }
+    }
+    dispatch(sig, info, ctx, 0);
+}
+
+// AAPCS64: x19 survives the C call. Keep the old frame and LR on the
+// incoming stack, and restore SP before publishing the work stack for reuse.
+__attribute__((naked)) static void call_on_stack(int sig, siginfo_t *info, ucontext_t *ctx, const unsigned long *mask, long top) {
+    asm volatile(
+        "stp x19, x30, [sp, #-16]!\n"
+        "mov x19, sp\n"
+        "mov sp, x4\n"
+        "bl work_dispatch\n"
+        "mov sp, x19\n"
+        "ldp x19, x30, [sp], #16\n"
+        "ret");
+}
+
+static void signal_entry(int sig, siginfo_t *info, void *frame) {
+    ucontext_t *ctx = frame;
+    // Guest handlers and signal/clone bookkeeping stay on the kernel-selected stack.
+    if (info->si_code != SYS_SECCOMP || info->si_errno != LOCAL_EVENT ||
+        info->si_syscall == SYS_rt_sigaction || info->si_syscall == SYS_rt_sigprocmask ||
+        info->si_syscall == SYS_clone || info->si_syscall == SYS_clone3) {
+        dispatch(sig, info, frame, 0);
+        return;
+    }
+    long addr = take_stack();
+    if (addr < 0) {
+        ctx->uc_mcontext.regs[0] = addr;
+        return;
+    }
+    unsigned long previous, blocked = ~0UL;
+    int on_alt = (unsigned long)frame - (unsigned long)ctx->uc_stack.ss_sp < ctx->uc_stack.ss_size;
+    if (on_alt) {
+        long rc = invoke(SYS_rt_sigprocmask, SIG_BLOCK, (long)&blocked, (long)&previous, sizeof previous, 0);
+        if (rc < 0) {
+            put_stack(addr);
+            ctx->uc_mcontext.regs[0] = rc;
+            return;
+        }
+    }
+    call_on_stack(sig, info, ctx, on_alt ? &previous : NULL, addr + WORK_BYTES);
+    put_stack(addr);
 }
 
 #define FIELD(name) BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, name))
@@ -775,7 +880,7 @@ static void dispatch(int sig, siginfo_t *info, void *frame) {
 void install_dispatch(int root, const char *exe, int inherited) {
     guest_exe = exe;
     close(root);
-    struct sigaction action = { .sa_sigaction = dispatch, .sa_flags = SA_SIGINFO | SA_NODEFER };
+    struct sigaction action = { .sa_sigaction = signal_entry, .sa_flags = SA_SIGINFO | SA_NODEFER };
     if (invoke(SYS_rt_sigaction, SIGSYS, 0, (long)&guest_sys, sizeof(unsigned long), 0)
             || sigaction(SIGSYS, &action, NULL)
             || invoke(SYS_rt_sigaction, SIGSYS, 0, (long)&runtime_sys, sizeof(unsigned long), 0)) {

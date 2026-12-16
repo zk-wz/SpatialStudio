@@ -32,8 +32,8 @@ static void stack_handler(int sig) {
     on_alternate = sig == SIGSYS && (uintptr_t)&local - (uintptr_t)alternate < sizeof alternate;
 }
 
-static int small_stack(void) {
-    stack_t stack = { .ss_sp = alternate, .ss_size = sizeof alternate };
+static int small_stack(size_t bytes) {
+    stack_t stack = { .ss_sp = alternate, .ss_size = bytes };
     struct sigaction action = { .sa_handler = stack_handler, .sa_flags = SA_ONSTACK };
     if (sigaltstack(&stack, NULL) || sigaction(SIGSYS, &action, NULL)) return 8;
 
@@ -47,6 +47,12 @@ static int small_stack(void) {
     if (uid != getuid()) return 9;
     for (size_t i = 0; i < sizeof backing - 2048; ++i)
         if (backing[i] != 0x55) return 10;
+    // Exercise path translation on a Chromium-sized alternate stack.
+    int fd = open("/fixture/file", O_RDONLY);
+    if (fd < 0 || close(fd)) return 13;
+    stack_t current;
+    if (sigaltstack(NULL, &current) || current.ss_sp != alternate ||
+        current.ss_size != bytes || current.ss_flags != 0) return 14;
     if (raise(SIGSYS) || !on_alternate) return 11;
     action.sa_flags = 0;
     if (sigaction(SIGSYS, &action, NULL) || raise(SIGSYS) || on_alternate) return 12;
@@ -74,7 +80,11 @@ int main(void) {
     const char *labels[] = { "handler-ok", "return-ok", "small-stack-ok" };
     for (int which = 1; which <= 3; ++which) {
         pid_t child = fork();
-        if (child == 0) _exit(which == 3 ? small_stack() : exercise(which));
+        if (child == 0) {
+            if (which != 3) _exit(exercise(which));
+            int rc = small_stack(sizeof alternate);
+            _exit(rc ? rc : small_stack(16 * 1024));
+        }
         int status;
         if (child < 0 || waitpid(child, &status, 0) != child) return 7;
         if (status) {

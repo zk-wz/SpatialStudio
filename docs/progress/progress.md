@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+2026-12-16 [Chromium 特供版启动无窗口](../research/device-validation-phase6.md#chromium-启动时路径解析栈溢出)已定位到 SRT 路径解析栈溢出。改用固定 128 KiB 工作栈后，用户确认 Chromium 已能正常启动。
+
 2026-12-15 [Vibe Lab 交付](VIBELAB-PLAN.md)采用隔离的单应用导出，[操作指南](../guides/VIBELAB.md)区分开发与发布提交。JDK 17 独立 Release 已完成本地构建与 APK、JNI 及 DEX 核对；平台签名、运行、审核与赛事提交尚未验证。
 
 2026-12-15 [四窗第四轮](../research/device-validation-phase6.md#full-管理模式往返与手势授权)发现主线程重排及回穹幕的附件重建长帧。[管理模式往返](FULL-SPACE-PERFORMANCE-AND-MEMORY-PLAN.md#full-管理模式往返)按实际隐藏时间管理有限驻留，收窄正文与提示面的更新。实际流畅度与 99% 沉浸突透仍待头显对照。
