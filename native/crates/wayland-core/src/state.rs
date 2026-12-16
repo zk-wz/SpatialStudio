@@ -1796,6 +1796,85 @@ impl CoreState {
         }
     }
 
+    fn clear_presentation(&mut self, window_id: &WindowId) {
+        self.window_sizes.remove(window_id);
+        self.physical_surface_sizes.remove(window_id);
+        self.render_surface_sizes.remove(window_id);
+        self.window_corner_radii.remove(window_id);
+        self.window_edge_fades.remove(window_id);
+        self.window_geometries.remove(window_id);
+        self.embedded_positions.remove(window_id);
+        self.embedded_recenter_pending.remove(window_id);
+        self.embedded_order.retain(|id| id != window_id);
+        if self
+            .embedded_move
+            .as_ref()
+            .is_some_and(|active| &active.window_id == window_id)
+        {
+            self.embedded_move = None;
+        }
+        self.last_resize_configure.remove(window_id);
+        self.resize_settle_deadlines.remove(window_id);
+        self.resize_feedback.remove(window_id);
+        self.committed_resize_serials.remove(window_id);
+        self.pending_renders.remove(window_id);
+        self.coalesced_renders.remove(window_id);
+        self.pending_effect_renders.remove(window_id);
+        self.last_callback_tick.remove(window_id);
+        self.last_buffer_path_event.remove(window_id);
+        self.last_reported_visibility.remove(window_id);
+        self.pinned_visibility.remove(window_id);
+    }
+
+    /// Withdraw display ownership, keeping the Wayland role, launch and client.
+    pub(crate) fn unmap_toplevel(&mut self, id: &WindowId) {
+        let root = self.root_window_id(id);
+        let parent = self.models[id].parent_id.clone();
+        let children = self.models[id].children(&self.models);
+        self.cancel_drag_for_window(id);
+        if let Some(top) = self.toplevels.get(id).cloned() {
+            self.dismiss_window_popups(top.wl_surface(), id);
+        }
+        if self.focused.as_ref() == Some(id) {
+            self.handle_focus(root.clone(), false);
+        }
+        if self.pending_focus.as_ref() == Some(id) {
+            self.pending_focus = None;
+        }
+        if let Some(handle) = self.active_surface_handles.get(id).copied() {
+            self.handle_surface_gone(id.clone(), handle);
+        }
+        self.submitted_surface_handles.remove(id);
+        self.presentation_attempts.remove(id);
+        self.failed_presentation_revisions.remove(id);
+        self.clear_presentation(id);
+        self.embedded_root_restore_sizes.remove(id);
+        self.embedded_root_requested_sizes.remove(id);
+        let model = self.models.get_mut(id).unwrap();
+        model.unmap();
+        let revision = model.presentation_revision;
+        if self.host_presentation_revisions.remove(id).is_some() {
+            self.callbacks.on_window_unmapped(id.0.clone(), revision);
+        }
+        // xdg-shell promotes surviving children to the former grandparent.
+        for child in children {
+            let model = self.models.get_mut(&child).unwrap();
+            model.set_parent(parent.clone());
+            self.callbacks.on_window_parent_changed(
+                child.0.clone(),
+                parent.as_ref().map(|p| p.0.clone()),
+            );
+            self.reconcile_presentation(&child);
+        }
+        if root != *id && self.models.contains_key(&root) {
+            self.refresh_embedded_root_capacity(&root, None);
+            self.render_current(&root);
+            let focus = self.preferred_focus_window(&root);
+            self.ensure_keyboard_focus(&focus);
+        }
+        info!(name: "toplevel_unmapped", window_id = id.0, revision);
+    }
+
     /// Shared terminal cleanup for a closed window (single entry point from
     /// surface-gone, host close completion and window destruction paths).
     /// Buffer ownership moves to the close ticket/drain: the last frame's
@@ -1823,35 +1902,9 @@ impl CoreState {
         self.metadata_updates.forget(window_id);
         self.toplevels.remove(window_id);
         self.window_to_client.remove(window_id);
-        self.window_sizes.remove(window_id);
         self.window_ui_scales.remove(window_id);
-        self.physical_surface_sizes.remove(window_id);
-        self.render_surface_sizes.remove(window_id);
-        self.window_corner_radii.remove(window_id);
-        self.window_edge_fades.remove(window_id);
-        self.window_geometries.remove(window_id);
-        self.embedded_positions.remove(window_id);
-        self.embedded_recenter_pending.remove(window_id);
-        self.embedded_order.retain(|id| id != window_id);
-        if self
-            .embedded_move
-            .as_ref()
-            .is_some_and(|active| &active.window_id == window_id)
-        {
-            self.embedded_move = None;
-        }
-        self.last_resize_configure.remove(window_id);
-        self.resize_settle_deadlines.remove(window_id);
-        self.resize_feedback.remove(window_id);
-        self.committed_resize_serials.remove(window_id);
         self.pending_callbacks.remove(window_id);
-        self.pending_renders.remove(window_id);
-        self.coalesced_renders.remove(window_id);
-        self.pending_effect_renders.remove(window_id);
-        self.last_callback_tick.remove(window_id);
-        self.last_buffer_path_event.remove(window_id);
-        self.last_reported_visibility.remove(window_id);
-        self.pinned_visibility.remove(window_id);
+        self.clear_presentation(window_id);
         if let Some(ticket) = self.close_tickets.get_mut(window_id) {
             ticket.surface_gone = true;
         }
@@ -2425,7 +2478,7 @@ impl CoreState {
     /// Pacing interval for a window's pending frame callbacks:
     /// None = hold (hidden window).
     pub(crate) fn callback_pace(&self, window_id: &WindowId) -> Option<Duration> {
-        match self.models.get(window_id).map(|m| m.visibility) {
+        match self.models.get(window_id).filter(|m| !m.unmapped()).map(|m| m.visibility) {
             Some(VisibilityLevel::Focused) => Some(Duration::from_millis(FRAME_PACING_MS)),
             Some(VisibilityLevel::Visible) => {
                 Some(Duration::from_millis(self.config.visible_pace_ms))

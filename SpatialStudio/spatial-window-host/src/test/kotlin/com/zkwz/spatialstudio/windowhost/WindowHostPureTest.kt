@@ -77,14 +77,14 @@ class WindowHostPureTest {
         registry.onOpenRequested(id, WindowContentSource.LINUX, "linux-window", "old", "main",
             presentationRevision = 0)
         assertTrue(registry.ownsEndpoint(id, 0, 0))
-        assertNull(registry.retireForEmbedding(id, 0))
-        assertEquals("old", registry.retireForEmbedding(id, 1)?.tag)
+        assertNull(registry.retirePresentation(id, 0))
+        assertEquals("old", registry.retirePresentation(id, 1)?.tag)
         assertEquals(0, closes)
         assertFalse(registry.ownsEndpoint(id, 0, 0))
         registry.onOpenRequested(id, WindowContentSource.LINUX, "linux-window", "new", "main",
             presentationRevision = 2)
-        assertNull(registry.retireForEmbedding(id, 1))
-        assertNull(registry.retireForEmbedding(id, 2))
+        assertNull(registry.retirePresentation(id, 1))
+        assertNull(registry.retirePresentation(id, 2))
         assertTrue(registry.ownsEndpoint(id, 0, 2))
         assertFalse(registry.ownsEndpoint(id, 0, 0))
         registry.beginRecovery(id, 0)

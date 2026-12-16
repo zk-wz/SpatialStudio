@@ -242,6 +242,7 @@ final class LabDisplay implements CompositorNative.CompositorListener, AutoClose
     public void onWindowFrameSubmitted(String id, long handle, int rev, int x, int y, int w, int h, int l, int t, int rw, int rh) {}
     public void onWindowResizeRequest(String id, int w, int h, boolean overflow) {}
     public void onWindowClose(String id) {}
+    public void onWindowUnmapped(String id, int rev) {}
     public void onWindowMinimizeRequest(String id, int rev) {}
     public void onCloseEscalated(String id, String launch, String stage) {}
     public void onWindowParentChanged(String id, String parent) {}

@@ -45,6 +45,7 @@ struct JniCompositorCallbacks {
     on_window_frame_submitted: JMethodID,
     on_window_resize_request: JMethodID,
     on_window_close: JMethodID,
+    on_window_unmapped: JMethodID,
     on_window_minimize_request: JMethodID,
     on_close_escalated: JMethodID,
     on_fatal: JMethodID,
@@ -170,6 +171,25 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 env.call_method_unchecked(
                     &self.listener,
                     self.on_window_resize_request,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_window_unmapped(&self, window_id: String, presentation_revision: u32) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let args = [
+                JValue::Object(&wid).as_jni(),
+                JValue::Int(presentation_revision as i32).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_unmapped,
                     ReturnType::Primitive(Primitive::Void),
                     &args,
                 )
@@ -588,6 +608,13 @@ impl JniCompositorCallbacks {
                     jni_sig!("([BLjava/lang/String;JZZ)V"),
                 )
                 .map_err(missing)?,
+            on_window_unmapped: env
+                .get_method_id(
+                    class,
+                    jni_str!("onWindowUnmapped"),
+                    jni_sig!("(Ljava/lang/String;I)V"),
+                )
+                .map_err(|_| "unmap listener missing")?,
             on_window_minimize_request: env
                 .get_method_id(
                     class,

@@ -16,6 +16,7 @@ class WindowRecoveryTest {
 
     @Test fun spaceRoundTripChangesOnlyPresentationAndIgnoresRetiredSurface() {
         val r = registry()
+        r.onGuestMapped(id, 0)
         r.setContentReady(id, 0, 0, true)
         val original = r.windows.value.getValue(id)
         var closes = 0

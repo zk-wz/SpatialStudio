@@ -223,10 +223,11 @@ static __attribute__((noinline)) long working_directory(char *dst, size_t size) 
 // dispositions and CLOEXEC. Keep the selected image open across exec.
 static long open_program(const char *name, char *header) {
     char mapped[PATH_MAX];
-    const char *path = map_at(AT_FDCWD, name, mapped, 1);
+    const struct binding *mount = NULL;
+    const char *path = map_name(AT_FDCWD, name, mapped, 1, &mount);
     if ((long)path < 0) return (long)path;
-    struct link_lock lock = { .fd = -1 };
-    if (prefix_at(path, root_path, root_size)) {
+    struct link_lock lock = { .store = mount_store(mount), .fd = -1 };
+    if (path == mapped && lock.store) {
         int count = link_data(path, mapped, &lock);
         if (count < 0) return count;
     }
@@ -406,8 +407,9 @@ static __attribute__((noinline)) void two_names(mcontext_t *mc, int nr, long dir
         mc->regs[0] = -EXDEV;
         return;
     }
-    if (prefix_at(path, root_path, root_size) && prefix_at(to, root_path, root_size)) {
-        mc->regs[0] = change_names(nr, path, to, nr == SYS_renameat ? 0 : mc->regs[4]);
+    const struct link_store *store = mount_store(src);
+    if (store && src == dst) {
+        mc->regs[0] = change_names(store, nr, path, to, nr == SYS_renameat ? 0 : mc->regs[4]);
         return;
     }
     mc->regs[0] = invoke(nr, dir, (long)path, dest, (long)to, mc->regs[4]);
@@ -495,10 +497,11 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     case SYS_lgetxattr: case SYS_lsetxattr: case SYS_llistxattr: case SYS_lremovexattr: {
         int follow = nr != SYS_lgetxattr && nr != SYS_lsetxattr &&
                      nr != SYS_llistxattr && nr != SYS_lremovexattr;
-        const char *name;
-        RESOLVE(name, AT_FDCWD, (const char *)mc->regs[0], mapped, follow);
-        struct link_lock lock = { .fd = -1 };
-        if (prefix_at(name, root_path, root_size)) {
+        const struct binding *mount = NULL;
+        const char *name = map_name(AT_FDCWD, (const char *)mc->regs[0], mapped, follow, &mount);
+        if ((long)name < 0) { mc->regs[0] = (long)name; return; }
+        struct link_lock lock = { .store = mount_store(mount), .fd = -1 };
+        if (name == mapped && lock.store) {
             int rc = link_data(name, mapped, &lock);
             if (rc < 0) { mc->regs[0] = rc; return; }
         }
@@ -563,7 +566,9 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
         two_names(mc, nr, dir, path, mapped, follow);
         return;
     }
-    RESOLVE(path, dir, path, mapped, follow);
+    const struct binding *mount = NULL;
+    path = map_name(dir, path, mapped, follow, &mount);
+    if ((long)path < 0) { mc->regs[0] = (long)path; return; }
     if (nr == SYS_readlinkat && mc->regs[3] &&
         (prefix_at(path, "/proc", 5) || (*path != '/' && directory_name(dir, mapped) >= 0 &&
                                         prefix_at(mapped, "/proc", 5)))) {
@@ -573,11 +578,10 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     int count = 0;
     if (!*path && (nr == SYS_statx || nr == SYS_newfstatat)
             && directory_name(dir, mapped) >= 0) count = stored_count(mapped);
-    struct link_lock lock = { .fd = -1 };
-    int local = prefix_at(path, root_path, root_size);
-    if (local) {
+    struct link_lock lock = { .store = mount_store(mount), .fd = -1 };
+    if (path == mapped && lock.store) {
         if (nr == SYS_unlinkat && !mc->regs[2]) {
-            mc->regs[0] = change_names(SYS_unlinkat, path, NULL, 0);
+            mc->regs[0] = change_names(lock.store, SYS_unlinkat, path, NULL, 0);
             return;
         }
         if (nr != SYS_unlinkat && nr != SYS_mkdirat && nr != SYS_mknodat)

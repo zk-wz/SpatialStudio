@@ -50,6 +50,9 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
     /// The client destroyed the toplevel: close the PICO container.
     fn on_window_close(&self, window_id: String);
 
+    /// The role survives. Retire only presentations older than this revision.
+    fn on_window_unmapped(&self, window_id: String, revision: u32);
+
     /// Minimize the owning host window without changing guest geometry or lifetime.
     fn on_window_minimize_request(&self, window_id: String, presentation_revision: u32);
 

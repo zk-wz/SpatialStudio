@@ -125,6 +125,34 @@ impl CompositorHandler for CoreState {
             return;
         }
 
+        // Smithay carries the last ack through damage-only commits and clears
+        // it on a committed null attachment. Observe this before host throttling.
+        let has_buffer = if is_toplevel {
+            let Some(top) = self.toplevels.get(&window_id) else {
+                return;
+            };
+            let mapped = top.with_committed_state(|state| state.is_some());
+            if !mapped && self.models.get(&window_id).is_some_and(|m| m.has_buffer()) {
+                self.update_surface_output(surface, false, None);
+                self.rendered_commits.remove(&surface_id);
+                self.unmap_toplevel(&window_id);
+                return;
+            }
+            if !mapped && self.models.get(&window_id).is_some_and(|m| m.unmapped()) {
+                // A new initial commit asks for configure, not a loading window.
+                if !top.is_initial_configure_sent() {
+                    top.send_configure();
+                }
+                return;
+            }
+            mapped
+        } else {
+            smithay::backend::renderer::utils::with_renderer_surface_state(surface, |d| {
+                d.buffer().is_some()
+            })
+            .unwrap_or(false)
+        };
+
         // hidden windows: no render; frame callbacks are held until the
         // window becomes visible again (visibility tier 0)
         let hidden = self
@@ -141,13 +169,6 @@ impl CompositorHandler for CoreState {
             self.queue_frame_callbacks(window_id, frame_callbacks);
             return;
         }
-        // model fact update: buffer presence + possible first-map event
-        // (the current buffer identity lives in smithay's surface state)
-        let has_buffer =
-            smithay::backend::renderer::utils::with_renderer_surface_state(surface, |d| {
-                d.buffer().is_some()
-            })
-            .unwrap_or(false);
         self.update_surface_output(surface, has_buffer, Some(&window_id));
         // The initial empty commit has published parent/metadata. Prepare only
         // independent windows now; embedded dialogs never get a loading container.
@@ -362,7 +383,7 @@ impl CompositorHandler for CoreState {
                 has_buffer,
             );
         }
-        let map_event = if has_buffer {
+        let map_event = if is_toplevel && has_buffer {
             self.models
                 .get_mut(&window_id)
                 .and_then(|m| m.on_buffer_committed())
@@ -490,7 +511,7 @@ impl CompositorHandler for CoreState {
             // the empty active-grab stack; otherwise the seat can retain a
             // stale popup grab indefinitely.
             tracing::debug!(
-                name: "popup_surface_destroyed",
+                name: "non_toplevel_surface_destroyed",
                 surface_id = surface.id().protocol_id(),
             );
             self.popup_manager.cleanup();
@@ -500,6 +521,12 @@ impl CompositorHandler for CoreState {
             }
             return;
         };
+        self.guest_toplevel_destroyed(window_id);
+    }
+}
+
+impl CoreState {
+    fn guest_toplevel_destroyed(&mut self, window_id: WindowId) {
         // protocol-level convergence: an open ticket stops escalating (the
         // toplevel it was closing is gone)
         if let Some(ticket) = self.close_tickets.get_mut(&window_id) {
@@ -751,6 +778,17 @@ impl CoreState {
 impl XdgShellHandler for CoreState {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_state
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        // The underlying wl_surface may outlive the role. Consume the same
+        // ownership entry as wl_surface destruction to finish exactly once.
+        let wl = surface.wl_surface();
+        if let Some(id) = self.surface_to_window.remove(&wl.id()) {
+            self.update_surface_output(wl, false, None);
+            self.rendered_commits.remove(&wl.id());
+            self.guest_toplevel_destroyed(id);
+        }
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {

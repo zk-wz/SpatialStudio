@@ -60,6 +60,8 @@ data class WindowRecord(
     val generation: Int = 0,
     val recovering: Boolean = false,
     val presentationRevision: Int = 0,
+    /** Committed Wayland content, independent of the current Android Surface. */
+    val guestMapped: Boolean = false,
     val contentReady: Boolean = false,
     val recallInFullSpace: Boolean = true,
     /** Durable business identity of an independent paper, never its body or placement. */
@@ -143,6 +145,7 @@ class WindowContainerRegistry {
         onboardingDemoKind: OnboardingDemoKind? = null,
         onboardingOwned: Boolean = false,
         widgetMenu: WidgetMenuTarget? = null,
+        guestMapped: Boolean = false,
     ) {
         _windows.update { m ->
             m + (windowId to WindowRecord(
@@ -160,6 +163,7 @@ class WindowContainerRegistry {
                 onboardingDemoKind = onboardingDemoKind,
                 onboardingOwned = onboardingOwned,
                 widgetMenu = widgetMenu,
+                guestMapped = guestMapped,
                 parkedInFull = m[WindowId(parentId)]?.parkedInFull == true,
             ))
         }
@@ -172,6 +176,14 @@ class WindowContainerRegistry {
             val r = m[windowId] ?: return@update m
             if (generation != null && r.generation != generation) return@update m
             if (r.state == WindowState.OPENING) m + (windowId to r.copy(state = WindowState.OPEN)) else m
+        }
+    }
+
+    fun onGuestMapped(id: WindowId, revision: Int) {
+        _windows.update { windows ->
+            val record = windows[id] ?: return@update windows
+            if (record.presentationRevision != revision || record.guestMapped) windows
+            else windows + (id to record.copy(guestMapped = true))
         }
     }
 
@@ -228,7 +240,7 @@ class WindowContainerRegistry {
     }
 
     /** Display-only retirement. Never reports a guest close; stale revisions cannot remove a new endpoint. */
-    fun retireForEmbedding(windowId: WindowId, revision: Int): WindowRecord? {
+    fun retirePresentation(windowId: WindowId, revision: Int): WindowRecord? {
         while (true) {
             val current = _windows.value
             val record = current[windowId] ?: return null

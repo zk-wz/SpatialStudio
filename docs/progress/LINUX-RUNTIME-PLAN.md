@@ -2,6 +2,8 @@
 
 依据[运行与退出](../design/LINUX-RUNTIME.md#运行与退出)和[验收](../design/LINUX-RUNTIME.md#验收)，先独立安装，再用同一 ARM64 Linux 程序比较文件系统、元数据及设备遍历。参考[前期路线调查](../research/proot-runtime-options.md)的进程内调度思路和 [Linux 6.12 过滤器接口](https://docs.kernel.org/6.12/userspace-api/seccomp_filter.html)，自行实现加载、调度和测试。后续依次处理动态程序与进程生命周期、已有补丁文件表示和身份、图形与 Wine，最后验证升级和回退。当前禁止把微基准当作应用验收。
 
+按[持久主目录硬链接](../design/LINUX-RUNTIME.md#持久主目录硬链接)处理 [DeepSeek Harness 会话故障](phases/phase-6.3.md)。先对照[私有目录原生硬链接证据](../research/device-validation-phase6.md#spatial-runtime-硬链接中断恢复)与挂载分派，再按解析后的挂载选择存储，复用现有名称事务、统计、读取和恢复逻辑。保留数据覆盖安装 Debug，不改环境补丁。由用户验证已有文件、新会话发送、关闭重开续写；同名冲突、并发、目录描述符、最后删除、跨挂载及旧版回退另验。
+
 按[内存策略查询](../design/LINUX-RUNTIME.md#内存策略查询)处理[校验器启动失败](../research/device-validation-phase6.md#next-扩展校验器启动失败)。在 Next 使用原入口检查退出码，再检查 SSH 扩展及依赖签名和安装结果，远端认证不在此项范围。
 
 按[子进程与加载器](../design/LINUX-RUNTIME.md#子进程与加载器)将[静态 ELF 程序头地址对照](../research/device-validation-phase6.md#codex-静态-elf-程序头地址对照)通过的地址换算合入共用加载器。构建并保留数据安装 Next Debug，由用户从应用中心打开 ChatGPT 复验组织设置读取。

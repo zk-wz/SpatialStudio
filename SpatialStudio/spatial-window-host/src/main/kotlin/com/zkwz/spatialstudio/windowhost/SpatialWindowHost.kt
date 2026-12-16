@@ -487,6 +487,7 @@ class SpatialWindowHost(
         peerPid: Int = 0,
         presentationRevision: Int = 0,
         fixedResize: Boolean = false,
+        guestMapped: Boolean = false,
     ): WindowId {
         check(!workspace.state.value.switching) { "workspace switch in progress" }
         linuxSizing[windowId] = LinuxWindowSizingState(sizing)
@@ -503,6 +504,7 @@ class SpatialWindowHost(
             tag,
             parentId,
             presentationRevision = presentationRevision,
+            guestMapped = guestMapped,
         )
         if (appId.isNotEmpty()) {
             registry.updateAppId(windowId, appId)
@@ -675,12 +677,23 @@ class SpatialWindowHost(
         StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_lost", windowId = id.raw,
             fields = mapOf("generation" to generation.toString(), "nextGeneration" to next.generation.toString()))
         (context.applicationContext as? SpatialWindowHostProvider)?.surfaceSink?.requestApplicationClose(id)
-        // Ordinary clients usually destroy their toplevel before this timer, so no window flashes back.
+        // A loading endpoint has no guest buffer to restore. Its first mapped
+        // request can supply the missing presentation later.
+        if (!next.guestMapped) return
         mainHandler.postDelayed({
             val current = registry.windows.value[id]
-            if (current?.generation != next.generation || current.presentationRevision != next.presentationRevision || !current.recovering || current.state == WindowState.CLOSING) return@postDelayed
+            if (current?.generation != next.generation || current.presentationRevision != next.presentationRevision || !current.recovering || !current.guestMapped || current.state == WindowState.CLOSING) return@postDelayed
             launchRecovery(current)
         }, 700)
+    }
+
+    fun onLinuxMapped(id: WindowId, revision: Int) {
+        val previous = registry.windows.value[id] ?: return
+        if (previous.presentationRevision != revision || previous.guestMapped) return
+        registry.onGuestMapped(id, revision)
+        if (previous.recovering && previous.state != WindowState.CLOSING && id in recoveryNotLaunched) {
+            launchRecovery(previous)
+        }
     }
 
     private fun launchRecovery(record: WindowRecord): Boolean {
@@ -1416,9 +1429,9 @@ class SpatialWindowHost(
 
     private val pendingRetirements = mutableMapOf<String, WindowRecord>()
 
-    /** Retire a displayed host endpoint after its guest tree has moved into its parent. */
+    /** Retire a host endpoint after guest unmap or migration into its parent. */
     fun retireLinuxWindow(windowId: WindowId, revision: Int): Boolean {
-        val record = registry.retireForEmbedding(windowId, revision) ?: return false
+        val record = registry.retirePresentation(windowId, revision) ?: return false
         if (record.parkedInFull || windowId in retiringShared || windowId in detachedShared) {
             clearSharedRetirement(windowId)
             linuxSizing.remove(windowId)
@@ -1432,7 +1445,7 @@ class SpatialWindowHost(
         }
         linuxSizing.remove(windowId)
         windowBundles.remove(windowId)
-        recoveryNotLaunched.remove(windowId)
+        if (recoveryNotLaunched.remove(windowId)) return true
         pendingRetirements[record.tag] = record
         try {
             SpatialContainerManager.closeWindowContainer(record.containerName, record.tag)

@@ -68,7 +68,13 @@ Spatial Runtime（SRT）是唯一产品后端。Debug 和 Release 由同一 spat
 
 ### 已安装的硬链接
 
-旧环境在系统根的 .l2s 保存共享数据，应用目录的多个名字指向一个中间链接，数据文件名末尾四位记录引用数。按现有布局读写，保留原文件的数据和 inode。按 [linkat](https://man7.org/linux/man-pages/man2/linkat.2.html)、[rename](https://man7.org/linux/man-pages/man2/rename.2.html)、[unlink](https://man7.org/linux/man-pages/man2/unlink.2.html) 区分新增名称、覆盖、删除及打开描述符，普通软链接保持原语义。只有应用的客户根下使用这个后端，宿主绑定不接管。操作失败时回退未提交的变更。多进程并发与中途杀进程的恢复另验。
+旧环境在系统根的 .l2s 保存共享数据，应用目录的多个名字指向一个中间链接，数据文件名末尾四位记录引用数。按现有布局读写，保留原文件的数据和 inode。按 [linkat](https://man7.org/linux/man-pages/man2/linkat.2.html)、[rename](https://man7.org/linux/man-pages/man2/rename.2.html)、[unlink](https://man7.org/linux/man-pages/man2/unlink.2.html) 区分新增名称、覆盖、删除及打开描述符，普通软链接保持原语义。系统根和持久 /home 分别管理本挂载的硬链接，原生宿主绑定和其他挂载不接管。操作失败时回退未提交的变更。多进程并发与中途杀进程的恢复另验。
+
+### 持久主目录硬链接
+
+用户在已有环境覆盖升级 APK 并重新启动应用后，SRT 对 /home 内的硬链接沿用系统根的名称事务、锁和中断恢复。用户在应用中创建会话时，临时日志可在同目录以新名称独占发布，已有名称返回 EEXIST，删除临时名称不影响正式日志。重新启动后正式日志仍须可读写，最后一个名称删除后释放存储。路径、目录描述符、打开文件的身份和链接计数遵循同一挂载语义，跨挂载仍返回 EXDEV。
+
+持久主目录的链接数据按需保存在与 home 同级的 home.srt-links，随 home 一起保留和备份，独立于可重建的 rootfs。旧的系统根 .l2s、已有用户文件、安装记录和环境版本不迁移。更新只随 APK 交付，存储操作失败返回真实错误。旧版 SRT 对新增链接的识别没有保证，回退前须保留完整数据；覆盖升级、原会话续写和回退分别验收。
 
 ### 会话身份
 
