@@ -51,7 +51,8 @@
       "description": "在植物大战僵尸玩法基础上加入植物融合与组合策略，包含冒险关卡、图鉴和多种植物搭配。通过布局与资源管理抵御僵尸进攻。",
       "usageInstructions": "",
       "softwareVersions": {
-        "4.1-1": "4.1"
+        "4.1-1": "4.1",
+        "4.1-2": "4.1"
       },
       "attributes": {
         "windowResize": {

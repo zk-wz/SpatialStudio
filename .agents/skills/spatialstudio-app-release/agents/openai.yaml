@@ -1,0 +1,3 @@
+interface:
+  display_name: "SpatialStudio 应用正式发布"
+  short_description: "逐包审查应用改造和发布归档，按授权修订合集、验证下载并发布 GitCode"

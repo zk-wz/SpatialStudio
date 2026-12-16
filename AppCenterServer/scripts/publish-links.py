@@ -2,8 +2,11 @@
 """发布应用版本直链、下载摘要与完整依赖压缩包；不签名、不上传或代理包。"""
 import argparse
 import copy
+from contextlib import nullcontext
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 import re
 import shutil
@@ -126,10 +129,46 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
         raise
 
 
+def package_snapshot(source, catalog, selection_path, cfg, folder):
+    """选定应用按真实仓库重做共享入口审查，不修改原始快照。"""
+    from desktop_policy import audit_desktops, build_policy, require_immutable_policy, require_published_policy_revision
+    from environment_baseline import final_archives
+    from recipes import client_documents, supply_audit_registry, validate_entry_versions
+    registry = client_documents(selection_path)[0]
+    policy = registry['entryPolicy']
+    current = next(row for row in catalog['packages'] if row['name'] == policy['packageName'])
+    packages = [row for row in catalog['packages'] if row is not current]
+    validate_entry_versions(selection_path, packages)
+    repo = folder / 'repo'
+    repo.mkdir()
+    original = source / 'repo'
+    audit = audit_desktops(supply_audit_registry(selection_path, package_names={p['name'] for p in packages}),
+                           list(final_archives()) + [original / p['filename'] for p in packages],
+                           ROOT / 'SpatialStudio/app/src/main/res')
+    package = build_policy(registry, repo, audit)
+    require_published_policy_revision(package, cfg.path_value('appcenter.data_dir') / 'releases')
+    if current['version'] == policy['version']:
+        require_immutable_policy(package, original / current['filename'])
+        return source
+    catalog['files'] = [f for f in catalog['files'] if f['filename'] not in ('spatial.db', current['filename'])]
+    for row in catalog['files']:
+        os.link(original / row['filename'], repo / row['filename'])
+    shutil.copyfile(original / 'spatial.db', repo / 'spatial.db.tar.gz')
+    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/apps/tools/update-bundle-db.sh',
+                    str(repo.relative_to(ROOT)), package.name], check=True)
+    current.update(version=policy['version'], filename=package.name, source='project:' + str(selection_path.relative_to(ROOT)))
+    for path in (package, repo / 'spatial.db'):
+        catalog['files'].append(dict(filename=path.name, size=path.stat().st_size, sha256=digest(path)))
+    print(f'完整桌面入口审查通过，共 {len(audit)} 项', flush=True)
+    return folder
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--selection', required=True, help='匹配客户端版本清单')
-    p.add_argument('--from-release', required=True, help='仓库内的已验签冻结快照')
+    p.add_argument('--from-release', required=True, help='仓库内的冻结快照')
+    p.add_argument('--package', action='append', help='可重复指定应用包，共用一次入口审查和同一数据库')
+    p.add_argument('--release-id', help='独立发布目录，默认使用当前本地配置')
     p.add_argument('--signing-key', help=argparse.SUPPRESS)
     p.add_argument('--links', help='仓库内逐合集GitCode HTTPS直链JSON；不自动上传')
     args = p.parse_args()
@@ -142,15 +181,24 @@ def main():
         if not path.is_relative_to(ROOT): raise ValueError('直链映射必须在仓库内')
         links = json.loads(path.read_text())
     catalog = read_source(source, None)
-    release = cfg.path_value('appcenter.data_dir') / 'releases' / cfg.get('appcenter.release_id')
-    storage = cfg.path_value('appcenter_files.data_dir') / release.name
     sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
-    from recipes import selection
+    from recipes import identifier, selection
+    release_id = identifier(args.release_id or cfg.get('appcenter.release_id'), r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
+    release = cfg.path_value('appcenter.data_dir') / 'releases' / release_id
+    storage = cfg.path_value('appcenter_files.data_dir') / release.name
     from build_bundle import build, baseline_names
-    baseline = baseline_names()
-    bundles = [build(d, a, l, source, catalog, cfg, baseline) for d, a, l, _ in selection(ROOT / args.selection)[1]]
-    result = publish(catalog, source / 'repo', key, release, storage,
-                     cfg.get('appcenter_files.device_base_url') + '/files/' + release.name, links, bundles)
+    selection_path = ROOT / args.selection
+    picks = selection(selection_path)[1]
+    staging = tempfile.TemporaryDirectory(dir=source.parent) if args.package else nullcontext()
+    with staging as scratch:
+        if args.package:
+            picks = [row for row in picks if row[1]['packageName'] in args.package]
+            catalog['apps'] = [a for a in catalog['apps'] if a['packageName'] in args.package]
+            source = package_snapshot(source, catalog, selection_path, cfg, Path(scratch))
+        baseline = baseline_names()
+        bundles = [build(d, a, l, source, catalog, cfg, baseline) for d, a, l, _ in picks]
+        result = publish(catalog, source / 'repo', key, release, storage,
+                         cfg.get('appcenter_files.device_base_url') + '/files/' + release.name, links, bundles)
     print(json.dumps(dict(releaseId=release.name, packageFiles=len(result['files']), applications=len(result['apps']),
                           metadataBytes=(release / 'catalog.json').stat().st_size)))
 

@@ -1,0 +1,898 @@
+{
+  "schemaVersion": 1,
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-16-2",
+  "selection": "AppCenterServer/apps/client-versions/1.0.68.json",
+  "catalog": {
+    "apps": [
+      {
+        "appId": "chromium",
+        "desktopId": "chromium.desktop",
+        "launchProfileId": "chromium-spatial-codec-r9-v1",
+        "packageName": "chromium",
+        "validationStatus": "candidate",
+        "version": "153.0.8010.36-8"
+      },
+      {
+        "appId": "firefox",
+        "desktopId": "firefox.desktop",
+        "launchProfileId": "firefox-wayland-unsandboxed-v3",
+        "packageName": "firefox",
+        "validationStatus": "candidate",
+        "version": "157.0.1-5"
+      },
+      {
+        "appId": "vscode",
+        "desktopId": "com.microsoft.VSCode.desktop",
+        "launchProfileId": "vscode-wayland-v3",
+        "packageName": "code",
+        "validationStatus": "candidate",
+        "version": "1.140.0-8"
+      },
+      {
+        "appId": "postman",
+        "desktopId": "postman.desktop",
+        "launchProfileId": "postman-wayland-unsandboxed-v1",
+        "packageName": "postman",
+        "validationStatus": "candidate",
+        "version": "12.32.1-2"
+      },
+      {
+        "appId": "obsidian",
+        "desktopId": "obsidian.desktop",
+        "launchProfileId": "obsidian-wayland-unsandboxed-v1",
+        "packageName": "obsidian",
+        "validationStatus": "candidate",
+        "version": "1.14.4-2"
+      },
+      {
+        "appId": "codex",
+        "desktopId": "chatgpt.desktop",
+        "launchProfileId": "chatgpt-wayland-unsandboxed-v1",
+        "packageName": "chatgpt",
+        "validationStatus": "candidate",
+        "version": "26.1209.32027-1"
+      },
+      {
+        "appId": "tabby",
+        "desktopId": "tabby.desktop",
+        "launchProfileId": "tabby-wayland-unsandboxed-v1",
+        "packageName": "tabby-terminal",
+        "validationStatus": "candidate",
+        "version": "1.0.238-7"
+      },
+      {
+        "appId": "zotero",
+        "desktopId": "zotero.desktop",
+        "launchProfileId": "zotero-wayland-v1",
+        "packageName": "zotero",
+        "validationStatus": "candidate",
+        "version": "10.0.7-4"
+      },
+      {
+        "appId": "pvz-fusion",
+        "desktopId": "spatialstudio-pvz-fusion.desktop",
+        "launchProfileId": "pvz-fusion-wine-v1",
+        "packageName": "pvz-fusion",
+        "validationStatus": "candidate",
+        "version": "4.1-2"
+      },
+      {
+        "appId": "osu",
+        "desktopId": "osu-arm64-trial.desktop",
+        "launchProfileId": "osu-arm64-v1",
+        "packageName": "osu-lazer",
+        "validationStatus": "candidate",
+        "version": "2026.1005-3"
+      }
+    ],
+    "architecture": "aarch64",
+    "channel": "testing",
+    "minimumApkVersion": 1,
+    "environmentVersion": "261214",
+    "rootfsVersion": "20260815",
+    "runtimeId": "arch-arm-20260815-overlay-v1",
+    "schemaVersion": 6
+  },
+  "bundles": [
+    {
+      "packageName": "chromium",
+      "version": "153.0.8010.36-8",
+      "filename": "chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz",
+      "size": 696987820,
+      "sha256": "5d0aaa1b17946a517a03fca8dcaa4c5d28570c062ca8348fb568d4b127d99298",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "d07ce83d18fde753acabda99acd64d7ed8fb104703fb5b599726efe3e954845a",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "1be40b3aedb574f8f3a02d730ba7e61d00522b4ba90a9ec520d3b71abc9248c5",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "f1891e45ecca670fe69d06f0c50532d063d0ad288049e2a55a0e1856fb0214f1",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "aa2b36e7cc13574571c029da8635132ea6ac99cc45b3a47573ed1b27160f076b",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "3a860039bbe76e363cc4bf1beb00ab1ed1b06fe9f88558a3bf773f28240328e5",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0006",
+          "size": 112000000,
+          "sha256": "ee94cabeda4cc63c200fbcab1fa24f054241daf486cc483eb6e64f8e6c1e6ee7",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0006"
+          ]
+        },
+        {
+          "index": 7,
+          "offset": 672000000,
+          "fileName": "chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0007",
+          "size": 24987820,
+          "sha256": "2521dbafc00dc13bc1ff8ac4ea50b80fb0ffc62ae7bc7e86715b8a650b2730f1",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/chromium-153.0.8010.36-8-68fe87655a011651-aarch64.tar.gz.part0007"
+          ]
+        }
+      ]
+    },
+    {
+      "packageName": "firefox",
+      "version": "157.0.1-5",
+      "filename": "firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz",
+      "size": 647492229,
+      "sha256": "4a240cffe623ce30c2438febd5b30472114cd89a0b2988c5f728c6e0e887770d",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "f00a6b53cbd078b6c3ac333246dab9e7f36d8ed3b997025f7fae19712af00340",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "12e7ddd6cec9b46e8afb09f1d953fb5906fa600e2c785138471ec8b29e11b6e2",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "413cc37dfd4aac623a83f0469999257b92f97dcd00c2d6187e8d9b2c540005c9",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "c6e59b3ffc91ae22606f6bedace256afd7d2a27b9b4b8aee4ad77571c8920062",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "7603b962e0ea6697f13e8a695e1e22aa212300f67ec2b1a25782bf42a92cf42b",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0006",
+          "size": 87492229,
+          "sha256": "8e4ff5adc061ca491b87e99fe48e020748253924764c4d49334b813eeedfd7fa",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/firefox-157.0.1-5-6e0ac51fbb3b8b4a-aarch64.tar.gz.part0006"
+          ]
+        }
+      ]
+    },
+    {
+      "packageName": "code",
+      "version": "1.140.0-8",
+      "filename": "vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz",
+      "size": 787137073,
+      "sha256": "996c6c6174b3aeec40eddc09f7d0c17339a5bfbb4df46242407b59bc418d65d6",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "00a1ecd10f9f2a48685bcb07992f26d05b7c4c761d83248a8339f2e6bc139fc7",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "a77bbf20c604fd45f8b14812dacd4d0711257c8a21158a25c54cee898a33b37a",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "e6a8d5008fadfb40c95440898df7cafe90b042f1e0a848b1bef918f605403ab8",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "7d44af6970dbb59a88f365c5066f4f0140019f32f6602823ff1aca1be3ab741f",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "b568325646458258dc9090ed32853b250dcac1ebd96526e4cc2de03212b54aba",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0006",
+          "size": 112000000,
+          "sha256": "7d404b28f796de45e5b361984d658031a71d08d649ce3a8a832f9314f9cbf2c4",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0006"
+          ]
+        },
+        {
+          "index": 7,
+          "offset": 672000000,
+          "fileName": "vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0007",
+          "size": 112000000,
+          "sha256": "5bc806abf31c0a5104eaaee95f96778b661eb206f9fcd7e2be2a1bd543a2f761",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0007"
+          ]
+        },
+        {
+          "index": 8,
+          "offset": 784000000,
+          "fileName": "vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0008",
+          "size": 3137073,
+          "sha256": "b3b8ea68d26dbae1b4448358283c1cbb80d9d5ac30e1039129a266e2b10448d1",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/vscode-1.140.0-8-d8eeb1b1345f78f3-aarch64.tar.gz.part0008"
+          ]
+        }
+      ]
+    },
+    {
+      "packageName": "postman",
+      "version": "12.32.1-2",
+      "filename": "postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz",
+      "size": 690086843,
+      "sha256": "a7347f0d4b6116b63b70888f2957aadc7f40b2b737dde629c8557e9b4db4b5ff",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "92b3c77913be36e3b3d3c83cabc705dc92d6dfc5b17df6ff18f71912e37c4f82",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "224729cc7ae715188dfaff7a436c915899052ecc5810f49436a563572bea288b",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "a79383c216c0cf41fc2d83c86793b7a7dd8a84c51436009ef32037b12a3072c2",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "9e956343a558aea1f78656eee552c0adc91deaccfe1c5ce04924d29547e99104",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "3217f509d443db77e8aff3e1f90ca864a053f75b8e05cba355e238eb33eb5221",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0006",
+          "size": 112000000,
+          "sha256": "2c5502da53e97e0f1ba3b04fbddc3d682d0c9b4bdd54d2b4a5b8a0046bcc42dc",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0006"
+          ]
+        },
+        {
+          "index": 7,
+          "offset": 672000000,
+          "fileName": "postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0007",
+          "size": 18086843,
+          "sha256": "abacba372a05cc2fedc1edf40b127c4687d0772478f4f05f80baa5ddb3de7242",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/postman-12.32.1-2-d8d3e54841c5ebee-aarch64.tar.gz.part0007"
+          ]
+        }
+      ]
+    },
+    {
+      "packageName": "obsidian",
+      "version": "1.14.4-2",
+      "filename": "obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz",
+      "size": 629522369,
+      "sha256": "48432d9c5284fea209963ea6bfbb551e08547ca495d0250b355eb97be1bed06e",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "2ccaed4f4c95009f309b60c5e104c4f2fb6d35dd500d4c903f785b22b86b0abd",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "7eaea76c5701cc479e5d28de217dbc36a7c0197f6b749a06ad44b2bfeb1456a3",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "4c60348e9b8a923d1d94af36aa44e3edd41ceb64fd03d69ee7e358d60631fd46",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "e5360ddf341ecd53f63f521580385c5812997adc191ce45c301812608edb805c",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "c9c7c3b5e45ca6ddaebdff0299d0986bc34b94683689ab8cffb8fdea92ca64a3",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0006",
+          "size": 69522369,
+          "sha256": "ab8240860706d1a9cdea156cf8e2ea01304f601f4d007d358785a5f0b7638e9f",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/obsidian-1.14.4-2-8123a9e2af382763-aarch64.tar.gz.part0006"
+          ]
+        }
+      ]
+    },
+    {
+      "packageName": "chatgpt",
+      "version": "26.1209.32027-1",
+      "filename": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz",
+      "size": 1104775902,
+      "sha256": "0fd71d858c50dab19623c59322305ad8b003b75e43e8b2cd0576e647ab4f9d85",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "e8cf7fdf28fe1ced5a18a7d16047e7187c475ca287465c52404b0c14f9dbb2cb",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "14f34a65858a8890e119f82bb5d33089389e924948270bee1ff364351b7ffa2f",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "8a0e4d0844d6755487b124520540073b2aeebb2c4b426a03a297a0d8deec3788",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "40edcf4ecbc551d2abb2c59e125a21ff47984a8dfb74c8145bd6a54add995a46",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "98b7f2342f656f93730ed9e7ce3b7d760bc67dafa6b42f0da06bb24bc1eb9abc",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0006",
+          "size": 112000000,
+          "sha256": "1c95c3ea8aadc92569acc6cbcab22f0cd58185db1433d6698f023ec0551c6c7d",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0006"
+          ]
+        },
+        {
+          "index": 7,
+          "offset": 672000000,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0007",
+          "size": 112000000,
+          "sha256": "d4d187b94d8f4eeb9717b6e304d17a35087e8a9e3975fed37b0bcf1d320898e7",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0007"
+          ]
+        },
+        {
+          "index": 8,
+          "offset": 784000000,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0008",
+          "size": 112000000,
+          "sha256": "a2a45617a651777bf836cb2e1c34e41ed476e9f47f8783bdd5e7a1eaa0c8dfab",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0008"
+          ]
+        },
+        {
+          "index": 9,
+          "offset": 896000000,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0009",
+          "size": 112000000,
+          "sha256": "86d5f436aa12f5238dd5a2aa0e696b3c9f904cd8fe1746511809436e733daf6d",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0009"
+          ]
+        },
+        {
+          "index": 10,
+          "offset": 1008000000,
+          "fileName": "codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0010",
+          "size": 96775902,
+          "sha256": "de1cf4fffc5d68d3a7b226b5741453728fafc4ada2d88d41f95439aa747e64d0",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/codex-26.1209.32027-1-c96361982168a8cc-aarch64.tar.gz.part0010"
+          ]
+        }
+      ]
+    },
+    {
+      "packageName": "tabby-terminal",
+      "version": "1.0.238-7",
+      "filename": "tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz",
+      "size": 655554076,
+      "sha256": "810d5d657fa67260437ffdea1717d7e64bc14f6134969e101a8034493ae6e618",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "24cf1d9b0192a3ec0b0e781920bcf24a9ec5eab86ca597d15a415b30c1b392a2",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "724ea24832e1a0c031fc5c323a34fc8baae750d5a9583e2635b73f4a232006ce",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "c43d50051b2799ce5c78b13cebaa4c36d9563a714015823c7cd9e972c3965083",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "60db5d4f835149463bc7729f63ad00523d179c2c811ebe3ba7f1351dce5f3851",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "4b49403f4a2bdc39b2c66ee4190b30cce145afd0ec331609c653f1cb231d1128",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0006",
+          "size": 95554076,
+          "sha256": "86e6469eae4496be3124f80173b4bebcc3bd2acc7c2a95d97063b40228857af6",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/tabby-1.0.238-7-033891951e8e11c4-aarch64.tar.gz.part0006"
+          ]
+        }
+      ]
+    },
+    {
+      "packageName": "zotero",
+      "version": "10.0.7-4",
+      "filename": "zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz",
+      "size": 638925075,
+      "sha256": "cff87cd3ed2275bcae3ea6b0090ec224628a0a63e0f99feb4e8af3f75c57a5de",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "a7523b318ca8d67499b89c724b8d7ac6a469ffd504b553b60b7e92732c8781a0",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "9ecfd31c8c598e34695d12ba4d0873e14489c073a7357ba71d5e0c2fc36b20cf",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "39158632ff7c7fcfaa31ffb85102ed91bd363b99c6d134335175cbd8c566dab7",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "c0d40d9bdc13a59791ee955090bad2b861557304c0dfef06c0c60eab4c809a28",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "0a2f6097453fb1082e90f246ad17006ed6f6226476615e20b7611aa9f19e8a9d",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0006",
+          "size": 78925075,
+          "sha256": "55ef665779baaeaeb36887a575f3a714702cbc8c60a0297331f56c1693c6d140",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/zotero-10.0.7-4-1e49ed0709a76fe3-aarch64.tar.gz.part0006"
+          ]
+        }
+      ]
+    },
+    {
+      "packageName": "pvz-fusion",
+      "version": "4.1-2",
+      "filename": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz",
+      "size": 920870250,
+      "sha256": "37d0d2c62936820fd1b18e09dc103c59cfce331ab269083025fcbe1c58c47dcf",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "15b79fe039f25947c7bdd66fd14d4db21c472c6e15e71aa10d04ffb97a3cda07",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "3c7389832d4f460803b3cdb0f49daf1ef5b4af778fd0a2f1d9efac80ef78df32",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "be42ca6fb0c9247601e0bcb4c140aaeab124c1396bc7d56fc1bac14db925ffa0",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "e663440f703c8195bccd78fc295ba50e683d9db5153dfdae73efe859cf318f96",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "8b01f6ab921aa58832f12a16baa5b7a251f5b22fe3556ef9e32b9c28c8aebfbc",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0006",
+          "size": 112000000,
+          "sha256": "64d7185ffa6065369c48b02e6b3823602608462617909b631c7a731ba7ef4713",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0006"
+          ]
+        },
+        {
+          "index": 7,
+          "offset": 672000000,
+          "fileName": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0007",
+          "size": 112000000,
+          "sha256": "f243dad3394b7eed396399cd596f301cdbab362f97a84fe823f198f38491e7fd",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0007"
+          ]
+        },
+        {
+          "index": 8,
+          "offset": 784000000,
+          "fileName": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0008",
+          "size": 112000000,
+          "sha256": "84e68d7be99e66920206bcb8bf5bab44e05714f8c4e9fe5e8a6e2295a2cf14d6",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0008"
+          ]
+        },
+        {
+          "index": 9,
+          "offset": 896000000,
+          "fileName": "pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0009",
+          "size": 24870250,
+          "sha256": "0f3a4695a54474dd8144c12869d41399d481c4ad56dab47a94c0f2937277c92f",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/pvz-fusion-4.1-2-3892a642a0c091b8-aarch64.tar.gz.part0009"
+          ]
+        }
+      ]
+    },
+    {
+      "packageName": "osu-lazer",
+      "version": "2026.1005-3",
+      "filename": "osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz",
+      "size": 652288258,
+      "sha256": "74a642a5ea59f5e1b945884c71f0562de4043f0b7c7d45c39090010ca45dc549",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0001",
+          "size": 112000000,
+          "sha256": "7f9908e6a88fc37e33eb359184308ca523015674fc6f164129d1830a950edb5f",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 112000000,
+          "fileName": "osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0002",
+          "size": 112000000,
+          "sha256": "fcca5db37c4abb17cd42962083bb8881448d2aebee4281f1025335c2720bd751",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 224000000,
+          "fileName": "osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0003",
+          "size": 112000000,
+          "sha256": "3f949b2acc3b2fdc92f1b35c2584ae113d9b32f082b892795260cbf0f1cb276b",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 336000000,
+          "fileName": "osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0004",
+          "size": 112000000,
+          "sha256": "1758227eb5d2c1023e149c81a057da0776cb5fa0ab7c851733e6d745d73c980a",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 448000000,
+          "fileName": "osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0005",
+          "size": 112000000,
+          "sha256": "647041fc731dc96caab8b80864c34bd0726e1129562b35f2d560a4cff9860751",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 560000000,
+          "fileName": "osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0006",
+          "size": 92288258,
+          "sha256": "73e5187bdeec8b600e5c6ecafa5344d33d45079dfc6cc9fd10aec8331db6adc8",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16-2/osu-2026.1005-3-a32496f9a51080ba-aarch64.tar.gz.part0006"
+          ]
+        }
+      ]
+    }
+  ]
+}

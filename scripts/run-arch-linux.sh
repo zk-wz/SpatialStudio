@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $# -gt 0 && $EUID != 0 ]] || { echo 'Run as a non-root user: run-arch-linux.sh <recipe> [args...]' >&2; exit 2; }
+writable=
 recipe=$1
 shift
 [[ -f "$recipe" && $(realpath -- "$recipe") == "$PWD/$recipe" ]] || exit 2
@@ -19,6 +20,7 @@ output() {
     # Do not let symlinked workspace directories redirect a writable bind.
     [[ -n $1 && $(realpath -m -- "$1") == "$PWD/$1" ]] || exit 2
     mkdir -p -- "$1"
+    writable="$1"
     options+=(--mount "type=bind,src=$PWD/$1,dst=/work/$1")
 }
 input() {
@@ -54,5 +56,32 @@ case "$recipe" in
             *) echo "Unknown Docker recipe: $recipe" >&2; exit 2 ;;
         esac ;;
 esac
+# WSL without a Docker engine can run linux-host source builds and the
+# corresponding ALPM steps in a private mount namespace at the same /work.
+if [[ ! -S /var/run/docker.sock && -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} && -z ${SBK_IMAGE:-} && -x tools/arch-host/usr/bin/pacman ]] && command -v bwrap >/dev/null; then
+    domain=
+    case "$recipe" in
+        AppCenterServer/apps/tools/solve-bundle.sh|AppCenterServer/apps/tools/update-bundle-db.sh|AppCenterServer/scripts/desktop-audit-stream.sh)
+            domain=arch ;;
+        AppCenterServer/apps/*/compile*.sh)
+            if [[ -n ${1:-} && -f ${recipe%/*}/versions/$1.json ]]; then
+                domain=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("build",{}).get("executor",""))' "${recipe%/*}/versions/$1.json")
+            fi ;;
+    esac
+    if [[ $domain == linux-host || $domain == arch ]]; then
+        mounts=(--ro-bind "$PWD/tools/arch-host" /)
+        if [[ $domain == linux-host ]]; then
+            mounts=(--ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64)
+            if [[ -L /etc/resolv.conf ]]; then
+                mounts+=(--ro-bind /etc/resolv.conf "$(realpath /etc/resolv.conf)")
+            fi
+        fi
+        mounts+=(--proc /proc --dev /dev --tmpfs /tmp --ro-bind "$PWD" /work --tmpfs /work/.secrets)
+        if [[ -n $writable ]]; then mounts+=(--bind "$PWD/$writable" "/work/$writable"); fi
+        exec bwrap --unshare-all --share-net --die-with-parent --cap-drop ALL --clearenv "${mounts[@]}" --chdir /work --setenv REPO_DIR /work \
+            --setenv PATH /usr/bin:/bin --setenv HOME /tmp --setenv LANG C.UTF-8 --setenv PYTHONDONTWRITEBYTECODE 1 \
+            /usr/bin/bash "$recipe" "$@"
+    fi
+fi
 image=${SBK_IMAGE:-$(./sbk image --print)}
 exec docker run "${options[@]}" "$image" "$recipe" "$@"

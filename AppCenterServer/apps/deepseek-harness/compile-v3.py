@@ -61,10 +61,13 @@ def unzip(archive, destination):
 def main():
     version = sys.argv[1]
     lock = json.loads((HERE / 'versions' / (version + '.json')).read_text())
-    inputs = json.loads((HERE / 'locks/build-inputs.json').read_text())
+    inputs = json.loads((HERE / lock['build'].get('toolchainLock', 'locks/build-inputs.json')).read_text())
+    template = lock['build'].get('runtimeTemplate', 'locks/runtime-pnpm.yaml')
+    node_dir = inputs['node']['filename'].removesuffix('.tar.gz')
+    electron_version = inputs['electronArm64']['filename'].removeprefix('electron-v').removesuffix('-linux-arm64.zip')
     work = HERE / 'workspace' / version
     source = work / 'source'
-    shared = HERE / 'workspace'
+    shared = work
     cache = shared / 'assets'
     cache.mkdir(exist_ok=True)
     toolchain = shared / 'toolchain'
@@ -72,7 +75,7 @@ def main():
     node_archive = fetch(inputs['node'], cache)
     with tarfile.open(node_archive) as archive:
         archive.extractall(toolchain, filter='data')
-    node = toolchain / 'node-v24.21.0-linux-x64/bin/node'
+    node = toolchain / node_dir / 'bin/node'
     pnpm_root = toolchain / 'pnpm-11.28.5'
     pnpm_root.mkdir(exist_ok=True)
     with tarfile.open(fetch(inputs['pnpm'], cache)) as archive:
@@ -86,7 +89,7 @@ def main():
     host_libraries.mkdir(exist_ok=True)
     for row in inputs['hostLibraries']:
         subprocess.run(['dpkg-deb', '-x', str(fetch(row, cache)), str(host_libraries)], check=True)
-    host_electron = toolchain / 'electron-x64'
+    host_electron = toolchain / f'electron-{electron_version}-x64'
     unzip(fetch(inputs['electronX64'], cache), host_electron)
     env = os.environ.copy()
     for name, path in [('TMPDIR', shared / 't'), ('XDG_CACHE_HOME', work / 'cache'),
@@ -113,6 +116,8 @@ def main():
         run([pnpm, 'run', 'release:pack', '--family', family, '--out', str(target / 'packed' / family), '--concurrency', '6'])
     run([pnpm, 'pack', '--pack-destination', str(target / 'packed/dsh')], source / 'apps/desktop-host')
     (target / 'packed/landlock').mkdir(parents=True, exist_ok=True)
+    if 'toolchainLock' in lock['build']:
+        run([pnpm, 'run', 'build:ts'], source / 'native/system')
     run([pnpm, 'pack', '--pack-destination', str(target / 'packed/landlock')], source / 'native/system/packages/entry')
     unzip(fetch(inputs['electronArm64'], cache), target / 'electron')
     # Runtime downloads are verified by the upstream interpreter/wheel lock.
@@ -120,6 +125,8 @@ def main():
     runtime_cache.parent.mkdir(parents=True, exist_ok=True)
     runtime_cache.symlink_to(shared / 'runtime-downloads', target_is_directory=True)
     (shared / 'runtime-downloads').mkdir(exist_ok=True)
+    (work / 'pnpm-store').mkdir(exist_ok=True)
+    (runtime_cache.parent / 'pnpm-store').symlink_to(work / 'pnpm-store', target_is_directory=True)
     run([pnpm, 'exec', 'tsx', 'apps/desktop/scripts/prepare-primary-runtime.ts'])
     runtime = target / 'runtime'
     shutil.copytree(source / 'apps/desktop/scripts/node-bin', runtime / 'bin')
@@ -131,7 +138,7 @@ def main():
     shutil.copy(source / 'apps/desktop/scripts/command-path.ps1', runtime / 'cli/command-path.ps1')
     node_version = subprocess.check_output([str(host_electron / 'electron'), '-p', 'process.versions.node'],
                                           env={**env, 'ELECTRON_RUN_AS_NODE': '1'}, text=True).strip()
-    if node_version != '24.21.0':
+    if node_dir != f'node-v{node_version}-linux-x64':
         raise ValueError('Electron内嵌Node版本漂移')
     (runtime / 'versions.json').write_text(json.dumps({'schemaVersion': 1, 'node': node_version, 'pnpm': '11.28.5'}) + '\n')
     run([pnpm, 'exec', 'tsx', 'apps/desktop/scripts/prepare-package-set.ts'])
@@ -155,15 +162,17 @@ if(external!==JSON.stringify(Object.fromEntries(Object.entries(lock.packages).fi
 fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
 """
     run([str(node), '--input-type=module', '-e', binding,
-         str(HERE / 'locks/runtime-pnpm.yaml'), str(target / 'package-set/desktop-packages.json'),
+         str(HERE / template), str(target / 'package-set/desktop-packages.json'),
          str(work / 'runtime-pnpm.lock.yaml')])
     # Cross builds defer native execution to the target; target bytes and manifests are still checked.
     run([pnpm, 'exec', 'tsx', 'apps/desktop/scripts/prepare-dsh.ts', '--defer-runtime-smoke'])
-    # Verify upstream bytes first, patch the fixed dependency, then seal the final bytes.
-    run([sys.executable, str(HERE / 'apply-ws-patch.py'), str(target / 'dsh/node_modules/ws')])
-    run([str(node), '--input-type=module', '-e',
-         "const m=await import('./apps/desktop/lib/types/runtime-tree.js');const r=process.argv[1];const d=m.readDesktopRuntime(r);m.writeDesktopRuntime(r,d.release,d.sharedPackages.map(p=>p.name),{platform:'linux',arch:'arm64'});",
-         str(target / 'dsh')])
+    # rc.2's runtime lock includes the upstream empty-frame fix in ws 8.23.2.
+    # The separate Electron shell still resolves ws 8.21.3.
+    if lock['build'].get('patchRuntimeWs', True):
+        run([sys.executable, str(HERE / 'apply-ws-patch.py'), str(target / 'dsh/node_modules/ws')])
+        run([str(node), '--input-type=module', '-e',
+             "const m=await import('./apps/desktop/lib/types/runtime-tree.js');const r=process.argv[1];const d=m.readDesktopRuntime(r);m.writeDesktopRuntime(r,d.release,d.sharedPackages.map(p=>p.name),{platform:'linux',arch:'arm64'});",
+             str(target / 'dsh')])
     # The collector reads the workspace's virtual store rather than the project's
     # link. Replace that package directory with a private copy before patching;
     # its original files may be hard-linked to the shared content-addressed store.
@@ -172,6 +181,8 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
     if not shell_ws.is_symlink() or not shell_origin.is_relative_to(source / 'node_modules'):
         raise ValueError('Unexpected shell WebSocket dependency layout')
     shell_private = work / 'shell-websocket'
+    if shell_private.exists():
+        shell_private.rename(work / f'shell-websocket.previous-{time.time_ns()}')
     shutil.copytree(shell_origin, shell_private)
     run([sys.executable, str(HERE / 'apply-ws-patch.py'), str(shell_private)])
     shutil.rmtree(shell_origin)
@@ -181,7 +192,7 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
         'directories': {'output': str(work / 'electron-output')}, 'electronDist': str(target / 'electron'),
         'asar': True, 'asarUnpack': ['**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/bin/**/*', '**/spawn-helper'], 'npmRebuild': False, 'nodeGypRebuild': False, 'publish': None,
         'extraMetadata': {'dshDesktopAppId': 'com.deepseek.harness', 'dshBuildCommit': lock['source']['commit'], 'dshBuildDirty': True},
-        'files': ['lib/main.js', 'lib/command-manager-entry.js', 'lib/welcome/**/*', 'lib/preload-*.cjs',
+        'files': ['lib/main.js', 'lib/operation-report-worker.js', 'lib/command-manager-entry.js', 'lib/welcome/**/*', 'lib/preload-*.cjs',
                   'renderer/**/*', 'package.json'],
         'extraResources': [{'from': str(runtime), 'to': 'runtime'}, {'from': str(target / 'dsh'), 'to': 'dsh', 'filter': ['**/*']},
                            {'from': str(target / 'dsh/node_modules'), 'to': 'dsh/node_modules', 'filter': ['**/*']},
@@ -199,11 +210,14 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
          str(product / 'resources/app.asar')])
     # Every resource tree passes the shared AArch64 and link-boundary checks when packaged.
     build = work / 'build'
+    if build.exists():
+        build.rename(work / f'build.previous-{time.time_ns()}')
     build.mkdir()
     product.rename(build / 'app')
     entries = build / 'applications'
     entries.mkdir()
-    (entries / 'deepseek-harness.desktop').write_text('[Desktop Entry]\nType=Application\nName=DeepSeek Harness\nComment=An open-source agent harness\nExec=/usr/bin/deepseek-harness %U\nIcon=deepseek-harness\nCategories=Development;\nMimeType=x-scheme-handler/dsh;\nStartupWMClass=DeepSeek Harness\nTerminal=false\n')
+    association = '' if lock.get('desktopEntries') else 'Exec=/usr/bin/deepseek-harness %U\nMimeType=x-scheme-handler/dsh;\n'
+    (entries / 'deepseek-harness.desktop').write_text('[Desktop Entry]\nType=Application\nName=DeepSeek Harness\nComment=An open-source agent harness\n' + association + 'Icon=deepseek-harness\nCategories=Development;\nStartupWMClass=DeepSeek Harness\nTerminal=false\n')
     bins = build / 'bin'
     bins.mkdir()
     flags = lock['build']['guiArguments']
@@ -221,10 +235,10 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
     shutil.copy(source / 'LICENSE', licenses / 'LICENSE')
     shutil.copy(source / 'native/system/LICENSE', licenses / 'native-system-LICENSE')
     (work / 'toolchain.json').write_text(json.dumps({'node': node_version, 'pnpm': '11.28.5',
-        'electron': '44.7.0', 'sourceCommit': lock['source']['commit'], 'target': 'linux-arm64',
+        'electron': electron_version, 'sourceCommit': lock['source']['commit'], 'target': 'linux-arm64',
         'buildInputs': inputs,
         'runtimeLockfile': str((work / 'runtime-pnpm.lock.yaml').relative_to(ROOT)),
-        'runtimeTemplate': 'locks/runtime-pnpm.yaml',
+        'runtimeTemplate': template,
         'corePackageSet': str((target / 'package-set/desktop-packages.json').relative_to(ROOT)), 'nativeExecution': 'deferred-to-device'}, indent=2) + '\n')
 
 

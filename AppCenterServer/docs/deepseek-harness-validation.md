@@ -1,6 +1,26 @@
 # DeepSeek Harness桌面端适配记录
 
-当前已部署修订3、Debug客户端1.0.38及deepseek-harness-20261015-r3供给，主页面反复重连已复验解决；命令执行权限问题与应用审核仍独立开放，见[空帧修复](#修订3空帧发送修复)。
+## 0.3.0-rc.2 修订 2
+
+2026-12-16，使用[客户端 1.0.67](../apps/client-versions/1.0.67.json)和[安装包 0.3.0.rc2-2](../apps/deepseek-harness/versions/0.3.0.rc2-2.json)。上游版本沿用 [dsh-v0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)。本轮通过配方目录的 `./build.sh 0.3.0.rc2-2` 完成构建。上游构建门禁 8 项通过。工作区按版本隔离，保留上游生产依赖登记，含上游随附的其他平台预编译资源。DevTools 改用相对路径生成 CSS 模块名，构建产物中未再找到先前的本机路径。桌面入口声明 dsh 协议和 URL 参数，详情页映射到上游版本。
+
+按[单包发布流程](local-testing.md)重新审查 82 个桌面入口。共享入口包 1.0.67-1 的审查记录已指向 `deepseek-harness-0.3.0.rc2-2-aarch64.pkg.tar.xz`。Debug APK 模块边界检查和构建通过，保留数据覆盖安装，未自动启动。仅 DeepSeek Harness 使用 USB，其他应用沿用公开供给。未执行 Guest 安装和运行验证，审核保持 unverified。需手动确认安装后的版本、发送消息、重启续写、关闭与重新打开以及命令权限。
+
+本地供给 `deepseek-030-rc2-r2-20261216` 只包含一个应用。最终合集 `deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz` 共 859782580 字节，包含 147 个包。头显读取目录、版本直链及单字节 HTTPS Range 均通过。该检查未下载完整合集。
+
+[GitCode 批次 apps-2026-12-16](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-16) 仅发布同一合集。单文件上传连接中断后，使用 `--selected-only --package deepseek-harness --resume --part-bytes 64000000` 发布 14 卷，各卷匿名单字节 Range 和响应总长度检查通过。整体和分卷下载摘要随[独立恢复清单](../bootstrap/gitcode-apps-2026-12-16.json)提供，另存[附件回执](../bootstrap/gitcode-apps-2026-12-16-assets.json)。此批次完成后已上架工作台 1.1 的 OTA 目录，默认目录保持不变。
+
+## 0.3.0-rc.2 本地候选
+
+2026-12-16，基于[官方发布](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)的 [3c8592f](https://github.com/deepseek-ai/deepseek-harness/commit/3c8592f5417a5cb74e52832ac656260f3a3b58ee) 构建 [0.3.0.rc2-1](../apps/deepseek-harness/versions/0.3.0.rc2-1.json)。Linux ARM64 目标、真实资源路径和两份 ws 的处理见[补丁说明](../apps/deepseek-harness/patches/README.md#030-rc2-linux-arm64)。上游 build:official 的 8 项制品构建检查通过。运行时版本、平台、架构及外壳空帧补丁已在打包阶段核对。未执行 ARM64 运行测试，覆盖更新、主界面、发送和续写、关闭后重新显示、命令隔离待用户复验。旧版结论不自动沿用。
+
+本地 USB 供给 deepseek-030-rc2-20261216 已部署，完整合集 859781827 字节、147 个包。头显目录、版本直链及单字节 HTTPS Range 通过，device_ready=true。已覆盖安装配套 Debug APK，未启动或执行 Guest 包事务。
+
+仅对本地 Debug 使用工作目录中的 1.0.66.json 选择清单，编译参数为 `-PappCenterSelection=AppCenterServer/apps/deepseek-harness/workspace/0.3.0.rc2-1/1.0.66.json`。该清单仅替换 deepseek-harness 版本。公开目录与既有安装包保持原样。
+
+## 0.2.1-alpha.3 适配
+
+2026-10-15 部署修订3、Debug客户端1.0.38及deepseek-harness-20261015-r3供给，主页面反复重连已复验解决；命令执行权限问题与应用审核仍独立开放，见[空帧修复](#修订3空帧发送修复)。
 
 2026-10-15，按用户要求基于[DeepSeek官方源码](https://github.com/deepseek-ai/deepseek-harness)适配Linux ARM64，未使用第三方客户端。固定版本0.2.1-alpha.3、tag dsh-v0.2.1-alpha.3、commit 2fbf4359b82fb94c03dcce0b831660d87f12ea5c；[源码归档](https://codeload.github.com/deepseek-ai/deepseek-harness/tar.gz/2fbf4359b82fb94c03dcce0b831660d87f12ea5c)为34264811字节，SHA-256为d49ceb4ad0dcc52993ab3edddff37922326c84049c568c95b814ed6e4545a13b。根项目许可MIT，原生系统模块BSD-3-Clause，第三方许可保留。
 
@@ -87,3 +107,13 @@
 观察器监听器及全局状态已撤销，检查器端口已关闭，自有测试进程和设备临时目录已清理，当前用户应用窗口保持打开。未读取凭据或网络正文；主机临时诊断脚本已清理，配方保留固定空帧回归检查。
 
 目录服务保留容量已由32扩展至64，20项服务主机测试覆盖容量边界、固定路由保留、别名及坏签名拒绝；现有32批次已逐份验签，新增修订3后实际加载33批次。原修订2固定目录仍返回200及原SHA-256，修订3固定目录返回200及19474e0cbde1bb9a81f710ae6d1f408ccd7588e8ed29c17c72b30a220ff2851b，未知发布404。未删除或覆盖历史发布；应用下载入口容量保持32。
+
+## 主窗口关闭后恢复
+
+2026-12-16，PICO B3110，系统 6.3.2，SpatialStudio Debug，本地 DeepSeek Harness 0.2.1.alpha3-3。用户反馈点击关闭后空白窗口持续存在。只读查看进程和现有事件。13:38:24.947 主窗记录 container_lost 和 normal_close_requested，未见该窗口的 toplevel_closed。13:38:25.674 渲染时无 Surface，13:38:25.718 同一窗口重新附着并记录 container_recovered 和 toplevel_remapped，随后有 frame_presented。DeepSeek 进程仍在。空白来自用户观察，未读取画面，单次渲染失败不足以判定后续像素内容。
+
+官方 0.2.1-alpha.3 的 apps/desktop/src/main.ts 主窗普通关闭路径调用 preventDefault 和 hide，托盘只在 Windows 初始化。SpatialWindowHost.onLinuxContainerDestroyed 发送普通关闭请求，700 毫秒后仍待恢复且未关闭就重建容器。两条路径与现场一致，未直接追踪 Electron 事件。保留现场，未重试、退出或覆盖安装。
+
+同日按[窗口生命周期](../../docs/design/SPATIAL-DESKTOP.md#12-窗口生命周期与常见异常)调整公共窗口管理。Smithay 区分顶层缓冲区撤下与角色销毁，取消映射记录 toplevel_unmapped，Shared 与 Full 撤下旧呈现，应用重新提交内容时再显示。旧现场缺少映射事件，尚不能确认该次 hide 是否撤下缓冲区。待用户复验关闭后是否仍出现空白、再次打开能否显示及正常退出。未修改应用关闭逻辑。
+
+用户随后确认原版本关闭后恢复空白的问题已经解决。未对 0.3.0-rc.2 重新验证该操作。

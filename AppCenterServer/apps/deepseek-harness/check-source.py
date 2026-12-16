@@ -9,7 +9,8 @@ p = argparse.ArgumentParser()
 p.add_argument('source', type=Path)
 p.add_argument('--patch', type=Path, required=True)
 a = p.parse_args()
-assert json.loads((a.source / 'package.json').read_text())['version'] == '0.2.1-alpha.3'
+assert json.loads((a.source / 'package.json').read_text())['version'] == (
+    '0.3.0-rc.2' if a.patch.name in ('linux-desktop-rc2.patch', 'linux-desktop-rc2-r2.patch') else '0.2.1-alpha.3')
 assert 'sandbox: true' in (a.source / 'apps/desktop/src/main.ts').read_text()
 assert 'nodeIntegration: false' in (a.source / 'apps/desktop/src/main.ts').read_text()
 forward = subprocess.run(['git', '-C', str(a.source), 'apply', '--check', str(a.patch.resolve())], capture_output=True)

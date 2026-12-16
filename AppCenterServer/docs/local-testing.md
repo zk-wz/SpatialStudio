@@ -181,6 +181,16 @@ channel=testing是当前分发配置。这些协议字段不撤销管理员确�
 合集包括 `bundle.json`、统一仓库数据库、目标包及本次设备环境需要的依赖和升级包。
 清单中的套件入口共用一个合集；未审核应用的合集仍可生成，审核状态不变。
 
+单独发布一个应用时，使用客户端清单选择新包版本，入口审查内容变化时同步提升 `entryPolicy.version` 和构建日期。用应用的 `build.sh <版本>` 完成构建，选择该版本工作区中本次生成的 `bundle-input/<快照目录>`。本机配置使用新的 `release_id`。以下命令基于实际仓库重建共享入口包，重新求解依赖，只发布所选包的合集和应用入口，保留原冻结快照。
+
+```bash
+python3 AppCenterServer/scripts/publish-links.py --from-release "AppCenterServer/apps/<配方>/workspace/<版本>/bundle-input/<快照目录>" --selection "AppCenterServer/apps/client-versions/<客户端版本>.json" --package "<软件包名>"
+```
+
+批量修订时，将所有目标包的对应版本和依赖放在同一冻结仓库，并核对客户端选中的包名、版本和 profile。对每个目标重复传入 `--package`，一次审查共享入口并求解各自依赖。发布工具和上传工具均可指定相同的 `--release-id`，使用独立目录保持现有服务选择。调试时可通过不可变路径 `/v1/releases/<release-id>/catalog` 读取新目录。未指定该参数时使用本机选定批次。逐包核查见[正式发布技能](../../.agents/skills/spatialstudio-app-release/SKILL.md)。
+
+后续 GitCode 上传使用相同的清单和包名，指定 `--selected-only` 生成独立恢复清单。上传成品和 OTA 上架分别执行。仅 USB 调试时将包名写入本机 `appcenter.debug_packages`，重新编译 Debug APK 并重启本地服务。
+
 公网映射JSON为`{ "<合集文件名>": "https://公开下载URL" }`，与本次发布合集集合准确一致。
 以新 release_id 和同一份客户端清单生成链接记录。
 
@@ -203,7 +213,7 @@ python3 AppCenterServer/scripts/verify-bundles.py --release-id <新发布ID>
 
 切换本机来源前，可用--release-id核验指定已发布目录。
 
-指定应用子集的上传与恢复清单生成见[GitCode 制品管理](../../docs/guides/GITCODE.md#上传与登记成品)。
+GitCode 分卷中间文件保存在 `downloads/appcenter/gitcode-volumes/<release-id>/`，与本地直链目录分开。中断后先核对该批次已存在的附件，保持同一选择、包集合、批次标签和卷大小，使用 `--resume` 补传缺失附件。指定应用子集的上传与恢复清单生成见[GitCode 制品管理](../../docs/guides/GITCODE.md#上传与登记成品)。
 
 ## 应用下载摘要
 

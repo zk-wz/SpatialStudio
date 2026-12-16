@@ -27,7 +27,7 @@ sys.path[:0] = [str(ROOT / 'AppCenterServer/server'), str(ROOT / 'AppCenterServe
 from lib.project_config import load_config
 from lib.artifact import split as split_artifact, validate as validate_artifact, PART_BYTES
 from lib.app_download import require_hashes
-from recipes import client_documents, digest
+from recipes import client_documents, digest, identifier, selection as selected_recipes
 from service import load_release
 
 bootstrap_spec = importlib.util.spec_from_file_location('appcenter_bootstrap', ROOT / 'AppCenterServer/scripts/bootstrap-local.py')
@@ -301,7 +301,7 @@ def prepare(catalog, package_dir, registry, old_links, selected=None):
         if 'sha256' in entry: row['sha256'] = entry['sha256']
         if not selected or entry['packageName'] in selected:
             if path.is_symlink() or not path.is_file() or path.stat().st_size != entry['size']:
-                raise ValueError('本地合集缺失或与签名目录不符：' + name)
+                raise ValueError('本地合集缺失或与发布目录不符：' + name)
             verify_bundle(path, downloaded=False)
             row['sha256'] = digest(path)
         identity = tuple(row[k] for k in ('packageName', 'version', 'filename', 'size'))
@@ -355,7 +355,8 @@ def output_assets(path, catalog_hash, rows, selection, release_url):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--selection', help='与签名目录匹配的客户端清单；上传或干跑时必填')
+    parser.add_argument('--release-id', help='使用独立发布目录，不切换本机服务')
+    parser.add_argument('--selection', help='与发布目录匹配的客户端清单；上传或干跑时必填')
     parser.add_argument('--check-auth', action='store_true', help='仅检查本机PAT与目标仓库成员权限，不创建Release或上传')
     parser.add_argument('--set-token', action='store_true', help='交互隐藏输入PAT，安全保存至持久 .secrets/ 路径；不上传')
     parser.add_argument('--tag', default='apps-' + datetime.now().strftime('%Y-%m-%d'), help='唯一批次 tag；同日再次发布须显式指定新 tag')
@@ -384,7 +385,7 @@ def main():
     owner, repo = cfg.get('gitcode.owner'), cfg.get('gitcode.repo')
     selection = str(inside(args.selection).relative_to(ROOT))
     registry = client_documents(inside(selection))[0]
-    release_id = cfg.get('appcenter.release_id')
+    release_id = identifier(args.release_id or cfg.get('appcenter.release_id'), r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
     catalog, _ = load_release(cfg.path_value('appcenter.data_dir') / 'releases' / release_id,
                               None)
     package_dir = cfg.path_value('appcenter_files.data_dir') / release_id
@@ -415,37 +416,84 @@ def main():
         raise ValueError('GitCode 不存在同名 tag，无法继续')
     if not pending:
         raise ValueError('没有新合集需要上传；复用旧清单即可')
-    if existing is None:
-        api.create(args.tag, f'应用中心合集｜客户端 {Path(selection).stem}｜{args.tag}',
-                   [row['packageName'] for row, _ in pending],
-                   '\n'.join(['类别：apps', f'批次：{args.tag}', f'客户端版本：{Path(selection).stem}',
-                              f'供给releaseId：{release_id}', f'环境版本：{catalog["environmentVersion"]}',
-                              f'基础镜像版本：{catalog["rootfsVersion"]}', f'使用者：{selection}、AppCenterServer/bootstrap/gitcode-app.json',
-                              '源码提交：' + subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() + '（含本轮工作区修改）',
-                              '发布日期：' + datetime.now().strftime('%Y-%m-%d'), '保留状态：使用中',
-                              '每个合集均按实际环境包数据库重新求解；包和数据库保持原始签名。',
-                              *[f'{row["filename"]} | {row["size"]} bytes' for row, _ in pending]]))
-    elif existing.get('name') != f'应用中心合集｜客户端 {Path(selection).stem}｜{args.tag}' or not existing.get('body', '').startswith('类别：apps'):
+    # GitCode 分卷是上传中间文件，独立于本地服务当前目录中的完整合集。
+    volume_dir = ROOT / 'downloads/appcenter/gitcode-volumes' / release_id
+    volumes = {row['filename']: split_artifact(path, volume_dir, args.part_bytes, args.single_file_limit)
+               for row, path in pending if row['size'] > args.part_bytes and 'parts' not in row and 'url' not in row}
+    title = f'应用中心合集｜客户端 {Path(selection).stem}｜{args.tag}'
+    if existing is not None and (existing.get('name') != title or not existing.get('body', '').startswith('类别：apps')):
         raise ValueError('既有 Release 不是本工具创建的日期批次，不可继续')
+    archives = {args.tag + ext for ext in ('.zip', '.tar.gz', '.tar.bz2', '.tar')}
+    if existing is None or (volumes and all(a['name'] in archives for a in existing['assets'])):
+        recipes = {a['packageName']: (a, lock) for _, a, lock, _ in selected_recipes(inside(selection))[1]}
+        details = []
+        base = f'https://gitcode.com/{owner}/{repo}/releases/download/{args.tag}/'
+        for row, _ in pending:
+            name = row['filename']
+            app, lock = recipes[row['packageName']]
+            info = app['client'][0]
+            licenses = ', '.join(lock.get('package', {}).get('license', [])) or info.get('license', '')
+            origin = lock.get('source', {})
+            source = (origin.get('url') or origin.get('provenance')) if isinstance(origin, dict) else None
+            details.append(f'{row["packageName"]} {row["version"]} · {licenses} · {source or info.get("homepage", "")}')
+            details.append(f'{name} | {row["size"]} bytes | SHA-256 {row["sha256"]}')
+            if name in volumes:
+                for part in volumes[name]['parts']:
+                    url = base + urllib.parse.quote(part['fileName'], safe='')
+                    details.append(f'{part["fileName"]} | {part["size"]} bytes | SHA-256 {part["sha256"]} | {url}')
+            else:
+                details.append(base + urllib.parse.quote(name, safe=''))
+        description = '\n'.join(['类别：apps', f'批次：{args.tag}', f'客户端版本：{Path(selection).stem}',
+                              f'供给releaseId：{release_id}', f'环境版本：{catalog["environmentVersion"]}',
+                              f'基础镜像版本：{catalog["rootfsVersion"]}', f'消费清单：{selection}、{receipt.relative_to(ROOT)}',
+                              '源码提交：' + subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() + '（含本轮工作区修改）',
+                              '发布日期：' + datetime.now().strftime('%Y-%m-%d'), '保留状态：保留',
+                              *details])
+        if existing is None:
+            api.create(args.tag, title, [row['packageName'] for row, _ in pending], description)
+        else:
+            api.api('PATCH', '/' + urllib.parse.quote(args.tag, safe=''),
+                    body=dict(tag_name=args.tag, name=title, body=description))
     if existing is not None:
         verify_existing(existing, pending, owner, repo, args.tag)
     verified_existing = sum('url' in row for row, _ in pending)
     uploaded = 0
+    if volumes:
+        batch = existing or api.release(args.tag)
+        assets = {a['name'] for a in batch['assets']}
+
+        def upload_part(part):
+            name = part['fileName']
+            if name not in assets:
+                api.upload(args.tag, volume_dir / name)
+            # 只重试只读查询及公开下载，不自动重复 PUT。
+            for attempt in range(5):
+                try:
+                    release = batch if name in assets else api.release(args.tag)
+                    url = public_asset(release or {}, name, owner, repo, args.tag)
+                    anonymous_range(url, part['size'])
+                    break
+                except (ValueError, OSError, http.client.HTTPException):
+                    if attempt == 4:
+                        raise
+                    time.sleep(3)
+            part['urls'] = [url]
+            print('已确认分卷 ' + name, flush=True)
+            return int(name not in assets)
+
+        # 所有应用共用同一组上传连接，按原清单顺序写回分卷。
+        parts = [part for row, _ in pending if 'url' not in row and row['filename'] in volumes
+                 for part in volumes[row['filename']]['parts']]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            uploaded += sum(pool.map(upload_part, parts))
     for index, (row, path) in enumerate(pending, 1):
         if 'url' in row or 'parts' in row:
             continue
-        if row['size']>args.part_bytes:
-            descriptor=split_artifact(path,path.parent/'volumes',args.part_bytes,args.single_file_limit)
-            for part in descriptor['parts']:
-                release=api.release(args.tag) or {}
-                if not any(asset.get('name')==part['fileName'] for asset in release.get('assets',[])):
-                    api.upload(args.tag,path.parent/'volumes'/part['fileName']); uploaded+=1
-                url=public_asset(api.release(args.tag) or {},part['fileName'],owner,repo,args.tag)
-                pass
-                part['urls']=[url]
+        if row['filename'] in volumes:
+            descriptor = volumes[row['filename']]
             require_hashes(descriptor)
-            row['sha256']=descriptor['sha256']
-            row['parts']=descriptor['parts']
+            row['sha256'] = descriptor['sha256']
+            row['parts'] = descriptor['parts']
             continue
         print(f'[{index}/{len(pending)}] 上传 {row["filename"]}', flush=True)
         api.upload(args.tag, path)

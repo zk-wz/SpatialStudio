@@ -1,6 +1,6 @@
 # Chromium 特供版适配
 
-应用中心唯一 Chromium 入口使用153.0.8010.36-5源码构建，名称为Chromium特供版；补丁、固定输入及构建步骤见[补丁说明](patches/README.md)。保留官方153.0.8010.36-1版本锁作为源码包装基包，不再向当前客户端提供原版卡片。
+应用中心唯一 Chromium 入口使用[153.0.8010.36-8](versions/153.0.8010.36-8.json)，复用修订 7 的程序并更新浏览器启动器，名称为Chromium特供版；补丁、固定输入及构建步骤见[补丁说明](patches/README.md)。保留官方153.0.8010.36-1版本锁作为源码包装基包，不再向当前客户端提供原版卡片。
 
 使用原生Wayland、ANGLE/GLES及明确接受的`--no-sandbox`。当前UID没有可用user/PID namespace，浏览器内部沙箱关闭，Android UID/SELinux隔离保持。该支持边界不得写成完整浏览器隔离；不通过伪造DRM/GBM或驱动枚举宣称浏览器GPU合成。
 

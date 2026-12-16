@@ -1,6 +1,6 @@
 # Chromium特供版最小视频硬解构建
 
-当前配方为153.0.8010.36-5（r13），源码固定Chromium153.0.8010.36。可独立核验的单应用清单为client-versions/chromium-codec-minimal.json；Debug1.0.21联合客户端是本机验收批次，其中其他应用配方按各自工作维护。保留官方Arch Linux ARM包作为包装基包，当前应用入口只提供Chromium特供版。
+[修订 8](../versions/153.0.8010.36-8.json) 通过 repackFrom 复用修订 7，使用 chromium-launcher-default-browser 提供默认浏览器入口。下文 r13 是原始硬解构建及其验证记录，不能据此认定修订 8 已完成同样的真机验证。
 
 ## 保留的修改
 

@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "version": "0.3.0.rc2-2",
+  "mode": "source",
+  "packageVersion": "0.3.0.rc2-2",
+  "packageCompressionPreset": 1,
+  "package": {
+    "name": "deepseek-harness",
+    "version": "0.3.0.rc2-2",
+    "architecture": "aarch64",
+    "filename": "deepseek-harness-0.3.0.rc2-2-aarch64.pkg.tar.xz",
+    "license": [
+      "MIT",
+      "BSD-3-Clause"
+    ]
+  },
+  "source": {
+    "version": "0.3.0-rc.2",
+    "commit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+    "filename": "deepseek-harness-3c8592f5417a5cb74e52832ac656260f3a3b58ee.tar.gz",
+    "url": "https://codeload.github.com/deepseek-ai/deepseek-harness/tar.gz/3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+    "sha256": "a467ded492c002ec560c745b571e9e2461ee84c1fddd9ee02371c6d3f9487cac"
+  },
+  "patches": [
+    {
+      "file": "patches/linux-desktop-rc2-r2.patch"
+    }
+  ],
+  "build": {
+    "script": "compile-v3.sh",
+    "sourceChecker": "check-source.py",
+    "executor": "linux-host",
+    "newPackage": {
+      "description": "An open-source agent harness",
+      "url": "https://github.com/deepseek-ai/deepseek-harness",
+      "depends": [
+        "alsa-lib",
+        "at-spi2-core",
+        "cairo",
+        "libcups",
+        "curl",
+        "dbus",
+        "expat",
+        "glib2",
+        "glibc",
+        "gtk3",
+        "libgcc",
+        "libx11",
+        "libxcb",
+        "libxcomposite",
+        "libxdamage",
+        "libxext",
+        "libxfixes",
+        "libxkbcommon",
+        "libxkbfile",
+        "libxrandr",
+        "libglvnd",
+        "mesa",
+        "nspr",
+        "nss",
+        "pango",
+        "systemd-libs",
+        "xdg-utils",
+        "ca-certificates",
+        "fontconfig",
+        "gcc-libs"
+      ]
+    },
+    "replace": {},
+    "replaceTree": {
+      "usr/lib/deepseek-harness": "build/app",
+      "usr/share/applications": "build/applications",
+      "usr/share/icons/hicolor/512x512/apps": "build/icons",
+      "usr/share/licenses/deepseek-harness": "build/licenses",
+      "usr/bin": "build/bin"
+    },
+    "lockedFiles": [
+      {
+        "file": "compile-v3.py"
+      },
+      {
+        "file": "check-source.py"
+      },
+      {
+        "file": "locks/build-inputs-rc2.json"
+      },
+      {
+        "file": "locks/runtime-pnpm-rc2.yaml"
+      },
+      {
+        "file": "store-icon.png"
+      },
+      {
+        "file": "apply-ws-patch.py"
+      },
+      {
+        "file": "patches/ws-8.22.0-empty-frame.patch"
+      },
+      {
+        "file": "test-ws-empty-frame.cjs"
+      }
+    ],
+    "guiArguments": [
+      "--no-sandbox",
+      "--ozone-platform=wayland",
+      "--use-gl=angle",
+      "--use-angle=gles",
+      "--disable-features=Vulkan"
+    ],
+    "patchRuntimeWs": false,
+    "toolchainLock": "locks/build-inputs-rc2.json",
+    "runtimeTemplate": "locks/runtime-pnpm-rc2.yaml"
+  },
+  "dependencies": [],
+  "desktopEntries": [
+    {
+      "desktopId": "deepseek-harness.desktop",
+      "mimeTypes": [
+        "x-scheme-handler/dsh"
+      ],
+      "exec": "/usr/bin/deepseek-harness %U"
+    }
+  ]
+}

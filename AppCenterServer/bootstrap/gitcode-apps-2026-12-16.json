@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-16",
+  "selection": "AppCenterServer/apps/client-versions/1.0.67.json",
+  "catalog": {
+    "apps": [
+      {
+        "appId": "deepseek-harness",
+        "desktopId": "deepseek-harness.desktop",
+        "launchProfileId": "deepseek-harness-wayland-unsandboxed-v2",
+        "packageName": "deepseek-harness",
+        "validationStatus": "candidate",
+        "version": "0.3.0.rc2-2"
+      }
+    ],
+    "architecture": "aarch64",
+    "channel": "testing",
+    "minimumApkVersion": 1,
+    "environmentVersion": "261105",
+    "rootfsVersion": "20260815",
+    "runtimeId": "arch-arm-20260815-overlay-v1",
+    "schemaVersion": 6
+  },
+  "bundles": [
+    {
+      "packageName": "deepseek-harness",
+      "version": "0.3.0.rc2-2",
+      "filename": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz",
+      "size": 859782580,
+      "sha256": "44b7053ffaf83a9230912a3941bc49a509bc65ea927534f9dd4d7dc388858c58",
+      "parts": [
+        {
+          "index": 1,
+          "offset": 0,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0001",
+          "size": 64000000,
+          "sha256": "2d89c49424c3db22699692d155b5583016c36bac438428c4385d222c2e2a9525",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0001"
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 64000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0002",
+          "size": 64000000,
+          "sha256": "c2b1ae38cadfe62dbbbca0ded15b840b699826c9b64bee3fa33f680f686b05a4",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0002"
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 128000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0003",
+          "size": 64000000,
+          "sha256": "bce73fd4dd0b3147e1c496992b7f6115ca8f84776b66c7a2dde5b7a250b02dfe",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0003"
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 192000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0004",
+          "size": 64000000,
+          "sha256": "3574bb35b0385445438a95ac40079f6b728bd89ec1ca0093e2722bafc7439f33",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0004"
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 256000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0005",
+          "size": 64000000,
+          "sha256": "dabe3d0573395578d79eba72b29856ad759eb5ba37998a0530075befdcc404f6",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0005"
+          ]
+        },
+        {
+          "index": 6,
+          "offset": 320000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0006",
+          "size": 64000000,
+          "sha256": "f3b6d4bfa082406c125fcdc98fa5c94f159bab0fbc9652ae701637c0b12fac2f",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0006"
+          ]
+        },
+        {
+          "index": 7,
+          "offset": 384000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0007",
+          "size": 64000000,
+          "sha256": "e5a4433bc8e99588f625ae306941f894e982066db30d5e20f09fb9a1b15b3cb2",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0007"
+          ]
+        },
+        {
+          "index": 8,
+          "offset": 448000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0008",
+          "size": 64000000,
+          "sha256": "fc99f3a654aa170684a0eb34fa1b90be65f10261110289f8a25d286771b466cd",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0008"
+          ]
+        },
+        {
+          "index": 9,
+          "offset": 512000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0009",
+          "size": 64000000,
+          "sha256": "3c95bc0cf5c9f2fb76cae9be53895f660483e55abf6d15af65628735b8f2fe75",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0009"
+          ]
+        },
+        {
+          "index": 10,
+          "offset": 576000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0010",
+          "size": 64000000,
+          "sha256": "ccd12149ffa2bb8a52d02f58313fe248d96bc15e011ea59e0055b88c5bf582c8",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0010"
+          ]
+        },
+        {
+          "index": 11,
+          "offset": 640000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0011",
+          "size": 64000000,
+          "sha256": "184a5b3e23d1ff21097a1f9ca4a8c0687422e1cdec7b00e650c844d002b67316",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0011"
+          ]
+        },
+        {
+          "index": 12,
+          "offset": 704000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0012",
+          "size": 64000000,
+          "sha256": "3798b52c0c20806f58f6569367ad0b5ce72651690b14ec004c6b226f5f830720",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0012"
+          ]
+        },
+        {
+          "index": 13,
+          "offset": 768000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0013",
+          "size": 64000000,
+          "sha256": "0d95caa91b8389b26b23530ee41b5e962191d72c5aa055782a7d0aed467ac1cb",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0013"
+          ]
+        },
+        {
+          "index": 14,
+          "offset": 832000000,
+          "fileName": "deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0014",
+          "size": 27782580,
+          "sha256": "2252d165975ea5e97913d999778ea047d237b2ac87e2a99acc0929d327ac3387",
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-16/deepseek-harness-0.3.0.rc2-2-3c1b08fe8c71b2e3-aarch64.tar.gz.part0014"
+          ]
+        }
+      ]
+    }
+  ]
+}
