@@ -188,6 +188,20 @@ internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, reques
     }
 }
 
+private fun StoreItemSnapshot.bundledIcon() =
+    if (source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null else bundledStoreIcon(desktopId)
+
+internal fun StoreController.storeBitmap(
+    resources: android.content.res.Resources,
+    item: StoreItemSnapshot,
+    targetPx: Int,
+    bundled: Int? = item.bundledIcon(),
+): Bitmap? {
+    if (bundled != null) return iconDecoder.decodeResource(resources, bundled, targetPx)
+    val file = resolveIconFile(item) ?: return null
+    return iconDecoder.decodeFile(file, iconCacheKey(item, file), targetPx.coerceAtMost(StoreIconDecoder.MAX_DECODE_PX))
+}
+
 @Composable
 fun StoreAppIcon(
     item: StoreItemSnapshot,
@@ -195,8 +209,7 @@ fun StoreAppIcon(
     sizeDp: Int = 64,
     requestFrame: (() -> Unit)? = null,
 ) {
-    val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null
-        else bundledStoreIcon(item.desktopId)
+    val bundled = item.bundledIcon()
     val decoder = controller.iconDecoder
     val resources = LocalContext.current.resources
     val targetPx = StoreIconDecoder.displaySizeBucket(with(LocalDensity.current) { sizeDp.dp.roundToPx() })
@@ -204,13 +217,7 @@ fun StoreAppIcon(
     val bitmap = cached ?: key(bundled, item.id, item.generation.takeIf { bundled == null }, targetPx, resources, decoder) {
         val decoded by produceState<Bitmap?>(initialValue = null) {
             value = withContext(decoder.dispatcher) {
-                if (bundled != null) {
-                    decoder.decodeResource(resources, bundled, targetPx)
-                } else {
-                    val file = controller.resolveIconFile(item) ?: return@withContext null
-                    decoder.decodeFile(file, controller.iconCacheKey(item, file),
-                        targetPx.coerceAtMost(StoreIconDecoder.MAX_DECODE_PX))
-                }
+                controller.storeBitmap(resources, item, targetPx, bundled)
             }
         }
         decoded

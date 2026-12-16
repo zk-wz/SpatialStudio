@@ -200,13 +200,16 @@ fun StoreDetailPage(
                 item.license?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_license), it) }
                 item.homepage?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_website), it) }
             }
-            if (item.installed && !protectedPkg && item.packageNames.isNotEmpty()) {
+            val removable = item.installed && !protectedPkg && item.packageNames.isNotEmpty()
+            val shortcut = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.disabledReason == null
+            if (removable || shortcut) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ManagementButton(onClick = { controller.requestRemove(item) }, enabled = !tx.inFlight,
+                    if (shortcut) ShortcutButton(item)
+                    if (removable) ManagementButton(onClick = { controller.requestRemove(item) }, enabled = !tx.inFlight,
                         tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_uninstall)) }
-
                 }
-            } else if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN) {
+            }
+            if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN) {
                 ManagementBody(stringResource(R.string.management_builtin_app))
             }
             Spacer(Modifier.height(8.dp))

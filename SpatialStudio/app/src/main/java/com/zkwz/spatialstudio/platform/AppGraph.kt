@@ -45,4 +45,7 @@ class AppGraph(
      *  rememberCoroutineScope 会在页面离开组合时取消——release 验收实测
      *  "rememberCoroutineScope left the composition" 打断 GPU provision)。 */
     val appScope: kotlinx.coroutines.CoroutineScope,
-)
+) {
+    internal val shortcutInstaller = ShortcutInstaller(this)
+    internal val shortcutOpens = ShortcutOpens(this)
+}

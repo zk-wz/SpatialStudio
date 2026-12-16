@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+2026-12-16 用户手测确认[独立快捷启动器](PINNED-APP-SHORTCUTS-PLAN.md)有效。应用详情页支持编辑图标名称并安装独立启动器，使用现有工作台会话和窗口。
+
 2026-12-16 [Chromium 特供版启动无窗口](../research/device-validation-phase6.md#chromium-启动时路径解析栈溢出)已定位到 SRT 路径解析栈溢出。改用固定 128 KiB 工作栈后，用户确认 Chromium 已能正常启动。
 
 2026-12-15 [Vibe Lab 交付](VIBELAB-PLAN.md)采用隔离的单应用导出，[操作指南](../guides/VIBELAB.md)区分开发与发布提交。JDK 17 独立 Release 已完成本地构建与 APK、JNI 及 DEX 核对；平台签名、运行、审核与赛事提交尚未验证。

@@ -1,5 +1,15 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## PICO 系统应用库固定快捷方式
+
+2026-12-16，Swan 6.3.2，SpatialStudio Debug。用户在应用详情点添加，未出现系统确认或新图标。经 scripts/adb-linux.sh 一轮只读查询 HOME、CONFIRM_PIN_SHORTCUT、快捷服务及对应组件，未启动应用、未重新发请求、未改变设置。默认桌面为 com.picoxr.launcher，固定确认由 com.picoxr.systemui 1.6.17（1039473532）的 ShortcutConfirmActivity 处理。系统快捷服务中工作台没有快捷条目。未捕获此次点击的确认日志，无法断言本次点击走到了哪个分支。
+
+定向静态核对当前固件组件。确认页在有效请求中读取 ShortcutInfo 的发布包名，只有 tech.sanway.store 进入后续处理，其余直接结束。即使系统报告支持，工作台也无法经此确认页固定。应用库的快捷方式同步只保留已固定项，发布动态项本身不能替代固定。[Android 接口](https://developer.android.com/reference/android/content/pm/ShortcutManager)返回 true 也不代表固定成功。
+
+应用库对 MAIN/LAUNCHER 入口按包名、类名和来源去重，逐项构造指定组件的普通应用入口。当前组件中的 ak.h、ak.f 对应扫描与构造，xj.a2、ak.g 的普通应用卸载分支以包名删除。由此推断[同包别名](https://developer.android.com/guide/topics/manifest/activity-alias-element)有机会展示多个图标，但不能保证从系统卸载入口时保留工作台。独立包名的启动器可分离卸载范围，用户已选择独立启动器方案。未执行卸载。此次只读结论限该版本，未验证 Release。系统 APK 及临时分析文件不入库。
+
+2026-12-16 独立启动器随工作台 Debug 交付后，用户手测确认功能有效。未逐项反馈冷启动、窗口召回、卸载及重新添加结果，未执行 Agent 动态测试。
+
 ## 弧形穹幕挥手导航失效
 
 2026-12-11 用户报告挥手切换失效；22:29:32安装版Debug，Swan OS6.3.1/SDK6.2.8。22:32:29.176应用记录entry_gestures_prepared，22:32:38.362正式物品环境帧；只读当前已保存模式CANOPY、手势enabled=true，22:40～22:41左右两组个人匹配缓存分别有两条样本，每个既有候选均2/2。未读取录制轨迹内容，未执行实时识别或导航测试。合并没有修改识别器；旧正常帧回调直接请求导航且无识别和命令结果日志，无法区分未识别、事务拒绝和边界无变化。已调整到原键盘帧调度入口并记录实际结果，待用户复验方向键和真实挥手。

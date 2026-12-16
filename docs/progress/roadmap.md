@@ -1,5 +1,7 @@
 # SpatialStudio 功能范围与验收路线图
 
+2026-12-16 [系统快捷图标](PINNED-APP-SHORTCUTS-PLAN.md)在 Swan 6.3.2 的标准固定路径受限，已改为按需安装独立启动器，用户手测确认有效。
+
 2026-12-16 [Chromium 特供版启动崩溃](../research/device-validation-phase6.md#chromium-启动时路径解析栈溢出)已修复，用户确认 Debug 启动成功。
 
 [中国区 Vibe Lab](../design/VIBELAB.md)以独立的单应用源码提交为云构建输入。Linux 生产、公开依赖构建、静态验包、平台签名和真机验收分别记录；不改变日常 Debug 或既有设备 Gate。

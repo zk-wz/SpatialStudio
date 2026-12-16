@@ -252,4 +252,8 @@
     <string name="management_back_about">返回关于</string>
     <string name="management_microphone">麦克风</string>
     <string name="management_microphone_help">Linux 应用共享工作台的麦克风权限。仅在前台有应用录音时采集。可在系统应用权限中允许或撤销。</string>
+    <string name="store_pin_add">添加快捷图标</string>
+    <string name="store_pin_added">已添加快捷图标</string>
+    <string name="store_shortcut_name">应用名称</string>
+    <string name="store_pin_unavailable">此应用当前不可用。</string>
 </resources>

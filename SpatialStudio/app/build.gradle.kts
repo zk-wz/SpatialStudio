@@ -64,7 +64,22 @@ if (development) {
     androidComponents.beforeVariants { variant -> variant.enable = variant.buildType == "release" }
 }
 
+val shortcutOutput = layout.buildDirectory.dir("generated/shortcut")
+val shortcutSdk = androidComponents.sdkComponents.sdkDirectory
+val prepareShortcut by tasks.registering(Exec::class) {
+    val sdk = shortcutSdk.get().asFile
+    val tools = sdk.resolve("build-tools/36.1.0")
+    val platform = sdk.resolve("platforms/android-${versions["compileSdk"]}/android.jar")
+    inputs.dir("src/shortcut")
+    inputs.files("src/main/res/mipmap-xxxhdpi/ic_spatial_launcher.png", platform, tools.resolve("aapt2"), tools.resolve("d8"))
+    outputs.dir(shortcutOutput)
+    commandLine("bash", "src/shortcut/build.sh", tools, platform, shortcutOutput.get().asFile)
+}
+android.sourceSets.getByName("main").assets.srcDir(shortcutOutput.map { it.dir("assets") })
+tasks.named("preBuild") { dependsOn(prepareShortcut) }
+
 dependencies {
+    implementation(libs.apksig)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation(libs.androidx.core.ktx)
     implementation(platform(libs.spatial.bom))

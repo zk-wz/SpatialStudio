@@ -20,6 +20,7 @@ opencv = "5.1.0"
 mlkitText = "16.0.1"
 
 [libraries]
+apksig = { module = "com.android.tools.build:apksig", version.ref = "agp" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 spatial-bom = { group = "com.pico.spatial", name = "bom", version.ref = "spatialBom" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
