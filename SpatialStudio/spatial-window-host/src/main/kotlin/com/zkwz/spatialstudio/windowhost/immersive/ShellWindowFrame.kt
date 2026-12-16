@@ -494,7 +494,6 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         val mouseDiscovery=source==WorkspaceInputSource.POINTER && scene.pointerResizeDiscovery
         val frameOwner=panel?.entry?.key?:window.id
         val mouseCorner=if(mouseDiscovery)scene.pointerResizeControl(frameOwner)else null
-        val clicked=scene.pointerResizeFrameClicked(frameOwner)
         // The same chosen corner supplies mouse visuals and the actual hit surface.
         val onlyCorner=when {
             !resizable || chromeOwnsPoint && confirmed==null -> null
@@ -514,23 +513,21 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         var masksDirty=false
         for(p in parts) {
             val grabbed=(dragging && active==p.control) || confirmed==p.control
-            val clickedCorner=clicked && p.corner
-            val discoverySuppressed=!clickedCorner && confirmed==null && p.control!=ModelControl.DRAG &&
+            val discoverySuppressed=confirmed==null && p.control!=ModelControl.DRAG &&
                 cornerOwner!=null && p.control!=cornerOwner && !grabbed
             // A discovered corner does not suppress the resting bottom handle.
             val suppressed=if(confirmed!=null)p.control!=confirmed else
-                !clickedCorner && (chromeOwnsPoint && p.control!=ModelControl.DRAG || discoverySuppressed ||
+                (chromeOwnsPoint && p.control!=ModelControl.DRAG || discoverySuppressed ||
                     mouseDiscovery && p.corner && p.control!=mouseCorner)
             // Free and managed members have the same zero-rest-alpha corner affordance.
             val covered=mouseDiscovery && p.corner && !grabbed && !p.cornerVisible
             val enabled=!covered && p.exposure!=ShellComponentExposure.NONE && overlayEnabled && !suppressed && if(p.corner) resizable else movable
-            val strength=if(suppressed || discoverySuppressed)0f
+            val strength=if(suppressed)0f
                 else if(p.corner && p.control==cornerOwner && !grabbed)cornerMix else reveal(p,grabbed)
             val hovered=hoveredControl==p.control || strength>0f
             val state=when {
                 !enabled -> ShellOverlayState.HIDDEN
                 grabbed -> ShellOverlayState.GRABBED
-                discoverySuppressed -> baseline(p)
                 hovered -> ShellOverlayState.TARGETED
                 p.state==ShellOverlayState.GRABBED || p.state==ShellOverlayState.TARGETED -> ShellOverlayState.RELEASING
                 p.state==ShellOverlayState.RELEASING ->
@@ -538,14 +535,13 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
                 else -> baseline(p)
             }
             p.state=state
-            val restAlpha=if(clickedCorner)ShellWindowControlAppearance.clickedCornerAlpha else p.baseAlpha
             val targetAlpha=(when(state) {
                 ShellOverlayState.HIDDEN -> 0f
-                ShellOverlayState.AVAILABLE -> restAlpha
+                ShellOverlayState.AVAILABLE -> p.baseAlpha
                 // Proximity may brighten the handle without dimming its resting fill.
-                ShellOverlayState.TARGETED ->max(restAlpha,strength)
+                ShellOverlayState.TARGETED ->max(p.baseAlpha,strength)
                 ShellOverlayState.GRABBED ->1f
-                ShellOverlayState.RELEASING -> restAlpha
+                ShellOverlayState.RELEASING -> p.baseAlpha
             })*when {
                 p.control!=ModelControl.DRAG -> 1f
                 window.titleDragReady -> 1f-window.chromeProgress

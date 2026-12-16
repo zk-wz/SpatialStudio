@@ -1827,9 +1827,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal val pointerResizeDiscovery get() = host.workspace.inputSource==WorkspaceInputSource.POINTER &&
         (controlHover.clickedOwner!=null || approachMouse!=null && head.latestData?.hmdPose!=null)
 
-    internal fun pointerResizeFrameClicked(owner: Any): Boolean =
-        host.workspace.inputSource==WorkspaceInputSource.POINTER && controlHover.clickedOwner==owner
-
     internal fun pointerResizeFrameClick(owner: Any) {
         controlHover.pointerClicked(owner)
     }
@@ -1838,11 +1835,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         controlHover.selected?.takeIf {it.owner==owner && it.control?.isResize==true}?.control
 
     internal fun allowsPointerResize(owner: Any,control: ModelControl): Boolean =
-        !pointerResizeDiscovery || pointerResizeFrameClicked(owner) || pointerResizeControl(owner)==control
+        !pointerResizeDiscovery || pointerResizeControl(owner)==control
 
     internal fun foregroundPointerResize(owner: Any,control: ModelControl,captured: ModelControl?): Boolean =
         control.isResize && host.workspace.inputSource==WorkspaceInputSource.POINTER &&
-            (captured==control || pointerResizeFrameClicked(owner) || pointerResizeDiscovery && pointerResizeControl(owner)==control)
+            (captured==control || pointerResizeDiscovery && pointerResizeControl(owner)==control)
 
     internal fun allowsWindowResize(id: WindowId,control: ModelControl,panel: ModelPanelResize?): Boolean =
         allowsPointerResize(panel?.entry?.key?:id,control) || confirmedControl(id,panel)==control

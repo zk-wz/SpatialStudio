@@ -163,7 +163,6 @@ class ShellFrameGeometryTest {
         assertEquals(ModelWindowChrome.WIDTH_DP, ordered.last().startDp + ordered.last().widthDp)
         assertEquals(.0011f, ShellWindowControlAppearance.cornerHalfStroke, eps)
         assertEquals(.08f, ShellWindowControlAppearance.plateShade, eps)
-        assertEquals(.58f, ShellWindowControlAppearance.clickedCornerAlpha, eps)
         assertEquals(.080f, ShellFrameLayout.CORNER_HIT_SIZE, eps)
         assertEquals(.004f, ShellFrameLayout.HANDLE_VISUAL_HEIGHT, eps)
     }
