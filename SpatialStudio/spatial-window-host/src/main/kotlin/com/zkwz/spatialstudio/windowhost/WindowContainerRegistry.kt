@@ -67,7 +67,27 @@ data class WindowRecord(
     val onboardingDemoKind: OnboardingDemoKind? = null,
     val onboardingOwned: Boolean = false,
     val widgetMenu: WidgetMenuTarget? = null,
+    val parkedInFull: Boolean = false,
 )
+
+internal val WindowRecord.sharedCapable get() = !onboardingOwned && when (contentSource) {
+    WindowContentSource.LINUX, WindowContentSource.HOST_MEDIA, WindowContentSource.HOST_IMAGE,
+    WindowContentSource.HOST_FILES, WindowContentSource.HOST_TRANSLATION -> true
+    else -> false
+}
+
+/** Each top-level window is independent. Attached dialogs follow their owner. */
+internal fun sharedWindowFamilies(records: Map<WindowId, WindowRecord>): Map<WindowId, List<WindowId>> {
+    val candidates = records.filterValues { it.sharedCapable && it.state == WindowState.OPEN }
+    val children = candidates.values.groupBy { WindowId(it.parentId) }
+    val roots = candidates.values.filter { WindowId(it.parentId) !in candidates }
+    return roots.associate { root ->
+        val ids = mutableListOf(root.windowId)
+        var index = 0
+        while (index < ids.size) children[ids[index++]]?.mapTo(ids) { it.windowId }
+        root.windowId to ids
+    }
+}
 
 /**
  * Window container lifecycle registry. Compose-free; exposed as StateFlow for
@@ -82,6 +102,32 @@ class WindowContainerRegistry {
     val windows: StateFlow<Map<WindowId, WindowRecord>> = _windows
     private val relationships=AtomicLong()
     internal val relationshipRevision get()=relationships.get()
+
+    // Only the presentation changes. Keep Wayland identity, ownership and the logical desktop.
+    internal fun advancePresentation(id: WindowId) {
+        _windows.update { windows ->
+            val record = windows[id] ?: return@update windows
+            val generation = record.generation + 1
+            val state = if (record.recovering) WindowState.OPEN else record.state
+            windows + (id to record.copy(generation = generation, state = state, recovering = false, contentReady = false,
+                tag = record.tag.substringBefore("/generation-") + "/generation-$generation"))
+        }
+    }
+
+    // Keep the same records visible to Wayland callbacks, package management and real close.
+    // Only the Shared presentation and its switcher omit parked windows.
+    internal fun parkFullWindows(sharedWindows: Set<WindowId>) {
+        _windows.update { windows -> windows.mapValues { (_, record) ->
+            if (record.windowId in sharedWindows && record.sharedCapable) record
+            else record.copy(parkedInFull = true, contentReady = false, visibility = 0)
+        } }
+    }
+
+    internal fun resumeFullWindows() {
+        _windows.update { windows -> windows.mapValues { (_, record) ->
+            if (record.parkedInFull) record.copy(parkedInFull = false) else record
+        } }
+    }
 
     fun onOpenRequested(
         windowId: WindowId,
@@ -114,6 +160,7 @@ class WindowContainerRegistry {
                 onboardingDemoKind = onboardingDemoKind,
                 onboardingOwned = onboardingOwned,
                 widgetMenu = widgetMenu,
+                parkedInFull = m[WindowId(parentId)]?.parkedInFull == true,
             ))
         }
         relationships.incrementAndGet()

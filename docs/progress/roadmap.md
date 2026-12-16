@@ -148,7 +148,7 @@ Full Space手势的[独立个性化能力](../design/HAND-GESTURE-CONTROL.md)已
 
 Full Stage环境由P6-040接入：黑独山独立Demo已获用户确认，九套固件完整Bundle使用固定GitCode目录（20261113新增海滩剧院、更新夏塔古道，其余七景保留原始字节与链接），主APK只携带元数据。用户已停止锁定尝试，改要求虚拟回透视把系统当前比例设100%；SDK6.1.9无公开当前值setter，I09受限且未实现；产品保持Progressive100、原生0～100调节且透视暂可调；场景选择保持同一个Stage，以实验性透视Portal承接加载，旧景渐隐到透视、完整加载后渐显新景，避免主动重建所经过的Shared背景。窗口及控制柄仍为纯Stage自建模型，不迁入WindowContainer或PortalWorld；此前[分离容器Demo](../research/full-space-container-immersion-demo.md)不满足要求且相关实验已停止，系统0%影响全部实体的限制保持。环境眼高补偿及背景排序沿既有实现，实际全视野透视、层序、IBL、渐变与黑屏/高度仍待手测，见[环境过渡](../research/full-stage-environment-mode.md)及[系统资源](../research/full-stage-system-environments.md)。
 
-工作区默认Shared Space的PICO窗口；确认切换Full时销毁旧应用窗口，接受其它Android应用进入后台，旧无损切换设想不继续。Full使用单Stage中的可复用ModelWindow直接持有Linux GPU目标及Host呈现，不创建源PICO窗口或Activity转接，不以大Volumetric替代。稳定WindowId、逻辑/呈现分离、四边移动/四角缩放及永久拖动owner由[Shell实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md)定义；自由窗保持既有原生跟随、惯性、15m距离硬界与距离尺寸基准，当前外壳尺寸和组件关系见[工作区组件](../research/immersive-workspace.md)。
+工作区默认Shared Space的PICO窗口；Shared 与 Full 之间保留应用并交接呈现，接受其它Android应用进入后台。Full使用单Stage中的可复用ModelWindow直接持有Linux GPU目标及Host呈现，不创建源PICO窗口或Activity转接，不以大Volumetric替代。稳定WindowId、逻辑/呈现分离、四边移动/四角缩放及永久拖动owner由[Shell实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md)定义；自由窗保持既有原生跟随、惯性、15m距离硬界与距离尺寸基准，当前外壳尺寸和组件关系见[工作区组件](../research/immersive-workspace.md)。
 
 正文/附件的真实Stage命中、单一捕获、模态约束、主线程共享Compose所有权、真实GPU commit与resize ticket必须保持。主体持久优先级、精确碰撞差集、置顶/距离例外及整组羽化分别负责显示和输入，不把羽化当命中遮罩，不用回调改派目标。窗口放定不跟头转，视觉光标不参与点击；无权限/追踪时保留其它输入，暂停解除provider且不记录位姿。Linux/Host与翻译/媒体/文件等业务继续复用原模块；真实界面、生命周期及性能证据以对应版本[设备分册](../research/device-validation-phase6.md)为准，不由编译/局部纹理代替。
 

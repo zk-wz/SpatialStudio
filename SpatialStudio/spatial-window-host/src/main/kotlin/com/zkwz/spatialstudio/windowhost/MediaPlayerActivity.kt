@@ -126,8 +126,6 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             return
         }
         val rawWindowId = data.getString(BUNDLE_KEY_WINDOW_ID)
-        val restoredPath = savedInstanceState?.getString(BUNDLE_KEY_MEDIA_PATH)
-        val relativePath = restoredPath ?: data.getString(BUNDLE_KEY_MEDIA_PATH)
         if (rawWindowId.isNullOrBlank()) {
             finish()
             return
@@ -135,6 +133,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         val id = WindowId(rawWindowId)
         // Retain ownership before validation: rejected sources must also retire their registry row.
         windowId = id
+        val transfer = host().contentSessions.takePlayback(id)
+        val restoredPath = transfer?.path ?: savedInstanceState?.getString(BUNDLE_KEY_MEDIA_PATH)
+        val relativePath = restoredPath ?: data.getString(BUNDLE_KEY_MEDIA_PATH)
         val library = restoredPath == null && data.getBoolean(BUNDLE_KEY_MEDIA_LIBRARY, false)
         if (relativePath.isNullOrBlank() && !library) {
             finish()
@@ -174,6 +175,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 ),
             )
         }
+        transfer?.let { restoredPlayback = it.snapshot }
         sourceFile = candidate
         mediaId = relativePath?.let(MediaLibrary::stableId) ?: "library"
         host().registry.onContainerOpened(id)
@@ -542,13 +544,18 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             frameExecutor.shutdownNow()
             val oldSurface = decoderSurface
             val oldController = controller
+            windowId?.let { id ->
+                if (host().retiringToStage(id)) sourceFile?.let { file ->
+                    host().contentSessions.savePlayback(id, file, oldController?.snapshot() ?: restoredPlayback)
+                }
+            }
             val finalMetrics = oldController?.release { oldSurface?.release() }
             if (oldController == null) oldSurface?.release()
             if (finalMetrics != null) logMetrics(finalMetrics, "release")
             decoderSurface = null
             windowId?.let { id ->
                 host().unregisterMediaControl(id, this)
-                host().registry.onContainerClosed(id)
+                host().onHostWindowDestroyed(id)
             }
         }
         super.onDestroy()

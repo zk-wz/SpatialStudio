@@ -8,7 +8,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Initial poses only. The real Stage scheduler owns all subsequent free and attached motion. */
-internal object OnboardingWindowPlacement {
+internal object WindowArcPlacement {
     const val GapMeters = .20f
 
     fun facingPose(position: Vector3, eye: Vector3): ShellPose {
@@ -51,15 +51,65 @@ internal object OnboardingWindowPlacement {
 
         /** Keep the real lower body edge above the navigation heading and cue clearance,
          * accounting for the ordinary distance scale and the viewer-facing pitch. */
-        fun above(bottom: Float,geometry: ModelGeometry): ShellPose {
-            var y=bottom+geometry.heightM/2f
+        fun above(bottom: Float,geometry: ModelGeometry,fit: Float=1f): ShellPose {
+            var y=bottom+geometry.heightM*fit/2f
             repeat(6) {
                 val pose=pose(0.0,y)
-                val lower=pose.rotation.rotateVector(Vector3(0f,-geometry.heightM*pose.scale/2f,0f)).y
+                val lower=pose.rotation.rotateVector(Vector3(0f,-geometry.heightM*pose.scale*fit/2f,0f)).y
                 y=bottom-lower
             }
             return pose(0.0,y)
         }
+    }
+
+    /** Centre the complete projected row, including narrow windows whose title is wider
+     * than their body. Only the spatial scale changes when fitting a large batch. */
+    fun entryRow(eye: Vector3, reference: Vector3, bottom: Float, sizes: List<ModelGeometry>,
+        occupied: List<Pair<ShellPose, ModelGeometry>> = emptyList()): List<ShellPose> {
+        if (sizes.isEmpty()) return emptyList()
+        val arc = Arc(eye, reference)
+        val limit = Math.toRadians(144.0)
+        var fit = minOf(1f, 1.45f / sizes.maxOf { it.heightM })
+        val reserved = occupied.map { (pose, size) -> arc.span(pose, size) }
+        // First fit the batch to the forward arc. Then move individual new windows into
+        // nearby gaps, without moving a window whose pose the user already chose.
+        repeat(5) { attempt ->
+            val bases = sizes.map { arc.above(bottom, it, fit) }
+            val spans = sizes.mapIndexed { i, size ->
+                val base = bases[i]
+                arc.span(base.copy(scale = base.scale * fit), size)
+            }
+            val gap = arc.gap(.10f * fit)
+            val width = spans.sumOf { it.endInclusive - it.start } + gap * (sizes.size - 1)
+            if (width > limit && attempt < 4) {
+                fit *= minOf(.95f, (limit / width).toFloat())
+                return@repeat
+            }
+            var edge = -width / 2
+            val blocked = reserved.toMutableList()
+            return spans.mapIndexed { i, span ->
+                val target = edge - span.start
+                edge += span.endInclusive - span.start + gap
+                val angle = if (reserved.isEmpty()) target else {
+                    val candidates = mutableListOf(target)
+                    for (other in blocked) {
+                        candidates += other.start - gap - span.endInclusive
+                        candidates += other.endInclusive + gap - span.start
+                    }
+                    val nearest = candidates.filter { center ->
+                        blocked.none { other ->
+                            center + span.endInclusive > other.start - gap + 1e-6 &&
+                                center + span.start < other.endInclusive + gap - 1e-6
+                        }
+                    }.minByOrNull { kotlin.math.abs(it - target) } ?: target
+                    blocked += (nearest + span.start)..(nearest + span.endInclusive)
+                    nearest
+                }
+                val pose = arc.pose(angle, bases[i].position.y)
+                pose.copy(scale = pose.scale * fit)
+            }
+        }
+        return emptyList()
     }
 
     /** Unequal widths are packed outwards around the middle window, not along a flat tangent. */

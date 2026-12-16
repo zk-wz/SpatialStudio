@@ -118,6 +118,8 @@
     <string name="desktop_surface_canopy_curvature">Total vertical bend</string>
     <string name="desktop_surface_reset">Reset</string>
     <string name="desktop_confirm">Confirm</string>
+    <string name="desktop_file_manager">File Manager</string>
+    <string name="desktop_media_player">SpatialStudio Player</string>
     <string name="desktop_no_windows">No windows</string>
     <string name="desktop_select_all">Select all</string>
     <string name="desktop_cancel">Cancel</string>

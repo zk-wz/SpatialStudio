@@ -11,7 +11,7 @@ class OnboardingWindowPlacementTest {
     private val reference=Vector3(.7f,1.2f,-1.55f)
     private val center=atan2((reference.x-eye.x).toDouble(),(eye.z-reference.z).toDouble())
     private val radius=hypot((reference.x-eye.x).toDouble(),(reference.z-eye.z).toDouble())
-    private val gap=atan2(OnboardingWindowPlacement.GapMeters.toDouble(),radius)
+    private val gap=atan2(WindowArcPlacement.GapMeters.toDouble(),radius)
 
     private fun geometry(width: Float,height: Float)=ModelGeometry(800,500,1,width,height)
     private fun length(v: Vector3)=sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
@@ -29,6 +29,27 @@ class OnboardingWindowPlacementTest {
         val angles=points.map {bearing(pose.compose(ShellPose(it)).position)}
         return angles.min()..angles.max()
     }
+    @Test fun entryCentresUnequalWindowsAndFitsLargeGroupsWithoutOverlap() {
+        for (count in listOf(1, 2, 3, 8)) {
+            val sizes = List(count) { geometry(if (it % 2 == 0) 1.6f else .35f, .87f) }
+            val poses = WindowArcPlacement.entryRow(eye, reference, 1.23f, sizes)
+            val spans = poses.zip(sizes, ::extent)
+            assertEquals(count, spans.size)
+            assertEquals(-spans.first().start, spans.last().endInclusive, 1e-5)
+            assertTrue(spans.last().endInclusive <= Math.toRadians(72.01))
+            assertTrue(spans.zipWithNext().all { (a,b) -> a.endInclusive < b.start })
+        }
+    }
+
+    @Test fun newEntryWindowsLeaveTheRestoredCentreFree() {
+        val size = geometry(.9f, .61f)
+        val middle = WindowArcPlacement.entryRow(eye, reference, 1.2f, listOf(size)).single()
+        val added = WindowArcPlacement.entryRow(eye, reference, 1.2f, listOf(size, size), listOf(middle to size))
+        val spans = (added + middle).map { extent(it, size) }.sortedBy { it.start }
+        assertEquals(3, spans.size)
+        assertTrue(spans.zipWithNext().all { (a,b) -> a.endInclusive < b.start })
+    }
+
     private fun assertFacesEye(pose: ShellPose) {
         val normal=pose.rotation.rotateVector(Vector3(0f,0f,1f))
         val direction=eye-pose.position
@@ -42,7 +63,7 @@ class OnboardingWindowPlacementTest {
     @Test fun unevenThreeWindowRowUsesRealSeparatedViewingAnglesAndFacing() {
         val sizes=listOf(geometry(.32f,.55f),geometry(.95f,.70f),geometry(.58f,.42f))
         val bottom=1.95f
-        val poses=OnboardingWindowPlacement.row(eye,reference,bottom,sizes)
+        val poses=WindowArcPlacement.row(eye,reference,bottom,sizes)
         assertEquals(3,poses.size)
         assertEquals(0.0,bearing(poses[1].position),1e-6)
         assertTrue(bearing(poses[0].position)<0)
@@ -63,10 +84,10 @@ class OnboardingWindowPlacementTest {
     @Test fun singleWindowAndLaterPracticeWindowsUseSameNaturalScaleAndFacing() {
         val mainSize=geometry(.95f,.65f)
         val childSize=geometry(.65f,.43f)
-        val main=OnboardingWindowPlacement.facingPose(reference,eye)
-        val left=OnboardingWindowPlacement.beside(eye,main,childSize,listOf(main to mainSize),left=true)
-        val right=OnboardingWindowPlacement.beside(eye,main,childSize,listOf(main to mainSize),left=false)
-        val laterLeft=OnboardingWindowPlacement.beside(eye,main,childSize,
+        val main=WindowArcPlacement.facingPose(reference,eye)
+        val left=WindowArcPlacement.beside(eye,main,childSize,listOf(main to mainSize),left=true)
+        val right=WindowArcPlacement.beside(eye,main,childSize,listOf(main to mainSize),left=false)
+        val laterLeft=WindowArcPlacement.beside(eye,main,childSize,
             listOf(main to mainSize,left to childSize,right to childSize),left=true)
         listOf(main,left,right,laterLeft).forEach(::assertFacesEye)
         assertEquals(gap,extent(main,mainSize).start-extent(left,childSize).endInclusive,1e-5)

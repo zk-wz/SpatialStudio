@@ -322,7 +322,7 @@ class ScreenshotPinActivity : ComponentActivity() {
         bitmap?.recycle()
         bitmap = null
         worker.shutdown()
-        id?.let { if (host.unbindScreenshotPin(it, this) && !isChangingConfigurations) host.registry.onContainerClosed(it) }
+        id?.let { if (host.unbindScreenshotPin(it, this) && !isChangingConfigurations) host.onHostWindowDestroyed(it) }
         super.onDestroy()
     }
 }

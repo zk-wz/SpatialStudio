@@ -178,7 +178,7 @@ internal class ModelWindow(
     private val savedOptions=if(persistent)null else scene.host.workspace.metadata.get(id,ShellMetadata.windowOptions)
     internal val resizePolicy get() = scene.host.windowResizePolicy(id)
     private val resolvedPlacement=savedPlacement?.takeUnless {fixedInitialOffset != null}?.let {memory ->
-        val owner=stageReference()
+        val owner=scene.stageReference()
         memory.resolve(owner.position,owner.rotation,owner.scale)
     }
     private val logicalDensity=scene.host.immersiveLogicalDensity(id)
@@ -576,11 +576,7 @@ internal class ModelWindow(
             layoutPointerSurfaces()
         }
     }
-    private fun stageReference(): ShellStageReference {
-        val owner=scene.owner
-        return ShellStageReference(owner.convertPositionTo(Vector3.ZERO,null),owner.convertRotationTo(Quat(),null),
-            owner.convertScaleTo(Vector3(1f,1f,1f),null).x)
-    }
+
 
     fun hoverControl(control: ModelControl?,gaze: Boolean,chrome: Boolean=false) {
         chromeNear=chrome || control==ModelControl.DRAG
@@ -1407,6 +1403,7 @@ internal class ModelWindow(
         if(resizeMotion.busy || managed)visualScale else distanceScale.factor(distance)
     /** Entry panels use the scenery axes; ordinary new windows still use the current viewer. */
     fun placeInitially(): Boolean {
+        scene.entryPose(id)?.let { return placeInitiallyAt(it) }
         val offset = initialStageOffset ?: fixedInitialOffset ?: return placeInFrontOfViewer()
         val eye=Vector3(0f,scene.environmentEyeHeight?:return false,0f)
         val forward=Vector3(0f,0f,-1f)
@@ -1534,7 +1531,7 @@ internal class ModelWindow(
             center = seam + rotation.rotateVector(centerOffset)
         }
         return ShellPresentationMemory(center, rotation.toEulerAngles(), pixelsPerMeter,
-            stageReference(), visualScale = source.scale, distanceScaleBase = source.scale)
+            scene.stageReference(), visualScale = source.scale, distanceScaleBase = source.scale)
     }
 
     /** Stores a resource-free Stage-local snapshot plus the owner frame that makes it reproducible. */
@@ -1542,7 +1539,7 @@ internal class ModelWindow(
         if(!hasWindowFrame)return
         val pose=restingPose()
         scene.host.workspace.rememberPresentation(id,ShellPresentationMemory(
-            pose.position,pose.rotation.toEulerAngles(),pixelsPerMeter,stageReference(),
+            pose.position,pose.rotation.toEulerAngles(),pixelsPerMeter,scene.stageReference(),
             distanceScale.referenceDistance,pose.scale,distanceScale.baseScale))
     }
 

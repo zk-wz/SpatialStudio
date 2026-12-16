@@ -104,12 +104,12 @@
 
 Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作区；不更换容器声明、SDK 或 Linux 架构。Shell 管理稳定窗口身份、桌面拓扑与呈现，不创建第二个 SRT/Smithay，不合并 Linux 内容纹理。
 
-已经发出的 Linux 启动可能在 Shared/Full 切换过程中才提交首窗。合成器宿主保留该窗口的最新有效呈现请求，切换结束后在实际生效的空间创建窗口。占位与真实首尺寸、元数据和客体尺寸调整按同一 WindowId 交接。客体关闭、退回父窗内嵌或会话停止时清理尚未呈现的请求。切换前已存在窗口的确认关闭仍沿原生命周期。
+已经发出的 Linux 启动可能在 Shared/Full 切换过程中才提交首窗。合成器宿主保留该窗口的最新有效呈现请求，切换结束后在实际生效的空间创建窗口。占位与真实首尺寸、元数据和客体尺寸调整按同一 WindowId 交接。客体关闭、退回父窗内嵌或会话停止时清理尚未呈现的请求。切换前已存在窗口按[窗口交接](SPATIAL-SHELL.md#shared-与-full-的窗口交接)更换呈现端。
 
 |实现|责任与约束|
 |---|---|
 |SpatialWindowHost / WindowContainerRegistry|业务窗口、内容生命周期、generation、presentationRevision、contentReady 与端点版本；WindowId 不随模式或停放变化，映射迭代保留首次注册顺序|
-|WorkspaceController|Shared/Full 模式切换与进程内桌面所有权；显式 Shared/Full 切换仍需销毁确认，三种桌面互转不经过该销毁路径|
+|WorkspaceController|Shared/Full 模式切换与进程内桌面所有权；显式 Shared/Full 切换保留业务，三种桌面互转不更换空间|
 |ShellSceneController|Stage 编排：把桌面计划与预览落到窗口目标/尺寸/输入开放，暴露命令结果、预览、转换阶段与驻留；普通输入焦点不导航也不换布局|
 |WindowMetadataStore / WindowMetadataKey|按 WindowId 的类型化纯记忆：呈现基准、自由布局、平铺槽位、聚焦任务位置、最小化/置顶意图；revision 整批提交，非法项不部分写入，真实关窗才清除；常驻 Dock/控制锚使用独立 Stage 控制状态|
 |ShellDesktop / ShellDesktopSnapshot|唯一拓扑真源：工作区/列/槽位与任务，成员唯一归属，selected/arranging/overview；不持有 Entity、Surface、会话或帧状态，状态未变不发布|

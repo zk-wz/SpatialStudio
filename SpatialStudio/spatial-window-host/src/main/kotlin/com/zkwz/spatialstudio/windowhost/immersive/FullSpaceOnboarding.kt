@@ -672,7 +672,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
                     val top=minOf(ShellNavigationBar.ShortcutBounds.top,NavigationUtilityLayout.bounds(scene.navigationBar.quickActions.size).top)
                     val panelTop=reference.compose(ShellPose(NavigationCardGeometry.local(Offset(ShellNavigationBar.OrbCenterPoint.x,top))))
                     val bottom=panelTop.position.y+.48f*reference.scale
-                    plannedDemoPoses.putAll(ids.zip(OnboardingWindowPlacement.row(eye,reference.position,bottom,row.map {it.geometry})))
+                    plannedDemoPoses.putAll(ids.zip(WindowArcPlacement.row(eye,reference.position,bottom,row.map {it.geometry})))
                     plannedDemoPoses.getValue(window.id)
                 }
                 page.managedLesson -> {
@@ -687,19 +687,19 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
                         .map {it.shellPose() to it.geometry}
                     if(occupied.isEmpty()) {
                         val position=reference.compose(ShellPose(Vector3(-.75f,-.18f,.30f))).position
-                        OnboardingWindowPlacement.facingPose(position,eye)
-                    } else OnboardingWindowPlacement.beside(eye,occupied.first().first,window.geometry,occupied,left=false)
+                        WindowArcPlacement.facingPose(position,eye)
+                    } else WindowArcPlacement.beside(eye,occupied.first().first,window.geometry,occupied,left=false)
                 }
                 window.id==demoId -> {
                     val world=ModelWindowPlacement.position(head.position,head.rotation.rotateVector(Vector3(0f,0f,-1f)))
-                    OnboardingWindowPlacement.facingPose(scene.owner.convertPositionFrom(world,null),eye)
+                    WindowArcPlacement.facingPose(scene.owner.convertPositionFrom(world,null),eye)
                 }
                 else -> {
                     val main=demoId?.let(scene.windows::get)?.takeIf {it.id in placedDemoIds && it.placed} ?: return false
                     val occupied=demoIds.mapNotNull {scene.windows[it]}
                         .filter {it.id in placedDemoIds && it.placed && !it.minimized}
                         .map {it.shellPose() to it.geometry}
-                    OnboardingWindowPlacement.beside(eye,main.shellPose(),window.geometry,occupied,left=!page.focusLesson && !page.appCenterLesson && !page.environmentLesson)
+                    WindowArcPlacement.beside(eye,main.shellPose(),window.geometry,occupied,left=!page.focusLesson && !page.appCenterLesson && !page.environmentLesson)
                 }
             }
         }

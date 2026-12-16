@@ -84,7 +84,8 @@ private val ManagementTab.iconResource: Int
 private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, windowContext: android.content.Context) {
     val preferences by graph.settings.snapshot.collectAsState()
     val store by graph.catalog.store.collectAsState()
-    val windows by graph.windowHost.registry.windows.collectAsState()
+    val records by graph.windowHost.registry.windows.collectAsState()
+    val windows = records.values.filterNot { it.parkedInFull }
     val controller = graph.storeController
     val installedOnly by controller.installedOnly.collectAsState()
     var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
@@ -115,7 +116,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (route.tab) {
                     ManagementTab.HOME -> SharedHomePage(
-                        graph, store, windows.values, preferences.values.desktop.reducedMotion, windowContext, homeRecommendationSeed,
+                        graph, store, windows, preferences.values.desktop.reducedMotion, windowContext, homeRecommendationSeed,
                         onBrowseApps = { navigator.select(ManagementTab.APPS) },
                         onAppDetail = { desktopId ->
                             if (category == StoreCategory.OTHER) category = StoreCategory.ALL
@@ -125,7 +126,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
                     )
                     ManagementTab.APPS -> StoreManagementPage(store, controller, category, query, installedOnly,
                         grid, route.detailDesktopId, navigator::showDetail, navigator::back)
-                    ManagementTab.WINDOWS -> RunningPage(graph, windows.values, store.installed)
+                    ManagementTab.WINDOWS -> RunningPage(graph, windows, store.installed)
                     ManagementTab.SETTINGS -> if (preferences.ready || settingsNavigator.route.advanced) SettingsPage(graph, settingsNavigator) else ManagementBody(stringResource(R.string.management_loading_settings))
                 }
             }

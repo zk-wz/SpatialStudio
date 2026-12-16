@@ -1,5 +1,9 @@
 # SpatialStudio 当前进展
 
+2026-12-16 [入场顺序与退出载入选择](IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#2026-12-16-入场恢复顺序与退出选择)已实施并保留数据安装 Debug。环境与导航完成后逐个恢复自由窗，再显示环境物体。退出可选择保留在沉浸后台。入场时序、间距及后台恢复待用户手测。
+
+2026-12-16 [Shared 与 Full 双向窗口交接](IMMERSIVE-WINDOW-MANAGEMENT-PLAN.md#2026-12-16-双向切换保留应用)已实施，切换不再请求终止 Linux 应用。Debug 已保留数据安装。运行中的应用、窗口布局、播放和输入交接待用户真机复验。
+
 2026-12-16 用户手测确认[独立快捷启动器](PINNED-APP-SHORTCUTS-PLAN.md)有效。应用详情页支持编辑图标名称并安装独立启动器，使用现有工作台会话和窗口。
 
 2026-12-16 [Chromium 特供版启动无窗口](../research/device-validation-phase6.md#chromium-启动时路径解析栈溢出)已定位到 SRT 路径解析栈溢出。改用固定 128 KiB 工作栈后，用户确认 Chromium 已能正常启动。

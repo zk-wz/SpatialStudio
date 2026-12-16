@@ -97,16 +97,35 @@ internal class HostContentSessions(context: Context) {
         backHandlers[id]?.invoke() == true ||
             (files[id]?.viewModelStore?.get("files") as? FileManagerModel)?.handleBack() == true
 
+    data class Playback(val path: String, val snapshot: MediaPlaybackSnapshot)
+    private val transfers = mutableMapOf<WindowId, Playback>()
+
+    fun savePlayback(id: WindowId, file: java.io.File, snapshot: MediaPlaybackSnapshot) {
+        val path = file.relativeTo(application.filesDir.canonicalFile).invariantSeparatorsPath
+        transfers[id] = Playback(path, snapshot)
+    }
+
+    fun takePlayback(id: WindowId) = transfers.remove(id)
+
+    fun leaveStage(id: WindowId) {
+        val session = media.remove(id) ?: return
+        session.source?.let { savePlayback(id, it, session.playbackForTransfer()) }
+        session.close()
+    }
+
     fun media(id: WindowId, path: String?, benchmark: MediaBenchmarkDecode?): HostedMediaSession =
-        media.getOrPut(id) { HostedMediaSession(application, path, benchmark) }
-    fun playing(id: WindowId): Boolean = media[id]?.snapshot?.state == MediaPlaybackState.PLAYING
+        media.getOrPut(id) {
+            val transfer = takePlayback(id)
+            HostedMediaSession(application, transfer?.path ?: path, benchmark, transfer?.snapshot)
+        }
+    fun playing(id: WindowId): Boolean = (media[id]?.snapshot ?: transfers[id]?.snapshot)?.state == MediaPlaybackState.PLAYING
     fun mediaSnapshot(id: WindowId): MediaPlaybackSnapshot? = media[id]?.snapshot
     fun controlMedia(id: WindowId, command: MediaCommand): MediaPlaybackSnapshot? {
         val session = media[id] ?: return null
         session.command(command)
         return session.snapshot
     }
-    fun close(id: WindowId) { settingsDestinationHandlers.remove(id); pendingSettingsDestinations.remove(id); backHandlers.remove(id); files.remove(id)?.viewModelStore?.clear(); media.remove(id)?.close(); ui.remove(id) }
+    fun close(id: WindowId) { transfers.remove(id); settingsDestinationHandlers.remove(id); pendingSettingsDestinations.remove(id); backHandlers.remove(id); files.remove(id)?.viewModelStore?.clear(); media.remove(id)?.close(); ui.remove(id) }
 
     @Composable
     fun Content(id: WindowId, content: @Composable () -> Unit) {
@@ -120,11 +139,11 @@ internal class HostContentSessions(context: Context) {
  * per-attach tokens; a Surface/Texture is released only by its own backend detach callback, and a
  * stale callback can never stop a newer producer. No Activity, View or Compose tree is retained.
  */
-internal class HostedMediaSession(private val context: Context, path: String?, private val benchmark: MediaBenchmarkDecode?) : AutoCloseable {
+internal class HostedMediaSession(private val context: Context, path: String?, private val benchmark: MediaBenchmarkDecode?, restored: MediaPlaybackSnapshot? = null) : AutoCloseable {
     private val access = androidMediaSources(context)
     var source by mutableStateOf(path?.let { runCatching { access.resolve(it) }.getOrNull() }); private set
     var snapshot by mutableStateOf(if (path != null && source == null) MediaPlaybackSnapshot(MediaPlaybackState.ERROR, error = "media-source-unavailable")
-        else MediaPlaybackSnapshot(MediaPlaybackState.IDLE)); private set
+        else restored ?: MediaPlaybackSnapshot(MediaPlaybackState.IDLE)); private set
     private var controller: HostMediaController? = null
     private var releasing: HostMediaController? = null
     private var generation = 0L
@@ -141,6 +160,11 @@ internal class HostedMediaSession(private val context: Context, path: String?, p
     private var closed = false
     private var switching = false
     private var lifecycleResume = false
+
+    fun playbackForTransfer(): MediaPlaybackSnapshot {
+        val current = controller?.snapshot() ?: snapshot
+        return if (lifecycleResume) current.copy(state = MediaPlaybackState.PLAYING) else current
+    }
 
     fun bind(): Long = ++owner
 

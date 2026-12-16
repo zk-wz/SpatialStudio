@@ -49,6 +49,19 @@ class LinuxWindowSizingStateTest {
         assertEquals(1000, state.effective.maxWidth)
     }
 
+    @Test fun spaceRoundTripKeepsCommittedSizesAndCurrentGuestBounds() {
+        val state = LinuxWindowSizingState(LinuxWindowSizing(800,600,640,360,1600,1200))
+        state.onPresentationCommitted(900,500)
+        state.changeSpace()
+        state.onPresentationCommitted(1400,800)
+        state.changeSpace()
+        assertEquals(900, state.effective.width)
+        state.updateNatural(LinuxWindowSizing(900,500,640,360,1200,900))
+        state.changeSpace()
+        assertEquals(1200, state.effective.width)
+        assertEquals(800, state.effective.height)
+    }
+
     @Test fun coldRestoreUsesTheCommittedPresentationNotTheHostSurface() {
         val state=LinuxWindowSizingState(LinuxWindowSizing(800,600,640,360,1600,1200))
         state.requestResize(1200,700,false)

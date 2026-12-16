@@ -24,6 +24,7 @@ import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.AttachmentPanelBuilder
 import com.pico.spatial.ui.foundation.gesture.*
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -193,8 +194,7 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
 }
 
 /** Application-owned switch action; the Stage provides its existing navigation confirmation surface. */
-data class WorkspaceExitPrompt(val title: String, val warning: String, val cancel: String, val confirm: String,
-    val enabled: Boolean, val onConfirm: () -> Unit)
+data class WorkspaceExitPrompt(val title: String, val enabled: Boolean, val onConfirm: (Set<WindowId>) -> Unit)
 
 @Composable
 fun ImmersiveWorkspace(host: SpatialWindowHost,

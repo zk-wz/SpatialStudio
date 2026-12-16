@@ -67,7 +67,7 @@
 
 - Full管理主面板、导航、侧栏、对话框及默认浮层共用窗口模块WorkspacePanelStyle.kt：普通组件调用workspacePanelBackground，自绘Canvas调用rememberWorkspacePanelBrush，不单独创建画刷或复制参数。背景alpha为230/255，三段冷灰渐变与固定细颗粒，仅背景透色；画刷按面板remember，不共享尺寸缓存。此为用户接受的低开销近似，不是实时背景模糊或系统Vibrant复刻；不增加背景采集、场景渲染、纹理/Surface、时钟或离屏pass，不改整组羽化/opacity。Shared继续走原生材质，普通应用正文保持原色。
 
-- WorkspaceController.switchConfirmed在Main.immediate执行整笔窗口/Stage事务；环境预约的take/close及Entity.valid/destroy同属Main，调用方的finally也必须在Main，不因reserve内部曾切Main就认为返回后的线程已改变。文件读取和预载保留IO，取消和失败仍精确释放预约，不吞SDK线程错误。
+- WorkspaceController.switchSpace在Main.immediate执行整笔窗口/Stage事务；环境预约的take/close及Entity.valid/destroy同属Main，调用方的finally也必须在Main，不因reserve内部曾切Main就认为返回后的线程已改变。文件读取和预载保留IO，取消和失败仍精确释放预约，不吞SDK线程错误。
 
 - Full入口只预检并预约PassthroughBackdrop，保存场景在Stage内透视下异步校验/加载；EnvironmentPreparation只持有一份可被Stage消费的背景预约。PassthroughBackdrop以球形双面Portal和兄弟PortalWorld承接真实背景，Portal表面与目标世界都保持Stage单位变换；环境放入该世界，窗口与输入留在原owner。环境候选完成完整加载、计数、交互剥离、眼高及排序后零alpha挂载，再按显示帧渐显；不等首页GPU帧或以固定延时冒充加载完成。旧景先等待全部透视开口平滑收合并提交空遮罩，再渐隐到透视并保留到新景成功，部分显示候选取消后也先渐隐再释放；准备Mutex串行清理中的IO，Bundle与未接入对象按Main寿命释放，见[加载与透视过渡](../../../../../../../../../../docs/research/full-stage-environment-loading.md)。
 

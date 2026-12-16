@@ -50,7 +50,7 @@ private sealed interface NavigationFace {
     data class Root(val page: NavigationOperationPage) : NavigationFace
     data class Members(val flow: ShellModeSelection.Flow) : NavigationFace
     data object LeaveManaged : NavigationFace
-    val detail get() = this is Members || this == LeaveManaged || this == Root(NavigationOperationPage.EXIT_WORKSPACE)
+    val detail get() = this is Members || this == LeaveManaged
     val height get() = when (this) {
         is Root -> page.rootHeight
         else -> ShellNavigationBar.OperationHeight
@@ -164,20 +164,22 @@ internal fun ShellNavigationOperation(scene: ImmersiveScene, exitPrompt: Workspa
                                     }, Modifier.weight(1f), primary = true, enabled = active, reducedMotion = reducedMotion)
                                 }
                             }
-                            is NavigationFace.Root -> Column(pageLayout, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            is NavigationFace.Root -> if (target.page == NavigationOperationPage.EXIT_WORKSPACE) {
+                                val records by scene.host.registry.windows.collectAsStateWithLifecycle()
+                                val families = remember(records) { sharedWindowFamilies(records) }
+                                val checks = remember { ShellWindowChecks() }
+                                val windows = remember(records) { ShellSelectionWindows(records, families.keys.toList()) }
+                                ShellWindowChecklist(windows, checks, pageLayout.onGloballyPositioned { raster.requestFrame() },
+                                    enabled = active, reducedMotion = reducedMotion, windowListTitle = exitPrompt.title,
+                                    confirmEnabled = active && exitPrompt.enabled, onCancel = bar::closeOperation,
+                                    onConfirm = {
+                                        val ids = checks.selected.flatMapTo(linkedSetOf()) { families[it].orEmpty() }
+                                        bar.closeOperation()
+                                        exitPrompt.onConfirm(ids)
+                                    })
+                            } else Column(pageLayout, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 NavigationOperationHeader(bar::closeOperation, active && !tutorial, reducedMotion)
-                                if (target.page == NavigationOperationPage.EXIT_WORKSPACE) {
-                                    ModelPresentationFrame(exitPrompt.enabled, exitPrompt.title, exitPrompt.warning, exitPrompt.cancel, exitPrompt.confirm)
-                                    Text(exitPrompt.title, color = Color.White, style = PicoTheme.typography.titleSmall)
-                                    Text(exitPrompt.warning, color = Color.White, style = PicoTheme.typography.bodyMedium)
-                                    Spacer(Modifier.weight(1f))
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        NavigationModeAction(exitPrompt.cancel, bar::closeOperation, Modifier.weight(1f), enabled = active, reducedMotion = reducedMotion)
-                                        NavigationModeAction(exitPrompt.confirm, {
-                                            bar.closeOperation(); exitPrompt.onConfirm()
-                                        }, Modifier.weight(1f), primary = true, enabled = active && exitPrompt.enabled, reducedMotion = reducedMotion)
-                                    }
-                                } else Row(Modifier.fillMaxWidth().weight(1f).padding(bottom = 6.dp),
+                                Row(Modifier.fillMaxWidth().weight(1f).padding(bottom = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     when (target.page) {
                                         NavigationOperationPage.CUSTOMIZE -> {
@@ -237,11 +239,13 @@ private fun NavigationFaceFrame(transition: Transition<NavigationFace>, height: 
 
 @Composable
 internal fun NavigationOperationHeader(onBack: () -> Unit, enabled: Boolean, reducedMotion: Boolean,
-    trailing: @Composable RowScope.() -> Unit = {}) {
+    title: String? = null, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         NavigationRailButton(stringResource(R.string.desktop_selection_back), R.drawable.ic_workspace_back,
             Modifier.size(38.dp), enabled, null, 1f, reducedMotion, onBack)
-        Spacer(Modifier.weight(1f))
+        if (title == null) Spacer(Modifier.weight(1f))
+        else Text(title, modifier = Modifier.weight(1f), color = Color.White, maxLines = 1,
+            textAlign = TextAlign.Center, style = PicoTheme.typography.bodyMedium)
         trailing()
     }
 }

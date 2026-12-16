@@ -136,6 +136,6 @@ internal class TranslationWindow(
     fun cancelInput() {dismissedKey=null;inputController.blur()}
     fun destroy() {
         presentation.close()
-        if (!activity.isChangingConfigurations) provider.windowHost.translationSessions.release(sourceWindowId, this)
+        if (!activity.isChangingConfigurations && !provider.windowHost.retiringToStage(sourceWindowId)) provider.windowHost.translationSessions.release(sourceWindowId, this)
     }
 }

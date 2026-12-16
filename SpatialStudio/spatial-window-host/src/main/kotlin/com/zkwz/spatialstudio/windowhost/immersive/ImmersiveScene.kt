@@ -726,7 +726,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val eye=owner.convertPositionFrom(head.position,null)
         val distance=if(mode==ShellDesktopMode.TILED)DesktopPreferences.DEFAULT_DISTANCE_M else 5f
         val position=owner.convertPositionFrom(head.position+head.rotation.rotateVector(Vector3(0f,0f,-distance)),null)
-        val reference=OnboardingWindowPlacement.facingPose(position,eye)
+        val reference=WindowArcPlacement.facingPose(position,eye)
         modeSelection.finish()
         lessonShell?.retargetLessonReference(reference) ?: run {lessonShell=ShellSceneController(this,reference,mode)}
     }
@@ -834,8 +834,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
 
-    private fun presentEntryObjects() {
-        if (entryObjectsReady || !presentationReady) return
+    private val entryWindows = EntryWindows(this)
+    internal fun entryPose(id: WindowId) = entryWindows.pose(id)
+
+    private fun presentEntryObjects(time: Long) {
+        if (entryObjectsReady || !presentationReady || !acceptsInput) return
         if (shell.desktop.state.value.mode != ShellDesktopMode.FREEFORM) {
             if (!region.active) {
                 // A rejected initial plan has no surface to wait for.
@@ -845,6 +848,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 if (region.emptySurfaceKeys.any { region.surfaceVisible(it) && hostRasters[it]?.visible != true }) return
             }
         }
+        if (!entryWindows.present(time)) return
         entryObjectsReady = true
         modelPlacement.showEntryObjects()
         reportPresentation("entry_objects_ready")
@@ -1030,8 +1034,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         binding=host.workspace.bind(this)
         inputModeObserver.start();startHeadTracking();syncEyeTracking()
         captureEnvironmentOrigin()
-        host.recreateImmersiveEndpoints()
     }
+    internal fun stageReference(): ShellStageReference {
+        return ShellStageReference(owner.convertPositionTo(Vector3.ZERO,null),owner.convertRotationTo(Quat(),null),
+            owner.convertScaleTo(Vector3(1f,1f,1f),null).x)
+    }
+
     fun defaultPixelsPerMeter(): Float {
         val view=checkNotNull(content)
         // Measure through the same public conversion used by input, over a long span for precision.
@@ -1061,6 +1069,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return current.copy(position = position, rotation = spatialFacing(position, eye, head) ?: current.rotation)
     }
     override fun open(id: WindowId,sizing: LinuxWindowSizing) {
+      if (!presentationReady && !entryObjectsReady && id !in shell.desktop.state.value.membership) return
       ModelRenderTrace.section("ss.window.open") {
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
@@ -1075,6 +1084,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
         val tutorial=host.registry.windows.value[id]?.onboardingOwned==true
+        if (!presentationReady && !entryObjectsReady && !tutorial && bindPlacement == null &&
+            initialStageOffset == null && id !in shell.desktop.state.value.membership) return
         val prepareHidden = id in shellForWindow(id).preparedHiddenIds
         val window=ModelWindow(id,this,sizing.normalized(),slot,content,
             initialDesktopAlpha=if(bindPlacement != null || tutorial || prepareHidden)0f else 1f,
@@ -3010,6 +3021,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
 
     /** A replay is a presentation-only session inside the current Stage; no business
      * window is closed, minimized, or removed from its desktop membership. */
+    override fun requestExit() {
+        if (!navigationBar.expanded) navigationBar.open(pointer = false)
+        navigationBar.openOperation(NavigationOperationPage.EXIT_WORKSPACE)
+    }
+
     override fun openOnboarding() {
         if(!acceptsInput)return
         windowSnap.clearActivationFeedback()
@@ -3125,8 +3141,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(panels.dismiss(target))return
         val window=windows[target]
         if(window==null || window.persistent) {
-            if (!navigationBar.expanded) navigationBar.open(pointer = false)
-            navigationBar.openOperation(NavigationOperationPage.EXIT_WORKSPACE)
+            requestExit()
             return
         }
         if (window.hostContent != null) {
@@ -3269,7 +3284,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         presentationFrame++
         modelPlacement.releaseRetiredShapes(presentationFrame)
-        presentEntryObjects()
+        presentEntryObjects(time)
         modelPlacement.tick(time)
         notifications.tick(time)
         frameTimeNanos=time

@@ -1,6 +1,6 @@
 # Shared 与沉浸工作区组件
 
-> 更新：2026-11-05；P6-039、P6-051、P6-100～P6-105；SDK BOM 6.1.9，Android API 36。当前 Shell 设计见[实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md)，具体版本与实际覆盖范围见[Phase 6 真机分册](device-validation-phase6.md#spatial-shell破坏性重构与定向验证)。
+> 本文记录 2026-11-05 历史方案。当前跨空间切换以[窗口交接](../design/SPATIAL-SHELL.md#shared-与-full-的窗口交接)为准。历史版本；P6-039、P6-051、P6-100～P6-105；SDK BOM 6.1.9，Android API 36。当前 Shell 设计见[实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md)，具体版本与实际覆盖范围见[Phase 6 真机分册](device-validation-phase6.md#spatial-shell破坏性重构与定向验证)。
 
 ## 1. 当前产品约定
 
