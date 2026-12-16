@@ -119,7 +119,8 @@ class Project:
             elif name.startswith('SpatialStudio/'):
                 rel = src.relative_to(ANDROID)
                 parts = rel.parts
-                if len(parts) >= 4 and parts[0] in modules and parts[1] == 'src' and parts[2] in ('main', 'release'):
+                if len(parts) >= 4 and parts[0] in modules and parts[1] == 'src' and (
+                        parts[2] in ('main', 'release') or parts[:3] == ('app', 'src', 'shortcut')):
                     path = str(rel)
                     if path.startswith('spatial-window-host/src/main/assets/'):
                         path = 'app/' + str(Path(*parts[1:]))

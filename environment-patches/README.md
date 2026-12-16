@@ -6,4 +6,4 @@
 
 APK通过[配置文件](../versions/environment-patches.json)选择补丁及顺序，只编入rootfs国内镜像和补丁成品的下载元数据。设备下载、校验后安装，分卷先校验并按顺序组装。版本、目录和构建规则见[补丁构造与APK构建](../docs/guides/PATCH-AND-APK-BUILD.md)，发布规则见[GitCode制品管理](../docs/guides/GITCODE.md)。
 
-[通用完整包](261214/README.md)从 260815 初始化。[261215 增量](261215/build.py)只更新内置 yay、键盘映射与 Mesa 私有驱动，不重新安装软件或替换家目录。[Wine 261215](wine-261215/build.sh)仍为独立可选能力，从空白或 [261214-1](wine-261214-1/README.md) 升级。制作输入不能依赖其他版本的 workspace。配方存在不代表已经发布，实际下发以 versions 中两份选择清单为准。
+[通用完整包](261214/README.md)从 260815 初始化。[261215 增量](261215/artifact.json)只更新内置 yay、键盘映射与 Mesa 私有驱动，不重新安装软件或替换家目录。[Wine 261215](wine-261215/artifact.json)仍为独立可选能力，从空白或 [261214-1](wine-261214-1/README.md) 升级。制作输入不能依赖其他版本的 workspace。配方存在不代表已经发布，实际下发以 versions 中两份选择清单为准。

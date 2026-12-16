@@ -558,7 +558,8 @@ impl ToplevelModel {
                 if !self.container_requested
                     || self.presentation == PresentationMode::ParentEmbedded
                 {
-                    // never reached the host: terminal without any upcall
+                    // No committed host surface to wait for. The compositor
+                    // retires any pending host promotion independently.
                     self.lifecycle = Lifecycle::Closed;
                     self.container_state = ContainerState::Closed;
                     Some(WindowEvent::Closed { by })

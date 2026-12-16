@@ -11,8 +11,10 @@ import java.util.Locale
 data class FileEntry(val path: String, val name: String, val directory: Boolean, val size: Long = 0, val linkTarget: String? = null)
 data class FileListing(val entries: List<FileEntry>, val writable: Boolean, val truncated: Boolean = false)
 
+private val linkName = Regex("""\.l2s\.srt[0-9]{4}""")
+
 /** An explicitly authorized namespace, shared by pickers and the standalone file manager. */
-class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val homePath: String = "/home") {
+class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val homePath: String = "/home", private val runtime: File? = null) {
     private data class Mount(val path: String, val root: File)
     private val mounts = buildList {
         require(!Files.isSymbolicLink(home.toPath()))
@@ -24,6 +26,24 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
             shared.forEach { add(Mount(it.invariantSeparatorsPath, it)) }
         }
     }.distinctBy { it.path }
+
+    // SRT stores only the payload outside /home. Never expose the store as a mount.
+    private val homeStore = mounts.first().root.path.takeIf {
+        (homePath == "/home" || homePath.startsWith("/home/")) && it.endsWith(homePath)
+    }?.let { File(it.removeSuffix(homePath), "home.srt-links").toPath() }
+
+    private fun homeLink(path: Path): Path? {
+        val store = homeStore ?: return null
+        if (!path.startsWith(mounts.first().root.toPath())) return null
+        val middle = Files.readSymbolicLink(path)
+        if (middle.parent != store || !linkName.matches(middle.fileName.toString()) ||
+            !Files.isDirectory(store, NOFOLLOW_LINKS) || !Files.isSymbolicLink(middle)) return null
+        val data = Files.readSymbolicLink(middle)
+        if (data.parent != store) return null
+        val suffix = data.toString().removePrefix("$middle.")
+        return middle.takeIf { suffix.length == 4 && suffix.all { it in '0'..'9' } &&
+            suffix != "0000" && Files.isRegularFile(data, NOFOLLOW_LINKS) }
+    }
 
     fun normalize(input: String, current: String = homePath): String {
         require(input.isNotBlank() && input.length <= 4096 && input.none { it == '\u0000' || it == '\n' || it == '\r' })
@@ -45,15 +65,19 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
     fun parent(path: String): String? = normalize(path).takeIf { it != "/" }?.substringBeforeLast('/')?.ifEmpty { "/" }
     private fun mount(path: String) = mounts.filter { path == it.path || path.startsWith(it.path + "/") }.maxByOrNull { it.path.length }
 
-    /** Resolve every component without following links, even links back into an authorized root. */
+    /** Never follow guest symlinks. An SRT hard link is a regular file at the leaf only. */
     fun resolve(path: String): File {
         val normalized = normalize(path)
         val mount = requireNotNull(mount(normalized)) { "virtual or unavailable folder" }
         var target = mount.root.toPath()
         require(!Files.isSymbolicLink(target))
-        for (part in normalized.removePrefix(mount.path).split('/').filter(String::isNotEmpty)) {
+        val parts = normalized.removePrefix(mount.path).split('/').filter(String::isNotEmpty)
+        for ((index, part) in parts.withIndex()) {
             target = target.resolve(part)
-            require(!Files.isSymbolicLink(target)) { "symbolic link refused" }
+            if (Files.isSymbolicLink(target)) {
+                require(index == parts.lastIndex && homeLink(target) != null) { "symbolic link refused" }
+                return target.toFile()
+            }
         }
         val canonical = target.toFile().canonicalFile
         require(canonical.toPath().startsWith(mount.root.toPath()))
@@ -80,7 +104,9 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
                 at = candidate; continue
             }
             val file = File(root.root, candidate.removePrefix(root.path).trimStart('/'))
-            if (!Files.isSymbolicLink(file.toPath())) { at = candidate; continue }
+            if (!Files.isSymbolicLink(file.toPath()) || pending.isEmpty() && homeLink(file.toPath()) != null) {
+                at = candidate; continue
+            }
             require(++hops <= 40) { "symbolic link loop" }
             val target = Files.readSymbolicLink(file.toPath()).toString()
             require(target.length <= 4096 && target.none { it.isISOControl() })
@@ -109,7 +135,7 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
             ?: throw IllegalArgumentException("outside available roots")
         val suffix = nominal.toFile().relativeTo(mount.root).invariantSeparatorsPath
         val path = mount.path + if (suffix.isEmpty()) "" else "/$suffix"
-        require(resolve(path) == canonical)
+        require(resolve(path).canonicalFile == canonical)
         return path
     }
 
@@ -136,7 +162,8 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
             for (child in paths) {
                 val name = child.fileName.toString()
                 if (!showHidden && name.startsWith('.')) continue
-                if (Files.isSymbolicLink(child)) {
+                val link = Files.isSymbolicLink(child)
+                if (link && homeLink(child) == null) {
                     val entryPath = "${normalized.trimEnd('/')}/$name"
                     val target = runCatching { Files.readSymbolicLink(child).toString() }.getOrDefault("?")
                     val opened = runCatching { openEntry(entryPath) }.getOrNull()
@@ -145,8 +172,8 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
                     entries += FileEntry(entryPath, name, opened?.directory == true, linkTarget = target)
                     continue
                 }
-                val dir = Files.isDirectory(child, NOFOLLOW_LINKS)
-                if (!dir && (!Files.isRegularFile(child, NOFOLLOW_LINKS) || (extensions != null && name.substringAfterLast('.', "").lowercase(Locale.ROOT) !in extensions))) continue
+                val dir = !link && Files.isDirectory(child, NOFOLLOW_LINKS)
+                if (!dir && ((!link && !Files.isRegularFile(child, NOFOLLOW_LINKS)) || (extensions != null && name.substringAfterLast('.', "").lowercase(Locale.ROOT) !in extensions))) continue
                 if (entries.size == limit) { truncated = true; break }
                 entries += FileEntry("${normalized.trimEnd('/')}/$name", name, dir, if (dir) 0 else Files.size(child))
             }
@@ -181,8 +208,7 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
     }
 
     private fun mutableEntry(path: String, allowLink: Boolean = false): File = entryFile(path).also { file ->
-        require(allowLink && Files.isSymbolicLink(file.toPath()) ||
-            Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || Files.isDirectory(file.toPath(), NOFOLLOW_LINKS))
+        require(supported(file.toPath(), allowLink))
         require(file.parentFile!!.canWrite())
     }
 
@@ -208,31 +234,41 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
                 val parts = mount.root.toPath().relativize(source.toPath()).toList()
                 for (part in parts.dropLast(1)) parent = parent.newDirectoryStream(part, NOFOLLOW_LINKS).also(opened::add)
                 var count = 0
-                fun remove(directory: SecureDirectoryStream<Path>, name: Path, depth: Int) {
+                fun remove(directory: SecureDirectoryStream<Path>, path: Path, depth: Int) {
                     require(++count <= 10000 && depth < 32)
+                    val name = path.fileName
                     val attrs = requireNotNull(directory.getFileAttributeView(name, BasicFileAttributeView::class.java, NOFOLLOW_LINKS)).readAttributes()
                     require(attrs.isSymbolicLink || attrs.isDirectory || attrs.isRegularFile)
                     if (attrs.isDirectory) {
                         directory.newDirectoryStream(name, NOFOLLOW_LINKS).use { child ->
-                            for (entry in child) remove(child, entry.fileName, depth + 1)
+                            for (entry in child) remove(child, path.resolve(entry.fileName), depth + 1)
                         }
                         directory.deleteDirectory(name)
-                    } else directory.deleteFile(name)
+                    } else {
+                        val middle = if (attrs.isSymbolicLink) homeLink(path) else null
+                        if (middle == null) directory.deleteFile(name)
+                        else {
+                            val result = ProcessBuilder(checkNotNull(runtime).path, "unlink-home", path.toString(), middle.toString())
+                                .directory(path.parent.toFile()).start().waitFor()
+                            check(result == 0) { "SRT unlink failed: $result" }
+                        }
+                    }
                 }
-                remove(parent, parts.last(), 0)
+                remove(parent, source.toPath(), 0)
             } finally { opened.asReversed().forEach { it.close() } }
         }
     }
 
     fun transfer(path: String, directory: String, move: Boolean): String {
-        val source = if (move) mutableEntry(path) else entryFile(path).also { require(!Files.isSymbolicLink(it.toPath())) }
+        val source = if (move) mutableEntry(path) else entryFile(path)
         val folder = this.directory(directory)
         require(!folder.toPath().startsWith(source.toPath()))
         val destination = if (!move && Files.exists(File(folder, source.name).toPath(), NOFOLLOW_LINKS))
             copyTarget(source, directory, "Copy") else target(directory, source.name)
         require(!destination.toPath().startsWith(source.toPath()))
         require(!Files.exists(destination.toPath(), NOFOLLOW_LINKS))
-        val tree = tree(source)
+        // Only a copy materializes the payload. Moving an alias out of home strands it.
+        val tree = tree(source, allowHomeLinks = !move || folder.toPath().startsWith(mounts.first().root.toPath()))
         if (move) {
             // A cross-filesystem move must be explicit failure, never a half-deleted source.
             move(source, destination)
@@ -301,15 +337,17 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList(), val ho
         } finally { opened.asReversed().forEach { it.close() } }
     }
 
-    private fun tree(source: File, allowLinks: Boolean = false): List<File> {
+    private fun supported(path: Path, allowLinks: Boolean, allowHomeLinks: Boolean = true): Boolean =
+        if (Files.isSymbolicLink(path)) allowLinks || allowHomeLinks && homeLink(path) != null
+        else Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.isDirectory(path, NOFOLLOW_LINKS)
+
+    private fun tree(source: File, allowLinks: Boolean = false, allowHomeLinks: Boolean = true): List<File> {
         val entries = ArrayList<File>()
         Files.walk(source.toPath(), 32).use { paths ->
             val iterator = paths.iterator()
             while (iterator.hasNext()) {
                 val path = iterator.next()
-                val link = Files.isSymbolicLink(path)
-                require(entries.size < 10000 && (allowLinks || !link))
-                require(allowLinks && link || Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.isDirectory(path, NOFOLLOW_LINKS))
+                require(entries.size < 10000 && supported(path, allowLinks, allowHomeLinks))
                 require(source == path.toFile() || source.isDirectory && path.startsWith(source.toPath()))
                 // Refuse a truncated traversal before any mutation.
                 require(!Files.isDirectory(path, NOFOLLOW_LINKS) || path.nameCount - source.toPath().nameCount < 32)

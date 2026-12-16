@@ -89,7 +89,7 @@ fun androidFileRepository(context: Context): FileRepository {
     require(home.canonicalFile.toPath().startsWith(files.toPath()))
     val shared = listOf(Environment.getExternalStorageDirectory()) +
         context.getSystemService(StorageManager::class.java)?.storageVolumes.orEmpty().mapNotNull { it.directory }
-    return FileRepository(home, shared, provider?.guestHomePath ?: "/home")
+    return FileRepository(home, shared, provider?.guestHomePath ?: "/home", File(context.applicationInfo.nativeLibraryDir, "libspatial_runtime.so"))
 }
 
 /** Parent-owned SDK spatial child window, also safe over small screenshot pins. No Activity launch. */

@@ -12,6 +12,7 @@
 int attach_peers(const char *source, int leader);
 void setup_identity(const char *state, unsigned long *aux);
 int enter_directory(const char *dir);
+int unlink_home(const char *path, const char *middle);
 void setup_paths(const char *root, char **args, int count);
 void install_dispatch(int root, const char *exe, int inherited);
 
@@ -84,6 +85,7 @@ static Image load(int fd) {
 const Elf64_Dyn _DYNAMIC[] = {{ .d_tag = DT_NULL }};
 
 int main(int argc, char **argv, char **envp) {
+    if (argc == 4 && !strcmp(argv[1], "unlink-home")) return unlink_home(argv[2], argv[3]);
     int direct = !strcmp(argv[1], "kernel");
     int inherited = !strcmp(argv[1], "child");
     char initial_root[PATH_MAX];

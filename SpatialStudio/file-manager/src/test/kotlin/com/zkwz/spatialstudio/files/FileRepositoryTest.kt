@@ -65,6 +65,69 @@ class FileRepositoryTest {
         assertFalse(File(home, "containing").exists())
         assertEquals("sentinel", File(outside, "data").readText())
     }
+    @Test fun `published SRT home file can be picked opened and copied by its guest name`() {
+        val home = temp.newFolder("home", "Tester42")
+        val repo = FileRepository(home, homePath = "/home/Tester42")
+        val middle = temp.newFolder("home.srt-links").resolve(".l2s.srt0001")
+        val data = File("$middle.0001").apply { writeText("log") }
+        Files.createSymbolicLink(middle.toPath(), data.toPath())
+        Files.createSymbolicLink(home.resolve("final.txt").toPath(), middle.toPath())
+        val path = "${repo.homePath}/final.txt"
+        assertEquals(FileEntry(path, "final.txt", false, 3), repo.openEntry(path))
+        assertEquals(repo.openEntry(path), repo.list(repo.homePath, setOf("txt")).entries.single())
+        assertEquals("log", repo.resolve(path).readText())
+        assertEquals("log", repo.resolve(repo.duplicate(path)).readText())
+        repo.rename(path, "renamed.txt")
+        assertEquals("log", repo.resolve("~/renamed.txt").readText())
+        assertTrue(Files.isSymbolicLink(home.resolve("renamed.txt").toPath()))
+    }
+    @Test fun `deleting SRT home names updates the count and releases the last backing file`() {
+        val runtime = temp.root.resolve("home_links")
+        val compile = ProcessBuilder("cc", "../spatial-runtime/tests/home_links.c", "-o", runtime.path)
+        assertEquals(0, compile.inheritIO().start().waitFor())
+        assertEquals(0, ProcessBuilder(runtime.path).directory(temp.root).inheritIO().start().waitFor())
+        val home = temp.root.resolve("home")
+        val repo = FileRepository(home, runtime = runtime)
+        val final = home.resolve("final.txt")
+        val middle = Files.readSymbolicLink(final.toPath())
+        assertEquals("0002", Files.readSymbolicLink(middle).toString().takeLast(4))
+        repo.delete("/home/sub")
+        assertEquals("0001", Files.readSymbolicLink(middle).toString().takeLast(4))
+        assertTrue(repo.resolve("/home/final.txt").isFile)
+        repo.delete("/home/final.txt")
+        assertFalse(Files.isSymbolicLink(final.toPath()))
+        assertTrue(temp.root.resolve("home.srt-links").list()!!.isEmpty())
+    }
+    @Test fun `SRT backing store is not a mount and other symlinks cannot redirect it`() {
+        val home = temp.newFolder("home", "Tester42")
+        val shared = temp.newFolder("shared")
+        val repo = FileRepository(home, listOf(shared), "/home/Tester42")
+        val middle = temp.newFolder("home.srt-links").resolve(".l2s.srt0001")
+        val data = File("$middle.0001")
+        val outside = temp.newFile("outside")
+        Files.createSymbolicLink(middle.toPath(), data.toPath())
+        Files.createSymbolicLink(data.toPath(), outside.toPath())
+        Files.createSymbolicLink(home.resolve("alias").toPath(), middle.toPath())
+        assertThrows(IllegalArgumentException::class.java) { repo.openEntry("~/alias") }
+        Files.delete(middle.toPath())
+        val other = temp.newFile("home.srt-links/1234")
+        Files.createSymbolicLink(middle.toPath(), other.toPath())
+        assertThrows(IllegalArgumentException::class.java) { repo.openEntry("~/alias") }
+        Files.delete(middle.toPath())
+        Files.createSymbolicLink(middle.toPath(), data.toPath())
+        Files.delete(data.toPath())
+        data.writeText("log")
+        Files.createSymbolicLink(home.resolve("direct").toPath(), data.toPath())
+        Files.createSymbolicLink(shared.resolve("external").toPath(), middle.toPath())
+        for (path in listOf("~/direct", "/mnt/shared/external", data.path, middle.path))
+            assertThrows(IllegalArgumentException::class.java) { repo.openEntry(path) }
+        repo.delete("~/direct")
+        assertThrows(IllegalArgumentException::class.java) { repo.transfer("~/alias", "/mnt/shared", true) }
+        val copy = repo.resolve(repo.transfer("~/alias", "/mnt/shared", false))
+        assertFalse(Files.isSymbolicLink(copy.toPath()))
+        assertEquals("log", copy.readText())
+        assertEquals("log", data.readText())
+    }
     @Test fun `save target validates filenames and optional extension without overwriting`() {
         val (repo, home) = repository()
         assertEquals(File(home, "保存.png"), repo.target(repo.homePath, "保存", "png"))

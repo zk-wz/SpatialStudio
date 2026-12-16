@@ -6,7 +6,7 @@ import kotlin.concurrent.withLock
 
 class ArtifactCacheBusy : IOException("resource cache in use")
 
-/** Admission only; no lock is held during I/O. New consumers can wait for an automatic migration. */
+/** Admission only; no lock is held during I/O. New consumers can wait for a confirmed cleanup. */
 class ArtifactCacheAccess {
     private val gate = ReentrantLock()
     private val released = gate.newCondition()

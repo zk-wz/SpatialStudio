@@ -1,7 +1,6 @@
 package com.zkwz.spatialstudio.platform
 
 import android.content.Context
-import android.os.Environment
 import android.os.ParcelFileDescriptor
 import com.zkwz.spatialstudio.JniRootfsExtractor
 import com.zkwz.spatialstudio.diagnostics.Component
@@ -32,8 +31,8 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
 ) {
     private val downloads = (context.applicationContext as SpatialApplication).environmentDownloads
     private val base = File(context.filesDir, "$storageKey-downloads")
-    private val downloader = ArtifactDownloader(File(base, "cache"), allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
-        sharedCache = resourceCache, diagnostics = { logArtifactTransfer(it,
+    private val downloader = ArtifactDownloader(File(base, "cache"), legacy = resourceCache.legacy,
+        diagnostics = { logArtifactTransfer(it,
             Component.ROOTFS_MANAGER, storageKey) }) {
         SharedEnvironmentArtifacts.open(context, it)
     }
@@ -48,10 +47,11 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
     @Volatile var patchInProgress = false
     private var rootfs: File? = null
 
-    private fun obtain(artifact: Artifact, publish: (TransferProgress) -> Unit): File =
+    private fun obtain(artifact: Artifact, publish: (TransferProgress) -> Unit): File = resourceCache.using {
         EnvironmentTransfer(downloads, publish).use { transfer ->
             downloader.obtain(artifact, cancelled = { stopped }, network = transfer, progress = transfer::progress)
         }
+    }
 
     fun foregroundSteps(reporter: InitializationReporter): InitializationReporter =
         object : InitializationReporter by reporter {
@@ -177,7 +177,6 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
     /** Release only the transport materials consumed by a committed first installation. */
     fun finishInitialDownloads(appliedPatches: List<JSONObject>) {
         rootfs = null
-        if (Environment.isExternalStorageManager()) return
         val descriptors = listOf(manifest.getJSONObject("rootfs").getJSONObject("artifact")) +
             appliedPatches.map { it.getJSONObject("artifact") }
         resourceCache.using {

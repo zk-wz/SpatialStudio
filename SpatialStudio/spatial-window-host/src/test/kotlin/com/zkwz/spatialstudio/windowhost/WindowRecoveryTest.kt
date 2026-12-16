@@ -1,8 +1,20 @@
 package com.zkwz.spatialstudio.windowhost
 
+import android.app.Application
+import android.content.SharedPreferences
+import com.zkwz.spatialstudio.runtime.api.SessionId
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import java.lang.reflect.Proxy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class WindowRecoveryTest {
     private val id = WindowId("window")
@@ -95,6 +107,81 @@ class WindowRecoveryTest {
         assertFalse(child in r.windows.value)
         assertFalse(r.windows.value.getValue(id).parkedInFull)
         assertEquals("Changed", r.windows.value.getValue(id).title)
+    }
+
+    @get:Rule val files = TemporaryFolder()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun withHost(registry: WindowContainerRegistry, test: suspend (SpatialWindowHost) -> Unit) = runTest {
+        val application = object : Application() {
+            override fun getApplicationContext() = this
+            override fun getFilesDir() = files.root
+            override fun getNoBackupFilesDir() = files.root
+            override fun getSharedPreferences(name: String, mode: Int) = Proxy.newProxyInstance(
+                javaClass.classLoader, arrayOf(SharedPreferences::class.java),
+            ) { _, _, args -> if (args[0] == "mode") "CANOPY" else args[1] } as SharedPreferences
+        }
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            test(SpatialWindowHost(application, registry, SessionId("session")))
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun canReturnToSharedAfterStageRestoreFailsWithoutPresenter() = withHost(WindowContainerRegistry()) { host ->
+        val workspace = host.workspace
+        var exitPromptRequested = false
+        val stage = Proxy.newProxyInstance(javaClass.classLoader,
+            arrayOf(ImmersiveWindowPresenter::class.java)) { proxy, method, args ->
+            when (method.name) {
+                "equals" -> proxy === args[0]
+                "requestExit" -> { exitPromptRequested = true; null }
+                else -> error("Unexpected stage call: ${method.name}")
+            }
+        } as ImmersiveWindowPresenter
+        workspace.bind(stage).use {
+            assertTrue(workspace.switchSpace(WorkspaceMode.IMMERSIVE, {}, {
+                workspace.markReady(stage)
+                true
+            }, emptySet()))
+            host.registry.onOpenRequested(id, WindowContentSource.LINUX, "linux", "tag", PARENT_ID_MAIN)
+            host.registry.onContainerOpened(id)
+            workspace.requestExit()
+            assertTrue(exitPromptRequested)
+            assertEquals(WorkspaceMode.IMMERSIVE, workspace.state.value.mode)
+        }
+        assertTrue(workspace.reportRestoreFailure())
+        assertFalse(host.registry.windows.value.getValue(id).parkedInFull)
+        workspace.requestExit()
+        assertEquals(WorkspaceMode.SHARED, workspace.state.value.mode)
+        assertFalse(workspace.state.value.error)
+        assertTrue(host.registry.windows.value.getValue(id).parkedInFull)
+    }
+
+    @Test fun unmappedParkedWindowDoesNotBlockAnotherCanopyOnReentry() = withHost(registry()) { host ->
+        val r = host.registry
+        val other = WindowId("other")
+        r.onOpenRequested(other, WindowContentSource.LINUX, "linux", "other", PARENT_ID_MAIN)
+        r.onContainerOpened(other)
+        val desktop = host.workspace.desktop
+        val initial = desktop.state.value
+        val members = listOf(
+            ShellCanopyLayout.member(id, desktopFact(id)),
+            ShellCanopyLayout.member(other, desktopFact(other), ShellCanopyWorkspace.SECOND),
+        )
+        assertTrue(desktop.commit(initial.revision, initial.withTopology(canopy = members)))
+        r.parkFullWindows(emptySet())
+        assertTrue(host.retireLinuxWindow(other, 1))
+        host.commitSharedRetirement()
+
+        val state = desktop.state.value
+        val prefs = DesktopPreferences().forMode(state.mode)
+        val result = ShellCanopyLayout().plan(ShellLayoutInput(state, state, host.workspace.metadata.revision,
+            r.windows.value.keys.associateWith { desktopFact(it) }, prefs.centralReference(1.6f), prefs,
+            allowResize = false, reuseGeometry = false))
+        if (result !is ShellPlanResult.Success) error("Canopy restoration failed: $result")
+        assertTrue(result.plan.windows.getValue(id).interactive)
     }
 
     @Test fun lostEndpointPreservesIdentityAndIgnoresOldCallbacks() {

@@ -80,7 +80,15 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     fun isReady() = presenter!=null && ready.value
 
     fun openOnboarding() { presenter?.openOnboarding() }
-    fun requestExit() { presenter?.requestExit() }
+    private var restoreFailed = false
+    fun requestExit() {
+        presenter?.let { it.requestExit(); return }
+        if (!restoreFailed || mutable.value.switching) return
+        // The launcher is already open and there is no Stage left to show the chooser.
+        // Use its empty selection: keep every document parked for the next Full entry.
+        host.registry.parkFullWindows(emptySet())
+        commitMode(mutable.value, WorkspaceMode.SHARED)
+    }
     fun placeWidget(kind: DeskWidgetKind) { presenter?.modelPlacement?.placeWidget(kind) }
     fun placeProp(kind: DeskPropKind) { presenter?.modelPlacement?.placeProp(kind) }
 
@@ -100,7 +108,10 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     }
 
     internal fun markReady(value: ImmersiveWindowPresenter) {
-        if (presenter === value) ready.value = true
+        if (presenter === value) {
+            restoreFailed = false
+            ready.value = true
+        }
     }
     internal fun markNotReady(value: ImmersiveWindowPresenter) {
         if(presenter===value)ready.value=false
@@ -112,6 +123,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     fun reportRestoreFailure(): Boolean {
         val current=mutable.value
         if(current.switching || current.mode!=WorkspaceMode.IMMERSIVE || isReady())return false
+        restoreFailed = true
         mutable.value=current.copy(error=true)
         report(WorkspaceMode.IMMERSIVE,"failed","presentation_unavailable")
         return true
@@ -153,13 +165,18 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
             if (error is CancellationException) throw error
             return@withContext false
         }
+        commitMode(previous, target)
+        true
+    }
+
+    private fun commitMode(previous: WorkspaceSnapshot, target: WorkspaceMode) {
         // Open requests are synchronous on Main. The subsequent Activity/Surface callbacks
         // and queued Guest maps must see the new space, even if one presentation fails.
+        restoreFailed = false
         mutable.value = previous.copy(mode = target, error = false)
-        val restored = entering || host.recreateSharedEndpoints()
+        val restored = target == WorkspaceMode.IMMERSIVE || host.recreateSharedEndpoints()
         if (!restored) mutable.value = mutable.value.copy(error = true)
         report(target, if (restored) "completed" else "presentation_unavailable")
-        true
     }
 
     internal fun entryWindowFailed() {

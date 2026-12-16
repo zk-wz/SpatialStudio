@@ -4,7 +4,7 @@
 
 当前开发链路为 SRT 承载 Arch Linux ARM，QEMU 用户态翻译 x86 指令，Wine WoW64 提供 Windows 兼容层，DXVK 经 Turnip/KGSL 渲染，Wayland 窗口由 Smithay 显示。已移除旧链路中的 PRoot。显示验证仍限 L1，不宣称 L2 零拷贝。基础环境与 Wine 分别安装、记版。
 
-APK 默认选择环境 `261214` 和 Wine `261214-1`，见 [GitCode 制品管理](../guides/GITCODE.md)。以下版本只对应未发布的 `261215` 隔离验证包，不能据此判断用户设备上的版本：
+工作台 1.1 选择通用环境和 Wine `261215`，见 [GitCode 制品管理](../guides/GITCODE.md)。下列版本对应 `261215` 补丁。Wine 按需安装，已满足应用最低要求的旧版不会因更新 APK 而自动替换：
 
 - QEMU 11.1.4、Kron4ek Wine 11.23 amd64 WoW64、DXVK 3.2.1、Wine 私有 Turnip 26.3.2。
 - 验证覆盖 Wayland 1.26、离线首次启动及旧前缀升级。升级时注意 `wine.inf` 的修改时间会影响前缀更新判断；旧前缀保留原有状态并更新了 5 个 DLL。新旧前缀均通过 64 位 D3D11 和 32 位 D3D9 窗口验证。

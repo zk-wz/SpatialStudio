@@ -105,7 +105,7 @@ class RootfsInstallWorkflow(
     }
 
     /** Existing rootfs completion never authorizes extraction or replacement of user data. */
-    fun prepareExisting(promptForUpdate: Boolean = true) {
+    fun prepareExisting() {
         val old = state.value
         if (old.phase !in setOf(RootfsInstallPhase.IDLE, RootfsInstallPhase.PREPARE_FAILED,
                 RootfsInstallPhase.UPDATE_DEFERRED, RootfsInstallPhase.FAILED, RootfsInstallPhase.CANCELLED)) return
@@ -118,9 +118,7 @@ class RootfsInstallWorkflow(
                 val current = state.value
                 if (current.request != request || current.phase != RootfsInstallPhase.CHECKING_UPDATE) return@launch
                 if (update != null) {
-                    if (promptForUpdate) {
-                        state.compareAndSet(current, current.copy(phase = RootfsInstallPhase.UPDATE_CONFIRMATION, update = update))
-                    } else continueExisting(current, update)
+                    state.compareAndSet(current, current.copy(phase = RootfsInstallPhase.UPDATE_CONFIRMATION, update = update))
                 } else if (state.compareAndSet(current, current.copy(phase = RootfsInstallPhase.PREPARING,
                         message = "正在准备默认应用…"))) {
                     run(request, refreshOnly = true, prepareFirst = true)
@@ -141,11 +139,6 @@ class RootfsInstallWorkflow(
         val old = state.value
         val update = old.update ?: return
         if (old.request != request || old.phase != RootfsInstallPhase.UPDATE_CONFIRMATION) return
-        continueExisting(old, update)
-    }
-
-    private fun continueExisting(old: RootfsInstallState, update: PendingEnvironmentUpdate) {
-        val request = old.request
         if (!update.canUseCurrent) {
             state.compareAndSet(old, old.copy(phase = RootfsInstallPhase.UPDATE_DEFERRED, update = update,
                 message = "已暂缓安装，首次环境准备尚未完成"))

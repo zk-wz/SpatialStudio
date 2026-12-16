@@ -13,14 +13,14 @@ import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.content.tools.RootfsInstallState
 import com.zkwz.spatialstudio.content.tools.RootfsInstallWorkflow
 
-/** Detection reads the ledger only. The matching button grants permission to prepare a patch. */
+/** True while this window is showing a runtime dialog, so other prompts can wait. */
 @Composable
 internal fun EnvironmentUpdatePrompt(
     workflow: RootfsInstallWorkflow,
     state: RootfsInstallState,
     showProgress: Boolean = true,
-) {
-    val update = state.update ?: return
+): Boolean {
+    val update = state.update ?: return false
     if (state.phase == RootfsInstallPhase.UPDATE_CONFIRMATION) {
         ManagementPrompt(
             title = stringResource(R.string.environment_update_available),
@@ -33,7 +33,7 @@ internal fun EnvironmentUpdatePrompt(
         }
     } else if (showProgress && state.issue != null) {
         var dismissed by remember(state.request) { mutableStateOf(false) }
-        if (dismissed) return
+        if (dismissed) return false
         ManagementPrompt(
             title = null,
             onDismiss = { dismissed = true },
@@ -51,5 +51,6 @@ internal fun EnvironmentUpdatePrompt(
         ManagementPrompt(title = null, onDismiss = {}, running = true) {
             InitializationProgressPanel(state.progress, expanded, { expanded = it })
         }
-    }
+    } else return false
+    return true
 }

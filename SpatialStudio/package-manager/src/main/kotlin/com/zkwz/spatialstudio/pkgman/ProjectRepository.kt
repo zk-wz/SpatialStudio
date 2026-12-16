@@ -21,8 +21,10 @@ data class ProjectApplication(
     val packageName: String, val version: String, val launchProfileId: String,
 )
 
-class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: () -> ByteArray,
+class ProjectRepository(private val configBytes: ByteArray?, private val publishedCatalog: () -> ByteArray,
                         private val directoryOrigin: String? = null) {
+    // Directory publication replaces the entire byte array, never its contents.
+    val currentCatalog: ByteArray get() = publishedCatalog()
     private val config = configBytes?.let { JSONObject(it.toString(Charsets.UTF_8)) }
     private val baseUrl = config?.getString("baseUrl")?.also {
         val uri = URI(it)
@@ -84,10 +86,9 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
     }
 
     /** Caller owns IO dispatch and the rootfs/runtime lease. Failure never exposes external cards. */
-    @Synchronized fun refresh(): Boolean {
+    @Synchronized fun refresh(body: ByteArray? = null): Boolean {
         return try {
-            val body = publishedCatalog()
-            val parsed = parseCatalog(body)
+            val parsed = parseCatalog(body ?: currentCatalog)
             releaseId = releaseName(parsed.getString("releaseId"))
             localCatalog = null
             val apps = parsed.getJSONArray("apps")
@@ -144,12 +145,17 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
         return value
     }
 
+    /** GPU staging shares the disk cache and monitor, not the install's plan or failed download. */
+    @Synchronized fun prepareGpu(root: File): String? {
+        val gpu = ProjectRepository(configBytes, publishedCatalog, directoryOrigin)
+        return if (gpu.prepare(root, null)) gpu.guestRepository else null
+    }
+
     /** Download the selected application's link before local package planning. */
-    @Synchronized fun prepare(root: File, appId: String? = null,
+    @Synchronized fun prepare(root: File, appId: String?, catalogBody: ByteArray? = null,
                               cancelled: () -> Boolean = { false }, progress: (String, Long, Long) -> Unit = { _, _, _ -> }): Boolean = withTransfer(cancelled) { transfer ->
         activeApplicationId = appId
-        preparedManifest = null
-        if (!refresh()) return@withTransfer false
+        if (!refresh(catalogBody)) return@withTransfer false
         val catalog = checkNotNull(this.catalog)
         val application = if (appId == null) {
             // GPU provisioning can reuse an installed bundle, or the first pinned application.

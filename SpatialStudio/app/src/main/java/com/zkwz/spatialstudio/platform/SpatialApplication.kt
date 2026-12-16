@@ -786,17 +786,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
             navigationShortcutOrder = com.zkwz.spatialstudio.content.store.NavigationShortcutOrder(
                 getSharedPreferences("navigation-app-shortcuts", MODE_PRIVATE), graph)
-            resourceCache.bind(graph.fileAccess, settings)
-            appScope.launch {
-                graph.tools.rootfsInstall.snapshot.map { it.running }.distinctUntilChanged().collect { running ->
-                    if (!running) resourceCache.requestAutomaticMaintenance()
-                }
-            }
-            appScope.launch {
-                capabilities.snapshot.map { it.running }.distinctUntilChanged().collect { running ->
-                    if (!running) resourceCache.requestAutomaticMaintenance()
-                }
-            }
             hostOpenBroker = com.zkwz.spatialstudio.supervisor.HostOpenBroker(File(filesDir, "linux/runtime/host-open.sock"), open = { request ->
                 when (request.application) {
                     "com.zkwz.spatialstudio.player" -> {
@@ -828,7 +817,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
             // 6. PICO spatial app entry (SpatialApp.initialize + DSL scope)
             if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY) {
-                graph.tools.rootfsInstall.prepareExisting(promptForUpdate = !onboarding.completed.value)
+                graph.tools.rootfsInstall.prepareExisting()
             }
             // Cold-start recovery and prewarm share the app lifetime; no app/window is launched here.
             LinuxStartupWarmup(this, graph).start()

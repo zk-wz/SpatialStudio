@@ -2,20 +2,21 @@
 
 ## 导出
 
-使用 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit)，以已提交的开发版本及 [组件锁](../../spatial-build.toml) 为准。Spatial SDK 6.3.4 需要 PICO OS 6.3 或更高版本。日常 Kotlin 改动复用已验组件，无需下载完整 Linux 文件系统、补丁或安装交叉工具。应用首次运行时仍按清单下载环境。
+使用 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit)。Spatial SDK 6.3.4 需要 PICO OS 6.3 或更高版本。日常 Kotlin 改动可复用已验组件，无需下载完整 Linux 文件系统、补丁或安装交叉工具。应用首次运行时仍按清单下载环境。
 
 ```bash
-./sbk --local snapshot --pinned   # 只导出；需要 Git、Bash、Python 3.11.4+ 和已授权 gh
-./sbk release --pinned            # 或：首次 ./sbk init 后，隔离构建并验包
+./sbk --local snapshot --pinned   # 严格复现锁定组件；需要 Git、Bash、Python 3.11.4+ 和已授权 gh
+./sbk --local snapshot --tag components-<SHA>  # 复用 Actions 生成的匹配版本，替换 <SHA>
+./sbk release                     # 或：首次 ./sbk init 后，从已提交源码重做组件、隔离构建并验包
 ```
 
 `tmp/sbk/snapshot/` 的内容就是发布工程根；重复导出会替换该目录，先保存需要保留的结果。`vibelab` 只收录未构建的快照，包括隐藏文件、可执行 `gradlew`、Wrapper、源码、预制库、下载清单、复现材料和 `provenance.json`。不使用 LFS 或子模块，不将发布分支合回开发分支。
 
 ## GitHub Actions
 
-普通开发分支推送只构建和验包。确认稳定版本后，从默认分支手动运行 Android 工作流并勾选 `publish`，或推送 `v` 开头的版本标签。只有验包成功才快进 `vibelab`。摘要中的 `Manual VibeLab SHA` 是用户手动填写的提交号；工作流不代送审。不需要发布时不要勾选 `publish` 或推送版本标签。
+推送到 `master` 或提交仓内 PR 时无需选择参数。工作流优先使用[锁定版本](../../spatial-build.toml)，其次从当前历史中选择生产输入相同的 `components-<开发 SHA>`。没有匹配项就自动重建；主分支和版本标签在验包成功后保存一份 GitHub 组件预发布，PR 不发布。无需逐次修改组件锁。手动填写 `components` 可指定历史组件；勾选 `rebuild` 可强制生产，二者互斥。组件包含原生库和生成的应用、环境清单，不能只凭 APK 版本号复用。输入指纹及下载校验仍由 SBK 执行，损坏或不匹配的显式输入会报错。
 
-预制输入变更时选择 `rebuild`，留空 `components`。生产机使用固定的 ARM 头文件和链接库子集，不构建完整根文件系统。成功后在本仓 `components-<开发 SHA>` Release 保存 `prebuilt.json` 和 `prebuilt.tar.gz`，将标签和清单 SHA-256 更新到 `spatial-build.toml` 后再走常规流程。也可以在有权限的 Linux 生产机执行 `./sbk prepare`、`./sbk release --prebuilt tmp/sbk`，核对后发布同一对文件。不要把凭据、rootfs、调试包或原始构建目录上传。`--tag` 可显式试验其他已发布的组件，但不能越过输入指纹和资产校验。
+上述操作不会更新 GitCode 或商店。确认稳定版本后，从默认分支手动运行 Android 工作流并勾选 `publish`，或推送 `v` 开头的版本标签。只有验包成功才快进 `vibelab`。摘要中的 `Manual VibeLab SHA` 是用户手动填写的提交号；工作流不代送审。
 
 ## 分步生产和复用
 

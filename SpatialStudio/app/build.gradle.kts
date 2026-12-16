@@ -68,7 +68,7 @@ val shortcutOutput = layout.buildDirectory.dir("generated/shortcut")
 val shortcutSdk = androidComponents.sdkComponents.sdkDirectory
 val prepareShortcut by tasks.registering(Exec::class) {
     val sdk = shortcutSdk.get().asFile
-    val tools = sdk.resolve("build-tools/36.1.0")
+    val tools = sdk.resolve("build-tools/${android.buildToolsVersion}")
     val platform = sdk.resolve("platforms/android-${versions["compileSdk"]}/android.jar")
     inputs.dir("src/shortcut")
     inputs.files("src/main/res/mipmap-xxxhdpi/ic_spatial_launcher.png", platform, tools.resolve("aapt2"), tools.resolve("d8"))

@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -46,6 +47,19 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual('host-files', files['backend'])
         self.assertEqual('spatialstudio-files.desktop', catalog['recommendationOrder'][0])
         self.assertNotIn('spatialstudio-files', {r['packageName'] for r in registry['apps']})
+
+    def test_default_catalog_offers_every_selected_download_before_ota(self):
+        output = Path(self.temp.name) / 'generated'
+        subprocess.run([sys.executable, '-B', APPS / 'tools/generate_client.py', '--output', output], check=True)
+        registry = json.loads((output / 'package-manager/candidate-apps.json').read_text())
+        catalog = json.loads((output / 'app-assets/appcenter/public-catalog.json').read_text())
+
+        def identities(rows):
+            return {(a['appId'], a['desktopId'], a['packageName'], a['version']) for a in rows}
+
+        self.assertEqual(identities(registry['apps']), identities(catalog['apps']))
+        self.assertEqual({(a['packageName'], a['version']) for a in registry['apps']},
+                         {(f['packageName'], f['version']) for f in catalog['files']})
 
     def test_standard_desktop_environments_come_from_the_same_launch_contract(self):
         registry, catalog = client_documents(APPS / 'client-versions/1.0.46.json')

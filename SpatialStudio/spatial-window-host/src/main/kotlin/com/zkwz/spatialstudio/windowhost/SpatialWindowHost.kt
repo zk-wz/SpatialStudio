@@ -1432,13 +1432,16 @@ class SpatialWindowHost(
     /** Retire a host endpoint after guest unmap or migration into its parent. */
     fun retireLinuxWindow(windowId: WindowId, revision: Int): Boolean {
         val record = registry.retirePresentation(windowId, revision) ?: return false
+        val immersive = workspace.state.value.mode == WorkspaceMode.IMMERSIVE
+        // Shared has no Stage removal callback. A remap keeps its layout memory, not a live slot.
+        if (!immersive) workspace.desktop.remove(windowId)
         if (record.parkedInFull || windowId in retiringShared || windowId in detachedShared) {
             clearSharedRetirement(windowId)
             linuxSizing.remove(windowId)
             windowBundles.remove(windowId)
             return true
         }
-        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+        if (immersive) {
             workspace.presenter?.remove(windowId)
             linuxSizing.remove(windowId)
             return true

@@ -99,6 +99,38 @@ class ProjectRepositoryTest {
     private fun plan(vararg pairs: Pair<String,String>)=PkgPlan("tx",1,"hash",
         pairs.map { (name, version)->PkgInfo(name,version,"",false) },emptyList(),emptyList(),0,0)
 
+    @Test fun gpuPreparationDoesNotReplaceTheFailedInstallDownload() = withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val repo = ProjectRepository(null, { server.current })
+            val imv = CandidateProfiles.all.single { it.packageName == "imv" }
+            val failed = server.addApplication(imv)
+            assertTrue(repo.prepare(dir, mousepad.appId))
+            val bundles = File(dir, "usr/local/share/spatialdesktop/appcenter/bundles/test-1")
+            val corrupt = File(bundles, failed).apply { writeBytes(ByteArray(server.payloads.getValue(failed).size)) }
+            assertThrows(ProjectRepositoryHashMismatchException::class.java) { repo.prepare(dir, imv.appId) }
+            assertEquals("/usr/local/share/spatialdesktop/appcenter/repos/test-1/repo", repo.prepareGpu(dir))
+            repo.discardFailedDownload(dir, imv.appId)
+            assertFalse(corrupt.exists())
+            assertTrue(File(bundles, bundleName).isFile)
+            assertTrue(repo.prepare(dir, imv.appId))
+            assertEquals(listOf(bundleName, failed), server.downloads)
+        }
+    }
+
+    @Test fun gpuPreparationDoesNotReplaceThePreparedInstallPlan() = withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val repo = ProjectRepository(null, { server.current })
+            assertTrue(repo.prepare(dir, mousepad.appId))
+            server.json.put("releaseId", "test-2")
+            server.json.getJSONArray("apps").remove(0)
+            server.json.getJSONArray("files").remove(0)
+            server.addApplication(CandidateProfiles.all.single { it.packageName == "imv" })
+            assertEquals("/usr/local/share/spatialdesktop/appcenter/repos/test-2/repo", repo.prepareGpu(dir))
+            repo.validatePreparedPlan(dir, plan("mousepad" to mousepad.version))
+            assertEquals("test-1", repo.releaseId)
+        }
+    }
+
     @Test fun publishedDirectoryUsesDirectLinkWithoutMetadataRequests() = withDirectory { dir ->
         Fixture(dir).use { server ->
             val repo = ProjectRepository(null, { server.json.toString().toByteArray() })

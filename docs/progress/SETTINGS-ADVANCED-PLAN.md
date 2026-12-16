@@ -2,7 +2,7 @@
 
 ## 运行环境更新
 
-按[关于页入口](../design/SPATIAL-DESKTOP.md#22-full-space-入场与独立功能窗口)和[环境传输与恢复](../design/LINUX-RUNTIME.md#shared-space-环境传输与恢复)，启动核对后复用既有环境的暂缓路径，将手动入口、确认和进度放在 Shared 与 Full 共用的关于页。首页保留首次准备与恢复。核对已达目标、较旧环境、稍后、前置升级和失败重试；编译相应规格、检查样式及模块边界，保留数据安装 Debug，窗口交互由用户手测。
+按[关于页入口](../design/SPATIAL-DESKTOP.md#22-full-space-入场与独立功能窗口)和[环境传输与恢复](../design/LINUX-RUNTIME.md#shared-space-环境传输与恢复)，启动发现新版本时先询问，选择「稍后」继续使用原环境。Shared 和 Full 的「设置 → 关于」共用手动入口，同一会话可重新确认。已达目标时不弹窗、无入口；首次准备和故障恢复保留原流程。
 
 ## 高级子页
 

@@ -230,7 +230,7 @@ private fun HomeRuntimeNotice(graph: AppGraph) {
         ManagementButton(onClick = {
             val current = workflow.snapshot.value
             when (current.phase) {
-                RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting(promptForUpdate = false)
+                RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting()
                 RootfsInstallPhase.REFRESH_FAILED -> workflow.retryRefresh()
                 RootfsInstallPhase.FAILED -> if (current.issue != null && rootfs.state == RootfsState.ABSENT) {
                     workflow.request()

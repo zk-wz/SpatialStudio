@@ -7,10 +7,10 @@ struct saved_link {
 };
 
 static const struct link_store *target_store(const char *path) {
-    if (prefix_at(path, root_links.path, root_links.length) ||
-        (prefix_at(path, root_path, root_size) && prefix_at(path + root_size, "/.l2s", 5)))
+    if (home_links.path && prefix_at(path, home_links.path, home_links.length)) return &home_links;
+    if (root_links.path && (prefix_at(path, root_links.path, root_links.length) ||
+        (prefix_at(path, root_path, root_size) && prefix_at(path + root_size, "/.l2s", 5))))
         return &root_links;
-    if (home_mount && prefix_at(path, home_links.path, home_links.length)) return &home_links;
     return NULL;
 }
 
@@ -81,7 +81,8 @@ static long update_names(struct saved_link *l, int nr, const char *from, const c
     n = 0;
     if (append(pending, &n, l->middle, path_length(l->middle)) || append(pending, &n, ".op", 3))
         return -ENAMETOOLONG;
-    const char *affected = nr == SYS_unlinkat ? from : to;
+    // Host unlink uses a basename in a pinned cwd, but recovery needs the absolute name.
+    const char *affected = to ? to : from;
     long rc = make_alias(pending, adding ? l->middle : affected);
     if (rc) return rc;
     rc = make_alias(staging, next);
@@ -182,8 +183,11 @@ static long add_name(const struct link_store *store, const char *from, const cha
     struct stat st;
     int count = current_link(from, &l, dir, 0);
     if (count < 0) return count;
-    long rc = invoke(SYS_newfstatat, AT_FDCWD, (long)from, (long)&st, 0, 0);
+    long rc = invoke(SYS_newfstatat, AT_FDCWD, (long)from, (long)&st, count ? 0 : AT_SYMLINK_NOFOLLOW, 0);
     if (rc) return rc;
+    // map_name already resolved AT_SYMLINK_FOLLOW. Relocating a real
+    // symlink to the store would change the base of its relative target.
+    if (S_ISLNK(st.st_mode)) return invoke(SYS_linkat, AT_FDCWD, (long)from, AT_FDCWD, (long)to, 0);
     if (S_ISDIR(st.st_mode)) return -EPERM;
     rc = invoke(SYS_newfstatat, AT_FDCWD, (long)to, (long)&st, AT_SYMLINK_NOFOLLOW, 0);
     if (!rc) return -EEXIST;
@@ -232,7 +236,7 @@ static long lock_store(struct link_lock *lock, int mode) {
     const char *path = lock->store->path;
     int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
     long fd = invoke(SYS_openat, AT_FDCWD, (long)path, flags, 0, 0);
-    if (fd == -ENOENT && lock->store == &home_links && mode == LOCK_EX) {
+    if (fd == -ENOENT && home_mount && lock->store == &home_links && mode == LOCK_EX) {
         long made = invoke(SYS_mkdirat, AT_FDCWD, (long)path, 0700, 0, 0);
         if (made && made != -EEXIST) return made;
         fd = invoke(SYS_openat, AT_FDCWD, (long)path, flags, 0, 0);
@@ -249,6 +253,28 @@ static long lock_store(struct link_lock *lock, int mode) {
     rc = invoke(SYS_flock, fd, mode, 0, 0, 0);
     if (rc) unlock_store(lock);
     return rc;
+}
+
+// FileRepository launches this operation in the authorized parent directory.
+// Match its physical path, then unlink only the leaf under the same lock as guest writers.
+int unlink_home(const char *path, const char *middle) {
+    char parent[PATH_MAX];
+    const char *leaf = strrchr(path, '/'), *base = strrchr(middle, '/');
+    if (!leaf || !base || !getcwd(parent, sizeof parent) ||
+        strlen(parent) != (size_t)(leaf - path) || strncmp(parent, path, leaf - path)) return EINVAL;
+    home_links.length = base - middle;
+    home_links.path = strndup(middle, home_links.length);
+    if (!home_links.path) return ENOMEM;
+    struct link_lock lock = { .store = &home_links, .fd = -1 };
+    long rc = lock_store(&lock, LOCK_EX);
+    if (rc) return -rc;
+    struct saved_link l = { .store = &home_links };
+    int count = current_link(leaf + 1, &l, lock.fd, 0);
+    if (count <= 0 || !equals(l.middle, middle) || sibling_count(middle, l.data) != count)
+        rc = count < 0 ? count : -ESTALE;
+    else rc = update_names(&l, SYS_unlinkat, leaf + 1, path, 0);
+    unlock_store(&lock);
+    return -rc;
 }
 
 static __attribute__((noinline)) long change_names(const struct link_store *store, long nr, const char *from, const char *to, long flags) {

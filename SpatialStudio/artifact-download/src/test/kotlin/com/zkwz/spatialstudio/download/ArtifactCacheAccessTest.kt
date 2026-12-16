@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ArtifactCacheAccessTest {
-    @Test fun consumerCanWaitForAutomaticMigrationInsteadOfFailing() {
+    @Test fun consumerCanWaitForCleanupInsteadOfFailing() {
         val access = ArtifactCacheAccess()
         val entered = java.util.concurrent.CountDownLatch(1)
         val finish = java.util.concurrent.CountDownLatch(1)

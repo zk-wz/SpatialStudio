@@ -525,6 +525,47 @@ impl CompositorHandler for CoreState {
     }
 }
 
+fn close_guest_presentation(
+    model: &mut ToplevelModel,
+    host_requested: bool,
+    close_host: impl FnOnce(),
+) -> Option<CloseInitiator> {
+    let event = model.close(CloseInitiator::Guest)?;
+    // Promotion requests a host before its first frame replaces the embedded
+    // presentation. Retire that request even when the model closes immediately.
+    if host_requested {
+        close_host();
+    }
+    match event {
+        WindowEvent::Closed { by } => Some(by),
+        _ => None,
+    }
+}
+
+#[test]
+fn destroying_embedded_child_retires_only_an_outstanding_host_request() {
+    let mut child = ToplevelModel::new(
+        WindowId("child".into()),
+        "dialog".into(),
+        Some(WindowId("parent".into())),
+        None,
+        7,
+    );
+    child.request_presentation();
+    child.on_configure_acked();
+    child.on_buffer_committed();
+    child.mark_presented();
+    close_guest_presentation(&mut child.clone(), false, || panic!("no host requested"));
+
+    child.set_parent(None);
+    assert!(child.presentation_pending());
+    let mut closes = 0;
+    let closed = close_guest_presentation(&mut child, true, || closes += 1);
+    assert_eq!(closed, Some(CloseInitiator::Guest));
+    close_guest_presentation(&mut child, true, || closes += 1);
+    assert_eq!(closes, 1);
+}
+
 impl CoreState {
     fn guest_toplevel_destroyed(&mut self, window_id: WindowId) {
         // protocol-level convergence: an open ticket stops escalating (the
@@ -532,19 +573,15 @@ impl CoreState {
         if let Some(ticket) = self.close_tickets.get_mut(&window_id) {
             ticket.client_converged = true;
         }
-        // model close semantics (idempotent): the first close request
-        // reaches Kotlin so the container closes
         let mut failed = false;
         let mut closed_embedded = None;
         if let Some(model) = self.models.get_mut(&window_id) {
             failed = matches!(model.lifecycle(), window_model::Lifecycle::Failed(_));
-            match model.close(CloseInitiator::Guest) {
-                Some(WindowEvent::CloseContainerRequested) => {
-                    self.callbacks.on_window_close(window_id.0.clone());
-                }
-                Some(WindowEvent::Closed { by }) => closed_embedded = Some(by),
-                _ => {}
-            }
+            closed_embedded = close_guest_presentation(
+                model,
+                self.host_presentation_revisions.contains_key(&window_id),
+                || self.callbacks.on_window_close(window_id.0.clone()),
+            );
         }
         if let Some(by) = closed_embedded {
             self.cascade_close_children(&window_id);

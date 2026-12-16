@@ -23,7 +23,7 @@ internal class StorePreparationException(val feedback: String) : RuntimeExceptio
 /** Application-owned transaction state; no Activity, Surface or guest execution policy. */
 internal class StoreTransactions(
     private val scope: CoroutineScope,
-    private val ready: suspend () -> Boolean,
+    private val ready: suspend (ByteArray?) -> Boolean,
     private val commit: suspend (PkgPlan, (PkgEvent) -> Unit) -> PkgResult<Unit>,
     private val cancel: suspend (String) -> PkgResult<Boolean>,
     private val snapshot: suspend () -> PkgResult<PkgTxSnapshot>,
@@ -44,7 +44,7 @@ internal class StoreTransactions(
     private val clearFailedDownload: suspend (StoreItemSnapshot?) -> Unit = {},
 ) {
     private data class RetryPlan(val request: Long, val kind: StoreTxState.Kind,
-        val item: StoreItemSnapshot?, val op: suspend () -> PkgResult<PkgPlan>)
+        val item: StoreItemSnapshot?, val catalog: ByteArray?, val op: suspend () -> PkgResult<PkgPlan>)
     @Volatile private var retryPlan: RetryPlan? = null
     private val serial = AtomicLong()
     private val state = MutableStateFlow(StoreTxState.EMPTY)
@@ -98,10 +98,11 @@ internal class StoreTransactions(
         }
     }
 
-    fun plan(kind: StoreTxState.Kind, item: StoreItemSnapshot?, op: suspend () -> PkgResult<PkgPlan>) {
+    fun plan(kind: StoreTxState.Kind, item: StoreItemSnapshot?, catalog: ByteArray? = null,
+             op: suspend () -> PkgResult<PkgPlan>) {
         val old = state.value
         if (old.inFlight) return
-        beginPlan(old, RetryPlan(0, kind, item, op))
+        beginPlan(old, RetryPlan(0, kind, item, catalog, op))
     }
 
     private fun beginPlan(old: StoreTxState, intent: RetryPlan, redownload: Boolean = false, repairing: Boolean = false) {
@@ -117,7 +118,7 @@ internal class StoreTransactions(
         launchWork {
             try {
                 if (redownload) clearFailedDownload(item)
-                val prepared = ready()
+                val prepared = ready(intent.catalog)
                 change(initial.requestToken) { it.copy(downloadingArchive = false) }
                 if (!prepared) {
                     change(initial.requestToken) { if (it.cancelRequested) it.copy(phase = "Cancelled", error = null, message = "已取消")

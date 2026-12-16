@@ -1511,15 +1511,14 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     if (cancel_requested && !cancel_blocked) {
         alpm_trans_interrupt(handle);
     }
-    struct file_repair files = { .directory = -1 };
-    if (repair && kind == 1 && !cancel_requested) stage_interrupted_files(&files);
+    struct file_repair *files = repair && kind == 1 && !cancel_requested ? stage_interrupted_files() : NULL;
     /* Empty prepare returns success without advancing libalpm to PREPARED.
      * A confirmed no-op completes without invoking commit on that state. */
     if ((alpm_trans_get_add(handle) || alpm_trans_get_remove(handle)) &&
             alpm_trans_commit(handle, &data) != 0) {
         alpm_errno_t err = alpm_errno(handle);
         int saved = errno;
-        int restored = finish_interrupted_files(&files, 0);
+        int restored = finish_interrupted_files(files, 0);
         pkglog("commit fail alpm=%s errno=%d (%s)", alpm_strerror(err), saved, strerror(saved));
         if (err == ALPM_ERR_FILE_CONFLICTS) {
             for (alpm_list_t *entry = data; entry; entry = alpm_list_next(entry)) {
@@ -1556,7 +1555,7 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         err_reply(fd, id, 7006, recovery_detail);
         return;
     }
-    finish_interrupted_files(&files, 1);
+    finish_interrupted_files(files, 1);
     /* A successful no-op install must also repair a missing exclusion entry. */
     int exclusions_failed = kind == 1 && upgrade_record_targets(handle, plan_pkgs, plan_npkgs);
     alpm_trans_release(handle);

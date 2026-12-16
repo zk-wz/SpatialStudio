@@ -13,13 +13,6 @@ import com.zkwz.spatialstudio.diagnostics.Events
 
 /** Read installed public assets in our own process; never start the cache package. */
 internal object SharedEnvironmentArtifacts {
-    const val allowNetwork = true
-
-    fun available(context: Context): Boolean = try {
-        context.packageManager.getApplicationInfo("com.zkwz.spatialstudio.debugcache", 0)
-        true
-    } catch (_: PackageManager.NameNotFoundException) { false }
-
     fun open(context: Context, artifact: Artifact): InputStream? = try {
         context.packageManager.getResourcesForApplication("com.zkwz.spatialstudio.debugcache").assets
             .open("archives/" + artifact.sha256 + ".artifact", AssetManager.ACCESS_STREAMING)

@@ -321,21 +321,8 @@ class StoreController(
         val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
             it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
         }
-        scope.launch {
-            if (tx.value.inFlight) return@launch
-            val workflow = additionalCapabilities
-            if (workflow != null && !workflow.checkAndRequest(profile?.installationRequirements.orEmpty(), item.name, item.appId) {
-                    installWithPrerequisitesReady(item)
-                }) return@launch
-            installWithPrerequisitesReady(item)
-        }
-    }
-
-    private fun installWithPrerequisitesReady(item: StoreItemSnapshot) {
-        startPlan(StoreTxState.Kind.INSTALL, item) {
-            val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
-                it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
-            }
+        val directory = projectRepository?.currentCatalog
+        fun install() = transactions.plan(StoreTxState.Kind.INSTALL, item, directory) {
             val names = profile?.let(com.zkwz.spatialstudio.pkgman.CandidateProfiles::installationPackages)
                 ?: (item.packageNames.toList() + com.zkwz.spatialstudio.pkgman.CandidateProfiles.entryPolicyPackage)
             if (names.isEmpty()) {
@@ -346,6 +333,13 @@ class StoreController(
             } else {
                 packages.planInstall(names)
             }
+        }
+        scope.launch {
+            if (tx.value.inFlight) return@launch
+            val workflow = additionalCapabilities
+            if (workflow != null && !workflow.checkAndRequest(profile?.installationRequirements.orEmpty(),
+                    item.name, item.appId) { install() }) return@launch
+            install()
         }
     }
 
@@ -363,7 +357,7 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.REMOVE, item, "没有关联包名")
             return
         }
-        startPlan(StoreTxState.Kind.REMOVE, item) { packages.planRemove(names) }
+        transactions.plan(StoreTxState.Kind.REMOVE, item) { packages.planRemove(names) }
     }
 
     fun cancelDownload(request: Long) = transactions.cancelDownload(request)
@@ -400,14 +394,6 @@ class StoreController(
 
     fun iconCacheKey(item: StoreItemSnapshot, file: File): String =
         "${item.generation.metadataHash}:${item.id}:${file.name}:${file.length()}:${file.lastModified()}"
-
-    private fun startPlan(
-        kind: StoreTxState.Kind,
-        item: StoreItemSnapshot?,
-        op: suspend () -> PkgResult<PkgPlan>,
-    ) {
-        transactions.plan(kind, item, op)
-    }
 
     private fun submitLaunch(key: String, launchNotice: String = "", reinitializeWine: Boolean = false,
                              operation: suspend ((String) -> Unit, Boolean) -> StoreLaunchResult): Deferred<StoreLaunchResult> {
@@ -483,32 +469,32 @@ class StoreController(
         return result
     }
 
-    private suspend fun ensurePackageReady(): Boolean {
+    private suspend fun ensurePackageReady(directory: ByteArray?): Boolean {
         compositor.start()
         if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() &&
             supervisor.state.value != SessionState.RUNNING) return false
         if (!provisioner.ensureProvisioned()) return false
         return if (tx.value.kind.removesPackage) launcher.ensurePackageService()
-        else prepareProjectRepository(forPackageTransaction = true)
+        else prepareProjectRepository(forPackageTransaction = true, directory = directory)
     }
 
-    private suspend fun prepareProjectRepository(forPackageTransaction: Boolean = false): Boolean {
+    private suspend fun prepareProjectRepository(forPackageTransaction: Boolean = false, directory: ByteArray? = null): Boolean {
         val repository = projectRepository ?: throw StorePreparationException("尝试访问应用服务失败")
-        val prepared = withContext(Dispatchers.IO) {
-            val use = rootfs.tryAcquireUse() ?: return@withContext false
-            val target = tx.value.item?.takeIf { forPackageTransaction && tx.value.kind == StoreTxState.Kind.INSTALL }
+        val guestPath = withContext(Dispatchers.IO) {
+            val use = rootfs.tryAcquireUse() ?: return@withContext null
             use.use {
-                rootfs.liveRootfsDir()?.let { root ->
-                    if (forPackageTransaction) repository.prepare(root, target?.appId,
-                        cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress)
-                    else repository.prepare(root)
-                } ?: false
+                val root = rootfs.liveRootfsDir() ?: return@withContext null
+                if (!forPackageTransaction) return@withContext repository.prepareGpu(root)
+                val target = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }
+                if (repository.prepare(root, target?.appId, directory,
+                        cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress))
+                    repository.guestRepository else null
             }
         }
         if (forPackageTransaction && tx.value.cancelRequested) return false
-        if (!prepared) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
-        return if (forPackageTransaction) launcher.preparePackageServiceRepository(provisioner, repository.guestRepository)
-        else provisioner.ensureProjectRepository(repository.guestRepository)
+        if (guestPath == null) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
+        return if (forPackageTransaction) launcher.preparePackageServiceRepository(provisioner, guestPath)
+        else provisioner.ensureProjectRepository(guestPath)
     }
 
     companion object {

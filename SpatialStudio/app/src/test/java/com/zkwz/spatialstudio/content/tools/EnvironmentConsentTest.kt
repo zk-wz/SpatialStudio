@@ -11,14 +11,20 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EnvironmentConsentTest {
-    @Test fun startupKeepsCurrentEnvironmentAndOnlyAboutRequestsConfirmation() = runTest {
+    @Test fun startupAsksBeforeDownloadingAndLaterKeepsTheUpdateAvailableInSettings() = runTest {
         val update = PendingEnvironmentUpdate("261102", "261103", canUseCurrent = true)
         var checks = 0
         var installs = 0
         val flow = RootfsInstallWorkflow(this, { error("must not replace rootfs") }, {},
             StandardTestDispatcher(testScheduler), prepare = { installs++ }, checkForUpdate = { checks++; update })
-        flow.prepareExisting(promptForUpdate = false)
+        flow.prepareExisting()
+        runCurrent()
+        assertEquals(RootfsInstallPhase.UPDATE_CONFIRMATION, flow.snapshot.value.phase)
+        assertEquals(update, flow.snapshot.value.update)
         assertNull(flow.snapshot.value.availableUpdate)
+        assertEquals(0, installs)
+
+        flow.deferUpdate(flow.snapshot.value.request)
         runCurrent()
         assertTrue(flow.snapshot.value.canContinue)
         assertEquals(update, flow.snapshot.value.availableUpdate)
@@ -29,13 +35,6 @@ class EnvironmentConsentTest {
         assertEquals(2, checks)
         assertEquals(RootfsInstallPhase.UPDATE_CONFIRMATION, flow.snapshot.value.phase)
         assertNull(flow.snapshot.value.availableUpdate)
-        flow.deferUpdate(flow.snapshot.value.request)
-        runCurrent()
-        assertEquals(update, flow.snapshot.value.availableUpdate)
-        assertEquals(0, installs)
-
-        flow.prepareExisting()
-        runCurrent()
         flow.confirmUpdate(flow.snapshot.value.request)
         assertNull(flow.snapshot.value.availableUpdate)
         runCurrent()
@@ -47,14 +46,16 @@ class EnvironmentConsentTest {
     @Test fun noNewTargetOffersNoUpdateAndAnUnfinishedBaselineCannotBeUsed() = runTest {
         val current = RootfsInstallWorkflow(this, { error("must not install") }, {},
             StandardTestDispatcher(testScheduler), checkForUpdate = { null })
-        current.prepareExisting(promptForUpdate = false)
+        current.prepareExisting()
         runCurrent()
         assertTrue(current.snapshot.value.canContinue)
         assertNull(current.snapshot.value.availableUpdate)
 
         val baseline = RootfsInstallWorkflow(this, { error("must not install") }, { error("must not refresh") },
             StandardTestDispatcher(testScheduler), checkForUpdate = { PendingEnvironmentUpdate("260815", "261214") })
-        baseline.prepareExisting(promptForUpdate = false)
+        baseline.prepareExisting()
+        runCurrent()
+        baseline.deferUpdate(baseline.snapshot.value.request)
         runCurrent()
         assertFalse(baseline.snapshot.value.canContinue)
         assertEquals("261214", baseline.snapshot.value.availableUpdate?.target)
@@ -64,7 +65,9 @@ class EnvironmentConsentTest {
         val flow = RootfsInstallWorkflow(this, { error("must not install") }, {},
             StandardTestDispatcher(testScheduler),
             checkForUpdate = { PendingEnvironmentUpdate("261102", "261102-9", canUseCurrent = true) })
-        flow.prepareExisting(promptForUpdate = false)
+        flow.prepareExisting()
+        runCurrent()
+        flow.deferUpdate(flow.snapshot.value.request)
         runCurrent()
         flow.onSystemUpgrade("261102-2")
         assertEquals("261102-2", flow.snapshot.value.availableUpdate?.source)

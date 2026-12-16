@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.Text
@@ -26,7 +27,9 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceAugment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import com.pico.spatial.ui.platform.ViewPoint
 import com.zkwz.spatialstudio.catalog.StoreCategory
+import com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt
 import com.zkwz.spatialstudio.content.store.*
+import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.storage.permissionActivityResults
 import com.zkwz.spatialstudio.settings.DisplayLanguage
@@ -97,9 +100,14 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
     val route = navigator.route
     val listVisible = route.tab == ManagementTab.APPS && route.detailDesktopId == null
     StoreCatalogRefresh(graph)
+    val workflow = graph.tools.rootfsInstall
+    val install by workflow.snapshot.collectAsStateWithLifecycle()
+    val runtimePending = install.phase == RootfsInstallPhase.CHECKING_UPDATE || EnvironmentUpdatePrompt(workflow, install)
     val showPermissions by graph.onboarding.showPermissions.collectAsState()
-    if (showPermissions) FirstUsePermissions(graph, route.tab == ManagementTab.HOME)
-    else if (route.tab == ManagementTab.HOME) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store)
+    if (!runtimePending) {
+        if (showPermissions) FirstUsePermissions(graph, route.tab == ManagementTab.HOME)
+        else if (route.tab == ManagementTab.HOME) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store)
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
@@ -108,7 +116,8 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
                     if (route.tab == ManagementTab.SETTINGS) SettingsPageHeading(settingsNavigator)
                     else ManagementPageHeading(stringResource(route.tab.labelResource))
                     if (listVisible) {
-                        StoreListControls(controller, store, installedOnly, query, directoryUpdate = graph.storeDirectoryUpdate) { query = it }
+                        StoreListControls(controller, store, installedOnly, query,
+                            directoryUpdate = if (runtimePending) null else graph.storeDirectoryUpdate) { query = it }
                     }
                 }
                 Spacer(Modifier.height(16.dp))

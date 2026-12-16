@@ -5,13 +5,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ResourceCachePreferenceTest {
-    @Test fun existingSettingsDefaultToAutomaticSharingAndPreserveUnknownFields() {
-        val decoded = SettingsCodec.decode("{\"schemaVersion\":1,\"other\":42}")
-        assertTrue(decoded.values.resourceCacheEnabled)
-        val encoded = JSONObject(SettingsCodec.encode(decoded.values.copy(resourceCacheEnabled = false), decoded.document))
+    @Test fun retiredSharingPreferenceDoesNotAffectSettingsOrEraseOlderValues() {
+        val decoded = SettingsCodec.decode("{\"schemaVersion\":1,\"cache.sharedEnabled\":false,\"other\":42}")
+        assertEquals(SettingsCodec.decode("{\"schemaVersion\":1}").values, decoded.values)
+        val encoded = JSONObject(SettingsCodec.encode(decoded.values, decoded.document))
         assertFalse(encoded.getBoolean("cache.sharedEnabled"))
         assertEquals(42, encoded.getInt("other"))
-        assertFalse(SettingsCodec.decode(encoded.toString()).values.resourceCacheEnabled)
     }
     @Test fun unknownSchemaStaysReadOnly() {
         val decoded = SettingsCodec.decode("{\"schemaVersion\":99,\"cache.sharedEnabled\":false}")

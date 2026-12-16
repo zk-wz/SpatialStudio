@@ -3,12 +3,13 @@
   "capability": "wine",
   "versionFile": "etc/spatialdesktop/.environment-version",
   "baselineVersion": "260815",
-  "targetVersion": "261214-1",
+  "targetVersion": "261215",
   "knownVersions": [
     "260815",
-    "261214-1"
+    "261214-1",
+    "261215"
   ],
   "selectedPatches": [
-    "wine-261214-1"
+    "wine-261215"
   ]
 }

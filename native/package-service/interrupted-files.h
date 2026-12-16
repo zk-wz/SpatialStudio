@@ -12,10 +12,11 @@ struct saved_file {
 };
 
 struct file_repair {
+    struct file_repair *next;
     int directory;
     char record[NAME_MAX + 1];
-    char location[PATH_MAX];
     struct saved_file *saved;
+    char location[];
 };
 
 static int repair_filelists_available(void) {
@@ -116,21 +117,23 @@ static void save_interrupted_file(struct file_repair *repair, struct archive *in
 
 /* Use the exact sync package in the prepared transaction, never an arbitrary
  * repository filename or a package that is already installed. */
-static void stage_interrupted_files(struct file_repair *repair) {
+static struct file_repair *stage_interrupted_files(void) {
     const char *root = alpm_option_get_dbpath(handle);
     DIR *db = opendir(root);
-    if (!db) return;
+    if (!db) return NULL;
+    struct file_repair *repairs = NULL;
     struct dirent *item;
-    while (repair->directory < 0 && (item = readdir(db))) {
+    while ((item = readdir(db))) {
         if (strncmp(item->d_name, "interrupted.", 12)) continue;
         int dir = openat(dirfd(db), item->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         if (dir < 0) continue;
         for (alpm_list_t *i = alpm_trans_get_add(handle); i; i = i->next) {
             alpm_pkg_t *pkg = i->data;
             const char *name = alpm_pkg_get_name(pkg);
-            int n = snprintf(repair->record, sizeof(repair->record), "%s-%s", name, alpm_pkg_get_version(pkg));
-            if (n <= 0 || (size_t)n >= sizeof(repair->record) || strchr(repair->record, '/') ||
-                    !empty_or_mtree_only(dir, repair->record) || alpm_db_get_pkg(alpm_get_localdb(handle), name)) continue;
+            char record[NAME_MAX + 1];
+            int n = snprintf(record, sizeof(record), "%s-%s", name, alpm_pkg_get_version(pkg));
+            if (n <= 0 || (size_t)n >= sizeof(record) || strchr(record, '/') ||
+                    !empty_or_mtree_only(dir, record) || alpm_db_get_pkg(alpm_get_localdb(handle), name)) continue;
             alpm_db_t *source = alpm_pkg_get_db(pkg);
             alpm_list_t *servers = source ? alpm_db_get_servers(source) : NULL;
             const char *url = servers ? servers->data : NULL;
@@ -138,30 +141,41 @@ static void stage_interrupted_files(struct file_repair *repair) {
             if (!url || strncmp(url, "file:///", 8) || !filename || strchr(filename, '/')) continue;
             char path[PATH_MAX];
             n = snprintf(path, sizeof(path), "%s/%s", url + 7, filename);
-            if (n <= 0 || (size_t)n >= sizeof(path) || !repair_filelists_available()) continue;
-            n = snprintf(repair->location, sizeof(repair->location), "%s%s", root, item->d_name);
-            if (n <= 0 || (size_t)n >= sizeof(repair->location)) continue;
+            if (n <= 0 || (size_t)n >= sizeof(path)) continue;
+            if (!repairs && !repair_filelists_available()) {
+                close(dir);
+                closedir(db);
+                return NULL;
+            }
+            size_t length = strlen(root) + strlen(item->d_name) + 1;
+            if (length > PATH_MAX) continue;
             struct archive *input = archive_read_new();
-            if (!input) continue;
+            if (!input) break;
             archive_read_support_filter_all(input);
             archive_read_support_format_tar(input);
-            if (archive_read_open_filename(input, path, 65536) == ARCHIVE_OK) {
+            struct file_repair *repair = calloc(1, sizeof(*repair) + length);
+            if (repair && archive_read_open_filename(input, path, 65536) == ARCHIVE_OK) {
                 repair->directory = dir;
+                dir = -1;
+                strcpy(repair->record, record);
+                snprintf(repair->location, length, "%s%s", root, item->d_name);
+                repair->next = repairs;
+                repairs = repair;
                 struct archive_entry *entry;
                 while (archive_read_next_header(input, &entry) == ARCHIVE_OK)
                     save_interrupted_file(repair, input, entry);
-            }
+            } else free(repair);
             archive_read_free(input);
             break;
         }
-        if (repair->directory < 0) close(dir);
+        if (dir >= 0) close(dir);
     }
     closedir(db);
+    return repairs;
 }
 
-static int finish_interrupted_files(struct file_repair *repair, int installed) {
+static int finish_interrupted_record(struct file_repair *repair, int installed) {
     int dir = repair->directory;
-    if (dir < 0) return 1;
     int restored = 1;
     while (repair->saved) {
         struct saved_file *file = repair->saved;
@@ -194,6 +208,17 @@ static int finish_interrupted_files(struct file_repair *repair, int installed) {
         rmdir(repair->location);
     }
     close(dir);
+    return restored;
+}
+
+static int finish_interrupted_files(struct file_repair *repairs, int installed) {
+    int restored = 1;
+    while (repairs) {
+        struct file_repair *repair = repairs;
+        repairs = repair->next;
+        if (!finish_interrupted_record(repair, installed)) restored = 0;
+        free(repair);
+    }
     return restored;
 }
 

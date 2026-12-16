@@ -27,6 +27,53 @@ static void emit_snapshot(const char *id) {
     }
 }
 
+/* Two earlier repair_install calls can leave separate records for the same
+ * installation plan. A failure must put both payloads back for a retry. */
+static void interrupted_add_fixture(void) {
+    const char *db = alpm_option_get_dbpath(handle);
+    const char *root = alpm_option_get_root(handle);
+    char url[PATH_MAX], path[PATH_MAX], original[2][PATH_MAX], backup[2][PATH_MAX];
+    assert(snprintf(url, sizeof(url), "file://%s", db) < PATH_MAX);
+    assert(!alpm_db_add_server(alpm_get_syncdbs(handle)->data, url));
+    assert(snprintf(path, sizeof(path), "%susr", root) < PATH_MAX);
+    assert(!mkdir(path, 0700) || errno == EEXIST);
+    alpm_list_t *add = alpm_trans_get_add(handle);
+    for (int i = 0; i < 2; i++, add = add->next) {
+        alpm_pkg_t *pkg = add->data;
+        const char *name = alpm_pkg_get_name(pkg);
+        assert(snprintf(backup[i], PATH_MAX, "%sinterrupted.%d", db, i) < PATH_MAX);
+        assert(!mkdir(backup[i], 0700));
+        assert(snprintf(path, PATH_MAX, "%s/%s-%s", backup[i], name, alpm_pkg_get_version(pkg)) < PATH_MAX);
+        assert(!mkdir(path, 0700));
+        assert(snprintf(original[i], PATH_MAX, "%susr/%s", root, name) < PATH_MAX);
+        FILE *file = fopen(original[i], "wb");
+        assert(file && fputs("cut", file) >= 0 && !fclose(file));
+
+        assert(snprintf(path, PATH_MAX, "%s%s", db, alpm_pkg_get_filename(pkg)) < PATH_MAX);
+        struct archive *out = archive_write_new();
+        assert(out && !archive_write_set_format_ustar(out) && !archive_write_open_filename(out, path));
+        struct archive_entry *entry = archive_entry_new();
+        archive_entry_set_pathname(entry, original[i] + strlen(root));
+        archive_entry_set_filetype(entry, AE_IFREG);
+        archive_entry_set_size(entry, 6);
+        assert(!archive_write_header(out, entry) && archive_write_data(out, "cutoff", 6) == 6);
+        archive_entry_free(entry);
+        assert(!archive_write_free(out));
+    }
+    for (int installed = 0; installed <= 1; installed++) {
+        struct file_repair *files = stage_interrupted_files();
+        for (int i = 0; i < 2; i++) assert(access(original[i], F_OK) && errno == ENOENT);
+        assert(finish_interrupted_files(files, installed));
+        for (int i = 0; i < 2; i++) {
+            if (installed) assert(access(backup[i], F_OK) && errno == ENOENT);
+            else {
+                struct stat st;
+                assert(!stat(original[i], &st) && st.st_size == 3);
+            }
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     /* Check compatibility with metadata actually emitted by the host libalpm. */
     DIR *installed = opendir("/var/lib/pacman/local");
@@ -343,6 +390,7 @@ int main(int argc, char **argv) {
         assert(alpm_add_pkg(handle, i->data) == 0);
     assert(alpm_trans_prepare(handle, &data) == 0);
     assert(capture_plan() == 0);
+    interrupted_add_fixture();
     assert(alpm_trans_release(handle) == 0);
     snprintf(plan_tx, sizeof(plan_tx), "add-fixture");
     snprintf(plan_hash, sizeof(plan_hash), "add-hash");

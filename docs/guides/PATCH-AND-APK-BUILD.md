@@ -50,7 +50,9 @@ versions/environment-patch-releases/
 
 制作 261215 通用更新：在锁定的构建镜像内执行 `scripts/build-mesa-linux.sh`、`scripts/fetch-xkbdata-linux.sh`，将 `gpu-mesa.tar.zst`、`xkb.tar.zst`、`mesa-26.3.2.tar.xz`、`xkeyboard-config-2.49.tar.gz`、`yay_13.1.0_aarch64.tar.gz`、`yay_13.1.0_LICENSE` 放进同一个缓存目录。来源和摘要见 `versions/manifest.json`。运行 `python3 environment-patches/261215/build.py --cache <目录>`。Wine 单独使用 `bash environment-patches/wine-261215/build.sh`，两个产物分别在各自的 `workspace/final/`。
 
-先在隔离安装标识验证，正式发布仍用 `AppCenterServer/scripts/publish-artifact.py` 及匿名下载复核。两份 `artifact.json` 都落盘并核对后，通用清单 `knownVersions` 追加 `261215`、`selectedPatches` 追加 `261215`；Wine 清单 `knownVersions` 追加 `261215`、`selectedPatches` 改为 `["wine-261215"]`。两者 `targetVersion` 均改为 `261215`，再运行 `python3 scripts/initial-software/prepare.py --require-verified-coverage` 并重新制作组件。未发布前不得填写推测的下载地址，也不要把工作区成品装入 APK。
+先在隔离安装标识验证。正式发布可用 `AppCenterServer/scripts/publish-artifact.py`，也可在 GitCode 网页为每个补丁单独创建发行版。无论使用哪种方式，均须匿名下载完整附件、比对大小及 SHA-256 后再登记 `artifact.json`。不得填写推测的下载地址，也不要把工作区成品装入 APK。
+
+工作台 1.1 的[通用清单](../../versions/environment-patches.json)保留首装路径 `260815 → 261214 → 261215`，已有 `261214` 的用户只下载最后一包。[Wine 清单](../../versions/wine-patches.json)只选 `wine-261215`。更换清单后运行 `python3 scripts/initial-software/prepare.py --require-verified-coverage` 并重新制作组件。
 
 以下为执行器模板说明。增量补丁使用[local-script-v1模板](../../environment-patches/templates/local-script-v1/)生成配方，先选择准确的起点、目标、操作步骤及保守空间预算：
 
@@ -104,27 +106,17 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 
 构建静态检查APK中的rootfs镜像和补丁清单与所选配置一致，并确认不含这些归档或负载。安装使用`./scripts/install-linux.sh --configuration Debug --no-launch`；启动、初始化和运行验证按[根目录第4节](../../AGENTS.md#4-修改安装与测试分工)执行。
 
-## 可写共享资源缓存
+## 私有资源缓存
 
-rootfs、最终补丁和虚拟环境使用统一缓存。在“设置→文件→本机文件访问”授予本应用所有文件访问权限后，“下载资源缓存”开关、已用空间和清理按钮才会显示；默认开启的缓存功能会迁移已有下载材料，无需再次选择或授权目录。首次初始化期间未授权时使用应用私有下载空间。初始化完成后点击“开始使用空间工作台”，首页显示权限说明，选择“去授权”可打开同一授权页面。初始环境及补丁成功提交后释放本次首装的下载归档及对应分卷和断点材料。
+rootfs、通用补丁、Wine 及虚拟场景只下载到应用私有目录。授予“本机文件访问”用于跨系统访问文件，不会打开公共缓存。首装提交后释放已消费的下载归档和分卷，不删除已安装环境、HOME、Wine 前缀、凭据或个人场景。
 
-所有SpatialStudio应用统一使用主共享存储的Documents/SpatialStudio/Resources-v1目录，实际绝对路径显示在设置中。普通版、不同applicationId的调试包和Release各自授予本机文件访问权限一次即可共用；权限以系统实时查询为准，不保存已授权布尔值。应用只管理此目录中符合资源协议的文件，不扫描用户文档或读取其它应用私有数据。
+升级保留原私有路径和场景选择。私有副本缺失且已有文件权限时，按需从旧的 `Documents/SpatialStudio/Resources-v1` 只读导入匹配的完整资源。忽略未完成、截断及链接文件；权限撤销或导入失败仍可用 Debug 预置包或原 HTTPS 下载地址。导入沿用[制品检查规则](ARTIFACT-VALIDATION.md)，完成后在私有目录原子改名。不会创建、写回或自动删除旧公共目录，旧版和其他安装可能仍在使用它。
 
-取得资源时先核对本应用完整缓存，再查共享目录，Debug可继续读取已安装的可选预置资源包，未命中才按固定HTTPS来源下载。只有补丁下载字节与APK固定摘要比较；rootfs、空间场景及其他资源不比较摘要，缓存和解包后的成员也不重算摘要。缓存按存在、长度及状态处理，保留正常归档格式和路径边界；共享副本以pending写入，完成长度处理后原子改名为artifact，未完成文件不能参与复用。
-
-授权后以及后续下载使用结束时，自动将已有完整材料复制到共享目录，核验成功后删除可安全移除的本地副本和对应下载中间文件。正在初始化或更新Linux环境时延后清理；虚拟环境的当前候选、加载中和使用中Bundle保留，取消、失败或退出Full进入空闲后再清理。新消费者会等待正在进行的迁移，不因缓存维护而直接安装失败。移动减少的是重复副本占用，仍保留一份可复用的共享材料。
-
-空间不足、权限撤销、复制或校验失败时保留未迁移的本地成品；关闭“下载资源缓存”会停止后续迁移、写回和本地副本清理，已有文件保留。有文件访问权限时，关闭开关后仍可只读复用已校验的共享材料，新取得的私有副本保持本地。重新开启会继续检查尚未迁移的缓存；设置格式未知或不可写时不自动迁移。
-
-Debug可按需读取既有只读预置材料，设置不展示预置包或共享协议的内部信息。只读APK不能通过缓存清理释放，原目录文件保留。普通应用卸载不删除公共缓存目录；重装后重新授予本机文件访问权限即可复用。
-
-授权后显示“资源缓存”标题和一句“保留已下载资源，避免重复下载。”，下方提供“下载资源缓存”开关、已用空间和“清理缓存”；不显示缓存过程进度、目录、文件名或跨应用实现。清理需确认，按快照只删除仍匹配的受管缓存，安装或场景正在使用的文件保留，不触及Linux环境、HOME、凭据或用户文件。
-
-开启缓存且已授权时，每次应用启动会后台核验完整缓存，清理本协议中无人写入的未完成副本和本应用的解包/导入临时文件，再从保留的完整本地材料重建。写入使用跨进程文件锁，其他应用正在写入的文件不清理；旧版无锁标记的临时文件保留供显式清理，不能根据时间猜测其是否仍被使用。尚无完整源文件的资源不自动全量预取，正常使用时按既有路径取得。
+“设置 → 文件 → 资源缓存”无需文件权限。清理须确认，只删除仍与确认时匹配且未被占用的私有下载材料；使用中或正在准备的场景保留。清理不涉及公共目录；不再需要旧缓存时，可在系统文件管理中自行删除。
 
 ## Debug跨验证包共享缓存
 
-可选的“SpatialStudio 调试缓存”是无代码静态资源包，包名为com.zkwz.spatialstudio.debugcache；公开rootfs、最终补丁和空间场景各占一个无压缩asset split。Debug通过PackageManager.getResourcesForApplication在自身进程读取，不启动其它应用。它只能作为只读预置或迁移来源，运行时新下载的材料写入上节的共享目录，不写入已安装APK。
+可选的“SpatialStudio 调试缓存”是无代码静态资源包，包名为com.zkwz.spatialstudio.debugcache；公开rootfs、最终补丁和空间场景各占一个无压缩asset split。Debug通过PackageManager.getResourcesForApplication在自身进程只读获取，不启动其它应用。
 
 普通Debug安装不依赖预置资源包，不封装或上传大文件。需要预置时显式执行下列命令；工具只使用本机已有且大小/SHA-256正确的最终成品，缺失或无效时停止，不自动下载或制作补丁。
 
@@ -135,7 +127,7 @@ python3 scripts/seed-debug-environment.py
 
 也可在Debug安装时显式增加--prepare-debug-cache，先部署预置资源再安装主APK。主机封装缓存位于downloads/debug-artifact-splits；固定rootfs来源为downloads/archlinuxarm/，补丁为所选配方workspace/final/，空间场景为downloads/pico-firmware-environments/published/<场景版本>/<fileName>。空间场景使用与发布见[沉浸场景](SPATIAL-ENVIRONMENTS.md)及[GitCode制品管理](GITCODE.md)。
 
-按需使用预置材料时会复制到统一缓存目录；资源缓存的占用与释放不包括静态资源APK，移除预置材料需在系统中卸载“SpatialStudio 调试缓存”。卸载主应用或清理其数据不删除独立资源包，也不删除共享目录。
+按需使用预置材料时会复制到本应用私有目录。缓存清理不包括静态资源APK，移除预置材料需在系统中卸载“SpatialStudio 调试缓存”。
 
 ## 下载调度与进度
 
@@ -159,7 +151,7 @@ progress.json声明稳定操作id和中英文说明，begin/done/skip必须对�
 
 ## 本地顺序执行与版本提交
 
-已完成引导后，启动时只读核对通用环境版本和连续性记录。只有发现可用更新时，「设置 → 关于」的版本信息下方才显示「运行环境更新」及当前版本和目标版本。点击后选择「立即更新」才开始下载、安装及记版；选择「稍后」保留现状，可在同一位置重新发起。版本异常或安装中断仍按准入规则拒绝，不借确认弹窗补写或重置记录。
+已完成引导后，启动时只读核对通用环境版本和连续性记录。发现可用更新会弹出确认框，选择「立即更新」才开始下载、安装及记版。选择「稍后」或关闭弹窗后仍使用当前环境；无需退出，可在「设置 → 关于 → 运行环境更新」查看版本并重新确认。没有可用更新时，不弹窗也不显示入口。版本异常或安装中断仍按准入规则拒绝，不借确认弹窗补写或重置记录。
 
 每个补丁完整下载、各卷及整体校验并安全解包后才能执行。执行只读本地已验证的包、数据库和公钥，Host准备本地file仓库，定向事务使用pacman -S --needed；不执行-Sy/-Su/-Syu，不回退远程镜像，不自动取钥。缺少文件、依赖、公钥或后置检查失败即停止。下载归宿主下载器，Guest安装脚本不承担网络下载。
 
@@ -185,9 +177,9 @@ Host在Guest外分别保存通用和Wine最后成功版本与pending事务。文
 
 ## Wine独立能力补丁
 
-Wine使用versions/wine-patches.json独立选择版本路径，补丁目录及ID为wine-YYMMDD[-N]，版本字段仍是YYMMDD[-N]。当前只选[Wine 完整包](../../environment-patches/wine-261214-1/README.md)，从未安装基线执行运行库、启动器两组操作与后置检查，再由 Host 记版和刷新目录；只在用户确认额外能力安装或升级时下载和执行。系统初始安装和通用更新不加入Wine队列。
+Wine 使用 `versions/wine-patches.json` 独立选择版本路径，补丁目录及 ID 为 `wine-YYMMDD[-N]`，版本字段仍是 `YYMMDD[-N]`。[Wine 261215 完整包](../../environment-patches/wine-261215/artifact.json)可从未安装基线或 `261214-1` 安装。仅在应用需要、当前能力不满足且用户确认后才执行运行库、启动器两组操作与后置检查，再由 Host 记版和刷新目录。通用环境更新不触发 Wine 更新。
 
-两条链共用固定GitCode成品、完整分卷/整体校验、共享资源缓存、单Host传输队列和既有SRT本地执行入口。Wine首次确认后才向版本文件追加wine=260815未安装基线并建立自己的Host记录，不能据此视为Wine已安装；每包后置检查成功才提交自己的目标日期。公共声明和其它版本行原样保留，已有Wine记录缺失或异常时不重新初始化。
+两条链共用固定GitCode成品、完整分卷/整体校验、私有资源缓存、单Host传输队列和既有SRT本地执行入口。Wine首次确认后才向版本文件追加wine=260815未安装基线并建立自己的Host记录，不能据此视为Wine已安装；每包后置检查成功才提交自己的目标日期。公共声明和其它版本行原样保留，已有Wine记录缺失或异常时不重新初始化。
 
 制作新Wine补丁仍从共享local-script-v1模板生成，例如：
 

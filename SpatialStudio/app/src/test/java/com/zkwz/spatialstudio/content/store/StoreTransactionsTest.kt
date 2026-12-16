@@ -4,6 +4,7 @@ import com.zkwz.spatialstudio.pkgman.PkgEvent
 import com.zkwz.spatialstudio.pkgman.PkgPlan
 import com.zkwz.spatialstudio.pkgman.PkgResult
 import com.zkwz.spatialstudio.pkgman.PkgTxSnapshot
+import com.zkwz.spatialstudio.pkgman.ProjectRepository
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +16,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
 
 class StoreTransactionsTest {
     @Test fun precommitConnectionFailureReconnectsWithoutInventingAnUnknownCommit() = withHarness { h ->
@@ -99,6 +103,65 @@ class StoreTransactionsTest {
         assertTrue(h.state.error.orEmpty().contains("specific database error"))
         assertEquals(0, h.commits)
     }
+    @Test fun confirmedLockRepairKeepsTheSelectedRelease() = repairAfterDirectoryUpdate(ErrorCode.PKG_LOCK_BUSY)
+
+    @Test fun confirmedCommitRepairKeepsTheSelectedRelease() = repairAfterDirectoryUpdate(ErrorCode.PKG_COMMIT_FAILED)
+
+    private fun repairAfterDirectoryUpdate(failure: ErrorCode) = withHarness { h ->
+        val root = Files.createTempDirectory("store-repair").toFile()
+        try {
+            File(root, "bundle.json").writeText("""{"files":[{"filename":"spatial.db","size":1},{"filename":"editor.pkg.tar.xz","size":1}],"packages":[{"name":"editor","version":"1","filename":"editor.pkg.tar.xz"}]}""")
+            File(root, "spatial.db").writeText("1")
+            File(root, "editor.pkg.tar.xz").writeText("1")
+            val archive = File(root, "usr/local/share/spatialdesktop/appcenter/bundles/v1/editor.tar.gz")
+            archive.parentFile!!.mkdirs()
+            check(ProcessBuilder("tar", "--format=ustar", "-czf", archive.path, "bundle.json", "spatial.db", "editor.pkg.tar.xz")
+                .directory(root).start().waitFor() == 0)
+            val digest = MessageDigest.getInstance("SHA-256").digest(archive.readBytes()).joinToString("") { "%02x".format(it) }
+            var published = """{"releaseId":"v1","apps":[{"appId":"editor","desktopId":"editor.desktop","packageName":"editor","version":"1"}],"files":[{"packageName":"editor","filename":"editor.tar.gz","size":${archive.length()},"sha256":"$digest","url":"https://example.invalid/editor.tar.gz"}]}""".toByteArray()
+            val repo = ProjectRepository(null, { published })
+            val source = object : StoreDirectorySource {
+                override fun restore() = null
+                override fun check(currentHash: String?) = StoreDirectorySnapshot("next",
+                    """{"releaseId":"v2","apps":[],"files":[]}""".toByteArray(), emptyList(), "2")
+                override fun save(snapshot: StoreDirectorySnapshot) { published = snapshot.body }
+            }
+            val update = StoreDirectoryUpdate(0, {}, h.scope, source, { _, _ -> })
+            h.ready = { directory -> repo.prepare(root, "editor", directory) }
+            h.download = { repo.validatePreparedPlan(root, plan("editor")) }
+            val pending = CompletableDeferred<Unit>()
+            var first = true
+            h.commitResult = {
+                if (failure == ErrorCode.PKG_COMMIT_FAILED && first) {
+                    first = false
+                    pending.await()
+                    PkgResult.Err(failure, "database unavailable")
+                } else PkgResult.Ok(Unit)
+            }
+            h.controller.plan(StoreTxState.Kind.INSTALL, null, repo.currentCatalog) {
+                if (failure == ErrorCode.PKG_LOCK_BUSY && first) {
+                    first = false
+                    pending.await()
+                    PkgResult.Err(failure, "locked")
+                } else PkgResult.Ok(plan("editor"))
+            }
+            assertTrue(h.state.inFlight)
+            update.request()
+            update.confirm(update.state.value)
+            assertEquals(StoreDirectoryUpdateStage.UPDATED, update.state.value.stage)
+            pending.complete(Unit)
+            assertEquals("InstallRepairConfirmation", h.state.phase)
+            h.controller.confirmInstallRepair(h.state.requestToken)
+            assertEquals("v1", repo.releaseId)
+            assertEquals("Completed", h.state.phase)
+            h.controller.plan(StoreTxState.Kind.INSTALL, null, repo.currentCatalog) { error("removed application") }
+            assertEquals("v2", repo.releaseId)
+            assertEquals("应用缺失", h.state.error)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun confirmedInstallRepairsLockAndDatabaseThenReplansOnce() = withHarness { h ->
         var attempts = 0
         h.controller.plan(StoreTxState.Kind.INSTALL, null) {
@@ -762,11 +825,11 @@ class StoreTransactionsTest {
         var interruptDownload: () -> Unit = {}
         var download: suspend () -> Unit = {}
         var refresh: suspend () -> Unit = {}
-        var ready: suspend () -> Boolean = { true }
+        var ready: suspend (ByteArray?) -> Boolean = { true }
         var reads = 0
         var refreshes = 0
         var readSnapshot: suspend () -> PkgResult<PkgTxSnapshot> = { PkgResult.Ok(snapshot("tx-1", "Completed")) }
-        val controller = StoreTransactions(scope, ready = { ready() }, commit = { _, callback ->
+        val controller = StoreTransactions(scope, ready = { ready(it) }, commit = { _, callback ->
             commits++; event = callback; commitResult()
         }, cancel = { id -> cancelled += id; cancelResult() }, snapshot = { reads++; readSnapshot() },
             afterCommit = { refreshes++; refresh() }, beforeCommit = { download() },
