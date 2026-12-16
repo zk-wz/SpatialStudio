@@ -1,6 +1,6 @@
 # 补丁制作与APK构建
 
-制品策略遵循[制品检查规则](ARTIFACT-VALIDATION.md)：只有补丁下载后比较APK固定摘要；普通应用制作、上传和安装不签名、不验签、不做哈希比较。旧GitCode应用包无需重传。
+按[制品检查规则](ARTIFACT-VALIDATION.md)，环境补丁下载后比较 APK 固定摘要；普通应用的完整归档和分卷按服务随直链提供的摘要比较。旧 GitCode 应用包无需重传。
 
 本指南规定固定rootfs、环境补丁制作与发布、APK下载清单及设备安装。补丁目录为[environment-patches/](../../environment-patches/)，选择入口为[versions/environment-patches.json](../../versions/environment-patches.json)。实现与验收状态见[Phase 8](../progress/phases/phase-8.md)。
 
@@ -96,15 +96,11 @@ artifact.json记录schemaVersion、补丁id和version、完整归档fileName/for
 
 缺失、过期或无效的发布清单应明确指出文件和字段并停止构建，由维护者显式制作发布。不得在普通APK构建中自动制作、上传、更新远端附件或使用本地大包兜底。项目自身Android/Host/Guest代码的必要编译照常执行；项目编译依赖由工具链与正常依赖配置管理，不强制通过补丁制作材料取得。
 
-项目ARM编译头文件和库使用独立sysroot，首次缺少时显式运行`bash scripts/prepare-arm-sysroot-linux.sh`。该工具只读取固定最终rootfs及补丁成品，准备本机编译依赖，不制作补丁、不发布中间材料；普通APK构建只检查并复用已准备的工具链。完成本机配置后，Debug编译与模块边界检查使用：
+[日常 Debug 构建](../../README.md#构建与验证)和 CI 生产组件时从本仓 GitHub Release 获取 [spatial-build.toml](../../spatial-build.toml) 的 `[[asset]]` 锁定的 `arm-sysroot.tar.zst`，仅用于编译链接。切换环境清单会影响[组件选择](VIBELAB.md#github-actions)，不等于需要重做 sysroot。只更新 Mesa 驱动、xkb 数据或 yay 的运行时增量不改变链接输入。
 
-```bash
-source scripts/lib/linux-common.sh
-configure_java_proxy
-bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain
-```
+只有编译输入确需更新时，维护者才在生产机执行 `scripts/prepare-arm-sysroot-linux.sh` 和 `scripts/package-arm-sysroot.py tmp/arm-sysroot.tar.zst`，将新资产发布到本仓 GitHub Release 并同步 `[[asset]]` 的标签与摘要。不要上传到 GitCode，也不要要求日常开发者重制。
 
-构建静态检查APK中的rootfs镜像和补丁清单与所选配置一致，并确认不含这些归档或负载。安装使用`./scripts/install-linux.sh --configuration Debug --no-launch`；启动、初始化和运行验证按[根目录第4节](../../AGENTS.md#4-修改安装与测试分工)执行。
+[仅安装 Debug](../../README.md#debug-真机)前确认本轮打包成功；启动、初始化和运行验证按[根目录第 4 节](../../AGENTS.md#4-修改安装与测试分工)执行。
 
 ## 私有资源缓存
 

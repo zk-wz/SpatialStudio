@@ -11,7 +11,7 @@
   远端存储、通道切换及Android Release发布按用户明确安排分别执行。
 - GitCode仅发布固定原始rootfs、应用完整合集、最终环境补丁、完整空间环境Bundle、2D转全景模型成品及这些制品的分卷；发布命名、大小限制核对、有序分卷、应用及补丁下载的各卷及整体SHA-256、凭据和清理统一按[制品管理](../docs/guides/GITCODE.md)执行。空间环境与2D转全景模型各用独立类别及固定版本，保留原始资源和来源归属；合集恢复清单和公开元数据进入Git，大包与本机凭据不入Git；补丁制作中间材料不上传、不保留对应GitCode直链。
 
-当前开发供给和设备安装实验统一配合Debug APK及testing配置；目录releaseId、包发布与Guest优化构建不表示Android Release。只有用户当轮明确要求才安排Android Release专项，不因应用收录或服务发布自动构建、换装或交接Release命令。
+改 `apps/` 或 `bootstrap/gitcode-app.json` 也会影响 APK 的预制组件。按[工作台构建速查](../AGENTS.md#构建与交付速查)和[GitHub Actions](../docs/guides/VIBELAB.md#github-actions)处理，默认自动复用或重建，不手改组件摘要。工作台 1.0 已发布，[旧版目录与附件](../docs/guides/GITCODE.md#保护旧客户端)须保持可用。应用供给、目录 OTA、Android Release 各自独立，按用户明确要求操作。
 
 默认只做静态代码分析、修改及必要编译打包；涉及客户端代码修改时完成Debug仅安装，应用启动、初始化与测试由用户手动进行。只有用户在当前会话明确授权Agent测试，才执行主机测试、应用启动、真机复验、取证或自动矩阵；下级配方的验证要求只定义验收证据，不能自动扩大授权。未测试项保持待验证，不阻止修改和仅安装交付，不把构建或安装成功写为功能通过。
 

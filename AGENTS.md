@@ -2,13 +2,15 @@
 
 对本项目进行任何修改前，必须自动读取并应用[开发校验决策 skill](.agents/skills/development-validation-policy/SKILL.md)，无需用户专门指定。新增功能不得擅自加入防御性校验；认为必要时先说明检查内容、拒绝条件及影响并取得用户明确确认。已有校验默认保留，不能因无法确认历史原因而自行删除、放宽或绕过，它可能是用户在其他会话或过去修改中明确要求的。只有用户明确指定时才变更相应范围，不把新增校验限制解释为清理历史校验的授权。
 
-制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
+## 构建与交付速查
 
-本文件规定开发、验证和提交要求。首次参与先读核心规范，再按任务查阅对应章节；操作入口见 [README](README.md)。
+- **先看[当前版本与兼容性](README.md#当前版本与兼容性)。** 1.0 已发布。改 1.1 时保留旧用户数据、附件和兼容目录；[环境补丁](docs/guides/PATCH-AND-APK-BUILD.md#apk选择与构建)与[应用中心 OTA](docs/design/APP-CENTER-OTA.md)独立更新。
+- **改 APK：** 在有 `sbk` 的仓库根目录操作。首次 `./sbk init`，日常 `./sbk debug checkModuleBoundaries`。Docker 构建、宿主连接头显；[产物与安装](README.md#构建与验证)按第 4 节执行。
+- **改构建或排查 CI：** 先读 [GitHub Actions](docs/guides/VIBELAB.md#github-actions)。默认自动复用匹配组件或重建，不逐次改锁。新增生成输入要检查 [producer_inputs](spatial-build.toml)；推送代码不等于发布 GitCode、更新目录或送审。
 
 ## 核心规范
 
-1. 在项目根目录使用 WSL2/Linux Bash，复用全局 Linux 工具链和用户缓存；项目源码、下载与产物留在项目内。
+1. 在项目根目录使用 WSL2/Linux Bash，默认使用仓库锁定的 SpatialBuildKit（SBK）。项目源码、下载与交付物留在项目内。
 2. 本机参数只写入不提交的 `spatialstudio.local.toml`，设备操作统一经过 `scripts/adb-linux.sh`。
 3. 改代码前先读当前进展、对应有效设计和已有任务；新增产品能力与重构维护正式设计及引用设计的Plan。用户要求修改或实施时，在同一轮完成必要调查、设计/Plan更新和实现，不以等待新会话为由停在方案；只有用户要求分析或规划时才只做对应工作。关键技术改动先核对官方资料与已有真机证据。
 4. 保持单 SRT 会话、单 Smithay 合成器和 GPU 主路径。
@@ -17,7 +19,7 @@
 7. 按模块完成静态检查并交接待用户测试项；用户明确要求整理工作时才提交，范围按第 8.1 节执行，未明确要求不 push。
 8. 公共规则先于分项操作；每条 Bash 命令和每个正文段落写在一行，由阅读器自动折行。
 9. 应用中心完整下载归档及分卷必须携带服务随直链返回的SHA-256；客户端下载及完整缓存复用后、解包前比较，不匹配或预期摘要缺失则停止，不提交包事务。预期摘要不固化到APK，不恢复目录签名、环境版本绑定、内部包或已安装文件的摘要检查。通用/Wine补丁继续对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，只补下载元数据。Android平台APK签名及其他已有检查保持。详见[制品检查规则](docs/guides/ARTIFACT-VALIDATION.md)。
-10. 应用未发布时，新实现只维护当前本地格式。未明确要求保留旧开发版行为，不为旧摆位、存档、设置或缓存新增迁移标记、旧键双写、读时补写或兼容位姿补偿；必要时直接换格式。保留当前功能、已有校验、已发布制品合同与用户原始文件，不以清数据代替删迁移代码。
+10. 改持久格式前先区分[已发布版本](docs/guides/GITCODE.md#保护旧客户端)和仅开发版。已发布用户的环境、HOME、存档、设置及原始文件须可继续使用；仅开发版格式不额外做兼容层。不以卸载或清数据代替升级。
 
 ## 1. 项目定位
 
@@ -25,7 +27,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 
 默认技术基线：
 
-- `SpatialStudio/` 是唯一 Android/PICO Gradle 根工程，PICO Spatial SDK BOM `6.2.8` 锁定在[版本目录](SpatialStudio/gradle/libs.versions.toml)与[项目清单](versions/manifest.json)。
+- `SpatialStudio/` 是唯一 Android/PICO Gradle 根工程。APK 版本以[项目清单](versions/manifest.json)为准，Spatial SDK BOM 与[版本目录](SpatialStudio/gradle/libs.versions.toml)保持一致。
 - 单APK，使用 [Spatial Runtime](docs/design/LINUX-RUNTIME.md) 作为唯一 Linux 运行时；基础rootfs永久固定为versions/manifest.json中的Arch Linux ARM AArch64 20260815及其原始摘要。APK仅携带国内镜像和补丁成品下载清单；设备只对补丁下载字节比较APK固定摘要，其他资源按传输与归档格式处理。
 - Smithay/Wayland 为显示主线，X11 仅通过后续可选的 rootless XWayland 兼容。
 - Guest Vulkan 使用 Turnip/KGSL，OpenGL 使用 Zink→Turnip；Host 使用 Android vendor GPU 输出 PICO Surface。
@@ -51,11 +53,10 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 
 ### 2.2 命令行环境
 
-- 构建、安装、smoke 和 benchmark 从 WSL2/Linux Bash 发起，复用全局 Android CLI/SDK/NDK、JDK、Gradle/PICO 制品缓存、Rust/Cargo 与可用的 Meson/Ninja/Zig；Arch 额外复用全局交叉编译器和 pacman，Ubuntu 使用项目内受控 Arch 构建域。项目专用 host-proot、ARM sysroot 和交叉库留在项目内，目标包事务不得修改宿主包数据库或密钥环。两发行版统一使用 `scripts/bootstrap-linux.sh` 和 `scripts/build-linux.sh`；入口见 [README](README.md)。
-- Android SDK 与 licenses 由宿主全局工具管理，项目 bootstrap 不安装第二份 SDK/CLI；Gradle资产任务只调用Bash/Linux脚本；APK中的项目程序只使用本轮编译产物，rootfs及环境补丁仅编入已发布成品的下载清单。
+- [默认构建](README.md#首次配置)由 SBK 管理容器工具链、SDK/NDK 和缓存，不要求宿主安装 Android SDK 或 pacman。仅已配齐工具链的 Linux 主机使用[自部署](docs/guides/CONFIGURATION.md#全局编译工具链)。不要直接改容器内的源码副本或快照。
+- ARM 编译输入按 `spatial-build.toml` 获取；日常构建不制作 rootfs、环境补丁或应用合集，不修改宿主包数据库或密钥环。
 - 本机覆盖项从 `spatialstudio.local.toml` 读取，标准工具链环境变量与 PATH 用于全局自动发现，Git 只分发参考配置。不得硬编码机器路径、设备序列号或 ADB 地址/端口；业务配置不得使用散落环境变量绕过 schema。
-- 设备入口使用 `scripts/adb-linux.sh` 和 Linux adb 客户端；WSL2 NAT 下可按配置启动 Windows adb USB 服务，防火墙仅放行当前 WSL NAT 子网。
-- 正式入口禁止调用 Windows PowerShell 或 `cmd.exe`。本地模拟器可按配置启动 Windows X Server；引入其它 Windows 工具前先扩展并校验配置 schema。
+- [设备连接](docs/guides/CONFIGURATION.md#adb-连接)由宿主提供。WSL2 使用 Windows USB 时走 SBK 的 `wsl-adb`，不改防火墙。正式入口禁止调用 Windows PowerShell 或 `cmd.exe`。
 - 后台脚本使用绝对工具路径或自行探测，不依赖交互终端的 PATH。
 - 浏览器自动验证显式使用无头模式（如 `headed: false`），不以有界面浏览器或图形包装器作为失败回退，不为浏览器验证安装宿主图形库。关闭标签页后须核对本轮启动的浏览器进程已退出；遗留进程只按核实的实例/PID关闭，不批量终止用户浏览器。
 
@@ -68,7 +69,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 | 持久凭据与密钥 | `.secrets/`；Git忽略，文件0600、目录0700，令牌/签名私钥/开发证书及密钥环不得放在tmp或构建清理目录，独立备份 |
 | 大文件下载 | `downloads/`；不提交下载内容 |
 | 项目专用工具与构建域 | `tools/`；全局工具不复制进项目，不提交工具产物 |
-| 平台上游源码 | `upstream/`；Smithay、宿主构建工具 host-proot 使用 submodule，补丁放 `upstream/patches/`，tarball 缓存不提交 |
+| 平台上游源码 | `upstream/`；Smithay 使用 submodule，补丁放 `upstream/patches/`，tarball 缓存不提交 |
 | 应用构建文件 | `AppCenterServer/apps/<应用或套件>/workspace/`；下载、源码、sysroot、编译与产物均留在该目录，不提交 |
 | Android/PICO 工程 | `SpatialStudio/` |
 | 项目文档 | 根目录只保留 `README.md` 和 `AGENTS.md`；中文操作指南放在 `docs/guides/`，目标设计与重构规格放在 `docs/design/`，本机插件生成的 Agent 指令放在 `docs/agent-context/`，研究与进展保留各自目录；项目文档全量提交，本机插件指令沿用安装器管理的本地排除规则 |
@@ -76,7 +77,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 - 共享工具及其标准用户缓存可以位于项目外；项目专用下载、源码、产物和临时脚本留在仓库内，脚本中的项目路径使用相对路径。
 - Git 跟踪文件不得包含项目外文件副本、本机绝对路径、设备序列号、IDE/SDK 安装位置或机器枚举结果。本机状态只放在项目内被忽略的配置或上述缓存目录。
 - 入库的上游内容必须使用固定 URL/hash、submodule 或补丁流程；调研记录公开链接和独立结论，不复制项目外本机文件作为输入或证据。
-- 宿主 host-proot、Mesa、Smithay和第三方依赖锁定版本、commit/hash，记录许可证；补丁制作方法和源码修改进入Git，不要求其他开发者复现补丁构建或取得制作机中间材料。APK构建直接复用已发布补丁成品的清单。
+- Mesa、Smithay 和第三方依赖锁定版本、commit/hash，记录许可证；补丁制作方法和源码修改进入 Git，不要求其他开发者复现补丁构建或取得制作机中间材料。
 - 原始rootfs固定为20260815、829367415字节及SHA-256 42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319，统一由versions/manifest.json定义；APK或补丁升级均不修改、重制或滚动替换。APK编入多条返回相同字节的国内固定镜像直链，未安装时依次尝试，完整下载后才解包；已有环境不重装。软件仓库镜像不能冒充rootfs镜像，实际直链须在大陆无VPN网络验收；原始摘要作为来源记录，不作rootfs安装门槛。高级用户可在终端自行升级，不能据此改变产品初始基线或覆盖其环境。
 - SRT guest 保持干净的 PATH、pkg-config 和 LD 配置，避免 Termux Bionic 头文件或库污染 Arch glibc。
 
@@ -135,13 +136,13 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 
 ## 4. 修改、安装与测试分工
 
-当前构建、应用部署、诊断、smoke、benchmark 和实验统一使用 Debug APK 与本地 testing 供给。只有用户当轮明确要求 Android Release 专项，才构建、安装、运行或交接 Release；应用收录、软件包发布和目录 `releaseId` 均不构成该授权。
+日常开发使用 Debug APK，默认用公开供给，只有显式指定的测试合集走本地服务。只有用户当轮明确要求 Android Release 专项，才在本地构建、安装、运行或交接 Release；应用收录、软件包发布和目录 `releaseId` 均不构成该授权。获准推送后，按[工作流](docs/guides/VIBELAB.md#github-actions)区分自动验包与发布。
 
 ### 4.1 默认静态修改、构建和安装，测试由用户进行
 
 - 代码修复或修改后，完成静态检查、Debug 编译打包和安装，再交用户手动启动和测试。默认使用 `./scripts/install-linux.sh --configuration Debug --no-launch` 安装，不自动启动应用。
 - 用户另有要求时，以用户要求为准；纯文档修改不触发构建或设备操作。
-- 构建使用仅编译打包及静态检查的任务，例如加载 `scripts/lib/linux-common.sh` 后执行 `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`；不得默认运行包含测试的完整 `build-linux.sh`、单元测试、smoke、回归、benchmark 或探针。只有补丁下载完成后比较APK固定摘要；不得用本机发布目录的签名、环境版本、应用清单或本地产物历史哈希阻断APK编译，不要求为编译准备应用合集或同步应用服务。Android平台要求的APK签名保持。
+- 仅编译打包与静态检查用[日常构建入口](README.md#构建与验证)，确认本次成功导出 `tmp/sbk/app-debug.apk` 再安装。不要把 `./sbk exec` 内单独编译的结果当成宿主已导出的 APK。不得默认运行包含测试的完整 `build-linux.sh`、单元测试、smoke、回归、benchmark 或探针。
 - 安装授权只涵盖部署和确认安装结果，不包含启动或重启应用、运行 Guest、打开或关闭窗口、注入输入、截图取证、运行设备测试或自动初始化 rootfs。安装后不得为了“确认可用”追加运行操作。
 - 只有用户在当前会话明确要求或允许 Agent 自行测试验证时，才在授权范围内运行测试；修改、修 bug、安装、完成任务、阶段 Gate、模块规则及 skill 的验证要求均不构成测试授权，历史会话授权不自动沿用。“我来手动测试”表示 Agent 交付安装后停止测试；不得解释为仍需 Agent 完成基础启动或动态验证，也不得反复索取测试授权。
 - 未自行测试时交接“已静态检查/已构建/已安装，运行未验证，待用户手动测试”，只报告实际完成项并列出与本轮改动直接相关的手动检查；不因缺少 Agent 动态验证阻止安装交付，也不把修改完成、编译或安装成功写成故障已解决、应用可用或设备 Gate 通过。
@@ -272,7 +273,7 @@ GitCode制品仅包含最终基础rootfs、应用中心完整安装合集、最�
 
 APK构建只校验并编入rootfs镜像和所选补丁成品的下载清单，不包含rootfs、补丁归档或补丁运行负载。已有完整发布清单时直接使用，不执行补丁制作、不下载或重新打包成品、不要求本机制作材料；缺项时明确停止并由维护者显式制作发布。项目自身代码照常编译。环境兼容按固定基础镜像版本、日期环境版本、runtime、架构及真实依赖判断，仅在补丁下载后对比APK内预置的各卷及整体SHA-256，不比较解包成员或已安装文件摘要。
 
-运行时检查rootfs安装状态和环境版本，仅下载当前路径需要的补丁并按序安装；版本相同或更高不下载、不降级。首次rootfs传输期间不下载补丁；镜像下载完成、进入本地解包复制后启动补丁预取，安装前一包时可下载后续包。到达尚未下载完的补丁时显示真实下载进度，补丁下载摘要比较及组装完成后再安装。下载队列与Guest安装互不阻塞，Guest写入保持单事务和单SRT。
+启动发现通用环境更新时先询问，选「稍后」可在本次使用中从「设置 → 关于 → 运行环境更新」继续；已达目标不下载、不降级。按[安装顺序](docs/guides/PATCH-AND-APK-BUILD.md#本地顺序执行与版本提交)和[私有缓存规则](docs/guides/PATCH-AND-APK-BUILD.md#私有资源缓存)处理。下载队列与 Guest 安装互不阻塞，Guest 写入保持单事务和单 SRT。
 
 每个成品包含完整执行内容和依赖，安装阶段仅用本地file仓库，禁用包/数据库签名和内容哈希验证，不生成或导入应用仓库密钥，不执行-Sy/-Su/-Syu或联网取钥。逐包后置检查成功才原子记版，失败即停，保留用户数据，不自动回滚、降级、补偿或恢复旧环境。版本文件缺失、公共声明或路径异常时拒绝更新；通用版本及wine版本分别校验自身行与独立Host记录，某行修改/不匹配只停止对应链及其预取，不补写、不重置，也不通过另一能力改写它。各链只修改自己的行，其余字节保持，文件仍原子发布。覆盖包须验证正式配置代表的来源、用户变体与中断状态；正式配置固定引用成品清单。
 

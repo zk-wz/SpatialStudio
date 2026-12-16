@@ -12,30 +12,30 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 - 从项目根目录的 WSL2/Linux Bash 执行命令，默认由 SpatialBuildKit 提供 Docker 工具链和缓存。
 - 本机参数写入不提交的 `spatialstudio.local.toml`，设备操作统一使用 `scripts/adb-linux.sh`。
-- 当前开发与实验使用Debug。新能力与重构先完善[正式设计](docs/design/SPATIAL-DESKTOP.md)，再制定引用设计的Plan并由新会话实施；开工先读[当前进展](docs/progress/progress.md)及相关已有任务，不默认继续追加Phase。构建/仅安装及测试授权按协作约定执行。
+- 开工先读[当前进展](docs/progress/progress.md)和相关任务。新能力与重构先完善[正式设计](docs/design/SPATIAL-DESKTOP.md)和实施计划。日常使用 Debug，安装、启动和测试按协作约定执行。
 - Git 提交由用户明确要求整理工作时触发；完整协作要求见 [AGENTS.md](AGENTS.md)。
 
 ## 首次配置
 
-默认使用 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit)：宿主只需 x86-64 Linux、Git、Python 3.11+、Docker 与可读取本仓 Release 的 `gh`。无需宿主 SDK、IDE 或 `spatialstudio.local.toml`。设备需要 PICO OS 6.3+。非默认配置见[本机配置指南](docs/guides/CONFIGURATION.md)。
+在包含 `sbk` 的仓库根目录操作，不是内层 `SpatialStudio/`。默认使用[锁定的 SpatialBuildKit](spatial-build.toml)：x86-64 Linux / WSL2、Git、Python 3.11.4+、Docker 和能读取本仓 Release 的 `gh`。不需要宿主 Android SDK、IDE 或本地配置文件。非默认配置见[本机配置指南](docs/guides/CONFIGURATION.md)。
 
-## 2026-12-15 迁移记录
+## 当前版本与兼容性
 
-- **构建与设备分离。** Spatial SDK 升至 6.3.4，目标设备需 PICO OS 6.3+。在 x86-64 Docker 环境使用 `./sbk init`、`./sbk debug`，产物为 `tmp/sbk/app-debug.apk`。`./sbk pico device list` 使用宿主机的 PICO CLI 和 ADB，不要求构建容器直连 USB。
+- **已发布 1.0，开发版 1.1。** [工作台版本](versions/manifest.json)与应用中心目录版本、环境版本各自独立。当前 Spatial SDK 6.3.4，目标设备需 PICO OS 6.3+。新目录按客户端版本分流，默认及 1.0 仍需可用；见[应用中心 OTA](docs/design/APP-CENTER-OTA.md)。
 - **运行环境与 APK 分离。** Arch Linux ARM 客体改由 SRT 承载，不再经 PRoot 启动。构建客体时才需要容器内的 pacman 和 fakeroot；使用锁定组件构建 APK 不会重建客体。Windows 应用仍需 QEMU 用户态翻译，不能把移除 PRoot 理解为移除 QEMU。显示链使用 Smithay `96e0fa26` 的 Android EGL 适配及 xkbcommon 1.13.3。
 - **环境更新。** 工作台 1.1 的通用环境和可选 Wine 均指向 `261215`。已有 `261214` 环境只需增量包。启动提示更新时可选「稍后」，不用退出，从「设置 → 关于 → 运行环境更新」即可继续。Wine 按应用需求单独安装，不随通用环境强制更新。1.0 仍使用原来的固定附件。详见 [GitCode 与旧版兼容规则](docs/guides/GITCODE.md)和 [Windows 运行链](docs/research/wine-windows-compatibility.md)。
-
-在 B3110 上覆盖安装 Debug 包后，验证了 12 次页面切换和 4 个终端。隔离包另测了新旧 Wine 前缀的 64 位 D3D11 和 32 位 D3D9；不代表线上包已切换，也没有可报告的应用帧率样本。
 
 ## 构建与验证
 
 ```bash
-./sbk init                        # 首次：共享 SDK/NDK，设备工具走宿主 PATH
-./sbk debug                       # tmp/sbk/app-debug.apk
-./sbk pico device list
+./sbk init                         # 首次初始化 Docker 构建环境
+./sbk debug checkModuleBoundaries  # 编译 Debug、检查模块边界，导出 tmp/sbk/app-debug.apk
+./sbk pico device list             # 可选：在宿主上列出头显，不要求容器直连 USB
 ```
 
-默认从本仓 Release 获取按 SHA-256 锁定的 ARM 头文件和链接库，不在日常构建或 Actions 里解包整个 rootfs。设备首次安装仍按清单下载运行环境。需重制编译输入时，在生产机依次执行 `scripts/prepare-arm-sysroot-linux.sh` 和 `scripts/package-arm-sysroot.py tmp/arm-sysroot.tar.zst`，更新锁及私有 Release；见[补丁指南](docs/guides/PATCH-AND-APK-BUILD.md)。
+**提交前看改动类型，推送后看 [Android 工作流](docs/guides/VIBELAB.md#github-actions)。** 普通界面改动通常复用已有组件；改原生代码、应用配方、环境清单等生产输入，Actions 找不到匹配组件时会自动重建。无需每次改锁、手动发 Release 或上传 GitCode。Debug 编译成功不等于独立 Release 已验包。
+
+SBK 从本仓 GitHub Release 获取[锁定的 ARM 编译输入](docs/guides/PATCH-AND-APK-BUILD.md#apk选择与构建)。日常构建不解包整个 rootfs；设备首次安装仍按清单下载运行环境。
 
 已部署交叉工具链的 Linux 主机用 `./sbk --local debug`。只构建正式 Android 版本时，`./sbk --local release --tag <组件标签>` 不需要交叉工具链。生成独立源码、验包及手动选择 SHA 见 [VibeLab](docs/guides/VIBELAB.md)。
 
@@ -63,10 +63,10 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 | [APP-CENTER.md](docs/guides/APP-CENTER.md) | 搭建应用供给、维护发布版本与配置入口 |
 | [应用属性](AppCenterServer/apps/APP-ATTRIBUTES.md) | 填写各入口的名称、图标、行为与 Guest 适配 |
 | [GITCODE.md](docs/guides/GITCODE.md) | 最终制品发布、分卷校验、凭据、直链与清理 |
-| [SPATIAL-ENVIRONMENTS.md](docs/guides/SPATIAL-ENVIRONMENTS.md) | Full模式场景选择、共享缓存与场景供给 |
+| [SPATIAL-ENVIRONMENTS.md](docs/guides/SPATIAL-ENVIRONMENTS.md) | Full 模式场景选择、私有缓存与场景供给 |
 | [SPATIAL-SHELL.md](docs/guides/SPATIAL-SHELL.md) | Full窗口边框、任务组、布局、收纳与翻译工具 |
 | [PATCH-AND-APK-BUILD.md](docs/guides/PATCH-AND-APK-BUILD.md) | 固定rootfs网络安装、补丁制作发布、APK清单与顺序更新 |
-| [VIBELAB.md](docs/guides/VIBELAB.md) | 导出中国区云构建源码、独立验包与手动提交 |
+| [VIBELAB.md](docs/guides/VIBELAB.md) | GitHub Actions、组件复用与重建、独立验包和手动提交 |
 | [TEST-CASES.md](docs/guides/TEST-CASES.md) | 测试素材维护、生成和上传 |
 | [DEVICE-APPS.md](docs/guides/DEVICE-APPS.md) | 启动真机管理页、终端、播放器和 Linux 应用 |
 

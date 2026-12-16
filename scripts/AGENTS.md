@@ -5,38 +5,25 @@
 ## 执行授权
 
 - 遵循[根目录第 4.1 节](../AGENTS.md#41-默认静态修改构建和安装测试由用户进行)：默认完成静态分析、修改、Debug 构建和安装，再交用户手动启动和测试；安装使用 `./scripts/install-linux.sh --configuration Debug --no-launch`，不自动启动应用。只有当前会话明确授权 Agent 测试，才运行主机或设备测试、smoke、探针、benchmark、应用启动和取证；下文流程与预算仅在已授权范围内适用。
-- `build-linux.sh` 是包含主机测试的完整 Debug Gate，不作为未授权测试时的默认构建入口；默认加载 `scripts/lib/linux-common.sh`、配置 Java 代理后执行 `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`，保留构建必需的来源、签名、摘要与资产完整性校验。
+- [日常构建](../README.md#构建与验证)使用仓库根的 `./sbk debug checkModuleBoundaries`。`build-linux.sh` 包含主机测试，不是默认入口。改生成器、打包路径或工具版本时先读 [GitHub Actions](../docs/guides/VIBELAB.md#github-actions)。
 
 ## 默认环境
 
-- 所有构建、安装、smoke、bench 和设备操作均从 WSL2/Linux Bash 发起；Arch 与 Ubuntu 共用 `bootstrap-linux.sh` 和 `build-linux.sh`，不保留发行版包装入口，也不向产物泄漏宿主发行版差异。
-- 正式入口不得调用 `powershell.exe`、`pwsh.exe`、`cmd.exe` 或使用 Windows 路径转换。
-- 所有本机差异只写入被 Git 忽略的根目录 `spatialstudio.local.toml`；首次使用从
-  `spatialstudio.local.example.toml` 复制。脚本只通过 `lib/project_config.py` 读取并校验
-  TOML，禁止 `source` 配置、重新引入散落的 `SPATIAL_*` 路径/端口环境变量或在正式入口
-  硬编码 `/mnt/*`、Windows 工具位置和设备序列号。
-- `adb.mode=local` 时由配置指定的全局 Linux adb 直接持有传输；`adb.mode=windows` 时设备 USB
-  归 Windows，`scripts/adb-linux.sh` 自动启动 Windows adb 无界面 daemon，Linux
-  client 再通过配置的 host/port 访问。`server_host=auto` 才解析 WSL 默认路由。Windows
-  防火墙只允许 WSL NAT 子网访问配置端口，不得向任意远端开放。
-  Windows冷启动首次最多等待8秒，启动/停止及连通轮询共用12秒恢复截止时间，须小于设备发现调用方15秒预算；慢启动不能被旧2秒超时截断，Windows服务仍使用配置端口。已有服务不可达时按剩余预算恢复，耗尽后明确失败。
-- Windows X Server 是本地模拟器唯一另一项可执行 Windows 工具。只有
-  `windows.xserver.auto_start=true` 时 `xserver-linux.sh` 才能直接执行配置中的程序和参数；
-  其它 Windows 工具必须先扩展配置 schema、校验与文档，禁止绕过配置直接调用。
-- 编译脚本统一加载 `lib/linux-common.sh`，按本机可选 `[toolchain]`、标准全局环境变量和工具自身发现机制解析 Android SDK/NDK、Java 与 Gradle 用户目录；不依赖 `tools/activate-host.sh`。Python 设备公共层仍优先解析 `scripts/adb-linux.sh`。
-- 复用全局 Gradle/PICO、Rust/Cargo、Android、Java 与 XDG 缓存，不重定向 user.home、ANDROID_USER_HOME 或全局 skill。`TMPDIR` 与临时验证产物固定在项目 `tmp/`；缺失 Zig 时将锁定版本安装到用户数据目录并通过 `~/.local/bin/zig` 共享。
+- 在 WSL2/Linux Bash 从仓库根执行。SBK 默认在 Docker 内构建，`./sbk exec` 在源码副本执行命令，不回写宿主源码或自动导出 APK。非容器自部署见[全局编译工具链](../docs/guides/CONFIGURATION.md#全局编译工具链)。
+- 本机差异只写入 Git 忽略的 `spatialstudio.local.toml`，通过 `lib/project_config.py` 读取，不 `source` 配置。不得硬编码机器路径、设备序列号和服务端口。临时验证产物放 `tmp/`。
+- [设备连接](../docs/guides/CONFIGURATION.md#adb-连接)留在宿主。`scripts/adb-linux.sh` 使用 `adb` 或 `ADB_PATH`，Windows 持有 USB 时用 `wsl-adb`。正式入口不调用 PowerShell 或 `cmd.exe`，不另起跨主机 ADB 服务。
 
 ## 构建入口
 
 中国区云构建使用[独立导出](../docs/guides/VIBELAB.md)。生产输入来自开发提交的干净检出，发布侧不运行开发脚本；工具应用、调试缓存、签名和本机配置不导出。变更模块依赖或生产物时同步 `vibelab/` 的模板、映射和包核对。只有本轮明确要求发布工程构建时执行，不自动送审。
 
-- 空间场景的完整原始Bundle通过publish-spatial-environments.py调用通用最终制品发布器，全部匿名完整摘要核验后原子生成versions/spatial-environments.json；正常APK只复制该目录，不提取固件、不上传/下载场景负载。设备端与rootfs/补丁共用可写共享缓存；主机只有显式预置时才封装无代码asset splits，材料缺失不自动补下载，不在安装过程中授权目录或启动应用；操作见[沉浸场景](../docs/guides/SPATIAL-ENVIRONMENTS.md)。
+- 空间场景发布后由 `versions/spatial-environments.json` 指定正式附件。APK 只收录目录；设备端与 rootfs、补丁一样使用[私有缓存](../docs/guides/PATCH-AND-APK-BUILD.md#私有资源缓存)。主机只在显式预置时封装无代码 asset splits；操作见[沉浸场景](../docs/guides/SPATIAL-ENVIRONMENTS.md)。
 
 - `prepare-usvg-linux.sh`：校验manifest固定的公开crate和补丁hash，生成共享SVG库构建源；Gradle的原生/Guest Rust任务和完整构建先执行，直接Cargo操作也需先准备。源码修改只放上游补丁，不改注册表缓存。
 
 - `fetch-shared-fonts-linux.sh`：字体制作归显式补丁维护入口，结果随最终补丁成品提供；普通APK构建不通过该入口下载补丁制作材料或重复打包字体负载。
 
-- `bootstrap-linux.sh`：Arch/Ubuntu 共用初始化入口，校验已有全局 SDK/NDK/JDK，复用全局 Rust、Cargo 工具、Meson/Ninja/Zig；缺失 Cargo 工具进入全局 Cargo home，缺失 Zig 进入用户数据目录。宿主 PRoot/talloc 从锁定源码构建到 `tools/host-proot/`，保留 loader 地址约束；Arch 仅准备项目签名 keyring，不下载第二套宿主环境，Ubuntu 才准备固定 `tools/arch-host`。
+- `bootstrap-linux.sh` 检查已有开发工具链并准备 Rust、Zig。SBK 的 APK 入口是 `scripts/spatial-build.sh`，通过 `scripts/prepare-native.sh` 准备原生编译依赖，日常不运行客体制作流程。
 - 项目Zig编译缓存默认放tools/zig-cache-global，标准ZIG_GLOBAL_CACHE_DIR可显式覆盖；清空项目工具目录即可排除旧Zig对象，已安装的全局编译器保留。
 
 - `fetch-mesa-source-linux.sh`：从统一版本配置取得固定Mesa源码并核对原始摘要，用于源码维护或已授权的源码检查；Guest驱动和依赖由已发布最终补丁成品提供，普通APK构建不重新制作其负载。
@@ -44,7 +31,7 @@
 - `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；默认先执行统一 bootstrap，使用全局 Gradle/PICO 缓存增量构建，保留 Rust fmt/test、Gradle assemble/test/模块边界、arm64-only、16K LOAD、JNI 和资产检查。另以固定 rustc --test 编译 wayland-core/stop_barrier.rs 的生产状态机，输出只放项目 tmp；Android 依赖 crate 的主机排除不能跳过该故障回归。
   `test-window-close-linux.sh` 链接生产 peer_process.rs，实测 Unix socket 子进程 pidfd 身份、
   信号与退出；SO_PEERPIDFD 不可用必须报失败，不能把未运行的身份检查算通过。
-- `run-arch-linux.sh`：有全局 pacman 时直接复用 Arch 宿主工具，否则进入固定 Arch 构建域；由 launcher 内部设置构建模式，不作为本机配置入口。ARM 目标依赖统一经 `lib/arch-build-common.sh`，使用项目 keyring、数据库、缓存与 sysroot，不写宿主包状态。
+- `run-arch-linux.sh` 供应用配方、客体维护和专项测试使用，默认在非 root 容器中执行。ARM 目标依赖经 `lib/arch-build-common.sh` 处理，不写宿主包状态。
 - `run-arch-native-linux.sh`：在支持用户/挂载命名空间的Linux开发机原生执行同一项目Arch工具链，保持真实UID和固定`/work`，启动构建代码前清除全部命名空间能力。挂载随进程树退出回收，宿主不支持时明确失败；该入口只用于开发机构建，目标设备仍使用单SRT会话。
 - Host libmpv 由 Gradle 直接调用 `build-libmpv-android-linux.sh`，复用宿主全局 autotools/Ninja 和 Android NDK，不为这条 Android 交叉编译路径初始化另一份宿主软件包。
 - Gradle资产任务只调用Bash/Linux脚本；读取固定rootfs国内镜像清单和versions/environment-patches.json选中配方的artifact.json，仅编入链接、版本、大小、摘要及有序分卷元数据。已有发布清单直接复用，不下载rootfs/补丁、不执行补丁制作或打包运行负载，缺少有效清单明确中断；补丁制作和上传使用独立显式入口。
@@ -80,7 +67,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 
 - `smoke-device-linux.sh --configuration Debug`：只读已安装APK摘要、ABI、持久化rootfs状态及foot/yay/AppStream文件；不安装、不启动应用或会话、不创建/关闭窗口、不注入输入、不运行供给事务。缺少环境或版本不匹配时报告失败，保留当前状态。`--full`只增加GPU marker/资产检查，不能证明实际渲染；兼容旧`--skip-install`、`--quick`和`--loop-count`参数，均不能恢复批量开窗。
 
-- `install-linux.sh --configuration Debug|Release [--allow-data-reset] [--no-launch]`：主APK安装成功后显式停止当前Android用户的旧应用进程；脚本不带 `--no-launch` 会随后启动新版，Agent 默认传 `--no-launch` 停止后不启动，安装后不追加启动或测试；只有当前会话明确授权运行时才省略该参数。普通Debug仅安装主APK，不依赖或自动部署预置资源包；显式--prepare-debug-cache时先用本机完整已校验成品准备无代码base及静态splits，缺材料停止，不自动补下载。设备缓存复用用户在欢迎页或设置授予的本机文件访问权限，Debug与Release均按开关自动写回并在核验后清理空闲副本；安装不授予权限、不主动触发迁移、不启动Guest或改写版本。
+- `install-linux.sh --configuration Debug|Release [--allow-data-reset] [--no-launch]`：Debug 优先使用 `tmp/sbk/app-debug.apk`，先确认是本次导出的产物。默认保留 `--no-launch`，安装后停止旧进程，不启动或测试。仅显式 `--prepare-debug-cache` 使用已有成品准备无代码资源包，缺材料不自动下载。安装不授予权限、不迁移数据、不改环境版本；旧公共缓存按需只读导入。
   指定独立验证包使用`--apk <项目内Debug.apk> --no-launch`，该入口不允许清数据或自动启动，安装身份来自明确指定的APK；`seed-debug-environment.py`显式严格补齐缓存，文件缺失/损坏或封装/签名/摘要失败非零退出。资源APK经统一ADB安装，客户端通过公开资源API在自身进程读取，不启动其他组件或修改系统开关，不写其他应用私有目录或用户HOME；只封装固定公开归档，缓存组件不随验证包卸载或清理数据而删除。
   用户交接默认不附带`--allow-data-reset`，签名冲突时保留数据并停止；明确允许清除且有可用备份与恢复方案时才使用。Release不包含Debug本地应用中心配置，重装rootfs不恢复此前下载的应用；正式来源未接通时不能把Release静态smoke交接为应用功能验收。
   只有明确的签名冲突且显式允许时才卸载重装；其它失败必须保留数据。Release 强制

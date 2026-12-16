@@ -21,14 +21,10 @@ git ls-remote --exit-code origin refs/heads/vibelab
 ## 导出或更新源码
 
 1. 根据[项目约定](../../../AGENTS.md)核对本轮授权、开发提交及工作区归属。开发树有未提交修改时，不擅自提交、藏起或丢弃；需要导出指定已提交版本时使用独立干净检出。工具链、输入来源和官方要求有变化时按指南中的官方链接复核。
-2. 默认通过 [SpatialBuildKit 入口](../../../sbk) 和[组件锁](../../../spatial-build.toml)生成独立快照。`tmp/sbk/snapshot` 会替换，先保全需要的已有结果。只要求导出时交付目录和来源清单后停止。不要把 `prebuilt.tar.gz` 或 APK 当发布源码。
-
-```bash
-./sbk --local snapshot --pinned
-```
+2. 通过 [SpatialBuildKit 入口](../../../sbk)按[导出指南](../../../docs/guides/VIBELAB.md#导出)选择本地命令。`--pinned` 只复现锁定组件，不会自动选择最新匹配项。`tmp/sbk/snapshot` 会替换，先保全需要的已有结果。只要求导出时交付目录和来源清单后停止。不要把 `prebuilt.tar.gz` 或 APK 当发布源码。
 
 3. 保留开发端锁定的 Smithay 补丁和现有工作树。生产失败时按首个错误检查上游重放、ARM sysroot、环境覆盖和 JNI 导出，不用旧二进制替换，不手改通过标记。云端不得执行这些生产任务。
-4. 只验包时用 `./sbk release --pinned`，或运行默认 Android 工作流且不发布。指纹失效要从已提交输入 `./sbk prepare` 或在工作流勾选 `rebuild`，验包后按指南锁定新组件。只有明确授权更新 `vibelab` 才从默认分支勾选 `publish` 或发布版本标签。核对工作流显示的 SHA 与远端一致。不能把普通开发仓库的 push 授权当成发布授权；不覆盖旧提交、不强推、不合并回开发分支。
+4. [GitHub Actions](../../../docs/guides/VIBELAB.md#github-actions) 默认自动匹配组件或重建，不要求逐次更新锁。只有明确授权更新 `vibelab` 才从默认分支勾选 `publish` 或发布版本标签。核对工作流显示的 SHA 与远端一致。不能把普通开发仓库的 push 授权当成发布授权；不覆盖旧提交、不强推、不合并回开发分支。
 
 ## 验证候选并交接
 
