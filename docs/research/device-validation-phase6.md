@@ -1,5 +1,23 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## VS Code 安装中断后修复返回 7007
+
+2026-12-16，Swan 6.3.2，工作台 Debug 1.1，code 1.140.0-8。经授权通过 scripts/adb-linux.sh 只读核对已有安装日志、系统退出记录、本地包数据库、设备暂存包目录清单和文件元数据。未启动应用、重复安装或修改设备，无临时文件需要清理，未涉及 Release。以下为北京时间。
+
+19:22:23 完成卸载。19:22:46 开始新安装事务，没有完成记录。code 包记录目录的变更时间为 19:22:46.323，主程序最后变更为 19:22:52.019，系统在 19:22:52.030 记录工作台 USER REQUESTED / STOP APP。19:25:45 计划安装返回 7002，19:25:50 repair_install 返回 7007。取证时锁文件已不存在，唯一缺少 desc 或 files 的包记录为完全空的 code-1.140.0-8 目录。
+
+设备暂存包包含 .PKGINFO，无 .MTREE。2604 个非目录载荷路径中只存在归档顺序最前面的 13 个，最后的 usr/share/code/code 仅有 206768640 字节，包中应为 216272184 字节。未做文件内容比对。现有 install-repair.h 要求残留记录仅含 mtree，因此在隔离前退出。需同时考虑空记录和已落盘文件，保留原有文件归属与内容匹配保护。修复及重装未验证。
+
+## mpv 安装中断后出现 7007
+
+2026-12-16，Swan 6.3.2，工作台 Debug，用户报告安装 mpv 返回 7007。经授权通过 scripts/adb-linux.sh 一轮只读查看已有包服务日志、工作台事件、系统退出记录和包目录元数据，未启动应用、重试安装或写入设备，未涉及 Release。以下时间为北京时间。
+
+16:26:48 ALPM 记录事务开始，未见对应完成记录。16:26:48.515 系统记录工作台进程退出，原因为 USER REQUESTED / STOP APP。16:26:50.659 新进程冷启动。16:27:03 与 16:27:14 的 plan_install 依次返回 7002 和 7007，详情均为 database snapshot unavailable or locked。取证时 db.lck 已不存在，未见 mpv 本地包记录。16:26 新建的 libcdio-2.4.0-1 本地包目录只有 mtree，缺少 desc 和 files。
+
+[本地数据库读取](../../native/package-service/local-database-integrity.h#L52)无法打开 desc 即失败，[包服务](../../native/package-service/package-service.c#L962)返回 7007，足以阻断新计划。记录与事务写入中断相符，不能据此指认具体停止操作或确定已解包文件范围。未修复，恢复前须查明部分写入范围。
+
+用户确认修复后，18:11:04 工作台记录 commit 返回 7006、conflicting files。原记录已移到 interrupted.*，本地未注册 libcdio 和 mpv，usr/bin/cd-drive 已存在且当地包清单未列出。18:12:35 ldconfig 报告 libcdio.so.21.0.0 截断。只读查看该文件长度为117760字节，项目中同版本包为201160字节。未读取用户文件，也未重试安装。首次修复只隔离元数据，未处理实际文件冲突，后续修复待复验。
+
 ## PICO 系统应用库固定快捷方式
 
 2026-12-16，Swan 6.3.2，SpatialStudio Debug。用户在应用详情点添加，未出现系统确认或新图标。经 scripts/adb-linux.sh 一轮只读查询 HOME、CONFIRM_PIN_SHORTCUT、快捷服务及对应组件，未启动应用、未重新发请求、未改变设置。默认桌面为 com.picoxr.launcher，固定确认由 com.picoxr.systemui 1.6.17（1039473532）的 ShortcutConfirmActivity 处理。系统快捷服务中工作台没有快捷条目。未捕获此次点击的确认日志，无法断言本次点击走到了哪个分支。

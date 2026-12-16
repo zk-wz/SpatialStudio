@@ -623,12 +623,12 @@ class DeviceDebugProvider : ContentProvider() {
                                     require(item.action == com.zkwz.spatialstudio.catalog.StoreAction.INSTALL) { "Application is already installed; use app_center_update" }
                                     controller.requestInstall(item)
                                 }
-                                withTimeout(1_200_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled", "PostProcessingFailed", "LockRepairConfirmation", "LockRepairFailed", "LockRepaired", "DownloadRepairConfirmation") } }
+                                withTimeout(1_200_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled", "PostProcessingFailed", "InstallRepairConfirmation", "LockRepairConfirmation", "LockRepairFailed", "LockRepaired", "DownloadRepairConfirmation") } }
                             }
                             "app_center_remove" -> {
                                 val item = graph.catalog.store.value.installed.single { it.appId == appId }
                                 controller.requestRemove(item)
-                                withTimeout(180_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled", "PostProcessingFailed", "LockRepairConfirmation", "LockRepairFailed", "LockRepaired", "DownloadRepairConfirmation") } }
+                                withTimeout(180_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled", "PostProcessingFailed", "InstallRepairConfirmation", "LockRepairConfirmation", "LockRepairFailed", "LockRepaired", "DownloadRepairConfirmation") } }
                             }
                             "app_center_open", "app_center_open_twice" -> {
                                 val item = graph.catalog.store.value.installed.single { it.appId == appId }

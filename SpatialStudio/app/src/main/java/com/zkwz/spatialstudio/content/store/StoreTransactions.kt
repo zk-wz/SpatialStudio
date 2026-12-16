@@ -10,8 +10,11 @@ import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -29,12 +32,15 @@ internal class StoreTransactions(
     private val repairLock: suspend () -> PkgResult<Unit> = {
         PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "lock repair unavailable")
     },
+    private val commitRepair: suspend (PkgPlan, (PkgEvent) -> Unit) -> PkgResult<Unit>,
+    private val repairInstall: suspend () -> PkgResult<Unit>,
     private val recovery: suspend () -> PkgResult<PkgRecoveryState> = {
         PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "recovery unavailable")
     },
     private val retryPostprocessing: suspend (String) -> PkgResult<Unit> = {
         PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "postprocessing unavailable")
     },
+    private val interruptDownload: () -> Unit = {},
     private val clearFailedDownload: suspend (StoreItemSnapshot?) -> Unit = {},
 ) {
     private data class RetryPlan(val request: Long, val kind: StoreTxState.Kind,
@@ -83,11 +89,12 @@ internal class StoreTransactions(
     fun preparationProgress(phase: String, bytes: Long, total: Long) {
         state.update { current ->
             if (current.phase != "Planning" || current.cancelRequested) current
-            else current.copy(message = when (phase) {
-                "Unpacking" -> "正在解包并校验安装包…"
-                "Verifying" -> "正在校验安装包 SHA-256…"
-                else -> "正在下载安装包 · ${bytes / (1024 * 1024)} / ${total / (1024 * 1024)} MiB"
-            })
+            else current.copy(downloadingArchive = phase == "Downloading" && bytes < total,
+                message = when (phase) {
+                    "Unpacking" -> "正在解包并校验安装包…"
+                    "Verifying" -> "正在校验安装包 SHA-256…"
+                    else -> "正在下载安装包 · ${bytes / (1024 * 1024)} / ${total / (1024 * 1024)} MiB"
+                })
         }
     }
 
@@ -97,18 +104,22 @@ internal class StoreTransactions(
         beginPlan(old, RetryPlan(0, kind, item, op))
     }
 
-    private fun beginPlan(old: StoreTxState, intent: RetryPlan, redownload: Boolean = false) {
+    private fun beginPlan(old: StoreTxState, intent: RetryPlan, redownload: Boolean = false, repairing: Boolean = false) {
         val kind = intent.kind
         val item = intent.item
         val op = intent.op
-        val initial = StoreTxState(kind = kind, item = item, phase = "Planning",
+        val repairDatabase = repairing && old.failureCode in setOf(ErrorCode.PKG_LOCK_BUSY, ErrorCode.PKG_COMMIT_FAILED)
+        val initial = StoreTxState(kind = kind, item = item, phase = "Planning", repairAttempted = repairing,
+            repairFiles = repairDatabase || (repairing && old.repairFiles),
             message = if (kind.removesPackage) "正在准备卸载…" else "正在解析依赖…", requestToken = serial.incrementAndGet())
         if (!admit(old, initial)) return
         retryPlan = intent.copy(request = initial.requestToken)
         launchWork {
             try {
                 if (redownload) clearFailedDownload(item)
-                if (!ready()) {
+                val prepared = ready()
+                change(initial.requestToken) { it.copy(downloadingArchive = false) }
+                if (!prepared) {
                     change(initial.requestToken) { if (it.cancelRequested) it.copy(phase = "Cancelled", error = null, message = "已取消")
                         else it.copy(phase = "Failed", error = "无法准备包服务", message = "无法准备包服务", retryAction = StoreRetryAction.RECONNECT) }
                     return@launchWork
@@ -117,21 +128,51 @@ internal class StoreTransactions(
                     change(initial.requestToken) { it.copy(phase = "Cancelled", message = "已取消") }
                     return@launchWork
                 }
+                if (repairDatabase) {
+                    change(initial.requestToken) {
+                        if (it.cancelRequested) it.copy(phase = "Cancelled", message = "已取消")
+                        else it.copy(phase = "RepairingInstall", message = "正在尝试修复…")
+                    }
+                    if (state.value.phase != "RepairingInstall") return@launchWork
+                    val lock = if (old.failureCode == ErrorCode.PKG_LOCK_BUSY) repairLock() else null
+                    val repair = if (lock is PkgResult.Err) lock else repairInstall()
+                    if (repair is PkgResult.Err) {
+                        if (repair.code == ErrorCode.PKG_RECOVERY_REQUIRED) {
+                            fail(initial.requestToken, repair)
+                            return@launchWork
+                        }
+                        change(initial.requestToken) { it.copy(phase = "Failed", error = repair.detail,
+                            lockRepairFailure = if (lock is PkgResult.Err) lockRepairFailure(lock) else null,
+                            failureDetail = "${repair.code.code}: ${repair.detail}") }
+                        return@launchWork
+                    }
+                    change(initial.requestToken) { it.copy(phase = "Planning", message = "正在解析依赖…") }
+                }
                 when (val result = op()) {
                     is PkgResult.Ok -> {
-                        change(initial.requestToken) { it.copy(plan = result.value,
-                            phase = if (it.cancelRequested) "Cancelling" else "ReadyToCommit",
-                            message = StoreController.planSummary(result.value), error = null) }
-                        if (state.value.cancelRequested) cancelPlan(initial.requestToken, result.value.tx, awaiting = true)
-                        else {
-                            val planned = state.value
-                            if (planned.requestToken == initial.requestToken) submit(planned)
+                        // Cancellation before publication belongs to this worker. Once the plan
+                        // is visible, cancelOrDismiss owns its release.
+                        val previous = state.getAndUpdate {
+                            if (it.requestToken != initial.requestToken) it else it.copy(plan = result.value,
+                                phase = if (it.cancelRequested) "Cancelling" else "ReadyToCommit",
+                                message = StoreController.planSummary(result.value), error = null)
                         }
+                        if (previous.requestToken != initial.requestToken) return@launchWork
+                        if (previous.cancelRequested) cancelPlan(initial.requestToken, result.value.tx, awaiting = true)
+                        else submit(state.value)
                     }
-                    is PkgResult.Err -> fail(initial.requestToken, result)
+                    is PkgResult.Err -> if (state.value.cancelRequested && result.code != ErrorCode.PKG_RECOVERY_REQUIRED) {
+                        change(initial.requestToken) { it.copy(phase = "Cancelled", message = "已取消", error = null) }
+                    } else fail(initial.requestToken, result)
                 }
-            } catch (e: CancellationException) { throw e
             } catch (error: Exception) {
+                // ArtifactDownloader uses CancellationException for a user stop as well.
+                // Only cancellation of the owning coroutine should escape this worker.
+                currentCoroutineContext().ensureActive()
+                if (state.value.cancelRequested) {
+                    change(initial.requestToken) { it.copy(phase = "Cancelled", error = null, message = "已取消") }
+                    return@launchWork
+                }
                 com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
                     com.zkwz.spatialstudio.diagnostics.LogLevel.ERROR,
                     com.zkwz.spatialstudio.diagnostics.Component.APP_SHELL,
@@ -162,7 +203,8 @@ internal class StoreTransactions(
                     cancelPlan(current.requestToken, plan.tx, awaiting = true)
                     return@launchWork
                 }
-                when (val result = commit(plan) { event ->
+                val submitPlan = if (current.repairFiles) commitRepair else commit
+                when (val result = submitPlan(plan) { event ->
                     if (event.tx == plan.tx) change(current.requestToken) {
                         if (it.phase in StoreTxState.TERMINAL_PHASES || it.phase in setOf("Reindexing", "RecoveryRequired", "PostProcessingFailed", "RetryingPostprocessing")) it
                         else it.copy(event = event, phase = event.phase.ifEmpty { it.phase },
@@ -172,8 +214,8 @@ internal class StoreTransactions(
                     is PkgResult.Ok -> reindex(current.requestToken)
                     is PkgResult.Err -> fail(current.requestToken, result)
                 }
-            } catch (e: CancellationException) { throw e
             } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
                 if (!state.value.commitSubmitted) {
                     val cancelled = state.value.cancelRequested
                     val released = try { cancel(plan.tx)
@@ -201,18 +243,30 @@ internal class StoreTransactions(
         }
     }
 
-    fun cancelOrDismiss() {
-        val current = state.value
-        if (current.phase in StoreTxState.TERMINAL_PHASES) { dismiss(); return }
-        if (!current.canCancel) return
-        val requested = current.copy(cancelRequested = true,
-            phase = if (current.phase == "ReadyToCommit") "Cancelling" else current.phase,
-            message = "正在请求取消")
-        if (!state.compareAndSet(current, requested)) return
-        // Planning cannot identify the remote plan yet: keep it owned until the reply arrives.
-        if (current.phase == "Downloading" && !current.commitSubmitted) return
-        val id = current.plan?.tx ?: return
-        launchWork { cancelPlan(current.requestToken, id, current.phase == "ReadyToCommit") }
+    fun cancelDownload(token: Long) = cancelOrDismiss(token) { it.canCancelDownload }
+
+    fun retryPlanRelease(token: Long) = cancelOrDismiss(token) { it.canRetryPlanRelease }
+
+    internal fun cancelOrDismiss(token: Long = state.value.requestToken, allowed: (StoreTxState) -> Boolean = { true }) {
+        while (true) {
+            val current = state.value
+            if (current.requestToken != token || !allowed(current)) return
+            if (current.phase in StoreTxState.TERMINAL_PHASES) { dismiss(token); return }
+            if (!current.canCancel) return
+            val requested = current.copy(cancelRequested = true,
+                phase = if (current.phase == "ReadyToCommit") "Cancelling" else current.phase,
+                message = "正在请求取消")
+            // A concurrent byte-progress update must not swallow a click.
+            if (!state.compareAndSet(current, requested)) continue
+            if (!current.commitSubmitted && current.phase in setOf("Planning", "Downloading")) {
+                // The owning worker releases any prepared plan after the download has stopped.
+                interruptDownload()
+                return
+            }
+            val id = current.plan?.tx ?: return
+            launchWork { cancelPlan(token, id, current.phase == "ReadyToCommit") }
+            return
+        }
     }
 
     private suspend fun cancelPlan(token: Long, id: String, awaiting: Boolean) {
@@ -259,7 +313,7 @@ internal class StoreTransactions(
         val current = state.value
         val intent = retryPlan?.takeIf { it.request == request } ?: return
         if (current.requestToken == request && current.phase == "DownloadRepairConfirmation")
-            beginPlan(current, intent, redownload = true)
+            beginPlan(current, intent, redownload = true, repairing = current.kind == StoreTxState.Kind.INSTALL)
     }
 
     fun retryPostprocessing(request: Long) {
@@ -288,6 +342,19 @@ internal class StoreTransactions(
         launchWork { reindex(current.requestToken) }
     }
 
+    fun dismissInstallRepair(request: Long) {
+        val current = state.value
+        if (current.requestToken == request && current.phase == "InstallRepairConfirmation")
+            state.compareAndSet(current, current.copy(phase = "Failed", retryAction = StoreRetryAction.NONE))
+    }
+
+    fun confirmInstallRepair(request: Long) {
+        val current = state.value
+        val intent = retryPlan?.takeIf { it.request == request } ?: return
+        if (current.requestToken == request && current.phase == "InstallRepairConfirmation")
+            beginPlan(current, intent, repairing = true)
+    }
+
     fun dismissLockRepair(request: Long) {
         val current = state.value
         if (current.requestToken == request && current.phase in setOf("LockRepairConfirmation", "LockRepairFailed"))
@@ -305,7 +372,11 @@ internal class StoreTransactions(
                 when (val result = repairLock()) {
                     is PkgResult.Ok -> change(request) { it.copy(phase = "LockRepaired", plan = null,
                         error = null, message = "安装锁已释放，请重新执行原操作") }
-                    is PkgResult.Err -> change(request) { it.copy(phase = "LockRepairFailed",
+                    is PkgResult.Err -> if (result.code == ErrorCode.PKG_RECOVERY_REQUIRED &&
+                        result.detail == "interrupted_files_not_restored") {
+                        change(request) { it.copy(phase = "RecoveryRequired", plan = null, commitSubmitted = false,
+                            error = "7006: ${result.detail}", message = "包管理器需要按具体错误恢复，未重置环境") }
+                    } else change(request) { it.copy(phase = "LockRepairFailed",
                         error = "${result.code.code}: ${result.detail}", message = "安装锁未释放，请稍后重试",
                         lockRepairFailure = lockRepairFailure(result)) }
                 }
@@ -394,11 +465,16 @@ internal class StoreTransactions(
     private fun fail(token: Long, result: PkgResult.Err) {
         change(token) { current ->
             val postprocessing = result.detail == "packages installed but upgrade exclusions could not be saved"
+            val fileConflict = result.code == ErrorCode.PKG_DEPENDENCY_CONFLICT && result.detail == "file_conflicts"
             val unknownCommit = result.code == ErrorCode.PKG_PROTOCOL_ERROR && current.commitSubmitted
             val needsRecovery = result.code == ErrorCode.PKG_RECOVERY_REQUIRED || unknownCommit
             val phase = when {
                 postprocessing -> "PostProcessingFailed"
-                result.code == ErrorCode.PKG_LOCK_BUSY -> if (current.cancelRequested) "Cancelled" else "LockRepairConfirmation"
+                result.code == ErrorCode.PKG_LOCK_BUSY -> when {
+                    current.cancelRequested -> "Cancelled"
+                    current.kind == StoreTxState.Kind.INSTALL -> "Failed"
+                    else -> "LockRepairConfirmation"
+                }
                 result.code == ErrorCode.PKG_CANCELLED -> "Cancelled"
                 needsRecovery -> "RecoveryRequired"
                 else -> "Failed"
@@ -410,10 +486,11 @@ internal class StoreTransactions(
                 result.code == ErrorCode.PKG_PROTOCOL_ERROR && !current.commitSubmitted -> "包服务连接或响应失败，请重新连接"
                 result.code == ErrorCode.PKG_PLAN_STALE -> "安装计划已变化，请重新生成计划"
                 result.code == ErrorCode.PKG_SPACE_INSUFFICIENT -> "存储空间不足，请释放空间后重试"
+                fileConflict -> "安装文件冲突"
                 result.code == ErrorCode.PKG_DEPENDENCY_CONFLICT -> "依赖或应用更新范围冲突，未自动修改其他应用"
                 else -> "${result.code.code}: ${result.detail}"
             }
-            current.copy(phase = phase,
+            current.copy(phase = phase, failureCode = result.code, repairFiles = fileConflict,
                 plan = if (needsRecovery || postprocessing) current.plan else null,
                 error = feedback, message = feedback, failureDetail = "${result.code.code}: ${result.detail}",
                 retryAction = when {
@@ -427,7 +504,20 @@ internal class StoreTransactions(
     }
 
     private fun change(token: Long, transform: (StoreTxState) -> StoreTxState) {
-        state.update { if (it.requestToken == token) transform(it) else it }
+        state.update { current ->
+            if (current.requestToken != token) return@update current
+            val next = transform(current)
+            // Only a definite failure of the original install can offer one new plan.
+            when {
+                next.kind != StoreTxState.Kind.INSTALL || next.phase != "Failed" || next.error == null ||
+                    next.cancelRequested || current.checkingRecovery || current.phase == "RecoveryRequired" ||
+                    current.phase == "Failed" && current.error != null -> next
+                next.repairAttempted -> next.copy(error = "修复失败", message = "修复失败",
+                    failureDetail = next.failureDetail ?: next.error, retryAction = StoreRetryAction.NONE)
+                next.retryAction == StoreRetryAction.REDOWNLOAD -> next.copy(phase = "DownloadRepairConfirmation")
+                else -> next.copy(phase = "InstallRepairConfirmation")
+            }
+        }
     }
 
 

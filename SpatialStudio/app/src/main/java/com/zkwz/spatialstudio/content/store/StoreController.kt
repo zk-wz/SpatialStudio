@@ -52,6 +52,7 @@ data class StoreTxState(
     val event: PkgEvent? = null,
     val message: String = "",
     val error: String? = null,
+    internal val downloadingArchive: Boolean = false,
     val deferredCancel: Boolean = false,
     val cancelRequested: Boolean = false,
     val reindexFailed: Boolean = false,
@@ -61,10 +62,17 @@ data class StoreTxState(
     val lockRepairFailure: LockRepairFailure? = null,
     val retryAction: StoreRetryAction = StoreRetryAction.NONE,
     val failureDetail: String? = null,
+    internal val failureCode: com.zkwz.spatialstudio.runtime.api.ErrorCode? = null,
+    internal val repairAttempted: Boolean = false,
+    internal val repairFiles: Boolean = false,
 ) {
     val inFlight: Boolean
         get() = kind != Kind.NONE && phase !in TERMINAL_PHASES
-    val canCancel: Boolean
+    internal val canCancelDownload: Boolean
+        get() = kind == Kind.INSTALL && phase == "Planning" && downloadingArchive && !cancelRequested
+    internal val canRetryPlanRelease: Boolean
+        get() = phase == "ReadyToCommit" && error != null && !cancelRequested
+    internal val canCancel: Boolean
         get() = inFlight && !cancelRequested && phase in setOf(
             "Planning",
             "Resolving",
@@ -139,6 +147,7 @@ class StoreController(
         scope = scope,
         ready = ::ensurePackageReady,
         commit = packages::commit,
+        commitRepair = packages::commitRepair,
         beforeCommit = { plan ->
             if (!tx.value.kind.removesPackage) {
                 val repository = checkNotNull(projectRepository)
@@ -148,9 +157,13 @@ class StoreController(
                 }
             }
         },
+        interruptDownload = {
+            scope.launch(Dispatchers.IO) { projectRepository?.interruptCancelledDownload() }
+        },
         cancel = packages::cancel,
         snapshot = packages::getTx,
         repairLock = packages::repairLock,
+        repairInstall = packages::repairInstall,
         recovery = packages::recoveryState,
         retryPostprocessing = packages::retryPostprocessing,
         clearFailedDownload = { item -> withContext(Dispatchers.IO) {
@@ -353,7 +366,8 @@ class StoreController(
         startPlan(StoreTxState.Kind.REMOVE, item) { packages.planRemove(names) }
     }
 
-    fun cancelOrDismiss() = transactions.cancelOrDismiss()
+    fun cancelDownload(request: Long) = transactions.cancelDownload(request)
+    fun retryPlanRelease(request: Long) = transactions.retryPlanRelease(request)
     fun dismiss() = transactions.dismiss()
     fun dismissTransaction(request: Long) = transactions.dismiss(request)
     fun retryReindex() = transactions.retryReindex()
@@ -362,6 +376,8 @@ class StoreController(
     fun confirmRedownload(request: Long) = transactions.confirmRedownload(request)
     fun dismissRedownload(request: Long) = transactions.dismissRedownload(request)
     fun retryPostprocessing(request: Long) = transactions.retryPostprocessing(request)
+    fun confirmInstallRepair(request: Long) = transactions.confirmInstallRepair(request)
+    fun dismissInstallRepair(request: Long) = transactions.dismissInstallRepair(request)
     fun confirmLockRepair(request: Long) = transactions.repairLock(request)
     fun dismissLockRepair(request: Long) = transactions.dismissLockRepair(request)
 
@@ -480,9 +496,16 @@ class StoreController(
         val repository = projectRepository ?: throw StorePreparationException("尝试访问应用服务失败")
         val prepared = withContext(Dispatchers.IO) {
             val use = rootfs.tryAcquireUse() ?: return@withContext false
-            val target = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }
-            use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, target?.appId, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
+            val target = tx.value.item?.takeIf { forPackageTransaction && tx.value.kind == StoreTxState.Kind.INSTALL }
+            use.use {
+                rootfs.liveRootfsDir()?.let { root ->
+                    if (forPackageTransaction) repository.prepare(root, target?.appId,
+                        cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress)
+                    else repository.prepare(root)
+                } ?: false
+            }
         }
+        if (forPackageTransaction && tx.value.cancelRequested) return false
         if (!prepared) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
         return if (forPackageTransaction) launcher.preparePackageServiceRepository(provisioner, repository.guestRepository)
         else provisioner.ensureProjectRepository(repository.guestRepository)

@@ -22,14 +22,14 @@ class StoreTransactionsTest {
         h.controller.plan(StoreTxState.Kind.INSTALL, null) {
             if (!connected) PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "offline") else PkgResult.Ok(plan("retry"))
         }
-        assertEquals("Failed", h.state.phase)
+        assertEquals("InstallRepairConfirmation", h.state.phase)
         assertEquals(StoreRetryAction.RECONNECT, h.state.retryAction)
         h.controller.checkTransaction()
         assertEquals(0, h.reads)
         connected = true
         val request = h.state.requestToken
-        h.controller.retry(request)
-        h.controller.retry(request)
+        h.controller.confirmInstallRepair(request)
+        h.controller.confirmInstallRepair(request)
         assertEquals("Completed", h.state.phase)
         assertEquals(1, h.commits)
     }
@@ -41,10 +41,10 @@ class StoreTransactionsTest {
         }
         assertEquals(StoreRetryAction.REPLAN, h.state.retryAction)
         stale = false
-        h.controller.retry(h.state.requestToken)
+        h.controller.confirmInstallRepair(h.state.requestToken)
         assertEquals(1, h.commits)
         h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Err(ErrorCode.PKG_DEPENDENCY_CONFLICT, "ignored application") }
-        assertEquals("Failed", h.state.phase)
+        assertEquals("InstallRepairConfirmation", h.state.phase)
         assertEquals(StoreRetryAction.NONE, h.state.retryAction)
         assertFalse(h.state.error.orEmpty().contains("空间"))
     }
@@ -54,7 +54,6 @@ class StoreTransactionsTest {
         h.plan()
         val request = h.state.requestToken
         assertEquals(StoreRetryAction.REDOWNLOAD, h.state.retryAction)
-        h.controller.retry(request)
         assertEquals("DownloadRepairConfirmation", h.state.phase)
         assertEquals(0, h.cleanups)
         h.controller.dismissRedownload(request)
@@ -100,8 +99,63 @@ class StoreTransactionsTest {
         assertTrue(h.state.error.orEmpty().contains("specific database error"))
         assertEquals(0, h.commits)
     }
+    @Test fun confirmedInstallRepairsLockAndDatabaseThenReplansOnce() = withHarness { h ->
+        var attempts = 0
+        h.controller.plan(StoreTxState.Kind.INSTALL, null) {
+            if (++attempts == 1) PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") else PkgResult.Ok(plan("fresh"))
+        }
+        assertEquals("InstallRepairConfirmation", h.state.phase)
+        assertEquals(0, h.repairs)
+        val request = h.state.requestToken
+        h.controller.confirmInstallRepair(request)
+        h.controller.confirmInstallRepair(request)
+        assertEquals(1, h.repairs)
+        assertEquals(1, h.databaseRepairs)
+        assertEquals(2, attempts)
+        assertEquals(1, h.commits)
+        assertEquals("Completed", h.state.phase)
+    }
+
+    @Test fun existingQuarantineOnlyUsedOnConfirmedFreshCommit() = withHarness { h ->
+        h.commitResult = { PkgResult.Err(ErrorCode.PKG_DEPENDENCY_CONFLICT, "file_conflicts") }
+        h.plan()
+        assertEquals("InstallRepairConfirmation", h.state.phase)
+        assertEquals(0, h.fileRepairs)
+        val request = h.state.requestToken
+        h.commitResult = { PkgResult.Ok(Unit) }
+        h.controller.confirmInstallRepair(request)
+        h.controller.confirmInstallRepair(request)
+        assertEquals(0, h.databaseRepairs)
+        assertEquals(1, h.fileRepairs)
+        assertEquals(2, h.plans)
+        assertEquals(2, h.commits)
+        assertEquals("Completed", h.state.phase)
+    }
+
+    @Test fun repeatedInstallFailureStopsAfterOneRepair() = withHarness { h ->
+        h.commitResult = { PkgResult.Err(ErrorCode.PKG_COMMIT_FAILED, "database unavailable") }
+        h.plan()
+        h.controller.confirmInstallRepair(h.state.requestToken)
+        h.controller.confirmInstallRepair(h.state.requestToken)
+        assertEquals("Failed", h.state.phase)
+        assertEquals("修复失败", h.state.error)
+        assertEquals(0, h.repairs)
+        assertEquals(1, h.databaseRepairs)
+        assertEquals(2, h.commits)
+    }
+
+    @Test fun cancelledRepairCannotModifyTheDatabase() = withHarness { h ->
+        h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Err(ErrorCode.PKG_COMMIT_FAILED, "database unavailable") }
+        val request = h.state.requestToken
+        h.controller.dismissInstallRepair(request)
+        h.controller.confirmInstallRepair(request)
+        assertEquals("Failed", h.state.phase)
+        assertEquals(0, h.databaseRepairs)
+        assertEquals(0, h.commits)
+    }
+
     @Test fun lockErrorWaitsForConfirmationAndReleasesOnlyOnce() = withHarness { h ->
-        h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
         assertEquals("LockRepairConfirmation", h.state.phase)
         assertEquals(0, h.repairs)
         val request = h.state.requestToken
@@ -117,7 +171,7 @@ class StoreTransactionsTest {
     }
 
     @Test fun cancellingLockRepairNeverReleasesAndCannotBeConfirmedLater() = withHarness { h ->
-        h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
         val request = h.state.requestToken
         h.controller.dismissLockRepair(request)
         h.controller.repairLock(request)
@@ -126,7 +180,7 @@ class StoreTransactionsTest {
     }
 
     @Test fun lockRepairRetainsFailureForExplicitRetryAndBlocksReplacement() = withHarness { h ->
-        h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
         val request = h.state.requestToken
         val release = CompletableDeferred<PkgResult<Unit>>()
         h.repair = { release.await() }
@@ -151,7 +205,7 @@ class StoreTransactionsTest {
 
     @Test fun lockRepairDoesNotResubmitAnAlreadyAttemptedCommit() = withHarness { h ->
         h.commitResult = { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
-        h.plan()
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { PkgResult.Ok(plan("remove")) }
         assertEquals("LockRepairConfirmation", h.state.phase)
         h.controller.repairLock(h.state.requestToken)
         assertEquals("LockRepaired", h.state.phase)
@@ -168,7 +222,7 @@ class StoreTransactionsTest {
             Triple(ErrorCode.PKG_RECOVERY_REQUIRED, "recovery required", LockRepairFailure.RECOVERY_REQUIRED),
             Triple(ErrorCode.PKG_COMMIT_FAILED, "lock_release_failed", LockRepairFailure.IO_ERROR),
         )
-        h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
         val request = h.state.requestToken
         for ((code, detail, expected) in failures) {
             h.repair = { PkgResult.Err(code, detail) }
@@ -189,10 +243,11 @@ class StoreTransactionsTest {
     @Test fun connectionFailureIsVisibleAndDoesNotCreateOrCommitAPlan() = withHarness { h ->
         h.ready = { throw com.zkwz.spatialstudio.pkgman.ProjectRepositoryConnectionException() }
         h.controller.plan(StoreTxState.Kind.INSTALL, null) { error("must not plan after connection failure") }
-        assertEquals("Failed", h.state.phase)
+        assertEquals("InstallRepairConfirmation", h.state.phase)
         assertEquals("尝试访问应用服务失败", h.state.error)
         assertEquals(h.state.error, h.state.message)
         assertEquals(0, h.commits)
+        h.controller.dismissInstallRepair(h.state.requestToken)
         h.controller.dismiss()
         h.ready = { true }
         h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Ok(plan("retry")) }
@@ -202,7 +257,7 @@ class StoreTransactionsTest {
     @Test fun missingApplicationDoesNotCreateOrCommitAPlan() = withHarness { h ->
         h.ready = { throw com.zkwz.spatialstudio.pkgman.ProjectRepositoryApplicationMissingException() }
         h.controller.plan(StoreTxState.Kind.INSTALL, null) { error("missing package cannot plan") }
-        assertEquals("Failed", h.state.phase)
+        assertEquals("InstallRepairConfirmation", h.state.phase)
         assertEquals("应用缺失", h.state.error)
         assertEquals(0, h.commits)
     }
@@ -253,6 +308,29 @@ class StoreTransactionsTest {
         assertEquals(1, h.plans)
         done.complete(PkgResult.Ok(Unit))
         assertEquals("Completed", h.state.phase)
+    }
+
+    @Test fun incompleteRestoreAfterUnlockStopsBeforeReplanning() = withHarness { h ->
+        h.repair = { PkgResult.Err(ErrorCode.PKG_RECOVERY_REQUIRED, "interrupted_files_not_restored") }
+        h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Err(ErrorCode.PKG_LOCK_BUSY, "locked") }
+        h.controller.confirmInstallRepair(h.state.requestToken)
+        assertEquals("RecoveryRequired", h.state.phase)
+        assertEquals(0, h.databaseRepairs)
+        assertEquals(0, h.commits)
+        assertNull(h.state.plan)
+    }
+
+    @Test fun deferredCancelCannotHideAnIncompleteRestore() = withHarness { h ->
+        val done = CompletableDeferred<PkgResult<Unit>>()
+        h.commitResult = { done.await() }
+        h.cancelResult = { PkgResult.Ok(true) }
+        h.plan()
+        h.event!!(event("Committing"))
+        h.controller.cancelOrDismiss()
+        assertTrue(h.state.deferredCancel)
+        done.complete(PkgResult.Err(ErrorCode.PKG_RECOVERY_REQUIRED, "interrupted_files_not_restored"))
+        assertEquals("RecoveryRequired", h.state.phase)
+        assertEquals("7006: interrupted_files_not_restored", h.state.failureDetail)
     }
 
     @Test fun cancelAcknowledgementWaitsForCommitTerminal() = withHarness { h ->
@@ -387,7 +465,7 @@ class StoreTransactionsTest {
     @Test fun lostPlanReplyDoesNotAdoptUnrelatedCompletedSnapshot() = withHarness { h ->
         h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "lost plan reply") }
         h.controller.checkTransaction()
-        assertEquals("Failed", h.state.phase)
+        assertEquals("InstallRepairConfirmation", h.state.phase)
         assertEquals(StoreRetryAction.RECONNECT, h.state.retryAction)
         assertEquals(0, h.reads)
         assertEquals(0, h.refreshes)
@@ -506,6 +584,67 @@ class StoreTransactionsTest {
         }
     }
 
+    @Test fun downloadButtonStopsAtLastByteAndIgnoresLateClicks() = withHarness { h ->
+        val prepared = CompletableDeferred<Boolean>()
+        val committed = CompletableDeferred<PkgResult<Unit>>()
+        h.ready = { prepared.await() }
+        h.commitResult = { committed.await() }
+        h.plan()
+        val request = h.state.requestToken
+        assertFalse(h.state.canCancelDownload)
+        h.controller.preparationProgress("Downloading", 1, 10)
+        assertTrue(h.state.canCancelDownload)
+        h.controller.cancelDownload(request - 1)
+        assertFalse(h.state.cancelRequested)
+        for (stage in listOf("Downloading", "Downloaded", "Verifying", "Assembling", "Unpacking")) {
+            h.controller.preparationProgress(stage, 10, 10)
+            assertFalse(h.state.canCancelDownload)
+            h.controller.cancelDownload(request)
+            assertFalse(h.state.cancelRequested)
+        }
+        prepared.complete(true)
+        for (stage in listOf("Downloading", "LoadingPackages", "Committing")) {
+            h.event!!(event(stage))
+            assertFalse(h.state.canCancelDownload)
+            h.controller.cancelDownload(request)
+        }
+        assertTrue(h.cancelled.isEmpty())
+        committed.complete(PkgResult.Ok(Unit))
+        assertEquals("Completed", h.state.phase)
+    }
+
+    @Test fun cancellingVolumeTransferEndsPlanningAndAllowsNextInstall() = withHarness { h ->
+        val blocked = CompletableDeferred<Unit>()
+        h.ready = { blocked.await(); throw java.util.concurrent.CancellationException("download cancelled") }
+        h.interruptDownload = { blocked.complete(Unit) }
+        h.plan()
+        h.controller.preparationProgress("Downloading", 1, 100)
+        h.controller.cancelDownload(h.state.requestToken)
+        assertEquals("Cancelled", h.state.phase)
+        assertFalse(h.state.inFlight)
+        assertEquals(0, h.plans)
+        assertEquals(0, h.commits)
+        assertEquals(0, h.databaseRepairs)
+        h.ready = { true }
+        h.plan()
+        assertEquals("Completed", h.state.phase)
+    }
+
+    @Test fun cancellationExceptionBeforeCommitReleasesPreparedPlanOnce() = withHarness { h ->
+        val blocked = CompletableDeferred<Unit>()
+        h.download = { blocked.await(); throw java.util.concurrent.CancellationException("download cancelled") }
+        var interrupts = 0
+        h.interruptDownload = { interrupts++ }
+        h.plan()
+        h.controller.cancelOrDismiss()
+        h.controller.cancelOrDismiss()
+        assertEquals(1, interrupts)
+        blocked.complete(Unit)
+        assertEquals("Cancelled", h.state.phase)
+        assertEquals(listOf("tx-1"), h.cancelled)
+        assertEquals(0, h.commits)
+    }
+
     @Test fun cancellationDuringBundlePreparationFailureDoesNotCreatePlan() = withHarness { h ->
         val resumed = CompletableDeferred<Unit>()
         h.ready = { resumed.await(); error("bundle cancelled") }
@@ -526,7 +665,7 @@ class StoreTransactionsTest {
     @Test fun failedDownloadReleasesPlanWithoutSubmittingCommit() = withHarness { h ->
         h.download = { error("hash mismatch") }
         h.plan()
-        assertEquals("Failed", h.state.phase); assertNull(h.state.plan)
+        assertEquals("InstallRepairConfirmation", h.state.phase); assertNull(h.state.plan)
         assertEquals(listOf("tx-1"), h.cancelled); assertEquals(0, h.commits)
     }
 
@@ -535,7 +674,7 @@ class StoreTransactionsTest {
         h.plan()
         assertEquals("ReadyToCommit", h.state.phase)
         assertEquals("tx-1", h.state.plan?.tx); assertEquals(0, h.commits)
-        h.cancelResult = { PkgResult.Ok(false) }; h.controller.cancelOrDismiss()
+        h.cancelResult = { PkgResult.Ok(false) }; h.controller.retryPlanRelease(h.state.requestToken)
         assertEquals("Cancelled", h.state.phase)
     }
 
@@ -610,6 +749,9 @@ class StoreTransactionsTest {
         var recoveryResult: suspend () -> PkgResult<com.zkwz.spatialstudio.pkgman.PkgRecoveryState> = {
             PkgResult.Ok(com.zkwz.spatialstudio.pkgman.PkgRecoveryState(true, "recovery required"))
         }
+        var fileRepairs = 0
+        var databaseRepairs = 0
+        var databaseRepair: suspend () -> PkgResult<Unit> = { PkgResult.Ok(Unit) }
         var repairs = 0
         var repair: suspend () -> PkgResult<Unit> = { PkgResult.Ok(Unit) }
         var plans = 0
@@ -617,6 +759,7 @@ class StoreTransactionsTest {
         var event: ((PkgEvent) -> Unit)? = null
         var commitResult: suspend () -> PkgResult<Unit> = { PkgResult.Ok(Unit) }
         var cancelResult: suspend () -> PkgResult<Boolean> = { PkgResult.Ok(false) }
+        var interruptDownload: () -> Unit = {}
         var download: suspend () -> Unit = {}
         var refresh: suspend () -> Unit = {}
         var ready: suspend () -> Boolean = { true }
@@ -627,7 +770,9 @@ class StoreTransactionsTest {
             commits++; event = callback; commitResult()
         }, cancel = { id -> cancelled += id; cancelResult() }, snapshot = { reads++; readSnapshot() },
             afterCommit = { refreshes++; refresh() }, beforeCommit = { download() },
-            repairLock = { repairs++; repair() }, recovery = { recoveryResult() },
+            interruptDownload = { interruptDownload() },
+            commitRepair = { _, callback -> fileRepairs++; commits++; event = callback; commitResult() },
+            repairLock = { repairs++; repair() }, repairInstall = { databaseRepairs++; databaseRepair() }, recovery = { recoveryResult() },
             retryPostprocessing = { postprocesses++; postprocess() }, clearFailedDownload = { cleanups++; cleanup() })
         val state get() = controller.tx.value
         fun plan(id: String = "tx-1") {

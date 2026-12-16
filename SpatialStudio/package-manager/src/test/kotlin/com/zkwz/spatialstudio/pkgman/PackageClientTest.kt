@@ -29,6 +29,19 @@ class PackageClientTest {
         assertTrue(c.retryPostprocessing("tx-7") is PkgResult.Ok)
         assertEquals(listOf("commit", "get_tx", "retry_postprocessing"), factory.ops())
     }
+    @Test fun `confirmed repair uses dedicated commit and keeps the conflict code`() = runBlocking {
+        val factory = ScriptedConnectionFactory("""{"v":5,"ok":false,"errorCode":7009,"detail":"file_conflicts"}""")
+        val result = client(factory).commitRepair(plan("tx-repair")) {}
+        assertTrue(result is PkgResult.Err && result.code == ErrorCode.PKG_DEPENDENCY_CONFLICT)
+        assertEquals(listOf("commit_repair"), factory.ops())
+    }
+
+    @Test fun `install repair requests database recovery without submitting a transaction`() = runBlocking {
+        val factory = ScriptedConnectionFactory("""{"v":5,"ok":true}""")
+        assertTrue(client(factory).repairInstall() is PkgResult.Ok)
+        assertEquals(listOf("repair_install"), factory.ops())
+    }
+
     @Test fun `lock repair uses its explicit RPC and preserves busy errors`() = runBlocking {
         val factory = ScriptedConnectionFactory("""{"v":5,"ok":false,"errorCode":7002,"detail":"in use"}""",
             """{"v":5,"ok":true}""")

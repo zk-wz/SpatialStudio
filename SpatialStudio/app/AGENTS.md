@@ -56,7 +56,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   由下载任务退出后释放计划；释放失败保留计划供重试。只有通过下载/校验后才标记提交，
   标记与取消请求原子竞争。commit 取消回执不替代最终终态；成功后
   列表更新失败单列 Completed+reindexFailed，只重试恢复/索引，不得重发 commit。
-- 包事务7002进入StoreTransactions持有的锁修复确认，只有用户确认才调用固定repair_lock；进行中阻止重复操作，成功仅报告释放并交用户重新执行原操作，不自动重发commit。取消不改锁，失败保留重试，后端仍保护实际占用及7006恢复态。
+- 包事务7002进入StoreTransactions持有的锁修复确认，只有用户确认才调用固定repair_lock；进行中阻止重复操作，安装确认后尝试修复数据库并重新计划一次，非安装操作成功仅报告释放，不自动重发commit。取消不改锁，安装修复失败不循环，后端仍保护实际占用及7006恢复态。
 - 未知提交保留原 tx，RecoveryRequired 的检查只读 get_tx，不启动/重启 service；只有
   匹配原 tx 的非 busy 明确终态可收敛。无原 tx、异 tx、仍 busy 或修复态继续阻止新 plan。
 - manifest 必须含 `android.permission.INTERNET`（无它 guest socket 被 paranoid networking 拒绝——device-validation-early.md）。

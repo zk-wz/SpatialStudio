@@ -84,6 +84,13 @@ internal class LinuxStartupWarmup(private val application: Application, private 
             // The ordinary launch path shares these same managers and their single-flight locks.
             val provision = async {
                 val ready = graph.provisioner.ensureProvisioned()
+                // Only wake the package service when the previous repair left files to restore.
+                val pendingRepair = ready && withContext(Dispatchers.IO) {
+                    graph.rootfsManager.liveRootfsDir()?.resolve("var/lib/pacman")?.listFiles()?.any {
+                        it.name.startsWith("interrupted.") && it.resolve("usr").isDirectory
+                    } == true
+                }
+                if (pendingRepair) graph.launcher.ensurePackageService()
                 report("provision", if (ready) R.string.debug_warmup_provision else R.string.debug_warmup_provision_failed,
                     if (ready) "ok" else "error")
                 ready

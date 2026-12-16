@@ -259,14 +259,14 @@ static int request_valid(const struct package_request *r) {
         allowed = required | (1u << RF_GENERATION) | (1u << RF_EPOCH);
     } else if (!strcmp(op, "plan_install") || !strcmp(op, "plan_remove")) {
         required |= 1u << RF_PACKAGES; allowed = required;
-    } else if (!strcmp(op, "get_plan_page") || !strcmp(op, "commit")) {
+    } else if (!strcmp(op, "get_plan_page") || !strcmp(op, "commit") || !strcmp(op, "commit_repair")) {
         required |= (1u << RF_TX) | (1u << RF_HASH) | (1u << RF_GENERATION);
         if (!strcmp(op, "get_plan_page")) required |= 1u << RF_OFFSET;
         allowed = required;
     } else if (!strcmp(op, "cancel") || !strcmp(op, "retry_postprocessing")) {
         required |= 1u << RF_TX; allowed = required;
     } else if (strcmp(op, "get_tx") && strcmp(op, "get_recovery_state") && strcmp(op, "plan_sysupgrade") &&
-            strcmp(op, "repair_lock")) return 0;
+            strcmp(op, "repair_lock") && strcmp(op, "repair_install")) return 0;
     if ((r->present & required) != required || (r->present & ~allowed)) return 0;
     if ((r->present & (1u << RF_OFFSET)) && (r->number[RF_OFFSET] < 0 || r->number[RF_OFFSET] > MAX_PLAN_ITEMS)) return 0;
     if ((r->present & (1u << RF_NAME)) && !valid_pkgname(r->text[RF_NAME])) return 0;
@@ -998,6 +998,8 @@ static int reconcile_database(int own_lock) {
     return 0;
 }
 
+#include "install-repair.h"
+
 static int database_changed_under_lock(void) {
     if (!observed_database.records) return 0;
     struct database_state current;
@@ -1429,7 +1431,9 @@ static int prepare_plan(int fd, const char *id, int kind) {
     return 0;
 }
 
-static void op_commit(int fd, const char *id, const char *tx, int gen, const char *hash) {
+#include "interrupted-files.h"
+
+static void op_commit(int fd, const char *id, const char *tx, int gen, const char *hash, int repair) {
     if (recovery) {
         err_reply(fd, id, 7006, recovery_detail);
         return;
@@ -1507,12 +1511,15 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     if (cancel_requested && !cancel_blocked) {
         alpm_trans_interrupt(handle);
     }
+    struct file_repair files = { .directory = -1 };
+    if (repair && kind == 1 && !cancel_requested) stage_interrupted_files(&files);
     /* Empty prepare returns success without advancing libalpm to PREPARED.
      * A confirmed no-op completes without invoking commit on that state. */
     if ((alpm_trans_get_add(handle) || alpm_trans_get_remove(handle)) &&
             alpm_trans_commit(handle, &data) != 0) {
         alpm_errno_t err = alpm_errno(handle);
         int saved = errno;
+        int restored = finish_interrupted_files(&files, 0);
         pkglog("commit fail alpm=%s errno=%d (%s)", alpm_strerror(err), saved, strerror(saved));
         if (err == ALPM_ERR_FILE_CONFLICTS) {
             for (alpm_list_t *entry = data; entry; entry = alpm_list_next(entry)) {
@@ -1521,18 +1528,26 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
                 const char *path = conflict->file;
                 if (path && (!strncmp(path,"/usr/",5) || !strncmp(path,"/etc/",5) || !strncmp(path,"/var/",5)))
                     pkglog("package file conflict target=%.80s path=%.240s owner=%.80s",conflict->target,path,conflict->ctarget ? conflict->ctarget : "unowned");
+                alpm_fileconflict_free(conflict);
             }
+            alpm_list_free(data);
         }
         alpm_trans_release(handle);
         int code = map_alpm_err(err);
-        if (code == 7008 || cancel_requested) {
+        if (!restored) {
+            file_recovery_required();
+            clear_tx(PHASE_RECOVERY);
+            err_reply(fd, id, 7006, recovery_detail);
+            return;
+        }
+        if (code == 7008 && !cancel_blocked) {
             clear_tx(PHASE_CANCELLED);
             err_reply(fd, id, 7008, "cancelled");
             return;
         }
-        if (code == 7004 || code == 7005) {
+        if (!cancel_blocked && (code == 7004 || code == 7005 || err == ALPM_ERR_FILE_CONFLICTS)) {
             clear_tx(PHASE_FAILED);
-            err_reply(fd, id, code, alpm_strerror(err));
+            err_reply(fd, id, code, err == ALPM_ERR_FILE_CONFLICTS ? "file_conflicts" : alpm_strerror(err));
             return;
         }
         recovery = 1;
@@ -1541,6 +1556,7 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         err_reply(fd, id, 7006, recovery_detail);
         return;
     }
+    finish_interrupted_files(&files, 1);
     /* A successful no-op install must also repair a missing exclusion entry. */
     int exclusions_failed = kind == 1 && upgrade_record_targets(handle, plan_pkgs, plan_npkgs);
     alpm_trans_release(handle);
@@ -1665,7 +1681,14 @@ static void dispatch_line(int fd, const struct package_request *request) {
     }
     int database_op = strcmp(op, "plan_install") == 0 ||
         strcmp(op, "plan_remove") == 0 || strcmp(op, "plan_sysupgrade") == 0 ||
-        strcmp(op, "commit") == 0;
+        strcmp(op, "commit") == 0 || strcmp(op, "commit_repair") == 0;
+    if (!busy && (database_op || !strcmp(op, "repair_install"))) {
+        int code = recovery ? 7006 : resume_interrupted_files();
+        if (code) {
+            err_reply(fd, id, code, code == 7006 ? recovery_detail : "database snapshot unavailable or locked");
+            return;
+        }
+    }
     if (!busy && database_op) {
         int code = reconcile_database(0);
         if (code) { err_reply(fd, id, code, "database snapshot unavailable or locked"); return; }
@@ -1761,7 +1784,7 @@ static void dispatch_line(int fd, const struct package_request *request) {
             return;
         }
         emit_plan_page(fd, id, page_offset);
-    } else if (strcmp(op, "commit") == 0) {
+    } else if (strcmp(op, "commit") == 0 || strcmp(op, "commit_repair") == 0) {
         char tx[64], hash[96];
         int gen = 0;
         if (request_string_field(request, "tx", tx, sizeof(tx)) != 0 ||
@@ -1770,7 +1793,7 @@ static void dispatch_line(int fd, const struct package_request *request) {
             err_reply(fd, id, 7001, "commit fields");
             return;
         }
-        op_commit(fd, id, tx, gen, hash);
+        op_commit(fd, id, tx, gen, hash, !strcmp(op, "commit_repair"));
     } else if (strcmp(op, "cancel") == 0) {
         char tx[64];
         if (request_string_field(request, "tx", tx, sizeof(tx)) != 0) {
@@ -1811,6 +1834,12 @@ static void dispatch_line(int fd, const struct package_request *request) {
         clear_tx(PHASE_COMPLETED);
         char ids[512]; json_str(ids, sizeof(ids), id);
         reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true}", PROTO_V, ids);
+    } else if (strcmp(op, "repair_install") == 0) {
+        int code = repair_install_database();
+        if (code) { err_reply(fd, id, code, "installation database repair unavailable"); return; }
+        char ids[512];
+        json_str(ids, sizeof(ids), id);
+        reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true}", PROTO_V, ids);
     } else if (strcmp(op, "repair_lock") == 0) {
         if (recovery) { err_reply(fd, id, 7006, recovery_detail); return; }
         const char *detail;
@@ -1820,6 +1849,11 @@ static void dispatch_line(int fd, const struct package_request *request) {
             return;
         }
         invalidate_database_plan();
+        code = resume_interrupted_files();
+        if (code) {
+            err_reply(fd, id, code, code == 7006 ? recovery_detail : "database snapshot unavailable or locked");
+            return;
+        }
         char ids[512];
         json_str(ids, sizeof(ids), id);
         pkglog("database lock repair completed");
@@ -1910,6 +1944,8 @@ int main(int argc, char **argv) {
     int rc = load_handle();
     if (rc != 0) { if (handle) alpm_release(handle); return 4; }
     if (!handle || database_state_take(alpm_option_get_dbpath(handle), &observed_database)) return 5;
+    restore_pending = 1;
+    resume_interrupted_files();
     for (;;) {
         struct pollfd pfd = { .fd = listen_fd, .events = POLLIN };
         int pr = poll(&pfd, 1, -1);

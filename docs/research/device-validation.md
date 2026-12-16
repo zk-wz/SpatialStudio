@@ -1,5 +1,9 @@
 # 真机验证索引
 
+2026-12-16 [VS Code 安装中断后修复返回 7007](device-validation-phase6.md#vs-code-安装中断后修复返回-7007)确认空包记录和主程序截断，未执行修复。
+
+2026-12-16 [mpv 安装中断后出现 7007](device-validation-phase6.md#mpv-安装中断后出现-7007)定位到本地包记录缺失，未修复。
+
 2026-12-16 [PICO 系统应用库固定快捷方式](device-validation-phase6.md#pico-系统应用库固定快捷方式)在 Swan 6.3.2 受发布包限制，用户确认独立启动器方案有效。
 
 2026-12-16 [Chromium 启动时路径解析栈溢出](device-validation-phase6.md#chromium-启动时路径解析栈溢出)已定位到 SRT 路径解析越界写栈，改用固定工作栈后用户确认启动成功。

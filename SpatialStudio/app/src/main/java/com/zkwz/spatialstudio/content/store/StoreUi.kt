@@ -422,8 +422,21 @@ internal fun ManagementCatalogGrid(
 /** Timers affect presentation only; active package and launch work stays Application-owned. */
 @Composable
 fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controller: StoreController) {
-    StoreLockRepairPrompt(state, controller)
-    StoreDownloadRepairPrompt(state, controller)
+    val repairDialog = when (state.phase) {
+        "LockRepairConfirmation", "RepairingLock", "LockRepairFailed" -> {
+            StoreLockRepairPrompt(state, controller)
+            true
+        }
+        "InstallRepairConfirmation" -> {
+            StoreInstallRepairPrompt(state, controller)
+            true
+        }
+        "DownloadRepairConfirmation" -> {
+            StoreDownloadRepairPrompt(state, controller)
+            true
+        }
+        else -> false
+    }
     val host = LocalSnackbarHostState.current
     LaunchedEffect(feedback?.request, feedback?.running) {
         val dismissAfterMillis = feedback?.dismissAfterMillis
@@ -446,7 +459,11 @@ fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controlle
     val request = if (transactionNotice) state.requestToken else feedback?.request
     // One visible message belongs to one request. Progress and completion update its slots;
     // only changing the owner/request (or clearing it) cancels the host's show coroutine.
-    LaunchedEffect(host, controller, transactionNotice, request) {
+    LaunchedEffect(host, controller, transactionNotice, request, repairDialog) {
+        if (repairDialog) {
+            host.dismiss()
+            return@LaunchedEffect
+        }
         if (transactionNotice || feedback != null) host.dismiss()
         when {
             transactionNotice -> host.show(
@@ -457,13 +474,16 @@ fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controlle
                         val body = currentState.error ?: currentState.message
                         if (currentState.phase != "PostProcessingFailed" || body != "应用已安装，收尾未完成")
                             Text(statusText(body), fontSize = 13.sp)
-                        currentState.failureDetail?.takeIf { it != currentState.error }?.let {
-                            Text(statusText(it), fontSize = 12.sp)
+                        if (currentState.lockRepairFailure != null) {
+                            Text(stringResource(currentState.lockRepairFailure.messageResource()), fontSize = 12.sp)
+                        } else {
+                            currentState.failureDetail?.takeIf { it != currentState.error }?.let {
+                                Text(statusText(it), fontSize = 12.sp)
+                            }
                         }
                     }
                 },
-                leadingIcon = { if (currentState.inFlight && currentState.phase !in setOf("RecoveryRequired",
-                        "LockRepairConfirmation", "LockRepairFailed", "PostProcessingFailed", "DownloadRepairConfirmation")) CircularProgressIndicator() },
+                leadingIcon = { if (currentState.inFlight && currentState.phase !in setOf("RecoveryRequired", "PostProcessingFailed")) CircularProgressIndicator() },
                 trailingActions = {
                     val current = currentState
                     if (current.inFlight) {
@@ -473,8 +493,12 @@ fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controlle
                                 Text(if (current.checkingRecovery) stringResource(R.string.management_checking) else stringResource(R.string.management_check_status))
                             }
                         }
-                        if (current.canCancel) {
-                            Button(onClick = { controller.cancelOrDismiss() },
+                        if (current.canRetryPlanRelease) {
+                            Button(onClick = { controller.retryPlanRelease(current.requestToken) },
+                                size = ButtonDefaults.Small) { Text(stringResource(R.string.management_capability_retry)) }
+                        }
+                        if (current.canCancelDownload) {
+                            Button(onClick = { controller.cancelDownload(current.requestToken) },
                                 size = ButtonDefaults.Small) { Text(stringResource(R.string.management_cancel)) }
                         }
                     }

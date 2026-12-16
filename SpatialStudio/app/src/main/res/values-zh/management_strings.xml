@@ -120,6 +120,8 @@
     <string name="management_local_entry">本地入口</string>
     <string name="management_license">许可证</string>
     <string name="management_website">官网</string>
+    <string name="management_uninstall_title">卸载应用</string>
+    <string name="management_uninstall_question">确定要卸载「%1$s」吗？卸载后，应用数据通常会保留，但部分应用的数据可能会被删除。</string>
     <string name="management_uninstall">卸载</string>
     <string name="management_builtin_app">内置应用</string>
     <string name="management_no_windows">没有运行中的窗口</string>
@@ -261,4 +263,10 @@
     <string name="store_pin_added">已添加快捷图标</string>
     <string name="store_shortcut_name">应用名称</string>
     <string name="store_pin_unavailable">此应用当前不可用。</string>
+    <string name="management_install_repair_title">安装失败</string>
+    <string name="management_install_repair_question">是否尝试修复并重新安装？</string>
+    <string name="management_install_repair_failed">修复失败</string>
+    <string name="management_install_repair_running">正在尝试修复…</string>
+    <string name="status_install_file_conflict">安装文件与现有文件冲突</string>
+    <string name="status_install_restore_incomplete">部分隔离文件无法归还，原件已保留。</string>
 </resources>

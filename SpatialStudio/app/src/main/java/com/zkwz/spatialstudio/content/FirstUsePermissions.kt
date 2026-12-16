@@ -3,11 +3,6 @@ package com.zkwz.spatialstudio.content
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,17 +12,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.storage.openFileAccessSettings
-import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import java.util.UUID
 import kotlinx.coroutines.delay
 
@@ -85,20 +77,15 @@ internal fun FirstUsePermissions(graph: AppGraph, home: Boolean) {
         }
     }
     if (step != PermissionStep.EXPLANATION) return
-    WorkspaceAlertDialog(onDismissRequest = finish) {
-        Column(Modifier.widthIn(max = 520.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ManagementSubheading(stringResource(R.string.onboarding_permissions_title))
-            ManagementBody(stringResource(R.string.onboarding_permissions_files))
-            ManagementBody(stringResource(R.string.onboarding_permissions_microphone))
-            ManagementBody(stringResource(R.string.onboarding_permissions_settings))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ManagementButton(onClick = ::authorize, tone = ManagementButtonTone.PRIMARY) {
-                    ManagementControlText(stringResource(R.string.onboarding_permissions_continue))
-                }
-                ManagementButton(onClick = finish) {
-                    ManagementControlText(stringResource(R.string.onboarding_permissions_later))
-                }
-            }
-        }
+    ManagementPrompt(
+        title = stringResource(R.string.onboarding_permissions_title),
+        onDismiss = finish,
+        confirmLabel = stringResource(R.string.onboarding_permissions_continue),
+        onConfirm = ::authorize,
+        dismissLabel = stringResource(R.string.onboarding_permissions_later),
+    ) {
+        ManagementBody(stringResource(R.string.onboarding_permissions_files))
+        ManagementBody(stringResource(R.string.onboarding_permissions_microphone))
+        ManagementBody(stringResource(R.string.onboarding_permissions_settings))
     }
 }

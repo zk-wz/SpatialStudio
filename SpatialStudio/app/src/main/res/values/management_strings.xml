@@ -124,6 +124,8 @@
     <string name="management_local_entry">Local app</string>
     <string name="management_license">License</string>
     <string name="management_website">Website</string>
+    <string name="management_uninstall_title">Uninstall app</string>
+    <string name="management_uninstall_question">Uninstall “%1$s”? App data is usually kept, but some apps may delete their data during uninstallation.</string>
     <string name="management_uninstall">Uninstall</string>
     <string name="management_builtin_app">Built-in app</string>
     <string name="management_no_windows">No running windows</string>
@@ -265,4 +267,10 @@
     <string name="store_pin_added">Shortcut added</string>
     <string name="store_shortcut_name">App name</string>
     <string name="store_pin_unavailable">This app is no longer available.</string>
+    <string name="management_install_repair_title">Installation failed</string>
+    <string name="management_install_repair_question">Try to repair and reinstall?</string>
+    <string name="management_install_repair_failed">Repair failed</string>
+    <string name="management_install_repair_running">Attempting repair…</string>
+    <string name="status_install_file_conflict">Installation files conflict with existing files.</string>
+    <string name="status_install_restore_incomplete">Some isolated files could not be restored. The originals have been retained.</string>
 </resources>

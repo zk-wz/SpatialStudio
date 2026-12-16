@@ -569,7 +569,7 @@ private fun RuntimeUpdateSetting(graph: AppGraph) {
             if (state.phase == RootfsInstallPhase.REFRESH_FAILED) workflow.retryRefresh() else workflow.prepareExisting()
         }) { Text(stringResource(R.string.onboarding_retry)) }
     }
-    EnvironmentUpdatePrompt(workflow, state, dialog = { dismiss, content -> BasicAlertDialog(dismiss, content) })
+    EnvironmentUpdatePrompt(workflow, state)
 }
 
 @Composable

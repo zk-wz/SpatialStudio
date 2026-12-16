@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.width
 import com.zkwz.spatialstudio.content.ManagementButton
 import com.zkwz.spatialstudio.content.ManagementBody
+import com.zkwz.spatialstudio.content.ManagementPrompt
 import com.zkwz.spatialstudio.content.ManagementControlText
 import com.zkwz.spatialstudio.content.ManagementSectionHeading
 import com.zkwz.spatialstudio.content.ManagementSubheading
@@ -210,8 +211,7 @@ fun StoreDetailPage(
             if (removable || shortcut) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (shortcut) ShortcutButton(item)
-                    if (removable) ManagementButton(onClick = { controller.requestRemove(item) }, enabled = !tx.inFlight,
-                        tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_uninstall)) }
+                    if (removable) UninstallButton(item, enabled = !tx.inFlight) { controller.requestRemove(item) }
                 }
             }
             if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN) {
@@ -220,6 +220,31 @@ fun StoreDetailPage(
             Spacer(Modifier.height(8.dp))
     }
 
+}
+
+@Composable
+private fun UninstallButton(item: StoreItemSnapshot, enabled: Boolean, onUninstall: () -> Unit) {
+    var confirming by remember(item.appId, item.desktopId, item.packageNames) { mutableStateOf(false) }
+    val label = stringResource(R.string.management_uninstall)
+    ManagementButton(onClick = { confirming = true }, enabled = enabled, tone = ManagementButtonTone.DANGER) {
+        Text(label)
+    }
+    if (confirming) {
+        ManagementPrompt(
+            title = stringResource(R.string.management_uninstall_title),
+            onDismiss = { confirming = false },
+            confirmLabel = label,
+            confirmTone = ManagementButtonTone.DANGER,
+            confirmEnabled = enabled,
+            dismissFirst = true,
+            onConfirm = {
+                confirming = false
+                onUninstall()
+            },
+        ) {
+            ManagementBody(stringResource(R.string.management_uninstall_question, item.name))
+        }
+    }
 }
 
 private val NoticeInk = Color(0xFF925D60) // design-style: fixed-figma-color legacy-notice-ink

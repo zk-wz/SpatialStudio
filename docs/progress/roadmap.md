@@ -1,5 +1,7 @@
 # SpatialStudio 功能范围与验收路线图
 
+2026-12-16 应用中心安装中断恢复还需覆盖[无 mtree 的空记录及部分解包](../research/device-validation-phase6.md#vs-code-安装中断后修复返回-7007)，待验证用户确认后可自动重装且保留无关文件。
+
 2026-12-16 [系统快捷图标](PINNED-APP-SHORTCUTS-PLAN.md)在 Swan 6.3.2 的标准固定路径受限，已改为按需安装独立启动器，用户手测确认有效。
 
 2026-12-16 [Chromium 特供版启动崩溃](../research/device-validation-phase6.md#chromium-启动时路径解析栈溢出)已修复，用户确认 Debug 启动成功。

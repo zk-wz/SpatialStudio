@@ -30,10 +30,11 @@ internal fun ManagementPrompt(
     confirmEnabled: Boolean = true,
     confirmTone: ManagementButtonTone = ManagementButtonTone.PRIMARY,
     running: Boolean = false,
+    dismissFirst: Boolean = false,
     body: @Composable () -> Unit,
 ) {
     WorkspaceAlertDialog(onDismissRequest = { if (!running) onDismiss() }) {
-        ModelPresentationFrame(title, confirmLabel, dismissLabel, confirmEnabled, running)
+        ModelPresentationFrame(title, confirmLabel, dismissLabel, confirmEnabled, running, dismissFirst)
         Column(Modifier.width(520.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (title != null) ManagementSubheading(title)
             key(title, running) {
@@ -46,12 +47,16 @@ internal fun ManagementPrompt(
             }
             if (!running) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val dismissButton: @Composable () -> Unit = {
+                    ManagementButton(onClick = onDismiss) { ManagementControlText(dismissLabel) }
+                }
+                if (dismissFirst) dismissButton()
                 if (confirmLabel != null && onConfirm != null) {
                     ManagementButton(onClick = onConfirm, enabled = confirmEnabled, tone = confirmTone) {
                         ManagementControlText(confirmLabel)
                     }
                 }
-                ManagementButton(onClick = onDismiss) { ManagementControlText(dismissLabel) }
+                if (!dismissFirst) dismissButton()
             }
         }
     }

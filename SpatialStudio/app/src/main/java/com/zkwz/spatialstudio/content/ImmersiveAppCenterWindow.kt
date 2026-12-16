@@ -32,7 +32,6 @@ import com.zkwz.spatialstudio.windowhost.AppCenterOnboarding
 import com.zkwz.spatialstudio.windowhost.AppCenterLessonStep
 import com.zkwz.spatialstudio.windowhost.appCenterLessonTarget
 import kotlinx.coroutines.flow.first
-import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
@@ -177,7 +176,5 @@ internal fun StoreManagementFeedback(graph: AppGraph, openAdvanced: () -> Unit) 
     StoreWineRecoveryPrompt(wineRecovery, controller)
     AdditionalCapabilityPrompt(controller)
     ChildProcessLimitPrompt(controller, openAdvanced)
-    com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph, dialog = { dismiss, content ->
-        WorkspaceAlertDialog(dismiss, content)
-    })
+    com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph)
 }
