@@ -11,10 +11,11 @@ import tarfile
 import tempfile
 import uuid
 
-from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT
+from lib.device_common import Adb, BASE_PACKAGE, DeviceError, PACKAGE, REPO_ROOT
 
 DATASET = REPO_ROOT / "SpatialStudioTestCases"
 TREE_NAME = "SpatialStudioTestCases"
+DEVICE_PACKAGES = (PACKAGE, BASE_PACKAGE + ".initialization")
 
 
 def entries(root: Path, selection: str) -> list[Path]:
@@ -90,8 +91,8 @@ def device_script(adb: Adb, script: str, *, binary: bool = False, package: str =
 
 def sync(mode: str, selection: str, *, root: Path = DATASET, dry_run: bool = False,
          package: str = PACKAGE, adb: Adb | None = None) -> int:
-    if package not in (PACKAGE, PACKAGE + ".initialization"):
-        raise ValueError("只允许正式Debug应用或独立初始化验证应用。")
+    if package not in DEVICE_PACKAGES:
+        raise ValueError("只允许日常 Debug 应用或独立初始化验证应用。")
     paths = entries(root, selection)
     guest_home = "~"
     if not dry_run:
@@ -139,8 +140,8 @@ def main() -> None:
     parser.add_argument("target", choices=["device"], help="Debug 应用")
     parser.add_argument("action", nargs="?", default="diff", help="all、diff 或测试集内要替换的相对路径")
     parser.add_argument("--dry-run", action="store_true", help="只显示计划，不复制")
-    parser.add_argument("--package", choices=(PACKAGE, PACKAGE + ".initialization"), default=PACKAGE,
-                        help="device目标的Debug安装标识，默认正常应用")
+    parser.add_argument("--package", choices=DEVICE_PACKAGES, default=PACKAGE,
+                        help="device 目标的安装标识，默认日常 Debug 应用")
     args = parser.parse_args()
     action = args.action
     mode = action if action in ("all", "diff") else "replace"

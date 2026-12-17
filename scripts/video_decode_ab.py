@@ -11,9 +11,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT, RUNTIME_SERVICE, json_events, kotlin_log
+from lib.device_common import Adb, BASE_PACKAGE, DeviceError, PACKAGE, REPO_ROOT, RUNTIME_SERVICE, json_events, kotlin_log
 
-ACTION = f"{PACKAGE}.action.service."
+ACTION = f"{BASE_PACKAGE}.action.service."
 MEDIA_FIXTURE = "SpatialStudioTestCases/videos/bbb-resolution-fps/bbb-source-2160p60.mp4"
 SHA = "c2a51c74d405fd9e2dfbdbf1796156b520312b258a40190e1ed37e51a617cad6"
 

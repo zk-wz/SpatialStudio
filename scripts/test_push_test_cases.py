@@ -18,8 +18,9 @@ import push_test_cases as cases
 
 class CopyTest(unittest.TestCase):
     def test_unknown_device_package_is_rejected(self):
-        with self.assertRaises(ValueError):
-            cases.sync("diff", ".", package="org.example.unknown", dry_run=True)
+        for package in ("org.example.unknown", "com.zkwz.spatialstudio", "com.zkwz.spatialstudio.debug.initialization"):
+            with self.subTest(package=package), self.assertRaises(ValueError):
+                cases.sync("diff", ".", root=self.source, package=package, dry_run=True)
 
     def setUp(self):
         self.work = tempfile.TemporaryDirectory(dir=cases.REPO_ROOT / "tmp")
@@ -102,14 +103,14 @@ class CopyTest(unittest.TestCase):
         self.assertEqual(outside.read_text(), "protected")
         self.assertFalse((self.dest / "folder/same.txt").is_symlink())
 
-    def transport(self):
+    def transport(self, expected_package="com.zkwz.spatialstudio.debug"):
         root = self.base / "android"
         remote_tmp = root / "data/local/tmp"
         remote_tmp.mkdir(parents=True, exist_ok=True)
 
         class Transport:
             def guest_account(_self, package):
-                self.assertEqual(package, cases.PACKAGE)
+                self.assertEqual(package, expected_package)
                 return "Tester42", "/home/Tester42", "files/linux/home/Tester42"
 
             def command(_self, args, **kwargs):
@@ -118,7 +119,7 @@ class CopyTest(unittest.TestCase):
                     return subprocess.CompletedProcess(args, 0, "", "")
                 self.assertEqual(args[:2], ["shell", "-T"])
                 words = shlex.split(args[2])
-                self.assertEqual(words[:4], ["run-as", cases.PACKAGE, "sh", "-c"])
+                self.assertEqual(words[:4], ["run-as", expected_package, "sh", "-c"])
                 script = words[4].replace("/data/local/tmp/", str(remote_tmp) + "/")
                 # The uploaded script itself also refers to Android's temporary path.
                 if script.startswith("sh "):
@@ -131,6 +132,12 @@ class CopyTest(unittest.TestCase):
                 subprocess.run(["sh", "-c", script.replace("/data/local/tmp/", str(remote_tmp) + "/")], check=True)
 
         return Transport()
+
+    def test_initialization_upload_uses_independent_package(self):
+        package = "com.zkwz.spatialstudio.initialization"
+        with contextlib.redirect_stdout(io.StringIO()):
+            cases.sync("all", ".", root=self.source, package=package, adb=self.transport(package))
+        self.assertEqual((self.dest / "folder/same.txt").read_text(), "new")
 
     def test_device_shell_transport_all_diff_and_replace(self):
         root = self.base / "android"

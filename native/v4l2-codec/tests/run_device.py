@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse,json,sys,time,uuid
 ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'scripts'))
-from lib.device_common import Adb,PACKAGE,RUNTIME_SERVICE,session_output,kotlin_log
+from lib.device_common import Adb,BASE_PACKAGE,PACKAGE,RUNTIME_SERVICE,session_output,kotlin_log
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('--build',default='tmp/v4l2-posix');p.add_argument('--mode',choices=('standard','stock','gpu','posix-gpu','preflight','stateful'),default='standard');p.add_argument('--aliases',action='store_true');p.add_argument('--restart',action='store_true');p.add_argument('--hold',action='store_true');p.add_argument('--seconds',type=int,default=10);p.add_argument('--no-capture',action='store_true');p.add_argument('--surface',action='store_true');p.add_argument('--output',default='tmp/v4l2-posix/device');a=p.parse_args()
@@ -38,7 +38,7 @@ def main():
  if a.aliases:argv.append('--aliases')
  (out/(a.mode+'-paths.json')).write_text(json.dumps({'private':private,'guest':guest,'runId':name}))
  known={json.loads(l).get('fields',{}).get('decoder_id') for l in kotlin_log(adb).splitlines() if l.startswith('{') and 'guest_codec_' in l}
- adb.start_service(RUNTIME_SERVICE,PACKAGE+'.action.service.LAUNCH_ARGV',['--esa','argv',','.join(argv)])
+ adb.start_service(RUNTIME_SERVICE,BASE_PACKAGE+'.action.service.LAUNCH_ARGV',['--esa','argv',','.join(argv)])
  lines=[];captured=False
  for _ in range(a.seconds+75):
   data=session_output(adb);part=data.rsplit(marker,1)[-1] if marker in data else ''

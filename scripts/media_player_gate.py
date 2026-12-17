@@ -12,26 +12,26 @@ import shlex
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from lib.device_common import (
     Adb,
+    BASE_PACKAGE,
     DeviceError,
     PACKAGE,
     REPO_ROOT,
     RUNTIME_SERVICE,
     Report,
-    apk_path,
     ensure_download,
-    ensure_rootfs,
     json_events,
     kotlin_log,
-    native_log,
     percentile,
     wait_until,
 )
+from window_lifecycle_gate import probe_windows, runtime
 
 
 ACTION = "com.zkwz.spatialstudio.action."
@@ -152,7 +152,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wait-for-device", type=int, default=None)
     parser.add_argument("--steady-seconds", type=int, default=60)
-    parser.add_argument("--skip-install", action="store_true")
+    parser.add_argument("--skip-build", action="store_true", help="安装已有 Debug APK，不重新构建")
+    parser.add_argument("--skip-install", action="store_true", help="验证已安装的 Debug 包，不构建或安装")
     parser.add_argument("--skip-linux-coexistence", action="store_true")
     parser.add_argument("--validate-only", action="store_true")
     parser.add_argument("--source-profile", choices=tuple(SOURCE_PROFILES), default="hevc")
@@ -184,10 +185,6 @@ def main() -> int:
         report.item("预检/样本准备", False, str(error) or "用户中断")
         report.write(report_path)
         return 1
-    control_relative = f"linux/home/SpatialVideoTests/product-controls-{args.source_profile}-1080p60-{stamp}.mp4"
-    steady_relative = f"linux/home/SpatialVideoTests/product-steady-{args.source_profile}-1080p60-{stamp}.mp4"
-    control_id = stable_media_id(control_relative)
-    steady_id = stable_media_id(steady_relative)
     report.item(
         "固定测试流 SHA-256",
         True,
@@ -196,8 +193,6 @@ def main() -> int:
         f"source profile={args.source_profile}, bytes={source.stat().st_size}, "
         f"sha256={source_profile['sha256']}"
     )
-    report.note(f"controls mediaId={control_id}")
-    report.note(f"steady mediaId={steady_id}")
     report.note(f"expected backend={args.expected_backend}; fallback 不可通过新引擎 Gate")
     if args.validate_only:
         report.note("边界：只校验输入与 Linux 脚本，未访问 ADB。")
@@ -206,10 +201,10 @@ def main() -> int:
 
     adb: Adb | None = None
     remote_tmp = f"/data/local/tmp/spatial-media-player-{stamp}.mp4"
+    staged_dir = None
     opened = False
     linux_window = ""
-    linux_session = False
-    linux_session_owned = False
+    linux = ExitStack()
     original_timeout = ""
     original_stay_on = ""
     settings_applied = False
@@ -231,24 +226,20 @@ def main() -> int:
         report.note(f"Device: {adb.serial} / {model} / {build} / adb 由 spatialstudio.local.toml 配置")
         if "mWakefulness=Awake" not in adb.shell("dumpsys power"):
             raise DeviceError("设备未处于 Awake；请唤醒/佩戴后重跑，不把 ADB 在线视作显示验证")
-        data_reset = False
         if not args.skip_install:
-            data_reset = adb.install_apk(apk_path("Debug"), allow_data_reset=True)
+            adb.install_debug(rebuild=not args.skip_build)
         package_dump = adb.package_dump()
         if not adb.service_resolves(RUNTIME_SERVICE) or "DEBUGGABLE" not in package_dump:
             raise DeviceError("Debug 媒体测试 Service 不存在")
-        if data_reset:
-            version = ensure_rootfs(adb)
-            report.note(f"签名冲突已重置数据并恢复 rootfs/overlay：{version}")
-        else:
-            report.note("签名冲突数据重置：False")
 
         _, _, private_home = adb.guest_account()
-        relative_home = private_home.removeprefix("files/")
-        control_relative = relative_home + "/" + control_relative.removeprefix("linux/home/")
-        steady_relative = relative_home + "/" + steady_relative.removeprefix("linux/home/")
+        directory = f"{private_home}/.cache/media-player-{stamp}"
+        relative = directory.removeprefix("files/")
+        control_relative = f"{relative}/controls.mp4"
+        steady_relative = f"{relative}/steady.mp4"
         control_id = stable_media_id(control_relative)
         steady_id = stable_media_id(steady_relative)
+        report.note(f"controls mediaId={control_id}, steady mediaId={steady_id}")
         original_timeout = adb.shell("settings get system screen_off_timeout", check=False)
         original_stay_on = adb.shell("settings get global stay_on_while_plugged_in", check=False)
         adb.shell("settings put system screen_off_timeout 1800000")
@@ -256,12 +247,10 @@ def main() -> int:
         settings_applied = True
 
         adb.text(["push", str(source), remote_tmp], timeout=180)
-        staged = adb.shell(
-            f"run-as {PACKAGE} sh -c 'mkdir -p {private_home}/SpatialVideoTests; "
-            f"cp {remote_tmp} files/{control_relative}; cp {remote_tmp} files/{steady_relative}; "
-            f"stat -c %s files/{control_relative} files/{steady_relative}'"
-        )
-        report.item("媒体复制到 app-private Linux home", str(source.stat().st_size) in staged)
+        adb.shell(shlex.join(["run-as", PACKAGE, "mkdir", "-p", f"{private_home}/.cache"]))
+        adb.shell(shlex.join(["run-as", PACKAGE, "mkdir", directory]))
+        staged_dir = directory
+        adb.shell(shlex.join(["run-as", PACKAGE, "cp", remote_tmp, f"files/{control_relative}"]))
         adb.shell(f"rm -f {remote_tmp}", check=False)
 
         control = MediaEvents(adb, control_id)
@@ -409,39 +398,8 @@ def main() -> int:
 
         initial_checker_hash = ""
         if not args.skip_linux_coexistence:
-            current_pid_text = adb.shell(f"pidof {PACKAGE}", check=False).split()
-            current_pid = int(current_pid_text[0]) if current_pid_text else -1
-            current_runtime_states = [
-                event.get("fields", {}).get("state", "")
-                for event in json_events(kotlin_log(adb))
-                if event.get("event") == "session_state" and int(event.get("pid", -1)) == current_pid
-            ]
-            linux_session = bool(current_runtime_states and current_runtime_states[-1] == "RUNNING")
-            if not linux_session:
-                kotlin_mark = len(kotlin_log(adb))
-                media_service(adb, "START_RUNTIME")
-                linux_session = bool(
-                    wait_until(
-                        lambda: '"event":"session_state"' in kotlin_log(adb)[kotlin_mark:]
-                        and '"state":"RUNNING"' in kotlin_log(adb)[kotlin_mark:],
-                        25,
-                    )
-                )
-                linux_session_owned = linux_session
-            if not linux_session:
-                raise DeviceError("Linux coexistence session 未进入 RUNNING")
-            native_mark = len(native_log(adb))
-            media_service(adb, "LAUNCH_SHM_PROBE", "--es mode checker")
-            mapped = wait_until(
-                lambda: re.findall(
-                    r'"event":"toplevel_mapped"[^\n]*"window_id":"(win-[a-f0-9-]+)"',
-                    native_log(adb)[native_mark:],
-                ),
-                25,
-            )
-            if not mapped:
-                raise DeviceError("Linux checker 未映射")
-            linux_window = mapped[-1]
+            linux.enter_context(runtime(adb))
+            linux_window, = linux.enter_context(probe_windows(adb, "shm"))
 
             def capture_checker(request_id: str) -> str:
                 time.sleep(2)
@@ -471,12 +429,14 @@ def main() -> int:
 
             initial_checker_hash = capture_checker(f"checker-{stamp}-before")
 
+        # Distinct media IDs without a second copy or hard links blocked by SELinux.
+        adb.shell(shlex.join(["run-as", PACKAGE, "mv", f"files/{control_relative}", f"files/{steady_relative}"]))
         steady = MediaEvents(adb, steady_id)
         media_service(adb, "OPEN_MEDIA_PLAYER", f"--es media_path {steady_relative} --es title product-steady-{args.source_profile}-1080p60")
         opened = True
         if steady.wait("media_playback_state", state="PLAYING", timeout=20) is None:
             raise DeviceError("稳态播放器未进入 PLAYING")
-        adb.text(["logcat", "-c"], check=False)
+        steady_start = adb.shell("date +%s.%3N")
         deadline = time.monotonic() + args.steady_seconds
         while time.monotonic() < deadline:
             time.sleep(1)
@@ -485,13 +445,15 @@ def main() -> int:
             adb.wake()
         # Vendor logcat can contain non-UTF-8 bytes. Preserve the raw evidence;
         # replacement decoding is only for ASCII metric matching, not an IPC parser.
-        surface_bytes = adb.command(["logcat", "-d", "-v", "threadtime"], binary=True, timeout=120).stdout
+        surface_bytes = adb.command(["logcat", "-d", "-T", steady_start, "-v", "threadtime"],
+                                    binary=True, timeout=120).stdout
         (output / "surface-fps.log").write_bytes(surface_bytes)
         surface_log = surface_bytes.decode("utf-8", errors="replace")
+        activity = re.escape(f"{PACKAGE}/{BASE_PACKAGE}.windowhost.MediaPlayerActivity")
         fps = sorted(
             float(value)
             for value in re.findall(
-                r"[^\n]*MediaPlayerActivity[^\n]*FPS for ecs:([0-9.]+)",
+                rf"{activity}[^\n]*FPS for ecs:([0-9.]+)",
                 surface_log,
             )
         )
@@ -510,8 +472,7 @@ def main() -> int:
         else:
             hwui_samples = len(
                 re.findall(
-                    r"PXR-HWUI:.*processNodeMetrics: Activity: "
-                    r"com\.zkwz\.spatialstudio/com\.zkwz\.spatialstudio\.windowhost\.MediaPlayerActivity",
+                    rf"PXR-HWUI:.*processNodeMetrics: Activity: {activity}",
                     surface_log,
                 )
             )
@@ -520,7 +481,7 @@ def main() -> int:
                 hwui_samples >= max(2, args.steady_seconds // 6),
                 f"samples={hwui_samples}; 合成节点活跃不等于呈现帧率，后续按 backend 校验预算",
             )
-        report.item("稳态无意外 Surface destroy", f"mediaId={steady_id}" not in surface_log or "phase=destroyed" not in surface_log)
+        report.item("稳态无意外 Surface destroy", steady.latest("media_surface_lifecycle", phase="destroyed") is None)
         report.item("未因无人佩戴进入 fallback sleep", "fallback_sleep" not in surface_log or "no_eye_and_psensor_far" not in surface_log)
 
         media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
@@ -624,15 +585,17 @@ def main() -> int:
                 if opened:
                     media_service(adb, "CLOSE_MEDIA_PLAYER")
                     time.sleep(2)
-                if linux_window:
-                    media_service(adb, "CLOSE_WINDOW", f"--es window_id {linux_window}")
-                if linux_session_owned:
-                    media_service(adb, "STOP_RUNTIME")
+            except (DeviceError, OSError, subprocess.TimeoutExpired, TimeoutError) as error:
+                report.item("关闭播放器", False, str(error))
+            try:
+                linux.close()
+            except (DeviceError, OSError, subprocess.TimeoutExpired, TimeoutError) as error:
+                report.item("关闭 Linux 测试窗口", False, str(error))
+            try:
                 adb.shell(f"rm -f {remote_tmp}", check=False)
-                adb.shell(
-                    f"run-as {PACKAGE} rm -f files/{control_relative} files/{steady_relative}",
-                    check=False,
-                )
+                if staged_dir:
+                    adb.shell(shlex.join(["run-as", PACKAGE, "rm", "-f", f"files/{control_relative}", f"files/{steady_relative}"]))
+                    adb.shell(shlex.join(["run-as", PACKAGE, "rmdir", staged_dir]))
                 cache_files = " ".join(
                     f"cache/media-frame-probe/{request}-{suffix}.png"
                     for request in frame_requests
@@ -643,6 +606,9 @@ def main() -> int:
                     f" cache/window-captures/checker-{stamp}-after.png"
                 )
                 adb.shell(f"run-as {PACKAGE} sh -c 'rm -f {cache_files}'", check=False)
+            except (DeviceError, OSError, subprocess.TimeoutExpired, TimeoutError) as error:
+                report.item("清理测试文件", False, str(error))
+            try:
                 if settings_applied:
                     restore_setting(adb, "system", "screen_off_timeout", original_timeout)
                     restore_setting(adb, "global", "stay_on_while_plugged_in", original_stay_on)
@@ -653,7 +619,7 @@ def main() -> int:
                         restored_timeout == original_timeout and restored_stay == original_stay_on,
                     )
             except (DeviceError, OSError, subprocess.TimeoutExpired, TimeoutError) as cleanup_error:
-                report.item("设备清理", False, str(cleanup_error))
+                report.item("恢复设备设置", False, str(cleanup_error))
         report.write(report_path)
     return 0 if report.failures == 0 else 1
 

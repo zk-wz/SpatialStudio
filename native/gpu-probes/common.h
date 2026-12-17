@@ -12,7 +12,6 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <poll.h>
 #include <string.h>
 
 #include <wayland-client.h>
@@ -131,11 +130,31 @@ static const struct wl_callback_listener probe_frame_listener = {
     .done = probe_frame_done,
 };
 
-/* Connect, bind globals, create surface/toplevel, wait for first configure. */
-static int probe_wl_init(struct probe_wl *st, const char *title) {
-    memset(st, 0, sizeof(*st));
+/* Secondary windows borrow the primary's connection and globals. */
+static int probe_create_window(struct probe_wl *st, struct probe_wl *host,
+                               const char *title) {
     st->width = 1920;
     st->height = 1080;
+    st->running = 1;
+    st->surface = wl_compositor_create_surface(host->compositor);
+    st->xdg_surface = xdg_wm_base_get_xdg_surface(host->wm_base, st->surface);
+    xdg_surface_add_listener(st->xdg_surface, &probe_surface_listener, NULL);
+    st->toplevel = xdg_surface_get_toplevel(st->xdg_surface);
+    xdg_toplevel_add_listener(st->toplevel, &probe_toplevel_listener, st);
+    xdg_toplevel_set_title(st->toplevel, title);
+    xdg_toplevel_set_app_id(st->toplevel, "spatialdesktop.gpuprobe");
+    wl_surface_commit(st->surface);
+    while (!st->configured && st->running) {
+        if (wl_display_dispatch(host->display) < 0) {
+            fprintf(stderr, "display dispatch failed during configure\n");
+            return -1;
+        }
+    }
+    return st->running ? 0 : -1;
+}
+
+static int probe_wl_init(struct probe_wl *st, const char *title) {
+    memset(st, 0, sizeof(*st));
     st->display = wl_display_connect(getenv("WAYLAND_DISPLAY"));
     if (!st->display) {
         fprintf(stderr, "wl_display_connect failed\n");
@@ -149,25 +168,10 @@ static int probe_wl_init(struct probe_wl *st, const char *title) {
         return -1;
     }
     xdg_wm_base_add_listener(st->wm_base, &probe_wm_listener, NULL);
-    st->surface = wl_compositor_create_surface(st->compositor);
-    st->xdg_surface = xdg_wm_base_get_xdg_surface(st->wm_base, st->surface);
-    xdg_surface_add_listener(st->xdg_surface, &probe_surface_listener, NULL);
-    st->toplevel = xdg_surface_get_toplevel(st->xdg_surface);
-    xdg_toplevel_add_listener(st->toplevel, &probe_toplevel_listener, st);
-    xdg_toplevel_set_title(st->toplevel, title);
-    xdg_toplevel_set_app_id(st->toplevel, "spatialdesktop.gpuprobe");
-    wl_surface_commit(st->surface);
-    while (!st->configured) {
-        if (wl_display_dispatch(st->display) < 0) {
-            fprintf(stderr, "display dispatch failed during configure\n");
-            return -1;
-        }
-    }
-    st->running = 1;
-    return 0;
+    return probe_create_window(st, st, title);
 }
 
-/* Arm a frame callback after each present. */
+/* Arm before the present that commits the frame. */
 static void probe_arm_frame_cb(struct probe_wl *st) {
     if (!st->frame_cb) {
         st->frame_cb = wl_surface_frame(st->surface);
@@ -176,7 +180,7 @@ static void probe_arm_frame_cb(struct probe_wl *st) {
 }
 
 /* Block until the pending frame callback fires (or close/term). */
-static int probe_wait_frame(struct probe_wl *st) {
+static inline int probe_wait_frame(struct probe_wl *st) {
     while (st->frame_cb != NULL && st->running && !g_probe_term) {
         if (wl_display_dispatch(st->display) < 0) {
             fprintf(stderr, "display dispatch failed\n");
@@ -186,31 +190,7 @@ static int probe_wait_frame(struct probe_wl *st) {
     return 0;
 }
 
-/* Non-blocking Wayland dispatch: process queued + pending events so
- * xdg_toplevel.close / wm_base.ping / SIGTERM flags are observed promptly.
- * The vk probe paces on Mesa's internal WSI callbacks and would otherwise
- * never see the close event (device fact: window closed but the probe kept
- * rendering ~20 fps forever, blocking the next single-flight probe launch).
- * Single-threaded: called between acquire/present, never inside Mesa's
- * WSI dispatch. */
-static void probe_dispatch_events(struct probe_wl *st) {
-    while (wl_display_prepare_read(st->display) > 0) {
-        wl_display_dispatch_pending(st->display);
-    }
-    wl_display_flush(st->display);
-    struct pollfd pfd = {
-        .fd = wl_display_get_fd(st->display),
-        .events = POLLIN,
-    };
-    if (poll(&pfd, 1, 0) > 0) {
-        wl_display_read_events(st->display);
-    } else {
-        wl_display_cancel_read(st->display);
-    }
-    wl_display_dispatch_pending(st->display);
-}
-
-static void probe_wl_teardown(struct probe_wl *st) {
+static void probe_destroy_window(struct probe_wl *st) {
     if (st->frame_cb) {
         wl_callback_destroy(st->frame_cb);
         st->frame_cb = NULL;
@@ -218,6 +198,10 @@ static void probe_wl_teardown(struct probe_wl *st) {
     if (st->toplevel) xdg_toplevel_destroy(st->toplevel);
     if (st->xdg_surface) xdg_surface_destroy(st->xdg_surface);
     if (st->surface) wl_surface_destroy(st->surface);
+}
+
+static void probe_wl_teardown(struct probe_wl *st) {
+    probe_destroy_window(st);
     if (st->wm_base) xdg_wm_base_destroy(st->wm_base);
     if (st->compositor) wl_compositor_destroy(st->compositor);
     if (st->registry) wl_registry_destroy(st->registry);

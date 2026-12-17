@@ -16,15 +16,16 @@ import smoke_device as smoke
 
 
 class ReadOnlyAdb:
-    def __init__(self, digest, ready=True):
+    def __init__(self, digest, ready=True, gpu_suffix=""):
         self.digest = digest
         self.ready = ready
+        self.gpu_suffix = gpu_suffix
         self.calls = []
 
     def shell(self, command, **kwargs):
         args = shlex.split(command)
         self.calls.append(args)
-        if args == ["pm", "path", smoke.PACKAGE]:
+        if args[:2] == ["pm", "path"] and args[2] in (smoke.PACKAGE, "com.zkwz.spatialstudio"):
             return "package:/data/app/product/base.apk"
         if args == ["sha256sum", "/data/app/product/base.apk"]:
             return self.digest + "  base.apk"
@@ -34,7 +35,7 @@ class ReadOnlyAdb:
                 return json.dumps(dict(state="READY" if self.ready else "ABSENT", rootfsVersion="20261001"))
             if args[3].endswith("/gpu-provision-v1"):
                 version, revision = smoke.selected_gpu()
-                return revision + "\nmesa-" + version
+                return revision + "\nmesa-" + version + self.gpu_suffix
         raise AssertionError("回归调用了未授权的设备命令：" + repr(args))
 
     def command(self, args, **kwargs):
@@ -43,9 +44,10 @@ class ReadOnlyAdb:
             raise AssertionError("回归调用了非只读命令：" + repr(args))
         return SimpleNamespace(returncode=0)
 
-    def package_dump(self):
-        self.calls.append(["dumpsys", "package", smoke.PACKAGE])
-        return "targetSdk=36 primaryCpuAbi=arm64-v8a RuntimeProbeReceiver DevProbeReceiver DEBUGGABLE"
+    def package_dump(self, package):
+        self.calls.append(["dumpsys", "package", package])
+        flags = " RuntimeProbeReceiver DevProbeReceiver DEBUGGABLE" if package == smoke.PACKAGE else ""
+        return "targetSdk=36 primaryCpuAbi=arm64-v8a" + flags
 
 
 class SmokeQuietTest(unittest.TestCase):
@@ -57,8 +59,8 @@ class SmokeQuietTest(unittest.TestCase):
             archive.writestr("assets/environment-patches/downloads.json", "{}")
         self.digest = hashlib.sha256(self.apk.read_bytes()).hexdigest()
 
-    def run_smoke(self, args=(), *, ready=True, mismatch=False):
-        adb = ReadOnlyAdb("0" * 64 if mismatch else self.digest, ready)
+    def run_smoke(self, args=(), *, ready=True, mismatch=False, gpu_suffix=""):
+        adb = ReadOnlyAdb("0" * 64 if mismatch else self.digest, ready, gpu_suffix)
         with patch.object(smoke.Adb, "connect", return_value=adb), patch.object(smoke, "apk_path", return_value=self.apk), patch.object(smoke.Report, "write"), contextlib.redirect_stdout(io.StringIO()):
             result = smoke.main(list(args))
         return result, adb.calls
@@ -68,13 +70,23 @@ class SmokeQuietTest(unittest.TestCase):
         self.assertEqual(0, result)
         self.assertTrue(any("files/linux/rootfs-state.json" in call for call in calls))
 
-    def test_full_and_legacy_loop_arguments_cannot_create_windows(self):
-        result, calls = self.run_smoke(["--full", "--quick", "--skip-install", "--loop-count", "50"])
+    def test_release_uses_the_published_package_without_reading_debug_data(self):
+        result, calls = self.run_smoke(["--configuration", "Release"])
+        self.assertEqual(0, result)
+        self.assertIn(["pm", "path", "com.zkwz.spatialstudio"], calls)
+        self.assertFalse(any("run-as" in call or smoke.PACKAGE in call for call in calls))
+
+    def test_full_with_legacy_read_only_arguments_cannot_create_windows(self):
+        result, calls = self.run_smoke(["--full", "--quick", "--skip-install"])
         self.assertEqual(0, result)
         baseline, baseline_calls = self.run_smoke(["--full"])
         self.assertEqual(0, baseline)
         self.assertEqual(baseline_calls, calls)
         self.assertFalse(any("am" in call or "install" in call or "push" in call or "content" in call for call in calls))
+
+    def test_full_rejects_gpu_marker_with_only_a_matching_version_prefix(self):
+        result, _ = self.run_smoke(["--full"], gpu_suffix="0")
+        self.assertEqual(1, result)
 
     def test_absent_environment_reports_failure_without_preparing(self):
         result, calls = self.run_smoke(ready=False)
@@ -86,11 +98,13 @@ class SmokeQuietTest(unittest.TestCase):
         self.assertEqual(1, result)
         self.assertEqual(2, len(calls))
 
-    def test_data_reset_is_rejected_before_device_access(self):
-        with patch.object(smoke.Adb, "connect") as connect, contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit):
-                smoke.main(["--allow-data-reset"])
-            connect.assert_not_called()
+    def test_mutating_actions_are_rejected_before_device_access(self):
+        for args in (["--allow-data-reset"], ["--loop-count", "50"]):
+            with self.subTest(args=args), patch.object(smoke.Adb, "connect") as connect, contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    smoke.main(args)
+                self.assertNotEqual(error.exception.code, 0)
+                connect.assert_not_called()
 
 
 if __name__ == "__main__":

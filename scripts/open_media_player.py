@@ -9,6 +9,7 @@ import shlex
 
 from lib.device_common import (
     Adb,
+    BASE_PACKAGE,
     DeviceError,
     PACKAGE,
     RUNTIME_SERVICE,
@@ -19,7 +20,7 @@ from lib.device_common import (
 from lib.project_config import ConfigError, load_config
 
 
-ACTION = f"{PACKAGE}.action.service.OPEN_MEDIA_PLAYER"
+ACTION = f"{BASE_PACKAGE}.action.service.OPEN_MEDIA_PLAYER"
 
 
 def valid_media_path(value: str) -> bool:

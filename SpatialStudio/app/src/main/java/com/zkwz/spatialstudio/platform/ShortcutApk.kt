@@ -18,7 +18,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/** Only the three strings in the aapt2 manifest vary. Resource IDs and DEX stay unchanged. */
+/** Only strings in the aapt2 manifest vary. Resource IDs and DEX stay unchanged. */
 private fun shortcutManifest(xml: ByteArray, replacements: Map<String, String>): ByteArray {
     val buffer = ByteBuffer.wrap(xml).order(ByteOrder.LITTLE_ENDIAN)
     val pool = buffer.getShort(2).toInt()
@@ -63,7 +63,12 @@ private fun shortcutSigner(): ApkSigner.SignerConfig {
 internal fun buildShortcutApk(context: Context, packageName: String, id: String, name: String, icon: Bitmap?, dir: File): File {
     val unsigned = File(dir, "unsigned.apk")
     val signed = File(dir, "shortcut.apk")
-    val strings = mapOf("com.zkwz.shortcut.template" to packageName, "ShortcutEntry" to id, "ShortcutLabel" to name)
+    val strings = mapOf(
+        "com.zkwz.shortcut.template" to packageName,
+        "ShortcutHost" to context.packageName,
+        "ShortcutEntry" to id,
+        "ShortcutLabel" to name,
+    )
     val entries = linkedMapOf<ZipEntry, ByteArray>()
     ZipInputStream(context.assets.open("shortcut-template.zip")).use { template ->
         while (true) {

@@ -147,6 +147,7 @@ int main(int argc, char **argv) {
     uint64_t frame = 0;
     int64_t acc_ms = 0;
     int64_t samples = 0;
+    int result = 0;
 
     while (st.running && !g_probe_term) {
         int64_t t0 = now_ms();
@@ -162,7 +163,11 @@ int main(int argc, char **argv) {
         // fires on this same frame (arming after would wait for a commit
         // that never comes: the device-verified 1fps deadlock)
         probe_arm_frame_cb(&st);
-        eglSwapBuffers(dpy, surf);
+        if (!eglSwapBuffers(dpy, surf)) {
+            fprintf(stderr, "egl-probe: eglSwapBuffers failed (0x%x)\n", eglGetError());
+            result = 1;
+            break;
+        }
         int64_t dt = now_ms() - t0;
         acc_ms += dt;
         samples++;
@@ -175,8 +180,10 @@ int main(int argc, char **argv) {
             samples = 0;
         }
 
-        probe_arm_frame_cb(&st);
-        if (probe_wait_frame(&st) < 0) break;
+        if (probe_wait_frame(&st) < 0) {
+            result = 1;
+            break;
+        }
     }
 
     printf("egl-probe exit frames=%llu\n", (unsigned long long)frame);
@@ -187,5 +194,5 @@ int main(int argc, char **argv) {
     eglTerminate(dpy);
     wl_egl_window_destroy(egl_win);
     probe_wl_teardown(&st);
-    return 0;
+    return result;
 }

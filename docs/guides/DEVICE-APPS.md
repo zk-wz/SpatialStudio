@@ -59,12 +59,13 @@ Full前台内，贴图快捷键不要求选中窗口。点击空白后按`F3`仍
 ```bash
 export ADB="$PWD/scripts/adb-linux.sh"
 export SERIAL="$(./scripts/config-linux.sh get device.serial)"
-export PKG='com.zkwz.spatialstudio'
-export RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
+export NS='com.zkwz.spatialstudio'
+export PKG="$NS.debug"
+export RUNTIME_SERVICE="$PKG/$NS.supervisor.RuntimeProbeService"
 "$ADB" devices -l
 ```
 
-没有设备条目时，按[ADB 连接说明](CONFIGURATION.md#adb-连接)检查。
+以上命令只针对日常 Debug。`PKG` 是安装包名，`NS` 是类名和 action 的固定前缀。正式版仍使用 `com.zkwz.spatialstudio`；独立初始化验收包仍用 `com.zkwz.spatialstudio.initialization` 或其子包名。没有设备条目时，按[ADB 连接说明](CONFIGURATION.md#adb-连接)检查。
 
 ### 准备测试文件
 
@@ -131,14 +132,14 @@ pacman -Rns --noconfirm blender
 启动 SpatialStudio 管理页：
 
 ```bash
-export ACTIVITY="$PKG/.platform.LaunchActivity"
+export ACTIVITY="$PKG/$NS.platform.LaunchActivity"
 "$ADB" -s "$SERIAL" shell am start -n "$ACTIVITY"
 ```
 
 可选：提前启动 Linux 图形运行时。应用启动脚本也会自动启动运行时。
 
 ```bash
-export ACTION="$PKG.action.service.START_RUNTIME"
+export ACTION="$NS.action.service.START_RUNTIME"
 "$ADB" -s "$SERIAL" shell am startservice -n "$RUNTIME_SERVICE" -a "$ACTION"
 ```
 
@@ -149,7 +150,7 @@ export ACTION="$PKG.action.service.START_RUNTIME"
 ### foot（终端）
 
 ```bash
-export ACTION="$PKG.action.service.LAUNCH_TERMINAL"
+export ACTION="$NS.action.service.LAUNCH_TERMINAL"
 "$ADB" -s "$SERIAL" shell am startservice -n "$RUNTIME_SERVICE" -a "$ACTION"
 ```
 

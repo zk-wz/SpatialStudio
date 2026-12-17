@@ -9,7 +9,7 @@ import subprocess
 import time
 import uuid
 
-from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT
+from lib.device_common import Adb, BASE_PACKAGE, DeviceError, REPO_ROOT
 from lib.window_debug import debug_request, debug_windows
 
 
@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r'initialization\.[a-z][a-z0-9]{0,19}', args.id):
         raise DeviceError('只允许有独立后缀的初始化验证安装')
-    package = PACKAGE + '.' + args.id
+    package = BASE_PACKAGE + '.' + args.id
     record = REPO_ROOT / 'tmp' / ('initialization-gate-' + args.id) / 'run.json'
     owned = json.loads(record.read_text())
     if owned.get('package') != package or not owned.get('created') or owned.get('cleaned'):
@@ -91,7 +91,7 @@ def main():
         check('original managed credential is retained', launch('lookup', fixture))
         # Only this owned verification app is stopped; normal app/windows are untouched.
         adb.shell(shlex.join(['am', 'force-stop', package]))
-        adb.shell(shlex.join(['am', 'start', '-n', package + '/com.zkwz.spatialstudio.platform.LaunchActivity']))
+        adb.start_app(package)
         start_runtime()
         check('session restart automatically unlocks the same default', state() == 'READY')
         check('credential survives restart', launch('lookup', fixture))

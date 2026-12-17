@@ -410,12 +410,15 @@ extensions.configure<ApplicationExtension> {
                 require(rootProject.file("../downloads/pico-firmware-environments/demo-assets/firmware-environment/environment.bundle").isFile) {
                     "Prepare the local firmware demo with scripts/demo/extract-firmware-environments.py"
                 }
-            }
-            if (initializationGate) {
+            } else if (initializationGate) {
                 applicationIdSuffix = ".$initializationGateId"
                 versionNameSuffix = "-initialization-gate"
                 resValue("string", "initialization_gate_label", initializationGateLabel)
                 manifestPlaceholders["applicationLabel"] = "@string/initialization_gate_label"
+            } else {
+                applicationIdSuffix = ".debug"
+                resValue("string", "debug_app_label", "Spatial Studio Debug")
+                manifestPlaceholders["applicationLabel"] = "@string/debug_app_label"
             }
         }
     }

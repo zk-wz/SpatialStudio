@@ -12,7 +12,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT, Report, apk_path
+from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT, Report, apk_path, package_name
 
 
 def selected_gpu() -> tuple[str, str]:
@@ -27,29 +27,6 @@ def selected_gpu() -> tuple[str, str]:
         provision = json.loads((directory / "gpu-provision.json").read_text())
         return provision["version"], provision["revision"]
     raise DeviceError("环境清单未声明 GPU 供给版本")
-
-
-def matches_mesa_driver(output: str, probe: str, version: str) -> bool:
-    """Require the selected driver and exact version on the same probe line."""
-    version_pattern = re.escape(version) + r"(?=\s|$)"
-    if probe == "vk":
-        pattern = r"^vk-probe .*driver=turnip Mesa driver driverinfo=Mesa " + version_pattern
-    elif probe == "egl":
-        pattern = r"^egl-probe .*GL_RENDERER=zink .*MESA_TURNIP.*GL_VERSION=.*Mesa " + version_pattern
-    else:
-        return False
-    return re.search(pattern, output, re.MULTILINE) is not None
-
-
-def owned_window_probe_ids(existing: set[str], windows: list[dict], events: list[dict]) -> list[str]:
-    """Never close unrelated live windows or IDs recovered from a rotated historical log."""
-    roots = [str(window["windowId"]) for window in windows
-             if window.get("windowId") not in existing
-             and window.get("appId") == "com.zkwz.spatialstudio.testprobe"]
-    children = [str(event["window_id"]) for event in events
-                if event.get("event") == "embedded_toplevel_positioned"
-                and event.get("root_id") in roots and event.get("window_id")]
-    return list(dict.fromkeys(roots + children))
 
 
 def private_read(adb: Adb, path: str) -> str:
@@ -94,18 +71,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--full", action="store_true", help="增加只读GPU资产检查，仍不创建任何窗口")
     parser.add_argument("--skip-install", action="store_true", help="兼容旧命令；所有模式均不安装或启动")
     parser.add_argument("--quick", action="store_true", help="兼容旧命令；不执行开窗用例")
-    parser.add_argument("--loop-count", type=int, help="兼容旧命令；忽略次数，不执行开闭循环")
+    parser.add_argument("--loop-count", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--allow-data-reset", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.allow_data_reset:
         parser.error("smoke只读检查，不允许清除数据；安装请使用install-linux.sh")
+    if args.loop_count is not None:
+        parser.error("smoke 只读，不执行开关窗；请单独运行 window_lifecycle_gate.py --cycles N")
     started = time.monotonic()
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     report_path = REPO_ROOT / f"tmp/smoke-device-{stamp}/report.md"
     report = Report(f"SpatialStudio 只读设备回归 ({stamp})")
     report.note("所有模式均不安装/启动应用或会话、不创建/关闭窗口、不注入输入、不执行GPU供给")
-    if args.loop_count is not None:
-        report.note("--loop-count已忽略；批量窗口与开闭循环已移除")
     try:
         apk = args.apk.resolve() if args.apk else apk_path(args.configuration)
         if not apk.is_relative_to(REPO_ROOT) or not apk.is_file():
@@ -113,7 +90,8 @@ def main(argv: list[str] | None = None) -> int:
         with zipfile.ZipFile(apk) as archive:
             report.item("APK包含下载清单且不含系统负载", "assets/environment-patches/downloads.json" in archive.namelist() and "assets/guest-base.tar.zst" not in archive.namelist())
         adb = Adb.connect(serial=args.serial)
-        locations = adb.shell(shlex.join(["pm", "path", PACKAGE])).strip().splitlines()
+        package = package_name(args.configuration)
+        locations = adb.shell(shlex.join(["pm", "path", package])).strip().splitlines()
         if len(locations) != 1 or not locations[0].startswith("package:"):
             raise DeviceError("未找到已安装的单APK；回归不会自动安装或启动")
         installed_hash = adb.shell(shlex.join(["sha256sum", locations[0][8:]]), timeout=90).split()[0]
@@ -121,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             local_hash = hashlib.file_digest(stream, "sha256").hexdigest()
         if not report.item("已安装APK与本地产物SHA-256一致", installed_hash == local_hash):
             raise DeviceError("版本不一致，停止检查；保留当前安装和窗口")
-        package_dump = adb.package_dump()
+        package_dump = adb.package_dump(package)
         report.item("targetSdk 36", "targetSdk=36" in package_dump)
         report.item("arm64-only 安装", "primaryCpuAbi=arm64-v8a" in package_dump)
         if args.configuration == "Release":

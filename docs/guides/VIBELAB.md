@@ -79,4 +79,6 @@ scripts/spatial-build.sh verify "$PWD/tmp/vibelab-checkout"
 
 在[中国区发布后台指南](https://developer.picoxr.com/zh/document/distribute/upload-to-vibelab/)指定的入口选择 Android Spatial，填写 GitHub 仓库和**发布分支提交的 40 位 SHA**，不是开发版 SHA。私库按后台提示配置该仓库只读 Deploy Key，不把授权信息写入工程。确认应用名、包名、版本及赛事关联后再手动提交。参见[云打包要求](https://developer.picoxr.com/zh/document/distribute/pico-vibelab-requirements/)。
 
-取得平台签名包后，在干净设备确认首启公网下载、存储空间、中断恢复、解包进度、应用中心安装及可选 Wine、窗口合成、输入法、剪贴板、手势和框架播放器。签名不同不要直接卸载有存档的开发版；先另行备份。平台构建和真机验收均不能用本地编译成功代替。
+正式版包名固定为 `com.zkwz.spatialstudio`。日常 [Debug](../../README.md#debug-真机) 用 `.debug` 后缀，可并存但不能替代平台同签名覆盖测试。旧版若同包名而签名不同，先导出所需数据，不要直接卸载。
+
+取得平台签名包后，在干净设备确认首启公网下载、存储空间、中断恢复、解包进度、应用中心安装及可选 Wine、窗口合成、输入法、剪贴板、手势和框架播放器。平台构建和真机验收均不能用本地编译成功代替。

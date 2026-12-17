@@ -10,12 +10,10 @@ import shlex
 import subprocess
 import time
 
-from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT
+from lib.device_common import Adb, BASE_PACKAGE, DeviceError, REPO_ROOT
 from lib.window_debug import debug_request
 
-GATE_PACKAGE = PACKAGE + '.initialization'
-ACTIVITY = GATE_PACKAGE + '/com.zkwz.spatialstudio.platform.LaunchActivity'
-SERVICE = GATE_PACKAGE + '/com.zkwz.spatialstudio.supervisor.RuntimeProbeService'
+GATE_PACKAGE = BASE_PACKAGE + '.initialization'
 STATE = REPO_ROOT / 'tmp/initialization-gate/run.json'
 
 
@@ -47,7 +45,7 @@ def prepare(adb, apk):
     adb.command(['install', '-r', str(apk)], timeout=240)
     state['created'] = True
     write(state)
-    adb.shell(shlex.join(['am', 'start', '-n', ACTIVITY]))
+    adb.start_app(GATE_PACKAGE)
     cold = debug_request(adb, 'environment_preparation_state', package=GATE_PACKAGE)
     if cold['rootfsState'] != 'ABSENT' or cold['phase'] != 'IDLE':
         raise DeviceError('验证安装不是全新空白状态')
@@ -88,7 +86,7 @@ def cleanup(adb):
 
 
 def main():
-    global GATE_PACKAGE, ACTIVITY, SERVICE, STATE
+    global GATE_PACKAGE, STATE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--id', default='initialization', help='独立Debug安装标识：initialization或initialization.<名称>')
     sub = parser.add_subparsers(dest='operation', required=True)
@@ -99,9 +97,7 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r'initialization(?:\.[a-z][a-z0-9]{0,19})?', args.id):
         raise DeviceError('非法初始化验证标识')
-    GATE_PACKAGE = PACKAGE + '.' + args.id
-    ACTIVITY = GATE_PACKAGE + '/com.zkwz.spatialstudio.platform.LaunchActivity'
-    SERVICE = GATE_PACKAGE + '/com.zkwz.spatialstudio.supervisor.RuntimeProbeService'
+    GATE_PACKAGE = BASE_PACKAGE + '.' + args.id
     directory = 'initialization-gate' if args.id == 'initialization' else 'initialization-gate-' + args.id
     STATE = REPO_ROOT / 'tmp' / directory / 'run.json'
     adb = Adb.connect()

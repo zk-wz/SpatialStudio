@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import re
 import time
 from datetime import datetime
@@ -12,12 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from lib.device_common import (
-    Adb, DeviceError, PACKAGE, REPO_ROOT, Report, apk_path,
-    ensure_download, ensure_rootfs, json_events, kotlin_log, wait_until,
+    Adb, BASE_PACKAGE, DeviceError, PACKAGE, REPO_ROOT, Report,
+    ensure_download, json_events, kotlin_log, wait_until,
 )
 
 ACTION = "com.zkwz.spatialstudio.action."
-SERVICE = f"{PACKAGE}/.windowhost.BackgroundVideoBenchmarkService"
+SERVICE = f"{PACKAGE}/{BASE_PACKAGE}.windowhost.BackgroundVideoBenchmarkService"
 SOURCES: dict[str, dict[str, Any]] = {
     "1080p60": {"file": "big-buck-bunny-1080p60-h264.mp4", "url": "https://raw.githubusercontent.com/chthomos/video-media-samples/997cb58f16bc3433652506910734be75bc64d768/big-buck-bunny-1080p-60fps-30sec.mp4", "size": 14423025, "sha256": "badb5340b91a89f7b9910dc42f507bb2afdf857e054012c100d56ea3bde775a6", "evidence": "Git commit 997cb58f16bc3433652506910734be75bc64d768"},
     "2k30": {"file": "video-1440p.mp4", "url": "https://remotion.media/video-1440p.mp4", "size": 32472765, "sha256": "d77a54f1debd6f8f51577a456536d897058a4d9e05adfe818b1a9cf1acb5a536", "evidence": "Remotion public media fixture catalog"},
@@ -48,7 +47,8 @@ def main() -> int:
     parser.add_argument("--wait-for-device", type=int, default=None)
     parser.add_argument("--scenario", choices=(*SCENARIOS, "all"), default="1080p60")
     parser.add_argument("--duration-seconds", type=int, choices=range(10, 121), default=20)
-    parser.add_argument("--skip-install", action="store_true")
+    parser.add_argument("--skip-build", action="store_true", help="安装已有 Debug APK，不重新构建")
+    parser.add_argument("--skip-install", action="store_true", help="验证已安装的 Debug 包，不构建或安装")
     parser.add_argument("--validate-only", action="store_true")
     parser.add_argument("--serial", default="")
     args = parser.parse_args()
@@ -65,7 +65,7 @@ def main() -> int:
             size=source["size"], gitiles_base64=source.get("gitiles", False),
         )
         source_paths[source_name] = path
-        report.item(f"输入 {source_name}", path.stat().st_size == source["size"] and True, f"bytes={source['size']}, sha256={source['sha256']}, {source['evidence']}")
+        report.note(f"输入 {source_name} 已校验：bytes={source['size']}, sha256={source['sha256']}, {source['evidence']}")
     report.note(f"scenarios={', '.join(selected)}")
     if args.validate_only:
         report.note("边界：只校验输入与 Linux 脚本，未访问 ADB。")
@@ -77,11 +77,9 @@ def main() -> int:
     try:
         adb = Adb.connect(serial=args.serial, wait_seconds=args.wait_for_device)
         report.note(f"Device: {adb.serial} / {adb.shell('getprop ro.product.model')} / {adb.shell('getprop ro.build.display.id')} / adb 由 spatialstudio.local.toml 配置")
-        reset = False if args.skip_install else adb.install_apk(apk_path("Debug"), allow_data_reset=True)
-        # The exported service is Debug-only and shell-startable. Do not launch
-        # an Activity and do not synthesize HOME: on PICO, HOME opens the user's
-        # resource library and makes a headless benchmark visibly disruptive.
-        adb.shell(f"am force-stop {PACKAGE}", check=False)
+        if not args.skip_install:
+            adb.install_debug(rebuild=not args.skip_build)
+        # A background decoder measurement must not tear down live workspaces.
         package_dump = adb.package_dump()
         service_query = adb.shell(
             f"cmd package query-services --brief -n {SERVICE}", check=False
@@ -93,10 +91,6 @@ def main() -> int:
         report.item("Debug 后台视频组件存在", components_ok)
         if not components_ok:
             raise DeviceError("Debug background-video service 不存在")
-        if reset:
-            report.note(f"签名冲突重置后 rootfs/overlay 恢复：{ensure_rootfs(adb)}")
-        else:
-            report.note("签名冲突数据重置：False")
 
         for scenario_name in selected:
             case = SCENARIOS[scenario_name]
@@ -104,7 +98,7 @@ def main() -> int:
             path = source_paths[case["source"]]
             run_id = f"background-video-{scenario_name}-{stamp}"
             remote = f"/data/local/tmp/spatial-background-video-{stamp}.mp4"
-            private = f"media-gate/{scenario_name}.mp4"
+            private = f"media-gate/{run_id}.mp4"
             staged.append(private)
             adb.text(["push", str(path), remote], timeout=240)
             size_text = adb.shell(f"run-as {PACKAGE} sh -c 'mkdir -p files/media-gate; cp {remote} files/{private}; stat -c %s files/{private}'")
@@ -124,7 +118,7 @@ def main() -> int:
             report.item(
                 f"{scenario_name} 无前台应用/视频窗口",
                 not re.search(
-                    rf"mResumedActivity.*({re.escape(PACKAGE)}|MediaPlayerActivity)",
+                    rf"mResumedActivity.*\s{re.escape(PACKAGE)}/",
                     activities,
                 ),
             )
@@ -139,7 +133,7 @@ def main() -> int:
     except (DeviceError, OSError, ValueError) as error:
         report.item("执行完成", False, str(error))
     finally:
-        if adb is not None:
+        if adb is not None and staged:
             adb.shell(f"am stopservice -n {SERVICE}", check=False)
             adb.shell(f"rm -f /data/local/tmp/spatial-background-video-{stamp}.mp4", check=False)
             for private in staged:

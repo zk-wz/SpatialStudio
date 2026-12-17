@@ -123,7 +123,7 @@ def stage(adb, scenario):
 
 def probe(adb, out, meta):
     verify_uploads(adb, meta)
-    adb.shell('am start -n ' + PACKAGE + '/.platform.LaunchActivity')
+    adb.start_app()
     time.sleep(2)
     metadata.start_service(adb, ['/usr/bin/python', meta['guest'] + '/exec_guest.py', 'info'])
     for _ in range(25):

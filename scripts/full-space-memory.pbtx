@@ -9,7 +9,7 @@ data_sources { config { name: "linux.ftrace" target_buffer: 0 ftrace_config {
   ftrace_events: "vmscan/mm_vmscan_direct_reclaim_begin"
   ftrace_events: "vmscan/mm_vmscan_direct_reclaim_end"
   ftrace_events: "oom/mark_victim"
-  atrace_apps: "com.zkwz.spatialstudio"
+  atrace_apps: "com.zkwz.spatialstudio.debug"
   atrace_categories: "gfx"
   atrace_categories: "view"
   atrace_categories: "dalvik"

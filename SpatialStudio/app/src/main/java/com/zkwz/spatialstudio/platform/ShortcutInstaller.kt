@@ -28,7 +28,10 @@ internal class ShortcutInstaller(private val graph: AppGraph) {
     fun installed(context: Context, id: String): Boolean =
         context.packageManager.queryIntentActivities(Intent("com.zkwz.spatialstudio.SHORTCUT"),
             PackageManager.ResolveInfoFlags.of(PackageManager.GET_META_DATA.toLong())).any {
-            it.activityInfo.applicationInfo.metaData?.getString("desktop") == id
+            val shortcut = it.activityInfo.applicationInfo.metaData ?: return@any false
+            // Older launchers hard-coded the original package and have no host metadata.
+            shortcut.getString("desktop") == id &&
+                shortcut.getString("hostPackage", "com.zkwz.spatialstudio") == context.packageName
         }
 
     fun install(context: Context, item: StoreItemSnapshot, name: String) {

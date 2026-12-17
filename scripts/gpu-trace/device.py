@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse,datetime,hashlib,json,os,re,shlex,signal,subprocess,sys,threading,time
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts'))
-from lib.device_common import Adb,PACKAGE,RUNTIME_SERVICE
+from lib.device_common import Adb,BASE_PACKAGE,PACKAGE,RUNTIME_SERVICE
 from lib.window_debug import debug_request
 
 def write_json(path,data):path.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
@@ -16,7 +16,7 @@ def upload(adb,local,remote):
 def start_service(adb,argv,diagnostic=False):
  # am's string-array representation: arguments here contain no commas.
  if any(',' in s for s in argv):raise ValueError('comma in structured argv')
- return adb.start_service(RUNTIME_SERVICE,PACKAGE+'.action.service.'+('LAUNCH_ARGV' if diagnostic else 'LAUNCH_ROOT_ARGV'),['--esa','argv',','.join(argv),*(['--ez','diagnostic','true'] if diagnostic else [])])
+ return adb.start_service(RUNTIME_SERVICE,BASE_PACKAGE+'.action.service.'+('LAUNCH_ARGV' if diagnostic else 'LAUNCH_ROOT_ARGV'),['--esa','argv',','.join(argv),*(['--ez','diagnostic','true'] if diagnostic else [])])
 
 def stage(adb):
  build=ROOT/'tmp/gpu-trace'

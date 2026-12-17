@@ -15,7 +15,7 @@ usage() {
 并等待一个新的 PICO Linux WindowContainer。不会发送 manifest broadcast。
 
 设备、ADB 模式与超时读取根目录 spatialstudio.local.toml；Android applicationId 固定为
-com.zkwz.spatialstudio。
+com.zkwz.spatialstudio.debug。
 EOF
 }
 
@@ -24,10 +24,11 @@ EOF
 
 ADB="$SCRIPT_DIR/adb-linux.sh"
 SERIAL="$(project_config_get device.serial)"
-PKG="com.zkwz.spatialstudio"
+BASE_PACKAGE="com.zkwz.spatialstudio"
+PKG="$BASE_PACKAGE.debug"
 TIMEOUT_SECONDS="$(project_config_get timeouts.guest_launch_seconds)"
-RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
-ACTION="$PKG.action.service.LAUNCH_ARGV"
+RUNTIME_SERVICE="$PKG/$BASE_PACKAGE.supervisor.RuntimeProbeService"
+ACTION="$BASE_PACKAGE.action.service.LAUNCH_ARGV"
 
 [[ -x "$ADB" ]] || { echo "错误：ADB 入口不存在或不可执行：$ADB" >&2; exit 66; }
 [[ "$TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || {
@@ -74,7 +75,8 @@ serial_args=()
 if [[ -n "$SERIAL" ]]; then
     serial_args=(-s "$SERIAL")
 fi
-"$ADB" "${serial_args[@]}" logcat -v brief -T 1 -s SpatialDesktop:I '*:S' >"$launch_log" 2>&1 &
+debug_uid="$("$ADB" "${serial_args[@]}" shell run-as "$PKG" id -u)"
+"$ADB" "${serial_args[@]}" logcat --uid="$debug_uid" -v brief -T 1 -s SpatialDesktop:I '*:S' >"$launch_log" 2>&1 &
 logcat_pid=$!
 sleep 1
 kill -0 "$logcat_pid" 2>/dev/null || {

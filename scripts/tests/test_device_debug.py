@@ -62,7 +62,7 @@ class PngInspectionTest(unittest.TestCase):
 
 class PreflightTest(unittest.TestCase):
     def test_provider_authority_does_not_require_dump_in_permission_list(self) -> None:
-        package = "ContentProvider Authorities: [com.zkwz.spatialstudio.device-debug]"
+        package = "ContentProvider Authorities: [com.zkwz.spatialstudio.debug.device-debug]"
         self.assertTrue(device_debug.has_debug_provider(package))
 
     def test_rejects_package_without_provider_authority(self) -> None:

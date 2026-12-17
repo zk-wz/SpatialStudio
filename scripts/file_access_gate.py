@@ -14,7 +14,7 @@ import shlex
 import uuid
 from pathlib import Path
 
-from lib.device_common import Adb, DeviceError, PACKAGE, REPO_ROOT, RUNTIME_SERVICE, wait_until
+from lib.device_common import Adb, BASE_PACKAGE, DeviceError, PACKAGE, REPO_ROOT, RUNTIME_SERVICE, wait_until
 
 
 GUEST = r'''
@@ -153,7 +153,7 @@ def main() -> int:
     def run(phase: str) -> dict:
         path = private_home + '/' + name + '-' + phase + '.json'
         adb.shell(shlex.join(['run-as', PACKAGE, 'rm', '-f', path]))
-        adb.start_service(RUNTIME_SERVICE, f'{PACKAGE}.action.service.LAUNCH_ARGV',
+        adb.start_service(RUNTIME_SERVICE, f'{BASE_PACKAGE}.action.service.LAUNCH_ARGV',
                           ['--esa', 'argv', f'/usr/bin/python,{guest_home}/{name}.py,{token},{phase}'])
         body = wait_until(lambda: private_text(path).startswith('{') and private_text(path), 60)
         if not body:

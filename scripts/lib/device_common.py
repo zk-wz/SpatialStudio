@@ -20,10 +20,16 @@ from .project_config import CONFIG_ENV, DEFAULT_CONFIG, EXAMPLE_CONFIG, ConfigEr
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STUDIO_ROOT = REPO_ROOT / "SpatialStudio"
-PACKAGE = "com.zkwz.spatialstudio"
-RUNTIME_RECEIVER = f"{PACKAGE}/.supervisor.RuntimeProbeReceiver"
-DEV_RECEIVER = f"{PACKAGE}/.windowhost.DevProbeReceiver"
-RUNTIME_SERVICE = f"{PACKAGE}/.supervisor.RuntimeProbeService"
+# Only the installed application ID changes. Classes, actions and Guest IDs keep their namespace.
+BASE_PACKAGE = "com.zkwz.spatialstudio"
+PACKAGE = f"{BASE_PACKAGE}.debug"
+RUNTIME_RECEIVER = f"{PACKAGE}/{BASE_PACKAGE}.supervisor.RuntimeProbeReceiver"
+DEV_RECEIVER = f"{PACKAGE}/{BASE_PACKAGE}.windowhost.DevProbeReceiver"
+RUNTIME_SERVICE = f"{PACKAGE}/{BASE_PACKAGE}.supervisor.RuntimeProbeService"
+
+
+def package_name(configuration: str) -> str:
+    return BASE_PACKAGE if configuration == "Release" else PACKAGE
 
 
 class DeviceError(RuntimeError):
@@ -188,13 +194,21 @@ class Adb:
         self.shell("input keyevent 224", check=False)
         self.shell("wm dismiss-keyguard", check=False)
 
-    def package_dump(self) -> str:
-        return self.shell(f"dumpsys package {PACKAGE}")
+    def package_dump(self, package: str = PACKAGE) -> str:
+        return self.shell(f"dumpsys package {package}")
 
-    def install_apk(self, apk: Path, *, allow_data_reset: bool) -> bool:
+    def install_debug(self, *, rebuild: bool) -> None:
+        """Device gates install the SBK export, never reset an existing environment."""
+        if rebuild and subprocess.run([REPO_ROOT / "sbk", "debug"]).returncode:
+            raise DeviceError("Debug 构建失败；未安装旧 APK")
+        self.install_apk(apk_path("Debug"), allow_data_reset=False)
+
+    def install_apk(self, apk: Path, *, allow_data_reset: bool, package: str | None = PACKAGE) -> bool:
         if not apk.is_file():
             raise DeviceError(f"APK 不存在：{apk}")
-        result = self.command(["install", "-r", str(apk)], check=False, timeout=180)
+        # Let Android reject a stale APK for a different package before it can replace anything.
+        target = ["--pkg", package] if package else []
+        result = self.command(["install", "-r", *target, str(apk)], check=False, timeout=180)
         output = ((result.stdout or "") + (result.stderr or "")).strip()
         if result.returncode == 0 and "Success" in output:
             return False
@@ -206,20 +220,17 @@ class Adb:
         )
         if not conflict:
             raise DeviceError(f"安装失败，现有应用数据已保留：{output}")
-        if not allow_data_reset:
-            raise DeviceError(
-                "Debug/Release 签名冲突；应用数据、rootfs 和 Linux home 已保留。"
-                "确认允许清除后增加 --allow-data-reset。"
-            )
-        self.text(["uninstall", PACKAGE], timeout=90)
-        second = self.command(["install", str(apk)], check=False, timeout=180)
+        if not allow_data_reset or not package:
+            raise DeviceError("同包名签名冲突；已保留原应用、rootfs 和 Linux home。请使用相同签名的 APK。")
+        self.text(["uninstall", package], timeout=90)
+        second = self.command(["install", *target, str(apk)], check=False, timeout=180)
         second_output = ((second.stdout or "") + (second.stderr or "")).strip()
         if second.returncode != 0 or "Success" not in second_output:
             raise DeviceError(f"卸载后的干净安装仍失败：{second_output}")
         return True
 
-    def start_app(self) -> None:
-        self.shell(f"am start -n {PACKAGE}/.platform.LaunchActivity")
+    def start_app(self, package: str = PACKAGE) -> None:
+        self.shell(f"am start -n {package}/{BASE_PACKAGE}.platform.LaunchActivity")
 
     def launch_app(self) -> None:
         self.shell(f"am force-stop {PACKAGE}", check=False)
@@ -253,21 +264,6 @@ def require_release_keystore() -> None:
         raise DeviceError(
             "缺少 SpatialStudio/keystore/keystore.properties；Release 安装禁止退回 debug 签名"
         )
-
-
-def install_and_launch(
-    adb: Adb, configuration: str, *, allow_data_reset: bool, launcher: bool = False,
-    selected_apk: Path | None = None, start: bool = True,
-) -> bool:
-    if configuration == "Release":
-        require_release_keystore()
-    reset = adb.install_apk(selected_apk or apk_path(configuration), allow_data_reset=allow_data_reset)
-    if start:
-        if launcher:
-            adb.launch_app()
-        else:
-            adb.start_app()
-    return reset
 
 
 def rotating_log(adb: Adb, prefix: str, oldest: int = 4, *, package: str = PACKAGE) -> str:
@@ -401,26 +397,28 @@ def ensure_download(
             return False
         if size is not None and candidate.stat().st_size != size:
             return False
-        return True
+        with candidate.open("rb") as source:
+            return hashlib.file_digest(source, "sha256").hexdigest() == sha256
 
     if valid(path):
         return path
     part = path.with_suffix(path.suffix + ".part")
     part.unlink(missing_ok=True)
-    with urllib.request.urlopen(url, timeout=120) as response:
-        payload = response.read()
-    if gitiles_base64:
-        import base64
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response, part.open("wb") as dest:
+            if gitiles_base64:
+                import base64
 
-        payload = base64.b64decode(payload)
-    part.write_bytes(payload)
-    if not valid(part):
-        actual_size = part.stat().st_size
+                base64.decode(response, dest)
+            else:
+                import shutil
+
+                shutil.copyfileobj(response, dest)
+        if not valid(part):
+            raise DeviceError(f"测试流长度或 SHA-256 不符：{path.name}")
+        part.replace(path)
+    finally:
         part.unlink(missing_ok=True)
-        raise DeviceError(
-            f"下载长度不符：{path.name} bytes={actual_size}"
-        )
-    part.replace(path)
     return path
 
 

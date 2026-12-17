@@ -10,6 +10,7 @@ from datetime import datetime
 
 from lib.device_common import (
     Adb,
+    BASE_PACKAGE,
     DeviceError,
     PACKAGE,
     REPO_ROOT,
@@ -22,7 +23,7 @@ from lib.device_common import (
 )
 
 
-ACTION = f"{PACKAGE}.action.service.PACKAGE_FAULT_GATE"
+ACTION = f"{BASE_PACKAGE}.action.service.PACKAGE_FAULT_GATE"
 EVENT = "package_transaction_probe"
 
 

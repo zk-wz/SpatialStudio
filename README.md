@@ -39,11 +39,20 @@ SBK 从本仓 GitHub Release 获取[锁定的 ARM 编译输入](docs/guides/PATC
 
 已部署交叉工具链的 Linux 主机用 `./sbk --local debug`。只构建正式 Android 版本时，`./sbk --local release --tag <组件标签>` 不需要交叉工具链。生成独立源码、验包及手动选择 SHA 见 [VibeLab](docs/guides/VIBELAB.md)。
 
-`./sbk exec bash scripts/build-linux.sh --skip-bootstrap` 包含主机测试，是完整 Debug Gate；Agent 仅在当前会话明确获准测试时运行。
+**按改动选择验证，不把打包当成跑过测试。** Agent 仅在当前会话明确获准测试时运行测试。
+
+- 日常打包用上面的 `debug`，不会执行单元测试。改窗口逻辑用 `./sbk debug :spatial-window-host:testDebugUnitTest`，只看一类可追加 `--tests '*ShellDesktopControllerTest'`。纯 JVM 模块用 `:模块名:test`。
+- 合成器的剪贴板、选区、关窗、停机和渲染同步策略用 `./sbk exec bash -c 'cd native && cargo test --locked -p compositor-tests'`。在已初始化并完成首次构建的环境运行，不需要头显。
+- 跨模块验收用 `./sbk exec bash scripts/build-linux.sh --skip-bootstrap`（完整 Debug Gate）。Rust 排版独立运行 `./sbk exec bash -c 'cd native && cargo fmt --all --check'`，避免不相关的排版差异挡住功能测试。
+- `python3 scripts/smoke_device.py --full` 只读核对设备上的 APK、环境和 GPU 供给，不开窗。`--loop-count` 不再静默忽略，会提示改用开关窗检查。
+- 真机已装 Debug 并备好环境后，在 Shared 单独运行 `python3 scripts/window_lifecycle_gate.py --probe dual --cycles 3`。`shm` 测棋盘，`vk` / `egl` 测单窗，`dual` 测同一客户端的两个 Vulkan 窗口。替代 `loop100.sh` 和 `loop-gpu.sh`，要求本轮窗口首帧就绪、正常关闭且进程退出；FD 仅供比较。Full、弹窗、输入和帧耗时另测。
+- 视频用 `scripts/test-media-player-linux.sh`（实际播放器）或 `scripts/test-background-video-linux.sh`（离屏解码）。默认仅用 `sbk debug` 构建并覆盖安装，签名冲突即停止。`--skip-build` 复用本地 APK，`--skip-install` 直接测已安装包，`--validate-only` 只准备和校验样本，不碰设备。
 
 单独验证 SRT 可用 `./sbk debug :runtime-lab:assembleDebug`。实验包及包含该包的完整 Debug Gate 需要从锁定的 ARM 底包提取测试程序或发行版私有库，首次会下载并缓存该归档。日常 `./sbk debug`、组件生产和 VibeLab 构建均不走实验包路径。
 
 ### Debug 真机
+
+日常 `Spatial Studio Debug`（`com.zkwz.spatialstudio.debug`）可与 VibeLab 正式版（`com.zkwz.spatialstudio`）并存。两边独立初始化，Linux 用户同名也不共享 HOME、软件或设置。旧 Debug 若使用正式包名，升级前先保留或导出所需数据；安装新 Debug 不会迁移或删除旧数据。
 
 连接头显后默认仅安装 APK，启动、初始化和测试由用户手动进行：
 

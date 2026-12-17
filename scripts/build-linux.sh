@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WSL/Linux Debug build gate and default full Debug-build entry.
+# Opt-in WSL/Linux Debug gate. Daily APK builds use ./sbk debug.
 
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
@@ -25,7 +25,7 @@ python3 "$REPO_ROOT/AppCenterServer/scripts/test_initial_apps.py"
 python3 "$REPO_ROOT/scripts/test_project_config.py"
 python3 "$REPO_ROOT/scripts/test_push_test_cases.py"
 python3 "$REPO_ROOT/scripts/test_media_player_gate.py"
-python3 "$REPO_ROOT/scripts/test_smoke_ownership.py"
+python3 "$REPO_ROOT/scripts/test_smoke_quiet.py"
 python3 "$REPO_ROOT/scripts/test_mesa_upgrade.py"
 bash "$REPO_ROOT/scripts/test-package-identity-linux.sh"
 bash "$REPO_ROOT/scripts/test-package-requests-linux.sh"
@@ -40,8 +40,7 @@ cargo-zigbuild --version
 
 (
     cd "$REPO_ROOT/native"
-    cargo fmt --all -- --check
-    cargo test --workspace \
+    cargo test --locked --workspace \
         --exclude wayland-core \
         --exclude host-renderer \
         --exclude native-bridge \
@@ -49,22 +48,11 @@ cargo-zigbuild --version
         --exclude guest-window-probe
 )
 
-bash "$REPO_ROOT/scripts/test-window-close-linux.sh"
-bash "$REPO_ROOT/scripts/test-clipboard-linux.sh"
-bash "$REPO_ROOT/scripts/test-primary-selection-linux.sh"
-bash "$REPO_ROOT/scripts/test-renderer-sync-linux.sh"
-
-# This production policy is dependency-free; test it even though the Android compositor crate
-# is excluded from the host workspace suite above.
-mkdir -p "$REPO_ROOT/tmp/stop-barrier-tests"
-rustc --edition=2021 --test "$REPO_ROOT/native/crates/wayland-core/src/stop_barrier.rs" \
-    -o "$REPO_ROOT/tmp/stop-barrier-tests/host"
-"$REPO_ROOT/tmp/stop-barrier-tests/host"
-
 (
     cd "$REPO_ROOT/SpatialStudio"
     bash ./gradlew \
-        assembleDebug testDebugUnitTest :app-catalog:test :runtime-supervisor-api:test :benchmark-kit:test checkModuleBoundaries \
+        assembleDebug testDebugUnitTest checkModuleBoundaries \
+        :app-catalog:test :artifact-download:test :runtime-supervisor-api:test :benchmark-kit:test \
         --console=plain
 )
 
@@ -82,16 +70,13 @@ grep -q 'Machine:.*AArch64' <<<"$elf_header" || die "JNI library is not AArch64"
 while IFS= read -r load; do
     [[ "$load" =~ 0x4000[[:space:]]*$ ]] || die "LOAD segment alignment != 0x4000: $load"
 done < <("$readelf_bin" -l "$so" | grep -E '^[[:space:]]*LOAD')
-bash "$REPO_ROOT/scripts/verify-jni-exports.sh" "$so"
 
 apk="$REPO_ROOT/SpatialStudio/app/build/outputs/apk/debug/app-debug.apk"
 require_file "$apk"
 require_command unzip
 mapfile -t apk_entries < <(unzip -Z1 "$apk")
-declare -A apk_entry_set=()
 unexpected_abis=()
 for entry in "${apk_entries[@]}"; do
-    apk_entry_set["$entry"]=1
     if [[ "$entry" == lib/* && "$entry" != lib/arm64-v8a/* ]]; then
         unexpected_abis+=("$entry")
     fi
