@@ -135,10 +135,11 @@ class ShellRowReuseTest {
     }
 
     @Test fun withoutKeepsUniqueOwnershipAndDropsOnlyClosedContexts() {
-        val firstRow = desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(4, desktopSlot(b)))
+        val firstRow = desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(4, desktopSlot(b)), focusU = 1.2)
         val secondRow = desktopRow(2, desktopColumn(2, desktopSlot(c)))
+        val thirdRow = desktopRow(3)
         val tiled = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED, activeRow = firstRow.id, selected = b)
-            .withTopology(rows = listOf(firstRow, secondRow))
+            .withTopology(rows = listOf(firstRow, secondRow, thirdRow))
 
         val afterClose = tiled.without(setOf(b))
         assertEquals(ShellDesktopMode.TILED, afterClose.mode)
@@ -149,11 +150,14 @@ class ShellRowReuseTest {
         assertEquals(listOf(a), afterClose.activeMembers())
         assertNull(afterClose.selected)
 
-        // Closing the whole active row moves the active context to the first surviving row.
-        val rowGone = tiled.without(setOf(a, b))
-        assertEquals(secondRow.id, rowGone.activeRow)
-        assertEquals(setOf(c), rowGone.membership.keys)
-        assertEquals(listOf(c), rowGone.activeMembers())
+        // An emptied track keeps its number and remains active, with its reading position reset.
+        val cleared = tiled.without(setOf(a, b))
+        assertEquals(listOf(desktopRow(1), secondRow, thirdRow), cleared.rows)
+        assertEquals(firstRow.id, cleared.activeRow)
+        assertTrue(cleared.activeMembers().isEmpty())
+        assertNull(cleared.selected)
+        assertEquals(setOf(c), cleared.membership.keys)
+        assertEquals(listOf(c), cleared.copy(activeRow = secondRow.id).activeMembers())
 
         // A selected-only id owns no structure, so every managed member stays exactly where it was.
         val stranger = WindowId("row-reuse-stranger")
@@ -162,8 +166,8 @@ class ShellRowReuseTest {
         assertEquals(ShellDesktopMode.TILED, untouched.mode)
         assertNull(untouched.selected)
 
-        // The last managed member leaves a reusable central workspace.
         val emptied = tiled.without(setOf(a, b, c))
+        assertEquals(listOf(desktopRow(1), desktopRow(2), desktopRow(3)), emptied.rows)
         assertEquals(ShellDesktopMode.TILED, emptied.mode)
         assertTrue(emptied.membership.isEmpty())
         assertEquals(tiled.activeRow, emptied.activeRow)

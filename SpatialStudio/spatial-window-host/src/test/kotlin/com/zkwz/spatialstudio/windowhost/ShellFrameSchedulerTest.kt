@@ -321,8 +321,8 @@ class ShellFrameSchedulerTest {
         val viewport = ShellCurvedViewport(prefs)
         val reference = ShellPose(Vector3.ZERO)
         val heights = List(3) { ShellTrackLayout.HEIGHT_M }
-        val start = ShellTrackState.from(ShellTrackLayout.layout(heights, 1, viewport.eyeDistanceM))!!
-        val end = ShellTrackState.from(ShellTrackLayout.layout(heights, 2, viewport.eyeDistanceM))!!
+        val start = ShellTrackState.from(ShellTrackLayout.layout(heights, 1, prefs.trackLayoutDistanceM))!!
+        val end = ShellTrackState.from(ShellTrackLayout.layout(heights, 2, prefs.trackLayoutDistanceM))!!
         val rows = (1L..3L).map(::ShellWorkspaceId)
         val ids = rows.map { ShellTargetId.Window(WindowId("row-fade-${it.raw}")) }
         val sinks = ids.map { Sink() }
@@ -379,44 +379,6 @@ class ShellFrameSchedulerTest {
         scheduler.close()
     }
 
-    @Test fun trackMotionMovesTheWholeBandAndSettlesOnTheTargetFold() {
-        val scheduler = ShellFrameScheduler()
-        val viewport = ShellCurvedViewport(DesktopPreferences())
-        val heights = List(2) { ShellTrackLayout.HEIGHT_M }
-        val start = ShellTrackState.from(ShellTrackLayout.layout(heights, 0,
-            DesktopPreferences().layoutDistanceM.toDouble()))!!
-        val target = ShellTrackState.from(ShellTrackLayout.layout(heights, 1,
-            DesktopPreferences().layoutDistanceM.toDouble()))!!
-        val ids = listOf(ShellTargetId.Window(WindowId("band-0")),
-            ShellTargetId.Window(WindowId("band-1")))
-        val sinks = ids.map { Sink() }
-        ids.forEachIndexed { index, id -> scheduler.bind(id,
-            viewport.trackPoint(0.0, 0.0, 0.0, start.tracks(heights)[index]), sinks[index].present) }
-        scheduler.tick(1)
-        val members = ids.mapIndexed { index, id ->
-            ShellTrackMember((id as ShellTargetId.Window).id, index, ShellRect(0.0, 0.0, 1.0, .5),
-                0.0, 0.0, 0f, 0f, 1f)
-        }
-        scheduler.submitTracks(viewport, ShellPose(Vector3.ZERO), heights, start, target, members, reduced = false)
-        scheduler.tick(100_000_000)
-        assertTrue(scheduler.motionCount > 0)
-        val intermediate=scheduler.trackState()!!.tracks(heights)
-        for(index in sinks.indices) {
-            val expected=viewport.trackPoint(0.0,0.0,0.0,intermediate[index])
-            assertEquals(expected.position.y,sinks[index].pose.position.y,1e-5f)
-            assertEquals(expected.position.z,sinks[index].pose.position.z,1e-5f)
-            assertEquals(1f,sinks[index].pose.scale,0f)
-        }
-        assertNotNull(scheduler.trackState())
-        scheduler.tick(3_000_000_000)
-        assertEquals(0, scheduler.motionCount)
-        val expected = viewport.trackPoint(0.0, 0.0, 0.0, target.tracks(heights)[0])
-        assertEquals(expected.position.x, sinks[0].pose.position.x, 1e-4f)
-        assertEquals(expected.position.y, sinks[0].pose.position.y, 1e-4f)
-        assertEquals(expected.position.z, sinks[0].pose.position.z, 1e-4f)
-        scheduler.close()
-    }
-
     @Test fun horizontalBatchUsesOneFocusWithTheTracksOwnProjection() {
         val scheduler = ShellFrameScheduler()
         val viewport = ShellCurvedViewport(DesktopPreferences())
@@ -441,34 +403,59 @@ class ShellFrameSchedulerTest {
         }
         scheduler.close()
     }
+
     @Test fun verticalBatchUsesEachTracksInterpolatedProfileAndConnectedBoundaries() {
-        val scheduler=ShellFrameScheduler()
-        val viewport=ShellCurvedViewport(DesktopPreferences())
-        val heights=List(3) {ShellTrackLayout.HEIGHT_M}
-        val start=ShellTrackState.from(ShellTrackLayout.layout(heights,1,viewport.radiusM))!!
-        val target=ShellTrackState.from(ShellTrackLayout.layout(heights,2,viewport.radiusM))!!
-        val ids=(0 until 3).map {ShellTargetId.Window(WindowId("track-$it"))}
-        val sinks=ids.map {Sink()}
-        ids.indices.forEach { scheduler.bind(ids[it],viewport.trackPoint(.4,0.0,0.0,start.tracks(heights)[it]),sinks[it].present) }
-        scheduler.tick(1)
-        val members=ids.indices.map {ShellTrackMember((ids[it] as ShellTargetId.Window).id,it,
-            ShellRect(0.0,0.0,1.12,.8),.4,0.0,0f,0f,1f)}
-        scheduler.submitTracks(viewport,ShellPose(Vector3.ZERO),heights,start,target,members,false)
-        scheduler.tick(100_000_000)
-        val current=scheduler.trackState()!!.tracks(heights)
-        for(index in ids.indices) {
-            val expected=viewport.trackPoint(.4,0.0,0.0,current[index])
-            assertEquals(expected.position.x,sinks[index].pose.position.x,1e-5f)
-            assertEquals(expected.position.y,sinks[index].pose.position.y,1e-5f)
-            assertEquals(expected.position.z,sinks[index].pose.position.z,1e-5f)
-            assertEquals(1f,sinks[index].pose.scale,0f)
-            if(index<current.lastIndex) {
-                assertEquals(current[index].lowerY,current[index+1].upperY,1e-9)
-                assertEquals(current[index].lowerZ,current[index+1].upperZ,1e-9)
-            }
+        val heights = List(3) { ShellTrackLayout.HEIGHT_M }
+        val members = listOf(.4, 0.0, -.4).mapIndexed { index, arc ->
+            ShellTrackMember(WindowId("track-$index"), index, ShellRect(0.0, 0.0, 1.12, .8),
+                arc, 0.0, 0f, 0f, visibility = if (index == 0) 0f else 1f,
+                startVisibility = if (index == 2) 0f else 1f)
         }
-        scheduler.close()
+        val front = Vector3(0f, 0f, 1f)
+        for (size in DesktopTrackSize.entries) {
+            val prefs = DesktopPreferences(trackSize = size)
+            val viewport = ShellCurvedViewport(prefs)
+            val reference = prefs.centralReference(1.6f)
+            val start = ShellTrackLayout.layout(heights, 1, prefs.trackLayoutDistanceM)
+            val target = ShellTrackLayout.layout(heights, 2, prefs.trackLayoutDistanceM)
+            val scheduler = ShellFrameScheduler()
+            val sinks = members.mapIndexed { index, member ->
+                val id = ShellTargetId.Window(member.id)
+                val initial = viewport.trackPoint(member.arc, 0.0, 0.0, start[index])
+                val sink = Sink()
+                scheduler.bind(id, reference.compose(initial), sink.present)
+                scheduler.setAlpha(id, member.startVisibility)
+                sink
+            }
+            fun assertBand(tracks: List<ShellRowTrack>) {
+                for ((index, track) in tracks.withIndex()) {
+                    val local = viewport.trackPoint(members[index].arc, 0.0, 0.0, track)
+                    val expected = reference.compose(local)
+                    val actual = sinks[index].pose
+                    assertEquals(0f, (expected.position - actual.position).length(), 1e-5f)
+                    assertEquals(0f, (expected.rotation.rotateVector(front) - actual.rotation.rotateVector(front)).length(), 1e-5f)
+                    assertEquals(reference.scale * size.scale, actual.scale, 0f)
+                    if (index < tracks.lastIndex) {
+                        assertEquals(track.lowerY, tracks[index + 1].upperY, 1e-9)
+                        assertEquals(track.lowerZ, tracks[index + 1].upperZ, 1e-9)
+                    }
+                }
+            }
+            scheduler.tick(1)
+            scheduler.submitTracks(viewport, reference, heights, ShellTrackState.from(start)!!,
+                ShellTrackState.from(target)!!, members, reduced = false)
+            scheduler.tick(100_000_000)
+            assertTrue(scheduler.motionCount > 0)
+            val mid = scheduler.trackState()!!.tracks(heights)
+            assertTrue(mid[1].pitch > start[1].pitch && mid[1].pitch < target[1].pitch)
+            assertBand(mid)
+            scheduler.tick(3_000_000_000)
+            assertEquals(0, scheduler.motionCount)
+            assertBand(target)
+            scheduler.close()
+        }
     }
+
     @Test fun applyingAPresentedFocusPreviewKeepsCompletedAndInFlightNeighbourMotion() {
         for(completed in listOf(false,true)) for(direction in listOf(-1f,1f)) {
             val scheduler=ShellFrameScheduler();val referenceScheduler=ShellFrameScheduler()

@@ -2,12 +2,41 @@ package com.zkwz.spatialstudio.windowhost
 
 import kotlin.math.abs
 import kotlin.math.floor
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Compile-only regression specifications; execution requires the user's test authorization. */
 class ModelFeatherBlurKernelTest {
     private val original = doubleArrayOf(.027369,.027338,.027245,.027091,.026877,.026604,.026274,.025890,.025453,.024967,.024435,.023860,.023246,.022596,.021915,.021206,.020474,.019722,.018955,.018176,.017390,.016600)
+
+    @Test fun expansionPreservesTheOccupiedPixelsAtTheCentreAndClippedCorners() {
+        // Each occupied texel contributes the reflected search footprint. Multiple texels
+        // contribute its union; the far two depth-only rings must never enlarge that union.
+        val width=256;val height=224
+        val expected=BooleanArray(width*height)
+        val actual=BooleanArray(width*height)
+        // Firmware offsets at 30 degrees, in texels; reflect and transpose for the other octants.
+        val diagonal=intArrayOf(3,7,10,14,17,21,24)
+        for((x,y) in listOf(0 to 0,255 to 0,128 to 112,0 to 223,255 to 223)) {
+            fun mark(mask: BooleanArray,dx: Int,dy: Int) {
+                val u=x-dx;val v=y-dy
+                if(u in 0 until width && v in 0 until height)mask[v*width+u]=true
+            }
+            mark(expected,0,0);mark(actual,0,0)
+            for((i,long) in diagonal.withIndex()) {
+                val radius=4*(i+1)
+                for(sign in -1..1 step 2) {
+                    mark(expected,sign*radius,0);mark(expected,0,sign*radius)
+                    for(other in -1..1 step 2) {
+                        mark(expected,sign*long,other*radius/2)
+                        mark(expected,sign*radius/2,other*long)
+                    }
+                }
+            }
+            forEachContourExpansionTap {dx,dy ->mark(actual,dx,dy)}
+        }
+        assertArrayEquals(expected,actual)
+    }
 
     @Test fun pairedSamplesReconstructEveryOriginalDiscreteCoefficient() {
         val actual=DoubleArray(43)

@@ -4,7 +4,6 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Window/local ordering regression specifications; compiled without running tests. */
 class ModelWindowPointerSampleTest {
     @Test fun openingOverTheGridAndCrossingTitlePartsDoesNotMeanLeavingTheWindow() {
         val id=WindowId("hover-cycle")
@@ -61,8 +60,16 @@ class ModelWindowPointerSampleTest {
         assertTrue(corner.continues(body))
         assertTrue(corner.continues(margin))
         assertTrue(corner.copy(entity=4).continues(corner))
-        assertFalse(corner.copy(window=WindowId("other")).continues(body))
+        val other = ModelPointerHoverTarget(5, WindowId("other"), chrome=false, control=true, resize=true)
+        assertFalse(other.continues(body))
         assertFalse(corner.continues(null))
+
+        // The translation panel shares the content window, but owns its own resize frame.
+        val panel = body.copy(entity=6, resizeOwner="translation")
+        val panelCorner = panel.copy(entity=7, control=true, resize=true)
+        assertTrue(panelCorner.continues(panel))
+        assertFalse(panelCorner.continues(body))
+        assertFalse(corner.continues(panel))
     }
 
     @Test fun orderingDoesNotDiscardAnotherDevicePointerOrSourceAndRejectsOlderDuplicates() {

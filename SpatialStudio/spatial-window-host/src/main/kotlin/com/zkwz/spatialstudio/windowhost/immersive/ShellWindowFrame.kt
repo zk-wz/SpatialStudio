@@ -327,7 +327,7 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
             scene.targets[p.hit]=hit(p.control)
             p.hitLease=scene.hitPlanes.register("frame-hit-${p.control.name}-${identity}",window.id,p.hit,
                 {p.hitGeometry},{
-                    !closed && p.acceptsHit && p.hit.enabledInHierarchy && movable() &&
+                    p.acceptsHit && movable(p.hit) &&
                         scene.onboarding.permitsControl(window,p.control) &&
                         (!p.corner || scene.allowsWindowResize(window.id,p.control,panel))
                 },{order(p)},
@@ -356,7 +356,9 @@ internal class ShellWindowFrame(private val window: ModelWindow,private val pane
         refreshEnabled(p,fixed)
     }
 
-    private fun movable()=!closed && window.placed && !window.minimized && root.enabledInHierarchy && (panel?.visible?:true)
+    // A hit leaf is a child of root; its hierarchy check already includes the frame.
+    private fun movable(entity: Entity=root)=!closed && window.placed && !window.minimized &&
+        entity.enabledInHierarchy && (panel?.visible?:true)
 
     private fun refreshEnabled() {
         val fixed=this.fixed

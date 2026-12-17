@@ -341,7 +341,7 @@ internal class ModelWindow(
         "pressed" to chromePressed,"dragging" to dragging,"collapsedHandleGrab" to draggingCollapsedHandle,
         "hostHover" to scene.uiInput.hoversChrome(id),"hostCapture" to scene.uiInput.capturesChrome(id),
         "persistent" to persistent,"managed" to managed)
-    internal val titleDragReady get()=scene.hostRasters[scene.chromeKey(id,ModelChromePart.TITLE)]?.framePrepared==true
+    internal val titleDragReady get()=scene.hostRasters[chromeKeys[ModelChromePart.TITLE.ordinal]]?.framePrepared==true
     internal val dragHandlePrepared get()=titleDragReady || frame.dragHandlePrepared
     private var chromeNear=false
     private var chromeGazeNear=false
@@ -582,6 +582,10 @@ internal class ModelWindow(
         chromeNear=chrome || control==ModelControl.DRAG
         chromeGazeNear=chromeNear && gaze
     }
+    // Recomputed by the scene at each draw-order sample, not retained across tracking changes.
+    var sortDistance=0f
+    var sortDepth=0f
+
     fun targeted(control: ModelControl?,point: Vector3?) {frame.targeted(control,point)}
     internal fun titlePivot(point: Vector3,viewer: Vector3,collapsedHandle: Boolean): Vector3? {
         // The navigation sphere supplies a real 3D grip instead of a rectangular title plane.
@@ -1223,20 +1227,29 @@ internal class ModelWindow(
             freeBaselinePending=true
             userResizeIntent=null
         }
-        val observer=viewerPosition()
+        // A settled window has no distance consumer. Motion and diagnostics still sample the
+        // current head, and an unavailable first pose never consumes either initialization gate.
+        val needsDistance=!initialDistanceChecked || distanceScale.referenceDistance==null
+        val observer=if(needsDistance || freeBaselinePending && !currentlyManaged || spatialDrag!=null || dragTrace!=null)
+            viewerPosition() else null
         if(observer!=null) {
-            val transform=root.components.get<TransformComponent>()!!
-            val offset=transform.position-observer;val d=distance(transform.position,observer)
-            if(!initialDistanceChecked && !prop.bound && d>MAX_DRAG_DISTANCE_M && spatialDrag==null) {
-                val position=observer+offset*(MAX_DRAG_DISTANCE_M/d)
-                presentImmediate(ShellPose(position,transform.quaternion,distanceScale.factor(distance(position,observer))))
+            if(needsDistance) {
+                val transform=root.components.get<TransformComponent>()!!
+                if(!initialDistanceChecked && !prop.bound && spatialDrag==null) {
+                    val position=transform.position
+                    val d=distance(position,observer)
+                    if(d>MAX_DRAG_DISTANCE_M) {
+                        val clamped=observer+(position-observer)*(MAX_DRAG_DISTANCE_M/d)
+                        presentImmediate(ShellPose(clamped,transform.quaternion,distanceScale.factor(distance(clamped,observer))))
+                    }
+                }
+                initialDistanceChecked=true
+                if(distanceScale.referenceDistance==null)distanceScale.capture(distance(transform.position,observer))
             }
-            initialDistanceChecked=true
-            distanceScale.capture(distance(transform.position,observer))
             // Baselines change only at explicit boundaries: the first real HMD frame of a free
             // presentation and the settled management exit. Never once per frame.
-            if(placed && !currentlyManaged && !dragging && spatialDrag==null && !resizeMotion.busy &&
-                !scene.scheduler.moving(poseTarget) && freeBaselinePending) {
+            if(freeBaselinePending && placed && !currentlyManaged && !dragging && spatialDrag==null &&
+                !resizeMotion.busy && !scene.scheduler.moving(poseTarget)) {
                 adoptDistanceBaseline()
                 freeBaselinePending=false
             }

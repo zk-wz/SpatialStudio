@@ -113,6 +113,26 @@ class ShellComponentsTest {
         components.close()
     }
 
+    @Test fun retiringAControlRevokesCaptureBeforeTheNextSiblingAndBetweenFrames() {
+        val components = ShellComponents()
+        val sample = components.WindowSample()
+        var visible = true
+        var captured = true
+        fun current() = sample.read { context(ShellComponentRole.FREE_WINDOW,ready=false,captured=captured) }
+        components.register(ShellComponentSpec("handle", owner, ShellComponentKind.WINDOW_HANDLE,
+            { current().copy(visible=visible) }) { if (it == ShellComponentExposure.NONE) captured = false })
+        components.register(ShellComponentSpec("corner", owner, ShellComponentKind.MEMBER_RESIZE, ::current) {})
+        assertEquals(ShellComponentExposure.DISCOVERY, components.exposure("corner"))
+        visible = false
+        components.tick()
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, components.exposure("corner"))
+        captured = true
+        assertTrue(current().captured)
+        components.tick()
+        assertEquals(ShellComponentExposure.DISCOVERY, components.exposure("corner"))
+        components.close()
+    }
+
     @Test fun capturedResizeKeepsTheRealCornerAndHandleLeaseWhileTheBufferIsNotReady() {
         val resizing = context(ShellComponentRole.FREE_WINDOW, ready = false, captured = true)
         assertEquals(ShellComponentExposure.INTERACTIVE,

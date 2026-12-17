@@ -5,6 +5,7 @@ import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.cos
 import kotlin.math.sin
@@ -94,11 +95,14 @@ class WidgetGripFrameTest {
 
     @Test fun mouseWheelStopsAndReversesAtTheGroupDistanceWithTheBodyGrabOffCenter() {
         val body = ShellPose(Vector3(0f, 0f, -1f))
-        val frame = WidgetGripFrame.from(model.withMenu(body, WidgetMenuTarget("clock", DeskWidgetKind.CLOCK), writing))
+        val clock = PlacementModel.Widget(DeskWidgetKind.CLOCK, "clock")
+        val frame = WidgetGripFrame.from(model.withMenu(body, WidgetMenuTarget(clock.widgetId, clock.kind), writing))
         val hit = body.position
         val group = frame.groupPose(body)
+        val curve = ModelDistanceScale(body.position.length(), body.scale, clock.distanceProfile)
         val cursor = ModelGripCursor(hit, group.position, 0, ModelMousePlane(Vector3(.001f, 0f, 0f), Vector3(0f, .001f, 0f)),
-            initialPose = group) { _, _, _, _ -> }
+            initialPose = group, scaleRange = clock.scaleRange(half * 2f), distanceScale = curve,
+            bodyOffset = frame.bodyOffset) { _, _, _, _ -> }
         var time = 0L
         fun wheel(units: Float): ShellPose {
             cursor.offer(++time, eye, Quat(), null, null, units)
@@ -109,7 +113,14 @@ class WidgetGripFrameTest {
         val close = frame.bodyFrom(cursor.advance(dt, finish = true))
         assertEquals(ModelWindowLimits.MIN_DISTANCE_M, frame.centerOf(close).length(), .001f)
         val away = wheel(1f)
-        org.junit.Assert.assertTrue(frame.centerOf(away).length() > ModelWindowLimits.MIN_DISTANCE_M)
-        org.junit.Assert.assertTrue(away.scale > close.scale)
+        assertTrue(frame.centerOf(away).length() > frame.centerOf(close).length())
+        assertPoint(hit.normalize(), away.position.normalize())
+        // The group leaves the stop immediately, but body scale is flat up to half a metre.
+        assertTrue(away.position.length() < .5f)
+        assertEquals(close.scale, away.scale, 0f)
+        val farther = wheel(4f)
+        assertTrue(farther.position.length() > .5f)
+        assertTrue(farther.scale > away.scale)
+        assertEquals(curve.factor(farther.position.length()), farther.scale, .0001f)
     }
 }

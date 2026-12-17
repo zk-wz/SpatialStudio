@@ -229,7 +229,8 @@ internal class ShellWindowFocus(private val scene: ImmersiveScene) : AutoCloseab
     fun moving(group: Group): Boolean = dragStart?.first == group.main
     fun switching(id: WindowId): Boolean = switches[id]?.animating == true || switches.values.any { it.incoming.window.id == id }
     fun restoring(id: WindowId): Boolean = switches.values.any { it.restoring && it.incoming.window.id == id }
-    fun switchingGroups(): Collection<ModelWindowGroup> = switches.values.map { it.layers }
+    fun switchingGroups(): Collection<ModelWindowGroup> =
+        if (switches.isEmpty()) emptyList() else switches.values.map { it.layers }
 
     fun geometryChanged(id: WindowId) {
         val group = memberGroup(id) ?: return

@@ -9,17 +9,20 @@ class ShellCurvedViewportTest {
     private val preferences=DesktopPreferences()
     private val viewport=ShellCurvedViewport(preferences)
     private val distance=preferences.layoutDistanceM.toDouble()
-    private val tracks=ShellTrackLayout.layout(3,1,distance)
+    private val tracks=ShellTrackLayout.layout(3,1,preferences.trackLayoutDistanceM)
+    private val trackScale=preferences.trackSize.scale
 
     @Test fun everyTrackUsesItsOwnDepthProfileAndOnePitchForAllMemberHeights() {
         for(track in tracks) for(u in listOf(-.8,0.0,1.1)) for(y in listOf(-.3,0.0,.3)) {
             val pose=viewport.trackPoint(u,y,0.0,track)
-            val v=y+track.height/2
-            val profileZ=track.lowerZ+v*sin(track.pitch)
-            assertEquals(track.lowerY+v*cos(track.pitch),pose.position.y.toDouble(),1e-5)
-            assertEquals(distance-profileZ,hypot(pose.position.x.toDouble(),distance-pose.position.z),1e-5)
+            val fraction=.5+y/track.height
+            val profileY=track.lowerY+(track.upperY-track.lowerY)*fraction
+            val profileZ=track.lowerZ+(track.upperZ-track.lowerZ)*fraction
+            val radius=hypot(pose.position.x.toDouble(),distance-pose.position.z)
+            assertEquals(profileY*trackScale,pose.position.y.toDouble(),1e-5)
+            assertEquals(profileZ*trackScale,distance-radius,1e-5)
             assertEquals(-sin(track.pitch),pose.rotation.rotateVector(Vector3(0f,0f,1f)).y.toDouble(),1e-5)
-            assertEquals(1f,pose.scale,0f)
+            assertEquals(trackScale,pose.scale,0f)
         }
         assertTrue(tracks[0].pitch>0 && tracks[2].pitch<0)
         assertEquals(0.0,tracks[1].pitch,0.0)
@@ -31,17 +34,18 @@ class ShellCurvedViewportTest {
         assertEquals(low.rotation,high.rotation)
         assertEquals(low.position.x,high.position.x,1e-6f)
         assertEquals(low.position.z,high.position.z,1e-6f)
-        assertEquals(.6f,high.position.y-low.position.y,1e-6f)
-        assertEquals(1f,low.scale,0f)
+        assertEquals(.6f*trackScale,high.position.y-low.position.y,1e-6f)
+        assertEquals(trackScale,low.scale,0f)
+        assertEquals(low.scale,high.scale,0f)
     }
 
-    @Test fun nineMetresAndOrdinaryWindowDistanceCompensationRemainTheOnlyWorldScale() {
+    @Test fun nineMetreReferenceAppliesDistanceCompensationOnceToEveryTrack() {
         val reference=preferences.centralReference(1.6f)
         val front=reference.compose(viewport.trackPoint(0.0,0.0,0.0,tracks[1]))
         assertEquals(-9f,front.position.z,1e-5f)
         for(track in tracks) for(u in listOf(-1.0,0.0,1.0)) {
             val pose=reference.compose(viewport.trackPoint(u,.15,0.0,track))
-            assertEquals(preferences.presentationScale,pose.scale,0f)
+            assertEquals(preferences.presentationScale*trackScale,pose.scale,0f)
         }
     }
 

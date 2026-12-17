@@ -62,13 +62,18 @@ import kotlinx.coroutines.launch
 internal object FullSpaceOnboardingKey
 internal object FullOnboardingCueKey
 internal object FullOnboardingSuccessKey
-internal enum class FullOnboardingPage {
+internal enum class FullOnboardingPage(val trackSlot: ShellDestination.Workspace? = null) {
     WELCOME, RECENTER_INTRO, INPUT_INTRO, ENVIRONMENT, TASK_MENU, NAVIGATION, NAV_OPEN, NAV_APPS, NAV_ENVIRONMENT, NAV_SETTINGS, NAV_SHORTCUTS, APP_LAUNCH, NAV_MINIMIZE_ONE, NAV_MINIMIZED_INFO, NAV_MINIMIZE_MANY, NAV_RESTORE, APP_CENTER_NAV_OPEN, APP_CENTER_ENTRY, APP_CENTER_SCROLL, APP_CENTER_CATEGORY, APP_CENTER_INSTALLED, APP_CENTER_OPEN, ENV_NAV_OPEN, ENV_ENTRY, ENV_DEFAULT, ENV_PANORAMA_ENTRY, ENV_PHOTO_ENTRY, ENV_OBJECT_PLACE, ENV_OBJECT_SELECT, ENV_OBJECT_ROTATE, ENV_OBJECT_DELETE, ENV_DRAW_ENTRY, ENV_DRAW, ENV_REGION_SELECT, ENV_REGION_DELETE, ENV_SAVE, MOVE, RESIZE, SIDE_REVEAL,
     SIDE_KEYBOARD, SIDE_TRANSLATION, SIDE_SNAP, SIDE_AGGREGATE,
     SNAP_ENABLE, SNAP_EXPLAIN, SNAP_RIGHT, SNAP_TOP, SNAP_SWAP, SNAP_DETACH,
     FOCUS_ENABLE, FOCUS_EXPLAIN, FOCUS_STORE, FOCUS_SWITCH, FOCUS_RESTORE, FOCUS_DISABLE,
     CANOPY_NAV_OPEN, CANOPY_MANAGEMENT, CANOPY_MODE, CANOPY_EXPLAIN, CANOPY_ADD_FIRST, CANOPY_ADD_SECOND, CANOPY_MOVE, CANOPY_RESIZE, CANOPY_REMOVE, CANOPY_SWITCH_PANEL, CANOPY_SWITCH_EXPLAIN, CANOPY_SWITCH_SECOND, CANOPY_GESTURE_CHOICE, CANOPY_GESTURE_RIGHT, CANOPY_GESTURE_LEFT, CANOPY_GESTURE_RECORD,
-    TRACK_NAV_OPEN, TRACK_MANAGEMENT, TRACK_MODE, TRACK_EXPLAIN, TRACK_ADD_FIRST, TRACK_ADD_SECOND, TRACK_ADD_THIRD, TRACK_REMOVE, TRACK_FILL, TRACK_SWITCH_PANEL, TRACK_SWITCH_EXPLAIN, TRACK_ROTATE, TRACK_SWITCH, TRACK_GESTURE_CHOICE, TRACK_GESTURE_LEFT, TRACK_GESTURE_RIGHT, TRACK_GESTURE_UP, TRACK_GESTURE_DOWN, TRACK_GESTURE_RECORD;
+    TRACK_NAV_OPEN, TRACK_MANAGEMENT, TRACK_MODE, TRACK_EXPLAIN,
+    // The drop solver returns a concrete column, never the append sentinel, even on an empty row.
+    TRACK_ADD_FIRST(ShellDestination.Workspace(ShellWorkspaceId.defaultTrack, 0)),
+    TRACK_ADD_SECOND(ShellDestination.Workspace(ShellWorkspaceId.defaultTrack, 1)),
+    TRACK_ADD_THIRD(ShellDestination.Workspace(ShellWorkspaceId.tracks.first(), 0)),
+    TRACK_REMOVE, TRACK_FILL, TRACK_SWITCH_PANEL, TRACK_SWITCH_EXPLAIN, TRACK_ROTATE, TRACK_SWITCH, TRACK_GESTURE_CHOICE, TRACK_GESTURE_LEFT, TRACK_GESTURE_RIGHT, TRACK_GESTURE_UP, TRACK_GESTURE_DOWN, TRACK_GESTURE_RECORD;
     val sideIndex get()=when(this) { SIDE_KEYBOARD->0;SIDE_TRANSLATION->1;SIDE_SNAP->2;SIDE_AGGREGATE->3;else->-1 }
     val navigationExplanation get()=this in NAV_APPS..NAV_SHORTCUTS || this==NAV_MINIMIZED_INFO
     val navigationWindowLesson get()=this==NAV_MINIMIZE_ONE || this==NAV_MINIMIZE_MANY
@@ -112,7 +117,8 @@ internal enum class FullOnboardingPage {
         TRACK_GESTURE_DOWN -> GestureDirection.DOWN
         else -> null
     }
-    val trackAddition get()=this in TRACK_ADD_FIRST..TRACK_ADD_THIRD
+    val trackAddition get()=trackSlot!=null
+    val fixedTracks get()=trackLesson && !managedNavigation
     val managedRemove get()=this==CANOPY_REMOVE || this==TRACK_REMOVE
     val smallContainerLesson get()=snapLesson || focusLesson
     val movesToTarget get()=this in SNAP_RIGHT..SNAP_SWAP || this==FOCUS_STORE || this in CANOPY_ADD_FIRST..CANOPY_MOVE || trackAddition
@@ -484,8 +490,6 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         if(expected.skipped)advanceWithoutCheck(next) else completeStep(next)
     }
 
-    private var trackBaseRow:ShellWorkspaceId?=null
-    private var trackJoinIntent:ShellDestination?=null
     var trackJoinTarget:ShellLandingTarget?=null;private set
     private var trackSeedIds by mutableStateOf<Map<WindowId,Int>>(emptyMap())
     private var trackSeedGroup=0
@@ -496,7 +500,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         if(shell.transitions.preparing)return
         val state=shell.desktop.state.value
         trackPreparedCount=state.membership.size
-        val base=trackBaseRow ?: return
+        val base=ShellWorkspaceId.defaultTrack
         val groups = listOf(base to 2, base to 1, state.rows.first().id to 5, state.rows.last().id to 5)
         if(trackSeedGroup>=groups.size) {
             if(state.rows.all {it.columns.size==5} &&
@@ -523,10 +527,11 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         if(result is ShellCommandResult.Preview)shell.applyPreview()
     }
     fun trackJoinDestination(id:WindowId,candidate:ShellDestination?,body:ShellPose):ShellDestination? {
-        if(!page.trackAddition || id!=managedPracticeId || !lessonReady || candidate!=trackJoinIntent)return null
+        val slot=page.trackSlot ?: return null
+        if(id!=managedPracticeId || !lessonReady || candidate!=slot)return null
         val target=trackJoinTarget ?: return null
         val relative=target.pose.relative(body).position
-        return trackJoinIntent.takeIf {kotlin.math.abs(relative.x)<=target.widthM*.55f &&
+        return slot.takeIf {kotlin.math.abs(relative.x)<=target.widthM*.55f &&
             kotlin.math.abs(relative.y)<=target.heightM*.55f}
     }
     private fun observeTracks() {
@@ -540,30 +545,15 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         val shell=scene.shell
         val plan=shell.currentPlan ?: return
         val state=plan.topology
-        if(trackBaseRow==null)trackBaseRow=state.activeRow
-        val base=trackBaseRow ?: return
-        if(page.trackAddition && trackJoinTarget==null) {
-            val destination=when(page) {
-                FullOnboardingPage.TRACK_ADD_FIRST -> ShellDestination.Workspace(base,0)
-                FullOnboardingPage.TRACK_ADD_SECOND -> ShellDestination.Workspace(base,1)
-                else -> ShellDestination.Workspace(state.rows.first().id)
-            }
-            val predicted=shell.controller.lessonTiledJoinPlan(id,destination,plan) ?: return
+        val slot=page.trackSlot
+        if(slot!=null && trackJoinTarget==null) {
+            val predicted=shell.controller.lessonTiledJoinPlan(id,slot,plan) ?: return
             trackJoinTarget=shellDesktopLandingTarget(predicted,id,window.pixelsPerMeter)?.copy(cornerRadiusM=window.previewCornerRadiusM)
-            trackJoinIntent=destination
         }
         if(!controlsReady || shell.transitions.preparing || scene.modelDragActive)return
-        val owner=state.membership[id] as? ShellMembership.Tiled
-        val row=owner?.let {state.rows.firstOrNull {row->row.id==it.workspace}}
-        val column=row?.columns?.indexOfFirst {it.slot.id==id}
-        val correct=when(page) {
-            FullOnboardingPage.TRACK_ADD_FIRST -> owner?.workspace==base && column==0
-            FullOnboardingPage.TRACK_ADD_SECOND -> owner?.workspace==base && column==1
-            FullOnboardingPage.TRACK_ADD_THIRD -> owner!=null && state.topology.rowPositions[owner.workspace]==
-                state.topology.rowPositions.getValue(base)-1 && column==0
-            FullOnboardingPage.TRACK_REMOVE -> owner==null
-            else -> false
-        }
+        val correct=if(slot!=null) {
+            state.rows.firstOrNull {it.id==slot.id}?.columns?.getOrNull(slot.index)?.slot?.id==id
+        } else page==FullOnboardingPage.TRACK_REMOVE && id !in state.membership
         if(correct)completeStep(FullOnboardingPage.entries[page.ordinal+1])
     }
     private var managedStarting by mutableStateOf(false)
@@ -807,7 +797,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         retiredDemoIds+=demoIds
         retiredDemoIds.retainAll(scene.host.registry.windows.value.keys)
         demoId=null;snapRightId=null;snapTopId=null;navPracticeIds=emptyList();navMinimizeIndex=0;appCenterFileId=null;appCenterTargets.clear();appCenterScrollDirection=null;scrollDirection=null
-        managedPracticeIds=emptyList();canopySeedIds=emptyMap();trackSeedIds=emptyMap();trackSeedGroup=0;trackFillReady=false;trackPreparedCount=0;trackBaseRow=null;trackJoinIntent=null;trackJoinTarget=null;pendingManagedNavigation=null;managedSwitchPanelOpened=false;managedBarBounds=null;managedDirectionBounds.clear();managedRecordBounds=null;managedStarting=false;managedModeRequested=false;canopyTarget=null;canopyResizeBaseline=null;managedModeBounds=null
+        managedPracticeIds=emptyList();canopySeedIds=emptyMap();trackSeedIds=emptyMap();trackSeedGroup=0;trackFillReady=false;trackPreparedCount=0;trackJoinTarget=null;pendingManagedNavigation=null;managedSwitchPanelOpened=false;managedBarBounds=null;managedDirectionBounds.clear();managedRecordBounds=null;managedStarting=false;managedModeRequested=false;canopyTarget=null;canopyResizeBaseline=null;managedModeBounds=null
         shortcutCueReady=false;shortcutIconBounds=null;focusIconBounds.clear()
         placedDemoIds.clear();plannedDemoPoses.clear()
         cueActionBounds=null;cueTargetReady=false;groupAlpha=1f
@@ -1067,7 +1057,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
                 } else {cueAlpha=0f;cueReady=false}
                 if(recenterRequested && !interactionBusy && head!=null) {
                     recenterRequested=false
-                    begin(Phase.RECENTER_OUT)
+                    if(!page.fixedTracks)begin(Phase.RECENTER_OUT)
                 }
             }
             Phase.SETTLING_RESULT -> {
@@ -1098,7 +1088,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
                 page=next
                 scrollDirection=null
                 if(next==FullOnboardingPage.APP_CENTER_SCROLL || next==FullOnboardingPage.ENV_DEFAULT || next.managedExplain)scene.hideOnboardingNavigation()
-                canopyTarget=null;canopyResizeBaseline=null;trackJoinTarget=null;trackJoinIntent=null
+                canopyTarget=null;canopyResizeBaseline=null;trackJoinTarget=null
                 pendingPage=null
                 pendingTask?.let {task ->
                     activeTask=task
@@ -1534,7 +1524,7 @@ internal fun FullSpaceOnboardingSurface(scene: ImmersiveScene) {
                     FullOnboardingPage.TRACK_FILL -> {
                         GuideHeading(stringResource(R.string.full_onboarding_tracks_title))
                         GuideCaption(stringResource(R.string.full_onboarding_tracks_preparing,guide.trackPreparedCount),22)
-                        LinearProgressIndicator(progress={guide.trackPreparedCount/25f},modifier=Modifier.width(300.dp))
+                        LinearProgressIndicator(progress={guide.trackPreparedCount/15f},modifier=Modifier.width(300.dp))
                     }
                     FullOnboardingPage.TASK_MENU -> {
                         GuideHeading(stringResource(R.string.full_onboarding_tasks))

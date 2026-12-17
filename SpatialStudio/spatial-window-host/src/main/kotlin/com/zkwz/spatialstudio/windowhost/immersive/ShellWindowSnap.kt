@@ -190,6 +190,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     fun retired(id: WindowId) { landings.remove(id); leases.remove(id)?.close() }
 
     fun groups(): Map<WindowId, ModelWindowGroup> {
+        if (enabled.isEmpty()) return emptyMap()
         val byMain = attachments.entries.groupBy { it.value.slot.main }
         return buildMap {
             for (main in enabled.keys) {

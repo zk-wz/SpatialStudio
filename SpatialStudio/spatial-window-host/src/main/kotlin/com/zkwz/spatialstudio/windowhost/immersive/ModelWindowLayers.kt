@@ -111,7 +111,8 @@ internal class ModelWindowLayers {
         }
     }
     fun windowOrderFacts(windows: List<ModelWindowStack.Window>, feedback: Set<Any>) {
-        windowOrderFacts=windows.associateBy { it.id }
+        // Only scene objects and their toolbars look up individual panels in the UI stack.
+        windowOrderFacts=if(families.values.any {it.spatialAnchor!=null})windows.associateBy {it.id} else emptyMap()
         feedbackFamilies=feedback
     }
     fun panelInFrontOfObject(panel: Any, objectRoot: Entity): Boolean =
@@ -189,6 +190,7 @@ internal class ModelWindowLayers {
     }
     fun sync(owner: Entity,viewer: Vector3,forward: Vector3,eyeBaseline: ()->Vector3?) {
         var maxRadiusSquared=1f
+        var topSlot=0
         for(leaf in leaves.values) {
             // Disabled renderables (notably resting resize corners and previews) do not
             // participate in depth or order. The first enabled frame resolves them anew.
@@ -197,6 +199,7 @@ internal class ModelWindowLayers {
                 leaf.overlay?.let {if(it.selfEnabled)it.enabled=false}
                 continue
             }
+            if(leaf.alwaysOnTop)topSlot=1
             val point=leaf.entity.convertPositionTo(Vector3.ZERO,owner)-viewer
             if(point.x.isFinite() && point.y.isFinite() && point.z.isFinite()) {
                 leaf.point=point
@@ -225,7 +228,7 @@ internal class ModelWindowLayers {
         val readDepth = if (mixedBase===mixedNext) mixedBase.depthReaders else mixedBase.depthReaders.intersect(mixedNext.depthReaders)
         mixedCount=mixedBase.groups.size
         val baseCount=mixedCount
-        val count=baseCount+reservedTopSlot
+        val count=baseCount+topSlot
         val incoming=stack.incomingFamilies
         val incomingRanks=if(incoming.isEmpty()) emptyMap() else
             mixedNext.groups.withIndex().filter {it.value in incoming}.associate {it.value to it.index+.5f}
@@ -302,7 +305,7 @@ internal class ModelWindowLayers {
                     }
                     leaf.opacity!!.opacity=stack.blend
                 }
-                overlay.enabled=active
+                if(overlay.selfEnabled!=active)overlay.enabled=active
             }
         }
     }

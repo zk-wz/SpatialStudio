@@ -11,6 +11,42 @@ class ModelHitRayReachTest {
         return sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
     }
 
+    @Test fun aSubQuantumTiltMustReachTheNextProjectionEvenWhenLayoutIsUnchanged() {
+        val sample=ModelHitPlaneSample(Vector3.ZERO,ModelGeometry(100,100,1,1f))
+        val a=Vector3.ZERO
+        val b=Vector3.RIGHT
+        val c=Vector3.UP
+        assertTrue(sample.update(a,b,c))
+        sample.prepareProjection()
+        val tilted=Vector3(1f,0f,.0000005f)
+        assertTrue(sample.update(a,tilted,c))
+        sample.prepareProjection()
+        assertEquals(tilted.z,sample.u.z,0f)
+        assertEquals(0f,sample.local(tilted).z,0f)
+        assertTrue(sample.local(b).z<0f)
+    }
+
+    @Test fun aTranslatedAndShearedParentChangesTheInverseAndACollapsedPlaneCannotRetainHits() {
+        val sample=ModelHitPlaneSample(Vector3(1f,2f,-3f),ModelGeometry(200,100,1,2f))
+        assertTrue(sample.update(sample.lowerLeft,sample.lowerRight,sample.upperLeft))
+        sample.prepareProjection()
+        assertEquals(0f,sample.local(Vector3(1f,2f,-3f)).x,0f)
+        val a=Vector3(4f,1f,-6f)
+        val b=a+Vector3(0f,0f,2f)
+        val c=a+Vector3(0f,1f,1f)
+        assertTrue(sample.update(a,b,c))
+        sample.prepareProjection()
+        val p=sample.local(a+Vector3(0f,.25f,1.75f))
+        assertEquals(.25f,p.x,0f)
+        assertEquals(-.25f,p.y,0f)
+        assertEquals(0f,p.z,0f)
+        assertFalse(sample.update(a,b,b))
+        assertFalse(sample.update(a,b,b))
+        assertTrue(sample.update(a,b,c))
+        sample.prepareProjection()
+        assertEquals(.5f,sample.local(c).y,0f)
+    }
+
     @Test fun aFarMenusUpperControlsCanBeInsideSixteenMetresWhileItsParametersAreOutside() {
         val eye=Vector3(0f,1.6f,0f)
         val preferences=DesktopPreferences(distanceM=14f)

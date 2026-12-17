@@ -58,6 +58,14 @@ internal class ModelContourFrame(val eye: Vector3,center: Vector3) {
     }
 }
 
+/** Only the first seven rings expand R. The firmware's 42/56 rings extend depth alone,
+ * and the very next pass consumes only R, both during preparation and real draws. */
+internal inline fun forEachContourExpansionTap(sample: (Int,Int)->Unit) {
+    val directions=Array(12) {val a=it*PI/6;cos(a) to sin(a)}
+    for(radius in 4..28 step 4)for((x,y) in directions)
+        sample(round(x*radius).toInt(),round(y*radius).toInt())
+}
+
 /** One GPU expansion/blur per caster; receivers sample the same result. No CPU pixels or readback. */
 internal class ModelContourRenderer : AutoCloseable {
     val executor=Executors.newSingleThreadExecutor {r ->Thread(r,"model-contour-mask")}
@@ -235,16 +243,15 @@ internal class ModelContourRenderer : AutoCloseable {
     }
     companion object {
         private fun expandShader(): String {
-            val directions=(0..11).map {val a=it*PI/6;cos(a) to sin(a)}
-            fun search(r: Int,occupancy: Boolean)=directions.joinToString("\n") {(x,y) ->
-                val dx=round(x*r).toInt();val dy=round(y*r).toInt()
-                "if(d<0.0001){float g=sampleAt(p+float2($dx,$dy)).g;if(g>0.0001){d=g;${if(occupancy)"r=1;" else ""}}}"
+            val search=buildString {
+                forEachContourExpansionTap {dx,dy ->
+                    appendLine("if(d<0.0001){float g=sampleAt(p+float2($dx,$dy)).g;if(g>0.0001){d=g;r=1;}}")
+                }
             }
             return """uniform shader src;
                 half4 sampleAt(float2 p){if(p.x<0||p.y<0||p.x>=256||p.y>=224)return half4(0);return src.eval(floor(p)+.5);}
                 half4 main(float2 p){float d=sampleAt(p).g;float r=d>0.0001?1:0;
-                ${(4..28 step 4).joinToString("\n") {search(it,true)}}
-                ${search(42,false)} ${search(56,false)}
+                $search
                 return half4(r,d,0,1);}
             """.trimIndent()
         }
@@ -255,10 +262,10 @@ internal class ModelContourRenderer : AutoCloseable {
 internal class ModelMaskShader {
     private val programs=linkedMapOf<Pair<Int,Int>,RuntimeShader>()
     private var preparationIndex=0
-    fun clear() {programs.clear()}
+    private companion object {val common=listOf(1 to 0,0 to 1,1 to 1)}
+    fun clear() {programs.clear();preparationIndex=0}
     /** CPU-side program construction only; the owner separately submits a neutral real draw. */
     fun prepareStep(): Boolean {
-        val common=listOf(1 to 0,0 to 1,1 to 1)
         while(preparationIndex<common.size) {
             val key=common[preparationIndex++]
             if(key !in programs){program(key.first,key.second);return true}

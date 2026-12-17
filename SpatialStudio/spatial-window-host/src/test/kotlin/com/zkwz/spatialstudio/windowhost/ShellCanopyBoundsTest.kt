@@ -52,9 +52,9 @@ class ShellCanopyBoundsTest {
             val resized=ShellCanopyLayout.resizeFromCorner(member,dx,dy,200.0,100.0)
             assertTrue(ShellCanopyBounds.contains(resized))
             assertEquals(if(dx<0)member.x+member.width else member.x,
-                if(dx<0)resized.x+resized.width else resized.x)
+                if(dx<0)resized.x+resized.width else resized.x,0.0)
             assertEquals(if(dy<0)member.y+member.height else member.y,
-                if(dy<0)resized.y+resized.height else resized.y)
+                if(dy<0)resized.y+resized.height else resized.y,0.0)
             assertEquals((if(dx<0)ShellCanopyBounds.LEFT else ShellCanopyBounds.RIGHT).toDouble(),
                 if(dx<0)resized.x else resized.x+resized.width,1e-10)
             assertEquals((if(dy<0)ShellCanopyBounds.BOTTOM else ShellCanopyBounds.TOP).toDouble(),

@@ -11,7 +11,6 @@ import com.pico.spatial.ui.geometry.Offset3D
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Specifications compiled for handoff; execution requires current-session authorization. */
 class ModelSpatialDragTest {
     private val viewer=Vector3.ZERO
     private val center=Vector3(0f,0f,-2f)
@@ -171,7 +170,9 @@ class ModelSpatialDragTest {
         val head = EulerAngles(yaw = 90f).toQuat()
         val eye = Vector3(.4f, 1.6f, .2f)
         val start = eye + head.rotateVector(center)
-        val cursor = ModelGripCursor(start, start, 0, ModelMousePlane(Vector3(.01f,0f,0f),Vector3(0f,.01f,0f))) { _,_,_,_ -> }
+        // The View axes arrive in Stage metres, just like the grab and the hit.
+        val plane = ModelMousePlane(head.rotateVector(Vector3(.01f, 0f, 0f)), head.rotateVector(Vector3(0f, .01f, 0f)))
+        val cursor = ModelGripCursor(start, start, 0, plane) { _, _, _, _ -> }
         cursor.offer(1L, eye, head, null, eye + (start-eye)*4f)
         cursor.flush()
         assertPoint(start, cursor.point)
@@ -179,11 +180,43 @@ class ModelSpatialDragTest {
         cursor.flush()
         val right = head.conjugate().rotateVector(cursor.point - eye)
         assertTrue(right.x > .11f)
+        assertEquals(.12f / 2f, right.x / -right.z, .00001f)
         assertEquals(0f, right.y, .00001f)
         val moved = cursor.point
         cursor.offer(2L, eye, head, Offset(12f, 0f), null)
         cursor.flush()
         assertPoint(moved, cursor.point)
+    }
+
+    @Test fun relativeGripIgnoresRehitsUntilContactRebases() {
+        val plane = ModelMousePlane(Vector3(.01f, 0f, 0f), Vector3(0f, .01f, 0f))
+        val cursor = ModelGripCursor(center, center, 0, plane) { _, _, _, _ -> }
+        fun sample(time: Long, hit: Vector3?, delta: Offset? = null, wheel: Float = 0f) {
+            cursor.offer(time, viewer, Quat(), delta, hit, wheel)
+            cursor.flush()
+        }
+
+        sample(1, null, Offset(12f, 0f))
+        val moved = cursor.point
+        val other = center + Vector3(.3f, 0f, 0f)
+        sample(2, center)
+        sample(3, other)
+        assertPoint(moved, cursor.point)
+
+        // A replacement contact establishes a new baseline, then position-only motion works again.
+        cursor.clearProjectedPointer()
+        sample(4, center)
+        assertPoint(moved, cursor.point)
+        sample(5, other)
+        assertTrue(cursor.point.x > moved.x)
+
+        // After cancellation the device may send positions exclusively in scroll reports.
+        val beforeWheel = cursor.point
+        cursor.clearProjectedPointer()
+        sample(6, center, wheel = 1f)
+        assertPoint(beforeWheel * 1.06f, cursor.point)
+        sample(7, other, wheel = 1f)
+        assertTrue(cursor.point.x / -cursor.point.z > beforeWheel.x / -beforeWheel.z)
     }
 
     @Test fun handAndMouseUseTheWindowCenterAndPitchWithoutInheritingStaleRoll() {

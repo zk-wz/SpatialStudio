@@ -200,58 +200,67 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private var sortViewer: Vector3?=null
     private var sortForward=Vector3(0f,0f,-1f)
     internal val drawLayers=ModelWindowLayers()
-    private val familySortDistances=mutableMapOf<WindowId,Float>()
+    private var farthestWindow=0f
     internal fun inputOrderSnapshot(): List<Any> = drawLayers.stack.inputOrder.ifEmpty {occlusion.priority.snapshot()}
     private val environmentDrawOrders=mutableSetOf<EnvironmentDrawOrder>()
     fun registerEnvironmentDrawOrder(order: EnvironmentDrawOrder): AutoCloseable {
         environmentDrawOrders+=order
-        try {sortViewer?.let {order.sync(it,maxOf(familySortDistances.values.maxOrNull()?:0f,drawLayers.maximumSortDistance))}}
+        try {sortViewer?.let {order.sync(it,maxOf(farthestWindow,drawLayers.maximumSortDistance))}}
         catch(failure: Exception) {environmentDrawOrders-=order;throw failure}
         return AutoCloseable {environmentDrawOrders-=order}
     }
     private fun updateForegroundGroup(): Set<Any> {
         val desktop = shell.desktop.state.value
+        val localLayers = desktop.mode.usesLocalWindowLayers
+        val managedRegion=region.active && !onboarding.active || managedOnboardingActive && localLayers
+        val snapGroups = windowSnap.groups().values
+        val switching = windowFocus.switchingGroups()
+        if (!managedRegion && snapGroups.isEmpty() && switching.isEmpty()) {
+            occlusion.setContainerPolicy(null)
+            occlusion.setForeground(emptySet())
+            return emptySet()
+        }
         val membership = desktop.membership
         val containerFocused=focusedTarget==region.target || (focusedTarget as? ShellTargetId.Window)?.id in membership
-        val smallGroups = windowSnap.groups().values + windowFocus.switchingGroups()
-        val members=membership.keys.toSet<Any>()
         val inactive=membership.keys.filterTo(hashSetOf<Any>()) {!shell.occlusionCasterReady(it)}
-        val localLayers = desktop.mode.usesLocalWindowLayers
         val openMenu = region.independentMenuKey.takeIf { key ->
             !onboarding.active && localLayers && region.surfaceVisible(key) && hostRasters[key]?.visible == true
         }
-        val managedRegion=region.active && !onboarding.active || managedOnboardingActive && desktop.mode.usesLocalWindowLayers
         val freeWindows = if (managedRegion && localLayers) windows.values.mapNotNullTo(hashSetOf()) { window ->
             window.id.takeIf { window.hasWindowFrame && !window.persistent && it !in membership }
         } else emptySet()
-        val policy = if (managedRegion || smallGroups.isNotEmpty()) ModelContainerPolicy(region.id.takeIf { managedRegion },
-            members, inactive, usesLocalWindowLayers = managedRegion && localLayers,
+        val policy = ModelContainerPolicy(region.id.takeIf { managedRegion },
+            membership.keys, inactive, usesLocalWindowLayers = managedRegion && localLayers,
             compactControls = region.barKey.takeIf { !onboarding.active && region.active && localLayers }, expandedMenu = openMenu,
             expandedMenuFocused = openMenu != null && focusedTarget == region.target,
-            windowGroups = smallGroups, freeWindows = freeWindows) else null
+            windowGroups = snapGroups + switching, freeWindows = freeWindows)
         occlusion.setContainerPolicy(policy)
-        val foreground=policy?.focusGroup(containerFocused).orEmpty()
+        val foreground=policy.focusGroup(containerFocused)
         occlusion.setForeground(foreground)
         return foreground
     }
-    private fun updateDrawOrder(now: Long=java.lang.System.nanoTime()) {
-        // Retain the last valid reference through a temporary tracking gap.
-        head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}?.takeIf {
+    private fun updateDrawOrder(now: Long=java.lang.System.nanoTime(), activeGroup: Set<Any>?=null) {
+        // Use one tracking sample for both axes. Retain the last valid reference through a gap.
+        val pose=head.latestData?.hmdPose
+        pose?.position?.let {owner.convertPositionFrom(it,null)}?.takeIf {
             it.x.isFinite() && it.y.isFinite() && it.z.isFinite()
         }?.let {sortViewer=it}
         val viewer=sortViewer?:return
-        head.latestData?.hmdPose?.let {pose ->
+        if(pose!=null) {
             val direction=owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(Vector3(0f,0f,-1f)),null)-viewer
             val length=kotlin.math.sqrt(direction.x*direction.x+direction.y*direction.y+direction.z*direction.z)
             if(length.isFinite() && length>.00001f)sortForward=direction*(1f/length)
         }
-        familySortDistances.clear()
-        windows.values.forEach {window ->
+        // Sample every root once. Snapped members share their anchor's distance and depth.
+        farthestWindow=0f
+        for (window in windows.values) {
             val d=window.root.convertPositionTo(Vector3.ZERO,owner)-viewer
-            val distance=kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
-            if(distance.isFinite())familySortDistances[window.id]=distance
+            val distance=sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+            if(distance.isFinite())farthestWindow=maxOf(farthestWindow,distance)
+            window.sortDistance=distance
+            window.sortDepth=d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z
         }
-        val foreground=updateForegroundGroup()
+        val foreground=activeGroup ?: updateForegroundGroup()
         val families=occlusion.priority.snapshot()
         val visible=ArrayList<ModelWindowStack.Window>(families.size+desktopPresentation.count)
         fun append(id: Any) {
@@ -279,13 +288,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 it.placed && !it.minimized && it.root.enabledInHierarchy && !it.waitingForDesktopReveal
             }?.let {window ->
                 val anchor = windowSnap.owner(window.id)?.let(windows::get) ?: window
-                val d=anchor.root.convertPositionTo(Vector3.ZERO,owner)-viewer
-                visible+=ModelWindowStack.Window(window.id,occlusion.priority.isPinned(window.id),familySortDistances.getValue(anchor.id),
-                    d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z)
+                visible+=ModelWindowStack.Window(window.id,occlusion.priority.isPinned(window.id),anchor.sortDistance,anchor.sortDepth)
             }
         }
         families.forEach(::append)
-        desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.forEach {append(it.id)}
+        val ghosts = buildSet<Any> {
+            for (card in desktopPresentation.cards) if (card.kind==ShellDesktopCardKind.GHOST) {
+                append(card.id)
+                add(card.id)
+            }
+        }
         frozenFrames.appendStack(visible,viewer,sortForward)
         navigationBar.presentation?.takeIf { it.placed && it.root.enabledInHierarchy && (!onboarding.active || onboarding.teachingNavigation) }?.let {window ->
             val position=window.shellPose().position
@@ -294,33 +306,40 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 delta.x*sortForward.x+delta.y*sortForward.y+delta.z*sortForward.z)
         }
         val stack=drawLayers.stack
-        val landingFeedback = buildSet {
+        val landingFeedback = buildSet<Any> {
             if (desktopPresentation.landingPreview.visible) add(desktopPresentation.landingPreview.stackId)
             if (desktopPresentation.canopyOutline.visible) add(desktopPresentation.canopyOutline.stackId)
             addAll(windowSnap.activationPreviewIds)
-            onboardingSnapHighlights.values.filter {it.visible}.forEach {add(it.stackId)}
+            for (highlight in onboardingSnapHighlights.values) if (highlight.visible) add(highlight.stackId)
             onboardingFocusHighlight?.takeIf {it.visible}?.let {add(it.stackId)}
             onboardingCanopyHighlight?.takeIf {it.visible}?.let {add(it.stackId)}
             onboardingTrackHighlight?.takeIf {it.visible}?.let {add(it.stackId)}
         }
-        val background = passthroughApertures.toSet() + listOfNotNull(passthroughDrawing) +
-            desktopPresentation.rowHints.visibleIds + landingFeedback +
-            (if(desktopPresentation.canopyGrid.visible) setOf(desktopPresentation.canopyGrid.stackId) else emptySet()) +
-            if(desktopPresentation.resizeGridPresentation.visible) setOf(desktopPresentation.resizeGridPresentation.stackId) else emptySet()
-        // Landing previews are gesture feedback, above the dragged bodies and their foreground
-        // group. They remain input-free and never change a business window's pin/focus state.
-        val ghosts = desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.map {it.id}.toSet() +
-            landingFeedback + listOfNotNull(passthroughDrawing)
-        drawLayers.windowOrderFacts(visible,ghosts)
-        val desired = stack.desired(visible, background, foreground, ghosts, occlusion.containerPolicy)
-        stack.update(desired,visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now,occlusion.containerPolicy) {a,b ->
+        val background = buildSet<Any> {
+            addAll(passthroughApertures)
+            passthroughDrawing?.let {add(it)}
+            addAll(desktopPresentation.rowHints.visibleIds)
+            addAll(landingFeedback)
+            if(desktopPresentation.canopyGrid.visible) add(desktopPresentation.canopyGrid.stackId)
+            if(desktopPresentation.resizeGridPresentation.visible) add(desktopPresentation.resizeGridPresentation.stackId)
+        }
+        // Landing previews remain input-free, above the dragged bodies and their foreground group.
+        val feedback = if (landingFeedback.isEmpty() && passthroughDrawing==null) ghosts else buildSet {
+            addAll(ghosts)
+            addAll(landingFeedback)
+            passthroughDrawing?.let {add(it)}
+        }
+        drawLayers.windowOrderFacts(visible,feedback)
+        val desired = stack.desired(visible, background, foreground, feedback, occlusion.containerPolicy)
+        val pins = if (visible.none {it.pinned}) emptySet() else visible.mapNotNullTo(hashSetOf()) {if (it.pinned) it.id else null}
+        stack.update(desired,pins,now,occlusion.containerPolicy) {a,b ->
             !scheduler.windowMotionActive &&
                 ((a is WindowId && b is WindowId && overlaps(a,b)) || drawLayers.overlaps(a,b,owner,viewer))
         }
     }
     private fun syncDrawLeaves() {sortViewer?.let {viewer ->
         drawLayers.sync(owner,viewer,sortForward) {passthroughView()?.baseline}
-        val maximum=maxOf(familySortDistances.values.maxOrNull()?:0f,drawLayers.maximumSortDistance)
+        val maximum=maxOf(farthestWindow,drawLayers.maximumSortDistance)
         environmentDrawOrders.forEach {it.sync(viewer,maximum)}
     }}
     val head=HMDTrackingProvider()
@@ -416,7 +435,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         mode.source?.let(uiInput::selectInputSource)
         if(!gazeInteractionEnabled) {
             gazeOverlay?.hide()
-            uiInput.gaze(null,null)
+            uiInput.gaze(null,null,null)
         }
         if(wasSpatialHover)windows.values.forEach {it.clearGazeProximity()}
         syncControllerHover()
@@ -742,13 +761,17 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal fun shellForWindow(id:WindowId):ShellSceneController =
         lessonShell?.takeIf {onboarding.isDemo(id) || host.registry.windows.value[id]?.onboardingOwned==true} ?: normalShell
     internal fun beginManagedOnboarding(mode:ShellDesktopMode) {
-        val head=placementPose() ?: return
-        val eye=owner.convertPositionFrom(head.position,null)
-        val distance=if(mode==ShellDesktopMode.TILED)DesktopPreferences.DEFAULT_DISTANCE_M else 5f
-        val position=owner.convertPositionFrom(head.position+head.rotation.rotateVector(Vector3(0f,0f,-distance)),null)
-        val reference=WindowArcPlacement.facingPose(position,eye)
+        // Only the canopy classroom follows the entry pose. Tracks use the real desktop origin.
+        val reference=if(mode==ShellDesktopMode.CANOPY) {
+            val head=placementPose() ?: return
+            val eye=owner.convertPositionFrom(head.position,null)
+            val position=owner.convertPositionFrom(head.position+head.rotation.rotateVector(Vector3(0f,0f,-5f)),null)
+            WindowArcPlacement.facingPose(position,eye)
+        } else null
         modeSelection.finish()
-        lessonShell?.retargetLessonReference(reference) ?: run {lessonShell=ShellSceneController(this,reference,mode)}
+        val lesson=lessonShell
+        if(lesson==null)lessonShell=ShellSceneController(this,reference,mode)
+        else if(reference!=null)lesson.retargetLessonReference(reference)
     }
     internal val managedOnboardingActive get() = lessonShell!=null
     internal val windowSnap = ShellWindowSnap(this)
@@ -1666,7 +1689,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windowSnap.focusChanged(id)
         // Leave the old foreground tier before promoting the new target, or a free window stays
         // ranked below the formerly focused container even after that temporary group is released.
-        updateForegroundGroup()
+        val foreground=updateForegroundGroup()
         when (target) {
             is ShellTargetId.Window -> if (windows.containsKey(target.id)) windowSnap.promoteOrder(target.id).forEach(occlusion::promote)
             is ShellTargetId.Region -> if (target == region.target && region.surfaceVisible(region.independentMenuKey)) {
@@ -1674,7 +1697,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             } else occlusion.promote(target.id)
             null -> Unit
         }
-        updateDrawOrder()
+        updateDrawOrder(activeGroup=foreground)
         if(focused==id) {focusHardwareKeyboard();return}
         val previous=focused
         previous?.let {screenshots[it]?.controller?.focusLost()}
@@ -2382,12 +2405,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             val window=if(source==WorkspaceInputSource.POINTER)uiInput.titleGapOwner?.let(windows::get) else null
             val pointerTitle=window?.takeIf {it.pointerSupportVisible(ModelPointerSupport.TITLE_GAP)}
                 ?.let {ModelControlHover.Candidate(it.id,null,0f)}
-            val order=inputOrderSnapshot().withIndex().associate {it.value to it.index}
+            val frontToBack=if(windows.size<=1)windows.values else {
+                val order=inputOrderSnapshot().withIndex().associate {it.value to it.index}
+                windows.values.sortedByDescending {order[it.id]?:-1}
+            }
             val samples=buildList {
-                val pointer=source==WorkspaceInputSource.POINTER
-                val attachments=if(pointer)panels.entries.values.mapNotNull {it.resizeController}
-                    .sortedByDescending {it.entry.order}.groupBy {it.window.id} else emptyMap()
-                for(window in windows.values.sortedByDescending {order[it.id]?:-1}) {
+                val attachments=if(source==WorkspaceInputSource.POINTER && panels.entries.isNotEmpty())
+                    panels.entries.values.mapNotNull {it.resizeController}
+                        .sortedByDescending {it.entry.order}.groupBy {it.window.id} else emptyMap()
+                for(window in frontToBack) {
                     attachments[window.id]?.forEach {it.controlSample(point,origin)?.let(::add)}
                     window.frame.controlSample(point,origin)?.let(::add)
                 }
@@ -3354,7 +3380,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         panelVisibility[region.menuKey]=region.surfaceVisible(region.menuKey)
         for (key in region.operationsKeys) panelVisibility[key]=region.surfaceVisible(key)
         for(key in region.allEmptyKeys)panelVisibility[key]=region.surfaceVisible(key)
-        ModelRenderTrace.counter("ss.chrome.animating",windows.values.count {it.chromeProgress>0f && it.chromeProgress<1f}.toLong())
+        if(android.os.Trace.isEnabled())
+            ModelRenderTrace.counter("ss.chrome.animating",windows.values.count {it.chromeProgress>0f && it.chromeProgress<1f}.toLong())
         panels.entries.values.forEach {entry ->
             entry.contentFrameReady=hostRasters[entry.key]?.contentFrameCommitted==true
         }
@@ -3386,8 +3413,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         hitPlanes.tick(head.latestData?.hmdPose?.position)
         syncDrawLeaves()
-        updateShellOverlays(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze,time,eyeSamples?.receivedAt?:0L)
-        uiInput.gaze(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze)
+        val gazeOrigin=eye?.position?.let {owner.convertPositionFrom(it,null)}
+        val gazeHit=updateShellOverlays(gazeOrigin,gaze,time,eyeSamples?.receivedAt?:0L)
+        uiInput.gaze(gazeOrigin,gaze,gazeHit)
         updateSideControlHint(time)
         occlusion.tick(time,head.latestData?.hmdPose?.position,scheduler.windowMotionActive)
         windows.values.toList().forEach {it.presentOcclusion()}
@@ -3528,13 +3556,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             updateOnboardingDragArrow(time,dragDestination)
             hostRasters.values.toList().forEach {if(it.key!=FullOnboardingSuccessKey) {it.bind(mounted[it.key]);it.syncPose();it.presentEffects()}}
             hitPlanes.tick(headPose?.position)
-            updateShellOverlays(localOrigin,gaze,time,eyeSamples?.receivedAt?:0L)
+            val gazeHit=updateShellOverlays(localOrigin,gaze,time,eyeSamples?.receivedAt?:0L)
             if(onboarding.teachingNavigation)onboarding.observeNavigationPanel()
+            uiInput.gaze(localOrigin,gaze,gazeHit)
         } else {
             onboardingTargetHighlight?.show(null,0f)
             hitPlanes.tick(head.latestData?.hmdPose?.position)
+            val localOrigin=origin?.let {owner.convertPositionFrom(it,null)}
+            val gazeHit=if (!pointer && !modelDragActive && localOrigin!=null && gaze!=null) entityOnRay(localOrigin,gaze) else null
+            uiInput.gaze(localOrigin,gaze,gazeHit)
         }
-        uiInput.gaze(origin?.let {owner.convertPositionFrom(it,null)},gaze)
         onboardingSuccessPose()?.let {updateOnboardingPanel(FullOnboardingSuccessKey,it,FullSpaceOnboarding.SuccessWidthMeters)}
         hostRasters[FullOnboardingSuccessKey]?.let {success ->
             success.bind(mounted[FullOnboardingSuccessKey])
@@ -4144,7 +4175,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             onboardingRing(plane,Vector3(centerX,y,0f),diameter))
     }
 
-    private fun updateShellOverlays(gazeOrigin: Vector3?,gaze: Vector3?,time: Long,sampledAt: Long) {
+    /** Reuse only this visual sample. Pointer events and hand contacts still resolve their own rays. */
+    private fun updateShellOverlays(gazeOrigin: Vector3?,gaze: Vector3?,time: Long,sampledAt: Long): Entity? {
         val pointer=host.workspace.inputSource==WorkspaceInputSource.POINTER
         val origin=if(pointer)head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}else gazeOrigin
         val point=if(pointer)approachMouse else if(gazeInteractionEnabled || onboarding.active)gaze else null
@@ -4171,7 +4203,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val now=java.lang.System.nanoTime()
         fun updateFrame(window: ModelWindow) {
             val hit=target?.takeIf {it.window===window && (held==null || held==window.id)}
-            val hand=if(window.placed && !window.minimized && window.root.enabledInHierarchy)
+            val hand=if(!pointer && window.placed && !window.minimized && window.root.enabledInHierarchy)
                 handProximity.nearest(window.root,window.geometry.widthM,window.geometry.heightM,now)else null
             val bodyHit=hit?.takeIf {it.panel==null}
             val approach=nearbyCorner?.owner==window.id
@@ -4184,11 +4216,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             window.targeted(bodyHit?.control,if(hit?.panel!=null && !approach)null else if(pointer)local else hand?:local)
             window.setOverlayEnabled(true)
         }
-        windows.values.filter {!onboarding.active || onboarding.isDemo(it.id)}.forEach(::updateFrame)
-        panels.entries.values.filter {!onboarding.active || onboarding.isDemo(it.owner)}.forEach {entry ->entry.resizeController?.let {panel ->
+        for (window in windows.values) if (!onboarding.active || onboarding.isDemo(window.id)) updateFrame(window)
+        for (entry in panels.entries.values) {
+            val panel=entry.resizeController ?: continue
+            if (onboarding.active && !onboarding.isDemo(entry.owner)) continue
             val hit=target?.takeIf {it.panel===panel && (held==null || held==panel.window.id)}
-            val hand=if(panel.visible)handProximity.nearest(panel.root,panel.geometry.widthM,panel.geometry.heightM,
-                java.lang.System.nanoTime())else null
+            val hand=if(!pointer && panel.visible)handProximity.nearest(panel.root,panel.geometry.widthM,panel.geometry.heightM,now)else null
             val approach=nearbyCorner?.owner==entry.key
             val local=if((approach || hit!=null && nearbyCorner==null) && origin!=null && point!=null && panel.visible) {
                 val a=panel.root.convertPositionFrom(origin,owner)
@@ -4197,7 +4230,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 if(abs(dz)>.00001f) {val t=-a.z/dz;if(t>0f)a+(b-a)*t else null}else null
             }else null
             panel.targeted(hit?.control,if(pointer)local else hand?:local)
-        }}
+        }
+        return if(pointer) null else entity
     }
     private fun syncChromeVisibility(window: ModelWindow) {
         val parts=if(window.placed && !window.minimized && window.chromeVisible)shell.chromeParts(window) else emptyList()
@@ -4631,25 +4665,35 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         ModelRenderTrace.counter("ss.attachments.changed",changed.size.toLong())
     }
+    private inline fun syncNavigationPart(key: Any, visible: Boolean, position: () -> Vector3) {
+        val panel=mounted[key] ?: return
+        setPanelVisibility(key,visible)
+        if(!visible)return
+        val transform=panel.components.get<TransformComponent>() ?: return
+        val target=position()
+        if(transform.position!=target)transform.position=target
+    }
+
     private fun syncNavigationCards() {
         mounted[ShellNavigationBar.KEY]?.components?.get<TransformComponent>()?.let {transform ->
-            if(transform.position!=navigationBar.utilityPosition)transform.position=navigationBar.utilityPosition
+            val position=navigationBar.utilityPosition
+            if(transform.position!=position)transform.position=position
         }
         val visible=panelVisible(ShellNavigationBar.KEY)
         val expandedVisual=visible && navigationBar.revealProgress>0f
-        for((key,position) in listOf(
-            ShellNavigationBar.UTILITY_GLASS_KEY to navigationBar.utilityGlassPosition,
-            ShellNavigationBar.UTILITY_RAIL_KEY to navigationBar.utilityRailPosition,
-            ShellNavigationBar.UTILITY_TOOLTIP_KEY to navigationBar.utilityTooltipPosition,
-            ShellNavigationBar.SHORTCUTS_GLASS_KEY to ShellNavigationBar.ShortcutGlassPosition + navigationBar.backgroundOffset,
-            ShellNavigationBar.SHORTCUTS_KEY to ShellNavigationBar.ShortcutPosition + navigationBar.backgroundOffset,
-        )) mounted[key]?.components?.get<TransformComponent>()?.let {transform ->
-            if(transform.position!=position)transform.position=position
-            setPanelVisibility(key,expandedVisual && (key!=ShellNavigationBar.UTILITY_TOOLTIP_KEY || navigationBar.utilityTooltipAlpha>0f))
+        syncNavigationPart(ShellNavigationBar.UTILITY_GLASS_KEY,expandedVisual) {navigationBar.utilityGlassPosition}
+        syncNavigationPart(ShellNavigationBar.UTILITY_RAIL_KEY,expandedVisual) {navigationBar.utilityRailPosition}
+        syncNavigationPart(ShellNavigationBar.UTILITY_TOOLTIP_KEY,expandedVisual && navigationBar.utilityTooltipAlpha>0f) {
+            navigationBar.utilityTooltipPosition
         }
-        mounted[ShellNavigationBar.OPERATION_KEY]?.components?.get<TransformComponent>()?.let {transform ->
-            if(transform.position!=navigationBar.operationPosition)transform.position=navigationBar.operationPosition
-            setPanelVisibility(ShellNavigationBar.OPERATION_KEY,expandedVisual && navigationBar.operationProgress>0f)
+        syncNavigationPart(ShellNavigationBar.SHORTCUTS_GLASS_KEY,expandedVisual) {
+            ShellNavigationBar.ShortcutGlassPosition + navigationBar.backgroundOffset
+        }
+        syncNavigationPart(ShellNavigationBar.SHORTCUTS_KEY,expandedVisual) {
+            ShellNavigationBar.ShortcutPosition + navigationBar.backgroundOffset
+        }
+        syncNavigationPart(ShellNavigationBar.OPERATION_KEY,expandedVisual && navigationBar.operationProgress>0f) {
+            navigationBar.operationPosition
         }
         val faces=navigationBar.cardFaces
         fun positionCard(panel: Entity,pose: NavigationCardPose) {

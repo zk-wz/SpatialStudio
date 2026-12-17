@@ -905,9 +905,9 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         finally {exit?.recycle()}
     }
     /** Visual gaze uses only the authorized provider and the same real scene colliders; no click injection. */
-    fun gaze(origin: Vector3?,point: Vector3?) {
+    fun gaze(origin: Vector3?,point: Vector3?,hit: com.pico.spatial.core.ecs.Entity?) {
         val target=if((scene.gazeInteractionEnabled || scene.onboarding.active) && scene.host.workspace.inputSource==WorkspaceInputSource.SPATIAL && (scene.acceptsInput || scene.onboarding.active) && !scene.modelDragActive && origin!=null && point!=null)
-            scene.rasterOnRay(origin,point)?.takeIf {it.visible && scene.rasterInputEnabled(it)}else null
+            scene.rasterByRayHit(hit,origin,point)?.takeIf {it.visible && scene.rasterInputEnabled(it)}else null
         if(gazing!==target)gazing?.gazePosition=null
         gazing=target
         target?.gazePosition=if(origin!=null && point!=null)target?.hit(origin,point)else null

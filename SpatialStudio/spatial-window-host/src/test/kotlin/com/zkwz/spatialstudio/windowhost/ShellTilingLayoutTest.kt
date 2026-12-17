@@ -248,10 +248,8 @@ class ShellTilingLayoutTest {
         // Integer width memory does not create blank space around a fixed-size body.
         assertEquals(.53, window.rect.width, 1e-6)
         assertEquals(ShellDesktopDefaults.FREE_BOTTOM_M + 10 * ShellDesktopDefaults.CELL_M, window.rect.height, 1e-6)
-        // The presented pose is the body, shifted left of the slot centre by the panel offset.
-        val right = maxOf(ModelWindowChrome.WIDTH_M.toDouble() / 2, .2 + .1)
-        val left = maxOf(ModelWindowChrome.WIDTH_M.toDouble() / 2, .2)
-        assertEquals(-(right - left) / 2, window.pose!!.position.x.toDouble(), 1e-3)
+        // The toolbar reaches 23 cm left and the panel 30 cm right in logical space.
+        assertEquals(-.035 * flat.trackSize.scale, window.pose!!.position.x.toDouble(), 1e-3)
     }
 
     @Test fun aClosedMemberLeavesNoGhostInTheNextAffectedSet() {
@@ -518,44 +516,30 @@ class ShellTilingLayoutTest {
         assertEquals(0f,reference.relative(result.windows.getValue(c).pose!!).position.x,1e-5f)
     }
 
-    @Test fun previewSpanPushesFollowingColumnsAndKeepsTopology() {
-        val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
+    @Test fun wideAndNarrowPreviewsMoveFollowingColumnsByTheVisibleSpanWithoutEditingTopology() {
+        val facts = mapOf(a to desktopFact(a, minWidth = 160), b to desktopFact(b), c to desktopFact(c))
         val snapshot = tiled(desktopRow(1,
             desktopColumn(1, desktopSlot(a), width = 28),
             desktopColumn(2, desktopSlot(b), width = 28),
             desktopColumn(3, desktopSlot(c), width = 28)))
-        val committed = (plan(snapshot, facts) as ShellPlanResult.Success).plan
-        val input = ShellLayoutInput(committed.topology, committed.topology, 0, facts, reference, flat)
-        val draft = ShellSpanPreview(a, 30 * ShellDesktopDefaults.CELL_M.toFloat(),
-            10 * ShellDesktopDefaults.CELL_M.toFloat())
-        val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
-            as ShellPlanResult.Success).plan
-        assertTrue(preview.topology === committed.topology)
-        assertEquals(28, preview.topology.rows.single().columns.first().slot.widthCells)
-        // The slot is the visible envelope now: wider than the body but narrower than the old
-        // corner-hit reserve, so the nominal gap is what the user actually sees.
-        assertTrue(preview.windows.getValue(a).rect.width > 30 * ShellDesktopDefaults.CELL_M)
-        assertTrue(preview.windows.getValue(a).rect.width <
-            30 * ShellDesktopDefaults.CELL_M + 2 * ShellDesktopDefaults.FREE_SIDE_M)
-        assertTrue(preview.windows.getValue(b).rect.left > committed.windows.getValue(b).rect.left)
-    }
-
-    @Test fun narrowPreviewKeepsTheFixedEnvelopeGap() {
-        val facts = mapOf(a to desktopFact(a, minWidth = 160), b to desktopFact(b))
-        val snapshot = tiled(desktopRow(1,
-            desktopColumn(1, desktopSlot(a), width = 28),
-            desktopColumn(2, desktopSlot(b), width = 28)))
         val committed = (plan(snapshot, facts, flat) as ShellPlanResult.Success).plan
         val input = ShellLayoutInput(committed.topology, committed.topology, 0, facts, reference, flat)
-        val draft = ShellSpanPreview(a, 12 * ShellDesktopDefaults.CELL_M.toFloat(),
-            10 * ShellDesktopDefaults.CELL_M.toFloat())
-        val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
-            as ShellPlanResult.Success).plan
-        // The body can get very narrow; the painted frame still leaves the same visible gap as a
-        // wide body instead of letting the two frames overlap.
-        assertTrue(observationGap(preview, a, b, flat) >= -1e-5)
-        assertTrue(orderedGap(preview, a, b, flat) >= ShellDesktopDefaults.TILED_GAP_M - 1e-3)
-        assertTrue(preview.windows.getValue(a).rect.width > 12 * ShellDesktopDefaults.CELL_M)
+        for (cells in listOf(30, 12)) {
+            val draft = ShellSpanPreview(a, cells * ShellDesktopDefaults.CELL_M.toFloat(),
+                10 * ShellDesktopDefaults.CELL_M.toFloat())
+            val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
+                as ShellPlanResult.Success).plan
+            assertTrue(preview.topology === committed.topology)
+            assertEquals(28, preview.topology.rows.single().columns.first().slot.widthCells)
+            // Even the 48 cm body spans the toolbar. Hidden corner hit areas add no width.
+            assertEquals(cells * ShellDesktopDefaults.CELL_M, preview.windows.getValue(a).rect.width, 1e-6)
+            for (id in listOf(b, c)) {
+                val shift = preview.windows.getValue(id).rect.left - committed.windows.getValue(id).rect.left
+                assertEquals((cells - 28) * ShellDesktopDefaults.CELL_M, shift, 1e-6)
+            }
+            assertTrue(observationGap(preview, a, b, flat) >= -1e-5)
+            assertTrue(orderedGap(preview, a, b, flat) >= ShellDesktopDefaults.TILED_GAP_M - 1e-3)
+        }
     }
 
     @Test fun anEmptyActiveRowKeepsItsLowerNeighbourHiddenAndShowsOnlyABoundaryHint() {

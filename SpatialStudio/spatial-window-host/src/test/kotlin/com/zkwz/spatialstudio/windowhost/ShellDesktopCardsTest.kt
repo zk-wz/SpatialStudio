@@ -36,9 +36,11 @@ class ShellDesktopCardsTest {
             planned(WindowId("win-d"), pose = pose(4f)),
         ), affected = linkedSetOf(a, b, c))
         val specs = shellDesktopCandidateSpecs(preview)
-        val ghosts=specs.filter {it.kind==ShellDesktopCardKind.GHOST}
-        assertEquals(listOf(a, b), ghosts.map { it.windowId })
-        assertTrue(ghosts.all { it.pose.scale == 1f })
+        val ghosts = specs.filter { it.kind == ShellDesktopCardKind.GHOST }
+        assertEquals(listOf(a to targetPose.scale, b to 1f), ghosts.map { it.windowId to it.pose.scale })
+        // The pose applies the presentation scale once; the slot stays in local metres.
+        assertEquals(.8f, ghosts.first().widthM, 0f)
+        assertEquals(.6f, ghosts.first().heightM, 0f)
     }
 
     @Test fun anExpandedMemberMovesAsItsRealWindowInsteadOfADuplicateGhost() {

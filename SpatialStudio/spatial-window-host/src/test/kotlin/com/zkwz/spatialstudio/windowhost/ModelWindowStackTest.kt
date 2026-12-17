@@ -135,6 +135,21 @@ class ModelWindowStackTest {
         assertFalse(modelObjectClearsPanel(0f,true))
     }
 
+    @Test fun ordinaryLayersFollowCurrentDepthAndTieOrderWithoutMutatingTheInput() {
+        val stack=ModelWindowStack()
+        val a=window("a",false,1f,2f)
+        val b=window("b",false,3f,2f)
+        val c=window("c",false,4f,Float.NaN)
+        val initial=listOf(c,b,a)
+        val order=stack.desired(initial)
+        stack.update(order,emptySet(),0) {_,_->false}
+        assertEquals(listOf("b","a","c"),stack.inputOrder)
+        assertEquals(listOf("a","b","c"),stack.desired(listOf(c,a,b)))
+        assertEquals(listOf("c","b","a"),stack.desired(listOf(c.copy(sortDepth=5f),b,a)))
+        assertEquals(listOf("c","b","a"),initial.map {it.id})
+        assertEquals(listOf("b","a","c"),stack.inputOrder)
+    }
+
     @Test fun defaultPinWinsForSimilarDistancesEvenWhenNormalIsFocusedAndCloser() {
         for(distance in listOf(2.95f,2.8f,2.4f)) {
             assertEquals(ordinary,ModelWindowStack().desired(listOf(window("P",true,3f),window("N",false,distance))))

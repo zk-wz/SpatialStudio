@@ -54,19 +54,26 @@ class ShellManagedDistanceTest {
         assertEquals(first.rect, second.rect)
         assertEquals(near.topology.rows.single().columns.single().slot.widthCells,
             far.topology.rows.single().columns.single().slot.widthCells)
-        assertEquals(far.reference.scale, second.pose!!.scale, 1e-5f)
-        assertEquals(far.reference.scale, shellDesktopEnvelopePose(far, second)!!.scale, 1e-5f)
+        for ((layout, member) in listOf(near to first, far to second)) {
+            val bodyScale = member.pose!!.scale
+            assertEquals(.65f * layout.reference.scale, bodyScale, 1e-5f)
+            assertEquals(bodyScale, shellDesktopEnvelopePose(layout, member)!!.scale, 1e-5f)
+        }
     }
 
     @Test fun curvedMemberStaysAtTheRequestedWorldDistanceAfterLocalProjection() {
-        val prefs = DesktopPreferences(distanceM = 9f)
-        val frame = prefs.centralReference(1.6f)
-        val band = ShellTrackLayout.layout(1, 0, prefs.layoutDistanceM.toDouble()).single()
-        val projected = ShellCurvedViewport(prefs).project(ShellRect(0.0, 0.0, 1.12, .88),
-            1.16, 0.0, frame, band)!!
-        val delta = projected.pose.position - Vector3(0f, 1.6f, 0f)
-        assertEquals(9f, sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z), 1e-4f)
-        assertEquals(frame.scale, projected.pose.scale, 1e-5f)
+        for (size in DesktopTrackSize.entries) {
+            val prefs = DesktopPreferences(distanceM = 9f, trackSize = size)
+            val frame = prefs.centralReference(1.6f)
+            val band = ShellTrackLayout.layout(1, 0, prefs.trackLayoutDistanceM).single()
+            val projected = ShellCurvedViewport(prefs).project(ShellRect(0.0, 0.0, 1.12, .88),
+                1.16, 0.0, frame, band)!!
+            val delta = projected.pose.position - Vector3(0f, 1.6f, 0f)
+            assertEquals(9f, sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z), 1e-4f)
+            val arc = 9.0 * kotlin.math.atan2(delta.x.toDouble(), -delta.z.toDouble())
+            assertEquals(1.16 * projected.pose.scale, arc, 1e-5)
+            assertEquals(frame.scale * size.scale, projected.pose.scale, 1e-5f)
+        }
     }
 
     @Test fun freeHandoffUsesItsOwnRememberedCurveWithoutBorrowingTheContainerScale() {

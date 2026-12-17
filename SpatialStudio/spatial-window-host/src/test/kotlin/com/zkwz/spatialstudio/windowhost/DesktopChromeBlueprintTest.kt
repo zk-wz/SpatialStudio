@@ -4,10 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * The Stage mounts chrome parts from this single rectangle blueprint. The Organize leaf must live
- * on the widened LEFT part while the drag TITLE keeps its readable width and physical dp ratio.
- */
+/** Both action groups flank the same draggable title on free and managed windows. */
 class DesktopChromeBlueprintTest {
     private val eps = 1e-4f
 
@@ -35,11 +32,10 @@ class DesktopChromeBlueprintTest {
             (ModelWindowChrome.WIDTH_M * title.widthDp / ModelWindowChrome.WIDTH_DP).toDouble(), 1e-5)
     }
 
-    @Test fun leftExpandsForAVisibleOrganizeLeafWithoutShrinkingExistingButtons() {
-        assertEquals(164, ModelChromePart.LEFT.widthDp)
-        assertEquals(88, ModelChromePart.RIGHT.widthDp)
-        // 8dp start padding + back 36 + 4 + minimize 36 + 4 + organize 70 = 158, leaving slack.
-        assertTrue(ModelChromePart.LEFT.widthDp >= 158)
+    @Test fun bothActionGroupsFitTwoFullButtonsWithoutUsingTitleSpace() {
+        val requiredWidth = ModelWindowChrome.ACTION_PADDING_DP + 2 * ModelWindowChrome.ACTION_SIZE_DP + 4
+        assertTrue(ModelChromePart.LEFT.widthDp >= requiredWidth)
+        assertTrue(ModelChromePart.RIGHT.widthDp >= requiredWidth)
     }
 
     @Test fun physicalDpRatioAndHeightStayUnchanged() {

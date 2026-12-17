@@ -232,11 +232,17 @@ class ShellCanopySurfaceTest {
         assertEquals(100f,canopyBendStep(105f,false),0f)
     }
 
-    @Test fun canopyControlsKeepTheMultiTrackSceneAnchor() {
+    @Test fun canopyControlsKeepTheFullHeightAnchorRegardlessOfTrackSize() {
         val reference=preferences.centralReference(1.6f)
-        fun plan(mode: ShellDesktopMode)=ShellDesktopPlan(0,0,ShellDesktopSnapshot(mode=mode),
-            emptyMap(),emptySet(),reference=reference,preferences=preferences)
-        assertEquals(shellRegionPlacement(plan(ShellDesktopMode.TILED),.075f,.72f),
-            shellRegionPlacement(plan(ShellDesktopMode.CANOPY),.075f,.72f))
+        fun placement(mode: ShellDesktopMode,size: DesktopTrackSize): ShellRegionPlacement {
+            val plan=ShellDesktopPlan(0,0,ShellDesktopSnapshot(mode=mode),
+                emptyMap(),emptySet(),reference=reference,preferences=preferences.copy(trackSize=size))
+            return shellRegionPlacement(plan,.075f,.72f)
+        }
+        val fullHeight=placement(ShellDesktopMode.TILED,DesktopTrackSize.LARGE)
+        assertEquals(-.5625f,fullHeight.bar.y,1e-5f)
+        for(size in DesktopTrackSize.entries) {
+            assertEquals(fullHeight,placement(ShellDesktopMode.CANOPY,size))
+        }
     }
 }

@@ -262,7 +262,7 @@ class DeskPropPlacementTest {
     @Test fun restoredStackFollowsMovedAndScaledParentWithoutResizingContentsOrCreatingCycles() {
         val props = PropSurfaces().apply { addTable("lower"); addTable("upper",ShellPose(Vector3(3f))) }
         val tableMount = MountBody.model(table,tableHalf,tableCenter,null)!!
-        val upper = props.preview("prop:upper",ShellPose(Vector3(0f,.81f+tableCenter.y,0f)),tableMount)
+        val upper = props.preview("prop:upper",ShellPose(Vector3(0f,TABLETOP_Y+tableCenter.y+.01f,0f)),tableMount)
         props.finish("prop:upper",upper,tableMount)
         props.move("upper",upper)
         val widget = PlacementModel.Widget(DeskWidgetKind.CLOCK,"one")
@@ -270,9 +270,10 @@ class DeskPropPlacementTest {
         val clockPose = props.preview("widget:one",ShellPose(Vector3(.09f,2f*TABLETOP_Y+clockCenter.y+.01f,0f)),clock)
         props.finish("widget:one",clockPose,clock)
         // Only the upper table is near this position: a parent cannot be mounted to its descendant, nor to itself.
-        val overUpper = ShellPose(Vector3(0f,2f*.790f + tableCenter.y + .01f,0f))
+        val overUpper = ShellPose(Vector3(0f,2f*TABLETOP_Y + tableCenter.y + .01f,0f))
         assertSame(overUpper,props.preview("prop:lower",overUpper,tableMount))
         assertSame(overUpper,props.preview("prop:upper",overUpper,tableMount))
+        assertPoint(overUpper.position - Vector3(0f,.01f,0f),props.preview("prop:other",overUpper,tableMount).position)
         val models = listOf(ModelWorldObject(table,floorTable.position,floorTable.rotation,1f,"lower"),
             ModelWorldObject(table,upper.position,upper.rotation,1f,"upper"),ModelWorldObject(widget,clockPose.position,clockPose.rotation,1f))
         val saved = ModelWorldCodec.decode(ModelWorldCodec.encode(listOf(ModelWorldRecord("id","stack",null,models,propBindings=props.snapshot())))).single()
@@ -284,9 +285,10 @@ class DeskPropPlacementTest {
         restored.restore("prop:upper") { top = it; restored.move("upper",it) }
         val moved = ShellPose(Vector3(1.2f,.6f,-2f),EulerAngles(yaw=90f).toQuat(),2f)
         restored.move("lower",moved)
-        val topHeight = (.790f-tableCenter.y)*2f + tableCenter.y
+        val surfaceAboveCenter = TABLETOP_Y - tableCenter.y
+        val topHeight = surfaceAboveCenter * moved.scale + tableCenter.y
         assertPoint(moved.position+Vector3(0f,topHeight,0f),top.position)
-        val clockOffset = Vector3(.09f,.790f-tableCenter.y+clockCenter.y,0f)
+        val clockOffset = Vector3(.09f,surfaceAboveCenter+clockCenter.y,0f)
         assertPoint(top.position + moved.rotation.rotateVector(clockOffset),display.position)
         assertEquals(1f,display.scale,0f)
         assertEquals(1f,top.scale,0f)
