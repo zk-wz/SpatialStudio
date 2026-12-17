@@ -12,7 +12,8 @@ val buildGuestMedia = tasks.register<Exec>("buildGuestMedia") {
     dependsOn(":app:prepareInitialBuildSysroot")
     workingDir(rootProject.file(".."))
     commandLine("bash", rootProject.file("../scripts/build-guest-media-linux.sh").path)
-    inputs.files(rootProject.file("../native/guest-media/mpris.c"), rootProject.file("../scripts/build-guest-media-linux.sh"),
+    inputs.files(rootProject.file("../native/guest-media/mpris.c"), rootProject.file("../native/guest-media/tray.h"),
+        rootProject.file("../scripts/build-guest-media-linux.sh"),
         rootProject.file("../tools/arch-arm-sysroot/usr/lib/libcurl.so"),
         rootProject.file("../tools/arch-arm-sysroot/usr/lib/libgio-2.0.so"), rootProject.file("../tools/arch-arm-sysroot/usr/lib/libgobject-2.0.so"), rootProject.file("../tools/arch-arm-sysroot/usr/lib/libglib-2.0.so"))
     outputs.file(layout.buildDirectory.file("generated/guest-media/guest-tools/mpris"))

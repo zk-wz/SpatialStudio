@@ -13,7 +13,7 @@
 #include <string.h>
 #include <time.h>
 
-/* One UI observation, one connection to the existing session bus. No shell, activation, polling or logs. */
+/* One observer, one connection to the existing session bus. No shell, activation, polling or logs. */
 #define PREFIX "org.mpris.MediaPlayer2."
 #define ROOT "org.mpris.MediaPlayer2"
 #define PLAYER ROOT ".Player"
@@ -340,15 +340,18 @@ end:
 static void closed(GDBusConnection *c, gboolean vanished, GError *e, gpointer data) {
     (void)c; (void)vanished; (void)e; (void)data; g_main_loop_quit(loop);
 }
+#include "tray.h"
+
 int main(int argc, char **argv) {
-    if (argc != 3 || strlen(argv[1]) > 100) return 2;
+    gboolean tray = argc == 4 && g_str_equal(argv[3], "--tray");
+    if ((!tray && argc != 3) || strlen(argv[1]) > 100) return 2;
     struct sockaddr_un addr = { .sun_family = AF_UNIX }; size_t n = strlen(argv[1]); memcpy(addr.sun_path + 1, argv[1], n);
     peer = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (peer < 0 || connect(peer, (struct sockaddr *)&addr, offsetof(struct sockaddr_un, sun_path) + 1 + n)) return 3;
     struct ucred cred; socklen_t clen = sizeof(cred);
     if (getsockopt(peer, SOL_SOCKET, SO_PEERCRED, &cred, &clen) || cred.uid != (uid_t)strtoul(argv[2], NULL, 10)) return 4;
     struct timeval timeout = {.tv_sec = 5}; setsockopt(peer, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)); setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-    guint32 magic = GUINT32_TO_BE(0x534D5031u); if (!exact_io(peer, &magic, 4, TRUE)) return 5;
+    guint32 magic = GUINT32_TO_BE(tray ? 0x53535431u : 0x534D5031u); if (!exact_io(peer, &magic, 4, TRUE)) return 5;
     /* Fork registration precedes bind(). Only retry connecting the SAME helper to the SAME explicit bus; never spawn a bus. */
     const char *address = g_getenv("DBUS_SESSION_BUS_ADDRESS"); if (!address) return 6;
     gint64 deadline = g_get_monotonic_time() + 3000000;
@@ -358,9 +361,14 @@ int main(int argc, char **argv) {
         g_usleep(50000);
     } while (TRUE);
     if (!bus) return 6;
-    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) return 8;
-    loop = g_main_loop_new(NULL, FALSE); players = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, destroy_player);
+    loop = g_main_loop_new(NULL, FALSE);
     g_signal_connect(bus, "closed", G_CALLBACK(closed), NULL);
+    if (tray) {
+        int result = run_tray();
+        close(peer); g_object_unref(bus); g_main_loop_unref(loop); return result;
+    }
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) return 8;
+    players = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, destroy_player);
     g_dbus_connection_signal_subscribe(bus, DBUS, DBUS, "NameOwnerChanged", DBUS_PATH, ROOT, G_DBUS_SIGNAL_FLAGS_MATCH_ARG0_NAMESPACE, signal_received, NULL, NULL);
     g_dbus_connection_signal_subscribe(bus, NULL, PROPS, "PropertiesChanged", PATH, NULL, G_DBUS_SIGNAL_FLAGS_NONE, signal_received, NULL, NULL);
     g_dbus_connection_signal_subscribe(bus, NULL, PLAYER, "Seeked", PATH, NULL, G_DBUS_SIGNAL_FLAGS_NONE, signal_received, NULL, NULL);
