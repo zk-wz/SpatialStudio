@@ -9,6 +9,7 @@
 //! Explicitly NOT here: Android/PICO specifics (those live in `native-bridge`
 //! via the [`CompositorCallbacks`] trait and the control channel).
 
+mod acquire;
 mod callbacks;
 mod clipboard;
 mod close;

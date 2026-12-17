@@ -1,7 +1,7 @@
 //! CoreState: the single-threaded compositor state + smithay handler impls +
 //! the calloop run function.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -135,6 +135,26 @@ pub(crate) struct PendingCallbacks {
         Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>,
 }
 
+/// Mailbox clients can ignore both suspended and wl_surface.frame. Return
+/// one slot at a time instead of waking the entire swapchain in bursts.
+pub(crate) struct HiddenBuffers {
+    release_at: Instant,
+    buffers: VecDeque<smithay::backend::renderer::utils::Buffer>,
+}
+
+impl HiddenBuffers {
+    const SLOTS: usize = 4;
+    const INTERVAL: Duration = Duration::from_millis(4 * FRAME_PACING_MS);
+
+    fn retain_pending(&mut self, tick: Instant) -> bool {
+        if tick >= self.release_at {
+            self.buffers.pop_front();
+            self.release_at = tick + Self::INTERVAL;
+        }
+        !self.buffers.is_empty()
+    }
+}
+
 /// Active client-authorized xdg_toplevel.move for an embedded child.
 pub(crate) struct EmbeddedMove {
     pub(crate) window_id: WindowId,
@@ -152,6 +172,8 @@ pub(crate) struct PendingForceStop {
 
 pub struct CoreState {
     pub dh: DisplayHandle,
+    pub(crate) loop_handle: calloop::LoopHandle<'static, CoreState>,
+    pub(crate) acquires: Vec<crate::acquire::Acquire>,
     pub compositor_state: CompositorState,
     pub shm_state: ShmState,
     /// minimal wl_data_device_manager (foot requires the global at startup;
@@ -225,11 +247,10 @@ pub struct CoreState {
     pub(crate) last_resize_configure: HashMap<WindowId, Instant>,
     pub(crate) resize_settle_deadlines: HashMap<WindowId, Instant>,
     pub(crate) resize_feedback: HashMap<WindowId, window_model::ResizeFeedback>,
-    /// The configure serial observed by an actual root content commit, not an ack alone.
-    pub(crate) committed_resize_serials: HashMap<WindowId, u32>,
     pub callbacks: Arc<dyn CompositorCallbacks>,
     pub config: CompositorConfig,
     pub pending_callbacks: HashMap<WindowId, PendingCallbacks>,
+    pub(crate) hidden_buffers: HashMap<WindowId, HiddenBuffers>,
     /// Deferred imports retry on the existing timer even for static first frames.
     pub(crate) pending_renders: HashMap<WindowId, Instant>,
     /// Overloaded clients keep their newest surface state; one dirty root per target.
@@ -308,6 +329,43 @@ fn event_window_id(event: &InputEvent) -> &WindowId {
     }
 }
 
+/// Resolve the actual render target, not a requested but uncommitted migration.
+fn presentation_root<'a>(
+    models: &'a HashMap<WindowId, ToplevelModel>,
+    window_id: &'a WindowId,
+) -> &'a WindowId {
+    let mut current = window_id;
+    for _ in 0..=models.len() {
+        let Some(model) = models.get(current) else {
+            break;
+        };
+        if model.presentation != PresentationMode::ParentEmbedded {
+            break;
+        }
+        let Some(parent) = model.presentation_parent_id.as_ref() else {
+            break;
+        };
+        current = parent;
+    }
+    current
+}
+
+/// Embedded dialogs do not receive host visibility updates of their own.
+/// Resolve the live tier rather than copying it across reparent/rollback.
+fn frame_visibility(
+    models: &HashMap<WindowId, ToplevelModel>,
+    pins: &HashMap<WindowId, VisibilityLevel>,
+    window_id: &WindowId,
+) -> Option<VisibilityLevel> {
+    let model = models.get(window_id).filter(|m| !m.unmapped())?;
+    if model.presentation == PresentationMode::ParentEmbedded && !pins.contains_key(window_id) {
+        if let Some(root) = models.get(presentation_root(models, window_id)) {
+            return Some(root.visibility);
+        }
+    }
+    Some(model.visibility)
+}
+
 impl CoreState {
     pub(crate) fn is_embedded(&self, window_id: &WindowId) -> bool {
         self.models
@@ -315,23 +373,8 @@ impl CoreState {
             .is_some_and(|model| model.presentation == PresentationMode::ParentEmbedded)
     }
 
-    /// Resolve the PICO-target owner for a toplevel. Parent validation keeps
-    /// the chain acyclic; the bound still makes corrupted state harmless.
     pub(super) fn root_window_ref<'a>(&'a self, window_id: &'a WindowId) -> &'a WindowId {
-        let mut current = window_id;
-        for _ in 0..=self.models.len() {
-            let Some(model) = self.models.get(current) else {
-                break;
-            };
-            if model.presentation != PresentationMode::ParentEmbedded {
-                break;
-            }
-            let Some(parent) = model.presentation_parent_id.as_ref() else {
-                break;
-            };
-            current = parent;
-        }
-        current
+        presentation_root(&self.models, window_id)
     }
 
     pub(crate) fn root_window_id(&self, window_id: &WindowId) -> WindowId {
@@ -1159,11 +1202,12 @@ impl CoreState {
         keyboard.set_focus(&mut *self, Some(surface), serial);
     }
 
-    /// Renders the window's surface tree (first map or re-present after a
-    /// temporary surface detach; smithay's surface state retains the last
-    /// buffer + texture, so re-presents hit the texture cache.
+    /// A reveal can precede SurfaceReady. In that case the attach replays
+    /// Smithay's retained buffer; an embedded window uses its root's target.
     pub(crate) fn render_current(&mut self, window_id: &WindowId) {
-        if !self.toplevels.contains_key(window_id) {
+        if !self.toplevels.contains_key(window_id)
+            || !self.active_surface_handles.contains_key(self.root_window_ref(window_id))
+        {
             return;
         }
         let render_result = self.render_tree(window_id);
@@ -1192,9 +1236,10 @@ impl CoreState {
                 && model.configure_acked()
                 && (model.presented() || model.is_mappable())
         });
-        let resize_committed = self.resize_feedback.get(&root_id).is_none_or(|feedback| {
-            !feedback.is_stale_response(self.committed_resize_serials.get(&root_id).copied())
-        });
+        let resize_committed = self
+            .resize_feedback
+            .get(&root_id)
+            .is_none_or(|feedback| !feedback.awaiting_reply());
         // Snapshot once: presentation and pending focus below mutate the window group.
         let children: Vec<_> = self.embedded_children_top_first(&root_id).cloned().collect();
         if real_content && resize_committed {
@@ -1266,23 +1311,19 @@ impl CoreState {
         repaint_content: bool,
     ) -> Result<host_renderer::FrameStats, RenderError> {
         let root_id = self.root_window_id(window_id);
-        let width = self
-            .window_sizes
-            .get(&root_id)
-            .map(|s| s.w)
-            .unwrap_or(self.config.window_width);
-        let height = self
-            .window_sizes
-            .get(&root_id)
-            .map(|s| s.h)
-            .unwrap_or(self.config.window_height);
         let (root_origin, content_rect) = self.window_content_layout(&root_id);
         let scale = self.presentation_scale(&root_id);
         let (width, height) = self
             .physical_surface_sizes
             .get(&root_id)
             .copied()
-            .unwrap_or(((width as f64 * scale).round() as i32, (height as f64 * scale).round() as i32));
+            .unwrap_or_else(|| {
+                let size = self.window_sizes.get(&root_id).copied().unwrap_or(Size::from((
+                    self.config.window_width,
+                    self.config.window_height,
+                )));
+                ((size.w as f64 * scale).round() as i32, (size.h as f64 * scale).round() as i32)
+            });
         let content_rect = content_rect.to_physical_precise_round(scale);
         let content_corner_radius = self
             .window_corner_radii
@@ -1378,24 +1419,23 @@ impl CoreState {
         let Some(surface) = self.toplevels.get(window_id) else {
             return;
         };
-        let app_id = smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
-            states
+        let Some(model) = self.models.get_mut(window_id) else {
+            return;
+        };
+        let changed = smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
+            let attrs = states
                 .data_map
                 .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
-                .and_then(|d| d.lock().ok())
-                .and_then(|attrs| attrs.app_id.clone())
-                .unwrap_or_default()
-        });
-        if let Some(model) = self.models.get_mut(window_id) {
-            if model.app_id != app_id {
-                model.set_app_id(app_id);
-                if self
-                    .metadata_updates
-                    .changed(window_id.clone(), Instant::now())
-                {
-                    self.publish_window_metadata(window_id);
-                }
+                .and_then(|d| d.lock().ok());
+            let app_id = attrs.as_ref().and_then(|a| a.app_id.as_deref()).unwrap_or_default();
+            if model.app_id == app_id {
+                return false;
             }
+            model.set_app_id(app_id.to_owned());
+            true
+        });
+        if changed && self.metadata_updates.changed(window_id.clone(), Instant::now()) {
+            self.publish_window_metadata(window_id);
         }
     }
 
@@ -1816,7 +1856,7 @@ impl CoreState {
         self.last_resize_configure.remove(window_id);
         self.resize_settle_deadlines.remove(window_id);
         self.resize_feedback.remove(window_id);
-        self.committed_resize_serials.remove(window_id);
+        self.hidden_buffers.remove(window_id);
         self.pending_renders.remove(window_id);
         self.coalesced_renders.remove(window_id);
         self.pending_effect_renders.remove(window_id);
@@ -2006,6 +2046,7 @@ impl CoreState {
             return;
         }
         if let Some(toplevel) = self.toplevels.get(&window_id) {
+            self.hidden_buffers.remove(&window_id);
             toplevel.send_close();
             let _ = self.dh.flush_clients();
             info!(name: "normal_close_requested", window_id = window_id.0);
@@ -2306,17 +2347,56 @@ impl CoreState {
         self.render_current(&window_id);
     }
 
+    pub(super) fn pace_hidden_dmabuf(&mut self, id: &WindowId, surface: &WlSurface) {
+        use smithay::backend::renderer::utils::with_renderer_surface_state;
+        use smithay::wayland::dmabuf::get_dmabuf;
+
+        let Some(client) = self.window_to_client.get(id) else {
+            return;
+        };
+        // A client may draw several toplevels on the same thread.
+        if self.window_to_client.iter().any(|(other, owner)| {
+            owner == client && self.callback_pace(other).is_some()
+        }) {
+            return;
+        }
+        with_renderer_surface_state(surface, |state| {
+            let Some(buffer) = state.buffer().filter(|b| get_dmabuf(b).is_ok()) else {
+                return;
+            };
+            // A new commit must not extend the deadline: the producer may
+            // also drive input or audio. Only retain distinct swapchain slots.
+            let queue = match self.hidden_buffers.get_mut(id) {
+                Some(queue) => queue,
+                None => self.hidden_buffers.entry(id.clone()).or_insert_with(|| HiddenBuffers {
+                    release_at: Instant::now() + HiddenBuffers::INTERVAL,
+                    buffers: VecDeque::with_capacity(HiddenBuffers::SLOTS),
+                }),
+            };
+            if queue.buffers.len() < HiddenBuffers::SLOTS
+                && !queue.buffers.iter().any(|b| b == &**buffer)
+            {
+                queue.buffers.push_back(buffer.clone());
+            }
+        });
+    }
+
     /// Publish the standard suspension hint for every toplevel rendered in
     /// this root. Clients need this independently of frame-callback pacing.
     pub(crate) fn sync_suspension(&mut self, window_id: &WindowId) {
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
-        let root = self.root_window_id(window_id);
+        let root = presentation_root(&self.models, window_id);
         let suspended = self
             .models
-            .get(&root)
+            .get(root)
             .is_some_and(|model| model.visibility == VisibilityLevel::Hidden);
+        if !suspended && !self.hidden_buffers.is_empty() {
+            let clients = &self.window_to_client;
+            let resumed = clients.get(root);
+            self.hidden_buffers.retain(|id, _| clients.get(id) != resumed);
+        }
         for (id, toplevel) in &self.toplevels {
-            if self.root_window_id(id) != root {
+            if self.root_window_ref(id) != root {
                 continue;
             }
             toplevel.with_pending_state(|state| {
@@ -2478,7 +2558,7 @@ impl CoreState {
     /// Pacing interval for a window's pending frame callbacks:
     /// None = hold (hidden window).
     pub(crate) fn callback_pace(&self, window_id: &WindowId) -> Option<Duration> {
-        match self.models.get(window_id).filter(|m| !m.unmapped()).map(|m| m.visibility) {
+        match frame_visibility(&self.models, &self.pinned_visibility, window_id) {
             Some(VisibilityLevel::Focused) => Some(Duration::from_millis(FRAME_PACING_MS)),
             Some(VisibilityLevel::Visible) => {
                 Some(Duration::from_millis(self.config.visible_pace_ms))
@@ -2505,6 +2585,8 @@ impl CoreState {
     pub(crate) fn drive_timer(&mut self, tick: Instant) {
         self.drive_drag();
         self.current_callback_tick = Some(tick);
+        self.expire_acquires(tick);
+        self.hidden_buffers.retain(|_, queue| queue.retain_pending(tick));
         for window in self.metadata_updates.due(tick) {
             self.publish_window_metadata(&window);
         }
@@ -2513,18 +2595,16 @@ impl CoreState {
         self.sweep_close_tickets();
         self.settle_resizes();
         self.reconcile_presentations();
-        let coalesced: Vec<_> = self.coalesced_renders.iter().cloned().collect();
-        for window in coalesced {
-            let Some(model) = self.models.get(&window) else {
-                self.coalesced_renders.remove(&window);
-                continue;
-            };
-            // Hidden targets retain the newest state until visible; detached
-            // targets are re-presented by SurfaceReady. Never spin on NoSurface.
-            if model.surface_ready() && self.callback_pace(&window).is_some() {
-                self.coalesced_renders.remove(&window);
-                self.render_current(&window);
-            }
+        // Hidden targets retain the newest state until visible; detached
+        // targets are re-presented by SurfaceReady. Never spin on NoSurface.
+        self.coalesced_renders.retain(|id| self.models.contains_key(id));
+        let coalesced: Vec<_> = self.coalesced_renders.iter()
+            .filter(|id| self.models[*id].surface_ready() && self.callback_pace(id).is_some())
+            .cloned()
+            .collect();
+        for window in &coalesced {
+            self.coalesced_renders.remove(window);
+            self.render_current(window);
         }
         let deferred: Vec<_> = self
             .pending_renders
@@ -2537,7 +2617,9 @@ impl CoreState {
             {
                 self.pending_renders.remove(&window);
                 warn!(name: "render_retry_exhausted", window_id = window.0);
-            } else if self.callback_pace(&window).is_some() {
+            } else if !coalesced.contains(&window) && self.callback_pace(&window).is_some() {
+                // A coalesced draw can itself defer. Preserve its original
+                // deadline but never spend another fence wait on it this tick.
                 self.render_current(&window);
             }
         }
@@ -2558,11 +2640,14 @@ impl CoreState {
         // flush server-initiated events even when no client data is inbound
         let _ = self.dh.flush_clients();
         let pending_windows: Vec<_> = self.pending_callbacks.keys().cloned().collect();
+        let mut sent = false;
         for window in pending_windows {
-            self.send_due_frame_callbacks(&window, tick);
+            sent |= self.send_due_frame_callbacks(&window, tick);
         }
         // Send newly completed callbacks now, not on the next maintenance tick.
-        let _ = self.dh.flush_clients();
+        if sent {
+            let _ = self.dh.flush_clients();
+        }
     }
 
     fn poll_ime(&mut self) {
@@ -2758,10 +2843,37 @@ impl CoreState {
 #[cfg(test)]
 mod tests {
     use super::{
-        constrain_configure_size, fixed_content_origin, should_focus_on_pointer_press,
-        surface_pointer_location,
+        constrain_configure_size, fixed_content_origin, frame_visibility, should_focus_on_pointer_press,
+        surface_pointer_location, HashMap, ToplevelModel, VisibilityLevel, WindowId,
     };
     use smithay::utils::{Logical, Point, Rectangle, Size};
+
+    #[test]
+    fn nested_dialog_tracks_presented_root_through_hide_reveal_and_reparent() {
+        let root = WindowId("root".into());
+        let child = WindowId("child".into());
+        let dialog = WindowId("dialog".into());
+        let mut models = HashMap::new();
+        let mut pins = HashMap::new();
+        for (id, parent) in [(&root, None), (&child, Some(&root)), (&dialog, Some(&child))] {
+            let mut model = ToplevelModel::new(id.clone(), String::new(), parent.cloned(), None, 1);
+            model.request_presentation();
+            models.insert(id.clone(), model);
+        }
+        models.get_mut(&root).unwrap().set_visibility(VisibilityLevel::Hidden);
+        assert_eq!(frame_visibility(&models, &pins, &dialog), Some(VisibilityLevel::Hidden));
+        pins.insert(dialog.clone(), VisibilityLevel::Visible);
+        assert_eq!(frame_visibility(&models, &pins, &dialog), Some(VisibilityLevel::Visible));
+        pins.clear();
+        models.get_mut(&root).unwrap().set_visibility(VisibilityLevel::Focused);
+        assert_eq!(frame_visibility(&models, &pins, &dialog), Some(VisibilityLevel::Focused));
+        models.get_mut(&child).unwrap().set_parent(None);
+        assert_eq!(frame_visibility(&models, &pins, &dialog), Some(VisibilityLevel::Focused));
+        models.get_mut(&child).unwrap().apply_presentation();
+        assert_eq!(frame_visibility(&models, &pins, &dialog), Some(VisibilityLevel::Visible));
+        models.get_mut(&dialog).unwrap().unmap();
+        assert_eq!(frame_visibility(&models, &pins, &dialog), None);
+    }
 
     #[test]
     fn ungrabbed_press_focuses_before_button_delivery() {

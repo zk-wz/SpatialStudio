@@ -283,8 +283,18 @@ pub fn run(
         output_h = config.window_height,
     );
 
+    let mut event_loop: EventLoop<CoreState> = match EventLoop::try_new() {
+        Ok(l) => l,
+        Err(e) => {
+            let _ = ready_tx.send(Err(StartError::BadSocketPath(format!("{e:?}"))));
+            return;
+        }
+    };
+    let loop_handle = event_loop.handle();
     let mut state = CoreState {
         dh: dh.clone(),
+        loop_handle: loop_handle.clone(),
+        acquires: Vec::new(),
         compositor_state: CompositorState::new::<CoreState>(&dh),
         shm_state: ShmState::new::<CoreState>(&dh, []),
         output,
@@ -326,10 +336,10 @@ pub fn run(
         last_resize_configure: HashMap::new(),
         resize_settle_deadlines: HashMap::new(),
         resize_feedback: HashMap::new(),
-        committed_resize_serials: HashMap::new(),
         callbacks,
         config: config.clone(),
         pending_callbacks: HashMap::new(),
+        hidden_buffers: HashMap::new(),
         pending_renders: HashMap::new(),
         coalesced_renders: std::collections::HashSet::new(),
         pending_effect_renders: std::collections::HashSet::new(),
@@ -374,14 +384,6 @@ pub fn run(
         fatal: None,
     };
 
-    let mut event_loop: EventLoop<CoreState> = match EventLoop::try_new() {
-        Ok(l) => l,
-        Err(e) => {
-            let _ = ready_tx.send(Err(StartError::BadSocketPath(format!("{e:?}"))));
-            return;
-        }
-    };
-    let loop_handle = event_loop.handle();
     // 1. client accept source
     let _ = loop_handle.insert_source(
         Generic::new(listener, Interest::READ, Mode::Level),

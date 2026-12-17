@@ -59,6 +59,10 @@ impl CompositorHandler for CoreState {
             .compositor_state
     }
 
+    fn new_surface(&mut self, surface: &WlSurface) {
+        smithay::wayland::compositor::add_pre_commit_hook::<Self, _>(surface, Self::await_buffer);
+    }
+
     fn commit(&mut self, surface: &WlSurface) {
         let entered = self.last_pointer_flush.as_ref().map(|_| Instant::now());
         // smithay takes over buffer management (Phase 5): consumes the
@@ -103,6 +107,21 @@ impl CompositorHandler for CoreState {
                 }
             }
         }
+        // Smithay consumes damage on attach. A damage-only commit is also
+        // one-shot: leaving it in current() redraws on every later frame
+        // request and accumulates rectangles until a buffer is replaced.
+        let take_update = || {
+            smithay::wayland::compositor::with_states(surface, |data| {
+                let mut guard = data.cached_state.get::<SurfaceAttributes>();
+                let attrs = guard.current();
+                let damaged = !attrs.damage.is_empty();
+                // A synchronized subsurface can still await its parent's import.
+                if attrs.buffer.is_none() {
+                    attrs.damage.clear();
+                }
+                (damaged, std::mem::take(&mut attrs.frame_callbacks))
+            })
+        };
         // closing windows: never render new content. Buffer lifecycle is
         // smithay's (update_buffer above already ran); only the frame
         // callbacks converge right away so the client event loop keeps
@@ -113,12 +132,7 @@ impl CompositorHandler for CoreState {
             .map(|m| matches!(m.lifecycle(), window_model::Lifecycle::Closing { .. }))
             .unwrap_or(false);
         if closing {
-            let frame_callbacks = smithay::wayland::compositor::with_states(surface, |data| {
-                let mut guard = data.cached_state.get::<SurfaceAttributes>();
-                let attrs = guard.current();
-                std::mem::take(&mut attrs.frame_callbacks)
-            });
-            for cb in frame_callbacks {
+            for cb in take_update().1 {
                 cb.done(self.now_ms());
             }
             let _ = self.dh.flush_clients();
@@ -153,19 +167,15 @@ impl CompositorHandler for CoreState {
             .unwrap_or(false)
         };
 
-        // hidden windows: no render; frame callbacks are held until the
-        // window becomes visible again (visibility tier 0)
-        let hidden = self
-            .models
-            .get(&window_id)
-            .map(|m| m.visibility == window_model::VisibilityLevel::Hidden)
-            .unwrap_or(false);
-        if hidden && self.models.get(&window_id).is_some_and(|m| m.presented()) {
-            let frame_callbacks = smithay::wayland::compositor::with_states(surface, |data| {
-                let mut guard = data.cached_state.get::<SurfaceAttributes>();
-                let attrs = guard.current();
-                std::mem::take(&mut attrs.frame_callbacks)
-            });
+        let (damage_nonempty, frame_callbacks) = take_update();
+        // Hidden windows hold frame callbacks until visible again.
+        let hidden = self.callback_pace(&window_id).is_none();
+        if hidden && self.models.get(&window_id).is_some_and(|m| m.presented())
+            && !self.is_embedded(&window_id)
+        {
+            if is_toplevel && has_buffer {
+                self.pace_hidden_dmabuf(&window_id, surface);
+            }
             self.queue_frame_callbacks(window_id, frame_callbacks);
             return;
         }
@@ -214,6 +224,7 @@ impl CompositorHandler for CoreState {
         // The initial configure intentionally carries 0x0 so the client can
         // choose its natural size. Its first buffer reconciles the loading
         // container's geometry and publishes the client's real resize bounds.
+        let mut resize_applied = false;
         if has_buffer && is_toplevel {
             self.refresh_app_id(&window_id);
             let natural_size =
@@ -244,15 +255,15 @@ impl CompositorHandler for CoreState {
                             .map(|configure| u32::from(configure.serial)),
                     )
                 });
-            if let Some(serial) = committed_serial {
-                self.committed_resize_serials.insert(window_id.clone(), serial);
+            let previous_geometry = self.window_geometries.get(&window_id).copied();
+            if previous_geometry != Some(geometry) {
+                self.window_geometries.insert(window_id.clone(), geometry);
             }
-            let previous_geometry = self.window_geometries.insert(window_id.clone(), geometry);
-            let resize_response = self
-                .resize_feedback
-                .entry(window_id.clone())
-                .or_default()
-                .committed_response(committed_serial);
+            let resize_response = self.resize_feedback.get_mut(&window_id).is_some_and(|feedback| {
+                let response = feedback.committed_response(committed_serial);
+                resize_applied = response && !feedback.awaiting_reply();
+                response
+            });
             if resize_response
                 && previous_geometry.is_some_and(|previous| previous.size != geometry.size)
                 && !self.resize_settle_deadlines.contains_key(&window_id)
@@ -391,7 +402,6 @@ impl CompositorHandler for CoreState {
             None
         };
         if map_event.is_some() {
-            self.refresh_app_id(&window_id);
             info!(
                 name: "toplevel_mapped",
                 window_id = window_id.0,
@@ -408,19 +418,6 @@ impl CompositorHandler for CoreState {
                 self.rendered_commits.get(&surface_id) != Some(&d.current_commit())
             })
             .unwrap_or(false);
-
-        // damage left in attrs = same-buffer partial commit (new-buffer
-        // commits were consumed by update_buffer above); frame callbacks
-        // converge through the pacing timer
-        let (damage_nonempty, frame_callbacks) =
-            smithay::wayland::compositor::with_states(surface, |data| {
-                let mut guard = data.cached_state.get::<SurfaceAttributes>();
-                let attrs = guard.current();
-                (
-                    !attrs.damage.is_empty(),
-                    std::mem::take(&mut attrs.frame_callbacks),
-                )
-            });
 
         // render decision: first map, or a presented window with real
         // content change (new buffer or same-buffer damage). Frame-only
@@ -439,9 +436,15 @@ impl CompositorHandler for CoreState {
         // even when the parent's commit counter did not move. New-buffer
         // commits have their attrs.damage consumed by on_commit_buffer_handler,
         // so relying on damage_nonempty alone misses the first popup map.
+        // Hidden dialogs still track geometry and parent capacity for the
+        // root's reveal. Only suppress their steady-state presentation.
+        // A static client may accept the new size without attaching new
+        // pixels. Render the existing buffer once for this target revision.
         let should_render = map_event.is_some()
-            || (presented && surface_ok && (damage_nonempty || commit_changed))
-            || (is_popup && has_buffer && presented && surface_ok);
+            || (!hidden
+                && presented
+                && surface_ok
+                && (resize_applied || damage_nonempty || commit_changed || (is_popup && has_buffer)));
 
         let timing = entered.and_then(|at| {
             self.recent_pointer_flush(&window_id)
@@ -531,9 +534,10 @@ fn close_guest_presentation(
     close_host: impl FnOnce(),
 ) -> Option<CloseInitiator> {
     let event = model.close(CloseInitiator::Guest)?;
-    // Promotion requests a host before its first frame replaces the embedded
-    // presentation. Retire that request even when the model closes immediately.
-    if host_requested {
+    // A pending promotion already owns a host request. Conversely, unmap and
+    // reparent advance the revision and can retire that request before destroy.
+    // Kotlin still owns the window's session until this terminal notification.
+    if host_requested || model.presentation_revision != 0 {
         close_host();
     }
     match event {
@@ -543,7 +547,7 @@ fn close_guest_presentation(
 }
 
 #[test]
-fn destroying_embedded_child_retires_only_an_outstanding_host_request() {
+fn destroying_embedded_child_distinguishes_initial_embedding_from_pending_promotion() {
     let mut child = ToplevelModel::new(
         WindowId("child".into()),
         "dialog".into(),
@@ -564,6 +568,28 @@ fn destroying_embedded_child_retires_only_an_outstanding_host_request() {
     assert_eq!(closed, Some(CloseInitiator::Guest));
     close_guest_presentation(&mut child, true, || closes += 1);
     assert_eq!(closes, 1);
+}
+
+#[test]
+fn destroying_a_retired_presentation_finishes_the_host_session_once() {
+    let mut root = ToplevelModel::new(WindowId("root".into()), "editor".into(), None, None, 7);
+    root.request_presentation();
+    root.on_surface_ready();
+    root.on_configure_acked();
+    root.on_buffer_committed();
+    root.mark_presented();
+
+    let mut unmapped = root.clone();
+    unmapped.unmap();
+    root.set_parent(Some(WindowId("parent".into())));
+    root.apply_presentation();
+    for mut model in [unmapped, root] {
+        let mut closes = 0;
+        let closed = close_guest_presentation(&mut model, false, || closes += 1);
+        assert_eq!(closed, Some(CloseInitiator::Guest));
+        close_guest_presentation(&mut model, false, || closes += 1);
+        assert_eq!(closes, 1);
+    }
 }
 
 impl CoreState {
@@ -1370,8 +1396,7 @@ impl smithay::wayland::dmabuf::DmabufHandler for CoreState {
         // Both must succeed at creation or the buffer is rejected.
         let l2_ok = backend
             .import_formats()
-            .iter()
-            .any(|f| f.fourcc == fourcc && f.modifier == modifier);
+            .contains(&buffer_bridge::FormatInfo::new(fourcc, modifier));
         let imported = if l2_ok {
             backend.test_import_dmabuf(&dmabuf).is_ok()
         } else {
