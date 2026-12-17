@@ -92,9 +92,8 @@ interface LinuxSurfaceSink {
     fun onFocus(windowId: WindowId, focused: Boolean)
 
     /**
-     * PICO container visibility tier (Phase 5 frame budget):
-     * 0 = Hidden (no frame callbacks/render), 1 = Visible (30 Hz pacing),
-     * 2 = Focused (60 Hz pacing). Computed from SpatialContainerState.
+     * 0 = Hidden (hold frame callbacks), 1 = Visible, 2 = Focused.
+     * Both visible tiers default to 16 ms. A stopped container is always hidden.
      */
     fun onVisibility(windowId: WindowId, level: Int)
 

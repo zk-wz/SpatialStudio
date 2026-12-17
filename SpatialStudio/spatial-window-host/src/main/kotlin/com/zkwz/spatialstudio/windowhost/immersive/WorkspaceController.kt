@@ -86,7 +86,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
         if (!restoreFailed || mutable.value.switching) return
         // The launcher is already open and there is no Stage left to show the chooser.
         // Use its empty selection: keep every document parked for the next Full entry.
-        host.registry.parkFullWindows(emptySet())
+        host.registry.prepareSharedPresentations(emptySet())
         commitMode(mutable.value, WorkspaceMode.SHARED)
     }
     fun placeWidget(kind: DeskWidgetKind) { presenter?.modelPlacement?.placeWidget(kind) }
@@ -156,7 +156,7 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
                 // the new Shared Activity has already published a replacement Surface.
                 check(withTimeoutOrNull(8_000) { bound.first { it == null }; true } == true)
                 kotlinx.coroutines.yield()
-                host.registry.parkFullWindows(sharedWindows)
+                host.registry.prepareSharedPresentations(sharedWindows)
             }
         } catch (error: Exception) {
             mutable.value = previous.copy(error = true)

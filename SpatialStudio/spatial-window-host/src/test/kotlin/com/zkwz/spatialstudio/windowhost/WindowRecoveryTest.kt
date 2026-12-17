@@ -55,7 +55,7 @@ class WindowRecoveryTest {
         val original = r.windows.value.getValue(settings)
         val closed = mutableListOf<WindowId>()
         r.onClosed = { closed.add(it) }
-        r.parkFullWindows(setOf(id))
+        r.prepareSharedPresentations(setOf(id))
         assertFalse(r.windows.value.getValue(id).parkedInFull)
         assertTrue(r.windows.value.getValue(settings).parkedInFull)
         r.onContainerClosed(id)
@@ -85,16 +85,46 @@ class WindowRecoveryTest {
         assertEquals(listOf(id), families.getValue(id))
         val checked = families.getValue(other).toSet()
         assertEquals(setOf(other, dialog, nested), checked)
-        r.parkFullWindows(checked)
+        r.prepareSharedPresentations(checked)
         assertEquals(setOf(id, files, settings), r.windows.value.filterValues { it.parkedInFull }.keys)
         r.resumeFullWindows()
-        r.parkFullWindows(families.values.flatten().toSet())
+        r.prepareSharedPresentations(families.values.flatten().toSet())
         assertEquals(setOf(settings), r.windows.value.filterValues { it.parkedInFull }.keys)
+    }
+
+    @Test fun sharedReturnRetiresOnlyTheSelectedOpenFamilyAndRejectsLateFrames() {
+        val registry = registry()
+        val child = WindowId("dialog")
+        val parked = WindowId("elsewhere")
+        val opening = WindowId("opening")
+        for (key in listOf(child, parked, opening)) {
+            registry.onOpenRequested(key, WindowContentSource.LINUX, "linux", key.raw,
+                if (key == child) id.raw else "main")
+            if (key != opening) registry.onContainerOpened(key)
+        }
+        val family = setOf(id, child)
+        for (key in family) {
+            registry.onGuestMapped(key, 0)
+            registry.setContentReady(key, 0, 0, true)
+        }
+        registry.prepareSharedPresentations(family + opening)
+        for (key in family) {
+            registry.setContentReady(key, 0, 0, true)
+            val restored = registry.windows.value.getValue(key)
+            assertEquals(1, restored.generation)
+            assertFalse(restored.contentReady)
+            assertTrue(restored.guestMapped)
+        }
+        val windows = registry.windows.value
+        assertEquals(id.raw, windows.getValue(child).parentId)
+        assertEquals(0, windows.getValue(opening).generation)
+        assertEquals(0, windows.getValue(parked).generation)
+        assertTrue(windows.getValue(parked).parkedInFull)
     }
 
     @Test fun parkedWindowsReceiveGuestEventsButDoNotCaptureNewSharedApps() {
         val r = registry()
-        r.parkFullWindows(emptySet())
+        r.prepareSharedPresentations(emptySet())
         val child = WindowId("dialog")
         val other = WindowId("new")
         r.onOpenRequested(child, WindowContentSource.LINUX, "linux", "child", id.raw)
@@ -171,7 +201,7 @@ class WindowRecoveryTest {
             ShellCanopyLayout.member(other, desktopFact(other), ShellCanopyWorkspace.SECOND),
         )
         assertTrue(desktop.commit(initial.revision, initial.withTopology(canopy = members)))
-        r.parkFullWindows(emptySet())
+        r.prepareSharedPresentations(emptySet())
         assertTrue(host.retireLinuxWindow(other, 1))
         host.commitSharedRetirement()
 
@@ -182,6 +212,31 @@ class WindowRecoveryTest {
             allowResize = false, reuseGeometry = false))
         if (result !is ShellPlanResult.Success) error("Canopy restoration failed: $result")
         assertTrue(result.plan.windows.getValue(id).interactive)
+    }
+
+    @Test fun retiredLayoutSurvivesRemapButNotTerminalGuestClose() = withHost(registry()) { host ->
+        val windows = host.registry
+        val metadata = host.workspace.metadata
+        val key = ShellMetadata.windowOptions
+        val options = ShellWindowOptions(pinned = true)
+        assertTrue(metadata.commit(metadata.revision, listOf(WindowMetadataMutation.Put(id, key, options))))
+
+        windows.prepareSharedPresentations(emptySet())
+        assertTrue(host.retireLinuxWindow(id, 1))
+        windows.onOpenRequested(id, WindowContentSource.LINUX, "linux", "remapped", PARENT_ID_MAIN,
+            presentationRevision = 2)
+        windows.onContainerOpened(id)
+        host.onLinuxContainerDestroyed(id, 0, 0)
+        assertEquals(options, metadata.get(id, key))
+
+        windows.prepareSharedPresentations(emptySet())
+        assertTrue(host.retireLinuxWindow(id, 3))
+        assertEquals(options, metadata.get(id, key))
+        host.closeWindow(id)
+        assertNull(metadata.get(id, key))
+        val revision = metadata.revision
+        host.closeWindow(id)
+        assertEquals(revision, metadata.revision)
     }
 
     @Test fun lostEndpointPreservesIdentityAndIgnoresOldCallbacks() {

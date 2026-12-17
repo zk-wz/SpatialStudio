@@ -115,7 +115,8 @@ class SpatialWindowHost(
     private val screenshotPinActivities = mutableMapOf<WindowId, WeakReference<ScreenshotPinActivity>>()
     private val screenshotPinPixels = mutableMapOf<WindowId, Long>()
     private val screenshotPins = mutableMapOf<WindowId, java.io.File>()
-    internal val translationSessions by lazy { TranslationSessions(TranslationViewModel.Factory(context.applicationContext as SpatialWindowHostProvider)) }
+    private val translations = lazy { TranslationSessions(TranslationViewModel.Factory(context.applicationContext as SpatialWindowHostProvider)) }
+    internal val translationSessions by translations
     internal val contentSessions = HostContentSessions(context)
     internal val handGestureTraces by lazy { createHandGestureTraceStore(context.applicationContext) }
     internal val handGestureProfiles by lazy { HandGestureProfiles(context.applicationContext) }
@@ -322,7 +323,6 @@ class SpatialWindowHost(
             }
             if (!record.sharedCapable || record.state != WindowState.OPEN) continue
             val id = record.windowId
-            registry.advancePresentation(id)
             linuxSizing[id]?.changeSpace()
             if (record.contentSource == WindowContentSource.HOST_MEDIA) contentSessions.leaveStage(id)
             if (record.contentSource == WindowContentSource.HOST_TRANSLATION) {
@@ -458,23 +458,26 @@ class SpatialWindowHost(
         // host-side container closes (user button / close API / open failure)
         // reach the compositor so the model can enter Closing and converge
         registry.onClosed = { windowId ->
-            clearSharedRetirement(windowId)
-            workspace.forget(windowId)
-            translationSessions.close(windowId)
-            contentSessions.close(windowId)
-            noteWindows.windowClosed(windowId)
-            translationActivities.remove(windowId)
-            screenshotPinPixels.remove(windowId)
-            screenshotPins.remove(windowId)?.let { file -> pinCleanup.execute { file.delete() } }
-            linuxSizing.remove(windowId)
-            nativeZoom.remove(windowId)
-            windowBundles.remove(windowId)
-            recoveryNotLaunched.remove(windowId)
-            (context.applicationContext as? SpatialWindowHostProvider)
-                ?.surfaceSink
-                ?.onWindowContainerClosed(windowId)
+            forgetWindow(windowId)
+            surfaceSink()?.onWindowContainerClosed(windowId)
         }
     }
+
+    private fun forgetWindow(windowId: WindowId) {
+        clearSharedRetirement(windowId)
+        workspace.forget(windowId)
+        if (translations.isInitialized()) translationSessions.close(windowId)
+        contentSessions.close(windowId)
+        noteWindows.windowClosed(windowId)
+        translationActivities.remove(windowId)
+        screenshotPinPixels.remove(windowId)
+        screenshotPins.remove(windowId)?.let { file -> pinCleanup.execute { file.delete() } }
+        linuxSizing.remove(windowId)
+        nativeZoom.remove(windowId)
+        windowBundles.remove(windowId)
+        recoveryNotLaunched.remove(windowId)
+    }
+
     /**
      * Opens the placeholder Linux content window. Never starts a guest process
      * (Phase 1 boundary). Throws IllegalStateException on failure after logging.
@@ -1473,11 +1476,9 @@ class SpatialWindowHost(
         }
         val record = registry.windows.value[windowId]
         if (record == null) {
-            StructuredLog.event(
-                LogLevel.WARN, Component.WINDOW_HOST, Events.CONTAINER_CLOSE_REQUEST,
-                windowId = windowId.raw, result = "error", errorCode = ErrorCode.CONTAINER_CLOSE_FAILED,
-                fields = mapOf("detail" to "unknown window"),
-            )
+            // Unmap or reparent already retired the endpoint. End the session
+            // without acknowledging a second container close to the compositor.
+            forgetWindow(windowId)
             return
         }
         registry.onCloseRequested(windowId)

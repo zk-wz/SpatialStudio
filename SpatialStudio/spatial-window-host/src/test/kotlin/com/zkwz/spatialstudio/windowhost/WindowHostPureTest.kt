@@ -145,6 +145,7 @@ class WindowHostPureTest {
         }
         assertEquals(ppm,ModelWindowPlacement.layoutPixelsPerMeter(ppm,null),0f)
         val paper = WindowContainerSpecs.NOTE_PAPER
+        val player = WidgetMenuTarget("disc", DeskWidgetKind.AUDIO_VISUALIZER)
         for (density in listOf(2f, 3f)) {
             val raster = noteWindowSizing(paper, density)
             assertEquals(WindowContainerSpecs.fullHostInitialPixels(paper, density), IntSize(raster.width, raster.height))
@@ -154,12 +155,12 @@ class WindowHostPureTest {
             assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_EDITOR, density).isFullyFixed)
             assertTrue(noteWindowSizing(WindowContainerSpecs.NOTE_LIBRARY, density).isFullyFixed)
             assertTrue(noteWindowSizing(WindowContainerSpecs.WIDGET_TOOLS, density).isFullyFixed)
-            val player = WidgetMenuTarget("disc", DeskWidgetKind.AUDIO_VISUALIZER)
+            // The attached player and its settings share one fixed card, not a magnified paper window.
             val card = noteWindowSizing(player.menuSpec(), density)
             assertTrue(card.isFullyFixed)
-            assertEquals(WindowContainerSpecs.fullHostInitialPixels(WindowContainerSpecs.AUDIO_PLAYER,density),IntSize(card.width,card.height))
-            assertTrue(player.menuSpec().widthDp < WindowContainerSpecs.WIDGET_TOOLS.widthDp)
-            assertTrue(player.menuSpec().heightDp < WindowContainerSpecs.WIDGET_TOOLS.heightDp)
+            assertEquals(420f, card.width / density, 0f)
+            assertEquals(384f, card.height / density, 0f)
+            assertEquals(1f, WindowContainerSpecs.fullHostBodyZoom(WindowContainerSpecs.FULL_HOST_BODY_SCALE, card), 0f)
         }
         assertFalse(WindowContentSource.HOST_IMAGE.dpLayout)
         assertFalse(WindowContentSource.HOST_TRANSLATION.dpLayout)

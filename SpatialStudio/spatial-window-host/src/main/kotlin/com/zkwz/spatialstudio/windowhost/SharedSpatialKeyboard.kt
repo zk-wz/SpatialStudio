@@ -123,10 +123,12 @@ internal class SharedKeyboardController(private val context: Context,private val
             }
         }
     }
-    fun select(next: SharedKeyboardTarget?) {
-        if(target===next)return
+    /** True only when this call acquired a new keyboard target. */
+    fun select(next: SharedKeyboardTarget?): Boolean {
+        if(target===next)return false
         if(target!=null && keys.isInitialized())keys.value.clearModifiers()
         targets.select(next)
+        return next!=null
     }
     fun focusWindow(owner: WindowId) {if(target?.owner!=owner)select(null)}
     fun forget(value: SharedKeyboardTarget) {if(target===value)select(null)}

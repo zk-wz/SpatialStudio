@@ -106,22 +106,29 @@ class WindowContainerRegistry {
     internal val relationshipRevision get()=relationships.get()
 
     // Only the presentation changes. Keep Wayland identity, ownership and the logical desktop.
+    private fun WindowRecord.nextPresentation(): WindowRecord {
+        val next = generation + 1
+        return copy(generation = next, state = if (recovering) WindowState.OPEN else state,
+            recovering = false, contentReady = false, tag = tag.substringBefore("/generation-") + "/generation-$next")
+    }
+
     internal fun advancePresentation(id: WindowId) {
         _windows.update { windows ->
             val record = windows[id] ?: return@update windows
-            val generation = record.generation + 1
-            val state = if (record.recovering) WindowState.OPEN else record.state
-            windows + (id to record.copy(generation = generation, state = state, recovering = false, contentReady = false,
-                tag = record.tag.substringBefore("/generation-") + "/generation-$generation"))
+            windows + (id to record.nextPresentation())
         }
     }
 
-    // Keep the same records visible to Wayland callbacks, package management and real close.
-    // Only the Shared presentation and its switcher omit parked windows.
-    internal fun parkFullWindows(sharedWindows: Set<WindowId>) {
-        _windows.update { windows -> windows.mapValues { (_, record) ->
-            if (record.windowId in sharedWindows && record.sharedCapable) record
-            else record.copy(parkedInFull = true, contentReady = false, visibility = 0)
+    // The Stage is detached. Retire all its endpoints in one publication before opening
+    // any Shared Activity. Parked documents still receive Guest events and real closes.
+    internal fun prepareSharedPresentations(sharedWindows: Set<WindowId>) {
+        _windows.update { windows -> windows.mapValues { (id, record) ->
+            when {
+                id !in sharedWindows || !record.sharedCapable ->
+                    record.copy(parkedInFull = true, contentReady = false, visibility = 0)
+                record.state == WindowState.OPEN && !record.parkedInFull -> record.nextPresentation()
+                else -> record
+            }
         } }
     }
 

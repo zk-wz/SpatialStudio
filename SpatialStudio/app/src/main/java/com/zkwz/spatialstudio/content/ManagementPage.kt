@@ -33,9 +33,11 @@ import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.storage.permissionActivityResults
 import com.zkwz.spatialstudio.settings.DisplayLanguage
+import com.zkwz.spatialstudio.windowhost.WindowRecord
 import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarHost
 import java.util.Locale
 import kotlin.random.Random
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** SpatialStudio management window; App Center owns only application browsing and actions. */
 @Composable
@@ -83,17 +85,37 @@ private val ManagementTab.iconResource: Int
         ManagementTab.SETTINGS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_settings
     }
 
+// Both lists use registration order, labels and lifecycle, not focus or Surface generations.
+internal fun sameManagementWindows(before: Collection<WindowRecord>, after: Collection<WindowRecord>): Boolean {
+    if (before.size != after.size) return false
+    val previous = before.iterator()
+    return after.all { window ->
+        val old = previous.next()
+        old === window || (old.windowId == window.windowId && old.contentSource == window.contentSource &&
+            old.parkedInFull == window.parkedInFull && old.state == window.state && old.appId == window.appId &&
+            old.title == window.title && old.applicationName == window.applicationName)
+    }
+}
+
+@Composable
+internal fun managementWindows(graph: AppGraph): List<WindowRecord> {
+    val source = graph.windowHost.registry.windows
+    val records by remember(source) {
+        source.distinctUntilChanged { before, after -> sameManagementWindows(before.values, after.values) }
+    }.collectAsStateWithLifecycle(initialValue = source.value)
+    return remember(records) { records.values.filterNot { it.parkedInFull } }
+}
+
 @Composable
 private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, windowContext: android.content.Context) {
     val preferences by graph.settings.snapshot.collectAsState()
     val store by graph.catalog.store.collectAsState()
-    val records by graph.windowHost.registry.windows.collectAsState()
-    val windows = records.values.filterNot { it.parkedInFull }
     val controller = graph.storeController
     val installedOnly by controller.installedOnly.collectAsState()
     var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     val homeRecommendationSeed = rememberSaveable { Random.nextInt() }
+    val homeCatalog = remember(store, homeRecommendationSeed) { HomeWorkCatalog(store, homeRecommendationSeed) }
     val settingsNavigator = rememberSettingsNavigator()
     BindManagementDebugSettings(settingsNavigator::select)
     val grid = rememberLazyStaggeredGridState()
@@ -125,7 +147,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (route.tab) {
                     ManagementTab.HOME -> SharedHomePage(
-                        graph, store, windows, preferences.values.desktop.reducedMotion, windowContext, homeRecommendationSeed,
+                        graph, homeCatalog, preferences.values.desktop.reducedMotion, windowContext,
                         onBrowseApps = { navigator.select(ManagementTab.APPS) },
                         onAppDetail = { desktopId ->
                             if (category == StoreCategory.OTHER) category = StoreCategory.ALL
@@ -135,7 +157,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
                     )
                     ManagementTab.APPS -> StoreManagementPage(store, controller, category, query, installedOnly,
                         grid, route.detailDesktopId, navigator::showDetail, navigator::back)
-                    ManagementTab.WINDOWS -> RunningPage(graph, windows, store.installed)
+                    ManagementTab.WINDOWS -> RunningPage(graph, managementWindows(graph), store.installed)
                     ManagementTab.SETTINGS -> if (preferences.ready || settingsNavigator.route.advanced) SettingsPage(graph, settingsNavigator) else ManagementBody(stringResource(R.string.management_loading_settings))
                 }
             }

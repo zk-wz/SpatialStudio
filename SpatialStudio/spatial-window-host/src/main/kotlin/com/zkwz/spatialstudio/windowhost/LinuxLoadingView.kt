@@ -17,6 +17,12 @@ internal class LinuxLoadingView(context: Context, private val cornerRadiusPx: In
         strokeCap = Paint.Cap.ROUND
     }
     private val startedAt = SystemClock.uptimeMillis()
+    var animate = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value && isShown) invalidate()
+        }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -32,7 +38,7 @@ internal class LinuxLoadingView(context: Context, private val cornerRadiusPx: In
         val y = height / 2f
         val rotation = ((SystemClock.uptimeMillis() - startedAt) % 1200L) * 360f / 1200f
         canvas.drawArc(x - radius, y - radius, x + radius, y + radius, rotation, 260f, false, ring)
-        if (isShown && windowVisibility == VISIBLE) postInvalidateOnAnimation()
+        if (animate && isShown && windowVisibility == VISIBLE) postInvalidateOnAnimation()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
