@@ -99,6 +99,7 @@ __attribute__((naked)) static void clone_clear_entry(void) {
         "svc #0");
 }
 static const char *guest_exe;
+static char appimage_source[32];
 
 // musl posix_spawn places a small child stack inside the suspended
 // parent's frame. Even a single SIGSYS plus path translation can run
@@ -190,6 +191,7 @@ static int equals(const char *a, const char *b) {
     return *a == *b;
 }
 
+#include "appimage.h"
 #include "vfs.h"
 #include "identity.h"
 #include "shm.h"
@@ -252,14 +254,14 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     _Alignas(Elf64_Ehdr) char line[257];
     long fd = open_program(name, line);
     if (fd < 0) return fd;
-    // Linux script invocation for the fixed shell launchers. Keep argv[1..]
-    // and pass the original guest pathname to the interpreter.
-    const char *script = NULL, *option = NULL;
+    static char *const empty[] = {"", NULL};
+    if (!argv || !*argv) argv = empty;
+    const char *input = NULL, *option = NULL;
     if (line[0] == '#' && line[1] == '!') {
-        invoke(SYS_close, fd, 0, 0, 0, 0);
         char *p = line + 2;
         while (*p == ' ' || *p == '\t') ++p;
-        script = name;
+        input = name;
+        ++argv; // Linux replaces the script's argv[0].
         name = p;
         while (*p && *p != '\n') ++p;
         while (p > name && (p[-1] == ' ' || p[-1] == '\t')) --p;
@@ -271,6 +273,14 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
             while (*p == ' ' || *p == '\t') ++p;
             option = p;
         }
+    } else if (appimage_type2((const unsigned char *)line) && !appimage_command(argv)) {
+        // guest-init needs the original argv[0] as well as the image pathname.
+        input = name;
+        name = "/sbin/guest-init";
+        option = "appimage-run";
+    }
+    if (input) {
+        invoke(SYS_close, fd, 0, 0, 0, 0);
         _Alignas(Elf64_Ehdr) char interpreter[257];
         fd = open_program(name, interpreter);
         if (fd < 0) return fd;
@@ -311,12 +321,12 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     child[6] = peer_file;
     int pos = 7;
     for (int i = 0; i <= mount_count; ++i) child[pos++] = mount_args[i];
-    if (script) {
+    if (input) {
         child[pos++] = name;
         if (option) child[pos++] = option;
-        child[pos++] = script;
+        child[pos++] = input;
     }
-    for (int i = script && n ? 1 : 0; i <= n; ++i) child[pos++] = argv[i];
+    for (int i = 0; i <= n; ++i) child[pos++] = argv[i];
     long rc = invoke(SYS_execve, (long)"/proc/self/exe", (long)child, env, 0, 0);
     if (!spawn) invoke(SYS_munmap, mem, bytes, 0, 0, 0);
     invoke(SYS_close, fd, 0, 0, 0, 0);
@@ -544,6 +554,7 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     case SYS_fchownat: follow = !(mc->regs[4] & AT_SYMLINK_NOFOLLOW); break;
     case SYS_openat: case SYS_openat2: {
         long flags = mc->regs[2];
+        int plain = nr == SYS_openat;
         if (nr == SYS_openat2 && flags && mc->regs[3] >= sizeof(struct open_how)) {
             const struct open_how *how = (const void *)flags;
             // These modes give the kernel its own root. Expanding the path
@@ -557,8 +568,13 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
                 break;
             }
             flags = how->flags;
+            plain = !how->resolve;
         }
         follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+        // Only the embedded runtime reads its image here. Keep proc magic links
+        // kernel-owned, including no-follow, restricted and non-read opens.
+        if (appimage_source[0] && plain && follow && !(flags & (O_ACCMODE | O_PATH | O_CREAT | O_TRUNC)) &&
+            equals(path, "/proc/self/exe")) path = appimage_source;
         break;
     }
     }
@@ -881,8 +897,9 @@ static void signal_entry(int sig, siginfo_t *info, void *frame) {
 #define WATCH(nr) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_##nr, 0, 1), \
     BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP | LOCAL_EVENT)
 
-void install_dispatch(int root, const char *exe, int inherited) {
+void install_dispatch(int root, const char *exe, int inherited, int image_fd) {
     guest_exe = exe;
+    if (image_fd >= 0) snprintf(appimage_source, sizeof appimage_source, "/proc/self/fd/%d", image_fd);
     close(root);
     struct sigaction action = { .sa_sigaction = signal_entry, .sa_flags = SA_SIGINFO | SA_NODEFER };
     if (invoke(SYS_rt_sigaction, SIGSYS, 0, (long)&guest_sys, sizeof(unsigned long), 0)
