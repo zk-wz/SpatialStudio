@@ -55,11 +55,11 @@ object DebugLinuxWindowCapture {
         return accepted
     }
 
+    private fun editor(host: SpatialWindowHost, id: WindowId): LinuxImeView? =
+        (host.linuxSurfaceForDebug(id)?.context as? LinuxContainerActivity)?.imeView
+
     fun hidePcKeyboard(host: SpatialWindowHost, id: WindowId): Boolean {
-        val surface = host.linuxSurfaceForDebug(id) ?: return false
-        val root = surface.parent as? android.view.ViewGroup ?: return false
-        val editor = (0 until root.childCount).map { root.getChildAt(it) }
-            .filterIsInstance<LinuxImeView>().firstOrNull() ?: return false
+        val editor = editor(host, id) ?: return false
         if (!editor.fullKeyboard) return false
         editor.hideIme()
         return true
@@ -67,11 +67,7 @@ object DebugLinuxWindowCapture {
 
     /** Fixed pinyin fixture through the live PicoIME private-command receiver, never arbitrary text. */
     fun typeChineseFixture(host: SpatialWindowHost, id: WindowId): Boolean {
-        val surface = host.linuxSurfaceForDebug(id) ?: return false
-        val root = surface.parent as? android.view.ViewGroup ?: return false
-        val editor = (0 until root.childCount).map { root.getChildAt(it) }.filterIsInstance<LinuxImeView>().firstOrNull() ?: return false
-        val connection = LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(editor)
-            as? android.view.inputmethod.InputConnection ?: return false
+        val connection = editor(host, id)?.connection ?: return false
         var accepted = true
         for (code in listOf(78, 73, 72, 65, 79)) for (event in listOf(0, 1)) {
             accepted = connection.performPrivateCommand(PcKeyboard.ACTION,
@@ -82,21 +78,13 @@ object DebugLinuxWindowCapture {
 
     /** Fixed ordinary soft-keyboard commit, independent of the private PC protocol. */
     fun commitChineseFixture(host: SpatialWindowHost, id: WindowId): Boolean {
-        val surface = host.linuxSurfaceForDebug(id) ?: return false
-        val root = surface.parent as? android.view.ViewGroup ?: return false
-        val editor = (0 until root.childCount).map { root.getChildAt(it) }.filterIsInstance<LinuxImeView>().firstOrNull() ?: return false
-        val connection = LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(editor)
-            as? android.view.inputmethod.InputConnection ?: return false
+        val connection = editor(host, id)?.connection ?: return false
         return connection.commitText("nihao", 1)
     }
 
     /** Fixed language-switch fixture; no arbitrary key/text parameters. */
     fun toggleChineseLanguage(host: SpatialWindowHost, id: WindowId): Boolean {
-        val surface = host.linuxSurfaceForDebug(id) ?: return false
-        val root = surface.parent as? android.view.ViewGroup ?: return false
-        val editor = (0 until root.childCount).map { root.getChildAt(it) }.filterIsInstance<LinuxImeView>().firstOrNull() ?: return false
-        val connection = LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(editor)
-            as? android.view.inputmethod.InputConnection ?: return false
+        val connection = editor(host, id)?.connection ?: return false
         var accepted = true
         for ((code, event) in listOf(17 to 0, 32 to 0, 32 to 1, 17 to 1)) {
             accepted = connection.performPrivateCommand(PcKeyboard.ACTION,
@@ -110,9 +98,7 @@ object DebugLinuxWindowCapture {
         val activity = surface.context as? LinuxContainerActivity ?: return org.json.JSONObject().put("present", false)
         val input = (activity.applicationContext as SpatialWindowHostProvider).chineseInput
         val panel = input?.panel?.value
-        val root = surface.parent as? android.view.ViewGroup
-        val editor = root?.let { (0 until it.childCount).map(it::getChildAt).filterIsInstance<LinuxImeView>().firstOrNull() }
-        val cursor = editor?.candidateCursor
+        val cursor = activity.imeView?.candidateCursor
         val popup = activity.chineseCandidateRoot
         return org.json.JSONObject().put("present", true).put("windowId", id.raw)
             .put("panelOwnsWindow", panel?.windowId == id.raw).put("builtinChinese", input?.chineseEnabled?.value == true)
@@ -158,12 +144,7 @@ object DebugLinuxWindowCapture {
 
     /** Fixed controls through the live product InputConnection, without character input or an observer. */
     fun pcKeyboardControls(host: SpatialWindowHost, id: WindowId): Boolean {
-        val surface = host.linuxSurfaceForDebug(id) ?: return false
-        val root = surface.parent as? android.view.ViewGroup ?: return false
-        val editor = (0 until root.childCount).map { root.getChildAt(it) }
-            .filterIsInstance<LinuxImeView>().firstOrNull() ?: return false
-        val connection = LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }
-            .get(editor) as? android.view.inputmethod.InputConnection ?: return false
+        val connection = editor(host, id)?.connection ?: return false
         fun send(code: Int, event: Int) = connection.performPrivateCommand(PcKeyboard.ACTION,
             android.os.Bundle().apply { putInt("keyCode", code); putInt("keyEvent", event) })
         // F1, Ctrl+A, Up: only fixed control sequences, never arbitrary user text.
@@ -197,10 +178,9 @@ object DebugLinuxWindowCapture {
 
     /** Inspect applied preferences only; no pointer samples or user content. */
     fun touchpadState(host: SpatialWindowHost): org.json.JSONArray = org.json.JSONArray().apply {
-        val field = LinuxContainerActivity::class.java.getDeclaredField("touchpadScrollPercent").apply { isAccessible = true }
         host.linuxSurfacesForDebug().forEach { (id, surface) ->
             val activity = surface.context as? LinuxContainerActivity ?: return@forEach
-            put(org.json.JSONObject().put("windowId", id.raw).put("percent", field.getInt(activity)))
+            put(org.json.JSONObject().put("windowId", id.raw).put("percent", activity.touchpadScrollPercent))
         }
     }
 
@@ -310,25 +290,21 @@ object DebugLinuxWindowCapture {
     fun keyboardState(host: SpatialWindowHost): org.json.JSONArray = org.json.JSONArray().apply {
         host.linuxSurfacesForDebug().forEach { (id, surface) ->
             val activity = surface.context as? LinuxContainerActivity ?: return@forEach
-            val root = surface.parent as? android.view.ViewGroup ?: return@forEach
-            val editor = (0 until root.childCount).map { root.getChildAt(it) }
-                .filterIsInstance<LinuxImeView>().firstOrNull() ?: return@forEach
-            val mode = LinuxImeView::class.java.getDeclaredField("keyboardMode").apply { isAccessible = true }.get(editor) as LinuxKeyboardMode
-            val textActive = LinuxImeView::class.java.getDeclaredField("active").apply { isAccessible = true }.getBoolean(editor)
+            val editor = activity.imeView ?: return@forEach
             val shortcut = activity.fullKeyboardShortcut
             put(org.json.JSONObject().put("windowId", id.raw)
-                .put("keyboardMode", mode.wireValue)
+                .put("keyboardMode", editor.keyboardMode.wireValue)
                 .put("shortcutVisible", shortcut?.isShown == true)
                 .put("keyboardExpanded", activity.keyboardExpanded)
                 .put("imeVisible", editor.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true)
-                .put("inputConnection", LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(editor) != null)
-                .put("pcKeyPairVerified", (LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(editor) as? LinuxInputConnection)?.pcKeyPairVerified == true)
+                .put("inputConnection", editor.connection != null)
+                .put("pcKeyPairVerified", editor.pcKeyPairVerified)
                 .put("shortcutAttached", shortcut?.isAttachedToWindow == true)
                 .put("shortcutLocation",shortcut?.presentation?:"none")
                 .put("shortcutX", shortcut?.touchBounds?.left?:shortcut?.x ?: 0f).put("shortcutY", shortcut?.touchBounds?.top?:shortcut?.y ?: 0f)
                 .put("shortcutWidth", shortcut?.touchBounds?.width()?:shortcut?.width ?: 0).put("shortcutHeight", shortcut?.touchBounds?.height()?:shortcut?.height ?: 0)
                 .put("softInputMode", activity.window.attributes.softInputMode)
-                .put("editorActive", editor.onCheckIsTextEditor()).put("guestTextActive", textActive)
+                .put("editorActive", editor.onCheckIsTextEditor()).put("guestTextActive", editor.inputActive)
                 .put("editorFocused", editor.hasFocus()).put("windowFocused", surface.hasWindowFocus()))
         }
     }

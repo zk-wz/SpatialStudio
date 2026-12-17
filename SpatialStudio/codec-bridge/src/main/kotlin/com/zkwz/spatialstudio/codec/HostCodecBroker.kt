@@ -109,6 +109,7 @@ class HostCodecBroker(
             event("guest_codec_open", mapOf("decoder_id" to id, "peer_pid" to socket.peerCredentials.pid, "protocol_version" to clientVersion, "codec" to codecName, "width" to width, "height" to height, "transport" to "cpu_yuv_copy", "hardware" to true))
             val bufferInfo = MediaCodec.BufferInfo()
             val layout = CodecPixels.Layout()
+            var packet = ByteArray(0)
             var packed = ByteArray(0)
             var formatOut: MediaFormat? = null
             var ended = false
@@ -118,13 +119,15 @@ class HostCodecBroker(
                         val n = input.readInt()
                         val pts = input.readLong()
                         if (n !in 0..MAX_PACKET) throw IOException("packet_length")
-                        val packet = ByteArray(n).also { input.readFully(it) }
+                        // Consume the entire packet even on AGAIN, without holding a codec slot during socket I/O.
+                        if (packet.size < n) packet = ByteArray(n)
+                        input.readFully(packet, 0, n)
                         val index = decoder.dequeueInputBuffer(0)
                         if (index < 0) output.writeInt(AGAIN)
                         else {
                             val buffer = decoder.getInputBuffer(index) ?: throw IOException("input_buffer")
                             if (buffer.capacity() < n) throw IOException("input_capacity")
-                            buffer.clear(); buffer.put(packet)
+                            buffer.clear(); buffer.put(packet, 0, n)
                             decoder.queueInputBuffer(index, 0, n, pts, if (n == 0) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
                             output.writeInt(OK)
                         }
@@ -140,31 +143,37 @@ class HostCodecBroker(
                             index = decoder.dequeueOutputBuffer(bufferInfo, 0)
                         }
                         if (index < 0) { output.writeInt(AGAIN); output.flush(); continue }
+                        ended = bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        if (bufferInfo.size == 0 && ended) {
+                            decoder.releaseOutputBuffer(index, false)
+                            output.writeInt(EOF); output.flush(); continue
+                        }
+                        val pts = bufferInfo.presentationTimeUs
+                        val w: Int
+                        val h: Int
+                        val formatForFrame: MediaFormat
                         try {
-                            ended = bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                            if (bufferInfo.size == 0 && ended) {
-                                output.writeInt(EOF); output.flush(); continue
-                            }
                             val image = decoder.getOutputImage(index) ?: throw IOException("output_image")
                             image.use {
                                 val crop = image.cropRect
-                                val w = crop.width(); val h = crop.height()
+                                w = crop.width(); h = crop.height()
                                 if (image.format != ImageFormat.YUV_420_888 || w !in 64..4096 || h !in 64..2160 || w % 2 != 0 || h % 2 != 0 || crop.left % 2 != 0 || crop.top % 2 != 0) throw IOException("output_format")
                                 val planes = image.planes
                                 if (planes.size != 3) throw IOException("output_format")
                                 val size = w * h * 3 / 2
                                 if (packed.size != size) packed = ByteArray(size)
                                 layout.pack(crop, planes, packed)
-                                val f = formatOut ?: decoder.outputFormat
-                                output.writeInt(FRAME)
-                                output.writeInt(w); output.writeInt(h); output.writeLong(bufferInfo.presentationTimeUs)
-                                output.writeInt(f.integerOrZero(MediaFormat.KEY_COLOR_RANGE))
-                                output.writeInt(f.integerOrZero(MediaFormat.KEY_COLOR_STANDARD))
-                                output.writeInt(f.integerOrZero(MediaFormat.KEY_COLOR_TRANSFER))
-                                output.writeInt(size); output.write(packed); output.flush()
-                                frames++
                             }
+                            formatForFrame = formatOut ?: decoder.outputFormat
                         } finally { decoder.releaseOutputBuffer(index, false) }
+                        // Only the connection's private I420 copy and frame metadata survive backpressure.
+                        output.writeInt(FRAME)
+                        output.writeInt(w); output.writeInt(h); output.writeLong(pts)
+                        output.writeInt(formatForFrame.integerOrZero(MediaFormat.KEY_COLOR_RANGE))
+                        output.writeInt(formatForFrame.integerOrZero(MediaFormat.KEY_COLOR_STANDARD))
+                        output.writeInt(formatForFrame.integerOrZero(MediaFormat.KEY_COLOR_TRANSFER))
+                        output.writeInt(packed.size); output.write(packed); output.flush()
+                        frames++
                     }
                     OP_FLUSH -> { decoder.flush(); ended = false; formatOut = null; output.writeInt(OK); output.flush() }
                     OP_CLOSE -> { output.writeInt(OK); output.flush(); return }

@@ -72,7 +72,6 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private val spatialDelegate: SpatialActivityDelegate by spatialActivityDelegate()
     internal val screenshotSave = ScreenshotSave(this)
     private var uiSnapshot by mutableStateOf(MediaPlaybackSnapshot(MediaPlaybackState.IDLE))
-    private var uiMetrics by mutableStateOf(MediaPlaybackMetrics())
     private var switchingSource = false
     private var restoredPlayback = MediaPlaybackSnapshot(MediaPlaybackState.PREPARING)
     private var mediaId = ""
@@ -273,7 +272,6 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                             lastSnapshot = MediaPlaybackSnapshot(MediaPlaybackState.PREPARING)
                             uiSnapshot = lastSnapshot
                             lastMetrics = MediaPlaybackMetrics()
-                            uiMetrics = lastMetrics
                             sourceFile = file
                             mediaId = MediaLibrary.stableId(entry.relativePath)
                             configuredSurfaceBufferSize = IntSize.Zero
@@ -701,7 +699,6 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             logSurfaceLifecycle("buffer_configured", "", snapshot, "ok")
         }
         uiSnapshot = snapshot
-        uiMetrics = lastMetrics
     }
 
     private fun logSnapshot(snapshot: MediaPlaybackSnapshot) {

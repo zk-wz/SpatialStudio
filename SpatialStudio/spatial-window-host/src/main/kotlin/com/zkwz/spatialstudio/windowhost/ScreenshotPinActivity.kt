@@ -43,7 +43,26 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import java.io.File
 import java.util.concurrent.Executors
+
+internal fun decodeScreenshotPin(file: File): Bitmap {
+    check(file.length() in 1..WindowScreenshot.MAX_PNG_BYTES.toLong())
+    val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, info)
+    check(info.outWidth > 0 && info.outHeight > 0 && info.outWidth.toLong() * info.outHeight <= WindowScreenshot.MAX_PIXELS)
+    return checkNotNull(BitmapFactory.decodeFile(file.path))
+}
+
+/** Pins are immutable, app-encoded PNGs. The clipboard must own a separate file after the pin closes. */
+internal fun copyScreenshotPin(source: File, target: File): ByteArray {
+    check(source.length() in 1..WindowScreenshot.MAX_PNG_BYTES.toLong())
+    val data = source.readBytes()
+    try {
+        target.writeBytes(data)
+    } catch (failure: Throwable) { target.delete(); throw failure }
+    return data
+}
 
 /** An independent host image container. Source-window closure cannot release its image. */
 class ScreenshotPinActivity : ComponentActivity() {
@@ -56,6 +75,7 @@ class ScreenshotPinActivity : ComponentActivity() {
     private var destroyed = false
     private var working = false
     private var zoom = 1f
+    private val imageTransform = Matrix()
     private var opacity = 1f
     private var contentRoot: FrameLayout? = null
     private var imageView: ImageView? = null
@@ -91,11 +111,18 @@ class ScreenshotPinActivity : ComponentActivity() {
         initialAspect = host.windowResizePolicy(windowId).aspect
         val radius = data.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX).coerceAtLeast(0)
         val root = object : FrameLayout(this) {
+            private val clip = Path()
+            private var clippedRect = IntRect.Zero
             override fun dispatchDraw(canvas: Canvas) {
                 val checkpoint = canvas.save()
                 val rect = contentRect
-                canvas.clipPath(Path().apply { addRoundRect(rect.left.toFloat(), rect.top.toFloat(), rect.right.toFloat(), rect.bottom.toFloat(),
-                    radius.toFloat(), radius.toFloat(), Path.Direction.CW) })
+                if (clippedRect != rect) {
+                    clippedRect = rect
+                    clip.rewind()
+                    clip.addRoundRect(rect.left.toFloat(), rect.top.toFloat(), rect.right.toFloat(), rect.bottom.toFloat(),
+                        radius.toFloat(), radius.toFloat(), Path.Direction.CW)
+                }
+                canvas.clipPath(clip)
                 super.dispatchDraw(canvas)
                 canvas.restoreToCount(checkpoint)
             }
@@ -110,7 +137,7 @@ class ScreenshotPinActivity : ComponentActivity() {
         root.addView(image, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT))
         val scale = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                zoom = (zoom * detector.scaleFactor).coerceIn(0.25f, 1f); fitImage(); return true
+                zoomBy(detector.scaleFactor); return true
             }
         })
         var downX = 0f
@@ -133,8 +160,7 @@ class ScreenshotPinActivity : ComponentActivity() {
                 val factor = if (event.hasTouchpadScroll()) 1f else host.mouseWheelMode.factor
                 val delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL) * factor
                 if (delta.isFinite() && delta != 0f) {
-                    zoom = (zoom * if (delta > 0) 1.1f else 1 / 1.1f).coerceIn(0.25f, 1f)
-                    fitImage()
+                    zoomBy(if (delta > 0) 1.1f else 1 / 1.1f)
                 }
                 true
             } else false
@@ -156,13 +182,7 @@ class ScreenshotPinActivity : ComponentActivity() {
             }
         })
         worker.execute {
-            val decoded = runCatching {
-                check(file.length() in 1..WindowScreenshot.MAX_PNG_BYTES.toLong())
-                val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.path, info)
-                check(info.outWidth > 0 && info.outHeight > 0 && info.outWidth.toLong() * info.outHeight <= WindowScreenshot.MAX_PIXELS)
-                checkNotNull(BitmapFactory.decodeFile(file.path))
-            }
+            val decoded = runCatching { decodeScreenshotPin(file) }
             main.post {
                 if (destroyed) decoded.getOrNull()?.recycle()
                 else decoded.onSuccess { bitmap = it; image.setImageBitmap(it); fitImage() }
@@ -227,15 +247,21 @@ class ScreenshotPinActivity : ComponentActivity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+    private fun zoomBy(factor: Float) {
+        val next = (zoom * factor).coerceIn(0.25f, 1f)
+        if (next == zoom) return
+        zoom = next
+        fitImage()
+    }
+
     private fun fitImage() {
         val image = imageView ?: return
         val source = bitmap ?: return
         if (image.width <= 0 || image.height <= 0) return
         val scale = minOf(image.width.toFloat() / source.width, image.height.toFloat() / source.height) * zoom
-        image.imageMatrix = Matrix().apply {
-            postScale(scale, scale)
-            postTranslate((image.width - source.width * scale) / 2, (image.height - source.height * scale) / 2)
-        }
+        imageTransform.setScale(scale, scale)
+        imageTransform.postTranslate((image.width - source.width * scale) / 2, (image.height - source.height * scale) / 2)
+        image.imageMatrix = imageTransform
     }
 
     private fun saveImage() {
@@ -251,24 +277,20 @@ class ScreenshotPinActivity : ComponentActivity() {
         }) { working = false }) { input.close(); working = false }
     }
 
-    private fun processFile(copy: (ByteArray, java.io.File) -> Unit) {
+    private fun processFile(copy: (ByteArray, File) -> Unit) {
         val windowId = id ?: return
         val token = (intent.getBundleExtra(EXTRA_DATA_BUNDLE_KEY) ?: intent.extras)?.getString("screenshot-token").orEmpty()
         val file = host.screenshotPinFile(windowId,token) ?: return
         working = true
         worker.execute {
             val result = runCatching {
-                check(file.length() in 1..WindowScreenshot.MAX_PNG_BYTES.toLong())
-                val data = file.readBytes()
                 val copied = ScreenshotStorage.cacheFile(applicationContext)
-                try {
-                    copied.writeBytes(data)
-                    data to copied
-                } catch (failure: Throwable) { copied.delete(); throw failure }
+                copyScreenshotPin(file, copied) to copied
             }
             main.post {
                 working = false
-                if (!destroyed) result.onSuccess {
+                if (destroyed) result.getOrNull()?.second?.delete()
+                else result.onSuccess {
                     runCatching { copy(it.first,it.second) }.onFailure { screenshotSave.notice.show(R.string.screenshot_failed) }
                 }.onFailure { screenshotSave.notice.show(R.string.screenshot_failed) }
             }

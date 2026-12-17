@@ -35,6 +35,28 @@ class ScreenshotSaveBrowserTest {
         assertThrows(IllegalArgumentException::class.java) { browser.target("~","link.png") }
         assertEquals("original",file.readText())
     }
+    @Test fun clipboardCopySurvivesPinClosureAndGuestBufferReuse() {
+        val pin = temporary.newFile("pin.png")
+        val clipboard = File(temporary.root, "copy.png")
+        val pixels = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        pin.writeBytes(pixels)
+        val guest = copyScreenshotPin(pin, clipboard)
+        assertArrayEquals(pixels, guest)
+        assertFalse(Files.isSameFile(pin.toPath(), clipboard.toPath()))
+        assertTrue(pin.delete())
+        guest.fill(0)
+        assertArrayEquals(pixels, clipboard.readBytes())
+    }
+    @Test fun emptyOrOversizedPinCannotPublishAClipboardFile() {
+        val pin = temporary.newFile("pin.png")
+        val clipboard = File(temporary.root, "copy.png")
+        for (size in listOf(0L, WindowScreenshot.MAX_PNG_BYTES + 1L)) {
+            java.io.RandomAccessFile(pin, "rw").use { it.setLength(size) }
+            assertThrows(IllegalStateException::class.java) { copyScreenshotPin(pin, clipboard) }
+            assertFalse(clipboard.exists())
+        }
+    }
     @Test fun selectingAnExistingRegularPngDoesNotModifyIt() {
         val home = temporary.newFolder("home"); val shared = temporary.newFolder("shared")
         val file = File(home,"existing.png").apply { writeBytes(byteArrayOf(1,2,3)) }

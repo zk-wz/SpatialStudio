@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.compositor
 
+import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.sin
 import org.junit.Assert.*
@@ -39,9 +40,13 @@ class PcmBandsTest {
         try {
             val pcm = tone(48, true)
             val predicted = PcmBands().apply { transform(pcm) }.levels
-            for (start in pcm.indices step 719) {
-                val piece = pcm.copyOfRange(start, minOf(start + 719, pcm.size))
-                source.offer(piece, piece.size)
+            val piece = ByteBuffer.allocateDirect(719)
+            for (start in pcm.indices step piece.capacity()) {
+                val count = minOf(piece.capacity(), pcm.size - start)
+                piece.clear()
+                piece.put(pcm, start, count)
+                source.offer(piece)
+                assertEquals(count, piece.position())
             }
             assertArrayEquals(predicted, frames.poll(3, java.util.concurrent.TimeUnit.SECONDS), .0001f)
             assertArrayEquals(FloatArray(predicted.size), frames.poll(3, java.util.concurrent.TimeUnit.SECONDS), .0001f)

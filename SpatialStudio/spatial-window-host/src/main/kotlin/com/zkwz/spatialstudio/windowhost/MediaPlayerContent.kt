@@ -90,10 +90,12 @@ internal fun MediaPlayerContent(
     var seekValue by remember { mutableFloatStateOf(0f) }
     var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
     val showSeekValue = seeking || pendingSeekMs != null
-    LaunchedEffect(pendingSeekMs, snapshot.positionMs) {
-        pendingSeekMs?.let { if (kotlin.math.abs(snapshot.positionMs - it) < 500) pendingSeekMs = null }
+    if (pendingSeekMs != null) {
+        LaunchedEffect(pendingSeekMs, snapshot.positionMs) {
+            pendingSeekMs?.let { if (kotlin.math.abs(snapshot.positionMs - it) < 500) pendingSeekMs = null }
+        }
+        LaunchedEffect(pendingSeekMs) { delay(1500); pendingSeekMs = null }
     }
-    LaunchedEffect(pendingSeekMs) { if (pendingSeekMs != null) { delay(1500); pendingSeekMs = null } }
     val canHide = playerChromeCanHide(snapshot.state == MediaPlaybackState.PLAYING, panel != PlayerPanel.NONE, seeking)
     fun touched() { interaction++; controlsVisible = true }
     fun send(value: MediaCommand) { touched(); command(value) }
@@ -121,8 +123,7 @@ internal fun MediaPlayerContent(
     }.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
         if (source != null && panel == PlayerPanel.NONE) { interaction++; controlsVisible = !controlsVisible }
     }) {
-        Box(Modifier.fillMaxSize().padding(with(density) { edgePx.toDp() })
-            .background(Color.Black, RoundedCornerShape(with(density) { cornerPx.toDp() })))
+        Box(Modifier.fillMaxSize().padding(contentEdge).background(Color.Black, contentShape))
         if (source != null) AndroidView(factory = { videoView() }, modifier = Modifier.fillMaxSize())
         else Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
