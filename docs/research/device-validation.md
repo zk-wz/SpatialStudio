@@ -1,5 +1,7 @@
 # 真机验证索引
 
+2026-12-17：[Shared / Full 图形链路与多窗口容量](graphics-pipeline-and-window-capacity.md) — [本轮复验](graphics-pipeline-and-window-capacity.md#本轮复验)：1.1 工程机离线对局、双窗节流、撤映与退出回收、视频色差及测试范围。另见[首轮优化对照](graphics-pipeline-and-window-capacity.md#优化对照)。
+
 2026-12-16 [工作台 1.1 升级至 261215](device-validation-phase8.md#工作台-11-升级至-261215)：Debug 保留数据覆盖、通用环境暂缓后从设置继续、Wine 按需安装和清理缓存通过。
 
 2026-12-16 [VS Code 安装中断后修复返回 7007](device-validation-phase6.md#vs-code-安装中断后修复返回-7007)确认空包记录和主程序截断，未执行修复。
