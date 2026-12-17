@@ -39,6 +39,8 @@ data class AppEntry(
     val hidden: Boolean,
     val tryExec: String?,
     val schemaVersion: Int = 2,
+    val managedAppImage: Boolean = false,
+    val appImageVersion: String? = null,
 )
 
 /** ALPM package row. Not a launchable card. */

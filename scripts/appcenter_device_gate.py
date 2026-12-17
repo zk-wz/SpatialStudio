@@ -37,6 +37,20 @@ def require(value, **expected):
         if value.get(key)!=wanted: raise DeviceError(f'{key} 断言失败：预期 {wanted}，实际 {value.get(key)}')
 
 
+def audit_library(result, registry, curated):
+    rows = result['libraryItems']
+    # The active OTA directory replaces APK offers, not builtins or registered launchers.
+    fixed = curated['builtinApps'] + registry['entryPolicy']['visibleEntries'] + curated['localLaunchers']
+    expected = {row['desktopId'] for row in result['discoverItems'] + fixed}
+    managed = {row['desktopId'] for row in rows if row['source'] != 'LOCAL'}
+    if not expected.issubset(managed):
+        raise DeviceError(f'生效目录或内置入口缺失：{sorted(expected - managed)}')
+    if any((row['source'] == 'LOCAL') != (row['category'] == 'OTHER') for row in rows):
+        raise DeviceError('其他应用分类与本地来源不一致')
+    require(result, allItems=[row['desktopId'] for row in rows],
+            otherItems=[row['desktopId'] for row in rows if row['source'] == 'LOCAL'])
+
+
 def server(action):
     subprocess.run([sys.executable,str(REPO_ROOT/'AppCenterServer/scripts/service.py'),action],check=True)
 
@@ -50,10 +64,10 @@ def transaction(adb, output, operation, app_id):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--mode',choices=['install','cycle','open','open-twice','audit'],default='cycle')
-    p.add_argument('--selection', default='AppCenterServer/apps/client-versions/1.0.0.json')
-    options, _ = p.parse_known_args()
     sys.path.insert(0, str(REPO_ROOT / 'AppCenterServer/apps/tools'))
-    from recipes import client_documents, inside
+    from recipes import DEFAULT_SELECTION, client_documents, inside
+    p.add_argument('--selection', default=DEFAULT_SELECTION)
+    options, _ = p.parse_known_args()
     registry, curated = client_documents(inside(options.selection))
     profiles = registry['apps']
     hidden_ids = {entry['desktopId'].removesuffix('.desktop') for entry in registry['entryPolicy']['entries']}
@@ -74,20 +88,13 @@ def main():
     def audit_icons(result):
         bundled = curated.get('builtinApps', [])
         resources = {e['desktopId']: e['iconResource'] for e in profiles + bundled + registry['entryPolicy']['visibleEntries']}
-        official = {e['desktopId'] for e in profiles + bundled + registry['entryPolicy']['visibleEntries']}
-        all_ids = set(result['allItems'])
-        other_ids = set(result['otherItems'])
-        if all_ids != official: raise DeviceError('全部列表与官方可下载及内置应用入口不一致')
-        if all_ids & other_ids: raise DeviceError('其他应用混入全部列表')
-        for row in result['libraryItems']:
-            if row['source'] == 'LOCAL' and (row['category'] != 'OTHER' or row['desktopId'] not in other_ids):
-                raise DeviceError('本地入口没有独立归其他应用')
-            if row['source'] != 'LOCAL' and row['category'] == 'OTHER':
-                raise DeviceError('官方/内置入口错误归其他应用')
+        audit_library(result, registry, curated)
         actual = set(result['installedApps'])
         if hidden_ids & actual: raise DeviceError('完整列表仍含辅助/重复入口')
         for row in result['installedItems']:
             if args.mode != 'audit' and row['desktopId'] != profile['desktopId']:
+                continue
+            if row['desktopId'] in result['otherItems']:
                 continue
             expected = resources.get(row['desktopId'])
             if expected and row['iconSource'] == 'generic': raise DeviceError('官方/内置卡片仍使用通用占位: '+row['desktopId'])
@@ -97,10 +104,10 @@ def main():
                 raise DeviceError('APK 应用图标源清晰度不足: '+row['desktopId'])
     if args.mode == 'audit':
         value=invoke(adb,'icon_audit',output,app_id); audit_icons(value)
-        supplied = set(e['desktopId'] for e in profiles + registry['entryPolicy']['visibleEntries'])
+        supplied = {e['desktopId'] for e in value['libraryItems'] if e['source'] == 'DOWNLOAD'}
         if not supplied.issubset(set(e['desktopId'] for e in value['installedItems'])):
             raise DeviceError('当前设备供给主入口不完整')
-        print('PASS: 官方全部/本地其他分类互斥、完整已安装列表与实际图标；未知应用保持可发现。',flush=True)
+        print('PASS: 全部包含本地入口，其他应用仅含本地入口；已安装列表及图标正确。',flush=True)
         return
     if args.mode in ('open','open-twice'):
         require(value,appInstalled=True)
@@ -128,8 +135,8 @@ def main():
             require(removed,appInstalled=False);preserve(removed);shared(removed,False)
             offline=invoke(adb,'refresh',output,app_id)
             require(offline,catalogAvailable=True,appInstalled=False,terminalInstalled=True,terminalInstallable=False)
-            if {row["desktopId"] for row in offline["discoverItems"]} != {p["desktopId"] for p in profiles}:
-                raise DeviceError("离线时APK固定下载列表发生变化")
+            if {row["desktopId"] for row in offline["discoverItems"]} != {row["desktopId"] for row in value["discoverItems"]}:
+                raise DeviceError("离线时生效下载列表发生变化")
             preserve(offline)
         finally: server('start')
         online=invoke(adb,'refresh',output,app_id);require(online,catalogAvailable=True)
@@ -148,7 +155,7 @@ def main():
     value=invoke(adb,'icon_audit',output,app_id);audit_icons(value)
     desktop_policy=json.loads(adb.text(['shell','run-as',PACKAGE,'cat',root+'/usr/share/spatialdesktop/appcenter/desktop-policy.json']))
     supplied_ids={row['desktopId'] for row in desktop_policy['suppliedEntries']}
-    visible_ids={row['desktopId'] for row in profiles + policy['visibleEntries']}
+    visible_ids={row['desktopId'] for row in profiles + policy['visibleEntries'] + value['discoverItems']}
     if any(row['desktopId'] in supplied_ids and row['desktopId'] not in visible_ids
            and row['desktopId'] not in value['otherItems'] for row in value['installedItems']):
         raise DeviceError('未收录入口混入官方分类')

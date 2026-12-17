@@ -50,7 +50,7 @@ class CatalogStoreManifestTest {
         val stale = StoreLibrary.items(store.store.value).single { it.desktopId == postman.name }
         assertEquals(StoreAction.OPEN, stale.action)
         assertEquals(listOf(local.name), StoreLibrary.filter(store.store.value, "", StoreCategory.OTHER).map { it.desktopId })
-        assertTrue(StoreLibrary.filter(store.store.value, "", StoreCategory.ALL).none { it.desktopId == local.name })
+        assertTrue(StoreLibrary.filter(store.store.value, "", StoreCategory.ALL).any { it.desktopId == local.name })
         assertTrue(postman.delete()); assertTrue(db.deleteRecursively())
         store.refresh()
         val uninstalled = StoreLibrary.items(store.store.value).single { it.desktopId == postman.name }

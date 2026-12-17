@@ -94,17 +94,23 @@ class CatalogStore(
 
     private class LocalCatalog(val rootfs: File, val home: File, val locale: String, guestHome: () -> String) {
         val guestHome by lazy(LazyThreadSafetyMode.NONE, guestHome)
+        val desktopDirectories = listOf(
+            File(rootfs, "usr/share/applications"),
+            File(rootfs, "usr/local/share/applications"),
+            File(home, ".local/share/applications"),
+        )
     }
 
     private fun localCatalog() = LocalCatalog(rootfsDir(), homeDir(), locale(), guestHome)
+
+    fun desktopDirectories(): List<File> = localCatalog().desktopDirectories
 
     private var fileHandlerStamp: List<String>? = null
     private var fileHandlerGeneration: Long? = null
     private var cachedFileHandlers: List<InstalledFileApplication> = emptyList()
     private fun fileHandlerStamp(local: LocalCatalog): List<String> = buildList {
         add(local.rootfs.canonicalPath); add(local.home.canonicalPath); add(local.locale)
-        for (directory in listOf(File(local.rootfs, "usr/share/applications"), File(local.rootfs, "usr/local/share/applications"),
-            File(local.rootfs, "usr/local/share/spatialstudio/host-apps/applications"), File(local.home, ".local/share/applications"))) {
+        for (directory in local.desktopDirectories + File(local.rootfs, "usr/local/share/spatialstudio/host-apps/applications")) {
             add(directory.path)
             directory.listFiles { f -> f.name.endsWith(".desktop") }?.sortedBy { it.name }?.forEach { file ->
                 add("${file.name}:${file.lastModified()}:${file.length()}")
@@ -369,14 +375,9 @@ class CatalogStore(
     }.getOrDefault(false)
 
     private fun scanDesktops(local: LocalCatalog, owners: Map<String, String>): List<AppEntry> {
-        val dirs = listOf(
-            File(local.rootfs, "usr/share/applications"),
-            File(local.rootfs, "usr/local/share/applications"),
-            File(local.home, ".local/share/applications"),
-        )
         val out = ArrayList<AppEntry>()
         val root = local.rootfs.toPath().toAbsolutePath().normalize()
-        for (dir in dirs) {
+        for (dir in local.desktopDirectories) {
             val nominal = dir.toPath().toAbsolutePath().normalize()
             val guestRelative = if (nominal.startsWith(root)) root.relativize(nominal).toString() else null
             val resolvedDir = if (guestRelative != null) guestCatalogFile(local.rootfs, guestRelative) ?: continue else dir
@@ -391,7 +392,12 @@ class CatalogStore(
                 val entry = DesktopEntryParser.parse(listed.name, text, local.locale) ?: continue
                 val parsed = if (tryExecAvailable(entry.tryExec, local)) entry else entry.copy(noDisplay = true)
                 val owner = guestRelative?.let { owners[root.relativize(nominal.resolve(listed.name)).toString()] }
-                out += parsed.copy(source = source, packageName = owner ?: parsed.packageName)
+                // Only our import action owns the image. Other installers also write
+                // AppImage launchers here and retain their update/remove operations.
+                val managed = entry.managedAppImage && source == AppSource.USER &&
+                    entry.tryExec == "${local.guestHome}/Applications/${entry.appId}.AppImage" &&
+                    entry.argv.singleOrNull() == entry.tryExec && !java.nio.file.Files.isSymbolicLink(desktopFile.toPath())
+                out += parsed.copy(source = source, packageName = owner ?: parsed.packageName, managedAppImage = managed)
             }
         }
         return out

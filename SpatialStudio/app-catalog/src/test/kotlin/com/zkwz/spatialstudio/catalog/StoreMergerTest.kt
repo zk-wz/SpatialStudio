@@ -23,8 +23,9 @@ class StoreMergerTest {
         )
         val snapshot = StoreMerger.merge(emptyList(), emptySet(), local, emptyList(), "zh_CN", generation)
         assertTrue(snapshot.installed.all { it.source == StoreSource.LOCAL && it.storeCategory == StoreCategory.OTHER })
-        assertTrue(StoreLibrary.filter(snapshot, "", StoreCategory.ALL).isEmpty())
-        assertEquals(2, StoreLibrary.filter(snapshot, "", StoreCategory.OTHER).size)
+        val all = StoreLibrary.filter(snapshot, "", StoreCategory.ALL)
+        assertEquals(setOf("vim.desktop", "custom.desktop"), all.map { it.desktopId }.toSet())
+        assertEquals(all, StoreLibrary.filter(snapshot, "", StoreCategory.OTHER))
     }
 
     @Test fun `exact supplied identity remains official offline but same package extras and foreign owners do not`() {
@@ -32,7 +33,8 @@ class StoreMergerTest {
         val extra = supplied.copy(desktopId = "editor-helper.desktop", validation = ValidationStatus.UNVERIFIED)
         val foreign = supplied.copy(packageName = "foreign", validation = ValidationStatus.UNVERIFIED)
         val offline = StoreMerger.merge(emptyList(), emptySet(), listOf(supplied, extra), listOf(supplied), "en_US", generation, catalogAvailable = false)
-        assertEquals(listOf("editor.desktop"), StoreLibrary.filter(offline, "", StoreCategory.ALL).map { it.desktopId })
+        assertEquals(setOf("editor.desktop", "editor-helper.desktop"),
+            StoreLibrary.filter(offline, "", StoreCategory.ALL).map { it.desktopId }.toSet())
         assertEquals(listOf("editor-helper.desktop"), StoreLibrary.filter(offline, "", StoreCategory.OTHER).map { it.desktopId })
         val unrelated = StoreMerger.merge(emptyList(), emptySet(), listOf(foreign), listOf(supplied), "en_US", generation).installed.single()
         assertEquals(StoreSource.LOCAL, unrelated.source)

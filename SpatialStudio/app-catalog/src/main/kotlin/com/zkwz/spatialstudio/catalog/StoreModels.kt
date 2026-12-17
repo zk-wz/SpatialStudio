@@ -216,8 +216,10 @@ data class StoreItemSnapshot(
     val resourceIntensive: Boolean = false,
     val installedPackageVersion: String? = null,
     val updateVersion: String? = null,
+    val managedAppImage: Boolean = false,
 ) {
-    val includedInAll: Boolean get() = source != StoreSource.LOCAL
+    // Supplied cards survive install/uninstall; unrelated local launchers keep a separate identity.
+    val libraryKey: String get() = if (source == StoreSource.LOCAL) id else desktopId
 }
 
 data class StoreCatalogSnapshot(

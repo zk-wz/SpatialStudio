@@ -9,6 +9,34 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class CatalogStoreTest {
+    @Test fun `only imported AppImages expose removal and a changed command loses ownership`() {
+        val root = tmp.newFolder()
+        val home = tmp.newFolder()
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
+            guestHome = { "/home/Tester" }, curatedJson = { """{"apps":[]}""" })
+        val image = File(home, "Applications/io.viewer.AppImage")
+        image.parentFile.mkdirs()
+        image.createNewFile()
+        image.setExecutable(true)
+        val menu = File(home, ".local/share/applications/io.viewer.desktop")
+        menu.parentFile.mkdirs()
+        val path = "/home/Tester/Applications/io.viewer.AppImage"
+        fun scan(command: String, marker: String) = run {
+            menu.writeText("[Desktop Entry]\nType=Application\nName=Viewer\nExec=\"$command\" %F\nTryExec=$path\n$marker\n")
+            store.refresh()
+            store.store.value.installed.single { it.desktopId == menu.name }
+        }
+        assertFalse(scan(path, "").managedAppImage)
+        val owned = scan(path, "X-SpatialStudio-AppImage=true\nX-AppImage-Version=1.2.3")
+        assertTrue(owned.managedAppImage)
+        assertEquals("1.2.3", owned.softwareVersion)
+        assertEquals(null, owned.installedPackageVersion)
+        assertEquals(StoreAction.OPEN, owned.action)
+        assertEquals(listOf(path), store.resolveInstalledLauncher(owned)?.argv)
+        assertFalse(scan("/usr/bin/other", "X-SpatialStudio-AppImage=true").managedAppImage)
+        assertFalse(scan(path, "[Desktop Action Extra]\nX-SpatialStudio-AppImage=true").managedAppImage)
+    }
+
     @Test fun `OTA offers only newer versions of a matching installed package`() {
         val entry = StoreDirectoryEntry("editor", "editor.desktop", setOf("suite"), "Editor", "", "", StoreCategory.MEDIA, "1.9-2")
         val app = entry.preview(CatalogGeneration.EMPTY).copy(installed = true, installedPackageVersion = entry.version)
