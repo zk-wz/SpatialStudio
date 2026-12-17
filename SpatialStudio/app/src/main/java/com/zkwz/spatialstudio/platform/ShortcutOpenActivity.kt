@@ -19,7 +19,6 @@ import com.zkwz.spatialstudio.catalog.StoreAction
 import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
 import com.zkwz.spatialstudio.content.store.StoreLaunchResult
 import com.zkwz.spatialstudio.content.store.navigationShortcutItems
-import com.zkwz.spatialstudio.content.store.navigationShortcutKey
 import com.zkwz.spatialstudio.supervisor.LaunchOutcome
 import com.zkwz.spatialstudio.windowhost.WindowContentSource
 import com.zkwz.spatialstudio.windowhost.WindowRecord
@@ -85,7 +84,7 @@ internal class ShortcutOpens(private val graph: AppGraph) {
         val controller = graph.storeController
         val item = runCatching {
             controller.refreshCatalogNow()
-            navigationShortcutItems(graph.catalog.store.value).firstOrNull { navigationShortcutKey(it) == id }
+            navigationShortcutItems(graph.catalog.store.value).firstOrNull { it.libraryKey == id }
         }.getOrNull()
         if (item?.action != StoreAction.OPEN || item.disabledReason != null) {
             Toast.makeText(context, R.string.store_pin_unavailable, Toast.LENGTH_SHORT).show()

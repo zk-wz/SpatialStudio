@@ -189,6 +189,18 @@ internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, reques
     }
 }
 
+@Composable
+internal fun TrayAppIcon(graph: AppGraph, app: com.zkwz.spatialstudio.runtime.api.GuestTrayItem, requestFrame: (() -> Unit)? = null) {
+    val catalog by graph.catalog.store.collectAsStateWithLifecycle()
+    val item = remember(catalog, app) {
+        val id = app.identifier.removeSuffix(".desktop")
+        catalog.installed.singleOrNull { it.appId == id || it.desktopId == "$id.desktop" }
+            ?: catalog.installed.singleOrNull { it.name.equals(app.name, ignoreCase = true) }
+    }
+    if (item != null) StoreAppIcon(item, graph.storeController, sizeDp = 32, requestFrame = requestFrame)
+    else Image(painterResource(R.drawable.store_generic), contentDescription = null, modifier = Modifier.size(26.dp))
+}
+
 private fun StoreItemSnapshot.bundledIcon() =
     if (source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null else bundledStoreIcon(desktopId)
 
@@ -383,7 +395,7 @@ internal fun StoreAppGrid(
     val startingApps by controller.startingApps.collectAsStateWithLifecycle()
     ModelPresentationFrame(startingApps)
     ManagementCatalogGrid(gridState) {
-        items(items, key = { it.id }) { item ->
+        items(items, key = { it.libraryKey }) { item ->
             StoreAppCard(
                 item = item,
                 controller = controller,

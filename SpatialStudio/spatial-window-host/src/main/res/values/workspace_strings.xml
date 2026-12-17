@@ -229,7 +229,10 @@
     <string name="photo_quality_balanced">Balanced</string>
     <string name="photo_quality_fine">Fine</string>
     <string name="photo_environment_pending">Converting · tap to cancel</string>
-    <string name="full_navigation_no_minimized">No minimized apps</string>
+    <string name="full_navigation_no_minimized">No minimized or background apps</string>
+    <string name="full_navigation_background">In tray</string>
+    <string name="full_navigation_background_title">%1$s · Running in background</string>
+    <string name="full_navigation_quit">Quit %1$s</string>
     <string name="full_onboarding_snap_title">Learn window snapping</string>
     <string name="full_onboarding_snap_enable_hint">Select the main window snap button to enable snapping.</string>
     <string name="full_onboarding_snap_explain_hint">Snap other windows to three edges of the main window.</string>

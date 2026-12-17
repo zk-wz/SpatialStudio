@@ -129,6 +129,9 @@
     <string name="management_uninstall">Uninstall</string>
     <string name="management_builtin_app">Built-in app</string>
     <string name="management_no_windows">No running windows</string>
+    <string name="management_background_apps">Background apps</string>
+    <string name="management_no_background_apps">No tray apps running in the background</string>
+    <string name="management_quit_app">Quit app</string>
     <string name="management_show_window">Show window</string>
     <string name="management_close">Close</string>
     <string name="management_force_quit">Force quit</string>
@@ -165,6 +168,16 @@
     <string name="management_home_open_item">Open</string>
     <string name="management_home_continue">Up next</string>
     <string name="management_home_recommended">Explore new apps</string>
+    <string name="management_home_appimage_install">Install an AppImage</string>
+    <string name="management_home_appimage_android">Android file manager</string>
+    <string name="management_home_appimage_linux">Linux file manager</string>
+    <string name="management_home_appimage_choose">Choose an AppImage</string>
+    <string name="management_home_appimage_access">Allow file access in Settings → Files or choose a file from Linux Home.</string>
+    <string name="management_home_appimage_unreadable">Could not read the file or folder. Check access permissions.</string>
+    <string name="management_home_appimage_installing">Installing AppImage…</string>
+    <string name="management_home_appimage_installed">Installed. Open it in Apps → All.</string>
+    <string name="management_home_appimage_invalid">Choose a valid ARM64 .AppImage file.</string>
+    <string name="management_home_appimage_failed">Could not install the AppImage. Try again.</string>
     <string name="management_home_runtime_pending">Preparing the runtime</string>
     <string name="management_home_runtime_failed">The runtime is not ready</string>
     <string name="management_onboarding">Guide</string>

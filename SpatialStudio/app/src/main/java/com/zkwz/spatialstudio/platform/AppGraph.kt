@@ -46,6 +46,10 @@ class AppGraph(
      *  "rememberCoroutineScope left the composition" 打断 GPU provision)。 */
     val appScope: kotlinx.coroutines.CoroutineScope,
 ) {
+    internal val appImages get() = storeController.appImages
+    internal val backgroundApps = com.zkwz.spatialstudio.windowhost.BackgroundApps(
+        com.zkwz.spatialstudio.supervisor.GuestStatusNotifier(supervisor, appScope), windowHost.registry,
+    )
     internal val shortcutInstaller = ShortcutInstaller(this)
     internal val shortcutOpens = ShortcutOpens(this)
 }

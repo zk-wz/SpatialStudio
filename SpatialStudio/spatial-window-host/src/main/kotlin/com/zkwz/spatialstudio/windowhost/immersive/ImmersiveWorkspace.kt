@@ -357,7 +357,7 @@ private fun WorkspaceSpatialView(scene: ImmersiveScene,navigationIcon: @Composab
         scene.panels.entries.values.filter {scene.componentExposure(it.key,it.owner)!=ShellComponentExposure.NONE}.sortedBy {it.order}
     }}
     val navigationKeys by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
-        scene.navigationBar.cardRecords.keys.map(::NavigationCardKey)
+        scene.navigationBar.cardRecords.keys.toList()
     }}
     val badgeVisible by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
         scene.region.surfaceVisible(scene.region.desktopBadgeKey)

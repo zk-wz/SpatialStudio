@@ -14,7 +14,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
 import com.pico.spatial.core.math.Vector3
-import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
@@ -70,13 +69,13 @@ internal class NavigationFanLayout(count: Int) {
     }
 }
 
-internal fun visibleNavigationCards(minimizedOrder: List<WindowId>): List<WindowId> =
-    minimizedOrder.take(NavigationFanLayout.VisibleCards)
+internal fun visibleNavigationCards(order: List<NavigationCardKey>): List<NavigationCardKey> =
+    order.take(NavigationFanLayout.VisibleCards)
 
-internal fun hasNewNavigationOverflow(previous: List<WindowId>, current: List<WindowId>): Boolean =
+internal fun hasNewNavigationOverflow(previous: List<NavigationCardKey>, current: List<NavigationCardKey>): Boolean =
     current.drop(NavigationFanLayout.VisibleCards).any { it !in previous }
 
-internal data class NavigationCard(val id: WindowId, val index: Int, val rest: NavigationCardPose) {
+internal data class NavigationCard(val id: NavigationCardKey, val index: Int, val rest: NavigationCardPose) {
     fun pose(lift: Float, departure: Float = 0f, correction: Offset = Offset.Zero): NavigationCardPose =
         rest.copy(center = rest.center + correction * lift - Offset(0f, PreviewRise * lift + 84f * departure),
             depth = PreviewDepth * lift)
@@ -90,13 +89,18 @@ internal fun navigationTitle(record: WindowRecord?, fallback: String): String =
     record?.title?.takeIf {it.isNotBlank()} ?: record?.applicationName?.takeIf {it.isNotBlank()} ?: fallback
 
 @Composable
+internal fun navigationCardTitle(key: NavigationCardKey, record: WindowRecord?): String = when (key) {
+    is NavigationCardKey.Window -> navigationTitle(record, stringResource(R.string.model_application_window))
+    is NavigationCardKey.Background -> stringResource(R.string.full_navigation_background_title, key.app.name)
+}
+
+@Composable
 internal fun ShellNavigationFan(
-    visibleOrder: List<WindowId>, records: Map<WindowId, WindowRecord>, bar: ShellNavigationBar,
-    reveal: Float, reducedMotion: Boolean, enabled: Boolean, extracting: WindowId?, extraction: Float,
+    visibleOrder: List<NavigationCardKey>, records: Map<NavigationCardKey, WindowRecord?>, bar: ShellNavigationBar,
+    reveal: Float, reducedMotion: Boolean, enabled: Boolean, extracting: NavigationCardKey.Window?, extraction: Float,
     overflowInsertions: ReceiveChannel<Unit>?,
 ) {
     val eye = bar.fanEye
-    val fallback = stringResource(R.string.model_application_window)
     val hovered = bar.hoveredCard?.takeIf {enabled && bar.cardInputEnabled(it)}
     val previewAim = bar.previewAim
     val focusIndex = visibleOrder.indexOf(extracting ?: hovered)
@@ -104,7 +108,6 @@ internal fun ShellNavigationFan(
     val resting = remember(visibleOrder, layout) {
         visibleOrder.mapIndexed {index, id -> NavigationCard(id, index, layout.pose(index))}
     }
-    val cardRecords = remember(visibleOrder, records) {visibleOrder.associateWith(records::get)}
     val footprints = remember(resting, eye, reducedMotion) {
         resting.map {card ->
             val outline = card.rest.outline(eye)
@@ -186,10 +189,10 @@ internal fun ShellNavigationFan(
                 entering = arrival < 1f, previewSettled = reducedMotion || target == 1f && lift == target)
         }
     }.sortedBy {it.pose.depth}
-    val label = hovered?.let {navigationTitle(records[it], fallback)}
+    val label = hovered?.takeIf { it in records }?.let { navigationCardTitle(it, records[it]) }
     SideEffect {
         fanPresented = true
-        bar.cardRecords = cardRecords
+        bar.cardRecords = records
         bar.cardFaces = cards
         bar.overflowCard = overflowCard
         bar.setPreviewTitle(label, layout.crown, opacity)

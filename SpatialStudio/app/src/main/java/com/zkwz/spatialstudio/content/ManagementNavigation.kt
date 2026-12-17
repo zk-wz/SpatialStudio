@@ -38,8 +38,8 @@ data class ManagementRoute(val tab: ManagementTab = ManagementTab.HOME, val deta
 /** Keep application information visible during/offline after an uninstall without retaining executable actions. */
 fun resolveManagementDetail(desktopId: String?, library: List<StoreItemSnapshot>, previous: StoreItemSnapshot?): StoreItemSnapshot? {
     if (desktopId == null) return null
-    library.firstOrNull { it.desktopId == desktopId }?.let { return it }
-    return previous?.takeIf { it.desktopId == desktopId }?.copy(
+    library.firstOrNull { it.libraryKey == desktopId }?.let { return it }
+    return previous?.takeIf { it.libraryKey == desktopId }?.copy(
         installed = false, launchable = false, installable = false, action = StoreAction.NONE,
         disabledReason = "unavailable", availabilityReason = "应用目录暂不可用",
     )

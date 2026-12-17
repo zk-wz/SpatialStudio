@@ -956,7 +956,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         key==ShellNavigationBar.SHORTCUTS_GLASS_KEY -> -1L
         key==ShellNavigationBar.OVERFLOW_CARD_KEY -> 1L
         key is NavigationCardKey ->
-            (navigationBar.presentedCardFaces.indexOfFirst {it.id==key.id}-navigationBar.presentedCardFaces.size).toLong()
+            (navigationBar.presentedCardFaces.indexOfFirst {it.id==key}-navigationBar.presentedCardFaces.size).toLong()
         key is PassthroughDrawing -> -1L
         key.toString().startsWith("chrome-") -> {
             // The full-width title pane is the managed bar background; action rasters stay above it.
@@ -1036,7 +1036,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             region.barKey -> onboarding.managedBarInput
             region.operationsKey -> onboarding.managedDirectionInput
             is ModelPlacementToolbarKey -> (onboarding.environmentTurnInput || onboarding.environmentDeleteInput) && modelPlacement.lessonSelected
-            is NavigationCardKey -> onboarding.canPreviewNavigationCard(key.id)
+            is NavigationCardKey -> key is NavigationCardKey.Window && onboarding.canPreviewNavigationCard(key.id)
             else -> owner!=null && onboarding.isDemo(owner) &&
                 (onboarding.appCenterRasterEnabled(key,owner) || onboarding.environmentRasterEnabled(key,owner) || isSideControls(key) && onboarding.sideControlsEnabled(owner) ||
                     panels.entries[key]?.semanticKey==WINDOW_FOCUS_SHELF_KEY && onboarding.focusShelfInputEnabled ||
@@ -1530,6 +1530,18 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val result=shell.request(ShellDesktopCommand.Restore(id, recall))
         return result is ShellCommandResult.Accepted || result==ShellCommandResult.Unchanged
     }
+    /** The fan's close affordance and mouse middle click have identical semantics. */
+    fun closeNavigationCard(key: NavigationCardKey) {
+        if (!acceptsInput || !navigationBar.cardInputEnabled(key)) return
+        val background = (activity.applicationContext as SpatialWindowHostProvider).backgroundApps
+        when (key) {
+            is NavigationCardKey.Background -> background.quit(key.app)
+            is NavigationCardKey.Window -> {
+                if (host.workspace.metadata.get(key.id, ShellMetadata.windowOptions)?.minimized != true) return
+                if (!background.quitLastWindow(key.id)) closeWindow(key.id)
+            }
+        }
+    }
     fun closeWindow(id: WindowId) {
         if(!acceptsInput)return
         val record=host.registry.windows.value[id]?:return
@@ -1599,11 +1611,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     internal fun resolvePointerHit(info: SpatialPointerInfo) =
         resolveModelHit(info.targetedEntity, framePoint(info.position3D), info.kind, info.inputDevicePose.rawPosition)
-    internal fun navigationCardAt(raster: ModelHostRaster?,eye: Vector3,point: Vector3): WindowId? {
+    internal fun navigationCardAt(raster: ModelHostRaster?,eye: Vector3,point: Vector3): NavigationCardKey? {
         val key=raster?.key as? NavigationCardKey?:return null
         val size=raster.inputSize?:return null
         val pixel=raster.hit(eye,point)?.minus(raster.inputOrigin)?:return null
-        return key.id.takeIf {NavigationCardGeometry.containsSurface(pixel,size)}
+        return key.takeIf {NavigationCardGeometry.containsSurface(pixel,size)}
     }
 
     internal fun rasterByRayHit(entity: Entity?,eye: Vector3,point: Vector3): ModelHostRaster? {
@@ -1612,7 +1624,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         // Stage decides the hit family. Within the overlapping fan, use the same front-to-back
         // order as the visible textures and test each card's actual rounded surface.
         for(face in navigationBar.presentedCardFaces.asReversed()) {
-            val raster=hostRasters[NavigationCardKey(face.id)]?:continue
+            val raster=hostRasters[face.id]?:continue
             if(rasterInputEnabled(raster) && navigationCardAt(raster,eye,point)!=null)return raster
         }
         return null
@@ -3970,7 +3982,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 window.root.convertPositionTo(NavigationCardGeometry.local(point)+navigationBar.backgroundOffset,owner)
             }
             FullOnboardingPage.NAV_MINIMIZED_INFO -> {
-                if(navigationBar.presentedCardFaces.none {it.id==onboarding.demoId})return null
+                if(navigationBar.presentedCardFaces.none {it.id is NavigationCardKey.Window && it.id.id==onboarding.demoId})return null
                 // The deck frame covers the actual four-card lesson fan, rather than the
                 // old empty-state label. It remains clear of the navigation ball.
                 val layout=NavigationFanLayout(4)
@@ -3997,7 +4009,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 window.root.convertPositionTo(Vector3(x,title.bottom,ModelWindowChrome.PLANE_Z_M),owner)
             }
             FullOnboardingPage.NAV_RESTORE -> {
-                val face=navigationBar.presentedCardFaces.firstOrNull {it.id==onboarding.demoId} ?: return null
+                val face=navigationBar.presentedCardFaces.firstOrNull {it.id is NavigationCardKey.Window && it.id.id==onboarding.demoId} ?: return null
                 val icon=Offset(-NavigationCardGeometry.CardWidth/2f+17.5f,-NavigationCardGeometry.CardHeight/2f+17.5f)
                 val root=window.shellPose()
                 val width=27f*ShellNavigationBar.WidthMeters/ShellNavigationBar.Width.value*1.31f
@@ -4323,7 +4335,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val changed=mutableSetOf<Any>()
         val current=windowLayouts.filter {windows[it.window.id]===it.window}
         val navigationCards=if(navAllowed)buildList<Any> {
-            navigationBar.cardRecords.keys.mapTo(this,::NavigationCardKey)
+            addAll(navigationBar.cardRecords.keys)
             if(navigationBar.hasOverflowCardSurface)add(ShellNavigationBar.OVERFLOW_CARD_KEY)
         }else emptyList()
         val drawing=passthroughDrawing
@@ -4704,12 +4716,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         navigationBar.readyCards=buildSet {
             mounted.forEach { (key,panel) ->
                 if(key !is NavigationCardKey)return@forEach
-                val face=faces.firstOrNull {it.id==key.id}
+                val face=faces.firstOrNull {it.id==key}
                 setPanelVisibility(key,visible && face!=null && face.alpha>0f)
                 if(face==null)return@forEach
                 positionCard(panel,face.pose)
                 // Incoming cards commit their raster at zero alpha before starting the slide and fade.
-                if(visible && hostRasters[key]?.contentFrameCommitted==true)add(key.id)
+                if(visible && hostRasters[key]?.contentFrameCommitted==true)add(key)
             }
         }
         navigationBar.presentedCardFaces = faces.filter { it.alpha > 0f && it.id in navigationBar.readyCards }
@@ -4722,7 +4734,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(feedback!=null)positionCard(overflowPanel,feedback.pose)
         }
         val orderedFaces=buildList {
-            navigationBar.presentedCardFaces.forEach {add(NavigationOcclusionFace(NavigationCardKey(it.id),it.pose))}
+            navigationBar.presentedCardFaces.forEach {add(NavigationOcclusionFace(it.id,it.pose))}
             navigationBar.overflowCard?.takeIf {navigationBar.overflowCardReady && it.alpha>0f}?.let {
                 add(NavigationOcclusionFace(overflowKey,it.pose))
             }

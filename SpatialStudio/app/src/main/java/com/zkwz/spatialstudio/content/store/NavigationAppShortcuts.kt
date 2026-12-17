@@ -63,10 +63,6 @@ import kotlin.math.roundToInt
 internal fun navigationShortcutItems(snapshot: StoreCatalogSnapshot): List<StoreItemSnapshot> =
     StoreLibrary.items(snapshot).filter { it.installed }
 
-// Preserve existing desktop keys; unrelated local cards have their own stable launcher identity.
-internal fun navigationShortcutKey(item: StoreItemSnapshot): String =
-    if (item.source == StoreSource.LOCAL) item.id else item.desktopId
-
 internal fun moveShortcutToSlot(order: List<String>, heldId: String, slot: Int): List<String> {
     val source = order.indexOf(heldId)
     return if (source in order.indices && slot in order.indices && source != slot)
@@ -90,7 +86,7 @@ internal class NavigationShortcutOrder(private val preferences: SharedPreference
             graph.catalog.store.collect { snapshot ->
                 // The initial compiled catalog is not an installed-app scan.
                 if (snapshot.generation != CatalogGeneration.EMPTY && snapshot.catalogError == null) {
-                    installed = navigationShortcutItems(snapshot).map(::navigationShortcutKey)
+                    installed = navigationShortcutItems(snapshot).map(StoreItemSnapshot::libraryKey)
                     save(reconcileShortcutOrder(state.value, installed))
                 }
             }
@@ -123,7 +119,7 @@ internal fun NavigationAppShortcuts(graph: AppGraph, orderStore: NavigationShort
     val starting by graph.storeController.startingApps.collectAsStateWithLifecycle()
     val settings by graph.settings.snapshot.collectAsStateWithLifecycle()
     val reducedMotion = settings.values.desktop.reducedMotion
-    val entries = remember(snapshot) { navigationShortcutItems(snapshot).associateBy(::navigationShortcutKey) }
+    val entries = remember(snapshot) { navigationShortcutItems(snapshot).associateBy(StoreItemSnapshot::libraryKey) }
     val normalOrder = remember(entries, persisted) { reconcileShortcutOrder(persisted, entries.keys.toList()) }
     var draft by remember { mutableStateOf<List<String>?>(null) }
     var drag by remember { mutableStateOf<ShortcutDrag?>(null) }

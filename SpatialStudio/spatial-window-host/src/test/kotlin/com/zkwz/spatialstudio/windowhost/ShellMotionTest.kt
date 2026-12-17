@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.runtime.api.GuestTrayItem
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.*
 import org.junit.Test
@@ -306,7 +307,7 @@ class ShellMotionTest {
 
     @Test fun navigationDropsPreviewBeforeLeavingTheWholeGroup() {
         val navigation = ShellNavigationBar()
-        val card = WindowId("preview")
+        val card = NavigationCardKey.Window(WindowId("preview"))
         val onCard = Offset(255f, 239.9f)
         navigation.open(pointer = true)
         navigation.setFootprints(listOf(listOf(
@@ -335,8 +336,8 @@ class ShellMotionTest {
 
     @Test fun navigationUsesPresentedDepthAndKeepsAStationaryCursorDuringLift() {
         val navigation = ShellNavigationBar()
-        val back = WindowId("back")
-        val front = WindowId("front")
+        val back = NavigationCardKey.Window(WindowId("back"))
+        val front = NavigationCardKey.Background(GuestTrayItem("session:4", 31, "Editor", "editor", true, true))
         val eye = Vector3(0f, .35f, 1.6f)
         val aim = NavigationMouseAim(eye, Offset(252f, 160f))
         val face = NavigationCardFace(back, NavigationCardPose(aim.point, 0f, 0f), 1f,
@@ -728,7 +729,7 @@ class ShellMotionTest {
 
     @Test fun navigationLiftKeepsUpperEdgeAndCornerAimsInsideTheRaisedFace() {
         val rest = NavigationFanLayout(8).pose(3)
-        val card = NavigationCard(WindowId("preview"), 3, rest)
+        val card = NavigationCard(NavigationCardKey.Window(WindowId("preview")), 3, rest)
         val eye = Vector3(.04f, .31f, 1.47f)
         val upperRim = -NavigationCardGeometry.CardHeight / 2f
         for (point in listOf(Offset(0f, upperRim + .2f), Offset(-27f, upperRim + .2f))) {
@@ -747,7 +748,7 @@ class ShellMotionTest {
 
     @Test fun navigationPreviewRaisesDepthAndUsesTheSameVerticalTravel() {
         val rest = NavigationCardPose(Offset(309f, 202f), -7f, 4f)
-        val card = NavigationCard(WindowId("preview"), 0, rest)
+        val card = NavigationCard(NavigationCardKey.Window(WindowId("preview")), 0, rest)
         val neighbor = card.pose(.4f)
         val preview = card.pose(1f)
         assertEquals(17f, rest.center.y - preview.center.y, .001f)
@@ -761,7 +762,7 @@ class ShellMotionTest {
 
     @Test fun navigationLiftKeepsAStationaryPointerOnTheRoundedFace() {
         val rest = NavigationCardPose(Offset(252f, 202f), -7f, -20f)
-        val card = NavigationCard(WindowId("preview"), 0, rest)
+        val card = NavigationCard(NavigationCardKey.Window(WindowId("preview")), 0, rest)
         val eye = Vector3(0f, .35f, 1.6f)
         val aim = rest.project(Offset(0f, 48f), eye)
         val correction = card.pose(1f).previewCorrection(eye, aim)
@@ -834,9 +835,9 @@ class ShellMotionTest {
 
     @Test fun navigationKeepsOverflowWaitingUntilAVisibleCardLeaves() {
         val capacity = NavigationFanLayout.VisibleCards
-        val visible = List(capacity) { WindowId("visible-$it") }
-        val firstWaiting = WindowId("waiting-first")
-        val secondWaiting = WindowId("waiting-second")
+        val visible = List(capacity) { NavigationCardKey.Window(WindowId("visible-$it")) }
+        val firstWaiting = NavigationCardKey.Background(GuestTrayItem("session:1", 31, "Editor", "editor", true, true))
+        val secondWaiting = NavigationCardKey.Window(WindowId("waiting-second"))
         val queue = visible + firstWaiting + secondWaiting
         assertEquals(visible, visibleNavigationCards(queue))
         assertEquals(visible, visibleNavigationCards(queue - firstWaiting))

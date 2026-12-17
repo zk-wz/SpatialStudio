@@ -20,11 +20,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
-import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.Text
+import com.zkwz.spatialstudio.runtime.api.GuestTrayItem
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.pico.spatial.ui.design.IconButtonDefaults
 import kotlin.math.abs
 import kotlin.math.cos
@@ -146,9 +149,15 @@ internal data class NavigationCardPose(val center: Offset, val yaw: Float, val r
     }
 }
 
-internal data class NavigationCardKey(val id: WindowId)
+internal sealed interface NavigationCardKey {
+    data class Window(val id: WindowId) : NavigationCardKey
+    data class Background(val app: GuestTrayItem) : NavigationCardKey {
+        override fun toString() = "Background(${app.id})"
+    }
+}
+
 internal data class NavigationCardFace(
-    val id: WindowId,
+    val id: NavigationCardKey,
     val pose: NavigationCardPose,
     val alpha: Float,
     val entering: Boolean,
@@ -178,32 +187,49 @@ internal fun ShellNavigationCardSurface(scene: ImmersiveScene, key: NavigationCa
     appIcon: @Composable (WindowRecord?, () -> Unit) -> Unit) {
     val bar = scene.navigationBar
     val raster = rememberModelHostRaster(scene, key, null)
-    val record by remember(bar, key) { derivedStateOf { bar.cardRecords[key.id] } }
+    val record by remember(bar, key) { derivedStateOf { bar.cardRecords[key] } }
     val requestFrame = remember(raster) { raster::requestFrame }
-    val enabled = bar.cardInputEnabled && (!scene.onboarding.active || scene.onboarding.canRestoreDemo(key.id))
+    val provider = scene.activity.applicationContext as SpatialWindowHostProvider
+    val app = (key as? NavigationCardKey.Background)?.app
+    val enabled = bar.cardInputEnabled && app?.canShow != false &&
+        (!scene.onboarding.active || key is NavigationCardKey.Window && scene.onboarding.canRestoreDemo(key.id))
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val showClose by remember(bar, key) {derivedStateOf {!scene.onboarding.active && bar.cardInputEnabled && bar.hoveredCard == key.id}}
-    val label = navigationTitle(record, stringResource(R.string.model_application_window))
+    val showClose by remember(bar, key) {
+        // Spatial taps can arrive without any preceding hover (controller or no eye permission).
+        derivedStateOf {
+            !scene.onboarding.active && bar.cardInputEnabled && app?.canQuit != false &&
+                (scene.host.workspace.inputSource == WorkspaceInputSource.SPATIAL || bar.hoveredCard == key)
+        }
+    }
+    val label = navigationCardTitle(key, record)
     val inset = 4.dp
     ModelRasterScope(raster) {
-        ModelPresentationFrame(record, showClose, enabled, pressed)
+        ModelPresentationFrame(key, record, showClose, enabled, pressed)
         Box(Modifier.fillMaxSize()
-            .modelOcclusionLayer(bar.visual, raster, hardOcclusion = { bar.cardOcclusion[key].orEmpty() }) { bar.presentedCardFaces.firstOrNull { it.id == key.id }?.alpha ?: 0f }
+            .modelOcclusionLayer(bar.visual, raster, hardOcclusion = { bar.cardOcclusion[key].orEmpty() }) { bar.presentedCardFaces.firstOrNull { it.id == key }?.alpha ?: 0f }
             .navigationCardSurface(pressed)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button) {
-                bar.selectCard(key.id)
+                if (bar.cardInputEnabled(key)) when (key) {
+                    is NavigationCardKey.Window -> bar.selectCard(key)
+                    is NavigationCardKey.Background -> provider.backgroundApps.show(key.app)
+                }
             }
             .semantics {contentDescription = label}) {
             Box(Modifier.align(Alignment.TopStart).padding(start = inset, top = inset).size(27.dp),
-                contentAlignment = Alignment.Center) {appIcon(record, requestFrame)}
+                contentAlignment = Alignment.Center) {
+                if (app != null) provider.BackgroundAppIcon(app, requestFrame) else appIcon(record, requestFrame)
+            }
+            if (app != null) Text(stringResource(R.string.full_navigation_background),
+                modifier = Modifier.align(Alignment.Center), color = Color.White, fontSize = 11.sp, maxLines = 1)
             if (showClose) {
-                WorkspaceIconButton(onClick = {scene.closeWindow(key.id)},
+                WorkspaceIconButton(onClick = { scene.closeNavigationCard(key) },
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = inset, end = inset).size(28.dp),
                     size = IconButtonDefaults.Small, shape = CircleShape,
                     colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Transparent,
                         contentColor = Color.White)) {
-                    Icon(painterResource(R.drawable.ic_workspace_close), stringResource(R.string.model_close),
+                    Icon(painterResource(R.drawable.ic_workspace_close),
+                        if (app == null) stringResource(R.string.model_close) else stringResource(R.string.full_navigation_quit, app.name),
                         Modifier.size(15.dp))
                 }
             }

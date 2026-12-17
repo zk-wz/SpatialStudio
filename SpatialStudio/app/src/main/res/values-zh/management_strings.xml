@@ -125,6 +125,9 @@
     <string name="management_uninstall">卸载</string>
     <string name="management_builtin_app">内置应用</string>
     <string name="management_no_windows">没有运行中的窗口</string>
+    <string name="management_background_apps">后台应用</string>
+    <string name="management_no_background_apps">没有在后台运行的托盘应用</string>
+    <string name="management_quit_app">退出应用</string>
     <string name="management_show_window">显示窗口</string>
     <string name="management_close">关闭</string>
     <string name="management_force_quit">强制退出</string>
@@ -161,6 +164,16 @@
     <string name="management_home_open_item">打开</string>
     <string name="management_home_continue">接下来</string>
     <string name="management_home_recommended">探索新应用</string>
+    <string name="management_home_appimage_install">安装 AppImage 应用</string>
+    <string name="management_home_appimage_android">Android 文件管理器</string>
+    <string name="management_home_appimage_linux">Linux 文件管理器</string>
+    <string name="management_home_appimage_choose">选择 AppImage</string>
+    <string name="management_home_appimage_access">请在「设置 → 文件」中允许文件访问，或从 Linux 主目录选择。</string>
+    <string name="management_home_appimage_unreadable">无法读取，请检查文件和访问权限。</string>
+    <string name="management_home_appimage_installing">正在安装 AppImage…</string>
+    <string name="management_home_appimage_installed">安装成功，可在「应用 → 全部」中打开。</string>
+    <string name="management_home_appimage_invalid">请选择有效的 ARM64 .AppImage 文件。</string>
+    <string name="management_home_appimage_failed">AppImage 安装失败，请重试。</string>
     <string name="management_home_runtime_pending">正在准备运行环境</string>
     <string name="management_home_runtime_failed">运行环境尚未就绪</string>
     <string name="management_onboarding">引导</string>

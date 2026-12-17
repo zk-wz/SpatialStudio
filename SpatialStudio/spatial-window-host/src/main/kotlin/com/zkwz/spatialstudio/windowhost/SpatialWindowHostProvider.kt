@@ -12,6 +12,10 @@ interface SpatialWindowHostProvider {
     val guestHomeDirectory: java.io.File? get() = null
     val guestSpectrum: com.zkwz.spatialstudio.runtime.api.GuestSpectrum
     val guestMedia: com.zkwz.spatialstudio.runtime.api.GuestMedia
+    val backgroundApps: BackgroundApps
+
+    @Composable
+    fun BackgroundAppIcon(item: com.zkwz.spatialstudio.runtime.api.GuestTrayItem, requestFrame: () -> Unit)
     val immersiveEnvironments: WorkspaceEnvironmentSource? get() = null
 
     @Composable

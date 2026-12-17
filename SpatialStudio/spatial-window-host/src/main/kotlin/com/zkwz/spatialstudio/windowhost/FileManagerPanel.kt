@@ -294,6 +294,12 @@ fun FileManagerPanel(
                                             } } }
                                             .secondaryClick(enabled && contentReady, openContext)
                                             .workspaceControlFeedback(enabled && contentReady).combinedClickable(enabled = enabled && contentReady, onLongClick = { openContext(downPoint) },
+                                                role = if (request.mode == FileBrowserMode.OPEN) Role.Button else null,
+                                                onClickLabel = when {
+                                                    request.mode != FileBrowserMode.OPEN -> null
+                                                    entry.directory -> label("打开文件夹", "Open folder")
+                                                    else -> label("选择文件", "Choose file")
+                                                },
                                                 onDoubleClick = if (request.mode == FileBrowserMode.MANAGE && !multiSelect) ({ focus.clearFocus(); keyboard?.hide(); activate(entry) }) else null,
                                                 onClick = {
                                                 if (entry.directory && request.mode != FileBrowserMode.MANAGE) go(entry.path)
@@ -307,7 +313,10 @@ fun FileManagerPanel(
                                                 }
                                             }).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             if (multiSelect) { FileSelectionIndicator(selected); Spacer(Modifier.width(8.dp)) }
-                                            Box(Modifier.width(36.dp).height(22.dp), contentAlignment = Alignment.Center) {
+                                            // The type badge repeats the suffix; keep the picker action named by the file alone.
+                                            Box(Modifier.width(36.dp).height(22.dp)
+                                                .then(if (request.mode == FileBrowserMode.OPEN) Modifier.clearAndSetSemantics {} else Modifier),
+                                                contentAlignment = Alignment.Center) {
                                                 if (entry.linkTarget != null) FileLinkGlyph(entry.directory)
                                                 else if (entry.directory) PlayerGlyph(PlayerSymbol.FOLDER, FileManagerColors.Ink)
                                                 else (CommonFileTypes.label(entry.name) ?: "FILE").let { suffix ->

@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content.store
 
+import android.os.FileObserver
 import com.zkwz.spatialstudio.content.tools.SessionStopWorkflow
 import com.zkwz.spatialstudio.content.tools.SessionStopResult
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
@@ -18,6 +19,7 @@ import com.zkwz.spatialstudio.pkgman.PkgEvent
 import com.zkwz.spatialstudio.pkgman.PkgPlan
 import com.zkwz.spatialstudio.pkgman.PkgResult
 import com.zkwz.spatialstudio.rootfs.RootfsManager
+import com.zkwz.spatialstudio.rootfs.RootfsState
 import com.zkwz.spatialstudio.supervisor.LaunchOutcome
 import com.zkwz.spatialstudio.supervisor.GuestAppLauncher
 import com.zkwz.spatialstudio.supervisor.GuestProvisioner
@@ -29,6 +31,10 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,6 +107,7 @@ data class StoreTxState(
  */
 class StoreController(
     private val catalog: CatalogStore,
+    contentResolver: android.content.ContentResolver,
     private val packages: PackageClient,
     private val launcher: GuestAppLauncher,
     private val provisioner: GuestProvisioner,
@@ -252,6 +259,7 @@ class StoreController(
         },
     )
     private val launches = StoreLaunches(scope)
+    internal val appImages = AppImageController(scope, contentResolver, supervisor, rootfs, ::ensureSession, ::refreshCatalog)
     val launchFeedback = launches.feedback
     val wineRecovery = launches.wineRecovery
     fun confirmWineRecovery(request: Long) = launches.confirmWineRecovery(request)
@@ -265,7 +273,52 @@ class StoreController(
         return requested
     }
 
-    fun refreshCatalog() { scope.launch { runCatching { refreshCatalogNow() } } }
+    // Shared, Full and the shortcut panel share one observer, not one scan per window.
+    private val catalogRequests = Channel<Unit>(Channel.CONFLATED)
+
+    fun refreshCatalog() { catalogRequests.trySend(Unit) }
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            var observer: FileObserver? = null
+            try {
+                catalogRequests.receiveAsFlow().collectLatest {
+                    if (observer != null) delay(180) // Coalesce writes and atomic renames from one install.
+                    observer?.stopWatching()
+                    observer = null
+                    runCatching {
+                        if (rootfs.snapshot.value.state == RootfsState.READY) observer = watchDesktopEntries()
+                        catalog.refresh()
+                    }
+                }
+            } finally {
+                observer?.stopWatching()
+            }
+        }
+    }
+
+    private fun watchDesktopEntries(): FileObserver {
+        // A first install may create ~/.local/share/applications and its entry in one burst.
+        val missing = mutableSetOf<String>()
+        val directories = catalog.desktopDirectories().map { target ->
+            var dir = target
+            while (!dir.isDirectory) {
+                missing += dir.name
+                dir = dir.parentFile ?: break
+            }
+            dir
+        }
+        val changes = FileObserver.CREATE or FileObserver.CLOSE_WRITE or FileObserver.DELETE or
+            FileObserver.MOVED_FROM or FileObserver.MOVED_TO
+        val invalidated = FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+        return object : FileObserver(directories, changes or invalidated) {
+            override fun onEvent(event: Int, path: String?) {
+                if (event and invalidated != 0 || path != null && (path in missing || path.endsWith(".desktop"))) {
+                    refreshCatalog()
+                }
+            }
+        }.also { it.startWatching() }
+    }
 
     suspend fun refreshCatalogNow() = withContext(Dispatchers.IO) {
         catalog.refresh()
@@ -304,8 +357,7 @@ class StoreController(
 
     suspend fun fileAssociation(path: String, service: com.zkwz.spatialstudio.supervisor.GuestFileAssociations, desktopId: String? = null): com.zkwz.spatialstudio.supervisor.GuestFileAssociation? =
         supervisor.withRuntimeUse {
-            compositor.start()
-            if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() && supervisor.state.value != SessionState.RUNNING) return@withRuntimeUse emptyList<com.zkwz.spatialstudio.supervisor.GuestFileAssociation>()
+            if (!ensureSession()) return@withRuntimeUse emptyList<com.zkwz.spatialstudio.supervisor.GuestFileAssociation>()
             if (desktopId != null && withContext(Dispatchers.IO) { catalog.fileApplications(force = true).none { it.desktopId == desktopId } }) return@withRuntimeUse emptyList()
             listOfNotNull(service.resolve(path, desktopId, prepare = provisioner::ensureProvisioned))
         }?.firstOrNull()
@@ -350,6 +402,14 @@ class StoreController(
         }
         if (item.source in setOf(com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN, com.zkwz.spatialstudio.catalog.StoreSource.REGISTERED_LOCAL) || item.packageNames.any { it in PROTECTED_PACKAGES }) {
             transactions.reject(StoreTxState.Kind.REMOVE, item, "系统组件不能卸载")
+            return
+        }
+        if (item.managedAppImage && item.packageNames.isEmpty() && item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) {
+            scope.launch {
+                if (!appImages.remove(item.appId)) {
+                    transactions.reject(StoreTxState.Kind.REMOVE, item, "无法卸载 AppImage，请检查应用入口和文件是否已更改")
+                }
+            }
             return
         }
         val names = item.packageNames.toList()
@@ -450,11 +510,7 @@ class StoreController(
     ): StoreLaunchResult {
         val result = prepareStoreLaunch(
             builtin = builtin,
-            session = {
-                compositor.start()
-                supervisor.state.value == SessionState.RUNNING || supervisor.startSession() ||
-                    supervisor.state.value == SessionState.RUNNING
-            },
+            session = ::ensureSession,
             provision = provisioner::ensureProvisioned,
             gpu = { provisioner.isGpuReady() || (prepareProjectRepository() && provisioner.ensureGpuProvisioned()) },
             launch = launch,
@@ -469,10 +525,14 @@ class StoreController(
         return result
     }
 
-    private suspend fun ensurePackageReady(directory: ByteArray?): Boolean {
+    private suspend fun ensureSession(): Boolean {
         compositor.start()
-        if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() &&
-            supervisor.state.value != SessionState.RUNNING) return false
+        return supervisor.state.value == SessionState.RUNNING || supervisor.startSession() ||
+            supervisor.state.value == SessionState.RUNNING
+    }
+
+    private suspend fun ensurePackageReady(directory: ByteArray?): Boolean {
+        if (!ensureSession()) return false
         if (!provisioner.ensureProvisioned()) return false
         return if (tx.value.kind.removesPackage) launcher.ensurePackageService()
         else prepareProjectRepository(forPackageTransaction = true, directory = directory)

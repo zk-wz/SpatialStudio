@@ -221,6 +221,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     override val guestHomePath: String get() = if (::graph.isInitialized) graph.supervisor.account()?.home ?: "/home" else "/home"
     override val guestHomeDirectory: File? get() = if (::graph.isInitialized) graph.rootfsManager.homeDirectory(graph.supervisor.account()) else null
     override val guestSpectrum get() = graph.compositorHost.guestSpectrum
+    override val backgroundApps get() = graph.backgroundApps
+
+    @androidx.compose.runtime.Composable
+    override fun BackgroundAppIcon(item: com.zkwz.spatialstudio.runtime.api.GuestTrayItem, requestFrame: () -> Unit) {
+        com.zkwz.spatialstudio.content.store.TrayAppIcon(graph, item, requestFrame)
+    }
     override val guestMedia by lazy { com.zkwz.spatialstudio.supervisor.GuestMprisMedia(graph.supervisor, appScope, ::decodeNoteClipboardImage) }
     lateinit var graph: AppGraph
         private set
@@ -665,6 +671,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     fields = mapOf("phase" to "application-requirement", "reason" to reason)) })
             val storeController = StoreController(
                 catalog = catalog,
+                contentResolver = contentResolver,
                 packages = packageClient,
                 launcher = launcher,
                 provisioner = provisioner,

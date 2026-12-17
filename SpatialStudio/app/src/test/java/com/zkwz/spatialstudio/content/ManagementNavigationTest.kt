@@ -73,6 +73,20 @@ class ManagementNavigationTest {
         assertEquals(uninstalled, resolveManagementDetail(route.detailDesktopId, listOf(uninstalled), installed))
         assertEquals(route, ManagementRoute.restore(route.save()))
     }
+    @Test fun localDetailNeverSwitchesToAnOfferWithTheSameDesktopId() {
+        val local = StoreMerger.merge(emptyList(), emptySet(), listOf(CatalogStore.builtinTerminal().copy(
+            source = AppSource.USER, desktopId = "editor.desktop")), emptyList(), "en_US", CatalogGeneration.EMPTY)
+            .installed.single()
+        val offer = local.copy(id = "as:editor", source = StoreSource.DOWNLOAD, installed = false,
+            launchable = false, installable = true, action = StoreAction.INSTALL)
+        val library = StoreLibrary.items(StoreCatalogSnapshot.EMPTY.copy(discover = listOf(offer), installed = listOf(local)))
+        assertEquals(offer, resolveManagementDetail("editor.desktop", library, null))
+        assertEquals(local, resolveManagementDetail("launcher:editor.desktop", library, null))
+        val removed = resolveManagementDetail(local.libraryKey, listOf(offer), local)!!
+        assertEquals(StoreAction.NONE, removed.action)
+        assertEquals(StoreSource.LOCAL, removed.source)
+    }
+
     @Test fun missingDirectoryKeepsDescriptionWithNoStaleLaunchOrRemoveAction() {
         val installed = StoreMerger.merge(emptyList(), emptySet(), listOf(CatalogStore.builtinTerminal()), emptyList(),
             "zh_CN", CatalogGeneration.EMPTY).installed.single().copy(description = "本地简介")

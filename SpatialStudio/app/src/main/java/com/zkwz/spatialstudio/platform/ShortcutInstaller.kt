@@ -8,7 +8,6 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
 import com.zkwz.spatialstudio.content.store.StoreIconDecoder
-import com.zkwz.spatialstudio.content.store.navigationShortcutKey
 import com.zkwz.spatialstudio.content.store.storeBitmap
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.LogLevel
@@ -35,7 +34,7 @@ internal class ShortcutInstaller(private val graph: AppGraph) {
         }
 
     fun install(context: Context, item: StoreItemSnapshot, name: String) {
-        val id = navigationShortcutKey(item)
+        val id = item.libraryKey
         val active = pending.value
         if (id in active || !pending.compareAndSet(active, active + id)) return
         graph.appScope.launch {

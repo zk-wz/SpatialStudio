@@ -64,9 +64,10 @@ internal fun SharedHomePage(
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         HomeHero(graph, reducedMotion, windowContext, workspace.switching, showArtwork, onBrowseApps,
-            catalog.files?.let { item -> { controller.open(item); Unit } })
+            catalog.files?.let { item -> { controller.open(item) } })
         if (workspace.error) ManagementBody(stringResource(R.string.workspace_switch_failed))
         HomeWorkBar(graph, catalog, onAppDetail)
+        HomeAppImageInstall(graph, active = workspace.mode == WorkspaceMode.SHARED && !workspace.switching)
         HomeRuntimeNotice(graph)
         Spacer(Modifier.height(6.dp))
     }
@@ -175,7 +176,7 @@ private fun HomeWorkAction(item: HomeWorkItem, controller: StoreController, onAp
                 onClick = { controller.open(item.entry) }
             } else {
                 action = stringResource(R.string.management_home_view_details)
-                onClick = { onAppDetail(item.entry.desktopId) }
+                onClick = { onAppDetail(item.entry.libraryKey) }
             }
         }
         is HomeWorkItem.File -> {

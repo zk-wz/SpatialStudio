@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 internal fun ShortcutButton(item: StoreItemSnapshot) {
     val app = LocalContext.current.applicationContext as SpatialApplication
     val installer = app.graph.shortcutInstaller
-    val id = navigationShortcutKey(item)
+    val id = item.libraryKey
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val pending by installer.pending.collectAsStateWithLifecycle()
     var installed by remember(id) { mutableStateOf<Boolean?>(null) }

@@ -101,14 +101,14 @@ internal class ShellNavigationBar {
     }
 
     private var mousePoint: Offset? = null
-    var hoveredCard by mutableStateOf<WindowId?>(null)
+    var hoveredCard by mutableStateOf<NavigationCardKey?>(null)
         private set
     var previewAim by mutableStateOf<NavigationMouseAim?>(null)
         private set
-    var extracting by mutableStateOf<WindowId?>(null)
+    var extracting by mutableStateOf<NavigationCardKey.Window?>(null)
         private set
     val cardInputEnabled get() = backgroundInputEnabled && extracting == null
-    fun cardInputEnabled(id: WindowId) = cardInputEnabled && id in readyCards &&
+    fun cardInputEnabled(id: NavigationCardKey) = cardInputEnabled && id in readyCards &&
         presentedCardFaces.any { it.id == id && !it.entering }
     var previewTitle by mutableStateOf<String?>(null)
         private set
@@ -174,7 +174,7 @@ internal class ShellNavigationBar {
     fun navigationInputEnabled(key: Any?): Boolean = when (key) {
         KEY, SHORTCUTS_KEY, UTILITY_RAIL_KEY -> backgroundInputEnabled
         OPERATION_KEY -> operationInputEnabled
-        is NavigationCardKey -> cardInputEnabled(key.id)
+        is NavigationCardKey -> cardInputEnabled(key)
         else -> true
     }
     private var pressed by mutableStateOf(false)
@@ -196,8 +196,8 @@ internal class ShellNavigationBar {
         private set
     private var orbVisual: ShellNavigationOrb? = null
     private var orbHitLease: AutoCloseable? = null
-    var cardRecords by mutableStateOf(emptyMap<WindowId, WindowRecord?>())
-    var readyCards by mutableStateOf(emptySet<WindowId>())
+    var cardRecords by mutableStateOf(emptyMap<NavigationCardKey, WindowRecord?>())
+    var readyCards by mutableStateOf(emptySet<NavigationCardKey>())
     var cardFaces = emptyList<NavigationCardFace>()
     var presentedCardFaces = emptyList<NavigationCardFace>()
     var cardOcclusion = emptyMap<Any, List<List<Offset>>>()
@@ -316,20 +316,18 @@ internal class ShellNavigationBar {
         previewAim = null
     }
 
-    fun selectCard(id: WindowId) {
-        if (cardInputEnabled(id)) extracting = id
-    }
+    fun selectCard(id: NavigationCardKey.Window) { extracting = id }
 
     fun finishExtraction() { extracting = null }
 
-    fun observeGazeCard(id: WindowId?) {
+    fun observeGazeCard(id: NavigationCardKey?) {
         hoveredCard = id.takeIf {cardInputEnabled}
         previewAim = null
     }
 
     fun toggleAlwaysVisible() { alwaysVisible = !alwaysVisible }
 
-    fun observeMouse(overOrb: Boolean, point: Offset, card: WindowId? = null, aim: NavigationMouseAim? = null) {
+    fun observeMouse(overOrb: Boolean, point: Offset, card: NavigationCardKey? = null, aim: NavigationMouseAim? = null) {
         mouseOnOrb = overOrb
         if (!expanded) return
         val hovering = card.takeIf {cardInputEnabled && !overOrb}
@@ -499,10 +497,13 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
             }
         }
     }
-    var previous by remember { mutableStateOf(emptyList<WindowId>()) }
-    val order = remember(minimized, previous) {
-        val live = minimized.toSet()
-        previous.filter { it in live } + minimized.filterNot { it in previous }
+    val background by provider.backgroundApps.items.collectAsStateWithLifecycle(initialValue = emptyList())
+    var previous by remember { mutableStateOf(emptyList<NavigationCardKey>()) }
+    val order = remember(minimized, background, tutorial, previous) {
+        val live = linkedSetOf<NavigationCardKey>()
+        minimized.mapTo(live) { NavigationCardKey.Window(it) }
+        if (!tutorial) background.mapTo(live) { NavigationCardKey.Background(it) }
+        previous.filter { live.remove(it) } + live
     }
     val visibleOrder = remember(order) { visibleNavigationCards(order) }
     val expanded = bar.expanded
@@ -522,9 +523,10 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
     val extraction = remember(extracting) { Animatable(0f) }
     val latestOrder by rememberUpdatedState(order)
     LaunchedEffect(extracting) {
-        val id = extracting ?: return@LaunchedEffect
+        val key = extracting ?: return@LaunchedEffect
+        val id = key.id
         extraction.animateTo(1f, tween(if (reducedMotion) 90 else 260))
-        if (id in latestOrder) {
+        if (key in latestOrder) {
             val transitions = scene.shell.transitions
             val previous = transitions.transitionId
             val accepted = scene.restore(id)
@@ -536,8 +538,8 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
                 snapshotFlow { scene.windowFocus.restoring(id) }.first { !it }
             }
             val stillMinimized = if(tutorial)scene.windows[id]?.minimized==true else metadata.get(id, ShellMetadata.windowOptions)?.minimized == true
-            if (stillMinimized && id in latestOrder) extraction.animateTo(0f, tween(if (reducedMotion) 90 else 155))
-            else snapshotFlow { latestOrder }.first { id !in it }
+            if (stillMinimized && key in latestOrder) extraction.animateTo(0f, tween(if (reducedMotion) 90 else 155))
+            else snapshotFlow { latestOrder }.first { key !in it }
         }
         bar.finishExtraction()
     }
@@ -569,13 +571,8 @@ internal fun ShellNavigationSurface(scene: ImmersiveScene) {
                 }
                 // Resize/readiness updates of live windows must not rebuild the minimized fan.
                 val visibleRecords by remember(visibleOrder, records) {
-                    derivedStateOf<Map<WindowId, WindowRecord>>(structuralEqualityPolicy()) {
-                        if (visibleOrder.isEmpty()) emptyMap() else {
-                            val current = records.value
-                            buildMap(visibleOrder.size) {
-                                for (id in visibleOrder) current[id]?.let { put(id, it) }
-                            }
-                        }
+                    derivedStateOf(structuralEqualityPolicy()) {
+                        visibleOrder.associateWith { key -> (key as? NavigationCardKey.Window)?.let { records.value[it.id] } }
                     }
                 }
                 ShellNavigationFan(visibleOrder, visibleRecords, bar, progress, reducedMotion,

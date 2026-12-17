@@ -319,7 +319,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
                 val target=if(release)navigationCardOnRay(aim()?:held.middleAim)else null
                 capture=null
                 scene.interactions.finish(ShellInputOwner.CONTENT_HOST)
-                if(target===held.target)scene.closeWindow((held.target.key as NavigationCardKey).id)
+                if(target===held.target)scene.closeNavigationCard(held.target.key as NavigationCardKey)
             } else {
                 if(action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_HOVER_MOVE) {
                     held.middleAim=aim()
@@ -912,7 +912,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         gazing=target
         target?.gazePosition=if(origin!=null && point!=null)target?.hit(origin,point)else null
         if(scene.host.workspace.inputSource==WorkspaceInputSource.SPATIAL)
-            scene.navigationBar.observeGazeCard((target?.key as? NavigationCardKey)?.id)
+            scene.navigationBar.observeGazeCard(target?.key as? NavigationCardKey)
     }
     /** The raw held-title transport owns terminal delivery once the wheel starts. */
     fun finishKeyboardTitleCapture(cancelled: Boolean=false) {

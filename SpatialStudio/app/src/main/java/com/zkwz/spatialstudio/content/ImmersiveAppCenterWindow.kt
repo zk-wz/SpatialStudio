@@ -23,7 +23,6 @@ import com.zkwz.spatialstudio.catalog.StoreCatalogSnapshot
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
 import com.zkwz.spatialstudio.catalog.StoreLibrary
-import com.zkwz.spatialstudio.catalog.StoreSource
 import com.zkwz.spatialstudio.content.store.*
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.runtime.api.WindowId
@@ -136,15 +135,12 @@ internal fun StoreManagementPage(store: StoreCatalogSnapshot, controller: StoreC
     category: StoreCategory, query: String, installedOnly: Boolean, grid: LazyStaggeredGridState,
     detailId: String?, onDetail: (String) -> Unit, onBack: () -> Unit,onboarding: AppCenterOnboarding?=null) {
     if (detailId == null) {
-        AppCenter(store, controller, category, query, { onDetail(it.desktopId) }, grid, installedOnly,onboarding)
+        AppCenter(store, controller, category, query, { onDetail(it.libraryKey) }, grid, installedOnly,onboarding)
         return
     }
     val library = remember(store) { StoreLibrary.items(store) }
     var retainedDetail by remember(detailId) { mutableStateOf<StoreItemSnapshot?>(null) }
-    val detailLibrary = remember(library, category) {
-        library.filter { if (category == StoreCategory.OTHER) it.source == StoreSource.LOCAL else it.source != StoreSource.LOCAL }
-    }
-    val detail = resolveManagementDetail(detailId, detailLibrary, retainedDetail)
+    val detail = resolveManagementDetail(detailId, library, retainedDetail)
     LaunchedEffect(detail) { if (detail != null) retainedDetail = detail }
     if (detail == null) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

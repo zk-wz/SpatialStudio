@@ -387,7 +387,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
     fun canMinimizeDemo(id: WindowId)=active && id==minimizeTargetId && lessonReady && scene.windows[id]?.minimized==false && !scene.windowExit.running(id)
     // Passive card targeting is shared with the regular fan; only the action has a lesson gate.
     fun canPreviewNavigationCard(id: WindowId)=teachingNavigation && isDemo(id)
-    fun canRestoreDemo(id: WindowId)=active && page==FullOnboardingPage.NAV_RESTORE && id==demoId && (lessonReady || scene.navigationBar.extracting==id) && scene.windows[id]?.minimized==true
+    fun canRestoreDemo(id: WindowId)=active && page==FullOnboardingPage.NAV_RESTORE && id==demoId && (lessonReady || scene.navigationBar.extracting?.id==id) && scene.windows[id]?.minimized==true
     fun forceMinimizeChrome(id: WindowId)=active && id==minimizeTargetId && currentTargetAlpha>0f
     private var managedPracticeIds by mutableStateOf<List<WindowId>>(emptyList())
     private var canopySeedIds by mutableStateOf<Map<WindowId,ShellCanopyWorkspace>>(emptyMap())
@@ -1225,7 +1225,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         if(phase!=Phase.VISIBLE)return
         val bar=scene.navigationBar
         val target=minimizeTargetId
-        if(target!=null && scene.windows[target]?.minimized==true && bar.cardInputEnabled(target)) {
+        if(target!=null && scene.windows[target]?.minimized==true && bar.cardInputEnabled(NavigationCardKey.Window(target))) {
             if(page==FullOnboardingPage.NAV_MINIMIZE_ONE)completeStep(FullOnboardingPage.NAV_MINIMIZED_INFO)
             else if(navMinimizeIndex+1==navPracticeIds.size)completeStep(FullOnboardingPage.NAV_RESTORE)
             else {
@@ -1236,7 +1236,7 @@ internal class FullSpaceOnboarding(private val scene: ImmersiveScene, enabled: B
         }
         if(page==FullOnboardingPage.NAV_RESTORE && demoId?.let {id ->
                 scene.windows[id]?.let {it.placed && !it.minimized && it.contentInteractive}==true &&
-                    scene.bodyRaster(id)?.contentFrameCommitted==true && bar.extracting==null && id !in bar.cardRecords
+                    scene.bodyRaster(id)?.contentFrameCommitted==true && bar.extracting==null && NavigationCardKey.Window(id) !in bar.cardRecords
             }==true)completeChapter()
     }
 

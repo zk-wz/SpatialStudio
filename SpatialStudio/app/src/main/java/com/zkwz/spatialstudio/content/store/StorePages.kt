@@ -202,11 +202,12 @@ fun StoreDetailPage(
                 ManagementSubheading(stringResource(R.string.management_details))
                 DetailInfo(stringResource(R.string.management_version),
                     (item.softwareVersion ?: item.version)?.takeIf(String::isNotBlank) ?: "—")
-                DetailInfo(stringResource(R.string.management_source), item.packageNames.joinToString().ifEmpty { stringResource(R.string.management_local_entry) })
+                DetailInfo(stringResource(R.string.management_source),
+                    if (item.managedAppImage) "AppImage" else item.packageNames.joinToString().ifEmpty { stringResource(R.string.management_local_entry) })
                 item.license?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_license), it) }
                 item.homepage?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_website), it) }
             }
-            val removable = item.installed && !protectedPkg && item.packageNames.isNotEmpty()
+            val removable = item.installed && !protectedPkg && (item.managedAppImage || item.packageNames.isNotEmpty())
             val shortcut = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.disabledReason == null
             if (removable || shortcut) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -277,13 +278,11 @@ fun RunningPage(
     installed: List<StoreItemSnapshot>,
 ) {
     val active = remember(windows, installed) { runningWindowItems(windows, installed) }
+    val background by graph.backgroundApps.items.collectAsStateWithLifecycle(initialValue = emptyList())
     var forceConfirmation by remember { mutableStateOf<com.zkwz.spatialstudio.runtime.api.WindowId?>(null) }
-    if (active.isEmpty()) {
-        ManagementBody(stringResource(R.string.management_no_windows))
-        return
-    }
     val listState = rememberLazyListState()
     LazyColumn(Modifier.fillMaxSize().workspaceScrollMotion(listState).managementScrollbar(listState).padding(end = 12.dp), state = listState) {
+        if (active.isEmpty()) item { ManagementBody(stringResource(R.string.management_no_windows)) }
         items(active, key = { it.windowId.raw }) { item ->
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -319,6 +318,24 @@ fun RunningPage(
                         }) { Text(stringResource(R.string.management_force_confirm)) }
                         ManagementButton(onClick = { forceConfirmation = null }) { Text(stringResource(R.string.management_cancel)) }
                     }
+                }
+            }
+        }
+        item {
+            Spacer(Modifier.height(20.dp))
+            ManagementSectionHeading(stringResource(R.string.management_background_apps))
+        }
+        if (background.isEmpty()) item { ManagementBody(stringResource(R.string.management_no_background_apps)) }
+        items(background, key = { it.id }) { app ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TrayAppIcon(graph, app)
+                ManagementSubheading(app.name, Modifier.weight(1f))
+                if (app.canShow) ManagementButton(onClick = { graph.backgroundApps.show(app) }) {
+                    Text(stringResource(R.string.management_show_window))
+                }
+                if (app.canQuit) ManagementButton(onClick = { graph.backgroundApps.quit(app) }) {
+                    Text(stringResource(R.string.management_quit_app))
                 }
             }
         }

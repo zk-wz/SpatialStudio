@@ -27,8 +27,9 @@ class NavigationAppShortcutsTest {
         val registered = item("registered", StoreSource.REGISTERED_LOCAL, installed = true)
         val snapshot = StoreCatalogSnapshot.EMPTY.copy(discover = listOf(unavailable, open),
             installed = listOf(open, builtin, local, registered, fileOnly))
-        val shortcuts = navigationShortcutItems(snapshot).associateBy(::navigationShortcutKey)
-        assertEquals(listOf(open, fileOnly, builtin, local, registered).associateBy(::navigationShortcutKey), shortcuts)
+        val shortcuts = navigationShortcutItems(snapshot).associateBy(StoreItemSnapshot::libraryKey)
+        assertEquals(mapOf(open.desktopId to open, fileOnly.desktopId to fileOnly, builtin.desktopId to builtin,
+            local.id to local, registered.desktopId to registered), shortcuts)
     }
 
     @Test fun localCardWithSameDesktopIdDoesNotReplaceSuppliedCard() {
@@ -36,7 +37,7 @@ class NavigationAppShortcutsTest {
         val local = item("local", StoreSource.LOCAL, installed = true).copy(desktopId = supplied.desktopId)
         val snapshot = StoreCatalogSnapshot.EMPTY.copy(discover = listOf(supplied), installed = listOf(supplied, local))
         assertEquals(mapOf(supplied.desktopId to supplied, local.id to local),
-            navigationShortcutItems(snapshot).associateBy(::navigationShortcutKey))
+            navigationShortcutItems(snapshot).associateBy(StoreItemSnapshot::libraryKey))
     }
 
     @Test fun heldIdentityRemainsStableWhenAPlacementAnimationHasNotCaughtUp() {

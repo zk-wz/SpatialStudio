@@ -229,7 +229,10 @@
     <string name="photo_quality_balanced">均衡</string>
     <string name="photo_quality_fine">高清</string>
     <string name="photo_environment_pending">转换中 · 点击取消</string>
-    <string name="full_navigation_no_minimized">当前没有最小化应用</string>
+    <string name="full_navigation_no_minimized">当前没有最小化或后台应用</string>
+    <string name="full_navigation_background">后台</string>
+    <string name="full_navigation_background_title">%1$s · 后台运行</string>
+    <string name="full_navigation_quit">退出 %1$s</string>
     <string name="full_onboarding_snap_title">学习窗口吸附</string>
     <string name="full_onboarding_snap_enable_hint">点击主窗口的吸附按钮，开启窗口吸附。</string>
     <string name="full_onboarding_snap_explain_hint">开启吸附后，可将窗口吸附到主窗口三个边缘。</string>
