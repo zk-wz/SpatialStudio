@@ -4,6 +4,18 @@
 
 本指南说明公开 GitCode 供给及指定应用的 Debug 本地服务。GitCode 发布与维护按[制品管理指南](GITCODE.md)执行。所有命令从项目根目录的 WSL2/Linux Bash 执行，本机参数写入不提交的 `spatialstudio.local.toml`。
 
+## 本地应用
+
+“全部”和搜索包含第三方应用，“其他应用”可单独筛选未收录的本地入口。Shared Space 和 Full Space 共用同一份列表。新增、修改或删除 `~/.local/share/applications`、`/usr/local/share/applications`、`/usr/share/applications` 下的 `.desktop` 入口后会自动刷新，无需重启或检查在线更新。仅将可执行文件放进 `~/Applications` 不会生成入口。
+
+### AppImage
+
+在首页最近使用/推荐应用下方选择「安装 AppImage 应用」，再从 Android 文件管理器或 Linux 主目录选择 `.AppImage`。支持原生 ARM64、Type 2（SquashFS）、带可执行 `AppRun` 和根目录 `.desktop` 的文件。只安装可信来源的软件，安装不会运行包内代码；首次打开时程序拥有当前 Linux 用户的文件访问权限。无需打开跨系统文件互传。
+
+安装只复制所选文件，原件保留。私有副本位于 `~/Applications/<桌面 ID>.AppImage`，安装入口位于 `~/.local/share/applications`。在「应用中心 → 全部」打开；选择相同桌面 ID 的新版文件可更新，详情页可卸载。不会覆盖同名的非托管入口或文件，也不删除应用自己的文档和设置。
+
+第三方启动器安装的 AppImage 仍由原启动器更新、卸载；它写入的桌面入口自动出现在列表里。普通启动从原文件按需解包，复用 `~/.cache/spatialstudio/appimage` 下的当前版本。原文件被移除或替换后，在下次解包、安装或卸载时回收未使用的旧版本。此流程不依赖 GitCode、在线目录或 pacman。
+
 ## 启动等待提示
 
 首页、应用中心、详情及 SpatialStudio 文件打开使用同一应用入口的启动反馈。`display[].attributes.launchNotice` 开启时显示五秒等待文案，然后按实际启动结果反馈。高开销应用首次启动时后台检查子进程限制。配置见[应用属性协作说明](../../AppCenterServer/apps/APP-ATTRIBUTES.md)。
@@ -175,6 +187,6 @@ python3 AppCenterServer/scripts/verify-bundles.py
 
 应用中心仅提供普通卸载；合集内容与更新规则见[合集契约](../../AppCenterServer/docs/bundle-contract.md)，搭建验证记录见[开发供给恢复记录](../../AppCenterServer/docs/bootstrap-validation.md)。
 
-## 后续规划
+## 目录更新和应用更新
 
-应用条目与展示内容继续随 APK 固定。未来通过 OTA 更新客户端/商店版本以增加或调整条目；当前仅保留规划，不实现 OTA 通道或远端动态下发条目。
+工作台 1.1 会按客户端版本获取[应用中心目录](../design/APP-CENTER-OTA.md)，确认后替换列表，不会自动升级已安装的软件。打开应用中心，点搜索框旁的「检查更新」可手动检查。已安装应用出现「可更新」时，详情页会展示当前和可用版本，按提示操作。自行导入的 AppImage 和第三方启动器管理的应用不走目录更新。
