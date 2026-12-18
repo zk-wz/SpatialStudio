@@ -3087,8 +3087,8 @@
       "source": "upstream/patches/usvg/0001-author-important-cascade.patch"
     },
     "reproduction/versions/manifest.json": {
-      "sha256": "2c7bc6e5ee07c52387bc9d50b4d3ae3a6b37e9537998522bec32b7fd2eadf74e",
-      "size": 18944,
+      "sha256": "b98a79d02968e4df3971111d8788d57e3fcbcd84fff76f95f0cb94e874a71b5f",
+      "size": 18946,
       "source": "versions/manifest.json"
     },
     "rootfs-manager/build.gradle.kts": {
@@ -3287,8 +3287,8 @@
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAppLauncher.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAudioComponent.kt": {
-      "sha256": "6850fe5e5515c5d202fc79debdeca16f6049d8c775481e4929176df8c6934530",
-      "size": 3841,
+      "sha256": "8051e103ebf11920dff6fb913e41cad216c8af01b4239f55c5a8e44c0285e1db",
+      "size": 4497,
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestAudioComponent.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/GuestBusObserver.kt": {
@@ -3407,8 +3407,8 @@
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/RuntimeForegroundService.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/RuntimeSupervisor.kt": {
-      "sha256": "48ac3d3f0fc1c20aedfeeedb183ba577702cefee036960c7640ad41339e7590f",
-      "size": 46701,
+      "sha256": "13ce69fd86598784a43c70aaa311a193ed69d2a88924c616f9ad438cff9b482f",
+      "size": 46639,
       "source": "SpatialStudio/runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/RuntimeSupervisor.kt"
     },
     "runtime-supervisor/src/main/kotlin/com/zkwz/spatialstudio/supervisor/SessionForegroundUse.kt": {
@@ -5832,8 +5832,8 @@
       "source": "SpatialStudio/translation/src/main/kotlin/com/zkwz/spatialstudio/translation/TranslationService.kt"
     }
   },
-  "prebuiltCommit": "0452508f02f24e14c706e75f6a0feff1fdaa738c",
-  "sourceCommit": "0452508f02f24e14c706e75f6a0feff1fdaa738c",
+  "prebuiltCommit": "25dd2eb56ce80a7a025e25d22b3441c6dd908780",
+  "sourceCommit": "25dd2eb56ce80a7a025e25d22b3441c6dd908780",
   "submodules": {
     "smithay": "96e0fa2652a075a8b83691d8e0ff12faeebf1f14"
   },

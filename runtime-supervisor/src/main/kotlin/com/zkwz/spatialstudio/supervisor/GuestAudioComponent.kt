@@ -8,8 +8,14 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.zip.ZipInputStream
 
 /** The supervised core always uses its matching modules. A distribution client keeps its own ABI. */
-internal class GuestAudioComponent(val revision: String, private val useBundledClient: Boolean) {
+internal class GuestAudioComponent(val revision: String, root: File, home: File?) {
     private val prefix = "/run/spatialdesktop/guest-audio/$revision"
+    private val nativeProtocol = root.resolve("usr/lib/pipewire-0.3/libpipewire-module-protocol-native.so")
+    private val clientConfigs = arrayOf(
+        root.resolve("usr/share/pipewire/client.conf"),
+        root.resolve("etc/pipewire/client.conf"),
+        home?.resolve(".config/pipewire/client.conf"),
+    )
     val serviceCommand = listOf("/usr/bin/bash", "$prefix/session.sh")
     val probeCommand = listOf("/usr/bin/timeout", "--kill-after=1s", "2s", "$prefix/bin/spatial-audio-ready")
     private val socketEnvironment = mapOf(
@@ -24,8 +30,15 @@ internal class GuestAudioComponent(val revision: String, private val useBundledC
     )
 
     fun configureClient(env: MutableMap<String, String>) {
-        env.putAll(if (useBundledClient) serviceEnvironment else socketEnvironment)
-        if (useBundledClient) {
+        // Packages can change within a session. Arch splits the native modules
+        // (libpipewire) from client.conf (pipewire). Keep the library and modules paired.
+        if (nativeProtocol.isFile) {
+            env.putAll(socketEnvironment)
+            if ("PIPEWIRE_CONFIG_DIR" !in env && clientConfigs.none { it?.isFile == true }) {
+                env["PIPEWIRE_CONFIG_DIR"] = prefix
+            }
+        } else {
+            env.putAll(serviceEnvironment)
             env["LD_LIBRARY_PATH"] = listOfNotNull(env["LD_LIBRARY_PATH"], "$prefix/client-lib").joinToString(":")
         }
         env["SPATIAL_AUDIO_COMPONENT"] = prefix

@@ -93,8 +93,7 @@ class RuntimeSupervisor internal constructor(
         val files = try { context.assets.list("guest-audio") } catch (_: java.io.IOException) { return null }
         val revision = files?.singleOrNull()?.removeSuffix(".zip") ?: return null
         val guest = paths.rootfsDir(rootfs.installedVersion())
-        return GuestAudioComponent(revision,
-            useBundledClient = !File(guest, "usr/lib/pipewire-0.3/libpipewire-module-protocol-native.so").isFile)
+        return GuestAudioComponent(revision, guest, sessionAccount?.hostHome(guest, paths.home))
     }
 
     /** Called inside the launcher's runtime-use lease, not inside the lifecycle actor. */
