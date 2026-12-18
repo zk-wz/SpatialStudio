@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.supervisor
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -10,6 +11,55 @@ import java.io.File
 class PipeWireRuntimeTest {
     @get:Rule
     val tmp = TemporaryFolder()
+
+    @Test
+    fun `installing libpipewire alone keeps playback configured without mixing module paths`() {
+        val root = tmp.newFolder("rootfs")
+        val component = GuestAudioComponent("test", root, null)
+        fun launch() = mutableMapOf("LD_LIBRARY_PATH" to "/opt/app").also(component::configureClient)
+
+        val bundled = launch()
+        assertTrue("PIPEWIRE_MODULE_DIR" in bundled)
+        val protocol = root.resolve("usr/lib/pipewire-0.3/libpipewire-module-protocol-native.so")
+        protocol.parentFile!!.mkdirs()
+        protocol.createNewFile()
+
+        val client = launch()
+        assertEquals("/run/spatialdesktop/guest-audio/test", client["PIPEWIRE_CONFIG_DIR"])
+        assertEquals("/opt/app", client["LD_LIBRARY_PATH"])
+        assertFalse("PIPEWIRE_MODULE_DIR" in client)
+        assertFalse("SPA_PLUGIN_DIR" in client)
+
+        protocol.delete()
+        assertEquals(bundled, launch())
+    }
+
+    @Test
+    fun `native clients keep application user and system configuration`() {
+        val root = tmp.newFolder("rootfs")
+        val home = tmp.newFolder("home")
+        val component = GuestAudioComponent("test", root, home)
+        val protocol = root.resolve("usr/lib/pipewire-0.3/libpipewire-module-protocol-native.so")
+        protocol.parentFile!!.mkdirs()
+        protocol.createNewFile()
+
+        val explicit = mutableMapOf("PIPEWIRE_CONFIG_DIR" to "/opt/app/pipewire")
+        component.configureClient(explicit)
+        assertEquals("/opt/app/pipewire", explicit["PIPEWIRE_CONFIG_DIR"])
+
+        for (config in listOf(
+            home.resolve(".config/pipewire/client.conf"),
+            root.resolve("etc/pipewire/client.conf"),
+            root.resolve("usr/share/pipewire/client.conf"),
+        )) {
+            config.parentFile!!.mkdirs()
+            config.createNewFile()
+            val env = mutableMapOf<String, String>()
+            component.configureClient(env)
+            assertFalse("PIPEWIRE_CONFIG_DIR" in env)
+            assertTrue(config.delete())
+        }
+    }
 
     @Test
     fun `new session removes stale endpoints and locks but preserves client state and host FIFO`() {
