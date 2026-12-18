@@ -249,6 +249,12 @@ internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPre
             RegionHeader(stringResource(region.pageLabel(ShellRegionPage.OPERATIONS)), region::closePanels, reducedMotion,closeEnabled=scene.acceptsInput)
             ShellDirectionalOperations(scene, state, reducedMotion)
             if (region.gestureControlsVisible) {
+                val track = state.mode == ShellDesktopMode.TILED
+                RegionHint(if (track) R.string.region_track_click else R.string.region_canopy_click)
+                RegionDivider()
+                Text(stringResource(R.string.region_keyboard_shortcuts), color = Color.White,
+                    style = PicoTheme.typography.bodyMedium)
+                RegionHint(if (track) R.string.region_track_keys else R.string.region_canopy_keys)
                 RegionDivider()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -263,9 +269,9 @@ internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPre
                     WorkspaceSwitch(checked = gestureEnabled, onCheckedChange = scene::setGestureEnabled,
                         enabled = scene.acceptsInput && !loading)
                 }
-                RegionGestureHint(if(state.mode==ShellDesktopMode.TILED) R.string.hand_control_track_help_text
+                RegionHint(if (track) R.string.hand_control_track_help_text
                     else R.string.hand_control_help_text)
-                RegionGestureHint(R.string.hand_control_recording_hint) {
+                RegionHint(R.string.hand_control_recording_hint) {
                     RegionTextButton(R.string.hand_control_open_recording, scene.host::openImmersiveGestureSettings,
                         Modifier.onGloballyPositioned {if(scene.onboarding.active)scene.onboarding.recordManagedRecordBounds(it.boundsInRoot())},enabled=scene.acceptsInput)
                 }
@@ -274,9 +280,9 @@ internal fun ShellRegionOperations(scene: ImmersiveScene, region: ShellRegionPre
     }
 }
 
-/** Both hint rows share the same leading glyph, inset and text column. */
+/** Keep the hint text aligned across input methods. */
 @Composable
-private fun RegionGestureHint(@StringRes label: Int, trailing: @Composable RowScope.() -> Unit = {}) {
+private fun RegionHint(@StringRes label: Int, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),

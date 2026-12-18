@@ -99,6 +99,7 @@ __attribute__((naked)) static void clone_clear_entry(void) {
         "svc #0");
 }
 static const char *guest_exe;
+static char appimage_source[32];
 
 // musl posix_spawn places a small child stack inside the suspended
 // parent's frame. Even a single SIGSYS plus path translation can run
@@ -190,6 +191,7 @@ static int equals(const char *a, const char *b) {
     return *a == *b;
 }
 
+#include "appimage.h"
 #include "vfs.h"
 #include "identity.h"
 #include "shm.h"
@@ -223,10 +225,11 @@ static __attribute__((noinline)) long working_directory(char *dst, size_t size) 
 // dispositions and CLOEXEC. Keep the selected image open across exec.
 static long open_program(const char *name, char *header) {
     char mapped[PATH_MAX];
-    const char *path = map_at(AT_FDCWD, name, mapped, 1);
+    const struct binding *mount = NULL;
+    const char *path = map_name(AT_FDCWD, name, mapped, 1, &mount);
     if ((long)path < 0) return (long)path;
-    struct link_lock lock = { .fd = -1 };
-    if (prefix_at(path, root_path, root_size)) {
+    struct link_lock lock = { .store = mount_store(mount), .fd = -1 };
+    if (path == mapped && lock.store) {
         int count = link_data(path, mapped, &lock);
         if (count < 0) return count;
     }
@@ -245,20 +248,20 @@ static long open_program(const char *name, char *header) {
     return n == -EISDIR ? -EACCES : n < 0 ? n : -ENOEXEC;
 }
 
-static __attribute__((noinline)) long execute(const char *guest_name, char *const *argv, long env) {
+static __attribute__((noinline)) long execute(const char *guest_name, char *const *argv, long env, int spawn) {
     const char *name = guest_name;
     if (equals(name, "/proc/self/exe")) name = guest_exe;
     _Alignas(Elf64_Ehdr) char line[257];
     long fd = open_program(name, line);
     if (fd < 0) return fd;
-    // Linux script invocation for the fixed shell launchers. Keep argv[1..]
-    // and pass the original guest pathname to the interpreter.
-    const char *script = NULL, *option = NULL;
+    static char *const empty[] = {"", NULL};
+    if (!argv || !*argv) argv = empty;
+    const char *input = NULL, *option = NULL;
     if (line[0] == '#' && line[1] == '!') {
-        invoke(SYS_close, fd, 0, 0, 0, 0);
         char *p = line + 2;
         while (*p == ' ' || *p == '\t') ++p;
-        script = name;
+        input = name;
+        ++argv; // Linux replaces the script's argv[0].
         name = p;
         while (*p && *p != '\n') ++p;
         while (p > name && (p[-1] == ' ' || p[-1] == '\t')) --p;
@@ -270,6 +273,14 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
             while (*p == ' ' || *p == '\t') ++p;
             option = p;
         }
+    } else if (appimage_type2((const unsigned char *)line) && !appimage_command(argv)) {
+        // guest-init needs the original argv[0] as well as the image pathname.
+        input = name;
+        name = "/sbin/guest-init";
+        option = "appimage-run";
+    }
+    if (input) {
+        invoke(SYS_close, fd, 0, 0, 0, 0);
         _Alignas(Elf64_Ehdr) char interpreter[257];
         fd = open_program(name, interpreter);
         if (fd < 0) return fd;
@@ -286,9 +297,21 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     int n = 0;
     while (argv[n]) ++n;
     const struct identity *who = current_identity();
-    char state[(8 + who->count) * 11];
+    // Neither argv nor the supplementary group list is bounded by the work stack.
+    size_t vector_bytes = (n + 12UL + mount_count) * sizeof(char *);
+    size_t bytes = vector_bytes + (8UL + who->count) * 11;
+    // A successful vfork child exec leaves its old mappings with the parent.
+    // Keep its original argument storage on the parent-reclaimed spawn stack.
+    _Alignas(void *) char local[spawn ? bytes : 1];
+    long mem = spawn ? (long)local :
+        invoke(SYS_mmap, 0, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1);
+    if (mem < 0) {
+        invoke(SYS_close, fd, 0, 0, 0, 0);
+        return mem;
+    }
+    const char **child = (void *)mem;
+    char *state = (char *)mem + vector_bytes;
     export_identity(state, who);
-    const char *child[n + 12 + mount_count];
     child[0] = name;
     child[1] = "child";
     child[2] = cursor;
@@ -298,13 +321,14 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     child[6] = peer_file;
     int pos = 7;
     for (int i = 0; i <= mount_count; ++i) child[pos++] = mount_args[i];
-    if (script) {
+    if (input) {
         child[pos++] = name;
         if (option) child[pos++] = option;
-        child[pos++] = script;
+        child[pos++] = input;
     }
-    for (int i = script && n ? 1 : 0; i <= n; ++i) child[pos++] = argv[i];
+    for (int i = 0; i <= n; ++i) child[pos++] = argv[i];
     long rc = invoke(SYS_execve, (long)"/proc/self/exe", (long)child, env, 0, 0);
+    if (!spawn) invoke(SYS_munmap, mem, bytes, 0, 0, 0);
     invoke(SYS_close, fd, 0, 0, 0, 0);
     return rc;
 }
@@ -393,8 +417,9 @@ static __attribute__((noinline)) void two_names(mcontext_t *mc, int nr, long dir
         mc->regs[0] = -EXDEV;
         return;
     }
-    if (prefix_at(path, root_path, root_size) && prefix_at(to, root_path, root_size)) {
-        mc->regs[0] = change_names(nr, path, to, nr == SYS_renameat ? 0 : mc->regs[4]);
+    const struct link_store *store = mount_store(src);
+    if (store && src == dst) {
+        mc->regs[0] = change_names(store, nr, path, to, nr == SYS_renameat ? 0 : mc->regs[4]);
         return;
     }
     mc->regs[0] = invoke(nr, dir, (long)path, dest, (long)to, mc->regs[4]);
@@ -482,10 +507,11 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     case SYS_lgetxattr: case SYS_lsetxattr: case SYS_llistxattr: case SYS_lremovexattr: {
         int follow = nr != SYS_lgetxattr && nr != SYS_lsetxattr &&
                      nr != SYS_llistxattr && nr != SYS_lremovexattr;
-        const char *name;
-        RESOLVE(name, AT_FDCWD, (const char *)mc->regs[0], mapped, follow);
-        struct link_lock lock = { .fd = -1 };
-        if (prefix_at(name, root_path, root_size)) {
+        const struct binding *mount = NULL;
+        const char *name = map_name(AT_FDCWD, (const char *)mc->regs[0], mapped, follow, &mount);
+        if ((long)name < 0) { mc->regs[0] = (long)name; return; }
+        struct link_lock lock = { .store = mount_store(mount), .fd = -1 };
+        if (name == mapped && lock.store) {
             int rc = link_data(name, mapped, &lock);
             if (rc < 0) { mc->regs[0] = rc; return; }
         }
@@ -528,6 +554,7 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     case SYS_fchownat: follow = !(mc->regs[4] & AT_SYMLINK_NOFOLLOW); break;
     case SYS_openat: case SYS_openat2: {
         long flags = mc->regs[2];
+        int plain = nr == SYS_openat;
         if (nr == SYS_openat2 && flags && mc->regs[3] >= sizeof(struct open_how)) {
             const struct open_how *how = (const void *)flags;
             // These modes give the kernel its own root. Expanding the path
@@ -541,8 +568,13 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
                 break;
             }
             flags = how->flags;
+            plain = !how->resolve;
         }
         follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+        // Only the embedded runtime reads its image here. Keep proc magic links
+        // kernel-owned, including no-follow, restricted and non-read opens.
+        if (appimage_source[0] && plain && follow && !(flags & (O_ACCMODE | O_PATH | O_CREAT | O_TRUNC)) &&
+            equals(path, "/proc/self/exe")) path = appimage_source;
         break;
     }
     }
@@ -550,7 +582,9 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
         two_names(mc, nr, dir, path, mapped, follow);
         return;
     }
-    RESOLVE(path, dir, path, mapped, follow);
+    const struct binding *mount = NULL;
+    path = map_name(dir, path, mapped, follow, &mount);
+    if ((long)path < 0) { mc->regs[0] = (long)path; return; }
     if (nr == SYS_readlinkat && mc->regs[3] &&
         (prefix_at(path, "/proc", 5) || (*path != '/' && directory_name(dir, mapped) >= 0 &&
                                         prefix_at(mapped, "/proc", 5)))) {
@@ -560,11 +594,10 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     int count = 0;
     if (!*path && (nr == SYS_statx || nr == SYS_newfstatat)
             && directory_name(dir, mapped) >= 0) count = stored_count(mapped);
-    struct link_lock lock = { .fd = -1 };
-    int local = prefix_at(path, root_path, root_size);
-    if (local) {
+    struct link_lock lock = { .store = mount_store(mount), .fd = -1 };
+    if (path == mapped && lock.store) {
         if (nr == SYS_unlinkat && !mc->regs[2]) {
-            mc->regs[0] = change_names(SYS_unlinkat, path, NULL, 0);
+            mc->regs[0] = change_names(lock.store, SYS_unlinkat, path, NULL, 0);
             return;
         }
         if (nr != SYS_unlinkat && nr != SYS_mkdirat && nr != SYS_mknodat)
@@ -592,7 +625,9 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     }
 }
 
-static void dispatch(int sig, siginfo_t *info, void *frame) {
+static void spawn_dispatch(int sig, siginfo_t *info, void *frame);
+
+static void dispatch(int sig, siginfo_t *info, void *frame, int spawn_stack) {
     mcontext_t *mc = &((ucontext_t *)frame)->uc_mcontext;
     int nr = info->si_syscall;
     if (info->si_code == SYS_SECCOMP && !info->si_errno && semaphores &&
@@ -695,7 +730,21 @@ static void dispatch(int sig, siginfo_t *info, void *frame) {
             return;
         }
         struct disposition saved = guest_sys;
-        long rc = invoke(SYS_rt_sigaction, SIGSYS, 0, 0, mc->regs[3], 0);
+        // Go registers SIGSYS on a per-thread alternate stack. Even the
+        // kernel's arm64 signal frame can overwrite a 2 KiB goroutine stack
+        // before dispatch starts. Mirror only the requested stack policy;
+        // the runtime still owns the actual entry point, mask and restorer.
+        struct disposition adjusted = runtime_sys;
+        long replacement = 0;
+        if (next && mc->regs[3] == sizeof adjusted.mask) {
+            unsigned long before = saved.handler > 1 ? saved.flags & SA_ONSTACK : 0;
+            unsigned long after = next->handler > 1 ? next->flags & SA_ONSTACK : 0;
+            if (before != after) {
+                adjusted.flags |= after;
+                replacement = (long)&adjusted;
+            }
+        }
+        long rc = invoke(SYS_rt_sigaction, SIGSYS, replacement, 0, mc->regs[3], 0);
         if (!rc && next) guest_sys = *next;
         if (!rc && previous) *previous = saved;
         mc->regs[0] = rc;
@@ -733,6 +782,8 @@ static void dispatch(int sig, siginfo_t *info, void *frame) {
             area->saved_x15 = mc->regs[15];
             area->stack = (stack_t){ .ss_sp = area + 1, .ss_size = SPAWN_BYTES - sizeof *area };
             area->action = runtime_sys;
+            // The suspended parent already owns and reclaims this dedicated stack.
+            area->action.handler = (unsigned long)spawn_dispatch;
             area->action.flags |= SA_ONSTACK;
             mc->regs[15] = addr;
         }
@@ -743,7 +794,7 @@ static void dispatch(int sig, siginfo_t *info, void *frame) {
         return;
     }
     if (info->si_syscall == SYS_execve) {
-        mc->regs[0] = execute((const char *)mc->regs[0], (char *const *)mc->regs[1], mc->regs[2]);
+        mc->regs[0] = execute((const char *)mc->regs[0], (char *const *)mc->regs[1], mc->regs[2], spawn_stack);
         return;
     }
     if (info->si_syscall == SYS_getcwd) {
@@ -753,15 +804,104 @@ static void dispatch(int sig, siginfo_t *info, void *frame) {
     file_call(mc, nr);
 }
 
+static void spawn_dispatch(int sig, siginfo_t *info, void *frame) {
+    dispatch(sig, info, frame, 1);
+}
+
+// Idle slots are a cache, not a limit on simultaneous calls. No thread-local
+// state: a nested trap must never borrow the interrupted call's stack.
+enum { WORK_BYTES = 128 * 1024, IDLE_STACKS = 8 };
+static long idle_stacks[IDLE_STACKS];
+
+static long take_stack(void) {
+    for (int i = 0; i < IDLE_STACKS; ++i) {
+        long addr = __atomic_exchange_n(&idle_stacks[i], 0, __ATOMIC_ACQUIRE);
+        if (addr) return addr;
+    }
+    return invoke(SYS_mmap, 0, WORK_BYTES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1);
+}
+
+static void put_stack(long addr) {
+    for (int i = 0; i < IDLE_STACKS; ++i) {
+        long empty = 0;
+        if (__atomic_compare_exchange_n(&idle_stacks[i], &empty, addr, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+            return;
+    }
+    invoke(SYS_munmap, addr, WORK_BYTES, 0, 0, 0);
+}
+
+__attribute__((used, noinline)) static void work_dispatch(int sig, siginfo_t *info, ucontext_t *ctx,
+                                                         const unsigned long *mask) {
+    if (mask) {
+        // SP has left the alternate stack. A subsequent SA_ONSTACK delivery
+        // would otherwise restart at its top and overwrite the live frame.
+        // rt_sigreturn restores uc_stack from the untouched original frame.
+        stack_t off = { .ss_flags = SS_DISABLE };
+        long rc = invoke(SYS_sigaltstack, (long)&off, 0, 0, 0, 0);
+        if (rc < 0) {
+            ctx->uc_mcontext.regs[0] = rc;
+            return;
+        }
+        rc = invoke(SYS_rt_sigprocmask, SIG_SETMASK, (long)mask, 0, sizeof *mask, 0);
+        if (rc < 0) {
+            ctx->uc_mcontext.regs[0] = rc;
+            return;
+        }
+    }
+    dispatch(sig, info, ctx, 0);
+}
+
+// AAPCS64: x19 survives the C call. Keep the old frame and LR on the
+// incoming stack, and restore SP before publishing the work stack for reuse.
+__attribute__((naked)) static void call_on_stack(int sig, siginfo_t *info, ucontext_t *ctx, const unsigned long *mask, long top) {
+    asm volatile(
+        "stp x19, x30, [sp, #-16]!\n"
+        "mov x19, sp\n"
+        "mov sp, x4\n"
+        "bl work_dispatch\n"
+        "mov sp, x19\n"
+        "ldp x19, x30, [sp], #16\n"
+        "ret");
+}
+
+static void signal_entry(int sig, siginfo_t *info, void *frame) {
+    ucontext_t *ctx = frame;
+    // Guest handlers and signal/clone bookkeeping stay on the kernel-selected stack.
+    if (info->si_code != SYS_SECCOMP || info->si_errno != LOCAL_EVENT ||
+        info->si_syscall == SYS_rt_sigaction || info->si_syscall == SYS_rt_sigprocmask ||
+        info->si_syscall == SYS_clone || info->si_syscall == SYS_clone3) {
+        dispatch(sig, info, frame, 0);
+        return;
+    }
+    long addr = take_stack();
+    if (addr < 0) {
+        ctx->uc_mcontext.regs[0] = addr;
+        return;
+    }
+    unsigned long previous, blocked = ~0UL;
+    int on_alt = (unsigned long)frame - (unsigned long)ctx->uc_stack.ss_sp < ctx->uc_stack.ss_size;
+    if (on_alt) {
+        long rc = invoke(SYS_rt_sigprocmask, SIG_BLOCK, (long)&blocked, (long)&previous, sizeof previous, 0);
+        if (rc < 0) {
+            put_stack(addr);
+            ctx->uc_mcontext.regs[0] = rc;
+            return;
+        }
+    }
+    call_on_stack(sig, info, ctx, on_alt ? &previous : NULL, addr + WORK_BYTES);
+    put_stack(addr);
+}
+
 #define FIELD(name) BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, name))
 #define PASS BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)
 #define WATCH(nr) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_##nr, 0, 1), \
     BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP | LOCAL_EVENT)
 
-void install_dispatch(int root, const char *exe, int inherited) {
+void install_dispatch(int root, const char *exe, int inherited, int image_fd) {
     guest_exe = exe;
+    if (image_fd >= 0) snprintf(appimage_source, sizeof appimage_source, "/proc/self/fd/%d", image_fd);
     close(root);
-    struct sigaction action = { .sa_sigaction = dispatch, .sa_flags = SA_SIGINFO | SA_NODEFER };
+    struct sigaction action = { .sa_sigaction = signal_entry, .sa_flags = SA_SIGINFO | SA_NODEFER };
     if (invoke(SYS_rt_sigaction, SIGSYS, 0, (long)&guest_sys, sizeof(unsigned long), 0)
             || sigaction(SIGSYS, &action, NULL)
             || invoke(SYS_rt_sigaction, SIGSYS, 0, (long)&runtime_sys, sizeof(unsigned long), 0)) {

@@ -4,8 +4,9 @@ static struct binding *mounts;
 static int mount_count;
 static char **mount_args;
 static size_t root_size;
-static const char *store_path;
-static size_t store_size;
+struct link_store { const char *path; size_t length; };
+static struct link_store root_links, home_links;
+static const struct binding *home_mount;
 
 static long directory_name(int dir, char *out);
 
@@ -14,8 +15,8 @@ void setup_paths(const char *root, char **args, int count) {
     root_size = strlen(root);
     mount_args = args;
     mount_count = count - 1;
-    store_path = args[0] + sizeof("--links=") - 1;
-    store_size = strlen(store_path);
+    root_links.path = args[0] + sizeof("--links=") - 1;
+    root_links.length = strlen(root_links.path);
     ++args;
     mounts = calloc(count, sizeof *mounts);
     for (int i = 0; i < mount_count; ++i) {
@@ -31,6 +32,15 @@ void setup_paths(const char *root, char **args, int count) {
             }
         }
         mounts[i] = (struct binding){guest, host, strchr(guest, ':') - guest, strlen(host), native};
+        if (!native && mounts[i].length == 5 && !memcmp(guest, "/home", 5)) {
+            // Home survives rootfs replacement. Keep its backing files outside both trees.
+            size_t n = mounts[i].host_length;
+            char *storage = malloc(n + sizeof ".srt-links");
+            memcpy(storage, host, n);
+            memcpy(storage + n, ".srt-links", sizeof ".srt-links");
+            home_links = (struct link_store){storage, n + sizeof ".srt-links" - 1};
+            home_mount = &mounts[i];
+        }
     }
 }
 
@@ -100,6 +110,11 @@ static long guest_name(char *out, const char *host) {
     if (best && append(out, &n, best->guest, best->length)) return -ENAMETOOLONG;
     if (append(out, &n, host + prefix, path_length(host + prefix))) return -ENAMETOOLONG;
     return n;
+}
+
+static const struct link_store *mount_store(const struct binding *mount) {
+    if (!mount) return &root_links;
+    return mount == home_mount ? &home_links : NULL;
 }
 
 #include "links.h"
@@ -205,7 +220,8 @@ static __attribute__((noinline)) const char *map_name(long dir, const char *path
         }
         if (n < PATH_MAX) {
             link[n] = 0;
-            if (in_store(link)) {
+            const struct link_store *store = mount_store(b);
+            if (store && target_store(link) == store) {
                 if (*p) return (void *)-ENOTDIR;
                 break;
             }

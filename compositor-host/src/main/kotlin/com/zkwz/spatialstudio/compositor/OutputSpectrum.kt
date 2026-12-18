@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.compositor
 
 import com.zkwz.spatialstudio.runtime.api.GuestSpectrum
+import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** The AudioTrack writer only copies bytes. Analysis and UI consumers cannot stall playback. */
@@ -16,7 +17,8 @@ internal class OutputSpectrum : GuestSpectrum {
         } }
     }
 
-    fun offer(pcm: ByteArray, count: Int) { current?.offer(pcm, count) }
+    /** AudioTrack has consumed [0, position). Leave the cursor there for the next FIFO read. */
+    fun offer(pcm: ByteBuffer) { current?.offer(pcm) }
 
     private class Session : Runnable {
         val listeners = CopyOnWriteArrayList<(FloatArray) -> Unit>()
@@ -28,11 +30,12 @@ internal class OutputSpectrum : GuestSpectrum {
         private var ended = false
 
         fun end() = synchronized(lock) { ended = true; lock.notify() }
-        fun offer(pcm: ByteArray, count: Int) = synchronized(lock) {
-            var start = 0
-            while (start < count) {
-                val n = minOf(count - start, partial.size - length)
-                pcm.copyInto(partial, length, start, start + n); start += n; length += n
+        fun offer(pcm: ByteBuffer) = synchronized(lock) {
+            pcm.flip()
+            while (pcm.hasRemaining()) {
+                val n = minOf(pcm.remaining(), partial.size - length)
+                pcm.get(partial, length, n)
+                length += n
                 if (length == partial.size) {
                     val swap = pending; pending = partial; partial = swap; length = 0; ready = true; lock.notify()
                 }

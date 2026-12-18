@@ -24,10 +24,18 @@ internal class ModelWindowStack {
             val live=windows.associateBy {it.id}
             near.removeAll {(normal,pin) ->live[normal]?.pinned!=false || live[pin]?.pinned!=true}
         }
+        // The usual frame has no pins. Sort a single copy, retaining family order at equal depth.
+        val ordinary=windows.filterNotTo(ArrayList(windows.size)) {it.pinned}
+        ordinary.sortWith(byDepth)
+        if (ordinary.size == windows.size && background.isEmpty() && foreground.isEmpty() &&
+            feedback.isEmpty() && container == null) {
+            if (base.size == ordinary.size && ordinary.indices.all { base[it] == ordinary[it].id }) return base
+            return ordinary.map { it.id }
+        }
         val pins=windows.filter {it.pinned}
         val buckets=List(pins.size+1) {mutableListOf<Any>()}
         // Ordinary-to-ordinary layering keeps physical depth; focus still governs their feathering.
-        for(window in windows.filterNot {it.pinned}.sortedByDescending {it.sortDepth.takeIf(Float::isFinite)?:0f}) {
+        for(window in ordinary) {
             var passed=0
             var blocked=false
             for(pin in pins) {
@@ -56,8 +64,8 @@ internal class ModelWindowStack {
 
     fun update(desired: List<Any>,pinned: Set<Any>,now: Long,container: ModelContainerPolicy? = null,
         overlaps: (Any,Any)->Boolean) {
-        // With no policy or active blend, the published order already covers the live set.
-        if(container==null && incoming==null && base==desired) {presentationPins=pinned;return}
+        // desired already includes the current groups. Never skip an active blend, even on reversal.
+        if(incoming==null && base==desired) {presentationPins=pinned;return}
         val live=desired.toSet()
         presentationPins=(presentationPins+pinned).intersect(live)
         fun reconcile(order: List<Any>): List<Any> {
@@ -125,6 +133,9 @@ internal class ModelWindowStack {
     private fun clearIncoming() {incoming=null;incomingFamilies=emptySet();blend=0f}
     fun reset() {near.clear();presentationPins=emptySet();base=emptyList();next=emptyList();clearIncoming()}
     companion object {
+        private val byDepth=Comparator<Window> { a,b ->
+            (if(b.sortDepth.isFinite()) b.sortDepth else 0f).compareTo(if(a.sortDepth.isFinite()) a.sortDepth else 0f)
+        }
         const val ENTER_GAP_M=.8f
         const val ENTER_RATIO=.6f
         const val EXIT_GAP_M=.55f

@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import com.pico.spatial.ui.foundation.dsl.Form
 import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
 import com.pico.spatial.ui.foundation.dsl.WindowContainer
@@ -65,7 +66,15 @@ fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
         enableMaterialBackground = false,
         targetActivity = LinuxContainerActivity::class.java,
     ) {
-        (LocalContext.current as LinuxContainerActivity).LinuxContent()
+        val density = LocalDensity.current
+        (LocalContext.current as LinuxContainerActivity).LinuxContent { modifier, bounds ->
+            with(density) {
+                modifier.windowConstraints(
+                    minWidth = bounds.minWidth.toDp(), maxWidth = bounds.maxWidth.toDp(),
+                    minHeight = bounds.minHeight.toDp(), maxHeight = bounds.maxHeight.toDp(),
+                )
+            }
+        }
     }
 
     WindowContainer(

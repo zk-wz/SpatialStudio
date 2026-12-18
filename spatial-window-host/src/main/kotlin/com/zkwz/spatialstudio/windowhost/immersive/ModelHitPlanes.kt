@@ -9,16 +9,16 @@ import com.zkwz.spatialstudio.windowhost.ModelHitTriangle.Point
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.*
 
-/** Radius in the Stage owner frame enclosing the full rectangle and its collision thickness. */
 internal fun placementAccessoryUsesPhysicalHits(source: Any, receiver: Any, sourcePinned: Boolean, receiverPinned: Boolean,
     sourceWidgetMenu: Boolean = false, receiverWidgetMenu: Boolean = false): Boolean =
     (source is ModelPlacementToolbarKey || receiver is ModelPlacementToolbarKey || sourceWidgetMenu || receiverWidgetMenu) &&
         !sourcePinned && !receiverPinned
 
+/** Radius in the Stage owner frame enclosing the full rectangle and its collision thickness. */
 internal fun modelHitRayReach(origin: Vector3,u: Vector3,v: Vector3,depthM: Float): Float {
     fun lengthSquared(p: Vector3) = p.x*p.x+p.y*p.y+p.z*p.z
     val right=origin+u
-    return sqrt(maxOf(lengthSquared(origin),lengthSquared(right),lengthSquared(origin+v),lengthSquared(right+v)))+depthM
+    return sqrt(max(max(lengthSquared(origin),lengthSquared(right)),max(lengthSquared(origin+v),lengthSquared(right+v))))+depthM
 }
 
 /**
@@ -119,6 +119,55 @@ internal class ModelHitBoxes<T : Any>(private val retire: (T)->Unit) : AutoClose
     }
 }
 
+/** Local inputs belong to one immutable layout. Always sample all three in Stage space, including
+ * on a late layout tick: a parent's motion need not change the member's local transform. */
+internal class ModelHitPlaneSample(center: Vector3,geometry: ModelGeometry) {
+    val lowerLeft=center+Vector3(-geometry.widthM/2,-geometry.heightM/2,0f)
+    val lowerRight=center+Vector3(geometry.widthM/2,-geometry.heightM/2,0f)
+    val upperLeft=center+Vector3(-geometry.widthM/2,geometry.heightM/2,0f)
+    private var right=Vector3.ZERO
+    private var top=Vector3.ZERO
+    var origin=Vector3.ZERO;private set
+    var u=Vector3.ZERO;private set
+    var v=Vector3.ZERO;private set
+    private var uu=0f
+    private var uv=0f
+    private var vv=0f
+    private var denominator=0f
+    private var inverseU=Vector3.ZERO
+    private var inverseV=Vector3.ZERO
+    private var normal=Vector3.ZERO
+    private var valid=false
+    private var prepared=false
+
+    // SDK Vector3.equals uses an epsilon. Even sub-quantum motion must be available to a
+    // projection triggered by a different member, a priority change or the next eye bucket.
+    private fun Vector3.sameBits(other: Vector3)=x.toRawBits()==other.x.toRawBits() &&
+        y.toRawBits()==other.y.toRawBits() && z.toRawBits()==other.z.toRawBits()
+
+    fun update(a: Vector3,b: Vector3,c: Vector3): Boolean {
+        if(valid && origin.sameBits(a) && right.sameBits(b) && top.sameBits(c))return true
+        origin=a;right=b;top=c
+        u=b-a;v=c-a
+        uu=dot(u,u);uv=dot(u,v);vv=dot(v,v)
+        denominator=uu*vv-uv*uv
+        prepared=false
+        valid=denominator.isFinite() && denominator>1e-12f && origin.x.isFinite() && origin.y.isFinite() && origin.z.isFinite()
+        return valid
+    }
+
+    private fun dot(a: Vector3,b: Vector3)=a.x*b.x+a.y*b.y+a.z*b.z
+    fun prepareProjection() {
+        if(prepared)return
+        val cross=Vector3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x)
+        inverseU=(u*vv-v*uv)*(1f/denominator)
+        inverseV=(v*uu-u*uv)*(1f/denominator)
+        normal=cross*(1f/sqrt(dot(cross,cross)))
+        prepared=true
+    }
+    fun local(p: Vector3): Vector3 {val q=p-origin;return Vector3(dot(q,inverseU)-.5f,dot(q,inverseV)-.5f,dot(q,normal))}
+}
+
 /** Real Stage colliders, with higher-priority apertures removed before the platform raycast. */
 internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable {
     /** Full ordered signature, not a hash. Swap the filled buffer into place only after a successful apply. */
@@ -179,45 +228,52 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val cornerCoverage: ((Boolean,Boolean)->Unit)?) {
         val windowFamily=isWindowMotionFamily(family)
         val uuid=entity.getUUID()
+        val depthTip=center+Vector3(0f,0f,depthM)
         var signature=Signature()
         var resource: Resource?=null
         var boxes: ModelHitBoxes<Resource>?=null
         var carved: Carved?=null
         var outlines: List<List<Offset>>?=null
         var polygons: List<List<Point>>?=null
+        var plane: Plane?=null
     }
-    private class Plane(val member: Member,val geometry: ModelGeometry,val origin: Vector3,val u: Vector3,val v: Vector3,
-        val mask: ModelHitMask,val outlines: List<List<Offset>>?) {
-        val foregroundResize=member.foregroundResize() && !mask.empty
-        val order=member.order()
+    private class Plane(val member: Member,val geometry: ModelGeometry) {
+        private val sample=ModelHitPlaneSample(member.center,geometry)
+        val origin get()=sample.origin
+        val u get()=sample.u
+        val v get()=sample.v
+        var mask=ModelHitMask.FULL
+        var outlines: List<List<Offset>>?=null
+        var foregroundResize=false
+        var order=0L
         val windowBody=member.windowBody || member.pointerSupport==ModelPointerSupport.BODY_MARGIN
         var viewBounds: androidx.compose.ui.geometry.Rect?=null
         var pinned=false
-        private fun dot(a: Vector3,b: Vector3)=a.x*b.x+a.y*b.y+a.z*b.z
-        private val uu=dot(u,u)
-        private val uv=dot(u,v)
-        private val vv=dot(v,v)
-        private val denominator=uu*vv-uv*uv
-        val valid=denominator.isFinite() && denominator>1e-12f && origin.x.isFinite() && origin.y.isFinite() && origin.z.isFinite()
-        private var inverseU=Vector3.ZERO
-        private var inverseV=Vector3.ZERO
-        private var normal=Vector3.ZERO
-        private var eye=Vector3.ZERO
-        // Only valid occluders on a changed frame need the aperture's inverse and normal.
-        fun prepareProjection(viewer: Vector3) {
-            val cross=Vector3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x)
-            inverseU=(u*vv-v*uv)*(1f/denominator)
-            inverseV=(v*uu-u*uv)*(1f/denominator)
-            normal=cross*(1f/sqrt(dot(cross,cross)))
-            eye=local(viewer)
+        var eye=Vector3.ZERO
+        // Preserve origin + (corner - origin) rounding for the ray extent and every projection.
+        var endU=Vector3.ZERO
+        var endV=Vector3.ZERO
+        fun refresh(): Boolean {
+            outlines=member.hitPolygons?.invoke()
+            val entity=member.entity
+            val a=entity.convertPositionTo(sample.lowerLeft,null)
+            val b=entity.convertPositionTo(sample.lowerRight,null)
+            val c=entity.convertPositionTo(sample.upperLeft,null)
+            mask=member.hitMask?.invoke() ?: ModelHitMask.FULL
+            foregroundResize=member.foregroundResize() && !mask.empty
+            order=member.order()
+            return sample.update(a,b,c)
         }
-        fun local(p: Vector3): Vector3 {val q=p-origin;return Vector3(dot(q,inverseU)-.5f,dot(q,inverseV)-.5f,dot(q,normal))}
+        fun prepareProjection(viewer: Vector3) {
+            sample.prepareProjection()
+            eye=sample.local(viewer)
+        }
 
         fun projectedOverlap(receiver: Plane,outline: List<Offset>? = null,
             acrossDepth: Boolean = false): ModelOverlapRegion {
-            val a=local(receiver.origin)
-            val u=local(receiver.origin+receiver.u)-a
-            val v=local(receiver.origin+receiver.v)-a
+            val a=sample.local(receiver.origin)
+            val u=sample.local(receiver.endU)-a
+            val v=sample.local(receiver.endV)-a
             val receiverInFront = if (acrossDepth) null else true
             if(mask.full)return ModelOcclusionProjection(eye,a,u,v,.5f,.5f,outline).region(receiverInFront)
             val center=Vector3((mask.left+mask.right-1f)/2f,(mask.bottom+mask.top-1f)/2f,0f)
@@ -301,6 +357,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private fun retire(resource: Resource) {retired+=resource to (scene.presentationFrame+2)}
     private fun deactivate(member: Member) {
+        member.plane=null
         setShape(member,null)
         member.carved?.hide()
         // Invalidate even a matching quantized aperture. Restoration must project and apply anew.
@@ -339,20 +396,15 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             }
             return
         }
-        val planes=members.values.mapNotNull {member ->
-            if(controlsOnly && member.windowFamily)return@mapNotNull null
+        var active=0
+        for(member in members.values) {
+            if(controlsOnly && member.windowFamily)continue // suspendWindows withdrew their planes.
             val g=member.geometry()?.takeIf {member.visible()}
-            val outlines=if(g!=null)member.hitPolygons?.invoke()else null
-            if(g==null) {if(!member.signature.empty)deactivate(member);null}
-            else {
-                val a=member.entity.convertPositionTo(member.center+Vector3(-g.widthM/2,-g.heightM/2,0f),null)
-                val b=member.entity.convertPositionTo(member.center+Vector3(g.widthM/2,-g.heightM/2,0f),null)
-                val c=member.entity.convertPositionTo(member.center+Vector3(-g.widthM/2,g.heightM/2,0f),null)
-                val mask=member.hitMask?.invoke() ?: ModelHitMask.FULL
-                Plane(member,g,a,b-a,c-a,mask,outlines).takeIf {it.valid}.also {if(it==null && !member.signature.empty)deactivate(member)}
-            }
+            val plane=if(g==null)null else member.plane?.takeIf {it.geometry===g} ?: Plane(member,g)
+            member.plane=plane?.takeIf {it.refresh()}
+            if(member.plane!=null)active++ else if(!member.signature.empty)deactivate(member)
         }
-        ModelRenderTrace.counter("ss.hit.active_planes",planes.size.toLong())
+        ModelRenderTrace.counter("ss.hit.active_planes",active.toLong())
         val order=scene.inputOrderSnapshot()
         val state=sceneScratch.apply {
             clear()
@@ -362,7 +414,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             add((viewer.x/HIT_VIEWER_QUANTUM_M).roundToInt())
             add((viewer.y/HIT_VIEWER_QUANTUM_M).roundToInt())
             add((viewer.z/HIT_VIEWER_QUANTUM_M).roundToInt())
-            planes.forEach {p ->
+            for(member in members.values) {
+                val p=member.plane ?: continue
                 add(java.lang.System.identityHashCode(p.member));add(p.order.hashCode())
                 add(p.geometry.widthM.toBits());add(p.geometry.heightM.toBits())
                 add(p.mask.left.toBits());add(p.mask.bottom.toBits());add(p.mask.right.toBits());add(p.mask.top.toBits())
@@ -376,7 +429,10 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             }
         }
         if(controlsOnly==windowsSuspended && state.matches(previous))return
+        val planes=members.values.mapNotNullTo(ArrayList<Plane>(active)) {it.plane}
         for(plane in planes) {
+            plane.endU=plane.origin+plane.u
+            plane.endV=plane.origin+plane.v
             plane.pinned=scene.occlusion.priority.isPinned(plane.member.family)
             plane.viewBounds=modelHitViewBounds(viewer,plane.origin,plane.u,plane.v,plane.outlines)
         }
@@ -397,15 +453,15 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val occluders=planes.filter {it.member.pointerSupport==null && (it.mask.full || it.foregroundResize || it.windowBody && !it.mask.empty)}
         val focusedOverlaps=mutableMapOf<WindowId,Boolean>()
         occluders.forEach {it.prepareProjection(viewer)}
-        // Geometry is already being sampled for the real collision leaves. Cache only its reach;
-        // pointer packets do not enumerate windows or rebuild the clipping/collision resources.
+        // The three Stage points don't determine the owner's frame or the member's Z scale.
+        // Keep sampling both on a changed signature, never per pointer packet.
         rayReachM=planes.maxOfOrNull {plane ->
             val a=scene.owner.convertPositionFrom(plane.origin,null)
-            val u=scene.owner.convertPositionFrom(plane.origin+plane.u,null)-a
-            val v=scene.owner.convertPositionFrom(plane.origin+plane.v,null)-a
+            val u=scene.owner.convertPositionFrom(plane.endU,null)-a
+            val v=scene.owner.convertPositionFrom(plane.endV,null)-a
             val member=plane.member
             val centre=member.entity.convertPositionTo(member.center,scene.owner)
-            val depth=member.entity.convertPositionTo(member.center+Vector3(0f,0f,member.depthM),scene.owner)-centre
+            val depth=member.entity.convertPositionTo(member.depthTip,scene.owner)-centre
             modelHitRayReach(a,u,v,sqrt(depth.x*depth.x+depth.y*depth.y+depth.z*depth.z))
         }?:0f
         try {
@@ -494,6 +550,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
                 com.zkwz.spatialstudio.diagnostics.LogLevel.ERROR,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
                 "model_hit_geometry",result="failed",fields=mapOf("reason" to error.javaClass.simpleName))
+        } finally {
+            for(source in occluders)source.eye=Vector3.ZERO
         }
     }
     private fun subtractProjected(pieces: List<List<Point>>,region: ModelOverlapRegion): List<List<Point>> {

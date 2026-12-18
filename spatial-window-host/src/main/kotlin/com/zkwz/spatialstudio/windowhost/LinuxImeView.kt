@@ -40,7 +40,8 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
         private set
     private var purpose = 0
     private var hint = 0
-    private var connection: LinuxInputConnection? = null
+    internal var connection: LinuxInputConnection? = null
+        private set
     private var needsRestart = false
     private var cursor by mutableStateOf<ImeCursorGeometry?>(null)
     internal var candidateCursor by mutableStateOf<RectF?>(null)
@@ -52,7 +53,8 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private var
             RectF(bounds[0] + location[0], bounds[1] + location[1], bounds[2] + location[0], bounds[3] + location[1])
         } else null
     }
-    private var keyboardMode = LinuxKeyboardMode.HIDDEN
+    internal var keyboardMode = LinuxKeyboardMode.HIDDEN
+        private set
     private var inputMethod = LinuxInputMethod.SYSTEM
     private var finishingSettings = false
     internal fun commitTextToSink(sink: LinuxImeSink, text: String) {

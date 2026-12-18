@@ -190,6 +190,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     fun retired(id: WindowId) { landings.remove(id); leases.remove(id)?.close() }
 
     fun groups(): Map<WindowId, ModelWindowGroup> {
+        if (enabled.isEmpty()) return emptyMap()
         val byMain = attachments.entries.groupBy { it.value.slot.main }
         return buildMap {
             for (main in enabled.keys) {
@@ -259,7 +260,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
                 fields=mapOf("page" to guide.page.name,"expected_edge" to (guide.snapTargetEdge?.name?:"none"),
                     "displayed_edge" to (candidate?.slot?.edge?.name?:"none"),"release_edge" to (resolved?.first?.slot?.edge?.name?:"none"),
                     "relation_edge" to (edge(window.id)?.name?:"none"),"source_alpha" to window.desktopAlpha.toString(),
-                    "source_placed" to window.placed.toString(),"source_enabled" to window.root.enabled.toString(),"reason" to reason))
+                    "source_placed" to window.placed.toString(),"source_enabled" to window.root.enabledInHierarchy.toString(),"reason" to reason))
         }
         clearPreview()
         dragStart = null
@@ -368,7 +369,7 @@ internal class ShellWindowSnap(private val scene: ImmersiveScene) : AutoCloseabl
     private fun available(slot: Slot, window: WindowId) =
         enabled(slot.main) && canReceive(slot.main) &&
             shellSnapSlotAvailable(window, attachments.entries.firstOrNull { it.value.slot == slot }?.key)
-    private fun shown(window: ModelWindow) = window.placed && !window.minimized && window.root.enabled && window.desktopAlpha > .001f
+    private fun shown(window: ModelWindow) = window.placed && !window.minimized && window.root.enabledInHierarchy && window.desktopAlpha > .001f
     private fun userMinimized(id: WindowId) =
         scene.host.workspace.metadata.get(id, ShellMetadata.windowOptions)?.minimized == true
 

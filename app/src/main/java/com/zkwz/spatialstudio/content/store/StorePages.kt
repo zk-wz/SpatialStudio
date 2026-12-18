@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.width
 import com.zkwz.spatialstudio.content.ManagementButton
 import com.zkwz.spatialstudio.content.ManagementBody
+import com.zkwz.spatialstudio.content.ManagementPrompt
 import com.zkwz.spatialstudio.content.ManagementControlText
 import com.zkwz.spatialstudio.content.ManagementSectionHeading
 import com.zkwz.spatialstudio.content.ManagementSubheading
@@ -183,6 +184,11 @@ fun StoreDetailPage(
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(
                 if (workspaceUsesRaster()) ManagementOutline else PicoTheme.colorScheme.dividerLine))
+            item.availableUpdate?.let { target ->
+                DetailSection(stringResource(R.string.management_app_update_available),
+                    stringResource(R.string.management_app_update_versions, item.installedPackageVersion.orEmpty(), target))
+                ManagementBody(stringResource(R.string.management_app_update_steps))
+            }
             if (item.description.isNotBlank() || item.communityClient || item.notice.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (item.description.isNotBlank()) DetailSection(stringResource(R.string.management_intro),
@@ -196,22 +202,50 @@ fun StoreDetailPage(
                 ManagementSubheading(stringResource(R.string.management_details))
                 DetailInfo(stringResource(R.string.management_version),
                     (item.softwareVersion ?: item.version)?.takeIf(String::isNotBlank) ?: "—")
-                DetailInfo(stringResource(R.string.management_source), item.packageNames.joinToString().ifEmpty { stringResource(R.string.management_local_entry) })
+                DetailInfo(stringResource(R.string.management_source),
+                    if (item.managedAppImage) "AppImage" else item.packageNames.joinToString().ifEmpty { stringResource(R.string.management_local_entry) })
                 item.license?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_license), it) }
                 item.homepage?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_website), it) }
             }
-            if (item.installed && !protectedPkg && item.packageNames.isNotEmpty()) {
+            val removable = item.installed && !protectedPkg && (item.managedAppImage || item.packageNames.isNotEmpty())
+            val shortcut = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.disabledReason == null
+            if (removable || shortcut) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ManagementButton(onClick = { controller.requestRemove(item) }, enabled = !tx.inFlight,
-                        tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_uninstall)) }
-
+                    if (shortcut) ShortcutButton(item)
+                    if (removable) UninstallButton(item, enabled = !tx.inFlight) { controller.requestRemove(item) }
                 }
-            } else if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN) {
+            }
+            if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN) {
                 ManagementBody(stringResource(R.string.management_builtin_app))
             }
             Spacer(Modifier.height(8.dp))
     }
 
+}
+
+@Composable
+private fun UninstallButton(item: StoreItemSnapshot, enabled: Boolean, onUninstall: () -> Unit) {
+    var confirming by remember(item.appId, item.desktopId, item.packageNames) { mutableStateOf(false) }
+    val label = stringResource(R.string.management_uninstall)
+    ManagementButton(onClick = { confirming = true }, enabled = enabled, tone = ManagementButtonTone.DANGER) {
+        Text(label)
+    }
+    if (confirming) {
+        ManagementPrompt(
+            title = stringResource(R.string.management_uninstall_title),
+            onDismiss = { confirming = false },
+            confirmLabel = label,
+            confirmTone = ManagementButtonTone.DANGER,
+            confirmEnabled = enabled,
+            dismissFirst = true,
+            onConfirm = {
+                confirming = false
+                onUninstall()
+            },
+        ) {
+            ManagementBody(stringResource(R.string.management_uninstall_question, item.name))
+        }
+    }
 }
 
 private val NoticeInk = Color(0xFF925D60) // design-style: fixed-figma-color legacy-notice-ink
@@ -244,13 +278,11 @@ fun RunningPage(
     installed: List<StoreItemSnapshot>,
 ) {
     val active = remember(windows, installed) { runningWindowItems(windows, installed) }
+    val background by graph.backgroundApps.items.collectAsStateWithLifecycle(initialValue = emptyList())
     var forceConfirmation by remember { mutableStateOf<com.zkwz.spatialstudio.runtime.api.WindowId?>(null) }
-    if (active.isEmpty()) {
-        ManagementBody(stringResource(R.string.management_no_windows))
-        return
-    }
     val listState = rememberLazyListState()
     LazyColumn(Modifier.fillMaxSize().workspaceScrollMotion(listState).managementScrollbar(listState).padding(end = 12.dp), state = listState) {
+        if (active.isEmpty()) item { ManagementBody(stringResource(R.string.management_no_windows)) }
         items(active, key = { it.windowId.raw }) { item ->
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -286,6 +318,24 @@ fun RunningPage(
                         }) { Text(stringResource(R.string.management_force_confirm)) }
                         ManagementButton(onClick = { forceConfirmation = null }) { Text(stringResource(R.string.management_cancel)) }
                     }
+                }
+            }
+        }
+        item {
+            Spacer(Modifier.height(20.dp))
+            ManagementSectionHeading(stringResource(R.string.management_background_apps))
+        }
+        if (background.isEmpty()) item { ManagementBody(stringResource(R.string.management_no_background_apps)) }
+        items(background, key = { it.id }) { app ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TrayAppIcon(graph, app)
+                ManagementSubheading(app.name, Modifier.weight(1f))
+                if (app.canShow) ManagementButton(onClick = { graph.backgroundApps.show(app) }) {
+                    Text(stringResource(R.string.management_show_window))
+                }
+                if (app.canQuit) ManagementButton(onClick = { graph.backgroundApps.quit(app) }) {
+                    Text(stringResource(R.string.management_quit_app))
                 }
             }
         }

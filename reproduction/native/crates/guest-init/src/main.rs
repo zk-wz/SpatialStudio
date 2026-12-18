@@ -2,6 +2,8 @@
 //! Single-threaded Linux session root and protocol writer.
 //! Usage: guest-init <control-socket-path>
 
+#[cfg(unix)]
+mod appimage;
 mod exec_helpers;
 #[cfg(unix)]
 mod host_open;
@@ -934,6 +936,8 @@ fn main() {
             .unwrap_or(false);
         if invoked_as_su {
             unix_main::su_mode();
+        } else if let Some(status) = appimage::dispatch() {
+            std::process::exit(status);
         } else {
             unix_main::run();
         }

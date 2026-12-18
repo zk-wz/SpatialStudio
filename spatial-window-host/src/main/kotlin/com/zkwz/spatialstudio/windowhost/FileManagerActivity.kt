@@ -41,7 +41,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.doOnLayout
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.ViewModelProvider
 import com.pico.spatial.ui.design.*
 import com.pico.spatial.ui.platform.stub.delegate.SpatialActivityDelegate
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
@@ -55,7 +54,7 @@ class FileManagerActivity : ComponentActivity() {
     private val spatialDelegate: SpatialActivityDelegate by spatialActivityDelegate()
     private var id: WindowId? = null
     private val provider get() = applicationContext as SpatialWindowHostProvider
-    private val model by lazy { ViewModelProvider(this)[FileManagerModel::class.java] }
+    private lateinit var model: FileManagerModel
     private var keyboard: HostPcKeyboardController? = null
     private var pathEditing = false
     internal val screenshotSave = ScreenshotSave(this)
@@ -80,7 +79,7 @@ class FileManagerActivity : ComponentActivity() {
         if (raw.isNullOrBlank()) { finish(); return }
         val windowId = WindowId(raw)
         id = windowId
-        model.directory = model.repository.normalize(savedInstanceState?.getString("directory") ?: data.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: model.repository.homePath)
+        model = provider.windowHost.contentSessions.files(windowId, savedInstanceState?.getString("directory") ?: data.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "~")
         bindWindowLabel(provider.windowHost.registry, windowId)
         provider.windowHost.registry.onContainerOpened(windowId)
         zoom = SharedNativeZoom(this, provider.windowHost, windowId, data.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX))

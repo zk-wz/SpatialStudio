@@ -68,21 +68,18 @@ impl L1TextureCache {
         }
     }
 
-    pub fn get(&self, key: &ObjectId) -> Option<GlesTexture> {
-        self.map.get(key).and_then(|entry| entry.texture.clone())
-    }
-
-    /// Process-local monotonically assigned identity, never a raw pointer or
-    /// client-local protocol id. Identity bookkeeping shares the cache bound.
-    pub fn buffer_id(&mut self, key: &ObjectId, alive: bool) -> u64 {
-        if let Some(entry) = self.map.get(key) {
-            return entry.buffer_id;
+    /// Look up both identity and allocation in one probe. A hit still requires
+    /// a fresh acquire and upload, even when the damage list is empty.
+    fn lookup(&mut self, buffer: &WlBuffer) -> (u64, Option<GlesTexture>) {
+        let key = buffer.id();
+        if let Some(entry) = self.map.get(&key) {
+            return (entry.buffer_id, entry.texture.clone());
         }
         self.next_buffer_id += 1;
         // A commit can outlive its protocol resource. Upload it normally, without creating
         // another cache entry after its one destruction notification has already run.
-        if !alive {
-            return self.next_buffer_id;
+        if !buffer.is_alive() {
+            return (self.next_buffer_id, None);
         }
         self.map.insert(
             key.clone(),
@@ -91,20 +88,20 @@ impl L1TextureCache {
                 texture: None,
             },
         );
-        self.order.push_back(key.clone());
+        self.order.push_back(key);
         while self.order.len() > Self::CAPACITY {
             if let Some(oldest) = self.order.pop_front() {
                 self.map.remove(&oldest);
             }
         }
-        self.next_buffer_id
+        (self.next_buffer_id, None)
     }
 
-    pub fn insert(&mut self, key: ObjectId, texture: GlesTexture) {
-        self.map
-            .get_mut(&key)
-            .expect("buffer identity inserted")
-            .texture = Some(texture);
+    fn store(&mut self, buffer: &WlBuffer, texture: &GlesTexture) {
+        // A destroyed resource deliberately has no slot.
+        if let Some(entry) = self.map.get_mut(&buffer.id()) {
+            entry.texture = Some(texture.clone());
+        }
     }
 
     pub fn remove(&mut self, key: &ObjectId) -> bool {
@@ -339,11 +336,10 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                 return self.stats.defer_import("l1_validate_failed", GlesError::MappingError);
             }
         };
-        let key = buffer.id();
-        let alive = buffer.is_alive();
+        let (buffer_id, cached) = self.cache.lookup(buffer);
         let context = linear::L1BufferContext {
             window_id: self.window_id,
-            buffer_id: self.cache.buffer_id(&key, alive),
+            buffer_id,
         };
         // bounded fence wait (never hang the compositor on a stuck guest)
         let t_fence = std::time::Instant::now();
@@ -363,11 +359,11 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
             return self.stats.defer_import("cpu_sync_start_failed", error);
         }
         let t_upload = std::time::Instant::now();
-        let cached = self.cache.get(&key);
-        let result = if let Some(texture) = cached.as_ref() {
+        let allocating = cached.is_none();
+        let result = if let Some(texture) = cached {
             linear::update(
                 self.inner,
-                texture,
+                &texture,
                 dmabuf,
                 layout,
                 &mut self.stats.l1_timings,
@@ -378,7 +374,7 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                     buffer_id = context.buffer_id, width = layout.width, height = layout.height,
                     damage_regions = damage.len(), uploaded_bytes = bytes, mode = "full_buffer",
                     reason = "buffer_damage_history_unavailable");
-                texture.clone()
+                texture
             })
         } else {
             linear::upload(self.inner, dmabuf, layout, &mut self.stats.l1_timings)
@@ -395,12 +391,10 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
             Err(error) => return self.stats.defer_import("texture_upload_failed", error),
         };
         self.stats.upload_ms += t_upload.elapsed().as_millis() as u64;
-        if cached.is_none() {
+        if allocating {
             self.stats.uploaded_bytes +=
                 texture.size().w.max(0) as u64 * texture.size().h.max(0) as u64 * 4;
-            if alive {
-                self.cache.insert(key, texture.clone());
-            }
+            self.cache.store(buffer, &texture);
         }
         Ok(texture)
     }
@@ -433,16 +427,19 @@ pub fn assemble_elements<'a>(
     content_origin: Point<i32, Physical>,
     scale: f64,
 ) {
-    let toplevel_geometry_loc = with_states(toplevel, |states| {
-        states
-            .cached_state
-            .get::<SurfaceCachedState>()
-            .current()
-            .geometry
-            .map(|geometry| geometry.loc)
-            .unwrap_or_default()
-    });
+    let mut geometry_loc = None;
     for (popup, offset) in smithay::desktop::PopupManager::popups_for_surface(toplevel) {
+        let toplevel_geometry_loc = *geometry_loc.get_or_insert_with(|| {
+            with_states(toplevel, |states| {
+                states
+                    .cached_state
+                    .get::<SurfaceCachedState>()
+                    .current()
+                    .geometry
+                    .map(|geometry| geometry.loc)
+                    .unwrap_or_default()
+            })
+        });
         let popup_origin =
             popup_surface_offset(toplevel_geometry_loc, offset, popup.geometry().loc);
         elements.extend(render_elements_from_surface_tree(
@@ -453,15 +450,24 @@ pub fn assemble_elements<'a>(
             1.0,
             Kind::Unspecified,
         ));
+        if renderer.deferred().is_some() {
+            return;
+        }
     }
-    elements.extend(render_elements_from_surface_tree(
+    let body = render_elements_from_surface_tree(
         renderer,
         toplevel,
         content_origin,
         scale,
         1.0,
         Kind::Unspecified,
-    ));
+    );
+    if elements.is_empty() {
+        // A single tree with no popups can use Smithay's vector directly.
+        *elements = body;
+    } else {
+        elements.extend(body);
+    }
 }
 
 /// One toplevel tree in a host target. Entries are supplied in top-first

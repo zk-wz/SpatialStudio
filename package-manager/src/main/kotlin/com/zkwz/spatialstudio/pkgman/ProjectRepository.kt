@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.pkgman
 
+import com.zkwz.spatialstudio.download.ArtifactNetwork
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -20,8 +21,10 @@ data class ProjectApplication(
     val packageName: String, val version: String, val launchProfileId: String,
 )
 
-class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: () -> ByteArray,
+class ProjectRepository(private val configBytes: ByteArray?, private val publishedCatalog: () -> ByteArray,
                         private val directoryOrigin: String? = null) {
+    // Directory publication replaces the entire byte array, never its contents.
+    val currentCatalog: ByteArray get() = publishedCatalog()
     private val config = configBytes?.let { JSONObject(it.toString(Charsets.UTF_8)) }
     private val baseUrl = config?.getString("baseUrl")?.also {
         val uri = URI(it)
@@ -46,11 +49,46 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
     private var activeApplicationId: String? = null
     private var downloadAttempt: DownloadAttempt? = null
 
-    /** Caller owns IO dispatch and the rootfs/runtime lease. Failure never exposes external cards. */
-    @Synchronized fun refresh(): Boolean {
+    // prepare and validatePreparedPlan hold the repository monitor throughout IO.
+    // Cancellation must be able to reach the current connection without that monitor.
+    private class Transfer(val cancelled: () -> Boolean) : ArtifactNetwork {
+        @Volatile var connection: HttpURLConnection? = null
+        override fun open(url: java.net.URL): HttpURLConnection {
+            beforeRead()
+            val next = url.openConnection() as HttpURLConnection
+            connection = next
+            beforeRead()
+            return next
+        }
+        override fun beforeRead() {
+            if (cancelled()) throw java.util.concurrent.CancellationException("download cancelled")
+        }
+        override fun retryInterrupted() = false
+    }
+
+    @Volatile private var activeTransfer: Transfer? = null
+
+    private fun <T> withTransfer(cancelled: () -> Boolean, block: (Transfer) -> T): T {
+        val transfer = Transfer(cancelled)
+        activeTransfer = transfer
         return try {
-            val body = publishedCatalog()
-            val parsed = parseCatalog(body)
+            transfer.beforeRead()
+            block(transfer)
+        } finally {
+            activeTransfer = null
+        }
+    }
+
+    /** Called off the UI thread. A late callback cannot disconnect a new, active request. */
+    fun interruptCancelledDownload() {
+        val transfer = activeTransfer ?: return
+        if (transfer.cancelled()) transfer.connection?.disconnect()
+    }
+
+    /** Caller owns IO dispatch and the rootfs/runtime lease. Failure never exposes external cards. */
+    @Synchronized fun refresh(body: ByteArray? = null): Boolean {
+        return try {
+            val parsed = parseCatalog(body ?: currentCatalog)
             releaseId = releaseName(parsed.getString("releaseId"))
             localCatalog = null
             val apps = parsed.getJSONArray("apps")
@@ -107,12 +145,17 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
         return value
     }
 
+    /** GPU staging shares the disk cache and monitor, not the install's plan or failed download. */
+    @Synchronized fun prepareGpu(root: File): String? {
+        val gpu = ProjectRepository(configBytes, publishedCatalog, directoryOrigin)
+        return if (gpu.prepare(root, null)) gpu.guestRepository else null
+    }
+
     /** Download the selected application's link before local package planning. */
-    @Synchronized fun prepare(root: File, appId: String? = null,
-                              cancelled: () -> Boolean = { false }, progress: (String, Long, Long) -> Unit = { _, _, _ -> }): Boolean {
+    @Synchronized fun prepare(root: File, appId: String?, catalogBody: ByteArray? = null,
+                              cancelled: () -> Boolean = { false }, progress: (String, Long, Long) -> Unit = { _, _, _ -> }): Boolean = withTransfer(cancelled) { transfer ->
         activeApplicationId = appId
-        preparedManifest = null
-        if (!refresh()) return false
+        if (!refresh(catalogBody)) return@withTransfer false
         val catalog = checkNotNull(this.catalog)
         val application = if (appId == null) {
             // GPU provisioning can reuse an installed bundle, or the first pinned application.
@@ -123,28 +166,28 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
         } else applications.firstOrNull { it.appId == appId }
             ?: throw ProjectRepositoryApplicationMissingException()
         if (isLocal(application)) releaseId = checkNotNull(localReleaseId)
-        val response = installRow(application)
+        val response = installRow(application, transfer)
         val deadline = System.nanoTime() + 20L * 60 * 1_000_000_000
         val archive = checkedFile(bundleCache(root), response.getString("filename"))
         downloadAttempt = DownloadAttempt(appId, response, archive)
-        progress("Downloading", 0, integer(response, "size"))
-        download(response, archive, deadline, cancelled, progress)
+        download(response, archive, deadline, transfer, progress)
+        transfer.beforeRead()
         progress("Unpacking", 0, 0)
         preparedManifest = extractBundle(root, archive, cancelled, deadline)
-        return true
+        true
     }
 
-    private fun installRow(application: ProjectApplication): JSONObject {
+    private fun installRow(application: ProjectApplication, transfer: Transfer): JSONObject {
         val response = if (isLocal(application)) {
             val localRelease = checkNotNull(localReleaseId)
-            val local = localCatalog ?: parseCatalog(fetch("/v1/releases/$localRelease/catalog", 1024 * 1024)).also { localCatalog = it }
+            val local = localCatalog ?: parseCatalog(fetch(transfer, "/v1/releases/$localRelease/catalog", 1024 * 1024)).also { localCatalog = it }
             val apps = local.getJSONArray("apps")
             val localApplication = (0 until apps.length()).map(apps::getJSONObject).firstOrNull {
                 it.getString("appId") == application.appId
             } ?: throw ProjectRepositoryApplicationMissingException()
             val encodedId = URLEncoder.encode(application.appId, "UTF-8")
             val encodedVersion = URLEncoder.encode(localApplication.getString("version"), "UTF-8")
-            parseObject(fetch("/v1/releases/$localRelease/applications/$encodedId/$encodedVersion/install", 128 * 1024))
+            parseObject(fetch(transfer, "/v1/releases/$localRelease/applications/$encodedId/$encodedVersion/install", 128 * 1024))
         } else {
             bundleRow(checkNotNull(catalog), application.packageName)
         }
@@ -184,7 +227,7 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
     }
 
     /** Prepare the local files actually required by the package manager's plan. */
-    @Synchronized fun validatePreparedPlan(root: File, plan: PkgPlan, cancelled: () -> Boolean = { false }) {
+    @Synchronized fun validatePreparedPlan(root: File, plan: PkgPlan, cancelled: () -> Boolean = { false }) = withTransfer(cancelled) { transfer ->
         checkNotNull(this.catalog)
         val packages = HashMap<String, JSONObject>()
         val files = HashMap<String, JSONObject>()
@@ -212,11 +255,11 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
                 val application = checkNotNull(applications.firstOrNull {
                     it.packageName == item.name
                 }) { "plan package missing from application bundles" }
-                val row = installRow(application)
+                val row = installRow(application, transfer)
                 val archive = checkedFile(bundleCache(root), row.getString("filename"))
                 downloadAttempt = DownloadAttempt(activeApplicationId, row, archive)
                 check(!cancelled() && System.nanoTime() < deadline)
-                download(row, archive, deadline, cancelled)
+                download(row, archive, deadline, transfer)
                 val sourceRelease = if (isLocal(application)) localReleaseId else checkNotNull(catalog).getString("releaseId")
                 val sameRepository = sourceRelease == releaseId
                 merge(extractBundle(root, archive, cancelled, deadline, publishDatabase = sameRepository),
@@ -320,10 +363,10 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
     }
 
     /** Bounded HTTPS redirects, no auth/cookie forwarding and no insecure downgrade. */
-    private fun downloadConnection(url: String, offset: Long): HttpURLConnection {
+    private fun downloadConnection(url: String, offset: Long, transfer: Transfer): HttpURLConnection {
         var uri = downloadUrl(url)
         for (attempt in 0..5) {
-            val connection = connection(uri)
+            val connection = connection(uri, transfer)
             if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
             val code = try { connection.responseCode } catch (_: java.io.IOException) {
                 connection.disconnect(); throw ProjectRepositoryConnectionException()
@@ -362,18 +405,21 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
         if (actual != expected) throw ProjectRepositoryHashMismatchException()
     }
 
-    private fun download(row: JSONObject, target: File, deadline: Long, cancelled: () -> Boolean,
+    private fun download(row: JSONObject, target: File, deadline: Long, transfer: Transfer,
                          progress: ((String, Long, Long) -> Unit)? = null) {
-        check(!cancelled() && System.nanoTime() < deadline)
+        val cancelled = transfer.cancelled
+        transfer.beforeRead()
+        check(System.nanoTime() < deadline)
         val expected = expectedHash(row)
         val size = row.getLong("size")
         if (target.isFile && target.length() == size) {
             verifyDownload(target, expected, deadline, cancelled, progress)
             return
         }
+        val part = checkedFile(target.parentFile!!, target.name + ".part")
         if (row.has("parts")) {
             val artifact = com.zkwz.spatialstudio.download.Artifact.parse(row, verifyDigest = true, allowExtraFields = true)
-            artifact.parts.forEach { part -> part.urls.forEach(::downloadUrl) }
+            artifact.parts.forEach { volume -> volume.urls.forEach(::downloadUrl) }
             val file = try {
                 com.zkwz.spatialstudio.download.ArtifactDownloader(File(target.parentFile, ".volumes"),
                     diagnostics = { diagnostic ->
@@ -385,7 +431,7 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
                             com.zkwz.spatialstudio.diagnostics.Events.ARTIFACT_TRANSFER,
                             durationMs = diagnostic.durationMs, result = diagnostic.result, fields = fields)
                     }).obtain(
-                artifact, deadline, cancelled, urlPolicy = { downloadUrl(it) }) { value -> progress?.invoke(value.stage, value.bytes, value.total) }
+                artifact, deadline, cancelled, urlPolicy = { downloadUrl(it) }, network = transfer) { value -> progress?.invoke(value.stage, value.bytes, value.total) }
             } catch (failure: com.zkwz.spatialstudio.download.ArtifactMissing) {
                 throw ProjectRepositoryApplicationMissingException().also { it.initCause(failure) }
             } catch (failure: com.zkwz.spatialstudio.download.ArtifactHashMismatch) {
@@ -397,18 +443,30 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
             } catch (failure: java.io.IOException) {
                 throw ProjectRepositoryConnectionException().also { it.initCause(failure) }
             }
-            java.nio.file.Files.copy(file.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            verifyDownload(target, expected, deadline, cancelled, progress)
+            transfer.beforeRead()
+            file.inputStream().use { input ->
+                part.outputStream().use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        transfer.beforeRead()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            verifyDownload(part, expected, deadline, cancelled, progress)
+            check(part.renameTo(target))
             return
         }
-        val part = checkedFile(target.parentFile, target.name + ".part")
         if (part.isFile && part.length() == size) {
             verifyDownload(part, expected, deadline, cancelled, progress)
             check(part.renameTo(target)); return
         }
         if (part.exists() && part.length() >= size) check(part.delete())
         val offset = part.length()
-        val connection = downloadConnection(row.getString("url"), offset)
+        progress?.invoke("Downloading", offset, size)
+        val connection = downloadConnection(row.getString("url"), offset, transfer)
         try {
             val code = connection.responseCode
             require(code == 200 || code == 206)
@@ -432,12 +490,11 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
         } finally { connection.disconnect() }
     }
 
-    private fun connection(uri: URI): HttpURLConnection = (uri.toURL().openConnection() as HttpURLConnection).apply {
+    private fun connection(uri: URI, transfer: Transfer): HttpURLConnection = transfer.open(uri.toURL()).apply {
         instanceFollowRedirects=false;connectTimeout=15000;readTimeout=30000;useCaches=false
     }
-    private fun open(path: String): HttpURLConnection = connection(URI(checkNotNull(baseUrl)+path))
-    private fun fetch(path: String, limit: Int): ByteArray {
-        val connection=open(path)
+    private fun fetch(transfer: Transfer, path: String, limit: Int): ByteArray {
+        val connection = connection(URI(checkNotNull(baseUrl) + path), transfer)
         try {
             val status = connection.responseCode
             if (status == 404 || status == 410) throw ProjectRepositoryApplicationMissingException()
@@ -445,6 +502,7 @@ class ProjectRepository(configBytes: ByteArray?, private val publishedCatalog: (
             return connection.inputStream.use { input ->
                 val result=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192)
                 while (true) {
+                    transfer.beforeRead()
                     val n=input.read(buffer);if(n<0)break
                     require(result.size()+n<=limit);result.write(buffer,0,n)
                 }

@@ -133,4 +133,3 @@ impl FractionalScaleHandler for CoreState {
     }
 }
 
-smithay::delegate_fractional_scale!(CoreState);

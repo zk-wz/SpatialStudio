@@ -2,33 +2,33 @@
   "patches": [
     {
       "artifact": {
-        "entryCount": 24,
-        "fileName": "wine-environment-patch-261214-1.tar",
+        "entryCount": 32,
+        "fileName": "wine-environment-patch-261215.tar",
         "format": "tar",
-        "id": "wine-261214-1",
+        "id": "wine-261215",
         "installationBytes": 2147483648,
         "parts": [
           {
-            "fileName": "wine-environment-patch-261214-1.tar",
+            "fileName": "wine-environment-patch-261215.tar",
             "index": 1,
             "offset": 0,
-            "sha256": "ca3c9bea61625e044d241b5d5f600ba33fa1de729fc72a946a180b67542a5149",
-            "size": 218961920,
+            "sha256": "90596d34e744b985bb886e6ce9c9f964f1eaa693d92cdc0920a0ebc0693cfef4",
+            "size": 212848640,
             "urls": [
-              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-wine-261214-1/wine-environment-patch-261214-1.tar"
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-wine-261215/wine-environment-patch-261215.tar"
             ]
           }
         ],
         "schemaVersion": 1,
-        "sha256": "ca3c9bea61625e044d241b5d5f600ba33fa1de729fc72a946a180b67542a5149",
-        "size": 218961920,
-        "totalBytes": 218937370,
-        "version": "261214-1"
+        "sha256": "90596d34e744b985bb886e6ce9c9f964f1eaa693d92cdc0920a0ebc0693cfef4",
+        "size": 212848640,
+        "totalBytes": 212813623,
+        "version": "261215"
       },
       "installPlan": {
         "executor": "local-script-v1",
         "existingEnvironmentMigration": true,
-        "id": "wine-261214-1",
+        "id": "wine-261215",
         "networkAtRuntime": false,
         "operations": [
           {
@@ -47,7 +47,7 @@
           "unmanaged-packages"
         ],
         "schemaVersion": 1,
-        "version": "261214-1"
+        "version": "261215"
       },
       "metadata": {
         "artifactFormat": "verified-ustar-download",
@@ -56,14 +56,15 @@
           "wine-launcher"
         ],
         "existingEnvironmentMigration": true,
-        "id": "wine-261214-1",
+        "id": "wine-261215",
         "installationBytes": 2147483648,
         "schemaVersion": 1,
         "supersedesVersions": [],
         "supportedSourceVersions": [
-          "260815"
+          "260815",
+          "261214-1"
         ],
-        "version": "261214-1"
+        "version": "261215"
       },
       "progress": {
         "schemaVersion": 1,
@@ -93,13 +94,14 @@
     "capability": "wine",
     "knownVersions": [
       "260815",
-      "261214-1"
+      "261214-1",
+      "261215"
     ],
     "schemaVersion": 1,
     "selectedPatches": [
-      "wine-261214-1"
+      "wine-261215"
     ],
-    "targetVersion": "261214-1",
+    "targetVersion": "261215",
     "versionFile": "etc/spatialdesktop/.environment-version"
   }
 }

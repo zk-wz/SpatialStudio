@@ -23,7 +23,6 @@ import com.zkwz.spatialstudio.catalog.StoreCatalogSnapshot
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
 import com.zkwz.spatialstudio.catalog.StoreLibrary
-import com.zkwz.spatialstudio.catalog.StoreSource
 import com.zkwz.spatialstudio.content.store.*
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.runtime.api.WindowId
@@ -32,7 +31,6 @@ import com.zkwz.spatialstudio.windowhost.AppCenterOnboarding
 import com.zkwz.spatialstudio.windowhost.AppCenterLessonStep
 import com.zkwz.spatialstudio.windowhost.appCenterLessonTarget
 import kotlinx.coroutines.flow.first
-import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch
 import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
@@ -97,7 +95,7 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
                         Spacer(Modifier.width(10.dp))
                     }
                     ManagementPageHeading(stringResource(R.string.management_apps))
-                    if (page == null) StoreListControls(controller, installedOnly, query,onboarding,
+                    if (page == null) StoreListControls(controller, store, installedOnly, query, onboarding,
                         directoryUpdate = graph.storeDirectoryUpdate.takeIf { onboarding == null },
                         onInstalled={lessonInstalled=it;onboarding?.installedSelected()}) { query = it }
                 }
@@ -112,7 +110,7 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
 
 /** List header shared by the Shared Space app center and its Full Space system window. */
 @Composable
-internal fun RowScope.StoreListControls(controller: StoreController, installedOnly: Boolean, query: String,
+internal fun RowScope.StoreListControls(controller: StoreController, store: StoreCatalogSnapshot, installedOnly: Boolean, query: String,
     onboarding: AppCenterOnboarding?=null, directoryUpdate: StoreDirectoryUpdate? = null,
     onInstalled: (Boolean)->Unit=controller::setInstalledOnly,onQuery: (String) -> Unit) {
     Spacer(Modifier.weight(1f))
@@ -128,7 +126,7 @@ internal fun RowScope.StoreListControls(controller: StoreController, installedOn
         contentAlignment=Alignment.CenterStart) {ManagementBody(stringResource(R.string.management_search_apps))}
     if (directoryUpdate != null) {
         Spacer(Modifier.width(8.dp))
-        StoreDirectoryUpdateContent(directoryUpdate)
+        StoreDirectoryUpdateContent(directoryUpdate, store)
     }
 }
 
@@ -137,15 +135,12 @@ internal fun StoreManagementPage(store: StoreCatalogSnapshot, controller: StoreC
     category: StoreCategory, query: String, installedOnly: Boolean, grid: LazyStaggeredGridState,
     detailId: String?, onDetail: (String) -> Unit, onBack: () -> Unit,onboarding: AppCenterOnboarding?=null) {
     if (detailId == null) {
-        AppCenter(store, controller, category, query, { onDetail(it.desktopId) }, grid, installedOnly,onboarding)
+        AppCenter(store, controller, category, query, { onDetail(it.libraryKey) }, grid, installedOnly,onboarding)
         return
     }
     val library = remember(store) { StoreLibrary.items(store) }
     var retainedDetail by remember(detailId) { mutableStateOf<StoreItemSnapshot?>(null) }
-    val detailLibrary = remember(library, category) {
-        library.filter { if (category == StoreCategory.OTHER) it.source == StoreSource.LOCAL else it.source != StoreSource.LOCAL }
-    }
-    val detail = resolveManagementDetail(detailId, detailLibrary, retainedDetail)
+    val detail = resolveManagementDetail(detailId, library, retainedDetail)
     LaunchedEffect(detail) { if (detail != null) retainedDetail = detail }
     if (detail == null) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -177,7 +172,5 @@ internal fun StoreManagementFeedback(graph: AppGraph, openAdvanced: () -> Unit) 
     StoreWineRecoveryPrompt(wineRecovery, controller)
     AdditionalCapabilityPrompt(controller)
     ChildProcessLimitPrompt(controller, openAdvanced)
-    com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph, dialog = { dismiss, content ->
-        WorkspaceAlertDialog(dismiss, content)
-    })
+    com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph)
 }

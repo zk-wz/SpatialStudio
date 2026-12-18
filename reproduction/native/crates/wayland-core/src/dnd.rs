@@ -2,17 +2,21 @@
 //! Data offers and FD transfer stay entirely in Smithay; Host carries only a token.
 //! Contract: protocol/guest-drag-v1.md.
 
+use std::any::Any;
 use std::time::{Duration, Instant};
 
 use runtime_ipc::WindowId;
-use smithay::backend::input::ButtonState;
-use smithay::input::pointer::{ButtonEvent, MotionEvent};
+use smithay::backend::input::{ButtonState, InputTime};
+use smithay::input::dnd::{DnDGrab, DndGrabHandler, DndTarget, GrabType, Source};
+use smithay::input::pointer::{ButtonEvent, Focus, MotionEvent};
+use smithay::input::Seat;
 use smithay::reexports::wayland_server::{
     protocol::{wl_data_source::WlDataSource, wl_shm, wl_surface::WlSurface},
     Resource,
 };
-use smithay::utils::{Point, Transform};
+use smithay::utils::{Logical, Point, Serial, Transform};
 use smithay::wayland::compositor::{with_states, SurfaceAttributes};
+use smithay::wayland::selection::data_device::WaylandDndGrabHandler;
 
 use crate::{state::CoreState, InputEvent};
 
@@ -29,30 +33,49 @@ pub(crate) struct ClientDrag {
     pub icon_last_sent: Option<Instant>,
 }
 
-impl CoreState {
-    pub(crate) fn begin_client_drag(
+impl WaylandDndGrabHandler for CoreState {
+    fn dnd_requested<S: Source>(
         &mut self,
-        source: Option<WlDataSource>,
+        source: S,
         icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: Serial,
+        kind: GrabType,
     ) {
-        // The started notification precedes Smithay installing DnDGrab, so
-        // retrieving the validated implicit grab here is safe (no pointer lock).
-        let Some(start) = self.pointer.grab_start_data() else {
+        // The host leases a pointer button; this seat does not advertise touch.
+        if kind != GrabType::Pointer || self.client_drag.is_some() {
+            source.cancel();
+            return;
+        }
+        let pointer = self.pointer.clone();
+        let Some(start) = pointer.grab_start_data() else {
+            source.cancel();
             return;
         };
-        let Some((origin, _)) = start.focus else {
+        let Some((origin, _)) = start.focus.as_ref() else {
+            source.cancel();
             return;
         };
-        let Some(window) = self.owning_window(&origin) else {
+        let Some(window) = self.owning_window(origin) else {
+            source.cancel();
             return;
         };
+        // Wayland supplies a WlDataSource or the origin WlSurface for a local
+        // drag. Preserve the generic source in Smithay (including local-only
+        // targeting); retain just a resource handle to monitor destruction.
+        let data_source = (&source as &dyn Any).downcast_ref::<WlDataSource>().cloned();
+        let origin = origin.clone();
+        let button = start.button;
+        let grab = DnDGrab::new_pointer(&self.dh, start, source, seat);
+        pointer.set_grab(self, grab, serial, Focus::Keep);
+
         let window = self.root_window_id(&window);
         let id = uuid::Uuid::new_v4().to_string();
         self.client_drag = Some(ClientDrag {
             id: id.clone(),
             origin_window: window.clone(),
             origin,
-            source,
+            source: data_source,
             icon,
             target_window: None,
             host_started: false,
@@ -61,15 +84,31 @@ impl CoreState {
             icon_last_sent: None,
         });
         tracing::info!(name: "dnd_bridge_requested", drag_id = id, window_id = window.0, version = 1);
-        self.callbacks.on_drag_started(id, window.0, start.button);
+        self.callbacks.on_drag_started(id, window.0, button);
+    }
+}
+
+impl DndGrabHandler for CoreState {
+    fn dropped(
+        &mut self,
+        target: Option<DndTarget<'_, Self>>,
+        validated: bool,
+        _seat: Seat<Self>,
+        _location: Point<f64, Logical>,
+    ) {
+        self.client_drag_dropped(target.map(DndTarget::into_inner), validated);
     }
 
-    pub(crate) fn client_drag_dropped(&mut self, target: Option<WlSurface>, validated: bool) {
+    fn cancelled(&mut self, _seat: Seat<Self>, _location: Point<f64, Logical>) {
+        self.client_drag_dropped(None, false);
+    }
+}
+
+impl CoreState {
+    fn client_drag_dropped(&mut self, target: Option<&WlSurface>, validated: bool) {
         // Called while the Smithay pointer is locked. Never query/unset it here.
         if let Some(drag) = self.client_drag.take() {
-            let target_id = target
-                .as_ref()
-                .and_then(|surface| self.owning_window(surface));
+            let target_id = target.and_then(|surface| self.owning_window(surface));
             tracing::info!(name: "dnd_bridge_finished", drag_id = drag.id, validated, has_target = target_id.is_some());
             self.callbacks.on_drag_ended(drag.id, validated);
         }
@@ -116,7 +155,7 @@ impl CoreState {
             for button in buttons {
                 let event = ButtonEvent {
                     serial: self.next_serial(),
-                    time,
+                    time: InputTime::from_millis(time),
                     button,
                     state: ButtonState::Released,
                 };
@@ -126,7 +165,7 @@ impl CoreState {
             // A lost/destroyed grab must still produce an idempotent terminal upcall.
             if self.client_drag.is_some() {
                 let serial = self.next_serial();
-                pointer.unset_grab(&mut *self, serial, time);
+                pointer.unset_grab(self, serial, InputTime::from_millis(time));
                 self.client_drag_dropped(None, false);
             }
             let _ = self.dh.flush_clients();
@@ -149,7 +188,7 @@ impl CoreState {
                 let event = MotionEvent {
                     location: Point::from(self.last_pointer),
                     serial: self.next_serial(),
-                    time,
+                    time: InputTime::from_millis(time),
                 };
                 pointer.motion(&mut *self, None, &event);
             }

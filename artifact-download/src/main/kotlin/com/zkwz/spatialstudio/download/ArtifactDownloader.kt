@@ -29,29 +29,11 @@ interface ArtifactNetwork {
 
 /** One instance serializes its queue. Callers run blocking work on their IO dispatcher. */
 class ArtifactDownloader(private val cache: File, private val allowNetwork: Boolean = true,
-    private val sharedCache: WritableArtifactCache? = null,
+    private val legacy: SharedArtifactDirectory? = null,
     private val diagnostics: ((ArtifactTransferDiagnostic) -> Unit)? = null,
     private val localSource: (Artifact) -> InputStream? = { null }) {
     @Synchronized fun obtain(artifact: Artifact, deadline: Long = Long.MAX_VALUE,
         cancelled: () -> Boolean = { false }, urlPolicy: (String) -> Unit = {}, network: ArtifactNetwork? = null, progress: (TransferProgress) -> Unit = {}): File {
-        sharedCache?.beginUse()
-        try {
-            val result = obtainVerified(artifact, deadline, cancelled, urlPolicy, network, progress)
-            val active = {
-                if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("download cancelled")
-                if (System.nanoTime() >= deadline) throw IOException("download deadline")
-            }
-            try { sharedCache?.publish(artifact, result, active, progress)
-            } catch (cancel: CancellationException) { throw cancel
-            } catch (_: IOException) { /* A verified local result survives optional cache publication failure. */
-            } catch (_: SecurityException) { /* A revoked shared grant does not discard the download. */ }
-            active()
-            return result
-        } finally { sharedCache?.endUse() }
-    }
-
-    private fun obtainVerified(artifact: Artifact, deadline: Long, cancelled: () -> Boolean,
-        urlPolicy: (String) -> Unit, network: ArtifactNetwork?, progress: (TransferProgress) -> Unit): File {
         check(!Files.isSymbolicLink(cache.toPath()))
         check(cache.isDirectory || cache.mkdirs())
         val target = safe(artifact.sha256 + ".artifact")
@@ -64,7 +46,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
             return file.isFile && file.length() == size && (!artifact.verifyDigest || sha(file, ::active) == digest)
         }
         if (valid(target, artifact.size, artifact.sha256)) return target
-        if (sharedCache != null && importLocal(artifact, target, { sharedCache.open(artifact, ::active) }, ::active, progress)) return target
+        if (legacy != null && importLocal(artifact, target, { legacy.open(artifact) }, ::active, progress)) return target
         if (importLocal(artifact, target, { localSource(artifact) }, ::active, progress)) return target
         if (!allowNetwork) throw ArtifactLocalUnavailable()
         val need = Math.multiplyExact(artifact.size, 2L) + 64L * 1024 * 1024

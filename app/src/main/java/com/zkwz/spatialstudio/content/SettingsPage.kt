@@ -67,7 +67,6 @@ import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 import com.zkwz.spatialstudio.windowhost.ModelAnimationFrames
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
 import com.zkwz.spatialstudio.BuildConfig
-import com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt
 import com.zkwz.spatialstudio.content.onboarding.messageResource
 import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.content.tools.ApplicationRestartPhase
@@ -527,10 +526,10 @@ private fun FileAccessSetting(graph: AppGraph) {
             ManagementBody(stringResource(R.string.management_shared_path, AndroidFilesystem.SHARED))
             ManagementBody(stringResource(R.string.management_root_path, AndroidFilesystem.ROOT))
             ManagementBody(stringResource(R.string.management_external_path, AndroidFilesystem.ROOT))
-            Spacer(Modifier.height(16.dp))
-            ResourceCacheSetting(graph)
         }
         access.message?.let { ManagementBody(statusText(it)) }
+        Spacer(Modifier.height(16.dp))
+        ResourceCacheSetting(graph)
     }
 }
 
@@ -569,7 +568,6 @@ private fun RuntimeUpdateSetting(graph: AppGraph) {
             if (state.phase == RootfsInstallPhase.REFRESH_FAILED) workflow.retryRefresh() else workflow.prepareExisting()
         }) { Text(stringResource(R.string.onboarding_retry)) }
     }
-    EnvironmentUpdatePrompt(workflow, state, dialog = { dismiss, content -> BasicAlertDialog(dismiss, content) })
 }
 
 @Composable

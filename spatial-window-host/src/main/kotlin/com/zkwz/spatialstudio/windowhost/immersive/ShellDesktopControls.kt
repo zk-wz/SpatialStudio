@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import android.view.KeyEvent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -98,11 +99,27 @@ internal fun ShellWindowSelectionRow(
 }
 
 /** Content-motion directions; row indices advance when the visible band moves upward. */
-internal enum class ShellOperation(val label: Int, val action: DesktopAction) {
-    ROTATE_LEFT(R.string.desktop_rotate_left, DesktopAction.NEXT_WINDOW),
-    ROTATE_RIGHT(R.string.desktop_rotate_right, DesktopAction.PREVIOUS_WINDOW),
-    MOVE_UP(R.string.desktop_move_up, DesktopAction.NEXT_CONTEXT),
-    MOVE_DOWN(R.string.desktop_move_down, DesktopAction.PREVIOUS_CONTEXT),
+internal enum class ShellOperation(val label: Int, val keyCode: Int, val action: DesktopAction) {
+    ROTATE_LEFT(R.string.desktop_rotate_left, KeyEvent.KEYCODE_DPAD_LEFT, DesktopAction.NEXT_WINDOW),
+    ROTATE_RIGHT(R.string.desktop_rotate_right, KeyEvent.KEYCODE_DPAD_RIGHT, DesktopAction.PREVIOUS_WINDOW),
+    MOVE_UP(R.string.desktop_move_up, KeyEvent.KEYCODE_DPAD_UP, DesktopAction.NEXT_CONTEXT),
+    MOVE_DOWN(R.string.desktop_move_down, KeyEvent.KEYCODE_DPAD_DOWN, DesktopAction.PREVIOUS_CONTEXT);
+
+    // Buttons and keys select a destination. Swipes still move the content.
+    fun targetAction(mode: ShellDesktopMode): DesktopAction? = when (mode) {
+        ShellDesktopMode.TILED -> when (this) {
+            ROTATE_LEFT -> DesktopAction.PREVIOUS_WINDOW
+            ROTATE_RIGHT -> DesktopAction.NEXT_WINDOW
+            MOVE_UP -> DesktopAction.PREVIOUS_CONTEXT
+            MOVE_DOWN -> DesktopAction.NEXT_CONTEXT
+        }
+        ShellDesktopMode.CANOPY -> when (this) {
+            ROTATE_LEFT -> DesktopAction.PREVIOUS_CONTEXT
+            ROTATE_RIGHT -> DesktopAction.NEXT_CONTEXT
+            MOVE_UP, MOVE_DOWN -> null
+        }
+        else -> null
+    }
 }
 
 internal fun shellRegionOperations(mode: ShellDesktopMode): List<ShellOperation> =
@@ -124,14 +141,12 @@ internal fun ShellDirectionalOperations(scene: ImmersiveScene, state: ShellDeskt
             if (operation == ShellOperation.ROTATE_LEFT) R.string.desktop_previous_canopy else R.string.desktop_next_canopy
         } else operation.label
         val left = operation == ShellOperation.ROTATE_LEFT
-        val action = if (canopy) {
-            if (left) DesktopAction.PREVIOUS_CONTEXT else DesktopAction.NEXT_CONTEXT
-        } else operation.action
+        val action = operation.targetAction(state.mode) ?: operation.action
         val lessonNext=scene.onboarding.managedOperationInput(operation)
         val directionAvailable = when {
             canopy -> state.activeCanopy.adjacent(if (left) -1 else 1) != null
-            operation == ShellOperation.MOVE_UP -> state.adjacentTrack(1) != null
-            operation == ShellOperation.MOVE_DOWN -> state.adjacentTrack(-1) != null
+            action == DesktopAction.PREVIOUS_CONTEXT -> state.adjacentTrack(-1) != null
+            action == DesktopAction.NEXT_CONTEXT -> state.adjacentTrack(1) != null
             else -> true
         }
         val enabled = (scene.acceptsInput || lessonNext) && directionAvailable

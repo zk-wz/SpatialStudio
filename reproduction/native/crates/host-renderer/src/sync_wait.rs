@@ -128,7 +128,10 @@ mod tests {
             poll_fd(reader.as_raw_fd(), libc::POLLIN).result,
             "fence_hangup"
         );
-        assert_eq!(poll_fd(i32::MAX, libc::POLLIN).result, "invalid_fd");
+        let invalid = poll_fd(i32::MAX, libc::POLLIN);
+        assert_eq!(invalid.result, "invalid_fd");
+        assert_eq!(invalid.revents & libc::POLLNVAL, libc::POLLNVAL);
+        assert_eq!(invalid.attempts, 1);
     }
 
     #[test]

@@ -1,26 +1,29 @@
 // Compatibility with the rootfs .l2s representation. The stable intermediary
 // points to an inode whose four-digit suffix is the current name count.
-struct saved_link { char middle[PATH_MAX], data[PATH_MAX]; int count; };
+struct saved_link {
+    const struct link_store *store;
+    char middle[PATH_MAX], data[PATH_MAX];
+    int count;
+};
 
-static int in_store(const char *path) {
-    return prefix_at(path, store_path, store_size) ||
-           (prefix_at(path, root_path, root_size) && prefix_at(path + root_size, "/.l2s", 5));
+static const struct link_store *target_store(const char *path) {
+    if (home_links.path && prefix_at(path, home_links.path, home_links.length)) return &home_links;
+    if (root_links.path && (prefix_at(path, root_links.path, root_links.length) ||
+        (prefix_at(path, root_path, root_size) && prefix_at(path + root_size, "/.l2s", 5))))
+        return &root_links;
+    return NULL;
 }
 
-static int read_target(const char *name, char *out, int *was_file) {
+static int read_target(const struct link_store *store, const char *name, char *out, int *was_file) {
     long n = invoke(SYS_readlinkat, AT_FDCWD, (long)name, (long)out, PATH_MAX - 1, 0);
     if (was_file) *was_file = n == -EINVAL;
     if (n <= 0) return 0;
     out[n] = 0;
-    return in_store(out);
-}
-
-static int link_target(const char *name, char *out) {
-    return read_target(name, out, NULL);
+    return target_store(out) == store;
 }
 
 static int stored_count(const char *path) {
-    if (!in_store(path)) return 0;
+    if (!target_store(path)) return 0;
     size_t len = path_length(path);
     if (path[len - 5] != '.') return 0;
     int count = 0;
@@ -33,7 +36,8 @@ static int stored_count(const char *path) {
 }
 
 static int saved(const char *name, struct saved_link *l) {
-    if (!link_target(name, l->middle) || !link_target(l->middle, l->data)) return 0;
+    if (!read_target(l->store, name, l->middle, NULL) ||
+        !read_target(l->store, l->middle, l->data, NULL)) return 0;
     l->count = stored_count(l->data);
     return l->count;
 }
@@ -77,7 +81,8 @@ static long update_names(struct saved_link *l, int nr, const char *from, const c
     n = 0;
     if (append(pending, &n, l->middle, path_length(l->middle)) || append(pending, &n, ".op", 3))
         return -ENAMETOOLONG;
-    const char *affected = nr == SYS_unlinkat ? from : to;
+    // Host unlink uses a basename in a pinned cwd, but recovery needs the absolute name.
+    const char *affected = to ? to : from;
     long rc = make_alias(pending, adding ? l->middle : affected);
     if (rc) return rc;
     rc = make_alias(staging, next);
@@ -172,13 +177,17 @@ static int current_link(const char *name, struct saved_link *l, int dir, int sha
     }
 }
 
-static long add_name(const char *from, const char *to, int dir) {
+static long add_name(const struct link_store *store, const char *from, const char *to, int dir) {
     struct saved_link l;
+    l.store = store;
     struct stat st;
     int count = current_link(from, &l, dir, 0);
     if (count < 0) return count;
-    long rc = invoke(SYS_newfstatat, AT_FDCWD, (long)from, (long)&st, 0, 0);
+    long rc = invoke(SYS_newfstatat, AT_FDCWD, (long)from, (long)&st, count ? 0 : AT_SYMLINK_NOFOLLOW, 0);
     if (rc) return rc;
+    // map_name already resolved AT_SYMLINK_FOLLOW. Relocating a real
+    // symlink to the store would change the base of its relative target.
+    if (S_ISLNK(st.st_mode)) return invoke(SYS_linkat, AT_FDCWD, (long)from, AT_FDCWD, (long)to, 0);
     if (S_ISDIR(st.st_mode)) return -EPERM;
     rc = invoke(SYS_newfstatat, AT_FDCWD, (long)to, (long)&st, AT_SYMLINK_NOFOLLOW, 0);
     if (!rc) return -EEXIST;
@@ -186,7 +195,7 @@ static long add_name(const char *from, const char *to, int dir) {
     if (count) return update_names(&l, SYS_linkat, from, to, 0);
     size_t n = 0;
     const char *prefix = "/.l2s.srt";
-    if (append(l.middle, &n, store_path, store_size) || append(l.middle, &n, prefix, path_length(prefix))
+    if (append(l.middle, &n, store->path, store->length) || append(l.middle, &n, prefix, path_length(prefix))
             || n + 9 >= PATH_MAX) return -ENAMETOOLONG;
     for (int i = 1; i <= 9999; ++i) {
         digits(l.middle + n, i);
@@ -213,7 +222,7 @@ static long add_name(const char *from, const char *to, int dir) {
     return -ENOSPC;
 }
 
-struct link_lock { long fd; unsigned long mask; int was_file; };
+struct link_lock { const struct link_store *store; long fd; unsigned long mask; int was_file; };
 
 static void unlock_store(struct link_lock *lock) {
     if (lock->fd < 0) return;
@@ -224,7 +233,14 @@ static void unlock_store(struct link_lock *lock) {
 }
 
 static long lock_store(struct link_lock *lock, int mode) {
-    long fd = invoke(SYS_openat, AT_FDCWD, (long)store_path, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0, 0);
+    const char *path = lock->store->path;
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    long fd = invoke(SYS_openat, AT_FDCWD, (long)path, flags, 0, 0);
+    if (fd == -ENOENT && home_mount && lock->store == &home_links && mode == LOCK_EX) {
+        long made = invoke(SYS_mkdirat, AT_FDCWD, (long)path, 0700, 0, 0);
+        if (made && made != -EEXIST) return made;
+        fd = invoke(SYS_openat, AT_FDCWD, (long)path, flags, 0, 0);
+    }
     if (fd < 0) return fd;
     // A guest signal handler can itself enter the filesystem dispatcher.
     unsigned long mask = ~SYS_BIT;
@@ -239,12 +255,35 @@ static long lock_store(struct link_lock *lock, int mode) {
     return rc;
 }
 
-static __attribute__((noinline)) long change_names(long nr, const char *from, const char *to, long flags) {
-    struct link_lock lock;
+// FileRepository launches this operation in the authorized parent directory.
+// Match its physical path, then unlink only the leaf under the same lock as guest writers.
+int unlink_home(const char *path, const char *middle) {
+    char parent[PATH_MAX];
+    const char *leaf = strrchr(path, '/'), *base = strrchr(middle, '/');
+    if (!leaf || !base || !getcwd(parent, sizeof parent) ||
+        strlen(parent) != (size_t)(leaf - path) || strncmp(parent, path, leaf - path)) return EINVAL;
+    home_links.length = base - middle;
+    home_links.path = strndup(middle, home_links.length);
+    if (!home_links.path) return ENOMEM;
+    struct link_lock lock = { .store = &home_links, .fd = -1 };
+    long rc = lock_store(&lock, LOCK_EX);
+    if (rc) return -rc;
+    struct saved_link l = { .store = &home_links };
+    int count = current_link(leaf + 1, &l, lock.fd, 0);
+    if (count <= 0 || !equals(l.middle, middle) || sibling_count(middle, l.data) != count)
+        rc = count < 0 ? count : -ESTALE;
+    else rc = update_names(&l, SYS_unlinkat, leaf + 1, path, 0);
+    unlock_store(&lock);
+    return -rc;
+}
+
+static __attribute__((noinline)) long change_names(const struct link_store *store, long nr, const char *from, const char *to, long flags) {
+    struct link_lock lock = { .store = store, .fd = -1 };
     long rc = lock_store(&lock, LOCK_EX);
     if (!rc) {
         struct saved_link l;
-        if (nr == SYS_linkat) rc = add_name(from, to, lock.fd);
+        l.store = store;
+        if (nr == SYS_linkat) rc = add_name(store, from, to, lock.fd);
         else if (nr == SYS_unlinkat) {
             int count = current_link(from, &l, lock.fd, 0);
             if (count < 0) rc = count;
@@ -253,7 +292,7 @@ static __attribute__((noinline)) long change_names(long nr, const char *from, co
             int count = current_link(to, &l, lock.fd, 0);
             char original[PATH_MAX];
             if (count < 0) rc = count;
-            else if (!(count && !flags && link_target(from, original) && equals(original, l.middle))) {
+            else if (!(count && !flags && read_target(store, from, original, NULL) && equals(original, l.middle))) {
                 rc = count && !(flags & RENAME_EXCHANGE) ? update_names(&l, nr, from, to, flags)
                                                          : move_file(from, to, flags);
             }
@@ -265,7 +304,8 @@ static __attribute__((noinline)) long change_names(long nr, const char *from, co
 
 static __attribute__((noinline)) int link_data(const char *path, char *dest, struct link_lock *lock) {
     struct saved_link l;
-    if (!read_target(path, l.middle, &lock->was_file)) return 0;
+    l.store = lock->store;
+    if (!read_target(l.store, path, l.middle, &lock->was_file)) return 0;
     long rc = lock_store(lock, LOCK_SH);
     if (rc) return rc;
     int count = current_link(path, &l, lock->fd, 1);

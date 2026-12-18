@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zkwz.spatialstudio.R
+import com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
@@ -45,6 +46,9 @@ internal fun ImmersiveSettingsWindow(graph: AppGraph, windowId: WindowId) {
                 SettingsNavigationPanel(navigator.route.section, scrollState = scroll, onSelect = navigator::select)
             }
         }
+        val workflow = graph.tools.rootfsInstall
+        val install by workflow.snapshot.collectAsStateWithLifecycle()
+        EnvironmentUpdatePrompt(workflow, install)
         FontSizeNotice(graph)
     }, heading = { SettingsPageHeading(navigator) }, presentation = { WorkspaceHandGestureRecordingSurface(it) }) {
         com.zkwz.spatialstudio.windowhost.ModelPresentationFrame(navigator.route)

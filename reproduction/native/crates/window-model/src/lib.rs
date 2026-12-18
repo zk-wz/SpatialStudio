@@ -97,6 +97,8 @@ pub enum WindowOrigin {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContainerState {
     NotRequested,
+    /// The guest withdrew its committed buffer. No presentation until a new buffer.
+    Unmapped,
     Requested,
     Open,
     Closed,
@@ -420,6 +422,34 @@ impl ToplevelModel {
             .collect()
     }
 
+    pub fn unmapped(&self) -> bool {
+        self.container_state == ContainerState::Unmapped
+    }
+
+    /// Begin another mapping cycle on the same xdg_toplevel. Android surface
+    /// loss alone never resets the client's configure or buffer state.
+    pub fn unmap(&mut self) {
+        self.lifecycle = Lifecycle::Creating;
+        self.container_state = ContainerState::Unmapped;
+        self.container_requested = false;
+        self.surface_ready = false;
+        self.surface_detached = true;
+        self.configure_acked = false;
+        self.has_buffer = false;
+        self.presented = false;
+        self.focused = false;
+        self.visibility = VisibilityLevel::Visible;
+        self.modal = false;
+        self.role = WindowRole::Window;
+        self.parent_id = None;
+        self.presentation_parent_id = None;
+        self.presentation = PresentationMode::HostContainer;
+        self.presentation_revision = self
+            .presentation_revision
+            .checked_add(1)
+            .expect("presentation revision exhausted");
+    }
+
     /// First lifecycle trigger after creation: ask the host for a container.
     /// Idempotent: never re-requests.
     pub fn request_container(&mut self) -> Option<WindowEvent> {
@@ -528,7 +558,8 @@ impl ToplevelModel {
                 if !self.container_requested
                     || self.presentation == PresentationMode::ParentEmbedded
                 {
-                    // never reached the host: terminal without any upcall
+                    // No committed host surface to wait for. The compositor
+                    // retires any pending host promotion independently.
                     self.lifecycle = Lifecycle::Closed;
                     self.container_state = ContainerState::Closed;
                     Some(WindowEvent::Closed { by })
@@ -590,6 +621,31 @@ mod tests {
         m.mark_presented();
         assert!(matches!(m.lifecycle(), Lifecycle::Active));
         m
+    }
+
+    #[test]
+    fn remapping_requires_a_new_configure_buffer_and_surface() {
+        let mut m = mapped_model();
+        let revision = m.presentation_revision;
+        m.unmap();
+        assert!(m.unmapped());
+        assert!(!m.has_buffer() && !m.configure_acked() && !m.surface_ready());
+        assert!(m.presentation_revision > revision);
+        assert_eq!(m.on_configure_acked(), None);
+        assert_eq!(m.request_presentation(), Some(WindowEvent::OpenContainerRequested));
+        assert_eq!(m.on_buffer_committed(), None);
+        assert_eq!(m.on_surface_ready(), Some(WindowEvent::Mapped));
+        assert!(!m.unmapped());
+    }
+
+    #[test]
+    fn destroying_unmapped_role_needs_no_container_close() {
+        let mut m = mapped_model();
+        m.unmap();
+        assert_eq!(
+            m.close(CloseInitiator::Guest),
+            Some(WindowEvent::Closed { by: CloseInitiator::Guest })
+        );
     }
 
     #[test]

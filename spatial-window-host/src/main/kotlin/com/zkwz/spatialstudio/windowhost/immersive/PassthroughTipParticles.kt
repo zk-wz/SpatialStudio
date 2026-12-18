@@ -143,7 +143,7 @@ internal class PassthroughTipParticles(scene: ImmersiveScene, family: Passthroug
     }
 
     fun tick(time: Long, reducedMotion: Boolean) {
-        if (!surface.entity.enabled) return
+        if (!surface.entity.enabledInHierarchy) return
         val elapsed = (time - (lastFrame ?: time)).coerceIn(0L, 33_000_000L)
         lastFrame = time
         pinch.target(if (pressed) 1f else 0f, time, reducedMotion)

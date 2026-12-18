@@ -116,8 +116,7 @@ class GeneralEnvironmentInstaller(
                     else -> error("Unsupported environment patch executor")
                 }
                 check(patchBegun) { "Patch performed no admitted operation" }
-                ledger.commit(current, id)
-                remote.activate(id)
+                ledger.commit(current, id) { remote.activate(id) }
                 current = id
                 remote.patchInProgress = false
                 if (index != rows.lastIndex) reporter.skip("catalog")

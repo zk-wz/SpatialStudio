@@ -1,6 +1,7 @@
 //! Control channel messages (host → compositor thread).
 
-use jni::objects::GlobalRef;
+use jni::objects::JObject;
+use jni::refs::Global;
 use runtime_ipc::WindowId;
 
 use crate::input::InputEvent;
@@ -8,10 +9,10 @@ use host_renderer::SurfaceHandle;
 
 #[derive(Debug)]
 pub enum ControlMsg {
-    /// Android Surface attached for a window (GlobalRef keeps it alive).
+    /// The global reference keeps the Android Surface alive until attachment.
     SurfaceReady {
         window_id: WindowId,
-        surface: GlobalRef,
+        surface: Global<JObject<'static>>,
         handle: SurfaceHandle,
         width: i32,
         height: i32,
@@ -27,8 +28,8 @@ pub enum ControlMsg {
         revision: u32,
         width: i32,
         height: i32,
-        full: GlobalRef,
-        thumbnail: GlobalRef,
+        full: Global<JObject<'static>>,
+        thumbnail: Global<JObject<'static>>,
         thumbnail_width: i32,
         thumbnail_height: i32,
         reply: std::sync::mpsc::SyncSender<bool>,

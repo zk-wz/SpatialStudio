@@ -74,7 +74,7 @@ internal class ModelMouseDragInput(
 /** Merge Window and Stage views of a physical report before driving the shared title motion.
  * A scroll packet may also contain relative axes; neither axis nor its duplicate is integrated twice. */
 internal class ModelGripCursor(start: Vector3, center: Vector3, startMillis: Long, private val plane: ModelMousePlane,
-    private val rebaseOptical: Boolean = false, private val initialPose: ShellPose = ShellPose(center),
+    private var rebaseOptical: Boolean = false, private val initialPose: ShellPose = ShellPose(center),
     private val facing: ((Vector3) -> Quat?)? = null, private val scaleRange: ClosedFloatingPointRange<Float> = 0f..Float.POSITIVE_INFINITY,
     private val distanceScale: ModelDistanceScale? = null, private val bodyOffset: Vector3 = Vector3.ZERO, private val resolved: (Vector3, Vector3, Offset?, Float) -> Unit) {
     private val localPivot = initialPose.relative(ShellPose(start)).position
@@ -91,13 +91,19 @@ internal class ModelGripCursor(start: Vector3, center: Vector3, startMillis: Lon
     private var hit: Vector3? = null
     private var wheel = 0f
     private var hitFromScroll = false
+    private val moveRay = { if (hitFromScroll) null else hit?.let { ModelTitleCursorRay(eye, it) } }
     val point get() = motion?.targetGrabPoint ?: start
     val displayedPoint get() = motion?.displayedGrabPoint ?: start
     fun advance(seconds: Float, finish: Boolean = false) = motion?.advance(seconds, finish) ?: initialPose
     fun floorSight(localGrip: Vector3 = localPivot) = motion?.floorSight(localGrip)
     fun constrainTo(actual: ShellPose) { motion?.constrainTo(actual) }
     fun releaseSurfaceConstraint() { motion?.releaseSurfaceConstraint() }
-    fun clearProjectedPointer() { motion?.clearProjectedPointer() }
+    fun clearProjectedPointer() {
+        // Finish the old contact's report before rebasing the replacement contact.
+        flush()
+        rebaseOptical = true
+        motion?.clearProjectedPointer()
+    }
     fun traceSample(trace: ModelDragTrace, observer: Vector3, center: Vector3) { motion?.traceSample(trace, observer, center) }
     fun since(at: Long) = if (at == time || time == Long.MIN_VALUE) previousTime else time
 
@@ -129,13 +135,20 @@ internal class ModelGripCursor(start: Vector3, center: Vector3, startMillis: Lon
             motion = it
             if (!rebaseOptical) it.continuedWheelPosition(ModelTitleCursorRay(eye, start))
         } ?: return
-        val ray = hit?.let { ModelTitleCursorRay(eye, it) }
         val relative = pixels
-        if (ray != null || relative != null) appliedMotion = time
-        if (wheel != 0f) appliedWheel = time
-        if (relative != null && relative != Offset.Zero) driver.pointerMove(relative) { ray }
-        else if (wheel == 0f && ray != null) driver.continuedWheelPosition(ray)
-        if (wheel != 0f) driver.queue(wheel)
+        val point = hit
+        if (relative != null || point != null && !hitFromScroll) {
+            // MOVE follows the title's relative-axis rule, even when only a new hit is reported.
+            appliedMotion = time
+            driver.pointerMove(relative ?: Offset.Zero, moveRay)
+        } else if (rebaseOptical && point != null && driver.continuedWheelPosition(ModelTitleCursorRay(eye, point))) {
+            // Only a cancelled contact can continue moving on scroll-only positions.
+            appliedMotion = time
+        }
+        if (wheel != 0f) {
+            appliedWheel = time
+            driver.queue(wheel)
+        }
         resolved(eye, driver.targetGrabPoint, relative, wheel)
     }
 }

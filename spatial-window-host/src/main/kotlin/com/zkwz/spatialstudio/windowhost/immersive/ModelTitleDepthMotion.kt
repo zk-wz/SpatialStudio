@@ -90,15 +90,8 @@ internal class ModelTitleDepthMotion private constructor(
         return steer(direction)
     }
 
-    fun continuedWheelPosition(cursor: ModelTitleCursorRay): Boolean {
-        if (surfaceConstrained && hasPhysicalRelativeInput) {
-            // An absolute-only rehit after the body moves is not another physical mouse step.
-            // Devices without relative axes keep their original optical fallback.
-            observedRay=cursor
-            return false
-        }
-        return directionFromPosition(cursor)?.let(::steer) == true
-    }
+    fun continuedWheelPosition(cursor: ModelTitleCursorRay): Boolean =
+        directionFromPosition(cursor)?.let(::steer) == true
 
     private fun steer(direction: Vector3): Boolean {
         followsPointer = true
@@ -125,6 +118,11 @@ internal class ModelTitleDepthMotion private constructor(
     }
 
     private fun directionFromPosition(cursor: ModelTitleCursorRay): Vector3? {
+        if (surfaceConstrained && hasPhysicalRelativeInput) {
+            // A rehit of the moved body is not another mouse step, even after contact cancellation.
+            observedRay = cursor
+            return null
+        }
         val direction = unit(cursor.point - cursor.eye) ?: return null
         val previous = observedRay
         if (previous == null) {

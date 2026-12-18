@@ -56,8 +56,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     private val photoGenerator = PhotoEnvironmentGenerator()
     private val photoLibraries = WorkspacePhotoKind.entries.associateWith { PhotoImageLibrary(context, it) }
     private val cache = File(context.filesDir, "spatial-environments")
-    private val downloader = ArtifactDownloader(cache, allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
-        sharedCache = resourceCache, diagnostics = {
+    private val downloader = ArtifactDownloader(cache, legacy = resourceCache.legacy, diagnostics = {
             com.zkwz.spatialstudio.platform.logArtifactTransfer(it, Component.APP_SHELL, "spatial_environment") }) {
         SharedEnvironmentArtifacts.open(context, it)
     }
@@ -176,7 +175,6 @@ class SpatialEnvironmentController(private val context: Context, private val sco
                     error = if (generation.get() == ticket) { if (saved) null else "save" } else current.error)
             }
             report(if (saved) "passthrough_saved" else "selection_save_failed")
-            resourceCache.requestAutomaticMaintenance()
         } }
     } }
 
@@ -211,7 +209,6 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         generation.incrementAndGet()
         transfer?.cancel()
         mutable.value = mutable.value.copy(activeId = null, pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = null)
-        resourceCache.requestAutomaticMaintenance()
     } }
 
     private fun readPhotoChoice(directory: File): WorkspaceEnvironmentChoice? {
@@ -382,11 +379,6 @@ class SpatialEnvironmentController(private val context: Context, private val sco
                     job.ensureActive()
                     check(generation.get() == ticket)
                     Files.move(downloaded.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                } else {
-                    resourceCache.publish(artifact, target, { job.ensureActive() }) { progress ->
-                        mutable.update { previous -> if (generation.get() == ticket && previous.pendingId == id)
-                            previous.copy(stage = progress.stage, bytes = progress.bytes, total = progress.total) else previous }
-                    }
                 }
                 job.ensureActive()
                 withContext(Dispatchers.Main.immediate) {
@@ -415,7 +407,6 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         generation.incrementAndGet()
         transfer?.cancel()
         mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = null)
-        resourceCache.requestAutomaticMaintenance()
     } }
 
     override fun applied(ticket: Long) {
@@ -439,7 +430,6 @@ class SpatialEnvironmentController(private val context: Context, private val sco
 
     override fun failed(ticket: Long) {
         if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, pendingPhoto = null, candidate = null, stage = "Idle", error = "load")
-        resourceCache.requestAutomaticMaintenance()
     }
 
     override fun stageChangeFailed(ticket: Long?) {

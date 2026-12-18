@@ -1,21 +1,12 @@
 diff --git a/src/backend/egl/ffi.rs b/src/backend/egl/ffi.rs
-index c2f2977..83bbf0d 100644
 --- a/src/backend/egl/ffi.rs
 +++ b/src/backend/egl/ffi.rs
-@@ -144,8 +144,14 @@ pub mod egl {
+@@ -144,7 +144,7 @@ pub mod egl {
      use libloading::Library;
      use std::sync::{LazyLock, Once};
  
--    pub static LIB: LazyLock<Library> =
--        LazyLock::new(|| unsafe { Library::new("libEGL.so.1") }.expect("Failed to load LibEGL"));
-+    /// Android ships `libEGL.so` without the `.so.1` version suffix; desktop
-+    /// systems usually provide both. Try the Android name first (it exists on
-+    /// both), then fall back to the versioned name.
-+    pub static LIB: LazyLock<Library> = LazyLock::new(|| {
-+        unsafe { Library::new("libEGL.so") }
-+            .or_else(|_| unsafe { Library::new("libEGL.so.1") })
-+            .expect("Failed to load LibEGL")
-+    });
- 
-     pub static LOAD: Once = Once::new();
-     pub static DEBUG: Once = Once::new();
+-    const LIB_NAME: &'static str = if cfg!(target_os = "openbsd") {
++    const LIB_NAME: &'static str = if cfg!(any(target_os = "android", target_os = "openbsd")) {
+         "libEGL.so"
+     } else {
+         "libEGL.so.1"

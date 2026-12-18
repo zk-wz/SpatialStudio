@@ -9,15 +9,27 @@ pub(crate) const MAX_PNG_BYTES: usize = 16 * 1024 * 1024;
 const MAX_NOTE_TEXT_BYTES: usize = 64 * 1024;
 
 pub(crate) fn offered_format(mimes: &[String]) -> Option<&'static str> {
-    ["image/png", "image/jpeg", "image/webp", "image/heif", "image/heic", "image/avif",
-        "image/bmp", "image/gif", "image/x-icon", "image/vnd.microsoft.icon"]
-        .into_iter().find(|mime| mimes.iter().any(|have| have.as_str() == *mime))
-        .or_else(|| offered_text(mimes))
+    [
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/heif",
+        "image/heic",
+        "image/avif",
+        "image/bmp",
+        "image/gif",
+        "image/x-icon",
+        "image/vnd.microsoft.icon",
+    ]
+    .into_iter()
+    .find(|mime| mimes.iter().any(|have| have.as_str() == *mime))
+    .or_else(|| offered_text(mimes))
 }
 
 pub(crate) fn offered_text(mimes: &[String]) -> Option<&'static str> {
     ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"]
-        .into_iter().find(|mime| mimes.iter().any(|have| have.as_str() == *mime))
+        .into_iter()
+        .find(|mime| mimes.iter().any(|have| have.as_str() == *mime))
 }
 
 /// Leave the producer's pipe blocking: many clients do not retry a partial write on EAGAIN.
@@ -26,18 +38,34 @@ pub(crate) fn read_copy(fd: OwnedFd, mime: &str) -> Option<Vec<u8>> {
     use std::io::Read;
     let mut file = std::fs::File::from(fd);
     let raw = file.as_raw_fd();
-    let limit = if mime.starts_with("image/") { MAX_PNG_BYTES } else { MAX_NOTE_TEXT_BYTES };
+    let limit = if mime.starts_with("image/") {
+        MAX_PNG_BYTES
+    } else {
+        MAX_NOTE_TEXT_BYTES
+    };
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut bytes = Vec::new();
     let mut block = [0; 8192];
     loop {
         let millis = deadline.checked_duration_since(Instant::now())?.as_millis() as i32;
-        let mut poll = libc::pollfd { fd: raw, events: libc::POLLIN, revents: 0 };
+        let mut poll = libc::pollfd {
+            fd: raw,
+            events: libc::POLLIN,
+            revents: 0,
+        };
         let ready = unsafe { libc::poll(&mut poll, 1, millis) };
-        if ready < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted { continue; }
-        if ready <= 0 { return None; }
+        if ready < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        if ready <= 0 {
+            return None;
+        }
         match file.read(&mut block) {
-            Ok(0) => return (!bytes.is_empty() && (mime != "image/png" || bytes.starts_with(b"\x89PNG\r\n\x1a\n"))).then_some(bytes),
+            Ok(0) => {
+                return (!bytes.is_empty()
+                    && (mime != "image/png" || bytes.starts_with(b"\x89PNG\r\n\x1a\n")))
+                .then_some(bytes)
+            }
             Ok(n) if n <= limit - bytes.len() => bytes.extend_from_slice(&block[..n]),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             _ => return None,
@@ -52,7 +80,9 @@ mod copy_tests {
 
     fn copied(body: Vec<u8>, mime: &str) -> Option<Vec<u8>> {
         let (rx, mut tx) = UnixStream::pair().unwrap();
-        let writer = std::thread::spawn(move || { let _ = tx.write_all(&body); });
+        let writer = std::thread::spawn(move || {
+            let _ = tx.write_all(&body);
+        });
         let result = read_copy(rx.into(), mime);
         writer.join().unwrap();
         result
@@ -60,11 +90,20 @@ mod copy_tests {
 
     #[test]
     fn image_beats_text_fallback_and_uri_is_not_a_content_source() {
-        assert_eq!(offered_format(&["text/plain".into(), "image/png".into()]), Some("image/png"));
-        assert_eq!(offered_text(&["image/png".into(), "text/plain".into()]), Some("text/plain"));
+        assert_eq!(
+            offered_format(&["text/plain".into(), "image/png".into()]),
+            Some("image/png")
+        );
+        assert_eq!(
+            offered_text(&["image/png".into(), "text/plain".into()]),
+            Some("text/plain")
+        );
         assert_eq!(offered_text(&["image/png".into()]), None);
         assert_eq!(offered_format(&["text/uri-list".into()]), None);
-        assert_eq!(offered_format(&["image/jpeg".into(), "text/plain".into()]), Some("image/jpeg"));
+        assert_eq!(
+            offered_format(&["image/jpeg".into(), "text/plain".into()]),
+            Some("image/jpeg")
+        );
         assert_eq!(offered_format(&["image/webp".into()]), Some("image/webp"));
         assert_eq!(offered_format(&["image/svg+xml".into()]), None);
     }
@@ -73,7 +112,12 @@ mod copy_tests {
     fn incomplete_or_oversize_payload_is_not_recorded_as_a_truncated_copy() {
         assert!(copied(b"not png".to_vec(), "image/png").is_none());
         assert!(copied(vec![b'a'; MAX_NOTE_TEXT_BYTES + 1], "text/plain").is_none());
-        assert_eq!(copied(vec![b'a'; MAX_NOTE_TEXT_BYTES], "text/plain").unwrap().len(), MAX_NOTE_TEXT_BYTES);
+        assert_eq!(
+            copied(vec![b'a'; MAX_NOTE_TEXT_BYTES], "text/plain")
+                .unwrap()
+                .len(),
+            MAX_NOTE_TEXT_BYTES
+        );
         let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
         png.resize(MAX_NOTE_TEXT_BYTES * 3, 7);
         assert_eq!(copied(png.clone(), "image/png"), Some(png));
@@ -139,7 +183,7 @@ impl ClipboardOffer {
         }
         if self
             .transfers
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < 4).then_some(n + 1)
             })
             .is_err()

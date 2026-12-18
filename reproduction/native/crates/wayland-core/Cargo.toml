@@ -10,7 +10,7 @@ host-renderer = { path = "../host-renderer" }
 runtime-ipc = { path = "../runtime-ipc" }
 buffer-bridge = { path = "../buffer-bridge" }
 jni = { workspace = true }
-calloop = "0.14"
+calloop = "0.14.5"
 tracing = "0.1"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }

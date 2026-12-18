@@ -48,6 +48,17 @@ internal class LinuxWindowSizingState(sizing: LinuxWindowSizing) {
             )
         } ?: natural
 
+    // The other space keeps its last committed size, never its temporary dialog extent.
+    private var otherSpaceSize: IntSize? = null
+
+    fun changeSpace() {
+        val outgoing = committed
+        committed = otherSpaceSize ?: outgoing
+        otherSpaceSize = outgoing
+        renderSurfaceSize = null
+        if (transientTarget == null) natural = restorable
+    }
+
     fun updateNatural(sizing: LinuxWindowSizing) {
         natural = sizing.normalized()
     }

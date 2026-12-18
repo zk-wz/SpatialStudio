@@ -23,6 +23,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -68,7 +69,9 @@ class LinuxContainerActivity : ComponentActivity() {
     private var observable: com.pico.spatial.core.container.SpatialContainerStateObservable? = null
     private var spatialFocused: Boolean? = null
     private var lastReportedSpatialState: SpatialFocusState? = null
-    private var imeView: LinuxImeView? = null
+    private var publishedVisibility: Int? = null
+    internal var imeView: LinuxImeView? = null
+        private set
     private val spatialDelegate by spatialActivityDelegate()
     internal val screenshotSave = ScreenshotSave(this)
     private lateinit var contentRoot: android.widget.FrameLayout
@@ -106,7 +109,8 @@ class LinuxContainerActivity : ComponentActivity() {
     private val dragScroll = DragScrollGesture()
     private val spatialContacts = linkedMapOf<DragScrollGesture.Channel, DragScrollGesture.Stream>()
     private val touchpadScroll = TouchpadScrollTracker()
-    private var touchpadScrollPercent = TouchpadScrollSpeed.DEFAULT
+    internal var touchpadScrollPercent = TouchpadScrollSpeed.DEFAULT
+        private set
     private var picoWindowSizing: PicoWindowSizing? = null
     private var lastSurfacePixels by mutableStateOf(IntSize.Zero)
     private val lastSurfaceWidth get() = lastSurfacePixels.width
@@ -180,6 +184,7 @@ class LinuxContainerActivity : ComponentActivity() {
                     windowId = id.raw, fields = mapOf("state" to event.name),
                 )
                 when (event) {
+                    Lifecycle.Event.ON_START -> recomputeVisibility(id)
                     Lifecycle.Event.ON_RESUME -> {
                         if (imeView?.directHardwareInput != true || hasWindowFocus() || sharedKeyboard.serves(builtinTarget)) {
                             sink()?.onFocus(id, true)
@@ -189,8 +194,9 @@ class LinuxContainerActivity : ComponentActivity() {
                     Lifecycle.Event.ON_PAUSE -> {
                         releasePressedInput(id)
                         if(sharedKeyboard.serves(builtinTarget))recomputeVisibility(id)
-                        else {sink()?.onFocus(id,false);sink()?.onVisibility(id,0);imeView?.hideIme()}
+                        else {sink()?.onFocus(id,false);publishVisibility(id,0);imeView?.hideIme()}
                     }
+                    Lifecycle.Event.ON_STOP -> publishVisibility(id, 0)
                     else -> Unit
                 }
             },
@@ -393,6 +399,7 @@ class LinuxContainerActivity : ComponentActivity() {
             windowHost(this@LinuxContainerActivity).registry.windows.distinctUntilChangedBy { it[id] }.collect { windows ->
                 val record = windows[id] ?: return@collect
                 if (record.generation != windowGeneration || record.presentationRevision != windowPresentationRevision) return@collect
+                loading.animate = record.visibility != 0
                 val next = if (record.contentReady) android.view.View.GONE else android.view.View.VISIBLE
                 if (loading.visibility != next) {
                     loading.visibility = next
@@ -551,10 +558,17 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     @Composable
-    internal fun LinuxContent() {
+    internal fun LinuxContent(windowConstraints: (Modifier, LinuxWindowSizing) -> Modifier) {
         var handLocked by androidx.compose.runtime.remember { mutableStateOf(false) }
+        val sizing = picoWindowSizing
+        val boundary = sizing?.boundary
+        val frame = Modifier.fillMaxSize()
+        val modifier = if (sizing == null || boundary == null) frame else {
+            windowConstraints(frame, boundary.bounds.container)
+                .onPlaced { sizing.onBoundaryPlaced(boundary, it.size) }
+        }
         androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked) {
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+        androidx.compose.foundation.layout.Box(modifier) {
             LinuxSurfaceContent()
             screenshot?.ControlsPanel()
             screenshotSave.notice.Content()
@@ -637,7 +651,17 @@ class LinuxContainerActivity : ComponentActivity() {
      * 2 = focused + onstage (Focused), 1 = sighted (Visible), 0 = hidden.
      * Sighted stays Visible; the compositor also paces Visible at 16 ms.
      */
+    private fun publishVisibility(id: WindowId, level: Int) {
+        if (publishedVisibility == level) return
+        val endpoint = sink() ?: return
+        publishedVisibility = level
+        endpoint.onVisibility(id, level)
+    }
+
     private fun recomputeVisibility(id: WindowId) {
+        // Swan can still report sighted after ON_STOP and Surface destruction.
+        // ON_START resamples the container, including a visible but unfocused window.
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         if (!windowHost(this).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) return
         val state = try {
             val s = observable?.currentState
@@ -683,19 +707,20 @@ class LinuxContainerActivity : ComponentActivity() {
             }
             if (!direct) sink()?.onFocus(id, focused || sharedKeyboard.serves(builtinTarget))
         }
-        sink()?.onVisibility(id, state?.visibility ?: 1)
+        publishVisibility(id, state?.visibility ?: 1)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         windowInputFocused=hasFocus
-        if(hasFocus) {
+        val acquired = if (hasFocus) {
             windowId?.let(sharedKeyboard::focusWindow)
-            // Application key focus exists before (and without) an IME text editor.
-            builtinTarget?.let(sharedKeyboard::select)
+            // Selecting a new key target already sends focus through its acquire callback.
+            builtinTarget?.let(sharedKeyboard::select) == true
+        } else {
+            screenshot?.focusLost()
+            false
         }
-
-        if (!hasFocus) screenshot?.focusLost()
         val id = windowId ?: return
         StructuredLog.event(
             LogLevel.DEBUG, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
@@ -708,7 +733,7 @@ class LinuxContainerActivity : ComponentActivity() {
         )
         if (hasFocus) {
             picoWindowSizing?.onContainerInteractive()
-            sink()?.onFocus(id, true)
+            if (!acquired) sink()?.onFocus(id, true)
             if (pendingKeyboardOpen) {
                 pendingKeyboardOpen = false
                 if (android.os.SystemClock.uptimeMillis() <= keyboardOpenDeadline) openFullKeyboard()
@@ -1212,10 +1237,10 @@ class LinuxContainerActivity : ComponentActivity() {
             windowId?.let { windowHost(this).unregisterLinuxDragEndpoint(it, endpoint) }
         }
         guestDragEndpoint = null
-        // Detach the old Surface before advancing generation; old callbacks must
-        // never detach or close the endpoint that replaces this Activity.
-        windowId?.let { id -> imeView?.let { sink()?.detachIme(id, it) } }
         windowId?.let { id ->
+            // The registry may already have retired this generation. Both removals
+            // match the exact instance, so a replacement keeps its editor and Surface.
+            imeView?.let { surfaceSink(this)?.detachIme(id, it) }
             if (::surfaceView.isInitialized) windowHost(this).unregisterLinuxSurface(id, surfaceView)
         }
         if (!isChangingConfigurations) windowId?.let { id ->
@@ -1239,10 +1264,6 @@ class LinuxContainerActivity : ComponentActivity() {
         picoWindowSizing = null
         windowId = null
         super.onDestroy()
-    }
-
-    companion object {
-        /** Process-wide because one Swan Back can outlive the focused Activity. */
     }
 }
 

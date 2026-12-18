@@ -23,7 +23,8 @@ pub unsafe fn acquire_java_mask(
     if object.is_null() {
         return None;
     }
-    let buffer = HardwareBuffer::from_jni(env, object);
+    // ndk 0.9 forwards the same JNIEnv* to Android via jni-sys 0.3.
+    let buffer = HardwareBuffer::from_jni(env.cast(), object);
     let desc = buffer.describe();
     if desc.width != 256 || desc.height != 224 || desc.layers != 1 || i32::from(desc.format) != 0x16
     {

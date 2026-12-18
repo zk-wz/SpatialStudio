@@ -155,7 +155,7 @@ fn setup_dmabuf(
 }
 pub fn run(
     config: CompositorConfig,
-    vm: std::sync::Arc<jni::JavaVM>,
+    vm: jni::JavaVM,
     callbacks: Arc<dyn CompositorCallbacks>,
     ready_tx: ReadySender<Result<StartResult, StartError>>,
 ) {
@@ -234,6 +234,8 @@ pub fn run(
             return;
         }
     };
+    let _dialog_global =
+        smithay::wayland::shell::xdg::dialog::XdgDialogState::new::<CoreState>(&dh);
     let _text_input_global =
         smithay::wayland::text_input::TextInputManagerState::new::<CoreState>(&dh);
     {
@@ -248,6 +250,7 @@ pub fn run(
             subpixel: Subpixel::Unknown,
             make: "PICO".into(),
             model: "SpatialDesktop-Linux-1".into(),
+            serial_number: "PICO-1".into(),
         },
     );
     let output_mode = smithay::output::Mode {
@@ -280,15 +283,22 @@ pub fn run(
         output_h = config.window_height,
     );
 
+    let mut event_loop: EventLoop<CoreState> = match EventLoop::try_new() {
+        Ok(l) => l,
+        Err(e) => {
+            let _ = ready_tx.send(Err(StartError::BadSocketPath(format!("{e:?}"))));
+            return;
+        }
+    };
+    let loop_handle = event_loop.handle();
     let mut state = CoreState {
         dh: dh.clone(),
+        loop_handle: loop_handle.clone(),
+        acquires: Vec::new(),
         compositor_state: CompositorState::new::<CoreState>(&dh),
         shm_state: ShmState::new::<CoreState>(&dh, []),
         output,
         xdg_state: XdgShellState::new::<CoreState>(&dh),
-        xdg_dialog_state: smithay::wayland::shell::xdg::dialog::XdgDialogState::new::<CoreState>(
-            &dh,
-        ),
         data_device_state: DataDeviceState::new::<CoreState>(&dh),
         primary_selection_state:
             smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<CoreState>(
@@ -326,10 +336,10 @@ pub fn run(
         last_resize_configure: HashMap::new(),
         resize_settle_deadlines: HashMap::new(),
         resize_feedback: HashMap::new(),
-        committed_resize_serials: HashMap::new(),
         callbacks,
         config: config.clone(),
         pending_callbacks: HashMap::new(),
+        hidden_buffers: HashMap::new(),
         pending_renders: HashMap::new(),
         coalesced_renders: std::collections::HashSet::new(),
         pending_effect_renders: std::collections::HashSet::new(),
@@ -362,6 +372,7 @@ pub fn run(
         last_ime_window: None,
         last_ime_config: (0, 0),
         last_ime_cursor: None,
+        ime_generation: 0,
         last_ime_generation: 0,
         clipboard_transfers: Arc::default(),
         clipboard_readers: Arc::default(),
@@ -373,14 +384,6 @@ pub fn run(
         fatal: None,
     };
 
-    let mut event_loop: EventLoop<CoreState> = match EventLoop::try_new() {
-        Ok(l) => l,
-        Err(e) => {
-            let _ = ready_tx.send(Err(StartError::BadSocketPath(format!("{e:?}"))));
-            return;
-        }
-    };
-    let loop_handle = event_loop.handle();
     // 1. client accept source
     let _ = loop_handle.insert_source(
         Generic::new(listener, Interest::READ, Mode::Level),
@@ -469,13 +472,17 @@ pub fn run(
                 let certified = state.submitted_surface_handles.get(&window_id).is_some_and(|(h, r, _)| *h == handle && *r == revision) &&
                     state.active_surface_handles.get(&window_id) == Some(&handle) &&
                     state.physical_surface_sizes.get(&window_id) == Some(&(width, height));
-                let result = if certified {
-                    match (state.backend.as_mut(), state.vm.attach_current_thread_as_daemon()) {
-                        (Some(backend), Ok(mut env)) => backend.freeze_frame(&mut env, &window_id, width, height,
-                            full, thumbnail, thumbnail_width, thumbnail_height, reply.clone()),
-                        _ => Err(host_renderer::RenderError::FrameDeferred("snapshot backend unavailable")),
-                    }
-                } else { Err(host_renderer::RenderError::FrameDeferred("snapshot source changed")) };
+                let unavailable = host_renderer::RenderError::FrameDeferred("snapshot backend unavailable");
+                let result = if !certified {
+                    Err(host_renderer::RenderError::FrameDeferred("snapshot source changed"))
+                } else if let Some(backend) = state.backend.as_mut() {
+                    state.vm.attach_current_thread(|env| -> jni::errors::Result<_> {
+                        Ok(backend.freeze_frame(env, &window_id, width, height, full, thumbnail,
+                            thumbnail_width, thumbnail_height, reply.clone()))
+                    }).unwrap_or(Err(unavailable))
+                } else {
+                    Err(unavailable)
+                };
                 if let Err(error) = result {
                     tracing::warn!(name: "frozen_frame_failed", detail = %error);
                     let _ = reply.send(false);

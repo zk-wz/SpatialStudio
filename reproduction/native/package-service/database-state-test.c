@@ -35,11 +35,57 @@ static void package_path(char *path, size_t size, const char *db, const char *ta
     assert(n >= 0 && (size_t)n < size);
 }
 
+static void interrupted_restore_fixture(int with_mtree) {
+    char original[PATH_MAX], base[PATH_MAX], saved[PATH_MAX], record[PATH_MAX];
+    const char *root = alpm_option_get_root(handle);
+    const char *db = alpm_option_get_dbpath(handle);
+    assert(snprintf(original, sizeof(original), "%susr", root) < PATH_MAX);
+    assert(!mkdir(original, 0700) || errno == EEXIST);
+    assert(snprintf(original, sizeof(original), "%susr/restore-fixture", root) < PATH_MAX);
+    assert(snprintf(base, sizeof(base), "%sinterrupted.fixture", db) < PATH_MAX);
+    assert(!mkdir(base, 0700));
+    assert(snprintf(record, sizeof(record), "%s/sample-1-1", base) < PATH_MAX);
+    assert(!mkdir(record, 0700));
+    assert(snprintf(record, sizeof(record), "%s/sample-1-1/mtree", base) < PATH_MAX);
+    if (with_mtree) write_file(record, "fixture");
+    assert(snprintf(saved, sizeof(saved), "%s/usr", base) < PATH_MAX);
+    assert(!mkdir(saved, 0700));
+    assert(snprintf(saved, sizeof(saved), "%s/usr/restore-fixture", base) < PATH_MAX);
+    write_file(saved, "old");
+    const char *lock = alpm_option_get_lockfile(handle);
+    assert(access(lock, F_OK) && errno == ENOENT);
+    write_file(lock, "");
+    restore_pending = 1;
+    assert(resume_interrupted_files() == 7002 && restore_pending && !access(saved, F_OK));
+    assert(!unlink(lock));
+    assert(!resume_interrupted_files() && !restore_pending);
+    assert(!access(original, F_OK) && access(saved, F_OK));
+    assert(snprintf(saved, sizeof(saved), "%s/usr", base) < PATH_MAX);
+    assert(!mkdir(saved, 0700));
+    assert(snprintf(saved, sizeof(saved), "%s/usr/restore-fixture", base) < PATH_MAX);
+    write_file(saved, "retained");
+    restore_pending = 1;
+    assert(resume_interrupted_files() == 7006 && recovery);
+    struct stat st;
+    assert(!stat(original, &st) && st.st_size == 3);
+    assert(!stat(saved, &st) && st.st_size == 8);
+    assert(!unlink(original));
+    recovery = 0;
+    recovery_detail[0] = 0;
+    restore_pending = 1;
+    assert(!resume_interrupted_files() && !unlink(original));
+    if (with_mtree) assert(!unlink(record));
+    assert(snprintf(record, sizeof(record), "%s/sample-1-1", base) < PATH_MAX);
+    assert(!rmdir(record) && !rmdir(base));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     alpm_errno_t error;
     handle = alpm_initialize(argv[1], argv[2], &error);
     assert(handle);
+    interrupted_restore_fixture(1);
+    interrupted_restore_fixture(0);
     alpm_option_set_logcb(handle, log_cb, &generation);
     alpm_option_set_eventcb(handle, event_cb, NULL);
     alpm_option_set_progresscb(handle, progress_cb, NULL);
@@ -195,7 +241,7 @@ int main(int argc, char **argv) {
     write_file(path, "%FILES%\nusr/bin/changed-again\n\n");
     int pair[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
-    op_commit(pair[0], "db-late-commit", tx, plan_gen, hash);
+    op_commit(pair[0], "db-late-commit", tx, plan_gen, hash, 0);
     receive_response(pair);
     assert(phase == PHASE_FAILED && !strcmp(tx, plan_tx));
     assert(alpm_db_get_pkg(alpm_get_localdb(handle), "fixture-1002"));
@@ -250,7 +296,7 @@ int main(int argc, char **argv) {
     plan_gen = plan_generation;
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
     close(pair[1]);
-    op_commit(pair[0], "lost-empty-commit-reply", tx, plan_gen, hash);
+    op_commit(pair[0], "lost-empty-commit-reply", tx, plan_gen, hash, 0);
     close(pair[0]);
     assert(phase == PHASE_COMPLETED && !strcmp(tx, plan_tx) && !busy);
     request("{\"v\":5,\"id\":\"db-empty-commit-known\",\"op\":\"get_tx\"}");

@@ -13,6 +13,9 @@ use crate::tree::{
 };
 use crate::window::{SurfaceHandle, TargetError, WindowTarget};
 use buffer_bridge::{BufferPath, FormatInfo};
+use jni::objects::JObject;
+use jni::refs::Global;
+use jni::Env;
 use runtime_ipc::WindowId;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::Fourcc;
@@ -91,9 +94,9 @@ pub trait RenderBackend {
     /// (the old EGLSurface + ANativeWindow are dropped).
     fn attach(
         &mut self,
-        env: &mut jni::JNIEnv,
+        env: &Env,
         window_id: &WindowId,
-        surface: &jni::objects::JObject,
+        surface: &JObject,
         handle: SurfaceHandle,
         width: i32,
         height: i32,
@@ -121,7 +124,7 @@ pub trait RenderBackend {
     /// dmabuf formats/modifiers the host EGL can import as textures. Empty =
     /// no dmabuf import capability: the compositor must not advertise the
     /// dmabuf global.
-    fn import_formats(&self) -> Vec<FormatInfo>;
+    fn import_formats(&self) -> &[FormatInfo];
 
     /// Validate a dmabuf at buffer creation (DmabufHandler::dmabuf_imported):
     /// import it as an EGLImage and drop it. Failure must not panic and must
@@ -210,7 +213,7 @@ fn set_blit_uniforms(
 
 struct FrozenTarget {
     _target: WindowTarget,
-    _surface: jni::objects::GlobalRef,
+    _surface: Global<JObject<'static>>,
     fence: smithay::backend::renderer::sync::SyncPoint,
 }
 
@@ -253,31 +256,10 @@ pub struct EglBackend {
     frozen_frames: Vec<FrozenFrameCopy>,
 }
 
-fn gl_attrs() -> smithay::backend::egl::context::GlAttributes {
-    smithay::backend::egl::context::GlAttributes {
-        version: (3, 0),
-        profile: None,
-        debug: false,
-        vsync: false,
-    }
-}
-
-fn gl_reqs() -> smithay::backend::egl::context::PixelFormatRequirements {
-    smithay::backend::egl::context::PixelFormatRequirements {
-        hardware_accelerated: Some(true),
-        color_bits: Some(24),
-        float_color_buffer: false,
-        alpha_bits: Some(8),
-        depth_bits: Some(0),
-        stencil_bits: Some(0),
-        multisampling: Some(0),
-    }
-}
-
 impl EglBackend {
     /// Copy the certified FBO on its owning GL queue; no tree import or Guest configure.
-    pub fn freeze_frame(&mut self, env: &mut jni::JNIEnv, id: &WindowId, width: i32, height: i32,
-        full: jni::objects::GlobalRef, thumbnail: jni::objects::GlobalRef, tw: i32, th: i32,
+    pub fn freeze_frame(&mut self, env: &Env, id: &WindowId, width: i32, height: i32,
+        full: Global<JObject<'static>>, thumbnail: Global<JObject<'static>>, tw: i32, th: i32,
         reply: std::sync::mpsc::SyncSender<bool>) -> Result<(), RenderError> {
         let (texture, rect, radius) = self.fbo.get(id)
             .and_then(|fbo| fbo.certified.map(|(rect, radius, _)| (&fbo.texture, rect, radius)))
@@ -286,9 +268,9 @@ impl EglBackend {
             return Err(RenderError::FrameDeferred("snapshot size changed"));
         }
         let pixel_format = self.pixel_format();
-        let mut copy = |surface: jni::objects::GlobalRef, w: i32, h: i32| -> Result<FrozenTarget, RenderError> {
+        let mut copy = |surface: Global<JObject<'static>>, w: i32, h: i32| -> Result<FrozenTarget, RenderError> {
             let mut target = unsafe { WindowTarget::attach(env, &self.egl.display, pixel_format,
-                self.egl.config, surface.as_obj(), w, h, SurfaceHandle(0))? };
+                self.egl.config, &surface, w, h, SurfaceHandle(0))? };
             let size = Size::from((w, h));
             let damage = [Rectangle::from_size(size)];
             let mut bound = self.egl.renderer.bind(target.egl_surface()).map_err(RenderError::Import)?;
@@ -534,7 +516,7 @@ impl EglBackend {
             kgsl_open: kgsl.opened,
             kgsl_chip_id: kgsl.chip_id,
             egl_extensions: self.egl.egl_extensions().to_vec(),
-            import_formats: self.import_formats(),
+            import_formats: self.import_formats().to_vec(),
             cpu_mappable_formats: self.cpu_mappable_formats(),
             native_fence_sync: self.egl.supports_native_fence_sync(),
             dmabuf_global_advertised: false,
@@ -542,38 +524,24 @@ impl EglBackend {
         }
     }
 
-    /// Pixel format of the shared config (drivers report it via the visual
-    /// id; choose_config returns the canonical smithay pixel format).
+    /// Pixel format paired with the shared context's EGLConfig.
     pub fn pixel_format(&self) -> smithay::backend::egl::display::PixelFormat {
-        self.egl
-            .display
-            .choose_config(gl_attrs(), gl_reqs())
-            .map(|(pf, _)| pf)
-            .unwrap_or(smithay::backend::egl::display::PixelFormat {
-                hardware_accelerated: true,
-                color_bits: 24,
-                alpha_bits: 8,
-                depth_bits: 0,
-                stencil_bits: 0,
-                stereoscopy: false,
-                multisampling: None,
-                srgb: false,
-            })
+        self.egl.pixel_format
     }
 }
 
 impl RenderBackend for EglBackend {
     fn attach(
         &mut self,
-        env: &mut jni::JNIEnv,
+        env: &Env,
         window_id: &WindowId,
-        surface: &jni::objects::JObject,
+        surface: &JObject,
         handle: SurfaceHandle,
         width: i32,
         height: i32,
     ) -> Result<(), RenderError> {
         let pf = self.pixel_format();
-        // SAFETY: caller guarantees a live Surface GlobalRef + compositor thread
+        // SAFETY: caller holds the Surface global reference on the compositor thread.
         let target = unsafe {
             WindowTarget::attach(
                 env,
@@ -673,9 +641,10 @@ impl RenderBackend for EglBackend {
             ));
         }
         // wait the previous frame's host GPU fence before touching the window
-        if let Some(sync) = self.last_sync.remove(request.window_id) {
+        let sync_key = self.last_sync.remove_entry(request.window_id).map(|(key, sync)| {
             let _ = self.egl.renderer.wait(&sync);
-        }
+            key
+        });
         let previous_sync_us = t0.elapsed().as_micros() as u64;
 
         // Surface reattachment can change dimensions without going through
@@ -735,12 +704,12 @@ impl RenderBackend for EglBackend {
             let mut elements = Vec::new();
             for tree in &request.trees {
                 tree::assemble_elements(&mut elements, &mut wrapper, tree.surface, tree.content_origin, request.scale);
-            }
-            // Smithay omits elements whose import failed. Do not clear/blit
-            // that incomplete tree: retain the Android target's previous frame.
-            if let Some(reason) = wrapper.deferred() {
-                tracing::debug!(name: "frame_deferred", window_id = request.window_id.0, reason);
-                return Err(RenderError::FrameDeferred(reason));
+                // An incomplete tree cannot be swapped. Don't wait for more
+                // windows in this target; retry the latest trees together.
+                if let Some(reason) = wrapper.deferred() {
+                    tracing::debug!(name: "frame_deferred", window_id = request.window_id.0, reason);
+                    return Err(RenderError::FrameDeferred(reason));
+                }
             }
             let surface_geometry = if should_log_geometry {
                 elements
@@ -817,11 +786,11 @@ impl RenderBackend for EglBackend {
 
         let fbo = self.fbo.get_mut(request.window_id)
             .ok_or_else(|| RenderError::NoSurface(request.window_id.0.clone()))?;
+        let target = self
+            .targets
+            .get_mut(request.window_id)
+            .ok_or_else(|| RenderError::NoSurface(request.window_id.0.clone()))?;
         {
-            let target = self
-                .targets
-                .get_mut(request.window_id)
-                .ok_or_else(|| RenderError::NoSurface(request.window_id.0.clone()))?;
             let surface = target.egl_surface();
             let mut gles_target = self
                 .egl
@@ -896,7 +865,7 @@ impl RenderBackend for EglBackend {
                 self.mask_textures.prune();
             }
             draw_ms += t_draw.elapsed().as_millis() as u64;
-            self.last_sync.insert(request.window_id.clone(), sync);
+            self.last_sync.insert(sync_key.unwrap_or_else(|| request.window_id.clone()), sync);
 
             // One-shot READBACK: the only point where the framebuffer is
             // guaranteed fresh (draw finished, swap not yet queued).
@@ -935,16 +904,12 @@ impl RenderBackend for EglBackend {
             );
         }
         let t_swap = std::time::Instant::now();
-        let target = self
-            .targets
-            .get_mut(request.window_id)
-            .ok_or_else(|| RenderError::NoSurface(request.window_id.0.clone()))?;
         target
             .egl_surface()
             .swap_buffers(None)
             .map_err(|e| RenderError::Swap(format!("{e:?}")))?;
-        let swap_ms = t_swap.elapsed().as_millis() as u64;
         let swap_us = t_swap.elapsed().as_micros() as u64;
+        let swap_ms = swap_us / 1000;
 
         let path = stats.path
             .or_else(|| if request.repaint_content { None } else { certified.map(|(_, _, path)| path) })
@@ -967,12 +932,13 @@ impl RenderBackend for EglBackend {
         } else {
             stats.uploaded_bytes
         };
-        let render_ms = t0.elapsed().as_millis() as u64;
+        let render_us = t0.elapsed().as_micros() as u64;
+        let render_ms = render_us / 1000;
         tracing::debug!(
             name: "frame_presented",
             window_id = request.window_id.0,
             duration_ms = render_ms,
-            duration_us = t0.elapsed().as_micros() as u64,
+            duration_us = render_us,
             previous_sync_us,
             effect_only = !request.repaint_content,
             upload_ms = stats.upload_ms,
@@ -1008,8 +974,8 @@ impl RenderBackend for EglBackend {
         })
     }
 
-    fn import_formats(&self) -> Vec<FormatInfo> {
-        self.l2_formats.clone()
+    fn import_formats(&self) -> &[FormatInfo] {
+        &self.l2_formats
     }
 
     fn cpu_mappable_formats(&self) -> Vec<FormatInfo> {

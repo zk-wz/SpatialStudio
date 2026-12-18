@@ -178,10 +178,16 @@ class PackageClient internal constructor(
         }
 
     suspend fun commit(plan: PkgPlan, onEvent: (PkgEvent) -> Unit = {}): PkgResult<Unit> =
+        submitPlan("commit", plan, onEvent)
+
+    suspend fun commitRepair(plan: PkgPlan, onEvent: (PkgEvent) -> Unit): PkgResult<Unit> =
+        submitPlan("commit_repair", plan, onEvent)
+
+    private suspend fun submitPlan(op: String, plan: PkgPlan, onEvent: (PkgEvent) -> Unit): PkgResult<Unit> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val result = rpcUnlocked(
-                    "commit",
+                    op,
                     JSONObject()
                         .put("tx", plan.tx)
                         .put("generation", plan.generation)
@@ -213,6 +219,7 @@ class PackageClient internal constructor(
 
     /** Explicit user-confirmed release; ordinary package calls never remove locks. */
     suspend fun repairLock(): PkgResult<Unit> = lockedRpc("repair_lock") { }
+    suspend fun repairInstall(): PkgResult<Unit> = lockedRpc("repair_install") { }
 
     suspend fun retryPostprocessing(tx: String): PkgResult<Unit> =
         lockedRpc("retry_postprocessing", JSONObject().put("tx", tx)) { }
@@ -262,8 +269,9 @@ class PackageClient internal constructor(
             connection.output.write((req.toString() + "\n").toByteArray(StandardCharsets.UTF_8))
             connection.output.flush()
             deadline.check()
+            val isCommit = op == "commit" || op == "commit_repair"
             val reader = PackageResponseReader(connection.input,
-                if (op == "commit") maxCommitStreamBytes else PackageResponseReader.MAX_PAYLOAD_BYTES.toLong() + 1, deadline)
+                if (isCommit) maxCommitStreamBytes else PackageResponseReader.MAX_PAYLOAD_BYTES.toLong() + 1, deadline)
             var eventCount = 0
             while (true) {
                 val line = reader.readLine()
@@ -278,7 +286,7 @@ class PackageClient internal constructor(
                     return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "request id mismatch")
                 }
                 if (obj.optString("type") == "event") {
-                    if (op != "commit" || obj.optString("tx") != extra.optString("tx")) {
+                    if (!isCommit || obj.optString("tx") != extra.optString("tx")) {
                         return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "unexpected transaction event")
                     }
                     if (eventCount == maxCommitEvents) {

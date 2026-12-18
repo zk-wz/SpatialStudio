@@ -340,7 +340,7 @@
       "license": "MIT",
       "name": "DeepSeek Harness",
       "packageName": "deepseek-harness",
-      "version": "0.2.1.alpha3-3"
+      "version": "0.3.0.rc2-2"
     },
     {
       "appId": "tabby",
@@ -522,7 +522,7 @@
     "schemaVersion": 1
   },
   "entryPolicy": {
-    "buildDate": 1792627200,
+    "buildDate": 1797379200,
     "entries": [
       {
         "desktopId": "foot-server.desktop",
@@ -628,7 +628,7 @@
       }
     ],
     "packageName": "spatialdesktop-app-entries",
-    "version": "1.0.55-1",
+    "version": "1.0.67-1",
     "visibleEntries": [
       {
         "desktopId": "spatialdesktop-terminal.desktop",

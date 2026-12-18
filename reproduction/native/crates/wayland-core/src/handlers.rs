@@ -1,27 +1,16 @@
-//! Smithay trait implementations (CompositorHandler, XdgShellHandler,
-//! SeatHandler, OutputHandler, BufferHandler/ShmHandler, data-device) and the
-//! delegate_*! macro invocations. Kept separate from the state struct so each
-//! file stays under the 1000-line budget.
-
-//! CoreState: the single-threaded compositor state + smithay handler impls +
-//! the calloop run function.
+//! Smithay protocol dispatch and handlers for the single-threaded compositor.
 
 use std::time::Instant;
 
 use runtime_ipc::WindowId;
 use smithay::backend::allocator::Buffer as _;
-use smithay::delegate_compositor;
-use smithay::delegate_data_device;
-use smithay::delegate_output;
-use smithay::delegate_seat;
-use smithay::delegate_shm;
-use smithay::delegate_text_input_manager;
-use smithay::delegate_xdg_shell;
 use smithay::desktop::{PopupKeyboardGrab, PopupPointerGrab, PopupUngrabStrategy};
 use smithay::input::pointer::Focus;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
-use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
+use smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_v3::{
+    ContentHint, ContentPurpose,
+};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::Resource;
@@ -33,17 +22,16 @@ use smithay::wayland::compositor::{
 use smithay::wayland::output::OutputHandler;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::{
-    set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState,
-    ServerDndGrabHandler,
+    set_data_device_focus, DataDeviceHandler, DataDeviceState,
 };
 use smithay::wayland::selection::SelectionHandler;
-use smithay::wayland::shell::xdg::dialog::{XdgDialogHandler, XdgDialogState};
+use smithay::wayland::shell::xdg::dialog::{ToplevelDialogHint, XdgDialogHandler};
 use smithay::wayland::shell::xdg::{
     Configure, PopupSurface, PositionerState, ShellClient, SurfaceCachedState, ToplevelSurface,
-    XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
+    ToplevelCachedState, XdgShellHandler, XdgShellState,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
-use smithay::wayland::text_input::TextInputSeat;
+use smithay::wayland::text_input::{TextInputActivation, TextInputSeat};
 
 use tracing::{info, warn};
 use window_model::{
@@ -69,6 +57,10 @@ impl CompositorHandler for CoreState {
             .get_data::<ClientState>()
             .expect("client state registered at insert")
             .compositor_state
+    }
+
+    fn new_surface(&mut self, surface: &WlSurface) {
+        smithay::wayland::compositor::add_pre_commit_hook::<Self, _>(surface, Self::await_buffer);
     }
 
     fn commit(&mut self, surface: &WlSurface) {
@@ -115,6 +107,21 @@ impl CompositorHandler for CoreState {
                 }
             }
         }
+        // Smithay consumes damage on attach. A damage-only commit is also
+        // one-shot: leaving it in current() redraws on every later frame
+        // request and accumulates rectangles until a buffer is replaced.
+        let take_update = || {
+            smithay::wayland::compositor::with_states(surface, |data| {
+                let mut guard = data.cached_state.get::<SurfaceAttributes>();
+                let attrs = guard.current();
+                let damaged = !attrs.damage.is_empty();
+                // A synchronized subsurface can still await its parent's import.
+                if attrs.buffer.is_none() {
+                    attrs.damage.clear();
+                }
+                (damaged, std::mem::take(&mut attrs.frame_callbacks))
+            })
+        };
         // closing windows: never render new content. Buffer lifecycle is
         // smithay's (update_buffer above already ran); only the frame
         // callbacks converge right away so the client event loop keeps
@@ -125,41 +132,53 @@ impl CompositorHandler for CoreState {
             .map(|m| matches!(m.lifecycle(), window_model::Lifecycle::Closing { .. }))
             .unwrap_or(false);
         if closing {
-            let frame_callbacks = smithay::wayland::compositor::with_states(surface, |data| {
-                let mut guard = data.cached_state.get::<SurfaceAttributes>();
-                let attrs = guard.current();
-                std::mem::take(&mut attrs.frame_callbacks)
-            });
-            for cb in frame_callbacks {
+            for cb in take_update().1 {
                 cb.done(self.now_ms());
             }
             let _ = self.dh.flush_clients();
             return;
         }
 
-        // hidden windows: no render; frame callbacks are held until the
-        // window becomes visible again (visibility tier 0)
-        let hidden = self
-            .models
-            .get(&window_id)
-            .map(|m| m.visibility == window_model::VisibilityLevel::Hidden)
-            .unwrap_or(false);
-        if hidden && self.models.get(&window_id).is_some_and(|m| m.presented()) {
-            let frame_callbacks = smithay::wayland::compositor::with_states(surface, |data| {
-                let mut guard = data.cached_state.get::<SurfaceAttributes>();
-                let attrs = guard.current();
-                std::mem::take(&mut attrs.frame_callbacks)
-            });
-            self.queue_frame_callbacks(window_id, frame_callbacks);
-            return;
-        }
-        // model fact update: buffer presence + possible first-map event
-        // (the current buffer identity lives in smithay's surface state)
-        let has_buffer =
+        // Smithay carries the last ack through damage-only commits and clears
+        // it on a committed null attachment. Observe this before host throttling.
+        let has_buffer = if is_toplevel {
+            let Some(top) = self.toplevels.get(&window_id) else {
+                return;
+            };
+            let mapped = top.with_committed_state(|state| state.is_some());
+            if !mapped && self.models.get(&window_id).is_some_and(|m| m.has_buffer()) {
+                self.update_surface_output(surface, false, None);
+                self.rendered_commits.remove(&surface_id);
+                self.unmap_toplevel(&window_id);
+                return;
+            }
+            if !mapped && self.models.get(&window_id).is_some_and(|m| m.unmapped()) {
+                // A new initial commit asks for configure, not a loading window.
+                if !top.is_initial_configure_sent() {
+                    top.send_configure();
+                }
+                return;
+            }
+            mapped
+        } else {
             smithay::backend::renderer::utils::with_renderer_surface_state(surface, |d| {
                 d.buffer().is_some()
             })
-            .unwrap_or(false);
+            .unwrap_or(false)
+        };
+
+        let (damage_nonempty, frame_callbacks) = take_update();
+        // Hidden windows hold frame callbacks until visible again.
+        let hidden = self.callback_pace(&window_id).is_none();
+        if hidden && self.models.get(&window_id).is_some_and(|m| m.presented())
+            && !self.is_embedded(&window_id)
+        {
+            if is_toplevel && has_buffer {
+                self.pace_hidden_dmabuf(&window_id, surface);
+            }
+            self.queue_frame_callbacks(window_id, frame_callbacks);
+            return;
+        }
         self.update_surface_output(surface, has_buffer, Some(&window_id));
         // The initial empty commit has published parent/metadata. Prepare only
         // independent windows now; embedded dialogs never get a loading container.
@@ -205,6 +224,7 @@ impl CompositorHandler for CoreState {
         // The initial configure intentionally carries 0x0 so the client can
         // choose its natural size. Its first buffer reconciles the loading
         // container's geometry and publishes the client's real resize bounds.
+        let mut resize_applied = false;
         if has_buffer && is_toplevel {
             self.refresh_app_id(&window_id);
             let natural_size =
@@ -225,22 +245,25 @@ impl CompositorHandler for CoreState {
                             .unwrap_or_else(|| Rectangle::<i32, Logical>::from_size(natural_size)),
                         current.min_size,
                         current.max_size,
+                        // The role's last ack can be newer than this surface commit.
                         states
-                            .data_map
-                            .get::<XdgToplevelSurfaceData>()
-                            .and_then(|data| data.lock().unwrap().current_serial)
-                            .map(u32::from),
+                            .cached_state
+                            .get::<ToplevelCachedState>()
+                            .current()
+                            .last_acked
+                            .as_ref()
+                            .map(|configure| u32::from(configure.serial)),
                     )
                 });
-            if let Some(serial) = committed_serial {
-                self.committed_resize_serials.insert(window_id.clone(), serial);
+            let previous_geometry = self.window_geometries.get(&window_id).copied();
+            if previous_geometry != Some(geometry) {
+                self.window_geometries.insert(window_id.clone(), geometry);
             }
-            let previous_geometry = self.window_geometries.insert(window_id.clone(), geometry);
-            let resize_response = self
-                .resize_feedback
-                .entry(window_id.clone())
-                .or_default()
-                .committed_response(committed_serial);
+            let resize_response = self.resize_feedback.get_mut(&window_id).is_some_and(|feedback| {
+                let response = feedback.committed_response(committed_serial);
+                resize_applied = response && !feedback.awaiting_reply();
+                response
+            });
             if resize_response
                 && previous_geometry.is_some_and(|previous| previous.size != geometry.size)
                 && !self.resize_settle_deadlines.contains_key(&window_id)
@@ -371,7 +394,7 @@ impl CompositorHandler for CoreState {
                 has_buffer,
             );
         }
-        let map_event = if has_buffer {
+        let map_event = if is_toplevel && has_buffer {
             self.models
                 .get_mut(&window_id)
                 .and_then(|m| m.on_buffer_committed())
@@ -379,7 +402,6 @@ impl CompositorHandler for CoreState {
             None
         };
         if map_event.is_some() {
-            self.refresh_app_id(&window_id);
             info!(
                 name: "toplevel_mapped",
                 window_id = window_id.0,
@@ -396,19 +418,6 @@ impl CompositorHandler for CoreState {
                 self.rendered_commits.get(&surface_id) != Some(&d.current_commit())
             })
             .unwrap_or(false);
-
-        // damage left in attrs = same-buffer partial commit (new-buffer
-        // commits were consumed by update_buffer above); frame callbacks
-        // converge through the pacing timer
-        let (damage_nonempty, frame_callbacks) =
-            smithay::wayland::compositor::with_states(surface, |data| {
-                let mut guard = data.cached_state.get::<SurfaceAttributes>();
-                let attrs = guard.current();
-                (
-                    !attrs.damage.is_empty(),
-                    std::mem::take(&mut attrs.frame_callbacks),
-                )
-            });
 
         // render decision: first map, or a presented window with real
         // content change (new buffer or same-buffer damage). Frame-only
@@ -427,9 +436,15 @@ impl CompositorHandler for CoreState {
         // even when the parent's commit counter did not move. New-buffer
         // commits have their attrs.damage consumed by on_commit_buffer_handler,
         // so relying on damage_nonempty alone misses the first popup map.
+        // Hidden dialogs still track geometry and parent capacity for the
+        // root's reveal. Only suppress their steady-state presentation.
+        // A static client may accept the new size without attaching new
+        // pixels. Render the existing buffer once for this target revision.
         let should_render = map_event.is_some()
-            || (presented && surface_ok && (damage_nonempty || commit_changed))
-            || (is_popup && has_buffer && presented && surface_ok);
+            || (!hidden
+                && presented
+                && surface_ok
+                && (resize_applied || damage_nonempty || commit_changed || (is_popup && has_buffer)));
 
         let timing = entered.and_then(|at| {
             self.recent_pointer_flush(&window_id)
@@ -499,7 +514,7 @@ impl CompositorHandler for CoreState {
             // the empty active-grab stack; otherwise the seat can retain a
             // stale popup grab indefinitely.
             tracing::debug!(
-                name: "popup_surface_destroyed",
+                name: "non_toplevel_surface_destroyed",
                 surface_id = surface.id().protocol_id(),
             );
             self.popup_manager.cleanup();
@@ -509,24 +524,90 @@ impl CompositorHandler for CoreState {
             }
             return;
         };
+        self.guest_toplevel_destroyed(window_id);
+    }
+}
+
+fn close_guest_presentation(
+    model: &mut ToplevelModel,
+    host_requested: bool,
+    close_host: impl FnOnce(),
+) -> Option<CloseInitiator> {
+    let event = model.close(CloseInitiator::Guest)?;
+    // A pending promotion already owns a host request. Conversely, unmap and
+    // reparent advance the revision and can retire that request before destroy.
+    // Kotlin still owns the window's session until this terminal notification.
+    if host_requested || model.presentation_revision != 0 {
+        close_host();
+    }
+    match event {
+        WindowEvent::Closed { by } => Some(by),
+        _ => None,
+    }
+}
+
+#[test]
+fn destroying_embedded_child_distinguishes_initial_embedding_from_pending_promotion() {
+    let mut child = ToplevelModel::new(
+        WindowId("child".into()),
+        "dialog".into(),
+        Some(WindowId("parent".into())),
+        None,
+        7,
+    );
+    child.request_presentation();
+    child.on_configure_acked();
+    child.on_buffer_committed();
+    child.mark_presented();
+    close_guest_presentation(&mut child.clone(), false, || panic!("no host requested"));
+
+    child.set_parent(None);
+    assert!(child.presentation_pending());
+    let mut closes = 0;
+    let closed = close_guest_presentation(&mut child, true, || closes += 1);
+    assert_eq!(closed, Some(CloseInitiator::Guest));
+    close_guest_presentation(&mut child, true, || closes += 1);
+    assert_eq!(closes, 1);
+}
+
+#[test]
+fn destroying_a_retired_presentation_finishes_the_host_session_once() {
+    let mut root = ToplevelModel::new(WindowId("root".into()), "editor".into(), None, None, 7);
+    root.request_presentation();
+    root.on_surface_ready();
+    root.on_configure_acked();
+    root.on_buffer_committed();
+    root.mark_presented();
+
+    let mut unmapped = root.clone();
+    unmapped.unmap();
+    root.set_parent(Some(WindowId("parent".into())));
+    root.apply_presentation();
+    for mut model in [unmapped, root] {
+        let mut closes = 0;
+        let closed = close_guest_presentation(&mut model, false, || closes += 1);
+        assert_eq!(closed, Some(CloseInitiator::Guest));
+        close_guest_presentation(&mut model, false, || closes += 1);
+        assert_eq!(closes, 1);
+    }
+}
+
+impl CoreState {
+    fn guest_toplevel_destroyed(&mut self, window_id: WindowId) {
         // protocol-level convergence: an open ticket stops escalating (the
         // toplevel it was closing is gone)
         if let Some(ticket) = self.close_tickets.get_mut(&window_id) {
             ticket.client_converged = true;
         }
-        // model close semantics (idempotent): the first close request
-        // reaches Kotlin so the container closes
         let mut failed = false;
         let mut closed_embedded = None;
         if let Some(model) = self.models.get_mut(&window_id) {
             failed = matches!(model.lifecycle(), window_model::Lifecycle::Failed(_));
-            match model.close(CloseInitiator::Guest) {
-                Some(WindowEvent::CloseContainerRequested) => {
-                    self.callbacks.on_window_close(window_id.0.clone());
-                }
-                Some(WindowEvent::Closed { by }) => closed_embedded = Some(by),
-                _ => {}
-            }
+            closed_embedded = close_guest_presentation(
+                model,
+                self.host_presentation_revisions.contains_key(&window_id),
+                || self.callbacks.on_window_close(window_id.0.clone()),
+            );
         }
         if let Some(by) = closed_embedded {
             self.cascade_close_children(&window_id);
@@ -566,13 +647,7 @@ impl CompositorHandler for CoreState {
     }
 }
 
-impl AsMut<CompositorState> for CoreState {
-    fn as_mut(&mut self) -> &mut CompositorState {
-        &mut self.compositor_state
-    }
-}
-
-delegate_compositor!(CoreState);
+smithay::delegate_dispatch2!(CoreState);
 
 // ---------------------------------------------------------------------------
 // wl_shm global
@@ -595,15 +670,13 @@ impl ShmHandler for CoreState {
     }
 }
 
-delegate_shm!(CoreState);
-
 // ---------------------------------------------------------------------------
 // wl_data_device_manager + text clipboard (Phase 6)
 // ---------------------------------------------------------------------------
 
 impl DataDeviceHandler for CoreState {
-    fn data_device_state(&self) -> &DataDeviceState {
-        &self.data_device_state
+    fn data_device_state(&mut self) -> &mut DataDeviceState {
+        &mut self.data_device_state
     }
 }
 
@@ -668,7 +741,7 @@ impl SelectionHandler for CoreState {
         };
         use std::sync::atomic::Ordering;
         let readers = self.clipboard_readers.clone();
-        if readers.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < 4).then_some(n + 1)).is_err() {
+        if readers.try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < 4).then_some(n + 1)).is_err() {
             return;
         }
         let callbacks = self.callbacks.clone();
@@ -709,42 +782,20 @@ impl SelectionHandler for CoreState {
     }
 }
 
-impl ClientDndGrabHandler for CoreState {
-    fn started(
-        &mut self,
-        source: Option<WlDataSource>,
-        icon: Option<WlSurface>,
-        _seat: Seat<Self>,
-    ) {
-        info!(
-            name: "dnd_started",
-            has_source = source.is_some(),
-            has_icon = icon.is_some()
-        );
-        self.begin_client_drag(source, icon);
-    }
-
-    fn dropped(&mut self, target: Option<WlSurface>, validated: bool, _seat: Seat<Self>) {
-        info!(
-            name: "dnd_dropped",
-            has_target = target.is_some(),
-            validated
-        );
-        self.client_drag_dropped(target, validated);
+impl TextInputActivation for CoreState {
+    fn activated(&mut self, _content_type: Option<(ContentHint, ContentPurpose)>) {
+        // A new editor may become active on the same surface between maintenance ticks.
+        self.ime_generation = self.ime_generation.wrapping_add(1);
     }
 }
-impl ServerDndGrabHandler for CoreState {}
-
-delegate_data_device!(CoreState);
 
 impl smithay::wayland::selection::primary_selection::PrimarySelectionHandler for CoreState {
     fn primary_selection_state(
-        &self,
-    ) -> &smithay::wayland::selection::primary_selection::PrimarySelectionState {
-        &self.primary_selection_state
+        &mut self,
+    ) -> &mut smithay::wayland::selection::primary_selection::PrimarySelectionState {
+        &mut self.primary_selection_state
     }
 }
-smithay::delegate_primary_selection!(CoreState);
 
 // ---------------------------------------------------------------------------
 // xdg shell handler
@@ -792,6 +843,17 @@ impl XdgShellHandler for CoreState {
         &mut self.xdg_state
     }
 
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        // The underlying wl_surface may outlive the role. Consume the same
+        // ownership entry as wl_surface destruction to finish exactly once.
+        let wl = surface.wl_surface();
+        if let Some(id) = self.surface_to_window.remove(&wl.id()) {
+            self.update_surface_output(wl, false, None);
+            self.rendered_commits.remove(&wl.id());
+            self.guest_toplevel_destroyed(id);
+        }
+    }
+
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let (app_id, title, attrs_parent, modal) =
             smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
@@ -804,7 +866,7 @@ impl XdgShellHandler for CoreState {
                             attrs.app_id.clone().unwrap_or_default(),
                             attrs.title.clone().unwrap_or_default(),
                             attrs.parent.clone(),
-                            attrs.modal,
+                            attrs.dialog_hint == ToplevelDialogHint::Modal,
                         )
                     })
                     .unwrap_or_default()
@@ -1221,16 +1283,9 @@ impl XdgShellHandler for CoreState {
     fn new_client(&mut self, _client: ShellClient) {}
 }
 
-impl AsMut<XdgShellState> for CoreState {
-    fn as_mut(&mut self) -> &mut XdgShellState {
-        &mut self.xdg_state
-    }
-}
-
-delegate_xdg_shell!(CoreState);
-
 impl XdgDialogHandler for CoreState {
-    fn modal_changed(&mut self, toplevel: ToplevelSurface, is_modal: bool) {
+    fn dialog_hint_changed(&mut self, toplevel: ToplevelSurface, hint: ToplevelDialogHint) {
+        let is_modal = hint == ToplevelDialogHint::Modal;
         let Some(window_id) = self
             .surface_to_window
             .get(&toplevel.wl_surface().id())
@@ -1252,14 +1307,6 @@ impl XdgDialogHandler for CoreState {
         }
     }
 }
-
-impl AsMut<XdgDialogState> for CoreState {
-    fn as_mut(&mut self) -> &mut XdgDialogState {
-        &mut self.xdg_dialog_state
-    }
-}
-
-smithay::delegate_xdg_dialog!(CoreState);
 
 // ---------------------------------------------------------------------------
 // seat handler
@@ -1308,17 +1355,13 @@ impl SeatHandler for CoreState {
     }
 }
 
-delegate_seat!(CoreState);
-delegate_text_input_manager!(CoreState);
-smithay::delegate_viewporter!(CoreState);
+impl smithay::wayland::pointer_constraints::PointerConstraintsHandler for CoreState {}
 
 // ---------------------------------------------------------------------------
 // output handler
 // ---------------------------------------------------------------------------
 
 impl OutputHandler for CoreState {}
-
-delegate_output!(CoreState);
 
 // ---------------------------------------------------------------------------
 // linux-dmabuf handler
@@ -1353,8 +1396,7 @@ impl smithay::wayland::dmabuf::DmabufHandler for CoreState {
         // Both must succeed at creation or the buffer is rejected.
         let l2_ok = backend
             .import_formats()
-            .iter()
-            .any(|f| f.fourcc == fourcc && f.modifier == modifier);
+            .contains(&buffer_bridge::FormatInfo::new(fourcc, modifier));
         let imported = if l2_ok {
             backend.test_import_dmabuf(&dmabuf).is_ok()
         } else {
@@ -1392,5 +1434,3 @@ impl smithay::wayland::dmabuf::DmabufHandler for CoreState {
         }
     }
 }
-
-smithay::delegate_dmabuf!(CoreState);

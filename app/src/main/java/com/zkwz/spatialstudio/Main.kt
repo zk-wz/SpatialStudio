@@ -38,6 +38,7 @@ import com.zkwz.spatialstudio.content.store.NavigationWindowIcon
 import com.zkwz.spatialstudio.content.onboarding.OnboardingPage
 import com.zkwz.spatialstudio.content.onboarding.OnboardingStore
 import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.platform.HandleShortcutOpens
 import com.zkwz.spatialstudio.windowhost.registerSpatialContainers
 import com.zkwz.spatialstudio.windowhost.WindowContainerSpecs
 
@@ -49,6 +50,7 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     Stage(id = IMMERSIVE_WORKSPACE_ID, targetActivity = ImmersiveWorkspaceActivity::class.java,
         immersion = Immersion(default = 100, min = 0, max = 100)) {
         StudioTaskIcon()
+        HandleShortcutOpens(graph)
         ImmersiveWorkspace(
             graph.windowHost,
             navigationIcon = { record, requestFrame -> NavigationWindowIcon(graph, record, requestFrame) },
@@ -125,6 +127,9 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
                 width = WindowContainerSpecs.LAUNCHER.widthDp.dp,
                 height = WindowContainerSpecs.LAUNCHER.heightDp.dp,
             ).fillMaxSize()) {
+                if (workspaceState.mode == com.zkwz.spatialstudio.windowhost.WorkspaceMode.SHARED && !workspaceState.switching) {
+                    HandleShortcutOpens(graph)
+                }
                 PicoTheme { ManagementPage(graph) }
             }
         } else {

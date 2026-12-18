@@ -178,7 +178,7 @@ internal class ModelWindow(
     private val savedOptions=if(persistent)null else scene.host.workspace.metadata.get(id,ShellMetadata.windowOptions)
     internal val resizePolicy get() = scene.host.windowResizePolicy(id)
     private val resolvedPlacement=savedPlacement?.takeUnless {fixedInitialOffset != null}?.let {memory ->
-        val owner=stageReference()
+        val owner=scene.stageReference()
         memory.resolve(owner.position,owner.rotation,owner.scale)
     }
     private val logicalDensity=scene.host.immersiveLogicalDensity(id)
@@ -341,7 +341,7 @@ internal class ModelWindow(
         "pressed" to chromePressed,"dragging" to dragging,"collapsedHandleGrab" to draggingCollapsedHandle,
         "hostHover" to scene.uiInput.hoversChrome(id),"hostCapture" to scene.uiInput.capturesChrome(id),
         "persistent" to persistent,"managed" to managed)
-    internal val titleDragReady get()=scene.hostRasters[scene.chromeKey(id,ModelChromePart.TITLE)]?.framePrepared==true
+    internal val titleDragReady get()=scene.hostRasters[chromeKeys[ModelChromePart.TITLE.ordinal]]?.framePrepared==true
     internal val dragHandlePrepared get()=titleDragReady || frame.dragHandlePrepared
     private var chromeNear=false
     private var chromeGazeNear=false
@@ -530,14 +530,14 @@ internal class ModelWindow(
         },ownsVideoMaterial=true){0L}
         // The grey size preview replaces the body, below the window's actual controls and panels.
         bodyDrawLeases+=scene.drawLayers.register(preview,id,
-            {geometry.takeIf {bodyVisible && preview.enabled}?.copy(widthM=1f,physicalHeightM=1f)},sceneDepth={read ->
+            {geometry.takeIf {bodyVisible && preview.enabledInHierarchy}?.copy(widthM=1f,physicalHeightM=1f)},sceneDepth={read ->
                 preview.components.get<ModelComponent>()?.materials?.set(0,scene.resources.previewMaterial(previewGlassFace,read))
             }){1L}
-        bodyDrawLeases+=scene.drawLayers.register(cursor,id,{if(bodyVisible && cursor.enabled)ModelGeometry(32,48,1,.022f,.033f)else null},
+        bodyDrawLeases+=scene.drawLayers.register(cursor,id,{if(bodyVisible && cursor.enabledInHierarchy)ModelGeometry(32,48,1,.022f,.033f)else null},
             sceneDepth={read ->cursor.components.get<ModelComponent>()?.materials?.set(0,scene.resources.cursorMaterial(read))}){3_000_000L}
     }
     private fun releaseBodyDrawLeases() {bodyDrawLeases.forEach {it.close()};bodyDrawLeases.clear()}
-    private fun bodyHitVisible()=!closed && placed && !minimized && !resizeMotion.busy && root.enabled &&
+    private fun bodyHitVisible()=!closed && placed && !minimized && !resizeMotion.busy && root.enabledInHierarchy &&
         bodyInput && (hostContent==null || scene.bodyRaster(id)?.visible==true)
 
     internal fun pointerSupportVisible(kind: ModelPointerSupport): Boolean =
@@ -556,7 +556,7 @@ internal class ModelWindow(
         registerBodyDrawLeases()
         if(closed)return
         if(occlusionLease==null)occlusionLease=scene.occlusion.register(id,id,null,root,{geometry},
-            {!closed && !minimized && !resizeMotion.busy && root.enabled && !waitingForDesktopReveal && bodyOccluding &&
+            {!closed && !minimized && !resizeMotion.busy && root.enabledInHierarchy && !waitingForDesktopReveal && bodyOccluding &&
                 (hostContent!=null || firstContentFrame)},
             occlusion,nativeMask=hostContent==null)
         if(contentHitLease==null)contentHitLease=scene.hitPlanes.register(id,id,root,{geometry},
@@ -576,16 +576,16 @@ internal class ModelWindow(
             layoutPointerSurfaces()
         }
     }
-    private fun stageReference(): ShellStageReference {
-        val owner=scene.owner
-        return ShellStageReference(owner.convertPositionTo(Vector3.ZERO,null),owner.convertRotationTo(Quat(),null),
-            owner.convertScaleTo(Vector3(1f,1f,1f),null).x)
-    }
+
 
     fun hoverControl(control: ModelControl?,gaze: Boolean,chrome: Boolean=false) {
         chromeNear=chrome || control==ModelControl.DRAG
         chromeGazeNear=chromeNear && gaze
     }
+    // Recomputed by the scene at each draw-order sample, not retained across tracking changes.
+    var sortDistance=0f
+    var sortDepth=0f
+
     fun targeted(control: ModelControl?,point: Vector3?) {frame.targeted(control,point)}
     internal fun titlePivot(point: Vector3,viewer: Vector3,collapsedHandle: Boolean): Vector3? {
         // The navigation sphere supplies a real 3D grip instead of a rectangular title plane.
@@ -967,14 +967,15 @@ internal class ModelWindow(
         val loading=hostContent==null && !firstContentFrame
         // A desktop hold shows the committed body at full opacity. There is no glass to draw.
         if(resizeMotion.holdsCommittedFrame && !loading && !draftSpan) {
-            if(preview.enabled)preview.enabled=false
+            if(preview.selfEnabled)preview.enabled=false
             return
         }
         preview.enabled=bodyVisible && (resizeMotion.busy || loading || draftSpan)
+        val previewVisible = preview.enabledInHierarchy
         // Loading remains the original placeholder; only actual manipulation uses the glass appearance.
-        val face = if (preview.enabled && !loading)
+        val face = if (previewVisible && !loading)
             ShellPreviewAppearance.resizeFace(managed) else null
-        if(hasWindowFrame && !roundedResizePreview.ready || preview.enabled || previewGlassFace!=face) {
+        if(hasWindowFrame && !roundedResizePreview.ready || previewVisible || previewGlassFace!=face) {
             previewGlassFace=face
             if(roundedResizePreview.update(preview,presentedGeometry.widthM,presentedGeometry.heightM,previewCornerRadiusM,scene.resources.previewMaterial(face)))
                 scene.drawLayers.refresh(preview)
@@ -1226,20 +1227,29 @@ internal class ModelWindow(
             freeBaselinePending=true
             userResizeIntent=null
         }
-        val observer=viewerPosition()
+        // A settled window has no distance consumer. Motion and diagnostics still sample the
+        // current head, and an unavailable first pose never consumes either initialization gate.
+        val needsDistance=!initialDistanceChecked || distanceScale.referenceDistance==null
+        val observer=if(needsDistance || freeBaselinePending && !currentlyManaged || spatialDrag!=null || dragTrace!=null)
+            viewerPosition() else null
         if(observer!=null) {
-            val transform=root.components.get<TransformComponent>()!!
-            val offset=transform.position-observer;val d=distance(transform.position,observer)
-            if(!initialDistanceChecked && !prop.bound && d>MAX_DRAG_DISTANCE_M && spatialDrag==null) {
-                val position=observer+offset*(MAX_DRAG_DISTANCE_M/d)
-                presentImmediate(ShellPose(position,transform.quaternion,distanceScale.factor(distance(position,observer))))
+            if(needsDistance) {
+                val transform=root.components.get<TransformComponent>()!!
+                if(!initialDistanceChecked && !prop.bound && spatialDrag==null) {
+                    val position=transform.position
+                    val d=distance(position,observer)
+                    if(d>MAX_DRAG_DISTANCE_M) {
+                        val clamped=observer+(position-observer)*(MAX_DRAG_DISTANCE_M/d)
+                        presentImmediate(ShellPose(clamped,transform.quaternion,distanceScale.factor(distance(clamped,observer))))
+                    }
+                }
+                initialDistanceChecked=true
+                if(distanceScale.referenceDistance==null)distanceScale.capture(distance(transform.position,observer))
             }
-            initialDistanceChecked=true
-            distanceScale.capture(distance(transform.position,observer))
             // Baselines change only at explicit boundaries: the first real HMD frame of a free
             // presentation and the settled management exit. Never once per frame.
-            if(placed && !currentlyManaged && !dragging && spatialDrag==null && !resizeMotion.busy &&
-                !scene.scheduler.moving(poseTarget) && freeBaselinePending) {
+            if(freeBaselinePending && placed && !currentlyManaged && !dragging && spatialDrag==null &&
+                !resizeMotion.busy && !scene.scheduler.moving(poseTarget)) {
                 adoptDistanceBaseline()
                 freeBaselinePending=false
             }
@@ -1406,6 +1416,7 @@ internal class ModelWindow(
         if(resizeMotion.busy || managed)visualScale else distanceScale.factor(distance)
     /** Entry panels use the scenery axes; ordinary new windows still use the current viewer. */
     fun placeInitially(): Boolean {
+        scene.entryPose(id)?.let { return placeInitiallyAt(it) }
         val offset = initialStageOffset ?: fixedInitialOffset ?: return placeInFrontOfViewer()
         val eye=Vector3(0f,scene.environmentEyeHeight?:return false,0f)
         val forward=Vector3(0f,0f,-1f)
@@ -1533,7 +1544,7 @@ internal class ModelWindow(
             center = seam + rotation.rotateVector(centerOffset)
         }
         return ShellPresentationMemory(center, rotation.toEulerAngles(), pixelsPerMeter,
-            stageReference(), visualScale = source.scale, distanceScaleBase = source.scale)
+            scene.stageReference(), visualScale = source.scale, distanceScaleBase = source.scale)
     }
 
     /** Stores a resource-free Stage-local snapshot plus the owner frame that makes it reproducible. */
@@ -1541,7 +1552,7 @@ internal class ModelWindow(
         if(!hasWindowFrame)return
         val pose=restingPose()
         scene.host.workspace.rememberPresentation(id,ShellPresentationMemory(
-            pose.position,pose.rotation.toEulerAngles(),pixelsPerMeter,stageReference(),
+            pose.position,pose.rotation.toEulerAngles(),pixelsPerMeter,scene.stageReference(),
             distanceScale.referenceDistance,pose.scale,distanceScale.baseScale))
     }
 

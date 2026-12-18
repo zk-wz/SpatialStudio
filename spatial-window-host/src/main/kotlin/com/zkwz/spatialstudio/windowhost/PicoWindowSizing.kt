@@ -4,7 +4,10 @@ package com.zkwz.spatialstudio.windowhost
 
 import android.app.Activity
 import android.os.Bundle
-import com.pico.spatial.core.container.Form
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.container.SpatialContainerManager
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
@@ -25,11 +28,14 @@ internal class PicoWindowSizing(
     private val sizing get() = sizingState.effective
     private val framedSizing get() = displayBounds()?.withTransparentEdge(0)
         ?: sizingState.displaySizing(sizing).withTransparentEdge(transparentEdgePx)
-    val displayFrameSize get() = androidx.compose.ui.unit.IntSize(framedSizing.container.width, framedSizing.container.height)
+    val displayFrameSize get() = framedSizing.container.let { IntSize(it.width, it.height) }
     private val transparentEdgePx = transparentEdgePx
     private val containerId: Int?
-    private var boundaryApplied = false
-    private var interactiveBoundaryApplied = false
+    class Boundary(val bounds: FramedWindowSizing, val source: String)
+    var boundary by mutableStateOf<Boundary?>(null)
+        private set
+    private var placedBoundary: Boundary? = null
+    private var pendingResize: IntSize? = null
 
     init {
         containerId = runCatching { retrievePicoContainerId(activity) }
@@ -39,7 +45,7 @@ internal class PicoWindowSizing(
         containerId?.let { id ->
             active[windowId.raw] = WeakReference(this)
             if (displayBounds() != null) {
-                applyBoundary(id, "display_bounds")
+                setBoundary("display_bounds")
                 return@let
             }
             runCatching {
@@ -61,13 +67,20 @@ internal class PicoWindowSizing(
         val id = containerId ?: return false
         val frame = framedSizing
         val requested = framedContentSize(frame.content.width, frame.content.height, frame.edgePx)
-        if (!applyBoundary(id, if (transientOverflow) "transient_resize" else "client_resize")) return false
+        setBoundary(if (transientOverflow) "transient_resize" else "client_resize", frame)
+        pendingResize = null
         return runCatching {
             SpatialContainerManager.resizeWindowContainer(
                 id,
                 requested.container.width,
                 requested.container.height,
             )
+            // The old min/max still govern this immediate request until SpatialUI measures the
+            // new root. Only a request outside those limits can need a second dispatch.
+            val previous = placedBoundary?.bounds?.container
+            if (previous != null && !previous.contains(requested.container)) {
+                pendingResize = requested.container
+            }
             StructuredLog.event(
                 LogLevel.INFO,
                 Component.WINDOW_HOST,
@@ -95,42 +108,44 @@ internal class PicoWindowSizing(
     }
 
     private fun updateSizing() {
-        boundaryApplied = false
-        interactiveBoundaryApplied = false
-        containerId?.let { applyBoundary(it, "natural_size") }
+        setBoundary("natural_size")
     }
 
     /** Apply boundaries only after the initial resize has reached the Surface. */
     fun onSurfaceSize(width: Int, height: Int) {
-        val id = containerId ?: return
-        if (boundaryApplied || displayBounds() == null && (width != sizing.width || height != sizing.height)) return
-        applyBoundary(id, "surface_size")
+        if (containerId == null || boundary != null || displayBounds() == null && (width != sizing.width || height != sizing.height)) return
+        setBoundary("surface_size")
     }
 
-    /** Reassert after the PICO container is fully interactive to close the
-     * startup race where an early boundary update can retain default bounds. */
+    /** Focus can precede the initial Surface callback. The root keeps these constraints on every layout. */
     fun onContainerInteractive() {
-        val id = containerId ?: return
-        if (interactiveBoundaryApplied) return
-        interactiveBoundaryApplied = applyBoundary(id, "container_interactive")
+        if (containerId != null && boundary == null) setBoundary("container_interactive")
     }
 
-    private fun applyBoundary(
-        id: Int,
-        source: String,
-        bounds: FramedWindowSizing = framedSizing,
-    ): Boolean = runCatching {
-        SpatialContainerManager.setWindowContainerBoundary(
-            id,
-            Form.PLANAR,
-            bounds.container.minWidth,
-            bounds.container.maxWidth,
-            bounds.container.minHeight,
-            bounds.container.maxHeight,
-            0,
-            0,
-        )
-        boundaryApplied = true
+    private fun LinuxWindowSizing.contains(size: IntSize) =
+        size.width in minWidth..maxWidth && size.height in minHeight..maxHeight
+
+    private fun setBoundary(source: String, bounds: FramedWindowSizing = framedSizing) {
+        val current = boundary?.bounds?.container
+        val next = bounds.container
+        if (current != null && current.minWidth == next.minWidth && current.maxWidth == next.maxWidth &&
+            current.minHeight == next.minHeight && current.maxHeight == next.maxHeight) return
+        pendingResize = pendingResize?.takeIf { next.contains(it) }
+        boundary = Boundary(bounds, source)
+    }
+
+    /** SpatialUI applies windowConstraints while measuring the root, before child placement. */
+    fun onBoundaryPlaced(placed: Boundary, measured: IntSize) {
+        val id = containerId ?: return
+        if (placedBoundary === placed || boundary !== placed || active[windowId.raw]?.get() !== this) return
+        placedBoundary = placed
+        val bounds = placed.bounds
+        val target = pendingResize
+        pendingResize = null
+        if (target != null && target != measured) {
+            runCatching { SpatialContainerManager.resizeWindowContainer(id, target.width, target.height) }
+                .onFailure { logFailure("resize_after_constraints", it) }
+        }
         StructuredLog.event(
             LogLevel.INFO,
             Component.WINDOW_HOST,
@@ -138,7 +153,7 @@ internal class PicoWindowSizing(
             windowId = windowId.raw,
             fields = mapOf(
                 "state" to "constraints_applied",
-                "source" to source,
+                "source" to placed.source,
                 "containerId" to id.toString(),
                 "contentMinSize" to "${bounds.content.minWidth}x${bounds.content.minHeight}",
                 "contentMaxSize" to "${bounds.content.maxWidth}x${bounds.content.maxHeight}",
@@ -146,11 +161,10 @@ internal class PicoWindowSizing(
                     "${bounds.container.minWidth}x${bounds.container.minHeight}",
                 "containerMaxSize" to
                     "${bounds.container.maxWidth}x${bounds.container.maxHeight}",
-                "transparentEdgePx" to framedSizing.edgePx.toString(),
+                "transparentEdgePx" to bounds.edgePx.toString(),
             ),
         )
-        true
-    }.onFailure { logFailure("constraints", it) }.getOrDefault(false)
+    }
 
     private fun logFailure(operation: String, error: Throwable) {
         StructuredLog.event(

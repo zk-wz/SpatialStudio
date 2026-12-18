@@ -26,19 +26,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
-import com.pico.spatial.ui.foundation.hover.tween
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.OpenStageResult
 import com.zkwz.spatialstudio.content.environments.prepareWorkspaceStageEntry
 import com.zkwz.spatialstudio.content.environments.WorkspaceStageEntry
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.IMMERSIVE_WORKSPACE_ID
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
-import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
 import com.zkwz.spatialstudio.windowhost.workspaceInputSource
 import kotlinx.coroutines.CompletableDeferred
@@ -52,46 +48,31 @@ fun WorkspaceModeButton(graph: AppGraph, showBothModes: Boolean = false) {
     val snapshot by workspace.state.collectAsStateWithLifecycle()
     val tx by graph.storeController.tx.collectAsStateWithLifecycle()
     val starting by graph.storeController.startingApps.collectAsStateWithLifecycle()
-    var confirming by remember {mutableStateOf(false)}
     val target=if(snapshot.mode==WorkspaceMode.SHARED)WorkspaceMode.IMMERSIVE else WorkspaceMode.SHARED
-    val switch = workspaceSwitchAction(graph, target)
-    ModelPresentationFrame(snapshot.mode, snapshot.switching, snapshot.error, tx.inFlight, starting.isEmpty(), confirming)
+    val enter = workspaceSwitchAction(graph, WorkspaceMode.IMMERSIVE)
+    val switch = { if (target == WorkspaceMode.SHARED) workspace.requestExit() else enter(emptySet()) }
+    ModelPresentationFrame(snapshot.mode, snapshot.switching, snapshot.error, tx.inFlight, starting.isEmpty())
     val canSwitch = !snapshot.switching && !tx.inFlight && starting.isEmpty()
     if (showBothModes) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ManagementButton(modifier = Modifier.workspaceInputSource(workspace),
-                enabled = canSwitch && snapshot.mode != WorkspaceMode.IMMERSIVE, onClick = { confirming = true }) {
+                enabled = canSwitch && snapshot.mode != WorkspaceMode.IMMERSIVE, onClick = switch) {
                 Text(stringResource(R.string.workspace_settings_full))
             }
             ManagementButton(modifier = Modifier.workspaceInputSource(workspace),
-                enabled = canSwitch && snapshot.mode != WorkspaceMode.SHARED, onClick = { confirming = true }) {
+                enabled = canSwitch && snapshot.mode != WorkspaceMode.SHARED, onClick = switch) {
                 Text(stringResource(R.string.workspace_settings_shared))
             }
         }
         if (snapshot.switching) ManagementBody(stringResource(R.string.workspace_switching))
     } else {
         ManagementButton(modifier=Modifier.workspaceInputSource(workspace),enabled=canSwitch,
-            onClick={confirming=true}) {
+            onClick=switch) {
             Text(stringResource(if (snapshot.switching) R.string.workspace_switching
                 else if (target == WorkspaceMode.IMMERSIVE) R.string.workspace_enter_full else R.string.workspace_enter_shared))
         }
     }
     if(snapshot.error)ManagementBody(stringResource(R.string.workspace_switch_failed))
-    if(confirming) {
-        WorkspaceAlertDialog(onDismissRequest={confirming=false}) {
-            Column(Modifier.workspaceInputSource(workspace).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                ManagementSubheading(stringResource(R.string.workspace_switch_title))
-                ManagementBody(stringResource(R.string.workspace_switch_warning))
-                Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    ManagementButton(onClick={confirming=false}) {Text(stringResource(R.string.management_cancel))}
-                    ManagementButton(enabled=!tx.inFlight && starting.isEmpty(),onClick={
-                        confirming=false
-                        switch()
-                    }) {Text(stringResource(R.string.workspace_switch_confirm))}
-                }
-            }
-        }
-    }
 }
 
 
@@ -108,7 +89,6 @@ internal fun SharedImmersiveEntry(
     val tx by graph.storeController.tx.collectAsStateWithLifecycle()
     val starting by graph.storeController.startingApps.collectAsStateWithLifecycle()
     val canSwitch = !tx.inFlight && starting.isEmpty()
-    var confirming by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     var mouseHovered by remember { mutableStateOf(false) }
     var entryAnimation by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
@@ -116,20 +96,13 @@ internal fun SharedImmersiveEntry(
         entryAnimation?.await()
         entryAnimation = null
     }
-    val finishEntry = { if (!confirming) entryAnimation = null }
+    val finishEntry = { entryAnimation = null }
     val enter = workspaceSwitchAction(
-        graph, WorkspaceMode.IMMERSIVE,
-        onConfirmationRequired = { confirming = true },
-        awaitEntryAnimation = awaitEntryAnimation,
-        onFinished = finishEntry,
-    )
-    val enterConfirmed = workspaceSwitchAction(
         graph, WorkspaceMode.IMMERSIVE,
         awaitEntryAnimation = awaitEntryAnimation,
         onFinished = finishEntry,
     )
     val label = stringResource(R.string.workspace_enter_full)
-    val hoverGroup = remember { SpatialHoverEffectGroup.obtain() }
     val showPortal = showArtwork && (!switching || entryAnimation != null)
     val enabled = showArtwork && !switching && canSwitch
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -142,16 +115,13 @@ internal fun SharedImmersiveEntry(
                 CompositionLocalProvider(LocalContext provides windowContext) {
                     SharedHomeArtwork(
                         Modifier.matchParentSize(),
-                        expanded = entryAnimation != null || confirming || enabled && (mouseHovered || focused),
+                        expanded = entryAnimation != null || enabled && (mouseHovered || focused),
                         reducedMotion = reducedMotion,
                         entryAnimation = entryAnimation,
                     )
                 }
                 Box(
                     Modifier.matchParentSize().clip(RoundedCornerShape(percent = HomePortalCornerPercent))
-                        .spatialHoverEffectGroup(hoverGroup.behavior(SpatialHoverEffectGroup.Behavior.Trigger), enable = enabled)
-                        // Use a custom trigger with no tint; only the sibling label draws hover feedback.
-                        .spatialHoverEffect { alpha(1f) }
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
@@ -171,9 +141,9 @@ internal fun SharedImmersiveEntry(
                             interactionSource = null, indication = null,
                             enabled = enabled, role = Role.Button,
                             onClick = {
-                                if (entryAnimation == null && !confirming) {
+                                if (entryAnimation == null) {
                                     if (!reducedMotion) entryAnimation = CompletableDeferred()
-                                    enter()
+                                    enter(emptySet())
                                 }
                             },
                         ),
@@ -181,15 +151,6 @@ internal fun SharedImmersiveEntry(
             }
 
             if (showPortal || switching) {
-                val reveal = if (switching || confirming || focused) Modifier else Modifier
-                    .spatialHoverEffectGroup(hoverGroup.behavior(SpatialHoverEffectGroup.Behavior.Responder))
-                    .spatialHoverEffect {
-                        val duration = if (reducedMotion) 0 else if (it.isActive) 500 else 320
-                        animation(tween(durationMillis = duration)) {
-                            alpha(if (it.isActive) 1f else 0f)
-                            offset(y = if (it.isActive || reducedMotion) 0.dp else 12.dp)
-                        }
-                    }
                 Box(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).spatialOffset(z = 4.dp).clipToBounds()
                         // The compositor punches this layer through the portal; match its recess.
@@ -197,7 +158,7 @@ internal fun SharedImmersiveEntry(
                 ) {
                     Text(
                         if (switching) stringResource(R.string.workspace_switching) else label,
-                        modifier = Modifier.clearAndSetSemantics { }.then(reveal),
+                        modifier = Modifier.clearAndSetSemantics { },
                         color = PicoTheme.colorScheme.labelPrimary,
                         style = ManagementTypography.Body,
                         maxLines = 1,
@@ -207,26 +168,7 @@ internal fun SharedImmersiveEntry(
             }
         }
     }
-    if (confirming) {
-        WorkspaceAlertDialog(onDismissRequest = {
-            confirming = false
-            entryAnimation = null
-        }) {
-            Column(Modifier.workspaceInputSource(workspace).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                ManagementSubheading(stringResource(R.string.workspace_switch_title))
-                ManagementBody(stringResource(R.string.workspace_switch_warning))
-                Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    ManagementButton(onClick={confirming=false}) {Text(stringResource(R.string.management_cancel))}
-                    ManagementButton(enabled = canSwitch, onClick = {
-                        confirming = false
-                        enterConfirmed()
-                    }) { Text(stringResource(R.string.workspace_switch_confirm)) }
-                }
-            }
-        }
-    }
 }
-
 
 /** Full Space no longer depends on a hidden management window to confirm leaving the Stage. */
 @Composable
@@ -236,9 +178,6 @@ internal fun workspaceExitPrompt(graph: AppGraph): com.zkwz.spatialstudio.window
     val localized = managementLocalizedContext(graph)
     return com.zkwz.spatialstudio.windowhost.WorkspaceExitPrompt(
         title = localized.getString(R.string.workspace_switch_title),
-        warning = localized.getString(R.string.workspace_switch_warning),
-        cancel = localized.getString(R.string.management_cancel),
-        confirm = localized.getString(R.string.workspace_switch_confirm),
         enabled = !tx.inFlight && starting.isEmpty(),
         onConfirm = workspaceSwitchAction(graph, WorkspaceMode.SHARED),
     )
@@ -248,14 +187,13 @@ internal fun workspaceExitPrompt(graph: AppGraph): com.zkwz.spatialstudio.window
 private fun workspaceSwitchAction(
     graph: AppGraph,
     target: WorkspaceMode,
-    onConfirmationRequired: (() -> Unit)? = null,
     awaitEntryAnimation: suspend () -> Unit = {},
     onFinished: () -> Unit = {},
-): () -> Unit {
+): (Set<WindowId>) -> Unit {
     val environments=(LocalContext.current.applicationContext as com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider).immersiveEnvironments
     val workspace=graph.windowHost.workspace
     val navigator=LocalSpatialNavigator.current
-    return {
+    return { sharedWindows ->
         // Keep Application ownership, but navigator/Entity work and finally cleanup require Main.
         graph.appScope.launch(Dispatchers.Main.immediate) {
             var openedStage=false
@@ -280,11 +218,7 @@ private fun workspaceSwitchAction(
                         true
                     }
                 }
-                val switched = if (onConfirmationRequired == null) {
-                    workspace.switchConfirmed(target, prepare, changeSpace)
-                } else {
-                    workspace.enterImmersiveWithoutClosingWindows(prepare, onConfirmationRequired, changeSpace)
-                }
+                val switched = workspace.switchSpace(target, prepare, changeSpace, sharedWindows)
                 if(target==WorkspaceMode.IMMERSIVE && openedStage) {
                     if(switched)navigator.closeWindowContainer()else navigator.closeStage()
                 }

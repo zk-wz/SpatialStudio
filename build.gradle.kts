@@ -1,4 +1,12 @@
 import org.gradle.api.artifacts.ProjectDependency
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+
+// VibeLab requires AGP 8.13; Kotlin 2.4 metadata needs a newer D8/R8.
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath("com.android.tools:r8:9.5.39") }
+}
 
 plugins {
     alias(libs.plugins.android.application) apply false
@@ -8,31 +16,22 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
 }
 
-val allowedModuleDeps: Map<String, Set<String>> = mapOf(
-    "app" to setOf("spatial-window-host", "diagnostics", "runtime-supervisor-api", "artifact-download", "rootfs-manager", "runtime-supervisor", "compositor-host", "app-catalog", "package-manager", "benchmark-kit", "media-bridge", "image-decoder", "codec-bridge"),
-    "artifact-download" to setOf(),
-    "diagnostics" to setOf("runtime-supervisor-api"),
-    "runtime-supervisor-api" to setOf(),
-    "spatial-window-host" to setOf("diagnostics", "runtime-supervisor-api", "media-bridge", "file-manager", "translation"),
-    "rootfs-manager" to setOf("runtime-supervisor-api", "artifact-download", "diagnostics"),
-    "runtime-supervisor" to setOf("runtime-supervisor-api", "diagnostics", "rootfs-manager"),
-    "compositor-host" to setOf("spatial-window-host", "runtime-supervisor-api", "diagnostics"),
-    "app-catalog" to setOf("runtime-supervisor-api"),
-    "package-manager" to setOf("runtime-supervisor-api", "artifact-download", "diagnostics"),
-    "benchmark-kit" to setOf(),
-    "media-bridge" to setOf("file-manager"),
-    "image-decoder" to setOf(),
-    "codec-bridge" to setOf(),
-    "file-manager" to setOf(),
-    "translation" to setOf(),
-)
+subprojects {
+    pluginManager.withPlugin("org.jetbrains.kotlin.android") {
+        tasks.withType<KotlinJvmCompile>().configureEach {
+            compilerOptions.jvmTarget.set(JvmTarget.JVM_11)
+        }
+    }
+}
 
-tasks.register("checkModuleBoundaries") {
+val moduleBoundaries: Map<String, Set<String>> by gradle.extra
+val checkModuleBoundaries by tasks.registering {
     group = "verification"
+    description = "Fails if any module dependency is outside the allow-list DAG"
     doLast {
         val violations = mutableListOf<String>()
         subprojects.forEach { sub ->
-            val allowed = allowedModuleDeps.getValue(sub.name)
+            val allowed = moduleBoundaries.getValue(sub.name)
             sub.configurations.forEach { config ->
                 config.dependencies.withType<ProjectDependency>().forEach { dep ->
                     if (dep.path != sub.path && dep.path.removePrefix(":") !in allowed) {
@@ -49,5 +48,7 @@ tasks.register("checkModuleBoundaries") {
 
 tasks.register("check") {
     group = "verification"
-    dependsOn("checkModuleBoundaries")
+    dependsOn(checkModuleBoundaries)
 }
+
+if (file("development.gradle.kts").isFile) apply(from = "development.gradle.kts")

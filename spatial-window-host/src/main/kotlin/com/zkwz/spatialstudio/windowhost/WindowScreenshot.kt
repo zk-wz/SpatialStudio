@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -181,18 +180,11 @@ internal class WindowScreenshot(
         val requestedAt = android.os.SystemClock.elapsedRealtime()
         val action = if (event.keyCode == KeyEvent.KEYCODE_C) ScreenshotOutput.COPY else ScreenshotOutput.SAVE
         worker.execute {
-            val decoded = runCatching {
-                // Keep the existing pin document limits, shared with ScreenshotPinActivity.
-                check(file.length() in 1..MAX_PNG_BYTES.toLong())
-                val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.path, info)
-                check(info.outWidth > 0 && info.outHeight > 0 && info.outWidth.toLong() * info.outHeight <= MAX_PIXELS)
-                checkNotNull(BitmapFactory.decodeFile(file.path))
-            }
+            val decoded = runCatching { decodeScreenshotPin(file) }
             main.post {
                 pinWorking = false
                 if (destroyed || token != generation) decoded.getOrNull()?.recycle()
-                else decoded.onSuccess { finish(action, it, requestedAt, 0) }.onFailure { failure("pin_decode_failed") }
+                else decoded.onSuccess { finish(action, it, requestedAt, 0, file) }.onFailure { failure("pin_decode_failed") }
             }
         }
         return true
@@ -414,7 +406,7 @@ internal class WindowScreenshot(
         log("editing", crop.width, crop.height)
     }
 
-    private fun finish(action: ScreenshotOutput, bitmap: Bitmap, requestedAt: Long, renderMs: Long) {
+    private fun finish(action: ScreenshotOutput, bitmap: Bitmap, requestedAt: Long, renderMs: Long, pin: File? = null) {
         exportTimings = mapOf("requestedAt" to requestedAt,"renderMs" to renderMs)
         if (pending || destroyed) { bitmap.recycle(); return }
         pending = true
@@ -422,10 +414,15 @@ internal class WindowScreenshot(
         val width = bitmap.width
         val height = bitmap.height
         val context = activity.applicationContext
+        // Only an unedited pin already has an immutable, bounded PNG. Never reuse the editor's source.
+        if (pin != null) bitmap.recycle()
         if (action == ScreenshotOutput.SAVE) {
             saveDialog.anchor = (overlay as? ScreenshotEditor)?.saveAnchor
+            // Keep the source open across pin closure, just as in Shared.
+            val input = pin?.let { runCatching { it.inputStream() }.getOrElse { retry("pin_decode_failed"); return } }
             val started = saveDialog.save(prepare = { file ->
-                try { ScreenshotStorage.encode(bitmap,file) } finally { bitmap.recycle() }
+                if (input != null) input.use { source -> file.outputStream().use { source.copyTo(it) } }
+                else try { ScreenshotStorage.encode(bitmap,file) } finally { bitmap.recycle() }
             }) { result ->
                 if (!destroyed && token == generation) {
                     pending = false
@@ -433,7 +430,10 @@ internal class WindowScreenshot(
                     else { (overlay as? ScreenshotEditor)?.retry(); log("save_$result",width,height) }
                 }
             }
-            if (!started) { bitmap.recycle(); retry("save_busy") }
+            if (!started) {
+                if (input != null) input.close() else bitmap.recycle()
+                retry("save_busy")
+            }
             return
         }
         // The worker owns only the immutable crop, independently of the editable source.
@@ -444,15 +444,21 @@ internal class WindowScreenshot(
             val saved = runCatching {
                 val file = ScreenshotStorage.cacheFile(context,action == ScreenshotOutput.PIN)
                 try {
-                    ScreenshotStorage.encode(bitmap,file)
-                    encodeMs = android.os.SystemClock.elapsedRealtime()-encodeStart
+                    if (pin == null) {
+                        ScreenshotStorage.encode(bitmap,file)
+                        encodeMs = android.os.SystemClock.elapsedRealtime()-encodeStart
+                    }
                     val readStart = android.os.SystemClock.elapsedRealtime()
-                    val data = if (action == ScreenshotOutput.COPY) file.readBytes() else null
+                    val data = when {
+                        pin != null -> copyScreenshotPin(pin, file)
+                        action == ScreenshotOutput.COPY -> file.readBytes()
+                        else -> null
+                    }
                     readMs = android.os.SystemClock.elapsedRealtime()-readStart
                     file to data
                 } catch (failure: Throwable) { file.delete(); throw failure }
             }
-            bitmap.recycle()
+            if (pin == null) bitmap.recycle()
             main.post {
                 if (destroyed || token != generation) { saved.getOrNull()?.first?.delete(); return@post }
                 pending = false
@@ -511,6 +517,8 @@ internal class WindowScreenshot(
             if (!event.x.isFinite() || !event.y.isFinite()) return
             x = event.x.coerceIn(0f, bitmap.width.toFloat())
             y = event.y.coerceIn(0f, bitmap.height.toFloat())
+            val previousArea = area
+            val wasDragging = dragging
             when (event.actionMasked) {
                 MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_ENTER -> {
                     level = 0; area = screenshotTarget(candidates, x, y)
@@ -535,7 +543,7 @@ internal class WindowScreenshot(
                 }
                 MotionEvent.ACTION_CANCEL -> { cancel(); return }
             }
-            invalidate()
+            if (area != previousArea || dragging != wasDragging) invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {

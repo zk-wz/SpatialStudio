@@ -198,33 +198,41 @@ fn svg_tree(doc: &roxmltree::Document<'_>, fonts: &[&[u8]]) -> Result<resvg::usv
         .any(|node| node.has_tag_name(("http://www.w3.org/2000/svg", "text")));
     let external = AtomicBool::new(false);
     let unsupported_data = AtomicBool::new(false);
-    let mut options = resvg::usvg::Options::default();
-    options.font_family = "sans-serif".to_owned();
+    let options = resvg::usvg::Options {
+        font_family: "sans-serif".to_owned(),
+        ..Default::default()
+    };
+    let mut db = resvg::usvg::fontdb::Database::new();
     for font in fonts {
         if font.len() > MAX_INPUT {
             return Err(Error::InputLimit);
         }
-        options.fontdb_mut().load_font_data(font.to_vec());
+        if has_text {
+            db.load_font_data(font.to_vec());
+        }
     }
-    if has_text && options.fontdb.faces().next().is_none() {
+    if has_text && db.faces().next().is_none() {
         return Err(Error::MissingFont);
     }
-    // The default resolver opens local paths. Reject the complete decode instead of omitting an image.
-    options.image_href_resolver.resolve_string = Box::new(|_, _| {
-        external.store(true, Ordering::Relaxed);
-        None
-    });
-    let data_resolver = resvg::usvg::ImageHrefResolver::default_data_resolver();
-    let rejected_data = &unsupported_data;
-    options.image_href_resolver.resolve_data = Box::new(move |mime, data, options| {
-        // Apply the same PNG size/buffer limits to embedded raster images.
-        if (mime != "image/png" && mime != "text/plain") || png_frame(&data, false).is_err() {
-            rejected_data.store(true, Ordering::Relaxed);
-            return None;
-        }
-        data_resolver(mime, data, options)
-    });
-    let tree = resvg::usvg::Tree::from_xmltree(doc, &options).map_err(|_| Error::InvalidImage)?;
+    let resolvers = resvg::usvg::Resolvers {
+        font: &resvg::usvg::FontdbResolver::new(move || db),
+        image_href: resvg::usvg::ImageHrefResolver {
+            // The default resolver opens local paths. Reject the complete decode instead.
+            resolve_string: Box::new(|_, _, _| {
+                external.store(true, Ordering::Relaxed);
+                None
+            }),
+            resolve_data: Box::new(|mime, data, _, _| {
+                // Only the PNG decoder has the sandbox's size and buffer limits.
+                if (mime != "image/png" && mime != "text/plain") || png_frame(&data, false).is_err() {
+                    unsupported_data.store(true, Ordering::Relaxed);
+                    return None;
+                }
+                Some(resvg::usvg::ImageKind::PNG(data))
+            }),
+        },
+    };
+    let tree = resvg::usvg::Tree::from_xmltree(doc, &options, &resolvers).map_err(|_| Error::InvalidImage)?;
     if external.load(Ordering::Relaxed) {
         return Err(Error::ExternalResource);
     }

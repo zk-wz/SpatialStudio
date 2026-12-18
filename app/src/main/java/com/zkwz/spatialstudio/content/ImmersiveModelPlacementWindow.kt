@@ -62,8 +62,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.CircularProgressIndicator
-import com.pico.spatial.ui.design.TextField
-import com.pico.spatial.ui.design.TextFieldDefaults
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.EnvironmentOnboarding
@@ -84,15 +82,12 @@ import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
 import com.zkwz.spatialstudio.windowhost.PassthroughRegionControlState
 import com.zkwz.spatialstudio.windowhost.PassthroughRegionStatus
 import com.zkwz.spatialstudio.windowhost.R
-import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
 import com.zkwz.spatialstudio.windowhost.WorkspacePhotoKind
 import com.zkwz.spatialstudio.windowhost.nextModelWorldName
 import com.zkwz.spatialstudio.windowhost.workspaceEnvironmentThumbnail
 import com.zkwz.spatialstudio.windowhost.workspaceCardFeedback
-import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
-import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
 
 internal data class EnvironmentCard(
     val title: String,
@@ -263,7 +258,7 @@ internal fun ImmersiveModelPlacementWindow(
                     PassthroughRegionStatus(passthroughState)
 
                     draftName?.let { name ->
-                        SaveModelWorldDialog(name, onChange = { draftName = it },
+                        ManagementNameDialog(stringResource(R.string.model_world_save), name, label = stringResource(R.string.model_world_name), onChange = { draftName = it },
                             onDismiss = { draftName = null }, onSave = {
                                 val savedName = name.text.ifBlank { nextModelWorldName(prefix, state.worlds.map { it.name }) }
                                 draftName = null
@@ -441,32 +436,5 @@ private fun PassthroughRegionPreview(outline: List<Pair<Float, Float>>, selected
         }
         drawPath(path, if (selected) ManagementInk else ManagementCaption,
             style = Stroke((if (selected) 2.5 else 1.5).dp.toPx()))
-    }
-}
-
-@Composable
-private fun SaveModelWorldDialog(name: TextFieldValue, onChange: (TextFieldValue) -> Unit,
-    onDismiss: () -> Unit, onSave: () -> Unit) {
-    val colors = if (workspaceUsesRaster()) {
-        val palette = workspaceComponentColors()
-        TextFieldDefaults.textFieldColors(textColor = palette.labelPrimary,
-            backgroundColor = palette.fillTertiary, focusedColor = palette.fillSecondary,
-            placeholderColor = palette.labelQuaternary, errorColor = palette.error)
-    } else TextFieldDefaults.textFieldColors()
-    WorkspaceAlertDialog(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ManagementSubheading(stringResource(R.string.model_world_save))
-            ManagementBody(stringResource(R.string.model_world_name))
-            TextField(value = name, onValueChange = onChange, modifier = Modifier.fillMaxWidth(),
-                singleLine = true, clearable = false, textStyle = ManagementTypography.Body, colors = colors)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ManagementButton(onClick = onDismiss, modifier = Modifier.padding(end = 12.dp)) {
-                    ManagementControlText(stringResource(R.string.model_world_cancel))
-                }
-                ManagementButton(onClick = onSave, tone = ManagementButtonTone.PRIMARY) {
-                    ManagementControlText(stringResource(R.string.model_world_confirm))
-                }
-            }
-        }
     }
 }

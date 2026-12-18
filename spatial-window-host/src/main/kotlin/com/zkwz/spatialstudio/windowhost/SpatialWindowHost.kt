@@ -115,7 +115,8 @@ class SpatialWindowHost(
     private val screenshotPinActivities = mutableMapOf<WindowId, WeakReference<ScreenshotPinActivity>>()
     private val screenshotPinPixels = mutableMapOf<WindowId, Long>()
     private val screenshotPins = mutableMapOf<WindowId, java.io.File>()
-    internal val translationSessions by lazy { TranslationSessions(TranslationViewModel.Factory(context.applicationContext as SpatialWindowHostProvider)) }
+    private val translations = lazy { TranslationSessions(TranslationViewModel.Factory(context.applicationContext as SpatialWindowHostProvider)) }
+    internal val translationSessions by translations
     internal val contentSessions = HostContentSessions(context)
     internal val handGestureTraces by lazy { createHandGestureTraceStore(context.applicationContext) }
     internal val handGestureProfiles by lazy { HandGestureProfiles(context.applicationContext) }
@@ -258,16 +259,105 @@ class SpatialWindowHost(
         }
     }
 
-    /** Cold desktop members wait for the new Stage's real reference and a feasible layout. */
-    internal fun recreateImmersiveEndpoints() {
-        if (workspace.state.value.mode != WorkspaceMode.IMMERSIVE || workspace.state.value.switching) return
-        for (record in registry.windows.value.values) {
-            val id=record.windowId
-            if (id in workspace.desktop.state.value.membership && !contentSessions.playing(id)) continue
-            if (workspace.metadata.get(id,ShellMetadata.windowOptions)?.minimized==true && !contentSessions.playing(id)) continue
-            recreateImmersiveEndpoint(id)
+    // Retiring an Activity for a space change must not run the real business-close callback.
+    private val retiringShared = mutableMapOf<WindowId, CompletableDeferred<Unit>>()
+    private val detachedShared = mutableSetOf<WindowId>()
+
+    internal suspend fun retireSharedEndpoints() {
+        val pending = registry.windows.value.values.mapNotNull { record ->
+            val id = record.windowId
+            if (record.parkedInFull || !record.sharedCapable || record.state == WindowState.CLOSING || id in detachedShared) return@mapNotNull null
+            retiringShared[id]?.let { return@mapNotNull it }
+            val done = CompletableDeferred<Unit>()
+            retiringShared[id] = done
+            try {
+                if (recoveryNotLaunched.remove(id)) finishSharedRetirement(id)
+                else SpatialContainerManager.closeWindowContainer(record.containerName, record.tag)
+            } catch (failure: Exception) {
+                retiringShared.remove(id)
+                throw failure
+            }
+            done
         }
+        check(withTimeoutOrNull(8_000) { pending.forEach { it.await() }; true } == true)
+        // Complete the Activity's destruction before a new output claims its WindowId.
+        kotlinx.coroutines.yield()
     }
+
+    internal fun retiringToStage(id: WindowId): Boolean {
+        if (id in retiringShared) return true
+        // The platform can dispose a container as soon as the Stage takes foreground.
+        val space = workspace.state.value
+        return space.switching && space.target == WorkspaceMode.IMMERSIVE &&
+            registry.windows.value[id]?.let { !it.parkedInFull && it.sharedCapable && it.state == WindowState.OPEN } == true
+    }
+
+    private fun finishSharedRetirement(id: WindowId): Boolean {
+        if (!retiringToStage(id)) return false
+        val done = retiringShared.remove(id)
+        registry.advancePresentation(id)
+        translationSessions.forgetEndpoint(id)
+        if (workspace.state.value.switching) detachedShared.add(id)
+        else restoreSharedEndpoint(id) // Late retirement after rollback.
+        done?.complete(Unit)
+        return true
+    }
+
+    internal fun commitSharedRetirement() {
+        detachedShared.forEach { linuxSizing[it]?.changeSpace() }
+        detachedShared.clear()
+        registry.resumeFullWindows()
+    }
+
+    internal fun rollbackSharedRetirement() {
+        detachedShared.toList().forEach { restoreSharedEndpoint(it) }
+        detachedShared.clear()
+    }
+
+    internal fun recreateSharedEndpoints(): Boolean {
+        var restored = true
+        for (record in registry.windows.value.values) {
+            if (record.parkedInFull) {
+                if (record.contentSource == WindowContentSource.LINUX) surfaceSink()?.onVisibility(record.windowId, 0)
+                continue
+            }
+            if (!record.sharedCapable || record.state != WindowState.OPEN) continue
+            val id = record.windowId
+            linuxSizing[id]?.changeSpace()
+            if (record.contentSource == WindowContentSource.HOST_MEDIA) contentSessions.leaveStage(id)
+            if (record.contentSource == WindowContentSource.HOST_TRANSLATION) {
+                windowBundles[id]?.putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, childWindowFrameConfig.edgePx(spatialDensity))
+            }
+            if (!restoreSharedEndpoint(id)) restored = false
+        }
+        return restored
+    }
+
+    private fun restoreSharedEndpoint(id: WindowId): Boolean {
+        val opened = restoreWindow(id)
+        if (!opened) recoveryNotLaunched.add(id)
+        return opened
+    }
+
+    private fun clearSharedRetirement(id: WindowId) {
+        detachedShared.remove(id)
+        retiringShared.remove(id)?.complete(Unit)
+    }
+
+    internal fun entryWindowIds(): List<WindowId> = registry.windows.value.values.mapNotNull { record ->
+        val id = record.windowId
+        val parked = id in workspace.desktop.state.value.membership ||
+            workspace.metadata.get(id, ShellMetadata.windowOptions)?.minimized == true
+        id.takeIf { record.state == WindowState.OPEN && !record.onboardingOwned &&
+            record.widgetMenu == null && (!parked || contentSessions.playing(id)) }
+    }
+
+    private fun hostWindowSizing(id: WindowId, bundle: Bundle): LinuxWindowSizing {
+        val fallback = if (registry.windows.value[id]?.contentSource == WindowContentSource.HOST_FILES)
+            WindowContainerSpecs.fullFileManagerInitialPixels(spatialDensity) else IntSize(1200, 800)
+        return windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = fallback.width, defaultHeight = fallback.height))
+    }
+
     /**
      * Cold sizing must not plan content the Host attachment cannot present: Linux keeps its real
      * xdg bounds, host content additionally obeys the 2048dp attachment limit of this density.
@@ -276,10 +366,7 @@ class SpatialWindowHost(
     internal fun immersiveWindowSizing(id: WindowId): LinuxWindowSizing? {
         val record=registry.windows.value[id]?:return null
         val state=linuxSizing[id]
-        val base=state?.effective ?: windowBundles[id]?.let {bundle ->
-            if(!bundle.containsKey(BUNDLE_KEY_WINDOW_WIDTH) || !bundle.containsKey(BUNDLE_KEY_WINDOW_HEIGHT))null
-            else bundleWindowSizing(bundle)
-        } ?: return null
+        val base=state?.effective ?: windowBundles[id]?.let { hostWindowSizing(id,it) } ?: return null
         return if(record.contentSource==WindowContentSource.LINUX) {
             val display=state?.committedDisplaySize
             if(fixedLinuxRenderSize(id)!=null && display!=null) linuxDisplaySizing(id, base.copy(width=display.width,height=display.height))
@@ -338,6 +425,7 @@ class SpatialWindowHost(
     }
 
     internal fun recreateImmersiveEndpoint(id: WindowId): Boolean {
+        if (workspace.state.value.mode != WorkspaceMode.IMMERSIVE) return false
         val record=registry.windows.value[id]?:return false
         if(record.state!=WindowState.OPEN && record.state!=WindowState.OPENING)return false
         val presenter=workspace.presenter?:return false
@@ -370,22 +458,26 @@ class SpatialWindowHost(
         // host-side container closes (user button / close API / open failure)
         // reach the compositor so the model can enter Closing and converge
         registry.onClosed = { windowId ->
-            workspace.forget(windowId)
-            translationSessions.close(windowId)
-            contentSessions.close(windowId)
-            noteWindows.windowClosed(windowId)
-            translationActivities.remove(windowId)
-            screenshotPinPixels.remove(windowId)
-            screenshotPins.remove(windowId)?.let { file -> pinCleanup.execute { file.delete() } }
-            linuxSizing.remove(windowId)
-            nativeZoom.remove(windowId)
-            windowBundles.remove(windowId)
-            recoveryNotLaunched.remove(windowId)
-            (context.applicationContext as? SpatialWindowHostProvider)
-                ?.surfaceSink
-                ?.onWindowContainerClosed(windowId)
+            forgetWindow(windowId)
+            surfaceSink()?.onWindowContainerClosed(windowId)
         }
     }
+
+    private fun forgetWindow(windowId: WindowId) {
+        clearSharedRetirement(windowId)
+        workspace.forget(windowId)
+        if (translations.isInitialized()) translationSessions.close(windowId)
+        contentSessions.close(windowId)
+        noteWindows.windowClosed(windowId)
+        translationActivities.remove(windowId)
+        screenshotPinPixels.remove(windowId)
+        screenshotPins.remove(windowId)?.let { file -> pinCleanup.execute { file.delete() } }
+        linuxSizing.remove(windowId)
+        nativeZoom.remove(windowId)
+        windowBundles.remove(windowId)
+        recoveryNotLaunched.remove(windowId)
+    }
+
     /**
      * Opens the placeholder Linux content window. Never starts a guest process
      * (Phase 1 boundary). Throws IllegalStateException on failure after logging.
@@ -398,6 +490,7 @@ class SpatialWindowHost(
         peerPid: Int = 0,
         presentationRevision: Int = 0,
         fixedResize: Boolean = false,
+        guestMapped: Boolean = false,
     ): WindowId {
         check(!workspace.state.value.switching) { "workspace switch in progress" }
         linuxSizing[windowId] = LinuxWindowSizingState(sizing)
@@ -414,6 +507,7 @@ class SpatialWindowHost(
             tag,
             parentId,
             presentationRevision = presentationRevision,
+            guestMapped = guestMapped,
         )
         if (appId.isNotEmpty()) {
             registry.updateAppId(windowId, appId)
@@ -421,6 +515,11 @@ class SpatialWindowHost(
         }
         registry.updatePeerPid(windowId, peerPid)
         if (fixedResize) setFixedLinuxResize(windowId, IntSize(sizing.width, sizing.height))
+        if (registry.windows.value[windowId]?.parkedInFull == true) {
+            registry.onContainerOpened(windowId)
+            surfaceSink()?.onVisibility(windowId, 0)
+            return windowId
+        }
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             try {
                 checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }.open(windowId, linuxDisplaySizing(windowId, sizing))
@@ -569,6 +668,7 @@ class SpatialWindowHost(
             registry.onContainerClosed(id)
             return
         }
+        if (finishSharedRetirement(id)) return
         // A failed endpoint preserves the document; only an explicit restore retries.
         if (record.recovering) {
             recoveryNotLaunched.add(id)
@@ -580,12 +680,23 @@ class SpatialWindowHost(
         StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_lost", windowId = id.raw,
             fields = mapOf("generation" to generation.toString(), "nextGeneration" to next.generation.toString()))
         (context.applicationContext as? SpatialWindowHostProvider)?.surfaceSink?.requestApplicationClose(id)
-        // Ordinary clients usually destroy their toplevel before this timer, so no window flashes back.
+        // A loading endpoint has no guest buffer to restore. Its first mapped
+        // request can supply the missing presentation later.
+        if (!next.guestMapped) return
         mainHandler.postDelayed({
             val current = registry.windows.value[id]
-            if (current?.generation != next.generation || current.presentationRevision != next.presentationRevision || !current.recovering || current.state == WindowState.CLOSING) return@postDelayed
+            if (current?.generation != next.generation || current.presentationRevision != next.presentationRevision || !current.recovering || !current.guestMapped || current.state == WindowState.CLOSING) return@postDelayed
             launchRecovery(current)
         }, 700)
+    }
+
+    fun onLinuxMapped(id: WindowId, revision: Int) {
+        val previous = registry.windows.value[id] ?: return
+        if (previous.presentationRevision != revision || previous.guestMapped) return
+        registry.onGuestMapped(id, revision)
+        if (previous.recovering && previous.state != WindowState.CLOSING && id in recoveryNotLaunched) {
+            launchRecovery(previous)
+        }
     }
 
     private fun launchRecovery(record: WindowRecord): Boolean {
@@ -869,7 +980,7 @@ class SpatialWindowHost(
     }
 
     fun closeAllScreenshotPins() {
-        registry.windows.value.values.filter { it.contentSource == WindowContentSource.HOST_IMAGE && it.state != WindowState.CLOSED && it.state != WindowState.CLOSING }
+        registry.windows.value.values.filter { !it.parkedInFull && it.contentSource == WindowContentSource.HOST_IMAGE && it.state != WindowState.CLOSED && it.state != WindowState.CLOSING }
             .map { it.windowId }.forEach(::closeWindow)
     }
 
@@ -1077,6 +1188,7 @@ class SpatialWindowHost(
     }
 
     internal fun onHostWindowDestroyed(id: WindowId) {
+        if (registry.windows.value[id]?.state != WindowState.CLOSING && finishSharedRetirement(id)) return
         windowBundles.remove(id)
         registry.onContainerClosed(id)
     }
@@ -1191,9 +1303,7 @@ class SpatialWindowHost(
         windowBundles[id] = Bundle(bundle)
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             val presenter = checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }
-            val fallback = if (source == WindowContentSource.HOST_FILES)
-                WindowContainerSpecs.fullFileManagerInitialPixels(spatialDensity) else IntSize(1200, 800)
-            val sizing = windowResizePolicy(id).constrain(bundleWindowSizing(bundle, defaultWidth = fallback.width, defaultHeight = fallback.height))
+            val sizing = hostWindowSizing(id,bundle)
             when (source) {
                 WindowContentSource.HOST_SETTINGS, WindowContentSource.HOST_MODEL_PLACEMENT,
                 WindowContentSource.HOST_APP_CENTER -> {
@@ -1291,7 +1401,7 @@ class SpatialWindowHost(
             )
             return false
         }
-        if (record.state == WindowState.CLOSING) return false
+        if (record.parkedInFull || record.state == WindowState.CLOSING) return false
         if (record.recovering && windowId in recoveryNotLaunched) {
             record = registry.beginRecovery(windowId, record.generation, explicitRetry = true) ?: return false
             return launchRecovery(record)
@@ -1302,6 +1412,7 @@ class SpatialWindowHost(
                     record.generation)
             } else Bundle(windowBundles[windowId] ?: error("missing media window data"))
             openTaggedContainer(windowId, record.containerName, record.tag, bundle)
+            recoveryNotLaunched.remove(windowId)
             StructuredLog.event(
                 LogLevel.INFO, Component.WINDOW_HOST, Events.CONTAINER_RESTORE_REQUEST,
                 windowId = windowId.raw, result = "requested",
@@ -1321,17 +1432,26 @@ class SpatialWindowHost(
 
     private val pendingRetirements = mutableMapOf<String, WindowRecord>()
 
-    /** Retire a displayed host endpoint after its guest tree has moved into its parent. */
+    /** Retire a host endpoint after guest unmap or migration into its parent. */
     fun retireLinuxWindow(windowId: WindowId, revision: Int): Boolean {
-        val record = registry.retireForEmbedding(windowId, revision) ?: return false
-        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+        val record = registry.retirePresentation(windowId, revision) ?: return false
+        val immersive = workspace.state.value.mode == WorkspaceMode.IMMERSIVE
+        // Shared has no Stage removal callback. A remap keeps its layout memory, not a live slot.
+        if (!immersive) workspace.desktop.remove(windowId)
+        if (record.parkedInFull || windowId in retiringShared || windowId in detachedShared) {
+            clearSharedRetirement(windowId)
+            linuxSizing.remove(windowId)
+            windowBundles.remove(windowId)
+            return true
+        }
+        if (immersive) {
             workspace.presenter?.remove(windowId)
             linuxSizing.remove(windowId)
             return true
         }
         linuxSizing.remove(windowId)
         windowBundles.remove(windowId)
-        recoveryNotLaunched.remove(windowId)
+        if (recoveryNotLaunched.remove(windowId)) return true
         pendingRetirements[record.tag] = record
         try {
             SpatialContainerManager.closeWindowContainer(record.containerName, record.tag)
@@ -1356,14 +1476,17 @@ class SpatialWindowHost(
         }
         val record = registry.windows.value[windowId]
         if (record == null) {
-            StructuredLog.event(
-                LogLevel.WARN, Component.WINDOW_HOST, Events.CONTAINER_CLOSE_REQUEST,
-                windowId = windowId.raw, result = "error", errorCode = ErrorCode.CONTAINER_CLOSE_FAILED,
-                fields = mapOf("detail" to "unknown window"),
-            )
+            // Unmap or reparent already retired the endpoint. End the session
+            // without acknowledging a second container close to the compositor.
+            forgetWindow(windowId)
             return
         }
         registry.onCloseRequested(windowId)
+        if (record.parkedInFull || windowId in detachedShared) {
+            registry.onContainerClosed(windowId)
+            return
+        }
+        if (windowId in retiringShared) return
         if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
             val presenter = workspace.presenter
             if (presenter != null) presenter.closePresentation(windowId) { registry.onContainerClosed(windowId) }

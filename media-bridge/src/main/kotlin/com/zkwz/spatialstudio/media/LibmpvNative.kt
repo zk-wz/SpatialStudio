@@ -100,12 +100,12 @@ internal class LibmpvMediaController(
             if (handle == 0L) throw LibmpvInitializationException("libmpv-create-failed")
             LibmpvOptionPolicy.baseOptions.forEach { (name, value) -> requireOption(name, value) }
             requireOption("hwdec", if (decoderMode == MediaDecoderMode.SOFTWARE) "no" else "mediacodec")
-            requireOption("vd-lavc-software-fallback", if (decoderMode == MediaDecoderMode.HARDWARE) "no" else "yes")
+            requireOption("hwdec-software-fallback", if (decoderMode == MediaDecoderMode.HARDWARE) "no" else "yes")
             requireOption("audio-delay", (audioDelayMs / 1000.0).toString())
             requireOption("sub-visibility", if (subtitlesEnabled) "yes" else "no")
             if (benchmarkDecode != null) {
                 requireOption("hwdec", if (benchmarkDecode == MediaBenchmarkDecode.HARDWARE) "mediacodec" else "no")
-                if (benchmarkDecode == MediaBenchmarkDecode.HARDWARE) requireOption("vd-lavc-software-fallback", "no")
+                if (benchmarkDecode == MediaBenchmarkDecode.HARDWARE) requireOption("hwdec-software-fallback", "no")
                 requireOption("start", "30")
             }
             LibmpvOptionPolicy.qualityOptions(qualityPreset).forEach { (name, value) -> requireOption(name, value) }

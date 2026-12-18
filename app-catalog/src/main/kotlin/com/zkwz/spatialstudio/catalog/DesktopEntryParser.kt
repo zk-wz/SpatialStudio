@@ -90,6 +90,8 @@ object DesktopEntryParser {
             noDisplay = noDisplay,
             hidden = hidden,
             tryExec = group["TryExec"],
+            managedAppImage = group["X-SpatialStudio-AppImage"] == "true",
+            appImageVersion = group["X-AppImage-Version"]?.takeIf(String::isNotBlank),
         )
     }
 

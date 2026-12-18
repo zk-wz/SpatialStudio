@@ -1,0 +1,160 @@
+diff --git a/src/wayland/text_input/mod.rs b/src/wayland/text_input/mod.rs
+index 64840337..6bfcf9f6 100644
+--- a/src/wayland/text_input/mod.rs
++++ b/src/wayland/text_input/mod.rs
+@@ -52,7 +52,7 @@ use wayland_protocols::wp::text_input::zv3::server::{
+     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
+     zwp_text_input_v3::{ContentHint, ContentPurpose, ZwpTextInputV3},
+ };
+-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, backend::GlobalId};
++use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, backend::GlobalId};
+ 
+ use crate::{
+     input::{Seat, SeatHandler},
+@@ -167,8 +167,13 @@ where
+                     },
+                 );
+                 handle.add_instance(&instance);
+-                if input_method_handle.has_instance() {
+-                    handle.enter();
++                // Lazy binding after keyboard focus must enter just the new object.
++                if (input_method_handle.has_instance() || handle.compositor_input_method())
++                    && let Some(focus) = handle.focus()
++                    && focus.is_alive()
++                    && focus.id().same_client_as(&instance.id())
++                {
++                    instance.enter(&focus);
+                 }
+             }
+             zwp_text_input_manager_v3::Request::Destroy => {
+diff --git a/src/wayland/text_input/text_input_handle.rs b/src/wayland/text_input/text_input_handle.rs
+index 9ab4cff4..fedf8a56 100644
+--- a/src/wayland/text_input/text_input_handle.rs
++++ b/src/wayland/text_input/text_input_handle.rs
+@@ -18,6 +18,8 @@ pub(crate) struct TextInput {
+     focus: Option<WlSurface>,
+     active_text_input_id: Option<ObjectId>,
+     compositor_input_method: bool,
++    content_type: Option<(ContentHint, ContentPurpose)>,
++    cursor_rectangle: Option<Rectangle<i32, Logical>>,
+ }
+ 
+ impl TextInput {
+@@ -108,6 +110,9 @@ impl TextInputHandle {
+         let mut inner = self.inner.lock().unwrap();
+         // Leaving clears the active text input.
+         inner.active_text_input_id = None;
++        for instance in &mut inner.instances {
++            instance.pending_state = TextInputState::default();
++        }
+         // NOTE: we implement it in a symmetrical way with `enter`.
+         inner.with_focused_client_all_text_inputs(|text_input, focus, _| {
+             text_input.leave(focus);
+@@ -152,6 +157,23 @@ impl TextInputHandle {
+         self.inner.lock().unwrap().compositor_input_method
+     }
+ 
++    /// Active editor and committed text-input-v3 purpose and hint for a compositor IME.
++    pub fn ime_state(&self) -> (bool, u32, u32) {
++        let inner = self.inner.lock().unwrap();
++        if inner.active_text_input_id.is_none() || !inner.focus.as_ref().is_some_and(Resource::is_alive) {
++            return (false, 0, 0);
++        }
++        let (hint, purpose) = inner.content_type.unwrap_or((ContentHint::empty(), ContentPurpose::Normal));
++        (true, purpose as u32, hint.bits())
++    }
++
++    /// Last committed caret bounds in the focused surface's logical coordinates.
++    pub fn ime_cursor_rectangle(&self) -> Option<Rectangle<i32, Logical>> {
++        let inner = self.inner.lock().unwrap();
++        inner.active_text_input_id.as_ref()?;
++        inner.cursor_rectangle
++    }
++
+     /// The `discard_state` is used when the input-method signaled that
+     /// the state should be discarded and wrong serial sent.
+     pub fn done(&self, discard_state: bool) {
+@@ -268,7 +290,10 @@ where
+ 
+         match request {
+             zwp_text_input_v3::Request::Enable => {
+-                pending_state.enable = Some(true);
++                *pending_state = TextInputState {
++                    enable: Some(true),
++                    ..Default::default()
++                };
+             }
+             zwp_text_input_v3::Request::Disable => {
+                 pending_state.enable = Some(false);
+@@ -295,23 +320,23 @@ where
+             zwp_text_input_v3::Request::Commit => {
+                 let mut new_state = mem::take(pending_state);
+                 let _ = pending_state;
+-                let active_text_input_id = &mut guard.active_text_input_id;
+-
+-                if active_text_input_id.is_some() && *active_text_input_id != Some(resource.id()) {
++                if guard.active_text_input_id.as_ref().is_some_and(|id| *id != resource.id()) {
+                     debug!("discarding text_input request since we already have an active one");
+                     return;
+                 }
+ 
+                 match new_state.enable {
+                     Some(true) => {
+-                        *active_text_input_id = Some(resource.id());
++                        guard.active_text_input_id = Some(resource.id());
++                        guard.content_type = new_state.content_type;
++                        guard.cursor_rectangle = new_state.cursor_rectangle;
+                         // Drop the guard before calling to other subsystem.
+                         drop(guard);
+                         self.input_method_handle.activate_input_method(state, &focus);
+                         state.activated(new_state.content_type);
+                     }
+                     Some(false) => {
+-                        *active_text_input_id = None;
++                        guard.active_text_input_id = None;
+                         // Drop the guard before calling to other subsystem.
+                         drop(guard);
+                         self.input_method_handle.deactivate_input_method(state);
+@@ -319,11 +344,14 @@ where
+                         return;
+                     }
+                     None => {
+-                        if *active_text_input_id != Some(resource.id()) {
++                        if guard.active_text_input_id.is_none() {
+                             debug!("discarding text_input requests before enabling it");
+                             return;
+                         }
+ 
++                        guard.content_type = new_state.content_type.or(guard.content_type);
++                        guard.cursor_rectangle = new_state.cursor_rectangle.or(guard.cursor_rectangle);
++
+                         // Drop the guard before calling to other subsystems later on.
+                         drop(guard);
+                     }
+@@ -368,19 +396,13 @@ where
+         let deactivate_im = {
+             let mut inner = self.handle.inner.lock().unwrap();
+             inner.instances.retain(|inst| inst.instance.id() != destroyed_id);
+-            let destroyed_focused = inner
+-                .focus
+-                .as_ref()
+-                .map(|focus| focus.id().same_client_as(&destroyed_id))
+-                .unwrap_or(true);
+-
+-            // Deactivate IM when we either lost focus entirely or destroyed text-input for the
+-            // currently focused client.
+-            destroyed_focused
+-                && !inner
+-                    .instances
+-                    .iter()
+-                    .any(|inst| inst.instance.id().same_client_as(&destroyed_id))
++            // The same client can have multiple text-input objects. Only the
++            // active one's destruction ends its session and frees the next one.
++            let was_active = inner.active_text_input_id.as_ref() == Some(&destroyed_id);
++            if was_active {
++                inner.active_text_input_id = None;
++            }
++            was_active
+         };
+ 
+         if deactivate_im {

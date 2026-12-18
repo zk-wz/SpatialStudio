@@ -234,6 +234,102 @@
           }
         ]
       }
+    },
+    {
+      "artifact": {
+        "entryCount": 14,
+        "fileName": "environment-patch-261215.tar",
+        "format": "tar",
+        "id": "261215",
+        "installationBytes": 268435456,
+        "parts": [
+          {
+            "fileName": "environment-patch-261215.tar",
+            "index": 1,
+            "offset": 0,
+            "sha256": "265d66e6ba5c1470fe703ddc56913a453429fbc723e860934222b607563adc4d",
+            "size": 21370880,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/patches-261215/environment-patch-261215.tar"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "265d66e6ba5c1470fe703ddc56913a453429fbc723e860934222b607563adc4d",
+        "size": 21370880,
+        "totalBytes": 21354256,
+        "version": "261215"
+      },
+      "installPlan": {
+        "executor": "local-script-v1",
+        "existingEnvironmentMigration": true,
+        "id": "261215",
+        "networkAtRuntime": false,
+        "operations": [
+          {
+            "action": "apply-and-verify-local-change",
+            "component": "yay"
+          },
+          {
+            "action": "apply-and-verify-local-change",
+            "component": "xkb"
+          },
+          {
+            "action": "apply-and-verify-local-change",
+            "component": "gpu-mesa"
+          }
+        ],
+        "preserve": [
+          "user-home",
+          "user-configuration",
+          "user-application-data",
+          "unmanaged-packages"
+        ],
+        "schemaVersion": 1,
+        "version": "261215"
+      },
+      "metadata": {
+        "artifactFormat": "verified-ustar-download",
+        "effects": [
+          "yay",
+          "xkb",
+          "gpu-mesa"
+        ],
+        "existingEnvironmentMigration": true,
+        "id": "261215",
+        "installationBytes": 268435456,
+        "schemaVersion": 1,
+        "supersedesVersions": [],
+        "supportedSourceVersions": [
+          "261214"
+        ],
+        "version": "261215"
+      },
+      "progress": {
+        "schemaVersion": 1,
+        "steps": [
+          {
+            "en": "Update bundled yay",
+            "id": "yay",
+            "zh": "更新内置 yay 工具"
+          },
+          {
+            "en": "Check updated keyboard layouts",
+            "id": "xkb",
+            "zh": "检查新键盘映射"
+          },
+          {
+            "en": "Update Mesa graphics drivers",
+            "id": "gpu-mesa",
+            "zh": "更新 Mesa 图形驱动"
+          },
+          {
+            "en": "Refresh application list",
+            "id": "catalog",
+            "zh": "刷新应用列表"
+          }
+        ]
+      }
     }
   ],
   "rootfs": {
@@ -295,13 +391,15 @@
     "baselineVersion": "260815",
     "knownVersions": [
       "260815",
-      "261214"
+      "261214",
+      "261215"
     ],
     "schemaVersion": 1,
     "selectedPatches": [
-      "261214"
+      "261214",
+      "261215"
     ],
-    "targetVersion": "261214",
+    "targetVersion": "261215",
     "versionFile": "etc/spatialdesktop/.environment-version"
   }
 }

@@ -47,6 +47,28 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSele
     reducedMotion: Boolean = false, onCancelled: () -> Unit = {}, onAccepted: () -> Unit = {},
     windows: ShellSelectionWindows = rememberShellSelectionWindows(scene, flow)) {
     val selection = scene.modeSelection
+    val currentCandidates by rememberUpdatedState(windows.candidates)
+    fun cancel() { scene.shell.cancelPreview(); selection.finish(); onCancelled() }
+    fun confirm() = ModelRenderTrace.section<Unit>("ss.nav.members.confirm") {
+        val command = selection.confirmation(flow, currentCandidates, scene.shell.desktop.state.value)
+        val requested = command?.let(scene.shell::request) ?: ShellCommandResult.Unchanged
+        val outcome = if (requested is ShellCommandResult.Preview) scene.shell.applyPreview() else requested
+        if (outcome is ShellCommandResult.Accepted || outcome == ShellCommandResult.Unchanged) {
+            selection.finish()
+            onAccepted()
+        }
+    }
+    ModelPresentationFrame(flow)
+    ShellWindowChecklist(windows, selection, modifier, enabled, reducedMotion,
+        onCancel = ::cancel, onConfirm = ::confirm,
+        beforeChange = { if (scene.shell.preview != null) scene.shell.cancelPreview() },
+        status = { SelectionFailure(scene) })
+}
+
+@Composable
+internal fun ShellWindowChecklist(windows: ShellSelectionWindows, selection: ShellWindowChecks, modifier: Modifier,
+    enabled: Boolean, reducedMotion: Boolean, windowListTitle: String? = null, confirmEnabled: Boolean = enabled,
+    onCancel: () -> Unit, onConfirm: () -> Unit, beforeChange: () -> Unit = {}, status: @Composable () -> Unit = {}) {
     val secondary = androidx.compose.ui.graphics.Color.White.copy(alpha = .84f)
     val (records, candidates) = windows
     val currentCandidates by rememberUpdatedState(candidates)
@@ -54,15 +76,14 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSele
         derivedStateOf(structuralEqualityPolicy()) { candidates.isNotEmpty() && candidates.all { it in selection.selected } }
     }
     val fallback = stringResource(R.string.model_application_window)
-    fun cancel() { scene.shell.cancelPreview(); selection.finish(); onCancelled() }
     fun toggleAll() {
-        if (scene.shell.preview != null) scene.shell.cancelPreview()
+        beforeChange()
         if (currentCandidates.all { it in selection.selected }) selection.clear() else selection.selectAll(currentCandidates)
     }
-    ModelPresentationFrame(flow, windows, enabled)
+    ModelPresentationFrame(windows, enabled, windowListTitle, confirmEnabled)
     SelectionCheckFrame(selection)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        NavigationOperationHeader(::cancel, enabled, reducedMotion) {
+        NavigationOperationHeader(onCancel, enabled, reducedMotion, windowListTitle) {
             NavigationSelectAll(allSelected, enabled && candidates.isNotEmpty(), reducedMotion, ::toggleAll)
         }
         // Header and footer are outside the only scroll viewport. The remaining bounded
@@ -74,16 +95,22 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSele
                 LazyColumn(Modifier.fillMaxSize(), userScrollEnabled = enabled,
                     verticalArrangement = Arrangement.spacedBy(ShellControlAppearance.SectionGap)) {
                     items(candidates, key = { it.raw }) { id ->
-                        val title = records[id]?.title.orEmpty()
-                        val name = modelWindowTitle(records, id, fallback)
+                        val windowTitle = records[id]?.title.orEmpty()
+                        val name = when (if (windowListTitle != null) records[id]?.contentSource else null) {
+                            WindowContentSource.HOST_FILES -> stringResource(R.string.desktop_file_manager)
+                            WindowContentSource.HOST_MEDIA -> stringResource(R.string.desktop_media_player)
+                            WindowContentSource.HOST_IMAGE -> stringResource(R.string.screenshot_pin_title)
+                            WindowContentSource.HOST_TRANSLATION -> stringResource(R.string.translation_title)
+                            else -> modelWindowTitle(records, id, fallback)
+                        }
                         val checked by remember(selection, id) {
                             derivedStateOf(structuralEqualityPolicy()) { id in selection.selected }
                         }
                         ShellWindowSelectionRow(
-                            title = name, detail = title.takeIf { it.isNotBlank() && it != name },
+                            title = name, detail = windowTitle.takeIf { it.isNotBlank() && it != name },
                             selected = checked, enabled = enabled,
                             onSelectedChange = {
-                                if (scene.shell.preview != null) scene.shell.cancelPreview()
+                                beforeChange()
                                 selection.toggle(id, it)
                             },
                         )
@@ -91,25 +118,16 @@ internal fun ShellWindowSelectionPage(scene: ImmersiveScene, flow: ShellModeSele
                 }
             }
         }
-        SelectionFailure(scene)
-        fun confirm() = ModelRenderTrace.section<Unit>("ss.nav.members.confirm") {
-            val command = selection.confirmation(flow, currentCandidates, scene.shell.desktop.state.value)
-            val requested = command?.let(scene.shell::request) ?: ShellCommandResult.Unchanged
-            val outcome = if (requested is ShellCommandResult.Preview) scene.shell.applyPreview() else requested
-            if (outcome is ShellCommandResult.Accepted || outcome == ShellCommandResult.Unchanged) {
-                selection.finish()
-                onAccepted()
-            }
-        }
+        status()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NavigationModeAction(R.string.desktop_cancel, ::cancel, Modifier.weight(1f), enabled = enabled, reducedMotion = reducedMotion)
-            NavigationModeAction(R.string.desktop_confirm, ::confirm, Modifier.weight(1f), primary = true, enabled = enabled, reducedMotion = reducedMotion)
+            NavigationModeAction(R.string.desktop_cancel, onCancel, Modifier.weight(1f), enabled = enabled, reducedMotion = reducedMotion)
+            NavigationModeAction(R.string.desktop_confirm, onConfirm, Modifier.weight(1f), primary = true, enabled = confirmEnabled, reducedMotion = reducedMotion)
         }
     }
 }
 
 @Composable
-private fun SelectionCheckFrame(selection: ShellModeSelection) {
+private fun SelectionCheckFrame(selection: ShellWindowChecks) {
     ModelPresentationFrame(selection.selected)
 }
 

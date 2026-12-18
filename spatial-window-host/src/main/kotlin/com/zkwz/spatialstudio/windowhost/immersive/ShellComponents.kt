@@ -37,6 +37,22 @@ internal class ShellComponents : AutoCloseable {
         var exposure: ShellComponentExposure? = null
     }
     private val entries = LinkedHashMap<Any, Entry>()
+    private var nextPass = 0L
+    private var readPass = 0L
+
+    /** Share owner facts between siblings only while evaluating a contiguous read-only pass.
+     * Binding a component can revoke capture, retire a target or change the next control's readiness.
+     * Registration, input dispatch and reads from inside a bind must always sample live state. */
+    inner class WindowSample {
+        private var pass = 0L
+        private var value: ShellComponentContext? = null
+
+        inline fun read(sample: (ShellComponentContext?) -> ShellComponentContext): ShellComponentContext {
+            if (readPass != 0L && readPass == pass) return checkNotNull(value)
+            pass = readPass
+            return sample(value).also { value = it }
+        }
+    }
     val leaseCount get() = entries.size
     fun register(spec: ShellComponentSpec): ShellComponentLease {
         check(spec.key !in entries) { "duplicate component instance: ${spec.key}" }
@@ -48,9 +64,22 @@ internal class ShellComponents : AutoCloseable {
     }
     private fun update(entry: Entry) {
         val result = resolve(entry.spec.kind, entry.spec.context())
-        if (entry.exposure != result) { entry.exposure = result; entry.spec.bind(result) }
+        if (entry.exposure != result) {
+            readPass = 0L
+            entry.exposure = result
+            entry.spec.bind(result)
+        }
     }
-    fun tick() { for (entry in entries.values) update(entry) }
+    fun tick() {
+        try {
+            for (entry in entries.values) {
+                if (readPass == 0L) readPass = ++nextPass
+                update(entry)
+            }
+        } finally {
+            readPass = 0L
+        }
+    }
     fun exposure(key: Any): ShellComponentExposure = entries[key]?.exposure ?: ShellComponentExposure.NONE
     fun reassignOwner(key: Any, owner: ShellTargetId) {
         entries[key]?.let {

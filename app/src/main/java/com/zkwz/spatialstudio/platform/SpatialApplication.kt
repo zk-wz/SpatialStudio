@@ -221,6 +221,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
     override val guestHomePath: String get() = if (::graph.isInitialized) graph.supervisor.account()?.home ?: "/home" else "/home"
     override val guestHomeDirectory: File? get() = if (::graph.isInitialized) graph.rootfsManager.homeDirectory(graph.supervisor.account()) else null
     override val guestSpectrum get() = graph.compositorHost.guestSpectrum
+    override val backgroundApps get() = graph.backgroundApps
+
+    @androidx.compose.runtime.Composable
+    override fun BackgroundAppIcon(item: com.zkwz.spatialstudio.runtime.api.GuestTrayItem, requestFrame: () -> Unit) {
+        com.zkwz.spatialstudio.content.store.TrayAppIcon(graph, item, requestFrame)
+    }
     override val guestMedia by lazy { com.zkwz.spatialstudio.supervisor.GuestMprisMedia(graph.supervisor, appScope, ::decodeNoteClipboardImage) }
     lateinit var graph: AppGraph
         private set
@@ -512,7 +518,15 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             val xkbDir = File(filesDir, "xkb")
             val xkbManager = com.zkwz.spatialstudio.compositor.XkbManager(
                 xkbDir = xkbDir,
-                openAssetFd = { openXkbAssetFd() },
+                archive = {
+                    try {
+                        remoteEnvironment.payload.file("xkb.tar.zst")
+                    } catch (_: java.io.FileNotFoundException) {
+                        File(filesDir, "xkb-cache.tar.zst").takeIf {
+                            it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath())
+                        }
+                    }
+                },
             )
             val compositorHost = com.zkwz.spatialstudio.compositor.CompositorHost(
                 windowHost = windowHost,
@@ -553,10 +567,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     else {
                         check(metadata.length() in 1..4096)
                         val body = org.json.JSONObject(metadata.readText())
-                        val spec = com.zkwz.spatialstudio.supervisor.GuestProvisioner.MESA_CURRENT
-                        check(body.getInt("schemaVersion") == 1 && body.getString("version") == spec.version &&
-                            body.getString("revision") == spec.revision)
-                        spec
+                        check(body.getInt("schemaVersion") == 1)
+                        com.zkwz.spatialstudio.supervisor.GuestProvisioner.mesaForPayload(
+                            body.getString("version"), body.getString("revision"))
                     }
                 },
                 openMesaAsset = {
@@ -658,6 +671,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     fields = mapOf("phase" to "application-requirement", "reason" to reason)) })
             val storeController = StoreController(
                 catalog = catalog,
+                contentResolver = contentResolver,
                 packages = packageClient,
                 launcher = launcher,
                 provisioner = provisioner,
@@ -779,17 +793,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
             navigationShortcutOrder = com.zkwz.spatialstudio.content.store.NavigationShortcutOrder(
                 getSharedPreferences("navigation-app-shortcuts", MODE_PRIVATE), graph)
-            resourceCache.bind(graph.fileAccess, settings)
-            appScope.launch {
-                graph.tools.rootfsInstall.snapshot.map { it.running }.distinctUntilChanged().collect { running ->
-                    if (!running) resourceCache.requestAutomaticMaintenance()
-                }
-            }
-            appScope.launch {
-                capabilities.snapshot.map { it.running }.distinctUntilChanged().collect { running ->
-                    if (!running) resourceCache.requestAutomaticMaintenance()
-                }
-            }
             hostOpenBroker = com.zkwz.spatialstudio.supervisor.HostOpenBroker(File(filesDir, "linux/runtime/host-open.sock"), open = { request ->
                 when (request.application) {
                     "com.zkwz.spatialstudio.player" -> {
@@ -821,7 +824,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
             // 6. PICO spatial app entry (SpatialApp.initialize + DSL scope)
             if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY) {
-                graph.tools.rootfsInstall.prepareExisting(promptForUpdate = !onboarding.completed.value)
+                graph.tools.rootfsInstall.prepareExisting()
             }
             // Cold-start recovery and prewarm share the app lifetime; no app/window is launched here.
             LinuxStartupWarmup(this, graph).start()
@@ -849,12 +852,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
 
     internal val environmentDownloads by lazy { EnvironmentDownloads(this) }
     private lateinit var remoteEnvironment: RemoteEnvironment
-
-    private fun openXkbAssetFd(): Int = try { remoteEnvironment.fileFd("xkb.tar.zst") } catch (_: Exception) {
-        val cache = File(filesDir, "xkb-cache.tar.zst")
-        if (cache.isFile && !java.nio.file.Files.isSymbolicLink(cache.toPath()))
-            ParcelFileDescriptor.open(cache, ParcelFileDescriptor.MODE_READ_ONLY).detachFd() else -1
-    }
 
     /**
      * Reads a packaged guest test client binary (guest-bin/guest-shm-client or

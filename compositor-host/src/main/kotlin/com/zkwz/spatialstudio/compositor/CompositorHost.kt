@@ -212,29 +212,37 @@ class CompositorHost(
             }
         }
 
+        private fun retirePresentation(windowId: String, revision: Int) {
+            if (deferredWindows[windowId]?.let { it.revision < revision } == true) {
+                deferredWindows.remove(windowId)
+                pendingClientResizes.remove(windowId)
+            }
+            val id = WindowId(windowId)
+            val record = windowHost.registry.windows.value[id]
+            if (record != null && record.presentationRevision < revision) {
+                releasePointerButtons(windowId, android.os.SystemClock.uptimeMillis())
+                focusedWindows.remove(windowId)
+                imeTargets[windowId]?.onImeDisable()
+                pendingClientResizes.remove(windowId)
+                onSurfaceGone(id)
+                try {
+                    windowHost.retireLinuxWindow(id, revision)
+                } catch (_: Exception) {
+                    // The host retains the exact failed retirement tag and logs the SDK error.
+                    return
+                }
+            }
+        }
+
+        override fun onWindowUnmapped(windowId: String, revision: Int) {
+            mainHandler.post {
+                retirePresentation(windowId, revision)
+            }
+        }
+
         override fun onWindowPresentationChanged(windowId: String, embedded: Boolean, revision: Int) {
             mainHandler.post {
-                if (embedded) {
-                    if (deferredWindows[windowId]?.let { it.revision < revision } == true) {
-                        deferredWindows.remove(windowId)
-                        pendingClientResizes.remove(windowId)
-                    }
-                    val id = WindowId(windowId)
-                    val record = windowHost.registry.windows.value[id]
-                    if (record != null && record.presentationRevision < revision) {
-                        releasePointerButtons(windowId, android.os.SystemClock.uptimeMillis())
-                        focusedWindows.remove(windowId)
-                        imeTargets[windowId]?.onImeDisable()
-                        pendingClientResizes.remove(windowId)
-                        onSurfaceGone(id)
-                        try {
-                            windowHost.retireLinuxWindow(id, revision)
-                        } catch (_: Exception) {
-                            // The host retains the exact failed retirement tag and logs the SDK error.
-                            return@post
-                        }
-                    }
-                }
+                if (embedded) retirePresentation(windowId, revision)
                 StructuredLog.event(LogLevel.INFO, Component.NATIVE_BRIDGE, "window_presentation_changed",
                     windowId = windowId, fields = mapOf("embedded" to embedded.toString(), "revision" to revision.toString()))
             }
@@ -396,6 +404,7 @@ class CompositorHost(
                 windowHost.registry.updateMetadata(id, request.appId, request.title)
                 if (!request.preparing) {
                     windowHost.updateLinuxWindowSizing(id, sizing, request.revision, fixedResize)
+                    windowHost.onLinuxMapped(id, request.revision)
                     val resize = ClientResizeRequest(sizing.width, sizing.height, false)
                     if (deferred) pendingClientResizes.putIfAbsent(request.id, resize)
                     else pendingClientResizes[request.id] = resize
@@ -403,7 +412,8 @@ class CompositorHost(
                 }
             } else {
                 windowHost.openLinuxWindow(id, parent, sizing, request.appId,
-                    peerPid = request.pid, presentationRevision = request.revision, fixedResize = fixedResize)
+                    peerPid = request.pid, presentationRevision = request.revision, fixedResize = fixedResize,
+                    guestMapped = !request.preparing)
                 request.title?.let { windowHost.registry.updateTitle(id, it) }
             }
             launchLookup(request.pid)?.let { CompositorNative.nativeSetLaunchId(request.id, it) }

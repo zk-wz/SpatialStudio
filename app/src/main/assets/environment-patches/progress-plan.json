@@ -124,6 +124,31 @@
           "zh": "刷新应用列表"
         }
       ]
+    },
+    {
+      "id": "261215",
+      "steps": [
+        {
+          "en": "Update bundled yay",
+          "id": "yay",
+          "zh": "更新内置 yay 工具"
+        },
+        {
+          "en": "Check updated keyboard layouts",
+          "id": "xkb",
+          "zh": "检查新键盘映射"
+        },
+        {
+          "en": "Update Mesa graphics drivers",
+          "id": "gpu-mesa",
+          "zh": "更新 Mesa 图形驱动"
+        },
+        {
+          "en": "Refresh application list",
+          "id": "catalog",
+          "zh": "刷新应用列表"
+        }
+      ]
     }
   ],
   "schemaVersion": 1

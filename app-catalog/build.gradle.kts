@@ -21,4 +21,12 @@ dependencies {
     implementation(libs.stax2.api)
     implementation(libs.woodstox.core)
     compileOnly(libs.orgjson)
+    testImplementation(libs.orgjson)
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+}
+
+if (rootProject.file("development.gradle.kts").isFile) {
+    sourceSets["main"].resources.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/app-catalog"))
+    tasks.named("processResources") { dependsOn(rootProject.tasks.named("generateAppCenterClient")) }
 }

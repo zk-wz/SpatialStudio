@@ -46,7 +46,6 @@ data class AppPreferences(
     val windowHandProtection: Boolean = false,
     val windowDragScroll: Boolean = false,
     val fileBrowser: com.zkwz.spatialstudio.windowhost.FileBrowserPreferences = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(),
-    val resourceCacheEnabled: Boolean = true,
     val immersiveGazeCursorEnabled: Boolean = false,
     val immersiveKeyboardEntryVisible: Boolean = false,
     val mouseWheelMode: MouseWheelMode = MouseWheelMode.WINDOWS,
@@ -139,7 +138,6 @@ internal object SettingsCodec {
                             quickAccess = (doc.optJSONArray("files.quickAccess") ?: org.json.JSONArray()).let { rows ->
                                 com.zkwz.spatialstudio.windowhost.FileBrowserPreferences.paths((0 until rows.length().coerceAtMost(64)).mapNotNull { rows.opt(it) as? String })
                             }),
-                        resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true,
                         immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: false,
                         immersiveKeyboardEntryVisible = doc.opt("shell.keyboardEntryVisible") as? Boolean ?: false,
                         mouseWheelMode = if (doc.opt("input.mouseWheelMode") == MouseWheelMode.MAC.wireValue)
@@ -182,7 +180,6 @@ internal object SettingsCodec {
     }
 
     fun encode(values: AppPreferences, previous: JSONObject): String = JSONObject(previous.toString())
-        .put("cache.sharedEnabled", values.resourceCacheEnabled)
         .put("shell.gazeCursorEnabled", values.immersiveGazeCursorEnabled)
         .put("shell.keyboardEntryVisible", values.immersiveKeyboardEntryVisible)
         .put("shell.navigationQuickActions", org.json.JSONArray(com.zkwz.spatialstudio.windowhost.NavigationQuickAction.ordered(values.navigationQuickActions).map { it.wireValue }))
@@ -254,8 +251,6 @@ class SettingsRepository(
     val translationSaving = translationSavingState.asStateFlow()
     private val dragScrollSavingState = MutableStateFlow(false)
     val dragScrollSaving = dragScrollSavingState.asStateFlow()
-    private val resourceCacheSavingState = MutableStateFlow(false)
-    val resourceCacheSaving = resourceCacheSavingState.asStateFlow()
     private val immersiveGazeCursorSavingState = MutableStateFlow(false)
     val immersiveGazeCursorSaving = immersiveGazeCursorSavingState.asStateFlow()
     private val desktopSavingState = MutableStateFlow(false)
@@ -278,12 +273,6 @@ class SettingsRepository(
             }
             current.copy(desktop = DesktopPreferencesCodec.resolve(value, reserved).value)
         } }.also { task -> task.invokeOnCompletion { desktopSavingState.value = false } }
-    }
-
-    fun saveResourceCacheEnabled(value: Boolean): Deferred<Boolean> {
-        if (!resourceCacheSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
-        return scope.async(io) { update { it.copy(resourceCacheEnabled = value) } }
-            .also { task -> task.invokeOnCompletion { resourceCacheSavingState.value = false } }
     }
 
     fun setNavigationQuickAction(action: com.zkwz.spatialstudio.windowhost.NavigationQuickAction, pinned: Boolean): Deferred<Boolean> =

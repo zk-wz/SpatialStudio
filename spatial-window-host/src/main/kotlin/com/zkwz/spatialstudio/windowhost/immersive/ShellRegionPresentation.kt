@@ -153,7 +153,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     fun surfaceFamily(key: Any): Any = if (key == ordinaryIndependentMenuKey || key == canopyOverviewMenuKey || key == trackOverviewMenuKey) key else id
     private data class OperationsLayout(val key: String, val heightM: Float)
     private val compactOperations = OperationsLayout("region-operations-${id.raw}", .36f)
-    private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", .86f)
+    private val gestureOperations = OperationsLayout("region-gesture-operations-${id.raw}", 1.06f)
     private var operationsLayout by mutableStateOf(compactOperations)
     val operationsKey get() = operationsLayout.key
     var operationsReveal by mutableFloatStateOf(0f); private set
@@ -402,7 +402,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             scene.frameTimeNanos)
         empty = nextActive && state.mode!=ShellDesktopMode.CANOPY && state.membership.isEmpty()
         syncCanopyEmpty(state,nextActive)
-        root.enabled = nextActive
+        if (wasActive != nextActive) root.enabled = nextActive
         if (!nextActive) { closePanels(); hoveredPage = null; lastPlacement = null; return }
         if (!wasActive) scene.occlusion.promote(id)
         if (page == ShellRegionPage.ADD && !overviewOpen && scene.modeSelection.flow?.let { it.additive && it.mode == state.mode } != true)
@@ -439,6 +439,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     }
     private fun syncCanopyEmpty(state:ShellDesktopSnapshot,enabled:Boolean) {
         val showing = enabled && state.mode == ShellDesktopMode.CANOPY
+        if (!showing && preparedCanopyEmpty.isEmpty()) return
         // Retain only already requested empty-page rasters on a populated track.
         // They remain non-interactive, and never participate in the track's orbit.
         if (!showing && enabled && state.mode == ShellDesktopMode.TILED && !empty) {

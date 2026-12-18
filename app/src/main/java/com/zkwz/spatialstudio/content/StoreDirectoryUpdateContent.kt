@@ -2,11 +2,6 @@ package com.zkwz.spatialstudio.content
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,23 +13,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import com.zkwz.spatialstudio.R
+import com.zkwz.spatialstudio.catalog.StoreCatalogSnapshot
+import com.zkwz.spatialstudio.catalog.StoreLibrary
+import com.zkwz.spatialstudio.content.store.availableUpdate
 import com.zkwz.spatialstudio.content.store.StoreDirectoryUpdate
 import com.zkwz.spatialstudio.content.store.StoreDirectoryUpdateStage
 import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
-import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceToolbarIconButton
 import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun StoreDirectoryUpdateContent(update: StoreDirectoryUpdate) {
-    StoreDirectoryUpdatePrompt(update)
+internal fun StoreDirectoryUpdateContent(update: StoreDirectoryUpdate, store: StoreCatalogSnapshot) {
+    StoreDirectoryUpdatePrompt(update, store)
     val state by update.state.collectAsStateWithLifecycle()
     var cooldownComplete by remember(update, state.nextCheckAt) { mutableStateOf(update.remainingMillis() == 0L) }
     LaunchedEffect(update, state.nextCheckAt) {
@@ -50,7 +46,7 @@ internal fun StoreDirectoryUpdateContent(update: StoreDirectoryUpdate) {
 }
 
 @Composable
-internal fun StoreDirectoryUpdatePrompt(update: StoreDirectoryUpdate) {
+internal fun StoreDirectoryUpdatePrompt(update: StoreDirectoryUpdate, store: StoreCatalogSnapshot) {
     val state by update.state.collectAsStateWithLifecycle()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (lifecycle.isAtLeast(Lifecycle.State.STARTED) && state.stage == StoreDirectoryUpdateStage.IDLE) {
@@ -69,19 +65,29 @@ internal fun StoreDirectoryUpdatePrompt(update: StoreDirectoryUpdate) {
     }
     val shown = state
     val dismiss = { update.dismiss(shown) }
-    WorkspaceAlertDialog(onDismissRequest = dismiss) {
-        Column(Modifier.widthIn(max = 520.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            ManagementSubheading(stringResource(R.string.management_store_update_title))
-            ManagementBody(message)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (confirmation) {
-                    ManagementButton(onClick = { update.confirm(shown) }, tone = ManagementButtonTone.PRIMARY) {
-                        ManagementControlText(stringResource(R.string.management_store_update_confirm))
-                    }
-                }
-                ManagementButton(onClick = dismiss) {
-                    ManagementControlText(stringResource(if (confirmation) R.string.management_cancel else R.string.management_close))
-                }
+    val updates = if (shown.stage == StoreDirectoryUpdateStage.UPDATED) {
+        remember(store) {
+            StoreLibrary.items(store).filter { it.availableUpdate != null }.groupBy { it.packageNames }.values
+        }
+    } else emptyList()
+    ManagementPrompt(
+        title = stringResource(if (updates.isEmpty()) R.string.management_store_update_title else R.string.management_store_update_applied),
+        onDismiss = dismiss,
+        confirmLabel = if (confirmation) stringResource(R.string.management_store_update_confirm) else null,
+        onConfirm = { update.confirm(shown) },
+        dismissLabel = stringResource(when {
+            confirmation -> R.string.management_cancel
+            updates.isNotEmpty() -> R.string.management_confirm
+            else -> R.string.management_close
+        }),
+    ) {
+        if (updates.isEmpty()) ManagementBody(message) else {
+            ManagementBody(stringResource(R.string.management_app_updates_intro))
+            for (group in updates) {
+                val item = group.first()
+                ManagementBody(stringResource(R.string.management_app_update_row,
+                    group.map { it.name }.distinct().joinToString(" / "), item.installedPackageVersion.orEmpty(),
+                    item.availableUpdate.orEmpty()))
             }
         }
     }

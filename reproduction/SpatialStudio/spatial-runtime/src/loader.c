@@ -8,12 +8,14 @@
 #include <sys/auxv.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include "appimage.h"
 
 int attach_peers(const char *source, int leader);
 void setup_identity(const char *state, unsigned long *aux);
 int enter_directory(const char *dir);
+int unlink_home(const char *path, const char *middle);
 void setup_paths(const char *root, char **args, int count);
-void install_dispatch(int root, const char *exe, int inherited);
+void install_dispatch(int root, const char *exe, int inherited, int image_fd);
 
 typedef struct {
     unsigned long bias, phdr, entry, count;
@@ -25,7 +27,7 @@ static void fail(const char *stage) {
     exit(1);
 }
 
-static Image load(int fd) {
+static Image load(int fd, int *image_fd) {
     if (fd < 0) fail("image");
     Elf64_Ehdr header;
     if (read(fd, &header, sizeof header) != sizeof header) fail("ELF");
@@ -75,7 +77,12 @@ static Image load(int fd) {
                      fd, p.p_offset & ~mask) == MAP_FAILED) fail("text");
         }
     }
-    close(fd);
+    // Preserve the actual image inode for the runtime's own management calls,
+    // not a pathname that may be relative, replaced or already unlinked.
+    if (image_fd && appimage_type2(header.e_ident)) {
+        *image_fd = appimage_pin(fd);
+        if (*image_fd < 0) fail("AppImage");
+    } else close(fd);
     return image;
 }
 
@@ -84,6 +91,7 @@ static Image load(int fd) {
 const Elf64_Dyn _DYNAMIC[] = {{ .d_tag = DT_NULL }};
 
 int main(int argc, char **argv, char **envp) {
+    if (argc == 4 && !strcmp(argv[1], "unlink-home")) return unlink_home(argv[2], argv[3]);
     int direct = !strcmp(argv[1], "kernel");
     int inherited = !strcmp(argv[1], "child");
     char initial_root[PATH_MAX];
@@ -101,9 +109,10 @@ int main(int argc, char **argv, char **envp) {
     const char *cwd = !strcmp(argv[1], "session") ? argv[first++] : NULL;
     // Electron rewrites argv in place when changing its process title.
     const char *exe = strdup(inherited ? argv[4] : argv[first]);
-    Image program = load(inherited ? atoi(argv[2]) : open(argv[2], O_RDONLY));
+    int image_fd = -1;
+    Image program = load(inherited ? atoi(argv[2]) : open(argv[2], O_RDONLY), direct ? NULL : &image_fd);
     Image interpreter = {0};
-    if (program.interp[0]) interpreter = load(openat(root, program.interp + 1, O_RDONLY));
+    if (program.interp[0]) interpreter = load(openat(root, program.interp + 1, O_RDONLY), NULL);
     unsigned long entry = interpreter.entry ? interpreter.entry : program.entry;
     size_t stack_size = 8 << 20;
     char *stack = mmap(NULL, stack_size, PROT_READ | PROT_WRITE,
@@ -127,7 +136,7 @@ int main(int argc, char **argv, char **envp) {
     for (int i = 0; i < ne; ++i) initial[n+2+i] = (unsigned long)envp[i];
     memcpy(initial + n + ne + 3, aux, sizeof aux);
     if (cwd && enter_directory(cwd)) fail("cwd");
-    if (!direct) install_dispatch(root, exe, inherited);
+    if (!direct) install_dispatch(root, exe, inherited, image_fd);
     __asm__ volatile("mov sp, %0\n mov x0, xzr\n br %1" :: "r"(initial), "r"(entry) : "x0", "memory");
     __builtin_unreachable();
 }

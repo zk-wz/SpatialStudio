@@ -24,6 +24,7 @@ import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.AttachmentPanelBuilder
 import com.pico.spatial.ui.foundation.gesture.*
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -36,11 +37,12 @@ private data class ChromeAttachments(val window: ModelWindow, val parts: List<Mo
 
 /** Existing SDK attachment IDs retain the very same content function across membership changes. */
 private class ModelAttachmentContents(private val scene: ImmersiveScene) {
-    private class AttachmentContent(scene: ImmersiveScene,content: @Composable ()->Unit,receivesKeyboardInput: ()->Boolean) {
+    private class AttachmentContent(scene: ImmersiveScene,content: @Composable ()->Unit,receivesKeyboardInput: ()->Boolean, owner: ()->WindowId?) {
+        var keyboardOwner by mutableStateOf(owner)
         var content by mutableStateOf(content,referentialEqualityPolicy())
         var receivesKeyboardInput by mutableStateOf(receivesKeyboardInput)
         val render: @Composable ()->Unit = {
-            ModelAttachmentKeyboard(scene,this.receivesKeyboardInput())
+            ModelAttachmentKeyboard(scene,this.receivesKeyboardInput(),keyboardOwner())
             this.content()
         }
     }
@@ -48,10 +50,11 @@ private class ModelAttachmentContents(private val scene: ImmersiveScene) {
     private val declared=mutableSetOf<Any>()
     fun begin() {declared.clear()}
     /** Every native attachment declares keyboard capability here; non-editor models default to deny. */
-    fun attach(builder: AttachmentPanelBuilder,key: Any,size: IntSize?=null,receivesKeyboardInput: ()->Boolean={false},
+    fun attach(builder: AttachmentPanelBuilder,key: Any,size: IntSize?=null,receivesKeyboardInput: ()->Boolean={false}, owner: ()->WindowId?={null},
         content: @Composable ()->Unit) {
         declared+=key
-        val entry=attachments.getOrPut(key) {AttachmentContent(scene,content,receivesKeyboardInput)}
+        val entry=attachments.getOrPut(key) {AttachmentContent(scene,content,receivesKeyboardInput,owner)}
+        entry.keyboardOwner=owner
         entry.content=content;entry.receivesKeyboardInput=receivesKeyboardInput
         builder.AttachmentPanel(key,size=size,alignment=AttachmentPanelComponent.Alignment.CENTER,content=entry.render)
     }
@@ -66,6 +69,7 @@ private class ModelAttachmentContents(private val scene: ImmersiveScene) {
     fun navigationCard(key: NavigationCardKey, content: @Composable (NavigationCardKey) -> Unit): @Composable () -> Unit =
         navigationCards.getOrPut(key) {{ content(key) }}
     private class WindowContents(scene: ImmersiveScene,window: ModelWindow) {
+        val owner: ()->WindowId? = {window.id}
         val body: @Composable ()->Unit = {ModelHostedSurface(scene,window)}
         val chrome=ModelChromePart.entries.associateWith {part ->
             val content: @Composable ()->Unit={ModelWindowToolbar(scene,window,part)}
@@ -75,15 +79,19 @@ private class ModelAttachmentContents(private val scene: ImmersiveScene) {
     private val windows=mutableMapOf<ModelWindow,WindowContents>()
     private class PanelContents(scene: ImmersiveScene,entry: ModelPanelEntry) {
         val keyboard: ()->Boolean = {entry.receivesKeyboardInput}
+        val owner: ()->WindowId? = {entry.owner}
         val body: @Composable ()->Unit = {ModelPanelSurface(scene,entry,scene.panels)}
     }
     private val panels=mutableMapOf<ModelPanelEntry,PanelContents>()
-    fun body(window: ModelWindow): @Composable ()->Unit=windows.getOrPut(window) {WindowContents(scene,window)}.body
+    fun attachBody(builder: AttachmentPanelBuilder,window: ModelWindow) {
+        val body=windows.getOrPut(window) {WindowContents(scene,window)}
+        attach(builder,scene.contentKey(window.id),receivesKeyboardInput={true},owner=body.owner,content=body.body)
+    }
     fun chrome(window: ModelWindow,part: ModelChromePart): @Composable ()->Unit=
         windows.getOrPut(window) {WindowContents(scene,window)}.chrome.getValue(part)
     fun attachPanel(builder: AttachmentPanelBuilder,entry: ModelPanelEntry) {
         val panel=panels.getOrPut(entry) {PanelContents(scene,entry)}
-        attach(builder,entry.key,receivesKeyboardInput=panel.keyboard,content=panel.body)
+        attach(builder,entry.key,receivesKeyboardInput=panel.keyboard,owner=panel.owner,content=panel.body)
     }
 }
 
@@ -193,8 +201,7 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
 }
 
 /** Application-owned switch action; the Stage provides its existing navigation confirmation surface. */
-data class WorkspaceExitPrompt(val title: String, val warning: String, val cancel: String, val confirm: String,
-    val enabled: Boolean, val onConfirm: () -> Unit)
+data class WorkspaceExitPrompt(val title: String, val enabled: Boolean, val onConfirm: (Set<WindowId>) -> Unit)
 
 @Composable
 fun ImmersiveWorkspace(host: SpatialWindowHost,
@@ -350,7 +357,7 @@ private fun WorkspaceSpatialView(scene: ImmersiveScene,navigationIcon: @Composab
         scene.panels.entries.values.filter {scene.componentExposure(it.key,it.owner)!=ShellComponentExposure.NONE}.sortedBy {it.order}
     }}
     val navigationKeys by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
-        scene.navigationBar.cardRecords.keys.map(::NavigationCardKey)
+        scene.navigationBar.cardRecords.keys.toList()
     }}
     val badgeVisible by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
         scene.region.surfaceVisible(scene.region.desktopBadgeKey)
@@ -436,7 +443,7 @@ private fun WorkspaceSpatialView(scene: ImmersiveScene,navigationIcon: @Composab
                         }
                     }
                     windowAttachments.filter {scene.onboarding.isDemo(it.id)}.forEach {window ->
-                        contents.attach(this,scene.contentKey(window.id),receivesKeyboardInput={true},content=contents.body(window))
+                        contents.attachBody(this,window)
                     }
                     chromeWindows.filter {scene.onboarding.isDemo(it.window.id)}.forEach {(window,parts) ->
                         parts.forEach {part ->
@@ -480,7 +487,7 @@ private fun WorkspaceSpatialView(scene: ImmersiveScene,navigationIcon: @Composab
                         contents.attach(this,ShellNavigationBar.OPERATION_KEY,size=navigationOperationSize,content=navigationOperation)
                     }
                     windowAttachments.forEach {window ->
-                        contents.attach(this,scene.contentKey(window.id),receivesKeyboardInput={true},content=contents.body(window))
+                        contents.attachBody(this,window)
                     }
                     chromeWindows.forEach {(window,parts) ->
                         parts.forEach {part ->

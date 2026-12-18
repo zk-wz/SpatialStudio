@@ -51,7 +51,7 @@ internal class ModelWindowLayers {
     private var windowOrderFacts=emptyMap<Any,ModelWindowStack.Window>()
     private var feedbackFamilies=emptySet<Any>()
     private var inputRanks=emptyMap<Any,Float>()
-    private val reservedTopSlot get()=if(leaves.values.any {it.alwaysOnTop && it.entity.enabled})1 else 0
+    private val reservedTopSlot get()=if(leaves.values.any {it.alwaysOnTop && it.entity.enabledInHierarchy})1 else 0
     val maximumSortDistance get()=depth(mixedCount+reservedTopSlot,0f,extent,childSpan)
     fun register(entity: Entity,family: Any?,geometry: ()->ModelGeometry? = {null},
         foregroundResize: ()->Boolean = {false},alwaysOnTop: Boolean = false,spatialAnchor: Entity? = null,
@@ -111,7 +111,8 @@ internal class ModelWindowLayers {
         }
     }
     fun windowOrderFacts(windows: List<ModelWindowStack.Window>, feedback: Set<Any>) {
-        windowOrderFacts=windows.associateBy { it.id }
+        // Only scene objects and their toolbars look up individual panels in the UI stack.
+        windowOrderFacts=if(families.values.any {it.spatialAnchor!=null})windows.associateBy {it.id} else emptyMap()
         feedbackFamilies=feedback
     }
     fun panelInFrontOfObject(panel: Any, objectRoot: Entity): Boolean =
@@ -123,7 +124,7 @@ internal class ModelWindowLayers {
                 (key !in windowOrderFacts || key in feedbackFamilies)) continue
             val planes=buildList {
                 for (leaf in family.members) {
-                    if (!leaf.entity.enabled || leaf.alwaysOnTop || leaf.foregroundResize()) continue
+                    if (!leaf.entity.enabledInHierarchy || leaf.alwaysOnTop || leaf.foregroundResize()) continue
                     val geometry=leaf.geometry() ?: continue
                     val center=(leaf.point ?: continue)+viewer
                     val right=leaf.entity.convertPositionTo(Vector3(geometry.widthM/2f,0f,0f),owner)-center
@@ -176,8 +177,8 @@ internal class ModelWindowLayers {
     }
     /** Include attachments, so a menu/control crossing also gets the same family transition. */
     fun overlaps(first: Any,second: Any,owner: Entity,viewer: Vector3): Boolean {
-        val a=families[first]?.members?.mapNotNull {leaf ->if(leaf.entity.enabled)leaf.geometry()?.let {leaf to it} else null}?:return false
-        val b=families[second]?.members?.mapNotNull {leaf ->if(leaf.entity.enabled)leaf.geometry()?.let {leaf to it} else null}?:return false
+        val a=families[first]?.members?.mapNotNull {leaf ->if(leaf.entity.enabledInHierarchy)leaf.geometry()?.let {leaf to it} else null}?:return false
+        val b=families[second]?.members?.mapNotNull {leaf ->if(leaf.entity.enabledInHierarchy)leaf.geometry()?.let {leaf to it} else null}?:return false
         for((receiver,rg) in a)for((source,sg) in b) {
             fun point(x: Float,y: Float)=receiver.entity.convertPositionFrom(source.entity.convertPositionTo(Vector3(x,y,0f),owner),owner)
             val origin=point(-sg.widthM/2,-sg.heightM/2)
@@ -189,14 +190,16 @@ internal class ModelWindowLayers {
     }
     fun sync(owner: Entity,viewer: Vector3,forward: Vector3,eyeBaseline: ()->Vector3?) {
         var maxRadiusSquared=1f
+        var topSlot=0
         for(leaf in leaves.values) {
             // Disabled renderables (notably resting resize corners and previews) do not
             // participate in depth or order. The first enabled frame resolves them anew.
-            if(!leaf.entity.enabled) {
+            if(!leaf.entity.enabledInHierarchy) {
                 leaf.point=null
-                leaf.overlay?.let {if(it.enabled)it.enabled=false}
+                leaf.overlay?.let {if(it.selfEnabled)it.enabled=false}
                 continue
             }
+            if(leaf.alwaysOnTop)topSlot=1
             val point=leaf.entity.convertPositionTo(Vector3.ZERO,owner)-viewer
             if(point.x.isFinite() && point.y.isFinite() && point.z.isFinite()) {
                 leaf.point=point
@@ -206,7 +209,7 @@ internal class ModelWindowLayers {
         extent=kotlin.math.sqrt(maxRadiusSquared)
         val objects=LinkedHashMap<Any,ModelObjectLayer>()
         val accessories=LinkedHashMap<Any,Float>()
-        val panels=if (families.values.any {it.objectBounds!=null && it.spatialAnchor?.enabled==true}) {
+        val panels=if (families.values.any {it.objectBounds!=null && it.spatialAnchor?.enabledInHierarchy==true}) {
             val halfBaseline=eyeBaseline()?.times(.5f)
             val eyes=if (halfBaseline!=null) listOf(viewer-halfBaseline,viewer,viewer+halfBaseline) else listOf(viewer)
             projectedPanels(owner,viewer,eyes)
@@ -214,7 +217,7 @@ internal class ModelWindowLayers {
         for (family in families.values) {
             val anchor=family.spatialAnchor ?: continue
             family.physicalDepth=Vector3.dot(anchor.convertPositionTo(Vector3.ZERO,owner)-viewer,forward)
-            if (anchor.enabled) {
+            if (anchor.enabledInHierarchy) {
                 val key=family.key ?: anchor
                 if(key is ModelPlacementToolbarKey)accessories[key]=family.physicalDepth
                 else objects[key]=objectLayer(family,panels)
@@ -225,7 +228,7 @@ internal class ModelWindowLayers {
         val readDepth = if (mixedBase===mixedNext) mixedBase.depthReaders else mixedBase.depthReaders.intersect(mixedNext.depthReaders)
         mixedCount=mixedBase.groups.size
         val baseCount=mixedCount
-        val count=baseCount+reservedTopSlot
+        val count=baseCount+topSlot
         val incoming=stack.incomingFamilies
         val incomingRanks=if(incoming.isEmpty()) emptyMap() else
             mixedNext.groups.withIndex().filter {it.value in incoming}.associate {it.value to it.index+.5f}
@@ -302,7 +305,7 @@ internal class ModelWindowLayers {
                     }
                     leaf.opacity!!.opacity=stack.blend
                 }
-                overlay.enabled=active
+                if(overlay.selfEnabled!=active)overlay.enabled=active
             }
         }
     }

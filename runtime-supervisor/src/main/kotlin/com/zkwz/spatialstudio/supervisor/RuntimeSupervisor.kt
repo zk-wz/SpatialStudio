@@ -105,8 +105,8 @@ class RuntimeSupervisor internal constructor(
     }
 
     /** Private, per-observer executable; unlink after the worker connects, never overwrite a live ELF. */
-    internal fun stageMprisObserver(): File {
-        val binary = File.createTempFile("guest-mpris-", ".bin", context.cacheDir)
+    internal fun stageBusObserver(): File {
+        val binary = File.createTempFile("guest-bus-", ".bin", context.cacheDir)
         try {
             context.assets.open("guest-tools/mpris").use { input -> binary.outputStream().use(input::copyTo) }
             check(binary.setExecutable(true, true))

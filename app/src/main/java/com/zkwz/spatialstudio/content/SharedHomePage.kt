@@ -32,10 +32,7 @@ import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.material.backgroundMaterial
 import com.pico.spatial.ui.platform.Material
 import com.zkwz.spatialstudio.R
-import com.zkwz.spatialstudio.catalog.BackendPolicy
-import com.zkwz.spatialstudio.catalog.StoreCatalogSnapshot
 import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
-import com.zkwz.spatialstudio.catalog.StoreSource
 import com.zkwz.spatialstudio.content.onboarding.GuestAccountPrompt
 import com.zkwz.spatialstudio.content.store.StoreAppIcon
 import com.zkwz.spatialstudio.content.store.StoreController
@@ -43,27 +40,18 @@ import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.content.onboarding.messageResource
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.rootfs.RootfsState
-import com.zkwz.spatialstudio.windowhost.WindowRecord
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 
 @Composable
 internal fun SharedHomePage(
     graph: AppGraph,
-    store: StoreCatalogSnapshot,
-    windows: Collection<WindowRecord>,
+    catalog: HomeWorkCatalog,
     reducedMotion: Boolean,
     windowContext: Context,
-    recommendationSeed: Int,
     onBrowseApps: () -> Unit,
     onAppDetail: (String) -> Unit,
 ) {
-    val recentApps by graph.recentApps.recent.collectAsStateWithLifecycle()
-    val recentFiles by graph.recentFiles.recent.collectAsStateWithLifecycle()
-    val files = store.installed.firstOrNull { it.source == StoreSource.BUILTIN && it.backend == BackendPolicy.HOST_FILES }
-    val work = remember(store, windows, recentApps, recentFiles, recommendationSeed) {
-        selectHomeWork(store, windows, recentApps, recentFiles, recommendationSeed)
-    }
     LaunchedEffect(graph.recentFiles) { graph.recentFiles.refresh() }
     val scroll = rememberScrollState()
     val workspace by graph.windowHost.workspace.state.collectAsStateWithLifecycle()
@@ -76,9 +64,10 @@ internal fun SharedHomePage(
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         HomeHero(graph, reducedMotion, windowContext, workspace.switching, showArtwork, onBrowseApps,
-            files?.let { item -> { controller.open(item); Unit } })
+            catalog.files?.let { item -> { controller.open(item) } })
         if (workspace.error) ManagementBody(stringResource(R.string.workspace_switch_failed))
-        if (work.items.isNotEmpty()) HomeWorkBar(work, controller, onAppDetail)
+        HomeWorkBar(graph, catalog, onAppDetail)
+        HomeAppImageInstall(graph, active = workspace.mode == WorkspaceMode.SHARED && !workspace.switching)
         HomeRuntimeNotice(graph)
         Spacer(Modifier.height(6.dp))
     }
@@ -128,7 +117,16 @@ private fun HomeHero(
 }
 
 @Composable
-private fun HomeWorkBar(work: HomeWork, controller: StoreController, onAppDetail: (String) -> Unit) {
+private fun HomeWorkBar(graph: AppGraph, catalog: HomeWorkCatalog, onAppDetail: (String) -> Unit) {
+    val recentApps by graph.recentApps.recent.collectAsStateWithLifecycle()
+    val recentFiles by graph.recentFiles.recent.collectAsStateWithLifecycle()
+    val history = remember(catalog, recentApps, recentFiles) { catalog.history(recentApps, recentFiles) }
+    val work = if (history.continuing) {
+        val windows = managementWindows(graph)
+        remember(catalog, history, windows) { catalog.withWindows(history, windows) }
+    } else history
+    if (work.items.isEmpty()) return
+    val controller = graph.storeController
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ManagementSectionHeading(stringResource(if (work.continuing) R.string.management_home_continue else R.string.management_home_recommended))
         SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
@@ -178,7 +176,7 @@ private fun HomeWorkAction(item: HomeWorkItem, controller: StoreController, onAp
                 onClick = { controller.open(item.entry) }
             } else {
                 action = stringResource(R.string.management_home_view_details)
-                onClick = { onAppDetail(item.entry.desktopId) }
+                onClick = { onAppDetail(item.entry.libraryKey) }
             }
         }
         is HomeWorkItem.File -> {
@@ -230,7 +228,7 @@ private fun HomeRuntimeNotice(graph: AppGraph) {
         ManagementButton(onClick = {
             val current = workflow.snapshot.value
             when (current.phase) {
-                RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting(promptForUpdate = false)
+                RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting()
                 RootfsInstallPhase.REFRESH_FAILED -> workflow.retryRefresh()
                 RootfsInstallPhase.FAILED -> if (current.issue != null && rootfs.state == RootfsState.ABSENT) {
                     workflow.request()

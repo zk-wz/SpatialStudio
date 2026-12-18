@@ -130,8 +130,6 @@ struct PopupState {
     xdg_surface: xdg_surface::XdgSurface,
     popup: xdg_popup::XdgPopup,
     buffer: wl_buffer::WlBuffer,
-    painted: bool,
-    acked: bool,
     committed: bool,
 }
 
@@ -146,7 +144,7 @@ struct SubState {
 struct AppState {
     mode: Mode,
     running: bool,
-    paint_after: std::time::Instant,
+    paint_after: Option<std::time::Instant>,
     qh: QueueHandle<AppState>,
     compositor: wl_compositor::WlCompositor,
     shm: wl_shm::WlShm,
@@ -329,34 +327,31 @@ impl AppState {
             _ => None,
         };
         let Some(win) = win else { return };
-        if win.painted {
-            return;
+        if !win.painted {
+            let purple = matches!(self.mode, Mode::Multi | Mode::ParentLate) && idx == WIndex::WinB;
+            let child = self.mode == Mode::ParentLate && idx == WIndex::WinC;
+            paint_region(win.buffer_offset, MAIN_BYTES, |s| {
+                if child {
+                    fill_solid(s, WIDTH, HEIGHT, [255, 200, 0, 255]);
+                } else if purple {
+                    fill_solid(s, WIDTH, HEIGHT, WIN_B_COLOR);
+                } else {
+                    fill_quadrants(s, WIDTH, HEIGHT);
+                }
+            });
         }
-        let offset = win.buffer_offset;
-        let purple = matches!(self.mode, Mode::Multi | Mode::ParentLate) && idx == WIndex::WinB;
-        let child = self.mode == Mode::ParentLate && idx == WIndex::WinC;
-        paint_region(offset, MAIN_BYTES, |s| {
-            if child {
-                fill_solid(s, WIDTH, HEIGHT, [255, 200, 0, 255]);
-            } else if purple {
-                fill_solid(s, WIDTH, HEIGHT, WIN_B_COLOR);
-            } else {
-                fill_quadrants(s, WIDTH, HEIGHT);
-            }
-        });
+        // A later configure also needs a committed frame, but the pixels
+        // are immutable while the compositor owns the buffer.
         win.surface.attach(Some(&win.buffer), 0, 0);
         win.surface.damage_buffer(0, 0, WIDTH, HEIGHT);
         win.surface.commit();
-        win.painted = true;
-    }
-
-    /// Called after a toplevel configure + paint; emits the mode-specific
-    /// "mapped" facts once each (window-level dedup via WinState.painted
-    /// transition, tracked by the caller with the `just_painted` flag).
-    fn on_win_painted(&mut self, idx: WIndex, just_painted: bool) {
-        if !just_painted {
+        if self.mode == Mode::Fullscreen {
+            println!("probe:fullscreen:acked:{}", self.fullscreen_configured);
+        }
+        if win.painted {
             return;
         }
+        win.painted = true;
         let a = self.win_a.as_ref().is_some_and(|w| w.painted);
         let b = self.win_b.as_ref().is_some_and(|w| w.painted);
         match (self.mode, idx) {
@@ -394,28 +389,6 @@ impl AppState {
             (Mode::Subsurface, WIndex::WinA) => println!("probe:subsurface:mapped"),
             _ => {}
         }
-    }
-
-    fn on_toplevel_configure(&mut self, idx: WIndex) {
-        if matches!(self.mode, Mode::Loading | Mode::LoadingExit)
-            && std::time::Instant::now() < self.paint_after
-        {
-            return;
-        }
-        let was_painted = match idx {
-            WIndex::WinA => self.win_a.as_ref().map(|w| w.painted).unwrap_or(true),
-            WIndex::WinB => self.win_b.as_ref().map(|w| w.painted).unwrap_or(true),
-            WIndex::WinC => self.win_c.as_ref().map(|w| w.painted).unwrap_or(true),
-            _ => true,
-        };
-        self.paint_win(idx);
-        let now_painted = match idx {
-            WIndex::WinA => self.win_a.as_ref().map(|w| w.painted).unwrap_or(false),
-            WIndex::WinB => self.win_b.as_ref().map(|w| w.painted).unwrap_or(false),
-            WIndex::WinC => self.win_c.as_ref().map(|w| w.painted).unwrap_or(false),
-            _ => false,
-        };
-        self.on_win_painted(idx, !was_painted && now_painted);
     }
 
     /// wl_pointer press in popup mode: create + grab the popup with the press
@@ -511,9 +484,7 @@ impl AppState {
         positioner.set_gravity(xdg_positioner::Gravity::BottomRight);
         let popup = xdg_surface.get_popup(Some(&parent.xdg_surface), &positioner, &self.qh, ());
         popup.grab(seat, serial);
-        // Paint before the configure round: xdg_popup.configure may never
-        // arrive (smithay can emit only xdg_surface.configure). The buffer
-        // is still only attached after ack (popup_commit_after_ack).
+        // Prepare pixels now; only xdg_surface.configure authorizes attaching them.
         paint_region(OFF_POPUP, POPUP_BYTES, |s| {
             fill_solid(s, POPUP_W, POPUP_H, POPUP_COLOR)
         });
@@ -530,8 +501,6 @@ impl AppState {
                 POPUP_W * BPP,
                 WIndex::Popup,
             ),
-            painted: true,
-            acked: false,
             committed: false,
         });
         // Initial commit after state exists so configure handlers can see it.
@@ -559,23 +528,6 @@ impl AppState {
         sub.surface.damage_buffer(0, 0, SUB2_W, SUB2_H);
         sub.surface.frame(&self.qh, CbTag::Sub2Anim);
         sub.surface.commit();
-    }
-
-    /// Attach + commit the popup buffer once both configure events are in.
-    /// Event order is not guaranteed: smithay usually sends xdg_popup.configure
-    /// before xdg_surface.configure, but the client queue can deliver them
-    /// the other way. Either handler calls this; commit happens only when
-    /// painted && acked && !committed.
-    fn popup_commit_after_ack(&mut self) {
-        if let Some(popup) = self.popup.as_mut() {
-            if popup.painted && popup.acked && !popup.committed {
-                popup.surface.attach(Some(&popup.buffer), 0, 0);
-                popup.surface.damage_buffer(0, 0, POPUP_W, POPUP_H);
-                popup.surface.commit();
-                popup.committed = true;
-                println!("probe:popup:mapped");
-            }
-        }
     }
 
     fn print_closed(&mut self) {
@@ -726,21 +678,22 @@ impl Dispatch<xdg_surface::XdgSurface, WIndex> for AppState {
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg_surface.ack_configure(serial);
-            if state.mode == Mode::Fullscreen && *idx == WIndex::WinA {
-                if let Some(win) = &state.win_a {
-                    // Publish only after the client received and acknowledged
-                    // the actual wire state, then redraw the configured frame.
-                    win.surface.attach(Some(&win.buffer), 0, 0);
-                    win.surface.damage_buffer(0, 0, WIDTH, HEIGHT);
-                    win.surface.commit();
-                    println!("probe:fullscreen:acked:{}", state.fullscreen_configured);
-                }
-            }
             if *idx == WIndex::Popup {
-                if let Some(popup) = state.popup.as_mut() {
-                    popup.acked = true;
+                if let Some(popup) = state.popup.as_mut().filter(|p| !p.committed) {
+                    popup.surface.attach(Some(&popup.buffer), 0, 0);
+                    popup.surface.damage_buffer(0, 0, POPUP_W, POPUP_H);
+                    popup.surface.commit();
+                    popup.committed = true;
+                    println!("probe:popup:mapped");
                 }
-                state.popup_commit_after_ack();
+            } else if matches!(state.mode, Mode::Loading | Mode::LoadingExit)
+                && state.win_a.as_ref().is_some_and(|w| !w.painted)
+            {
+                state.paint_after.get_or_insert_with(|| {
+                    std::time::Instant::now() + std::time::Duration::from_secs(10)
+                });
+            } else {
+                state.paint_win(*idx);
             }
         }
     }
@@ -805,7 +758,6 @@ impl Dispatch<xdg_toplevel::XdgToplevel, WIndex> for AppState {
                             == xdg_toplevel::State::Fullscreen as u32
                     });
                 }
-                state.on_toplevel_configure(*idx);
             }
             xdg_toplevel::Event::Close => {
                 state.running = false;
@@ -825,27 +777,13 @@ impl Dispatch<xdg_popup::XdgPopup, ()> for AppState {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        match event {
-            xdg_popup::Event::Configure { .. } => {
-                if let Some(popup) = state.popup.as_mut() {
-                    if !popup.painted {
-                        paint_region(OFF_POPUP, POPUP_BYTES, |s| {
-                            fill_solid(s, POPUP_W, POPUP_H, POPUP_COLOR)
-                        });
-                        popup.painted = true;
-                    }
-                }
-                state.popup_commit_after_ack();
+        if let xdg_popup::Event::PopupDone = event {
+            println!("probe:popup:done");
+            if let Some(popup) = state.popup.take() {
+                popup.popup.destroy();
+                popup.xdg_surface.destroy();
+                popup.surface.destroy();
             }
-            xdg_popup::Event::PopupDone => {
-                println!("probe:popup:done");
-                if let Some(popup) = state.popup.take() {
-                    popup.popup.destroy();
-                    popup.xdg_surface.destroy();
-                    popup.surface.destroy();
-                }
-            }
-            _ => {}
         }
     }
 }
@@ -957,7 +895,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 2 {
         eprintln!(
-            "usage: guest-window-probe <orient|geometry|metadata|fullscreen|multi|parent|parent-late|popup|subsurface|commit-burst>"
+            "usage: guest-window-probe <orient|loading|loading-exit|geometry|metadata|fullscreen|multi|parent|parent-late|popup|subsurface|commit-burst>"
         );
         std::process::exit(1);
     }
@@ -1031,7 +969,7 @@ fn main() {
     let mut state = AppState {
         mode,
         running: true,
-        paint_after: std::time::Instant::now() + std::time::Duration::from_secs(10),
+        paint_after: None,
         qh: qh.clone(),
         compositor: compositor.clone(),
         shm,
@@ -1078,7 +1016,7 @@ fn main() {
     state.win_a = Some(win_a);
     if mode == Mode::Geometry {
         // The first real buffer maps a 1600x900 visible geometry inside the
-        // fixed 1920x1080 wl_shm allocation. After map, on_win_painted grows
+        // fixed 1920x1080 wl_shm allocation. After map, paint_win grows
         // that geometry to the full buffer without any host resize input.
         state
             .win_a
@@ -1221,19 +1159,24 @@ fn main() {
     }
 
     // empty commits trigger the initial configure round
-    if let Some(a) = &state.win_a {
-        a.surface.commit();
-    }
-    if let Some(b) = &state.win_b {
-        b.surface.commit();
+    for win in [&state.win_a, &state.win_b, &state.win_c]
+        .into_iter()
+        .flatten()
+    {
+        win.surface.commit();
     }
 
     while state.running {
-        if matches!(mode, Mode::Loading | Mode::LoadingExit) {
+        if let Some(deadline) = state.paint_after {
             event_queue
                 .dispatch_pending(&mut state)
                 .expect("dispatch pending");
-            if std::time::Instant::now() >= state.paint_after {
+            if !state.running {
+                break;
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                state.paint_after = None;
                 if mode == Mode::LoadingExit {
                     if let Some(window) = state.win_a.take() {
                         window.toplevel.destroy();
@@ -1243,7 +1186,8 @@ fn main() {
                     state.running = false;
                     continue;
                 }
-                state.on_toplevel_configure(WIndex::WinA);
+                state.paint_win(WIndex::WinA);
+                continue;
             }
             conn.flush().expect("flush");
             if let Some(guard) = event_queue.prepare_read() {
@@ -1254,7 +1198,7 @@ fn main() {
                     revents: 0,
                 };
                 // Bounded test-client delay, never a product window-opening timer.
-                if unsafe { libc::poll(&mut poll, 1, 20) } > 0 {
+                if unsafe { libc::poll(&mut poll, 1, remaining.as_millis() as i32 + 1) } > 0 {
                     guard.read().expect("read events");
                 }
             }
@@ -1262,9 +1206,6 @@ fn main() {
             eprintln!("guest-window-probe: dispatch failed: {e}");
             std::process::exit(2);
         }
-        // Configure may have been delivered without going through the
-        // popup-specific handler pairing; try commit after every round.
-        state.popup_commit_after_ack();
     }
 
     // final roundtrip: flush destroy messages; state stays intact until drop

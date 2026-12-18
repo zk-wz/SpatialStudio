@@ -1,9 +1,10 @@
 //! Sealed FD transport; parsing is restricted to Android isolated UID.
-use jni::objects::{JByteArray, JObject};
+use crate::with_caller_env;
+use jni::objects::{JByteArray, JLongArray, JObject};
 use jni::sys::{jint, jlongArray};
-use jni::JNIEnv;
+use jni::{jni_sig, jni_str, Env, EnvUnowned};
 use std::io::Write;
-use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::OnceLock;
 
@@ -47,25 +48,23 @@ fn make_sealed(bytes: &[u8]) -> Option<OwnedFd> {
 
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageCreateInput(
-    env: JNIEnv,
+    env: EnvUnowned,
     _this: JObject,
     input: JByteArray,
 ) -> jint {
-    let Ok(length) = env.get_array_length(&input) else {
-        return -1;
-    };
-    if length <= 0 || length as usize > image_decoder::MAX_INPUT {
-        return -1;
-    }
-    let Ok(bytes) = env.convert_byte_array(&input) else {
-        return -1;
-    };
-    make_sealed(&bytes).map_or(-1, IntoRawFd::into_raw_fd)
+    with_caller_env(env, |env| {
+        let length = input.len(env)?;
+        if length == 0 || length > image_decoder::MAX_INPUT {
+            return Ok(None);
+        }
+        Ok(make_sealed(&env.convert_byte_array(&input)?))
+    })
+    .map_or(-1, IntoRawFd::into_raw_fd)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageValidate(
-    _env: JNIEnv,
+    _env: EnvUnowned,
     _this: JObject,
     fd: jint,
     width: jint,
@@ -93,14 +92,15 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageValid
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageReadPixels(
-    env: JNIEnv,
+    env: EnvUnowned,
     _this: JObject,
     fd: jint,
     target: JObject,
 ) -> jni::sys::jboolean {
-    let bitmap = unsafe { ndk::bitmap::Bitmap::from_jni(env.get_raw(), target.as_raw()) };
-    let Ok(info) = bitmap.info() else { return 0 };
-    let Ok(pixels) = bitmap.lock_pixels() else { return 0 };
+    // ndk 0.9 declares the same borrowed JNIEnv* via jni-sys 0.3.
+    let bitmap = unsafe { ndk::bitmap::Bitmap::from_jni(env.as_raw().cast(), target.as_raw()) };
+    let Ok(info) = bitmap.info() else { return false };
+    let Ok(pixels) = bitmap.lock_pixels() else { return false };
     let len = info.stride() as usize * info.height() as usize;
     let mut offset = 0;
     while offset < len {
@@ -121,7 +121,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageReadP
             break;
         }
     }
-    u8::from(bitmap.unlock_pixels().is_ok() && offset == len)
+    bitmap.unlock_pixels().is_ok() && offset == len
 }
 
 fn resource_budget() -> bool {
@@ -162,16 +162,32 @@ fn resource_budget() -> bool {
 
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageDecode(
-    mut env: JNIEnv,
+    env: EnvUnowned,
     _this: JObject,
     fd: jint,
     kind: jint,
     width: jint,
     height: jint,
 ) -> jlongArray {
+    with_caller_env(env, |env| decode_image(env, fd, kind, width, height))
+}
+
+fn decode_image(
+    env: &mut Env,
+    fd: jint,
+    kind: jint,
+    width: jint,
+    height: jint,
+) -> jni::errors::Result<jlongArray> {
     let mut result = [-10_i64, -1, 0, 0, 0];
+    let mut output_fd = None;
     let isolated = env
-        .call_static_method("android/os/Process", "isIsolated", "()Z", &[])
+        .call_static_method(
+            jni_str!("android/os/Process"),
+            jni_str!("isIsolated"),
+            jni_sig!("()Z"),
+            &[],
+        )
         .ok()
         .and_then(|v| v.z().ok())
         .unwrap_or(false);
@@ -212,30 +228,21 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_NativeBridge_nativeImageDecod
             Ok((output, width, height)) => {
                 result = [
                     0,
-                    output.into_raw_fd() as i64,
+                    output.as_raw_fd() as i64,
                     width as i64,
                     height as i64,
                     width as i64 * 4,
-                ]
+                ];
+                output_fd = Some(output);
             }
             Err(code) => result[0] = code,
         }
     }
-    let Ok(array) = env.new_long_array(5) else {
-        if result[1] >= 0 {
-            unsafe {
-                libc::close(result[1] as i32);
-            }
-        }
-        return std::ptr::null_mut();
-    };
-    if env.set_long_array_region(&array, 0, &result).is_err() {
-        if result[1] >= 0 {
-            unsafe {
-                libc::close(result[1] as i32);
-            }
-        }
-        return std::ptr::null_mut();
+    let array = JLongArray::new(env, result.len())?;
+    array.set_region(env, 0, &result)?;
+    // Transfer the FD only once the Java result has been populated successfully.
+    if let Some(output) = output_fd {
+        let _ = output.into_raw_fd();
     }
-    array.into_raw()
+    Ok(array.into_raw())
 }

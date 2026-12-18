@@ -29,13 +29,16 @@ data class WorkspaceSnapshot(
     fun builtinInputMethod(shared: String)=if(usesImmersiveInput)immersiveBuiltinInputMethod else shared
 }
 
-/** Application-owned transaction; confirmation is supplied by the UI, never inferred from elapsed time. */
+/** Application-owned transaction survives disposal of the initiating Activity. */
 class WorkspaceController internal constructor(private val host: SpatialWindowHost, context: Context) {
     internal var inputSource by mutableStateOf(WorkspaceInputSource.SPATIAL);private set
     internal fun recordInputSource(value: WorkspaceInputSource) {inputSource=value}
     private val mutable = MutableStateFlow(WorkspaceSnapshot())
     val state: StateFlow<WorkspaceSnapshot> = mutable
-    internal var presenter: ImmersiveWindowPresenter? = null
+    private val bound = MutableStateFlow<ImmersiveWindowPresenter?>(null)
+    internal var presenter: ImmersiveWindowPresenter?
+        get() = bound.value
+        private set(value) { bound.value = value }
     fun selectImmersiveInputMethod(method: LinuxInputMethod, builtinId: String? = null) {
         require(method!=LinuxInputMethod.SYSTEM) {"PICO input method is disabled in Full Space"}
         val current=mutable.value
@@ -77,6 +80,15 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     fun isReady() = presenter!=null && ready.value
 
     fun openOnboarding() { presenter?.openOnboarding() }
+    private var restoreFailed = false
+    fun requestExit() {
+        presenter?.let { it.requestExit(); return }
+        if (!restoreFailed || mutable.value.switching) return
+        // The launcher is already open and there is no Stage left to show the chooser.
+        // Use its empty selection: keep every document parked for the next Full entry.
+        host.registry.prepareSharedPresentations(emptySet())
+        commitMode(mutable.value, WorkspaceMode.SHARED)
+    }
     fun placeWidget(kind: DeskWidgetKind) { presenter?.modelPlacement?.placeWidget(kind) }
     fun placeProp(kind: DeskPropKind) { presenter?.modelPlacement?.placeProp(kind) }
 
@@ -96,7 +108,10 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     }
 
     internal fun markReady(value: ImmersiveWindowPresenter) {
-        if (presenter === value) ready.value = true
+        if (presenter === value) {
+            restoreFailed = false
+            ready.value = true
+        }
     }
     internal fun markNotReady(value: ImmersiveWindowPresenter) {
         if(presenter===value)ready.value=false
@@ -108,71 +123,67 @@ class WorkspaceController internal constructor(private val host: SpatialWindowHo
     fun reportRestoreFailure(): Boolean {
         val current=mutable.value
         if(current.switching || current.mode!=WorkspaceMode.IMMERSIVE || isReady())return false
+        restoreFailed = true
         mutable.value=current.copy(error=true)
         report(WorkspaceMode.IMMERSIVE,"failed","presentation_unavailable")
         return true
     }
 
-    /** The caller has explicitly accepted destruction of ALL open application windows. */
-    suspend fun switchConfirmed(target: WorkspaceMode, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean =
-        switchSpace(target, prepareImmersive, changeSpace, onConfirmationRequired = null)
-
-    /** Enter directly only when no registered window would be discarded. */
-    suspend fun enterImmersiveWithoutClosingWindows(
-        prepareImmersive: suspend () -> Unit,
-        onConfirmationRequired: () -> Unit,
-        changeSpace: suspend () -> Boolean,
-    ): Boolean = switchSpace(WorkspaceMode.IMMERSIVE, prepareImmersive, changeSpace, onConfirmationRequired)
-
-    private suspend fun switchSpace(
+    suspend fun switchSpace(
         target: WorkspaceMode,
         prepareImmersive: suspend () -> Unit,
         changeSpace: suspend () -> Boolean,
-        onConfirmationRequired: (() -> Unit)?,
+        sharedWindows: Set<WindowId>,
     ): Boolean = withContext(Dispatchers.Main.immediate) {
         val previous = mutable.value
         if (previous.switching || previous.mode == target) return@withContext false
-        if (onConfirmationRequired != null && host.registry.windows.value.isNotEmpty()) {
-            onConfirmationRequired()
-            return@withContext false
-        }
         mutable.value = previous.copy(switching = true, target = target, error = false)
-        if(target==WorkspaceMode.IMMERSIVE)ready.value=false
+        val entering = target == WorkspaceMode.IMMERSIVE
         report(target, "requested")
         try {
-            if (target == WorkspaceMode.IMMERSIVE) prepareImmersive()
-            val windows = host.registry.windows.value
-            if (onConfirmationRequired != null && windows.isNotEmpty()) {
-                // An asynchronous open during Stage preparation still requires consent.
-                mutable.value = previous
-                onConfirmationRequired()
-                return@withContext false
+            if (entering) {
+                ready.value = false
+                prepareImmersive()
             }
-            if (onConfirmationRequired == null) {
-                val sink = host.surfaceSink()
-                windows.values.forEach { record ->
-                    if (record.contentSource == WindowContentSource.LINUX) {
-                        checkNotNull(sink).forceStopApplication(record.windowId)
-                    } else host.closeWindow(record.windowId)
-                }
-            }
-            check(withTimeoutOrNull(8_000) { host.registry.windows.first { it.isEmpty() }; true } == true)
             check(changeSpace())
-            if (target == WorkspaceMode.IMMERSIVE) {
-                check(withTimeoutOrNull(8_000) { ready.first { it }; true } == true)
+            if (entering) {
+                check(awaitPresenter())
+                host.retireSharedEndpoints()
+                check(awaitPresenter())
+                host.commitSharedRetirement()
+            } else {
+                // ModelWindow.close detaches its Surface by WindowId. Never let it run after
+                // the new Shared Activity has already published a replacement Surface.
+                check(withTimeoutOrNull(8_000) { bound.first { it == null }; true } == true)
+                kotlinx.coroutines.yield()
+                host.registry.prepareSharedPresentations(sharedWindows)
             }
-            mutable.value = WorkspaceSnapshot(mode = target)
-            report(target, "completed")
-            true
-        } catch (cancelled: CancellationException) {
-            mutable.value = previous.copy(error = true)
-            throw cancelled
         } catch (error: Exception) {
-            report(target, "failed", error.javaClass.simpleName)
             mutable.value = previous.copy(error = true)
-            false
+            if (entering) host.rollbackSharedRetirement()
+            report(target, "failed", error.javaClass.simpleName)
+            if (error is CancellationException) throw error
+            return@withContext false
         }
+        commitMode(previous, target)
+        true
     }
+
+    private fun commitMode(previous: WorkspaceSnapshot, target: WorkspaceMode) {
+        // Open requests are synchronous on Main. The subsequent Activity/Surface callbacks
+        // and queued Guest maps must see the new space, even if one presentation fails.
+        restoreFailed = false
+        mutable.value = previous.copy(mode = target, error = false)
+        val restored = target == WorkspaceMode.IMMERSIVE || host.recreateSharedEndpoints()
+        if (!restored) mutable.value = mutable.value.copy(error = true)
+        report(target, if (restored) "completed" else "presentation_unavailable")
+    }
+
+    internal fun entryWindowFailed() {
+        mutable.value = mutable.value.copy(error = true)
+        report(WorkspaceMode.IMMERSIVE, "presentation_unavailable")
+    }
+
     private fun report(target: WorkspaceMode, result: String, reason: String = "") {
         com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
             com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,
@@ -190,6 +201,7 @@ internal interface ImmersiveWindowPresenter : AutoCloseable {
     fun endGuestDrag(dragId: String)
     val acceptsInput: Boolean
     fun openOnboarding()
+    fun requestExit()
     val modelPlacement: ImmersiveModelPlacement
     val passthroughRegionUpdates: StateFlow<PassthroughRegionControlState>
     fun togglePassthroughDrawing()

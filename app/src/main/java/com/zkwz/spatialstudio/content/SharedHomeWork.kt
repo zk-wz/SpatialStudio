@@ -25,49 +25,55 @@ internal data class HomeWork(val items: List<HomeWorkItem>, val continuing: Bool
 
 private const val MIN_CONTINUING_HISTORY = 4
 
-internal fun selectHomeWork(
-    store: StoreCatalogSnapshot,
-    windows: Collection<WindowRecord>,
-    recentApps: List<RecentApp>,
-    recentFiles: List<RecentFile>,
-    recommendationSeed: Int,
-): HomeWork {
-    val installedByDesktop = store.installed.associateBy { it.desktopId }
-    val appHistory = recentApps.mapNotNull { recent ->
-        installedByDesktop[recent.desktopId]?.takeIf { it.action == StoreAction.OPEN }?.let {
-            recent.openedAt to HomeWorkItem.App(it)
-        }
-    }
-    if (appHistory.size + recentFiles.size < MIN_CONTINUING_HISTORY) {
-        val recommendations = StoreLibrary.items(store).filter {
+/** One catalog snapshot and saved seed per management window, including across tab changes. */
+internal class HomeWorkCatalog(private val store: StoreCatalogSnapshot, recommendationSeed: Int) {
+    val files by lazy { builtin(BackendPolicy.HOST_FILES) }
+    private val installedByDesktop by lazy { store.installed.associateBy { it.desktopId } }
+    private val recommendations by lazy {
+        val entries = StoreLibrary.items(store).filter {
             it.source == StoreSource.DOWNLOAD &&
                 it.action == (if (it.installed) StoreAction.OPEN else StoreAction.INSTALL)
         }.sortedBy { it.desktopId }.shuffled(Random(recommendationSeed))
-        return HomeWork(recommendations.map { HomeWorkItem.App(it) }, continuing = false)
+        HomeWork(entries.map { HomeWorkItem.App(it) }, continuing = false)
     }
-    val active = windows.filter {
-        it.state == WindowState.OPEN && when (it.contentSource) {
-            WindowContentSource.LINUX, WindowContentSource.HOST_FILES, WindowContentSource.HOST_MEDIA, WindowContentSource.HOST_TRANSLATION -> true
-            else -> false
-        }
-    }
-    val items = buildList<HomeWorkItem>(active.size + appHistory.size + recentFiles.size) {
-        val represented = HashSet<String>()
-        for (record in active.asReversed()) {
-            val app = when (record.contentSource) {
-                WindowContentSource.HOST_FILES -> store.installed.firstOrNull { it.backend == BackendPolicy.HOST_FILES && it.source == StoreSource.BUILTIN }
-                WindowContentSource.HOST_TRANSLATION -> store.installed.firstOrNull { it.backend == BackendPolicy.HOST_TRANSLATION && it.source == StoreSource.BUILTIN }
-                WindowContentSource.HOST_MEDIA -> store.installed.firstOrNull { it.backend == BackendPolicy.HOST_MEDIA && it.source == StoreSource.BUILTIN }
-                else -> record.appId?.let { id -> installedByDesktop[id] ?: store.installed.firstOrNull { it.appId == id } }
+
+    private fun builtin(backend: BackendPolicy) =
+        store.installed.firstOrNull { it.source == StoreSource.BUILTIN && it.backend == backend }
+
+    fun history(recentApps: List<RecentApp>, recentFiles: List<RecentFile>): HomeWork {
+        if (recentApps.size + recentFiles.size < MIN_CONTINUING_HISTORY) return recommendations
+        val apps = recentApps.mapNotNull { recent ->
+            installedByDesktop[recent.desktopId]?.takeIf { it.action == StoreAction.OPEN }?.let {
+                recent.openedAt to HomeWorkItem.App(it)
             }
-            if (app != null) represented.add(app.desktopId)
-            add(HomeWorkItem.Window(record.windowId, record.title?.takeIf(String::isNotBlank) ?: app?.name ?: record.displayLabel(), app))
         }
-        val history = appHistory.filterNot { (_, item) -> item.entry.desktopId in represented } +
-            recentFiles.map { it.openedAt to HomeWorkItem.File(it) }
-        history.sortedByDescending { it.first }.forEach { add(it.second) }
+        if (apps.size + recentFiles.size < MIN_CONTINUING_HISTORY) return recommendations
+        val history = apps + recentFiles.map { it.openedAt to HomeWorkItem.File(it) }
+        return HomeWork(history.sortedByDescending { it.first }.map { it.second }, continuing = true)
     }
-    return HomeWork(items, continuing = true)
+
+    fun withWindows(history: HomeWork, windows: List<WindowRecord>): HomeWork {
+        if (windows.isEmpty()) return history
+        val items = buildList<HomeWorkItem>(windows.size + history.items.size) {
+            val represented = HashSet<String>()
+            for (record in windows.asReversed()) {
+                if (record.state != WindowState.OPEN) continue
+                val app = when (record.contentSource) {
+                    WindowContentSource.HOST_FILES -> files
+                    WindowContentSource.HOST_TRANSLATION -> builtin(BackendPolicy.HOST_TRANSLATION)
+                    WindowContentSource.HOST_MEDIA -> builtin(BackendPolicy.HOST_MEDIA)
+                    WindowContentSource.LINUX -> record.appId?.let { id ->
+                        installedByDesktop[id] ?: store.installed.firstOrNull { it.appId == id }
+                    }
+                    else -> continue
+                }
+                if (app != null) represented.add(app.desktopId)
+                add(HomeWorkItem.Window(record.windowId, record.title?.takeIf(String::isNotBlank) ?: app?.name ?: record.displayLabel(), app))
+            }
+            history.items.filterNotTo(this) { it is HomeWorkItem.App && it.entry.desktopId in represented }
+        }
+        return HomeWork(items, continuing = true)
+    }
 }
 
 internal inline fun <T> forEachFittingHomeCard(

@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.Text
@@ -26,13 +27,17 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceAugment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import com.pico.spatial.ui.platform.ViewPoint
 import com.zkwz.spatialstudio.catalog.StoreCategory
+import com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt
 import com.zkwz.spatialstudio.content.store.*
+import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.storage.permissionActivityResults
 import com.zkwz.spatialstudio.settings.DisplayLanguage
+import com.zkwz.spatialstudio.windowhost.WindowRecord
 import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarHost
 import java.util.Locale
 import kotlin.random.Random
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** SpatialStudio management window; App Center owns only application browsing and actions. */
 @Composable
@@ -80,25 +85,51 @@ private val ManagementTab.iconResource: Int
         ManagementTab.SETTINGS -> com.zkwz.spatialstudio.windowhost.R.drawable.ic_navigation_settings
     }
 
+// Both lists use registration order, labels and lifecycle, not focus or Surface generations.
+internal fun sameManagementWindows(before: Collection<WindowRecord>, after: Collection<WindowRecord>): Boolean {
+    if (before.size != after.size) return false
+    val previous = before.iterator()
+    return after.all { window ->
+        val old = previous.next()
+        old === window || (old.windowId == window.windowId && old.contentSource == window.contentSource &&
+            old.parkedInFull == window.parkedInFull && old.state == window.state && old.appId == window.appId &&
+            old.title == window.title && old.applicationName == window.applicationName)
+    }
+}
+
+@Composable
+internal fun managementWindows(graph: AppGraph): List<WindowRecord> {
+    val source = graph.windowHost.registry.windows
+    val records by remember(source) {
+        source.distinctUntilChanged { before, after -> sameManagementWindows(before.values, after.values) }
+    }.collectAsStateWithLifecycle(initialValue = source.value)
+    return remember(records) { records.values.filterNot { it.parkedInFull } }
+}
+
 @Composable
 private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, windowContext: android.content.Context) {
     val preferences by graph.settings.snapshot.collectAsState()
     val store by graph.catalog.store.collectAsState()
-    val windows by graph.windowHost.registry.windows.collectAsState()
     val controller = graph.storeController
     val installedOnly by controller.installedOnly.collectAsState()
     var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     val homeRecommendationSeed = rememberSaveable { Random.nextInt() }
+    val homeCatalog = remember(store, homeRecommendationSeed) { HomeWorkCatalog(store, homeRecommendationSeed) }
     val settingsNavigator = rememberSettingsNavigator()
     BindManagementDebugSettings(settingsNavigator::select)
     val grid = rememberLazyStaggeredGridState()
     val route = navigator.route
     val listVisible = route.tab == ManagementTab.APPS && route.detailDesktopId == null
     StoreCatalogRefresh(graph)
+    val workflow = graph.tools.rootfsInstall
+    val install by workflow.snapshot.collectAsStateWithLifecycle()
+    val runtimePending = install.phase == RootfsInstallPhase.CHECKING_UPDATE || EnvironmentUpdatePrompt(workflow, install)
     val showPermissions by graph.onboarding.showPermissions.collectAsState()
-    if (showPermissions) FirstUsePermissions(graph, route.tab == ManagementTab.HOME)
-    else if (route.tab == ManagementTab.HOME) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate)
+    if (!runtimePending) {
+        if (showPermissions) FirstUsePermissions(graph, route.tab == ManagementTab.HOME)
+        else if (route.tab == ManagementTab.HOME) StoreDirectoryUpdatePrompt(graph.storeDirectoryUpdate, store)
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
@@ -107,7 +138,8 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
                     if (route.tab == ManagementTab.SETTINGS) SettingsPageHeading(settingsNavigator)
                     else ManagementPageHeading(stringResource(route.tab.labelResource))
                     if (listVisible) {
-                        StoreListControls(controller, installedOnly, query, directoryUpdate = graph.storeDirectoryUpdate) { query = it }
+                        StoreListControls(controller, store, installedOnly, query,
+                            directoryUpdate = if (runtimePending) null else graph.storeDirectoryUpdate) { query = it }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -115,7 +147,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (route.tab) {
                     ManagementTab.HOME -> SharedHomePage(
-                        graph, store, windows.values, preferences.values.desktop.reducedMotion, windowContext, homeRecommendationSeed,
+                        graph, homeCatalog, preferences.values.desktop.reducedMotion, windowContext,
                         onBrowseApps = { navigator.select(ManagementTab.APPS) },
                         onAppDetail = { desktopId ->
                             if (category == StoreCategory.OTHER) category = StoreCategory.ALL
@@ -125,7 +157,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
                     )
                     ManagementTab.APPS -> StoreManagementPage(store, controller, category, query, installedOnly,
                         grid, route.detailDesktopId, navigator::showDetail, navigator::back)
-                    ManagementTab.WINDOWS -> RunningPage(graph, windows.values, store.installed)
+                    ManagementTab.WINDOWS -> RunningPage(graph, managementWindows(graph), store.installed)
                     ManagementTab.SETTINGS -> if (preferences.ready || settingsNavigator.route.advanced) SettingsPage(graph, settingsNavigator) else ManagementBody(stringResource(R.string.management_loading_settings))
                 }
             }

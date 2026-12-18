@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zkwz.spatialstudio.media.*
 import com.zkwz.spatialstudio.runtime.api.WindowId
@@ -38,25 +39,31 @@ internal fun HostedImage(file: File) {
     var zoom by androidx.compose.runtime.saveable.rememberSaveable(file.name) {mutableFloatStateOf(1f)}
     AndroidView(factory={context ->
         val image=ImageView(context).apply {scaleType=ImageView.ScaleType.MATRIX;setImageURI(android.net.Uri.fromFile(file))}
+        val transform=Matrix()
         fun fit() {
             val source=image.drawable?:return
             if(image.width<=0 || image.height<=0)return
             val scale=minOf(image.width.toFloat()/source.intrinsicWidth,image.height.toFloat()/source.intrinsicHeight)*zoom
-            image.imageMatrix=Matrix().apply {
-                postScale(scale,scale)
-                postTranslate((image.width-source.intrinsicWidth*scale)/2,(image.height-source.intrinsicHeight*scale)/2)
-            }
+            transform.setScale(scale,scale)
+            transform.postTranslate((image.width-source.intrinsicWidth*scale)/2,(image.height-source.intrinsicHeight*scale)/2)
+            image.imageMatrix=transform
+        }
+        fun zoomBy(factor: Float) {
+            val next=(zoom*factor).coerceIn(.25f,1f)
+            if(next==zoom)return
+            zoom=next
+            fit()
         }
         val pinch=android.view.ScaleGestureDetector(context,object: android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
-                zoom=(zoom*detector.scaleFactor).coerceIn(.25f,1f);fit();return true
+                zoomBy(detector.scaleFactor);return true
             }
         })
         image.setOnTouchListener {_,event ->pinch.onTouchEvent(event);true}
         image.setOnGenericMotionListener {_,event ->
             if(event.actionMasked==android.view.MotionEvent.ACTION_SCROLL) {
                 val delta=event.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL)
-                if(delta.isFinite() && delta!=0f) {zoom=(zoom*if(delta>0)1.1f else 1/1.1f).coerceIn(.25f,1f);fit()}
+                if(delta.isFinite() && delta!=0f)zoomBy(if(delta>0)1.1f else 1/1.1f)
                 true
             } else false
         }
@@ -98,13 +105,15 @@ private class HostedMediaBinding(context: android.content.Context,private val se
     private var texture: SurfaceTexture?=null
     private var output=0L
     private var closed=false
-    private var snapshot=session.snapshot
+    private var videoSize=IntSize(session.snapshot.width,session.snapshot.height)
+    private val transform=Matrix()
     init {
         view.surfaceTextureListener=object: TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(value: SurfaceTexture,width: Int,height: Int) {
                 if(closed)return
                 texture=value
-                if(snapshot.width>0 && snapshot.height>0)value.setDefaultBufferSize(snapshot.width,snapshot.height)
+                if(videoSize.width>0 && videoSize.height>0)value.setDefaultBufferSize(videoSize.width,videoSize.height)
+                layoutVideo()
                 val created=Surface(value);surface=created
                 output=session.attach(epoch,created)
             }
@@ -121,19 +130,22 @@ private class HostedMediaBinding(context: android.content.Context,private val se
     fun pauseForLifecycle() {session.pauseForLifecycle(epoch)}
     fun resumeFromLifecycle() {session.resumeFromLifecycle(epoch)}
     fun update(value: MediaPlaybackSnapshot) {
-        if(closed)return
-        val resized=snapshot.width!=value.width || snapshot.height!=value.height
-        snapshot=value
-        if(resized && value.width>0 && value.height>0)texture?.setDefaultBufferSize(value.width,value.height)
+        val size=IntSize(value.width,value.height)
+        // View resizes and Surface reattachment have their own callbacks; progress is not geometry.
+        if(closed || size==videoSize)return
+        videoSize=size
+        val active=texture?:return
+        if(value.width>0 && value.height>0)active.setDefaultBufferSize(value.width,value.height)
         layoutVideo()
     }
     private fun layoutVideo() {
-        if(view.width<=0 || view.height<=0 || snapshot.width<=0 || snapshot.height<=0)return
-        val videoRatio=snapshot.width.toFloat()/snapshot.height
+        if(view.width<=0 || view.height<=0 || videoSize.width<=0 || videoSize.height<=0)return
+        val videoRatio=videoSize.width.toFloat()/videoSize.height
         val viewRatio=view.width.toFloat()/view.height
         val sx=if(videoRatio<viewRatio)videoRatio/viewRatio else 1f
         val sy=if(videoRatio>viewRatio)viewRatio/videoRatio else 1f
-        view.setTransform(Matrix().apply {setScale(sx,sy,view.width/2f,view.height/2f)})
+        transform.setScale(sx,sy,view.width/2f,view.height/2f)
+        view.setTransform(transform)
     }
     private fun detach() {
         val oldSurface=surface;val oldTexture=texture;val token=output

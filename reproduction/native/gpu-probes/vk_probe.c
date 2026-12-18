@@ -37,9 +37,7 @@ static int64_t now_ms(void) {
 /* per-window Vulkan state (window 0 = the probe_wl surface, window 1 =
  * a second surface on the SAME wayland connection) */
 struct vk_win {
-    struct wl_surface *surface;
-    struct xdg_surface *xdg;
-    struct xdg_toplevel *toplevel;
+    struct probe_wl *wl;
     VkSurfaceKHR vk_surface;
     VkSwapchainKHR swapchain;
     uint32_t sc_count;
@@ -48,68 +46,13 @@ struct vk_win {
     VkFramebuffer *fbs;
     VkCommandPool pool;
     VkCommandBuffer cb;
-    int running;
+    VkFence submitted;
+    VkSemaphore acquired;
+    VkSemaphore *rendered;
     uint64_t frame;
 };
 
-/* second-window xdg listeners (the same connection as the primary window;
- * the primary keeps the common.h listeners) */
-static void win2_surface_configure(void *data, struct xdg_surface *s,
-                                   uint32_t serial) {
-    (void)data;
-    xdg_surface_ack_configure(s, serial);
-}
-
-static const struct xdg_surface_listener win2_surface_listener = {
-    .configure = win2_surface_configure,
-};
-
-static void win2_toplevel_configure(void *data, struct xdg_toplevel *tl,
-                                    int32_t w, int32_t h,
-                                    struct wl_array *states) {
-    struct vk_win *win = data;
-    (void)tl;
-    (void)w;
-    (void)h;
-    (void)states;
-    win->running = 1;
-}
-
-static void win2_toplevel_close(void *data, struct xdg_toplevel *tl) {
-    struct vk_win *win = data;
-    (void)tl;
-    if (g_probe_ignore_close) {
-        fprintf(stderr, "probe close-ignored\n");
-    } else {
-        win->running = 0;
-    }
-}
-
-static const struct xdg_toplevel_listener win2_toplevel_listener = {
-    .configure = win2_toplevel_configure,
-    .close = win2_toplevel_close,
-};
-
-/* create the second surface/toplevel on the primary connection */
-static int win2_wl_init(struct vk_win *win, struct probe_wl *host,
-                        const char *title) {
-    win->surface = wl_compositor_create_surface(host->compositor);
-    win->xdg = xdg_wm_base_get_xdg_surface(host->wm_base, win->surface);
-    xdg_surface_add_listener(win->xdg, &win2_surface_listener, win);
-    win->toplevel = xdg_surface_get_toplevel(win->xdg);
-    xdg_toplevel_add_listener(win->toplevel, &win2_toplevel_listener, win);
-    xdg_toplevel_set_title(win->toplevel, title);
-    xdg_toplevel_set_app_id(win->toplevel, "spatialdesktop.gpuprobe");
-    wl_surface_commit(win->surface);
-    /* the xdg configure arrives on the shared display */
-    for (int i = 0; i < 100 && win->running == 0; i++) {
-        if (wl_display_dispatch(host->display) < 0) return -1;
-    }
-    return win->running ? 0 : -1;
-}
-
-/* (win2 wayland objects are reclaimed by the connection close at process
- * exit; destroying them here would send requests on a possibly-dead socket) */
+#define GPU_TIMEOUT_NS (500ull * 1000 * 1000)
 
 /* swapchain + views + framebuffers + command pool + command buffer for one
  * window. Returns 0 on success. */
@@ -149,8 +92,18 @@ static int vk_win_setup(VkPhysicalDevice phys, VkDevice device,
     win->images = calloc(win->sc_count, sizeof(*win->images));
     win->views = calloc(win->sc_count, sizeof(*win->views));
     win->fbs = calloc(win->sc_count, sizeof(*win->fbs));
+    win->rendered = calloc(win->sc_count, sizeof(*win->rendered));
+    if (!win->images || !win->views || !win->fbs || !win->rendered) return -1;
     vkGetSwapchainImagesKHR(device, win->swapchain, &win->sc_count, win->images);
+    VkFenceCreateInfo fence = {
+        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        .flags = VK_FENCE_CREATE_SIGNALED_BIT,
+    };
+    VkSemaphoreCreateInfo sem = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    if (vkCreateFence(device, &fence, NULL, &win->submitted) != VK_SUCCESS ||
+        vkCreateSemaphore(device, &sem, NULL, &win->acquired) != VK_SUCCESS) return -1;
     for (uint32_t i = 0; i < win->sc_count; i++) {
+        if (vkCreateSemaphore(device, &sem, NULL, &win->rendered[i]) != VK_SUCCESS) return -1;
         VkImageViewCreateInfo vci = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
             .image = win->images[i],
@@ -201,19 +154,17 @@ static int vk_win_setup(VkPhysicalDevice phys, VkDevice device,
     return 0;
 }
 
-/* one frame for one window: bounded acquire + clear + present. No
- * queueWaitIdle anywhere (see the close-convergence notes below).
- * `wl` (non-NULL in single-window mode) arms the frame callback right
- * before the present's commit - the device-verified pacing order. */
+/* Reuse the command buffer only after submit completes. Presentation may
+ * outlive the submit, so its wait semaphore belongs to the acquired image. */
 static int vk_win_frame(VkDevice device, VkQueue queue, struct vk_win *win,
                         VkRenderPass render_pass, int anim, uint32_t sw,
-                        uint32_t sh, float r, float g, float b,
-                        struct probe_wl *wl) {
+                        uint32_t sh, float r, float g, float b) {
+    if (vkWaitForFences(device, 1, &win->submitted, VK_TRUE, GPU_TIMEOUT_NS) != VK_SUCCESS ||
+        vkResetCommandPool(device, win->pool, 0) != VK_SUCCESS) return -1;
     uint32_t idx = 0;
-    VkResult ar = vkAcquireNextImageKHR(device, win->swapchain, 500ull * 1000 * 1000,
-                                        VK_NULL_HANDLE, VK_NULL_HANDLE, &idx);
-    if (ar == VK_TIMEOUT) return 0;
-    if (ar != VK_SUCCESS) {
+    VkResult ar = vkAcquireNextImageKHR(device, win->swapchain, GPU_TIMEOUT_NS,
+                                        win->acquired, VK_NULL_HANDLE, &idx);
+    if (ar != VK_SUCCESS && ar != VK_SUBOPTIMAL_KHR) {
         fprintf(stderr, "vk-probe: acquire failed (%d)\n", ar);
         return -1;
     }
@@ -230,7 +181,7 @@ static int vk_win_frame(VkDevice device, VkQueue queue, struct vk_win *win,
     VkCommandBufferBeginInfo begin = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
     };
-    vkBeginCommandBuffer(win->cb, &begin);
+    if (vkBeginCommandBuffer(win->cb, &begin) != VK_SUCCESS) return -1;
     VkRenderPassBeginInfo rpbi = {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
         .renderPass = render_pass,
@@ -245,20 +196,27 @@ static int vk_win_frame(VkDevice device, VkQueue queue, struct vk_win *win,
         fprintf(stderr, "vk-probe: vkEndCommandBuffer failed\n");
         return -1;
     }
+    VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo si = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .waitSemaphoreCount = 1,
+        .pWaitSemaphores = &win->acquired,
+        .pWaitDstStageMask = &stage,
         .commandBufferCount = 1,
         .pCommandBuffers = &win->cb,
+        .signalSemaphoreCount = 1,
+        .pSignalSemaphores = &win->rendered[idx],
     };
-    if (vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) {
+    if (vkResetFences(device, 1, &win->submitted) != VK_SUCCESS ||
+        vkQueueSubmit(queue, 1, &si, win->submitted) != VK_SUCCESS) {
         fprintf(stderr, "vk-probe: submit failed\n");
         return -1;
     }
-    if (wl) {
-        probe_arm_frame_cb(wl);
-    }
+    probe_arm_frame_cb(win->wl);
     VkPresentInfoKHR pi = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+        .waitSemaphoreCount = 1,
+        .pWaitSemaphores = &win->rendered[idx],
         .swapchainCount = 1,
         .pSwapchains = &win->swapchain,
         .pImageIndices = &idx,
@@ -310,16 +268,13 @@ int main(int argc, char **argv) {
     if (probe_wl_init(&st, "guest-vk-probe") != 0) return 1;
     printf("vk-probe start dmabuf=%s\n", st.has_dmabuf ? "present" : "absent");
 
-    struct vk_win wins[2];
-    memset(wins, 0, sizeof(wins));
-    wins[0].surface = st.surface;
-    wins[0].running = st.running;
-    if (dual) {
-        if (win2_wl_init(&wins[1], &st, "guest-vk-probe-2") != 0) {
-            fprintf(stderr, "vk-probe: second toplevel init failed\n");
-            probe_wl_teardown(&st);
-            return 1;
-        }
+    struct probe_wl second = {0};
+    struct vk_win wins[2] = {{.wl = &st}, {.wl = &second}};
+    const int count = dual ? 2 : 1;
+    if (dual && probe_create_window(&second, &st, "guest-vk-probe-2") != 0) {
+        fprintf(stderr, "vk-probe: second toplevel init failed\n");
+        probe_wl_teardown(&st);
+        return 1;
     }
 
     /* --- instance --- */
@@ -614,7 +569,7 @@ int main(int argc, char **argv) {
         VkWaylandSurfaceCreateInfoKHR wci = {
             .sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
             .display = st.display,
-            .surface = wins[1].surface,
+            .surface = second.surface,
         };
         if (vkCreateWaylandSurfaceKHR(instance, &wci, NULL, &surface2) != VK_SUCCESS) {
             fprintf(stderr, "vk-probe: vkCreateWaylandSurfaceKHR(2) failed\n");
@@ -632,48 +587,33 @@ int main(int argc, char **argv) {
     printf("vk-probe frame-loop-start\n");
     fflush(stdout);
 
-    /* Close convergence is the hard part of this loop (device-verified):
-     * - Mesa's FIFO present throttles on the dmabuf release fence with an
-     *   infinite wait; the fence is signaled by release events on Mesa's
-     *   private event queue, which only Mesa's own dispatch processes.
-     *   The frame callback below keeps <=3 presents in flight, so each
-     *   image's release is dispatched by an intermediate acquire before
-     *   that image is presented again - the throttle never deadlocks.
-     * - The acquire uses a bounded timeout: after CLOSE_WINDOW the
-     *   compositor stops its pacing, Mesa's acquire would otherwise block
-     *   forever and the close event could never be dispatched.
-     * - The frame callback is armed BEFORE the present's commit (collected
-     *   on this same frame); probe_wait_frame dispatches all queues, so the
-     *   xdg_toplevel.close event (default queue) and Mesa's release events
-     *   (WSI queue) both make progress while waiting. */
-    while (1) {
-        probe_dispatch_events(&st);
-        wins[0].running = st.running;
-        int any_running = dual ? (wins[0].running || wins[1].running) : wins[0].running;
-        if (!any_running || g_probe_term) break;
-
+    /* One outstanding frame callback per window. Dispatch the shared queue
+     * while waiting: a hidden window receives no callbacks, but its visible
+     * sibling and both close requests must still progress. */
+    for (;;) {
+        int live = 0;
         int64_t t0 = now_ms();
-        int frames_this_tick = 0;
-        for (int i = 0; i < (dual ? 2 : 1); i++) {
-            if (!wins[i].running) continue;
-            if (vk_win_frame(device, queue, &wins[i], render_pass, anim, sw, sh,
-                             r, g, b, dual ? NULL : &st) != 0) {
-                fprintf(stderr, "vk-probe: window %d frame failed\n", i);
-                wins[i].running = 0;
+        for (int i = 0; i < count; i++) {
+            struct vk_win *win = &wins[i];
+            if (g_probe_term || !win->wl->running) {
+                if (win->swapchain) {
+                    if (vkWaitForFences(device, 1, &win->submitted, VK_TRUE, GPU_TIMEOUT_NS) != VK_SUCCESS) return 1;
+                    vkDestroySwapchainKHR(device, win->swapchain, NULL);
+                    win->swapchain = VK_NULL_HANDLE;
+                    vkDestroySurfaceKHR(instance, win->vk_surface, NULL);
+                    probe_destroy_window(win->wl);
+                }
                 continue;
             }
-            frames_this_tick++;
+            live++;
+            if (!win->wl->frame_cb &&
+                vk_win_frame(device, queue, win, render_pass, anim, sw, sh, r, g, b) != 0) {
+                fprintf(stderr, "vk-probe: window %d frame failed\n", i);
+                return 1;
+            }
         }
-        if (frames_this_tick == 0) continue;
-
-        /* single-window mode keeps the device-verified frame-callback pacing
-         * (the callback is armed before the present's commit inside
-         * vk_win_frame; it fires on this frame). Dual mode skips the wait:
-         * the bounded acquire + dispatch keep close-responsive without it. */
-        if (!dual) {
-            if (probe_wait_frame(&st) < 0) break;
-        }
-
+        if (!live) break;
+        if (wl_display_dispatch(st.display) < 0) return 1;
         int64_t dt = now_ms() - t0;
         acc_ms += dt;
         samples++;
@@ -692,17 +632,6 @@ int main(int argc, char **argv) {
            (unsigned long long)(wins[0].frame + wins[1].frame));
     fflush(stdout);
 
-    /* --- exit path ---
-     * After CLOSE_WINDOW the compositor stops releasing dmabufs, so any
-     * present-bound wait (vkDeviceWaitIdle, vkDestroyDevice's implicit
-     * queue wait) can block forever (device fact: orphan probe stuck in
-     * futex_wait). Destroy the swapchains (abandons outstanding presents)
-     * and exit: the kernel reclaims the KGSL context with the process and
-     * the compositor releases its dmabuf refs when the connection drops. */
-    for (int i = 0; i < (dual ? 2 : 1); i++) {
-        if (wins[i].swapchain) {
-            vkDestroySwapchainKHR(device, wins[i].swapchain, NULL);
-        }
-    }
+    /* Do not wait for presentation on a disconnected compositor. */
     return 0;
 }

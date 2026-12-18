@@ -251,25 +251,21 @@ pub fn init_native_logging(logs_dir: &str, min_level: &str) {
 
 #[cfg(unix)]
 pub fn jni_init_logging(
-    mut env: jni::JNIEnv,
+    env: &jni::Env,
     logs_dir: &jni::objects::JString,
     min_level: &jni::objects::JString,
-) {
-    let dir: String = match env.get_string(logs_dir) {
-        Ok(s) => s.into(),
-        Err(_) => return,
-    };
-    let level: String = match env.get_string(min_level) {
-        Ok(s) => s.into(),
-        Err(_) => return,
-    };
+) -> jni::errors::Result<()> {
+    let dir = logs_dir.try_to_string(env)?;
+    let level = min_level.try_to_string(env)?;
     init_native_logging(&dir, &level);
+    Ok(())
 }
 
 #[cfg(not(unix))]
 pub fn jni_init_logging(
-    _env: &jni::JNIEnv,
+    _env: &jni::Env,
     _logs_dir: &jni::objects::JString,
     _min_level: &jni::objects::JString,
-) {
+) -> jni::errors::Result<()> {
+    Ok(())
 }

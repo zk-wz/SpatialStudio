@@ -60,6 +60,8 @@ data class WindowRecord(
     val generation: Int = 0,
     val recovering: Boolean = false,
     val presentationRevision: Int = 0,
+    /** Committed Wayland content, independent of the current Android Surface. */
+    val guestMapped: Boolean = false,
     val contentReady: Boolean = false,
     val recallInFullSpace: Boolean = true,
     /** Durable business identity of an independent paper, never its body or placement. */
@@ -67,7 +69,27 @@ data class WindowRecord(
     val onboardingDemoKind: OnboardingDemoKind? = null,
     val onboardingOwned: Boolean = false,
     val widgetMenu: WidgetMenuTarget? = null,
+    val parkedInFull: Boolean = false,
 )
+
+internal val WindowRecord.sharedCapable get() = !onboardingOwned && when (contentSource) {
+    WindowContentSource.LINUX, WindowContentSource.HOST_MEDIA, WindowContentSource.HOST_IMAGE,
+    WindowContentSource.HOST_FILES, WindowContentSource.HOST_TRANSLATION -> true
+    else -> false
+}
+
+/** Each top-level window is independent. Attached dialogs follow their owner. */
+internal fun sharedWindowFamilies(records: Map<WindowId, WindowRecord>): Map<WindowId, List<WindowId>> {
+    val candidates = records.filterValues { it.sharedCapable && it.state == WindowState.OPEN }
+    val children = candidates.values.groupBy { WindowId(it.parentId) }
+    val roots = candidates.values.filter { WindowId(it.parentId) !in candidates }
+    return roots.associate { root ->
+        val ids = mutableListOf(root.windowId)
+        var index = 0
+        while (index < ids.size) children[ids[index++]]?.mapTo(ids) { it.windowId }
+        root.windowId to ids
+    }
+}
 
 /**
  * Window container lifecycle registry. Compose-free; exposed as StateFlow for
@@ -83,6 +105,39 @@ class WindowContainerRegistry {
     private val relationships=AtomicLong()
     internal val relationshipRevision get()=relationships.get()
 
+    // Only the presentation changes. Keep Wayland identity, ownership and the logical desktop.
+    private fun WindowRecord.nextPresentation(): WindowRecord {
+        val next = generation + 1
+        return copy(generation = next, state = if (recovering) WindowState.OPEN else state,
+            recovering = false, contentReady = false, tag = tag.substringBefore("/generation-") + "/generation-$next")
+    }
+
+    internal fun advancePresentation(id: WindowId) {
+        _windows.update { windows ->
+            val record = windows[id] ?: return@update windows
+            windows + (id to record.nextPresentation())
+        }
+    }
+
+    // The Stage is detached. Retire all its endpoints in one publication before opening
+    // any Shared Activity. Parked documents still receive Guest events and real closes.
+    internal fun prepareSharedPresentations(sharedWindows: Set<WindowId>) {
+        _windows.update { windows -> windows.mapValues { (id, record) ->
+            when {
+                id !in sharedWindows || !record.sharedCapable ->
+                    record.copy(parkedInFull = true, contentReady = false, visibility = 0)
+                record.state == WindowState.OPEN && !record.parkedInFull -> record.nextPresentation()
+                else -> record
+            }
+        } }
+    }
+
+    internal fun resumeFullWindows() {
+        _windows.update { windows -> windows.mapValues { (_, record) ->
+            if (record.parkedInFull) record.copy(parkedInFull = false) else record
+        } }
+    }
+
     fun onOpenRequested(
         windowId: WindowId,
         contentSource: WindowContentSource,
@@ -97,6 +152,7 @@ class WindowContainerRegistry {
         onboardingDemoKind: OnboardingDemoKind? = null,
         onboardingOwned: Boolean = false,
         widgetMenu: WidgetMenuTarget? = null,
+        guestMapped: Boolean = false,
     ) {
         _windows.update { m ->
             m + (windowId to WindowRecord(
@@ -114,6 +170,8 @@ class WindowContainerRegistry {
                 onboardingDemoKind = onboardingDemoKind,
                 onboardingOwned = onboardingOwned,
                 widgetMenu = widgetMenu,
+                guestMapped = guestMapped,
+                parkedInFull = m[WindowId(parentId)]?.parkedInFull == true,
             ))
         }
         relationships.incrementAndGet()
@@ -125,6 +183,14 @@ class WindowContainerRegistry {
             val r = m[windowId] ?: return@update m
             if (generation != null && r.generation != generation) return@update m
             if (r.state == WindowState.OPENING) m + (windowId to r.copy(state = WindowState.OPEN)) else m
+        }
+    }
+
+    fun onGuestMapped(id: WindowId, revision: Int) {
+        _windows.update { windows ->
+            val record = windows[id] ?: return@update windows
+            if (record.presentationRevision != revision || record.guestMapped) windows
+            else windows + (id to record.copy(guestMapped = true))
         }
     }
 
@@ -181,7 +247,7 @@ class WindowContainerRegistry {
     }
 
     /** Display-only retirement. Never reports a guest close; stale revisions cannot remove a new endpoint. */
-    fun retireForEmbedding(windowId: WindowId, revision: Int): WindowRecord? {
+    fun retirePresentation(windowId: WindowId, revision: Int): WindowRecord? {
         while (true) {
             val current = _windows.value
             val record = current[windowId] ?: return null

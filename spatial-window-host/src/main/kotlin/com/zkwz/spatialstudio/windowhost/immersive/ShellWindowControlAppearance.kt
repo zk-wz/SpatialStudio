@@ -7,7 +7,6 @@ internal object ShellWindowControlAppearance {
     const val cornerRadius = .018f
     const val cornerLeg = .017f
     const val cornerHalfStroke = .0011f
-    const val clickedCornerAlpha = .58f
     val selectedColor get() = WorkspacePanelMaterial.clearGlassSelected
     val contentColor get() = WorkspacePanelMaterial.clearGlassRimLight.copy(alpha = 1f)
 }

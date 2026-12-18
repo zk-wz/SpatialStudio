@@ -35,12 +35,12 @@ internal class ModelPanelResize(val scene: ImmersiveScene,val window: ModelWindo
     private var geometrySize=draft
     var geometry=geometry(draft,1L);private set
     private val drawLease=scene.drawLayers.register(preview,window.id,
-        {if(preview.enabled)ModelGeometry(geometry.widthPx,geometry.heightPx,geometry.revision,1f,1f)else null},
+        {if(preview.enabledInHierarchy)ModelGeometry(geometry.widthPx,geometry.heightPx,geometry.revision,1f,1f)else null},
         sceneDepth={read ->preview.components.get<ModelComponent>()?.materials?.set(0,scene.resources.previewMaterial(ShellPreviewFace.RESIZE,read))}
     ) {scene.inputChildOrder(entry.key)}
     val alpha get()=motion.alpha
     val busy get()=motion.busy
-    val visible get()=!closed && shown && !entry.retiring && window.root.enabled && !window.minimized
+    val visible get()=!closed && shown && !entry.retiring && window.root.enabledInHierarchy && !window.minimized
     val canResize get()=visible && motion.canBegin && (!motion.busy || !motion.released) && window.contentInteractive && scene.shell.isInteractive(window.id)
 
     init {frame.start()}

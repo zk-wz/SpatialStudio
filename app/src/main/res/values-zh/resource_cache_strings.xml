@@ -1,12 +1,9 @@
 <resources>
     <string name="resource_cache_title">资源缓存</string>
-    <string name="resource_cache_help">保留已下载资源，避免重复下载。</string>
-    <string name="resource_cache_enabled">下载资源缓存</string>
+    <string name="resource_cache_help">下载的资源保存在应用内。清理缓存不会删除已安装的环境和个人文件。</string>
     <string name="resource_cache_usage">已用 %1$s</string>
     <string name="resource_cache_release">清理缓存</string>
     <string name="resource_cache_busy">资源正在使用，请稍后重试。</string>
-    <string name="resource_cache_unavailable">缓存不可用，请检查文件权限。</string>
-    <string name="resource_cache_write_error">缓存失败，原文件已保留。</string>
     <string name="resource_cache_release_error">清理失败，请重试。</string>
     <string name="resource_cache_operation_error">操作失败，请重试。</string>
     <string name="resource_cache_release_title">清理缓存</string>

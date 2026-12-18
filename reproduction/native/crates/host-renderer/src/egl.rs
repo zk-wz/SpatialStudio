@@ -1,7 +1,7 @@
-//! Android EGL bootstrap: system `libEGL.so` (smithay ffi, patched loader)
+//! Android EGL bootstrap: system `libEGL.so` (Smithay's Android loader)
 //! display + one shared GLES3 context + one `GlesRenderer`.
 //!
-//! Follows the smithay 0.7 public API (`EGLDisplay::from_raw`,
+//! Follows the Smithay public API (`EGLDisplay::from_raw`,
 //! `EGLContext::new_with_config`, `GlesRenderer::new`, the public
 //! `EGLNativeSurface` trait). No private smithay internals are used.
 //!
@@ -54,6 +54,7 @@ pub struct AndroidEgl {
     pub renderer: GlesRenderer,
     /// the exact config used by the context (also used to create EGLSurfaces)
     pub config: ffi::egl::types::EGLConfig,
+    pub pixel_format: smithay::backend::egl::display::PixelFormat,
     pub info: EglInfo,
     native_fence_sync: bool,
     /// 1x1 pbuffer: context anchor when no window surface exists (BAD_MATCH
@@ -176,7 +177,7 @@ pub fn init() -> Result<AndroidEgl, EglInitError> {
 
     let attribs: [ffi::EGLint; 15] = [
         ffi::egl::SURFACE_TYPE as ffi::EGLint,
-        ffi::egl::WINDOW_BIT as ffi::EGLint,
+        (ffi::egl::WINDOW_BIT | ffi::egl::PBUFFER_BIT) as ffi::EGLint,
         ffi::egl::RENDERABLE_TYPE as ffi::EGLint,
         ffi::egl::OPENGL_ES2_BIT as ffi::EGLint,
         ffi::egl::RED_SIZE as ffi::EGLint,
@@ -207,7 +208,7 @@ pub fn init() -> Result<AndroidEgl, EglInitError> {
         return Err(EglInitError::NoConfig);
     }
 
-    // SAFETY: display + config chosen above through the patched system libEGL.so
+    // SAFETY: display + config chosen above through the system libEGL.so
     tracing::info!(name: "egl_progress", step = "from_raw");
     let display = unsafe { EGLDisplay::from_raw(display_ptr, config) }?;
 
@@ -233,16 +234,12 @@ pub fn init() -> Result<AndroidEgl, EglInitError> {
     // BAD_MATCH fallback + dmabuf import anchor: some Android vendors refuse
     // makeCurrent without a surface; a 1x1 pbuffer keeps the context complete
     // for the process life and gives test_import_dmabuf a current context.
-    let pf = {
-        // reuse the config via a matching choose (deterministic per EGL spec)
-        let (pf, _) = display.choose_config(attrs, reqs)?;
-        pf
-    };
-    // SAFETY: config from the same choose set as the context's config
+    let pixel_format = context.pixel_format().ok_or(EglInitError::NoConfig)?;
+    // SAFETY: use the exact config and format of the shared context.
     let pbuf = unsafe {
         EGLSurface::new(
             &display,
-            pf,
+            pixel_format,
             config,
             AndroidPbuffer {
                 width: 1,
@@ -297,6 +294,7 @@ pub fn init() -> Result<AndroidEgl, EglInitError> {
         display,
         renderer,
         config,
+        pixel_format,
         info,
         pbuffer: Some(pbuf),
     })

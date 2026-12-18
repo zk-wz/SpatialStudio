@@ -5,7 +5,6 @@ edition = "2021"
 
 [dependencies]
 smithay = { workspace = true }
-window-model = { path = "../window-model" }
 runtime-ipc = { path = "../runtime-ipc" }
 jni = { workspace = true }
 ndk = { version = "0.9", features = ["nativewindow", "api-level-26"] }

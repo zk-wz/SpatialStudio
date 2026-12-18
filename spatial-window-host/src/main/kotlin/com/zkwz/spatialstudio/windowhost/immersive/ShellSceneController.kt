@@ -73,8 +73,8 @@ internal class ShellSpanDraft(
 }
 
 /** One Stage adapter: pure desktop state survives it; its endpoints, clocks and leases do not. */
-internal class ShellSceneController(private val scene: ImmersiveScene, private var lessonReference: ShellPose? = null,private val lessonMode:ShellDesktopMode?=null) : AutoCloseable, ShellTransitionPort, ShellResidencyPort {
-    private val teaching = lessonReference != null
+internal class ShellSceneController(private val scene: ImmersiveScene, lessonReference: ShellPose? = null,private val lessonMode:ShellDesktopMode?=null) : AutoCloseable, ShellTransitionPort, ShellResidencyPort {
+    private val teaching = lessonMode != null
     val desktop = if(teaching) ShellDesktop { scene.onboarding.isDemo(it) } else scene.host.workspace.desktop
     private val metadata = scene.host.workspace.metadata
     private val provider get() = scene.activity.applicationContext as SpatialWindowHostProvider
@@ -91,7 +91,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
                 scene.owner.convertRotationFrom(head.rotation, null))
         } })
     val residency = ShellResidency(this)
-    private var anchor: ShellPose? = null
+    private var anchor: ShellPose? = lessonReference
     private var plan: ShellDesktopPlan? = null
     private var appliedPreferences = preferences
     /**
@@ -187,8 +187,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             ?: dragOrigin
     /** Members that must show a grey landing face for the current drag candidate. */
     internal val previewGhosts: Set<WindowId> get() = dragFeedback?.ghosts ?: dragOrigin?.affected.orEmpty()
-    private val contexts = mutableMapOf<Any, ShellComponentContext>()
-    private fun contextKey(id: WindowId,control: ModelControl?): Any = if(control==null) id else id to control
+    private val contexts = mutableMapOf<WindowId, ShellComponents.WindowSample>()
     private var grabbed: ModelHit? = null
     private data class FreeWindowSnap(
         val destination: ShellDestination,
@@ -391,16 +390,15 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         if(destination is ShellTargetId.Region)scene.activateRegion(id)else scene.activate(id)
     }
 
-    /** Same central origin/eye-height as the environment; never resampled from a mode click. */
     internal fun retargetLessonReference(value: ShellPose) {
-        lessonReference=value
         anchor=value
     }
 
+    /** Same central origin/eye-height as the environment; never resampled from a mode click. */
     private fun centralReference(): ShellPose? {
-        if(teaching)return anchor ?: lessonReference
+        if(lessonMode==ShellDesktopMode.CANOPY)return anchor
         val eyeHeight = scene.environmentEyeHeight ?: return null
-        return provider.desktopPreferences.forMode(desktop.state.value.mode).centralReference(eyeHeight)
+        return preferences.forMode(desktop.state.value.mode).centralReference(eyeHeight)
     }
     private fun manageable(record: WindowRecord, window: ModelWindow?): Boolean =
         (record.contentSource.independentlyManaged || teaching && scene.onboarding.isDemo(record.windowId)) &&
@@ -497,6 +495,17 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         return plan?.windows?.get(id)?.interactive == true
     }
     fun componentContext(window: ModelWindow,control: ModelControl? = null): ShellComponentContext {
+        val sample = contexts.getOrPut(window.id) { scene.components.WindowSample() }
+        val owner = sample.read { sampleWindow(window,it) }
+        if (control == null) return owner
+        // Only the captured corner/handle keeps its lease; a collapsed group can hide its title.
+        val captured = scene.confirmedControl(window.id) == control
+        val visible = owner.visible && (control != ModelControl.DRAG || scene.windowSnap.titleAllowed(window.id))
+        return if (captured == owner.captured && visible == owner.visible) owner
+            else owner.copy(captured=captured,visible=visible)
+    }
+
+    private fun sampleWindow(window: ModelWindow, old: ShellComponentContext?): ShellComponentContext {
         val state = desktop.state.value
         val planned = (presentationPreview ?: plan)?.windows?.get(window.id)
         val role = when {
@@ -515,19 +524,14 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         // the body pixels that may still be preparing a resize.
         val handleReady=frameReady && window.dragHandlePrepared
         // Host rasters must be able to prepare a real frame while their drawable root is hidden.
-        val visible = window.presentationAvailable &&
-            (control != ModelControl.DRAG || scene.windowSnap.titleAllowed(window.id))
+        val visible = window.presentationAvailable
         val selected = state.selected == window.id
         val modal = scene.panels.modal(window.id)
         val blocked=scene.hasDependentWindow(window.id)
-        // A corner certifies only its own grab; the body keeps the window-level content capture.
-        val capture = if(control!=null) scene.confirmedControl(window.id)==control
-            else scene.interactions.capture?.window == window.id
-        val key=contextKey(window.id,control)
-        val old = contexts[key]
+        val capture = scene.interactions.capture?.window == window.id
         if (old != null && old.role==role && old.ready==ready && old.frameReady==frameReady && old.handleReady==handleReady && old.visible==visible && old.selected==selected &&
             old.modal==modal && old.captured==capture && old.managementBlocked==blocked)return old
-        return ShellComponentContext(role,ready,visible,selected,modal,capture,blocked,handleReady,frameReady).also { contexts[key]=it }
+        return ShellComponentContext(role,ready,visible,selected,modal,capture,blocked,handleReady,frameReady)
     }
     /** All three crops share one owner. Resolve its live state once per declaration or mount. */
     fun chromeParts(window: ModelWindow): List<ModelChromePart> {
@@ -1228,7 +1232,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
     }
     fun removed(id: WindowId) {
         if(spanEdit?.id==id)endSpanEdit(true)
-        contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};residency.closed(id);outgoing.remove(id);preparedHidden.remove(id)
+        contexts.remove(id);residency.closed(id);outgoing.remove(id);preparedHidden.remove(id)
         desktop.remove(id)
         if(grabbed?.window?.id==id)cancelManipulation()
         if(dragFeedback?.let {id in it.ghosts}==true) {
@@ -1238,7 +1242,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             plan=null;transitions.adopt(null);controller.request(ShellDesktopCommand.Cancel);preview=null
         } else geometryDirty=true
     }
-    fun retired(id: WindowId) { if(spanEdit?.id==id)endSpanEdit(true);contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id}
+    fun retired(id: WindowId) { if(spanEdit?.id==id)endSpanEdit(true);contexts.remove(id)
         if (grabbed?.window?.id == id) clearFreeWindowSnap()
         if(dragFeedback?.let {id in it.ghosts}==true) {
             dragFeedback=null;previewMoved=emptySet()
@@ -1550,7 +1554,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
             val pose = planned.pose ?: continue
             if (!planned.interactive) continue
             val window = scene.windows[id] ?: continue
-            if (window.minimized || !window.placed || !window.root.enabled) continue
+            if (window.minimized || !window.placed || !window.root.enabledInHierarchy) continue
             targets += ShellTransitionTarget(window.poseTarget, pose)
         }
         if (targets.isNotEmpty()) scene.scheduler.submit(
@@ -1578,7 +1582,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene, private v
         for (id in touched) {
             if (id == dragged) continue
             val window = scene.windows[id] ?: continue
-            if (window.minimized || !window.placed || !window.root.enabled) continue
+            if (window.minimized || !window.placed || !window.root.enabledInHierarchy) continue
             val planned = candidate.windows[id]
             if (planned != null && planned.interactive && planned.pose != null &&
                 id in candidate.topology.membership) {

@@ -1,12 +1,9 @@
 <resources>
     <string name="resource_cache_title">Resource cache</string>
-    <string name="resource_cache_help">Keep downloaded resources to avoid downloading them again.</string>
-    <string name="resource_cache_enabled">Download cache</string>
+    <string name="resource_cache_help">Downloads stay in this app. Clearing the cache keeps installed environments and personal files.</string>
     <string name="resource_cache_usage">%1$s used</string>
     <string name="resource_cache_release">Clear cache</string>
     <string name="resource_cache_busy">Resources are in use. Try again later.</string>
-    <string name="resource_cache_unavailable">Cache unavailable. Check file access.</string>
-    <string name="resource_cache_write_error">Caching failed. Original files retained.</string>
     <string name="resource_cache_release_error">Could not clear cache. Try again.</string>
     <string name="resource_cache_operation_error">Could not complete the operation. Try again.</string>
     <string name="resource_cache_release_title">Clear cache</string>

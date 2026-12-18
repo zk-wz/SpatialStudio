@@ -79,7 +79,26 @@ def offer_audio_default(command, env, client):
         'reg.exe', 'query', r'HKCU\Software\Wine\Drivers', '/v', 'Audio'],
         env=env, stdout=subprocess.DEVNULL).returncode
 
-def prepare_prefix(prefix, legacy, runtime, version, command, env, reinitialize, dxvk_d3d9_32, audio_client):
+def managed_module(target, runtime, old_version, wine_arch, dxvk_arch, dll):
+    # A marker records the last deployment, not ownership of a later user replacement.
+    # Compare only when writing, including recovery after a partially committed update.
+    roots = [runtime]
+    if isinstance(old_version, str) and re.fullmatch(r'[0-9]{6}(?:-[1-9][0-9]*)?', old_version):
+        old = runtime.parent.parent / old_version / 'runtime'
+        if old != runtime:
+            roots.append(old)
+    if target.is_symlink():
+        return any(target.resolve() == (root / 'wine/lib/wine' / wine_arch / dll).resolve()
+                   for root in roots)
+    if not target.exists():
+        return True
+    return target.is_file() and any(
+        candidate.is_file() and filecmp.cmp(target, candidate, shallow=False)
+        for root in roots
+        for candidate in (root / 'dxvk' / dxvk_arch / dll, root / 'wine/lib/wine' / wine_arch / dll)
+    )
+
+def prepare_prefix(prefix, runtime, version, command, env, reinitialize, dxvk_d3d9_32, audio_client):
     pending = prefix.parent / (prefix.name + ".spatialstudio-initializing")
     created = not (prefix / "system.reg").is_file()
     existing = prefix.exists()
@@ -95,61 +114,65 @@ def prepare_prefix(prefix, legacy, runtime, version, command, env, reinitialize,
     ]
     if dxvk_d3d9_32:
         dlls.append(("syswow64", "i386-windows", "x32", "d3d9.dll"))
+    updates = []
     for system_dir, wine_arch, dxvk_arch, dll in dlls:
         key = system_dir + "/" + dll
         target = prefix / "drive_c/windows" / key
-        builtin = runtime / "wine/lib/wine" / wine_arch / dll
-        source = runtime / "dxvk" / dxvk_arch / dll
-        known = (not target.exists() or not existing or (system_dir == "system32" and prefix == legacy) or
-                 key in previous or (target.is_symlink() and target.resolve() == builtin.resolve()))
-        # Wine 11.21 can materialize a builtin as a regular file before system.reg exists.
-        # An interrupted old deployment may also have copied DXVK before committing its marker.
-        # Recognize those unmodified managed bytes, not arbitrary regular files or custom links.
-        if not known and target.is_file() and not target.is_symlink():
-            known = any(candidate.is_file() and filecmp.cmp(target, candidate, shallow=False)
-                        for candidate in (builtin, source))
-        if not known:
+        old_version = previous.get('runtimeVersion') if system_dir == 'system32' else previous.get(key)
+        if not reinitialize and key in previous and old_version == version and target.is_file():
+            continue
+        # A prefix can enable 32-bit D3D9 for the first time after a 64-bit-only upgrade.
+        if system_dir == 'syswow64' and not old_version:
+            old_version = previous.get('d3d9BuiltinVersion', previous.get('runtimeVersion'))
+        if (not target.parent.resolve().is_relative_to(prefix.resolve()) or
+                not managed_module(target, runtime, old_version, wine_arch, dxvk_arch, dll)):
             raise ValueError("Custom DXVK module preserved")
+        updates.append((key, target, runtime / 'dxvk' / dxvk_arch / dll,
+                        True if system_dir == 'system32' else version))
     stage = "initialization"
     try:
         if created or reinitialize:
             pending.touch()
             if reinitialize:
                 stage = "wineboot"
-                # Wine 11.21 normally requires the prefix's system DLL files; its own
+                # Wine normally requires the prefix's system DLL files; its own
                 # bootstrap mode resolves missing builtins directly from the runtime.
                 # Force the actual update in that mode, then use normal loading for reg.exe.
                 bootstrap = dict(setup, WINEBOOTSTRAPMODE="1")
                 subprocess.run(command + [r"C:\windows\system32\wineboot.exe", "--update"], env=bootstrap, check=True)
             stage = "wayland"
             subprocess.run(command + ["reg.exe", "add", r"HKCU\Software\Wine\Drivers", "/v", "Graphics", "/d", "wayland", "/f"], env=setup, check=True)
+        elif previous.get("runtimeVersion") != version:
+            # Wine updates an existing prefix on its first client. Boot under
+            # the offline setup environment so the Mono installer cannot block
+            # Wow64Install. /d skips user AutoRun; don't force a prefix reset.
+            pending.touch()
+            stage = "wineboot"
+            subprocess.run(command + [r"C:\windows\system32\cmd.exe", "/d", "/c", "ver"],
+                           env=setup, stdout=subprocess.DEVNULL, check=True)
         stage = "dxvk"
         installed = dict(previous)
         if (created or reinitialize or not previous.get('audioDefaultOffered')) and audio_client:
             installed['audioDefaultOffered'] = offer_audio_default(command, setup, audio_client)
-        for system_dir, _, dxvk_arch, dll in dlls:
-            key = system_dir + "/" + dll
-            source = runtime / "dxvk" / dxvk_arch / dll
-            target = prefix / "drive_c/windows" / key
-            installed_version = previous.get("runtimeVersion") if system_dir == "system32" else previous.get(key)
-            ownership = True if system_dir == "system32" else version
-            if reinitialize or installed_version != version or not target.is_file():
-                pending.touch()
-                target.parent.mkdir(parents=True, exist_ok=True)
-                # Record only ownership already established above, before changing the file.
-                installed[key] = ownership
-                atomic_json(marker, installed)
-                with tempfile.NamedTemporaryFile(dir=target.parent, prefix="." + dll + ".spatialstudio-", delete=False) as dst:
-                    replacement = Path(dst.name)
-                    try:
-                        with source.open("rb") as src:
-                            shutil.copyfileobj(src, dst)
-                        dst.close()
-                        replacement.chmod(0o644)
-                        replacement.replace(target)
-                    finally:
-                        replacement.unlink(missing_ok=True)
+        for key, target, source, ownership in updates:
+            pending.touch()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=target.parent, prefix="." + target.name + ".spatialstudio-", delete=False) as dst:
+                replacement = Path(dst.name)
+                try:
+                    with source.open("rb") as src:
+                        shutil.copyfileobj(src, dst)
+                    dst.close()
+                    replacement.chmod(0o644)
+                    replacement.replace(target)
+                finally:
+                    replacement.unlink(missing_ok=True)
             installed[key] = ownership
+            atomic_json(marker, installed)
+        if 'syswow64/d3d9.dll' in installed:
+            installed.pop('d3d9BuiltinVersion', None)
+        elif previous.get('runtimeVersion') and previous['runtimeVersion'] != version:
+            installed.setdefault('d3d9BuiltinVersion', previous['runtimeVersion'])
         installed["runtimeVersion"] = version
         if installed != previous or marker.is_symlink():
             atomic_json(marker, installed)
@@ -205,7 +228,7 @@ def main():
     with (prefix.parent / (prefix.name + '.spatialstudio.lock')).open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            prepare_prefix(prefix, legacy, runtime, lines[0], command, env, args.reinitialize, args.dxvk_d3d9_32, audio_client)
+            prepare_prefix(prefix, runtime, lines[0], command, env, args.reinitialize, args.dxvk_d3d9_32, audio_client)
             prepare_tahoma_font_link(prefix, command, env, args.reinitialize)
         except InitializationFailed:
             return INITIALIZATION_FAILED

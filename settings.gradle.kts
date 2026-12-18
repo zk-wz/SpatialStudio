@@ -12,7 +12,6 @@ pluginManagement {
         maven("https://artifact.bytedance.com/repository/Volcengine")
     }
 }
-
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
@@ -23,19 +22,16 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SpatialStudio"
-include(":app")
-include(":artifact-download")
-include(":diagnostics")
-include(":runtime-supervisor-api")
-include(":spatial-window-host")
-include(":rootfs-manager")
-include(":runtime-supervisor")
-include(":compositor-host")
-include(":app-catalog")
-include(":package-manager")
-include(":benchmark-kit")
-include(":media-bridge")
-include(":image-decoder")
-include(":codec-bridge")
-include(":file-manager")
-include(":translation")
+// One release graph for configuration, dependency checks and source export.
+val graph = java.util.Properties().apply {
+    file("gradle/modules.properties").inputStream().use { load(it) }
+    if (file("development.gradle.kts").isFile) {
+        setProperty("runtime-lab", "compositor-host,image-decoder")
+        setProperty("debug-artifact-cache", "")
+    }
+}
+val boundaries = graph.stringPropertyNames().associateWith { name ->
+    graph.getProperty(name).split(',').filter(String::isNotEmpty).toSet()
+}
+gradle.extra["moduleBoundaries"] = boundaries
+include(boundaries.keys.sorted().map { ":$it" })

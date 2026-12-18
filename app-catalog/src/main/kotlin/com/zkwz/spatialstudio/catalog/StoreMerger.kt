@@ -94,7 +94,8 @@ object StoreMerger {
                 launchNotice = copy?.launchNotice?.trim().orEmpty(),
                 resourceIntensive = copy?.resourceIntensive ?: false,
                 version = packageVersion,
-                softwareVersion = packageVersion?.let { copy?.softwareVersions?.get(it) },
+                installedPackageVersion = actualVersion,
+                softwareVersion = packageVersion?.let { copy?.softwareVersions?.get(it) } ?: item.softwareVersion,
                 usageInstructions = copy?.usageInstructions?.trim().orEmpty())
         }
         return StoreCatalogSnapshot(
@@ -195,6 +196,8 @@ object StoreMerger {
         val categories = curated?.categories?.takeIf { it.isNotEmpty() } ?: component?.categories ?: launcher.categories
         return StoreItemSnapshot(
             id = "launcher:${launcher.desktopId}",
+            managedAppImage = launcher.managedAppImage && source == StoreSource.LOCAL && packages.isEmpty(),
+            softwareVersion = launcher.appImageVersion.takeIf { source == StoreSource.LOCAL && packages.isEmpty() },
             componentId = component?.componentId,
             appId = launcher.appId,
             desktopId = launcher.desktopId,

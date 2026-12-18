@@ -9,6 +9,7 @@
 //! Explicitly NOT here: Android/PICO specifics (those live in `native-bridge`
 //! via the [`CompositorCallbacks`] trait and the control channel).
 
+mod acquire;
 mod callbacks;
 mod clipboard;
 mod close;
@@ -61,7 +62,7 @@ pub enum StartError {
 /// timeout). The socket path must be an absolute path inside the runtime dir
 pub fn start(
     config: CompositorConfig,
-    vm: std::sync::Arc<jni::JavaVM>,
+    vm: jni::JavaVM,
     callbacks: Arc<dyn CompositorCallbacks>,
 ) -> Result<CompositorHandle, StartError> {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<StartResult, StartError>>();

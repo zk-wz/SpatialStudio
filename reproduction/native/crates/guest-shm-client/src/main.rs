@@ -11,8 +11,7 @@
 //! Pixel format: little-endian ARGB8888 (byte order B,G,R,A in memory).
 //! Buffer pool: memfd_create with shm_open fallback (SRT-safe).
 
-use std::cell::Cell;
-use std::os::fd::{BorrowedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_shm, wl_shm_pool, wl_surface,
@@ -23,17 +22,13 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 const WIDTH: i32 = 1920;
 const HEIGHT: i32 = 1080;
 const BPP: i32 = 4;
-const POOL_BUFFERS: i32 = 4;
-const POOL_SIZE: usize = WIDTH as usize * HEIGHT as usize * BPP as usize * POOL_BUFFERS as usize;
+const FRAME_BYTES: usize = (WIDTH * HEIGHT * BPP) as usize;
+const POOL_SIZE: usize = FRAME_BYTES * 3;
 const STRIDE_NORMAL: i32 = WIDTH * BPP;
 
 // checker colors (B,G,R,A byte order in memory)
 const CHECKER_A: [u8; 4] = [0x30, 0x20, 0x10, 0xff];
 const CHECKER_B: [u8; 4] = [0xd0, 0xe0, 0xf0, 0xff];
-
-thread_local! {
-    static POOL_FD: Cell<RawFd> = const { Cell::new(-1) };
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Mode {
@@ -47,70 +42,22 @@ enum Mode {
     Fixed,
 }
 
-/// Buffer identity for the wl_buffer::release dispatch (usize user data):
-/// 0..=2 = anim rotation buffers, 3 = single (checker/solid/damage/anim),
-/// 4 = stride-mode buffer, 5 = resize small, 6 = resize full.
+/// Slots 0..=2 rotate on wl_buffer.release. Stride and small-resize buffers are static.
 #[derive(Clone, Copy)]
 struct BufId(usize);
 
 struct AppState {
     mode: Mode,
     running: bool,
-    pool: wl_shm_pool::WlShmPool,
-    shm: wl_shm::WlShm,
+    pixels: PoolMap,
     surface: wl_surface::WlSurface,
-    xdg_surface: xdg_surface::XdgSurface,
-    toplevel: xdg_toplevel::XdgToplevel,
-    buf_single: wl_buffer::WlBuffer,
     buf_stride: wl_buffer::WlBuffer,
     buf_resize_small: wl_buffer::WlBuffer,
-    buf_resize_full: wl_buffer::WlBuffer,
-    bufs_anim: [wl_buffer::WlBuffer; 3],
-    anim_free: [bool; 3],
-    anim_index: usize,
-    damage_quadrant: u8,
-    anim_scroll: u32,
+    buffers: [wl_buffer::WlBuffer; 3],
+    free: [bool; 3],
+    frame: usize,
     resize_switched: bool,
-    first_commit_done: bool,
-}
-
-impl AppState {
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        mode: Mode,
-        pool: wl_shm_pool::WlShmPool,
-        shm: wl_shm::WlShm,
-        surface: wl_surface::WlSurface,
-        xdg_surface: xdg_surface::XdgSurface,
-        toplevel: xdg_toplevel::XdgToplevel,
-        buf_single: wl_buffer::WlBuffer,
-        buf_stride: wl_buffer::WlBuffer,
-        buf_resize_small: wl_buffer::WlBuffer,
-        buf_resize_full: wl_buffer::WlBuffer,
-        bufs_anim: [wl_buffer::WlBuffer; 3],
-    ) -> Self {
-        AppState {
-            mode,
-            running: true,
-
-            pool,
-            shm,
-            surface,
-            xdg_surface,
-            toplevel,
-            buf_single,
-            buf_stride,
-            buf_resize_small,
-            buf_resize_full,
-            bufs_anim,
-            anim_free: [true, true, true],
-            anim_index: 0,
-            damage_quadrant: 3,
-            anim_scroll: 0,
-            resize_switched: false,
-            first_commit_done: false,
-        }
-    }
+    needs_paint: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -141,7 +88,7 @@ fn shm_open_fallback() -> RawFd {
     fd
 }
 
-fn create_pool_fd() -> RawFd {
+fn create_pool_fd() -> OwnedFd {
     let mut fd = memfd_create();
     if fd < 0 {
         fd = shm_open_fallback();
@@ -154,14 +101,14 @@ fn create_pool_fd() -> RawFd {
         eprintln!("guest-shm-client: ftruncate failed");
         std::process::exit(2);
     }
-    fd
+    // SAFETY: memfd_create/shm_open returned a newly owned descriptor.
+    unsafe { OwnedFd::from_raw_fd(fd) }
 }
 
-/// Map the whole pool; unmap on drop. Same thread throughout the program.
-struct PoolMap(*mut u8, usize);
+/// Map once for the probe's lifetime, not on every frame callback.
+struct PoolMap(*mut u8);
 
-fn map_pool() -> PoolMap {
-    let fd = POOL_FD.with(|f| f.get());
+fn map_pool(fd: &OwnedFd) -> PoolMap {
     // SAFETY: pool fd sized to POOL_SIZE; MAP_SHARED mapping used on this thread only.
     let ptr = unsafe {
         libc::mmap(
@@ -169,7 +116,7 @@ fn map_pool() -> PoolMap {
             POOL_SIZE,
             libc::PROT_READ | libc::PROT_WRITE,
             libc::MAP_SHARED,
-            fd,
+            fd.as_raw_fd(),
             0,
         )
     };
@@ -177,41 +124,26 @@ fn map_pool() -> PoolMap {
         eprintln!("guest-shm-client: mmap failed");
         std::process::exit(2);
     }
-    PoolMap(ptr as *mut u8, POOL_SIZE)
+    PoolMap(ptr.cast())
+}
+
+impl PoolMap {
+    fn region(&mut self, offset: usize, len: usize) -> &mut [u8] {
+        assert!(offset <= POOL_SIZE && len <= POOL_SIZE - offset);
+        // SAFETY: bounded by the live mapping; this thread is the sole writer.
+        unsafe { std::slice::from_raw_parts_mut(self.0.add(offset), len) }
+    }
 }
 
 impl Drop for PoolMap {
     fn drop(&mut self) {
-        // SAFETY: unmap what map_pool mapped
-        unsafe { libc::munmap(self.0 as *mut libc::c_void, self.1) };
+        // SAFETY: unmap what map_pool mapped.
+        unsafe { libc::munmap(self.0.cast(), POOL_SIZE) };
     }
-}
-
-/// Paint the region [offset, offset+len) inside the pool.
-fn paint_region(offset: usize, len: usize, paint: impl FnOnce(&mut [u8])) {
-    let map = map_pool();
-    // SAFETY: offset+len <= POOL_SIZE by construction of every caller
-    let slice = unsafe { std::slice::from_raw_parts_mut(map.0.add(offset), len) };
-    paint(slice);
 }
 
 // ---------------------------------------------------------------------------
 // buffer creation (fixed pool layout)
-fn buf_single_default(
-    pool: &wl_shm_pool::WlShmPool,
-    qh: &QueueHandle<AppState>,
-) -> wl_buffer::WlBuffer {
-    pool.create_buffer(
-        0,
-        WIDTH,
-        HEIGHT,
-        STRIDE_NORMAL,
-        wl_shm::Format::Argb8888,
-        qh,
-        BufId(3),
-    )
-}
-
 fn buf_stride_default(
     pool: &wl_shm_pool::WlShmPool,
     qh: &QueueHandle<AppState>,
@@ -244,23 +176,7 @@ fn buf_resize_small_default(
     )
 }
 
-fn buf_resize_full_default(
-    pool: &wl_shm_pool::WlShmPool,
-    qh: &QueueHandle<AppState>,
-) -> wl_buffer::WlBuffer {
-    let size = (WIDTH * HEIGHT * BPP) as i32;
-    pool.create_buffer(
-        size * 2,
-        WIDTH,
-        HEIGHT,
-        STRIDE_NORMAL,
-        wl_shm::Format::Argb8888,
-        qh,
-        BufId(6),
-    )
-}
-
-fn buf_anim_default(
+fn full_buffer(
     pool: &wl_shm_pool::WlShmPool,
     qh: &QueueHandle<AppState>,
     index: usize,
@@ -348,93 +264,101 @@ fn quadrant_rect(q: u8) -> (i32, i32, i32, i32) {
 // commit helpers
 // ---------------------------------------------------------------------------
 
-fn attach_commit(
-    state: &mut AppState,
-    qh: &QueueHandle<AppState>,
-    buffer: &wl_buffer::WlBuffer,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-) {
-    state.surface.attach(Some(buffer), x, y);
-    state.surface.damage_buffer(0, 0, w, h);
+/// Never rewrite a buffer that the compositor may still be reading.
+/// Frame callbacks are pacing permissions, not wl_buffer.release events.
+fn animate(state: &mut AppState, qh: &QueueHandle<AppState>) {
+    if !state.running {
+        return;
+    }
+    let frame = state.frame;
+    let slots = state.buffers.len();
+    let idx = frame % slots;
+    if state.free[idx] {
+        let pixels = state.pixels.region(FRAME_BYTES * idx, FRAME_BYTES);
+        let mut damage = (0, 0, WIDTH, HEIGHT);
+        match state.mode {
+            Mode::Damage => {
+                if frame < slots {
+                    fill_checker_contig(pixels, WIDTH, HEIGHT, 32, 0);
+                }
+                // Bring this slot up to date, but report only what changed since
+                // the previous *displayed* frame, not since this slot's last use.
+                for step in frame.saturating_sub(slots)..frame {
+                    let (x, y, w, h) = quadrant_rect((step % 4) as u8);
+                    invert_region(pixels, WIDTH, x, y, w, h);
+                    damage = (x, y, w, h);
+                }
+            }
+            Mode::Anim => {
+                fill_checker_contig(pixels, WIDTH, HEIGHT, 32, (frame % 8) as u32 * 8);
+            }
+            Mode::Multibuf => {
+                let mut color = [0, 0, 0, 0xff];
+                color[idx] = 0xff;
+                fill_solid_contig(pixels, WIDTH, HEIGHT, color);
+            }
+            _ => unreachable!("static modes do not request frame callbacks"),
+        }
+        state.surface.attach(Some(&state.buffers[idx]), 0, 0);
+        state
+            .surface
+            .damage_buffer(damage.0, damage.1, damage.2, damage.3);
+        state.free[idx] = false;
+        state.frame += 1;
+    }
     state.surface.frame(qh, ());
     state.surface.commit();
 }
 
-/// First paint+commit for the selected mode. Runs once, after the initial
-/// configure has been observed (or the wait budget elapsed).
-fn initial_commit(state: &mut AppState, qh: &QueueHandle<AppState>) {
-    match state.mode {
+/// Paint only after acking the xdg_surface serial for the pending size.
+fn paint_configured(state: &mut AppState, qh: &QueueHandle<AppState>) {
+    let (buffer, width, height) = match state.mode {
+        Mode::Damage | Mode::Anim | Mode::Multibuf => return animate(state, qh),
         Mode::Checker | Mode::Fixed => {
-            paint_region(0, (WIDTH * HEIGHT * BPP) as usize, |s| {
-                fill_checker_contig(s, WIDTH, HEIGHT, 32, 0)
-            });
-            attach_commit(state, qh, &state.buf_single.clone(), 0, 0, WIDTH, HEIGHT);
+            fill_checker_contig(state.pixels.region(0, FRAME_BYTES), WIDTH, HEIGHT, 32, 0);
+            (&state.buffers[0], WIDTH, HEIGHT)
         }
         Mode::Solid => {
-            paint_region(0, (WIDTH * HEIGHT * BPP) as usize, |s| {
-                fill_solid_contig(s, WIDTH, HEIGHT, [0x55, 0x44, 0x33, 0xff])
-            });
-            attach_commit(state, qh, &state.buf_single.clone(), 0, 0, WIDTH, HEIGHT);
-        }
-        Mode::Damage => {
-            paint_region(0, (WIDTH * HEIGHT * BPP) as usize, |s| {
-                fill_checker_contig(s, WIDTH, HEIGHT, 32, 0)
-            });
-            attach_commit(state, qh, &state.buf_single.clone(), 0, 0, WIDTH, HEIGHT);
-        }
-        Mode::Anim => {
-            paint_region(0, (WIDTH * HEIGHT * BPP) as usize, |s| {
-                fill_checker_contig(s, WIDTH, HEIGHT, 32, 0)
-            });
-            attach_commit(state, qh, &state.buf_single.clone(), 0, 0, WIDTH, HEIGHT);
+            fill_solid_contig(
+                state.pixels.region(0, FRAME_BYTES),
+                WIDTH,
+                HEIGHT,
+                [0x55, 0x44, 0x33, 0xff],
+            );
+            (&state.buffers[0], WIDTH, HEIGHT)
         }
         Mode::Stride => {
-            // data span of the strided buffer: (h-1)*row_stride + w*4
             let row_stride = STRIDE_NORMAL + 64;
             let span = ((HEIGHT - 1) * row_stride + WIDTH * BPP) as usize;
-            paint_region(32, span, |s| {
-                fill_checker_strided(s, WIDTH, HEIGHT, 8, row_stride)
-            });
-            attach_commit(state, qh, &state.buf_stride.clone(), 0, 0, WIDTH, HEIGHT);
+            fill_checker_strided(state.pixels.region(32, span), WIDTH, HEIGHT, 8, row_stride);
+            (&state.buf_stride, WIDTH, HEIGHT)
         }
-        Mode::Multibuf => {
-            paint_region(0, (WIDTH * HEIGHT * BPP) as usize, |s| {
-                fill_solid_contig(s, WIDTH, HEIGHT, [0xff, 0x00, 0x00, 0xff])
-            });
-            state.anim_free[0] = false;
-            attach_commit(state, qh, &state.bufs_anim[0].clone(), 0, 0, WIDTH, HEIGHT);
+        Mode::Resize if state.resize_switched => {
+            fill_checker_contig(
+                state.pixels.region(2 * FRAME_BYTES, FRAME_BYTES),
+                WIDTH,
+                HEIGHT,
+                32,
+                0,
+            );
+            (&state.buffers[2], WIDTH, HEIGHT)
         }
         Mode::Resize => {
-            if state.resize_switched {
-                paint_region(
-                    (WIDTH * HEIGHT * BPP * 2) as usize,
-                    (WIDTH * HEIGHT * BPP) as usize,
-                    |s| fill_checker_contig(s, WIDTH, HEIGHT, 32, 0),
-                );
-                attach_commit(
-                    state,
-                    qh,
-                    &state.buf_resize_full.clone(),
-                    0,
-                    0,
-                    WIDTH,
-                    HEIGHT,
-                );
-            } else {
-                paint_region(
-                    (WIDTH * HEIGHT * BPP) as usize,
-                    (960 * 540 * BPP) as usize,
-                    |s| fill_checker_contig(s, 960, 540, 32, 0),
-                );
-                attach_commit(state, qh, &state.buf_resize_small.clone(), 0, 0, 960, 540);
-            }
+            fill_checker_contig(
+                state.pixels.region(FRAME_BYTES, (960 * 540 * BPP) as usize),
+                960,
+                540,
+                32,
+                0,
+            );
+            (&state.buf_resize_small, 960, 540)
         }
-    }
-    state.first_commit_done = true;
+    };
+    state.surface.attach(Some(buffer), 0, 0);
+    state.surface.damage_buffer(0, 0, width, height);
+    state.surface.commit();
 }
+
 // ---------------------------------------------------------------------------
 // dispatch implementations
 // ---------------------------------------------------------------------------
@@ -517,8 +441,8 @@ impl Dispatch<wl_buffer::WlBuffer, BufId> for AppState {
         _: &QueueHandle<Self>,
     ) {
         if let wl_buffer::Event::Release = event {
-            if id.0 < 3 {
-                state.anim_free[id.0] = true;
+            if let Some(free) = state.free.get_mut(id.0) {
+                *free = true;
             }
         }
     }
@@ -541,15 +465,24 @@ impl Dispatch<xdg_wm_base::XdgWmBase, ()> for AppState {
 
 impl Dispatch<xdg_surface::XdgSurface, ()> for AppState {
     fn event(
-        _: &mut Self,
+        state: &mut Self,
         xdg_surface: &xdg_surface::XdgSurface,
         event: xdg_surface::Event,
         _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg_surface.ack_configure(serial);
+            if !state.running {
+                return;
+            }
+            if std::mem::take(&mut state.needs_paint) {
+                paint_configured(state, qh);
+            } else {
+                // Apply the ack even when a static client keeps its original pixels.
+                state.surface.commit();
+            }
         }
     }
 }
@@ -561,7 +494,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for AppState {
         event: xdg_toplevel::Event,
         _: &(),
         _: &Connection,
-        qh: &QueueHandle<Self>,
+        _: &QueueHandle<Self>,
     ) {
         match event {
             xdg_toplevel::Event::Configure { width, height, .. } => {
@@ -571,22 +504,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for AppState {
                     && !state.resize_switched
                 {
                     state.resize_switched = true;
-                    // switch to the full buffer immediately (initial_commit
-                    // will observe resize_switched and commit the full one)
-                    paint_region(
-                        (WIDTH * HEIGHT * BPP * 2) as usize,
-                        (WIDTH * HEIGHT * BPP) as usize,
-                        |s| fill_checker_contig(s, WIDTH, HEIGHT, 32, 0),
-                    );
-                    attach_commit(
-                        state,
-                        qh,
-                        &state.buf_resize_full.clone(),
-                        0,
-                        0,
-                        WIDTH,
-                        HEIGHT,
-                    );
+                    state.needs_paint = true;
                 }
             }
             xdg_toplevel::Event::Close => {
@@ -606,54 +524,7 @@ impl Dispatch<wl_callback::WlCallback, ()> for AppState {
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
-        match state.mode {
-            Mode::Damage => {
-                let q = (state.damage_quadrant + 1) % 4;
-                state.damage_quadrant = q;
-                let (qx, qy, qw, qhgt) = quadrant_rect(q);
-                paint_region(0, (WIDTH * HEIGHT * BPP) as usize, |s| {
-                    invert_region(s, WIDTH, qx, qy, qw, qhgt)
-                });
-                state.surface.damage_buffer(qx, qy, qw, qhgt);
-                state.surface.frame(qh, ());
-                state.surface.commit();
-            }
-            Mode::Anim => {
-                state.anim_scroll = (state.anim_scroll + 8) % (32 * 4);
-                paint_region(0, (WIDTH * HEIGHT * BPP) as usize, |s| {
-                    fill_checker_contig(s, WIDTH, HEIGHT, 32, state.anim_scroll)
-                });
-                state.surface.damage_buffer(0, 0, WIDTH, HEIGHT);
-                state.surface.frame(qh, ());
-                state.surface.commit();
-            }
-            Mode::Multibuf => {
-                let idx = state.anim_index;
-                if state.anim_free[idx] {
-                    state.anim_free[idx] = false;
-                    let color = match idx {
-                        0 => [0xff, 0x00, 0x00, 0xff],
-                        1 => [0x00, 0xff, 0x00, 0xff],
-                        _ => [0x00, 0x00, 0xff, 0xff],
-                    };
-                    let offset = (WIDTH * HEIGHT * BPP) as usize * idx;
-                    paint_region(offset, (WIDTH * HEIGHT * BPP) as usize, |s| {
-                        fill_solid_contig(s, WIDTH, HEIGHT, color)
-                    });
-                    let buf = state.bufs_anim[idx].clone();
-                    state.surface.attach(Some(&buf), 0, 0);
-                    state.surface.damage_buffer(0, 0, WIDTH, HEIGHT);
-                    state.surface.frame(qh, ());
-                    state.surface.commit();
-                    state.anim_index = (idx + 1) % 3;
-                } else {
-                    // buffer in flight: keep the loop alive without a new attach
-                    state.surface.frame(qh, ());
-                    state.surface.commit();
-                }
-            }
-            _ => {}
-        }
+        animate(state, qh);
     }
 }
 
@@ -723,14 +594,7 @@ fn main() {
     };
 
     let pool_fd = create_pool_fd();
-    POOL_FD.with(|f| f.set(pool_fd));
-    // SAFETY: pool fd sized to POOL_SIZE, ownership stays with us (closed at exit)
-    let pool = shm.create_pool(
-        unsafe { BorrowedFd::borrow_raw(pool_fd) },
-        POOL_SIZE as i32,
-        &qh,
-        (),
-    );
+    let pool = shm.create_pool(pool_fd.as_fd(), POOL_SIZE as i32, &qh, ());
 
     let surface = compositor.create_surface(&qh, ());
     let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
@@ -742,48 +606,24 @@ fn main() {
         toplevel.set_max_size(WIDTH, HEIGHT);
     }
 
-    let buf_single = buf_single_default(&pool, &qh);
-    let buf_stride = buf_stride_default(&pool, &qh);
-    let buf_resize_small = buf_resize_small_default(&pool, &qh);
-    let buf_resize_full = buf_resize_full_default(&pool, &qh);
-    let bufs_anim = [
-        buf_anim_default(&pool, &qh, 0),
-        buf_anim_default(&pool, &qh, 1),
-        buf_anim_default(&pool, &qh, 2),
-    ];
-
-    let mut state = AppState::new(
+    let mut state = AppState {
         mode,
-        pool,
-        shm,
+        running: true,
         surface,
-        xdg_surface,
-        toplevel,
-        buf_single,
-        buf_stride,
-        buf_resize_small,
-        buf_resize_full,
-        bufs_anim,
-    );
+        pixels: map_pool(&pool_fd),
+        buf_stride: buf_stride_default(&pool, &qh),
+        buf_resize_small: buf_resize_small_default(&pool, &qh),
+        buffers: [0, 1, 2].map(|i| full_buffer(&pool, &qh, i)),
+        free: [true; 3],
+        frame: 0,
+        resize_switched: false,
+        needs_paint: true,
+    };
+    pool.destroy();
+    drop(pool_fd);
 
     // commit once to trigger the initial configure round
     state.surface.commit();
-
-    // wait for the initial configure (bounded: the compositor sends it
-    // immediately after the first commit)
-    let mut rounds = 0;
-    while state.running && !state.first_commit_done && rounds < 4 {
-        if let Err(e) = event_queue.blocking_dispatch(&mut state) {
-            eprintln!("guest-shm-client: dispatch failed: {e}");
-            std::process::exit(2);
-        }
-        rounds += 1;
-        // first_commit_done is set by initial_commit; trigger it after the
-        // first dispatch round (configure arrived or budget exhausted)
-        if !state.first_commit_done {
-            initial_commit(&mut state, &qh);
-        }
-    }
 
     while state.running {
         if let Err(e) = event_queue.blocking_dispatch(&mut state) {
@@ -792,21 +632,12 @@ fn main() {
         }
     }
 
-    // final roundtrip: flush the destroy messages so the compositor releases
-    // resources; state must stay intact until the queue is dropped
+    toplevel.destroy();
+    xdg_surface.destroy();
+    state.surface.destroy();
     if let Err(e) = event_queue.roundtrip(&mut state) {
         eprintln!("guest-shm-client: final roundtrip failed: {e}");
         std::process::exit(2);
     }
-    drop(state.toplevel);
-    drop(state.xdg_surface);
-    drop(state.surface);
-    drop(state.buf_single);
-    drop(state.buf_stride);
-    drop(state.buf_resize_small);
-    drop(state.buf_resize_full);
-    drop(state.bufs_anim);
-    drop(state.shm);
-    drop(state.pool);
     println!("guest-shm-client: clean exit");
 }

@@ -97,6 +97,7 @@ import kotlin.math.ceil
 val StoreNavWidth = 144.dp
 private val CardShape = RoundedCornerShape(16.dp)
 private val InstalledMarkGreen = Color(0xFF40FF80) // design-style: fixed-figma-color installed-mark
+private val UpdateMarkAmber = Color(0xFFFFA000)
 
 @Composable
 fun categoryLabel(category: StoreCategory): String = when (category) {
@@ -189,14 +190,39 @@ internal fun NavigationWindowIcon(graph: AppGraph, record: WindowRecord?, reques
 }
 
 @Composable
+internal fun TrayAppIcon(graph: AppGraph, app: com.zkwz.spatialstudio.runtime.api.GuestTrayItem, requestFrame: (() -> Unit)? = null) {
+    val catalog by graph.catalog.store.collectAsStateWithLifecycle()
+    val item = remember(catalog, app) {
+        val id = app.identifier.removeSuffix(".desktop")
+        catalog.installed.singleOrNull { it.appId == id || it.desktopId == "$id.desktop" }
+            ?: catalog.installed.singleOrNull { it.name.equals(app.name, ignoreCase = true) }
+    }
+    if (item != null) StoreAppIcon(item, graph.storeController, sizeDp = 32, requestFrame = requestFrame)
+    else Image(painterResource(R.drawable.store_generic), contentDescription = null, modifier = Modifier.size(26.dp))
+}
+
+private fun StoreItemSnapshot.bundledIcon() =
+    if (source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null else bundledStoreIcon(desktopId)
+
+internal fun StoreController.storeBitmap(
+    resources: android.content.res.Resources,
+    item: StoreItemSnapshot,
+    targetPx: Int,
+    bundled: Int? = item.bundledIcon(),
+): Bitmap? {
+    if (bundled != null) return iconDecoder.decodeResource(resources, bundled, targetPx)
+    val file = resolveIconFile(item) ?: return null
+    return iconDecoder.decodeFile(file, iconCacheKey(item, file), targetPx.coerceAtMost(StoreIconDecoder.MAX_DECODE_PX))
+}
+
+@Composable
 fun StoreAppIcon(
     item: StoreItemSnapshot,
     controller: StoreController,
     sizeDp: Int = 64,
     requestFrame: (() -> Unit)? = null,
 ) {
-    val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null
-        else bundledStoreIcon(item.desktopId)
+    val bundled = item.bundledIcon()
     val decoder = controller.iconDecoder
     val resources = LocalContext.current.resources
     val targetPx = StoreIconDecoder.displaySizeBucket(with(LocalDensity.current) { sizeDp.dp.roundToPx() })
@@ -204,13 +230,7 @@ fun StoreAppIcon(
     val bitmap = cached ?: key(bundled, item.id, item.generation.takeIf { bundled == null }, targetPx, resources, decoder) {
         val decoded by produceState<Bitmap?>(initialValue = null) {
             value = withContext(decoder.dispatcher) {
-                if (bundled != null) {
-                    decoder.decodeResource(resources, bundled, targetPx)
-                } else {
-                    val file = controller.resolveIconFile(item) ?: return@withContext null
-                    decoder.decodeFile(file, controller.iconCacheKey(item, file),
-                        targetPx.coerceAtMost(StoreIconDecoder.MAX_DECODE_PX))
-                }
+                controller.storeBitmap(resources, item, targetPx, bundled)
             }
         }
         decoded
@@ -256,6 +276,9 @@ internal fun Modifier.managementCatalogCard(enabled: Boolean = true, onClick: ()
     return clip(CardShape).background(managementContentFill()).then(hover).then(feedback).padding(16.dp)
 }
 
+internal val StoreItemSnapshot.availableUpdate: String?
+    get() = updateVersion?.takeUnless { packageNames.any(StoreController.PROTECTED_PACKAGES::contains) }
+
 @Composable
 internal fun StoreAppCard(
     item: StoreItemSnapshot,
@@ -298,10 +321,11 @@ internal fun StoreAppCard(
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.installed) {
+                val hasUpdate = item.availableUpdate != null
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(painterResource(R.drawable.ic_store_installed), contentDescription = null,
-                        modifier = Modifier.size(18.dp), tint = InstalledMarkGreen)
-                    ManagementBody(stringResource(R.string.management_installed))
+                    Icon(painterResource(if (hasUpdate) R.drawable.ic_store_update else R.drawable.ic_store_installed), contentDescription = null,
+                        modifier = Modifier.size(18.dp), tint = if (hasUpdate) UpdateMarkAmber else InstalledMarkGreen)
+                    ManagementBody(stringResource(if (hasUpdate) R.string.management_app_update_available else R.string.management_installed))
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -371,7 +395,7 @@ internal fun StoreAppGrid(
     val startingApps by controller.startingApps.collectAsStateWithLifecycle()
     ModelPresentationFrame(startingApps)
     ManagementCatalogGrid(gridState) {
-        items(items, key = { it.id }) { item ->
+        items(items, key = { it.libraryKey }) { item ->
             StoreAppCard(
                 item = item,
                 controller = controller,
@@ -410,8 +434,21 @@ internal fun ManagementCatalogGrid(
 /** Timers affect presentation only; active package and launch work stays Application-owned. */
 @Composable
 fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controller: StoreController) {
-    StoreLockRepairPrompt(state, controller)
-    StoreDownloadRepairPrompt(state, controller)
+    val repairDialog = when (state.phase) {
+        "LockRepairConfirmation", "RepairingLock", "LockRepairFailed" -> {
+            StoreLockRepairPrompt(state, controller)
+            true
+        }
+        "InstallRepairConfirmation" -> {
+            StoreInstallRepairPrompt(state, controller)
+            true
+        }
+        "DownloadRepairConfirmation" -> {
+            StoreDownloadRepairPrompt(state, controller)
+            true
+        }
+        else -> false
+    }
     val host = LocalSnackbarHostState.current
     LaunchedEffect(feedback?.request, feedback?.running) {
         val dismissAfterMillis = feedback?.dismissAfterMillis
@@ -434,7 +471,11 @@ fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controlle
     val request = if (transactionNotice) state.requestToken else feedback?.request
     // One visible message belongs to one request. Progress and completion update its slots;
     // only changing the owner/request (or clearing it) cancels the host's show coroutine.
-    LaunchedEffect(host, controller, transactionNotice, request) {
+    LaunchedEffect(host, controller, transactionNotice, request, repairDialog) {
+        if (repairDialog) {
+            host.dismiss()
+            return@LaunchedEffect
+        }
         if (transactionNotice || feedback != null) host.dismiss()
         when {
             transactionNotice -> host.show(
@@ -445,13 +486,16 @@ fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controlle
                         val body = currentState.error ?: currentState.message
                         if (currentState.phase != "PostProcessingFailed" || body != "应用已安装，收尾未完成")
                             Text(statusText(body), fontSize = 13.sp)
-                        currentState.failureDetail?.takeIf { it != currentState.error }?.let {
-                            Text(statusText(it), fontSize = 12.sp)
+                        if (currentState.lockRepairFailure != null) {
+                            Text(stringResource(currentState.lockRepairFailure.messageResource()), fontSize = 12.sp)
+                        } else {
+                            currentState.failureDetail?.takeIf { it != currentState.error }?.let {
+                                Text(statusText(it), fontSize = 12.sp)
+                            }
                         }
                     }
                 },
-                leadingIcon = { if (currentState.inFlight && currentState.phase !in setOf("RecoveryRequired",
-                        "LockRepairConfirmation", "LockRepairFailed", "PostProcessingFailed", "DownloadRepairConfirmation")) CircularProgressIndicator() },
+                leadingIcon = { if (currentState.inFlight && currentState.phase !in setOf("RecoveryRequired", "PostProcessingFailed")) CircularProgressIndicator() },
                 trailingActions = {
                     val current = currentState
                     if (current.inFlight) {
@@ -461,8 +505,12 @@ fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controlle
                                 Text(if (current.checkingRecovery) stringResource(R.string.management_checking) else stringResource(R.string.management_check_status))
                             }
                         }
-                        if (current.canCancel) {
-                            Button(onClick = { controller.cancelOrDismiss() },
+                        if (current.canRetryPlanRelease) {
+                            Button(onClick = { controller.retryPlanRelease(current.requestToken) },
+                                size = ButtonDefaults.Small) { Text(stringResource(R.string.management_capability_retry)) }
+                        }
+                        if (current.canCancelDownload) {
+                            Button(onClick = { controller.cancelDownload(current.requestToken) },
                                 size = ButtonDefaults.Small) { Text(stringResource(R.string.management_cancel)) }
                         }
                     }

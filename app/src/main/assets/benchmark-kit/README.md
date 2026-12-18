@@ -18,7 +18,7 @@ su -c './install.sh'
 `pacman-key --init` 和 `pacman-key --populate archlinuxarm`。
 若镜像启用了当前运行环境不支持的 pacman Landlock/下载用户沙箱，安装器会在 `.cache`
 生成临时配置，改用 `DownloadUser=root` 和 `DisableSandbox`；仓库签名策略保持不变。
-Zstd 1.5.7（资产使用 `.tgz` 后缀，避免 Android 构建时透明解压）与固定提交的
+Zstd 1.6.0（资产使用 `.tgz` 后缀，避免 Android 构建时透明解压）与固定提交的
 STREAM 源码已随套件提供并在使用前校验 SHA-256，设备无需
 访问 GitHub 即可完成这两个源码基线的准备；Arch 软件包仍由签名仓库安装。
 Zstd 源码包内含 BSD/GPL 许可证文件；STREAM 许可证声明保留在随包 `stream.c` 中。
@@ -41,30 +41,9 @@ BENCH_PROFILE=quick ./run.sh category io
 每次运行生成 `summary.csv`、`summary.md`、`environment.txt` 和每个目标的原始输出。
 比较机器时必须保持相同套件版本、profile、图形后端和分辨率。
 
-## 本地同镜像 AArch64 容器
-
-在仓库根目录执行：
-
-```sh
-./scripts/benchmark-emulator-linux.sh build
-./scripts/benchmark-emulator-linux.sh smoke
-BENCH_PROFILE=smoke ./scripts/benchmark-emulator-linux.sh run target compute/compile-zstd-single
-```
-
-该入口校验并展开 Android APK 使用的同一 `rootfs-20260815.tar.zst` 和
-`guest-base.tar.zst`，通过项目内 PRoot + QEMU user-mode 执行 AArch64 用户态。
-容器和结果位于 `tmp/benchmark-emulator/`。它仍使用 WSL 宿主内核、CPU 和存储，
-没有 PICO Wayland/KGSL/Turnip；因此只验证安装器、目标路由、AArch64 构建与报告格式，
-所有性能数字都不可与真机比较，图形目标按设计跳过。
-
-本机构建可使用当前rootfs/guest-base产物，不与原开发机冻结摘要比较。APK模式从所选APK读取其版本及安装清单，核对文件与同一APK的清单一致，不要求符合仓库历史压缩产物；rootfs和overlay必须来自同一构建。state.json记录实际来源，仅APK模式可标记guestBaseMatchesApk。
-
-默认smoke会实际校验/编译离线源码，再以routing-only方式遍历所有目标、执行system-info并生成报告；显式run target ...才运行可能很慢的QEMU工作负载。
-
-需要验证新目标时，在对应分类下新增 `<target>/run.sh`，用 `emit_metric` 输出指标，
-并把目标名加入该分类的 `targets.txt`。再次执行上述 `run target ...` 会先把新版套件同步
-进容器，不需要重建 rootfs。目标在容器 smoke 通过后，再在真机终端执行同一条
-`./run.sh target <category>/<target>` 命令。
+新增目标时，在对应分类下新增 `<target>/run.sh`，用 `emit_metric` 输出指标，
+并把目标名加入该分类的 `targets.txt`。重新部署后通过真机终端运行
+`./run.sh target <category>/<target>`。
 
 ## 真机标准采样命令
 

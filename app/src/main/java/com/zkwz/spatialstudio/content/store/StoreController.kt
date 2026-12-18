@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content.store
 
+import android.os.FileObserver
 import com.zkwz.spatialstudio.content.tools.SessionStopWorkflow
 import com.zkwz.spatialstudio.content.tools.SessionStopResult
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
@@ -18,6 +19,7 @@ import com.zkwz.spatialstudio.pkgman.PkgEvent
 import com.zkwz.spatialstudio.pkgman.PkgPlan
 import com.zkwz.spatialstudio.pkgman.PkgResult
 import com.zkwz.spatialstudio.rootfs.RootfsManager
+import com.zkwz.spatialstudio.rootfs.RootfsState
 import com.zkwz.spatialstudio.supervisor.LaunchOutcome
 import com.zkwz.spatialstudio.supervisor.GuestAppLauncher
 import com.zkwz.spatialstudio.supervisor.GuestProvisioner
@@ -29,6 +31,10 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +58,7 @@ data class StoreTxState(
     val event: PkgEvent? = null,
     val message: String = "",
     val error: String? = null,
+    internal val downloadingArchive: Boolean = false,
     val deferredCancel: Boolean = false,
     val cancelRequested: Boolean = false,
     val reindexFailed: Boolean = false,
@@ -61,10 +68,17 @@ data class StoreTxState(
     val lockRepairFailure: LockRepairFailure? = null,
     val retryAction: StoreRetryAction = StoreRetryAction.NONE,
     val failureDetail: String? = null,
+    internal val failureCode: com.zkwz.spatialstudio.runtime.api.ErrorCode? = null,
+    internal val repairAttempted: Boolean = false,
+    internal val repairFiles: Boolean = false,
 ) {
     val inFlight: Boolean
         get() = kind != Kind.NONE && phase !in TERMINAL_PHASES
-    val canCancel: Boolean
+    internal val canCancelDownload: Boolean
+        get() = kind == Kind.INSTALL && phase == "Planning" && downloadingArchive && !cancelRequested
+    internal val canRetryPlanRelease: Boolean
+        get() = phase == "ReadyToCommit" && error != null && !cancelRequested
+    internal val canCancel: Boolean
         get() = inFlight && !cancelRequested && phase in setOf(
             "Planning",
             "Resolving",
@@ -93,6 +107,7 @@ data class StoreTxState(
  */
 class StoreController(
     private val catalog: CatalogStore,
+    contentResolver: android.content.ContentResolver,
     private val packages: PackageClient,
     private val launcher: GuestAppLauncher,
     private val provisioner: GuestProvisioner,
@@ -139,6 +154,7 @@ class StoreController(
         scope = scope,
         ready = ::ensurePackageReady,
         commit = packages::commit,
+        commitRepair = packages::commitRepair,
         beforeCommit = { plan ->
             if (!tx.value.kind.removesPackage) {
                 val repository = checkNotNull(projectRepository)
@@ -148,9 +164,13 @@ class StoreController(
                 }
             }
         },
+        interruptDownload = {
+            scope.launch(Dispatchers.IO) { projectRepository?.interruptCancelledDownload() }
+        },
         cancel = packages::cancel,
         snapshot = packages::getTx,
         repairLock = packages::repairLock,
+        repairInstall = packages::repairInstall,
         recovery = packages::recoveryState,
         retryPostprocessing = packages::retryPostprocessing,
         clearFailedDownload = { item -> withContext(Dispatchers.IO) {
@@ -239,6 +259,7 @@ class StoreController(
         },
     )
     private val launches = StoreLaunches(scope)
+    internal val appImages = AppImageController(scope, contentResolver, supervisor, rootfs, ::ensureSession, ::refreshCatalog)
     val launchFeedback = launches.feedback
     val wineRecovery = launches.wineRecovery
     fun confirmWineRecovery(request: Long) = launches.confirmWineRecovery(request)
@@ -252,7 +273,52 @@ class StoreController(
         return requested
     }
 
-    fun refreshCatalog() { scope.launch { runCatching { refreshCatalogNow() } } }
+    // Shared, Full and the shortcut panel share one observer, not one scan per window.
+    private val catalogRequests = Channel<Unit>(Channel.CONFLATED)
+
+    fun refreshCatalog() { catalogRequests.trySend(Unit) }
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            var observer: FileObserver? = null
+            try {
+                catalogRequests.receiveAsFlow().collectLatest {
+                    if (observer != null) delay(180) // Coalesce writes and atomic renames from one install.
+                    observer?.stopWatching()
+                    observer = null
+                    runCatching {
+                        if (rootfs.snapshot.value.state == RootfsState.READY) observer = watchDesktopEntries()
+                        catalog.refresh()
+                    }
+                }
+            } finally {
+                observer?.stopWatching()
+            }
+        }
+    }
+
+    private fun watchDesktopEntries(): FileObserver {
+        // A first install may create ~/.local/share/applications and its entry in one burst.
+        val missing = mutableSetOf<String>()
+        val directories = catalog.desktopDirectories().map { target ->
+            var dir = target
+            while (!dir.isDirectory) {
+                missing += dir.name
+                dir = dir.parentFile ?: break
+            }
+            dir
+        }
+        val changes = FileObserver.CREATE or FileObserver.CLOSE_WRITE or FileObserver.DELETE or
+            FileObserver.MOVED_FROM or FileObserver.MOVED_TO
+        val invalidated = FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+        return object : FileObserver(directories, changes or invalidated) {
+            override fun onEvent(event: Int, path: String?) {
+                if (event and invalidated != 0 || path != null && (path in missing || path.endsWith(".desktop"))) {
+                    refreshCatalog()
+                }
+            }
+        }.also { it.startWatching() }
+    }
 
     suspend fun refreshCatalogNow() = withContext(Dispatchers.IO) {
         catalog.refresh()
@@ -291,8 +357,7 @@ class StoreController(
 
     suspend fun fileAssociation(path: String, service: com.zkwz.spatialstudio.supervisor.GuestFileAssociations, desktopId: String? = null): com.zkwz.spatialstudio.supervisor.GuestFileAssociation? =
         supervisor.withRuntimeUse {
-            compositor.start()
-            if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() && supervisor.state.value != SessionState.RUNNING) return@withRuntimeUse emptyList<com.zkwz.spatialstudio.supervisor.GuestFileAssociation>()
+            if (!ensureSession()) return@withRuntimeUse emptyList<com.zkwz.spatialstudio.supervisor.GuestFileAssociation>()
             if (desktopId != null && withContext(Dispatchers.IO) { catalog.fileApplications(force = true).none { it.desktopId == desktopId } }) return@withRuntimeUse emptyList()
             listOfNotNull(service.resolve(path, desktopId, prepare = provisioner::ensureProvisioned))
         }?.firstOrNull()
@@ -308,21 +373,8 @@ class StoreController(
         val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
             it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
         }
-        scope.launch {
-            if (tx.value.inFlight) return@launch
-            val workflow = additionalCapabilities
-            if (workflow != null && !workflow.checkAndRequest(profile?.installationRequirements.orEmpty(), item.name, item.appId) {
-                    installWithPrerequisitesReady(item)
-                }) return@launch
-            installWithPrerequisitesReady(item)
-        }
-    }
-
-    private fun installWithPrerequisitesReady(item: StoreItemSnapshot) {
-        startPlan(StoreTxState.Kind.INSTALL, item) {
-            val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
-                it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
-            }
+        val directory = projectRepository?.currentCatalog
+        fun install() = transactions.plan(StoreTxState.Kind.INSTALL, item, directory) {
             val names = profile?.let(com.zkwz.spatialstudio.pkgman.CandidateProfiles::installationPackages)
                 ?: (item.packageNames.toList() + com.zkwz.spatialstudio.pkgman.CandidateProfiles.entryPolicyPackage)
             if (names.isEmpty()) {
@@ -333,6 +385,13 @@ class StoreController(
             } else {
                 packages.planInstall(names)
             }
+        }
+        scope.launch {
+            if (tx.value.inFlight) return@launch
+            val workflow = additionalCapabilities
+            if (workflow != null && !workflow.checkAndRequest(profile?.installationRequirements.orEmpty(),
+                    item.name, item.appId) { install() }) return@launch
+            install()
         }
     }
 
@@ -345,15 +404,24 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.REMOVE, item, "系统组件不能卸载")
             return
         }
+        if (item.managedAppImage && item.packageNames.isEmpty() && item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) {
+            scope.launch {
+                if (!appImages.remove(item.appId)) {
+                    transactions.reject(StoreTxState.Kind.REMOVE, item, "无法卸载 AppImage，请检查应用入口和文件是否已更改")
+                }
+            }
+            return
+        }
         val names = item.packageNames.toList()
         if (names.isEmpty()) {
             transactions.reject(StoreTxState.Kind.REMOVE, item, "没有关联包名")
             return
         }
-        startPlan(StoreTxState.Kind.REMOVE, item) { packages.planRemove(names) }
+        transactions.plan(StoreTxState.Kind.REMOVE, item) { packages.planRemove(names) }
     }
 
-    fun cancelOrDismiss() = transactions.cancelOrDismiss()
+    fun cancelDownload(request: Long) = transactions.cancelDownload(request)
+    fun retryPlanRelease(request: Long) = transactions.retryPlanRelease(request)
     fun dismiss() = transactions.dismiss()
     fun dismissTransaction(request: Long) = transactions.dismiss(request)
     fun retryReindex() = transactions.retryReindex()
@@ -362,6 +430,8 @@ class StoreController(
     fun confirmRedownload(request: Long) = transactions.confirmRedownload(request)
     fun dismissRedownload(request: Long) = transactions.dismissRedownload(request)
     fun retryPostprocessing(request: Long) = transactions.retryPostprocessing(request)
+    fun confirmInstallRepair(request: Long) = transactions.confirmInstallRepair(request)
+    fun dismissInstallRepair(request: Long) = transactions.dismissInstallRepair(request)
     fun confirmLockRepair(request: Long) = transactions.repairLock(request)
     fun dismissLockRepair(request: Long) = transactions.dismissLockRepair(request)
 
@@ -384,14 +454,6 @@ class StoreController(
 
     fun iconCacheKey(item: StoreItemSnapshot, file: File): String =
         "${item.generation.metadataHash}:${item.id}:${file.name}:${file.length()}:${file.lastModified()}"
-
-    private fun startPlan(
-        kind: StoreTxState.Kind,
-        item: StoreItemSnapshot?,
-        op: suspend () -> PkgResult<PkgPlan>,
-    ) {
-        transactions.plan(kind, item, op)
-    }
 
     private fun submitLaunch(key: String, launchNotice: String = "", reinitializeWine: Boolean = false,
                              operation: suspend ((String) -> Unit, Boolean) -> StoreLaunchResult): Deferred<StoreLaunchResult> {
@@ -448,11 +510,7 @@ class StoreController(
     ): StoreLaunchResult {
         val result = prepareStoreLaunch(
             builtin = builtin,
-            session = {
-                compositor.start()
-                supervisor.state.value == SessionState.RUNNING || supervisor.startSession() ||
-                    supervisor.state.value == SessionState.RUNNING
-            },
+            session = ::ensureSession,
             provision = provisioner::ensureProvisioned,
             gpu = { provisioner.isGpuReady() || (prepareProjectRepository() && provisioner.ensureGpuProvisioned()) },
             launch = launch,
@@ -467,25 +525,36 @@ class StoreController(
         return result
     }
 
-    private suspend fun ensurePackageReady(): Boolean {
+    private suspend fun ensureSession(): Boolean {
         compositor.start()
-        if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() &&
-            supervisor.state.value != SessionState.RUNNING) return false
-        if (!provisioner.ensureProvisioned()) return false
-        return if (tx.value.kind.removesPackage) launcher.ensurePackageService()
-        else prepareProjectRepository(forPackageTransaction = true)
+        return supervisor.state.value == SessionState.RUNNING || supervisor.startSession() ||
+            supervisor.state.value == SessionState.RUNNING
     }
 
-    private suspend fun prepareProjectRepository(forPackageTransaction: Boolean = false): Boolean {
+    private suspend fun ensurePackageReady(directory: ByteArray?): Boolean {
+        if (!ensureSession()) return false
+        if (!provisioner.ensureProvisioned()) return false
+        return if (tx.value.kind.removesPackage) launcher.ensurePackageService()
+        else prepareProjectRepository(forPackageTransaction = true, directory = directory)
+    }
+
+    private suspend fun prepareProjectRepository(forPackageTransaction: Boolean = false, directory: ByteArray? = null): Boolean {
         val repository = projectRepository ?: throw StorePreparationException("尝试访问应用服务失败")
-        val prepared = withContext(Dispatchers.IO) {
-            val use = rootfs.tryAcquireUse() ?: return@withContext false
-            val target = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }
-            use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, target?.appId, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
+        val guestPath = withContext(Dispatchers.IO) {
+            val use = rootfs.tryAcquireUse() ?: return@withContext null
+            use.use {
+                val root = rootfs.liveRootfsDir() ?: return@withContext null
+                if (!forPackageTransaction) return@withContext repository.prepareGpu(root)
+                val target = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }
+                if (repository.prepare(root, target?.appId, directory,
+                        cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress))
+                    repository.guestRepository else null
+            }
         }
-        if (!prepared) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
-        return if (forPackageTransaction) launcher.preparePackageServiceRepository(provisioner, repository.guestRepository)
-        else provisioner.ensureProjectRepository(repository.guestRepository)
+        if (forPackageTransaction && tx.value.cancelRequested) return false
+        if (guestPath == null) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
+        return if (forPackageTransaction) launcher.preparePackageServiceRepository(provisioner, guestPath)
+        else provisioner.ensureProjectRepository(guestPath)
     }
 
     companion object {
