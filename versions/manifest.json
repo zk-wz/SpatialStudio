@@ -13,8 +13,8 @@
     "abi": [
       "arm64-v8a"
     ],
-    "versionCode": 3,
-    "versionName": "1.1.1"
+    "versionCode": 4,
+    "versionName": "1.1.2"
   },
   "pico": {
     "spatialSdkBom": "6.3.4"

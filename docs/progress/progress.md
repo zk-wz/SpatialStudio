@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+2026-12-22 工作台版本升至 1.1.2（versionCode 4）。[应用中心 OTA](../design/APP-CENTER-OTA.md) 已发布独立的 1.1.1 和 1.1.2 目录，显示版本与各自工作台版本相同。默认、1.0、1.1 和 1.1.1 移除微信，1.1.2 保留。五份公开目录均已回读，条件请求均返回 304。旧版用户确认应用目录后生效，已装应用和数据保留。
+
 2026-12-22 [微信启动退出 127](../research/device-validation-phase6.md#微信启动时找不到同目录动态库)已按[运行时计划](LINUX-RUNTIME-PLAN.md)修改 SRT 主程序路径解析，Debug 构建、模块边界检查及保留数据覆盖安装成功，原入口待用户复验。
 
 2026-12-16 [工作台 1.1](../../README.md#当前版本与兼容性)开发版已接入通用环境和可选 Wine `261215`。[运行环境更新](SETTINGS-ADVANCED-PLAN.md#运行环境更新)已通过 [Shared 真机验证](../research/device-validation-phase8.md#工作台-11-升级至-261215)，Full 设置窗口交互和商店签名版另验。开发与自动验包见[构建入口](../../AGENTS.md#构建与交付速查)。
