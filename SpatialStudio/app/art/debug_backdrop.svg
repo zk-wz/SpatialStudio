@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1000 1000">
+  <title>Spatial Studio Debug</title>
+  <!-- Overlay on the main launcher and PICO layer 0. Keep desk and windows unchanged. -->
+  <rect x="282" y="700" width="436" height="150" rx="48" fill="#371a35" opacity=".24"/>
+  <rect x="282" y="692" width="436" height="150" rx="48" fill="#241932"/>
+  <g fill="none" stroke="white" stroke-width="18" stroke-linejoin="round" stroke-linecap="square" transform="translate(325 733)">
+    <path d="M0 0H17Q48 0 48 34T17 68H0Z"/>
+    <path d="M121 0H79V68H121M79 33H115"/>
+    <path d="M153 0H178C204 0 204 33 178 33H153M178 33C207 33 207 68 178 68H153V0"/>
+    <path d="M230 0V45C230 78 277 78 277 45V0"/>
+    <path d="M352 7C341 -4 307 -8 307 34C307 71 335 75 353 63V39H338"/>
+  </g>
+</svg>
