@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+2026-12-22 工作台当前版本为 1.2.0（versionCode 5）。[应用中心 OTA](../design/APP-CENTER-OTA.md) 从线上 1.1.2 复制出独立目录，显示版本为 1.2.0，服务目标规范化为 1.2。回读确认 23 个入口及 21 个归档与来源一致，包含微信，1.1.2 原目录未变，条件请求返回 304。
+
 2026-12-22 [WPS Office ARM64](phases/phase-6.3.md) 12.1.2.26885-1 已接入按需 XWayland。配套 Debug 修复启动、中文输入、配置提交、滚轮和浮层归属，字体下拉和图片预览已在主窗内显示。重叠模态窗口的点击目标仍待定位。详见[适配记录](../../AppCenterServer/docs/wps-release-20261222.md)。
 
 2026-12-22 [原生 sudo](../research/device-validation-phase6.md#原生-sudo-交互认证)已完成 SRT 修改、Debug 构建与保留数据安装，交互认证及拒绝路径通过。已制作[261222 增量包](../../environment-patches/261222/README.md)并在真机隔离目录验证。已上传 GitCode 并匿名完整核对。[升级后复核](../research/device-validation-phase6.md#原生-sudo-升级后功能复核)确认 Debug 已到 261222，常用提权和缓存通过。更新 APK 内 SRT 与 guest-init 后，[Debug 隔离复验](../research/device-validation-phase6.md#sudo-文件权限与重复认证复验)通过 sudo su 单次认证、sudoedit 写回及文件写权限检查。后续修复旧 /run 属主映射，[旧时间戳目录和终端缓存](../research/device-validation-phase6.md#sudo-旧时间戳目录与终端缓存)通过真机复验。
