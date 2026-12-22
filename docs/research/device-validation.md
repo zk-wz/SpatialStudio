@@ -1,5 +1,7 @@
 # 真机验证索引
 
+2026-12-22 [原生 sudo 交互认证](device-validation-phase6.md#原生-sudo-交互认证)通过 Debug 隔离验证，包括授权、拒绝、PTY 复用和 261222 本地补丁。261222 已公开发布并回读 Debug 内置清单，[升级后功能复核](device-validation-phase6.md#原生-sudo-升级后功能复核)确认已到 261222。更新 APK 内 SRT 与 guest-init 后，[Debug 隔离复验](device-validation-phase6.md#sudo-文件权限与重复认证复验)通过 sudo su 单次认证、sudoedit 写回及文件写权限检查。后续修复旧 /run 属主映射，[旧时间戳目录和终端缓存](device-validation-phase6.md#sudo-旧时间戳目录与终端缓存)通过真机复验。
+
 2026-12-22 [微信启动时找不到同目录动态库](device-validation-phase6.md#微信启动时找不到同目录动态库)记录 Debug 退出 127 和入口软链接，修复后运行待验。
 
 2026-12-17：[Shared / Full 图形链路与多窗口容量](graphics-pipeline-and-window-capacity.md) — [本轮复验](graphics-pipeline-and-window-capacity.md#本轮复验)：1.1 工程机离线对局、双窗节流、撤映与退出回收、视频色差及测试范围。另见[首轮优化对照](graphics-pipeline-and-window-capacity.md#优化对照)。

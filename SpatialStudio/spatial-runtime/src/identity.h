@@ -4,7 +4,7 @@
 struct ids { unsigned real, effective, saved, fs; };
 struct identity {
     struct ids user, group;
-    unsigned keep, count;
+    unsigned keep, no_new_privs, count;
     const unsigned *groups;
 };
 struct snapshot {
@@ -31,7 +31,7 @@ static int equal_ids(struct ids a, struct ids b) {
 
 static int same_identity(const struct identity *a, const struct identity *b) {
     if (!equal_ids(a->user, b->user) || !equal_ids(a->group, b->group) ||
-        a->keep != b->keep || a->count != b->count) return 0;
+        a->keep != b->keep || a->no_new_privs != b->no_new_privs || a->count != b->count) return 0;
     if (a->groups != b->groups)
         for (unsigned i = 0; i < a->count; ++i) if (a->groups[i] != b->groups[i]) return 0;
     return 1;
@@ -87,7 +87,9 @@ void setup_identity(const char *state, unsigned long *aux) {
     r = parse_id(&state);
     e = parse_id(&state);
     initial.group = (struct ids){r, e, e, e};
-    initial.keep = parse_id(&state);
+    unsigned flags = parse_id(&state);
+    initial.keep = flags & 1;
+    initial.no_new_privs = (flags >> 1) & 1;
     account_uid = parse_id(&state);
     account_gid = parse_id(&state);
     session_filters = parse_id(&state);
@@ -112,7 +114,7 @@ static void export_identity(char *p, const struct identity *who) {
     p = write_id(p, who->user.effective);
     p = write_id(p, who->group.real);
     p = write_id(p, who->group.effective);
-    p = write_id(p, who->keep);
+    p = write_id(p, who->keep | (who->no_new_privs << 1));
     p = write_id(p, account_uid);
     p = write_id(p, account_gid);
     p = write_id(p, session_filters);
@@ -198,14 +200,42 @@ static long credential(int nr, unsigned long a, unsigned long b, unsigned long c
     }
 }
 
-static void owner(struct stat *st) {
-    const struct identity *who = current_identity();
-    if (st->st_uid == host_uid) st->st_uid = who->user.saved;
-    if (st->st_gid == host_gid) st->st_gid = who->group.saved;
+#include "pty_owner.h"
+#include "file_owner.h"
+
+static void owner(struct stat *st, long fd, const char *path) {
+    if (slave_ids(slave_slot(st->st_dev, st->st_rdev, st->st_mode, st->st_uid),
+                  slave_time(st->st_ctim.tv_sec, st->st_ctim.tv_nsec), &st->st_uid, &st->st_gid)) return;
+    const struct managed_file *file = managed_stat(st);
+    if (file) {
+        st->st_uid = st->st_gid = 0;
+        if (file->setuid) st->st_mode |= S_ISUID;
+        return;
+    }
+    struct file_ids ids = mapped_owner(fd, path, st->st_mode, st->st_uid, st->st_gid);
+    st->st_uid = ids.uid;
+    st->st_gid = ids.gid;
 }
 
-static void owner_x(struct statx *st) {
-    const struct identity *who = current_identity();
-    if ((st->stx_mask & STATX_UID) && st->stx_uid == host_uid) st->stx_uid = who->user.saved;
-    if ((st->stx_mask & STATX_GID) && st->stx_gid == host_gid) st->stx_gid = who->group.saved;
+static void owner_x(struct statx *st, long fd, const char *path) {
+    dev_t dev = makedev(st->stx_dev_major, st->stx_dev_minor);
+    uid_t uid = st->stx_uid;
+    gid_t gid = st->stx_gid;
+    if (slave_ids(slave_slot(dev, makedev(st->stx_rdev_major, st->stx_rdev_minor), st->stx_mode, uid),
+                  slave_time(st->stx_ctime.tv_sec, st->stx_ctime.tv_nsec), &uid, &gid)) {
+        if (st->stx_mask & STATX_UID) st->stx_uid = uid;
+        if (st->stx_mask & STATX_GID) st->stx_gid = gid;
+        return;
+    }
+    const struct managed_file *file = managed_inode(dev,
+            st->stx_ino, st->stx_ctime.tv_sec, st->stx_ctime.tv_nsec);
+    if (file) {
+        if (st->stx_mask & STATX_UID) st->stx_uid = 0;
+        if (st->stx_mask & STATX_GID) st->stx_gid = 0;
+        if (file->setuid && (st->stx_mask & STATX_MODE)) st->stx_mode |= S_ISUID;
+        return;
+    }
+    struct file_ids ids = mapped_owner(fd, path, st->stx_mode, uid, gid);
+    if (st->stx_mask & STATX_UID) st->stx_uid = ids.uid;
+    if (st->stx_mask & STATX_GID) st->stx_gid = ids.gid;
 }

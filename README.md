@@ -23,7 +23,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 - **工作台 1.1.2。** [查看更新日志](docs/guides/CHANGELOG.md)。[工作台版本](versions/manifest.json)与应用中心目录版本、环境版本各自独立。当前 Spatial SDK 6.3.4，目标设备需 PICO OS 6.3+。新目录按客户端版本分流，默认及 1.0 仍需可用；见[应用中心 OTA](docs/design/APP-CENTER-OTA.md)。
 - **运行环境与 APK 分离。** Arch Linux ARM 客体改由 SRT 承载，不再经 PRoot 启动。构建客体时才需要容器内的 pacman 和 fakeroot；使用锁定组件构建 APK 不会重建客体。Windows 应用仍需 QEMU 用户态翻译，不能把移除 PRoot 理解为移除 QEMU。显示链使用 Smithay `96e0fa26` 的 Android EGL 适配及 xkbcommon 1.13.3。
-- **环境更新。** 工作台 1.1 至 1.1.2 的通用环境和可选 Wine 均指向 `261215`。已有 `261214` 环境只需增量包。启动提示更新时可选「稍后」，不用退出，从「设置 → 关于 → 运行环境更新」即可继续。Wine 按应用需求单独安装，不随通用环境强制更新。1.0 仍使用原来的固定附件。详见 [GitCode 与旧版兼容规则](docs/guides/GITCODE.md)和 [Windows 运行链](docs/research/wine-windows-compatibility.md)。
+- **环境更新。** 当前 1.1.2 Debug 的通用环境目标为 `261222`，已安装 `261215` 的用户只需下载 20 KiB 的 sudo 授权补丁。可选 Wine 保持 `261215`。旧 APK 仍按各自内置清单更新。启动提示更新时可选「稍后」，不用退出，从「设置 → 关于 → 运行环境更新」即可继续。Wine 按应用需求单独安装，不随通用环境强制更新。1.0 仍使用原来的固定附件。详见 [GitCode 与旧版兼容规则](docs/guides/GITCODE.md)和 [Windows 运行链](docs/research/wine-windows-compatibility.md)。
 
 ## 构建与验证
 

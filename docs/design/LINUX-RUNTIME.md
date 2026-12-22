@@ -80,11 +80,29 @@ Spatial Runtime（SRT）是唯一产品后端。Debug 和 Release 由同一 spat
 
 ### 会话身份
 
-沿用[账户与凭据](GUEST-IDENTITY.md#身份与凭据)，受管进程初始模拟身份为 root。guest-init 读取客户账户，按附加组、组、用户顺序切换。交互 su 仍经原有认证。Android UID 与权限不变，模拟身份不提供宿主权限。按 [setresuid](https://man7.org/linux/man-pages/man2/setresuid.2.html) 和 [getgroups](https://man7.org/linux/man-pages/man2/getgroups.2.html) 维护进程内身份。fork 复制，exec 后按[既有 guest-init 约定](../../native/crates/guest-init/src/main.rs)保留模拟的身份切换能力，[keepcaps 标志](https://man7.org/linux/man-pages/man2/PR_SET_KEEPCAPS.2const.html)随 exec 清除。客户辅助向量与身份查询一致。宿主应用拥有的文件沿用保存身份映射，只覆盖内核实际返回的字段。实际访问仍由 Android 决定。
+沿用[账户与凭据](GUEST-IDENTITY.md#身份与凭据)，受管进程初始模拟身份为 root。guest-init 读取客户账户，按附加组、组、用户顺序切换。交互 su 仍经原有认证。Android UID 与权限不变，模拟身份不提供宿主权限。按 [setresuid](https://man7.org/linux/man-pages/man2/setresuid.2.html) 和 [getgroups](https://man7.org/linux/man-pages/man2/getgroups.2.html) 维护进程内身份。fork 复制，exec 后按[既有 guest-init 约定](../../native/crates/guest-init/src/main.rs)保留模拟的身份切换能力，[keepcaps 标志](https://man7.org/linux/man-pages/man2/PR_SET_KEEPCAPS.2const.html)随 exec 清除。客户辅助向量与身份查询一致。私有目录与普通文件按文件身份映射，其余未单独管理的宿主应用文件沿用保存身份映射。只覆盖内核实际返回的字段，Android 继续限制实际访问。
 
 ### 启动与会话
 
 产品使用 com.zkwz.spatialstudio。RuntimeSupervisor 独占文件树租约，按账户快照配置根目录、home、运行目录与宿主挂载，启动 guest-init 并经控制套接字等待握手。启动失败沿用失败状态，不切换后端。退出时先处理受保护事务，确认进程退出后再释放共享段、身份表与租约。独立初始化验证包沿用同一运行时和各自私有目录。
+
+### 受管文件身份与原生 sudo
+
+目标体验是普通用户在既有终端运行 `sudo id -u`，由 Arch Linux ARM 的 [sudo](https://archlinuxarm.org/packages/aarch64/sudo)、PAM 与 sudoers 决定授权和认证。成功时只有命令获得 Guest root，返回后终端仍是普通用户。拒绝、取消和认证失败不执行目标命令。保留现有 su、用户密码和自定义策略，不提供宿主 root。
+
+在已保留身份切换能力的会话中，受管文件以同一份文件身份快照供 stat、statx 和 [execve](https://man7.org/linux/man-pages/man2/execve.2.html) 使用。记录对应具体文件及其变更时间，替换后的文件不继承旧快照。仅受管的 setuid ELF 在执行时改变 Guest 有效与保存身份，保留真实调用人，并向动态加载器传递 [AT_SECURE](https://man7.org/linux/man-pages/man3/getauxval.3.html)。脚本不传递自身的 setuid。普通文件的属主记录不参与提权。宿主解包继续剥离特权位，Android UID、seccomp 和 [no_new_privs](https://docs.kernel.org/userspace-api/no_new_privs.html) 不变。Guest 主动设置禁止新增权限后也不再通过执行文件切换身份。
+
+会话启动时从已安装 sudo 包的 pacman mtree 取得文件模式，按当前实际文件建立快照。升级或替换二进制后，重启工作台建立新会话再用。配套[通用补丁](../../environment-patches/261222/README.md)只在默认 sudoers 配置上为 wheel 添加密码授权，用户已定制的规则继续生效。未安装该包时不代为安装。
+
+[伪终端](https://man7.org/linux/man-pages/man7/pty.7.html)由内核创建。仅对当前 Android 应用拥有的 devpts 从端，Guest root 的属主变更由会话共享表承载，按设备编号和节点变更时间区分终端代次。路径、描述符及其他进程读取相同结果，编号复用不继承上一个终端的记录。其他设备和宿主文件操作仍遵循内核结果。该映射不新增 Android 访问权限。
+
+### 终端文件身份和重复认证
+
+在终端执行 `sudo su` 或 `sudo su -c 'id -u'`，由 sudo 先做策略判断和用户认证。进入 su 时真实和有效 Guest UID 均为 0 的调用者已是目标身份，不再要求 root 密码。普通账户直接使用 su 仍走原有管理员密码认证，参数、身份切换和失败语义保持。身份不从环境变量推断。
+
+普通文件与目录的属主独立于查看者。路径、描述符、改名和重新启动会话应看到同一属主。系统配置和管理员目录的旧文件默认归 root，原普通用户 HOME 保留其身份。旧环境未保存原始属主，无可读记录时将 /home、/tmp、/var/tmp、当前账户的 /run/user/<UID> 和 /dev/shm 下的私有文件归普通账户，其余私有文件归 root。按 [文件层次](https://man.archlinux.org/man/file-hierarchy.7.en) 区分系统运行目录与用户运行目录，已有 /run/sudo/ts 及其时间戳沿用系统归属，保留 [sudoers](https://man.archlinux.org/man/sudoers.5.en) 的属主检查。新建普通文件和目录使用 user.srt.owner 记录创建者，显式改属主或组后以变更结果为准。使用 [Linux 扩展属性](https://man7.org/linux/man-pages/man7/xattr.7.html)保留私有树文件身份，不写共享存储或设备节点，不据此授予执行时的 setuid。宿主真实权限、PTY 和受管 ELF 继续按各自规则处理。保留 [sudoedit](https://man.archlinux.org/man/sudo.8.en) 对普通用户可写目录的保护。
+
+普通用户修改系统文件需满足 Guest 写权限。按 [access](https://man7.org/linux/man-pages/man2/access.2.html) 和 [open](https://man7.org/linux/man-pages/man2/open.2.html) 区分真实身份查询与实际文件操作，依据属主、有效组及附加组选择对应的权限位。创建、删除与改名检查相关父目录的写入及搜索权限。普通用户对无写权限的系统目录应收到拒绝，已有打开的描述符沿用打开时授予的权限。用户可以在终端运行 `sudoedit /etc/配置文件`，普通用户编辑临时副本，保存后由 sudo 负责写回；可写目录仍由 sudoedit 拒绝。宿主内核的拒绝不会因 Guest root 身份而放宽。
 
 ### 本地通信身份
 

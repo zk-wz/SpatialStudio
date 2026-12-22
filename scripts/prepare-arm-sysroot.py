@@ -68,10 +68,10 @@ def sysroot_inputs(root, selection):
     for identity in selection['selectedPatches']:
         directory = root / 'environment-patches' / identity
         plan = json.loads((directory / 'install-plan.json').read_text())
-        # /opt drivers, host keymaps and the /usr/local helper are not link inputs.
+        # /opt drivers, host keymaps, sudoers rules and the /usr/local helper are not link inputs.
         # Preserve the APK-only sysroot fingerprint across these runtime updates.
         components = {operation['component'] for operation in plan['operations']}
-        if plan['executor'] == 'local-script-v1' and components and components <= {'gpu-mesa', 'xkb', 'yay'}:
+        if plan['executor'] == 'local-script-v1' and components and components <= {'gpu-mesa', 'xkb', 'yay', 'sudo-policy'}:
             continue
         yield json.loads((directory / 'artifact.json').read_text())
 

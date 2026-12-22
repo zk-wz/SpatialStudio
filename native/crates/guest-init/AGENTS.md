@@ -11,7 +11,7 @@ socket（`/run/spatialdesktop/control.sock`），代理 launch/started/exit/shut
 - `protocol::decode` 单点校验 `v == PROTOCOL_VERSION`（**7**）；root 默认 HOME=/root、USER=root，普通进程由宿主传入实际账户环境；附加组按 UID 解析用户名。
 - **launch 含可选 uid/gid（成对）**：子进程 fork 后 `PR_SET_KEEPCAPS→setgroups(video/render/… from /etc/group)→setresgid→setresuid→
   getuid/getgid 自校验`，失败 stderr + 'E' + `_exit(127)`。禁止 `setgroups(0)`：会丢掉 video 组，Turnip 打不开 kgsl。只出现一个 → `err` 4009 + `exit`(pid=0,127)。
-- **argv[0]==su 分派 su 模式**：/etc/shadow root 行 `$6$` 校验（musl crypt，extern 声明）→
+- **argv[0]==su 分派 su 模式**：真实与有效 Guest UID 均为 0 时已是目标用户，其余调用者执行 /etc/shadow root 行 `$6$` 校验（musl crypt，extern 声明）→
   `setgroups(0)→setresgid(0)→setresuid(0)→getuid()==0` 自校验 → exec 目标 shell；只支持 root 目标与
   `-`/`-c CMD`；tty 关回显读密码、非 tty 读 stdin（供 smoke）；3 次失败 `su: authentication failure`。
 

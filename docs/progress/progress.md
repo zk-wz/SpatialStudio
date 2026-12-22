@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+2026-12-22 [原生 sudo](../research/device-validation-phase6.md#原生-sudo-交互认证)已完成 SRT 修改、Debug 构建与保留数据安装，交互认证及拒绝路径通过。已制作[261222 增量包](../../environment-patches/261222/README.md)并在真机隔离目录验证。已上传 GitCode 并匿名完整核对。[升级后复核](../research/device-validation-phase6.md#原生-sudo-升级后功能复核)确认 Debug 已到 261222，常用提权和缓存通过。更新 APK 内 SRT 与 guest-init 后，[Debug 隔离复验](../research/device-validation-phase6.md#sudo-文件权限与重复认证复验)通过 sudo su 单次认证、sudoedit 写回及文件写权限检查。后续修复旧 /run 属主映射，[旧时间戳目录和终端缓存](../research/device-validation-phase6.md#sudo-旧时间戳目录与终端缓存)通过真机复验。
+
 2026-12-22 工作台版本升至 1.1.2（versionCode 4）。[应用中心 OTA](../design/APP-CENTER-OTA.md) 已发布独立的 1.1.1 和 1.1.2 目录，显示版本与各自工作台版本相同。默认、1.0、1.1 和 1.1.1 移除微信，1.1.2 保留。五份公开目录均已回读，条件请求均返回 304。旧版用户确认应用目录后生效，已装应用和数据保留。
 
 2026-12-22 [微信启动退出 127](../research/device-validation-phase6.md#微信启动时找不到同目录动态库)已按[运行时计划](LINUX-RUNTIME-PLAN.md)修改 SRT 主程序路径解析，Debug 构建、模块边界检查及保留数据覆盖安装成功，原入口待用户复验。

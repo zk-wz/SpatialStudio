@@ -11,6 +11,7 @@
 #include "appimage.h"
 
 int attach_peers(const char *source, int leader);
+void setup_managed_files(const char *arg);
 void setup_identity(const char *state, unsigned long *aux);
 const char *executable_path(int fd, const char *entry);
 int enter_directory(const char *dir);
@@ -104,6 +105,7 @@ int main(int argc, char **argv, char **envp) {
     setup_identity(argv[first++], ids);
     const char *peers = (inherited || !strcmp(argv[1], "session")) ? argv[first++] : NULL;
     if (attach_peers(peers, !inherited)) fail("peers");
+    if (!strncmp(argv[first], "--root-inodes=", 14)) setup_managed_files(argv[first++]);
     int options = first++;
     while (first < argc && (!strncmp(argv[first], "--bind=", 7) || !strncmp(argv[first], "--mount=", 8))) ++first;
     setup_paths(path, argv + options, first - options);
@@ -127,7 +129,7 @@ int main(int argc, char **argv, char **envp) {
     unsigned long aux[] = {
         AT_EXECFN, (unsigned long)exe,
         AT_PHDR, program.phdr, AT_PHENT, sizeof(Elf64_Phdr), AT_PHNUM, program.count,
-        AT_BASE, interpreter.bias, AT_SECURE, 0, AT_PLATFORM, (unsigned long)"aarch64",
+        AT_BASE, interpreter.bias, AT_SECURE, ids[0] != ids[1] || ids[2] != ids[3], AT_PLATFORM, (unsigned long)"aarch64",
         AT_PAGESZ, getauxval(AT_PAGESZ), AT_ENTRY, program.entry, AT_RANDOM, getauxval(AT_RANDOM),
         AT_HWCAP, getauxval(AT_HWCAP), AT_HWCAP2, getauxval(AT_HWCAP2),
         AT_UID, ids[0], AT_EUID, ids[1], AT_GID, ids[2], AT_EGID, ids[3],

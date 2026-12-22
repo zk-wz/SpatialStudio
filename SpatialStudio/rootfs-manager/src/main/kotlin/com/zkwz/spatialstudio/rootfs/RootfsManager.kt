@@ -50,6 +50,41 @@ class RootfsManager internal constructor(
     private val deferEnvironment: Boolean = false,
 ) {
     companion object {
+        // Guest-base installs Arch sudo via base-devel. The Android extractor
+        // strips privileged bits, so take the Guest mode from the installed mtree.
+        fun managedRootFiles(root: File): Map<String, Boolean> {
+            val local = File(root, "var/lib/pacman/local")
+            val packageName = Regex("sudo-[0-9][^-]*-[^-]+")
+            val pkg = local.listFiles()?.firstOrNull { packageName.matches(it.name) }
+                ?: return emptyMap()
+            return try {
+                File(pkg, "mtree").inputStream().buffered().use { input ->
+                    java.util.zip.GZIPInputStream(input).bufferedReader().useLines { lines ->
+                        buildMap {
+                            for (line in lines) {
+                                val path = line.substringBefore(' ').removePrefix("./")
+                                when (path) {
+                                    "usr/bin/sudo" -> put(path, "mode=4755" in line.split(' '))
+                                    "etc/sudo.conf", "etc/sudoers", "usr/lib/sudo/sudoers.so" -> put(path, false)
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                logIdentityWarn("sudo mtree", e)
+                emptyMap()
+            }
+        }
+
+        private fun logIdentityWarn(what: String, e: Throwable) {
+            StructuredLog.event(
+                LogLevel.WARN, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
+                result = "warn",
+                fields = mapOf("detail" to "identity_defaults_failed($what): ${e.message}"),
+            )
+        }
+
         const val STATE_SCHEMA_VERSION = 1
         const val SPACE_MARGIN_BYTES = 256L * 1024L * 1024L
         /** Extra headroom when the guest-base overlay (gcc/base-devel) is present. */
@@ -762,13 +797,6 @@ class RootfsManager internal constructor(
         Files.createSymbolicLink(suLink.toPath(), java.nio.file.Paths.get("/sbin/guest-init"))
     }
 
-    private fun logIdentityWarn(what: String, e: Throwable) {
-        StructuredLog.event(
-            LogLevel.WARN, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
-            result = "warn",
-            fields = mapOf("detail" to "identity_defaults_failed($what): ${e.message}"),
-        )
-    }
     private fun switchTo(version: String) {
         val target = paths.rootfsDir(version)
         target.parentFile?.mkdirs()

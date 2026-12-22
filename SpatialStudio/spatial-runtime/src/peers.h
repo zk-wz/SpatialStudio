@@ -49,7 +49,8 @@ static void publish_identity(void) {
 int attach_peers(const char *source, int leader) {
     if (!source || !*source) return 0;
     const size_t table_size = (1u << 22) * sizeof *peer_ids;
-    const size_t bytes = table_size + sizeof *segments + sizeof *queues + sizeof *semaphores;
+    const size_t pts_offset = (table_size + sizeof *segments + sizeof *queues + sizeof *semaphores + 15) & ~15UL;
+    const size_t bytes = pts_offset + sizeof *pty_owners;
     int fd = open_table(source, leader ? O_CREAT | O_TRUNC : 0);
     if (fd < 0) { errno = -fd; return -1; }
     if (leader && ftruncate(fd, bytes)) return -1;
@@ -59,6 +60,11 @@ int attach_peers(const char *source, int leader) {
     segments = (struct segment_table *)((char *)peer_ids + table_size);
     queues = (struct queue_table *)(segments + 1);
     semaphores = (struct semaphore_table *)(queues + 1);
+    struct stat pts;
+    if (!stat("/dev/pts", &pts)) {
+        pts_device = pts.st_dev;
+        pty_owners = (struct pty_table *)((char *)peer_ids + pts_offset);
+    }
     snprintf(shm_dir, sizeof shm_dir, "%s.shm", source);
     page_bytes = getauxval(AT_PAGESZ);
     if (leader && mkdir(shm_dir, 0700) && errno != EEXIST) return -1;

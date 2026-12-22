@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "261222",
+  "version": "261222",
+  "artifactFormat": "verified-ustar-download",
+  "effects": ["sudo-policy"],
+  "existingEnvironmentMigration": true,
+  "supportedSourceVersions": ["261215"],
+  "supersedesVersions": [],
+  "installationBytes": 1048576
+}

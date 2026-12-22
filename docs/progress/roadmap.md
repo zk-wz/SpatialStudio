@@ -1,5 +1,7 @@
 # SpatialStudio 功能范围与验收路线图
 
+2026-12-22 [原生 sudo](../research/device-validation-phase6.md#原生-sudo-交互认证)通过 Debug 隔离验证。261222 通用更新已发布，[Debug 升级后复核](../research/device-validation-phase6.md#原生-sudo-升级后功能复核)确认已到 261222。更新 APK 内 SRT 与 guest-init 后，[Debug 隔离复验](../research/device-validation-phase6.md#sudo-文件权限与重复认证复验)通过 sudo su 单次认证、sudoedit 写回及文件写权限检查。后续修复旧 /run 属主映射，[旧时间戳目录和终端缓存](../research/device-validation-phase6.md#sudo-旧时间戳目录与终端缓存)通过真机复验。首装与正式版待验。
+
 2026-12-16 应用中心安装中断恢复还需覆盖[无 mtree 的空记录及部分解包](../research/device-validation-phase6.md#vs-code-安装中断后修复返回-7007)，待验证用户确认后可自动重装且保留无关文件。
 
 2026-12-16 [系统快捷图标](PINNED-APP-SHORTCUTS-PLAN.md)在 Swan 6.3.2 的标准固定路径受限，已改为按需安装独立启动器，用户手测确认有效。

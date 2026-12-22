@@ -193,6 +193,7 @@ static int equals(const char *a, const char *b) {
 
 #include "appimage.h"
 #include "vfs.h"
+#include "managed_files.h"
 #include "identity.h"
 #include "shm.h"
 #include "messages.h"
@@ -307,7 +308,7 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     while (argv[n]) ++n;
     const struct identity *who = current_identity();
     // Neither argv nor the supplementary group list is bounded by the work stack.
-    size_t vector_bytes = (n + 12UL + mount_count) * sizeof(char *);
+    size_t vector_bytes = (n + 13UL + mount_count) * sizeof(char *);
     size_t bytes = vector_bytes + (8UL + who->count) * 11;
     // A successful vfork child exec leaves its old mappings with the parent.
     // Keep its original argument storage on the parent-reclaimed spawn stack.
@@ -320,7 +321,15 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     }
     const char **child = (void *)mem;
     char *state = (char *)mem + vector_bytes;
-    export_identity(state, who);
+    // The descriptor now refers to the actual ELF, including for #! scripts.
+    struct identity next = *who;
+    struct stat image;
+    if (managed_count && who->keep && !who->no_new_privs &&
+        !invoke(SYS_fstat, fd, (long)&image, 0, 0, 0)) {
+        const struct managed_file *file = managed_stat(&image);
+        if (file && file->setuid) next.user.effective = 0;
+    }
+    export_identity(state, &next);
     child[0] = name;
     child[1] = "child";
     child[2] = cursor;
@@ -329,6 +338,7 @@ static __attribute__((noinline)) long execute(const char *guest_name, char *cons
     child[5] = state;
     child[6] = peer_file;
     int pos = 7;
+    if (managed_arg) child[pos++] = managed_arg;
     for (int i = 0; i <= mount_count; ++i) child[pos++] = mount_args[i];
     if (input) {
         child[pos++] = name;
@@ -426,6 +436,9 @@ static __attribute__((noinline)) void two_names(mcontext_t *mc, int nr, long dir
         mc->regs[0] = -EXDEV;
         return;
     }
+    long permission = parent_access(to);
+    if (!permission && nr != SYS_linkat) permission = parent_access(path);
+    if (permission) { mc->regs[0] = permission; return; }
     const struct link_store *store = mount_store(src);
     if (store && src == dst) {
         mc->regs[0] = change_names(store, nr, path, to, nr == SYS_renameat ? 0 : mc->regs[4]);
@@ -450,26 +463,58 @@ static __attribute__((noinline)) void read_proc_link(mcontext_t *mc, long dir, c
 
 static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     char mapped[PATH_MAX];
+    struct ownership_change change = {0};
+    if (nr == SYS_fchmod || nr == SYS_fchown || nr == SYS_fsetxattr || nr == SYS_fremovexattr) {
+        int attr = nr == SYS_fsetxattr || nr == SYS_fremovexattr;
+        long rc = fd_access(mc->regs[0], attr ? WRITE_FILE : CHANGE_OWNER);
+        if (attr && mc->regs[1] && equals((const char *)mc->regs[1], owner_attr) &&
+            directory_name(mc->regs[0], mapped) >= 0) {
+            char guest[PATH_MAX];
+            if (private_name(mapped, guest)) rc = -EPERM;
+        }
+        if (rc) { mc->regs[0] = rc; return; }
+        if (nr != SYS_fchown) {
+            mc->regs[0] = invoke(nr, mc->regs[0], mc->regs[1], mc->regs[2], mc->regs[3], mc->regs[4]);
+            return;
+        }
+    }
+    unsigned requested_uid = mc->regs[2], requested_gid = mc->regs[3];
     if (nr == SYS_fchown || nr == SYS_fchownat) {
         int off = nr == SYS_fchown ? 1 : 2;
         const struct identity *who = current_identity();
         unsigned uid = mc->regs[off], gid = mc->regs[off + 1];
+        if (nr == SYS_fchown && !who->user.effective) {
+            struct stat st;
+            if (!invoke(SYS_fstat, mc->regs[0], (long)&st, 0, 0, 0) && set_slave_owner(&st, uid, gid)) {
+                mc->regs[0] = 0;
+                return;
+            }
+        }
         if (uid == who->user.saved || (!who->user.effective && uid == account_uid))
             mc->regs[off] = host_uid;
         if (gid == who->group.saved || (!who->user.effective && gid == account_gid))
             mc->regs[off + 1] = host_gid;
         if (off == 1) {
-            mc->regs[0] = invoke(SYS_fchown, mc->regs[0], mc->regs[1], mc->regs[2], 0, 0);
+            long fd = mc->regs[0];
+            if (directory_name(fd, mapped) >= 0) {
+                long rc = prepare_chown(fd, mapped, uid, gid, mc, off, &change);
+                if (rc) { mc->regs[0] = rc; return; }
+            }
+            mc->regs[0] = invoke(SYS_fchown, fd, mc->regs[1], mc->regs[2], 0, 0);
+            if (!mc->regs[0] && change.changed)
+                mc->regs[0] = store_owner(fd, mapped, change.ids);
             return;
         }
     }
     if (nr == SYS_fstat) {
         long fd = mc->regs[0];
         mc->regs[0] = invoke(SYS_fstat, fd, mc->regs[1], 0, 0, 0);
-        if (!mc->regs[0]) owner((struct stat *)mc->regs[1]);
-        if (!mc->regs[0] && S_ISREG(((struct stat *)mc->regs[1])->st_mode) && directory_name(fd, mapped) >= 0) {
-            int count = stored_count(mapped);
-            if (count) ((struct stat *)mc->regs[1])->st_nlink = count;
+        if (!mc->regs[0]) {
+            struct stat *st = (void *)mc->regs[1];
+            int named = (S_ISREG(st->st_mode) || S_ISDIR(st->st_mode)) && directory_name(fd, mapped) >= 0;
+            owner(st, fd, named ? mapped : NULL);
+            int count = named && S_ISREG(st->st_mode) ? stored_count(mapped) : 0;
+            if (count) st->st_nlink = count;
         }
         return;
     }
@@ -524,7 +569,17 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
             int rc = link_data(name, mapped, &lock);
             if (rc < 0) { mc->regs[0] = rc; return; }
         }
-        mc->regs[0] = invoke(nr, (long)name, mc->regs[1], mc->regs[2], mc->regs[3], mc->regs[4]);
+        long rc = 0;
+        if (nr == SYS_truncate || nr == SYS_setxattr || nr == SYS_lsetxattr ||
+            nr == SYS_removexattr || nr == SYS_lremovexattr)
+            rc = write_access(-1, name, WRITE_FILE, 0);
+        if (nr != SYS_truncate && (nr == SYS_setxattr || nr == SYS_lsetxattr ||
+            nr == SYS_removexattr || nr == SYS_lremovexattr) &&
+            mc->regs[1] && equals((const char *)mc->regs[1], owner_attr)) {
+            char guest[PATH_MAX];
+            if (private_name(name, guest)) rc = -EPERM;
+        }
+        mc->regs[0] = rc ? rc : invoke(nr, (long)name, mc->regs[1], mc->regs[2], mc->regs[3], mc->regs[4]);
         unlock_store(&lock);
         return;
     }
@@ -594,15 +649,28 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     const struct binding *mount = NULL;
     path = map_name(dir, path, mapped, follow, &mount);
     if ((long)path < 0) { mc->regs[0] = (long)path; return; }
+    if (nr == SYS_fchownat && !current_identity()->user.effective) {
+        struct stat st;
+        if (!invoke(SYS_newfstatat, dir, (long)path, (long)&st, mc->regs[4], 0) &&
+            set_slave_owner(&st, requested_uid, requested_gid)) {
+            mc->regs[0] = 0;
+            return;
+        }
+    }
     if (nr == SYS_readlinkat && mc->regs[3] &&
         (prefix_at(path, "/proc", 5) || (*path != '/' && directory_name(dir, mapped) >= 0 &&
                                         prefix_at(mapped, "/proc", 5)))) {
         read_proc_link(mc, dir, path);
         return;
     }
+    if (nr == SYS_unlinkat || nr == SYS_mkdirat || nr == SYS_mknodat) {
+        long rc = parent_access(path);
+        if (rc) { mc->regs[0] = rc; return; }
+    }
     int count = 0;
-    if (!*path && (nr == SYS_statx || nr == SYS_newfstatat)
-            && directory_name(dir, mapped) >= 0) count = stored_count(mapped);
+    int by_fd = !*path && (nr == SYS_statx || nr == SYS_newfstatat || nr == SYS_fchownat || nr == SYS_faccessat2)
+            && directory_name(dir, mapped) >= 0;
+    if (by_fd) count = stored_count(mapped);
     struct link_lock lock = { .store = mount_store(mount), .fd = -1 };
     if (path == mapped && lock.store) {
         if (nr == SYS_unlinkat && !mc->regs[2]) {
@@ -613,7 +681,19 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
             count = link_data(path, mapped, &lock);
         if (count < 0) { mc->regs[0] = count; return; }
     }
-    long result = invoke_link(&lock, nr, dir, path, mc->regs[2], mc->regs[3], mc->regs[4]);
+    long permission = 0;
+    if ((nr == SYS_faccessat || nr == SYS_faccessat2) && (mc->regs[2] & W_OK))
+        permission = write_access(by_fd ? dir : -1, by_fd ? mapped : path, WRITE_FILE,
+                                  nr == SYS_faccessat || !(mc->regs[3] & AT_EACCESS));
+    if (nr == SYS_fchmodat || nr == SYS_fchownat)
+        permission = write_access(by_fd ? dir : -1, by_fd ? mapped : path, CHANGE_OWNER, 0);
+    if (!permission && nr == SYS_fchownat)
+        permission = prepare_chown(by_fd ? dir : -1, by_fd ? mapped : path, requested_uid,
+                                   requested_gid, mc, 2, &change);
+    if (permission) { unlock_store(&lock); mc->regs[0] = permission; return; }
+    long result = (nr == SYS_openat || nr == SYS_openat2)
+        ? open_owned(&lock, nr, dir, path, mc->regs[2], mc->regs[3], mc->regs[4])
+        : invoke_link(&lock, nr, dir, path, mc->regs[2], mc->regs[3], mc->regs[4]);
     // The first link can atomically replace a regular file between
     // readlinkat and the actual open/lstat. Only retry a confirmed alias.
     if (lock.was_file &&
@@ -626,8 +706,17 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
     }
     unlock_store(&lock);
     mc->regs[0] = result;
-    if (!mc->regs[0] && nr == SYS_newfstatat) owner((struct stat *)mc->regs[2]);
-    if (!mc->regs[0] && nr == SYS_statx) owner_x((struct statx *)mc->regs[4]);
+    if (!result) {
+        const char *name = by_fd ? mapped : path;
+        long fd = by_fd ? dir : -1;
+        if (nr == SYS_newfstatat) owner((struct stat *)mc->regs[2], fd, name);
+        if (nr == SYS_statx) owner_x((struct statx *)mc->regs[4], fd, name);
+        if (change.changed) mc->regs[0] = store_owner(fd, name, change.ids);
+        if (nr == SYS_mkdirat) {
+            char guest[PATH_MAX];
+            if (private_name(name, guest)) mc->regs[0] = record_creation(-1, name);
+        }
+    }
     if (count && !mc->regs[0]) {
         if (nr == SYS_newfstatat) ((struct stat *)mc->regs[2])->st_nlink = count;
         if (nr == SYS_statx) ((struct statx *)mc->regs[4])->stx_nlink = count;
@@ -693,6 +782,16 @@ static void dispatch(int sig, siginfo_t *info, void *frame, int spawn_stack) {
         if (!invoke(SYS_rt_sigaction, sig, (long)&fatal, 0, sizeof fatal.mask, 0))
             invoke(SYS_tgkill, pid, tid, sig, 0, 0);
         invoke(SYS_exit_group, 128 + sig, 0, 0, 0, 0);
+        return;
+    }
+    if (info->si_syscall == SYS_prctl) {
+        long rc = invoke(SYS_prctl, mc->regs[0], mc->regs[1], mc->regs[2], mc->regs[3], mc->regs[4]);
+        if (!rc && mc->regs[0] == PR_SET_NO_NEW_PRIVS) {
+            struct identity next = *current_identity();
+            next.no_new_privs = 1;
+            rc = set_identity(&next);
+        }
+        mc->regs[0] = rc;
         return;
     }
     long id_result = credential(info->si_syscall, mc->regs[0], mc->regs[1], mc->regs[2]);
@@ -945,12 +1044,17 @@ void install_dispatch(int root, const char *exe, int inherited, int image_fd) {
         FIELD(instruction_pointer),
         BPF_JUMP(BPF_JMP | BPF_JGT | BPF_K, (unsigned)start, 0, 2),
         BPF_JUMP(BPF_JMP | BPF_JGT | BPF_K, (unsigned)end, 1, 0), PASS,
-        FIELD(nr), WATCH(execve), WATCH(clone), WATCH(clone3),
+        FIELD(nr),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_prctl, 0, 4),
+        FIELD(args[0]),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, PR_SET_NO_NEW_PRIVS, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP | LOCAL_EVENT), PASS,
+        WATCH(execve), WATCH(clone), WATCH(clone3),
         WATCH(linkat), WATCH(mknodat), WATCH(symlinkat), WATCH(inotify_add_watch), WATCH(statfs), WATCH(truncate),
-        WATCH(getxattr), WATCH(setxattr), WATCH(listxattr), WATCH(removexattr),
+        WATCH(fsetxattr), WATCH(fremovexattr), WATCH(getxattr), WATCH(setxattr), WATCH(listxattr), WATCH(removexattr),
         WATCH(lgetxattr), WATCH(lsetxattr), WATCH(llistxattr), WATCH(lremovexattr),
         WATCH(socket), WATCH(sendmsg), WATCH(getsockopt), WATCH(accept), WATCH(connect), WATCH(bind), WATCH(getcwd), WATCH(chdir), WATCH(mkdirat), WATCH(unlinkat),
-        WATCH(renameat), WATCH(renameat2), WATCH(fchmodat), WATCH(fchown), WATCH(fchownat), WATCH(utimensat),
+        WATCH(renameat), WATCH(renameat2), WATCH(fchmodat), WATCH(fchmod), WATCH(fchown), WATCH(fchownat), WATCH(utimensat),
         WATCH(rt_sigprocmask), WATCH(openat), WATCH(fstat), WATCH(newfstatat), WATCH(statx), WATCH(readlinkat),
         WATCH(faccessat), WATCH(faccessat2), WATCH(openat2),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_ioctl, 0, 7),
