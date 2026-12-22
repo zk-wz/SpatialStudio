@@ -1,5 +1,7 @@
 # 真机验证索引
 
+2026-12-22 [微信启动时找不到同目录动态库](device-validation-phase6.md#微信启动时找不到同目录动态库)记录 Debug 退出 127 和入口软链接，修复后运行待验。
+
 2026-12-17：[Shared / Full 图形链路与多窗口容量](graphics-pipeline-and-window-capacity.md) — [本轮复验](graphics-pipeline-and-window-capacity.md#本轮复验)：1.1 工程机离线对局、双窗节流、撤映与退出回收、视频色差及测试范围。另见[首轮优化对照](graphics-pipeline-and-window-capacity.md#优化对照)。
 
 2026-12-16 [工作台 1.1 升级至 261215](device-validation-phase8.md#工作台-11-升级至-261215)：Debug 保留数据覆盖、通用环境暂缓后从设置继续、Wine 按需安装和清理缓存通过。

@@ -1,5 +1,7 @@
 # Spatial Runtime 实施计划
 
+按[子进程与加载器](../design/LINUX-RUNTIME.md#子进程与加载器)处理[微信启动失败](../research/device-validation-phase6.md#微信启动时找不到同目录动态库)。核对启动入口和 ELF 搜索路径，初始装载和子进程重执行共用主程序描述符反查，保留参数及 AppImage 描述符管理。覆盖安装 Debug 后由用户从应用中心打开已安装的微信，确认不再异常退出并显示登录页或主窗。
+
 依据[运行与退出](../design/LINUX-RUNTIME.md#运行与退出)和[验收](../design/LINUX-RUNTIME.md#验收)，先独立安装，再用同一 ARM64 Linux 程序比较文件系统、元数据及设备遍历。参考[前期路线调查](../research/proot-runtime-options.md)的进程内调度思路和 [Linux 6.12 过滤器接口](https://docs.kernel.org/6.12/userspace-api/seccomp_filter.html)，自行实现加载、调度和测试。后续依次处理动态程序与进程生命周期、已有补丁文件表示和身份、图形与 Wine，最后验证升级和回退。当前禁止把微基准当作应用验收。
 
 按[持久主目录硬链接](../design/LINUX-RUNTIME.md#持久主目录硬链接)处理 [DeepSeek Harness 会话故障](phases/phase-6.3.md)。先对照[私有目录原生硬链接证据](../research/device-validation-phase6.md#spatial-runtime-硬链接中断恢复)与挂载分派，再按解析后的挂载选择存储，复用现有名称事务、统计、读取和恢复逻辑。保留数据覆盖安装 Debug，不改环境补丁。由用户验证已有文件、新会话发送、关闭重开续写；同名冲突、并发、目录描述符、最后删除、跨挂载及旧版回退另验。

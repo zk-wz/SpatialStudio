@@ -1,5 +1,11 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## 微信启动时找不到同目录动态库
+
+2026-12-22，Swan 6.3.3，工作台 Debug 1.1.1，通用环境 261215，微信 4.1.13.26-2。用户安装微信后启动提示命令异常退出。通过 scripts/adb-linux.sh 只读查看现有事件和会话错误，18:38:29 启动 /usr/bin/wechat，约 11 毫秒后退出 127，无信号，加载器报告找不到 libandromeda.so。设备入口链接到 /opt/wechat/wechat，同目录有该库。本地同版本包的 ELF 动态段声明依赖该库，RUNPATH 为 `${ORIGIN}`。
+
+静态追踪发现 SRT 将入口名用于 /proc/self/exe，软链接入口目录与主程序目录不同。修复见[子进程与加载器](../design/LINUX-RUNTIME.md#子进程与加载器)。本机复用完整 ARM 构建目录，经 SBK 本地执行 scripts/spatial-build.sh debug checkModuleBoundaries，Debug 覆盖安装成功（--no-launch），原入口显示登录页或主窗口待用户验证。未改动微信、环境和用户数据，无设备临时文件，Release 不在范围内。
+
 ## VS Code 安装中断后修复返回 7007
 
 2026-12-16，Swan 6.3.2，工作台 Debug 1.1，code 1.140.0-8。经授权通过 scripts/adb-linux.sh 只读核对已有安装日志、系统退出记录、本地包数据库、设备暂存包目录清单和文件元数据。未启动应用、重复安装或修改设备，无临时文件需要清理，未涉及 Release。以下为北京时间。

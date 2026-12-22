@@ -32,6 +32,8 @@
 
 ## 子进程与加载器
 
+从应用中心或终端经软链接执行程序时，[读出 /proc/self/exe](https://man7.org/linux/man-pages/man5/proc_pid_exe.5.html) 应得到已打开主程序在客体中的实际路径，使[动态加载器的 $ORIGIN](https://man7.org/linux/man-pages/man8/ld.so.8.html) 指向程序所在目录。启动参数和 AT_EXECFN 保留原调用语义。无法反映射到客体或指向内部硬链接存储时沿用原入口，不暴露存储路径。
+
 共享地址空间且等待子进程执行或退出的 [clone](https://man7.org/linux/man-pages/man2/clone.2.html) 调用中，若子进程有独立栈和信号处理表，SRT 为其系统调用分派临时配置[备用信号栈](https://man7.org/linux/man-pages/man2/sigaltstack.2.html)。客户提供的小栈仍承载客户代码，父线程恢复后释放临时映射。保留父线程和普通线程的信号栈、原始子栈布局及身份继承。
 
 辅助向量 AT_PHDR 指向程序头表在进程中的实际地址。即使 ELF 没有独立的 PT_PHDR，也按[Linux 6.12 装载逻辑](https://github.com/torvalds/linux/blob/v6.12/fs/binfmt_elf.c#L1110-L1119)由覆盖程序头表起点的 PT_LOAD 换算段内偏移，加到该段已重定位的虚拟地址。静态程序和 PIE 共用此规则。

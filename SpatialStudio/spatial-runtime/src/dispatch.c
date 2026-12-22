@@ -199,6 +199,15 @@ static int equals(const char *a, const char *b) {
 #include "semaphores.h"
 #include "peers.h"
 
+// Resolve the selected image before load closes its fd. Keep execfn separate
+// from the path used by the dynamic linker for $ORIGIN.
+const char *executable_path(int fd, const char *entry) {
+    char host[PATH_MAX], guest[PATH_MAX];
+    if (directory_name(fd, host) < 0 || target_store(host) || guest_name(guest, host) <= 0)
+        return entry;
+    return strdup(guest);
+}
+
 int enter_directory(const char *dir) {
     char out[PATH_MAX];
     const char *name = map_at(AT_FDCWD, dir, out, 1);

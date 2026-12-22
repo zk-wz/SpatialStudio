@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+2026-12-22 [微信启动退出 127](../research/device-validation-phase6.md#微信启动时找不到同目录动态库)已按[运行时计划](LINUX-RUNTIME-PLAN.md)修改 SRT 主程序路径解析，Debug 构建、模块边界检查及保留数据覆盖安装成功，原入口待用户复验。
+
 2026-12-16 [工作台 1.1](../../README.md#当前版本与兼容性)开发版已接入通用环境和可选 Wine `261215`。[运行环境更新](SETTINGS-ADVANCED-PLAN.md#运行环境更新)已通过 [Shared 真机验证](../research/device-validation-phase8.md#工作台-11-升级至-261215)，Full 设置窗口交互和商店签名版另验。开发与自动验包见[构建入口](../../AGENTS.md#构建与交付速查)。
 
 2026-12-16 [VS Code 安装中断](../research/device-validation-phase6.md#vs-code-安装中断后修复返回-7007)出现空包记录及截断文件，原修复返回 7007。已扩展空记录识别，Debug 1.1 已安装，待复验。

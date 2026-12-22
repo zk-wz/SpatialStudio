@@ -12,6 +12,7 @@
 
 int attach_peers(const char *source, int leader);
 void setup_identity(const char *state, unsigned long *aux);
+const char *executable_path(int fd, const char *entry);
 int enter_directory(const char *dir);
 int unlink_home(const char *path, const char *middle);
 void setup_paths(const char *root, char **args, int count);
@@ -110,7 +111,9 @@ int main(int argc, char **argv, char **envp) {
     // Electron rewrites argv in place when changing its process title.
     const char *exe = strdup(inherited ? argv[4] : argv[first]);
     int image_fd = -1;
-    Image program = load(inherited ? atoi(argv[2]) : open(argv[2], O_RDONLY), direct ? NULL : &image_fd);
+    int program_fd = inherited ? atoi(argv[2]) : open(argv[2], O_RDONLY);
+    const char *image_path = direct ? exe : executable_path(program_fd, exe);
+    Image program = load(program_fd, direct ? NULL : &image_fd);
     Image interpreter = {0};
     if (program.interp[0]) interpreter = load(openat(root, program.interp + 1, O_RDONLY), NULL);
     unsigned long entry = interpreter.entry ? interpreter.entry : program.entry;
@@ -136,7 +139,7 @@ int main(int argc, char **argv, char **envp) {
     for (int i = 0; i < ne; ++i) initial[n+2+i] = (unsigned long)envp[i];
     memcpy(initial + n + ne + 3, aux, sizeof aux);
     if (cwd && enter_directory(cwd)) fail("cwd");
-    if (!direct) install_dispatch(root, exe, inherited, image_fd);
+    if (!direct) install_dispatch(root, image_path, inherited, image_fd);
     __asm__ volatile("mov sp, %0\n mov x0, xzr\n br %1" :: "r"(initial), "r"(entry) : "x0", "memory");
     __builtin_unreachable();
 }
