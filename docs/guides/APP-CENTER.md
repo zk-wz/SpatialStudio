@@ -10,7 +10,7 @@
 
 ### AppImage
 
-在首页最近使用/推荐应用下方选择「安装 AppImage 应用」，再从 Android 文件管理器或 Linux 主目录选择 `.AppImage`。支持原生 ARM64、Type 2（SquashFS）、带可执行 `AppRun` 和根目录 `.desktop` 的文件。只安装可信来源的软件，安装不会运行包内代码；首次打开时程序拥有当前 Linux 用户的文件访问权限。无需打开跨系统文件互传。
+在应用中心列表顶栏点击刷新按钮左侧的圆圈加号，打开「自行安装」，在弹窗中选择「安装 AppImage 应用」，再从 Android 文件管理器或 Linux 文件管理器选择 `.AppImage`。支持原生 ARM64、Type 2（SquashFS）、带可执行 `AppRun` 和根目录 `.desktop` 的文件。只安装可信来源的软件，安装不会运行包内代码；首次打开时程序拥有当前 Linux 用户的文件访问权限。无需打开跨系统文件互传。
 
 安装只复制所选文件，原件保留。私有副本位于 `~/Applications/<桌面 ID>.AppImage`，安装入口位于 `~/.local/share/applications`。在「应用中心 → 全部」打开；选择相同桌面 ID 的新版文件可更新，详情页可卸载。不会覆盖同名的非托管入口或文件，也不删除应用自己的文档和设置。
 

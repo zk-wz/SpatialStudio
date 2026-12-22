@@ -106,7 +106,7 @@ internal fun SharedImmersiveEntry(
     val showPortal = showArtwork && (!switching || entryAnimation != null)
     val enabled = showArtwork && !switching && canSwitch
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth(.94f).height(222.dp)) {
+        Box(Modifier.fillMaxWidth(.94f).height(188.dp)) {
             if (showPortal) {
                 DisposableEffect(Unit) {
                     onDispose { entryAnimation?.complete(Unit) }

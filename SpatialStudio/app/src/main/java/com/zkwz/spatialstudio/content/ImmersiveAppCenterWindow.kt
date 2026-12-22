@@ -95,7 +95,7 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
                         Spacer(Modifier.width(10.dp))
                     }
                     ManagementPageHeading(stringResource(R.string.management_apps))
-                    if (page == null) StoreListControls(controller, store, installedOnly, query, onboarding,
+                    if (page == null) StoreListControls(graph, store, installedOnly, query, onboarding,
                         directoryUpdate = graph.storeDirectoryUpdate.takeIf { onboarding == null },
                         onInstalled={lessonInstalled=it;onboarding?.installedSelected()}) { query = it }
                 }
@@ -110,19 +110,22 @@ internal fun ImmersiveAppCenterWindow(graph: AppGraph, windowId: WindowId, openA
 
 /** List header shared by the Shared Space app center and its Full Space system window. */
 @Composable
-internal fun RowScope.StoreListControls(controller: StoreController, store: StoreCatalogSnapshot, installedOnly: Boolean, query: String,
+internal fun RowScope.StoreListControls(graph: AppGraph, store: StoreCatalogSnapshot, installedOnly: Boolean, query: String,
     onboarding: AppCenterOnboarding?=null, directoryUpdate: StoreDirectoryUpdate? = null,
-    onInstalled: (Boolean)->Unit=controller::setInstalledOnly,onQuery: (String) -> Unit) {
+    onInstalled: (Boolean)->Unit=graph.storeController::setInstalledOnly,onQuery: (String) -> Unit) {
     Spacer(Modifier.weight(1f))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         ManagementBody(stringResource(R.string.management_installed))
-        WorkspaceSwitch(checked = installedOnly, onCheckedChange = if(onboarding==null)controller::setInstalledOnly else onInstalled,
+        WorkspaceSwitch(checked = installedOnly, onCheckedChange = if(onboarding==null)graph.storeController::setInstalledOnly else onInstalled,
             modifier=Modifier.appCenterLessonTarget(onboarding,AppCenterLessonStep.INSTALLED),
             enabled=onboarding==null || onboarding.ready && onboarding.step==AppCenterLessonStep.INSTALLED)
     }
     Spacer(Modifier.width(16.dp))
-    if(onboarding==null)StoreSearchField(query, { onQuery(it.take(80)) }, stringResource(R.string.management_search_apps), Modifier.width(240.dp))
-    else Box(Modifier.width(240.dp).height(44.dp).background(ManagementSurface,RoundedCornerShape(10.dp)).padding(horizontal=12.dp),
+    if (onboarding == null) {
+        StoreSearchField(query, { onQuery(it.take(80)) }, stringResource(R.string.management_search_apps), Modifier.width(240.dp))
+        Spacer(Modifier.width(8.dp))
+        StoreAppImageInstall(graph)
+    } else Box(Modifier.width(240.dp).height(44.dp).background(ManagementSurface,RoundedCornerShape(10.dp)).padding(horizontal=12.dp),
         contentAlignment=Alignment.CenterStart) {ManagementBody(stringResource(R.string.management_search_apps))}
     if (directoryUpdate != null) {
         Spacer(Modifier.width(8.dp))
