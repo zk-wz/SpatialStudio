@@ -277,8 +277,15 @@ def main(argv: list[str] | None = None) -> int:
     path_parser.add_argument("key")
     subparsers.add_parser("show", help="输出规范化 JSON（不含额外隐式值）")
     subparsers.add_parser("toolchain-values", help="解析全局 Android/JDK/Gradle 路径；本机配置可选")
+    subparsers.add_parser("debug-selection", help="本机测试包选用的应用清单")
     args = parser.parse_args(argv)
     try:
+        if args.command == "debug-selection":
+            path = config_path(args.config)
+            settings = load_config(path).data.get("appcenter", {}) if path.is_file() else {}
+            if settings.get("debug_packages"):
+                print(settings.get("debug_selection", ""))
+            return 0
         if args.command == "toolchain-values":
             path = config_path(args.config)
             config = load_config(path) if path.is_file() else None

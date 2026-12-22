@@ -11,7 +11,9 @@ use runtime_ipc::WindowId;
 use smithay::backend::input::{Axis, AxisSource, ButtonState, InputTime, KeyState};
 use smithay::desktop::WindowSurfaceType;
 use smithay::input::keyboard::KeyboardHandle;
-use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle};
+use smithay::input::pointer::{
+    AxisFrame, ButtonEvent, MotionEvent, PointerHandle, RelativeMotionEvent,
+};
 use smithay::input::SeatState;
 use smithay::output::Output;
 use smithay::reexports::wayland_server::backend::{
@@ -828,19 +830,31 @@ impl CoreState {
         })
     }
 
-    fn ensure_pointer_focus(&mut self, window_id: &WindowId, time_ms: u32) {
+    fn send_pointer_motion(&mut self, window_id: &WindowId, time_ms: u32) {
         let (x, y) = self.last_pointer;
         let target = self.pointer_focus_at(window_id, x, y);
-        let event = MotionEvent {
-            location: Point::from((x, y)),
-            serial: self.next_serial(),
-            // Keep synthesized focus motion on the caller's Android uptime
-            // clock. Mixing compositor-relative now_ms() with
-            // MotionEvent.eventTime makes protocol timestamps jump backwards
-            // around a button event.
-            time: InputTime::from_millis(time_ms),
-        };
         let pointer = self.pointer.clone();
+        let location = Point::from((x, y));
+        let time = InputTime::from_millis(time_ms);
+        // A surface transition establishes a new coordinate origin. Within a
+        // surface, pair each position (including scroll re-positioning) with
+        // its delta so Xwayland keeps motion and axes on one XI2 device.
+        if let Some((surface, _)) = &target {
+            if pointer.current_focus().as_ref() == Some(surface) {
+                let delta = location - pointer.current_location();
+                pointer.relative_motion(
+                    &mut *self,
+                    target.clone(),
+                    &RelativeMotionEvent {
+                        delta,
+                        // Host positions already include pointer acceleration.
+                        delta_unaccel: delta,
+                        time,
+                    },
+                );
+            }
+        }
+        let event = MotionEvent { location, serial: self.next_serial(), time };
         pointer.motion(&mut *self, target, &event);
     }
 
@@ -946,13 +960,7 @@ impl CoreState {
                     self.pointer_trace_pending = true;
                 }
                 self.last_pointer = (x, y);
-                let focus = self.pointer_focus_at(&window_id, x, y);
-                let event = MotionEvent {
-                    location: Point::from((x, y)),
-                    serial: self.next_serial(),
-                    time: InputTime::from_millis(time_ms),
-                };
-                pointer.motion(&mut *self, focus, &event);
+                self.send_pointer_motion(&window_id, time_ms);
             }
             InputEvent::PointerButton {
                 window_id,
@@ -991,7 +999,7 @@ impl CoreState {
                     }
                 }
                 if !self.is_embedded(&window_id) {
-                    self.ensure_pointer_focus(&window_id, time_ms);
+                    self.send_pointer_motion(&window_id, time_ms);
                 }
                 if pressed {
                     // popup grab dismissal: press outside the topmost popup

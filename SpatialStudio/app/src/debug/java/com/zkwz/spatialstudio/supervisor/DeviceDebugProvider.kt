@@ -308,12 +308,28 @@ class DeviceDebugProvider : ContentProvider() {
                     writeResultAsync(result,output)
                 }
             }
-            "chinese_ime_type_test", "chinese_ime_commit_test", "chinese_ime_state", "chinese_ime_choose_first", "chinese_ime_toggle", "capture-chinese-ime" -> {
+            "chinese_ime_focus_test", "chinese_ime_hardware_test", "chinese_ime_space_test", "chinese_ime_type_test", "chinese_ime_commit_test", "chinese_ime_state", "chinese_ime_choose_first", "chinese_ime_toggle", "capture-chinese-ime" -> {
                 val id = WindowId(requireWindowId(extras?.getString("window_id")))
                 Handler(Looper.getMainLooper()).post {
                     val host = (requireContext().applicationContext as SpatialApplication).graph.windowHost
+                    val compositor = (requireContext().applicationContext as SpatialApplication).graph.compositorHost
                     val output = when (method) {
-                        "chinese_ime_state" -> DebugLinuxWindowCapture.chineseState(host, id).put("result", "ok")
+                        "chinese_ime_state" -> DebugLinuxWindowCapture.chineseState(host, id).put("result", "ok").also { result ->
+                            compositor.qtEditorStatus(id).forEach { (key, value) -> result.put(key, value) }
+                        }
+                        "chinese_ime_focus_test" -> {
+                            compositor.onFocus(id, true)
+                            JSONObject().put("result", "ok")
+                        }
+                        "chinese_ime_hardware_test", "chinese_ime_space_test" -> {
+                            val active = compositor.qtEditorStatus(id)["qtMatched"] == true
+                            val scans = if (method == "chinese_ime_space_test") listOf(57) else listOf(49, 23, 35, 30, 24)
+                            if (active) for (scan in scans) {
+                                compositor.onKey(id, scan, true, android.os.SystemClock.uptimeMillis())
+                                compositor.onKey(id, scan, false, android.os.SystemClock.uptimeMillis())
+                            }
+                            JSONObject().put("result", if (active) "ok" else "target_unavailable")
+                        }
                         "capture-chinese-ime" -> DebugLinuxWindowCapture.captureChineseCandidate(requireContext(), host, id, requestId)
                         else -> {
                             val accepted = when(method) {

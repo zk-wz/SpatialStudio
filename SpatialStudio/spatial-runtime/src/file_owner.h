@@ -177,6 +177,10 @@ static long open_owned(struct link_lock *lock, int nr, long dir, const char *pat
     char guest[PATH_MAX];
     if ((bits & O_PATH) || (!(bits & O_CREAT) && !temporary) || !private_name(path, guest))
         return invoke_link(lock, nr, dir, path, flags, mode, size);
+    // Name-based link stores cannot publish an unnamed inode through
+    // /proc/self/fd. Let clients use a named temporary and atomic rename.
+    // O_EXCL explicitly asks for an inode that cannot be published.
+    if (temporary && lock->store && !(bits & O_EXCL)) return -EOPNOTSUPP;
     long exclusive = bits | (temporary ? 0 : O_EXCL);
     struct open_how copy;
     if (modern) {

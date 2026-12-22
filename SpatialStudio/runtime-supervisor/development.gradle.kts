@@ -34,6 +34,22 @@ val prepareGuestAudio = tasks.register<Exec>("prepareGuestAudio") {
 }
 tasks.named("preBuild").configure { dependsOn(prepareGuestAudio) }
 
+val buildWpsPopup = tasks.register<Exec>("buildWpsPopup") {
+    dependsOn(":app:prepareInitialBuildSysroot")
+    val source = rootProject.file("../AppCenterServer/apps/wps-office/popup.c")
+    val sysroot = rootProject.file("../tools/arch-arm-sysroot")
+    val library = layout.buildDirectory.file("generated/guest-preloads/guest-preloads/wps-popup.so").get().asFile
+    inputs.file(source)
+    inputs.dir(sysroot.resolve("usr/include/xcb"))
+    inputs.file(sysroot.resolve("usr/lib/libxcb.so"))
+    outputs.file(library)
+    workingDir(rootProject.file(".."))
+    commandLine("bash", "-c", """source scripts/lib/linux-common.sh && exec zig cc "$@" """,
+        "zig", "-target", "aarch64-linux-gnu.2.38", "-idirafter", sysroot.resolve("usr/include").path,
+        "-O2", "-s", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror", source.path, sysroot.resolve("usr/lib/libxcb.so").path, "-o", library.path)
+}
+tasks.named("preBuild").configure { dependsOn(buildWpsPopup) }
+
 val buildAddressMonitor = tasks.register<Exec>("buildAddressMonitor") {
     val source = rootProject.file("../native/guest-network/address-monitor.c")
     val library = layout.buildDirectory.file("generated/guest-network/guest-tools/address-monitor.so").get().asFile
@@ -47,6 +63,7 @@ val buildAddressMonitor = tasks.register<Exec>("buildAddressMonitor") {
 tasks.named("preBuild").configure { dependsOn(buildAddressMonitor) }
 
 extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/guest-preloads"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/guest-network"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/file-associations"))
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/guest-audio"))

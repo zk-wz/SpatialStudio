@@ -32,6 +32,7 @@ data_dir = "downloads/appcenter/catalog"
 release_id = "gitcode-app-dev"
 # 仅 Debug：按包名指定 USB 下载目标；其余包使用 GitCode，目录 OTA 保留指定包。
 debug_packages = []
+# debug_selection = "AppCenterServer/apps/client-versions/1.0.69.json"
 
 # 可选，Debug APK 只编入公开分发 origin。
 # [appcenter_ota]

@@ -169,3 +169,5 @@ Stage持有一份Host PC控制器，现有tick同步实际连接/IME可见状态
 2026-12-12 依据[按键配对与长按](../design/UNIFIED-INPUT-METHOD.md#linux-按键配对与长按)和[Wayland 键盘协议](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_keyboard)，先保留首按的输入法归属，再移除与 Smithay 0.7.0 repeat_info 并行的定时按下。核对跨编辑区松键、单次新建和长按退格，终端英文与拼音另行复验。
 
 本次现场反馈单次 Ctrl+N 打开 251 个新文件。最初事件计数增加 4，其中 2 个未启用输入法，随后编辑器反复重置。日志不含键值，无法逐键还原。已修正直通按下后启用输入法会截走松键的问题。拼音提交按 text-input-v3 的 done 语义由提交替换预编辑，保留有后续组合时的新预编辑。Debug 模块边界、构建、保留数据仅安装通过。整理时复跑 ChineseInputControllerTest，24 项通过。
+
+按[X11 下的 Qt 编辑器](../design/UNIFIED-INPUT-METHOD.md#x11-下的-qt-编辑器)先确认套件插件与总线，再将焦点和返回事件接入现有编辑端点。按需从 APK 部署前端，共用私有 Python 绑定与原有同 UID、帧长和描述符约束。用 WPS 空白编辑器复验，云文档登录状态与配置提交单独跟踪。

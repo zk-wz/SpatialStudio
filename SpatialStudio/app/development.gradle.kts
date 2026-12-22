@@ -13,6 +13,7 @@ tasks.named("preBuild") { dependsOn(prepareSpatialEnvironments) }
 val imeBridgeAssets = layout.buildDirectory.dir("generated/ime-bridge-assets")
 val prepareImeBridge by tasks.registering(Sync::class) {
     from(rootProject.file("../scripts/guest-ime/helper.py")) { into("guest-bin"); rename { "spatial-ime-helper.py" } }
+    from(rootProject.file("../scripts/guest-ime/qt_frontend.py")) { into("guest-bin") }
     into(imeBridgeAssets)
 }
 tasks.named("preBuild") { dependsOn(prepareImeBridge) }

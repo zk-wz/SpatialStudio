@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-12-22",
+  "selection": "AppCenterServer/apps/client-versions/1.0.69.json",
+  "catalog": {
+    "apps": [
+      {
+        "appId": "wps-office",
+        "categories": [
+          "Office",
+          "WordProcessor"
+        ],
+        "desktopId": "wps-office-prometheus.desktop",
+        "extraPackages": [],
+        "homepage": "https://365.wps.cn/download365",
+        "iconResource": "store_wps_office",
+        "launchProfileId": "wps-office-v1",
+        "license": "LicenseRef-WPS-EULA",
+        "packageName": "wps-office",
+        "version": "12.1.2.26885-1"
+      }
+    ],
+    "architecture": "aarch64",
+    "channel": "testing",
+    "minimumApkVersion": 1,
+    "environmentVersion": "261105",
+    "rootfsVersion": "20260815",
+    "runtimeId": "arch-arm-20260815-overlay-v1",
+    "schemaVersion": 6
+  },
+  "bundles": [
+    {
+      "packageName": "wps-office",
+      "version": "12.1.2.26885-1",
+      "filename": "wps-office-12.1.2.26885-1-79d2acd5abd5e11f-aarch64.tar.gz",
+      "size": 1324999986,
+      "sha256": "e1b51b060bff1a449fa6b886658156df84834fb58842590b8a8d7c0a1d3c5030",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-12-22/wps-office-12.1.2.26885-1-79d2acd5abd5e11f-aarch64.tar.gz"
+    }
+  ]
+}

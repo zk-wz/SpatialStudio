@@ -1045,6 +1045,23 @@ class RuntimeSupervisor internal constructor(
         return true
     }
 
+    // Only APK-owned asset names become paths. Replace by rename so an
+    // already running process can keep its original shared library mapped.
+    internal fun prepareGuestPreloads(requested: List<String>) {
+        for (name in context.assets.list("guest-preloads").orEmpty()) {
+            if ("/run/spatialdesktop/$name" !in requested) continue
+            val stage = File.createTempFile("preload-", ".tmp", paths.runtime)
+            try {
+                context.assets.open("guest-preloads/$name").use { input ->
+                    stage.outputStream().use(input::copyTo)
+                }
+                Files.move(stage.toPath(), File(paths.runtime, name).toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } finally {
+                stage.delete()
+            }
+        }
+    }
+
     internal val networkMonitor = GuestNetworkMonitor(context, paths.runtime)
 
     private fun cleanupSocketFile() {

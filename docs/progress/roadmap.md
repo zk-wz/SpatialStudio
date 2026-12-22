@@ -398,7 +398,7 @@ AppImage/Flatpak 不作为首版主线；具体高价值应用需要时另做兼
 |6.1|来源包管理/启动|进行中；已有真实安装管理，完整来源/事务故障与最终来源验收仍开放|[Phase 6.1](phases/phase-6.1.md)|
 |6.2|维护/退出/恢复|进行中；ARM故障恢复未闭合，home/发布集合完整恢复尚未实施|[Phase 6.2](phases/phase-6.2.md)|
 |6.3|逐款应用供给|进行中；每款/每版本独立审核，不由少数应用通过标全体完成|[Phase 6.3](phases/phase-6.3.md)|
-|7|可选XWayland|未开始；产品路径未启用，G6未通过，不阻塞Wayland-only功能范围|[Phase 7](phases/phase-7.md)|
+|7|可选XWayland|WPS Debug [演示滚轮复验通过](../research/device-validation-phase6.md#wps-滚轮与图片预览)及[演示下拉、工具栏及图片预览附着](../research/device-validation-phase6.md#wps-弹出控件和分组对话框)，G6 未通过，不阻塞 Wayland-only 功能范围|[Phase 7](phases/phase-7.md)|
 |8|发布/升级/供应链|进行中；已有制品和Debug静态交付，恢复/中断/空间及正式Release验收未闭合|[Phase 8](phases/phase-8.md)|
 |9|共存性能/长稳|发布级联合验收未开始；已有局部性能优化不等于热稳、共存及最终用户验收|[Phase 9](phases/phase-9.md)|
 

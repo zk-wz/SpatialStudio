@@ -597,7 +597,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     Events.SETTINGS_STATE, result = "degraded", fields = mapOf("reason" to "guest_locale_unavailable")) },
             )
             val credentialSession = com.zkwz.spatialstudio.supervisor.GuestCredentialSession(this, supervisor, remoteEnvironment.payload::open)
+            val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), remoteEnvironment.payload::open, supervisor,
+                helperAsset = { assets.open("guest-bin/spatial-ime-helper.py") })
+            compositorHost.qtOutput = guestIme::sendQt
             val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor,
+                prepareQtInput = {
+                    guestIme.prepareQt(appScope, { assets.open("guest-bin/qt_frontend.py") }, compositorHost::qtEditor)
+                },
                 languageEnvironment = guestLocale::environment,
                 usesChromium = { argv -> com.zkwz.spatialstudio.catalog.ChromiumLaunch.looksLike(argv, rootfsManager.liveRootfsDir()) },
                 codecEnvironment = { codecBroker.environment() },
@@ -605,13 +611,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 ensureCredentials = credentialSession::ensureReady) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }
-            val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), remoteEnvironment.payload::open, supervisor,
-                helperAsset = { assets.open("guest-bin/spatial-ime-helper.py") })
             chineseInput = com.zkwz.spatialstudio.windowhost.ChineseInputController(appScope, guestIme::exchange,
                 forward = { id, scan, pressed, time ->
                     com.zkwz.spatialstudio.compositor.CompositorNative.nativeKey(id.raw, scan, pressed, time.toInt())
                 },
-                preedit = compositorHost::imePreedit, commit = { com.zkwz.spatialstudio.compositor.CompositorNative.nativeImeCommit(it) },
+                preedit = compositorHost::imePreedit, commit = compositorHost::imeCommitDirect,
                 reportFailure = { StructuredLog.event(LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
                     result = "degraded", fields = mapOf("reason" to "chinese_input_unavailable")) },
                 canDiscover = { supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING },
@@ -839,6 +843,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                         state != com.zkwz.spatialstudio.supervisor.SessionState.STARTING) {
                         kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {chineseInput?.runtimeStopped()}
                         guestIme.disconnect()
+                        kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { compositorHost.qtEditor(null) }
                         credentialSession.disconnect()
                         if (codecBrokerDelegate.isInitialized()) codecBroker.close()
                     }

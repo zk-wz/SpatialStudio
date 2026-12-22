@@ -29,6 +29,10 @@ source scripts/lib/linux-common.sh
 configure_java_proxy
 if [[ $1 == debug ]]; then
     shift
+    selection="$(python3 scripts/lib/project_config.py debug-selection)"
+    if [[ -n $selection ]]; then
+        set -- "-PappCenterSelection=$selection" "$@"
+    fi
     exec SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug "$@"
 fi
 

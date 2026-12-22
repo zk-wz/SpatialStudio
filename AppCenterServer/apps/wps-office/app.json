@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "id": "wps-office",
+  "packageName": "wps-office",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "wps-office",
+      "desktopId": "wps-office-prometheus.desktop",
+      "packageName": "wps-office",
+      "launchProfileId": "wps-office-v1",
+      "homepage": "https://365.wps.cn/download365",
+      "license": "LicenseRef-WPS-EULA"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "wps-office",
+      "desktopId": "wps-office-prometheus.desktop",
+      "packageName": "wps-office",
+      "validation": "unverified"
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "wps-office",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "wps-office"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "wps-office",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "wps-office"
+    ]
+  },
+  "adaptation": "官方 ARM64 Deb 保留套件主入口及各组件的文件关联。内置 Qt 5.12.12 Kso 仅提供 xcb 平台插件，由套件命令按需启动独立的 Xwayland 和 xwayland-satellite 依赖。套件入口通过 wps-popup.so 按 Qt 窗口角色、X11 分组和可见父链处理临时浮层与分组对话框。排除另附的 WPS 协作客户端。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "wps-office-prometheus.desktop",
+      "summary": "文字、表格、演示和 PDF",
+      "description": "金山办公的办公套件，可编写文档、处理电子表格、制作演示文稿和阅读 PDF 文件。",
+      "descriptionSources": [
+        "https://365.wps.cn/download365"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "12.1.2.26885-1": "12.1.2.26885"
+      },
+      "attributes": {
+        "categories": [
+          "Office",
+          "WordProcessor"
+        ],
+        "launch": {
+          "backend": "native-wayland",
+          "execOverride": [
+            "/usr/bin/env",
+            "QT_IM_MODULE=fcitx5",
+            "LD_PRELOAD=/run/spatialdesktop/libspatial-address-monitor.so:/run/spatialdesktop/wps-popup.so:/usr/lib/libm.so.6:/usr/lib/libfreetype.so.6",
+            "/usr/bin/wps"
+          ],
+          "windowComment": "文字、表格、演示和 PDF",
+          "guestIcon": "wps-office2023-kprometheus"
+        },
+        "windowResize": {
+          "enabled": false
+        },
+        "launchNotice": {
+          "enabled": false
+        },
+        "resourceIntensive": false,
+        "openFromCenter": true,
+        "communityClient": false,
+        "installationRequirements": {
+          "enabled": false
+        },
+        "defaultFileHandler": {
+          "enabled": false
+        }
+      },
+      "name": "WPS Office",
+      "iconResource": "store_wps_office",
+      "translations": {
+        "en": {
+          "name": "WPS Office",
+          "summary": "Documents, spreadsheets, presentations and PDFs",
+          "description": "Create documents, work with spreadsheets, prepare presentations and read PDF files with the office suite from Kingsoft Office."
+        }
+      }
+    }
+  ]
+}

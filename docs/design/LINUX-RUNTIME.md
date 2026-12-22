@@ -32,7 +32,7 @@
 
 ## 子进程与加载器
 
-从应用中心或终端经软链接执行程序时，[读出 /proc/self/exe](https://man7.org/linux/man-pages/man5/proc_pid_exe.5.html) 应得到已打开主程序在客体中的实际路径，使[动态加载器的 $ORIGIN](https://man7.org/linux/man-pages/man8/ld.so.8.html) 指向程序所在目录。启动参数和 AT_EXECFN 保留原调用语义。无法反映射到客体或指向内部硬链接存储时沿用原入口，不暴露存储路径。
+从应用中心或终端经软链接执行程序时，[读出 /proc/self/exe](https://man7.org/linux/man-pages/man5/proc_pid_exe.5.html) 应得到已打开主程序在客体中的实际路径，使[动态加载器的 $ORIGIN](https://man7.org/linux/man-pages/man8/ld.so.8.html) 指向程序所在目录。读取 /proc/self/exe 和以当前进程数字 PID 指定的 /proc/<pid>/exe 时应得到相同结果，fork 后按实际调用者识别。其他进程的链接继续由内核裁决。启动参数和 AT_EXECFN 保留原调用语义。无法反映射到客体或指向内部硬链接存储时沿用原入口，不暴露存储路径。
 
 共享地址空间且等待子进程执行或退出的 [clone](https://man7.org/linux/man-pages/man2/clone.2.html) 调用中，若子进程有独立栈和信号处理表，SRT 为其系统调用分派临时配置[备用信号栈](https://man7.org/linux/man-pages/man2/sigaltstack.2.html)。客户提供的小栈仍承载客户代码，父线程恢复后释放临时映射。保留父线程和普通线程的信号栈、原始子栈布局及身份继承。
 
@@ -71,6 +71,10 @@ Spatial Runtime（SRT）是唯一产品后端。Debug 和 Release 由同一 spat
 ### 已安装的硬链接
 
 旧环境在系统根的 .l2s 保存共享数据，应用目录的多个名字指向一个中间链接，数据文件名末尾四位记录引用数。按现有布局读写，保留原文件的数据和 inode。按 [linkat](https://man7.org/linux/man-pages/man2/linkat.2.html)、[rename](https://man7.org/linux/man-pages/man2/rename.2.html)、[unlink](https://man7.org/linux/man-pages/man2/unlink.2.html) 区分新增名称、覆盖、删除及打开描述符，普通软链接保持原语义。系统根和持久 /home 分别管理本挂载的硬链接，原生宿主绑定和其他挂载不接管。操作失败时回退未提交的变更。多进程并发与中途杀进程的恢复另验。
+
+### 临时文件发布
+
+系统根和持久主目录采用名称事务模拟硬链接，无法发布无名 inode。对请求后续可发布的 [O_TMPFILE](https://man7.org/linux/man-pages/man2/open.2.html) 报告 EOPNOTSUPP，让 [Qt 临时文件](https://codebrowser.dev/qt5/qtbase/src/corelib/io/qtemporaryfile.cpp.html) 等调用者在目标目录创建具名文件并原子改名。O_EXCL 明确禁止发布的匿名文件仍由内核提供。保留目录权限、跨挂载拒绝及原有硬链接事务。
 
 ### 持久主目录硬链接
 

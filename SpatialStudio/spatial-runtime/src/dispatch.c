@@ -448,6 +448,22 @@ static __attribute__((noinline)) void two_names(mcontext_t *mc, int nr, long dir
     return;
 }
 
+static int own_executable_link(const char *path) {
+    if (!prefix_at(path, "/proc", 5) || path[5] != '/') return 0;
+    const char *entry = path + 6;
+    if (equals(entry, "self/exe")) return 1;
+    const char *end = entry;
+    while (*end >= '0' && *end <= '9') ++end;
+    if (end == entry || !equals(end, "/exe")) return 0;
+    // A fork can inherit this image, so compare against the caller at read time.
+    long pid = invoke(SYS_getpid, 0, 0, 0, 0, 0);
+    while (pid && end > entry) {
+        if (*--end != '0' + pid % 10) return 0;
+        pid /= 10;
+    }
+    return !pid && end == entry;
+}
+
 static __attribute__((noinline)) void read_proc_link(mcontext_t *mc, long dir, const char *path) {
     char target[PATH_MAX], guest[PATH_MAX];
     long n = invoke(SYS_readlinkat, dir, (long)path, (long)target, PATH_MAX - 1, 0);
@@ -596,7 +612,7 @@ static __attribute__((noinline)) void file_call(mcontext_t *mc, int nr) {
         return;
     }
     const char *path = (const char *)mc->regs[1];
-    if (nr == SYS_readlinkat && equals(path, "/proc/self/exe")) {
+    if (nr == SYS_readlinkat && own_executable_link(path)) {
         char *dst = (char *)mc->regs[2];
         size_t n = 0;
         while (n < mc->regs[3] && guest_exe[n]) { dst[n] = guest_exe[n]; n++; }

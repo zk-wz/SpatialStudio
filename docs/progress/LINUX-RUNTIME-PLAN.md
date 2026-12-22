@@ -1,5 +1,7 @@
 # Spatial Runtime 实施计划
 
+按[子进程与加载器](../design/LINUX-RUNTIME.md#子进程与加载器)处理[WPS 主程序查找同目录库失败](../research/device-validation-phase6.md#wps-启动无窗口)。将当前进程数字 PID 的 exe 链接读取与 self 共用同一客体路径及截断规则，保留其他进程行为。Debug 覆盖安装后复验已安装的 WPS。
+
 根据用户连续执行 sudo su 时报告的 /run/sudo/ts 属主错误，按[终端文件身份和重复认证](../design/LINUX-RUNTIME.md#终端文件身份和重复认证)修正旧系统运行目录映射，已完成[原目录与终端缓存复验](../research/device-validation-phase6.md#sudo-旧时间戳目录与终端缓存)，覆盖连续认证、失效及不同终端隔离。
 
 按[受管文件身份与原生 sudo](../design/LINUX-RUNTIME.md#受管文件身份与原生-sudo)处理[认证前退出](../research/device-validation-phase6.md#原生-sudo-在认证前退出)。2026-12-22 已接入包记录、SRT 执行身份和会话 PTY 归属，通过[真机交互验证](../research/device-validation-phase6.md#原生-sudo-交互认证)后制作 261215 → 261222 通用补丁，已在隔离目录复验本地成品。已公开发布、匿名回读并更新通用清单，Debug 覆盖安装后已读回目标版本。[升级后功能复核](../research/device-validation-phase6.md#原生-sudo-升级后功能复核)确认设备已到 261222。按[终端文件身份和重复认证](../design/LINUX-RUNTIME.md#终端文件身份和重复认证)先区分目标身份和调用者，再统一文件元数据与访问语义，最后在隔离目录对照普通用户、sudo、sudoedit 及直接 su。更新 APK 内 SRT 与 guest-init 后，[Debug 隔离复验](../research/device-validation-phase6.md#sudo-文件权限与重复认证复验)通过 sudo su 单次认证、sudoedit 写回及文件写权限检查。设置页交互过程和首次安装待验。
@@ -169,3 +171,7 @@ scripts/adb-linux.sh shell am instrument -w -e suite apps-soak com.zkwz.spatials
 ## Shared Space 环境传输与恢复
 
 依据[环境传输与恢复](../design/LINUX-RUNTIME.md#shared-space-环境传输与恢复)。2026-12-14，设备 incremental 20261204022939，独立 Debug 首次下载在 12:10:25 引导容器转后台后约 5 秒失去联网放行，已收 258719466 字节，随后读连接失败且三个备用源解析失败。12:10:50 恢复放行时请求已经失败。先将系统网络调度与断点恢复接到公共下载器，再在本地步骤之间等待前台，区分下载错误与环境损坏并更新提示。依据 [Android UIDT](https://developer.android.com/develop/background-work/background-tasks/uidt) 和 [NetworkCallback](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback)。手测失焦、实际进入后台、断网恢复、用户停止、前台安装、镜像错误和空间不足。系统是否允许后台持续传输须以目标设备复验。
+
+按[普通应用网络接口发现](../design/GUEST-IDENTITY.md#普通应用网络接口发现)复用地址快照，在受管图形入口准备配方指定的观察库。WPS 主入口优先使用系统 libm 和 FreeType，复验首帧及进程存活。
+
+按[临时文件发布](../design/LINUX-RUNTIME.md#临时文件发布)修正名称事务挂载可声明的能力，在 WPS 实际配置目录用独立空文件复验厂商 Qt 的写入和提交。

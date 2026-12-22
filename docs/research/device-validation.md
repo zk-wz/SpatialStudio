@@ -1,5 +1,7 @@
 # 真机验证索引
 
+2026-12-22 [WPS 启动无窗口](device-validation-phase6.md#wps-启动无窗口)，Debug 已复验至首次启动窗口，后续见输入及云文档。
+
 2026-12-22 [原生 sudo 交互认证](device-validation-phase6.md#原生-sudo-交互认证)通过 Debug 隔离验证，包括授权、拒绝、PTY 复用和 261222 本地补丁。261222 已公开发布并回读 Debug 内置清单，[升级后功能复核](device-validation-phase6.md#原生-sudo-升级后功能复核)确认已到 261222。更新 APK 内 SRT 与 guest-init 后，[Debug 隔离复验](device-validation-phase6.md#sudo-文件权限与重复认证复验)通过 sudo su 单次认证、sudoedit 写回及文件写权限检查。后续修复旧 /run 属主映射，[旧时间戳目录和终端缓存](device-validation-phase6.md#sudo-旧时间戳目录与终端缓存)通过真机复验。
 
 2026-12-22 [微信启动时找不到同目录动态库](device-validation-phase6.md#微信启动时找不到同目录动态库)记录 Debug 退出 127 和入口软链接，修复后运行待验。
@@ -1208,3 +1210,9 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 2026-11-17的[Shared修饰键预选修订](device-validation-phase6.md#shared全功能修饰键预选与组合投递静态修订)：本地预选与有效端点投递分开，首次绑定来源保留意图，虚拟组合固定来源发送；Debug/规格源码/静态及保留数据仅安装通过，无运行测试，具体来源/普通字母补充及原操作复验仍开放。
 
 2026-11-17的[Shared Firefox Ctrl+A失败修订](device-validation-phase6.md#shared-firefox-ctrla复验失败后的应用按键目标修订)：用户明确上一版预选修订无效、Full同命令可用；Shared把原文本启用门槛从按键目标移至literal，真实应用激活记录来源，无目标二次点击也能取消Ctrl。Debug/规格源码/静态及保留数据仅安装完成，无运行测试，原故障仍待用户复验。
+
+2026-12-22 [WPS 输入及云文档](device-validation-phase6.md#wps-输入及云文档)，物理键拼音选词落字及两类云文档打开通过，重叠弹窗仍待处理。
+
+2026-12-22 [WPS 滚轮与图片预览](device-validation-phase6.md#wps-滚轮与图片预览)，XI2 指针来源切换已定位，同帧相对运动修复后演示滚轮复验通过，预览隐藏父窗已复现。
+
+2026-12-22 [WPS 弹出控件和分组对话框](device-validation-phase6.md#wps-弹出控件和分组对话框)，字体、字号、右键工具栏和图片预览均在演示主窗内显示。

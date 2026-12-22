@@ -297,6 +297,37 @@ def install_vendor_desktop(stage, app, lock):
                      if 'WebBrowser' in row['categories'] else ''))
 
 
+def install_xwayland_commands(stage, app, commands):
+    folder = inside('usr/lib/' + app['packageName'], stage)
+    folder.mkdir(parents=True, exist_ok=True)
+    launcher = folder / 'xwayland-launch.py'
+    launcher.write_bytes(Path(__file__).with_name(launcher.name).read_bytes())
+    launcher.chmod(0o755)
+    for name in commands:
+        command = inside('usr/bin/' + name, stage)
+        program = command.rename(folder / command.name)
+        argv = shlex.join('/' + path.relative_to(stage).as_posix() for path in (launcher, program))
+        command.write_text(f'#!/bin/sh\nexec {argv} "$@"\n')
+        command.chmod(0o755)
+
+
+def deb_payload_filter(build):
+    excluded = tuple(build.get('excludePaths', []))
+    links = build.get('relativeLinks', {})
+
+    def select(member, destination):
+        name = member.name.removeprefix('./')
+        if member.issym() and links.get(name) == member.linkname:
+            member = copy.copy(member)
+            member.linkname = posixpath.relpath(member.linkname.lstrip('/'), posixpath.dirname(name))
+        member = tarfile.data_filter(member, destination)
+        if any(name == path or name.startswith(path + '/') for path in excluded):
+            return None
+        return member
+
+    return select
+
+
 def build(app, lock, work, config, directory=None):
     from build_app import download
     source = lock['source']
@@ -318,7 +349,7 @@ def build(app, lock, work, config, directory=None):
         proc = subprocess.Popen(['dpkg-deb', '--fsys-tarfile', str(archive)], stdout=subprocess.PIPE)
         try:
             with tarfile.open(fileobj=proc.stdout, mode='r|') as tar:
-                tar.extractall(stage, filter='data')
+                tar.extractall(stage, filter=deb_payload_filter(lock['build']))
         finally:
             proc.stdout.close()
             if proc.wait() != 0:
@@ -337,6 +368,8 @@ def build(app, lock, work, config, directory=None):
     stage_policies(stage, lock)
     install_command_entries(stage, lock)
     install_helper_environment(stage, lock)
+    if commands := lock['build'].get('xwaylandCommands'):
+        install_xwayland_commands(stage, app, commands)
     if source['format'] in ('tar.gz', 'tar.xz'):
         install_vendor_desktop(stage, app, lock)
     from desktop_metadata import stage_desktop_metadata

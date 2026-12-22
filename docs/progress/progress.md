@@ -1,5 +1,7 @@
 # SpatialStudio 当前进展
 
+2026-12-22 [WPS Office ARM64](phases/phase-6.3.md) 12.1.2.26885-1 已接入按需 XWayland。配套 Debug 修复启动、中文输入、配置提交、滚轮和浮层归属，字体下拉和图片预览已在主窗内显示。重叠模态窗口的点击目标仍待定位。详见[适配记录](../../AppCenterServer/docs/wps-release-20261222.md)。
+
 2026-12-22 [原生 sudo](../research/device-validation-phase6.md#原生-sudo-交互认证)已完成 SRT 修改、Debug 构建与保留数据安装，交互认证及拒绝路径通过。已制作[261222 增量包](../../environment-patches/261222/README.md)并在真机隔离目录验证。已上传 GitCode 并匿名完整核对。[升级后复核](../research/device-validation-phase6.md#原生-sudo-升级后功能复核)确认 Debug 已到 261222，常用提权和缓存通过。更新 APK 内 SRT 与 guest-init 后，[Debug 隔离复验](../research/device-validation-phase6.md#sudo-文件权限与重复认证复验)通过 sudo su 单次认证、sudoedit 写回及文件写权限检查。后续修复旧 /run 属主映射，[旧时间戳目录和终端缓存](../research/device-validation-phase6.md#sudo-旧时间戳目录与终端缓存)通过真机复验。
 
 2026-12-22 工作台版本升至 1.1.2（versionCode 4）。[应用中心 OTA](../design/APP-CENTER-OTA.md) 已发布独立的 1.1.1 和 1.1.2 目录，显示版本与各自工作台版本相同。默认、1.0、1.1 和 1.1.1 移除微信，1.1.2 保留。五份公开目录均已回读，条件请求均返回 304。旧版用户确认应用目录后生效，已装应用和数据保留。
@@ -1555,7 +1557,7 @@ Full 导航球右侧默认应用快捷启动，第二页放置小组件和找回
 |---|---|---|
 |Phase 1～5|既有底座已完成|完成只覆盖当时基线，不转授新版本Release/长稳|
 |Phase 6及6.1/6.2/6.3|进行中，已有可用Debug闭环和部分真实证据|基础验收、ARM故障恢复、完整home恢复及逐款应用审核仍有未闭合项；不只是后来追加设计|
-|Phase 7|可选XWayland未开始|产品合成器未启用，G6未通过；可选排除不等于完成|
+|Phase 7|WPS Debug 按需 XWayland|[套件适配](phases/phase-7.md)进行中，G6 未通过|
 |Phase 8|进行中|制品/清单/静态交付已有，初始化中断/空间边界和正式Release验收未闭合|
 |Phase 9|发布级共存/长稳联合验收未开始|已有局部性能优化不能代替热、共存、长期稳定和最终用户验收|
 

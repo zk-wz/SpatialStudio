@@ -147,7 +147,8 @@ class Project:
             add(ANDROID / module / 'build' / folder / ABI / library, f'{module}/src/main/jniLibs/{ABI}/{library}', elf=True)
         for name in ('guest-egl-probe', 'guest-vk-probe', 'guest-shm-client', 'guest-window-probe', 'package-service'):
             add(app / 'guest-bin-asset/guest-bin' / name, f'{ASSETS}/guest-bin/{name}', elf=True)
-        add(app / 'build/generated/ime-bridge-assets/guest-bin/spatial-ime-helper.py', f'{ASSETS}/guest-bin/spatial-ime-helper.py')
+        for bridge in ('spatial-ime-helper.py', 'qt_frontend.py'):
+            add(app / 'build/generated/ime-bridge-assets/guest-bin' / bridge, f'{ASSETS}/guest-bin/{bridge}')
         for group in ('environment-patches', 'wine-patches'):
             for name in ('downloads.json', 'progress-plan.json'):
                 add(app / 'environment-patch-asset' / group / name, f'{ASSETS}/{group}/{name}')
@@ -156,6 +157,8 @@ class Project:
         runtime = ANDROID / 'runtime-supervisor/build/generated'
         for group, name in [('file-associations', 'file-associations'), ('guest-media', 'mpris'), ('guest-network', 'address-monitor.so')]:
             add(runtime / group / 'guest-tools' / name, f'runtime-supervisor/src/main/assets/guest-tools/{name}', elf=True)
+        add(runtime / 'guest-preloads/guest-preloads/wps-popup.so',
+            'runtime-supervisor/src/main/assets/guest-preloads/wps-popup.so', elf=True)
         audio_path = 'runtime-supervisor/src/main/assets/guest-audio'
         audio_src = runtime / 'guest-audio/guest-audio'
         audio, = (overlay / audio_path if overlay else audio_src).glob('*.zip')
