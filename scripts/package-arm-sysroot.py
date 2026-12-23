@@ -9,11 +9,11 @@ import tempfile
 
 from lib.artifact import sha
 
-# C and Zig consumers: package-service, gpu-probes, mpris and file-associations.
+# C and Zig consumers: package-service, gpu-probes, mpris, file-associations and wps-popup.
 LINK = ('alpm', 'archive', 'curl', 'ssl', 'crypto', 'EGL', 'GLESv2', 'wayland-client',
-        'wayland-egl', 'vulkan', 'glib-2.0', 'gobject-2.0', 'gio-2.0')
+        'wayland-egl', 'vulkan', 'glib-2.0', 'gobject-2.0', 'gio-2.0', 'xcb')
 HEADERS = ('alpm*.h', 'curl', 'gio-unix-2.0', 'glib-2.0', 'wayland*.h', 'EGL', 'GLES2',
-           'KHR', 'vulkan', 'vk_video', 'archive*.h', 'openssl')
+           'KHR', 'vulkan', 'vk_video', 'archive*.h', 'openssl', 'xcb')
 
 
 def includes(root):

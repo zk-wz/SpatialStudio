@@ -155,8 +155,8 @@ def verify_resources(root, archive, readelf):
 
     assets = root / 'app/src/main/assets'
     for name in ('appcenter/public-catalog.json', 'appcenter/ota-origin.txt', 'guest-bin/spatial-wine',
-                 'guest-bin/spatial-ime-helper.py', 'spatial-environments.json', 'environment-samples.json',
-                 'photo-depth-model.json'):
+                 'guest-bin/spatial-ime-helper.py', 'guest-bin/qt_frontend.py', 'spatial-environments.json',
+                 'environment-samples.json', 'photo-depth-model.json'):
         verify_file(archive, 'assets/' + name, assets / name)
     for path in assets.rglob('*'):
         if path.suffix in ('.bundle', '.ktx', '.zst') or path.name.endswith('.scenes.json'):
@@ -172,6 +172,7 @@ def verify_resources(root, archive, readelf):
     for folder, source, tools in [
         ('guest-bin', assets, ('guest-egl-probe', 'guest-vk-probe', 'guest-shm-client', 'guest-window-probe', 'package-service')),
         ('guest-tools', runtime, ('file-associations', 'mpris', 'address-monitor.so')),
+        ('guest-preloads', runtime, ('wps-popup.so',)),
     ]:
         for tool in tools:
             path = source / folder / tool
