@@ -33,11 +33,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.menu.Menu
-import com.pico.spatial.ui.design.menu.MenuItem
-import com.pico.spatial.ui.design.menu.rememberMenuPositionProvider
-import com.pico.spatial.ui.design.windows.popup.HorizontalPlacement
-import com.pico.spatial.ui.design.windows.popup.VerticalPlacement
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.content.store.AppImageState
@@ -48,6 +43,8 @@ import com.zkwz.spatialstudio.windowhost.FileBrowserRequest
 import com.zkwz.spatialstudio.windowhost.FileManagerPanel
 import com.zkwz.spatialstudio.windowhost.FileManagerSubwindow
 import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState
+import com.zkwz.spatialstudio.windowhost.ModelPresentationFrame
+import com.zkwz.spatialstudio.windowhost.WorkspaceToolbarIconButton
 import com.zkwz.spatialstudio.windowhost.androidFileRepository
 import java.io.IOException
 import java.util.UUID
@@ -55,11 +52,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class AppImagePicker { MENU, ANDROID, LINUX }
+private enum class AppImagePicker { INSTALL, MENU, ANDROID, LINUX }
 private val AppImageExtensions = setOf("appimage")
 
 @Composable
-internal fun HomeAppImageInstall(graph: AppGraph, active: Boolean) {
+internal fun StoreAppImageInstall(graph: AppGraph) {
+    val workspace by graph.windowHost.workspace.state.collectAsStateWithLifecycle()
+    val active = !workspace.switching
     val controller = graph.appImages
     val state by controller.state.collectAsStateWithLifecycle()
     val runtime by graph.rootfsManager.snapshot.collectAsStateWithLifecycle()
@@ -70,10 +69,10 @@ internal fun HomeAppImageInstall(graph: AppGraph, active: Boolean) {
         if (!active) return@LaunchedEffect
         notice = when (state) {
             AppImageState.IDLE, AppImageState.INSTALLING -> return@LaunchedEffect
-            AppImageState.INSTALLED -> R.string.management_home_appimage_installed
-            AppImageState.INVALID -> R.string.management_home_appimage_invalid
+            AppImageState.INSTALLED -> R.string.management_store_appimage_installed
+            AppImageState.INVALID -> R.string.management_store_appimage_invalid
             AppImageState.CONFLICT -> R.string.status_install_file_conflict
-            AppImageState.FAILED -> R.string.management_home_appimage_failed
+            AppImageState.FAILED -> R.string.management_store_appimage_failed
         }
         controller.dismiss()
     }
@@ -99,27 +98,36 @@ internal fun HomeAppImageInstall(graph: AppGraph, active: Boolean) {
 
     val enabled = active && !pending && !busy && runtime.state == RootfsState.READY
     var picker by remember(enabled) { mutableStateOf<AppImagePicker?>(null) }
-    Box {
-        AppImageButton(enabled && picker == null, busy) {
+    val title = stringResource(R.string.management_store_manual_install)
+    ModelPresentationFrame(enabled, busy, picker)
+    WorkspaceToolbarIconButton(
+        painter = painterResource(R.drawable.ic_store_add_circle),
+        contentDescription = if (busy) stringResource(R.string.management_store_appimage_installing) else title,
+        enabled = enabled && picker == null,
+        onClick = {
             notice = 0
-            picker = AppImagePicker.MENU
-        }
-        if (picker == AppImagePicker.MENU) Menu(
-            onDismissRequest = { if (picker == AppImagePicker.MENU) picker = null },
-            positionProvider = rememberMenuPositionProvider(HorizontalPlacement.center(), VerticalPlacement.above(8.dp)),
-        ) {
-            MenuItem(title = { Text(stringResource(R.string.management_home_appimage_android)) }, onClick = {
-                picker = null
-                pending = launchDocument(launcher)
-                if (!pending) {
-                    graph.fileAccess.refresh()
-                    if (graph.fileAccess.snapshot.value.granted) picker = AppImagePicker.ANDROID
-                    else notice = R.string.management_home_appimage_access
-                }
-            })
-            MenuItem(title = { Text(stringResource(R.string.management_home_appimage_linux)) }, onClick = {
-                picker = AppImagePicker.LINUX
-            })
+            picker = AppImagePicker.INSTALL
+        },
+    )
+    if (picker == AppImagePicker.INSTALL || picker == AppImagePicker.MENU) {
+        ManagementPrompt(title = title, onDismiss = { picker = null }) {
+            ModelPresentationFrame(picker)
+            if (picker == AppImagePicker.INSTALL) {
+                AppImageButton { picker = AppImagePicker.MENU }
+            } else {
+                ManagementButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                    picker = null
+                    pending = launchDocument(launcher)
+                    if (!pending) {
+                        graph.fileAccess.refresh()
+                        if (graph.fileAccess.snapshot.value.granted) picker = AppImagePicker.ANDROID
+                        else notice = R.string.management_store_appimage_access
+                    }
+                }) { ManagementControlText(stringResource(R.string.management_store_appimage_android)) }
+                ManagementButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                    picker = AppImagePicker.LINUX
+                }) { ManagementControlText(stringResource(R.string.management_store_appimage_linux)) }
+            }
         }
     }
     if (enabled) AppImageFiles(graph, picker, close = { picker = null }, error = { notice = it })
@@ -147,7 +155,7 @@ private fun AppImageFiles(graph: AppGraph, picker: AppImagePicker?, close: () ->
     LaunchedEffect(picker, access.granted) {
         if (picker == AppImagePicker.ANDROID && !access.granted) {
             close()
-            error(R.string.management_home_appimage_access)
+            error(R.string.management_store_appimage_access)
         }
     }
     FileManagerSubwindow(visible = visible, onDismiss = close, size = DpSize(460.dp, 480.dp)) {
@@ -155,14 +163,14 @@ private fun AppImageFiles(graph: AppGraph, picker: AppImagePicker?, close: () ->
             value = readPickerFile { androidFileRepository(context) }
             if (value == null) {
                 close()
-                error(R.string.management_home_appimage_unreadable)
+                error(R.string.management_store_appimage_unreadable)
             }
         }.value ?: return@FileManagerSubwindow
         var directory by remember(repository) {
             mutableStateOf(if (picker == AppImagePicker.ANDROID) "/mnt/shared" else repository.homePath)
         }
         val open by rememberUpdatedState(visible)
-        FileManagerPanel(repository, FileBrowserRequest(stringResource(R.string.management_home_appimage_choose),
+        FileManagerPanel(repository, FileBrowserRequest(stringResource(R.string.management_store_appimage_choose),
             extensions = AppImageExtensions), directory = directory, navigate = { directory = it }, close = close,
             enabled = visible,
             choose = { entry ->
@@ -170,12 +178,12 @@ private fun AppImageFiles(graph: AppGraph, picker: AppImagePicker?, close: () ->
                     close()
                     when {
                         entry.directory || !entry.name.endsWith(".appimage", ignoreCase = true) ->
-                            error(R.string.management_home_appimage_invalid)
+                            error(R.string.management_store_appimage_invalid)
                         !access.granted && !entry.path.startsWith("${repository.homePath}/") ->
-                            error(R.string.management_home_appimage_access)
+                            error(R.string.management_store_appimage_access)
                         else -> scope.launch {
                             val file = readPickerFile { repository.resolve(entry.path) }
-                            if (file == null) error(R.string.management_home_appimage_unreadable)
+                            if (file == null) error(R.string.management_store_appimage_unreadable)
                             else graph.appImages.install(file)
                         }
                     }
@@ -197,10 +205,10 @@ private suspend fun <T> readPickerFile(read: () -> T): T? = withContext(Dispatch
 }
 
 @Composable
-private fun AppImageButton(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
+private fun AppImageButton(onClick: () -> Unit) {
     val colors = PicoTheme.colorScheme
     val border = colors.labelTertiary
-    val ink = if (enabled) colors.labelPrimary else colors.labelSecondary
+    val ink = colors.labelPrimary
     val radius = 14.dp
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(radius))
@@ -211,14 +219,14 @@ private fun AppImageButton(enabled: Boolean, busy: Boolean, onClick: () -> Unit)
                 val corner = CornerRadius(radius.toPx() - offset)
                 onDrawBehind { inset(offset) { drawRoundRect(border, cornerRadius = corner, style = stroke) } }
             }
-            .spatialHoverEffect(enabled = enabled).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .spatialHoverEffect().clickable(role = Role.Button, onClick = onClick)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
     ) {
         Icon(painterResource(R.drawable.ic_store_update), contentDescription = null,
             modifier = Modifier.size(24.dp).rotate(180f), tint = ink)
-        Text(stringResource(if (busy) R.string.management_home_appimage_installing else R.string.management_home_appimage_install),
+        Text(stringResource(R.string.management_store_appimage_install),
             color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
     }
 }

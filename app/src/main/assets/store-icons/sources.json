@@ -378,6 +378,22 @@
         256,
         256
       ]
+    },
+    {
+      "name": "wps_office",
+      "source": "https://pubwps-wps365-obs.wpscdn.cn/download/Linux/26885/wps-office_12.1.2.26885.AK.preread.sw.365_715982_arm64.deb",
+      "package": "wps-office_12.1.2.26885.AK.preread.sw.365_715982_arm64.deb",
+      "packageSha256": "305ddb6db7c91ffa5b6b29fb271172e817b0e37b941fa011fbab8a73a828f495",
+      "member": "usr/share/icons/hicolor/512x512/apps/wps-office2023-kprometheus.png",
+      "sourceSha256": "9aacc6e0136462ce08017602c4933dc29403d6f6d42195b3e932e72f61cb206d",
+      "license": "LicenseRef-WPS-EULA",
+      "author": "Kingsoft Office",
+      "transformation": "厂商512×512 PNG原样保留",
+      "pngSha256": "9aacc6e0136462ce08017602c4933dc29403d6f6d42195b3e932e72f61cb206d",
+      "dimensions": [
+        512,
+        512
+      ]
     }
   ],
   "localVectors": [

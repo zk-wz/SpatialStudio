@@ -93,6 +93,7 @@ class CompositorHost(
     private var sessionStopActive = false
     private var sessionStopToken = 0L
     private var finishingSessionStop = false
+    private val contentSizes = mutableMapOf<WindowId, Pair<Int, Int>>()
     private val surfaceHandles = ConcurrentHashMap<String, Long>()
     private val pendingClientResizes = ConcurrentHashMap<String, ClientResizeRequest>()
     private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
@@ -290,32 +291,15 @@ class CompositorHost(
         }
 
         override fun onImeEnable(windowId: String, purpose: Int, hint: Int) {
-            mainHandler.post {
-                val bounds = currentIme?.takeIf { it.windowId == windowId }?.cursor
-                currentIme = ImeState(windowId, purpose, hint, bounds)
-                chineseInput?.onEditor(windowId, true, purpose)
-                imeTargets[windowId]?.let { target ->
-                    target.onImeEnable(purpose, hint)
-                    // Configuration-only enables need not repeat an unchanged native rectangle.
-                    bounds?.let { target.onImeCursor(it[0], it[1], it[2], it[3], it[4], it[5]) }
-                }
-            }
+            mainHandler.post { enableEditor(windowId, purpose, hint) }
         }
 
         override fun onImeDisable(windowId: String) {
-            mainHandler.post {
-                if (currentIme?.windowId == windowId) currentIme = null
-                chineseInput?.onEditor(windowId, false)
-                imeTargets[windowId]?.onImeDisable()
-            }
+            mainHandler.post { disableEditor(windowId) }
         }
 
         override fun onImeCursor(windowId: String, x: Int, y: Int, width: Int, height: Int, bufferWidth: Int, bufferHeight: Int) {
-            mainHandler.post {
-                val state = currentIme?.takeIf { it.windowId == windowId } ?: return@post
-                currentIme = state.copy(cursor = intArrayOf(x, y, width, height, bufferWidth, bufferHeight))
-                imeTargets[windowId]?.onImeCursor(x, y, width, height, bufferWidth, bufferHeight)
-            }
+            mainHandler.post { moveEditor(windowId, x, y, width, height, bufferWidth, bufferHeight) }
         }
 
         override fun onGuestCopy(bytes: ByteArray, mime: String, copiedAt: Long, system: Boolean, history: Boolean) {
@@ -614,6 +598,7 @@ class CompositorHost(
         )
         if (handle > 0) {
             surfaceHandles[windowId.raw] = handle
+            setContentSize(windowId, width, height)
             dispatchPendingClientResize(windowId.raw)
         }
     }
@@ -701,11 +686,13 @@ class CompositorHost(
     override fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int,
         renderWidth: Int, renderHeight: Int) {
         if (width <= 0 || height <= 0) return
+        setContentSize(windowId, width, height)
         CompositorNative.nativeResizeWindow(windowId.raw, width, height, renderWidth, renderHeight)
     }
 
     override fun onSurfaceGone(windowId: WindowId) {
         if (guestDrag.usesWindow(windowId.raw)) cancelGuestDrag()
+        contentSizes.remove(windowId)
         val handle = surfaceHandles.remove(windowId.raw) ?: return
         CompositorNative.nativeSurfaceGone(windowId.raw, handle)
     }
@@ -792,7 +779,99 @@ class CompositorHost(
         chineseInput?.repeatGuestKey(windowId, scanCode, timeMs)
     }
 
+    private fun enableEditor(windowId: String, purpose: Int, hint: Int) {
+        val bounds = currentIme?.takeIf { it.windowId == windowId }?.cursor
+        currentIme = ImeState(windowId, purpose, hint, bounds)
+        chineseInput?.onEditor(windowId, true, purpose)
+        imeTargets[windowId]?.let { target ->
+            target.onImeEnable(purpose, hint)
+            // Configuration-only enables need not repeat an unchanged native rectangle.
+            bounds?.let { target.onImeCursor(it[0], it[1], it[2], it[3], it[4], it[5]) }
+        }
+    }
+
+    private fun disableEditor(windowId: String) {
+        if (currentIme?.windowId == windowId) currentIme = null
+        chineseInput?.onEditor(windowId, false)
+        imeTargets[windowId]?.onImeDisable()
+    }
+
+    private fun moveEditor(windowId: String, x: Int, y: Int, width: Int, height: Int, bufferWidth: Int, bufferHeight: Int) {
+        val state = currentIme?.takeIf { it.windowId == windowId } ?: return
+        currentIme = state.copy(cursor = intArrayOf(x, y, width, height, bufferWidth, bufferHeight))
+        imeTargets[windowId]?.onImeCursor(x, y, width, height, bufferWidth, bufferHeight)
+    }
+
+    var qtOutput: ((Long, String, Int?) -> Unit)? = null
+    private var qtState: org.json.JSONObject? = null
+    private var qtFocus: WindowId? = null
+    private var qtTarget: Pair<String, Long>? = null
+    private var displayJob: Job? = null
+    private var qtDisplay: String? = null
+
+    // The satellite inherits the display owner's locked file. Only pair a Qt
+    // editor with a focused surface on that same X display.
+    private fun matchDisplay(id: WindowId) {
+        val pid = windowHost.registry.windows.value[id]?.peerPid ?: return
+        displayJob?.cancel()
+        displayJob = CoroutineScope(Dispatchers.Main).launch {
+            val display = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                java.io.File("/proc/$pid/fd").listFiles()?.firstNotNullOfOrNull { fd ->
+                    runCatching {
+                        val path = android.system.Os.readlink(fd.path)
+                        if (path.endsWith("-x11/display")) fd.readText().trim() else null
+                    }.getOrNull()
+                }
+            }
+            qtDisplay = display
+            if (display != null) updateQtEditor()
+        }
+    }
+
+    fun qtEditorStatus(id: WindowId) = mapOf(
+        "qtFocus" to (id == qtFocus), "qtContext" to (qtState != null),
+        "qtDisplay" to (qtDisplay != null), "qtClientDisplay" to !qtState?.optString("display").isNullOrBlank(),
+        "qtMatched" to (qtTarget?.first == id.raw), "qtEditor" to (currentIme?.windowId == id.raw),
+        "qtCursor" to (qtState?.optJSONArray("rect")?.length() == 4),
+    )
+
+    fun qtEditor(state: org.json.JSONObject?) {
+        qtState = state?.takeIf { it.optBoolean("active") }
+        if (qtState != null && qtDisplay == null && displayJob?.isActive != true) qtFocus?.let(::matchDisplay)
+        updateQtEditor()
+    }
+
+    private fun setContentSize(id: WindowId, width: Int, height: Int) {
+        contentSizes[id] = width to height
+        if (qtTarget?.first == id.raw) updateQtEditor()
+    }
+
+    private fun updateQtEditor() {
+        val id = qtFocus
+        val event = qtState
+        val next = if (id != null && event != null && qtDisplay == event.optString("display"))
+            id.raw to event.getLong("epoch") else null
+        if (next != qtTarget) {
+            qtTarget?.let { disableEditor(it.first) }
+            qtTarget = next
+        }
+        if (next == null || event == null || id == null) return
+        val purpose = if (event.optBoolean("password")) 8 else 0
+        if (currentIme?.windowId != id.raw || currentIme?.purpose != purpose) enableEditor(id.raw, purpose, 0)
+        val rect = event.optJSONArray("rect") ?: return
+        val size = contentSizes[id] ?: return
+        if (rect.length() == 4) moveEditor(id.raw, rect.getInt(0), rect.getInt(1),
+            rect.getInt(2), rect.getInt(3), size.first, size.second)
+    }
+
     override fun onFocus(windowId: WindowId, focused: Boolean) {
+        if (focused != (qtFocus == windowId)) {
+            displayJob?.cancel()
+            qtDisplay = null
+            qtFocus = windowId.takeIf { focused }
+            updateQtEditor()
+            if (focused && qtState != null) matchDisplay(windowId)
+        }
         chineseInput?.onFocus(windowId.raw, focused)
         if(focused)currentIme?.takeIf {it.windowId==windowId.raw}?.let {
             chineseInput?.onEditor(windowId.raw,true,it.purpose)
@@ -856,6 +935,12 @@ class CompositorHost(
     }
 
     private fun clearImeState() {
+        displayJob?.cancel()
+        qtTarget = null
+        qtFocus = null
+        qtDisplay = null
+        qtState = null
+        contentSizes.clear()
         currentIme?.let { chineseInput?.onEditor(it.windowId, false) }
         currentIme = null
         imeTargets.values.forEach { it.onImeDisable() }
@@ -866,15 +951,19 @@ class CompositorHost(
     }
 
     override fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int) {
+        qtTarget?.let { qtOutput?.invoke(it.second, text, cursorBegin); return }
         CompositorNative.nativeImePreedit(text, cursorBegin, cursorEnd)
     }
 
     override fun imeCommit(text: String) {
         currentIme?.let { if (chineseInput?.filterCommit(it.windowId, text) == true) return }
-        CompositorNative.nativeImeCommit(text)
+        imeCommitDirect(text)
     }
 
-    override fun imeCommitDirect(text: String) { CompositorNative.nativeImeCommit(text) }
+    override fun imeCommitDirect(text: String) {
+        qtTarget?.let { qtOutput?.invoke(it.second, text, null); return }
+        CompositorNative.nativeImeCommit(text)
+    }
 
     override fun imeDelete(before: Int, after: Int) {
         CompositorNative.nativeImeDelete(before, after)

@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,6 +42,11 @@ import com.zkwz.spatialstudio.rootfs.RootfsState
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 
+// Reserve a minimum gap when content overflows and share spare height between visible sections.
+private object HomeSections : Arrangement.Vertical by Arrangement.SpaceBetween {
+    override val spacing = 10.dp
+}
+
 @Composable
 internal fun SharedHomePage(
     graph: AppGraph,
@@ -58,22 +62,18 @@ internal fun SharedHomePage(
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val showArtwork = lifecycle.isAtLeast(Lifecycle.State.STARTED) &&
         workspace.mode == WorkspaceMode.SHARED
-    val controller = graph.storeController
     Column(
         Modifier.fillMaxSize().workspaceScrollMotion(scroll).verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = HomeSections,
     ) {
-        HomeHero(graph, reducedMotion, windowContext, workspace.switching, showArtwork, onBrowseApps,
-            catalog.files?.let { item -> { controller.open(item) } })
+        HomeHero(graph, reducedMotion, windowContext, workspace.switching, showArtwork, onBrowseApps)
         if (workspace.error) ManagementBody(stringResource(R.string.workspace_switch_failed))
         HomeWorkBar(graph, catalog, onAppDetail)
-        HomeAppImageInstall(graph, active = workspace.mode == WorkspaceMode.SHARED && !workspace.switching)
         HomeRuntimeNotice(graph)
-        Spacer(Modifier.height(6.dp))
+        HomeGuideLinks()
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeHero(
     graph: AppGraph,
@@ -82,34 +82,24 @@ private fun HomeHero(
     switching: Boolean,
     showArtwork: Boolean,
     onBrowseApps: () -> Unit,
-    onOpenFiles: (() -> Unit)?,
 ) {
     val shape = RoundedCornerShape(26.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape).backgroundMaterial(style = Material.Thin)
-            .padding(start = 28.dp, end = 18.dp, top = 24.dp, bottom = 24.dp),
+            .padding(start = 28.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.weight(0.55f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(0.55f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.app_name), color = PicoTheme.colorScheme.labelSecondary, fontSize = 15.sp)
             Text(
                 stringResource(R.string.management_home_hero_title),
                 color = PicoTheme.colorScheme.labelPrimary,
-                fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 39.sp,
+                fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp,
             )
             Text(stringResource(R.string.management_home_hero_body), color = PicoTheme.colorScheme.labelSecondary, fontSize = 15.sp)
-            FlowRow(
-                Modifier.padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ManagementButton(onBrowseApps, tone = ManagementButtonTone.PRIMARY) {
-                    Text(stringResource(R.string.management_home_browse_apps))
-                }
-                ManagementButton(onClick = { onOpenFiles?.invoke() }, enabled = onOpenFiles != null) {
-                    Text(stringResource(R.string.management_home_open_files))
-                }
+            ManagementButton(onBrowseApps, tone = ManagementButtonTone.PRIMARY) {
+                Text(stringResource(R.string.management_home_browse_apps))
             }
         }
         SharedImmersiveEntry(graph, Modifier.weight(0.45f), windowContext, showArtwork, switching, reducedMotion)
@@ -127,7 +117,7 @@ private fun HomeWorkBar(graph: AppGraph, catalog: HomeWorkCatalog, onAppDetail: 
     } else history
     if (work.items.isEmpty()) return
     val controller = graph.storeController
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ManagementSectionHeading(stringResource(if (work.continuing) R.string.management_home_continue else R.string.management_home_recommended))
         SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
             val gap = 12.dp.roundToPx()

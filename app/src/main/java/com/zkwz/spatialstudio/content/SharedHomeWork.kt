@@ -27,7 +27,6 @@ private const val MIN_CONTINUING_HISTORY = 4
 
 /** One catalog snapshot and saved seed per management window, including across tab changes. */
 internal class HomeWorkCatalog(private val store: StoreCatalogSnapshot, recommendationSeed: Int) {
-    val files by lazy { builtin(BackendPolicy.HOST_FILES) }
     private val installedByDesktop by lazy { store.installed.associateBy { it.desktopId } }
     private val recommendations by lazy {
         val entries = StoreLibrary.items(store).filter {
@@ -59,7 +58,7 @@ internal class HomeWorkCatalog(private val store: StoreCatalogSnapshot, recommen
             for (record in windows.asReversed()) {
                 if (record.state != WindowState.OPEN) continue
                 val app = when (record.contentSource) {
-                    WindowContentSource.HOST_FILES -> files
+                    WindowContentSource.HOST_FILES -> builtin(BackendPolicy.HOST_FILES)
                     WindowContentSource.HOST_TRANSLATION -> builtin(BackendPolicy.HOST_TRANSLATION)
                     WindowContentSource.HOST_MEDIA -> builtin(BackendPolicy.HOST_MEDIA)
                     WindowContentSource.LINUX -> record.appId?.let { id ->

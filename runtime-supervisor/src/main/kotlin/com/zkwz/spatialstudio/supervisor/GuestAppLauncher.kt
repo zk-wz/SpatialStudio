@@ -48,6 +48,7 @@ class GuestAppLauncher(
     private val codecEnvironment: suspend () -> Map<String, String> = { emptyMap() },
     private val ensureCredentials: suspend () -> CredentialReadiness = { CredentialReadiness.READY },
     private val managedWineLauncher: () -> Boolean = { false },
+    private val prepareQtInput: suspend () -> Unit = {},
     private val usesChromium: (List<String>) -> Boolean = { false },
     private val fontEnvironment: suspend () -> Map<String, String> = { emptyMap() },
 ) {
@@ -256,13 +257,40 @@ class GuestAppLauncher(
                     )
                     return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, reason, preparing)
                 }
+                val assignments = if (argv.firstOrNull() == "/usr/bin/env")
+                    argv.drop(1).takeWhile { '=' in it } else emptyList()
+                if ("QT_IM_MODULE=fcitx5" in assignments) {
+                    try {
+                        prepareQtInput()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        StructuredLog.event(LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                            result = "degraded", fields = mapOf("reason" to "qt_input_unavailable"))
+                    }
+                }
                 val env = buildMap {
                     putAll(waylandEnv)
                     putAll(environment)
                     putAll(extraEnv)
-                    if ("LD_PRELOAD" !in this && usesChromium(argv)) {
+                    val preload = assignments.lastOrNull { it.startsWith("LD_PRELOAD=") }?.substringAfter('=')
+                    val libraries = preload ?: get("LD_PRELOAD")
+                    val preloads = libraries?.split(':', ' ').orEmpty()
+                    if (preloads.isNotEmpty()) {
                         try {
-                            put("LD_PRELOAD", supervisor.networkMonitor.prepare())
+                            supervisor.prepareGuestPreloads(preloads)
+                        } catch (failure: java.io.IOException) {
+                            StructuredLog.event(LogLevel.WARN, Component.RUNTIME_SUPERVISOR,
+                                Events.GUEST_CMD_LAUNCH, result = "degraded",
+                                fields = mapOf("reason" to "guest_preload_unavailable",
+                                    "exceptionType" to failure.javaClass.simpleName))
+                        }
+                    }
+                    val requested = GuestNetworkMonitor.LIBRARY in preloads
+                    if (requested || (libraries == null && usesChromium(argv))) {
+                        try {
+                            val monitor = supervisor.networkMonitor.prepare()
+                            if (!requested) put("LD_PRELOAD", monitor)
                         } catch (failure: Exception) {
                             StructuredLog.event(LogLevel.WARN, Component.RUNTIME_SUPERVISOR,
                                 Events.GUEST_CMD_LAUNCH, result = "degraded",

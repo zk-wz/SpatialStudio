@@ -1,8 +1,10 @@
 // Chromium AddressTrackerLinux requests two snapshots, then polls the same fd.
 // Only serve that read-only subscription when Android denies the native bind.
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <net/if.h>
 #include <linux/if.h>
 #include <linux/rtnetlink.h>
 #include <poll.h>
@@ -19,6 +21,7 @@
 struct address {
     struct address *next;
     struct ifinfomsg link;
+    char name[IFNAMSIZ];
     struct nlmsghdr msg;
     // Address payload follows msg.
 };
@@ -57,6 +60,7 @@ static int snapshot(struct address **head) {
             }
             struct address *a = calloc(1, sizeof(*a) + NLMSG_PAYLOAD(h, 0));
             if (!a) goto done;
+            memcpy(a->name, req.ifr_name, IFNAMSIZ);
             a->link.ifi_index = ifa->ifa_index;
             a->link.ifi_flags = (unsigned short)req.ifr_flags;
             // The legacy ioctl has 16 flag bits. Translate its operational
@@ -103,6 +107,37 @@ static int contains(struct address *list, struct address *a, int link) {
         }
     }
     return 0;
+}
+
+// Android may allow address dumps but deny the link dump used by glibc.
+// Only interfaces with an address are visible through this fallback.
+struct if_nameindex *if_nameindex(void) {
+    struct if_nameindex *(*original)(void) = dlsym(RTLD_NEXT, "if_nameindex");
+    if (!original) { errno = ENOSYS; return NULL; }
+    struct if_nameindex *names = original();
+    if (names || errno != EACCES) return names;
+
+    struct address *head = NULL;
+    if (snapshot(&head)) { release(head); return NULL; }
+    size_t count = 0;
+    for (struct address *a = head; a; a = a->next)
+        if (!contains(a->next, a, 1)) ++count;
+    names = calloc(count + 1, sizeof(*names));
+    if (names) {
+        size_t i = 0;
+        for (struct address *a = head; a; a = a->next) {
+            if (contains(a->next, a, 1)) continue;
+            names[i].if_name = strdup(a->name);
+            if (!names[i].if_name) {
+                if_freenameindex(names);
+                names = NULL;
+                break;
+            }
+            names[i++].if_index = a->link.ifi_index;
+        }
+    }
+    release(head);
+    return names;
 }
 
 struct monitor { int peer, watch; struct address *addresses; };

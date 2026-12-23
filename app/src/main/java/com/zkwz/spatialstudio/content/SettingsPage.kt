@@ -1,8 +1,6 @@
 package com.zkwz.spatialstudio.content
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.provider.Settings
 import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
@@ -49,7 +47,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
 import com.zkwz.spatialstudio.windowhost.InputMethodSettings
@@ -77,10 +74,7 @@ import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
 import com.zkwz.spatialstudio.windowhost.MouseWheelMode
 import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
-import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState
-import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
-import kotlinx.coroutines.launch
 
 enum class SettingsSection(val iconResource: Int, val labelResource: Int) {
     GENERAL(R.drawable.ic_settings_language, R.string.management_general),
@@ -163,6 +157,7 @@ private fun SettingsSectionContent(graph: AppGraph, selected: SettingsSection, g
                     SettingsSection.FILES -> FileAccessSetting(graph)
                     SettingsSection.VERSION -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         VersionSetting(graph, onOpenAdvanced)
+                        AppIntroductionSection()
                         ContactSection()
                     }
                 }
@@ -571,36 +566,36 @@ private fun RuntimeUpdateSetting(graph: AppGraph) {
 }
 
 @Composable
-private fun ContactSection() {
+private fun AppIntroductionSection() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ManagementSectionHeading(stringResource(R.string.management_contact_title))
-        ManagementBody(stringResource(R.string.management_contact_help))
-        ContactGroup(
-            stringResource(R.string.management_contact_email),
-            stringResource(R.string.management_contact_email_address),
-            stringResource(R.string.management_contact_email_outlook),
-        )
-        ContactGroup(stringResource(R.string.management_contact_github), stringResource(R.string.management_contact_repository))
+        ManagementSectionHeading(stringResource(R.string.management_app_intro_title))
+        AddressGroup(stringResource(R.string.management_home_website), OFFICIAL_WEBSITE_URL)
+        AddressGroup(stringResource(R.string.management_home_video), VIDEO_OVERVIEW_URL)
     }
 }
 
 @Composable
-private fun ContactGroup(label: String, vararg addresses: String) {
-    val context = LocalContext.current
-    val snackbar = LocalWorkspaceSnackbarHostState.current
-    val scope = rememberCoroutineScope()
-    val copied = stringResource(R.string.management_contact_copied)
+private fun ContactSection() {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ManagementSectionHeading(stringResource(R.string.management_contact_title))
+        ManagementBody(stringResource(R.string.management_contact_help))
+        AddressGroup(
+            stringResource(R.string.management_contact_email),
+            stringResource(R.string.management_contact_email_address),
+            stringResource(R.string.management_contact_email_outlook),
+        )
+        AddressGroup(stringResource(R.string.management_contact_github), stringResource(R.string.management_contact_repository))
+    }
+}
+
+@Composable
+private fun AddressGroup(label: String, vararg addresses: String) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ManagementSubheading(label)
         for (address in addresses) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 ManagementBody(address, Modifier.weight(1f))
-                ManagementButton(onClick = {
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, address))
-                    scope.launch { snackbar.show(copied, duration = WorkspaceSnackbarDuration.custom(1500)) }
-                }) {
-                    Text(stringResource(R.string.management_contact_copy))
-                }
+                CopyAddressButton(label, address)
             }
         }
     }

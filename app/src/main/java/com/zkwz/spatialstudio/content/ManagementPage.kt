@@ -138,7 +138,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, w
                     if (route.tab == ManagementTab.SETTINGS) SettingsPageHeading(settingsNavigator)
                     else ManagementPageHeading(stringResource(route.tab.labelResource))
                     if (listVisible) {
-                        StoreListControls(controller, store, installedOnly, query,
+                        StoreListControls(graph, store, installedOnly, query,
                             directoryUpdate = if (runtimePending) null else graph.storeDirectoryUpdate) { query = it }
                     }
                 }

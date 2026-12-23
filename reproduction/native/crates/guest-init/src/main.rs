@@ -328,34 +328,7 @@ mod unix_main {
         env
     }
 
-    /// Standard-Linux `su` for the root target only:
-    ///   su | su - (login) | su -c CMD
-    /// Authenticates against /etc/shadow with musl crypt(3) ($6$/$5$/$1$),
-    /// then setuid(0) and execs the target shell. Never returns.
-    pub fn su_mode() -> ! {
-        let args: Vec<String> = std::env::args().skip(1).collect();
-        let mut login = false;
-        let mut command: Option<String> = None;
-        let mut idx = 0;
-        while idx < args.len() {
-            match args[idx].as_str() {
-                "-" | "-l" | "--login" => login = true,
-                "-c" => {
-                    if idx + 1 >= args.len() {
-                        eprintln!("su: -c requires a command");
-                        std::process::exit(1);
-                    }
-                    command = Some(args[idx + 1..].join(" "));
-                    break;
-                }
-                _ => {
-                    eprintln!("su: only target root with - or -c CMD is supported");
-                    std::process::exit(1);
-                }
-            }
-            idx += 1;
-        }
-
+    fn authenticate_root() {
         let hash = match root_hash() {
             Some(h) if h.starts_with('$') => h,
             _ => {
@@ -386,6 +359,42 @@ mod unix_main {
         if !authed {
             eprintln!("su: authentication failure");
             std::process::exit(1);
+        }
+    }
+
+    /// Standard-Linux `su` for the root target only:
+    ///   su | su - (login) | su -c CMD
+    /// For non-root callers, authenticates against /etc/shadow with musl crypt(3) ($6$/$5$/$1$),
+    /// then setuid(0) and execs the target shell. Never returns.
+    pub fn su_mode() -> ! {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let mut login = false;
+        let mut command: Option<String> = None;
+        let mut idx = 0;
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "-" | "-l" | "--login" => login = true,
+                "-c" => {
+                    if idx + 1 >= args.len() {
+                        eprintln!("su: -c requires a command");
+                        std::process::exit(1);
+                    }
+                    command = Some(args[idx + 1..].join(" "));
+                    break;
+                }
+                _ => {
+                    eprintln!("su: only target root with - or -c CMD is supported");
+                    std::process::exit(1);
+                }
+            }
+            idx += 1;
+        }
+
+        // sudo runs the command with both IDs set to the target user.
+        // A setuid effective ID alone does not authenticate the invoking user.
+        let already_root = unsafe { libc::getuid() == 0 && libc::geteuid() == 0 };
+        if !already_root {
+            authenticate_root();
         }
 
         // Restore the guest identity in kernel order: groups, gid, then uid.

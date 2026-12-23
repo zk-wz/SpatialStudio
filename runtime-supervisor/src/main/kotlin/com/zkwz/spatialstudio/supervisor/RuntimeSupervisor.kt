@@ -3,6 +3,9 @@ package com.zkwz.spatialstudio.supervisor
 import android.content.Context
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
@@ -117,6 +120,23 @@ class RuntimeSupervisor internal constructor(
     }
 
     companion object {
+        // Capture the installed package's Guest identities once for the process tree.
+        // New inodes from a pacman upgrade enter the next session's snapshot.
+        private fun rootInodes(root: File): String = buildString {
+            append("--root-inodes=")
+            for ((relative, setuid) in RootfsManager.managedRootFiles(root)) {
+                val st = try {
+                    Os.lstat(File(root, relative).path)
+                } catch (_: ErrnoException) {
+                    continue
+                }
+                if (!OsConstants.S_ISREG(st.st_mode)) continue
+                append(st.st_dev).append(',').append(st.st_ino).append(',')
+                append(st.st_ctim.tv_sec).append(',').append(st.st_ctim.tv_nsec).append(',')
+                append(if (setuid) "1;" else "0;")
+            }
+        }
+
         const val STATE_FILE_SCHEMA = 1
         const val SOCKET_NAME = "control.sock"
         const val STOP_TIMEOUT_MS = 10_000L
@@ -447,7 +467,8 @@ class RuntimeSupervisor internal constructor(
 
         val argv = listOf(
             spatialRuntime.absolutePath, "session", "sbin/guest-init",
-            "0,0,0,0,1,${account.uid},${account.gid},0", peerTable.absolutePath, "--links=$rootfsDir/.l2s",
+            "0,0,0,0,1,${account.uid},${account.gid},0", peerTable.absolutePath,
+            rootInodes(rootfsDir), "--links=$rootfsDir/.l2s",
             "--mount=/run/spatialdesktop:$runtimeDir", "--mount=/home:$homeDir",
             "--bind=${AndroidFilesystem.ROOT}:/", "--bind=/dev:/dev",
             "--bind=/proc:/proc", "--bind=/sys:/sys",
@@ -1022,6 +1043,23 @@ class RuntimeSupervisor internal constructor(
             result = "ok", fields = mapOf("state" to machine.state.name),
         )
         return true
+    }
+
+    // Only APK-owned asset names become paths. Replace by rename so an
+    // already running process can keep its original shared library mapped.
+    internal fun prepareGuestPreloads(requested: List<String>) {
+        for (name in context.assets.list("guest-preloads").orEmpty()) {
+            if ("/run/spatialdesktop/$name" !in requested) continue
+            val stage = File.createTempFile("preload-", ".tmp", paths.runtime)
+            try {
+                context.assets.open("guest-preloads/$name").use { input ->
+                    stage.outputStream().use(input::copyTo)
+                }
+                Files.move(stage.toPath(), File(paths.runtime, name).toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } finally {
+                stage.delete()
+            }
+        }
     }
 
     internal val networkMonitor = GuestNetworkMonitor(context, paths.runtime)

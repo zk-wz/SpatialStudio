@@ -134,6 +134,11 @@
       "description": "WeChat is Tencent’s messaging app for chatting with friends, group conversations and sharing files. The Linux version provides a desktop interface that works alongside WeChat on your phone.",
       "name": "WeChat",
       "summary": "Messaging and file sharing"
+    },
+    "wps-office-prometheus.desktop": {
+      "description": "Create documents, work with spreadsheets, prepare presentations and read PDF files with the office suite from Kingsoft Office.",
+      "name": "WPS Office",
+      "summary": "Documents, spreadsheets, presentations and PDFs"
     }
   }
 }

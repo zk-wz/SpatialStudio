@@ -212,6 +212,7 @@ pub fn run(
     let mut seat_state = SeatState::new();
     let mut seat = seat_state.new_wl_seat(&dh, "spatial");
     let pointer = seat.add_pointer();
+    smithay::wayland::relative_pointer::RelativePointerManagerState::new::<CoreState>(&dh);
     // Clients repeat held keys via wl_keyboard.repeat_info. Send each physical edge once.
     let keyboard = match seat.add_keyboard(
         smithay::input::keyboard::XkbConfig {

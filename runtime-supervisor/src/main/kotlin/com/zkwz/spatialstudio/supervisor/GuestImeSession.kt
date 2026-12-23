@@ -9,6 +9,11 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -60,7 +65,84 @@ class GuestImeSession(
         }
     }
 
+    private var qt: LocalSocket? = null
+    @Volatile private var replies: Channel<JSONObject>? = null
+
+    fun sendQt(epoch: Long, text: String, cursor: Int?) {
+        replies?.trySend(JSONObject().put("v", 1).put("epoch", epoch)
+            .put("op", if (cursor == null) "commit" else "preedit").put("text", text).put("cursor", cursor))
+    }
+
+    suspend fun prepareQt(scope: CoroutineScope, script: () -> InputStream,
+                          update: (JSONObject?) -> Unit) = mutex.withLock {
+        if (qt != null) return@withLock
+        val prefix = prepareComponent()
+        script().use { input -> File(prefix, "qt_frontend.py").outputStream().use { input.copyTo(it) } }
+        val command = listOf("/usr/bin/python", "/run/spatialdesktop/chinese-ime-component/qt_frontend.py",
+            Process.myUid().toString())
+        val service = supervisor.launchService(command, mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS),
+            uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID) ?: return@withLock
+        val client = withTimeoutOrNull(4000) {
+            service.awaitStarted(4000)
+            var peer = open("qt-ime.sock")
+            while (peer == null && !service.ended) {
+                delay(50)
+                peer = open("qt-ime.sock")
+            }
+            peer
+        }
+        if (client == null) {
+            supervisor.stopLaunch(service.launchId)
+            return@withLock
+        }
+        client.soTimeout = 0
+        qt = client
+        val output = Channel<JSONObject>(Channel.UNLIMITED)
+        replies = output
+        scope.launch(Dispatchers.IO) {
+            try {
+                for (event in output) {
+                    val bytes = (event.toString() + "\n").toByteArray()
+                    require(bytes.size <= MAX_FRAME)
+                    client.outputStream.write(bytes)
+                }
+            } catch (_: java.io.IOException) {
+                client.close()
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val input = bufferedReader(client)
+                val line = ByteArrayOutputStream()
+                while (line.size() < MAX_FRAME) {
+                    val byte = input.read()
+                    if (byte < 0) break
+                    if (byte != 10) { line.write(byte); continue }
+                    val event = JSONObject(line.toString("UTF-8"))
+                    line.reset()
+                    withContext(Dispatchers.Main.immediate) { update(event) }
+                }
+            } catch (_: java.io.IOException) {
+                // Closing the session interrupts the blocking reader.
+            } finally {
+                output.close()
+                client.close()
+                mutex.withLock {
+                    if (qt === client) {
+                        replies = null
+                        qt = null
+                        withContext(Dispatchers.Main.immediate) { update(null) }
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun disconnect() = mutex.withLock {
+        qt?.close()
+        qt = null
+        replies?.close()
+        replies = null
         runCatching { socket?.close() }
         socket = null
         reader = null
@@ -94,10 +176,10 @@ class GuestImeSession(
         }
     })
 
-    private fun open(): LocalSocket? = runCatching {
+    private fun open(name: String = "chinese-ime.sock"): LocalSocket? = runCatching {
         LocalSocket().also { client ->
             try {
-                client.connect(LocalSocketAddress(File(runtime, "chinese-ime.sock").path, LocalSocketAddress.Namespace.FILESYSTEM))
+                client.connect(LocalSocketAddress(File(runtime, name).path, LocalSocketAddress.Namespace.FILESYSTEM))
                 require(client.peerCredentials.uid == Process.myUid())
                 client.soTimeout = 5000
             } catch (e: Exception) { client.close(); throw e }
