@@ -13,6 +13,7 @@
 | 仅 Kotlin 界面、普通资源或文档 | 不改组件锁。源码随本次提交导出，不复用旧 APK。 |
 | `native/`、`versions/`、`environment-patches/`、`AppCenterServer/apps/`、`AppCenterServer/bootstrap/gitcode-app.json` 等 | 把源码、配方和清单一起提交。组件含原生库、Guest 工具和生成的目录及下载清单，不只是一组 `.so`。由 CI 选择或重建，不上传本地 `tmp/sbk/`。 |
 | 增加生成器、输入路径或发布资产 | 对照 [producer_inputs](../../spatial-build.toml) 补齐影响预制物的路径；对照[快照映射](../../scripts/vibelab/export.py)和[验包器](../../scripts/vibelab/verify.py)确认独立工程能拿到新文件。不要只在开发工程中生成。 |
+| 新增 Guest 编译用的头文件或链接库 | 对照[锁定的 ARM sysroot](PATCH-AND-APK-BUILD.md#arm-编译输入)检查精简归档。CI 重建的是组件，不是编译输入；本机已有完整 sysroot 可能掩盖缺项。 |
 | 升级 SBK 本身 | 同时更新 `spatial-build.toml` 的 `kit` 和工作流 `jobs.android.uses` 的完整提交 SHA。普通应用改动不必改这两处。 |
 
 ### 推送后怎么看结果

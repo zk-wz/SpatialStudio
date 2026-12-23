@@ -10,14 +10,22 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 ## 开发前必读
 
-- 从项目根目录的 WSL2/Linux Bash 执行命令，默认由 SpatialBuildKit 提供 Docker 工具链和缓存。
+- 从项目根目录的 WSL2/Linux Bash 执行命令，可选 Docker 或原生 Linux 构建。
 - 本机参数写入不提交的 `spatialstudio.local.toml`，设备操作统一使用 `scripts/adb-linux.sh`。
 - 开工先读[当前进展](docs/progress/progress.md)和相关任务。新能力与重构先完善[正式设计](docs/design/SPATIAL-DESKTOP.md)和实施计划。日常使用 Debug，安装、启动和测试按协作约定执行。
 - Git 提交由用户明确要求整理工作时触发；完整协作要求见 [AGENTS.md](AGENTS.md)。
 
 ## 首次配置
 
-在包含 `sbk` 的仓库根目录操作，不是内层 `SpatialStudio/`。默认使用[锁定的 SpatialBuildKit](spatial-build.toml)：x86-64 Linux / WSL2、Git、Python 3.11.4+、Docker 和能读取本仓 Release 的 `gh`。不需要宿主 Android SDK、IDE 或本地配置文件。非默认配置见[本机配置指南](docs/guides/CONFIGURATION.md)。
+[SpatialBuildKit（SBK）](https://github.com/zk-wz/SpatialBuildKit) 是公开的构建工具集。本仓根目录自带 [引导器](sbk)，直接运行 `./sbk`，不用全局安装或另行克隆。它优先复用相邻且提交匹配的 `SpatialBuildKit` 检出，否则从 GitHub 获取 [spatial-build.toml](spatial-build.toml) 的 `kit` 指定提交，缓存在 `tmp/sbk/kit/`。
+
+准备 x86-64 Linux / WSL2、Git 和 Python 3.11.4+。通过 SBK 首次下载 ARM 编译输入需要 `gh` 已登录且有本项目的 Release 读取权限；能获取公开的 SBK 不代表能下载私有项目附件。在仓库根目录而非内层 `SpatialStudio/` 选择一种方式：
+
+| 方式 | 首次准备 | 编译 Debug 并检查模块边界 |
+|---|---|---|
+| Docker | 启动支持 `volume-subpath` 的 Docker，运行 `./sbk init`，宿主无需 Android SDK | `./sbk debug checkModuleBoundaries` |
+| 原生 Linux，不用 Docker | 按[工具链说明](docs/guides/CONFIGURATION.md#全局编译工具链)准备宿主依赖，已有完整工具链可跳过 `./sbk --local init` | `./sbk --local debug checkModuleBoundaries` |
+| 原生 Linux，不用 SBK | 自行准备工具链和[锁定的编译输入](docs/guides/CONFIGURATION.md#原生脚本构建) | `scripts/spatial-build.sh debug checkModuleBoundaries` |
 
 ## 当前版本与兼容性
 
@@ -27,17 +35,13 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 ## 构建与验证
 
-```bash
-./sbk init                         # 首次初始化 Docker 构建环境
-./sbk debug checkModuleBoundaries  # 编译 Debug、检查模块边界，导出 tmp/sbk/app-debug.apk
-./sbk pico device list             # 可选：在宿主上列出头显，不要求容器直连 USB
-```
+按[首次配置](#首次配置)选择一条构建命令。两种 SBK 模式都导出 `tmp/sbk/app-debug.apk`；直接运行原生脚本只生成 Gradle 产物，按[原生脚本构建](docs/guides/CONFIGURATION.md#原生脚本构建)指定安装路径。头显由宿主连接，构建不需要设备。
 
 **提交前看改动类型，推送后看 [Android 工作流](docs/guides/VIBELAB.md#github-actions)。** 普通界面改动通常复用已有组件；改原生代码、应用配方、环境清单等生产输入，Actions 找不到匹配组件时会自动重建。无需每次改锁、手动发 Release 或上传 GitCode。Debug 编译成功不等于独立 Release 已验包。
 
-SBK 从本仓 GitHub Release 获取[锁定的 ARM 编译输入](docs/guides/PATCH-AND-APK-BUILD.md#apk选择与构建)。日常构建不解包整个 rootfs；设备首次安装仍按清单下载运行环境。
+新增 Guest 头文件或链接库时检查[锁定的 ARM 编译输入](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入)。CI 不能自动补齐 sysroot。日常构建不解包整个 rootfs；设备首次安装仍按清单下载运行环境。
 
-已部署交叉工具链的 Linux 主机用 `./sbk --local debug`。只构建正式 Android 版本时，`./sbk --local release --tag <组件标签>` 不需要交叉工具链。生成独立源码、验包及手动选择 SHA 见 [VibeLab](docs/guides/VIBELAB.md)。
+只构建正式 Android 版本时，`./sbk --local release --tag <组件标签>` 不需要交叉工具链。生成独立源码、验包及手动选择 SHA 见 [VibeLab](docs/guides/VIBELAB.md)。
 
 **按改动选择验证，不把打包当成跑过测试。** Agent 仅在当前会话明确获准测试时运行测试。
 

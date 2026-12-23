@@ -96,11 +96,19 @@ artifact.json记录schemaVersion、补丁id和version、完整归档fileName/for
 
 缺失、过期或无效的发布清单应明确指出文件和字段并停止构建，由维护者显式制作发布。不得在普通APK构建中自动制作、上传、更新远端附件或使用本地大包兜底。项目自身Android/Host/Guest代码的必要编译照常执行；项目编译依赖由工具链与正常依赖配置管理，不强制通过补丁制作材料取得。
 
-[日常 Debug 构建](../../README.md#构建与验证)和 CI 生产组件时从本仓 GitHub Release 获取 [spatial-build.toml](../../spatial-build.toml) 的 `[[asset]]` 锁定的 `arm-sysroot.tar.zst`，仅用于编译链接。切换环境清单会影响[组件选择](VIBELAB.md#github-actions)，不等于需要重做 sysroot。只更新 Mesa 驱动、xkb 数据或 yay 的运行时增量不改变链接输入。
-
-只有编译输入确需更新时，维护者才在生产机执行 `scripts/prepare-arm-sysroot-linux.sh` 和 `scripts/package-arm-sysroot.py tmp/arm-sysroot.tar.zst`，将新资产发布到本仓 GitHub Release 并同步 `[[asset]]` 的标签与摘要。不要上传到 GitCode，也不要要求日常开发者重制。
-
 [仅安装 Debug](../../README.md#debug-真机)前确认本轮打包成功；启动、初始化和运行验证按[根目录第 4 节](../../AGENTS.md#4-修改安装与测试分工)执行。
+
+## ARM 编译输入
+
+[日常 Debug 构建](../../README.md#构建与验证)和 CI 生产组件使用 [spatial-build.toml](../../spatial-build.toml) 的 `[[asset]]` 锁定的 `arm-sysroot.tar.zst`，仅用于编译链接。它是完整环境的子集，不是 CI 自动重建的[预制组件](VIBELAB.md#github-actions)。仅更新运行时驱动、数据或策略且不影响链接输入时，不重制 sysroot。
+
+新增 Guest 原生依赖时，先用 `tar -tf` 检查锁定归档是否有实际引用的头文件、链接名和目标库。缺项时由维护者按以下顺序更新：
+
+1. 在[打包清单](../../scripts/package-arm-sysroot.py)补齐头文件和链接库。用 `python3 scripts/prepare-arm-sysroot.py` 从固定成品准备完整环境，再执行 `scripts/package-arm-sysroot.py tmp/arm-sysroot.tar.zst`。
+2. 在独立目录解开新归档，用该目录而非完整环境编译受影响的目标。确认链接名及其指向的库均可用。
+3. 将归档作为本项目 GitHub Release 的新版本附件发布，核对附件摘要，同步 `[[asset]]` 的标签和 SHA-256。保留旧附件，不上传 GitCode。推送后按提交号检查 [Actions](VIBELAB.md#推送后怎么看结果)。
+
+原生模式若报告 `Local input differs from the lock`，先核对对应版本。保留旧文件，改用空的 `SPATIAL_INPUTS` 目录让 `./sbk --local debug` 下载新版本，或按[原生脚本构建](CONFIGURATION.md#原生脚本构建)准备对应附件，不修改摘要绕过校验。
 
 ## 私有资源缓存
 

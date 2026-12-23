@@ -5,12 +5,13 @@
 ## 构建与交付速查
 
 - **先看[当前版本与兼容性](README.md#当前版本与兼容性)。** 1.0 已发布。1.1 保留用户数据与旧版附件；[资源缓存](docs/guides/PATCH-AND-APK-BUILD.md#私有资源缓存)只写私有目录，旧公共缓存只读。[环境补丁](docs/guides/PATCH-AND-APK-BUILD.md#apk选择与构建)与[应用中心 OTA](docs/design/APP-CENTER-OTA.md)独立更新。
-- **改 APK：** 在有 `sbk` 的仓库根目录操作。首次 `./sbk init`，日常 `./sbk debug checkModuleBoundaries`。Docker 构建、宿主连接头显；[产物与安装](README.md#构建与验证)按第 4 节执行。
-- **改构建或排查 CI：** 先读 [GitHub Actions](docs/guides/VIBELAB.md#github-actions)。默认自动复用匹配组件或重建，不逐次改锁。新增生成输入要检查 [producer_inputs](spatial-build.toml)；推送代码不等于发布 GitCode、更新目录或送审。
+- **改 APK：** 在仓库根按[首次配置](README.md#首次配置)选择 Docker 或原生 Linux。仓库自带 `./sbk` 引导器，自动获取锁定的 [SpatialBuildKit](https://github.com/zk-wz/SpatialBuildKit)，不必另装。Docker 用 `./sbk debug checkModuleBoundaries`，原生用 `./sbk --local debug checkModuleBoundaries`，已自行准备工具链和编译输入也可[直接构建](docs/guides/CONFIGURATION.md#原生脚本构建)。安装见第 4 节。
+- **改构建或排查 CI：** 先读 [GitHub Actions](docs/guides/VIBELAB.md#github-actions)。新增生成输入或资产时核对 [producer_inputs](spatial-build.toml)、快照映射和最终 APK 验包清单。**新增 Guest 头文件或链接库必须检查[锁定的 ARM sysroot](docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入)**，本机完整环境可能掩盖缺项。CI 自动重建组件，不会重制 sysroot。
+- **获准推送后：** 按本次提交 SHA 查看 Android Actions 的构建和验包结果。失败报告首个错误，未完成明确说明；本机 Debug 成功不代替 CI 验包。推送代码不等于发布 GitCode、更新目录或送审。
 
 ## 核心规范
 
-1. 在项目根目录使用 WSL2/Linux Bash，默认使用仓库锁定的 SpatialBuildKit（SBK）。项目源码、下载与交付物留在项目内。
+1. 在项目根目录使用 WSL2/Linux Bash，支持 Docker 和原生 Linux 构建，两者遵守相同的工具链版本、编译输入与验收要求。项目源码、下载与交付物留在项目内。
 2. 本机参数只写入不提交的 `spatialstudio.local.toml`，设备操作统一经过 `scripts/adb-linux.sh`。
 3. 改代码前先读当前进展、对应有效设计和已有任务；新增产品能力与重构维护正式设计及引用设计的Plan。用户要求修改或实施时，在同一轮完成必要调查、设计/Plan更新和实现，不以等待新会话为由停在方案；只有用户要求分析或规划时才只做对应工作。关键技术改动先核对官方资料与已有真机证据。
 4. 保持单 SRT 会话、单 Smithay 合成器和 GPU 主路径。
@@ -142,7 +143,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、arm64-only）上运行 Linux �
 
 - 代码修复或修改后，完成静态检查、Debug 编译打包和安装，再交用户手动启动和测试。默认使用 `./scripts/install-linux.sh --configuration Debug --no-launch` 安装，不自动启动应用。
 - 用户另有要求时，以用户要求为准；纯文档修改不触发构建或设备操作。
-- 仅编译打包与静态检查用[日常构建入口](README.md#构建与验证)，确认本次成功导出 `tmp/sbk/app-debug.apk` 再安装。不要把 `./sbk exec` 内单独编译的结果当成宿主已导出的 APK。不得默认运行包含测试的完整 `build-linux.sh`、单元测试、smoke、回归、benchmark 或探针。
+- 仅编译打包与静态检查用[日常构建入口](README.md#构建与验证)。SBK 两种模式均确认本次成功导出 `tmp/sbk/app-debug.apk` 再安装；[直接运行原生脚本](docs/guides/CONFIGURATION.md#原生脚本构建)时用 `--apk` 指定本次 Gradle 产物。不要把 `./sbk exec` 内单独编译的结果当成宿主已导出的 APK。不得默认运行包含测试的完整 `build-linux.sh`、单元测试、smoke、回归、benchmark 或探针。
 - 安装授权只涵盖部署和确认安装结果，不包含启动或重启应用、运行 Guest、打开或关闭窗口、注入输入、截图取证、运行设备测试或自动初始化 rootfs。安装后不得为了“确认可用”追加运行操作。
 - 只有用户在当前会话明确要求或允许 Agent 自行测试验证时，才在授权范围内运行测试；修改、修 bug、安装、完成任务、阶段 Gate、模块规则及 skill 的验证要求均不构成测试授权，历史会话授权不自动沿用。“我来手动测试”表示 Agent 交付安装后停止测试；不得解释为仍需 Agent 完成基础启动或动态验证，也不得反复索取测试授权。
 - 未自行测试时交接“已静态检查/已构建/已安装，运行未验证，待用户手动测试”，只报告实际完成项并列出与本轮改动直接相关的手动检查；不因缺少 Agent 动态验证阻止安装交付，也不把修改完成、编译或安装成功写成故障已解决、应用可用或设备 Gate 通过。

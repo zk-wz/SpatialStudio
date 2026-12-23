@@ -4,7 +4,7 @@
 
 ## 首次配置
 
-Docker 构建用 `./sbk init`、`./sbk debug`。设备操作用宿主 PICO CLI 和 ADB。仅在自部署、非标准服务端口或本地应用中心等场景复制参考配置；已有 `spatialstudio.local.toml` 时直接编辑，避免覆盖本机设置。
+按[首次配置](../../README.md#首次配置)选择 Docker 或原生 Linux 构建。设备操作用宿主 PICO CLI 和 ADB。仅在自部署、非标准服务端口或本地应用中心等场景复制参考配置；已有 `spatialstudio.local.toml` 时直接编辑，避免覆盖本机设置。
 
 ```bash
 cp spatialstudio.local.example.toml spatialstudio.local.toml
@@ -31,6 +31,8 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 
 ## 全局编译工具链
 
+原生 Linux 可按 [SBK 的 Linux 宿主依赖清单](https://github.com/zk-wz/SpatialBuildKit#按需配置)准备系统工具和 JDK 17，再用 `./sbk --local init` 安装用户级工具链。已有匹配工具链时可直接配置下列路径。`--local` 放在子命令前，不启动 Docker。
+
 以下仅用于非容器自部署。`./sbk --local debug` 需要 JDK 17、SDK 36、Build Tools 36.1.0、NDK 30.0.16248370、Rust 1.100.1 和 `versions/manifest.json` 中的工具；安装 GNU AArch64 交叉编译器、wayland-scanner 和 wayland-protocols 后不需要 pacman。Android SDK 按可选 `toolchain.android_sdk`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android info sdk` 的顺序解析；没有 Android CLI 时尝试 `~/Android/Sdk`。NDK 优先使用可选 `toolchain.android_ndk` 或标准 NDK 环境变量，否则优先定位锁定版本。JDK 使用可选 `toolchain.java_home`、`JAVA_HOME` 或 PATH 中 `javac` 所属安装。
 
 自部署复用 `~/.gradle` 中的 Wrapper、Android/PICO Maven 制品，以及全局 Rust/Cargo、Meson/Ninja 和 Zig；已有 `GRADLE_USER_HOME`、`CARGO_HOME`、`RUSTUP_HOME` 保持有效。项目 bootstrap 不安装 Android/PICO CLI 或局部 skill，不改全局 skill 配置。PICO CLI 及插件按下节单独准备。缺失 Zig 时将锁定版本安装到用户数据目录，并通过 `~/.local/bin/zig` 共享。
@@ -51,6 +53,20 @@ SDK 必须已安装 Platform 36、可用 Build Tools 和 NDK；缺包提示使�
 source scripts/lib/linux-common.sh
 configure_java_proxy
 bash SpatialStudio/gradlew -p SpatialStudio assembleDebug
+```
+
+## 原生脚本构建
+
+不用 SBK 时，先配齐上述工具链。按 [spatial-build.toml](../../spatial-build.toml) 的 `[[asset]]` 从本项目 GitHub Release 下载对应标签的 `arm-sysroot.tar.zst` 到 `tmp/sbk/inputs/`，或用 `SPATIAL_INPUTS` 指向已备好的输入目录。脚本按锁定摘要解包。已准备匹配的完整 sysroot 时可直接复用，但它不证明精简归档包含新增依赖。普通构建无需制作 rootfs 或环境补丁。
+
+```bash
+scripts/spatial-build.sh debug checkModuleBoundaries
+```
+
+直接构建不会刷新 SBK 导出路径。安装时显式指定本次 APK，避免误用上次的导出：
+
+```bash
+./scripts/install-linux.sh --configuration Debug --no-launch --apk SpatialStudio/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ## PICO CLI 与 Agent 插件
