@@ -1,5 +1,7 @@
-# Gecko窗口创建上下文
+# Gecko window creation context
 
-此模块补充运行时声明的chrome dialog父关系，独立主窗保持原样；仅使用既有显式父对象或仍在分派的可信chrome界面事件所属窗口，不按应用、菜单、URI、标题、PID、焦点或超时推断。
+Supply parent relationships for runtime-declared chrome dialogs. Leave independent main windows unchanged. Use only an existing explicit parent or the window owning a trusted chrome UI event still being dispatched. Never infer ownership from app, menu, URI, title, PID, focus or timeout.
 
-转发原生窗口创建器的返回、异常和cancel，禁止失败后二次无父重建或伪造成功；事件只保存有界弱引用，不读取按键、输入或文档正文。集成须核对模块、唯一公共入口和归档结构，不对本地生成归档或模块作固定哈希比较，正常入口及双独立主窗归属必须真机复验，不能以模拟测试代替。
+Forward native window creator return values, exceptions and cancel results. Never retry without a parent after failure or fake success. Keep only bounded weak references to events. Do not read keystrokes, input or document contents.
+
+Check module, unique shared entry and archive structure during integration. Do not compare locally generated archives or modules against fixed hashes. Retest normal launch and ownership with two independent main windows on a real device. Simulations cannot replace these checks.

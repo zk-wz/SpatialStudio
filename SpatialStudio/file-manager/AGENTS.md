@@ -1,11 +1,13 @@
-# 共享文件访问
+# Shared file access
 
-提供Linux主目录与授权共享存储的统一虚拟路径、目录列表和文件操作，纯JVM逻辑；不依赖播放器、截图、窗口SDK或Guest会话，不执行shell、不读取文件正文用于日志。空间界面由spatial-window-host提供，应用打开由app组合根路由。
+Provide unified virtual paths, directory listings and file operations for Linux home and authorized shared storage. Keep the logic pure JVM. Do not depend on the player, screenshots, window SDK or guest sessions, execute shell commands or read file contents for logging. `spatial-window-host` supplies the spatial UI. The `app` composition root routes app opens.
 
-列表显示符号链接与原始目标；显式打开逐段解析链接，最多40次跳转，每次仍限制在授权根内，循环、断链与越界目标报错。导航和列表保留用户选择的逻辑路径，仅IO访问解析授权内目标；写入和复制移动仍拒绝跟随末级符号链接、越界、特殊文件及覆盖。删除允许符号链接，使用NOFOLLOW_LINKS读取属性并通过目录句柄仅移除链接本身，递归删除把链接当叶子而不遍历目标；虚拟祖先目录只可导航，挂载根不可重命名或删除。写入和目录遍历在IO线程执行；删除必须由调用方取得明确确认，复制移动不覆盖既有文件。受影响边界用真实文件系统JVM测试，空间父窗与画面另由Debug真机验证。
+List symlinks and their raw targets. On explicit open, resolve links component by component, allowing at most 40 hops and staying within authorized roots at every step. Report loops, broken links and escaping targets as errors. Preserve the user's logical path for navigation and listings. Resolve the authorized target only for I/O.
 
-新建文件使用独占创建空文件；创建副本保留隐藏前缀和扩展名，冲突时递增名称并复用有界目录树检查、独占复制和失败清理。复制粘贴遇同名文件或目录时按`原名 - Copy`、`原名 - Copy (2)`递增，文件后缀保留在末尾，已有符号链接只占用名称、不跟随；剪切移动仍明确拒绝冲突。批量选择、剪贴列表、确认范围和部分完成计数由调用方模型持有，本模块不依赖空间窗口或伪造批量事务原子性。
+Writes, copies and moves must not follow final symlinks, escape the root, operate on special files or overwrite entries. Deletion may remove symlinks: read attributes with `NOFOLLOW_LINKS` and remove only the link via a directory handle. Recursive deletion treats links as leaves, never traversing targets. Virtual ancestor directories are for navigation only. Mount roots cannot be renamed or deleted. Perform writes and traversal on an I/O thread. Callers must obtain explicit confirmation for deletion. Cover affected boundaries with real-filesystem JVM tests. Parent windows and visuals require separate Debug verification on physical hardware.
 
-CommonFileTypes仅按明确的常见后缀白名单输出完整大写标签，支持已列复合后缀；未知、无后缀和只有隐藏名称的文件返回空，不截取文件名前几字伪造图标。界面对空类型以FILE统一兜底，字号和布局由调用方负责。
+Create new empty files exclusively. Duplicating preserves hidden prefixes and extensions, increments names on collision and reuses bounded tree checks, exclusive copy and failure cleanup. On copy/paste collisions for files or directories, use `<original> - Copy`, `<original> - Copy (2)` and so on, with any file extension at the end. Existing symlinks reserve names without being followed. Cut/move still rejects collisions explicitly. The caller model owns multi-selection, clipboard lists, confirmation scope and partial completion counts. Do not depend on spatial windows or claim batch atomicity.
 
-transfer返回实际目的路径，供调用方在粘贴后选中新增项并定位；不得用源文件名猜测重名后的目标。
+`CommonFileTypes` returns full uppercase labels only for explicitly listed common suffixes, including listed compound suffixes. Return empty for unknown suffixes, no suffix or a bare dotfile name. Never fabricate icons from initial filename characters. The UI uses `FILE` for empty types. Callers own font size and layout.
+
+`transfer` returns the actual destination path so the caller can select and locate the new item after paste. Never guess the renamed destination from the source name.

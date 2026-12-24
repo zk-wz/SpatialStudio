@@ -1,13 +1,11 @@
-# 客户端版本清单
+# Client version manifests
 
-- 每个文件名对应一个应用中心客户端版本，clientVersion 必须与文件名一致。
-- 每款应用明确 appId、recipe 和安装包 version；源码版本不同于安装包版本时填写 recipeVersion。
-- 入口显示规则和每个入口对应的软件包版本随清单保存，不维护全局入口名单。
-- 不属于当前正式供给但需要从应用列表隐藏的命令行候选，在隐藏入口上声明 `manualOnly: true`；该规则不得用于可见入口，也不会把对应包加入发布合集。
-- 客户端生成与服务发布必须选择同一清单；工具拒绝版本不匹配、重复入口和同套件混用版本。
-- 只维护声明，不保存下载、源码、制品或本机配置。
-- `../defaults.json`只选择当前APK默认客户端清单；底座在本机实际安装后打包，默认应用自动复用或下载合集，不要求冻结目录或历史快照。更新清单时维护实际入口和软件供给，构建不比较原开发机摘要。
-
-- `initialApps` 声明环境准备期间默认安装的已选 appId。构建从本机缓存或公开应用合集准备初始软件。软件包可按真实包身份升级和卸载。
-
-- 版本清单填写收录、版本、预装、推荐顺序、入口显示和审核状态。名称、图标、翻译、默认 MIME 关联、中心打开及启动配置按[应用属性协作说明](../APP-ATTRIBUTES.md)填入应用配方。
+- Each filename identifies one App Center client version and must match `clientVersion`.
+- Specify `appId`, `recipe` and installable package `version` for every app. Set `recipeVersion` when the source version differs from the package version.
+- Keep display rules and package versions per entry in the manifest. Do not maintain a global entry list.
+- For command-line candidates outside current official distribution that must stay hidden from the app list, set `manualOnly: true` on the hidden entry. Never use it on visible entries. It does not add packages to release bundles.
+- Client generation and service publication must use the same manifest. Tools reject version mismatches, duplicate entries and mixed versions within a suite.
+- Keep declarations only, not downloads, source, artifacts or local configuration.
+- `../defaults.json` only selects the current APK's default client manifest. Package the base after actual local installation. Automatically reuse or download default app bundles; no frozen directory or historical snapshot is required. Maintain real entries and supply on manifest updates. Builds do not compare original developer-machine digests.
+- `initialApps` lists selected `appId` values to install by default during environment preparation. Builds use local cache or public bundles. Packages can be upgraded and uninstalled by actual package identity.
+- Declare inclusion, versions, preinstallation, recommendation order, entry visibility and review status here. Put names, icons, translations, default MIME associations, opening from App Center and launch configuration in app recipes per [app attributes](../APP-ATTRIBUTES.md).

@@ -1,80 +1,47 @@
-# host-renderer crate 约定
+# host-renderer
 
-- 责任：Android EGL 生命周期（`AndroidEgl` bootstrap：`ffi::make_sure_egl_is_loaded()`
-  必须先于任何 raw egl 调用；1×1 pbuffer 无条件创建 = BAD_MATCH 兜底 + dmabuf
-  导入锚点）与 `EglBackend`（L0 wl_shm + L1 CPU mapper + L2 EGLImage 三路径，
-  `RenderBackend` trait 是 Phase 5+ 的缝）。
-- 渲染规则（真机踩坑结论，勿回退）：
-  - **每帧全窗绘制**：L0按其纹理历史限制上传，L1在建立每个缓冲的损伤历史前完整刷新已取得的图像；绘制区永远是全窗（BufferQueue不保留未损伤区域）。
-  - FBO绘制与FBO→EGL Surface的最终blit均先全窗透明clear；透明圆角/内容经alpha混合不能叠加旧swapchain像素。重复呈现静态窗口不得累积边缘alpha，真实Surface前后像素另验。
-  - **shm 与 dmabuf 统一 `Transform::Flipped180`**（本机栈上下翻转修正）。
-  - **`TreeRenderRequest.trees` 与 `assemble_elements` 都必须 top-first**：显式 transient
-    child 树在 root 树前；每棵树内部 popup 在前、toplevel 树在后（`draw_render_elements`
-    top-first；全屏不透明 toplevel 后画会盖住 popup，hash 会停在裸 orient）。
-    单树内部 subsurface 已在 parent 前，禁止 reverse。
-  - 每个 `TreeSurface.content_origin` 由 wayland-core 统一给出：root 通常是
-    `xdg window_geometry` 的负偏移；固定小窗还包含 PICO 最小平面内的居中偏移。
-    transient child 则是父画布内可拖动位置减 geometry 偏移；每棵树的 toplevel 与 popup
-    必须统一平移，输入侧使用完全相同的逆变换。
-  - 透明 frame 仍由 Android SurfaceView 四边 margin 提供；renderer 只按
-    `content_rect` 对实际 xdg geometry 做四向对称的小圆角 alpha cutout，不得改成
-    整个 Surface/PICO 外框的大圆角，也不得只处理上角。
-  - 内容圆角在最终GPU blit中按物理像素计算连续覆盖率，预乘RGB与alpha一起衰减；禁止恢复整像素scanline清除，或仅改alpha造成暗边。圆角仅作用于content_rect内的四角，保留外部popup/transient；radius为0走原矩形路径，resize/recreate使用当前geometry，重复绘制不得累积alpha。
-  - popup 的 surface origin 必须使用 Smithay `Window::render_elements` 同一公式：
-    `toplevel_geometry.loc + popup_offset - popup.geometry.loc`，再叠加 content origin；
-    禁止直接把 `PopupManager` offset 当作 wl_surface origin。
-- 每窗口 sync（`last_sync`）；dmabuf buffer **延后一帧释放**
-  （`deferred_release`，帧首等完 fence 后 release）。
-- **关闭窗口 drain**：`detach` 不再直接丢 `last_sync` /
-  立即 release deferred；改为把两者移入 `closing` 表
-  （`begin_window_close`，幂等合并）；`poll_window_drain` 用
-  `SyncPoint::is_reached()` 非阻塞返回 `Drained{buffers}`（compositor 侧
-  去重 release），`Pending` 留给 pacing 轮询；`forget_window` 只在超时
-  路径丢弃（先记 `renderer_drain_timeout`）。**禁止在合成器线程 wait()**。
+Own Android EGL lifecycle and `EglBackend`: L0 wl_shm, L1 CPU mapping and L2 EGLImage. `RenderBackend` is the multi-window extension boundary. In `AndroidEgl` bootstrap, call `ffi::make_sure_egl_is_loaded()` before any raw EGL call. Always create a 1x1 pbuffer as the BAD_MATCH fallback and dma-buf import anchor. No PICO or Android Kotlin dependencies. JNI goes only through `native-bridge`.
 
-  - L2 acquire fence：`DMA_BUF_IOCTL_EXPORT_SYNC_FILE` +
-    `EGL_ANDROID_native_fence_sync` eglWaitSyncKHR；任何失败降级只记 DEBUG。
-    UAPI 结构固定为 8 字节（`u32 flags + i32 fd`），ioctl 编码必须是
-    `0xC0086202`，L1/L2 共用 `src/dmabuf_sync.rs`，禁止各自手抄常量或传 flags=0。
-- **L1 路径（当前主路径）**：`src/linear.rs` 校验（单 plane、
-  ARGB/XRGB/ABGR/XBGR + LINEAR、stride 至少 `width*4`、页对齐、溢出界）→ fence poll
-  （EXPORT_SYNC_FILE flags=**DMA_BUF_SYNC_RW(3)**，0 会被内核拒绝）→
-  `DMA_BUF_IOCTL_SYNC` START/END|READ（smithay `sync_plane`）→
-  首次分配与复用均走 Smithay 的 GLES 四字符格式转换和显式源行长（保留 Mesa 的 BGRA-in-XRGB 约定，不手工 swizzle）。format 证据：
-  `dmabuf_l1_upload` 事件的 pixel_first/pixel_center 必须在 mapping drop
-  **之前**格式化（drop 后读 = 悬垂，曾致 SIGSEGV）。
-  `wl_buffer` 是可变 swapchain allocation，不是不可变 frame；texture cache
-  只复用 GLES allocation，每次 present 仍必须等 fence + 刷新像素。cache key
-  用 Wayland `ObjectId`（含 client），不得用 client-local `protocol_id()`。
-  mmap 可行性只在 buffer 创建 gate 验一次；每帧热路径用 `validate_layout`
-  后直接做实际上传 mapping，禁止先 probe mmap 再重复 mmap。
-  首次分配和刷新均直接借用整像素步幅的映射；字节步幅不能表示为整数像素才压紧有效行。纹理宽度仍为实际内容宽度，行尾填充不得进入像素；初次上传恢复默认 `UNPACK_ROW_LENGTH`。这是 CPU mmap + GL 上传，不是零拷贝。CPU dma-buf 与 wl_shm row order 相同，首次导入 y-inverted 必须为 false；true 会在 element matrix 中把采样夹到第 0 行，真实
-  图片表现为整窗竖条。
-  fence poll上限5ms；超时不向Smithay返回任何旧纹理，整棵树在FBO clear前延期，Android保留上一幅实际呈现。否则Smithay会将旧纹理登记为当前commit，timer重试不再等该fence；首帧与新尺寸同样不能把未完成的纹理发布。
-  禁止在 compositor/input 共用线程阻塞 100ms 或读取 guest 尚未完成的 buffer。
-- **READBACK 唯一正确时机**：`request_readback` 一次性标志 + render() 内
-  finish 之后、swap 之前读回（Android 排队缓冲在两次 commit 间可能是从未
-  绘制的零帧——控制路径的"重绘后读"仍会踩空）。读回读的是当前绘制帧。
-- `frame_presented` 的 `l1_*_us` 分段记录 CPU 侧墙钟耗时：fence wait、CPU sync、
-  mmap、准备/压紧、纹理 API 提交、munmap；树内求和，首次 allocation 与 refresh 分开计数。
-  `duration_us`/`previous_sync_us`/`swap_us` 也不是 GPU 执行或头显呈现时长；旧毫秒字段保留。
-  不把 L0/L2 的零个 L1 操作解释为“零成本”，不把各字段 P95 相加冒充端到端 P95。
-- 当前真机边界见 `docs/research/device-validation-phase4.md`：Host EGL 缺 dma-buf
-  导入扩展，Vulkan 没有可证明内容正确的 modifier 导入链，L2 受阻，L1 为通用主路径。
-  固色 G3 只证明该负载正确性；复杂图像还须实际像素、方向/stride、复用 buffer 和 resize
-  验证。真实横/竖/全景图片的 L1 与 wl_shm 像素对照通过，padded resize 可正常输出。
-  当前 60fps 共存预算与干净多窗性能未通过；所有 bench 按真实 damage/fence/内容刷新采样。
-  L2 代码由能力矩阵控制，不以存在分支宣称目标设备通过。
-- 禁止 PICO/Android Kotlin 依赖；JNI 只经 native-bridge。
-- 测试：host 不可编译（wayland-sys unix-only）；纯逻辑单测放本 crate
-  `#[cfg(test)]`（host 运行），真机经 `scripts/smoke-device-linux.sh --full --quick`。
+## Composition and geometry
 
-- TreeRenderRequest携带统一逻辑→物理scale，surface/subsurface/popup原点和draw_render_elements必须实际消费同一倍率；目标尺寸、content_rect及小圆角仍为物理像素。Wayland core负责输入逆变换和足够buffer密度，不在renderer按应用名改字体或对整张旧截图进行事后放大。scale1保留基线像素契约，1.5/2实际内容及重建必须设备验证。
+- Draw the entire window every frame: BufferQueue does not preserve undamaged regions. Limit L0 uploads using texture history. Until per-buffer damage history exists, fully refresh each acquired L1 image.
+- Clear the entire target to transparent before both FBO drawing and the final FBO-to-EGL Surface blit. Alpha blending must not accumulate old swapchain pixels in transparent corners or content. Check actual Surface pixels before and after repeated static presentation for edge alpha buildup.
+- Use `Transform::Flipped180` for both shm and dma-buf to correct vertical inversion on this stack.
+- `TreeRenderRequest.trees` and `assemble_elements` must both be top-first, as required by `draw_render_elements`: explicit transient child trees before root; popups before the toplevel tree within each tree. Otherwise an opaque fullscreen toplevel can obscure the popup, leaving the bare orient hash. Subsurfaces already precede their parent; never reverse them.
+- `wayland-core` supplies each `TreeSurface.content_origin`. Roots usually negate the xdg window_geometry offset. Small fixed windows also include centering within the minimum PICO plane. For a transient child, subtract the geometry offset from its draggable position on the parent canvas. Translate the toplevel and popups together; input must use the exact inverse.
+- Match Smithay `Window::render_elements`: popup surface origin is `toplevel_geometry.loc + popup_offset - popup.geometry.loc` plus content origin. Never use the `PopupManager` offset directly as the wl_surface origin.
+- Apply the same logical-to-physical scale from `TreeRenderRequest` to surface, subsurface and popup origins and `draw_render_elements`. Target size, `content_rect` and corner radii remain physical pixels. Wayland core owns inverse input mapping and adequate buffer density. Never adjust fonts by app name or upscale a stale screenshot. Preserve baseline pixels at scale 1; verify real content and recreation at 1.5 and 2 on hardware.
+- Android SurfaceView margins provide the transparent frame on all four sides. Cut only small symmetric corners into actual xdg geometry inside `content_rect`, not large corners around the Surface or PICO frame, and not just the top pair. Preserve external popups and transients.
+- In the final GPU blit compute continuous physical-pixel coverage, attenuating premultiplied RGB and alpha together. Never clear whole scanline pixels or change alpha alone (dark edges). Radius 0 uses the original rectangle. Use current geometry after resize/recreation; repeated drawing must not accumulate alpha.
 
-- L1必须先取得真实fence就绪，再检查缓存同步START/END结果；EINTR/EAGAIN在固定预算内重试，其余失败不读新像素。只复用活着的wl_buffer分配，销毁后从缓存退役；不另持每surface上一张GLES纹理。诊断记录稳定缓冲编号和实际返回值，不记录裸地址。
+## Synchronization and shutdown
 
-- FBO用同格式无主机像素的Offscreen纹理分配，保持CLAMP_TO_EDGE。写入即撤销认证，全窗透明clear、完整内容绘制及最终swap成功后方可用于效果和冻结。真实Surface退役即释放FBO资格与分配，既有GPU fence仍非阻塞drain；不得把旧纹理重画计为新内容呈现成功。
+- Track `last_sync` per window. Defer dma-buf release one frame via `deferred_release`; release at frame start after the fence completes.
+- On `detach`, move both sync and deferred buffers into `closing` via idempotent `begin_window_close`, never dropping or releasing them immediately. `poll_window_drain` uses nonblocking `SyncPoint::is_reached()`. The compositor deduplicates releases from `Drained{buffers}`; pacing polls `Pending` again. Only on timeout, record `renderer_drain_timeout` before discarding via `forget_window`. Never call `wait()` on the compositor thread.
+- L1 and L2 share `src/dmabuf_sync.rs`. The `DMA_BUF_IOCTL_EXPORT_SYNC_FILE` UAPI is exactly 8 bytes (`u32 flags + i32 fd`), ioctl `0xC0086202`. Never duplicate constants or pass flags=0. For L2 acquire fences use this export with `EGL_ANDROID_native_fence_sync` and eglWaitSyncKHR; on any failure fall back and log only at DEBUG.
 
-- Full Stage通过v5共享GPU caster/代际/投影矩阵及新旧混合在最终blit衰减预乘颜色，v4保留清空/兼容。校验256×224 FP16、目标Surface尺寸；来源按代际弱缓存导入，窗口/帧持强引用，不重复导入矩阵/进度更新。六个遮罩采样器加正文一个，当前/旧态各最多三个样本，超预算由生产端完整GPU聚合；z/UV边界与并集保持AGSL数学，GL单元1～6和active完整恢复。只消费不可变且完成fence的HB，不CPU读回，也不冒充Guest L2。TreeRenderRequest.repaint_content=false仅用当前Surface/尺寸/布局匹配的真实FBO，跳过Guest导入、L1刷新和内容合成；attach/resize/关闭清除资格，效果呈现不算新内容帧或GPU Gate。
+## L1 upload
 
-- 羽化HB导入只要求本compositor线程持有同一个EGLContext；is_current为真时保留已有窗口/pbuffer Surface，未持有时才用原pbuffer锚点。不得为预热建立第二context、导入未完成HB或把准备样本作为真实羽化状态；代际缓存及GL绑定恢复保持。
+- `src/linear.rs` requires one plane, ARGB/XRGB/ABGR/XBGR with LINEAR, stride at least `width*4`, page alignment and overflow-safe bounds. Test mmap feasibility only at buffer creation. Each frame run `validate_layout`, then map directly for upload without a second probe.
+- Poll the exported fence with `DMA_BUF_SYNC_RW(3)` (the kernel rejects 0). Require actual readiness before CPU access. Check both `DMA_BUF_IOCTL_SYNC` START/END with READ via Smithay `sync_plane`. Retry EINTR/EAGAIN within the fixed budget; do not consume new pixels on other failures. Never block the shared compositor/input thread for 100 ms or read unfinished guest buffers.
+- Cap fence polling at 5 ms. On timeout return no stale texture to Smithay. Defer the whole tree before FBO clear so Android retains the last actual presentation. Otherwise Smithay records a stale texture for the current commit and timer retries skip that fence. Never publish unfinished first frames or new sizes either.
+- A `wl_buffer` is a mutable swapchain allocation, not a frame. Cache only GLES allocations for live buffers, keyed by Wayland `ObjectId` including client, never client-local `protocol_id()`. Retire entries on buffer destruction. Do not retain a separate previous GLES texture per surface. Wait for the fence and refresh pixels on every content presentation.
+- For allocation and refresh use Smithay GLES fourcc conversion with explicit source row length. Preserve Mesa's BGRA-in-XRGB convention; never swizzle manually. Borrow the mapping directly for whole-pixel strides; pack only valid rows when byte stride is not an integer pixel count. Texture width excludes padding. Restore default `UNPACK_ROW_LENGTH` on initial upload. This is CPU mmap plus GL upload, not zero-copy.
+- CPU dma-buf rows match wl_shm. Set y-inverted to false on first import; true can clamp sampling to row 0 in the element matrix, producing vertical stripes across real images.
+- Format `dmabuf_l1_upload` fields `pixel_first` and `pixel_center` before dropping the mapping. Reading afterward is a dangling access that has caused SIGSEGV. Log stable buffer numbers and actual return values, never raw addresses.
+
+## FBO and GPU effects
+
+- Allocate a same-format Offscreen texture without host pixels and keep CLAMP_TO_EDGE. Revoke FBO eligibility on write. Effects and freezing require a full transparent clear, complete content draw and successful final swap. On actual Surface retirement release eligibility and allocation, draining existing GPU fences nonblockingly. Redrawing old textures is not successful new content presentation.
+- Full Stage v5 shares GPU casters, generations and projection matrices. Blend old and new states to attenuate premultiplied color in the final blit. Keep v4 for clearing and compatibility. Validate 256x224 FP16 and target Surface size. Cache imported sources weakly by generation, with strong window/frame references. Matrix or progress changes must not reimport.
+- Use six mask samplers plus one content sampler. Allow at most three samples each for current and old states; the producer must fully aggregate over-budget inputs on GPU. Match AGSL math for z/UV bounds and union. Fully restore GL units 1-6 and the active unit. Consume only immutable HardwareBuffers (HBs) with completed fences. No CPU readback; this is not guest L2.
+- `TreeRenderRequest.repaint_content=false` requires a real FBO matching the current Surface, size and layout. Skip guest imports, L1 refresh and content composition. Invalidate on attach, resize or close. Effects-only presentation counts as neither a new content frame nor GPU gate evidence.
+- Feather HB import requires only that the same EGLContext be current on this compositor thread. When `is_current` is true retain the existing window/pbuffer Surface; otherwise use the original pbuffer anchor. Never create a second warmup context, import unfinished HBs or treat preparation samples as real feather state. Preserve generation caching and GL binding restoration.
+
+## Measurement and acceptance
+
+- Read back only with a one-shot `request_readback` flag inside `render()`, after finish and before swap, to capture the frame just drawn. Between commits Android may queue a never-drawn zero frame; even control-side redraw then read can miss.
+- `frame_presented.l1_*_us` measures CPU wall time for fence wait, CPU sync, mmap, preparation/packing, texture API submission and munmap. Sum within a tree and count allocation and refresh separately. Keep legacy millisecond fields. Neither `duration_us`, `previous_sync_us` nor `swap_us` measures GPU execution or headset presentation. Zero L1 operations on L0/L2 do not imply zero cost. Never sum component P95s as end-to-end P95.
+- See `docs/evidence/baseline/gpu.md`. Host EGL lacks dma-buf import extensions and Vulkan has no modifier import chain with proven content correctness. L2 remains blocked on target hardware; gate it by the capability matrix, not code presence. L1 is the general path.
+- Solid-color G3 proves only that workload. Complex images require real pixels, orientation/stride, buffer reuse and resize checks. Real landscape, portrait and panorama L1 versus wl_shm comparisons passed, as did padded resize output. The 60 fps coexistence budget and clean multi-window performance have not passed. Benchmark real damage, fences and content refresh.
+- Keep pure logic tests in this crate under `#[cfg(test)]` for compatible hosts (`wayland-sys` is Unix-only). The host workspace gate excludes this crate. The historical device smoke case used `--full --quick`; today's `scripts/smoke-device-linux.sh` is read-only and cannot establish rendering correctness. Require separate live device evidence.

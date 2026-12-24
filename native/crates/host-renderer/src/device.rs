@@ -1,6 +1,6 @@
 //! KGSL device probe (Android target only).
 //!
-//! Device facts (docs/research/device-validation-*.md): release untrusted_app
+//! Device facts (docs/evidence/baseline/gpu.md): release untrusted_app
 //! can open `/dev/kgsl-3d0` and run `KGSL_IOCTL_DEVICE_GETPROPERTY`
 //! (chip_id baseline 0x44050a31, Adreno A8xx); `/dev/dri` render nodes are
 //! SELinux-denied (EACCES) - KGSL is the only GPU device path.

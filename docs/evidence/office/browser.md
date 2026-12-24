@@ -1,0 +1,62 @@
+# Zotero 总线、窗口与退出
+
+[办公、文献与桌面工具](README.md)
+
+## Zotero网页登录的Cloudflare验证失败（续）
+
+### 重复登录的浏览器复用路径
+
+2026-10-29用户明确优先解决首次登录能打开Firefox、再次登录提示already running but is not responding，Cloudflare验证暂缓。当前尚未取得该重复操作的进程、配置锁与D-Bus同回合对照，不能把早先进程退出后的空闲锁推导为本次没有活跃持锁者。
+
+固定Firefox源码的toolkit/components/remote/nsRemoteService.cpp在GTK/DBus构建中选用nsDBusRemoteClient，后者在G_BUS_TYPE_SESSION上调用已有profile实例的OpenURL；初次启动可独立完成，后续远程请求失败才可能继续走真实profile锁冲突。既有[2026-10-13真机记录](../browsers/sandbox-2.md#firefox关闭内部沙箱配置与视频解码验证)已经观察到辅助命令未接入同一D-Bus会话时出现相同锁定对话框。这证明一种可复现机制，不自动证明当前用户触发属于同一原因。
+
+故障版本的公共GuestAppLauncher没有为普通GUI/终端提供会话DBUS_SESSION_BUS_ADDRESS，Thunar、Mousepad、GIMP的旧wrapper各自使用dbus-run-session；Zotero和Firefox入口保留原程序。缺少总线或继承不同私有总线因此按下节真实远程服务与profile锁对照核验；当前产品已由同一Guest会话管理共享总线，GTK wrapper不另建私有总线，不给每次Firefox创建独立profile、删锁或强退仍在使用的实例。最终产品普通网址复用及切换默认浏览器的范围见[调用方旧修复审计](../tools/links.md#调用方旧修复审计与切换默认浏览器回归)，原登录按钮与Cloudflare成绩仍独立维护。
+
+当前项目ADB入口的配置目标与本地回环目标均未连通Windows ADB服务器，已执行原入口有界恢复并询问用户实际确认连接的入口。设备证据恢复前不把上述代码核对标为已解决，也不据此实施未经设备对照的全局启动行为变更。
+
+### 普通网址复现与同总线对照
+
+2026-10-29项目ADB恢复后，目标Debug APK为858ac174aa2390a09dface33fd4e3a441bc147b80ae1ef75e445726376839163，测试在原PRoot与实际Firefox profile进行。初始无Firefox进程，fcntl配置锁未占用，旧兼容锁链接指向已退出PID；没有删锁。正常应用中心打开Zotero后，其进程20233没有DBUS_SESSION_BUS_ADDRESS。
+
+使用同一标准GIO/desktop HTTP入口打开公开普通网址：第一次创建Firefox主程序20925，真实文件锁和兼容锁都归该进程，主程序/内容进程均无会话总线；第二次调用创建另一个主程序21637及921×360错误对话框，PixelCopy实图与用户报告的already running but is not responding完全相同，原锁继续归20925。两次调用没有使用登录会话或提交账号，因此故障可独立于Cloudflare复现。
+
+正常关闭自建错误框及首个浏览器，确认进程已退、锁空闲后，在同一PRoot、同一profile通过既有dbus-run-session创建独立诊断总线；真实ListNames回应成功。第一调用的Firefox25044在该总线上注册org.mozilla.firefox远程服务，第二次调用返回0，仍为同一主程序/持锁PID、同一窗口和总线身份，没有新增错误框；真实远程服务继续存在。该对照支持缺少共同会话D-Bus导致重复打开无法转交已有实例，修复应在公共启动环境承担。
+
+本机Snap Firefox157.0的临时headless对照两侧都出现提示，未隔离出总线影响，不作为设备结论；临时profile和进程已清理。目标独立对照有时间上限，后续PixelCopy返回target_unavailable，故未补写该独立对照第二网址的像素导航通过；仅保留真实同进程/总线服务及错误框消失证据。公共修复现已部署，产品普通网址同实例与实页结果见[调用方旧修复审计](../tools/links.md#调用方旧修复审计与切换默认浏览器回归)，不能继承为Zotero原登录按钮或账号认证通过。
+
+
+### Zotero原登录入口的共享总线复验
+
+2026-10-29，在Debug修复APK `7d55c7be90c2fb6e30bf08ff532a143177f2e19bd7dd5bb54958d2a179e0c091`上，Zotero31832与Firefox1168均继承固定`unix:path=/run/spatialdesktop/session-bus.sock`，单一受监督dbus-daemon31796提供真实认证Ping与远程服务。通过Zotero设置的Account/Login第一次打开Firefox，取消等待后再次点击Login，仍为同一Firefox进程与窗口；只采D-Bus消息头的独立计数取得一次`org.mozilla.firefox.OpenURL`真实调用，未采消息正文、登录URL或账户内容。该结果证明原按钮重复调用可转交已有实例，不能据此宣称Cloudflare挑战或账号登录成功。
+
+公共修复由GuestAppLauncher在普通GUI/终端启动前确保单一UID1000会话总线，确认监督注册身份及真实Ping；取消或未知交付不创建第二个daemon，失败明确返回`session_bus_unavailable`。只在旧PRoot确认退出后清理本会话固定socket；GTK wrapper继承共同总线，Fcitx专用总线保持原用途。没有删除Firefox profile锁、创建用户资料替代品、按Zotero特判或增加保护关闭项。daemon启用`--syslog-only`，避免D-Bus激活argv将登录链接写入Guest stdout。
+
+98项runtime JVM测试含8项新增会话总线并发、取消、身份变化与清理边界检查，Debug完整构建与后置Gate通过。原修复版本基本smoke通过，同签覆盖前后rootfs/home目录身份保持；后续共同环境版本`8cc97d2fdd1317ae23c1ec2b13c141e3386d886c929d658fe3b31067de59bf15`从实际APK核对控制器、启动地址、清理与GTK wrapper，执行一轮既有GPU/窗口回归55项通过、0失败，未重装或重启用户窗口。其它并行专项随后部署的新APK不自动继承这次动态验证，Android Release不在本轮范围。
+
+### Firefox认证页关闭后的退出阻塞
+
+同一轮随后发现另一种真实故障：收到正常关闭请求并移除窗口后，Firefox主程序仍可能存活几十秒，期间真实profile文件锁保持占用；公开普通网页曾在1.023秒自然退出，因此不能把所有关窗均判为进程未退出。用户继续使用头显，后续只对Agent创建的独立临时诊断profile及自有窗口进行退出取证，不修改用户资料或要求暂停使用。
+
+隔离诊断窗口win-74f71dce-3cfe-427d-a356-d8fe617895aa的正常关闭在native事件中依次取得normal_close_requested、toplevel_closed和close_ticket_closed，进程仍存活超过31秒。另一次公开Zotero登录页诊断，主程序4324在正常关窗后停留于futex等待，退出阶段仅取得quit-application已完成及后续blocker注册日志，最终88.189秒以SIGSEGV退出；没有强制结束主程序。最后一条TrackingDBService注册日志不证明它是阻塞来源。该第二问题仍在定位，不能因共享总线复用通过就宣布“关闭后立即重开”已解决。
+
+临时诊断只启用AsyncShutdown日志并白名单保留内部阶段、blocker名、PID/起始时间和统计；没有保存原始stdout或页面数据。后续采样器经FIFO在内存解析，只输出脱敏调用栈；首轮FIFO读取不完整导致采样数据不可用，不计为调用栈证据。诊断profile在自有主程序和子进程退出后精确清理，用户正在使用的浏览器不强退。
+
+
+第四轮有界采样取得主线程与Socket Thread各最后500个一致样本；原始采样JSON只经FIFO在内存解析，没有写盘。主线程在`nsObserverService::NotifyObservers profile-change-net-teardown`内等待`nsHttpConnectionMgr::Shutdown`。Socket Thread反解固定157.0.1-2同载荷ELF符号后，栈为`stun_getaddrs_filtered → nr_stun_get_addrs → NrIceCtx::GetStunAddrs → StunAddrsRequestParent`；其真实接收syscall207在Unix socket136上阻塞，flags为02、无O_NONBLOCK，内核wchan为`__skb_wait_for_more_packets`。Firefox需要PF_NETLINK/SOCK_RAW/NETLINK_ROUTE，却实际取得Unix socket；正常关闭请求无法使网络线程处理已排队的关闭事件，最终看门狗保存采样后以SIGSEGV退出。
+
+固定PRoot上游原实现会先探测网络配置写权限，失败即把所有NETLINK_ROUTE替换为AF_UNIX/SOCK_DGRAM，合成接口、地址与成功ACK；假回复耗尽后让recv进入始终空的Unix接收队列。Firefox固定源码的STUN枚举使用RTM_GETADDR及NLM_F_ROOT，而不是原生桌面前提下可假定成功的操作。此处问题由PRoot承担，修复0012完整撤除替换、合成与相关FD记账，保留真实内核返回，不修改Firefox/WebRTC保护、用户profile、关闭时限或Cloudflare判断。宿主无权执行的网络操作仍为受限，不能把错误吞掉或伪造空接口当作成功。协议依据见[Linux netlink](https://man7.org/linux/man-pages/man7/netlink.7.html)，Android平台权限约束参见[Android16应用策略](https://android.googlesource.com/platform/system/sepolicy/+/android16-release/private/app_neverallows.te)，实际支持范围仍须以本机普通UID结果为准。
+
+主机新增外层真实seccomp ERRNO策略，在原生/PRoot加速/普通ptrace三条路径分别拒绝netlink创建与只读发送，21项断言通过；实际描述符保持AF_NETLINK、EACCES不转成功、接收不生成回复、其它Unix socket可创建。原有完整PRoot回归通过，最终部署及原故障复验见下文。
+
+
+最终Debug1.0.51 APK SHA-256为`6a51a578be2fdc2e19fc9b74aaf40753874ba60623ca03d3819d81c61895e78b`，同签覆盖、dataReset=false，设备摘要一致，rootfs20260815与home目录inode均保持。固定PRoot主制品SHA-256为`9ca2dece8ef804204dc6c9476c17a2fe7a12e2c77ac5a5550f0ecf8da6f7a159`、Build ID为`efe382445497bab69cfc1f8691e92bacd88e8588`；APK按AGP剥离符号后的SHA-256为`86fc5d1f2523657fde2316ffdd374c135badaec396871d9a2647a8ced0f2334b`，与固定制品经同一llvm-strip处理逐字节相同。实际DEX再次核对公共总线控制器、继承地址、会话清理和GTK wrapper，未因其它并行专项丢失修复。
+
+最终版本普通UID1000最小RTM_GETADDR请求在0.1499秒取得真实AF_NETLINK描述符（SO_DOMAIN=16）、发送24字节并接收7条RTM_NEWADDR消息，不保存接口名、地址或数据正文。此固件支持该只读请求，旧实现因配置写权限探针而替换全部NETLINK_ROUTE的判断不成立；不能据此推断普通UID取得CAP_NET_ADMIN或任意网络配置权限。Firefox157.0.1-4及Zotero10.0.6-1均保持原包，无Firefox源码/偏好修改。
+
+正常应用中心启动Zotero28334，经Edit末项Settings进入Account/Login，Firefox29364建立原profile持锁实例。取消等待后再次点击Login，消息头计数取得1次真实OpenURL，仍为同一主程序与窗口，没有新错误框。收到正常关闭请求后，观察到normal_close_requested、toplevel_closed、close_ticket_closed，0.85秒内原PID消失、真实锁释放，无force_process_signal；随即通过同一原按钮重新打开Firefox31573，真实锁归新PID，窗口及内容就绪，没有already running对话框。之后标准GIO公开网页转交同一新实例，2151×1286 PixelCopy显示完整Example Domain页；该图不含会话登录URL，既有内部沙箱提示保持，不据此宣称Cloudflare认证成功。设置页一次早期截图全透明，未作为画面成功证据。
+
+624项JVM、Rust及PRoot主机检查、Debug构建与模块边界通过；构建脚本执行期间被其它专项增补前部行，已运行的Bash在Gradle成功后发生文件读偏移并报st command not found，未修改正确的现有脚本。使用当前脚本的固定后置部分单独补齐libalpm页/锁/事务检查、19项实际Mesa源码边界、37项JNI导出、ABI/16K/资产断言并通过，没有重复整套主机测试或把中断当完整脚本退出成功。最终同一安装版本完成一轮共享GPU/窗口回归，56项通过、0失败、254.1秒，覆盖单PRoot/Smithay、Turnip/Zink L1与实际像素、全屏/resize、双顶层/parent、popup/subsurface、强退与单轮关闭收敛，结束再次核对APK摘要一致；测试及应用自有窗口均已正常收尾。只故障注入用例包含预定强退，不将其归于实际Firefox关闭。Android Release、Cloudflare账号认证与四款应用管理员审核不在该通过范围。
+
+---
+
+[前篇：Zotero 登录与浏览器诊断](login.md) · [后篇：Blender 安装、故障与采集](blender.md)

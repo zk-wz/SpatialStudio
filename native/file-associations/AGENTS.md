@@ -1,5 +1,5 @@
-# Guest 文件关联元数据
+# Guest file association metadata
 
-通过公开GIO/GAppInfo API在已有UID1000会话提供MIME、默认关联与已安装入口元数据，复用GAppInfoMonitor的进程缓存；不承担Host界面、应用启动适配或包事务，不创建窗口和新会话。
+Use public GIO/GAppInfo APIs in the existing UID 1000 session to provide MIME, default association and installed entry metadata. Reuse the GAppInfoMonitor process cache. Do not handle host UI, app launch adaptation or package transactions. Never create windows or sessions.
 
-单一抽象Unix连接由Host创建，双方验证真实Android peer UID；协议有版本与长度上限，不发送文件正文或记录私有路径。断连即退出，默认设置必须用GIO写入并读回；不得伪造成功或在每次请求时启动shell命令。
+The host creates a single abstract Unix connection. Both ends verify the real Android peer UID. Use a versioned, length-bounded protocol. Never send file contents or log private paths. Exit on disconnect. Write defaults through GIO and read them back. Never report false success or launch a shell command per request.

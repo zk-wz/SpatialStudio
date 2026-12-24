@@ -1,3 +1,3 @@
-# 离线凭据服务供给
+# Offline credential service provisioning
 
-固定官方Arch Linux ARM的gnome-keyring与GCR版本、URL、hash、原始签名和许可，只提取无界面的凭据守护程序及其私有依赖。生成物留在构建目录，不修改冻结底座、系统库或包数据库；Host密钥与Guest用户数据不得进入资产或日志。会话、密钥管理和初始化归runtime-supervisor。
+Pin the versions, URLs, hashes, original signatures and licenses of the official Arch Linux ARM `gnome-keyring` and GCR packages. Extract only the headless credential daemon and its private dependencies. Keep outputs in the build directory. Do not change the frozen base, system libraries or package database. Never put host keys or guest user data in assets or logs. `runtime-supervisor` owns session management, key management and initialization.

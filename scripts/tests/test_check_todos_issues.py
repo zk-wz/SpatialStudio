@@ -18,15 +18,16 @@ class ApplicationIssueValidationTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="todo-check-", dir=project / "tmp")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        for directory in ("docs/progress/phases", "docs/research", "AppCenterServer/docs", "tmp"):
+        for directory in ("docs/work/apps", "docs/research", "AppCenterServer/docs/tasks", "tmp"):
             (self.root / directory).mkdir(parents=True)
         (self.root / "docs/research/proof.md").write_text("# 启动证据\n")
         (self.root / "tmp/proof.md").write_text("临时日志\n")
-        (self.root / "AppCenterServer/docs/TODO.md").write_text(self.task("SRV-A0-001"))
-        self.path = self.root / "docs/progress/phases/phase-6.3.md"
+        (self.root / "AppCenterServer/docs/TODO.md").write_text("[协议](tasks/protocol.md)")
+        (self.root / "AppCenterServer/docs/tasks/protocol.md").write_text(self.task("SRV-A0-001"))
+        self.path = self.root / "docs/work/apps/media.md"
 
     def task(self, identity="P6.3-004"):
-        return f"""> 阶段状态：进行中
+        return f"""> 专题状态：进行中
 
 - [ ] `{identity}` 测试应用
   - 状态：进行中

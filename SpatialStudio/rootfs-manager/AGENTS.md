@@ -1,56 +1,55 @@
-# :rootfs-manager 模块约定
+# :rootfs-manager
 
-制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
-## 责任
-rootfs 校验（manifest）、顺序安装、取消、post-extract 供给和环境补丁由本模块负责；首次安装依据[统一身份设计](../../docs/design/GUEST-IDENTITY.md)，接收一次性盐化密码哈希，创建唯一 UID 1000 的自定义账户和初始 root 密码，初始化设备组及持久 `/home` 树。会话启动只读取 `/etc/passwd`、不重写用户身份和密码；继续供给 PAM sha512、su 链接、字体、Chromium/GIMP/foot/mpv 等已有应用默认值且保留既有用户覆盖。布局唯一来源为 RootfsPaths。
-## 顺序安装
-- `ensureIdentityDefaults`仅解析 UID 1000 的唯一账户，使用其实际 HOME，继续保留链接和畸形账户条目的拒绝行为；不覆盖账户数据库。
-- install 单飞（独占凭证 + Mutex）；使用权被占用、并发安装或残留 INSTALLING → 4012 拒绝，不排队为迟到重装。
-- 解包及校验完成后删除待替换target，再移动staging并记录READY；不创建backup或恢复旧版本，失败即停。只有用户明确重新安装时才替换rootfs，持久HOME不在该范围。
-- extractor `problems` 非空 = 安装失败；hardlink 降级为良性 `degradedCopies` 计数。
-- 启动发现中断INSTALLING时清理未发布staging并记录FAILED，不自动恢复旧版本或重放overlay。
-## 不得承担
-不启动长期运行进程；不做Guest内执行（需要包事务时由runtime-supervisor协调固定本地安装入口）；不接触 android.* API（全注入 lambda，纯 JVM 单测）。
-## 约定
-错误码段 4001-4005/4012；`rootfs-state.json` tmp + ATOMIC_MOVE；真实提取器在 :app（NativeBridge JNI）。
-产品guest-base overlay不携带同步数据库，安装提取后清理旧同步数据库。启动不重放overlay或修改包数据库；InitialApplications从APK校验并复制本地仓库和签名同步数据库，不配置远程包镜像。
+## Scope and artifact policy
 
-## 测试
-JVM 单测（FakeExtractor）：install 各失败路径、4012 单飞、失败不回滚、中断不自动恢复、snapshot 更新、manifest 正反例。
+Own rootfs manifest checks, sequential install, cancellation, post-extraction setup, and patches. Layout: `RootfsPaths` only. Errors: 4001-4005, 4012. Publish `rootfs-state.json` via temp file and `ATOMIC_MOVE`. `:app` supplies the `NativeBridge` JNI extractor.
 
-共享字体包含Noto Color Emoji、Noto Sans CJK SC及Noto Sans Symbols 2，通过APK固定资源供给，由SharedFontProvisioner在新rootfs安装及每次会话启动前校验并原子写入`usr/local/share/fonts/spatialstudio/`，已有环境不重装也可补齐；各字体随包保留独立许可，拒绝链接重定向，不比较摘要，不改包管理器拥有的字体、用户字体及标准回退规则。下载发生在构建阶段，设备初始化离线完成；供给失败不得报告安装或会话成功。
+No long-running processes, guest execution, or `android.*`. Inject lambdas for pure JVM tests. `runtime-supervisor` coordinates package transactions via the fixed local installer.
 
-`ensureFontEnvironment`在新安装READY前及已有环境会话启动前供给共享字体，并由`FontconfigDefaults`一次性补齐离线底座漏跑的标准规则hook结果：从已安装的`usr/share/fontconfig/conf.default`读取上游清单，只创建缺少的guest绝对链接，保留所有已有配置；源及目录重定向、缺失规则拒绝成功。完成后原子记录`etc/fonts/.spatialstudio-defaults-v1`，以后不重新启用用户主动删除的规则；后续字体包更新由正常包hook处理。兼容旧冻结底座，不改写其内容或hash，不增加应用字体特例；修改调用方须持有本树使用权或安装独占权。
+No app signing or signature checks. After download or cache reuse, check full app archives and each volume against SHA-256 supplied with direct URLs. Stop before extraction on mismatch. Do not verify members or installed files. Common/Wine patches use APK-pinned digests. No digest gate for rootfs, fonts, spatial scenes, or built-ins. Never rebuild or re-upload legacy GitCode apps. Keep old signatures unchecked. Preserve Android APK signing and format, path, size, dependency, and version checks.
 
-- RootfsManager 是本进程 rootfs 使用权的唯一拥有者：tryAcquireUse 返回可幂等关闭的
-  使用凭证；会话/Host 供给保持凭证至使用结束。安装与 startup recovery 必须先独占，
-  失败不得先修改 snapshot/文件。共享凭证不表示只读；多个正常消费者仍按原模块锁协调。
-- ensureIdentityDefaults 为低层幂等供给函数，调用方必须已持有本树使用权或安装独占权。
-  凭证不替代文件权限、跨进程锁、包事务写锁，也不证明停止/根文件系统重装的全部 UX Gate。
+## Ownership and installation
 
-- GIMP没有个人sessionrc的新配置首次单窗口默认尺寸在系统sessionrc中设置为1720×976；仅采用摘要匹配的GIMP3.2.6原厂配置，原子发布，个人sessionrc及定制系统配置不改。卸载重装应用保留HOME，不能据此认定个人配置已重置；用户要求修正已有尺寸时只调整该设置并实际复验。ensureApplicationDefaults在会话启动和安装后的GUI准备中持有本树使用权执行，首次配置归本模块，不向窗口模型添加应用名称或尺寸补偿。
+- `RootfsManager` alone owns in-process tree access. Sessions and host provisioning hold the idempotently closeable `tryAcquireUse` lease throughout use. Install and startup recovery require exclusivity before snapshot or file changes. Shared leases allow writes; retain existing module locks.
+- Leases cannot replace permissions, interprocess locks, package write locks, or stop/reinstall UX gates. The idempotent `ensureIdentityDefaults` helper and font changes require a lease or install exclusivity.
+- Serialize installs with exclusive permit and `Mutex`. Busy tree, concurrent install, or stale `INSTALLING`: return 4012, never queue reinstallation.
+- Nonempty extractor `problems` fail installation. Hard-link fallback copies are benign `degradedCopies`.
+- After extraction and checks, delete the target, move staging into place, then record `READY`. Stop on failure. No backup or rollback. Replace rootfs only on explicit user reinstall, never persistent HOME.
+- On startup after interrupted `INSTALLING`, clear unpublished staging and record `FAILED`. No automatic restore or overlay replay.
+- JVM `FakeExtractor` tests: install failures, 4012 exclusion, no rollback or automatic recovery after interruption, snapshot updates, valid and invalid manifests.
 
+## Accounts and fonts
 
-GIMP3.2.6系统gimprc的原厂摘要匹配时，客户端RootfsManager采用上游`(dock-window-hint keep-above)`默认选项，使对话框工厂在显示前声明已知父窗口；GTK的无父对话框焦点补偿不再承担正常新建流程。只原子调整系统默认，个人gimprc优先，定制系统配置保留；浮动工具窗口同属此上游策略。保持应用二进制及保护，共享平台继续处理真实协议与迟到关系，不按应用名称猜测父窗口。
+Follow the [guest identity design](../../docs/design/platform/GUEST-IDENTITY.md). First install takes a one-time salted password hash, creates the unique custom UID 1000 account, sets the initial root password, and initializes device groups and persistent `/home`. On session start, `ensureIdentityDefaults` reads `/etc/passwd` for UID 1000 alone and uses its actual HOME. Reject links and malformed entries. Never rewrite accounts or passwords. Keep PAM sha512, su links, fonts, and existing Chromium/GIMP/foot/mpv and other app defaults. Respect user overrides.
 
-`HostApplications`在安装READY前及已有会话启动前供给APK拥有的Host应用desktop、同源MIME缓存及真实`spatial-host-open`→guest-init入口；元数据位于独立XDG数据目录，不写用户mimeapps.list或pacman管理的应用目录。创建路径拒绝重定向和未知同名程序，已有同内容不重写；具体启动协议和文件授权由runtime-supervisor/app/media-bridge承担，不在此执行Guest shell。
+Run `ensureFontEnvironment` before `READY` and each session. `SharedFontProvisioner` checks and atomically installs APK-pinned Noto Color Emoji, Noto Sans CJK SC, and Noto Sans Symbols 2 under `usr/local/share/fonts/spatialstudio/` without reinstalling rootfs. Bundle individual licenses. Reject redirected links. No digest checks or changes to package or user fonts or standard fallback. Download at build time; initialize offline. Failure blocks install or session success.
 
-`InitialApplications`只暂存APK固定的初始应用仓库，处理实际长度并拒绝重定向；不解包应用载荷、发布普通同步数据库，不修改ALPM已安装包记录。完成标记由真实事务和desktop检查成功后写入，以初始选择修订为单位，用户后续卸载不触发自动重装；Guest执行归runtime-supervisor。
+`FontconfigDefaults` repairs missed offline rule hooks once. From upstream `usr/share/fontconfig/conf.default`, create only missing guest-absolute links. Preserve existing settings. Fail on source/directory redirection or missing rules. Atomically record `etc/fonts/.spatialstudio-defaults-v1`. Never restore rules users later remove. Leave updates to package hooks. Keep the frozen legacy base and hash intact; no app-specific rules.
 
-逐目标verifyTarget在受控安装成功后检查该目标对应的真实desktop，允许runtime-supervisor在安装与升级排除两个进度段之间确认结果；不自行写排除规则或提前完成整组标记。完整环境合并包在Guest成功写入并验证当前目标的保护后才能继续下一目标。
+## Application provisioning
 
-`DesktopIntegration`消费APK固定的desktop环境和默认处理器声明，按ALPM真实包身份/精确版本，在现有XDG管理目录生成标准desktop覆盖及目标环境启动器并合并MIME缓存；保留原desktop文件及全部Action/文件占位符。环境赋值只在启动器内以独立argv传递，desktop不内联带引号的env参数，避免xdg-utils generic解析与GIO行为分歧；不按来源应用加例外或扩大保护降级范围。系统`/etc/xdg/mimeapps.list`只补未声明项；唯一升级迁移为带自身托管标记且精确Thunar目录默认改为内置文件管理器，拒绝畸形输入，用户HOME配置保持优先；不把MIME声明当作实际全格式解码证明。移除应用/声明时仅删除自身覆盖和启动器。
+- The product guest-base overlay carries no sync database. Clear old sync databases after extraction. Never replay the overlay or modify package databases at startup.
+- `InitialApplications` verifies and stages only the APK-pinned local repository and signed sync database. Copy by actual length; reject redirection. No remote mirrors, payload extraction, ordinary sync database publication, or ALPM installed-record edits. Mark each initial selection revision complete only after real transactions and desktop checks pass. Never auto-reinstall after user removal.
+- After managed installation, `verifyTarget` checks the actual desktop entry for `runtime-supervisor` between install and upgrade-exclusion steps. Never write exclusions here or mark the group complete early. In full environment bundles the guest must write and verify each target's protection before proceeding.
+- Before `READY` and each existing session, `HostApplications` supplies APK-owned host desktop entries, matching MIME cache, and the real `spatial-host-open` to `guest-init` route. Use separate XDG data, not user `mimeapps.list` or pacman app directories. Reject redirection and unknown same-name programs. Skip identical files. Launch protocol and file grants belong to `runtime-supervisor`, `app`, and `media-bridge`.
+- `DesktopIntegration` matches APK-pinned desktop environment and default handler declarations to actual ALPM identity and exact version. Generate standard desktop overrides and target environment launchers in the existing managed XDG directory; merge MIME caches. Keep original desktop files, all Actions and file placeholders. Pass assignments only as separate launcher argv entries: quoted inline env arguments diverge between generic xdg-utils and GIO. No source-app exceptions or broader protection downgrades.
+- Fill only gaps in `/etc/xdg/mimeapps.list`. Sole migration: replace an exact Thunar directory default with the built-in file manager only under our management marker. Reject malformed input. HOME wins. MIME declarations do not prove full decoding. On app or declaration removal, delete only our overrides and launchers.
+- At install and session/app preparation, `TerminalDefaults` registers built-in foot's Xfce helper. Fill only missing terminal preferences, including HOME even if foot is the system default: exo 4.20 without settings reads only HOME. Keep explicit user/system choices, other preferred apps, and custom helpers. Reject config/directory redirection. No full desktop or second SRT session.
+- App Center supports only normal uninstall via the fixed package service. No app data clearing, reset, or extra HOME deletion. Keep this cleanup out of recipes, generated config, product UI, and Debug actions.
 
-`TerminalDefaults`在安装及会话/应用准备时注册内置foot的Xfce helper，并只补缺少的首选终端项；exo4.20无设置组件时只读HOME配置，故系统缺省为foot时也补HOME缺项。用户及系统显式选择、其它首选应用和自定义helper保留；拒绝配置/目录链接重定向，不引入完整桌面组件或另开SRT会话。
+## GIMP defaults
 
-应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。
+Run `ensureApplicationDefaults` under lease at session start and post-install GUI setup. First-run defaults belong here, not in window model name/size exceptions. Only atomically edit stock GIMP 3.2.6 system files matching their digests. Preserve system customizations and personal overrides.
 
-## 固定镜像与网络供给
+- System `sessionrc`: first single-window size 1720x976 for new profiles without personal `sessionrc`. Reinstall preserves HOME and does not prove a reset. On request, fix only the existing size and verify in use.
+- System `gimprc`: upstream `(dock-window-hint keep-above)` lets the dialog factory declare known parents before display, including floating tools. Normal creation no longer relies on GTK parentless-dialog focus compensation. Keep binaries and protections. The shared platform handles real protocol events and late relationships, never guessing parents by app name.
 
-基础rootfs固定为20260815及versions/manifest.json的原始SHA-256，APK只带多条国内固定镜像直链。先核对安装状态，有效环境不重新下载或解包；未安装时经注入的下载接口依次尝试镜像，大小和SHA-256均通过后才进入staging提取及原子发布。异常或中断环境不自动覆盖，APK升级和环境补丁不重制基础镜像。
+## Fixed image and updates
 
-rootfs完整传输及校验后，本地解包复制与补丁预取可并行；初始rootfs传输期间不下载补丁。只有文件齐备及整体校验通过的补丁才能进入安装，已到阶段仍在下载时发布真实下载状态；初始化完整就绪须包含所选补丁链完成。版本文件异常跳过全部更新，下载续传不等于安装重放。完整规范见[补丁制作与APK构建](../../docs/guides/PATCH-AND-APK-BUILD.md)。
+Rootfs stays at `20260815`. Original SHA-256 in `versions/manifest.json` records provenance only. The APK carries fixed direct mirror URLs in China, not the archive. Check state first. Reuse valid installs without download or extraction. If absent, try mirrors in order via the injected downloader. Check full length before staged extraction and atomic publication. Never auto-overwrite failed or interrupted installs. APK upgrades and patches never rebuild the base.
 
-环境版本读取以可信应用根的canonical路径为锚，逐级拒绝Guest内重定向，并以NOFOLLOW_LINKS有界读取规范文件及Host记录。系统管理的应用目录祖先别名不等同于Guest版本文件重定向。准入结果包含固定拒绝原因；缺失、格式错误、未知版本、记录不一致及中断均不得补写或更新。基线初始化后立即复读，补丁提交必须由本实例持有对应source/target事务；版本未达到APK目标不能判初始化完成。
+Prefetch patches only after rootfs transfer and checks, alongside local extraction and copying. Install only complete, verified patches. Show actual download progress if waiting. Readiness requires the entire selected chain. Invalid version files block updates. Download resume is not install replay. See [patch preparation and APK builds](../../docs/guides/PATCH-AND-APK-BUILD.md).
 
-EnvironmentLedger按EnvironmentCapability独立读取通用第三行或wine=版本行，原子发布时只变更目标行，保留其它行原始内容；Host记录及pending分别持有，内部跨链提交共享文件锁，读另一能力时不解释无关版本值。Wine可在首次确认后向旧三行文件追加自己的未安装基线，不把基线当已完成能力；已有记录异常保持拒绝，不重建或重放。
+Anchor bounded `NOFOLLOW_LINKS` reads of the version file and host records at the canonical trusted app root. Reject redirection at every guest path component, not system-managed aliases above the app directory. Give fixed rejection reasons. Never backfill or update missing, malformed, unknown, inconsistent, or interrupted state. Reread the new baseline immediately. Only the matching source/target transaction owner may commit. Initialization requires the APK target version.
+
+`EnvironmentLedger` interprets and atomically replaces only the requested `EnvironmentCapability` line (third for common, `wine=` for Wine). Preserve all other bytes. Separate host and pending records by chain; share a commit file lock. On first confirmation Wine may append its uninstalled baseline to a legacy three-line file. This does not install Wine. Reject invalid records without rebuild or replay.

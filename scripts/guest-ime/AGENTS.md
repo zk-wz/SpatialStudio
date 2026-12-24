@@ -1,3 +1,7 @@
-# 中文输入组件
+# Chinese input method
 
-此目录锁定并准备普通Guest UID的Fcitx拼音侧车。packages.json是URL、精确版本/hash、原始ALARM签名和许可的单一来源；prepare.py复用可信验签入口，只打包实际核心/插件/词库及私有Python绑定，不修改宿主或Guest包数据库。helper.py使用公开D-Bus输入上下文和ClientSideInputPanel协议，以同UID、64KiB帧、v1接口与Host通信；禁止打印按键、组合、候选、提交或周边文本。窗口与光标定位归spatial-window-host，SRT/进程管理归runtime-supervisor，不在此启动第二个Linux会话或桌面。
+Pin and prepare the Fcitx Pinyin sidecar for the ordinary guest UID. `packages.json` is the sole source for URLs, exact versions and hashes, original Arch Linux ARM (ALARM) signatures and licenses. `prepare.py` reuses the trusted signature verifier and packages only the required core, plugins, dictionaries and private Python bindings. It must not modify host or guest package databases.
+
+`helper.py` uses the public D-Bus input context and `ClientSideInputPanel` protocols. It communicates with the host through the same-UID v1 interface with a 64 KiB frame limit. Never print keystrokes, composition text, candidates, committed text or surrounding text.
+
+`spatial-window-host` owns window and caret positioning. `runtime-supervisor` owns SRT and process management. Do not start a second Linux session or a desktop here.

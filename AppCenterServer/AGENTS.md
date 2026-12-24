@@ -1,82 +1,44 @@
-# 应用中心协作规范
+# App Center rules
 
-制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
+Do not sign or verify app distributions. After download or cache reuse and before extraction, compare each part and the whole archive with the SHA-256 values served alongside direct links. Stop on mismatch. Do not check members or installed files. General and Wine patches retain APK-pinned digests; rootfs, fonts, spatial scenes and built-ins have no digest gate. Do not rebuild or reupload old GitCode apps; keep old signatures unchecked. Keep Android APK signing and format, path, size, dependency and version checks.
 
-## 组件边界
+## Responsibilities
 
-- 本项目负责应用供给、客户端配置生成和直链分发；客户端是SpatialStudio管理页中的应用安装管理子模块。
-- 逐应用接口按应用 ID 和版本返回下载元数据。目录 OTA 公开分发当前目录版本和完整目录。两种接口都提供归档及分卷的地址和 SHA-256，安装包由独立存储服务提供。
-- 安装、启动和卸载策略固定在客户端。目录 OTA 可下发展示和供给元数据，执行命令由 APK 及受管包交付。[目录 OTA 服务](docs/catalog-ota.md)
-- 仅 Debug 编译标记的测试合集使用本地目录服务和独立 HTTPS 文件服务，其他合集默认使用公开 GitCode 元数据。目录 OTA 仍更新公开目录，标记合集使用编译时入口和版本。目录返回已发布归档的直链与摘要。
-  远端存储、通道切换及Android Release发布按用户明确安排分别执行。
-- GitCode仅发布固定原始rootfs、应用完整合集、最终环境补丁、完整空间环境Bundle、2D转全景模型成品及这些制品的分卷；发布命名、大小限制核对、有序分卷、应用及补丁下载的各卷及整体SHA-256、凭据和清理统一按[制品管理](../docs/guides/GITCODE.md)执行。空间环境与2D转全景模型各用独立类别及固定版本，保留原始资源和来源归属；合集恢复清单和公开元数据进入Git，大包与本机凭据不入Git；补丁制作中间材料不上传、不保留对应GitCode直链。
+- Supply apps, generate client config and serve direct links. Both app ID/version lookup and public [catalog OTA](docs/catalog-ota.md) (current version and full catalog) return published archive/part URLs and SHA-256. Separate storage serves packages. OTA supplies display/distribution data only. The SpatialStudio management page client owns install, launch and uninstall policy; APK and managed packages supply commands.
+- Only Debug compile-flagged test bundles use compiled entries/versions, local catalog and separate HTTPS server. Others default to public GitCode metadata. OTA still updates the public catalog.
+- GitCode accepts only pinned original rootfs, complete app bundles, final environment patches, complete spatial environment bundles, finished 2D-to-panorama models and their parts. Follow the [artifact guide](../docs/guides/GITCODE.md) for names, size limits, ordered parts, app/patch part and whole SHA-256, credentials and cleanup. Separate and version-pin environment/model categories; retain originals and credits. Commit recovery manifests and public metadata, not large files or credentials. No patch intermediate uploads or retained links.
+- `apps/` and `bootstrap/gitcode-app.json` affect APK prebuilts. Default to automatic reuse/rebuild per [build rules](../AGENTS.md#build-and-delivery) and [GitHub Actions](../docs/guides/VIBELAB.md#github-actions); no manual digest edits. Keep [shipped 1.0 catalogs and attachments](../docs/guides/GITCODE.md#%E4%BF%9D%E6%8A%A4%E6%97%A7%E5%AE%A2%E6%88%B7%E7%AB%AF) available. App supply, remote storage, channel changes, catalog OTA and Android Release each need explicit user direction.
+- Default: static analysis, edits, necessary builds/packaging and Debug install only for client edits. Users launch, initialize and test. Host tests, launches, device retests, evidence capture and matrices need explicit agent test permission this session, never implied by recipe criteria. Untested means pending, not blocked for edits/install. Builds/installs prove no functionality.
+- For release/review use the [release skill](../.agents/skills/spatialstudio-app-release/SKILL.md) to check selected versions, archives, entry reviews and delivery evidence. Change only affected artifacts; preserve old batches, unselected apps and admin authority.
 
-改 `apps/` 或 `bootstrap/gitcode-app.json` 也会影响 APK 的预制组件。按[工作台构建速查](../AGENTS.md#构建与交付速查)和[GitHub Actions](../docs/guides/VIBELAB.md#github-actions)处理，默认自动复用或重建，不手改组件摘要。工作台 1.0 已发布，[旧版目录与附件](../docs/guides/GITCODE.md#保护旧客户端)须保持可用。应用供给、目录 OTA、Android Release 各自独立，按用户明确要求操作。
+## Recipes and versions
 
-默认只做静态代码分析、修改及必要编译打包；涉及客户端代码修改时完成Debug仅安装，应用启动、初始化与测试由用户手动进行。只有用户在当前会话明确授权Agent测试，才执行主机测试、应用启动、真机复验、取证或自动矩阵；下级配方的验证要求只定义验收证据，不能自动扩大授权。未测试项保持待验证，不阻止修改和仅安装交付，不把构建或安装成功写为功能通过。
+- One `apps/<app>/` per package/suite: `app.json`, `versions/<recipe-version>.json`, executable `build.sh <version>`, `.gitignore` excluding `workspace/`. Confine downloads, extraction, sysroot, builds, outputs and logs to `workspace/<recipe-version>/`.
+- `app.json`: identity, description, license, install/uninstall targets, structured local launch. On addition/update follow [app attributes](apps/APP-ATTRIBUTES.md) for per-entry names, icons, translations, switches, parameters and recipe-specific Guest setup. Use Guest transactions and XDG/MIME for [desktop, file and custom URI associations](apps/AGENTS.md#desktop-entries-and-file-or-uri-associations), not display attributes.
+- Admins edit `display` by `desktopId`: brief functional `summary` without test status, versions or pending notices; moderate official/upstream `description` (`descriptionSources` URLs for editors only); `usageInstructions`. Show overview, nonempty instructions only (hide empty heading), then details with manifest version and uninstall.
+- Default `usageInstructions` to `""`. Write/edit/translate only user-specified content. Integration, builds, tests, review and deployment never authorize test paths, steps, launch methods or adaptation notes. Retain approved text; delete translations with it on request.
+- Build only the client for copy edits. Launch/dependency changes affecting packaged entries require locks and bundle releases.
+- Pin mode, URL, package version, architecture and inputs. Historical hashes are records only. Reuse Arch packages without signature checks. Binary: pin/repackage vendor ARM64 Debs and official dependencies without maintainer hooks or main ELF edits. Proven CLI text fixes require reviewed patches, original remote hashes and unique matches; preserve other payload. Source: download and compile.
+- Require exact source patches and applicability checks, no fuzz or skips. Explain cause, scope, upstream replacement and checks in `patches/README.md`. Lock patches, scripts and extra inputs; track local files in Git, pin remote URLs/hashes. Bump revisions for patch/flag changes even without upstream changes. Never overwrite releases.
+- `apps/client-versions/<client-version>.json` matches `clientVersion` and pins packages and display rules per entry for generation and publication.
+- Default download `validation` to `unverified`; `verified` needs admin approval of that version. Reconfirm affected upgrades and material launch/runtime changes, not copy or unrelated additions. Validation serves clients; `candidate` concerns supply protocol, `testing` distribution config. Admin approval and local deployment can close app work; track matrices, platform Gate and APK release separately.
+- `recommendationOrder` orders supply and built-ins only. Categories use exact desktop ID and package, never show review. All includes official downloads and registered built-ins (including SpatialStudio Player). Put file manager/main browser first, infrequent social and remote streaming/VNC tools late, built-in terminal last (Development, openable from Home).
+- Unlisted local desktop entries: Other Apps only; launch as declared, never inherit sibling category/review. Never infer origin from name, install method or preinstallation. Keep APK membership offline. `display[].attributes.openFromCenter` uses desktop ID and package; keep disabled buttons visible. Associations and install actions remain independent. GTK/Electron choosers are not standalone preinstalled file managers.
 
-正式发布或审查应用时，使用[应用正式发布技能](../.agents/skills/spatialstudio-app-release/SKILL.md)核对选定版本、实际归档、入口审查记录与交付证据。仅修订受影响的制品，保留旧批次、未选应用及管理员审核边界。
+## App-specific AGENTS.md
 
-## 应用目录与版本输入
+Only for patches, special launch/environment, transactions, built-ins or suite constraints. Replace stale text with current issue, rationale, scope, impact and upkeep. Use relative links: `patches/README.md`, `launch.md` for complex launch, `app.json` for simple launch/transactions. No templates or repeated parent procedures. Otherwise follow this and `apps/` rules.
 
-- 每个软件包或套件使用 `apps/<应用>/`，多个套件入口共享该配方。
-- 必须有 `app.json`、`versions/<配方版本>.json`、可执行 `build.sh <版本>` 和忽略workspace的 `.gitignore`。
-- `app.json`集中保存身份、描述、许可、安装/卸载包目标与本地结构化启动规则。
-- 上架或更新应用时，按[应用属性协作说明](apps/APP-ATTRIBUTES.md)逐入口填写名称、图标、翻译、属性开关和参数，有专属 Guest 适配时写入同一配方。
-- Linux 安装包的 desktop、文件及自定义 URI 协议按[桌面入口与关联制作规范](apps/AGENTS.md#桌面入口与文件uri-协议关联)统一制作，使用 Guest 标准包事务和 XDG/MIME 机制，不由客户端展示属性代替。
-- `display`按desktopId保存用户可编辑的summary、description与usageInstructions；简介只写简短功能，
-  不拼测试状态、版本或待验证提示。description为官网/上游资料归纳的适中简介，descriptionSources
-  仅保存编辑参考URL，不进入客户端。详情先简介、再非空说明、最后含版本的详细信息和卸载。
-  版本由清单单独提供，使用说明空字符串时不显示章节或标题。
-- usageInstructions默认必须为空字符串；只有用户明确指定了该应用的使用说明内容时，才按指定内容准备或修改文案及其翻译。接入、构建、测试、审核或部署不构成填写授权；不得自行将测试文件路径、测试步骤、启动方式或适配记录写成使用说明。保留用户已明确指定的文案，删除请求同步清理翻译。
-- 管理员维护展示文案。纯展示变更只构建客户端；启动或依赖同时影响包内入口时，按版本锁与合集发布。
-- 版本文件固定供给模式、来源URL、安装包版本、架构及必要构建输入，历史hash字段仅作记录。
-- Arch现成包直接复用，不验签；厂商binary模式锁定ARM64 Deb及官方依赖并重封装，不执行维护钩子，主ELF保持；确有根因的CLI文本修订使用审阅补丁、远程原始输入hash及唯一匹配检查，其余payload保持；源码模式下载源码并编译。
-- 需要源码补丁时提供 `patches/README.md`、精确patch和适用性检查；说明原因、修改范围、
-  上游替代条件及检查方法。版本锁声明补丁、编译脚本及附加输入，本地文件由Git版本维护，远程输入固定URL/hash；不模糊应用或跳过适用性检查。
-- 所有下载、解包、sysroot、编译、产物和日志写入该款 `workspace/<配方版本>/`，不入Git。
-- 同一上游版本改变补丁/编译选项也提升安装包修订，不覆盖已发布制品。
-- `apps/client-versions/<客户端版本>.json`逐入口锁定安装包版本和入口显示规则，
-  文件名与clientVersion一致；客户端生成与服务发布使用同一清单。
-- 每个下载入口的validation默认unverified；管理员确认该安装包版本后才写verified。
-  升级包或实质改变启动适配、相关运行环境时重新确认受影响范围；展示文案和无关增包保持审核。
-  验证状态用于客户端；protocol candidate与testing分别为供给字段和分发配置。
-  管理员确认与本地部署完成可结束应用任务；自动矩阵、平台Gate和APK发布各自记录。
-- recommendationOrder只配置供给及平台内置入口顺序，分类不暴露审核状态。“全部”汇总应用中心官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，并列于“全部”末尾。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
-- 全部优先文件管理器与主浏览器，低频社交及远程串流/VNC工具靠后。`display[].attributes.openFromCenter`
-  按 desktopId 和包身份决定中心打开，禁用按钮仍可见。文件关联独立执行，
-  未装时安装操作独立；GTK/Electron文件选择对话框不另列为独立预装文件管理器。
+## Launch and package transactions
 
-## 应用专属 AGENTS.md
+- Check firmware, real app UID and runtime architecture support before tracing calls, permissions, shared objects or protocols. Launch failure alone warrants no compatibility work. Record host limits; no recipe hacks, virtual IDs, retries or automatic firmware/runtime expansion. Fix supported SRT path, syscall, signal, descriptor and shared display/input defects centrally, not by app/symptom. Explain source fixes and why lower layers cannot own them.
+- Standing user approval: for any present/future app whose sandbox prevents normal use and has a switch, disable it per app across App Center and packaged entries. Record reason, scope and retest. Retain other protections; later instructions prevail. No global disabling, skipped seal/receive checks, direct isolation-tool bypasses, suppressed errors or fake success. SRT identities grant no host privileges. Other compromises need approval. Isolate causal tests from releases/defaults.
+- Client GTK wrappers share Wayland, SRT session D-Bus and compatibility paths. No private buses or repeated code/docs. Use XDG for browsers; remove obsolete caller hacks. No `BROWSER`, browser pins, dedicated openers or caller edits on default changes. Keep verified browser flags in its versioned contract.
+- Wrap existing programs only. Parse catalogs and launch via structured argv, never unknown shell strings. Fixed package service resolves/commits dependencies and upgrades without signature/content hash checks. Ordinary uninstall only; preserve documents, disclose suite-wide effects. No data clearing, reset or extra HOME deletion in recipes, generated config, UI or Debug. No built-in download/uninstall.
+- Manage rootfs/guest-base commands (Vim, GCC, SSH, Make) in terminal only. No downloads, package listings, displays, categories, icons or disabled-open rules.
 
-- 只在应用有源码补丁、专属启动/环境适配、特殊安装/卸载或内置/套件约束时创建。
-- 简短说明具体问题、为什么需要修改、修改边界，并以相对链接指向细节。
-- 补丁细节放 `patches/README.md`；复杂启动契约放应用内 `launch.md`；
-  已由配方完整表达的简单启动/包事务，直接链接 `app.json`。
-- 不复写一键构建、workspace、发布和版本维护等通用流程，不填写模板式“遵守全局规定”。
-- 无专属情况的应用不创建空白或通用模板AGENTS；按本文件与apps目录约定执行。
-- 专属说明只写当前适配的用途、影响与维护条件；正文直接替换为有效要求。
+## Distribution and documentation
 
-## 共享启动与包事务
-
-- 应用故障先核对目标设备当前固件、真实应用UID及已选运行架构的支持范围，再定位具体调用、权限、共享对象或协议错误；启动失败不自动要求新增兼容。宿主缺少能力时记录受限，不用配方补丁、虚拟身份或重复重试补齐，也不自动扩展固件或运行架构。能力范围内的SRT路径、syscall、信号、文件描述符及共享显示/输入缺陷由责任模块统一修复，不按应用名称或现象逐款绕过；应用源码补丁须说明实际机制及下层为何不承担责任。
-- 用户已授权现有及未来应用：提供沙箱开关参数且开启沙箱导致无法正常使用时，该应用应使用关闭沙箱的启动参数，无需逐款再次询问；同步应用中心与包内desktop等实际入口，记录原因、关闭范围和复验结果，保留其它独立保护，用户后续明确要求优先。不得全局关闭沙箱，或以跳过封印/接收校验、隔离工具直接执行、吞错误或假成功强行兼容；SRT虚拟身份不能授予宿主真实权限。其它产品降级按用户已接受范围处理；临时因果对照限于独立诊断配置，不进入产品包或默认启动。
-- GTK应用的受控包装统一提供Wayland环境、同一SRT会话共享的D-Bus和必要兼容路径，不另建每应用私有总线；这些共同行为由客户端运行环境统一提供，不在每款应用重复实现或说明。
-- 调用系统默认浏览器遵循统一XDG关联，不为来源应用添加BROWSER覆盖、固定某款浏览器或专用打开器；已由共享入口承担的历史绕过应删除。目标浏览器自身经验证的运行参数仍由其版本化启动契约维护，不能混同为调用方特判；更换默认浏览器不修改来源应用配方。
-- 包装仅在真实程序存在时提供；目录解析和启动使用结构化argv，不执行未知shell字符串。
-- 完整依赖与升级由统一包服务求解和提交；不验证签名或内容哈希，卸载不删除用户文档。
-- Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
-- 内置应用不提供下载或卸载；共包套件卸载必须体现对全部入口的影响。
-
-## 文档与验证
-
-- README只介绍宏观功能、供给分类、客户端生成和结构；详细设计/操作写入docs。
-- 供给设计与操作引用本项目内容；GitCode 管理统一引用共享的[制品管理指南](../docs/guides/GITCODE.md)，不重复维护发布规则。
-- 具体进展和验收记录写入docs/TODO.md，不进入README、AGENTS或设计概述。
-- 验证来源/许可、架构、包元信息；构建成功不代表完整功能确认。
-- 私钥和PAT放在被Git忽略的.secrets持久目录，禁止放入tmp；本机配置、大包与日志不入Git；公开密钥、代码、配方和清单随Git分发。
-
-- 对外每应用或套件一个逻辑完整依赖tar.gz，包含相对固定环境的完整依赖、必要升级/GPU/共享入口包、普通DB，不包含新签名。超过单附件阈值时提供有序parts及各卷/整体大小和SHA-256，全部下载并组装后安全解包，交固定包服务安装；内部pkg与DB不建立独立公开下载链接。分卷协议及发布工具状态单独记录，不把元数据设计写成已实现。
-
-
-应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。
+- One logical `tar.gz` per app/suite: full dependencies over pinned base, upgrades, GPU/shared entries, plain DB, no new signatures. Above attachment limits serve ordered parts with part/whole sizes and SHA-256. Download and assemble before safe extraction and fixed-service install. No public pkg/DB links. Track split protocol and tooling separately; design is not implementation.
+- README: capabilities, supply categories, generation and structure only. Keep design/operations in `docs/`, link shared GitCode rules. Record progress/acceptance only in [indexed](docs/TODO.md) `docs/tasks/`. Check sources, licenses, architectures and package metadata.
+- Private keys/PATs: persistent ignored `.secrets`, never tmp. Exclude local config, large packages and logs from Git; include public keys, code, recipes and manifests.

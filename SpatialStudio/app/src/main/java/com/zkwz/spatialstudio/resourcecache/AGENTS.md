@@ -1,5 +1,5 @@
-# 下载资源缓存
+# Downloaded resource cache
 
-- 以[私有资源缓存](../../../../../../../../../docs/guides/PATCH-AND-APK-BUILD.md#私有资源缓存)和[制品检查规则](../../../../../../../../../docs/guides/ARTIFACT-VALIDATION.md)为准。rootfs、通用补丁、Wine、虚拟场景的下载和暂存只写应用私有目录。Wine 按需获取，不因清单存在而下载。
-- 旧 `Documents/SpatialStudio/Resources-v1` 只作兼容来源。私有副本缺失且已有本机文件权限时，按需只读导入；不请求额外权限，不写回、不删除，不恢复共享开关或后台迁移。Debug 静态资源 APK 也只读，不自动卸载。
-- 占用统计与确认清理不依赖文件权限。在 Application 的 IO 调度器执行；安装和传输期间禁止清理。仅删除仍与确认快照一致的空闲私有下载材料，保留使用中的场景、已安装环境、展开负载、HOME、凭据及用户文件。
+- Follow the [private resource cache](../../../../../../../../../docs/guides/PATCH-AND-APK-BUILD.md#%E7%A7%81%E6%9C%89%E8%B5%84%E6%BA%90%E7%BC%93%E5%AD%98) and [artifact validation](../../../../../../../../../docs/guides/ARTIFACT-VALIDATION.md) rules. Download and stage the rootfs, common patches, Wine and virtual scenes only in app-private directories. Fetch Wine on demand, never just because a manifest exists.
+- The legacy `Documents/SpatialStudio/Resources-v1` directory is a compatibility source only. If the private copy is missing and local file access is already granted, import on demand in read-only mode. Do not request extra permissions, write back, delete, restore the sharing switch or migrate in the background. The Debug static resource APK is also read-only. Do not uninstall it automatically.
+- Usage accounting and confirmed cleanup require no file permission. Run them on the Application IO dispatcher. Block cleanup during installation and transfer. Delete only idle private downloads that still match the confirmation snapshot. Preserve active scenes, installed environments, expanded payloads, HOME, credentials and user files.

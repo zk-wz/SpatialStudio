@@ -1,6 +1,6 @@
 # Android 自动构建与 PICO 中国区 Vibe Lab 交付
 
-日常开发从[Debug 构建](../../README.md#构建与验证)开始，不需要导出发布工程。下文区分 GitHub 的构建组件、设备从 [GitCode](GITCODE.md) 下载的运行环境，以及提交给平台的独立源码。
+日常开发从[Debug 构建](../../README.zh-CN.md#构建与验证)开始，不需要导出发布工程。下文区分 GitHub 的构建组件、设备从 [GitCode](GITCODE.md) 下载的运行环境，以及提交给平台的独立源码。
 
 ## GitHub Actions
 
@@ -80,6 +80,6 @@ scripts/spatial-build.sh verify "$PWD/tmp/vibelab-checkout"
 
 在[中国区发布后台指南](https://developer.picoxr.com/zh/document/distribute/upload-to-vibelab/)指定的入口选择 Android Spatial，填写 GitHub 仓库和**发布分支提交的 40 位 SHA**，不是开发版 SHA。私库按后台提示配置该仓库只读 Deploy Key，不把授权信息写入工程。确认应用名、包名、版本及赛事关联后再手动提交。参见[云打包要求](https://developer.picoxr.com/zh/document/distribute/pico-vibelab-requirements/)。
 
-正式版包名固定为 `com.zkwz.spatialstudio`。日常 [Debug](../../README.md#debug-真机) 用 `.debug` 后缀，可并存但不能替代平台同签名覆盖测试。旧版若同包名而签名不同，先导出所需数据，不要直接卸载。
+正式版包名固定为 `com.zkwz.spatialstudio`。日常 [Debug](../../README.zh-CN.md#debug-真机) 用 `.debug` 后缀，可并存但不能替代平台同签名覆盖测试。旧版若同包名而签名不同，先导出所需数据，不要直接卸载。
 
 取得平台签名包后，在干净设备确认首启公网下载、存储空间、中断恢复、解包进度、应用中心安装及可选 Wine、窗口合成、输入法、剪贴板、手势和框架播放器。平台构建和真机验收均不能用本地编译成功代替。

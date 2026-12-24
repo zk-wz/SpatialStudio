@@ -1,5 +1,5 @@
-# QQ 厂商二进制封装
+# QQ vendor binary packaging
 
-[配方](app.json)及[版本锁](versions/3.2.34-53644.json)固定腾讯ARM64 payload与官方运行依赖；不执行Deb维护钩子、不修改ELF或用户配置。
+The [recipe](app.json) and [version lock](versions/3.2.34-53644.json) pin Tencent's ARM64 payload and official runtime dependencies. Do not run Deb maintainer hooks or modify ELF files or user settings.
 
-共享Electron配置仅选择Wayland/ANGLE，不关闭沙箱、不忽略GPU黑名单。保留二进制不等于保留全部安全行为；实际隔离失败须报告，新启动配置需重新确认。
+The shared Electron configuration selects only Wayland/ANGLE. It neither disables sandboxing nor ignores the GPU blocklist. Keeping binaries unchanged does not guarantee all security behavior. Report actual isolation failures and reconfirm new launch configurations.

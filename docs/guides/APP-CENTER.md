@@ -40,18 +40,18 @@ flowchart LR
 
 点击安装时，无要求或当前已达到最低版本就直接下载安装。系统版本不足时弹窗引导“升级并安装”，组件不足时引导“安装扩展并继续”；确认后展示真实进度，完成后重新检测全部要求并自动继续原应用安装，无需再次点击卡片。取消或升级失败时不会开始应用包安装。系统首次初始化仍只安装通用补丁，不安装Wine。
 
-当前APK没有能满足要求的实际补丁路径时，弹窗提示前往PICO商城安装最新SpatialStudio；按钮打开设备商城，按提示搜索SpatialStudio。无法打开时显示手动前往说明。应用服务不下发最低要求，更新APK不要求重制目录或原应用合集。[完整设计](../design/APP-CENTER-INSTALL-REQUIREMENTS.md)已实现并完成静态检查、Debug编译与保留数据仅安装，真实升级、商城跳转及自动续装仍待用户手测。
+当前APK没有能满足要求的实际补丁路径时，弹窗提示前往PICO商城安装最新SpatialStudio；按钮打开设备商城，按提示搜索SpatialStudio。无法打开时显示手动前往说明。应用服务不下发最低要求，更新APK不要求重制目录或原应用合集。[完整设计](../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md)已实现并完成静态检查、Debug编译与保留数据仅安装，真实升级、商城跳转及自动续装仍待用户手测。
 
 Wine独立补丁由versions/wine-patches.json选择，制品命名wine-environment-patch-日期版本.tar；普通APK只编入固定下载和进度清单，不打包Wine或游戏负载。Wine与通用版本保存在同一版本文件的不同位置，各自读取、检查和更新自己的行，使用独立Host连续性记录；升级不覆盖另一条能力的版本。
 
-游戏包不携带Wine、prefix或存档；普通卸载不清除用户数据。已有用户测试prefix保留，通用spatial-wine入口在普通用户范围使用或首次创建prefix。无性能采样入口及当前加载卡顿状态互不等同，不因为包制作完成标记性能已解决。维护与构造见[能力交付](../research/wine-capability-delivery.md)和[补丁制作](PATCH-AND-APK-BUILD.md)。
+游戏包不携带Wine、prefix或存档；普通卸载不清除用户数据。已有用户测试prefix保留，通用spatial-wine入口在普通用户范围使用或首次创建prefix。无性能采样入口及当前加载卡顿状态互不等同，不因为包制作完成标记性能已解决。维护与构造见[能力交付](../research/runtime/wine/README.md)和[补丁制作](PATCH-AND-APK-BUILD.md)。
 
-需要跨安装保留融合版进度时，保存实际Wine prefix中drive_c/users/spatialdesktop/AppData/LocalLow/LanPiaoPiao/PlantsVsZombiesRH下的playerData.json及GardenUnifiedData.json。项目本机持久备份放user-backups/pvz-fusion/，已由Git忽略，不参与临时文件、下载或构建缓存清理；每份记录来源应用包及prefix，普通版与独立验证版进度分别保留。恢复前确认目标实际使用的prefix并退出游戏，仅恢复选定存档文件，不清空Linux或Wine环境；本机路径细节以备份目录的backup.json和RESTORE.txt为准。
+需要跨安装保留融合版进度时，在实际 Wine 前缀的 `drive_c/users/` 下找到游戏使用的用户目录，保存其中 `AppData/LocalLow/LanPiaoPiao/PlantsVsZombiesRH/` 下的 `playerData.json` 和 `GardenUnifiedData.json`。项目本机持久备份放user-backups/pvz-fusion/，已由Git忽略，不参与临时文件、下载或构建缓存清理；每份记录来源应用包及prefix，普通版与独立验证版进度分别保留。恢复前确认目标实际使用的prefix并退出游戏，仅恢复选定存档文件，不清空Linux或Wine环境；本机路径细节以备份目录的backup.json和RESTORE.txt为准。
 
 
 ## 安装被占用与修复
 
-包数据库锁阻止安装并返回7002时，应用中心询问是否修复。取消不改环境；点击“修复”后按pacman默认方法尝试释放未被使用的db.lck，保留正在使用的锁，不终止安装进程、不清空数据库。成功提示“安装锁已释放，请重新执行原操作”，之后重新点击安装；失败弹窗会区分实际占用、占用信息读取失败、删除权限不足、锁被替换、包服务连接及事务恢复；按对应提示处理，不因无关socket/匿名FD的权限误报占用。已有未知提交和7006恢复流程独立处理，不因释放锁而报告应用安装成功。实际解锁交互待用户手测，见[故障与交付记录](../research/device-validation-phase6.md#应用中心7002遗留锁与确认修复)。
+包数据库锁阻止安装并返回7002时，应用中心询问是否修复。取消不改环境；点击“修复”后按pacman默认方法尝试释放未被使用的db.lck，保留正在使用的锁，不终止安装进程、不清空数据库。成功提示“安装锁已释放，请重新执行原操作”，之后重新点击安装；失败弹窗会区分实际占用、占用信息读取失败、删除权限不足、锁被替换、包服务连接及事务恢复；按对应提示处理，不因无关socket/匿名FD的权限误报占用。已有未知提交和7006恢复流程独立处理，不因释放锁而报告应用安装成功。实际解锁交互待用户手测，见[故障与交付记录](../evidence/distribution/transactions.md#应用中心7002遗留锁与确认修复)。
 
 ## 其他安装失败的处理
 
@@ -151,9 +151,9 @@ configure_java_proxy
 bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries -PappCenterSelection="AppCenterServer/apps/client-versions/<客户端版本>.json" --console=plain
 ```
 
-默认保留 `--no-launch` 仅安装，应用启动、初始化和测试由用户手动完成；Agent 只有在当前会话明确获准测试时才运行测试、smoke 或启动应用。`build-linux.sh` 包含主机测试，同样受此授权边界约束。
+安装命令保留 `--no-launch` 时不会启动应用。需要执行主机测试时，再选择 `build-linux.sh`。
 
-安装完成后由用户按[真机应用指南](DEVICE-APPS.md)打开管理页，从应用中心安装应用。若设备现有 APK 与 Debug 签名不同，Agent 保留数据并报告冲突；卸载换装会清除应用数据、rootfs 和 Linux home，需有当前会话明确的数据清除授权及备份恢复安排。
+安装后按[真机应用指南](desktop/DEVICE-APPS.md)打开管理页，从应用中心安装软件。遇到签名冲突先保留并备份数据；卸载换装会清除应用数据、rootfs 和 Linux 主目录。
 
 ## 更新供给
 
@@ -185,8 +185,8 @@ python3 -m unittest discover -s AppCenterServer/tests
 python3 AppCenterServer/scripts/verify-bundles.py
 ```
 
-应用中心仅提供普通卸载；合集内容与更新规则见[合集契约](../../AppCenterServer/docs/bundle-contract.md)，搭建验证记录见[开发供给恢复记录](../../AppCenterServer/docs/bootstrap-validation.md)。
+应用中心仅提供普通卸载；合集内容与更新规则见[合集契约](../../AppCenterServer/docs/bundle-contract.md)，搭建验证记录见[开发供给恢复记录](../../AppCenterServer/docs/releases/bootstrap-validation.md)。
 
 ## 目录更新和应用更新
 
-工作台 1.1 会按客户端版本获取[应用中心目录](../design/APP-CENTER-OTA.md)，确认后替换列表，不会自动升级已安装的软件。打开应用中心，点搜索框旁的「检查更新」可手动检查。已安装应用出现「可更新」时，详情页会展示当前和可用版本，按提示操作。自行导入的 AppImage 和第三方启动器管理的应用不走目录更新。
+工作台按客户端版本获取[应用中心目录](../design/platform/APP-CENTER-OTA.md)，确认后替换列表，不会自动升级已安装的软件。打开应用中心，点搜索框旁的「检查更新」可手动检查。已安装应用出现「可更新」时，详情页会展示当前和可用版本，按提示操作。自行导入的 AppImage 和第三方启动器管理的应用不走目录更新。

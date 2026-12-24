@@ -5,7 +5,7 @@ description: 准备 SpatialStudio 参加 PICO 中国区 Space Program 的 Vibe L
 
 # SpatialStudio 中国区 Vibe Lab 交付
 
-先读[发布指南](../../../docs/guides/VIBELAB.md)，涉及交付范围或工程结构时再读[设计](../../../docs/design/VIBELAB.md)和[实施计划](../../../docs/progress/VIBELAB-PLAN.md)。从开发仓库根操作。按用户要求选择起点和停止位置，不把查询、导出、Git 提交、GitHub 推送、云端草稿和送审视为同一授权。
+先读[发布指南](../../../docs/guides/VIBELAB.md)，涉及交付范围或工程结构时再读[设计](../../../docs/design/platform/VIBELAB.md)和[实施计划](../../../docs/plans/distribution/VIBELAB-PLAN.md)。从开发仓库根操作。按用户要求选择起点和停止位置，不把查询、导出、Git 提交、GitHub 推送、云端草稿和送审视为同一授权。
 
 ## 只查提交或交接已有版本
 

@@ -1,9 +1,9 @@
-# codec-bridge 模块约定
+# codec-bridge
 
-此模块为单SRT中的Linux客户端提供受控Android MediaCodec硬件解码；app仅注入启动与日志，runtime-supervisor仅注入环境，不依赖本模块。它不负责PICO窗口、软件解码、用户文件或网络服务。协议与Guest源码后端共同版本化，所有长度、peer UID、codec类型、尺寸、像素位深与会话并发先校验，硬件属性及实际输出均须证明；不得隐藏失败或伪造硬解能力。
+Provide controlled Android MediaCodec hardware decoding to Linux clients in the single SRT session. The app supplies only startup and logging. `runtime-supervisor` supplies only the environment and does not depend on this module. PICO windows, software decoding, user files, and network services are out of scope. Version the protocol together with the guest source backend. Validate all lengths, peer UID, codec type, dimensions, pixel bit depth, and session concurrency up front. Demonstrate both hardware capabilities and actual output. Never hide failures or misrepresent hardware decoding support.
 
-首版仅支持8bit AVC/HEVC、YUV420图像输出，NDK原生收拢验证crop/rowStride/pixelStride与直接buffer边界，CPU帧复制明确可观测，不标为零拷贝；Moonlight仍使用既有GPU输出。每个连接独占codec和执行线程，断开、超时与失败必须释放codec和图像；固定有界工作池拒绝超额会话。服务在应用级组合根持有，只有Guest启动前延迟监听，隔离图像进程不得初始化；无需新SRT会话或额外Linux窗口。
+The first version supports only 8-bit AVC/HEVC with YUV420 image output. Native NDK code centralizes validation of `crop`, `rowStride`, `pixelStride`, and direct buffer bounds. Make CPU frame copies observable; never call this zero-copy. Moonlight keeps its existing GPU output. Each connection exclusively owns a codec and worker thread. Release the codec and images on disconnect, timeout, or failure. A fixed, bounded worker pool rejects excess sessions. The application composition root owns the service. Start listening lazily just before guest startup, never in the isolated graphics process. Do not create another SRT session or Linux window.
 
-真机验收包含Guest发送真实测试码流、Android硬件codec输出、Guest AVFrame与Moonlight真实自检及连续码流；枚举与编译不能代替出帧。Main10/HDR、AV1与跨应用全功能在独立验证前不宣称支持。
+On-device acceptance requires the guest to send real test bitstreams, Android hardware codec output, guest `AVFrame` output, and an actual Moonlight self-test and continuous stream. Enumeration and compilation do not prove frame output. Do not claim Main10/HDR, AV1, or full cross-application support before separate verification.
 
-v2为活动客户端提供显式连接续期，保留15秒空闲释放与固定两连接上限，不改codec队列；Host继续接受v1，新增消费者必须协商版本，不假定旧服务支持新操作。暂停与恢复以真实协议和应用行为复验。
+Protocol v2 adds explicit connection renewal for active clients. Keep the 15-second idle timeout, hard limit of two connections, and existing codec queue. The host still accepts v1. New consumers must negotiate a version rather than assume older services support new operations. Recheck pause and resume against the actual protocol and application behavior.

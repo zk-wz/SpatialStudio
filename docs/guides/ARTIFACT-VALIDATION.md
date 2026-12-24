@@ -18,4 +18,4 @@
 
 Android要求的APK签名及HTTPS正常连接保持。HTTP结果、真实字节进度、续传、完整长度、空间、归档格式、路径/成员边界、真实依赖、架构、版本及事务结果处理保持。APK构建不读取本地应用包、目录或服务摘要作为编译门槛；不因本次下载检查要求开发者重发应用。登录密码、凭据加密和内部事务身份不属于应用制品验签。
 
-逐应用可缺省的最低系统/组件版本继续由客户端声明，只比较当前是否达到最低要求，未满足时引导升级，无路径时提示商城更新，成功重检并自动续装；见[安装需求设计](../design/APP-CENTER-INSTALL-REQUIREMENTS.md)。服务分发责任见[分发检查规则](../../AppCenterServer/docs/distribution-policy.md)。
+逐应用可缺省的最低系统/组件版本继续由客户端声明，只比较当前是否达到最低要求，未满足时引导升级，无路径时提示商城更新，成功重检并自动续装；见[安装需求设计](../design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md)。服务分发责任见[分发检查规则](../../AppCenterServer/docs/distribution-policy.md)。

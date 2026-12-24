@@ -2,7 +2,7 @@
 
 此工具只用于Debug进程内故障定位。它在原有Guest与GPU路径中增加显式Vulkan层、同进程ioctl旁观记录及Blender视口CPU阶段标记；不更新应用包、Mesa制品、APK或系统设置。使用前按`scripts/AGENTS.md`确定开窗与故障预算，已用完的一次故障授权不自动扩大。
 
-先准备 Docker、Mesa26.2.2 固定归档及现有 ARM sysroot，再从仓库根运行：
+先准备 Docker 和项目锁定的 [ARM sysroot](../../docs/guides/PATCH-AND-APK-BUILD.md#arm-编译输入)。[构建脚本](build.sh)按 `upstream.mesa.version` 获取锁定的 Mesa 归档。从仓库根运行：
 
 ```bash
 bash scripts/run-arch-linux.sh scripts/gpu-trace/build.sh

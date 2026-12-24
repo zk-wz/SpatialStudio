@@ -1,3 +1,5 @@
-# 内置文件管理器
+# Built-in file manager
 
-APK的Host文件管理器，共享组件由客户端file-manager及spatial-window-host持有；builtinApps声明身份和host-files后端，不生成下载、pacman包或伪造Exec。Linux文件夹关联由客户端提供真实Host启动桥，文件内容打开继续遵循用户的标准默认应用。预装选择不包含Thunar，但保留其可选下载与用户已有安装。
+The file manager is an APK Host app. Client modules `file-manager` and `spatial-window-host` own the shared components. Declare identity and the `host-files` backend in `builtinApps`. Do not generate a download, pacman package or fake `Exec`.
+
+The client supplies a real Host launch bridge for Linux folder associations. Open file contents with the user's standard default apps. Exclude Thunar from preinstallation but retain optional downloads and existing user installations.

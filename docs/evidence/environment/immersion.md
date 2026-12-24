@@ -1,0 +1,89 @@
+# 常驻场景与沉浸度
+
+[场景、透视与小组件](README.md)
+
+## Full场景渐变放慢与沉浸度锁定静态评估
+
+2026-11-05，P6-040-I07/I08。用户要求透视稳定后锁定、虚拟环境前解锁，并判断是否因切锁卡顿；同时认为前版360ms渐变过快。本轮仅修改环境渐隐/渐显时长，由每段360ms改为650ms，曲线、显示帧时钟、候选准备/挂载、取消及旧景恢复不变；摘要新增fade_duration_ms。静态逐字归一比对确认该源码除时长及诊断字段外无行为变化，未实现或假装实现系统动态锁定。
+
+知识图谱匹配资料后核对官方Stage声明指南、StageImmersionManager和StageParamsUpdater；Immersion的默认/上下限须声明时设置，SDK6.1.9公开接口只有比例/范围读取和监听。锁定SDK内部buildStageParams也仅处理上肢模式change=8，其通用更新名称不代表支持沉浸度锁。不能用应用Compose enabled、修改本地Manager或延后回调当成原生按钮锁定。来源与当前需求边界见[当前SDK写入边界](../../research/environment/full-stage-environment-mode.md#切回透视恢复100的接口边界)。
+
+REA/IDA对用户原固件libworldspace.so（SHA-256 b2fb7a7eef0ce947d382d9a9b05b5c1049f48ce6e0ffd87e859eb94c27953bda）的两项静态分析：Stage::updateContainerInfo@0x2e4da4处理容器信息、上肢及透视效果；BaseContainer::updateContainerInfo@0x25e428主要替换共享信息指针。所检查函数体未见显式Stage开关或模型加载，说明原地参数变化不必然意味着Stage重建；它们不是已证明的锁定路径，不能据此推断锁定一定不卡、普通UID可调用或当前SDK具备该入口。Evidence为ev_c1b23cb8159115e8217e46fae12eefa8951cfe372092400432daa9311a454a94及ev_bb5fbf2657b1fff367ec24f63edb8537a566bedec6210a22a337d7635f6e0661，完整导出到本轮tmp后已关闭自有分析会话。没有执行目标程序、设备切锁或性能采样。
+
+Debug assembleDebug和checkModuleBoundaries通过，TODO223项及差异空白检查通过，未运行单元/规格或设备测试。固定APK为tmp/full-stage-environment/slower-transition/spatialstudio-slower-fade-debug.apk，94240558字节，SHA-256为70c93b9ab6ff56897b4aa37f0aa25db6199c2a9399826693956f002b5f0f18e4；实际DEX中渐变常数为650000000ns，并含fade_duration_ms及650摘要，APK无环境/rootfs/补丁负载。未因本次时长调整改变Stage策略、窗口或退出事务，亦不提升性能Gate。
+
+install-linux.sh --configuration Debug --apk固定快照 --no-launch已保留数据覆盖安装，仅用pm path与base.apk摘要确认一致。未启动、重启、操作Guest/窗口、取图、注入或动态测试；Android Release、G0～G6不提升，不提交或推送。渐变观感、往返闪景、Portal最终画面仍待用户手测；I08在SDK6.1.9公开能力范围标受限，动态锁定未实现，实际切锁帧耗时未证明。未来若有原地锁入口，再按用户提出的透视就绪后锁/虚拟显示前解锁时序做受影响验证，不以固定等待代替真实就绪。
+
+## Full常驻Stage透视与场景渐变静态交付
+
+2026-11-05，P6-040-I05/I06/I07。用户明确接受常驻Progressive Stage及透视时原生调节仍可用；现删除WorkspaceEnvironmentMode、EnvironmentStageLaunchers及管理Activity交接，选择、清除和换景不再关闭/重开Stage。两个入口统一Progressive100、原生0～100；仅预检并预约透视背景，保存场景在Full内透视下异步恢复，首页真实帧就绪不再依赖整个环境加载。原switchConfirmed及restartLauncher与本轮前快照逐字一致，Back/Shared确认分支保持。
+
+PassthroughBackdrop使用公开6.1.9实验性PortalComponent PASSTHROUGH背景，Application已声明所需实验开关。一个32米半径双面球体Portal和兄弟PortalWorld都保持Stage单位变换；环境挂目标世界，应用窗口/控制/输入保持原Scene owner。Portal及环境沿背景远处参考排序，只有环境专属父节点OpacityController参与渐变；PortalMaterial不受该alpha影响。官方知识图谱已匹配并读取Portal/Opacity/实验接口指南，联网同版API及锁定公开签名核对；中文llms不可达，托管生成入口未接受输入合同，其结果不作为验证。该实验标记不满足官方PICO Store上架要求，Android Release未构建或测试。
+
+资源准备开始时旧景按显示帧360ms平滑渐隐到透视；已核验候选串行完成预载、完整Entity加载、计数、交互剥离、眼高及排序，在目标世界零alpha挂载，交还显示帧后360ms渐显，完成且ticket匹配才applied/写选择。没有公开逐模型GPU完成fence，挂载后等显示帧只证明应用提交顺序。部分显示候选由Scene寿命保留，改选后先渐隐再释放；准备Mutex覆盖取消中的IO清理，取消/加载或清除失败恢复保留旧景。Stage退出释放Portal根、Mesh/Material、排序及环境Bundle，不改变固定GitCode字节或统一缓存。
+
+Debug assembleDebug与checkModuleBoundaries通过，定向样式0错误/3条既有collectAsState建议，TODO223项、差异空白及源码契约检查通过；未运行主机单元/规格、设备或性能测试。固定APK为tmp/full-stage-environment/smooth-transition/spatialstudio-persistent-portal-debug.apk，94254698字节，SHA-256为f66cba870612e0a680ebb0aae83bc43f18688074b230cacc685b41db0102ae05。最终DEX含persistent-stage-passthrough-fade-v1及PassthroughBackdrop，前版重建协调器/Activity交接类已移除；合并Manifest实验开关为1，无环境Bundle、rootfs或补丁归档负载。其余并行修改保留，验证绑定此固定产物，不提交或推送。
+
+install-linux.sh --configuration Debug --apk固定快照 --no-launch保留数据覆盖安装成功，仅以pm path及base.apk摘要确认与快照一致。未启动、重启、复现、操作窗口/Guest、截图、注入、清日志或改变设备调试开关；本轮没有新增设备运行证据，G0～G6及Android Release不提升。Portal全视野真实背景、目标世界坐标/IBL、环境与窗口最终层序、实际渐变及是否彻底消除闪景均待用户手动验收；I07/I06/I05保持待验证，I04黑屏及I02高度仍开放，旧I03确认不自动覆盖新的Portal路径。
+
+手动检查初次透视和保存场景加载期间始终可见真实环境及首页，透视↔虚拟、虚拟↔虚拟往返均留在Full且没有Shared背景闪现，快速改选/取消和下载失败能平滑回旧景，清除后重开仍为透视，窗口与输入保持，透视下原生调节可用及系统0%仍影响全部Stage实体的既有限制。应用层环境alpha与原生沉浸度是不同控制，不将这次改动写成选择性沉浸度能力通过。
+
+## Full场景双向切换的真实Activity交接静态修订
+
+2026-11-05，P6-040-I05/I06。用户复验前台交接v1后明确报告透视→虚拟、虚拟→透视均失败；前版2c203c51eb9b04918adecbcd3509310349ceb6c86da82f3ca7a1a7a1e2b798e4不作为成功证据。本轮只读已有crash缓冲、应用结构化事件及原操作对应系统窗口日志，没有主动复现或清日志。两个操作分别在2026-11-05T11:26:40.842Z及11:27:31.473Z被本应用open_stage/bridge_lost阻断，尚未提交目标Stage打开；另一次11:27:07.991Z在bridge_foreground超时。系统记录原LaunchActivity已经恢复、窗口可见且没有停止/销毁，回退分支随后重复创建管理窗口。当前crash缓冲没有包匹配FATAL，只支持这一保留范围，不能据此排除其它崩溃。
+
+静态确认v1将Compose LocalContext解绑及窗口焦点用于全局前台判定，与真实Activity存活不同。现由实际LaunchActivity在onCreate注册独立弱引用租约、onResume确认进入前台、onStop/onDestroy撤销，失焦/暂停不撤销；旧实例释放仅删除自身，不影响新实例，Compose快捷键绑定恢复原责任。准备完成后复用可用管理Activity，否则打开既有launcher；等待真实恢复并让onResume回调结束，再退旧Stage。旧presenter解绑及ON_DESTROY后交还Main消息执行权，避免从销毁回调内部同步重开；随后从仍存活的launcher调用公开Context.openStage，不再使用退役Stage持有的导航器。新Stage就绪后收起本次临时入口，失败复用可见入口而不重复创建。实际SDK销毁时序及往返效果仍须用户验收，不以yield或生命周期登记冒充渲染成功。
+
+SpatialUI6.1.9公开Context.openStage的签名与字节码确认接收实际Context并传给SDK管理器；编译无需内部访问抑制或反射。core SpatialContainerManager在JVM可见但Kotlin为internal，因此没有将其误作新增公开入口。中文llms及core候选API网页仍不可达，保持该资料限制；Android可见/暂停窗口及BAL依据见[模式研究](../../research/environment/full-stage-environment-mode.md)。原Back/Shared退出分支没有修改，switchConfirmed及restartLauncher与本轮前快照逐字相同，Guest、registry与环境资源租约沿原实现。
+
+Debug assembleDebug与checkModuleBoundaries通过；定向UI样式0错误/2条Main既有建议、TODO223项及差异空白检查通过，未运行单元、规格或设备测试。固定APK为tmp/full-stage-environment/bidirectional-failure/spatialstudio-activity-handoff-debug.apk，94251498字节，SHA-256为031db42f8da2ca9f6dcecd30e04d6420b7f7f7430a13c759de07740e274e7175。DEX含activity-owned-stage-handoff-v2及实际Activity登记方法，前版v1策略已移除，无环境Bundle、rootfs或补丁负载。源码时序、公开入口及不变退出事务的检查与既有证据保存在同一忽略目录。
+
+install-linux.sh --configuration Debug --apk固定快照 --no-launch保留数据覆盖安装成功；仅以pm path和base.apk摘要确认与交付一致，没有启动或重启应用、操作窗口、运行Guest、截图、输入注入或更改设备开关。Android Release、G0～G6及性能Gate不在本轮范围，不提交或推送。待用户手动检查透视→虚拟后仍在Full且系统沉浸度可用、虚拟→透视后仍在Full且窗口保留、重复往返及失败重试；I06仍待验证，原I04加载黑屏及I02高度不随本次静态修改关闭。
+
+## Full透视切换被后台启动限制拦截静态修订
+
+用户随后复验本节v1仍为双向失败，当前修订及失败定位见[真实Activity交接](#full场景双向切换的真实activity交接静态修订)，本节交付不作为往返通过证据。
+
+2026-11-05，P6-040-I06。用户复验首项透视版后报告点击即退出Full，并要求检查崩溃。本轮没有自行复现：只读已有crash缓冲、应用结构化日志及原操作时段系统日志。对应包未找到匹配FATAL；原操作进程随后仍记再次进入，不能据此排除其它时段崩溃，但已明确此事件是模式转换失败及回退。前版b8274c6dedc46b572b37b615afec12af0c2a229cd39d16b2de4fe9198da47bf6不作为透视往返通过证据。
+
+既有JSONL在2026-11-05T10:50:57.883Z记passthrough_saved；对应系统窗口日志随后明确Background activity launch blocked、callingUidHasVisibleActivity=false、BAL_BLOCK及START结果102，目标为ImmersiveWorkspaceActivity。恢复LaunchActivity也被同样拒绝，之后应用记recreate_failed/IllegalStateException和stage_change_failed。旧实现先closeStage并等待解绑，把唯一可见Activity退掉，再从Application任务打开目标；Foreground Service不能替代可见Activity。异常被捕获且内部模式设Shared，恢复窗口又遭拦截，最终表现为回系统桌面，并非已成功回Mixed。只记异常类名及将OpenStageResult压成Boolean，导致应用摘要丢失具体拒绝步骤；同版SDK和Android依据见[模式转换](../../research/environment/full-stage-environment-mode.md#已有失败证据与诊断)。
+
+修订复用已有launcher作为真实可见的前台交接。准备新场景后先openWindowContainer原管理窗口，SpatialWindowHost仅以该Activity的真实RESUMED、Window焦点及未退役状态确认前台；没有确认前不关旧Full。随后关闭旧Stage，等待旧presenter解绑及实际ON_DESTROY，再检查管理窗口前台并打开目标Mixed/Progressive。新Stage首页真实GPU帧、环境及端点恢复就绪后才关闭管理入口；中途失败保留已有可见入口，不依赖失去前台后的再次拉起。原Back/Shared分支及销毁式switchConfirmed、restartLauncher源码逐字保持，不改targetSdk、权限、前台服务或Guest会话。
+
+Application Main任务覆盖旧组合销毁，来源租约及模型预约按原寿命释放；Activity观察者在finally移除，launcher暂停/停止/销毁/解绑清除焦点状态。透视无candidate ticket，错误状态解除本次尝试记忆，允许用户再次点透视重试，错误期间不自动循环。转换记录prepare、bridge_foreground、close_stage、retire_stage_activity、open_stage，失败附固定phase/outcome、SDK code及异常类；不保存SDK原始错误正文、文件路径、用户输入或位姿，清理异常按阶段单独记录，不能假装转换成功。
+
+最终Debug assembleDebug及checkModuleBoundaries通过，定向样式0错误/2条Main既有collectAsState建议，TODO、差异空白、相关引用及源码时序检查通过；未执行主机/设备或规格测试。固定APK为tmp/full-stage-environment/passthrough-failure/spatialstudio-visible-handoff-final-debug.apk，94234898字节，SHA-256为2c203c51eb9b04918adecbcd3509310349ceb6c86da82f3ca7a1a7a1e2b798e4。DEX含visible-launcher-stage-handoff-v1、awaitLauncherForeground、retire_stage_activity及首项透视标记；不含环境Bundle、rootfs或补丁归档。并行渲染修改保留，不提交或推送。
+
+install-linux.sh --configuration Debug --apk该固定快照 --no-launch保留数据安装成功，pm path与已装base.apk摘要一致。未启动、重启、复现、运行Guest、开关窗口、注入或截图，也未清日志或更改设备开关；只分析用户已触发记录，未重新读取设备build。Android Release、G0～G6及性能Gate保持。用户手动在虚拟场景点透视，检查管理窗口短暂交接后回Full的Mixed、全部窗口可用且系统调节禁用，再选虚拟场景确认反向转换；前台交接实际时延、重接、失败重试及I04/I02仍待复验，不以安装标已解决。
+
+## Full场景列表首项透视静态修订
+
+用户后续复验点击透视会退出Full，此版未通过；已有BAL证据及当前修订见[前台交接](#full透视切换被后台启动限制拦截静态修订)，以下保留当时静态交付事实。
+
+2026-11-05，P6-040-I06。用户指出场景列表没有首项透视，无法从虚拟场景切回；静态确认clearSelection与回Mixed协调器虽已存在，列表没有调用入口。本轮是既有面板的局部UI修订，保持原Stage/Activity及窗口模型，不新增容器或退出路径，用户原反馈与实现边界见[模式转换](../../research/environment/full-stage-environment-mode.md)。
+
+ModelEnvironmentPicker在下载场景items之前固定添加内置“透视”，使用同款WorkspaceButton及Current状态，内置key含冒号以避免与固定目录合法ID冲突。点击clearSelection取消候选并原子移除选择，成功后沿既有协调器回Mixed，保持模型窗口显示及透视下系统调节禁用；再次进入Full由无选择进入Mixed。透视不进入下载目录、不需要资源Bundle，不用Progressive0隐藏全部实体；已有虚拟场景下载时可选它取消，Saving或模式转换期间所有场景行禁用，失败允许重试。
+
+改动仅涉及该列表及中英文本；下载、偏好和模式重建实现、Back/Shared退出分支保持。incremental_patch沿原组件/颜色/单Stage结构，定向SpatialUI样式0错误/0警告，Debug assembleDebug与checkModuleBoundaries通过，TODO及相关差异/引用/中英资源键静态检查通过。源码顺序和APK检查确认内置行早于环境目录，DEX含builtin:passthrough与既有WorkspaceEnvironmentModeKt，resources.arsc含透视资源名，无环境Bundle或rootfs/补丁归档；未执行测试用例或动态验证。
+
+固定Debug为tmp/full-stage-environment/passthrough-entry/spatialstudio-passthrough-choice-debug.apk，94206426字节，SHA-256为b8274c6dedc46b572b37b615afec12af0c2a229cd39d16b2de4fe9198da47bf6；通过install-linux.sh --configuration Debug --apk该固定快照 --no-launch保留数据安装，pm path及base.apk摘要一致。未启动、重启、运行Guest、开关窗口、注入、截图或采集运行日志，Android Release及性能Gate不在范围；并行修改保留，本轮不提交或推送。
+
+用户手动确认列表首项始终为透视、初始Current正确，从虚拟场景选透视后窗口仍显示且系统调节禁用，退出重进仍透视；再选虚拟场景后可自动启用调节。下载中选透视应取消候选，保存/转换期间不接受重复点击，资源无需重制。I06及I05往返效果待复验，原I04黑屏/I02高度继续开放，不以编译安装标故障解决。
+
+## Full首次选景自动启用渐进沉浸静态修订
+
+2026-11-05，P6-040-I05。用户反馈首次Full为透视时系统调节禁用正常，但随后选择虚拟场景仍不可调。静态确认旧实现只替换Entity，Stage保持Mixed；本轮补齐自动模式转换，I05待用户复验，不据此关闭I04黑屏、I02高度或实体豁免限制。SDK6.1.9官方明确活跃style不可修改；中文llms不可达，使用同版公开API及锁定Navigator/StageScope公开字节码，依据见[模式转换](../../research/environment/full-stage-environment-mode.md)。
+
+新增app侧WorkspaceEnvironmentMode，以Stage bundle的实际入口模式、场景接入及成功保存、首页ready和事务状态决定转换；不是按变化后的选择猜当前样式。两个普通入口与自动入口都携带相同模式metadata。Mixed成功选景后，在Application Main.immediate任务预载新实例、保持来源租约，再通过既有保留registry/Guest的recreateEnvironmentStage关闭旧Stage、等待旧presenter解绑、以同一ID打开Progressive；使用原100%及0～100声明。新首页GPU帧及环境接入后重接保留窗口，原场景切换时的模型生命周期和后台文件IO保持。
+
+已有Progressive内换景不重建Stage，不重置当次比例；清除选择接口也覆盖回Mixed的模式判定，本轮没有新增清除按钮。转换期间禁止重复选景/取消并显示状态，失败不循环重试同ticket，仍有错误的当前场景允许重新选择。候选ticket、pending及错误状态隔离迟到反馈；准备失败保留原Stage，退役后失败沿既有恢复入口保留registry及Guest数据。来源租约与预约在Main finally释放，不调用销毁式switchConfirmed、forceStopApplication或closeWindow。
+
+ModelWindow在环境重建期复用首页Placement，createManagement已有位置时不再无条件前置；其它窗口继续既有位置、缩放基准、最小化和置顶恢复。实际跨Stage世界位置、Host局部组合/媒体状态及端点重接尚未真机验证，不宣称全部UI状态零损失或无黑帧。静态逐字比对本轮前快照确认switchConfirmed与Scene Back/close原方法未改；Scene仅增加首页已定位判断，既有Shared返回分支保持，并行渲染及初始化修改沿工作区保留。
+
+最终Debug assembleDebug及checkModuleBoundaries通过，定向样式0错误/2条Main中既有collectAsState建议，TODO与本轮差异/文档引用静态检查通过；未执行单元、规格、主机或设备测试。快照为tmp/full-stage-environment/mode-transition/spatialstudio-progressive-mode-final-debug.apk，94203330字节，SHA-256为415eee1bd2d92ecf3f33f1678a4cbb1863f616ec29d309147ee7321bb8fa07ed。DEX包含WorkspaceEnvironmentModeKt、workspace.environment.progressive、stage_change_failed及既有背景排序标记，APK不含环境Bundle或rootfs/补丁归档。
+
+通过install-linux.sh --configuration Debug --apk该固定快照 --no-launch保留数据安装成功；pm path与base.apk摘要核对一致。未启动、重启、运行Guest、开关窗口、注入、截图、采集运行日志或动态测试，未读取新设备build；Android Release、G0～G6与性能Gate保持。用户手动从无保存场景的Full透视选择场景，确认无需退出即可调节系统沉浸度、已有Guest继续运行及窗口恢复；再在Progressive调到中间比例换景，确认比例保留。失败、快速重选、窗口内容及短暂过渡仍待手测，0%对全部Stage实体的既有限制不在本轮改动范围。
+
+---
+
+[前篇：沉浸入场、跟踪与切换失败](entry.md) · [后篇：环境层序、观察位置与透视（1）](scenes.md)

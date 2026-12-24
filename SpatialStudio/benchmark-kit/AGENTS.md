@@ -1,16 +1,15 @@
-# :benchmark-kit 模块约定
+# :benchmark-kit
 
-## 责任
+## Responsibilities
 
-把 APK 内 `benchmark-kit/` 资产原子、幂等地部署到 guest home 的
-`spatial-benchmarks/`，并返回可复制的 guest 安装命令。
+Deploy the APK's `benchmark-kit/` assets atomically and idempotently to `spatial-benchmarks/` under the guest home directory. Return a guest installation command that the user can copy.
 
-## 不得承担
+## Boundaries
 
-- 不执行 guest shell、pacman 或性能测试。
-- 不覆盖用户的 `results/`、`work/`、`.cache/`。
-- 不依赖 Android API；资产读取和 home 路径由 `:app` 注入。
+- Do not run a guest shell, pacman, or benchmarks.
+- Never overwrite the user's `results/`, `work/`, or `.cache/`.
+- Do not depend on Android APIs. `:app` supplies asset access and the home path.
 
-## 测试
+## Tests
 
-`:benchmark-kit:test` 覆盖递归部署、更新、可执行位和路径穿越拒绝。
+`:benchmark-kit:test` covers recursive deployment, updates, executable bits, and rejection of path traversal.

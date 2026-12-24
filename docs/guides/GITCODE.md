@@ -2,7 +2,7 @@
 
 制品策略遵循[制品检查规则](ARTIFACT-VALIDATION.md)：应用完整下载归档及分卷按服务随直链提供的SHA-256比较，补丁下载后比较APK固定摘要；应用不签名、不验签，内部包和已安装文件不比较哈希，旧GitCode应用包无需重传。
 
-本指南规定最终制品的发布、分卷、凭据、直链、引用和清理。命令从项目根目录的WSL2/Linux Bash执行，本机参数写入不提交的spatialstudio.local.toml；工具实施及验收范围见[服务TODO](../../AppCenterServer/docs/TODO.md)和[客户端Phase 8](../progress/phases/phase-8.md)。
+本指南规定最终制品的发布、分卷、凭据、直链、引用和清理。命令从项目根目录的WSL2/Linux Bash执行，本机参数写入不提交的spatialstudio.local.toml；工具实施及验收范围见[服务TODO](../../AppCenterServer/docs/TODO.md)和[客户端安装与发布](../work/release.md)。
 
 ## 已发布 1.0 客户端的兼容边界（2026-12-15）
 

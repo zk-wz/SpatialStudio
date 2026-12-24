@@ -1,9 +1,9 @@
-# Chromium 特供版适配
+# Chromium Special Edition
 
-应用中心唯一 Chromium 入口使用[153.0.8010.36-8](versions/153.0.8010.36-8.json)，复用修订 7 的程序并更新浏览器启动器，名称为Chromium特供版；补丁、固定输入及构建步骤见[补丁说明](patches/README.md)。保留官方153.0.8010.36-1版本锁作为源码包装基包，不再向当前客户端提供原版卡片。
+The only App Center entry, Chromium Special Edition, uses [153.0.8010.36-8](versions/153.0.8010.36-8.json). It reuses revision 7's program and updates the browser launcher. See the [patch notes](patches/README.md) for patches, pinned inputs and build steps. Keep the official 153.0.8010.36-1 lock as the base for source packaging, without a stock browser card in the current client.
 
-使用原生Wayland、ANGLE/GLES及明确接受的`--no-sandbox`。当前UID没有可用user/PID namespace，浏览器内部沙箱关闭，Android UID/SELinux隔离保持。该支持边界不得写成完整浏览器隔离；不通过伪造DRM/GBM或驱动枚举宣称浏览器GPU合成。
+Use native Wayland, ANGLE/GLES and the explicitly accepted `--no-sandbox`. The current UID lacks usable user/PID namespaces. Browser sandboxing is off; Android UID/SELinux isolation remains. Do not describe this as full browser isolation or claim browser GPU compositing by faking DRM/GBM or driver enumeration.
 
-共享Host Codec桥负责真实Android硬件解码，浏览器媒体层负责消费v2协议、背压、EOS、seek/generation及CPU VideoFrame。不修改Skia/Viz/Blink绘制，不改变空间窗口架构；仅保留硬解消费合同与必要编译修复。硬编码、通用VA-API/V4L2设备、零拷贝、稳定60fps及Release验收不属于本配方的完成声明。
+The shared Host Codec bridge provides real Android hardware decoding. The browser media layer handles protocol v2 consumption, backpressure, EOS, seek/generation and CPU VideoFrame output. Keep only the hardware decode consumer contract and necessary build fixes. Leave Skia/Viz/Blink drawing and the spatial window architecture unchanged. This recipe does not establish hardware encoding, generic VA-API/V4L2 devices, zero-copy, sustained 60 fps or Release acceptance.
 
-Linux ARM64 源码构建显式选择 [ALSA、关闭 Pulse 后端](https://chromium.googlesource.com/chromium/src/+/main/media/media_options.gni)。已发布双后端包不重制；其中 [AudioManager](https://chromium.googlesource.com/chromium/src/+/main/media/audio/linux/audio_manager_linux.cc) 在 Pulse 连接失败后选择 ALSA。两者的默认 PCM 均经 PipeWire 插件播放。`rtc_use_pipewire` 是桌面捕获开关，不选择音频输出；不对只编入 Pulse 的第三方 Electron 包承诺出声。
+Linux ARM64 source builds explicitly [select ALSA and disable Pulse](https://chromium.googlesource.com/chromium/src/+/main/media/media_options.gni). Do not rebuild published dual-backend packages. Their [AudioManager](https://chromium.googlesource.com/chromium/src/+/main/media/audio/linux/audio_manager_linux.cc) selects ALSA if Pulse connection fails. In both builds the default PCM plays through the PipeWire plugin. `rtc_use_pipewire` controls desktop capture, not audio output. Do not promise playback in third-party Electron packages built with Pulse only.

@@ -1,21 +1,34 @@
-# 环境补丁维护与发布
+# Environment patch maintenance and publication
 
-制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
+## Artifact policy
 
-本目录负责补丁制作方法、安装计划、进度声明、最终成品发布清单和覆盖证据。通用目录名、补丁编号和目标环境版本使用YYMMDD或YYMMDD-N，选择入口为versions/environment-patches.json；Wine目录及补丁ID为wine-YYMMDD[-N]，版本字段仍为日期版本，选择入口为versions/wine-patches.json。Wine首次不安装，只有用户明确确认额外能力时才沿独立链安装。完整契约见[补丁构造与APK构建](../docs/guides/PATCH-AND-APK-BUILD.md)。
+Do not sign distributed apps or verify their signatures. After download or cache reuse and before extraction, compare the complete app archive and each part with the SHA-256 values the service supplies alongside the direct links. Stop on mismatch. Do not verify individual members or installed files against hashes. Check general and Wine patches against APK-pinned digests. Do not require digest matches for the rootfs, fonts, spatial scenes or built-in components. Do not rebuild or re-upload legacy GitCode apps. Keep their old signature files without verifying them. Preserve Android APK signing and all format, path, size, dependency and version checks.
 
-未发布阶段每类只维护一份当前完整配方。制作输入独立放在本配方 workspace 内，不依赖旧补丁目录。替换已上传成品时使用新身份，完成公开下载核对再切换清单并移除被替代的本地配方，不删除远端旧制品。通用与 Wine 各自只声明 260815 起点。
+## Recipes
 
-新增补丁必须通过scripts/new-environment-patch.py选择templates/local-script-v1或templates/offline-initialization生成，再填写操作及后置检查。两类执行器均通过scripts/initial-software/contract.py核对元数据、离线/保留规则及步骤映射，制作与APK装配不得各写一套宽松校验。完整包明确声明各来源的执行模式，逐个初始目标必须先安装校验、再写排除及独立读回验证，不能等全部应用结束才补名单；已有完整环境仅保护实际已安装包。会话复用、维护准入、阶段日志和逐包记版归APK公共执行器，补丁脚本不启动第二个Linux或自行改版本；实际行为仍须独立验收，模板检查不代表运行通过。
+This directory owns production methods, installation plans, progress declarations, final release manifests and coverage evidence. See [Patch production and APK builds](../docs/guides/PATCH-AND-APK-BUILD.md) for the full contract.
 
-每个补丁在本机完成制作，下载、源码、编译缓存和成品放入被忽略的workspace/。制作脚本、操作说明、变更范围、许可证及安装检查进入Git，供开发者阅读维护；不要求其他开发者复现相同构建字节或重新制作补丁，不为复建上传中间组件、sysroot、软件包快照等静态材料，也不保留这些材料的GitCode下载直链。
+- General directory names, patch IDs and target environment versions use `YYMMDD` or `YYMMDD-N`. Select them in `versions/environment-patches.json`.
+- Wine directories and patch IDs use `wine-YYMMDD[-N]`, but version fields remain date versions. Select them separately in `versions/wine-patches.json`. Never install Wine during initial setup. Use its separate path only when the user explicitly confirms the optional capability.
+- Both tracks have a single baseline, `260815`. Declare supported upgrade sources separately. Before publication, maintain just one current full recipe per track. Keep production inputs in that recipe's own `workspace/`, independent of old patch directories.
+- Create new patches with `scripts/new-environment-patch.py`, selecting `templates/local-script-v1` or `templates/offline-initialization`, then implement the operations and post-install checks. Both executors use `scripts/initial-software/contract.py` for metadata, offline and retention rules, and step mapping. Production and APK assembly must not implement separate, looser checks.
+- A full patch must declare an execution mode for every supported source. For each initial target, install and verify it, write its upgrade exclusions, then independently read them back and verify them before moving on. Do not defer the list until all apps finish. On an existing full environment, protect only packages actually installed.
+- The shared APK executor owns session reuse, maintenance admission, stage logs and per-patch version commits. Patch scripts must not start a second Linux session or write versions themselves. Verify behavior independently; passing template checks is not runtime evidence.
 
-本目录仅将最终补丁成品或其分卷发布到GitCode，配方内artifact.json记录不可变公开HTTPS直链、各卷及整体大小和SHA-256并进入Git。全项目同时允许发布固定原始rootfs作为最终保底镜像；发布、分卷、匿名核验及清理按[制品管理](../docs/guides/GITCODE.md)执行，制作方法与成品发布分开维护。
+## Production and publication
 
-APK构建只读取选中补丁的元数据和发布清单；已有完整直链时直接编入，不执行build.sh、不下载或重新打包补丁、不要求本机具备其制作材料。清单缺失或不完整时报告具体补丁并停止，维护者显式完成制作和发布后再构建。APK不携带rootfs、补丁归档或补丁运行负载。
+Produce each patch locally. Keep downloads, sources, compiler caches and finished artifacts in the ignored `workspace/`. Check production scripts, operating instructions, change scope, licenses and installation checks into Git for maintainers. Other developers need not rebuild patches or reproduce identical bytes. Do not publish intermediate components, sysroots, package snapshots or other static inputs for reconstruction, or retain GitCode direct links to them.
 
-设备按实际环境版本筛选补丁，完整下载和校验后顺序安装；脚本、组件、软件包及全部依赖都由成品提供，执行阶段仅访问已校验的本地内容。下载可以与rootfs解包或前一个补丁的安装并行，不能并发修改Guest，首次rootfs下载期间不下载补丁。进度必须区分下载、校验、组装和安装。
+Publish only final patch artifacts or their parts from this directory to GitCode. Commit each recipe's `artifact.json` with immutable public HTTPS direct links, sizes and SHA-256 values for the whole artifact and every part. The project also permits the pinned original rootfs as the final fallback image. Follow [Artifact management](../docs/guides/GITCODE.md) for publishing, splitting, anonymous verification and cleanup. Maintain production methods separately from release records.
 
-每包后置检查成功才提交环境版本；失败即停，保留最后成功版本及用户HOME、配置和非受管内容，不自动回滚、降级或补偿。版本文件退出更新和覆盖包准入遵循补丁指南，运行验证受根目录第4节的当前会话授权边界约束。
+To replace an uploaded artifact, assign a new identity and verify the public download before switching manifests and removing the superseded local recipe. Do not delete old remote artifacts.
 
-通用与Wine共用成品校验、共享缓存、单传输队列、同一SRT及本地顺序执行入口；版本文件分别读取和替换第三行通用版本与wine=版本行，Host连续性及pending分别维护，不改写其它行。缺少Wine行仅在首次明确能力安装确认、尚无Wine Host记录时建立未安装基线；已有行/记录丢失或异常不得重建。
+## APK and device behavior
+
+APK builds read only the selected patch metadata and release manifests. Embed complete direct links as supplied. Do not run `build.sh`, download or repack patches, or require local production inputs. If a manifest is missing or incomplete, name the patch and stop until the maintainer explicitly produces and publishes it. Never bundle the rootfs, patch archives or patch payloads in the APK.
+
+The device selects patches by the actual environment version and installs them serially after full download and verification. Each artifact supplies its scripts, components, packages and all dependencies. Execution uses verified local content only. Do not download patches during the first rootfs download. Downloads may overlap rootfs extraction or installation of the previous patch, but guest writes must never run concurrently. Distinguish download, verification, assembly and installation in progress reports.
+
+Commit each environment version only after all post-install checks for that patch pass. On failure, stop and preserve the last successful version, user `HOME`, configuration and unmanaged content. Never roll back, downgrade or compensate automatically. Follow the patch guide for version-file conditions that preclude updates and for accepting full patches that cover multiple starting versions. Runtime verification requires [current-session authorization](../AGENTS.md#testing-and-installation).
+
+Both tracks share final artifact verification, a cache, a single transfer queue, one Spatial Runtime (SRT) session and one serial local executor. Read and replace only the relevant version line: line three for the general environment and `wine=` for Wine. Preserve every other line. Keep separate host continuity records and `pending` transactions. Create the uninstalled Wine baseline only on first explicit confirmation, when both the Wine line and host record are absent. Never reconstruct a previously established line or record if it is missing or invalid.

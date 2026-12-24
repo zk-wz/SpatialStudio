@@ -2,7 +2,7 @@
 
 按[制品检查规则](ARTIFACT-VALIDATION.md)，环境补丁下载后比较 APK 固定摘要；普通应用的完整归档和分卷按服务随直链提供的摘要比较。旧 GitCode 应用包无需重传。
 
-本指南规定固定rootfs、环境补丁制作与发布、APK下载清单及设备安装。补丁目录为[environment-patches/](../../environment-patches/)，选择入口为[versions/environment-patches.json](../../versions/environment-patches.json)。实现与验收状态见[Phase 8](../progress/phases/phase-8.md)。
+本指南规定固定rootfs、环境补丁制作与发布、APK下载清单及设备安装。补丁目录为[environment-patches/](../../environment-patches/)，选择入口为[versions/environment-patches.json](../../versions/environment-patches.json)。实现与验收状态见[安装与发布](../work/release.md)。
 
 ## 固定基础rootfs
 
@@ -22,7 +22,7 @@
 
 普通pacman软件仓库地址不能充当rootfs下载地址。候选镜像在versions/rootfs-download.json登记；南大、北外和哈工大公开归档均按固定来源记录，公共latest文件名可能指向其他字节，传输失败时继续换源；原始摘要只作来源记录，不设rootfs内容摘要门槛。versions/rootfs-artifact.json登记GitCode中长期保留的原始归档，作为列表末尾的最终保底；大陆无VPN的目标设备网络仍需实际验收。
 
-APK仅编入镜像直链、大小、摘要、版本和归档格式，不包含rootfs归档。启动先检查已安装状态：有效环境直接复用；首次点击“开始”直接创建用户，再查找完整本地材料或下载到私有临时文件，完整下载后进入staging安装及原子发布。失败或中断状态不能视为未安装而覆盖现有目录，已有环境的版本文件异常也不能触发重新初始化。高级用户可自行在终端执行系统升级命令；该操作不改变产品的基础镜像定义，不自动重置用户环境，也不能据此宣称补丁和应用兼容已通过。
+APK仅编入镜像直链、大小、摘要、版本和归档格式，不包含rootfs归档。启动先检查已安装状态：有效环境直接复用；首次点击「开始」先阅读前台提醒，倒计时结束后点击「继续」。[填写账户](../design/platform/GUEST-IDENTITY.md#首次使用)和取得基础系统并行进行，复用完整本地材料或下载到私有临时文件。两者齐备后才解包到暂存区、安装并原子发布。失败或中断状态不能视为未安装而覆盖现有目录，已有环境的版本文件异常也不能触发重新初始化。高级用户可自行在终端执行系统升级命令；该操作不改变产品的基础镜像定义，不自动重置用户环境，也不能据此宣称补丁和应用兼容已通过。
 
 ## 补丁版本与目录
 
@@ -71,7 +71,7 @@ python3 scripts/new-environment-patch.py --version 261106 --source 261105 --step
 Host统一发布步骤开始、完成及失败，脚本不得解析日志驱动下一步或自行将失败记为完成。local-script-v1还记录维护准入、会话、事务开始、暂存、apply及verify阶段，记录固定标识与错误类别，不记录命令正文或文件正文；apply与verify都确认成功后才完成该段，整包所有后置检查完成后才提交版本。模板及静态校验只能保证所检查的格式和关联约束，实际变更语义、用户变体及设备行为仍需对应验收证据。
 
 1. 明确支持的起始版本、目标版本、变更范围和用户配置保留规则，在本机显式执行对应制作脚本。
-2. 生成包含全部安装脚本或固定执行计划、progress.json、组件、软件包、签名、数据库、公钥和依赖的最终补丁归档。设备不现场编译，不靠执行脚本临时联网取包或取钥。
+2. 生成包含全部安装脚本或固定执行计划、progress.json、组件、软件包、数据库和依赖的最终补丁归档。设备不现场编译，不靠执行脚本临时联网取包或取钥。
 3. 检查归档结构、成员安全、版本和依赖，记录最终成品的实际字节数和SHA-256；运行验证另按当前会话授权执行，未验范围如实保留。
 4. 按[GitCode制品管理](GITCODE.md)发布最终成品；超过发布阈值时先按完整归档字节分卷，再上传所有卷。
 5. 匿名完整下载核对各卷及整体摘要，将直链和完整下载元数据写入配方内artifact.json并提交Git。其他开发者直接引用该清单构建APK，无须制作该补丁。
@@ -96,11 +96,11 @@ artifact.json记录schemaVersion、补丁id和version、完整归档fileName/for
 
 缺失、过期或无效的发布清单应明确指出文件和字段并停止构建，由维护者显式制作发布。不得在普通APK构建中自动制作、上传、更新远端附件或使用本地大包兜底。项目自身Android/Host/Guest代码的必要编译照常执行；项目编译依赖由工具链与正常依赖配置管理，不强制通过补丁制作材料取得。
 
-[仅安装 Debug](../../README.md#debug-真机)前确认本轮打包成功；启动、初始化和运行验证按[根目录第 4 节](../../AGENTS.md#4-修改安装与测试分工)执行。
+[仅安装 Debug](../../README.zh-CN.md#debug-真机)前确认本轮打包成功；启动、初始化和运行验证按[根协作约定中的测试分工](../../AGENTS.md#testing-and-installation)执行。
 
 ## ARM 编译输入
 
-[日常 Debug 构建](../../README.md#构建与验证)和 CI 生产组件使用 [spatial-build.toml](../../spatial-build.toml) 的 `[[asset]]` 锁定的 `arm-sysroot.tar.zst`，仅用于编译链接。它是完整环境的子集，不是 CI 自动重建的[预制组件](VIBELAB.md#github-actions)。仅更新运行时驱动、数据或策略且不影响链接输入时，不重制 sysroot。
+[日常 Debug 构建](../../README.zh-CN.md#构建与验证)和 CI 生产组件使用 [spatial-build.toml](../../spatial-build.toml) 的 `[[asset]]` 锁定的 `arm-sysroot.tar.zst`，仅用于编译链接。它是完整环境的子集，不是 CI 自动重建的[预制组件](VIBELAB.md#github-actions)。仅更新运行时驱动、数据或策略且不影响链接输入时，不重制 sysroot。
 
 新增 Guest 原生依赖时，先用 `tar -tf` 检查锁定归档是否有实际引用的头文件、链接名和目标库。缺项时由维护者按以下顺序更新：
 
@@ -129,7 +129,7 @@ python3 scripts/seed-debug-environment.py
 ./scripts/install-linux.sh --configuration Debug --apk downloads/apks/<指定验证包>-debug.apk --no-launch
 ```
 
-也可在Debug安装时显式增加--prepare-debug-cache，先部署预置资源再安装主APK。主机封装缓存位于downloads/debug-artifact-splits；固定rootfs来源为downloads/archlinuxarm/，补丁为所选配方workspace/final/，空间场景为downloads/pico-firmware-environments/published/<场景版本>/<fileName>。空间场景使用与发布见[沉浸场景](SPATIAL-ENVIRONMENTS.md)及[GitCode制品管理](GITCODE.md)。
+也可在Debug安装时显式增加--prepare-debug-cache，先部署预置资源再安装主APK。主机封装缓存位于downloads/debug-artifact-splits；固定rootfs来源为downloads/archlinuxarm/，补丁为所选配方workspace/final/，空间场景为downloads/pico-firmware-environments/published/<场景版本>/<fileName>。空间场景使用与发布见[沉浸场景](desktop/SPATIAL-ENVIRONMENTS.md)及[GitCode制品管理](GITCODE.md)。
 
 按需使用预置材料时会复制到本应用私有目录。缓存清理不包括静态资源APK，移除预置材料需在系统中卸载“SpatialStudio 调试缓存”。
 
@@ -157,7 +157,7 @@ progress.json声明稳定操作id和中英文说明，begin/done/skip必须对�
 
 已完成引导后，启动时只读核对通用环境版本和连续性记录。发现可用更新会弹出确认框，选择「立即更新」才开始下载、安装及记版。选择「稍后」或关闭弹窗后仍使用当前环境；无需退出，可在「设置 → 关于 → 运行环境更新」查看版本并重新确认。没有可用更新时，不弹窗也不显示入口。版本异常或安装中断仍按准入规则拒绝，不借确认弹窗补写或重置记录。
 
-每个补丁完整下载、各卷及整体校验并安全解包后才能执行。执行只读本地已验证的包、数据库和公钥，Host准备本地file仓库，定向事务使用pacman -S --needed；不执行-Sy/-Su/-Syu，不回退远程镜像，不自动取钥。缺少文件、依赖、公钥或后置检查失败即停止。下载归宿主下载器，Guest安装脚本不承担网络下载。
+每个补丁完整下载、各卷及整体校验并安全解包后才能执行。Host 准备本地 `file` 仓库，定向事务按需执行 `pacman -S --needed`。受管安装不校验内部包或数据库签名，不导入仓库公钥，不执行 `-Sy`、`-Su`、`-Syu`，不回退远程镜像。缺少必需文件、依赖或后置检查失败即停止。下载归宿主下载器，Guest安装脚本不承担网络下载。
 
 每项操作声明稳定组件身份、固定目标版本、受管范围、配置保留规则及后置检查。沿同一SRT会话串行执行，保留用户HOME、已装应用数据、配置、非受管文件及主动卸载的可选应用选择。不创建旧版本备份，不自动回滚、降级、补偿或恢复旧环境。
 

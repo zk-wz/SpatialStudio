@@ -1,4 +1,4 @@
-# Moonlight 运行依赖与硬解适配
+# Moonlight runtime and hardware decoding
 
-- [配方](app.json)保留固定官方Moonlight程序与资源；qt6-wayland随主包安装，避免Qt回退X11。6.1.0-9附加固定FFmpeg9.0.2私有运行库，仅本包ELF通过RUNPATH使用，系统FFmpeg不变；补丁契约见[源码说明](patches/README.md)。
-- 复用Guest Wayland、音频和GPU链；真实硬解由平台通用MediaCodec服务提供，先核对协议版本与实际硬件输出，不能移除自检或隐藏警告。CPU YUV复制明确标识，AV1、HDR及串流不得按枚举结果宣称完成。私有运行库ABI必须与固定官方程序和依赖一致，变更重新签名与审核。
+- The [recipe](app.json) retains the pinned official Moonlight program and resources. Install `qt6-wayland` with the main package to prevent Qt falling back to X11. Version 6.1.0-9 adds private FFmpeg 9.0.2 runtime libraries pinned for this package's ELF files only via RUNPATH. Leave system FFmpeg unchanged. See the [source notes](patches/README.md) for the patch contract.
+- Reuse the Guest Wayland, audio and GPU paths. The platform's shared MediaCodec service provides real hardware decoding. Check protocol version and actual hardware output first. Never remove self-tests or hide warnings. Label CPU YUV copies explicitly. Enumeration alone does not establish AV1, HDR or streaming support. Keep the private runtime ABI compatible with the pinned official program and dependencies. Changes require renewed review under the unsigned app distribution policy.

@@ -14,4 +14,4 @@
 
 [修订8](../versions/1.140.0-8.json)通过 build.helperEnvironment 声明原厂 vsce-sign 入口的进程环境。微软 ARM64 Deb 中图形界面和 CLI 都加载 @vscode/vsce-sign，模块通过 execFile 调用 node_modules.asar.unpacked 下的同一程序。封装时把原程序原样移入相邻私有目录，以相同文件名执行，公开路径由脚本使用 exec 传递全部参数、标准流及退出结果。保留原厂扩展校验和包内 CLI 补丁。
 
-[真机记录](../../../../docs/research/device-validation-phase6.md#vs-code-remote-ssh扩展签名校验失败)表明该校验器在默认 GC 配置下无法初始化 CoreCLR。按[微软 GC 配置](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#heap-hard-limit)，DOTNET_GCHeapHardLimit 的 10000000 为十六进制，表示 256 MiB。升级上游时重新核对模块调用入口和 GC 初始化表现。
+[真机记录](../../../../docs/evidence/development/extensions.md#vs-code-remote-ssh扩展签名校验失败)表明该校验器在默认 GC 配置下无法初始化 CoreCLR。按[微软 GC 配置](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#heap-hard-limit)，DOTNET_GCHeapHardLimit 的 10000000 为十六进制，表示 256 MiB。升级上游时重新核对模块调用入口和 GC 初始化表现。

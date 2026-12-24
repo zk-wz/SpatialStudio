@@ -1,7 +1,7 @@
-# 植物大战僵尸融合版配方
+# Plants vs. Zombies Fusion recipe
 
-固定用户提供的4.1原始ZIP及Windows x86-64 PE摘要；mode=windows表示ARM64宿主上的Wine启动包，不表示PE为原生ARM64。运行依赖由客户端prerequisites显式声明wine最低版本，不把Wine运行时塞入游戏合集，也不在游戏安装器中联网下载或私自安装能力。
+Pin digests for the original user-supplied 4.1 ZIP and Windows x86-64 PE. `mode=windows` denotes Wine launch packaging on an ARM64 host, not a native ARM64 PE. Declare the minimum `wine` version explicitly in client `prerequisites`. Never bundle Wine with the game, download runtime capabilities from the game installer or install them implicitly.
 
-保留原始PE、非目标资源及全部逻辑资源字节，只将UnityFS块存储改为已验证的None布局；不要启用负收益的Crunch预解码副本或修改游戏逻辑。图标从同一PE的RT_GROUP_ICON/RT_ICON提取，保留最大原图尺寸及来源摘要，不重绘或伪造高分辨率。新安装在/opt/spatial-apps/pvz-fusion，prefix和存档位于用户数据范围，不打包或清除。
+Preserve the original PE, unrelated resources and all logical resource bytes. Change only UnityFS block storage to the verified `None` layout. Do not enable counterproductive Crunch predecoded copies or alter game logic. Extract the icon from the same PE's `RT_GROUP_ICON`/`RT_ICON`, retaining the largest original dimensions and source digest. Never redraw or simulate higher resolution. Install to `/opt/spatial-apps/pvz-fusion`. Keep the prefix and saves in user data, neither packaged nor cleared.
 
-包安装后仅按固定摘要识别并移出旧验证工具创建的同ID用户desktop，以免遮蔽真实已安装入口；未知或用户修改的desktop保持，不按标题或名称删除用户文件。该迁移属于配方自己的入口交接，不放入窗口或合成器模块。普通卸载仅删除本包文件，不清除HOME、prefix或存档。
+After installation, move aside only the same-ID user desktop entry created by the old validation tool and identified by its fixed digest, so it cannot shadow the installed entry. Preserve unknown or modified entries. Never delete user files by title or name. This entry migration belongs to the recipe, not window or compositor modules. Ordinary uninstall removes only this package's files. Preserve HOME, prefix and saves.

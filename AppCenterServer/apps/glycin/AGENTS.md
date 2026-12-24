@@ -1,3 +1,5 @@
-# 共享隔离解码供给
+# Shared isolated decoding
 
-该配方维护Glycin公共隔离后端与只传字节的Guest代理，依赖宿主真实隔离服务；不建立GIMP专属启动绕过，不替换bubblewrap或选择NotSandboxed。原始上游sandbox保留为其它环境/未配置格式的路径。新后端须明确格式能力、FD/封印及超时合同，保护通过后才加入签名供给；源代码固定于官方归档/Crates.io校验和，产物在workspace，不覆盖既有版本字节。
+This recipe maintains the shared Glycin isolation backend and byte-only Guest proxy. It requires a real host isolation service. Do not add GIMP-specific launch bypasses, replace bubblewrap or select `NotSandboxed`. Keep the upstream sandbox for other environments and unconfigured formats.
+
+New backends must specify supported formats, FD/sealing rules and timeouts. Admit them to distribution only after protection checks pass. Pin source using official archive and Crates.io checksums. Keep outputs in `workspace/` and never overwrite existing versions.

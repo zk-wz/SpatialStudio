@@ -18,4 +18,4 @@ for name in libfontconfig liblcms2; do ./scripts/adb-linux.sh exec-out run-as co
 AppCenterServer/apps/gdk-pixbuf2/compile-candidate.sh
 ```
 
-产物为工作目录的 `candidate.so`，SONAME 为 `libgdk_pixbuf-2.0.so.0`。脚本不修改设备、包数据库或供给目录。真机操作和未覆盖范围见[验证记录](../../../../docs/research/device-validation-phase6.md#guest-小图复用与-impress-对照)。
+产物为工作目录的 `candidate.so`，SONAME 为 `libgdk_pixbuf-2.0.so.0`。脚本不修改设备、包数据库或供给目录。真机操作和未覆盖范围见[验证记录](../../../../docs/evidence/office/libreoffice-2.md#guest-小图复用与-impress-对照)。

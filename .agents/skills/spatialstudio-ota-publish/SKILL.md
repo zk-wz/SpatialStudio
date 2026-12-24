@@ -5,7 +5,7 @@ description: 生成、发布或核对 SpatialStudio 应用中心的远程 OTA �
 
 # SpatialStudio 应用中心 OTA 目录发布
 
-从仓库根目录操作。读取 [目录 OTA 服务指南](../../../AppCenterServer/docs/catalog-ota.md) 中的上传与分发接口、上传文件字段；需要确认应用元数据及安装供给边界时读取 [OTA 设计](../../../docs/design/APP-CENTER-OTA.md)。
+从仓库根目录操作。读取 [目录 OTA 服务指南](../../../AppCenterServer/docs/catalog-ota.md) 中的上传与分发接口、上传文件字段；需要确认应用元数据及安装供给边界时读取 [OTA 设计](../../../docs/design/platform/APP-CENTER-OTA.md)。
 
 ## 1. 准备完整目录
 

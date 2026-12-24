@@ -1,9 +1,9 @@
-# Codex 官方桌面应用
+# Official Codex desktop app
 
-已发布 [26.1209.32027-1](versions/26.1209.32027-1.json) 使用 chatgpt 包和 chatgpt.desktop 入口。厂商 latest URL 会变化，历史复建须复用对应版本 workspace 中的原始 Deb，保留公共构建器的版本和架构检查。仅更新入口审查时复用冻结快照中的实际主包。
+Published [26.1209.32027-1](versions/26.1209.32027-1.json) uses package `chatgpt` and entry `chatgpt.desktop`. The vendor's latest URL changes. For historical rebuilds, reuse the original Deb in that version's workspace and keep the shared builder's version and architecture checks. For entry review updates alone, reuse the actual main package from the frozen snapshot.
 
-后续版本的安装维护目标为按需安装脚本，不维护当前安装包的固定Deb摘要或完整应用合集，不将应用payload加入默认APK。厂商Arch安装器会执行全系统Syu，与固定底座策略冲突，不直接采用；新脚本须在固定环境修订下求解应用及其依赖，超出底座能力时要求更新APK，不能自动升级整个系统。脚本及商店入口尚待实现，不提供会绕过该约束的临时安装入口。
+Future versions should use an on-demand install script, not a pinned Deb digest or complete app bundle for the current package. Keep app payload out of the default APK. Do not directly use the vendor's Arch installer: its system-wide `Syu` conflicts with the fixed base. The new script must resolve the app and dependencies against the pinned environment revision and require an APK update if it cannot support them. Never upgrade the entire system automatically. The script and store entry are not yet implemented. Do not provide an interim installer that bypasses these constraints.
 
-[app.json](app.json)与versions下记录仍供已发布客户端和合集解析，其旧chatgpt身份不代表官方当前chatgpt-bin身份。现有应用中心仍使用已发布合集；接入官方脚本安装时必须同步包身份、正常入口和包源协调，未闭合前不得声称应用中心已切换或新版本已通过设备验证。
+[app.json](app.json) and the `versions` records still support released clients and bundles. Their old `chatgpt` identity is not the current official `chatgpt-bin`. App Center still uses the published bundle. Coordinate package identity, normal launch entry and package sources when integrating official script installation. Until then, do not claim a switch or device verification of a new version.
 
-2026-10-15用户明确接受仅关闭本应用Electron图形沙箱；该参数仅存在于本应用图形启动profile，不注入全局环境或Codex命令配置。Android宿主UID和SELinux边界保持，Codex本地命令保护保持原配置，命令隔离失败仍独立维护；不得扩大为关闭Codex命令保护或自动启用全权限。
+On 2026-10-15 the user explicitly accepted disabling only this app's Electron graphical sandbox. Keep the flag in its graphical launch profile, never the global environment or Codex command configuration. Preserve Android host UID and SELinux boundaries and existing Codex local command protections. Handle command isolation failures separately. Never disable command protections or enable full access automatically.

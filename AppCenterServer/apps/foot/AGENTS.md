@@ -1,5 +1,5 @@
-# 内置终端
+# Built-in terminal
 
-foot随客户端离线环境提供，首次使用不需要下载，应用中心不提供卸载。
-采用受管终端配置提供字体及初始1280×800尺寸，用户覆盖配置保留。
-内置供给声明见 [配方](app.json)。
+foot ships in the client's offline environment. First use requires no download. App Center offers no uninstall.
+
+Use managed terminal settings for fonts and the initial 1280x800 size. Preserve user overrides. See the [built-in recipe](app.json).

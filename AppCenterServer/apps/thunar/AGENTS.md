@@ -1,4 +1,3 @@
-# Thunar 初始目录
+# Thunar initial directory
 
-应用中心直接启动文件管理器时默认打开guest用户的实际 `HOME`，
-避免依赖启动进程的工作目录。初始目录参数及受控入口见 [配方](app.json)。
+When launched directly from App Center, open the Guest user's actual `HOME` by default rather than relying on the launcher's working directory. See the [recipe](app.json) for the directory argument and managed entry.

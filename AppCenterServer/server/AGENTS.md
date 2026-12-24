@@ -1,9 +1,9 @@
-# 签名目录/直链服务
+# Catalog and direct link service
 
-制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
+Do not sign or verify signatures on app distributions. After download or cache reuse, compare each part and the whole archive against the SHA-256 values served with their direct links. Stop on mismatch before extraction. Do not check individual members or installed files. General and Wine patches retain APK-pinned digests. Rootfs, fonts, spatial scenes and built-ins have no digest gate. Do not rebuild or reupload old GitCode apps. Keep old signature files unchecked. Retain Android APK signing and format, path, size, dependency and version checks.
 
-- 只提供catalog和按appId/version索引的install JSON以及health；旧签名文件可读取，不参与准入，不读取安装包或代理下载。
-- 不将目录环境版本、系统版本、runtime、时效、审核状态、未知字段或客户端版本作为加载/分发门槛，也不比较安装响应与目录的全部字段。安装响应是实际下载布局的来源；保留现有路径边界、JSON解析、HTTPS及长度处理。
-- 本机release_id只选择testing别名，历史固定路由保留；发布数量不作为服务启动门槛。目录与文件可在运行中补充，客户端更新不要求同步重制服务目录或原应用合集。
-- 无目录或所选发布时允许空仓启动；进程健康与设备可达性分别报告，不持发布私钥、不启动应用或执行设备包事务。
-- 任何新校验遵循根目录用户确认规则；本轮明确删除范围之外的已有检查保持。
+- Serve only `catalog`, `install` JSON indexed by `appId` and `version`, and `health`. Legacy signature files may be read but never gate access. Do not read packages or proxy downloads.
+- Do not gate loading or distribution on catalog environment version, system version, runtime, freshness, review status, unknown fields or client version. Do not require all install response fields to match the catalog. The install response defines the actual download layout. Retain existing path boundaries, JSON parsing, HTTPS and length handling.
+- Local `release_id` selects only the `testing` alias. Preserve historical fixed routes. Release count does not gate startup. Catalogs and files can be added while running. Client updates do not require rebuilding the service catalog or original app bundles in lockstep.
+- Allow empty startup without a catalog or selected release. Report process health and device reachability separately. Never hold release private keys, launch apps or run package transactions on devices.
+- New checks require user confirmation under the root rules. Keep existing checks outside the explicitly approved removal scope.

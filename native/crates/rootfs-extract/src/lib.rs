@@ -1,6 +1,6 @@
 //! Streaming tar.zst extractor for the on-device rootfs installer.
 //!
-//! Design goals (see docs/progress/phases/phase-2.md task 3 / plan Stage D):
+//! Design goals (see docs/work/baseline.md, P2-002):
 //! - streams from a borrowed fd/reader: no temp copy, no double buffering;
 //! - preserves symlinks, hardlinks (fallback: copy), permission bits;
 //! - strips setuid/setgid (Android privilege bits are meaningless in SRT);

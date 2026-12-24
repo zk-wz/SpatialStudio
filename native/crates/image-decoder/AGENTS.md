@@ -1,9 +1,13 @@
-# 共享图像解析
+# Shared image decoding
 
-本crate只在Android真实isolatedProcess中解析PNG/SVG，接收有界编码字节与明确授予的字体字节，返回有界RGBA；不打开路径、不联网、不依赖Guest文件系统或SRT虚拟身份。Host负责FD封印、协议、独立进程生命周期及超时，Guest代理只传字节与检查结果，不解析图像。缺格式、外部资源、预算或隔离条件时明确失败，不能静默遗漏内容或回退到主进程解析。
+Decode PNG/SVG only in a real Android `isolatedProcess`. Accept bounded encoded bytes and explicitly granted font bytes; return bounded RGBA. Never open paths, access the network or depend on the guest filesystem or SRT virtual identity. The host owns FD sealing, protocol, isolated process lifecycle and timeouts. The guest proxy only passes bytes and checks results, never parses images. Explicitly fail on unsupported formats, unavailable external resources, exceeded budgets or missing isolation. Never silently omit content or fall back to the main process.
 
-依赖固定于Cargo.toml/Cargo.lock；usvg来源和通用CSS优先级补丁固定于manifest，由准备脚本生成，不修改注册表缓存。单元测试证明实际像素及恶意输入拒绝，不能代替目标设备隔离、封印及GIMP启动。PNG/SVG支持不代表全部Glycin格式或编辑工作流通过。
+Pin dependencies in `Cargo.toml` and `Cargo.lock`. The manifest pins the usvg source and shared CSS precedence patch. Generate them with the preparation script, never by editing the registry cache. Unit tests establish actual pixel results and malicious input rejection, not device isolation, sealing or GIMP startup. PNG/SVG support does not establish all Glycin formats or editing workflows.
 
-独立PNG支持有界eXIf/TIFF元数据：校验大小端、偏移、目录环及预算，主图Orientation的八种方向先变换RGBA再缩放，缺省为1，不使用缩略图方向改变主图；Exif颜色声明仅接受sRGB，未知颜色转换、ICC/cICP、16位及动画仍明确拒绝。必须读取IDAT后的元数据并校验附属块CRC，不能静默丢弃损坏方向。SVG内嵌PNG暂保持拒绝Exif，避免下游忽略方向；不按资源摘要、名称或应用特判。
+## PNG
 
-XInclude仅支持UTF-8的base64 XML data URI、parse=xml与整份根元素插入，保留命名空间、CSS及嵌套SVG；不执行文件/网络访问，不支持XPointer、fallback或文本包含，抑制xml:base/lang修正。原输入与解码包含的累计字节至多32MiB、累计节点100000、包含深度8、最终XML深度128，展开输出至多32MiB；未知操作及超预算明确失败，不忽略内容假成功或按应用特判。
+Standalone PNG supports bounded eXIf/TIFF metadata. Check byte order, offsets, directory cycles and budgets. Apply all eight main-image Orientation values to RGBA before scaling. Default to 1 and never apply thumbnail orientation to the main image. Accept only sRGB Exif color declarations. Explicitly reject unknown color conversions, ICC/cICP, 16-bit images and animation. Read metadata after IDAT and check ancillary chunk CRCs; do not silently discard damaged orientation data. Continue to reject Exif in PNGs embedded in SVG to prevent downstream orientation loss. Never special-case resource digests, names or apps.
+
+## XInclude
+
+Support only UTF-8 base64 XML data URIs, `parse=xml` and insertion of the entire root element. Preserve namespaces, CSS and nested SVG. No file/network access, XPointer, fallback or text inclusion. Suppress xml:base/lang fixups. Limit original input plus decoded includes to 32 MiB total, cumulative nodes to 100000, inclusion depth to 8, final XML depth to 128 and expanded output to 32 MiB. Fail explicitly on unknown operations or exceeded limits; never ignore content to claim success or special-case apps.

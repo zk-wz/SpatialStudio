@@ -1,74 +1,40 @@
-# :app-catalog 模块约定
+# :app-catalog
 
-制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
+Pure JVM: Desktop Entry 1.5 subset, `AppEntry`/`PackageRecord`/`LaunchInstance`, APK launch compatibility manifest and installed `.desktop` scan/merge. Compose reads snapshots only. Depend on `:runtime-supervisor-api` (7101/7102), not Android, PICO or Android `:diagnostics`. `:package-manager` and guest PackageService own transactions; `:runtime-supervisor` launches guests.
 
-## 责任
-纯 JVM 应用目录：Desktop Entry 1.5 子集解析、`AppEntry`/`PackageRecord`/`LaunchInstance`
-模型、随 APK 的启动兼容 manifest、已安装 `.desktop` 扫描与合并。Compose 只消费快照。
+## Supply and identity
 
-## 不得承担
-- 不执行包事务（那是 `:package-manager` + guest PackageService）
-- 不 launch guest 进程（那是 `:runtime-supervisor`）
-- 任何 Android/PICO 依赖
+- No app signing or signature checks. After download/cache reuse, before extraction, match whole archives and parts to SHA-256 served with direct links. Stop on mismatch. No member or installed-file hashes. Check common/Wine patches against APK pins; no digest gates for rootfs, fonts, scenes or built-ins. Keep old GitCode apps and signatures without rebuilding, reuploading or verifying. Retain APK signing and format/path/size/dependency/version checks.
+- The compiled APK client manifest fixes the official list even offline or without sources. Browse, search, categorize and scan locally. Resolve install archives from service responses and ownership from pacman local `files`/`desc`. APK compatibility policy defines launches and admin-verified versions. Unreviewed versions stay `UNVERIFIED`; servers cannot verify them.
+- Gradle generates `curated-catalog.json` from recipe versions selected by `AppCenterServer/apps/client-versions`. Consume local launch policies and `presentations`. Never maintain a second list or accept server argv.
+- Curated installs require real desktop entries, not `execOverride`'s `env` or preloaded wrappers. Restore Install and reject stale launches after removal. LibreOffice Writer/Calc/Impress use only local `lowriter`/`localc`/`loimpress` wrappers respectively. Require desktops and packages, verify per client manifest entry and assess removal via the full `libreoffice-fresh` plan.
+- Users manage rootfs/guest-base commands (Vim, GCC, SSH, Make, etc.) in the terminal. No download or package-only cards, custom copy, categories, icons or disabled-open rules for them. No AUR in store/discovery. `yay` is terminal-only and preinstalled.
 
-## 依赖方向
-`:runtime-supervisor-api`（错误码 7101/7102）。diagnostics 是 Android 库，纯 JVM catalog 不能依赖它。
+## Scans and launches
 
-## 约定
-- `Exec` 结构化为 argv，禁止 `sh -c`、管道、重定向、未加引号的 shell 元字符
-- Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
-- 可启动项的 `Terminal=true` 包成 `foot -- cmd args`（受控 argv，不是 shell）
-- Chromium/Electron GUI 启动由 `ChromiumLaunch` 消费配方生成的显示参数 `--ozone-platform=wayland`、
-  `--use-gl=angle`、`--use-angle=vulkan`、`--disable-features=Vulkan`；
-  共享显示适配不注入沙箱关闭选项，不忽略GPU黑名单；配方及用户显式参数保持。ANGLE Vulkan直接使用Turnip/KGSL，避免OpenGLES后端的GBM空显示初始化失败；独立的Chromium原生Vulkan/Skia仍关闭。Chromium Wayland使用上述ANGLE配置，不允许 native `--use-gl=egl`。禁止默认
-  `--in-process-gpu` / `--disable-dev-shm-usage`（前者扩大崩溃域，后者绕过现有 shm）。
-  按 argv0 白名单或同目录 `chrome-sandbox` / `chrome_crashpad_handler` 识别；若
-  distro launcher 已有 SpatialStudio-managed `/etc/*-flags.conf`，该文件是唯一
-  参数入口；Electron 和直接执行的二进制由 catalog 将同一组缺省参数合入 argv。
-- 商店/发现视图不收录 AUR；yay 只作为终端预装工具出现
-- 恶意 Exec / 路径穿越 / 超长字段必须硬拒绝（错误码 7101/7102）
+- Hold injected `acquireRootfsUse` throughout `refresh`, including `resolveInstalledLauncher`. App must supply the real RootfsManager; reject reads during exclusive maintenance. `refreshAfterRootfsChange` clears local installs, advances generation and retains official APK entries before refresh. Failure leaves empty local results marked pending, never stale installs. No transactions or concrete `:rootfs-manager` dependencies.
+- Desktop/presence scans resolve absolute symlinks from guest root (16 hops max), confining relative parents. Never test guest absolute links directly via Android `File.isFile` or adopt the resolved source's desktop/package identity.
+- Shared entry packages hide helpers with same-ID `NoDisplay` markers in `/usr/local/share/applications`. Same-ID desktops in user home take precedence. Never filter unknown local apps by install reason, NOTE allowlist or supply list.
+- Apply `OnlyShowIn`/`NotShowIn` for `SpatialDesktop`/`PICO` and retain excluded identities. Check real `TryExec` files and execute bits. Key installed policies by exact desktopId; never borrow verification or categories from a sibling entry. Preserve desktop `Icon` in snapshots. Use bounded pure JVM resolution for guest/home PNG/JXL and hicolor/pixmaps.
+- Keep `windowApplications` separate from store visibility. Include valid `NoDisplay` entries for window names. Drop `Hidden` and revoked rootfs identities. Match by `app_id`/desktopId or unique Exec/TryExec basename. Never guess on ambiguity or infer close/input capabilities from names.
+- Parse `Exec` as argv. Forbid `sh -c`, pipes, redirection and unquoted shell metacharacters. Hard-reject malicious Exec, traversal and oversized fields (7101/7102). Wrap launchable `Terminal=true` entries as `foot -- cmd args`, never as shell text.
+- `ChromiumLaunch` uses recipe-generated `--ozone-platform=wayland`, `--use-gl=angle`, `--use-angle=vulkan`, `--disable-features=Vulkan` for Chromium/Electron GUIs. ANGLE Vulkan uses Turnip/KGSL directly to avoid OpenGLES initialization failure on a null GBM display. Keep Chromium's separate native Vulkan/Skia path off. No native `--use-gl=egl` on Chromium Wayland. Shared display adaptation must not disable sandboxing or bypass GPU blocklists. Preserve explicit recipe/user arguments. Never default to `--in-process-gpu` (wider crash impact) or `--disable-dev-shm-usage` (bypasses existing shm).
+- Identify these apps by argv0 allowlist or adjacent `chrome-sandbox`/`chrome_crashpad_handler`. For distro launchers with a SpatialStudio-managed `/etc/*-flags.conf`, that file alone supplies flags. For Electron and directly executed binaries, merge the same defaults into argv in the catalog.
+- Store launches must use `resolveInstalledLauncher`: refresh on the IO dispatcher and check card identity, launch policy and exact desktopId against the snapshot under the same lock. Never fall back to appId or take argv from discovery. Discovery `OPEN` requires an actual matching installed desktop. Invalid or ambiguous entries are unavailable.
 
-- 商店启动必须经 resolveInstalledLauncher，在 IO dispatcher 刷新并使用同一锁内的目录
-  快照核对卡片身份、可启动策略与精确 desktopId；禁止 appId 兜底或从 discover 取 argv。
-  发现卡片的 OPEN 必须指向实际匹配的已安装 desktop；入口失效/歧义返回不可用。
+## App Center and file handlers
 
-- refresh（含 resolveInstalledLauncher 的刷新）通过注入 acquireRootfsUse 持有整个扫描
-  期间的 rootfs 使用权；app 必须注入实际 RootfsManager，独占维护期间拒绝读取。
-- refreshAfterRootfsChange先清旧本地安装状态并递增generation，保留APK静态官方条目再刷新；
-  失败保持空目录与待刷新说明，不能将被替换系统树上的旧卡片当仍已安装。
-  只刷新目录，不执行安装/包事务，不依赖 :rootfs-manager 的具体类型。
+- App Center is part of SpatialStudio management. `StoreLibrary` preserves supplied, built-in and local origins. Merge installed actions by exact desktopId and package identity, not shared package alone. `recommendationOrder` orders only official and built-in entries. Sort locals by name. Never infer origin from name, install method or preload status. Preserve APK membership offline.
+- All includes every official downloadable entry and explicitly registered built-ins including SpatialStudio Player. Classify by exact desktopId and actual package. The platform terminal belongs in Development, opens from home and comes last in All. Valid unregistered local desktops appear dynamically only in Other Apps, never All or official categories. Launch them from their own desktop data.
+- Client `builtinApps` registers the APK player and file manager as `HOST_MEDIA` and `HOST_FILES`, installed by default under Media and Tools respectively, even offline. They have no Linux Exec or desktop file. Catalog supplies identity and category only. Use typed app routing, never the guest launcher.
+- `localLaunchers` may explicitly register open-only local cards with exact desktopId, localized name/summary, version and category, never argv, install source or transactions. Grant `OPEN` only to real valid unowned local desktops via the standard guest launch path. Keep unavailable cards for missing files. No install, removal or inherited verification. Include registered cards in All and their category. Use `Game` for Games.
+- Compile `display[].attributes.openFromCenter` by desktopId and package identity. Resolve the real entry again on click. Install, uninstall and file associations use independent policies. File management base components and other `BUILTIN` cards offer Open only. Reject removal by origin and reserved package identity in the action layer. Offer only normal uninstall via the fixed package service. Never restore data clearing, reset or extra HOME deletion in recipes, generated config, product UI or Debug actions.
+- Open With is independent of downloads. Use only valid installed desktops and standard APK host entries. Rescan exact desktopId on selection. UI receives stable desktopId only; UI argv/paths are not launch authority. Default association ordering grants no install or launch rights.
+- Keep valid MIME handlers even if `NoDisplay`. Still enforce `Hidden`, desktop visibility filters and `TryExec`. Reuse APK `execOverride` for structured installed handler plans, appending the file or directory as a separate argument. For local desktops without overrides, let standard GIO handle placeholders.
 
-- 官方应用列表由编译进APK的客户端清单固定提供，浏览、搜索、分类和本地扫描不访问服务器；缺来源配置或离线期间仍展示 APK 条目。安装时按服务响应查找对应归档，下载或复用完整缓存后、解包前比较服务提供的摘要。包所有权来自实际pacman local files/desc；未知本地desktop动态归其他应用。APK兼容manifest提供启动策略及管理员确认的版本验证状态；未审核版本保持UNVERIFIED，服务器不能授予验证状态。
-- APK精选入口必须有实际desktop才列为已安装；execOverride中的env或预置wrapper不能作为应用存在证据，卸载后须恢复安装动作并拒绝旧卡片启动。
+## Presentation
 
-- LibreOffice Writer/Calc/Impress 的 APK 启动策略只指向本地 lowriter/localc/loimpress wrapper，实际 desktop/包存在才列为已安装；验证状态逐入口读取客户端清单，卸载影响以同一 libreoffice-fresh 包完整计划为准。
-
-- 扫描 guest desktop/存在性时，绝对软链接以 guest root 为根解释，最多16跳；相对父路径不得越出 root。不得用 Android File.isFile 直接判定 guest 绝对链接，也不得把源文件解析结果改成新的 desktop/包身份。
-
-- 共享入口包通过 /usr/local/share/applications 的同 ID NoDisplay 标记隐藏辅助入口；用户 home 同 ID desktop 优先。不要以包安装原因或 NOTE 白名单过滤未知本地应用。
-
-- OnlyShowIn/NotShowIn 按 SpatialDesktop/PICO 过滤并保留排除身份；扫描 TryExec 校验实际文件与执行位。已安装策略只按 desktopId，不借同包其它入口的验证状态。desktop Icon 保留到快照，纯 JVM 有界解析 guest/home PNG/JXL 和 hicolor/pixmaps；不得把未知本地程序按供给白名单删除。
-
-- windowApplications 独立于商店可见列表，含有效 NoDisplay 条目，用于运行窗口命名；Hidden/已撤销 rootfs 不保留身份。窗口识别按 app_id/desktopId 或唯一 Exec/TryExec basename，歧义不任选，不能据名称推导关闭或输入能力。
-
-- curated-catalog.json由AppCenterServer/apps/client-versions指定版本配方在Gradle构建中生成；本模块消费本地启动策略与presentations，不手写第二份名单，不从服务端接收argv。
-- presentations按精确desktopId及包身份提供简短summary、详细description、可选notice（详情红字提示）、版本和usageInstructions；发现与已安装共用，目录离线时也保留本地文案。notice为空时不显示，语言翻译使用同一身份，不能授予硬件或兼容能力。展示配置不改变验证状态或启动/安装资格。
-- 软件版本展示由presentations.softwareVersions按实际精确包版本映射，未知版本保留原值；StoreItemSnapshot.version始终保留包事务身份，softwareVersion只供UI展示。客户端clientVersion不用于应用版本，社区客户端使用真实上游客户端版本。
-- 编译 `display[].attributes.openFromCenter` 后按 desktopId 和包身份控制中心打开。点击时重新解析实际入口。安装、卸载及文件关联分别使用各自的入口策略。
-
-- 应用中心是SpatialStudio管理页的子模块。StoreLibrary保留供给、内置与本地入口来源；按精确desktopId及包身份合并已装动作，不合并共包不同入口。recommendationOrder只配置官方及内置入口顺序，本地应用按名称排序。“全部”汇总应用中心所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，并列于“全部”末尾。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
-
-- 展示语言由组合根注入并进入CatalogGeneration；刷新时重新解析APK翻译与desktop本地化字段，不缓存首轮语言。catalog-translations.json从应用配方的 `display[].translations` 按 desktopId 和语言生成；未知应用/语言保留来源文案。语言只改变名称与简介，不改变安装、启动或审核身份。
-
-
-APK内置Host播放器与文件管理器通过客户端builtinApps显式注册为HOST_MEDIA及HOST_FILES，默认已安装并分别归影音和工具，离线仍保留。Host入口没有Linux Exec/desktop文件，不交给Guest launcher；目录解析只承载身份与分类，打开由app层类型化路由。
-
-文件管理基础组件与其它BUILTIN卡片只提供打开，不展示卸载；操作层同时按来源和保留包身份拒绝移除。打开方式候选独立于商店可下载名单，只读取实际有效的已安装desktop及APK标准Host入口，选择时重新扫描精确desktopId，不能把UI提供的argv或文件路径当启动授权。
-
-文件处理器与启动菜单可见性分离：NoDisplay但声明有效MIME的处理器保留，Hidden、OnlyShowIn/NotShowIn及TryExec拒绝仍有效。已安装处理器的结构化文件启动计划复用APK现有execOverride，文件或目录作为独立argv追加；未有覆盖的本地desktop交由标准GIO处理占位符。UI只接收稳定desktopId，默认关联排序不改变安装或启动授权。
-
-应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。
-
-APK可通过localLaunchers显式注册仅打开的本地入口，包含精确desktopId、本地化名称/简介、版本和分类，不包含argv、安装源或包事务。只有实际有效且无包所有权的本地desktop才授予OPEN，仍按标准Guest入口启动；文件缺失时保留不可用卡片，不提供安装或卸载，也不转授verified。注册项进入全部及指定分类，未注册本地入口仍归其他应用。游戏使用标准Game类别，界面显示“游戏”。
-
-- 配方按[应用上架属性](../../AppCenterServer/apps/APP-ATTRIBUTES.md)维护。客户端按 desktopId 及包身份合并本地化启动提示与高开销标记，等待文案缺省空白；与详情notice独立，不改变安装/启动资格、审核或后端。首页、中心和详情打开沿StoreController使用该文案。SpatialStudio 文件打开按解析出的准确应用身份取得同一文案及高开销标记。
+- `presentations` and translations key on exact desktopId and package: short `summary`, full `description`, red detail `notice` if nonempty, version and `usageInstructions`. Share offline copy across discovery and installed views. This grants no hardware, compatibility, verification, launch or install rights.
+- `presentations.softwareVersions` maps exact package versions, preserving unknowns. `StoreItemSnapshot.version` identifies transactions; `softwareVersion` is display only. Never show `clientVersion` as app version. Use real upstream community client versions.
+- Inject display language via composition root into `CatalogGeneration`. Reparse APK and desktop translations each refresh. Generate `catalog-translations.json` by desktopId/language from `display[].translations`. Keep source copy for unknown apps/languages. Localize names and summaries, not install, launch or review identity.
+- Follow [App listing attributes](../../AppCenterServer/apps/APP-ATTRIBUTES.md). Merge localized launch hints and high-cost flags by desktopId and package identity. Wait text defaults to blank and is separate from detail `notice`. Neither affects install/launch eligibility, review or backend. Home, center and detail launches use this text via StoreController. SpatialStudio file opens use the same text and flag for the exact resolved app.

@@ -1,5 +1,5 @@
-# SpatialStudio 播放器配方
+# SpatialStudio Player recipe
 
-此配方描述随APK默认提供的Host播放器；版本、展示和Host身份通过客户端builtinApps生成，不进入Linux下载选择、pacman安装/卸载、共享desktop规则包或服务签名合集。视频选择与播放由客户端Host模块承担，配方不提供伪造Exec。Linux侧标准desktop/MIME入口及真实Guest到Host启动桥由客户端环境供给，不因此增加Linux下载包或pacman身份。
+This recipe describes the Host player included by default in the APK. Generate version, display and Host identity through client `builtinApps`. Exclude it from Linux download selection, pacman install/uninstall, shared desktop rules packages and service bundles. The client Host module handles video selection and playback. Do not invent an `Exec`. The client environment supplies standard Linux desktop/MIME entries and the real Guest-to-Host launch bridge without adding a Linux download or pacman identity.
 
-默认文件处理器在客户端版本清单声明video/角色，只接管播放器desktop当前明确声明且产品接收的MP4/M4V/MKV/WebM/MOV；不能因默认播放器需求自动宣称其它容器已支持。
+Declare the default `video/` handler role in the client version manifest. Take over only the formats explicitly declared by the player desktop entry and accepted by the product: MP4, M4V, MKV, WebM and MOV. Default player status implies no other container support.

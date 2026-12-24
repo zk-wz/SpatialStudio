@@ -1,5 +1,5 @@
-# 分发服务文档
+# Distribution service documentation
 
-- `plan.md` 管设计、责任和退出条件；`TODO.md` 是服务器任务的唯一状态权威。
-- 不复制客户端任务、不设计客户端页面，不把依赖包当成已审核 GUI 应用。
-- 进展字段保存最新日期、当前结果、剩余事项和项目内证据；服务检查、应用管理员确认与设备矩阵分别记录。
+- `plan.md` defines design, responsibilities and exit criteria. `TODO.md` indexes the `tasks/` entries that are the sole authority for server task status.
+- Do not duplicate client tasks, design client pages or treat dependencies as reviewed GUI apps.
+- Record the latest date, current result, remaining work and project-local evidence in progress fields. Track service checks, app administrator approval and device matrices separately.

@@ -23,6 +23,6 @@ python3 scripts/gpu-replay/device.py replay --directory tmp/spatial-device-debug
 
 `commands.gfxr`包含重放所需着色器、纹理和缓冲区，仅限用户明确授权的固定CC0工程；不采集其它应用、用户作品或环境变量正文。目录权限0700、制品0600，仅保存在Git忽略的tmp中，不提交或上传。使用page_guard而非userfaultfd；映射监视、文件写入和offscreen适配会改变时序，结构完整、正常样本重放或提交成功均不能证明旧超时已复现或修复。GPU超时仍可能触发系统恢复，按当轮故障预算执行，不建立无限循环。
 
-控制器保存automation、实际Surface、capture/replay结果、传输hash及分开的系统采集目录。取得样本后保留其开发机副本及SHA-256，确认诊断进程不存在，再精确清除manifest登记的设备独立缓存；不要清用户作品、首选项或共享缓存。故障结论和实际版本见[真机证据](../../docs/research/device-validation-phase6.md#自动捕获与无窗口重放)。
+控制器保存automation、实际Surface、capture/replay结果、传输hash及分开的系统采集目录。取得样本后保留其开发机副本及SHA-256，确认诊断进程不存在，再精确清除manifest登记的设备独立缓存；不要清用户作品、首选项或共享缓存。故障结论和实际版本见[真机证据](../../docs/evidence/office/replay.md#自动捕获与无窗口重放)。
 
 依据固定上游的[构建说明](https://github.com/LunarG/gfxreconstruct/blob/vulkan-sdk-1.4.363.0/BUILD.md)及[Vulkan捕获与重放说明](https://github.com/LunarG/gfxreconstruct/blob/vulkan-sdk-1.4.363.0/USAGE_desktop_Vulkan.md)。Mesa的RD/replay目前依赖MSM集成，不把它当作已支持KGSL的捕获入口。

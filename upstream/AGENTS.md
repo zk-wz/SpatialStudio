@@ -1,90 +1,64 @@
-# upstream/ 开源上游源码区约定
+# Upstream sources and patches
 
-默认执行静态分析、补丁维护、必要编译打包及 Debug 仅安装，测试交用户手动完成；只有当前会话明确授权 Agent 测试，才执行主机测试、smoke 或真机回归。下文验证步骤只定义验收所需证据，未获授权时保留为待用户测试，不阻止修改与仅安装交付；执行边界见[根目录第 4 节](../AGENTS.md#4-修改安装与测试分工)。
+Default to static analysis, patch maintenance, necessary compilation and packaging, and Debug installation without launch. The user tests manually. Host tests, smoke runs and device regression require explicit authorization in the current session. The procedures below define acceptance evidence, not permission to run. Without authorization, leave runtime checks pending for the user; do not block edits or install-only delivery. See [Testing and installation](../AGENTS.md#testing-and-installation).
 
-## 责任与边界
-- git 上游用 **submodule**（`smithay/`、`proot/`）；项目补丁只放 `patches/<project>/`。
-- tarball（talloc）与构建缓存不提交。只提交本文件、补丁、`.gitmodules` 与 `versions/manifest.json` 登记。
-- 不把参考实现当复用源码；复用必须固定来源、版本/hash、许可证并保留补丁。
+## Ownership
 
-## 换机
+- Use submodules for Git upstreams. `smithay/` is the current submodule. Keep project patches only in `patches/<project>/`.
+- Do not commit source tarballs or build caches. Track this file, patches, `.gitmodules`, the parent repository's submodule pin and entries in `versions/manifest.json`.
+- Reference implementations are not reusable source by default. For reuse, pin provenance, version and hash, record the license and retain patches.
+- The device uses `SpatialStudio/spatial-runtime` for a single Spatial Runtime (SRT) session. The old host-only termux/proot v5.1.107.90 (`894e5789`, GPL-2.0) and Samba talloc 2.4.3 (GPL-3.0) pins are historical, not submodule, bootstrap or APK inputs.
+
+## Setting up another machine
 
 ```
 ./scripts/sync-submodules.sh
 ```
 
-`sync-submodules.sh` 会初始化 submodule、checkout 锁定 commit，并对 Smithay 应用
-`patches/smithay/0001-0005`。补丁留在工作区，**不要**提交进 submodule。Smithay / Mesa 都走
-`scripts/lib/apply-patch.sh`。
+The script initializes Smithay, checks out the pinned commit and applies `patches/smithay/` patches 0001-0005 through `scripts/lib/apply-patch.sh`. Keep the changes in the submodule worktree. Never commit them inside the submodule.
 
-- **编译必需**
-  - `smithay/`：`native/Cargo.toml` `[patch.crates-io]` 路径依赖。没有 checkout 编不出 compositor。
-  - `proot/`：仅由 bootstrap-linux.sh 提取锁定源码构建 Linux 宿主工具，用于 Arch 构建域与本地模拟器。设备 APK 使用 SpatialStudio/spatial-runtime。
-  - `talloc-2.4.3/`：脚本下载 tarball（不是 submodule）。
-- **构建缓存**：`build/`（原生构建中间产物，gitignored）。
-- SVG库usvg固定Crates.io归档和补丁hash，由`scripts/prepare-usvg-linux.sh`解包到`build/usvg-0.48.1`；Gradle原生构建与完整构建均先准备，直接Cargo检查也须先执行该脚本。补丁只在`patches/usvg/`维护，不修改Cargo注册表缓存；来源、许可证和hash见manifest。
-- **不是产品编译输入**：`foot-1.27.0/`；产品 foot 来自 guest-base overlay。
-- Mesa 源码在 `downloads/mesa/`（由 `scripts/build-mesa-linux.sh` 获取）；补丁在
-  `patches/mesa/`。构建每次从锁定 tarball 解开再统一应用，细节见下方「Mesa GPU 补丁」。
+- `native/Cargo.toml` uses `smithay/` as a `[patch.crates-io]` path dependency. The compositor cannot build without the checkout.
+- `build/` is an ignored cache for native build intermediates. `scripts/prepare-usvg-linux.sh` unpacks the pinned crates.io archive into `build/usvg-0.51.0` and applies hash-pinned patches. Gradle native builds and full builds prepare it first. Run the script before direct Cargo checks as well. Keep changes only in `patches/usvg/`, never in the Cargo registry cache. See the manifest for provenance, license and hashes.
+- `foot-1.27.0/` is not a product build input. The guest-base overlay supplies the product's `foot`.
+- `scripts/build-mesa-linux.sh` fetches the pinned Mesa tarball into `downloads/mesa/`. Mesa is not a submodule. Each build extracts a clean tree and applies `patches/mesa/` in order.
 
-## 约定
-- 上游改动先在 submodule 工作区验证，再生成可独立应用的 `.patch`；禁止只改克隆而不更新 `patches/`。
-- Mesa 是锁定 tarball，不是 submodule。新 GPU 源码改动必须先落 `patches/mesa/000N-*.patch`，再改构建脚本。
-- 升级 submodule：checkout 新 commit，父仓库记录 gitlink，重跑构建并仅安装，真机回归交用户手动执行，当前会话明确授权 Agent 测试时才自行回归。升级 Mesa：先改 `versions/manifest.json` 的 URL/版本/tarball sha256，再对**新** vanilla tarball 重放或重做 `patches/mesa/`。
-- Mesa 26.3.0保留0001 KGSL Wayland WSI、0002 Wayland无fd Kopper、0003有限毫秒截止上限、0004 surfaceless无fd Kopper、0006延迟深度/模板清屏同步、0007 A840 GPU blit清屏及0008 A8xx GMEM存回模式初始化。26.3.0上游已有KGSL零超时轮询与绝对截止处理，以及按交换链图像回收呈现信号量，旧0005已移除；不要在新实现上重复叠加旧算法。当前驱动随通用完整包交付，起点为固定 260815。源码迁移与本轮证据见[261115验证](../docs/research/mesa-261115-upgrade.md)，旧26.2.2真机结论不自动转授新版或Release。
+## Maintaining upstream changes
 
-## Mesa GPU 补丁
+- Validate Git upstream changes in the submodule worktree first, then produce a standalone `.patch`. Never leave a fix only in a clone. For a submodule upgrade, check out the new commit, record the gitlink in the parent repository, rebuild and install without launching. Leave device regression to the user unless this session explicitly authorizes agent testing.
+- Put Mesa source changes in `patches/mesa/000N-*.patch` before editing build scripts. To upgrade Mesa, first update the URL, version and tarball SHA-256 in `versions/manifest.json`, then replay or rework the series against the new pristine tarball.
 
-Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补丁清单以
-`versions/manifest.json` 的 `upstream.mesa` 为准。应用入口是 `scripts/lib/apply-patch.sh`
-（`apply_patches_dir` 按 `LC_ALL=C sort` 顺序、`-p1`、可幂等再打）。
+## Mesa GPU patches
 
-### 是源码补丁 / 不是源码补丁
+`upstream.mesa` in `versions/manifest.json` is authoritative for the guest Mesa version, tarball URL and SHA-256, Meson options, artifact SHA-256 and ordered patch list. For repeatable manual application, use `apply_patches_dir` from `scripts/lib/apply-patch.sh` (`LC_ALL=C sort`, `-p1`, safe to reapply). The production build checks the series and hashes, extracts fresh source and applies each patch with `-p1` and zero fuzz.
 
-**是**：对 Mesa 源码（`meson.build`、`src/**`）的行为改动，必须落成
-`upstream/patches/mesa/000N-short-name.patch`。
+### What belongs in a patch
 
-**不是**（不要做成 `.patch`）：
+Behavior changes to Mesa source, including `meson.build` and `src/**`, belong in `upstream/patches/mesa/000N-short-name.patch`. Keep these outside Mesa patches:
 
-- 安装后 ICD/EGL JSON 改写、`libEGL_mesa` 的 `$ORIGIN` RUNPATH
-  （`scripts/mesa/build-in-wsl.sh` 的 `reshape_mesa_prefix`）；
-- meson 选项（记在 manifest `mesonOptions` 与 `build-in-wsl.sh`）；
-- guest 环境变量（`GuestAppLauncher`：`MESA_LOADER_DRIVER_OVERRIDE=zink`、
-  `VK_DRIVER_FILES` 等）；
-- host compositor / BufferBridge / renderer。
+- Post-install ICD/EGL JSON rewrites and the `$ORIGIN` RUNPATH for `libEGL_mesa`. These belong in `reshape_mesa_prefix` in `scripts/mesa/build-in-wsl.sh`.
+- Meson options, recorded in `mesonOptions` in the manifest and used by `build-in-wsl.sh`.
+- Guest environment variables such as `MESA_LOADER_DRIVER_OVERRIDE=zink` and `VK_DRIVER_FILES`, owned by `GuestAppLauncher`.
+- Host compositor, `BufferBridge` and renderer changes.
 
-### 新增一块补丁
+### Adding a patch
 
-1. 从锁定 tarball 解开**干净**树再改。不要在已打过补丁的
-   `/opt/sd-build/mesa-*` 上继续叠改。
-2. 生成标准 `-p1` unified diff，路径相对 Mesa 源码根（`a/meson.build`，不是
-   `a/mesa-26.1.6/meson.build`，也不是项目内绝对路径）。
-3. 文件名 `000N-short-kebab.patch`，N 为目录内下一个序号。一个补丁只做一件事。
-4. 补丁里的注释只写技术原因；禁止项目路径、工单号、`SpatialDesktop` 字样。
-5. 对干净树调用 `apply_patches_dir` 两次，确认可打且可再打。`build-mesa-linux.sh`
-   在重编前会做同样的 apply 门。
-6. 登记 `versions/manifest.json` `mesa.patches[]`：`file`、sha256、`note`。
-7. 删除已有 `downloads/mesa-artifacts/gpu-mesa.tar.zst` 后再跑
-   `scripts/build-mesa-linux.sh`。脚本在 artifact 已存在时**跳过重编**。
-8. 更新 `mesa.artifactSha256`；上调 `GuestProvisioner.GPU_PROVISION_REV`
-   （marker 不含新 rev 时 guest 仍用旧 `/opt/spatial-gpu`）。
-9. 构建并仅安装后交用户完成 Debug 真机回归；当前会话明确授权 Agent 测试时才自行执行 `scripts/smoke-device-linux.sh --full --quick` 及受影响运行检查。有实际结果后写回 `docs/research/device-validation-phase4.md`，未重编、未上机不得把新补丁写成已验证。
+1. Start from a clean extraction of the pinned tarball. Never layer edits on an already patched `/opt/sd-build/mesa-*` tree.
+2. Produce a standard `-p1` unified diff relative to the Mesa source root. Use `a/meson.build`, not `a/mesa-26.1.6/meson.build` or an absolute project path.
+3. Use `000N-short-kebab.patch` with the next sequence number in the directory. Make one change per patch.
+4. Comments in patches must explain technical reasons only. Omit project paths, ticket numbers and the name `SpatialDesktop`.
+5. Apply `apply_patches_dir` twice to a clean tree to establish both applicability and safe reapplication.
+6. Register `file`, `sha256` and `note` in `upstream.mesa.patches[]` in `versions/manifest.json`.
+7. Remove the old `downloads/mesa-artifacts/gpu-mesa.tar.zst` before running `scripts/build-mesa-linux.sh`. An existing artifact is not evidence of a current build. The script rebuilds and checks the ELF outputs.
+8. Update `upstream.mesa.artifactSha256`. Advance the GPU revision in the new environment patch's `gpu-provision.json` and account for the previous `gpu-provision-v1` marker. Without a distinct revision the guest may keep the old `/opt/spatial-gpu`. Do not reuse a published patch identity.
+9. Build and install without launching, then hand off Debug device regression to the user. Only with explicit current-session authorization may the agent run `scripts/smoke-device-linux.sh --full --quick` and affected runtime checks. The read-only smoke command does not exercise windows. Record actual results in `docs/evidence/baseline/gpu.md`. Never claim verification without rebuilding and testing on hardware.
 
-构建缓存以锁定源码包、补丁、构建脚本与编译模式摘要匹配；输入变化清理旧对象，成功编译后记录摘要。tarball重新解包会恢复旧头文件mtime，不能依靠Ninja时间戳判断撤回字段后的对象布局一致。
+The current build clears old source, objects and staging before extraction. Tarballs restore old header mtimes; Ninja timestamps cannot establish that object layouts still match after a field is removed. Any build cache reuse must match digests of the pinned source archive, patches, build scripts and compilation mode, invalidate stale objects on input changes and record digests only after a successful build.
 
-### 禁止
+Never use `sed` in `build-in-wsl.sh` or another script to edit Mesa source. Never use `grep` on patch text to decide whether a patch is applied. Do not leave edits only in a build tree or dirty source tree, or put JSON or RUNPATH changes in `.patch` files.
 
-- 在 `build-in-wsl.sh` 或其它脚本里 `sed` Mesa 源码；
-- 用 grep 补丁正文当“是否已应用”的门；
-- 只改构建树 / 脏源码树而不更新 `patches/mesa/`；
-- 把 JSON/RUNPATH 写进 `.patch`。
+## Current pins and evidence
 
-## 当前上游
-- `proot/`：termux/proot v5.1.107.90，commit `894e5789`，GPL-2.0。
-- `talloc-2.4.3/`：Samba talloc 2.4.3，GPL-3.0。
-- `smithay/`：Smithay v0.7.0，commit `a166cf4c`，MIT；补丁 0001–0004。
-  0002 同时保留已提交光标矩形与编辑区 generation，用于 Android 系统 IME 锚点；
-  enable/disable/leave/destroy 重置相关状态，不传递或记录文档正文。
-  0004 为 GLES memory texture 增加显式 pixel stride，复用原有格式转换、纹理 fence
-  与 GL 状态恢复，避免 L1 padded rows 每帧压紧复制；不是 Mesa 补丁，不上调 GPU_PROVISION_REV。
-- Mesa 26.3.0：补丁0001–0004、0006–0008；来源、构建配置及补丁以manifest为准，实际增量升级与Debug验证见[261115验证](../docs/research/mesa-261115-upgrade.md)。旧26.2.2的A840清屏与A8xx存回证据分别保留在Phase4/6分册，不作为新版完整矩阵或Release通过。
+- Smithay v0.7.0, commit `96e0fa26`, MIT, patches 0001-0005. Patch 0002 retains the committed caret rectangle and editor generation for Android system IME anchoring. Reset the relevant state on enable, disable, leave and destroy. Never transmit or log document text.
+- Smithay 0004 adds explicit pixel stride to GLES memory texture updates, preserving format conversion, texture fences and GL state restoration. Patch 0005 handles the first upload of aligned padded buffers while retaining size, fourcc and fence semantics. Avoiding repeated row packing for L1 does not make it zero-copy. These are not Mesa changes and do not warrant a guest GPU revision bump.
+- Mesa 26.3.2 retains 0001 KGSL Wayland WSI, 0002 fd-less Wayland Kopper, 0003 finite millisecond timeout clamping, 0004 fd-less surfaceless Kopper, 0006 deferred depth/stencil clear synchronization, 0007 A840 GPU blit clears and 0008 A8xx GMEM resolve mode initialization. Upstream 26.3.0 already included KGSL zero-timeout polling, absolute deadline handling and present semaphore recycling per swapchain image. Old patch 0005 was removed. Do not layer the old algorithms onto the new implementation.
+- The general environment starts at `260815`. Full patch `261214` supplies Mesa 26.3.0 (rev 19); incremental patch `261215` updates it to 26.3.2 (rev 20). The [261115 investigation](../docs/research/graphics/mesa-261115-upgrade.md) covers the earlier source migration, incremental upgrade and Debug testing of 26.3.0. The [GPU baseline](../docs/evidence/baseline/gpu.md) retains the older 26.2.2 A840 clear and A8xx resolve evidence. Neither establishes a full matrix pass on the current driver or a Release pass.

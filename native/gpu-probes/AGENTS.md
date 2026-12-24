@@ -1,46 +1,23 @@
-# native/gpu-probes/ 模块约定
+# GPU diagnostic probes
 
-## 责任
-- 两个Gate诊断C客户端：`guest-vk-probe`（Vulkan WSI，G3-A Gate；4.2 轮新增
-  close 矩阵模式）、`guest-egl-probe`（EGL/GLES，G3-B Gate =
-  fd-less Zink Kopper 已通过，launcher env `MESA_LOADER_DRIVER_OVERRIDE=zink`）。
-- 确定性证据面：纯色帧 + 帧号/均值 stdout 行，供 smoke readback hash 断言。
+## Scope and evidence
 
+- Keep only the two C gate clients: `guest-vk-probe` (Vulkan WSI, G3-A; close matrix added in round 4.2) and `guest-egl-probe` (EGL/GLES, G3-B passed with fd-less Zink Kopper and launcher environment `MESA_LOADER_DRIVER_OVERRIDE=zink`).
+- Solid-color frames and stdout lines with frame number and mean provide deterministic evidence for readback hash assertions. Keep matching assertion needles in sync with stdout format changes. The current `scripts/smoke_device.py` is read-only; it does not run the historical rendering smoke cases.
+- These are not product renderers. Use straightforward correct code so failures implicate the GPU/WSI stack, not probe tricks. The user requested removal of the host/Linux rendering comparison. Do not retain its dedicated C sources or build/packaging chain, or add dynamic checks to normal installation or startup.
 
-## 不得承担
-- 不是产品渲染代码；只用最朴素正确写法，失败必须指向 GPU/WSI 栈而非探针技巧。
-- 不依赖 Termux/Android 二进制；动态链接 glibc（NEEDED/架构门由 Linux 构建脚本执行）。
+## Build
 
-## 依赖方向
-- 仅 wayland-client + xdg-shell 协议头 + Vulkan loader / glvnd EGL（guest 运行时提供）。
-- 构建：`scripts/build-gpuclients-linux.sh` 调用项目内 Arch 构建域与
-  `scripts/mesa/build-gpuclients-in-wsl.sh`，随后执行 ELF 门。
-- 产物：`tools/gpu-probes/`（gitignored）、`app/build/nativeBinaries/arm64-v8a/`、
-  `app/guest-bin-asset/guest-bin/`。
+- No Termux or Android binaries. Link dynamically against glibc. Depend only on wayland-client, xdg-shell protocol headers and the guest-provided Vulkan loader or glvnd EGL. Generate xdg-shell protocol code at build time with wayland-scanner; never commit it.
+- `scripts/build-gpuclients-linux.sh` uses the project's Arch build environment and `scripts/mesa/build-gpuclients-in-wsl.sh`, then runs the ELF gate. Outputs: `tools/gpu-probes/` (Git-ignored), `app/build/nativeBinaries/arm64-v8a/` and `app/guest-bin-asset/guest-bin/`.
+- Prepare isolated build dependencies only when a compiler, scanner or protocol file is missing. Reuse complete tools without forcing remote host database synchronization for routine source rebuilds. Check AArch64 and NEEDED on every build. This does not waive official source or signature checks.
 
-## 约定（真机教训，勿回退）
-- vkCreateDevice 必须开 `VK_KHR_swapchain` + 可用时开 external_memory_fd /
-  image_drm_format_modifier 扩展（缺则 NULL dispatch → SIGBUS）。
-- **关闭收敛 = 循环内零无限等待**：Mesa FIFO present 对 dmabuf release fence
-  做 UINT64_MAX 节流等待，release 事件只在 Mesa 自身 dispatch 时送达 →
-  关窗后任何 fence 等待（futex_wait）永久挂死（孤儿探针实测）。因此：
-  - acquire 必须带 500ms 有界超时（VK_TIMEOUT → dispatch → 查 close）；
-  - frame callback 必须在 present 的 commit **之前** arm，present 后用
-    `probe_wait_frame`（带 dispatch）等待——dispatch 同时消化 close 事件与
-    Mesa 的 release 事件，节流永不死锁；
-  - 退出路径只 `vkDestroySwapchainKHR` 后 return：deviceWaitIdle / device
-    destroy 会等卡死的 present（实测孤儿进程 futex_wait）。
-- egl 探针：callback 在 `eglSwapBuffers` 之前 arm（同因）；native window 必须
-  是 `wl_egl_window_create` 的产物（裸 wl_surface 会让
-  `dri2_wl_create_window_surface` 读错 layout）。
-- **close 矩阵模式（vk 探针 argv[1]，综合 full smoke 使用）**：`stubborn`
-  （忽略 xdg close 继续 commit 到 TERM/KILL）、`dual`、`"dual stubborn"`
-  （同连接双 toplevel；整 client 故障域——升级断连会同时带走两个窗口）。
-  close 后（连接被杀）继续渲染属预期：升级阶梯负责杀进程，探针不需要
-  连接死亡自检。
-- 修改 stdout 行格式必须同步 `scripts/smoke_device.py` 的断言 needle。
-- xdg-shell 协议代码由 wayland-scanner 构建时生成，不提交。
+## Device invariants
 
-- Host/Linux渲染对照已按用户要求移除，专属C源码和编译/打包链不保留；本目录继续只承担原两个GPU Gate探针，不增加普通安装或启动时的动态验证。
-
-- GPU探针的隔离构建依赖仅在编译器、扫描器或协议文件缺失时准备；已齐备时复用工具，不因普通源码重编强制同步远程宿主数据库。产物仍逐次核对AArch64和动态依赖，不能据此跳过正式来源或签名校验。
+- `vkCreateDevice` must enable `VK_KHR_swapchain` and, when available, external_memory_fd and image_drm_format_modifier extensions. Missing extensions can cause NULL dispatch and SIGBUS.
+- Never wait indefinitely in the loop. Mesa FIFO present throttles on a dma-buf release fence with UINT64_MAX. Release events arrive only through Mesa dispatch. A fence wait after window close can hang permanently in `futex_wait`, as observed in orphan probes.
+- Bound acquire to 500 ms. On VK_TIMEOUT dispatch events and check close.
+- Arm the frame callback before the present commit. After present wait via `probe_wait_frame`, which dispatches both close and Mesa release events to avoid throttling deadlocks.
+- On exit call only `vkDestroySwapchainKHR` and return. deviceWaitIdle and device destruction can wait forever on stuck present, leaving an orphan in `futex_wait`.
+- For EGL, likewise arm the callback before `eglSwapBuffers`. Use a native window from `wl_egl_window_create`; passing a bare wl_surface makes `dri2_wl_create_window_surface` misread the layout.
+- Preserve the full-smoke close matrix via Vulkan probe `argv[1]`: `stubborn` ignores xdg close and keeps committing until TERM/KILL; `dual` and `"dual stubborn"` create two toplevels on one connection. Escalated disconnect affects both because the client is the fault domain. Continued rendering after close and connection termination is expected. Escalation owns process termination; the probe need not detect connection death.

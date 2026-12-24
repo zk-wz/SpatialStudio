@@ -217,7 +217,7 @@ Debug 信任遵循[Android 域级网络信任](https://developer.android.com/pri
 
 ## 应用中心目录 OTA
 
-客户端体验、字段责任及安装引用见[应用中心目录 OTA](../../docs/design/APP-CENTER-OTA.md)。发布方发送一条带 `X-OTA-Password` 的 HTTPS PUT，请求体是完整目录 JSON，密码从部署侧私密目录注入。合集记录复用现有文件名、大小、公开 HTTPS 文件地址、整体及分卷 SHA-256。同套件条目共用归档记录。
+客户端体验、字段责任及安装引用见[应用中心目录 OTA](../../docs/design/platform/APP-CENTER-OTA.md)。发布方发送一条带 `X-OTA-Password` 的 HTTPS PUT，请求体是完整目录 JSON，密码从部署侧私密目录注入。合集记录复用现有文件名、大小、公开 HTTPS 文件地址、整体及分卷 SHA-256。同套件条目共用归档记录。
 
 OTA 实例按工作台版本各保存一份当前目录，并独立保留默认目录。GET 先按工作台版本精确匹配、数字版本向下就近匹配或返回默认目录，PUT 仅替换指定目标。`catalogVersion` 由发布者指定，仅作为客户端应用后的显示属性；版本大小或顺序不参与更新判断。上传成功时原子替换目录正文。公开 GET 使用正文 SHA-256 作为 ETag 并支持 `If-None-Match`。相同返回 `304`，变化返回完整目录和 `Content-Digest`。客户端比较下载字节的摘要后保存。安装归档由独立文件源提供。原目录和逐应用 `install` 路径留给旧客户端及显式标记的本地调试合集；新客户端首次同步前使用内置公开直链。
 
@@ -229,4 +229,4 @@ OTA 实例按工作台版本各保存一份当前目录，并独立保留默认�
 
 APK可通过localLaunchers显式注册仅打开的本地入口，包含精确desktopId、本地化名称/简介、版本和分类，不包含argv、安装源或包事务。只有实际有效且无包所有权的本地desktop才授予OPEN，仍按标准Guest入口启动；文件缺失时保留不可用卡片，不提供安装或卸载，也不转授verified。注册项进入全部及指定分类，未注册本地入口仍归其他应用。游戏使用标准Game类别，界面显示“游戏”。
 
-应用配方声明可选的最低环境和组件版本，客户端在用户确认补丁安装后重检版本，再继续应用安装。无法满足版本要求时提示从 PICO 商城获取新版 SpatialStudio。融合版声明 Wine 261112-3，Windows PE 由共享 Wine 工具启动。[安装前置设计](../../docs/design/APP-CENTER-INSTALL-REQUIREMENTS.md)
+应用配方声明可选的最低环境和组件版本，客户端在用户确认补丁安装后重检版本，再继续应用安装。无法满足版本要求时提示从 PICO 商城获取新版 SpatialStudio。融合版声明 Wine 261112-3，Windows PE 由共享 Wine 工具启动。[安装前置设计](../../docs/design/platform/APP-CENTER-INSTALL-REQUIREMENTS.md)

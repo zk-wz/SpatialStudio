@@ -1,42 +1,35 @@
-# :media-bridge 模块约定
+# :media-bridge
 
-## 责任
+## Responsibilities
 
-Android host 压缩媒体播放：版本化控制模型、Linux home 媒体发现、framework
-libmpv/FFmpeg/MediaCodec 与 framework `MediaPlayer` 状态机、音频焦点、播放指标。
-Debug 验证 libmpv；Release 在新引擎真机 Gate 前保留 framework，不继承旧引擎成绩。
-视频帧直接交给调用方提供的 Android
-`Surface`，不得经过 Wayland/RGBA IPC。
+Own compressed media playback on the Android host: the versioned control model, media discovery in the Linux home directory, the libmpv/FFmpeg/MediaCodec and framework `MediaPlayer` state machines, audio focus, and playback metrics. Validate libmpv in Debug. Release keeps the framework backend until the new engine passes its own on-device gate. Do not transfer results from the old engine. Deliver frames directly to the caller's Android `Surface`, never via Wayland or RGBA IPC.
 
-## 不得承担
+## Ownership and lifecycle
 
-- 不注册或操作 PICO WindowContainer；容器与 Surface generation 属于
-  `:spatial-window-host`。
-- 不执行 guest shell、不解析 `.desktop`、不读取 rootfs 系统树；媒体库扫描只允许
-  调用方指定的 Linux home；明确打开的媒体及字幕还可来自系统已挂载共享存储，统一由MediaSourceAccess按根及实际可读权限验证，目录浏览不得跟随符号链接越界。
-- 不持有 Activity/全局静态播放器；每个实例必须显式 `release()`。
+- Do not register or operate a PICO `WindowContainer`. `:spatial-window-host` owns containers and Surface generations.
+- Do not retain an Activity or a global static player. Explicitly `release()` each instance.
+- A single session `HandlerThread` owns the native handle, event polling, file and font I/O, `MediaPlayer`, and teardown. The UI reads immutable snapshots only and never waits for native teardown. Do not add competing event threads.
+- Issue Surface completion callbacks only after the producer stops. With mpv Android EGL, changing `wid` during playback cannot replace rebinding. Preserve session state when recreating the instance. Never switch backends silently.
+- On Surface recovery, preserve position, pause state, volume, playback speed, quality, decode mode, audio track, and subtitle state.
 
-## 约定与测试
+## Controls and diagnostics
 
-- `MediaBridgeProtocol.VERSION` 变更必须同步控制模型、自动化和 Phase 6 文档。
-- 会话单一 HandlerThread 拥有 native handle、事件轮询、文件/字体 I/O、MediaPlayer
-  和销毁；UI 只读不可变快照，不等待 native 销毁。不得新增竞争事件线程。
-- Surface 完成回调只能在 producer 停止后发出。mpv Android EGL 不支持以运行中修改
-  wid 代替重绑；重建实例需保留会话状态，且不能悄悄切换 backend。
-- `hwdec-current` 只报告 API，不能冒充实际硬件 codec；未知帧数/丢帧不得记为零。
-  Texture 更新、mpv drop、解码帧与 PICO 最终呈现不是同一指标。
-- 对外只提供版本化类型命令，不提供任意 mpv options、脚本/插件、网络或 shell。
-  初始化回退必须可观测，运行时失败不得用换引擎掩盖。菜单遵守实际能力集合。
-- vendor `PersistableBundle` 的 frames/drop/playing/errors 数值可能是 `Int` 或 `Long`，
-  必须按 `Number` 读取；禁止用单一 typed getter 把有效指标误报为 -1。
-- 日志不得包含媒体完整路径或内容，只允许稳定 mediaId、文件名、codec/尺寸/帧数。
-- 主机单测覆盖媒体扫描越界、扩展名、稳定 ID 与控制协议常量；真机通过
-  `scripts/test-media-player-linux.sh` 验证硬解、音频、控制、Surface 重建和关闭。
+- Update the control model, automation, and media protocol and validation documentation together with `MediaBridgeProtocol.VERSION`.
+- Expose only typed, versioned commands. Do not allow arbitrary mpv options or properties, scripts, plugins, networking, or shell access. Make initialization fallback observable. Never hide runtime failures by switching engines. Menus must reflect actual capabilities.
+- Protocol v3 includes decode mode, audio offset, and subtitle toggling. Report capabilities by actual backend. Offer power-saving, standard, and high-quality rendering presets. Report requested decoding separately from actual `decodePath`.
+- Debug diagnostics use typed `MediaBenchmarkDecode` to force hardware or software decoding with identical OpenGL output. Hardware mode forbids software fallback. Neither mode may switch engines during initialization. Diagnostic overrides do not change product defaults. Keep the mode across Surface recreation.
+- `hwdec-current` identifies an API, not the actual hardware codec. Unknown counters, including frame and drop counts, use `-1`, never zero. Report VO and decoder drops separately. Texture updates, mpv drops, decoded frames, and final PICO presentation are distinct metrics.
+- Read vendor `PersistableBundle` values for frames, drops, playing, and errors as `Number`. They can be `Int` or `Long`. A single typed getter can misreport valid values as `-1`.
+- Log only stable media IDs, filenames, codecs, dimensions, and frame counts. Never log full media paths or content.
 
-Debug诊断使用类型化MediaBenchmarkDecode固定硬解或软解，同一OpenGL输出；硬解禁止软件回退，两种模式禁止初始化换引擎。默认产品选项不受诊断覆盖影响，Surface重建保留模式；计数器未知使用-1，新增VO与decoder丢帧分别报告。
+## Sources and browsing
 
-控制协议v3包含解码模式、音频偏移与字幕开关，能力依实际backend报告；UI不得注入任意mpv属性。渲染质量使用省电/标准/高质量预设，解码请求与实际decodePath分别报告。字幕默认开启并按视频同目录、同名优先加载；外部字幕仅通过有界文件浏览、无符号链接的授权相对路径载入。Surface恢复保留位置、暂停、音量、倍速、质量、解码、音轨和字幕状态。
+- Never run a guest shell, parse `.desktop` files, or read the rootfs system tree. Scan the media library only under the caller-specified Linux home. Explicitly opened media and subtitles may also come from mounted shared storage. `MediaSourceAccess` checks both the allowed root and actual read access. Directory browsing must not follow symlinks out of bounds.
+- Guest file associations and the original library entry point share `MediaSourceAccess`. Both engines must actually open read-only file descriptors. Derive shared storage roots from Android `StorageManager`/`Environment`. Directory existence grants no permissions. Network URIs and arbitrary host-private paths are unsupported.
+- Use the selected file's source root for browsing, subtitles, and state save/restore. On failure, never copy the file into home or switch engines silently. Verify shared storage and home separately on hardware.
+- `MediaFileBrowser` separates its navigation namespace from authorized roots. `/` lists only accessible source entries and their ancestors. Use the account's `guestHomePath` and corresponding `homeRoot` from `MediaSourceAccess`, never a fixed username. Support `/mnt/shared`, `/sdcard`, and system-mounted paths for shared storage. Use `:file-manager`'s `FileRepository` for bounded directory reads and reject symlinks. Navigating to an ancestor grants no access to the root filesystem or other private host directories. Always validate the final choice through `MediaSourceAccess`; do not restrict the next selection to the previously opened source root.
+- Enable subtitles by default, preferring files with the same base name in the video's directory. Load external subtitles only via bounded file browsing and authorized relative paths without symlinks.
 
-Guest文件关联与原媒体库入口共用MediaSourceAccess及两种引擎的实际只读FD打开；共享存储根来自Android StorageManager/Environment，不因目录存在而提升权限，不支持网络URI或任意Host私有路径。选中文件的浏览/字幕/保存恢复使用同一来源根，失败不得复制回home或偷偷切换引擎；共享存储与home须分别真机复验。
+## Tests
 
-MediaFileBrowser将导航命名空间与实际授权根分离：`/`只列可访问来源的入口及祖先，主目录使用`/home/spatialdesktop`，共享存储兼容`/mnt/shared`、`/sdcard`及系统已挂载路径。目录由:file-manager的FileRepository统一有界读取并拒绝符号链接；导航至祖先不授予根文件系统或其它Host私有目录读取权，文件选择最终统一交给MediaSourceAccess验证，不能以打开前的来源根限制下一次选择。
+Host unit tests cover media scan boundaries, extensions, stable IDs, and control protocol constants. On hardware, use `scripts/test-media-player-linux.sh` to verify hardware decoding, audio, controls, Surface recreation, and close.

@@ -1,42 +1,42 @@
-# SpatialStudio Android 工程模块约定
+# SpatialStudio Android project
 
-## 定位
+This is SpatialStudio's only Android/PICO Gradle root. Build from the repository root with the WSL/Linux Bash pipeline by default. Android Studio 2025.1.x is optional as an IDE and PICO plugin host.
 
-本目录是 SpatialDesktop 唯一的 Android/PICO Gradle 根工程。默认从仓库根目录的
-WSL/Linux Bash 管线构建；Android Studio 2025.1.x 仅作可选 IDE/PICO 插件宿主。
+## Module dependencies
 
-## 模块清单与依赖方向（编译期强制，`checkModuleBoundaries` 任务把关）
+Gradle enforces dependency direction at compile time through `checkModuleBoundaries`.
 
+```text
+:app -> :spatial-window-host, :diagnostics, :runtime-supervisor-api, :artifact-download, :rootfs-manager, :runtime-supervisor, :compositor-host, :app-catalog, :package-manager, :benchmark-kit, :media-bridge, :image-decoder, :codec-bridge
+:spatial-window-host -> :file-manager, :media-bridge, :translation, :diagnostics, :runtime-supervisor-api, PICO core/platform/ui.foundation
+:media-bridge -> :file-manager
+:file-manager -> no project dependencies (shared file logic)
+:translation -> no project dependencies (translation services, local OCR, encrypted credentials)
+:compositor-host -> :spatial-window-host, :diagnostics, :runtime-supervisor-api
+:app-catalog -> :runtime-supervisor-api
+:package-manager -> :runtime-supervisor-api, :diagnostics, :artifact-download
+:rootfs-manager -> :runtime-supervisor-api, :diagnostics, :artifact-download
+:runtime-supervisor -> :runtime-supervisor-api, :diagnostics, :rootfs-manager
+:artifact-download -> no project dependencies (pure Kotlin/JVM)
+:debug-artifact-cache -> no project dependencies (optional read-only Debug preload APK; not required for normal installs or included in product Release)
+spatial-runtime -> standalone native ARM64 runtime built by :app; :runtime-lab reuses the same binary
+:runtime-lab -> :image-decoder, :compositor-host (Debug JNI only, no transitive window module permissions)
+:diagnostics -> :runtime-supervisor-api
+:runtime-supervisor-api -> no dependencies (pure Kotlin/JVM)
+:image-decoder -> Android framework only, no project dependencies
+:codec-bridge -> no project dependencies
+:benchmark-kit -> no project dependencies
 ```
-:app → :spatial-window-host, :diagnostics, :runtime-supervisor-api, :rootfs-manager, :runtime-supervisor, :compositor-host, :app-catalog, :package-manager
-:spatial-window-host → :file-manager, :media-bridge, :diagnostics, :runtime-supervisor-api, PICO core/platform/ui.foundation
-:media-bridge → :file-manager
-:file-manager → （无项目依赖，共用文件逻辑）
-:spatial-window-host → :translation
-:translation → （无项目依赖，翻译服务、本地OCR和加密凭据）
-:compositor-host → :spatial-window-host, :diagnostics, :runtime-supervisor-api
-:app-catalog → :runtime-supervisor-api
-:package-manager → :runtime-supervisor-api, :diagnostics, :artifact-download
-:rootfs-manager → :runtime-supervisor-api, :diagnostics, :artifact-download
-:artifact-download → （纯Kotlin/JVM，无项目依赖）
-:debug-artifact-cache → （可选Debug只读预置APK，无项目依赖；普通安装不依赖，不进入产品Release）
-spatial-runtime → 独立 ARM64 原生运行时，由 :app 构建，:runtime-lab 复用同一二进制
-:runtime-lab → :image-decoder、:compositor-host（仅 Debug JNI 接口，不传递窗口模块权限）
-:diagnostics → :runtime-supervisor-api
-:runtime-supervisor-api → （无依赖，纯 Kotlin JVM）
-:app → :image-decoder
-:image-decoder → （Android框架，无项目依赖）
-```
 
-## 铁律
+## Rules
 
-- 只有 `:app` 与 `:spatial-window-host` 允许依赖 `com.pico.spatial.*`；`:diagnostics` 与 `:runtime-supervisor-api` 禁止任何 PICO/Android 依赖（后者连 android.* 都禁止）。
-- 禁止任何模块反向依赖 `:app`（`gradlew checkModuleBoundaries` 强制）。
-- 新增依赖必须经gradle/libs.versions.toml；版本冻结指针为versions/manifest.json。基础rootfs永久固定，APK资产仅包含国内镜像及所选最终补丁的下载清单，不包含rootfs或补丁运行负载；已有成品清单不触发制作和下载，具体契约见[补丁制作与APK构建](../docs/guides/PATCH-AND-APK-BUILD.md)。
-- `keystore/`、`keystore.properties`、`local.properties` 是本机 gitignored 资产，不得提交、不得写死路径。
-- 默认遵循[根目录第 4 节](../AGENTS.md#4-修改安装与测试分工)：加载 `scripts/lib/linux-common.sh` 并配置 Java 代理后，运行 `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`，再用 `./scripts/install-linux.sh --configuration Debug --no-launch` 仅安装，测试由用户手动进行；模块内真机或运行验证要求只定义证据标准，不构成 Agent 测试授权。
-- 完整 Debug Gate：`./scripts/build-linux.sh`，包含主机测试，只有当前会话明确授权 Agent 测试时才执行；Arch 与 Ubuntu 共用同一 bootstrap，工具已就绪时可传 `--skip-bootstrap`。单独运行 Gradle 前从仓库根加载 `scripts/lib/linux-common.sh`，使用全局 SDK/NDK、Java 与 Gradle/PICO 缓存；`test`、`testDebugUnitTest` 等测试任务同样须有当前会话授权。
+- Only `:app` and `:spatial-window-host` may depend on `com.pico.spatial.*`. Keep PICO out of `:diagnostics` and `:runtime-supervisor-api`. Keep diagnostics logic platform-independent apart from its Android integration; `:runtime-supervisor-api` must not reference even `android.*`.
+- No module may depend on `:app`. `gradlew checkModuleBoundaries` enforces this.
+- Add dependencies through `gradle/libs.versions.toml`. `versions/manifest.json` points to the frozen versions. The base rootfs is permanently pinned. For the rootfs and selected final patches, package only download manifests with domestic mirrors in APK assets, never runtime payloads. Existing finished manifests do not trigger production or downloads. See [Patch production and APK builds](../docs/guides/PATCH-AND-APK-BUILD.md).
+- `keystore/`, `keystore.properties` and `local.properties` are local, gitignored assets. Never commit them or hard-code their paths.
+- Follow the [root testing and installation policy](../AGENTS.md#testing-and-installation). The default build and install sequence is to source `scripts/lib/linux-common.sh`, configure the Java proxy, run `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`, then install only with `./scripts/install-linux.sh --configuration Debug --no-launch`. The user tests manually. Module requirements for hardware and runtime evidence do not authorize agent testing.
+- The full Debug gate, `./scripts/build-linux.sh`, includes host tests. Run it only with explicit authorization for agent testing in this session. Arch and Ubuntu share the bootstrap; pass `--skip-bootstrap` if tools are ready. Before invoking Gradle directly, source `scripts/lib/linux-common.sh` from the repository root to use the global SDK/NDK, Java and Gradle/PICO caches. Test tasks such as `test` and `testDebugUnitTest` also require authorization in this session.
 
-## 模块级文档
+## Module documentation
 
-每个子模块目录必须有自己的 `AGENTS.md`（责任/不得承担/依赖/约定），与本文件不冲突。
+Each submodule must have an `AGENTS.md` covering responsibilities, exclusions, dependencies and conventions consistent with this file.

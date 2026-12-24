@@ -1,4 +1,4 @@
-# 发布与服务测试
+# Release and service tests
 
-- 临时文件在仓库tmp；真实HTTP覆盖范围/完整性/未发布路径，签名测试用隔离密钥。
-- 主机通过不等于Android/ARM安装或头显功能通过。
+- Keep temporary files in repository `tmp/`. Cover Range, integrity and unpublished paths over real HTTP. Use isolated keys for signature tests.
+- Passing host tests does not establish Android/ARM installation or headset functionality.

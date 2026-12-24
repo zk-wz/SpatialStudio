@@ -4,7 +4,7 @@
 
 ## 首次配置
 
-按[首次配置](../../README.md#首次配置)选择 Docker 或原生 Linux 构建。设备操作用宿主 PICO CLI 和 ADB。仅在自部署、非标准服务端口或本地应用中心等场景复制参考配置；已有 `spatialstudio.local.toml` 时直接编辑，避免覆盖本机设置。
+按[首次配置](../../README.zh-CN.md#首次配置)选择 Docker 或原生 Linux 构建。设备操作用宿主 PICO CLI 和 ADB。仅在自部署、非标准服务端口或本地应用中心等场景复制参考配置；已有 `spatialstudio.local.toml` 时直接编辑，避免覆盖本机设置。
 
 ```bash
 cp spatialstudio.local.example.toml spatialstudio.local.toml

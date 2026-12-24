@@ -38,7 +38,7 @@
 | `openFromCenter` | 控制已安装应用的商店「打开」操作，普通应用填 `true`。文件关联按文件处理器配置执行。 |
 | `communityClient` | 确认发行方后填写。开启时在详情展示社区客户端来源。 |
 | `installationRequirements.enabled` | 声明应用要求的 `minimumSystemVersion` 或 `prerequisites` 中的 `capability` 与 `minVersion`。客户端按入口处理版本不足。 |
-| `defaultFileHandler.enabled` | 声明产品默认文件选择，填写 `mimePrefixes` 及 `priority`，仅采用真实 desktop 支持的 MIME 类型。同一类型采用优先级数值较大的入口。用户明确选择优先。此属性不用于注册应用自身支持的文件或 URI 协议，包内声明按[桌面入口与关联制作规范](AGENTS.md#桌面入口与文件uri-协议关联)维护。 |
+| `defaultFileHandler.enabled` | 声明产品默认文件选择，填写 `mimePrefixes` 及 `priority`，仅采用真实 desktop 支持的 MIME 类型。同一类型采用优先级数值较大的入口。用户明确选择优先。此属性不用于注册应用自身支持的文件或 URI 协议，包内声明按[桌面入口与关联制作规范](AGENTS.md#desktop-entries-and-file-or-uri-associations)维护。 |
 
 融合版的入口属性指定固定渲染分辨率、等待提示、高开销和最低 Wine 版本。Firefox、Chromium 与 Blender 的配方声明高开销。发布清单决定哪些入口进入商店。
 

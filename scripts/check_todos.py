@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查唯一阶段清单的状态与依赖；不验证实验真实性。只读取文件。"""
+"""检查客户端、应用审核与服务专题清单的状态和依赖；只读，不验证实验真实性。"""
 import argparse
 from datetime import date
 from pathlib import Path
@@ -85,10 +85,16 @@ def check_issues(root, record):
 
 
 def check(root):
-    files = sorted((root / "docs/progress/phases").glob("phase-*.md"))
-    files.append(root / "AppCenterServer/docs/TODO.md")
+    work = root / "docs/work"
+    server = root / "AppCenterServer/docs"
     errors, records, sections = [], {}, []
-    for path in files:
+    if not (server / "TODO.md").is_file():
+        errors.append("缺少清单：AppCenterServer/docs/TODO.md")
+    client_files = sorted(p for p in work.rglob("*.md") if p.name not in {"AGENTS.md", "README.md"})
+    server_files = sorted((server / "tasks").glob("*.md"))
+    if not server_files:
+        errors.append("缺少清单：AppCenterServer/docs/tasks/")
+    for path in client_files + server_files:
         if not path.is_file():
             errors.append(f"缺少清单：{path.relative_to(root)}")
             continue
@@ -97,10 +103,10 @@ def check(root):
         for number, line in enumerate(path.read_text().splitlines(), 1):
             if line.startswith("#"):
                 current = None
-            if line.startswith("> 阶段状态："):
+            if line.startswith("> 专题状态："):
                 state = line.split("：", 1)[1].strip()
                 if state not in {"未开始", "进行中", "已完成"}:
-                    errors.append(f"{path.name}:{number} 非法阶段状态")
+                    errors.append(f"{path.name}:{number} 非法专题状态")
                 section = {"state": state, "ids": [], "where": f"{path.name}:{number}"}
                 sections.append(section)
             match = ITEM.match(line)
@@ -114,14 +120,14 @@ def check(root):
                 else:
                     records[identity] = current
                 if section is None:
-                    errors.append(f"{current['where']} 缺少阶段状态")
+                    errors.append(f"{current['where']} 缺少专题状态")
                 else:
                     section["ids"].append(identity)
                 continue
             if line.startswith("- [") and not match:
                 errors.append(f"{path.name}:{number} 非法条目格式")
             if line == "  - 问题记录：":
-                if current is None or path.name != "phase-6.3.md":
+                if current is None or path.parent != work / "apps":
                     errors.append(f"{path.name}:{number} 问题表必须属于逐款应用条目")
                 elif current.get("issue_table"):
                     errors.append(f"{path.name}:{number} 重复问题表")
@@ -214,9 +220,9 @@ def check(root):
     for section in sections:
         if section["state"] == "已完成" and any(
                 records[i]["fields"].get("状态") != "已完成" for i in section["ids"]):
-            errors.append(f"{section['where']} 阶段已完成但条目未完成")
+            errors.append(f"{section['where']} 专题已完成但条目未完成")
         if not section["ids"]:
-            errors.append(f"{section['where']} 阶段没有任务")
+            errors.append(f"{section['where']} 专题没有任务")
     return errors, len(records)
 
 

@@ -1,11 +1,16 @@
 # V4L2 codec adapter
 
-该模块实现Host-backed用户态V4L2多平面队列合同，以版本化真实Host codec协议执行解码。它不创建内核设备、不代理无关ioctl、不修改Chromium或Host窗口，也不把memfd伪报为dma-buf；显式队列与libc诊断入口分开；没有完整内核/SRT设备接入，调用边界须明确记录。应用只消费V4L2结构、队列和真实缓冲，Host身份、预算、错误和断连不得伪造。
+Implement the host-backed userspace V4L2 multiplanar queue contract. Decode through the real versioned host codec protocol. Do not create kernel devices, proxy unrelated ioctls, modify Chromium or host windows, or misrepresent memfd as dma-buf. Separate explicit queue and libc diagnostic entry points. There is no complete kernel/SRT device integration; document the call boundary explicitly. Apps consume only V4L2 structures, queues and real buffers. Never fabricate host identity, budgets, errors or disconnects.
 
-依赖Linux UAPI及libc，独立于Android/PICO和应用专属FFmpeg；测试客户端可用FFmpeg解析码流及EGL呈现，但不得把私有FFmpeg decoder当作V4L2消费者。内存有界；显式库单线程拥有，libc入口单worker管理协议，释放/重置须等待在途事务；失败后显式关闭；标准不支持项返回真实errno。CPU上传与Chromium要求的dma-buf导入分开判断。
+## Dependencies and ownership
 
-libc入口仅显式诊断配置，不进入Guest默认LD_PRELOAD或按应用名称启用；原生FFmpeg标准后端、自编译GPU消费者和Chromium完整兼容分别判断。直接系统调用及跨进程FD尚未支持，不能以eventfd载体伪造字符设备或编码能力。
+- Depend on Linux UAPI and libc, not Android/PICO or app-specific FFmpeg. Test clients may use FFmpeg for bitstream parsing and EGL for presentation. A private FFmpeg decoder does not count as a V4L2 consumer.
+- Bound memory. One thread owns the explicit library. One worker manages the libc entry's protocol. Release and reset must wait for in-flight transactions. Close explicitly after failure. Return real errno for unsupported standard operations. Assess CPU upload separately from Chromium's required dma-buf import.
+- Enable the libc entry only by explicit diagnostic configuration, never in default guest LD_PRELOAD or by app name. Judge native FFmpeg's standard backend, custom-built GPU consumers and full Chromium compatibility separately. Direct syscalls and cross-process FDs remain unsupported. Never use an eventfd carrier to claim a character device or encoding capability.
 
-H264尺寸解析只支持单包完整Annex-B SPS、8bit 4:2:0逐行，按上游语义核对并有界拒绝异常；初始SOURCE_CHANGE必须由真实Host首帧触发，不能因解析到SPS、创建codec或固定素材尺寸就发成功事件。首帧存储独立于CAPTURE分配，INPUT停止时丢弃内部待交付帧。输出按Host真实crop收拢，不能把原编码padding伪报仍存在。
+## Frames and descriptors
 
-同进程dup2/dup3必须由实际内核原子替换FD，成功后同步注册表；失败不移除目标，覆盖对象由引用计数及在途调用持有，最后引用后停止worker/释放Host。别名变更与fork串行，继承媒体FD继续拒绝消费；不得把同进程复制写成SCM_RIGHTS/exec或原始系统调用已支持。
+- H264 size parsing supports only a complete Annex-B SPS in one packet, progressive 8-bit 4:2:0. Check upstream semantics and reject malformed inputs within bounds. Only a real first host frame may trigger initial SOURCE_CHANGE, not parsing SPS, creating the codec or knowing fixed fixture dimensions.
+- Keep first-frame storage independent of CAPTURE allocation. Discard internal pending frames when INPUT stops. Pack output according to the actual host crop. Never report original coded padding as still present.
+- For same-process dup2/dup3 require atomic FD replacement by the kernel. Update the registry only on success and leave the target intact on failure. Reference counts and in-flight calls retain overwritten objects. Stop the worker and release host resources only after the last reference.
+- Serialize alias changes with fork. Continue to reject use of inherited media FDs. Same-process duplication does not imply support for SCM_RIGHTS, exec or raw syscalls.

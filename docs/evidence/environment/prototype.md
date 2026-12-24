@@ -1,0 +1,107 @@
+# 模型窗口实验与 Linux 内容（1）
+
+[场景、透视与小组件](README.md)
+
+## 纯Stage工作区要求与Volume对照拒绝
+
+2026-11-04，用户明确指出新版虽自建模型但仍挂系统WindowContainer，且底下有系统拖拽条，要求与SpatialStudio现有实现相同的纯Stage自建窗口和控制柄。因此两版分离容器Demo都不满足目标，用户此前“可做到”的反馈不能记作该目标通过；停止将其列为待执行的产品可行性测试。SDK6.1.9公开接口尚未找到Stage内按实体排除系统沉浸度的机制，分根和UI排序不能据此保证豁免，具体约束见[修正后的研究范围](../../research/workspace/full-space-container-immersion-demo.md)。
+
+本轮只核对源码、匹配版本公开资料并纠正文档，没有改主程序、构建/安装新APK、启动、读取设备状态或执行动态测试；现有独立Demo未卸载或清数据，产品退出通路未改。原功能与纯Stage Demo目标均未完成，不替换为自制滑块，也不继续交付已知依赖WindowContainer的版本；既有安装摘要与静态检查事实按原记录保留，G0～G6和Release状态保持。
+
+## Full Space自定义GPU模型Demo静态交付
+
+2026-11-04，用户确认上一版分离容器Demo“确实是可以做到的”，但指出原生窗口和控件不能证明SpatialStudio自定义模型可用，要求改为完全自定义模型。该反馈仅作为初版容器分离的用户结果，不推定每档沉浸度的纯色模型、GPU纹理与输入均已独立验收。此前禁止Agent动态测试的要求保持，本轮未自行启动、开窗、调节沉浸度、注入、截图、读取运行日志或运行主机/设备测试，也未重新读取设备build；G0～G6和Android Release范围保持。
+
+独立包仍为com.zkwz.spatialstudio.environmentdemo，名“Full Stage 环境 Demo”；默认Volume改为1600×1000×800dp，关闭系统背景与交互底板，标题栏使用公开自动隐藏模式。删除原生Button/Text和旧纯色平面，改为A/B两个自建Entity模型族，正文、环境开关、计数按钮和拖动柄均用MeshResource、SurfaceRenderTexture、VideoMaterial、VideoComponent显示，HardwareRenderer/RenderNode向Surface提交GPU画面，frame commit后显现。点击经实体碰撞与目标手势，拖动修改对应Entity根节点，不调用系统窗口移动/缩放。Stage仍只放原始黑独山环境，读取真实系统沉浸度，具体结构及步骤见[专项记录](../../research/workspace/full-space-container-immersion-demo.md)。
+
+此版底层仍是透明Volumetric WindowContainer，未证明原Stage内模型豁免，也未直接复用完整ModelWindow/ModelHostRaster对象、Guest纹理或Host Compose捕获。只验证与产品相同的公开GPU承载原语和自定义实体；有界XY移动不等于产品无界推拉、惯性、遮挡和附件。实际显示、纹理更新、实体点击和移动分别待用户手动验证，不能把本次静态构建标为已通过。
+
+Debug assembleDebug和checkModuleBoundaries通过，样式检查0错误0警告，TODO220项和本轮范围diff检查通过；全库另有并行会话文件的空白提示，未改他人文件。本轮源码编辑只限独立Demo及相关文档，产品Main/WorkspaceModeButton/WorkspaceController/ModelWindow未改；工作区ImmersiveScene、ImmersiveWorkspace、ModelHostRaster出现并行变化，保留并记录，不以全产品文件摘要未变作为本版证据。Demo与普通Debug并行构建时产物输出被移除，已重新构建后立即复制固定快照；未安装缺失或身份未核对的文件。
+
+APK静态核对独立Application及唯一Launcher、透明Volume元数据、默认背景0/底板1/标题自动隐藏1、目标SDK36及arm64-only，DEX含DemoModelWorkspace、DemoModelTexture和custom-model-textures-2，旧EnvironmentDemoPlane不存在。显示源码无原生Button/Text/AttachmentPanel/AndroidView调用；官方Bundle仍为ZIP_STORED，87247084字节、SHA-256为53574e2cb6709be24787cabf48be7da21f58e44fdfef63c2ff6eefe8eda3d95e。
+
+固定快照tmp/full-stage-environment/custom-model-demo/spatialstudio-custom-model-demo-debug.apk为171441495字节，SHA-256为dd08bf22127d1deacea2bc3a45e5d328b19aa7da7e9a299313d3efac0636e8e8；install-linux.sh --configuration Debug --apk该快照 --no-launch保留数据安装成功，pm path及已装base.apk的sha256sum确认摘要一致。未安装普通主应用或清除数据，未启动Demo。交用户检查A/B独立计数/颜色与拖动，在100%/50%/0%确认全部自定义模型、更新和实体输入，再关闭环境检查透视恢复。
+
+## 全沉浸模型Demo结束与最终结论
+
+2026-11-01，PICO Swan B3110、PICO OS6.2.0、Android16/API36、Spatial SDK BOM6.1.9、客户端1.0.56，仅Debug。用户明确认为当前效果作为Demo已足够，要求停止所有实验、关闭试验并总结未来迁移计划；本轮已结束，不继续构建、启动应用、输入注入或补齐未测矩阵。当前有效方案与算法见[全沉浸调研总结](../../research/workspace/model-window-feasibility.md)。下文早期失败版本仅界定当版证据，不代表最终映射仍失败，也不是继续实验安排。
+
+最终有效架构为纯DefaultStage先就绪，再由正常GuestAppLauncher直接启动Linux应用；Stage持有SurfaceRenderTexture和VideoComponent，LinuxSurfaceSink/CompositorHost直接输出，模型输入按WindowId进入既有输入桥。实际PICO开窗次数为0、源SurfaceView为0，Activity仅LaunchActivity，无LinuxContainerActivity，不保留PICO源窗口或其输入映射。默认生产Shared实现未替换，正式设置和跨模式迁移未实现。
+
+画板原故障已闭合：用户先确认长按靶心落点偏移，且偏移随窗口移动和缩放变化；修正View位置被误作位移后，用户明确确认“当前这个版本终于修好了，现在一切点击都正常”。修正路径为View Local像素位置→identity owner下完整米制位置→plane.convertPositionFrom→当前Surface像素；点击时不减转换后的原点，完整模型逆变换处理父级位姿与scale。原位中心往返误差0，两侧2.9802322e-8米，旧路径同次0.64079946米；数学检查与实体确认分别成立，不以单个计数或后端注入替代物理命中。
+
+同一直接Stage路径实际显示Mousepad。启动恢复提示选择保留恢复，后续实际FOV可见编辑器及About对话框；原生拓扑确认Window为HostContainer、其Dialog为ParentEmbedded且已呈现。HostContainer在这里是统一模型枚举，不表示打开PICO容器。用户已明确“顶层独立，弹窗依附父窗”；菜单/popup/subsurface及明确父关系的dialog留在父平面，不为每个弹窗创建独立模型。换装启动面板前关闭About，并请求该自有Mousepad正常关闭，窗口表为空；未代选丢弃用户文档。系统性文件选择、另存为、未保存提示及各工具包矩阵未完成，不再补测。
+
+应用启动面板版由根运行run-34b309d5-119d-47f1-af98-5b55ba1b62f2完成，Debug APK SHA-256为f224795c6307f4613cdfc933e9c6eeb721bdc51a00ca2e82e5ab9ac45bb2bfa2，保留数据安装。面板复用CatalogStore/StoreLibrary/StoreController及图标，提供每页6项、翻页/刷新、收起、启动反馈和运行窗口恢复；Host文件管理器/播放器尚未接入模型，入口明确禁用。app侧接口注入窗口宿主，不反向依赖；应用级启动作用域不随面板收起取消。
+
+用户通过面板实际打开4个模型，读取的spaceState=FULL_SPACE、picoWindowOpenAttempts=0、sourceSurfaceViews=0。4个独立WindowId各有唯一toolbarId和独立位置槽位；前三窗真实按下/松开分别9/9、4/4、2/2，dragMoves分别40、38、261，第四窗尚无输入，读取时pointerCaptureWindow为空。实际FOV可见启动面板和真实Linux模型。该证据支持多窗独立呈现与用户自行启动，不表示所有应用、每窗关闭/最小化隔离及长期性能均通过。固定环绕槽位只是Demo初始摆放，正式产品仍需可见位置生成及召回设计。
+
+新增启动业务6项JVM检查通过：2项用例覆盖Host专属入口拒绝及过期/未安装/不可启动/忙状态，4项ViewModel检查覆盖刷新、精确desktop启动、分页边界、空列表/失败及指定窗口恢复/收起；checkModuleBoundaries通过，Debug构建通过。新增UI样式验证0错误0警告；场景源检查无违规，两条通用建议不作为运行通过证据。
+
+内容平面、蓝色圆柄及可见操作栏承担交互，owner/windowRoot/body分组无碰撞，不叠加透明正文命中层。操作栏保留图标和文字；常驻LookAt已删除，代码仅在拖拽时转换头显位置并写朝向，结束固定完整位姿。拖动/实体键盘有用户确认；独立的松手转头体验、完整鼠标捕获边界、所有姿态及稳定性矩阵未完成，不扩写通过。
+
+收尾通过scripts/adb-linux.sh执行force-stop和install -r，保留rootfs、Linux home与应用数据；普通Debug回装后已安装base.apk SHA-256为db835778ece4cff7966b56d34a83ac4773292b7f7931a7dfe9e8665de4cc8f4c，与实验前保存产物一致，其静态manifest为普通launcher且dex无ModelStageResearch。只核对安装摘要、进程/Activity未运行及自有文件清理，没有重新打开普通应用或执行smoke。67个自有请求ID对应缓存、20个自有截图名称、画板脚本/几何诊断/隔离GI依赖及设备中转文件按名称清理；3个实验submodule linked worktree、主隔离worktree和本地专用临时目录已移除，未改其它会话的上游修改。
+
+未证明项包括正式双模式切换与失败回滚、冷启动偏好、IME/剪贴板、Host业务Augment/文件管理/播放器、系统Back/Home/暂停恢复、所有应用兼容及完整GPU/性能Gate。后续仅在用户重新安排迁移时继续，P6-038保留未闭合验收并延期；Android Release、完整G0～G6、提交和push均不在本轮范围。
+
+## 纯Full Stage直接Linux输出与画板定位
+
+本节记录纯Stage的关键诊断版本；最终实体确认和清理以[Demo结束结论](#全沉浸模型demo结束与最终结论)为准，原画板偏移已解决。坐标公式与错误机制见[总结第4节](../../research/workspace/model-window-feasibility.md#4-光标映射保留位置原点再做完整逆变换)。
+
+纯Stage首版由根运行run-0a6eb007-7d3e-45ad-87ae-53cf91c12787构建，Debug APK SHA-256为831be0c6ccd80a52def6cef3fbffcf9920019575b107afcaa5cd91e6c7e89347。DefaultStage就绪后启动一个自建Mousepad，实际为FULL_SPACE、PICO开窗和源SurfaceView均0、无LinuxContainerActivity。该版仍有单击无效、双击选中文本和画面不稳；一次采样207次Mouse/Pointer回调、63次越界，不足以证明落点正确，也不能把透明物体遮挡当唯一根因。
+
+画板及文字操作栏版由根运行run-dc2be86b-cdb3-4564-a86e-8502ca1b30f9构建，Debug APK SHA-256为62213eaaea123e27dbeb18a6ae3753f03ac6e2c5fae697e2bd57d5c4072ee761。删除常驻LookAt，HMDTrackingProvider为STARTED/SUPPORTED，仅拖拽时写朝向；可见操作栏包含复位、缩放、最小化与关闭。实际原生Linux GTK画板有网格、绿色靶心、单击编号点和连续线，buffer为1375×1210，有两次模型目标重建；一次后端点击只作为画板检查，不计实体命中通过。
+
+画板初次启动缺少Python gi和xlib typelib；只从已有、上游签名验证通过的缓存包中隔离取出必要绑定，未改pacman数据库。python-gobject3.58.1-1的SHA-256为49b8991906522d676aafc7588c6a1760dfe5b2316e3c4168ac8a62ea01bf7d1f，gobject-introspection-runtime1.86.0-2为fe0d6a936340bf8b6752d96f198f130ad0fdbc39521dd71257346f297a0287ae。画板和依赖仅服务诊断，结束已清理，不作为产品运行依赖。
+
+坐标诊断版根运行run-17edb689-9506-487a-9680-0cd63e386764，Debug APK SHA-256为22035874844a57767a96b6e4ee5836c0e9c10960e0b56ef577955aefc7245008。用户复现移动/缩放改变偏移后，有限几何样本与公开往返检查确认旧center-pixels路径三个点均误差0.64079946米，直接一次转换到子实体的另一旧写法误差2.4413111米；这证明这些写法在本轮上下文不正确，不把错误归为应用行为。
+
+两步位置修订根运行run-77f78705-0d5e-46ae-a615-c0040e84b580，Debug APK SHA-256为2961ca0ce5571f58c85fa9ff48352363808e9ab9a2f5bac26f1bfe022d61c96d。保留View位置原点，再显式执行Entity完整逆变换；中心往返0、两侧2.9802322e-8米，同次旧写法仍0.64079946米。随后用户确认当前一切点击正常，原画板实体映射故障据此已解决，不再保留“待复验”作为最新状态。
+
+设备操作均通过scripts/adb-linux.sh，类别为Debug保留数据安装、启动自己的Stage入口、DUMP保护Provider状态/有限几何读取、正常GuestAppLauncher启动自有应用和空间截图；没有在纯Stage版本先启动Shared Linux窗口。原始画面和有限诊断不入Git，实验专用源码/APK/依赖/截图已清理，没有保留可继续调用的探针入口。
+
+## 模型圆柄自由拖动与正文命中续测
+
+本节为已终止的源窗口转接版本证据；不进入未来产品方案，最终直接Stage结果见本页首节。
+
+2026-11-01，用户明确要求继续模型测试并指出集成探针缺少任意拖动。目标仍为B3110/PICO OS6.2.0/API36、Spatial SDK6.1.9、客户端1.0.56的Debug。只使用自建Mousepad，默认Shared保持，未加入正式设置；之前停止的翻译动态对照没有恢复。
+
+第三版在独立验证worktree构建，主工作区的Kotlin、manifest与探针资源已还原，未覆盖其它会话的构建配置修改。前期构建被共享guest-base并发写入、受控进程Cargo入口和隔离初始化依赖阻断，修正后由公开Scene Builder运行run-960a843b-7070-43ac-8f13-224f9b2b0e55完成assembleDebug及源证据。此类主机构建不算头显测试轮数。隔离目录复用同一实验前Debug的rootfs/overlay配对，原rootfs来源摘要与当前声明一致；只复制公开信任材料，未复制或生成私钥，没有清除设备数据或重装Guest。
+
+第三版Debug SHA-256为344b8356e91f2b019e02b916db3a70d49755417e394e43879449e3b63914da4b，保留数据安装。Stage使用公开minimizeWindowContainer收起原Linux窗口及launcher，SDK返回FULL_SPACE、sourceHidden=true、launcherHidden=true；Activity本地租约阻断原端点Surface/输入/焦点sink回调，记录sourceCallbacksBlocked=8。实际空间FOV只见真实Mousepad模型、蓝色圆柄及附属操作区，原官方PICO窗口不再盖在模型前。
+
+圆柄是ModelComponent球体、CollisionComponent及InteractableComponent；独立detectSpatialDragGesture把View局部增量两点转换到identity owner后相减，更新整组位姿，滚轮沿模型当前朝向调整深度。LookAtComponent以POSITIVE_Z朝向使用者并保持世界竖直，按钮与模型同根跟随。用户明确反馈“拖动正常，键盘输入正常，但是鼠标还是没办法点击屏幕”；因此拖动与本轮实体键盘链已获确认，正文鼠标仍失败，朝向是否完全等价官方窗口不额外扩写。
+
+结束时记录dragMoves=391、keyEvents=115、rawEvents=1284、bodyEvents=0、buttonDowns=0、missingMetadata=0、fixtureClicks=0；没有通过Debug夹具制造模型拖动或按键成功。原代码正文计数在目标身份/坐标过滤之后，零计数不能单独判定SDK完全没回调，也不能据此断定VideoComponent无法交互。
+
+退出记录spaceState=SHARED_SPACE、sourceRestored=true、launcherRestored=true，同WindowId和同Guest peer保留；原Surface实际PixelCopy成功，先显示GTK另存为，再经取消回到原1056×636内容和正常保存提示。1504×1233的中间尺寸对应另存为显示，不将其写成无损尺寸热切换Gate。换装前只关闭本轮自建草稿并在正常保存提示中选择不保存，确认窗口表为空，没有关闭用户其它窗口。
+
+第四版只针对正文：保留已确认的拖动与键盘，增加视频前方0.003米的同尺寸ModelComponent薄命中面，使用0.1%白色透明材质，视频及命中面共用body变换；TargetEntity限定命中后不再做重复对象身份拒绝，另在过滤前记录spatialCallbacks、targetIdentityDifferences、outsideHits和missingMetadata。它是3D模型命中对照，不是之前失败的透明Android View；不能预设其一定解决问题。公开Scene Builder运行run-dff368aa-94d0-492d-aba9-e68af37c6d78构建通过，Debug SHA-256为d0167e16ed586a4154fa7ab16e2e72766ddd9c5ed4969063b413364138d7517c，放置源检查通过；第四版实际得到168次正文回调且全部坐标越界，用户仍确认不能点击并否决透明命中面；该分支已终止。
+
+本轮设备操作仍统一经scripts/adb-linux.sh及既有Debug Provider，使用正常launch-guest-app-linux.sh mousepad --disable-server；没有主动运行图形矩阵、安装Release或提交/push。第三至六版的源窗口转接分支已停止，自建草稿正常关闭；后续改用本页前述纯DefaultStage路径，该画板实验也已按首节结束清理，不再使用旧架构。
+
+## 可选Full Space的真实Linux模型平面
+
+本节为前两版源窗口转接探针的范围和失败记录，已被用户否决并清理；不得作为当前架构或未来实验安排。
+
+2026-11-01，PICO Swan B3110、PICO OS6.2.0、Android16/API36、Spatial SDK6.1.9、客户端1.0.56，仅Debug与本地testing。用户接受默认Shared不变、未来可选Full模型工作区；本轮只做调研集成探针，没有正式设置、默认Stage或产品迁移。正式设计与常用Augment清单见[双模式评估](../../research/workspace/model-window-feasibility.md#3-建议保留的架构)。Android Release与完整G0～G6不在范围。
+
+首次集成版本在spatial-window-host的Debug源集注册非默认Mixed Stage，选择明确的自建Mousepad稳定WindowId；将其既有LinuxSurfaceSink输出从原SurfaceView换为1056×636的SurfaceRenderTexture，并在1.2米宽模型平面用VideoMaterial/VideoComponent显示。没有新PRoot、Smithay、Guest进程或CPU上传图像。原Activity与有效Surface保留作为恢复目标，同一应用的官方窗口仍可能显示，故这不是“所有窗口壳已移除”的证据，也未验证旧端点退役。
+
+设备SDK返回FULL_SPACE，实际空间画面和用户确认均显示真实Mousepad内容。用户确认通用附属按钮、20°倾斜和最小化/恢复正常，但正文点击无效、光标不变。首次SpatialView pointerInput方案未通过，不能据独立模型按钮成功或后端注入成功证明真实模型点击。键盘导致内容更新只证明相应键事件链，不等于鼠标或系统IME已通过。
+
+先记录上述失败，再进行一次受影响输入对照：GPU内容路径不变，在同一windowRoot的前方0.003米放置等尺寸透明AttachmentPanel及Android View，继承同一旋转和scale，收到的真实MotionEvent按View局部比例映射到原SurfaceView后交原LinuxContainerActivity；保留事件来源、buttonState、actionButton和轴，不用合成左键替代真实鼠标。第二版Debug构建通过，SHA-256为7a1662141f7dedd741f835b97fa5794f75a869e7906908041fedc0211a8dbe3d；保留数据安装并正常启动，SDK为FULL_SPACE、同身份Guest保留、目标绑定有效，实际FOV已检查。用户最终明确确认正文点击仍无光标，键盘输入有时成功、有时无效，因此该对照同样失败。
+
+用户反馈后读取退出时保存在原SurfaceView上的结果：Stage外层rawReceived=1512，nativeMotionEvents/nativeDowns/nativeUps均为0，fixtureClicks=0；rawReceived在每次await前递增，含等待计数，不能称为1512次有效模型命中。该证据说明外层有持续指针活动，透明View路径却未取得事件，断点在到达Linux输入之前；未定位具体命中分发原因。源码另确认原LinuxContainerActivity的ON_PAUSE、空间容器状态与onWindowFocusChanged仍可提交失焦，而Stage按键路径也提交聚焦，两个呈现端都在写同一sink的焦点；这是实现缺口和键盘间歇失效的候选原因，未取得逐事件因果证据，不标已修复。
+
+退出记录SDK返回SHARED_SPACE、restoredSource=true、sourceSurfaceValid=true，证明退出回调执行了原Surface重新绑定。后续读取时该自有Mousepad已不在窗口表，capture-window返回target_unavailable，不能宣称同一窗口退出后的实际画面及连续输入已经验证。回装前窗口表为空，没有关闭或重建用户窗口；没有新增第三版或继续让用户重复输入复测。
+
+两次集成Debug构建对应成功的Scene Builder运行run-9440b86e-7ab4-4504-ad8d-442bd6374208与run-77590741-989b-499a-98a5-877dbacfbaa7；构建只证明源码可编译。每版仅创建一个自有Mousepad；第一次重装前先请求其正常关闭，在原生保存提示中丢弃本轮测试草稿并确认窗口表为空。没有卸载主应用、清除rootfs/home、运行翻译旧对照或额外应用矩阵。
+
+前两版探针已结束：恢复原ContainerRegistrar、DeviceDebugProvider和Debug manifest，删除Debug/release探针类及专用资源；普通Debug的SHA-256为db835778ece4cff7966b56d34a83ac4773292b7f7931a7dfe9e8665de4cc8f4c，保留数据回装并正常启动。APK实际manifest及全部dex均不含ModelStageResearch，已安装APK与本地产物摘要一致；11项只读设备检查通过，rootfs仍READY及20260815，未新建Linux窗口或注入正文输入。此收尾证明普通APK及持久状态恢复，不补记模型输入或同窗切换通过。后续续测状态见本页“模型圆柄自由拖动与正文命中续测”。
+
+设备操作统一经scripts/adb-linux.sh，命令类别为install -r保留数据更新、am start自己的platform.LaunchActivity、既有launch-guest-app-linux.sh以正常GuestAppLauncher打开mousepad --disable-server、DUMP保护Provider选择稳定WindowId打开/读取Stage、screencap --spatial --size 1920x1080取空间证据。没有自动向模型正文注入点击。设备端自有结果及截图、项目内临时源码/快照/APK/图片按本轮范围精确清理，原始空间画面不入库；没有提交或push。双模式仍停留在调研，真实正文输入和焦点Gate未通过，常用业务Augment未实际迁移。
+
+---
+
+[前篇：固件资源与环境实验](models.md) · [后篇：模型窗口实验与 Linux 内容（2）](prototype-2.md)

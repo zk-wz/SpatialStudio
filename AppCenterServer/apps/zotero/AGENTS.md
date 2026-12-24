@@ -1,5 +1,5 @@
-# Zotero供给边界
+# Zotero distribution boundaries
 
-辅助窗通过[共享Gecko创建上下文](../tools/gecko/AGENTS.md)集成，不逐菜单修改应用脚本，不以Host名称/PID推断归属；版本与适用检查见[集成说明](patches/README.md)。独立主窗保持，原生错误、cancel、模态性、账号及保护逻辑不得绕过。
+Integrate auxiliary windows through the [shared Gecko creation context](../tools/gecko/AGENTS.md). Do not modify app scripts menu by menu or infer ownership from Host names or PIDs. See the [integration notes](patches/README.md) for versions and applicability checks. Keep independent main windows. Never bypass native errors, cancel, modality, account handling or protections.
 
-升级须核对运行时接口、模块/入口/归档结构及真实App BuildID；程序更新由应用中心包事务承担，禁止内置更新覆盖适配却留下旧包元数据。原入口、独立主窗和跨主窗辅助归属必须分别验证。
+On upgrades, check runtime interfaces, module, entry and archive structure and the actual App BuildID. App Center package transactions own program updates. Do not let built-in updates overwrite adaptations while leaving old package metadata. Verify the original entry, independent main windows and auxiliary window ownership across main windows separately.

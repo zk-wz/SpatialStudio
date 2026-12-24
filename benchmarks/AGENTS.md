@@ -1,18 +1,15 @@
-# 性能基线套件约定
+# Performance baseline suite
 
-## 责任
+## Scope
 
-提供可移植到 Arch Linux/Arch Linux ARM 的固定工作负载、安装入口、分组运行入口、
-原始结果和 CSV/Markdown 汇总。APK 只负责把 `assets/benchmark-kit` 原样部署到 guest home。
+Provide fixed workloads portable to Arch Linux and Arch Linux ARM, installation and grouped run commands, raw results, and CSV and Markdown summaries. The APK only deploys `assets/benchmark-kit` unchanged to the guest home directory.
 
-## 不得承担
+- Never compare emulator scores with headset scores or use them as device evidence.
+- Never silently switch GPU backends or I/O modes. Record every fallback and skip in the results.
+- Install dependencies only with a full `pacman -Syu`, never `pacman -Sy <package>`.
 
-- 不把 QEMU/PRoot 模拟器成绩与真机成绩比较。
-- 不静默回退 GPU 后端或 I/O 模式；回退和跳过必须写入结果。
-- 不使用 `pacman -Sy <package>`，安装依赖只能完整 `pacman -Syu`。
+## Testing
 
-## 测试
+Default to static analysis and edits. For APK code changes, complete the necessary build and install without launching. The user tests manually. Only run benchmarks, smoke tests, isolated container targets or device sampling with explicit authorization in the current session. See [Testing and installation](../AGENTS.md#testing-and-installation).
 
-默认只做静态分析和修改，涉及 APK 代码时完成必要构建及仅安装，测试由用户手动进行；只有当前会话明确授权 Agent 测试时才执行 benchmark、smoke、容器单目标或真机采样，具体边界见[根目录第 4 节](../AGENTS.md#4-修改安装与测试分工)。
-
-验收覆盖 Shell 静态检查、`run.sh list`、模拟 rootfs 的 smoke profile；GPU 数值只在真实 Wayland/Turnip/Zink 环境采集。本地同 APK rootfs/guest-base 的入口统一为 `scripts/benchmark-emulator-linux.sh`；新增目标的容器单目标与 smoke 通过后，再把完全相同的 `run.sh target <category>/<target>` 命令交给真机。未执行项保持待测试，不用静态检查代替运行证据。
+Acceptance covers static shell checks, `run.sh list` and the smoke profile on an emulated rootfs matching the selected APK's rootfs and guest-base environment. Collect GPU measurements only on a real Wayland/Turnip/Zink stack. For a new target, pass both the isolated container run and smoke profile before handing off the identical `run.sh target <category>/<target>` command for the headset. Leave unrun items pending, including when no matching host harness is available. Static results cannot substitute for runtime evidence.

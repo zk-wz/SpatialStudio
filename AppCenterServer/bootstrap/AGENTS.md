@@ -1,8 +1,8 @@
-# 开发制品恢复清单
+# Development artifact recovery manifests
 
-制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
+Do not sign or verify signatures on app distributions. After download or cache reuse, compare each part and the whole archive against the SHA-256 values served with their direct links. Stop on mismatch before extraction. Do not check individual members or installed files. General and Wine patches retain APK-pinned digests. Rootfs, fonts, spatial scenes and built-ins have no digest gate. Do not rebuild or reupload old GitCode apps. Keep old signature files unchecked. Retain Android APK signing and format, path, size, dependency and version checks.
 
-- 只保存最终成品的公开直链、版本、各卷及整体大小/SHA-256、匹配客户端清单和目录模板；有序parts与同卷备用urls分开表达，单卷使用相同结构。安装包、补丁制作中间材料、真实PAT和私钥不入Git。
-- 应用合集的GitCode清单用于恢复本地制品，恢复时完整取得并校验所有卷、组装归档后才解包；本地运行目录按配置使用HTTPS文件origin，文件服务可提供相同有序卷。最终环境补丁的直链在其配方目录登记并编入APK，由设备直接下载，不与应用中心本地来源规则混淆。
-- 更新清单须核对实际Release附件、原始已签制品、统一数据库及APK基线；不按文件名猜测hash或混用不同发布的包。
-- `gitcode-<tag>-assets.json` 是附件回执，`gitcode-<tag>.json` 是直链齐备的完整恢复清单；完整清单可复用多个批次中身份与字节一致的附件。命名、引用和保留范围按[GitCode 制品管理](../../docs/guides/GITCODE.md)执行，本目录不自行扩大保留范围。
+- Keep only public direct links to final artifacts, versions, part and whole sizes/SHA-256, matching client manifests and catalog templates. Distinguish ordered `parts` from alternative `urls` for the same part. Use the same structure for a single part. Exclude packages, patch intermediates, actual PATs and private keys from Git.
+- GitCode app bundle manifests restore local artifacts. Retrieve and check all parts, assemble the archive and check it before extraction. The local runtime catalog uses the configured HTTPS file origin, which can serve the same ordered parts. Final environment patch links are registered in their recipe directories and compiled into the APK for direct device downloads. Do not apply local App Center origin rules to them.
+- On updates, check actual Release attachments, original artifacts including any historical signed copies, the unified database and APK baseline. Never infer hashes from filenames or mix packages from different releases.
+- `gitcode-<tag>-assets.json` is the attachment receipt. `gitcode-<tag>.json` is the complete recovery manifest with all direct links. It may reuse attachments across batches when identity and bytes match. Follow [GitCode artifact management](../../docs/guides/GITCODE.md) for naming, references and retention. Do not expand retention here.

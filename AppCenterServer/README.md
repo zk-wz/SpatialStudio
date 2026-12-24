@@ -40,7 +40,7 @@ APK 内置默认目录和专属启动、卸载策略；用户确认 OTA 后使�
 - `server/`：按应用与版本分发直链的只读服务。
 - `ota/`：目录 OTA 的密码上传、完整目录替换和公开读取。[部署与操作](docs/catalog-ota.md)
 - `local_files/`：本地安装包 HTTPS 存储服务。
-- `docs/plan.md`：详细设计；`docs/local-testing.md`：本地操作；`docs/TODO.md`：功能任务。
+- [供给文档](docs/README.md)：[详细设计](docs/plan.md)、[本地操作](docs/local-testing.md)、[功能任务](docs/TODO.md)和[版本验证](docs/validation/README.md)。
 
 代码、版本清单和公开验证密钥随 Git 分发；安装包、构建工作区、私钥与本机配置不进入 Git。
 

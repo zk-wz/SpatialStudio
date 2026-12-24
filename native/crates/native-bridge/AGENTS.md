@@ -1,38 +1,32 @@
-# native-bridge crate 约定
+# native-bridge
 
-- onWindowMinimizeRequest仅桥接稳定WindowId与presentationRevision到Kotlin主线程消费者，使用独立JNI回调及有界局部引用；不调用关闭或修改Guest窗口几何，签名与CompositorListener同步维护。
+## JNI boundary
 
-- 责任：JNI 唯一出口 `libspatial_native.so`；仅版本查询与受控控制通道。
-- Phase 1 只实现 `nativeVersion`；Phase 2 起扩展 guest 控制通道。
-- 不得：绕过 Gradle 单独发布 .so；在本 crate 引入 PICO SDK 依赖。
-- 依赖：`jni 0.21`、`runtime-ipc`（workspace 版本锁定）。
-- JNI 导出名必须与 `com.zkwz.spatialstudio.NativeBridge` 以及
-  `com.zkwz.spatialstudio.compositor.CompositorNative` 全限定名一一对应
-  （含 nativeIme* / nativeClipboardSet）；`:app:verifyNativeJniExports`
-  从 Kotlin `external fun` 派生完整清单并在 APK 打包前校验动态符号，禁止只验 ELF 头。
-- `nativeSurfaceReady` 只透传 Surface、实际内容尺寸和内容圆角半径；不得在 JNI 层把
-  PICO container 外框尺寸或系统圆角重新解释为 Wayland 内容几何。
-- IME cursor upcall 只传稳定 WindowId、内容 buffer 光标矩形与 buffer 尺寸，不传正文；
-  JNI 方法签名必须与 CompositorListener 同步，坐标解释属于 wayland-core 与 window-host。
-- `nativeDragEvent` 是独立 v1 控制接口，校验版本、token/目标长度、动作及有限坐标。
-  started/ended/icon upcall 使用局部 JNI frame；图标最多 512×512 RGBA，不保存像素或文件正文。
+- `libspatial_native.so` is the only JNI entry point, limited to version queries and controlled channels. `nativeVersion` reports the native version. Guest control uses a separate channel. Never publish a standalone `.so` outside Gradle or depend on the PICO SDK here.
+- Dependencies: `jni 0.21` and workspace-pinned `runtime-ipc`.
+- Map JNI exports exactly to `com.zkwz.spatialstudio.NativeBridge` and `com.zkwz.spatialstudio.compositor.CompositorNative`, including `nativeIme*` and `nativeClipboardSet`. `:app:verifyNativeJniExports` derives the full list from Kotlin `external fun` declarations and checks dynamic symbols before APK packaging. An ELF header check alone is insufficient.
+- Keep JNI signatures synchronized with `CompositorListener` and Kotlin/Rust consumers.
 
-- `nativeRequestApplicationClose` 只透传稳定 WindowId 到独立控制消息；不能复用 `nativeCloseWindow` 的终态确认语义。
-- `nativeForceStopApplication` 独立传递明确实例强退；不能发正常保存请求，所有权/进程身份
-  与真实退出判断属于 wayland-core，JNI 不解析应用名或猜 PID。
+## Windows and input
 
-- nativeCountToplevels 是 IO 专用的有界请求/回复：等待最多 500 ms，等待期间释放全局 compositor 锁；锁忙、超时、断线或生命周期 generation 变化均返回 -1（未知）。只有明确无 compositor 或回复零才为空；禁止让主线程等待此查询。
+- `onWindowMinimizeRequest` uses a separate JNI callback with bounded local references. Forward only stable WindowId and presentationRevision to the Kotlin main-thread consumer. Never close the window or change guest geometry.
+- `nativeSurfaceReady` forwards the Surface, actual content dimensions and content corner radius with the presentation revision. Never reinterpret PICO container outer dimensions or system corners as Wayland content geometry.
+- Display migration uses `presentationRevision` from `onWindowRequest`, the same revision in `nativeSurfaceReady` and the `onWindowPresentationChanged` receipt. Retiring an old Android container must not send `nativeCloseWindow` or change guest role lifetime.
+- Forward `preparing` through `onWindowRequest`. Separately pass stable WindowId, opaque SurfaceHandle and presentationRevision via `onWindowFrameSubmitted`. Bridge only real content swap receipts; never infer completion from logs or timers.
+- The IME cursor upcall carries only stable WindowId, cursor rectangle in the content buffer and buffer dimensions, never text. `wayland-core` and `window-host` interpret coordinates.
+- `nativeDragEvent` is a separate v1 control interface. Validate version, token/target lengths, actions and finite coordinates. Use local JNI frames for started/ended/icon upcalls. Cap icons at 512x512 RGBA. Never retain pixels or file contents.
 
-- nativeBeginSessionStop 返回正的单调许可（-1 有角色、0 未知/忙），许可期间拒绝 nativeStart，即使 compositor 尚未创建。500 ms 超时也向原实例排队取消，不能丢失迟到许可。nativeFinishSessionStop 只消费匹配 token：未确认退出恢复原源，确认退出 join 旧 compositor、丢弃未分派请求后才开放新生命周期。恢复未确认返回失败，不声称已恢复。
+## Closing and stopping
 
-- nativeBeginSessionStop新增discardWindows布尔参数，默认为普通停止的false；true只来自保存确认后的应用重启，经ControlMsg传入StopBarrier，保留generation/token/取消回复约束。此变更不改guest控制协议或执行来源。
+- `nativeRequestApplicationClose` forwards only stable WindowId in a separate control message. Never reuse the terminal acknowledgment semantics of `nativeCloseWindow`.
+- `nativeForceStopApplication` separately conveys explicit instance force-stop, not a normal save request. `wayland-core` determines ownership, process identity and actual exit. JNI must not parse app names or guess PIDs.
+- `nativeCountToplevels` is an IO-only bounded request/reply. Release the global compositor lock while waiting at most 500 ms. Return -1 (unknown) on lock contention, timeout, disconnect or lifecycle generation change. Only confirmed absence of a compositor or an explicit zero reply means empty. Never make the main thread wait for this query.
+- `nativeBeginSessionStop` returns a positive monotonic permit (-1 for existing roles, 0 for unknown/busy). Reject `nativeStart` while held even if no compositor exists yet. Even after a 500 ms timeout, queue cancellation on the original instance so late permits are not lost.
+- `nativeFinishSessionStop` consumes only a matching token. Without confirmed exit restore the original source; report failure unless restoration is confirmed. With confirmed exit join the old compositor and discard undispatched requests before opening a new lifecycle.
+- `nativeBeginSessionStop` takes boolean `discardWindows`, default false for ordinary stops. True is only for app restart after save confirmation. Pass it via ControlMsg to StopBarrier, preserving generation, token and cancellation reply constraints. Do not change guest control protocol or execution source.
 
-- 图像JNI只处理有界封印FD；nativeImageDecode再次核对Android真实隔离身份，主进程不解析不可信图像。解析及像素合同归image-decoder，Binder/同UID协议、有界进程复用和超时归Android image-decoder模块；不在JNI中识别应用名或回退Guest解析。
+## Image and effect resources
 
-- 窗口显示迁移使用 onWindowRequest 的 presentationRevision、nativeSurfaceReady 的同版本参数及 onWindowPresentationChanged 回执；JNI 签名与 Kotlin/Rust 消费者同步维护。退役旧 Android 容器不发送 nativeCloseWindow，不能改变 Guest 角色生命周期。
-
-- onWindowRequest 透传 preparing，onWindowFrameSubmitted 独立传递稳定 WindowId、不透明 SurfaceHandle 与 presentationRevision；只桥接真实内容交换回执，不读取日志或设延时推断完成。签名与 CompositorListener 同步维护。
-
-- nativeFeatherMask为v4新旧遮罩与初始进度的宿主GPU效果资源桥，nativeFeatherBlend只传递有限标量进度：验证HardwareBuffer类型/存活、256×224 FP16、SurfaceHandle及目标尺寸，进入ControlMsg前取得原生引用；仅不可变且生产fence已等待的缓冲可跨线程，不传CPU像素或应用正文。关闭Java HB不得提前释放队列/纹理引用，空对象清除；导出清单从Kotlin external声明派生并与符号同步。
-
-- nativeFeatherContours为v5共享caster资源桥：当前/旧态各0～3个，HB数组、正代际数组及9浮点行主序矩阵长度严格一致、元素有限，目标handle/尺寸有效才取得每个HB引用并入队；空集合清空。矩阵不含用户正文，代际不是裸地址，合成器负责纹理共享；非法描述整批拒绝，不能部分应用。
+- Image JNI handles only bounded sealed FDs. `nativeImageDecode` rechecks genuine Android isolation. Never decode untrusted images in the main process. The `image-decoder` crate owns parsing and pixel contracts. The Android image-decoder module owns Binder/same-UID protocols, bounded process reuse and timeouts. Never branch by app name or fall back to guest decoding.
+- `nativeFeatherMask` bridges v4 host GPU masks for old/new states and initial progress. `nativeFeatherBlend` passes only finite scalar progress. Validate HardwareBuffer type and liveness, 256x224 FP16, SurfaceHandle and target dimensions. Acquire native references before ControlMsg. Only immutable buffers whose producer fences have been waited on may cross threads. No CPU pixels or app content. Closing a Java HB must not release queue/texture references early. Null clears resources. Keep Kotlin-derived exports synchronized with symbols.
+- `nativeFeatherContours` bridges v5 shared casters: 0-3 each for current and old states. Match HB and positive-generation arrays exactly with one 9-float row-major matrix per entry. Require finite elements and valid target handle/dimensions before referencing and queuing each HB. Empty sets clear state. Matrices contain no user content. Generations are not raw addresses. The compositor owns texture sharing. Reject invalid descriptions as a whole, never partially apply them.

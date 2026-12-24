@@ -1,8 +1,7 @@
-# 本地 HTTPS 包文件夹
+# Local HTTPS package host
 
-- 作为当前本地应用中心的安装包文件宿主，与只发目录/直链的服务为不同进程、端口和数据目录。
-- 只读release子目录中的单应用完整依赖tar.gz，支持 Range；不暴露目录、凭据、发布私钥或其它路径。
-- TLS 私钥仅在忽略的 tmp；证书 SAN 匹配配置下载主机，只在 Debug 指定精确域受信任，不关闭 TLS 验证。
-- 安装与审核由各自组件负责；远端文件宿主在用户明确安排时独立接入。
-
-- 安装包目录缺失或为空只警告，服务保持就绪；运行中新增的完整tar.gz按请求自动识别并缓存其实际摘要，不在启动时扫描全部包内容。补包通过先校验再原子重命名公开；缺包/删除返回404，不暴露暂存文件或符号链接。
+- Serve local App Center packages from a separate process, port and data directory from the catalog and direct link service.
+- Provide read-only access to complete per-app dependency `tar.gz` files under release subdirectories. Support Range. Do not expose directory listings, credentials, release private keys or other paths.
+- Store the TLS private key only in the configured Git-ignored `.secrets` directory. The certificate SAN must match the configured download host. Trust it only for that exact domain in Debug. Never disable TLS verification.
+- Leave installation and review to their respective components. Integrate remote file hosting separately only on explicit user instructions.
+- Warn if the package directory is absent or empty but keep the service ready. Detect newly added complete `tar.gz` files on request and cache their actual digests. Do not scan all package contents at startup. Check incoming packages before publishing by atomic rename. Return 404 for missing or deleted packages. Never expose staged files or symlinks.

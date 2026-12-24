@@ -1,7 +1,7 @@
-# Blender ARM64 构建
+# Blender ARM64 build
 
-使用固定官方源码和ARM64预编译依赖构建原生Wayland应用；依赖库尚非上游正式支持平台，不据此宣称运行兼容。交叉编译补丁只选择宿主协议生成器，并让目标代码生成器经过固定QEMU运行，见[补丁](patches/README.md)。
+Build the native Wayland app from pinned official source and prebuilt ARM64 dependencies. Upstream does not yet officially support this platform for the dependency libraries. Do not infer runtime compatibility. The [cross-compilation patches](patches/README.md) only select the host protocol generator and run target code generators through pinned QEMU.
 
-开发机使用原生Arch构建入口，在临时用户与挂载命名空间中保持真实UID和固定/work路径，清除能力后执行同一工具链；不支持该入口的宿主须明确报错。目标设备继续使用原有单SRT会话。
+Use the native Arch build entry on development hosts. Keep the real UID and fixed `/work` path in temporary user and mount namespaces. Drop capabilities before running the same toolchain. Fail explicitly on unsupported hosts. Keep the single SRT session on device.
 
-独立便携目录保留Blender自带Python、第三方库和相对运行库路径，不覆盖公共Python或图形库。当前候选使用OpenGL视口和CPU Cycles，不提供CUDA、OptiX、HIP、oneAPI、OSL和OIDN；正常入口和包内desktop均选择同一图形后端，见[配方](app.json)。
+Keep Blender's Python, third-party libraries and relative runtime library paths in its standalone portable directory. Do not overwrite shared Python or graphics libraries. The current candidate uses an OpenGL viewport and CPU Cycles, without CUDA, OptiX, HIP, oneAPI, OSL or OIDN. The normal entry and packaged desktop entry must select the same graphics backend. See the [recipe](app.json).

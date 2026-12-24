@@ -1,31 +1,31 @@
-# 配方工具
+# Recipe tools
 
-制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
+Do not sign or verify signatures on app distributions. After download or cache reuse, compare each part and the whole archive against the SHA-256 values served with their direct links. Stop on mismatch before extraction. Do not check individual members or installed files. General and Wine patches retain APK-pinned digests. Rootfs, fonts, spatial scenes and built-ins have no digest gate. Do not rebuild or reupload old GitCode apps. Keep old signature files unchecked. Retain Android APK signing and format, path, size, dependency and version checks.
 
-- 标准库校验锁定输入，生成相同选择列表的客户端注册表与目录发布输入；真实libalpm按APK基线求解完整升级/递归依赖，每应用或套件封装一个平面USTAR+gzip合集，不制作或验证包/DB签名，不比较成员hash。
-- 构建、sysroot与产物只进入各应用workspace；公开资源生成进入Gradle build目录。
-- 检查真实包元信息，不用文件名代替身份，不把任意远端字段转换为命令。
-- 源码包所有者元数据统一为root，保留构建资源树中的有效文件模式，不泄漏开发机用户；包元数据不赋予宿主真实root或隔离权限。
-- 失败版本、补丁漂移、危险路径与不完整来源必须拒绝；测试覆盖这些边界与版本选择。
-- 厂商ARM64归档只按版本锁的固定根映射至usr/lib，生成绑定唯一客户端身份的desktop和包内命令；不执行厂商安装程序，不把x86原生模块或网页封装标为官方ARM64能力。
-- desktop 生成及保留、文件与 URI 协议注册遵循[桌面入口与关联制作规范](../AGENTS.md#桌面入口与文件uri-协议关联)。新增通用关联声明能力使用同一构建路径和版本锁格式，不按应用名称分支。
+## Shared build rules
 
-- 厂商CLI文本补丁按配方固定patch、远程原始输入hash与唯一片段；构建前检查实际结构与唯一替换片段，不比较hash，拒绝主ELF、二进制、越界及漂移，不将补丁应用变成任意命令执行。
+- Validate pinned inputs with the standard library. Generate the client registry and catalog publication inputs from the same selection. Resolve all upgrades and recursive dependencies with real libalpm against the APK baseline. Build one flat USTAR+gzip bundle per app or suite. Neither create nor check package/DB signatures or compare member hashes.
+- Confine builds, sysroots and outputs to each app's workspace. Generate public resources in Gradle's build directory.
+- Check actual package metadata. Never infer identity from filenames or convert arbitrary remote fields into commands.
+- Normalize source package owner metadata to root. Preserve valid file modes from the build resource tree without exposing development host users. Package metadata grants no actual host root or isolation privileges.
+- Reject invalid versions, patch drift, unsafe paths and incomplete sources. Cover these boundaries and version selection in tests.
+- Map vendor ARM64 archives into `usr/lib` only from the root pinned by the version lock. Generate desktop entries and packaged commands bound to a unique client identity. Never run vendor installers or represent x86 native modules or web wrappers as official ARM64 support.
+- Follow [desktop entry and association rules](../AGENTS.md#desktop-entries-and-file-or-uri-associations) for generated and retained desktop entries, files and URI protocols. Extend the same build path and lock format for shared association features. Never branch by app name.
+- Generate launch, offline display, icon, translation, input, window and Guest default configuration from app recipes. Bind entries at compile time by exact `desktopId` and package identity. APK and CLI share the release selection in `apps/defaults.json`. See [app attributes](../APP-ATTRIBUTES.md).
 
-- 源码配方重封装Guest包时，绝对软链接在安全解包期间映射到stage内部，完成后从叶到根恢复原目标；拒绝越界，不跟随宿主目标读取文件或统计包体积。
+## Patching and packaging
 
-- WebBrowser配方的新包必须声明browserDefaults安装策略，source和binary构建统一加入包内安装后钩子；不得直接复用缺少该策略的仓库包。检查明确XDG默认项后仅初始化缺失关联，不把隐式回退当作用户选择，不覆盖用户有效默认或专用协议。仅安装策略变化可通过repackFrom按版本身份复用前修订包，不读取签名，源码、补丁和编译输入必须一致，包修订与合集同步更新。
+- Vendor CLI text recipes pin patches, original remote input hashes and unique fragments. Before building, check actual structure and unique replacement fragments, not hashes. Reject main ELF or binary edits, out-of-bounds changes and drift. Patch application must not enable arbitrary command execution.
+- `schema2` vendor text patches can edit UTF-8 resources in pinned ZIP/JAR files. Do not compare original archive or member hashes. Keep unique fragment checks. Never extract members to disk. Reject out-of-bounds, duplicate, encrypted, over-budget or binary members. Do not write to stage until all patches pass validation.
+- When repackaging Guest packages in source recipes, map absolute symlinks inside stage during safe extraction. Restore original targets from leaves to root afterward. Reject escapes. Never follow host targets to read files or compute package sizes.
+- For source apps without an upstream pacman base, generate a package from explicit `newPackage` metadata. Version build helpers in the repository. Map Linux host builds to fixed `/work` while retaining the real host UID and runtime boundaries. `arch-native` uses temporary user/mount namespaces on the development host and the same project Arch toolchain. Drop capabilities before compiling. Fail explicitly if unsupported. Build success is not device compatibility evidence.
+- Windows payloads use `windows` mode. Declare the user's original ZIP, x86-64 or x86 PE architecture and resource layout. Reuse Wine WoW64 for x86. Convert UnityFS only when declared in the lock. Generate an ARM64 host package with an explicit Wine prerequisite. Do not execute PEs or vendor installers. Read icons directly from original PE resources using `pe_icon.py`.
+- Keep Windows packaging separate from native compilation. Reuse inputs matching the pinned rootfs, runtime and host architecture without checking signatures. Resolve full dependencies against the actual ALPM baseline of the current general patch. Require no private keys or signature verification for packages, DBs or bundles. Check service-provided whole archive and part SHA-256 values only, not member digests.
 
-- 无上游pacman基包的源码应用使用显式newPackage元信息生成新包，构建辅助文件按仓库版本维护；Linux宿主构建映射至固定/work，保持真实宿主UID与现有运行时边界。arch-native使用开发机临时用户/挂载命名空间执行同一项目Arch工具链，清除能力后编译；不支持时明确失败，不因构建成功声明真机兼容。
+## Installation and runtime integration
 
-- userDefaults仅允许版本锁固定的HOME相对YAML路径与顶层字符串列表追加，helper由仓库版本维护，运行依赖必须声明；安装后以普通用户执行并一次性标记，保留无关配置字节和用户后续选择。不得执行配方自带任意命令或记录配置正文，路径/解析冲突必须真实失败。
-
-- schema2厂商文本补丁可修改锁定ZIP/JAR中的UTF-8资源；不比较原始归档或成员hash，保留唯一片段检查，不解包成员到文件系统，拒绝越界/重复/加密/超预算或二进制成员；所有补丁校验完成前不写stage。
-
-厂商Gecko包可通过版本锁的geckoPolicies固定DisableAppUpdate=true及配置内容，输出只限安装目录的distribution/policies.json；应用中心承担程序更新，不写用户profile，不扩展到账号、扩展或其它保护策略，拒绝覆盖既有策略及链接路径。
-
-geckoWindowContext为可复用的运行时集成，厂商与源码包共用：固定公共启动入口、模块和唯一公共入口结构，不比较本地整归档输出hash，仅补可信界面分派上下文或既有显式父对象。不得引入应用名、菜单、URI、标题、PID或焦点规则；dialog=no独立主窗、原生异常/cancel及网页权限边界须保留，拒绝漂移、重复注入和越界，运行验证不能由构建代替。
-
-Windows载荷使用windows模式，声明用户原始ZIP、x86-64或x86 PE架构及资源布局（x86复用Wine WoW64；只在版本锁声明时转换UnityFS），生成明确依赖Wine前置能力的ARM64宿主包，不执行PE或厂商安装器。原PE图标通过pe_icon.py直接读取资源；与原生编译模式分开，复用符合固定rootfs/runtime/宿主架构的包输入，不验签，完整依赖求解使用当前通用补丁实际ALPM基线。包/DB及合集不验签，不要求私钥；完整应用下载归档及各卷按服务随直链提供的SHA-256比较，内部成员不设摘要门槛。
-
-- 从应用配方生成启动、离线展示、图标、翻译、输入、窗口和 Guest 默认配置。编译按精确 desktopId 和包身份绑定入口。APK 和命令行共用 `apps/defaults.json` 的发布选择。填写规则见[应用属性协作说明](../APP-ATTRIBUTES.md)。
+- New `WebBrowser` packages must declare `browserDefaults`. Both source and binary builds add the same packaged post-install hook. Do not directly reuse repository packages lacking this policy. Check explicit XDG defaults and initialize only missing associations. Do not treat implicit fallbacks as user choices or overwrite valid defaults or specialized protocols.
+- For install-policy-only changes, `repackFrom` may reuse the previous package by version identity without reading signatures. Source, patches and build inputs must match. Update package revision and bundle together.
+- `userDefaults` allows only appends to top-level string lists in YAML files at lock-pinned HOME-relative paths. Version the helper in the repository and declare runtime dependencies. Run once as the regular user after installation and record a one-time marker. Preserve unrelated configuration bytes and later user choices. Never run arbitrary recipe commands or log configuration contents. Fail on path or parse conflicts.
+- Vendor Gecko packages may pin `DisableAppUpdate=true` and policy content with `geckoPolicies` in the version lock. Write only `distribution/policies.json` under the installation directory. App Center manages program updates. Never modify profiles, accounts, extensions or other protection policies. Reject existing policies and symlink paths.
+- `geckoWindowContext` is shared runtime integration for vendor and source packages. Pin the common launch entry, module and unique shared entry structure. Do not compare hashes of complete locally generated archives. Supply only trusted UI dispatch context or an existing explicit parent. Never use app name, menu, URI, title, PID or focus rules. Preserve independent `dialog=no` main windows, native exceptions/cancel and web permission boundaries. Reject drift, duplicate injection and out-of-bounds changes. Builds cannot replace runtime verification.

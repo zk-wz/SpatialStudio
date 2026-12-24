@@ -1,6 +1,6 @@
-# 发布公钥
+# Legacy release public keys
 
-制品策略：应用分发不签名、不验签；应用完整下载归档及其分卷使用服务随直链提供的SHA-256，下载完成或缓存复用后、解包前比较，不匹配则停止，不验证内部成员或已安装文件。通用/Wine补丁仍对照APK固定摘要；rootfs、字体、空间场景和内置组件不设摘要门槛。旧GitCode应用不重制、不重传，保留旧签名文件但不验证。Android APK签名及格式、路径、大小、依赖和版本检查保持。
+Do not sign or verify signatures on app distributions. After download or cache reuse, compare each part and the whole archive against the SHA-256 values served with their direct links. Stop on mismatch before extraction. Do not check individual members or installed files. General and Wine patches retain APK-pinned digests. Rootfs, fonts, spatial scenes and built-ins have no digest gate. Do not rebuild or reupload old GitCode apps. Keep old signature files unchecked. Retain Android APK signing and format, path, size, dependency and version checks.
 
-- 仅存目录RSA-3072/SHA-256 与仓库 OpenPGP 公钥；私钥在项目内忽略的tmp。
-- 公钥固定进APK，线上不能自选新公钥；公钥用于验签；应用审核由客户端版本清单validation管理。
+- Store only the legacy RSA-3072/SHA-256 catalog public key and repository OpenPGP public key here. Keep private keys in the project's persistent Git-ignored `.secrets` directory, never `tmp/`.
+- The historical signature contract pinned verification keys in the APK and did not allow online key selection. Do not restore those keys to current generated APK assets or accept remotely selected keys. The client version manifest's `validation` field governs app review.

@@ -1,7 +1,7 @@
-# LibreOffice 共包启动
+# Shared LibreOffice package
 
-三个入口共用libreoffice-fresh，通过lowriter/localc/loimpress传递上游对应参数，选择GTK3/Wayland；包装执行原始`/usr/bin/libreoffice`，保留oosplash初始化及上游退出码处理。不得直接soffice.bin来绕过/proc检查，不替换Glycin沙箱。
+All three entries share `libreoffice-fresh`. Pass the corresponding upstream arguments through `lowriter`, `localc` and `loimpress`. Use GTK3/Wayland. The wrapper runs the original `/usr/bin/libreoffice`, preserving oosplash initialization and upstream exit code handling. Never run `soffice.bin` directly to bypass `/proc` checks or replace the Glycin sandbox.
 
-当前源码配方只替换同版本上游oosplash的procfs挂载检查；其余启动功能、主程序和资源保持官方包。检查真实文件系统类型，不从受限节点推断挂载，不在SRT伪造权限；补丁及撤除条件见[启动器补丁](patches/README.md)。
+The source recipe replaces only the matching upstream oosplash procfs mount check. Keep all other launch behavior, the main program and resources from the official package. Check the actual filesystem type. Do not infer mount state from restricted nodes or fake permissions in SRT. See the [launcher patch](patches/README.md) for details and removal criteria.
 
-入口、共包卸载边界见[启动说明](launch.md)及[配方](app.json)。
+See the [launch notes](launch.md) and [recipe](app.json) for entries and shared uninstall scope.

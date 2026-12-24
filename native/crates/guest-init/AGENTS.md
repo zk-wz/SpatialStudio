@@ -1,41 +1,28 @@
-# guest-init crate 约定
+# guest-init
 
-## 责任
-单一 SRT 会话根进程（aarch64-unknown-linux-musl 静态，zig 构建）：guest 内 bind FILESYSTEM 控制
-socket（`/run/spatialdesktop/control.sock`），代理 launch/started/exit/shutdown。
+The root process of the single SRT session is a static `aarch64-unknown-linux-musl` executable built with Zig. It binds the guest filesystem control socket `/run/spatialdesktop/control.sock` and handles launch, started, exit and shutdown.
 
-## 并发与协议（不可回退）
-- 单线程 poll：socket + SIGCHLD 自管道 + 每 launch 一条 CLOEXEC exec-fail pipe。
-- **协议 writer 只有父进程**：子进程 fork 后关 socket fd；execve 失败写 pipe 1 字节后 `_exit(127)`，
-  父进程转成 `exit(127)`；成功 exec 后 CLOEXEC 自动关写端。
-- `protocol::decode` 单点校验 `v == PROTOCOL_VERSION`（**7**）；root 默认 HOME=/root、USER=root，普通进程由宿主传入实际账户环境；附加组按 UID 解析用户名。
-- **launch 含可选 uid/gid（成对）**：子进程 fork 后 `PR_SET_KEEPCAPS→setgroups(video/render/… from /etc/group)→setresgid→setresuid→
-  getuid/getgid 自校验`，失败 stderr + 'E' + `_exit(127)`。禁止 `setgroups(0)`：会丢掉 video 组，Turnip 打不开 kgsl。只出现一个 → `err` 4009 + `exit`(pid=0,127)。
-- **argv[0]==su 分派 su 模式**：真实与有效 Guest UID 均为 0 时已是目标用户，其余调用者执行 /etc/shadow root 行 `$6$` 校验（musl crypt，extern 声明）→
-  `setgroups(0)→setresgid(0)→setresuid(0)→getuid()==0` 自校验 → exec 目标 shell；只支持 root 目标与
-  `-`/`-c CMD`；tty 关回显读密码、非 tty 读 stdin（供 smoke）；3 次失败 `su: authentication failure`。
+## Process and protocol invariants
 
-## 约定
-不 setsid/daemonize（会话关闭依赖进程组和子进程回收）；shutdown：SIGTERM→2s→SIGKILL，不发协议 exit；
-构建由 `scripts/build-guest-rust.sh guest-init` 完成（cargo-zigbuild 0.23.0 +
-项目内 Linux Zig）。
+- Use single-threaded poll over the socket, a SIGCHLD self-pipe and one CLOEXEC exec-failure pipe per launch.
+- Only the parent writes the protocol. After fork, the child closes the socket fd. On `execve` failure it writes one byte to the pipe and calls `_exit(127)`; the parent reports `exit(127)`. Successful exec closes the write end via CLOEXEC.
+- Only `protocol::decode` checks `v == PROTOCOL_VERSION` (7). Root defaults to `HOME=/root`, `USER=root`; the host supplies the actual account environment for ordinary processes. Resolve usernames by UID for supplementary groups.
+- Launch accepts optional uid and gid as a pair. If only one is present, return `err` 4009 and `exit` (pid=0, status=127). After fork, apply `PR_SET_KEEPCAPS`, `setgroups` (video/render/etc. from `/etc/group`), `setresgid`, `setresuid`, then verify with `getuid/getgid`. On failure report to stderr, write `E` and call `_exit(127)`. Never use `setgroups(0)` here: losing video group membership prevents Turnip from opening kgsl.
+- `argv[0]==su` selects su mode. Callers with both real and effective guest UID 0 are already the target user. For others, verify the root `$6$` entry in `/etc/shadow` via musl crypt (extern declaration), apply `setgroups(0)`, `setresgid(0)`, `setresuid(0)`, verify `getuid()==0`, then exec the target shell. Support only root and `-`/`-c CMD`. Disable tty echo for passwords; use stdin without a tty for smoke tests. After three failures report `su: authentication failure`.
+- Do not call setsid or daemonize. Session teardown depends on process groups and child reaping. Shutdown sends SIGTERM, waits 2s, then sends SIGKILL without protocol exit messages.
 
-## 测试
-host 单测：protocol v7/golden、launch 身份序列化、exec_helpers（PATH/env 默认/argv0
-铁律）；需要验证设备 runtime 改动时运行 `scripts/smoke-device-linux.sh`，涉及窗口/GPU
-才显式追加 `--full`。
+## Protected provisioning
 
-- v7 供给 Launch 携带 protect_on_disconnect，私有 subreaper 监管者等待全部后代
-  回收后正常退出；Started 是监管者 PID。主进程也核实 subreaper，以接收异常死亡的
-  监管者后代。建立失败拒绝供给；保护存在时拒绝该 launch 的 kill 与 shutdown。
-- EOF 不杀受保护进程：杀普通直接 launch 的进程组，等待监管者/孤儿到 ECHILD。
-  tree_exited 只来自正常监管者退出或未 fork 的前置失败；未知 wait 错误不发成功。
-  控制自管道非阻塞/CLOEXEC，监管者不持有协议 writer。Android 强停不能由此抵抗。
-- scripts/test-guest-init-linux.sh 的 20 项真实 socket/进程测试纳入宿主总 Gate，
-  包括根命令非零/信号退出后保留失败状态、未消费 Started 及部分下一帧的失联；
-  native 原生模拟器结果不替代 ARM SRT 的 subreaper/实际供给验收。
-- 异常监管者的未知结果不补成功。控制连接存续时，只有 waitpid(-1, __WALL) 明确
-  ECHILD、登记子进程与保护监管者均已回收才自然结束失败会话；有普通应用仍等待，
-  不强杀。Host 仍需观察实际 Process 退出才能释放使用权。__WALL 覆盖非 SIGCHLD clone。
+- A v7 provisioning Launch carries `protect_on_disconnect`. A private subreaper supervisor exits normally only after reaping all descendants. Started reports the supervisor PID. The main process must also verify its subreaper status to adopt descendants if a supervisor dies unexpectedly. Reject provisioning if setup fails. While protection is active, reject kill for that launch and reject shutdown.
+- EOF must not kill protected processes. Kill the process groups of ordinary direct launches and wait for supervisors and orphans until ECHILD. Report `tree_exited` only after normal supervisor exit or a pre-fork failure. Never report success on unknown wait errors. The control self-pipe is nonblocking and CLOEXEC; supervisors never hold the protocol writer. This cannot withstand Android force-stop.
+- Never infer success from an abnormal supervisor's unknown outcome. With the control connection open, let a failed session end naturally only when `waitpid(-1, __WALL)` explicitly reports ECHILD and all registered children and protected supervisors have been reaped. Wait for remaining ordinary apps; never force-kill them. The host must observe actual `Process` exit before releasing ownership. `__WALL` includes clones that do not signal SIGCHLD.
 
-以`spatial-host-open`名称执行同一静态ELF时分派Host应用启动CLI：独立argv与可选本地file URI，真实路径及普通文件检查后发送有界v1请求，校验响应版本/请求ID并真实返回失败。不执行shell，不改变会话控制v7，不打印请求或文件路径；协议见[Host启动v1](../../../protocol/host-open/v1.md)。
+## Host app launch
+
+When invoked as `spatial-host-open`, the same static ELF dispatches the host app launch CLI. Use separate argv entries and an optional local file URI. Check the real path and regular file type before sending a bounded v1 request. Verify response version and request ID and propagate failures. Never invoke a shell, change session control v7 or print requests or file paths. See [Host launch v1](../../../protocol/host-open/v1.md).
+
+## Build and acceptance
+
+- Build with `scripts/build-guest-rust.sh guest-init` (cargo-zigbuild 0.23.0 and the project's Linux Zig).
+- Host unit tests cover protocol v7 and golden fixtures, launch identity serialization and exec_helpers (PATH, environment defaults and the argv0 invariant). For device runtime changes, `scripts/smoke-device-linux.sh` is read-only. Add `--full` only for window or GPU work; it checks static provisioning, not live behavior.
+- The overall host gate includes 20 real socket/process tests in `scripts/test-guest-init-linux.sh`, including preserving failure after a nonzero or signaled root command exit and disconnects with unread Started or a partial next frame. Native emulator results do not replace ARM SRT subreaper and real provisioning acceptance.

@@ -1,5 +1,5 @@
-# imv 输入与构建
+# imv input and build
 
-当前[修订4](versions/5.0.1-audit1.json)使用锁定5.0.1源码，不应用滚轮0.05倍率补丁，保持原始鼠标/键盘缩放逻辑。公共输入换算由平台处理，不用应用倍率补偿平台错误。
+Current [revision 4](versions/5.0.1-audit1.json) uses pinned 5.0.1 source without the 0.05 wheel multiplier patch. Preserve upstream mouse and keyboard zoom. The platform owns shared input conversion. Do not compensate for platform errors with app multipliers.
 
-旧修订的锁定补丁保留以便复现，不能据旧配置的舒适度确认当前配置。
+Keep older pinned patches for reproducibility. Comfort with a previous configuration does not validate the current one.

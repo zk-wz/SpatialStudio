@@ -1,8 +1,8 @@
-# 本机文件访问
+# Local file access
 
-- Application 级 FileAccessController 经 AppGraph 注入；系统 Environment 权限是唯一授权事实，不保存“已授权”偏好。
-- [首次授权提示](../../../../../../../../../docs/design/GUEST-IDENTITY.md#首次使用)在初始化完成后出现在首页。用户确认后与设置入口共用 Android 授权页。Activity 恢复后重读实际权限；不授权也能安装和使用 Linux 私有环境。
-- 本目录只管理授权与反馈；SRT `/mnt/android` 及 `/mnt/shared` 由 runtime-supervisor 提供。所有 guest 共享真实 APK UID，映射不提升 DAC/SELinux 权限。
-- 不扫描、记录或复制用户文件；无授权 Activity 时明确失败，禁止偷偷使用 adb/root 授权。
-- JVM 验证授权变化与打开设置失败；实际产品 UID 的路径、操作和撤销须 Debug 真机验证，Release/头显由用户验收。
-- 文件授权不启用公共缓存。旧版完整资源只在需要时按已有权限读取；下载和清理始终作用于[私有资源缓存](../resourcecache/AGENTS.md)。
+- Inject the Application-scoped FileAccessController through AppGraph. System Environment permission is the sole authority. Never persist a preference that claims access was granted.
+- Show the [first-use permission prompt](../../../../../../../../../docs/design/platform/GUEST-IDENTITY.md#%E9%A6%96%E6%AC%A1%E4%BD%BF%E7%94%A8) on the home page after initialization. On confirmation, open the same Android permission page as the settings entry. Recheck actual access when the Activity resumes. Users can install and use the private Linux environment without granting access.
+- This directory owns only permission handling and feedback. `runtime-supervisor` provides SRT's `/mnt/android` and `/mnt/shared`. All guests share the real APK UID. Mappings do not elevate DAC or SELinux permissions.
+- Never scan, log or copy user files. Fail explicitly if there is no permission Activity. Do not silently grant access via adb or root.
+- JVM coverage addresses permission changes and failures to open settings. Paths, operations and revocation under the real product UID require a Debug build on physical hardware. Release and headset acceptance belong to the user.
+- File access does not enable a public cache. Read complete legacy resources only when needed and already authorized. Downloads and cleanup always use the [private resource cache](../resourcecache/AGENTS.md).

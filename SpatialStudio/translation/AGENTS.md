@@ -1,11 +1,21 @@
-# 内置翻译服务
+# Built-in translation service
 
-负责翻译偏好、语言方向、独立服务请求、设备本地OCR和DeepSeek凭据加密；不依赖PICO或Guest，不创建窗口、Linux进程或读取剪贴板，不记录请求、响应、图像或凭据。
+Own translation preferences, language direction, independent service requests, on-device OCR, and DeepSeek credential encryption. Do not depend on PICO, the guest, the app, or the window host. Never create windows or Linux processes, read the clipboard, or log requests, responses, images, or credentials.
 
-仅在显式翻译、识字模式展开指定服务或朗读操作后向对应服务发送文字；朗读使用Bing有界MP3请求，不写音频文件。OCR使用随APK打包的中文/拉丁模型，不上传截图。网络有超时、响应上限及并发上限，取消和过期请求不得覆盖新结果。网页服务失败须如实呈现，不切换未声明的服务。
+## Requests and privacy
 
-Key编辑仅限制512字符并加密保存，不做/models或其它预校验，无校验按钮；异步保存按入口版本拒绝旧队列覆盖新输入，隐藏字段/切换DeepSeek不能取消持久化或清空凭据。仅真实翻译检查空值、请求头安全和实际鉴权，空值引导设置，错误显示在DeepSeek卡片。UI只发布首尾四位/星号预览，草稿不写SavedState；凭据仅存noBackupFilesDir并由AndroidKeyStore AES/GCM保护，不进入普通设置、备份或日志。模块不依赖app或窗口宿主。
+- Send text only to the corresponding service after the user explicitly requests translation, expands that service in text recognition mode, or requests read-aloud. Use bounded Bing MP3 requests for read-aloud. Never write audio files.
+- OCR uses Chinese and Latin models bundled in the APK. Never upload screenshots.
+- Bound network timeouts, response sizes, and concurrency. Canceled or stale requests must not overwrite newer results. Report web service failures accurately; never switch to an undeclared service.
 
-语言枚举提供稳定服务code、中英文名称、Bing独立code与朗读voice；支持自动及20种语言。自动源交给服务检测，本地脚本仅决定自动目标/voice；默认中英互译，显式目标必须用于三服务及结果朗读。语言选项不表示中文/拉丁OCR模型能力扩展，也不表示所有网页服务和voice已真机验证。
+## DeepSeek credentials
 
-OCR成功但结果为空使用OCR_EMPTY，与识别异常分开；宿主显示“未识别到文字”，空输入不得发送翻译请求。粘贴触发本地识别，回车触发文字翻译；取消及迟到结果按操作版本隔离。
+- While editing a key, enforce only the 512-character limit and save it encrypted. No `/models` call, other prevalidation, or validation button. Version asynchronous saves by entry to keep older queued writes from overwriting new input. Hiding the field or toggling DeepSeek must not cancel persistence or clear credentials.
+- Only a real translation checks for an empty key, request header safety, and actual authentication. Direct users to settings for empty keys. Show errors on the DeepSeek card.
+- Expose only the first and last four characters and masking asterisks in the UI preview. Never store drafts in `SavedState`. Keep credentials only in `noBackupFilesDir`, protected by `AndroidKeyStore` AES/GCM. Exclude them from ordinary settings, backups, and logs.
+
+## Languages and OCR
+
+The language enum provides stable service codes, Chinese and English names, separate Bing codes, and read-aloud voices. Support automatic selection and 20 languages. Let the service detect an automatic source. Local script detection determines only the automatic target and voice. Default to translation between Chinese and English. Apply an explicit target to all three services and to reading results aloud. Language options neither extend Chinese/Latin OCR coverage nor imply on-device verification of every web service or voice.
+
+Use `OCR_EMPTY` for successful recognition with no text, distinct from recognition errors. The host displays "No text recognized". Never send an empty translation request. Paste triggers local OCR; Enter triggers text translation. Isolate cancellations and late results by operation version.

@@ -1,7 +1,7 @@
-# DeepSeek Harness桌面适配
+# DeepSeek Harness desktop adaptation
 
-基于固定官方源码补充Linux ARM64桌面构建，应用名称沿用DeepSeek Harness；不使用社区客户端、Web站点替代壳或macOS二进制。完整运行时与解释器随包提供，保留上游许可；按用户已授权的默认规则，以应用专属启动参数关闭当前运行域不可用的Electron图形沙箱，保留命令隔离与其它独立保护，启动采用原生Wayland与ANGLE GLES。
+Build Linux ARM64 desktop support from pinned official source under the name DeepSeek Harness. Do not substitute community clients, website wrappers or macOS binaries. Ship the complete runtime and interpreter and retain upstream licenses. Under the user's standing authorization, disable the unavailable Electron graphical sandbox with an app-specific launch flag. Preserve command isolation and other independent protections. Use native Wayland and ANGLE GLES.
 
-[Linux构建补丁](patches/README.md)负责目标、路径、交叉安装及已核实的依赖运行时修复；跨架构阶段不能执行ARM64原生检查，必须在目标设备完成实际运行核验。官方未发布Linux桌面更新源，此制品通过统一包事务更新，不指向Windows或macOS更新源。个人资料尚未核实，配方不声明数据清理功能。
+The [Linux build patches](patches/README.md) cover targets, paths, cross-installation and confirmed dependency runtime fixes. Cross-architecture builds cannot perform native ARM64 checks. Verify actual operation on the target device. No official Linux desktop update feed exists. Update through shared package transactions, never Windows or macOS feeds. Profile data has not been verified. Do not declare data cleanup.
 
-捆绑ws对零长度载荷只写完整帧头，规避已复现的Electron空Buffer地址错误；保留协议字节、写回调、两秒心跳及超时检测。补丁校验远程原始依赖及精确版本，使用正反向适用检查确认修改，并在封装前重新登记实际运行时文件；本地生成结果不作固定哈希比较；细节及移除条件见[空帧补丁](patches/README.md#空websocket帧修订)。
+For zero-length payloads, bundled `ws` writes only the complete frame header to avoid a reproduced Electron empty Buffer address error. Preserve wire bytes, write callbacks, the two-second heartbeat and timeout detection. Check original remote dependencies and exact versions, verify patch applicability in both directions and register actual runtime files again before packaging. Do not compare locally generated output against fixed hashes. See the [empty frame patch](patches/README.md#%E7%A9%BAwebsocket%E5%B8%A7%E4%BF%AE%E8%AE%A2) for details and removal criteria.

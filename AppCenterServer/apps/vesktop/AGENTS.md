@@ -1,3 +1,5 @@
-# Discord（Vesktop 非官方）
+# Discord (unofficial Vesktop client)
 
-用户已明确接受非官方 ARM64 Electron 客户端，名称和描述必须保留非官方身份；保留社区发行资源，不冒充厂商原版。当前设备namespace/setuid内部沙箱不可用，本配方按授权关闭；不修改全局保护或将Chromium专用硬解能力转授本应用。账号及完整功能由用户验收，保持unverified。
+The user explicitly accepted an unofficial ARM64 Electron client. Identify it as unofficial in both name and description. Preserve community release resources and never present it as a vendor original.
+
+The device's namespace/setuid sandbox is unavailable. Disable it only for this recipe as authorized. Do not change global protection or extend Chromium-specific hardware decoding to this app. Keep `unverified` pending user acceptance of account access and full functionality.
