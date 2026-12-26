@@ -8,6 +8,8 @@ import socket
 import subprocess
 import sys
 
+APPLICATION_ENV = {}
+
 
 def field(value):
     return len(value).to_bytes(2, 'big') + value
@@ -51,6 +53,7 @@ def launch():
         else:
             number = start_display(owner, authority)
     os.environ.update(DISPLAY=':' + number, XAUTHORITY=str(authority), QT_QPA_PLATFORM='xcb')
+    os.environ.update(APPLICATION_ENV)
     os.execv(sys.argv[1], sys.argv[1:])
 
 

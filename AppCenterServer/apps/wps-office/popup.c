@@ -110,8 +110,10 @@ static void assign_role(xcb_connection_t *c, xcb_window_t w) {
     }
 }
 
+#ifndef WPS_DEFER_MODAL
 xcb_void_cookie_t xcb_map_window(xcb_connection_t *c, xcb_window_t w) {
     __typeof__(&xcb_map_window) map = dlsym(RTLD_NEXT, "xcb_map_window");
     assign_role(c, w);
     return map(c, w);
 }
+#endif

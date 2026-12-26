@@ -55,7 +55,9 @@
       ],
       "usageInstructions": "",
       "softwareVersions": {
-        "12.1.2.26885-1": "12.1.2.26885"
+        "12.1.2.26885-1": "12.1.2.26885",
+        "12.1.2.26885-2": "12.1.2.26885",
+        "12.1.2.26885-3": "12.1.2.26885"
       },
       "attributes": {
         "categories": [
@@ -71,7 +73,32 @@
             "/usr/bin/wps"
           ],
           "windowComment": "文字、表格、演示和 PDF",
-          "guestIcon": "wps-office2023-kprometheus"
+          "guestIcon": "wps-office2023-kprometheus",
+          "relatedDesktops": [
+            "wps-office-wps.desktop",
+            "wps-office-et.desktop",
+            "wps-office-wpp.desktop",
+            "wps-office-pdf.desktop"
+          ],
+          "versions": {
+            "12.1.2.26885-1": {},
+            "12.1.2.26885-2": {
+              "execOverride": [
+                "/usr/bin/env",
+                "QT_IM_MODULE=fcitx5",
+                "LD_PRELOAD=/run/spatialdesktop/libspatial-address-monitor.so",
+                "/usr/bin/wps"
+              ]
+            },
+            "12.1.2.26885-3": {
+              "execOverride": [
+                "/usr/bin/env",
+                "QT_IM_MODULE=fcitx5",
+                "LD_PRELOAD=/run/spatialdesktop/libspatial-address-monitor.so",
+                "/usr/bin/wps"
+              ]
+            }
+          }
         },
         "windowResize": {
           "enabled": false

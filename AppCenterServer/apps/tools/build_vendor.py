@@ -297,11 +297,21 @@ def install_vendor_desktop(stage, app, lock):
                      if 'WebBrowser' in row['categories'] else ''))
 
 
-def install_xwayland_commands(stage, app, commands):
+def install_xwayland_commands(stage, app, commands, adapter=None, directory=None):
     folder = inside('usr/lib/' + app['packageName'], stage)
     folder.mkdir(parents=True, exist_ok=True)
     launcher = folder / 'xwayland-launch.py'
-    launcher.write_bytes(Path(__file__).with_name(launcher.name).read_bytes())
+    script = Path(__file__).with_name(launcher.name).read_text()
+    if adapter:
+        root = directory.parents[2]
+        sysroot = root / 'tools/arch-arm-sysroot/usr'
+        subprocess.run(['bash', '-c', 'source scripts/lib/linux-common.sh && exec zig cc "$@"',
+                        'zig', '-target', 'aarch64-linux-gnu.2.38', '-idirafter', sysroot / 'include',
+                        '-O2', '-s', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
+                        inside(adapter['source'], directory), sysroot / 'lib/libxcb.so',
+                        '-o', inside(adapter['library'], folder)], cwd=root, check=True)
+        script = script.replace('APPLICATION_ENV = {}', f"APPLICATION_ENV = {adapter['environment']!r}")
+    launcher.write_text(script)
     launcher.chmod(0o755)
     for name in commands:
         command = inside('usr/bin/' + name, stage)
@@ -369,7 +379,7 @@ def build(app, lock, work, config, directory=None):
     install_command_entries(stage, lock)
     install_helper_environment(stage, lock)
     if commands := lock['build'].get('xwaylandCommands'):
-        install_xwayland_commands(stage, app, commands)
+        install_xwayland_commands(stage, app, commands, lock['build'].get('xwaylandAdapter'), directory)
     if source['format'] in ('tar.gz', 'tar.xz'):
         install_vendor_desktop(stage, app, lock)
     from desktop_metadata import stage_desktop_metadata

@@ -4,9 +4,10 @@
 
 ## 当前基线
 
-截至 2026-12-22，[工作台源码](../../versions/manifest.json)为 1.2.0（versionCode 5），Spatial SDK 6.3.4。1.0 已发布；这里记录仓库与供给状态，不能据此推断商店已上架某一版。操作变化见[更新日志](../guides/CHANGELOG.md)。
+截至 2026-12-25，[工作台源码](../../versions/manifest.json)为 1.3.0（versionCode 6），Spatial SDK 6.3.4。1.0 已发布；这里记录仓库与供给状态，不能据此推断商店已上架某一版。操作变化见[更新日志](../guides/CHANGELOG.md)。
 
 - 通用运行环境的[目标版本](../../versions/environment-patches.json)为 `261222`；从 `261215` 升级只需要约 20 KiB 的 sudo 补丁。[Wine 扩展](../../versions/wine-patches.json)保持 `261215`，按需安装。基础 rootfs 保持原版本，不用清空 HOME。
+- [1.3.0 目录与应用安装](../plans/distribution/APP-CENTER-OTA-PLAN.md)已在本地完成 Debug 构建。1.3.0 目录已发布，2026-12-26 更新至 WPS 修订 3，设备弹窗交互待复验。
 - [应用中心 OTA](../design/platform/APP-CENTER-OTA.md) 的 1.2.0 目录来自 1.1.2，服务目标为 1.2。已回读 23 个入口、21 个归档，条件请求返回 304。1.1.2 原目录未变。默认、1.0、1.1、1.1.1 目录不提供微信，已安装数据不因目录更新而移除。
 - 会话和图形链见[四层架构](../design/ARCHITECTURE.md)。SRT 是产品运行时；早期 PRoot 数据只用于对照。已完成的基础建设不再决定后续工作的排期。
 
@@ -14,7 +15,7 @@
 
 | 主题 | 已有结果 | 下一步核对 |
 | --- | --- | --- |
-| [WPS Office](../work/apps/office.md#wps-office) | ARM64 12.1.2.26885-1 已接到按需 Xwayland；已有输入、云文档、滚轮及主窗内弹出控件的[实际记录](../evidence/office/wps.md)。 | 定位重叠模态对话框的点击归属，不能用可显示替代可操作。 |
+| [WPS Office](../work/apps/office.md#wps-office) | 工作台 1.3.0 目录提供 ARM64 12.1.2.26885-3，保留修订 1 的启动参数。已有输入、云文档、滚轮及主窗内弹出控件的[实际记录](../evidence/office/wps.md)。 | 重装修订 3 后验证新建文稿时的弹窗顺序和点击响应。 |
 | [sudo 与文件权限](../evidence/runtime/sudo.md) | 261222 已发布并核对下载；Debug 已验证更新、认证、拒绝、缓存、`sudoedit` 写回等路径。 | 按记录区分隔离实验、升级后的设备结果和未覆盖的正式包，不扩大到全部权限语义。 |
 | [微信启动](../evidence/communication/wechat.md) | 针对退出 127 修订 SRT 主程序路径解析；Debug 编译、模块边界和保留数据安装完成。 | 从原快捷入口复验，确认程序能从自身目录找到动态库。 |
 | [安装中断](../evidence/distribution/transactions.md) | VS Code 中断留下空记录及截断文件，原修复返回 7007。空记录识别修订已交付 Debug。 | 按原环境复核修复结果，区分目录状态与实际安装。 |
