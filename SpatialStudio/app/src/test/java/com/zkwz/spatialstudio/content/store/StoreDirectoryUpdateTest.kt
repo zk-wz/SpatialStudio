@@ -12,7 +12,7 @@ import java.time.ZoneId
 class StoreDirectoryUpdateTest {
     @Test fun dailyCheckIsSilentAndRespectsMidnightCooldownAcrossRestart() = runTest {
         val midnight = LocalDate.of(2026, 12, 14).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        var now = midnight - 60_000L
+        var now = midnight - 10_000L
         var deadline = 0L
         val source = Source()
         fun create() = StoreDirectoryUpdate(deadline, { deadline = it }, this, source, { _, _ -> }, now = { now })
@@ -23,7 +23,7 @@ class StoreDirectoryUpdateTest {
         assertEquals(StoreDirectoryUpdateStage.IDLE, first.state.value.stage)
         val restarted = create()
         now = midnight
-        assertEquals(240_000L, restarted.dailyDelayMillis())
+        assertEquals(20_000L, restarted.dailyDelayMillis())
         restarted.checkIfDue()
         advanceUntilIdle()
         assertEquals(1, source.checkCount)
@@ -43,7 +43,7 @@ class StoreDirectoryUpdateTest {
         update.checkIfDue()
         advanceUntilIdle()
         assertEquals(StoreDirectoryUpdateStage.IDLE, update.state.value.stage)
-        now += 300_000L
+        now += 30_000L
         update.checkIfDue()
         advanceUntilIdle()
         assertEquals(1, source.checkCount)
@@ -95,7 +95,7 @@ class StoreDirectoryUpdateTest {
         assertEquals(1, source.checkCount)
 
         val restarted = create()
-        now += 299_999
+        now += 29_999
         restarted.request()
         assertEquals(1L, restarted.remainingMillis())
         assertEquals(StoreDirectoryUpdateStage.IDLE, restarted.state.value.stage)
@@ -113,11 +113,11 @@ class StoreDirectoryUpdateTest {
         advanceUntilIdle()
         assertEquals(StoreDirectoryUpdateStage.AVAILABLE, update.state.value.stage)
         update.dismiss(update.state.value)
-        assertEquals(300_000L, update.remainingMillis())
+        assertEquals(30_000L, update.remainingMillis())
         update.request()
         advanceUntilIdle()
         assertEquals(1, source.checkCount)
-        now += 300_000L
+        now += 30_000L
         assertEquals(0L, update.remainingMillis())
         update.request()
         advanceUntilIdle()
