@@ -1,6 +1,9 @@
 # --- 本机 IDE / 构建产物，不上传 ---
 .gradle/
 **/build/
+!/docs/research/delivery/build/
+/docs/research/delivery/build/*
+!/docs/research/delivery/build/*.md
 SpatialStudio/app-catalog/bin/
 SpatialStudio/runtime-supervisor-api/bin/
 .idea/
