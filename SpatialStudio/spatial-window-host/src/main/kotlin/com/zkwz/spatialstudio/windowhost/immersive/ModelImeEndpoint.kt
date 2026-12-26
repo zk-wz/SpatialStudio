@@ -20,7 +20,7 @@ internal class ModelImeEndpoint(private val scene: ImmersiveScene) : LinuxImeTar
         id=target;active=false;geometry=null;physicalEpoch=null;epoch++
         target?.let {scene.sink.attachIme(it,this)}
     }
-    override fun onImeEnable(purpose: Int,hint: Int) {if(!active){active=true;epoch++;physicalEpoch=null;id?.let(scene.keyboard::editorActivated)}}
+    override fun onImeEnable(purpose: Int, hint: Int, qt: Boolean) {if(!active){active=true;epoch++;physicalEpoch=null;id?.let(scene.keyboard::editorActivated)}}
     override fun onImeDisable() {active=false;geometry=null;epoch++;physicalEpoch=null}
     override fun onImeCursor(x: Int,y: Int,width: Int,height: Int,bufferWidth: Int,bufferHeight: Int) {
         if(active)geometry=ImeCursorGeometry(x,y,width,height,bufferWidth,bufferHeight)

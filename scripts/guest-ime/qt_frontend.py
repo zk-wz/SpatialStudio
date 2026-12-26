@@ -84,6 +84,8 @@ class Context:
         self.display = client_display(sender, options)
         self.flags = 0
         self.rect = []
+        self.widths = b''
+        self.cursor = self.anchor = 0
         self.registration = bus.register_object(self.path, input_context, self.call)
         contexts[self.path] = self
 
@@ -110,6 +112,12 @@ class Context:
             self.flags, = params.unpack()
             if current is self:
                 publish()
+        elif method == 'SetSurroundingText':
+            text, self.cursor, self.anchor = params.unpack()
+            # Android counts UTF-16 units. Fcitx uses Unicode code points.
+            self.widths = bytes(2 if ord(ch) > 0xffff else 1 for ch in text)
+        elif method == 'SetSurroundingTextPosition':
+            self.cursor, self.anchor = params.unpack()
         elif method == 'SetCursorRect':
             self.rect = params.unpack()
             if current is self:
@@ -133,6 +141,32 @@ def vanished(connection, sender, path, iface, signal, params):
                 context.close()
 
 
+def codepoints(widths, units):
+    count = 0
+    for width in widths:
+        if units <= 0:
+            break
+        units -= width
+        count += 1
+    return count
+
+
+def delete(context, before, after):
+    # A single editor action also works without a surrounding-text snapshot.
+    if (before, after) in ((1, 0), (0, 1)):
+        keysym = 0xff08 if before else 0xffff  # BackSpace / Delete
+        for release in (False, True):
+            bus.emit_signal(context.sender, context.path, IC, 'ForwardKey',
+                            GLib.Variant('(uub)', (keysym, 0, release)))
+        return
+    left, right = sorted((context.cursor, context.anchor))
+    start = left - codepoints(reversed(context.widths[:left]), before)
+    end = right + codepoints(context.widths[right:], after)
+    if start < left or end > right:
+        bus.emit_signal(context.sender, context.path, IC, 'DeleteSurroundingText',
+                        GLib.Variant('(iu)', (start - context.cursor, end - start)))
+
+
 def deliver(fd, condition):
     chunk = peer.recv(LIMIT)
     if not chunk:
@@ -144,6 +178,9 @@ def deliver(fd, condition):
         pending[:] = rest
         request = json.loads(line)
         if current is None or request['epoch'] != generation:
+            continue
+        if request['op'] == 'delete':
+            delete(current, request['before'], request['after'])
             continue
         text = request['text']
         if request['op'] == 'commit':

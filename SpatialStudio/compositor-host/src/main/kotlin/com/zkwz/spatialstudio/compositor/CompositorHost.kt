@@ -98,7 +98,7 @@ class CompositorHost(
     private val pendingClientResizes = ConcurrentHashMap<String, ClientResizeRequest>()
     private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
     // Main-thread snapshot survives Activity recreation and a late target attach.
-    private data class ImeState(val windowId: String, val purpose: Int, val hint: Int, val cursor: IntArray? = null)
+    private data class ImeState(val windowId: String, val purpose: Int, val hint: Int, val qt: Boolean, val cursor: IntArray? = null)
     private var currentIme: ImeState? = null
     private val focusedWindows = ConcurrentHashMap.newKeySet<String>()
     private val pointerButtons = PointerButtonOwnership()
@@ -779,12 +779,12 @@ class CompositorHost(
         chineseInput?.repeatGuestKey(windowId, scanCode, timeMs)
     }
 
-    private fun enableEditor(windowId: String, purpose: Int, hint: Int) {
+    private fun enableEditor(windowId: String, purpose: Int, hint: Int, qt: Boolean = false) {
         val bounds = currentIme?.takeIf { it.windowId == windowId }?.cursor
-        currentIme = ImeState(windowId, purpose, hint, bounds)
+        currentIme = ImeState(windowId, purpose, hint, qt, bounds)
         chineseInput?.onEditor(windowId, true, purpose)
         imeTargets[windowId]?.let { target ->
-            target.onImeEnable(purpose, hint)
+            target.onImeEnable(purpose, hint, qt)
             // Configuration-only enables need not repeat an unchanged native rectangle.
             bounds?.let { target.onImeCursor(it[0], it[1], it[2], it[3], it[4], it[5]) }
         }
@@ -803,6 +803,7 @@ class CompositorHost(
     }
 
     var qtOutput: ((Long, String, Int?) -> Unit)? = null
+    var qtDelete: ((Long, Int, Int) -> Unit)? = null
     private var qtState: org.json.JSONObject? = null
     private var qtFocus: WindowId? = null
     private var qtTarget: Pair<String, Long>? = null
@@ -857,7 +858,9 @@ class CompositorHost(
         }
         if (next == null || event == null || id == null) return
         val purpose = if (event.optBoolean("password")) 8 else 0
-        if (currentIme?.windowId != id.raw || currentIme?.purpose != purpose) enableEditor(id.raw, purpose, 0)
+        if (currentIme?.windowId != id.raw || currentIme?.purpose != purpose || currentIme?.qt != true) {
+            enableEditor(id.raw, purpose, 0, qt = true)
+        }
         val rect = event.optJSONArray("rect") ?: return
         val size = contentSizes[id] ?: return
         if (rect.length() == 4) moveEditor(id.raw, rect.getInt(0), rect.getInt(1),
@@ -929,7 +932,7 @@ class CompositorHost(
         imeTargets[windowId.raw] = target
         currentIme?.takeIf { it.windowId == windowId.raw }?.let { state ->
             chineseInput?.onEditor(windowId.raw,true,state.purpose)
-            target.onImeEnable(state.purpose, state.hint)
+            target.onImeEnable(state.purpose, state.hint, state.qt)
             state.cursor?.let { target.onImeCursor(it[0], it[1], it[2], it[3], it[4], it[5]) }
         }
     }
@@ -966,6 +969,7 @@ class CompositorHost(
     }
 
     override fun imeDelete(before: Int, after: Int) {
+        qtTarget?.let { qtDelete?.invoke(it.second, before, after); return }
         CompositorNative.nativeImeDelete(before, after)
     }
 

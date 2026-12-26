@@ -117,7 +117,7 @@ internal fun LinuxSurfaceSink.sendBrowserBack(windowId: WindowId, timeMs: Long) 
 
 /** Wayland text-input enable/disable, without surrounding text. */
 interface LinuxImeTarget {
-    fun onImeEnable(purpose: Int, hint: Int)
+    fun onImeEnable(purpose: Int, hint: Int, qt: Boolean = false)
     fun onImeDisable()
     fun onImeCursor(x: Int, y: Int, width: Int, height: Int, bufferWidth: Int, bufferHeight: Int)
 }

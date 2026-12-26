@@ -42,7 +42,7 @@ Android→Linux 的显式粘贴只消费有界 inline text（UTF-8 最多 64 KiB
 
 光标矩形取 Wayland 已提交状态，经 root/embedded/popup/subsurface 原点及内容 buffer→View 变换生成 CursorAnchorInfo；透明 frame 只由 View 全局矩阵计入一次，layout/resize 重新发布。重复点击按已加载的 linux.softKeyboardOnClick 偏好请求显示，不重建有效连接；旧连接关闭/写入及旧 Activity detach 不得操作新连接。
 
-未同步的 guest 周边文本重组合、代码点删除/自动纠正不假装支持；选择系统输入法时候选 UI 由系统 IME 承担，选择内置输入法时由下述 Host 候选层承担。
+未同步的 guest 周边文本重组合、代码点删除/自动纠正不假装支持；选择系统输入法时候选 UI 由系统 IME 承担，选择内置输入法时由下述 Host 候选层承担。Qt 与 Wayland 使用相同的 Android 编辑类型。Qt 的预编辑、提交和删除均携带焦点代次，经同一队列交给 Fcitx 前端。单步退格或向前删除转为一对 Qt 键事件，范围删除按当前上下文的 UTF-16 边界换算为码点。
 
 点击窗口 `offerIme()` + text-input enable；系统输入路径关闭软键盘入口仍建立编辑焦点和 InputConnection，保留物理键盘 IME 及组合/选区/光标反馈，不按点击重复 hide 或 restartInput。Activity 消费 Application 偏好流并在销毁时取消，未加载前使用隐藏策略，现有/新建/重建窗口统一恢复。
 
