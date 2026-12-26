@@ -66,6 +66,18 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             if body: self.wfile.write(value)
             return
+        if self.server.role == 'catalog' and self.path.endswith('/directory'):
+            routes = self.server.files
+            if routes.get(self.path.removesuffix('directory') + 'catalog') is None:
+                return self.error(404)
+            payload = routes.directory(self.path)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(payload)))
+            self.end_headers()
+            if body:
+                self.wfile.write(payload)
+            return
         match = self.server.files.get(self.path)
         if match is None: return self.error(404)
         if body and self.server.role == 'catalog' and self.path.endswith('/install'):

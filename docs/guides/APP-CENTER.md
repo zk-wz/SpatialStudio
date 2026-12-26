@@ -22,7 +22,7 @@
 
 ## 分发方式
 
-头显默认直接从 APK 内置或已应用的 OTA 目录取得 GitCode 下载信息；只在标记的 Debug 合集安装时向本地目录服务请求下载信息，再从电脑文件服务下载。每个应用或套件提供一个包含完整依赖的 `tar.gz`，LibreOffice 三个入口共用一个套件包。
+工作台 1.3.0 起从已应用的 OTA 目录取得 GitCode 下载信息、图标和启动命令；只在标记的 Debug 合集安装时向本地目录服务请求下载信息，再从电脑文件服务下载。每个应用或套件提供一个包含完整依赖的 `tar.gz`，LibreOffice 三个入口共用一个套件包。
 
 ```mermaid
 flowchart LR
@@ -32,7 +32,7 @@ flowchart LR
     Client -->|仅标记合集 USB 下载| Files[本地 HTTPS 文件服务]
 ```
 
-客户端及生效 OTA 目录决定供给目标，APK 负责专属启动方式及审核状态。本地开发 CA 仅用于标记合集的 Debug 供给；正式分发见[服务设计](../../AppCenterServer/docs/plan.md)。
+客户端及生效 OTA 目录决定供给目标，APK 保留版本审核状态和通用执行能力。本地开发 CA 仅用于标记合集的 Debug 供给；正式分发见[服务设计](../../AppCenterServer/docs/plan.md)。
 
 ## Windows游戏与前置能力
 
@@ -189,4 +189,4 @@ python3 AppCenterServer/scripts/verify-bundles.py
 
 ## 目录更新和应用更新
 
-工作台按客户端版本获取[应用中心目录](../design/platform/APP-CENTER-OTA.md)，确认后替换列表，不会自动升级已安装的软件。打开应用中心，点搜索框旁的「检查更新」可手动检查。已安装应用出现「可更新」时，详情页会展示当前和可用版本，按提示操作。自行导入的 AppImage 和第三方启动器管理的应用不走目录更新。
+工作台按客户端版本获取[应用中心目录](../design/platform/APP-CENTER-OTA.md)，确认后替换列表，不会自动升级已安装的软件。打开应用中心，点击右上角的刷新按钮可手动检查。已安装应用出现「可更新」时，详情页会展示当前和可用版本，按提示操作。自行导入的 AppImage 和第三方启动器管理的应用不走目录更新。

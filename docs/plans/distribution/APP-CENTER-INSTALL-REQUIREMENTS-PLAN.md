@@ -157,3 +157,7 @@ assembleDebug、app/package-manager/rootfs-manager既有及新增规格源码编
 
 WPS 本机测试清单随 debug_packages 选用，命令行显式选择优先。复验日常 Debug 构建保留入口。
 
+## WPS 正式构建
+
+按[目录 OTA 的职责划分](../../design/platform/APP-CENTER-OTA.md)，将默认清单从 1.0.67 切换至已验证 WPS 的 1.0.69。使用默认选择生成客户端资源，核对主入口命令和桌面环境变量。正式版覆盖安装后的启动效果待验证。
+

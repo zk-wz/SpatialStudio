@@ -33,6 +33,16 @@ OTA 服务实现位于 [ota 目录](../ota/)。用户通过应用中心发出条
 { printf 'X-OTA-Password: '; cat .secrets/spatialstudio-ota/upload-password; } | curl --fail-with-body --header @- --request PUT --header 'Content-Type: application/json' --data-binary @catalog.json 'https://upshop.v50to.cc/v1/store/upload?workbenchVersion=1.0'
 ```
 
+## 1.3.0 完整目录
+
+从原工作台版本已发布的完整目录或 GitCode 恢复清单生成目标目录。使用已有 Pillow 把 `icons/` 中的原图缩放至最大 128 像素，再将 PNG 以 Base64 写入每个入口的 `iconPngBase64`。同时生成 `launch.execOverride`、翻译、展示及安装资料。原始文件保留。目录沿用 1 MiB 限制。只把结果交付给对应工作台版本，旧版本和默认目录继续使用原供给。
+
+```bash
+python3 -B AppCenterServer/ota/prepare_catalog.py tmp/ota130/previous.json tmp/ota130/catalog.json --catalog-version 1.3.0
+```
+
+输入决定实际在架版本和归档。切换 WPS 修订 2 时使用新发布后包含正确下载地址的完整清单和 `--selection AppCenterServer/apps/client-versions/1.0.70.json`。目录生成不会上传或改写 GitCode 归档。
+
 ## 上传文件
 
 提供 UTF-8 JSON 对象。目录用 `releaseId` 标识包仓发布。`apps` 是渠道内全部可下载入口，`files` 是关联安装归档。`catalogVersion` 由发布者指定（例如 `1.0.59-debug`），客户端确认应用后直接显示该值；不比较版本号。`catalogRevision` 由服务填写，`schemaVersion` 缺省使用 `1`。是否更新始终只看正文 SHA-256。
@@ -43,4 +53,4 @@ OTA 服务实现位于 [ota 目录](../ota/)。用户通过应用中心发出条
 | `files[]` | `packageName`、`version`、`filename`、`size`、`sha256`，以及单文件 `url` 或有序 `parts`。相同软件包的套件入口共用一条归档记录。 |
 | `files[].parts[]` | `index`、`offset`、`fileName`、`size`、`sha256`、`urls`。 |
 
-应用展示来自 `apps/<应用>/app.json`。使用 `ota/prepare_catalog.py <manifest> <output> --catalog-version 1.0.59-debug` 生成指定显示版本的目录。归档记录可复用 `bootstrap/` 中 GitCode 恢复清单的 `bundles`，只加入已经公开供给的发布字节及其摘要。OTA 元数据发布与应用包构建、下载后校验、执行策略各自沿用现有流程。 [下载归档规则](../../docs/guides/GITCODE.md#分卷与下载清单)
+应用展示来自 `apps/<应用>/app.json`。使用 `ota/prepare_catalog.py <manifest> <output> --catalog-version 1.3.0` 生成指定显示版本的目录。归档记录可复用 `bootstrap/` 中 GitCode 恢复清单的 `bundles`，只加入已经公开供给的发布字节及其摘要。OTA 元数据发布与应用包构建、下载后校验、执行策略各自沿用现有流程。 [下载归档规则](../../docs/guides/GITCODE.md#分卷与下载清单)

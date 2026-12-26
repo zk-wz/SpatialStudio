@@ -703,8 +703,9 @@ class DeviceDebugProvider : ContentProvider() {
                                     canvasBitmap.recycle()
                                 } else {
                                     val file = controller.resolveIconFile(item)
-                                    val bitmap = file?.let { controller.iconDecoder.decodeFile(it,controller.iconCacheKey(item,it)) }
-                                    row.put("iconSource",if (bitmap != null) "desktop" else "generic")
+                                    val directoryIcon = item.iconPngBase64?.let { controller.iconDecoder.decodeDirectory(it, 128) }
+                                    val bitmap = directoryIcon ?: file?.let { controller.iconDecoder.decodeFile(it,controller.iconCacheKey(item,it)) }
+                                    row.put("iconSource",when { directoryIcon != null -> "ota"; bitmap != null -> "desktop"; else -> "generic" })
                                         .put("iconWidth",bitmap?.width ?: 0).put("iconHeight",bitmap?.height ?: 0)
                                 }
                             }

@@ -45,9 +45,10 @@ def audit_desktops(registry, packages, resource_dir=None):
             resource = row.get('iconResource', '')
             if not re.fullmatch(r'store_[a-z0-9_]+', resource) or not any(
                 (resource_dir / directory / (resource + extension)).is_file()
-                for directory, extension in [('drawable-nodpi', '.png'), ('drawable', '.xml')]
+                for directory, extension in [('drawable-nodpi', '.png'), ('drawable', '.xml'),
+                                             (Path(__file__).resolve().parents[1] / 'icons', '.png')]
             ):
-                raise ValueError('可见应用缺少 APK 图标: ' + row['desktopId'])
+                raise ValueError('可见应用缺少图标: ' + row['desktopId'])
     result = []
     for package in packages:
         with desktop_archive(package) as archive:

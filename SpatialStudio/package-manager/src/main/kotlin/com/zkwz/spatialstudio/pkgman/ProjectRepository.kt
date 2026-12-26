@@ -15,7 +15,7 @@ class ProjectRepositoryHashMismatchException : ProjectRepositoryArchiveException
 class ProjectRepositoryDownloadInfoException : java.io.IOException("application SHA-256 missing or invalid")
 class ProjectRepositorySpaceException : java.io.IOException("insufficient download space")
 
-/** Download metadata. Local profiles own presentation and launch commands. */
+/** Download metadata. The active directory owns download names and launch metadata. */
 data class ProjectApplication(
     val appId: String, val desktopId: String, val name: String,
     val packageName: String, val version: String, val launchProfileId: String,
@@ -97,7 +97,7 @@ class ProjectRepository(private val configBytes: ByteArray?, private val publish
                 val profile = CandidateProfiles.all.firstOrNull { it.appId == app.getString("appId") &&
                     it.desktopId == app.getString("desktopId") && it.packageName == app.getString("packageName") }
                 ProjectApplication(app.getString("appId"), profile?.desktopId ?: app.getString("desktopId"),
-                    profile?.name ?: app.optString("name", app.getString("appId")),
+                    app.optString("name", app.getString("appId")),
                     app.getString("packageName"), app.getString("version"), profile?.launchProfileId.orEmpty())
             }
             applications = direct.filterNot { it.packageName in debugPackages } +
@@ -176,6 +176,9 @@ class ProjectRepository(private val configBytes: ByteArray?, private val publish
         preparedManifest = extractBundle(root, archive, cancelled, deadline)
         true
     }
+
+    fun debugDirectory(): ByteArray =
+        fetch(Transfer { false }, "/v1/releases/$localReleaseId/directory", 1024 * 1024)
 
     private fun installRow(application: ProjectApplication, transfer: Transfer): JSONObject {
         val response = if (isLocal(application)) {

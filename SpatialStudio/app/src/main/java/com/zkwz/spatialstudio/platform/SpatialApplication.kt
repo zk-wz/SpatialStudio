@@ -144,7 +144,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                                 "open-with:${graph.storeController.iconCacheKey(item,file)}:96", 96) else null
                             val bundled = if (item != null && item.source != com.zkwz.spatialstudio.catalog.StoreSource.LOCAL)
                                 com.zkwz.spatialstudio.content.store.bundledStoreIcon(application.desktopId) else null
-                            val realIcon = localIcon ?: bundled?.let(::renderFileApplicationIcon)
+                            val realIcon = item?.iconPngBase64?.let { graph.storeController.iconDecoder.decodeDirectory(it, 96) }
+                                ?: localIcon ?: bundled?.let(::renderFileApplicationIcon)
                             val icon = realIcon ?: generic ?: renderFileApplicationIcon(com.zkwz.spatialstudio.R.drawable.store_generic).also { generic = it }
                             com.zkwz.spatialstudio.windowhost.FileOpenApplication(application.desktopId, application.name, icon, realIcon == null)
                         }.also { cachedFileChoices = applications to it }
@@ -416,6 +417,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     .map { it.sha256 }.toSet()
             }
             // 5b. rootfs manager (atomic install/verify/provision) + recovery
+            val integration = java.util.concurrent.atomic.AtomicReference(
+                com.zkwz.spatialstudio.pkgman.CandidateProfiles.desktopIntegration)
             val rootfsManager = RootfsManager.create(
                 paths = RootfsPaths(File(filesDir, "linux")),
                 extractor = JniRootfsExtractor(),
@@ -453,8 +456,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 },
                 prepareDesktopIntegration = { root ->
                     com.zkwz.spatialstudio.rootfs.HostApplications.ensureInstalled(root)
-                    com.zkwz.spatialstudio.rootfs.DesktopIntegration.ensure(root,
-                        com.zkwz.spatialstudio.pkgman.CandidateProfiles.desktopIntegration)
+                    com.zkwz.spatialstudio.rootfs.DesktopIntegration.ensure(root, integration.get())
                 },
             )
             rootfsManager.onStartupRecovery()
@@ -509,10 +511,41 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                 homeDir = { rootfsManager.homeDirectory(supervisor.account()) ?: File(filesDir, "linux/home") },
                 guestHome = { supervisor.account()?.home ?: "/home" },
                 locale = catalogLocale,
-                localDownloadPackages = projectRepository.debugPackages,
+                policyFile = File(filesDir, "installed-launches.json"),
+                desktopEnvironments = { environments ->
+                    val config = org.json.JSONObject(com.zkwz.spatialstudio.pkgman.CandidateProfiles.desktopIntegration)
+                        .put("environments", environments).toString()
+                    integration.set(config)
+                    rootfsManager.liveRootfsDir()?.let { root ->
+                        com.zkwz.spatialstudio.rootfs.DesktopIntegration.ensure(root, config)
+                    }
+                },
                 userConfigFile = { File(filesDir, "catalog-user.json") },
                 acquireRootfsUse = rootfsManager::tryAcquireUse,
             )
+
+            if (projectRepository.debugPackages.isNotEmpty()) appScope.launch {
+                val local = android.util.AtomicFile(File(filesDir, "appcenter-usb.json"))
+                val rows = try {
+                    val body = projectRepository.debugDirectory()
+                    val entries = directoryRepository.entries(org.json.JSONObject(body.toString(Charsets.UTF_8)))
+                    val output = local.startWrite()
+                    try {
+                        output.write(body)
+                        local.finishWrite(output)
+                    } catch (failure: java.io.IOException) {
+                        local.failWrite(output)
+                        throw failure
+                    }
+                    entries
+                } catch (failure: Exception) {
+                    StructuredLog.event(LogLevel.WARN, Component.APP_SHELL, Events.STORE_DIRECTORY_UPDATE,
+                        result = "error", fields = mapOf("stage" to "usb", "exception" to failure.javaClass.simpleName))
+                    if (!local.baseFile.isFile) return@launch
+                    directoryRepository.entries(org.json.JSONObject(local.readFully().toString(Charsets.UTF_8)))
+                }
+                catalog.replaceLocalDirectory(rows.filter { it.packageNames.any(projectRepository.debugPackages::contains) })
+            }
 
             // 5d. compositor host (Wayland server + EGL) + xkb data manager
             val xkbDir = File(filesDir, "xkb")
@@ -721,7 +754,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                         saveNextCheckAt = { preferences.edit().putLong("nextCheckAt", it).apply() },
                         scope = appScope,
                         source = source,
-                        applyDirectory = catalog::replaceDownloadDirectory,
+                        applyDirectory = { entries, version ->
+                            catalog.replaceDownloadDirectory(entries, version)
+                            cachedFileChoices = null
+                        },
                     )
                 },
                 benchmarkKitDeployer = benchmarkKitDeployer,

@@ -445,10 +445,11 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
             launch = copy.deepcopy(next(a for a in app['launch'] if a['appId'] == name))
             pick = next(a for a in body['apps'] if a['appId'] == name)
             launch['validation'] = pick.get('validation', 'unverified')
-            launch['homepage'] = row['homepage']
-            launch['license'] = row['license']
             display = next(d for d in app['display'] if d['desktopId'] == row['desktopId'])
             attributes = display.get('attributes', {})
+            launch.update(attributes.get('launch', {}).get('versions', {}).get(lock['packageVersion'], {}))
+            launch['homepage'] = row['homepage']
+            launch['license'] = row['license']
             entry_attributes[row['desktopId']] = attributes
             resize = attributes.get('windowResize')
             if resize is not None:

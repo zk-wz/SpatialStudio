@@ -118,6 +118,18 @@ class CatalogRoutes(dict):
         self.loaded = {route.split('/')[3] for route in self if route.startswith('/v1/releases/')}
         self.lock = threading.Lock()
 
+    def directory(self, route):
+        source, _ = self[route.removesuffix("directory") + "catalog"]
+        catalog = json.loads(source.read_bytes())
+        from ota.prepare_catalog import directory_apps
+        settings = load_config().data["appcenter"]
+        packages = settings.get("debug_packages", [])
+        apps = [row for row in catalog["apps"] if row["packageName"] in packages]
+        selected = settings.get("debug_selection")
+        options = {"selection": ROOT / selected} if selected else {}
+        entries = directory_apps(apps, ROOT / "AppCenterServer/apps", **options)
+        return json.dumps({"apps": entries}, ensure_ascii=False, separators=(",", ":")).encode()
+
     def get(self, route, default=None):
         if route.startswith('/v1/testing/'):
             release = self.selected
@@ -141,6 +153,7 @@ class CatalogRoutes(dict):
 
 
 def main():
+    sys.path.insert(0, str(ROOT / "AppCenterServer"))
     config = load_config()
     cfg = config.data['appcenter']
     files = CatalogRoutes(config.path_value('appcenter.data_dir') / 'releases', cfg['release_id'], None)

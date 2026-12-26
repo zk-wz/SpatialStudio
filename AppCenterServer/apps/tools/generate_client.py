@@ -37,24 +37,31 @@ def main():
     registry, launches = client_documents(inside(args.selection))
     output = inside(args.output)
     translations, guest_setup = application_resources(APPS)
-    # Public download data is shipped separately from APK-owned launch policy.
-    publication = json.loads((ROOT / 'AppCenterServer/bootstrap/gitcode-app.json').read_text())
-    published_apps = {(row['appId'], row['desktopId'], row['packageName'], row['version']) for row in publication['catalog']['apps']}
-    published_bundles = {(row['packageName'], row['version']): row for row in publication['bundles']}
-    entries = [row for row in registry['apps']
-               if (row['appId'], row['desktopId'], row['packageName'], row['version']) in published_apps]
-    bundles = list(dict.fromkeys((row['packageName'], row['version']) for row in entries))
+    # Only host entries and package management constraints are available before the first OTA.
+    host = launches['builtinApps'] + registry['entryPolicy']['visibleEntries']
+    host_ids = {row['desktopId'] for row in host + launches['localLaunchers']}
+    reviewed = {row['desktopId'] for row in launches['apps'] if row['validation'] == 'verified'}
+    launches['reviewedVersions'] = {row['desktopId']: [row['packageName'], row['version']]
+                                    for row in registry['apps'] if row['desktopId'] in reviewed}
+    for key in ('apps', 'presentations', 'storeOpenPolicies'):
+        launches[key] = [row for row in launches[key] if row['desktopId'] in host_ids]
+    launches['recommendationOrder'] = [key for key in launches['recommendationOrder'] if key in host_ids]
+    launches['clientVersion'] = ''
+    translations = {lang: {k: v for k, v in rows.items() if k in host_ids}
+                    for lang, rows in translations.items()}
+    for entry in registry['apps']:
+        entry.pop('iconResource', None)
+        entry.pop('name', None)
+    registry['entryPolicy'] = {key: registry['entryPolicy'][key] for key in ('packageName', 'version')}
+    registry['desktopIntegration']['environments'] = []
     write(output / 'app-assets/appcenter/public-catalog.json', {
-        'schemaVersion': 1, 'catalogVersion': launches['clientVersion'],
-        'releaseId': publication['sourceReleaseUrl'].rstrip('/').rsplit('/', 1)[-1],
-        'apps': [{key: row[key] for key in ('appId', 'desktopId', 'packageName', 'version', 'name')} for row in entries],
-        'files': [published_bundles[key] for key in bundles],
+        'schemaVersion': 1, 'releaseId': 'offline', 'apps': [], 'files': [],
     })
     write(output / 'package-manager/candidate-apps.json', registry)
     write(output / 'app-catalog/curated-catalog.json', launches)
     write(output / 'app-catalog/catalog-translations.json', translations)
     write_guest_defaults(output / 'runtime-supervisor-api/GuestApplicationDefaults.kt', guest_setup)
-    icons = registry['apps'] + launches['builtinApps'] + registry['entryPolicy']['visibleEntries']
+    icons = host
     icon_source = output / 'app/StoreIcons.kt'
     icon_source.parent.mkdir(parents=True, exist_ok=True)
     cases = '\n'.join(f'    {kotlin_string(row["desktopId"])} -> R.drawable.{row["iconResource"]}' for row in icons)

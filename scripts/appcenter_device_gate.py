@@ -86,8 +86,9 @@ def main():
     print('证据目录：'+str(output.relative_to(REPO_ROOT)),flush=True)
     value=invoke(adb,'refresh',output,app_id);require(value,catalogAvailable=True,terminalInstalled=True,terminalInstallable=False)
     def audit_icons(result):
-        bundled = curated.get('builtinApps', [])
-        resources = {e['desktopId']: e['iconResource'] for e in profiles + bundled + registry['entryPolicy']['visibleEntries']}
+        bundled = curated.get('builtinApps', []) + registry['entryPolicy']['visibleEntries']
+        resources = {e['desktopId']: e['iconResource'] for e in bundled}
+        downloads = {e['desktopId'] for e in profiles}
         audit_library(result, registry, curated)
         actual = set(result['installedApps'])
         if hidden_ids & actual: raise DeviceError('完整列表仍含辅助/重复入口')
@@ -97,10 +98,13 @@ def main():
             if row['desktopId'] in result['otherItems']:
                 continue
             expected = resources.get(row['desktopId'])
-            if expected and row['iconSource'] == 'generic': raise DeviceError('官方/内置卡片仍使用通用占位: '+row['desktopId'])
-            if expected and (row.get('iconResource') != expected or row.get('iconDistinctPixels',0) <= 2):
+            if (expected or row['desktopId'] in downloads) and row['iconSource'] == 'generic':
+                raise DeviceError('官方/内置卡片仍使用通用占位: '+row['desktopId'])
+            if not expected:
+                continue
+            if row.get('iconResource') != expected or row.get('iconDistinctPixels',0) <= 2:
                 raise DeviceError('APK 应用图标身份/实际绘制不符: '+row['desktopId'])
-            if expected and expected != 'store_image' and (row['iconWidth'] < 512 or row['iconHeight'] < 512):
+            if row['iconWidth'] < 512 or row['iconHeight'] < 512:
                 raise DeviceError('APK 应用图标源清晰度不足: '+row['desktopId'])
     if args.mode == 'audit':
         value=invoke(adb,'icon_audit',output,app_id); audit_icons(value)

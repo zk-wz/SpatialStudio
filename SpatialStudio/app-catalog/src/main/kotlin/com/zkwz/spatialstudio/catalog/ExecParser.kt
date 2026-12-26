@@ -24,6 +24,11 @@ object ExecParser {
         val tokens = tokenize(trimmed) ?: return Result.failure(
             CatalogException(ErrorCode.CATALOG_EXEC_REJECTED, "unbalanced quotes or metacharacters"),
         )
+        return arguments(tokens)
+    }
+
+    /** OTA already carries token boundaries. Reuse desktop execution semantics without shell parsing. */
+    fun arguments(tokens: List<String>): Result<List<String>> {
         if (tokens.isEmpty() || tokens.size > MAX_ARGC) {
             return Result.failure(CatalogException(ErrorCode.CATALOG_EXEC_REJECTED, "argc"))
         }

@@ -28,7 +28,7 @@
 | 属性 | 填写内容和生效范围 |
 |---|---|
 | `name`、`summary`、`description`、`notice`、`usageInstructions` | 卡片与详情文案。使用说明只填写用户明确提供或要求的内容。窗口标题可按入口另设。 |
-| `iconResource` | APK drawable 名称。按图标规范提交源图和许可。卡片、详情及打开方式共用该绑定。 |
+| `iconResource` | 下载应用使用 `AppCenterServer/icons/` 中的 PNG 文件名（不含扩展名），生成目录时以 Base64 内嵌。内置入口使用 APK drawable。 |
 | `translations` | 按语言填写该入口的展示文案。启动提示译文使用同一语言记录的 `launchNotice`。 |
 | `categories` | 使用标准类别。套件各入口可以不同。 |
 | `launch` | Linux 入口填写 `backend` 和结构化 `execOverride` 数组。已注册宿主入口填写对应宿主后端。按需填写 `windowName`、`windowComment` 和 `guestIcon`，窗口名缺省取 `name`。平台终端使用宿主注册的固定启动入口。 |
@@ -50,4 +50,4 @@
 
 默认选择由 `apps/defaults.json` 指定，APK 与命令行生成器共用。客户端版本清单选择收录、安装包版本、预装、推荐顺序及审核状态。包来源、依赖及构建材料由配方事务记录和版本锁指定。实际窗口尺寸、位置、焦点、布局和置顶状态由运行时及用户控制。
 
-生成后按精确 desktopId 和包身份核对名称、图标、语言、参数、窗口行为、关联优先级以及提示开关。只涉及客户端展示、启动反馈或宿主管理策略时构建 APK。实际包内容变化时按版本锁和完整合集流程发布。新增属性时同步本表、配方、生成器、客户端消费和验收说明。[应用配方协作约定](AGENTS.md) · [图标规范](../../SpatialStudio/app/src/main/assets/store-icons/AGENTS.md) · [配方说明](README.md)
+生成后按精确 desktopId 和包身份核对名称、图标、语言、参数、窗口行为、关联优先级以及提示开关。只修改下载应用的展示、启动参数或反馈时更新 1.3.0 目录。新增宿主能力时构建 APK。实际包内容变化时按版本锁和完整合集流程发布。新增属性时同步本表、配方、生成器、客户端消费和验收说明。[应用配方协作约定](AGENTS.md) · [图标规范](../../SpatialStudio/app/src/main/assets/store-icons/AGENTS.md) · [配方说明](README.md)

@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.content.store
 
 import android.util.AtomicFile
 import com.zkwz.spatialstudio.BuildConfig
+import com.zkwz.spatialstudio.catalog.ExecParser
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.catalog.StoreDirectoryEntry
 import org.json.JSONObject
@@ -90,19 +91,32 @@ internal class StoreDirectoryRepository(origin: String, file: File, initialBody:
     private fun parse(body: ByteArray, digest: ByteArray): StoreDirectorySnapshot {
         if (body.size > MAX_CATALOG_BYTES) throw IOException("catalog too large")
         val document = JSONObject(Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(body)).toString())
+        return StoreDirectorySnapshot(digest.toHex(), body, entries(document), document.optString("catalogVersion", null))
+    }
+
+    internal fun entries(document: JSONObject): List<StoreDirectoryEntry> {
         val apps = document.getJSONArray("apps")
-        val entries = (0 until apps.length()).map { index ->
+        return (0 until apps.length()).map { index ->
             val row = apps.getJSONObject(index)
+            fun readLaunch(launch: JSONObject) {
+                val argv = launch.getJSONArray("execOverride")
+                val tokens = (0 until argv.length()).map(argv::getString)
+                val command = ExecParser.arguments(tokens).getOrThrow()
+                launch.put("execOverride", org.json.JSONArray(command))
+            }
+            row.optJSONObject("launch")?.let(::readLaunch)
+            row.optJSONObject("priorLaunches")?.let { previous ->
+                for (version in previous.keys()) readLaunch(previous.getJSONObject(version))
+            }
             val categories = row.optJSONArray("categories")
             StoreDirectoryEntry(
                 appId = row.getString("appId"), desktopId = row.getString("desktopId"),
                 packageNames = setOf(row.getString("packageName")), name = row.optString("name", row.getString("appId")),
                 summary = row.optString("summary"), description = row.optString("description"),
                 category = StoreCategory.map(categories?.let { values -> (0 until values.length()).map(values::getString) }.orEmpty()),
-                version = row.getString("version"),
+                version = row.getString("version"), metadata = row,
             )
         }
-        return StoreDirectorySnapshot(digest.toHex(), body, entries, document.optString("catalogVersion", null))
     }
 
     private fun sha256(body: ByteArray) = MessageDigest.getInstance("SHA-256").digest(body)
