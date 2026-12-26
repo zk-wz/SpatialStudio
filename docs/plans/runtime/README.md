@@ -4,6 +4,7 @@
 
 产品只使用 [Spatial Runtime](../../design/platform/runtime/README.md)。计划中涉及旧运行时、固定用户名或未发布补丁的段落保留各次实施背景。当前账户与升级规则见[用户身份](../../design/platform/GUEST-IDENTITY.md)及[补丁与 APK](../../guides/PATCH-AND-APK-BUILD.md)。
 
+- [沉浸首帧与音频协议](PRESENTATION-AUDIO.md)
 - [Spatial Runtime](LINUX-RUNTIME-PLAN.md)
 - [Guest 用户身份重构及早期迁移记录](GUEST-IDENTITY-PLAN.md)
 - [Linux 会话异常退出恢复](LINUX-SESSION-RECOVERY-PLAN.md)
