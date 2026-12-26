@@ -38,13 +38,13 @@ D-Bus、音频及密钥助手使用常驻服务提交句柄：有效 Started 登
 
 ## 音频与 Wine
 
-音频属于单次 SRT 会话。APK 分发[版本锁定的客户端、核心及图策略](../../../scripts/guest-audio/packages.json)，无需更新固定 rootfs。原生应用通过 `pipewire-0`，ALSA 应用经 PipeWire PCM 插件接入 `spatial`；不运行 Pulse 守护进程、协议模块或系统硬件探测。普通应用只在 Guest 没有自身原生模块时补充独立的客户端库目录，不向整个 Guest 注入服务端依赖。
+音频属于单次 SRT 会话。APK 分发[版本锁定的客户端、核心及图策略](../../../scripts/guest-audio/packages.json)，无需更新固定 rootfs。原生应用通过 `pipewire-0`，ALSA 应用经 PipeWire PCM 插件接入 `spatial`；同一核心为 libpulse 提供本地协议模块，不运行独立 Pulse 守护进程或系统硬件探测。普通应用只在 Guest 没有自身原生模块时补充独立的客户端库目录，不向整个 Guest 注入服务端依赖。
 
 旧会话结束后只清理自有端点和锁，保留 Host 的 `audio.pcm`。
 
 Wine 全版本共用 APK 的 `guest-bin/spatial-wine`；普通供给与 Wine 归档完成自身安装和检查后都刷新同一受管入口，不通过音频归档打第二份启动器。新、旧前缀只在没有显式选择时提供 ALSA 默认值。QEMU 只向被仿真的 amd64 loader 传入独立音频库。
 
-Guest 的 `PULSE_SERVER` 显式指定未监听的标准本地地址，是 [libpulse 禁用自动拉起旧服务的契约](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/pulse/client-conf.c)，不是服务地址声明或就绪证据。
+Guest 的 `PULSE_SERVER` 与 PipeWire 的本地监听地址均为 `unix:/run/spatialdesktop/pulse/native`，保留 [libpulse 禁用自动拉起旧服务的契约](https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/pulse/client-conf.c)，仅设置变量不能证明协议可用。旧会话退出后清理该套接字并保留同目录下的客户端状态。
 
 ## 媒体与文件关联
 

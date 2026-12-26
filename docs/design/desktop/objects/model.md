@@ -76,7 +76,7 @@ Shared 主控室没有「空间组件」页、摆件、附属面板或独立便�
 
 静音时光团常亮并缓慢浮动、转动，柱圈以约 1.8°/秒连续缓转；沿现有 HSV 配色让柱面亮度以六秒周期绕行，柱高保持真实静音高度、不生成假频谱或外扩环；有声后平滑交接，高度只随实际声强起落，不叠加独立上下周期。抬高强音的升降峰值，保留弱声的低位，突出同一段音乐中的高低差；长稳音抬升后保持稳定。强起音时近白内芯短促变亮、星芒伸展，窄亮芯覆在彩色尾迹上沿弧线外飞、先快后慢地散开；持续低音上叠来的亮音也能触发，光团不按固定频率强闪。暂停后余波走完，柱圈和光团回到静音动画；减弱动态只保留静止光团和即时柱状读数。局部光与透视裁剪共享原深度语义，不读场景颜色，不模拟背景热扰动，不做全景曝光或模糊，不改变抓取范围、根位姿或菜单。多个实例与透视副本共享帧钟和音频分析，不保存 PCM。
 
-Guest 只有一个受监管的 [PipeWire](https://docs.pipewire.org/page_man_pipewire_1.html) 音频图。原生客户端连接 `pipewire-0`；使用 ALSA 的客户端通过 [PipeWire 的 ALSA 插件](https://docs.pipewire.org/page_man_pipewire-client_conf_5.html)接入同一图，不开启 Pulse 协议兼容端口。`spatial` 输出节点把混音交给现有 Android `AudioTrack`，声环旁听这一份实际播放的 PCM，不再开一个音频设备或录音会话。仅支持 Pulse 且没有可用替代后端的程序没有声音；用户仍可以启动它，其它应用不受影响。
+Guest 只有一个受监管的 [PipeWire](https://docs.pipewire.org/page_man_pipewire_1.html) 音频图。原生客户端连接 `pipewire-0`；使用 ALSA 的客户端通过 [PipeWire 的 ALSA 插件](https://docs.pipewire.org/page_man_pipewire-client_conf_5.html)接入同一图。libpulse 客户端使用同一核心的 [Pulse 协议模块](https://docs.pipewire.org/page_module_protocol_pulse.html)，仅监听会话内的 Unix 套接字。`spatial` 输出节点把混音交给现有 Android `AudioTrack`，声环旁听这一份实际播放的 PCM，不再开一个音频设备或录音会话。麦克风按[前台采集规则](../experience/continuity.md#linux-应用麦克风)提供。
 
 安装或卸载 mpv 等应用可能改变 Linux 的音频依赖。工作台在启动应用时区分客户端库和配置：只有 `libpipewire` 而没有 `client.conf` 时，保留发行版的库和模块，只借用工作台自带的配置，不写入用户目录。已有的应用指定目录、个人或系统配置继续生效。播放期间不扫描文件或重启音频服务。
 

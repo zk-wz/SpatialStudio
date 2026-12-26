@@ -4,6 +4,8 @@ set -e
 prefix=${BASH_SOURCE[0]%/*}
 export PIPEWIRE_MODULE_DIR="$prefix/modules" SPA_PLUGIN_DIR="$prefix/spa"
 export PIPEWIRE_CONFIG_DIR="$prefix" MEDIA_SESSION_CONFIG_DIR="$prefix"
+# Keep the libpulse socket in the session bind, matching guest-init's PULSE_SERVER.
+export PULSE_RUNTIME_PATH=/run/spatialdesktop/pulse
 core= policy= mic=
 finish() {
     trap - EXIT HUP INT TERM

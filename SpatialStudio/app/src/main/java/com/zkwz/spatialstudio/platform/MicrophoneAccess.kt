@@ -6,6 +6,7 @@ import android.app.Application
 import android.content.pm.PackageManager
 import android.os.Bundle
 import com.zkwz.spatialstudio.compositor.MicrophoneSource
+import com.zkwz.spatialstudio.settings.SettingsRepository
 import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
 import com.zkwz.spatialstudio.supervisor.SessionState
 import java.io.File
@@ -17,7 +18,18 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-class MicrophoneAccess(private val application: Application, supervisor: RuntimeSupervisor, scope: CoroutineScope) {
+class MicrophoneAccess(
+    private val application: Application,
+    supervisor: RuntimeSupervisor,
+    scope: CoroutineScope,
+    settings: SettingsRepository,
+) {
+    private val source = MicrophoneSource(File(application.filesDir, "linux/runtime")) {
+        settings.snapshot.value.values.microphoneVolumePercent
+    }
+    suspend fun test(stopRecording: kotlinx.coroutines.Deferred<Unit>, progress: (Boolean, Int, Int) -> Unit) =
+        source.test(stopRecording, progress)
+
     private val permission = MutableStateFlow(false)
     val granted = permission.asStateFlow()
     private val visible = MutableStateFlow(false)
@@ -46,7 +58,6 @@ class MicrophoneAccess(private val application: Application, supervisor: Runtime
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
         })
         scope.launch {
-            val source = MicrophoneSource(File(application.filesDir, "linux/runtime"))
             combine(permission, visible, supervisor.state) { allowed, foreground, state ->
                 allowed && foreground && state == SessionState.RUNNING
             }.distinctUntilChanged().collectLatest { enabled ->

@@ -66,6 +66,7 @@ class PipeWireRuntimeTest {
         val runtime = tmp.newFolder("runtime")
         val socket = File(runtime, "pulse.sock").apply { writeText("stale endpoint") }
         val pulseDir = File(runtime, "pulse").apply { mkdirs() }
+        val nativeSocket = File(pulseDir, "native").apply { createNewFile() }
         val pid = File(pulseDir, "pid").apply { writeText("6114\n") }
         val core = File(runtime, "pipewire-0").apply { writeText("stale endpoint") }
         val lock = File(runtime, "pipewire-0.lock").apply { createNewFile() }
@@ -75,6 +76,7 @@ class PipeWireRuntimeTest {
         assertTrue(cleanupStalePipeWireRuntime(runtime))
 
         assertFalse(socket.exists())
+        assertFalse(nativeSocket.exists())
         assertFalse(pid.exists())
         assertFalse(core.exists())
         assertFalse(lock.exists())

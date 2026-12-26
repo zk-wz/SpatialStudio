@@ -49,9 +49,6 @@
     <string name="management_contact_repository" translatable="false">https://github.com/zk-wz/SpatialStudio</string>
     <string name="management_version_title">App versions</string>
     <string name="management_font_help">Set the base size and rendering scale of text, icons, and controls in Linux apps. Changes apply after restarting.</string>
-    <string name="management_font_large">Large (%1$d%%)</string>
-    <string name="management_font_medium">Medium (%1$d%%)</string>
-    <string name="management_font_small">Small (%1$d%%)</string>
     <string name="management_restart">Restart app</string>
     <string name="management_restart_help">Restart closes all running apps. Save your files first.</string>
     <string name="management_restarting">Restarting Spatial Studio</string>
@@ -63,13 +60,11 @@
     <string name="management_settings_unsaved">Could not save settings</string>
     <string name="management_stop_unconfirmed">Apps have not finished closing</string>
     <string name="management_restart_failed">Could not restart. Try again.</string>
-    <string name="management_file_help">Allow Linux apps to open, save and manage documents and media on this device.</string>
-    <string name="management_status_prefix">"Status: "</string>
-    <string name="management_granted">Allowed</string>
-    <string name="management_not_granted">Not allowed</string>
-    <string name="management_manage_access">Manage access</string>
-    <string name="management_allow_access">Allow access</string>
-    <string name="management_refresh_status">Refresh status</string>
+    <string name="management_access_heading">Permissions</string>
+    <string name="management_access_granted">Granted</string>
+    <string name="management_access_not_granted">Not granted</string>
+    <string name="management_manage_access">Adjust permissions</string>
+    <string name="management_allow_access">Allow</string>
     <string name="management_file_locations">File locations</string>
     <string name="management_file_paths_help">Use these paths in Linux apps to access device files:</string>
     <string name="management_version_help">Spatial Studio is the app version. App Center identifies the app list and installation configuration.</string>
@@ -205,8 +200,6 @@
     <string name="management_wheel_windows">Windows</string>
     <string name="management_wheel_mac">Mac</string>
     <string name="management_touchpad_scroll">Scrolling speed</string>
-    <string name="management_scroll_slower">Slower</string>
-    <string name="management_scroll_faster">Faster</string>
     <string name="management_scroll_percent">%1$d%%</string>
     <string name="management_input_method">Input method</string>
     <string name="management_input_system">PICO input method</string>
@@ -217,8 +210,6 @@
     <string name="management_input_toggle_tip">Tip: Ctrl + Space switches Chinese and English.</string>
     <string name="management_touchpad">Touchpad</string>
     <string name="management_input_size_title">Candidate size</string>
-    <string name="management_input_smaller">Smaller</string>
-    <string name="management_input_larger">Larger</string>
     <string name="management_reset_default">Reset</string>
     <string name="management_font_restart_notice">Restart the app to apply.</string>
     <string name="management_hand_protection_help">When enabled, eye-hand clicks inside windows are disabled, without affecting external elements such as title bars.</string>
@@ -279,7 +270,13 @@
     <string name="status_store_redownload_failed">The downloaded archive still cannot be parsed. Check the application source.</string>
     <string name="management_back_about">Back to About</string>
     <string name="management_microphone">Microphone</string>
-    <string name="management_microphone_help">Linux apps share microphone access. Capture starts only when an app records while SpatialStudio is in the foreground. Change access in system app permissions.</string>
+    <string name="management_microphone_volume">Volume</string>
+    <string name="management_microphone_test">Microphone test</string>
+    <string name="management_microphone_start">Start test</string>
+    <string name="management_microphone_stop_recording">Stop recording</string>
+    <string name="management_microphone_stop_playing">Stop playback</string>
+    <string name="management_microphone_seconds">%1$ds</string>
+    <string name="management_microphone_test_failed">Test failed</string>
     <string name="store_pin_add">Add shortcut</string>
     <string name="store_pin_added">Shortcut added</string>
     <string name="store_shortcut_name">App name</string>
