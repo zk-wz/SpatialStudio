@@ -59,6 +59,9 @@ class GuestAppLauncher(
     @Volatile private var audioComponent: GuestAudioComponent? = null
     private var audioLaunch: GuestServiceLaunch? = null
     private var readyAudio: GuestProcess? = null
+    // Threaded xz workers hit SIGSYS on set_robust_list under the inherited filters.
+    // XZ_DEFAULTS leaves explicit application options and command-line flags in control.
+    private val userToolDefaults = mapOf("XZ_DEFAULTS" to "-T1")
     private val busCommand = sessionBusCommand()
     private val sessionBus = GuestSessionBus(
         sessionIdentity = supervisor::runningSessionIdentity,
@@ -68,6 +71,7 @@ class GuestAppLauncher(
         start = {
             val service = supervisor.launchService(
                 busCommand, buildMap {
+                    putAll(userToolDefaults)
                     put("XDG_RUNTIME_DIR", "/run/spatialdesktop")
                     // Activated processes inherit the same client ABI and PCM as direct launches.
                     supervisor.guestAudioComponent()?.configureClient(this)
@@ -270,6 +274,7 @@ class GuestAppLauncher(
                     }
                 }
                 val env = buildMap {
+                    putAll(userToolDefaults)
                     putAll(waylandEnv)
                     putAll(environment)
                     putAll(extraEnv)

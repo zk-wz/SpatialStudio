@@ -27,3 +27,6 @@
 
 2026-12-06 当前呈现调整：按用户要求关闭统一 SHOW_DEBUG_POPUPS 开关，后台准备、实际就绪检查与阶段日志保持；以后不要求启动弹窗可见。Debug 组装及仅安装通过，待用户手动确认启动不再显示阶段提示。见[本轮整理 Plan](../navigation/SHARED-HOME-SETTINGS-CLEANUP-PLAN.md)。
 
+## 应用启动时的后台归档
+
+按[用户应用的 XZ 默认值](../../design/platform/runtime/execution.md#用户应用的-xz-默认值)在普通启动及会话总线激活时传入系统默认值。用[多块归档对照](../../evidence/development/chatgpt.md#主运行环境重复下载)定位失败，安装自用版后通过应用中心正常启动，核对下载、列包、解压和下次启动是否复用，区分后台流量和实时语音听感。
