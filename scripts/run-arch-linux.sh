@@ -7,9 +7,9 @@ writable=
 recipe=$1
 shift
 [[ -f "$recipe" && $(realpath -- "$recipe") == "$PWD/$recipe" ]] || exit 2
-if [[ -f /.dockerenv && $PWD == /work ]]; then
+if [[ -f /.dockerenv && $PWD == "${SBK_WORKSPACE:-/work}" ]]; then
     # Already in the unprivileged SpatialBuildKit worker; never mount a Docker socket.
-    export REPO_DIR=/work
+    export REPO_DIR="$PWD"
     exec bash "$recipe" "$@"
 fi
 

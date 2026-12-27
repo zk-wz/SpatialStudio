@@ -26,7 +26,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: write
-    uses: zk-wz/SpatialBuildKit/.github/workflows/android.yml@58a42fe8937846f5f70b16da5a7188a6b6e4d080
+    uses: zk-wz/SpatialBuildKit/.github/workflows/android.yml@3cfdf560f7fd8d24b77305e003cf3eb9090ec0c2
     with:
       components: ${{ inputs.components || '' }}
       rebuild: ${{ inputs.rebuild || false }}
