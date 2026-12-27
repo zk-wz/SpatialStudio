@@ -43,7 +43,7 @@
       "chatgpt"
     ]
   },
-  "adaptation": "2026-10-15用户明确接受仅关闭本应用Electron图形沙箱；保留官方ARM64 payload与命令链接，使用原生Wayland/ANGLE GLES；Android宿主UID与SELinux边界保持，Codex本地命令沙箱保持原配置，隔离命令能力仍待定位",
+  "adaptation": "2026-10-15 用户明确接受仅关闭本应用 Electron 图形沙箱。保留官方 ARM64 主程序与命令链接，使用原生 Wayland/ANGLE GLES。Android 宿主 UID、SELinux 边界与 Codex 本地命令沙箱保持原配置，隔离命令能力仍待定位。从 26.1218.51550-1 起在制包时调整主对话语音失焦后的自动浮窗。",
   "extraPackages": [],
   "display": [
     {
@@ -58,7 +58,8 @@
       "softwareVersions": {
         "26.1007.71326-2": "26.1007.71326",
         "26.1007.71326-3": "26.1007.71326",
-        "26.1209.32027-1": "26.1209.32027"
+        "26.1209.32027-1": "26.1209.32027",
+        "26.1218.51550-1": "26.1218.51550"
       },
       "name": "ChatGPT",
       "attributes": {

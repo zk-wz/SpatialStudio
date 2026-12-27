@@ -10,6 +10,7 @@ import re
 import shlex
 import subprocess
 import tarfile
+import tempfile
 import zipfile
 
 from recipes import digest, inside
@@ -141,7 +142,7 @@ def patch_zip_text(data, entry):
 
 
 def apply_payload_patches(stage, lock, directory):
-    """仅应用配方锁定的文本修订；每个文件同时核对原始与结果hash。"""
+    """Apply the locked text patches only after every target has matched."""
     pending = {}
     for row in lock.get('patches', []):
         patch = directory / row['file']
@@ -187,15 +188,21 @@ def apply_payload_patches(stage, lock, directory):
             if (not isinstance(entry, dict)
                     or set(entry) - {'beforeSha256'} != {'path', 'members'}
                     or not isinstance(entry['path'], str)
-                    or not re.fullmatch(r'usr/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+\.(?:ja|zip|jar)', entry['path'])
+                    or not re.fullmatch(r'usr/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+\.(?:ja|zip|jar|asar)', entry['path'])
                     or any(p in ('.', '..') for p in Path(entry['path']).parts)
                     or entry['path'] == lock['build']['primaryBinary']):
-                raise ValueError('厂商ZIP补丁文件声明无效')
+                raise ValueError('厂商归档补丁文件声明无效')
             path = stage / entry['path']
             if (path in pending or not path.resolve().is_relative_to(stage.resolve()) or path.is_symlink() or (not path.is_file()) or (path.stat().st_size > 128 * 1024 * 1024)):
-                raise ValueError('厂商ZIP补丁原文件漂移或越界')
-            data = patch_zip_text(path.read_bytes(), entry)
-            pending[path] = data
+                raise ValueError(f'厂商归档补丁原文件漂移或越界，检查 {patch.name}')
+            if path.suffix == '.asar':
+                rule, = entry['members']
+                with tempfile.TemporaryDirectory(dir=stage.parent) as work:
+                    subprocess.run(['node', Path(__file__).with_name('asar_text.cjs'), path.resolve(), patch.name],
+                                   input=json.dumps(rule), text=True, cwd=work, check=True)
+                    pending[path] = (Path(work) / 'app.asar').read_bytes()
+            else:
+                pending[path] = patch_zip_text(path.read_bytes(), entry)
     for path, data in pending.items():
         path.write_bytes(data)
 

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 2,
+  "files": [],
+  "archives": [
+    {
+      "path": "usr/lib/chatgpt/resources/app.asar",
+      "members": [
+        {
+          "pattern": "!([\\w$]+)\\.isEligible\\s*&&(?=[^{};]*?(?<![\\w$.])\\1\\.surface\\b)",
+          "replacement": "$&$1.surface!==\"main-thread\"&&"
+        }
+      ]
+    }
+  ]
+}

@@ -7,7 +7,7 @@
 截至 2026-12-25，[工作台源码](../../versions/manifest.json)为 1.3.0（versionCode 6），Spatial SDK 6.3.4。1.0 已发布；这里记录仓库与供给状态，不能据此推断商店已上架某一版。操作变化见[更新日志](../guides/CHANGELOG.md)。
 
 - 通用运行环境的[目标版本](../../versions/environment-patches.json)为 `261222`；从 `261215` 升级只需要约 20 KiB 的 sudo 补丁。[Wine 扩展](../../versions/wine-patches.json)保持 `261215`，按需安装。基础 rootfs 保持原版本，不用清空 HOME。
-- [1.3.0 目录与应用安装](../plans/distribution/APP-CENTER-OTA-PLAN.md)已在本地完成 Debug 构建。1.3.0 目录已发布，2026-12-26 更新至 WPS 修订 3，设备弹窗交互待复验。
+- [1.3.0 目录与应用安装](../plans/distribution/APP-CENTER-OTA-PLAN.md)已在本地完成 Debug 构建。公开目录于 2026-12-26 更新至 WPS 修订 3，12 月 27 日更新至 [ChatGPT 26.1218.51550-1](../plans/distribution/APP-CENTER-OTA-PLAN.md#chatgpt-语音切窗)。目录回读通过，用户已复验 [ChatGPT 语音切窗](../evidence/development/chatgpt.md#语音通话切换窗口)。WPS 弹窗待真机复验。
 - [应用中心 OTA](../design/platform/APP-CENTER-OTA.md) 的 1.2.0 目录来自 1.1.2，服务目标为 1.2。已回读 23 个入口、21 个归档，条件请求返回 304。1.1.2 原目录未变。默认、1.0、1.1、1.1.1 目录不提供微信，已安装数据不因目录更新而移除。
 - 会话和图形链见[四层架构](../design/ARCHITECTURE.md)。SRT 是产品运行时；早期 PRoot 数据只用于对照。已完成的基础建设不再决定后续工作的排期。
 

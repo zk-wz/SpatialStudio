@@ -51,6 +51,7 @@
 - [实时通话双向卡顿](chatgpt.md#实时通话双向卡顿)和[实际通话的接收统计](chatgpt.md#实际通话的接收统计)
 - [主运行环境重复下载](chatgpt.md#主运行环境重复下载)
 - [实时通话中的受控下载实验](chatgpt-traffic.md)
+- [语音通话切换窗口](chatgpt.md#语音通话切换窗口)
 
 ## [ChatGPT 加载与拖选延迟](latency.md)
 
