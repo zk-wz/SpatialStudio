@@ -1,5 +1,5 @@
 repository = "zk-wz/SpatialStudio"
-kit = "c3e111ab657135a2367aa270aa458705e2989919"
+kit = "58a42fe8937846f5f70b16da5a7188a6b6e4d080"
 android = "SpatialStudio"
 producer_inputs = [
     "native", "upstream", "versions", "environment-patches", "wine-patches",
@@ -17,8 +17,8 @@ producer_inputs = [
 ]
 
 [release]
-tag = "components-28c3e53d92a5bf275c743aa0ba0702f0d6b939d9"
-manifest_sha256 = "406e74a2c09baa9374091df1454ef87a229db96ede8283ab05add765abeaf6f4"
+tag = "components-86b8ab00b91fc29dc20202736db667fed98a01b1"
+manifest_sha256 = "193e07e6f34bf412804ed139e21fe53eaefb54b7da45f2e63d9da827e1b0b131"
 
 [[asset]]
 name = "arm-sysroot.tar.zst"

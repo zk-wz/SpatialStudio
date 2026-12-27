@@ -10,7 +10,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
-pin = tomllib.loads((ROOT / 'spatial-build.toml').read_text())['kit']
+pin = tomllib.loads((ROOT / 'spatial-build.toml').read_text(encoding='utf-8'))['kit']
 if not re.fullmatch('[0-9a-f]{40}', pin):
     raise SystemExit('Expected a full SpatialBuildKit commit ID')
 
@@ -36,4 +36,7 @@ if not matches(kit):
                 source.rename(kit)
     if not matches(kit):
         raise SystemExit(f'Unexpected build kit checkout: {kit}')
-os.execv(sys.executable, [sys.executable, str(kit / 'sbk'), *sys.argv[1:]])
+command = [sys.executable, str(kit / 'sbk'), *sys.argv[1:]]
+if os.name == 'nt':
+    sys.exit(subprocess.call(command))
+os.execv(sys.executable, command)
