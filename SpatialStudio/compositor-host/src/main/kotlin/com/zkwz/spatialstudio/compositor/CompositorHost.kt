@@ -52,6 +52,7 @@ class CompositorHost(
     private val windowHost: SpatialWindowHost,
     private val config: CompositorStartConfig,
     private val xkbManager: XkbManager,
+    private val guestRecording: () -> Boolean,
     /** Supervisor launch lookup by guest pid (null pid = unknown). */
     private val launchLookup: (Int) -> String? = { null },
     /** Escalation terminus: stop a launch by id (idempotent in the supervisor). */
@@ -452,7 +453,7 @@ class CompositorHost(
                 if (ok) {
                     _state.value = CompositorState.Running
                     val fifo = java.io.File(config.socketDir, "audio.pcm")
-                    audioSink = AudioSink(fifo, outputSpectrum).also { it.start() }
+                    audioSink = AudioSink(fifo, outputSpectrum, guestRecording).also { it.start() }
                     StructuredLog.event(
                         LogLevel.INFO, Component.NATIVE_BRIDGE, Events.COMPOSITOR_START,
                         result = "ok", fields = mapOf("call" to "compositorStart"),

@@ -27,6 +27,8 @@ class MicrophoneAccess(
     private val source = MicrophoneSource(File(application.filesDir, "linux/runtime")) {
         settings.snapshot.value.values.microphoneVolumePercent
     }
+    val guestRecording: Boolean get() = source.guestRecording
+
     suspend fun test(stopRecording: kotlinx.coroutines.Deferred<Unit>, progress: (Boolean, Int, Int) -> Unit) =
         source.test(stopRecording, progress)
 

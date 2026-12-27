@@ -48,6 +48,8 @@
 - [Next 启动 ChatGPT 期间低内存退出](chatgpt.md#next-启动-chatgpt-期间低内存退出)
 - [ChatGPT 组织设置读取失败](chatgpt.md#chatgpt-组织设置读取失败)
 - [ChatGPT 麦克风请求失败](chatgpt.md#chatgpt-麦克风请求失败)
+- [实时通话双向卡顿](chatgpt.md#实时通话双向卡顿)和[实际通话的接收统计](chatgpt.md#实际通话的接收统计)
+- [实时通话中的受控下载实验](chatgpt-traffic.md)
 
 ## [ChatGPT 加载与拖选延迟](latency.md)
 

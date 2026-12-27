@@ -561,7 +561,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
                     }
                 },
             )
+            val microphone = MicrophoneAccess(this, supervisor, appScope, settings)
             val compositorHost = com.zkwz.spatialstudio.compositor.CompositorHost(
+                guestRecording = { microphone.guestRecording },
                 windowHost = windowHost,
                 config = com.zkwz.spatialstudio.compositor.CompositorStartConfig(
                     socketDir = File(filesDir, "linux/runtime").absolutePath,
@@ -737,7 +739,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider, com.zkwz.sp
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
                 fileAccess = com.zkwz.spatialstudio.storage.createFileAccess(this),
-                microphone = MicrophoneAccess(this, supervisor, appScope, settings),
+                microphone = microphone,
                 resourceCache = resourceCache,
                 recentApps = recentApps,
                 recentFiles = recentFiles,

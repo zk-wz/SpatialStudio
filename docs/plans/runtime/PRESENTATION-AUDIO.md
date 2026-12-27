@@ -25,3 +25,11 @@
 按[权限按钮与滑条布局](../../design/desktop/experience/continuity.md#linux-应用麦克风)将已授权按钮改为「调整权限」，将音量滑条和刻度行从 420 dp 调至 600 dp，保持系统权限入口和拖动逻辑。
 
 按[共享与沉浸设置](../../design/desktop/experience/spaces.md)复用音量滑条，替换滚动速度、候选大小的增减按钮及应用界面大小的三档按钮。按各自范围定位刻度和标注，保持原保存入口与重启提示。
+
+## 实时通话双向音频
+
+按[Linux 应用麦克风](../../design/desktop/experience/continuity.md#linux-应用麦克风)，保留单一音频图、现有授权与试音互斥。采集改为独立线程，缩短读取批次，调整 Pulse 最小请求和图周期。启动和断流时重新积累余量，限制积压，区分采集丢帧、补静音和 Android 播放欠载。用自用版复核实际优先级，结合用户实时通话核对缓冲趋势和停止释放。暂不引入重采样。
+
+### 通话静音期间恢复播放余量
+
+按[双向音频设计](../../design/desktop/experience/continuity.md#linux-应用麦克风)，从现有采集所有者传递录音状态，按图周期读取混音。参考 [AudioTrack](https://developer.android.com/reference/android/media/AudioTrack) 的已提交帧与播放头差值，限定静音补入量，统计实际补入帧。检查固定容量、非阻塞写入、半帧保留、重建与采集结束。后续验收区分本地欠载和 [WebRTC 接收补音](../../evidence/development/chatgpt.md#实际通话的接收统计)，不得用前者改善代替实际听感。

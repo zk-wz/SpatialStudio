@@ -29,6 +29,7 @@ enum class Component(val id: String) {
  */
 object Events {
     const val MICROPHONE = "microphone"
+    const val AUDIO_PLAYBACK = "audio_playback"
     const val SHARED_HOME_ARTWORK = "shared_home_artwork"
     const val SPATIAL_ENVIRONMENT = "spatial_environment"
     const val WORKSPACE_PRESENTATION = "workspace_presentation"

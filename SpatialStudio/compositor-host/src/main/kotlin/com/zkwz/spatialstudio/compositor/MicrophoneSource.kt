@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.FileObserver
+import android.os.Process
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
@@ -15,11 +16,14 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import java.io.DataInputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.ShortBuffer
+import java.util.concurrent.Executors
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -39,9 +43,10 @@ class MicrophoneSource(private val runtime: File, private val volumePercent: () 
     private val input = Mutex()
     private val testSession = Mutex()
     private var recorder: AudioRecord? = null
-    private var guestRecording = false
+    @Volatile var guestRecording = false
+        private set
     private var testClip: ByteBuffer? = null
-    private val pcm = ByteArray(1920) // 20 ms at 48 kHz, mono signed 16-bit
+    private val pcm = ByteArray(960) // 10 ms at 48 kHz, mono signed 16-bit
     private val samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
     private val endpoint = File(runtime, "microphone.sock")
 
@@ -68,7 +73,11 @@ class MicrophoneSource(private val runtime: File, private val volumePercent: () 
                     socket.sendBufferSize = 64 * 1024
                     report("connected")
                     stage = "capture"
-                    handleCapture(socket)
+                    // Never change the priority of a shared coroutine worker.
+                    Executors.newSingleThreadExecutor { task -> Thread(task, "spatial-mic") }
+                        .asCoroutineDispatcher().use { dispatcher ->
+                            withContext(dispatcher) { handleCapture(socket) }
+                        }
                     report("disconnected")
                 }
             } catch (cancelled: CancellationException) {
@@ -114,6 +123,13 @@ class MicrophoneSource(private val runtime: File, private val volumePercent: () 
     }
 
     private suspend fun handleCapture(socket: LocalSocket) {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+        } catch (_: SecurityException) {
+            report("priority_inherited")
+        }
+        val control = DataInputStream(socket.inputStream)
+        var droppedFrames = 0L
         val poll = StructPollfd().apply { fd = socket.fileDescriptor }
         val descriptors = arrayOf(poll)
         try {
@@ -129,11 +145,24 @@ class MicrophoneSource(private val runtime: File, private val volumePercent: () 
                 val events = poll.revents.toInt()
                 if (events and (OsConstants.POLLHUP or OsConstants.POLLERR or OsConstants.POLLNVAL) != 0) break
                 if (events and OsConstants.POLLIN != 0) {
-                    when (socket.inputStream.read()) {
+                    when (control.read()) {
                         -1 -> break
-                        0 -> input.withLock {
-                            guestRecording = false
-                            releaseIfIdle()
+                        0 -> {
+                            input.withLock {
+                                guestRecording = false
+                                releaseIfIdle()
+                            }
+                            // Stop carries five frame/event counters from microphone.c, never audio.
+                            StructuredLog.event(LogLevel.DEBUG, Component.NATIVE_BRIDGE, Events.MICROPHONE,
+                                result = "capture_stats", fields = mapOf(
+                                    "startupFrames" to control.readInt().toUInt().toString(),
+                                    "deliveredFrames" to control.readInt().toUInt().toString(),
+                                    "silenceFrames" to control.readInt().toUInt().toString(),
+                                    "trimmedFrames" to control.readInt().toUInt().toString(),
+                                    "recoveries" to control.readInt().toUInt().toString(),
+                                    "droppedFrames" to droppedFrames.toString()
+                                ))
+                            droppedFrames = 0
                         }
                         1 -> input.withLock {
                             startInput()
@@ -143,8 +172,10 @@ class MicrophoneSource(private val runtime: File, private val volumePercent: () 
                     continue
                 }
                 // Drop late samples under backpressure instead of blocking foreground teardown.
-                if (count > 0 && events and OsConstants.POLLOUT != 0 && currentCoroutineContext().isActive)
-                    socket.outputStream.write(pcm, 0, count)
+                if (count > 0 && currentCoroutineContext().isActive) {
+                    if (events and OsConstants.POLLOUT != 0) socket.outputStream.write(pcm, 0, count)
+                    else droppedFrames += count / 2
+                }
             }
         } finally {
             withContext(NonCancellable) {

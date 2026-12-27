@@ -3,11 +3,16 @@
 #define _GNU_SOURCE
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
+#include <arpa/inet.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
 
 #define ENDPOINT "/run/spatialdesktop/microphone.sock"
+
+enum { STARTUP, DELIVERED, SILENCE, TRIMMED, RECOVERIES, COUNTERS };
+enum { RESERVE = 960 * sizeof(int16_t) }; /* 20 ms at 48 kHz */
 
 struct microphone {
     struct pw_loop *loop;
@@ -15,6 +20,7 @@ struct microphone {
     struct spa_source *peer;
     int fd;
     bool primed;
+    uint32_t stats[COUNTERS];
 };
 
 static void disconnect_host(void *data, int fd, uint32_t mask)
@@ -34,26 +40,51 @@ static void state_changed(void *data, enum pw_stream_state old,
     const uint8_t active = state == PW_STREAM_STATE_STREAMING;
     if (active) {
         mic->primed = false;
+        memset(mic->stats, 0, sizeof(mic->stats));
         /* Discard the tail from a previous recording before requesting new samples. */
         uint8_t tail[4096];
         while (read(mic->fd, tail, sizeof(tail)) > 0) {}
     }
     if (active || old == PW_STREAM_STATE_STREAMING) {
-        if (send(mic->fd, &active, 1, MSG_NOSIGNAL | MSG_DONTWAIT) != 1)
+        /* Start is one byte. Stop also carries aggregate counters in network order. */
+        uint8_t message[1 + COUNTERS * sizeof(uint32_t)] = { active };
+        if (!active) {
+            for (unsigned i = 0; i < COUNTERS; i++) {
+                uint32_t value = htonl(mic->stats[i]);
+                memcpy(message + 1 + i * sizeof(value), &value, sizeof(value));
+            }
+        }
+        size_t size = active ? 1 : sizeof(message);
+        if (send(mic->fd, message, size, MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)size)
             shutdown(mic->fd, SHUT_RDWR);
     }
     if (state == PW_STREAM_STATE_ERROR)
         shutdown(mic->fd, SHUT_RDWR);
 }
 
-/* Leave one 20 ms capture batch in the socket across the first graph read.
- * The graph quantum need not divide the hardware period. Peek only at startup. */
-static bool prime_capture(int fd, uint32_t bytes)
+/* Use the existing nonblocking socket queue as the jitter buffer. Keep
+ * 20-40 ms beyond this graph request; never block the graph on Android. */
+static uint32_t capture(struct microphone *mic, void *dst, uint32_t bytes)
 {
-    enum { batch = 960 * sizeof(int16_t) };
-    uint8_t peek[4 * batch];
-    size_t needed = SPA_MIN(bytes + batch, sizeof(peek));
-    return recv(fd, peek, needed, MSG_PEEK) == (ssize_t)needed;
+    int queued = 0;
+    if (ioctl(mic->fd, FIONREAD, &queued) < 0)
+        return 0;
+    if (!mic->primed) {
+        if ((uint32_t)queued < bytes + RESERVE)
+            return 0;
+        mic->primed = true;
+    }
+    uint8_t stale[4096];
+    while ((uint32_t)queued > bytes + 2 * RESERVE) {
+        size_t excess = queued - bytes - 2 * RESERVE;
+        ssize_t n = read(mic->fd, stale, SPA_MIN(excess, sizeof(stale)));
+        if (n <= 0)
+            break;
+        queued -= n;
+        mic->stats[TRIMMED] += n / 2;
+    }
+    ssize_t n = read(mic->fd, dst, bytes);
+    return n > 0 ? (uint32_t)n : 0;
 }
 
 static void process(void *data)
@@ -65,10 +96,15 @@ static void process(void *data)
     uint32_t frames = SPA_MIN(buffer->requested ?: 480, d->maxsize / 2);
     uint32_t bytes = frames * 2;
     if (d->data) {
-        if (!mic->primed)
-            mic->primed = prime_capture(mic->fd, bytes);
-        ssize_t n = mic->primed ? read(mic->fd, d->data, bytes) : 0;
-        uint32_t filled = n > 0 ? n : 0;
+        uint32_t filled = capture(mic, d->data, bytes);
+        mic->stats[DELIVERED] += filled / 2;
+        if (filled < bytes) {
+            if (mic->primed) {
+                mic->primed = false;
+                mic->stats[RECOVERIES]++;
+            }
+            mic->stats[mic->stats[RECOVERIES] ? SILENCE : STARTUP] += (bytes - filled) / 2;
+        }
         memset((uint8_t *)d->data + filled, 0, bytes - filled);
     }
     d->chunk->offset = 0;
