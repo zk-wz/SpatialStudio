@@ -13,6 +13,7 @@ import sys
 import tarfile
 import time
 import urllib.request
+from recipe_path import version_lock_path
 from recipes import ROOT, recipe, digest, write, build_config, input_snapshot, artifact_matches_recipe, build_inputs, recipe_state, artifact_snapshot_compatible, inside, identifier, standalone_source
 from lib.environment_identity import environment_identity
 
@@ -349,7 +350,7 @@ def main():
     elif lock.get('repackFrom'):
         origin = lock['repackFrom']
         identifier(origin['version'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
-        previous_lock = json.loads((directory / 'versions' / (origin['version'] + '.json')).read_text())
+        previous_lock = json.loads(version_lock_path(directory, origin['version']).read_text())
         if previous_lock['version'] != origin['version']:
             raise ValueError('重封装前修订身份改变')
         desktop_only = bool(lock.get('desktopEntries')) and standalone_source(lock)

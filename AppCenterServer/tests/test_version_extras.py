@@ -21,7 +21,7 @@ class VersionExtraPackagesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tmp', prefix='version-extras.') as directory:
             root = Path(directory)
             shutil.copytree(ROOT / 'AppCenterServer/apps/remmina', root / 'remmina', ignore=shutil.ignore_patterns('workspace'))
-            path = root / 'remmina/versions/1:1.4.43-3-input2.json'
+            path = root / 'remmina/versions/1_1.4.43-3-input2.json'
             lock = json.loads(path.read_text())
             _, app, _ = recipe('remmina', lock['version'], root)
             self.assertEqual(app['management']['installPackages'], ['remmina', 'libvncserver', 'spatialdesktop-app-entries'])

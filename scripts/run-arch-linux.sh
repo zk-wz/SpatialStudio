@@ -64,8 +64,11 @@ if [[ ! -S /var/run/docker.sock && -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-}
         AppCenterServer/apps/tools/solve-bundle.sh|AppCenterServer/apps/tools/update-bundle-db.sh|AppCenterServer/scripts/desktop-audit-stream.sh)
             domain=arch ;;
         AppCenterServer/apps/*/compile*.sh)
-            if [[ -n ${1:-} && -f ${recipe%/*}/versions/$1.json ]]; then
-                domain=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("build",{}).get("executor",""))' "${recipe%/*}/versions/$1.json")
+            if [[ -n ${1:-} ]]; then
+                lock_path=$(python3 AppCenterServer/apps/tools/recipe_path.py "${recipe%/*}" "$1")
+                if [[ -f $lock_path ]]; then
+                    domain=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("build",{}).get("executor",""))' "$lock_path")
+                fi
             fi ;;
     esac
     if [[ $domain == linux-host || $domain == arch ]]; then

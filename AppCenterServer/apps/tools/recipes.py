@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from recipe_path import version_lock_path
 
 ROOT = Path(__file__).resolve().parents[3]
 APPS = ROOT / 'AppCenterServer/apps'
@@ -179,7 +180,7 @@ def recipe(name, version, apps_root=APPS):
     identifier(version, r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
     directory = inside(name, apps_root)
     app = read(directory / 'app.json')
-    lock = read(directory / 'versions' / (version + '.json'))
+    lock = read(version_lock_path(directory, version))
     if app['schemaVersion'] != 1 or lock['schemaVersion'] != 1 or app['id'] != name or lock['version'] != version:
         raise ValueError('配方schema或身份不一致')
     identifier(app['packageName'])

@@ -13,7 +13,8 @@ mkdir -p "$build_dir/generated" "$work/tmp"
 export TMPDIR="$work/tmp"
 python3 "$app_dir/check-source.py" "$source_dir" --patch "$app_dir/patches/0001-check-proc-filesystem.patch"
 python3 "$app_dir/test-startup-check.py" "$source_dir" "$build_dir/checks"
-python3 - "$work" "$app_dir/versions/$version.json" <<'PY'
+lock_path=$(python3 "$app_dir/../tools/recipe_path.py" "$app_dir" "$version")
+python3 - "$work" "$lock_path" <<'PY'
 import json
 from pathlib import Path
 import subprocess

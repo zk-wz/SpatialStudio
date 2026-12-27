@@ -132,7 +132,7 @@ class RecipeTest(unittest.TestCase):
             recipe('gimp', '3.2.6-2', self.root)
 
     def test_repository_dependency_locks_reject_unsafe_or_ambiguous_inputs(self):
-        path = self.root / 'remmina/versions/1:1.4.43-3-rdp1.json'
+        path = self.root / 'remmina/versions/1_1.4.43-3-rdp1.json'
         original = json.loads(path.read_text())
         invalid = [('name', '../freerdp'), ('filename', '../package.pkg.tar.xz'),
                    ('source', 'http://example.org/package.pkg.tar.xz'),

@@ -17,7 +17,11 @@ class GlycinPrepareTests(unittest.TestCase):
     def test_patch_in_nested_git_worktree_reaches_compiled_crate(self):
         (ROOT / 'tmp').mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as temporary:
-            app = Path(temporary)
+            app = Path(temporary) / 'glycin'
+            app.mkdir()
+            tools = app.parent / 'tools'
+            tools.mkdir()
+            shutil.copyfile(ROOT / 'AppCenterServer/apps/tools/recipe_path.py', tools / 'recipe_path.py')
             script = app / 'prepare-build.py'
             shutil.copyfile(ROOT / 'AppCenterServer/apps/glycin/prepare-build.py', script)
             work = app / 'workspace/test'

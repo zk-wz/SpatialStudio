@@ -2,9 +2,12 @@
 """Validate and extract official GNOME and registry sources; apply the shared-backend patch."""
 import hashlib,json,pathlib,shutil,subprocess,sys,tarfile,urllib.request
 app=pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(app.parent / 'tools'))
+from recipe_path import version_lock_path
+
 work=app/'workspace'/sys.argv[1]
 source=work/'source'
-lock=json.loads((app/'versions'/f'{sys.argv[1]}.json').read_text())
+lock = json.loads(version_lock_path(app, sys.argv[1]).read_text())
 for name in lock['build']['proxySources']:
     p=app/name
     if not p.resolve().is_relative_to(app.resolve()) or not p.is_file():

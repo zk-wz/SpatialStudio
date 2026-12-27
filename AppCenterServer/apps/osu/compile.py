@@ -5,10 +5,13 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent / 'tools'))
+from recipe_path import version_lock_path
 
 
 def validate_publish(path):
@@ -38,7 +41,7 @@ def main():
     parser.add_argument('version')
     parser.add_argument('--reuse-publish', type=Path)
     args = parser.parse_args()
-    lock = json.loads((HERE / 'versions' / (args.version + '.json')).read_text())
+    lock = json.loads(version_lock_path(HERE, args.version).read_text())
     work = HERE / 'workspace' / args.version
     build = work / 'build'
     product = build / 'app'

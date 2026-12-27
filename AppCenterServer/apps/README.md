@@ -14,7 +14,7 @@ apps/
     app.json                        # 应用身份、描述、启动和安装/卸载规则
     AGENTS.md                       # 有专属改动时概述原因并链接细节；否则不创建
     launch.md                       # 复杂启动/套件契约需要时提供
-    versions/<配方版本>.json          # 来源URL/hash、包版本、构建与补丁锁
+    versions/<版本文件名>.json        # 来源URL/hash、包版本、构建与补丁锁
     build.sh <配方版本>               # 生成具名版本tar.gz与bundle-artifact.json，标准pkg仅作内部输入
     check-source.py                 # 需要补丁时检查上游关键特征
     compile.sh                      # 源码编译命令
@@ -119,7 +119,7 @@ python3 AppCenterServer/apps/tools/generate_client.py \
 
 ## 维护应用版本
 
-在应用目录添加版本锁，使用 `build.sh <版本>` 构建指定版本。
+在应用目录添加版本锁。用 `python3 AppCenterServer/apps/tools/recipe_path.py AppCenterServer/apps/mpv '1:0.41.0-6'` 可得到 [版本锁路径](mpv/versions/1_0.41.0-6.json)。文件名只用英文字母、数字、点、短横线和下划线，具体映射见[清单与版本锁](../docs/plan.md#客户端版本清单与资源生成)。`build.sh <版本>` 和清单使用原始版本号。
 先核对补丁理由、上游相关函数/配置及检查工具，再运行 `git apply --check`。
 上游已提供对应能力时移除不必要的补丁；源码漂移时只调整必要位置，不忽略失败。
 同一上游版本修改补丁或编译选项也提升包修订号，不覆盖已发布安装包。

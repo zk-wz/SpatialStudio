@@ -15,6 +15,8 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent / 'tools'))
+from recipe_path import version_lock_path
 
 
 def sha(path):
@@ -60,7 +62,7 @@ def unzip(archive, destination):
 
 def main():
     version = sys.argv[1]
-    lock = json.loads((HERE / 'versions' / (version + '.json')).read_text())
+    lock = json.loads(version_lock_path(HERE, version).read_text())
     inputs = json.loads((HERE / lock['build'].get('toolchainLock', 'locks/build-inputs.json')).read_text())
     template = lock['build'].get('runtimeTemplate', 'locks/runtime-pnpm.yaml')
     node_dir = inputs['node']['filename'].removesuffix('.tar.gz')

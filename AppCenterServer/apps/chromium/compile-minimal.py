@@ -2,7 +2,17 @@
 """从锁定官方源码及已应用补丁编译；CIPD和工具chain由固定DEPS解析。"""
 import argparse,hashlib,json,os,shutil,subprocess,sys,zipfile,urllib.request
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('version');p.add_argument('--jobs',type=int,default=24);a=p.parse_args();app=Path(__file__).resolve().parent;work=app/'workspace'/a.version;lock=json.loads((app/'versions'/f'{a.version}.json').read_text());source=work/'source'
+app = Path(__file__).resolve().parent
+sys.path.insert(0, str(app.parent / 'tools'))
+from recipe_path import version_lock_path
+
+p = argparse.ArgumentParser()
+p.add_argument('version')
+p.add_argument('--jobs', type=int, default=24)
+a = p.parse_args()
+work = app / 'workspace' / a.version
+lock = json.loads(version_lock_path(app, a.version).read_text())
+source = work / 'source'
 def sha(p):return hashlib.file_digest(p.open('rb'),'sha256').hexdigest()
 for row in lock['patches']:
  subprocess.run([sys.executable,str(app/'check-source.py'),str(source),'--patch',str(app/row['file'])],check=True)

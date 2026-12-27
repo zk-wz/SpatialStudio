@@ -8,7 +8,8 @@ llvm="${ANDROID_NDK_HOME:?}/toolchains/llvm/prebuilt/linux-x86_64/bin"
 crt=$(aarch64-linux-gnu-gcc -print-file-name=crtbeginS.o)
 [[ -f "$crt" && -f "$sysroot/.recipe-input.json" && -d "$work/source" ]]
 export CARGO_HOME="$work/cargo-home"
-RUSTUP_TOOLCHAIN=$(jq -er .build.rustVersion "$app_dir/versions/$1.json")
+lock_path=$(python3 "$app_dir/../tools/recipe_path.py" "$app_dir" "$1")
+RUSTUP_TOOLCHAIN=$(jq -er .build.rustVersion "$lock_path")
 export RUSTUP_TOOLCHAIN
 rustc=$(rustup which rustc)
 rust=${rustc%/*}
@@ -18,10 +19,10 @@ export MOZBUILD_STATE_PATH="$work/mozbuild"
 export MACH_BUILD_PYTHON_NATIVE_PACKAGE_SOURCE=pip
 export MOZ_NOSPAM=1
 mkdir -p "$TMPDIR" "$XDG_CACHE_HOME" "$MOZBUILD_STATE_PATH" "$work/host-tools"
-python3 - "$app_dir" "$work" "$1" <<'PY'
+python3 - "$work" "$lock_path" <<'PY'
 import hashlib,json,pathlib,tarfile,urllib.request,subprocess,sys
-app,w,version=pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2]),sys.argv[3]
-lock=json.loads((app/'versions'/f'{version}.json').read_text())
+w, lock_path = map(pathlib.Path, sys.argv[1:])
+lock = json.loads(lock_path.read_text())
 node=lock['build']['node']; p=w/'host-tools'/node['filename']
 if not p.exists():
     with urllib.request.urlopen(node['url'],timeout=60) as r,p.open('wb') as f:

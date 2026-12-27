@@ -16,7 +16,8 @@ unset LD_LIBRARY_PATH LD_PRELOAD CFLAGS CPPFLAGS LDFLAGS
 mkdir -p "$HOME" "$TMPDIR" "$XDG_CACHE_HOME"
 # wayland-protocols是构建输入XML，取项目Arch工具链的固定包版本并记录。
 protocol_version="$(pacman -Q wayland-protocols | cut -d ' ' -f 2)"
-expected="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["build"]["waylandProtocolsVersion"])' "$app_dir/versions/$version.json")"
+lock_path=$(python3 "$app_dir/../tools/recipe_path.py" "$app_dir" "$version")
+expected="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["build"]["waylandProtocolsVersion"])' "$lock_path")"
 [[ "$protocol_version" == "$expected" ]] || { echo 'wayland-protocols构建版本漂移'; exit 1; }
 cp -a /usr/share/wayland-protocols "$sysroot/usr/share/"
 cp /usr/share/pkgconfig/wayland-protocols.pc "$sysroot/usr/share/pkgconfig/"

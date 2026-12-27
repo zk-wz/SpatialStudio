@@ -39,7 +39,7 @@
   - 依赖：SRV-A2-006、SRV-A2-007
   - 验收：版本锁固定附加官方包与签名hash、架构/体积/许可证；只增加明确依赖，保持已有非入口包和签名字节；先完成指定release的签名发布，再切换服务与客户端配置。
   - 进展：2026-10-07｜完成：Remmina新增FreeRDP 2:3.32.1-1及六个官方依赖；保留360个已有非入口包及签名字节，12个完整合集统一数据库核验通过；78项服务端测试通过，旧厂商依赖锁保持兼容，未完成发布时不提前切换来源。
-  - 证据：[Remmina版本锁](../../apps/remmina/versions/1:1.4.43-3-rdp1.json)；[冻结输入测试](../../tests/test_repository_inputs.py)；[配方校验](../../tests/test_recipes.py)；[本地操作](../local-testing.md)
+  - 证据：[Remmina版本锁](../../apps/remmina/versions/1_1.4.43-3-rdp1.json)；[冻结输入测试](../../tests/test_repository_inputs.py)；[配方校验](../../tests/test_recipes.py)；[本地操作](../local-testing.md)
 
 - [x] `SRV-A2-022` 初始软件自动准备离线仓库
   - 状态：已完成

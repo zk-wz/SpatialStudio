@@ -129,6 +129,7 @@ Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终�
 - `clientVersion` 必须与文件名一致，不能用一个全局名单表示多个客户端版本。
 - `apps` 中每个入口分别保存 `appId`、配方名称和支持的安装包 `version`。
 - `recipeVersion` 仅在源码/配方版本与安装包版本不同时填写，用于选择版本锁文件。
+- 配方版本决定[版本锁路径](../apps/tools/recipe_path.py)。[Arch 的 epoch](https://man.archlinux.org/man/PKGBUILD.5.en) 参与版本比较，其中的冒号是 [Windows 文件名禁用字符](https://learn.microsoft.com/zh-cn/windows/win32/fileio/naming-a-file)。仅在文件名中将数字前的冒号写成 `_`，例如 `1:0.41.0-6` 对应 [1_0.41.0-6.json](../apps/mpv/versions/1_0.41.0-6.json)。为避免重名，原有下划线写成 `__`，加号写成 `_plus_`，其他冒号写成 `_colon_`。版本锁内的原始版本仍须与清单完全一致，包身份、下载地址和发布记录沿用原值。
 - 套件入口各自列出，版本必须一致；构建时按软件包合并，不重复生成套件包。
 - `entryPolicy.entries`保存辅助入口隐藏规则，包含desktopId/name/exec/reason/packageName/version；
   `visibleEntries` 保存内置入口显示规则，包含 desktopId、reason、packageName 与 version。图标取应用配方。
