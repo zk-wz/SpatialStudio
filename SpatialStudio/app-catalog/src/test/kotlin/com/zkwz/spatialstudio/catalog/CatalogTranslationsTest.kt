@@ -7,13 +7,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class CatalogTranslationsTest {
-    @Test fun launchNoticeUsesClientTranslationWithSourceFallback() {
-        val desktop = "spatialstudio-pvz-fusion.desktop"
-        assertEquals("This app can take longer to start. Please wait and avoid opening it again before its window appears.",
-            CatalogTranslations.text(desktop, "launchNotice", "en-US", "启动等待时间较长"))
-        assertEquals("启动等待时间较长", CatalogTranslations.text(desktop, "launchNotice", "zh-CN", "启动等待时间较长"))
-        assertEquals("", CatalogTranslations.text("custom.desktop", "launchNotice", "en-US", ""))
-    }
     @get:Rule val temporary = TemporaryFolder(File("../../tmp/catalog-language-tests").apply { mkdirs() })
 
     @Test fun localeRefreshChangesBuiltinNameWithoutChangingLaunchIdentity() {
@@ -37,9 +30,12 @@ class CatalogTranslationsTest {
         assertEquals("终端", store.store.value.installed.single().name)
     }
 
-    @Test fun unknownLanguagesAndUnknownAppsKeepSuppliedCopy() {
+    @Test fun offlineDownloadsAndUnknownAppsKeepSuppliedCopy() {
+        assertEquals("启动等待时间较长", CatalogTranslations.text(
+            "spatialstudio-pvz-fusion.desktop", "launchNotice", "en-US", "启动等待时间较长"))
+        assertEquals("", CatalogTranslations.text("custom.desktop", "launchNotice", "en-US", ""))
         assertEquals("自装应用", CatalogTranslations.text("custom.desktop", "name", "en_US", "自装应用"))
         assertEquals("中文说明", CatalogTranslations.text("imv.desktop", "summary", "zh_CN", "中文说明"))
-        assertEquals("Lightweight image viewer", CatalogTranslations.text("imv.desktop", "summary", "en-GB", "中文说明"))
+        assertEquals("中文说明", CatalogTranslations.text("imv.desktop", "summary", "en-GB", "中文说明"))
     }
 }

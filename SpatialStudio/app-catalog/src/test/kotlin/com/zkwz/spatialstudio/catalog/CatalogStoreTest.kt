@@ -399,7 +399,7 @@ class CatalogStoreTest {
     }
 
     @Test
-    fun `builtin terminal always present after refresh`() {
+    fun `builtin terminal is installed before the first download directory arrives`() {
         val root = tmp.newFolder("rootfs")
         val home = tmp.newFolder("home")
         File(root, "usr/bin").mkdirs()
@@ -410,8 +410,9 @@ class CatalogStoreTest {
             userConfigFile = { File(tmp.root, "user.json") },
         )
         val snap = store.refresh()
-        assertTrue(snap.installed.any { it.appId == "com.zkwz.spatialstudio.terminal" })
-        assertTrue(snap.discover.isNotEmpty())
+        val terminal = snap.installed.single { it.appId == "com.zkwz.spatialstudio.terminal" }
+        assertEquals(AppSource.BUILTIN, terminal.source)
+        assertTrue(snap.discover.isEmpty())
     }
 
     @Test

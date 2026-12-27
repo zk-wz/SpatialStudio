@@ -10,6 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
+from recipe_path import version_lock_path
 from recipes import APPS, client_documents, recipe, selection, supply_audit_registry, validate_entry_versions, write, build_inputs
 
 spec = importlib.util.spec_from_file_location('imv_source_check', APPS / 'imv/check-source.py')
@@ -48,18 +49,31 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual('spatialstudio-files.desktop', catalog['recommendationOrder'][0])
         self.assertNotIn('spatialstudio-files', {r['packageName'] for r in registry['apps']})
 
-    def test_default_catalog_offers_every_selected_download_before_ota(self):
+    def test_offline_client_keeps_management_constraints_but_no_download_offers(self):
+        selected, launches = client_documents(ROOT / json.loads((APPS / 'defaults.json').read_text())['selection'])
         output = Path(self.temp.name) / 'generated'
         subprocess.run([sys.executable, '-B', APPS / 'tools/generate_client.py', '--output', output], check=True)
         registry = json.loads((output / 'package-manager/candidate-apps.json').read_text())
         catalog = json.loads((output / 'app-assets/appcenter/public-catalog.json').read_text())
 
-        def identities(rows):
-            return {(a['appId'], a['desktopId'], a['packageName'], a['version']) for a in rows}
+        self.assertEqual('offline', catalog['releaseId'])
+        self.assertEqual([], catalog['apps'])
+        self.assertEqual([], catalog['files'])
+        self.assertEqual([{k: v for k, v in row.items() if k not in ('name', 'iconResource')}
+                          for row in selected['apps']], registry['apps'])
+        self.assertEqual([], registry['desktopIntegration']['environments'])
 
-        self.assertEqual(identities(registry['apps']), identities(catalog['apps']))
-        self.assertEqual({(a['packageName'], a['version']) for a in registry['apps']},
-                         {(f['packageName'], f['version']) for f in catalog['files']})
+        curated = json.loads((output / 'app-catalog/curated-catalog.json').read_text())
+        translations = json.loads((output / 'app-catalog/catalog-translations.json').read_text())
+        host = launches['builtinApps'] + selected['entryPolicy']['visibleEntries']
+        host_ids = {row['desktopId'] for row in host + launches['localLaunchers']}
+        self.assertEqual(launches['builtinApps'], curated['builtinApps'])
+        self.assertEqual({row['desktopId'] for row in host}, {row['desktopId'] for row in curated['presentations']})
+        for key in ('apps', 'storeOpenPolicies'):
+            self.assertLessEqual({row['desktopId'] for row in curated[key]}, host_ids)
+        self.assertLessEqual(set(curated['recommendationOrder']), host_ids)
+        for rows in translations.values():
+            self.assertLessEqual(set(rows), host_ids)
 
     def test_standard_desktop_environments_come_from_the_same_launch_contract(self):
         registry, catalog = client_documents(APPS / 'client-versions/1.0.46.json')
@@ -273,6 +287,19 @@ class RecipeTest(unittest.TestCase):
         write(self.path, value)
         with self.assertRaisesRegex(ValueError, '验证状态'):
             client_documents(self.path, self.root)
+
+    def test_version_lock_filenames_distinguish_epochs_and_literal_escape_sequences(self):
+        for version, filename in (
+            ('1:0.41.0-6', '1_0.41.0-6.json'),
+            ('1_0.41.0-6', '1__0.41.0-6.json'),
+            ('a+b', 'a_plus_b.json'),
+            ('a_plus_b', 'a__plus__b.json'),
+            ('a:b', 'a_colon_b.json'),
+            ('a_colon_b', 'a__colon__b.json'),
+            ('1:2+rc_1', '1_2_plus_rc__1.json'),
+        ):
+            with self.subTest(version=version):
+                self.assertEqual(self.root / 'versions' / filename, version_lock_path(self.root, version))
 
     def test_unknown_version_does_not_fall_back_to_latest(self):
         with self.assertRaises(FileNotFoundError):

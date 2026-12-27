@@ -15,7 +15,7 @@
 
 ## 不要按相同文件名或相同字节批量清理
 
-- `store-icons/osu-lazer.png` 和 `drawable-nodpi/store_osu.png` 的字节相同，前者在[来源声明](../../SpatialStudio/app/src/main/assets/store-icons/NOTICES.md)中留存，后者由应用资源使用。若要单源生成，应先同步生成规则、资源引用和许可清单，再检查 APK，不能仅删一个副本。
+- [osu-lazer.png](../../SpatialStudio/app/src/main/assets/store-icons/osu-lazer.png) 和 [store_osu.png](../../AppCenterServer/icons/store_osu.png) 的字节相同。前者随 APK 保留原图与[来源声明](../../SpatialStudio/app/src/main/assets/store-icons/NOTICES.md)；后者供[应用中心目录生成器](../../AppCenterServer/ota/prepare_catalog.py)制作 OTA 缩略图。若要单源生成，应先同步生成规则和许可清单，再检查 APK 与目录，不能仅删一个副本。
 - [旧客户端目录](../../AppCenterServer/apps/client-versions)、[环境补丁](../../environment-patches)和[已发布附件](GITCODE.md#保护旧客户端)有不同消费方。即使某两版脚本内容相同，也不能据此删除原版本入口、归档或分卷。需要回收时先列出仍使用它们的版本。
 - [基准工具的源归档](../../benchmarks/assets/benchmark-kit/vendor/sources)是离线构建输入，不是运行后产生的下载缓存。保留版本、来源与对应许可，改取用方式前先核对安装脚本。
 - [历史公钥材料](../../AppCenterServer/trust)不是私钥。现行应用安装以[归档和分卷检查规则](ARTIFACT-VALIDATION.md)为准。清理旧公钥前须分清旧客户端、快照、参考材料和清理脚本引用；不应为保留公钥而恢复目录签名要求。
